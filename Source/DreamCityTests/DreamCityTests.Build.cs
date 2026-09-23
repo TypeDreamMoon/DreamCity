@@ -1,0 +1,31 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class DreamCityTests : ModuleRules
+{
+	public DreamCityTests(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		// Every automated test of the plugin and the fixtures they share. Tests drive PCGEx directly
+		// (clusters, planar faces) as well as through DreamCity's own modules, so they link both.
+		//
+		// UncookedOnly, not Editor: an Editor module is not loaded when the editor binary runs with
+		// -game, and a runtime check of streaming and runtime generation will run in exactly that
+		// process. A packaged game never carries this module.
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"Projects",
+			"PCG",
+			"PCGExCore",
+			"PCGExGraphs",
+			"DreamCityCore",
+			"DreamCityElements",
+			"DreamCityCompiler",
+		});
+	}
+}
