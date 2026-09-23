@@ -9,7 +9,8 @@ public class DreamCityTests : ModuleRules
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		// Every automated test of the plugin and the fixtures they share. Tests drive PCGEx directly
-		// (clusters, planar faces) as well as through DreamCity's own modules, so they link both.
+		// (clusters, planar faces, and whole elements run without a graph) as well as through DreamCity's
+		// own modules, so they link both.
 		//
 		// UncookedOnly, not Editor: an Editor module is not loaded when the editor binary runs with
 		// -game, and a runtime check of streaming and runtime generation will run in exactly that
@@ -20,9 +21,15 @@ public class DreamCityTests : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"Projects",
+			"Json",
 			"PCG",
 			"PCGExCore",
+			"PCGExFoundations",
+			"PCGExBlending",
 			"PCGExGraphs",
+			"PCGExElementsClusters",
+			"PCGExElementsPathfinding",
+			"PCGExElementsClipper2",
 			"DreamCityCore",
 			"DreamCityElements",
 			"DreamCityCompiler",
