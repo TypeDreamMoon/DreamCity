@@ -12,8 +12,14 @@ building survives changing a global parameter and compiling again. Geometry runs
 [PCGEx](https://github.com/PCGEx/PCGExtendedToolkit) clusters, through a fork that carries only patches
 meant to go back upstream.
 
-Status: early. The plugin builds, and its tests pin down the PCGEx behaviour it relies on; the languages
-and the elements are not written yet.
+Status: groundwork. The plugin builds in its host project against a pinned PCGEx fork. Its tests pin down
+the PCGEx behaviour DreamCity relies on, run a baseline layout chain (roads to blocks to lots) against
+goldens, and hold a collection of junction cases that junction shaping will be measured against. The
+languages and DreamCity's own elements are not written yet.
+
+- [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
+- [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
+- [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules
 
