@@ -22,6 +22,7 @@ namespace DreamCityTests
 
 		const auto WriteActual = [&Result, &ActualPath]()
 		{
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(ActualPath), /*Tree=*/true);
 			FFileHelper::SaveStringToFile(ToJson(Result), *ActualPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		};
 

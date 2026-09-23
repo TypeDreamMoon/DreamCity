@@ -1,0 +1,281 @@
+{
+  "about": "Junction cases: road layouts where junction shaping goes wrong in a way seen in practice. Units are metres; widths are full road widths. Every case is framed by a closed ring road that each road crosses (roads are extended to it where they would stop short), so the junction is surrounded by blocks. Today each case runs through the baseline chain and its current result is recorded as a golden (Tests/Baseline/Cases/<name>.json), right or wrong. Once DreamCity shapes junctions itself, 'expected' is what each case must produce instead.",
+  "cases": [
+    {
+      "name": "WideJunctionCoversLotCorners",
+      "summary": "An arterial with two branches leaving at 60 and 120 degrees. A junction face built as the convex hull of the approach cut points bulges over the lot corners between the branches: the cut points are pushed out by the arterial's corners, and the hull's chord crosses the inner kerb corners.",
+      "expected": "The junction face follows the approaches in order around the junction -- cut point, inner kerb corner, cut point -- and may be non-convex. It folds back at the inner kerb corners (about (+-0.6, 9)) and shares that edge with the lots; no lot area lies inside it.",
+      "roads": [
+        {
+          "class": "Arterial",
+          "width": 18,
+          "points": [
+            [-80, 0],
+            [80, 0]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [0, 0],
+            [40, 69.3]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [0, 0],
+            [-40, 69.3]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-60, -40],
+            [60, -40],
+            [60, 60],
+            [-60, 60]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "AcuteApproachesOverlap",
+      "summary": "Two collectors meet at 25 degrees. Their inner edges only part about 27 m from the junction, but the cut is clamped far closer, so the two roads overlap between the cut and the parting point and crossings end up drawn inside the overlap.",
+      "expected": "Either the layout never produces an angle under 30 degrees (the two roads become a Y fork, or one is re-routed), or the cut moves out to where the inner edges part (about 27 m) and the junction face covers the whole wedge. No lot is cut from the overlapping wedge.",
+      "roads": [
+        {
+          "class": "Collector",
+          "width": 12,
+          "points": [
+            [0, 0],
+            [80, 0]
+          ]
+        },
+        {
+          "class": "Collector",
+          "width": 12,
+          "points": [
+            [0, 0],
+            [72.5, 33.8]
+          ]
+        },
+        {
+          "class": "Collector",
+          "width": 12,
+          "points": [
+            [0, 0],
+            [-80, 0]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-60, -40],
+            [60, -40],
+            [60, 40],
+            [-60, 40]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NearJunctionsCascadeIntoAStar",
+      "summary": "Two branches meet the arterial 14 m apart and a collector crosses it 24 m along. Merging junctions whose faces overlap merges the first pair into one four-way junction, and a second round then swallows the collector crossing as well: a five- or six-way star, with the arterial node dragged along.",
+      "expected": "The first pair becomes one four-way junction near (7, 0). The collector crossing at x = 24 stays a junction of its own, or is pushed along the arterial until the two faces plus two crossings fit between them. Merged junctions never exceed four or five approaches.",
+      "roads": [
+        {
+          "class": "Arterial",
+          "width": 18,
+          "points": [
+            [-80, 0],
+            [80, 0]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [0, 0],
+            [56, 56]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [14, 0],
+            [-42, -56]
+          ]
+        },
+        {
+          "class": "Collector",
+          "width": 12,
+          "points": [
+            [24, -80],
+            [24, 80]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-60, -50],
+            [60, -50],
+            [60, 50],
+            [-60, 50]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ClassChangeBlocksTheMerge",
+      "summary": "The same two branches 14 m apart, but the arterial changes class at (7, 0), so a degree-two node sits between them and junction merging does not look past it. Each side's cut is clamped to half the short segment, the diagonal branch overlaps the arterial for about 9 m, and there is no room for crossings.",
+      "expected": "The degree-two node is absorbed and the two junctions become one four-way junction, with crossings on every approach.",
+      "roads": [
+        {
+          "class": "Arterial",
+          "width": 18,
+          "points": [
+            [-80, 0],
+            [7, 0]
+          ]
+        },
+        {
+          "class": "Collector",
+          "width": 12,
+          "points": [
+            [7, 0],
+            [80, 0]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [0, 0],
+            [56, 56]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [14, 0],
+            [-42, -56]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-60, -50],
+            [60, -50],
+            [60, 50],
+            [-60, 50]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ShortApproachLeavesNoRoomForCrossings",
+      "summary": "A diagonal branch and a perpendicular branch meet the arterial 18 m apart. The two cuts add up to less than the gap, so the junctions stay separate, but the gap is shorter than two cuts plus two crossings: the east cut is clamped, the roads overlap and the crossing does not fit.",
+      "expected": "The spacing test counts crossings: at 18 m the two junctions either merge or the perpendicular branch moves east until both junctions and their crossings fit (at least about 19.3 m apart).",
+      "roads": [
+        {
+          "class": "Arterial",
+          "width": 18,
+          "points": [
+            [-80, 0],
+            [80, 0]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [0, 0],
+            [56, 56]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [18, 0],
+            [18, -60]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-60, -50],
+            [60, -50],
+            [60, 50],
+            [-60, 50]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ParallelRoadsLeaveASliver",
+      "summary": "A local street runs 13 m from a collector and parallel to it, joined to it at both ends. The kerb-to-kerb gap is about 3 m: a 3 m by 82 m strip becomes a block, and insetting it by a sidewalk turns it inside out.",
+      "expected": "The layout finds parallel pairs edge to edge and removes the local street, turns it into a frontage road, or makes the strip green: no block narrower than the minimum block width, no lot in the strip.",
+      "roads": [
+        {
+          "class": "Collector",
+          "width": 12,
+          "points": [
+            [-20, 0],
+            [120, 0]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [5, 13],
+            [95, 13]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [5, 13],
+            [5, 0]
+          ]
+        },
+        {
+          "class": "Local",
+          "width": 8,
+          "points": [
+            [95, 13],
+            [95, 0]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-10, -40],
+            [110, -40],
+            [110, 40],
+            [-10, 40]
+          ]
+        }
+      ]
+    }
+  ]
+}
