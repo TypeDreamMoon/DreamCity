@@ -56,7 +56,8 @@ namespace DreamCityTests
 	FString ToJson(const FBaselineResult& Result);
 	bool FromJson(const FString& Json, FBaselineResult& OutResult, FString& OutError);
 
-	/** Shoelace area in X/Y terms: blocks from PCGEx come out negative, see the planar face tests. */
+	/** Shoelace area in X/Y terms. Find All Cells returns blocks with a positive area, the opposite winding
+	 *  to the enumerator's raw faces (see the planar face tests); Clipper2 keeps it. */
 	double SignedArea(const FPolygon2& Polygon);
 
 	/** Tests/Baseline under the plugin's directory. */
