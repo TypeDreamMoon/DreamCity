@@ -1,7 +1,7 @@
 {
-  "comment": "The PCGEx fork DreamCity is built and tested against. New-DreamCityTestHost.ps1 clones it at this commit and warns when an existing checkout is elsewhere. Move the commit forward only together with a green run of the DreamCity tests.",
+  "comment": "The PCGEx fork DreamCity is built and tested against: a commit on the fork's dreamcity branch (upstream main plus DreamCity's patches). New-DreamCityTestHost.ps1 clones it at this commit and warns when an existing checkout is elsewhere. Move the commit only together with a green run of the DreamCity tests.",
   "url": "https://github.com/TypeDreamMoon/PCGExtendedToolkit.git",
   "upstream": "https://github.com/PCGEx/PCGExtendedToolkit.git",
-  "branch": "main",
-  "commit": "4721cec6a2b1b8f50b0543680faad1f115b8da56"
+  "branch": "dreamcity",
+  "commit": "31078e5f9a8b56f03ae50bd22574834988f4294a"
 }
