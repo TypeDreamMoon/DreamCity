@@ -1,0 +1,81 @@
+# DreamCity architecture: decisions
+
+The design itself -- the three source languages, stable identities, the layout stages, the grammar VM,
+the two ways a compiled city is consumed -- is worked out in the design notes. This page records the
+decisions that code depends on, with the reason for each, so they are not reopened by accident. Change one
+by adding a dated entry, not by editing the old one away.
+
+## 2026-09-24
+
+### The compiler's middle end drives PCGEx elements from C++
+
+`dcc` runs its layout stages as C++ that executes stock PCGEx elements one at a time -- fusing roads,
+finding cells, offsetting -- and calls PCGEx's pure-geometry entry points (the planar face enumerator)
+directly. It does not generate PCG graph assets, and it does not reimplement what those elements do.
+
+Why: running whole elements without a graph works and is deterministic to the bit under PCGEx's own
+threading (see [PCGEx.md](PCGEx.md)); PCGEx's intersection internals cannot be used on their own, but the
+elements that use them can. Generating graphs would add an asset layer to version, and a world tick to
+wait on, for nothing the direct route lacks.
+
+What it takes: an execution source for the element contexts -- a transient PCG component in a transient
+world when there is no editor world -- and a driver that waits for paused contexts and runs the game
+thread's queue while it waits, as `Fixtures/DreamCityPCGElementRunner` does.
+
+Consequence for identity: a road's identity has to survive fusing. Fused edges are always pieces of input
+segments, so each output edge's parent is found geometrically -- the input segment both its endpoints lie
+on -- and DreamCity never depends on PCGEx carrying an attribute through its blending.
+
+### Expressions: values, not a language
+
+The expression language in `.dct` and `.dcg` is limited to
+
+- literals: numbers with units, strings, booleans, ranges `a .. b`, distributions (`a .. b ~ skew(k)`,
+  `lognormal(...)`), weighted sets `{ A: 80, B: 20 }`;
+- arithmetic, comparison and boolean operators, and a conditional;
+- built-in functions from a fixed, versioned table (`min`, `max`, `clamp`, `lerp`, `abs`, `floor`, `ceil`,
+  `round`, `noise`, `dist`, `inside`, `east`/`west` and the like), added to only in C++;
+- read-only access to the current `lot.*`, `scope.*`, `district.*` and `city.*` values.
+
+No user-defined functions, no loops, no assignment. Every random draw comes from the random stream of the
+scope it is evaluated in.
+
+Why: every value an expression reads must be one the identity and caching rules already account for.
+A general-purpose language would let a grammar reach state that no cache key covers.
+
+### Hand edits attach to lots and to instances
+
+A hand edit is recorded against a stable identity at one of two levels:
+
+- **lot** -- grammar parameter overrides, a different grammar, or detaching the lot entirely (its building
+  is then hand-made and generation leaves it alone);
+- **instance** -- one emitted mesh instance: a transform offset, a different mesh, or hidden.
+
+Layout (nodes, roads, blocks) is edited through its sources -- splines and `.dct` -- not by overrides. A
+shared wall follows the lot that owns it.
+
+Why: "edit one building, change a global parameter, rebuild, the edit survives" needs exactly these two
+levels; anything finer would pin identities the grammar is free to rearrange.
+
+### Compiled city data is plain arrays in one asset
+
+`UDreamCityData` is a UObject asset holding plain USTRUCT arrays -- nodes, edges with their parent edges,
+faces as boundary-edge sets, lots with face, frontage edge and ordinal, each with its stable identity and
+seed -- and a content fingerprint per source. It holds no PCG data objects. Each consumer converts: the
+bake writes instances and meshes; the runtime element unpacks to clusters and polygons.
+
+Why: plain arrays serialize the same way for as long as the struct does, diff as text, and can be compared
+against goldens; PCG data objects would tie compiled cities to PCG's serialization and its versions.
+
+### No interiors in the first version
+
+Buildings are shells. There is no interior syntax in `.dcg` and no interior operator; if interiors are
+needed later they go into a module of their own, after hand edits work.
+
+Why: interiors multiply the identity and override surface without helping the first version's promise.
+
+## The PCGEx fork
+
+The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit
+each, and DreamCity pins a commit of that branch. How patches, rebases and upstream pull requests work is
+in [CONTRIBUTING.md](../CONTRIBUTING.md).
