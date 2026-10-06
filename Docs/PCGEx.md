@@ -18,13 +18,15 @@ generating PCG graph assets. Two ways work, and one does not.
 
 **Whole elements, one at a time.** A PCGEx element runs to completion when given its settings object and
 inputs, exactly as PCG's own element tests run elements: ask the element for a context, then call
-`Execute` until it returns true. `Fixtures/DreamCityPCGElementRunner` does this; the baseline chain runs
-Path : To Clusters, Find All Cells and Clipper2 : Offset through it. What it takes:
+`Execute` until it returns true. `FDreamCityPCGRunner` (DreamCityElements) does this; the layout runs Path : To
+Clusters through it, and the tests' baseline chain runs Path : To Clusters, Find All Cells and Clipper2 : Offset
+through it (`Fixtures/DreamCityPCGElementRunner` wraps it). What it takes:
 
 - The settings object goes into the input collection: a context without a node looks for its settings
   there.
 - The context needs an execution source that answers `GetWorld()`: PCGEx asks for it without checking. A
-  transient PCG component in a world will do.
+  transient PCG component in a world will do; it need not be registered. The runner spawns one in the editor's
+  world when there is one, and in a transient world of its own otherwise (a commandlet, a game, or when asked).
 - A paused context must not be executed. PCGEx pauses its context while its own async tasks run and those
   tasks move their results into the output; PCG's executor waits for them to unpause it, and so must any
   other driver. Executing a paused context validates an output array a worker is still filling -- it
