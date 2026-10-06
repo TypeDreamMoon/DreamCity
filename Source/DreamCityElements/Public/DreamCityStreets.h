@@ -1,0 +1,81 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityJunction.h"
+#include "DreamCityRoadSurface.h"
+
+struct FDreamCityNetwork;
+
+// The streets of a network: every node's junction shaped from the roads that meet there, and every road's surface
+// between its two junctions. Widths and sidewalks come from the network; what a road class adds -- lanes, a median,
+// how round its corners are, how deep its crossings -- comes from the settings.
+//
+// A road's length is shared between the junctions at its ends: each first asks for what its corners and its
+// crossing need; where both fit, each gets what it asked for, and where they do not, the road is shared in
+// proportion and the overlap reported -- those junctions belong merged, or moved apart.
+
+/** What a road class adds to the widths the network carries. */
+struct FDreamCityStreetClass
+{
+	int32 ForwardLanes = 1;
+	int32 BackwardLanes = 1;
+
+	/** cm wide; 0 for a painted centre line. */
+	double Median = 0;
+
+	/** Kerb fillet radius at this class's corners, cm. */
+	double CornerRadius = 600;
+
+	/** Depth of the pedestrian crossing where this class meets a junction of three roads or more, cm. */
+	double CrossingDepth = 300;
+};
+
+struct FDreamCityStreetSettings
+{
+	/** By road class; a class not listed uses Default. */
+	TMap<FName, FDreamCityStreetClass> Classes;
+	FDreamCityStreetClass Default;
+
+	bool bKeepRight = true;
+
+	const FDreamCityStreetClass& ClassOf(FName Class) const
+	{
+		const FDreamCityStreetClass* Found = Classes.Find(Class);
+		return Found ? *Found : Default;
+	}
+};
+
+struct DREAMCITYELEMENTS_API FDreamCityStreets
+{
+	/** One per network node, in the network's order. Legs are the node's road links in their order; links along
+	 *  the city boundary, which is no road, are left out. */
+	TArray<FDreamCityJunction> Junctions;
+
+	/** For each junction, the network link each of its legs is. */
+	TArray<TArray<int32>> LegLinks;
+
+	/** For each junction, where its node stands. */
+	TArray<FVector2D> NodeCenters;
+
+	/** One per sub-edge, in the network's order; empty for the city boundary. */
+	TArray<FDreamCityRoadSurface> Roads;
+
+	TArray<FDreamCityDiagnostic> Diagnostics;
+
+	/** Everything paved or walked on at a node: its face, as a fan of pieces round the node, and the sidewalk
+	 *  round each of its corners, each counter-clockwise. The pieces overlap; their union is the surface. */
+	TArray<TArray<FVector2D>> NodeSurface(int32 Node) const;
+
+	/** Everything paved or walked on along a sub-edge between its junctions: the carriageway and its sidewalks,
+	 *  each counter-clockwise. */
+	TArray<TArray<FVector2D>> RoadSurface(int32 SubEdge) const;
+};
+
+namespace DreamCity
+{
+	/** Shapes every junction and every road of the network. A pure function of its inputs. */
+	DREAMCITYELEMENTS_API FDreamCityStreets ShapeStreets(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings);
+}

@@ -45,6 +45,25 @@ the road runs before the next junction's share) go in.
 
 The face takes its X and Y as texture coordinates.
 
+## The streets of a network -- `ShapeStreets`
+
+Every node's junction and every road's surface, from the network's widths and sidewalks and what each road class
+adds (`FDreamCityStreetClass`: lanes, median, corner radius, crossing depth). A road leaves a node along its first
+stretch. Crossings go where three roads or more meet. Each road's length is shared between its ends: each first
+asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
+shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
+for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
+covers what it should.
+
+| Code | Severity | |
+| --- | --- | --- |
+| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart |
+| `DCT5202` | Warning | a junction's face crosses itself, usually where overlapping junctions were cut short |
+| `DCT5203` | Info | two roads meet at an acute angle |
+| `DCT5204` | Error | a road leaves a node in no direction |
+| `DCT5205` | Error | a road has no length |
+| `DCT5206` | Warning | a junction cut a road off its centreline: the road bends inside the junction |
+
 ## A road's surface -- `BuildRoadSurface`
 
 A road's centreline from its start node to its end node, its profile, and the two junctions' cuts go in.
