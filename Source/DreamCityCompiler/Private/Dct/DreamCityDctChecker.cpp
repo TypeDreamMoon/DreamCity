@@ -89,6 +89,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> AreaNames;
 			TMap<FString, FSourcePos> DistrictNames;
 			TMap<FString, FSourcePos> RoadNames;
+			TMap<FString, FSourcePos> LandmarkNames;
 
 			/** Every district's statement, by index into City->Districts. */
 			TArray<const FDctStatement*> DistrictBlocks;
@@ -394,6 +395,10 @@ namespace DreamCity::Dct
 							}
 						}
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("landmark"))
+					{
+						DeclareName(LandmarkNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("landmark"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("district"))
 					{
 						DeclareName(DistrictNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("district"));
@@ -496,7 +501,7 @@ namespace DreamCity::Dct
 						}
 						else if (Statement.Keyword == TEXT("landmark"))
 						{
-							NotSupported(Statement.Pos, FString::Printf(TEXT("landmark %s"), *Statement.Name));
+							CompileLandmark(Statement);
 						}
 						else
 						{
@@ -1004,6 +1009,77 @@ namespace DreamCity::Dct
 						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth and JunctionSpacing"), *Call.Name));
 					}
 				}
+			}
+
+			// -------------------------------------------------------------- landmarks
+
+			void CompileLandmark(const FDctStatement& Block)
+			{
+				FDreamCityLandmark Landmark;
+				Landmark.Name = FName(Block.Name);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("landmark %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height and Setback, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Footprint"))
+					{
+						FShape Shape;
+						if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							Landmark.BaseZ = TNumericLimits<double>::Max();
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Landmark.Footprint.Add(FVector2D(Point));
+								Landmark.BaseZ = FMath::Min(Landmark.BaseZ, Point.Z);
+							}
+						}
+					}
+					else if (Name == TEXT("Grammar"))
+					{
+						CompileGrammar(Statement, Landmark.Grammars);
+					}
+					else if (Name == TEXT("Height"))
+					{
+						FAllowed Allowed;
+						Allowed.bPlace = true;
+						Allowed.bLot = true;
+						Allowed.bRandom = true;
+						Allowed.Where = HeightAllows;
+						const int32 Value = ExprOf(Statement, TEXT("a length"));
+						Landmark.Height = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, TEXT("Height"));
+					}
+					else if (Name == TEXT("Setback"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Setback"), 0.0, Landmark.Setback);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height and Setback"), *Name));
+					}
+				}
+				if (!Given.Contains(TEXT("Footprint")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("landmark %s needs a Footprint, as in Footprint = spline(\"/Game/City/%s\");"), *Block.Name, *Block.Name));
+				}
+				if (Landmark.Footprint.IsEmpty())
+				{
+					Landmark.BaseZ = 0;
+				}
+				City->Landmarks.Add(MoveTemp(Landmark));
 			}
 
 			// -------------------------------------------------------------- districts

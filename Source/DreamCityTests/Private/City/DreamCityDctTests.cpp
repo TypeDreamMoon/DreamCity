@@ -118,6 +118,7 @@ namespace DreamCityDctTests
 		}
 		Table.Add(TEXT("/Game/City/Arterials"), FGuid(1, 2, 3, 4), WestEast);
 		Table.Add(TEXT("/Game/City/Arterials"), FGuid(5, 6, 7, 8), SouthNorth);
+		Table.Add(TEXT("/Game/City/MainTower"), FGuid(9, 9, 9, 9), { FVector(12000, 15000, 0), FVector(15000, 15000, 0), FVector(15000, 18000, 0), FVector(12000, 18000, 0) }, true);
 		return Table;
 	}
 
@@ -252,6 +253,13 @@ city Ring(Seed = -3)
         pipeline { Fuse(Tolerance = 30cm); }
     }
 
+    landmark Gate {
+        Footprint = polygon((60m, -5m, 2m), (70m, -5m, 1m), (70m, 5m, 1m), (60m, 5m, 1m));
+        Grammar   = { Arch: 2, Tower: 1 };
+        Height    = lot.area / 4m;
+        Setback   = 3m;
+    }
+
     district All {
         Fill  = none;
         Lots  = whole;
@@ -300,6 +308,16 @@ city Ring(Seed = -3)
 		TestTrue(TEXT("median, corner, crossing and priority"), Avenue.Street.Median == 100 && Avenue.Street.CornerRadius == 800 && Avenue.Street.CrossingDepth == 400 && Avenue.Street.Rank == 4);
 		TestTrue(TEXT("one way"), City.Classes[1].Street.ForwardLanes == 1 && City.Classes[1].Street.BackwardLanes == 0);
 	}
+	if (TestEqual(TEXT("one landmark"), City.Landmarks.Num(), 1))
+	{
+		const FDreamCityLandmark& Gate = City.Landmarks[0];
+		TestEqual(TEXT("its name"), Gate.Name, FName(TEXT("Gate")));
+		TestTrue(TEXT("its footprint"), Gate.Footprint.Num() == 4 && Gate.Footprint[0] == FVector2D(6000, -500));
+		TestEqual(TEXT("standing on its lowest point"), Gate.BaseZ, 100.0);
+		TestEqual(TEXT("its setback"), Gate.Setback, 300.0);
+		TestTrue(TEXT("its grammars"), Gate.Grammars.Num() == 2 && Gate.Grammars[0] == TPair<FName, double>(TEXT("Arch"), 2.0));
+		TestTrue(TEXT("a height from its lot"), Gate.Height != INDEX_NONE);
+	}
 	if (TestEqual(TEXT("one district"), City.Districts.Num(), 1))
 	{
 		const FDreamCityDistrictRules& All = City.Districts[0];
@@ -320,7 +338,7 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	LogDiagnostics(*this, Result);
 	TestFalse(TEXT("no errors"), Result.HasErrors());
 	TestEqual(TEXT("two imports recorded"), Result.Imports.Num(), 2);
-	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 12 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 11 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
 	{
 		return Diagnostic.Code != DreamCity::DctCodes::NotSupported && Diagnostic.Code != DreamCity::DctCodes::ImportNotResolved;
 	}));
@@ -362,6 +380,9 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 50 && Plazas > 0);
 	TestTrue(FString::Printf(TEXT("the fringe has lots (%d) and parks (%d)"), Fringe, Parks), Fringe > 100 && Parks > 0);
 	TestEqual(TEXT("no core lot far from the arterials"), CoreFar, 0);
+	const int32 Tower = City.FindLot(DreamCity::LandmarkId(Id, TEXT("MainTower")));
+	TestTrue(TEXT("the main tower stands on its lot, 240 m high"), Tower != INDEX_NONE && City.Lots[Tower].Grammar == TEXT("NY_Tower")
+		&& City.Lots[Tower].Values.FindRef(DreamCity::LotValues::Height) == 24000.0);
 	DrawLayout(*this, TEXT("City_DemoCircular"), City);
 	return true;
 }
@@ -397,20 +418,25 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  Boundary = spline(\"/Game/Edge\");\n}"), SplineNotFound, 2, 21, Error },
 		{ TEXT("city A {\n  area Q = polygon((0m, 0m), (1m, 0m));\n}"), BadShape, 2, 12, Error },
 		{ TEXT("city A {\n  district D { Where = else; }\n  district E { }\n}"), Unreachable, 3, 3, Warning },
-		{ TEXT("city A {\n  landmark Tower { }\n}"), NotSupported, 2, 3, Warning },
+		{ TEXT("city A {\n  landmark T { Grammar = X; }\n}"), MissingArgument, 2, 3, Error },
+		{ TEXT("city A {\n  landmark T { Footprint = rect(Size = (10m, 10m)); Color = Red; }\n}"), UnknownArgument, 2, 53, Error },
+		{ TEXT("city A {\n  landmark T { Footprint = line((0m, 0m), (9m, 0m)); }\n}"), BadShape, 2, 28, Error },
+		{ TEXT("city A {\n  district D { Fill = tensor(Spacing = 60m); }\n}"), NotSupported, 2, 23, Warning },
 	};
 	for (const FProblem& Problem : Problems)
 	{
 		const FDreamCityDctResult Result = DreamCity::Dct::Compile(Problem.Source);
-		const FDreamCityDiagnostic* Found = Result.Diagnostics.FindByPredicate([&Problem](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Problem.Code; });
+		const FDreamCityDiagnostic* Found = Result.Diagnostics.FindByPredicate([&Problem](const FDreamCityDiagnostic& Diagnostic)
+		{
+			return Diagnostic.Code == Problem.Code && Diagnostic.Line == Problem.Line && Diagnostic.Column == Problem.Column;
+		});
 		const FString Source = FString(Problem.Source).Replace(TEXT("\n"), TEXT(" | "));
-		if (!TestNotNull(FString::Printf(TEXT("%s in: %s"), Problem.Code, *Source), Found))
+		if (!TestNotNull(FString::Printf(TEXT("%s at %d:%d in: %s"), Problem.Code, Problem.Line, Problem.Column, *Source), Found))
 		{
 			LogDiagnostics(*this, Result);
 			continue;
 		}
-		TestEqual(FString::Printf(TEXT("%s's place in: %s (%s)"), Problem.Code, *Source, *Found->Message), FIntPoint(Found->Line, Found->Column), FIntPoint(Problem.Line, Problem.Column));
-		TestEqual(FString::Printf(TEXT("%s's severity in: %s"), Problem.Code, *Source), Found->Severity, Problem.Severity);
+		TestEqual(FString::Printf(TEXT("%s's severity in: %s (%s)"), Problem.Code, *Source, *Found->Message), Found->Severity, Problem.Severity);
 	}
 	return true;
 }

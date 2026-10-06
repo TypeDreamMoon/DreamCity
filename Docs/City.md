@@ -122,6 +122,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
+| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
@@ -149,7 +150,7 @@ What an expression may read depends on where it stands:
 | widths, fill and lot parameters, points | | | |
 
 The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
-`landmark`, `Ground = Project(...)`, the pipeline operators but `Fuse` and its `MinAngle`, a class's `Profile`,
+`Ground = Project(...)`, the pipeline operators but `Fuse` and its `MinAngle`, a class's `Profile`,
 `grid`'s `Alley`, `tensor` and `fields` fills, `subdivide`'s `MaxArea`, `Flag` and `Inner`, and a patch's `Weight`.
 In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
 
