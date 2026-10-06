@@ -66,4 +66,12 @@ city Island(Seed = 7)
             Reserve = { Park: 10% };
         }
     }
+
+    // The clock tower on the old town's square: its lanes stop short of it, and no house stands within 8 m.
+    landmark ClockTower {
+        Footprint = rect(Size = (24m, 24m), Center = (-60m, 50m));
+        Grammar   = NY_Tower;
+        Height    = 80m;
+        Setback   = 8m;
+    }
 }

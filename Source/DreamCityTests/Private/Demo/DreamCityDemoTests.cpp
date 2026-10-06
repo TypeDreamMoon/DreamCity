@@ -3,8 +3,8 @@
 // An island town from its text to its buildings. Tests/City/Island.dct draws a coast and three arterials, two of
 // them splines in the level; the blocks they close are a patchwork, and each patch is a harbour along the coast, the
 // old town round the centre with its organic lanes and its market, or dense or sparse by the noise field, with streets
-// of its own. Every lot is built with its district's grammar -- Kyoto or NY_Tower -- and the town is drawn by
-// district.
+// of its own; a clock tower stands on the old town's square. Every lot is built with its grammar -- Kyoto or
+// NY_Tower -- and the town is drawn by district.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -145,6 +145,7 @@ bool FDreamCityDemoIslandTest::RunTest(const FString& Parameters)
 	int32 Built = 0;
 	int32 Reserved = 0;
 	int32 Pieces = 0;
+	int32 TowerPieces = 0;
 	TArray<FString> Problems;
 	for (const FDreamCityLot& Lot : Town.Lots)
 	{
@@ -160,6 +161,8 @@ bool FDreamCityDemoIslandTest::RunTest(const FString& Parameters)
 		const FDreamCityGrammarOutput Output = DreamCity::Grammar::Expand(Lot, bTower ? Tower : Kyoto, bTower ? NyKit : KyotoKit, FDreamCityExpandOptions());
 		Built += Output.Instances.IsEmpty() ? 0 : 1;
 		Pieces += Output.Instances.Num();
+		const bool bLandmark = Lot.Values.FindRef(DreamCity::LotValues::Landmark) == 1.0;
+		TowerPieces += bLandmark ? Output.Instances.Num() : 0;
 		for (const FDreamCityDiagnostic& Diagnostic : Output.Diagnostics)
 		{
 			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
@@ -171,7 +174,7 @@ bool FDreamCityDemoIslandTest::RunTest(const FString& Parameters)
 		{
 			Ridges.Lines.Add({ FVector2D(Line.A), FVector2D(Line.B) });
 		}
-		Buildings.FindOrAdd(DistrictColour(District, Lot.Values.FindRef(DreamCity::LotValues::Height))).Polygons.Add(Lot.Polygon);
+		Buildings.FindOrAdd(bLandmark ? FString(TEXT("#8f8aa3")) : DistrictColour(District, Lot.Values.FindRef(DreamCity::LotValues::Height))).Polygons.Add(Lot.Polygon);
 	}
 	TestTrue(FString::Printf(TEXT("every district has lots (harbour %d, old town %d, dense %d, sparse %d)"), PerDistrict.FindRef(IslandHarbour),
 		PerDistrict.FindRef(IslandOldTown), PerDistrict.FindRef(IslandDense), PerDistrict.FindRef(IslandSparse)),
@@ -179,6 +182,7 @@ bool FDreamCityDemoIslandTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("nearly every lot not reserved is built (%d of %d, %d pieces, %d reserved)"), Built, Town.Lots.Num() - Reserved, Pieces, Reserved),
 		Built >= (Town.Lots.Num() - Reserved) * 9 / 10 && Reserved > 0);
 	TestTrue(FString::Printf(TEXT("without errors (%s)"), *FString::Join(Problems, TEXT(", "))), Problems.IsEmpty());
+	TestTrue(FString::Printf(TEXT("the clock tower is built (%d pieces)"), TowerPieces), Town.FindLot(DreamCity::LandmarkId(City, TEXT("ClockTower"))) != INDEX_NONE && TowerPieces > 0);
 
 	// The drawing: water, the streets, the buildings by district and height, open ground, ridges on top.
 	DrawLayout(*this, TEXT("Demo_Island_Streets"), Town);
