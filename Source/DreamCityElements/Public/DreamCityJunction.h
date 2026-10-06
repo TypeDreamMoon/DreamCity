@@ -1,0 +1,148 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+
+// Junction shaping: a node and the roads that leave it go in; the junction's paved face, its corners' kerbs and
+// street lines, and the place on each road where the road's own surface begins, come out.
+//
+// Left and right are a driver's, leaving the node, in Unreal's world: a road running along +X has +Y on its
+// right. Counter-clockwise means a positive signed area in X/Y terms, as everywhere in DreamCity; the editor's
+// top view shows it clockwise, and drawings with Y up show left and right swapped.
+//
+// The face follows the kerbs. Going counter-clockwise round the node it crosses each road at that road's cut,
+// runs back along the road's right kerb to the corner it shares with the next road, rounds that corner with a
+// fillet, and runs out along the next road's left kerb to that road's cut. It is deliberately not a convex
+// hull: a hull's chord cuts across the inner corners and paves over the lots behind them. Where two roads turn
+// away from each other by more than a straight line -- the outside of a bend -- the face wraps round the node;
+// where they carry straight on, the kerb runs straight across.
+//
+// Each road is cut as far out as its two corners need (the fillets' tangent points), but no further than the
+// length the road has before the next junction's share of it begins. A road that had to be cut short is
+// reported: it means two junctions overlap and belong merged, or moved apart, before they are shaped.
+
+/** One road leaving the junction. Left and right are as seen driving away from the node. */
+struct FDreamCityJunctionLeg
+{
+	/** The sub-edge the road leaves along; it identifies the leg in the output. */
+	FDreamCityId SubEdge;
+
+	/** Away from the node. Normalized on the way in; a zero direction is reported and the leg ignored. */
+	FVector2D Direction = FVector2D::ZeroVector;
+
+	/** Centreline to kerb on each side, cm. */
+	double LeftHalfWidth = 0;
+	double RightHalfWidth = 0;
+
+	/** How far from the node this road's cut may go, cm: the road's length up to the next junction's share. */
+	double Available = TNumericLimits<double>::Max();
+
+	/** Kerb fillet radius at this road's corners, cm. A corner uses the smaller radius of its two roads. */
+	double CornerRadius = 0;
+
+	/** Depth of a pedestrian crossing between the cut and the road's own surface, cm; 0 for none. */
+	double CrossingDepth = 0;
+
+	/** Kerb to street line on each side, cm: the sidewalk the corners carry round to the next road. */
+	double LeftSidewalk = 0;
+	double RightSidewalk = 0;
+};
+
+struct FDreamCityJunctionInput
+{
+	FDreamCityId Node;
+
+	FVector2D Center = FVector2D::ZeroVector;
+
+	TArray<FDreamCityJunctionLeg> Legs;
+
+	/** Two roads within this of a straight line carry straight on. Radians. */
+	double StraightTolerance = FMath::DegreesToRadians(10.0);
+
+	/** Two neighbouring roads closer than this are an acute approach, which is reported. Radians. */
+	double AcuteAngle = FMath::DegreesToRadians(30.0);
+
+	/** Width changes at a degree-two node smaller than this need no face, cm. */
+	double WidthTolerance = 10.0;
+
+	/** A degree-two node that changes width tapers over this many times the change. */
+	double TaperRatio = 4.0;
+
+	/** Polyline points per quarter turn of a fillet or a wrap. */
+	int32 ArcPointsPerQuarter = 6;
+};
+
+enum class EDreamCityJunctionIssue : uint8
+{
+	/** Two neighbouring roads meet at less than the acute angle. */
+	AcuteApproach,
+
+	/** A road needed a longer cut than it had room for. */
+	Clamped,
+
+	/** A road had no direction. */
+	DegenerateLeg,
+
+	/** The face crosses itself: the roads are too wide for the room between them. */
+	SelfIntersecting,
+};
+
+struct FDreamCityJunctionIssue
+{
+	EDreamCityJunctionIssue Kind = EDreamCityJunctionIssue::Clamped;
+
+	/** The input leg concerned, or INDEX_NONE. */
+	int32 Leg = INDEX_NONE;
+
+	FString Message;
+};
+
+/** Where one road's surface begins. */
+struct FDreamCityJunctionCut
+{
+	FDreamCityId SubEdge;
+
+	/** Distance from the node, along the road, where the junction face ends, cm. A crossing, if the road has
+	 *  one, lies between here and Setback + CrossingDepth; the road's own surface starts after it. */
+	double Setback = 0;
+
+	/** What the road's corners asked for; more than Setback when the road was cut short. */
+	double Needed = 0;
+
+	bool bClamped = false;
+
+	/** The cut's ends on the left and right kerbs. */
+	FVector2D Left = FVector2D::ZeroVector;
+	FVector2D Right = FVector2D::ZeroVector;
+
+	/** The cut carried on across the sidewalks to the street lines. */
+	FVector2D StreetLeft = FVector2D::ZeroVector;
+	FVector2D StreetRight = FVector2D::ZeroVector;
+};
+
+struct FDreamCityJunction
+{
+	FDreamCityId Node;
+
+	/** The paved face, counter-clockwise (positive signed area in X/Y terms). Empty where the node needs none:
+	 *  a dead end, or a road carrying straight on at the same width. */
+	TArray<FVector2D> Polygon;
+
+	/** One per input leg, in input order. */
+	TArray<FDreamCityJunctionCut> Cuts;
+
+	/** The kerb between each pair of neighbouring roads, counter-clockwise from one road's right cut end to the
+	 *  next road's left cut end. Both ends are exactly the cuts' points, even where they coincide. */
+	TArray<TArray<FVector2D>> Kerbs;
+
+	/** Alongside each kerb, the street line behind its sidewalk -- where the lots begin -- from the one road's
+	 *  StreetRight to the next road's StreetLeft. The kerb itself where the roads have no sidewalks. */
+	TArray<TArray<FVector2D>> StreetLines;
+
+	TArray<FDreamCityJunctionIssue> Issues;
+};
+
+/** Shapes one junction. A pure function of its input: legs in any order give the same face. */
+DREAMCITYELEMENTS_API FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input);

@@ -1,0 +1,297 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityRoadSurface.h"
+
+namespace DreamCityRoadSurfacePrivate
+{
+	/** Where the road is at one station along it, and which way and how far out a point one centimetre right of
+	 *  the centreline lies: on a straight stretch the right normal, at a bend the mitre of the two. */
+	struct FAbreast
+	{
+		double Station = 0;
+		FVector Point = FVector::ZeroVector;
+		FVector2D Out = FVector2D::ZeroVector;
+
+		FVector Offset(const double Right) const
+		{
+			return Point + FVector(Out * Right, 0.0);
+		}
+	};
+
+	class FCenterline
+	{
+	public:
+		FCenterline(const TArray<FVector>& InPoints, const double InMiterLimit)
+			: MiterLimit(FMath::Max(InMiterLimit, 1.0))
+		{
+			for (const FVector& Point : InPoints)
+			{
+				if (Points.IsEmpty() || !FVector2D(Points.Last()).Equals(FVector2D(Point), UE_KINDA_SMALL_NUMBER))
+				{
+					Points.Add(Point);
+				}
+			}
+			Stations.Add(0.0);
+			for (int32 Index = 1; Index < Points.Num(); ++Index)
+			{
+				const FVector2D Along = FVector2D(Points[Index] - Points[Index - 1]);
+				Stations.Add(Stations.Last() + Along.Size());
+				const FVector2D Direction = Along.GetSafeNormal();
+				Normals.Add(FVector2D(-Direction.Y, Direction.X));
+			}
+		}
+
+		bool IsValid() const { return Points.Num() >= 2; }
+		double Length() const { return Stations.Last(); }
+
+		FAbreast At(const double Station) const
+		{
+			// The last segment starting at or before the station.
+			int32 Segment = 0;
+			while (Segment + 2 < Points.Num() && Stations[Segment + 1] <= Station)
+			{
+				++Segment;
+			}
+			FAbreast Result;
+			Result.Station = Station;
+			const double Span = Stations[Segment + 1] - Stations[Segment];
+			const double T = Span > 0 ? FMath::Clamp((Station - Stations[Segment]) / Span, 0.0, 1.0) : 0.0;
+			Result.Point = FMath::Lerp(Points[Segment], Points[Segment + 1], T);
+			Result.Out = Normals[Segment];
+			if (Segment > 0 && Station == Stations[Segment])
+			{
+				// On a vertex between two segments: the mitre, so offset lines meet at the bend.
+				const FVector2D& Before = Normals[Segment - 1];
+				const FVector2D Mitre = (Before + Normals[Segment]).GetSafeNormal();
+				if (!Mitre.IsNearlyZero())
+				{
+					Result.Out = Mitre / FMath::Max(FVector2D::DotProduct(Mitre, Before), 1.0 / MiterLimit);
+				}
+			}
+			return Result;
+		}
+
+		/** From, every vertex strictly between, To. */
+		TArray<FAbreast> Between(const double From, const double To) const
+		{
+			TArray<FAbreast> Result;
+			Result.Add(At(From));
+			for (int32 Index = 1; Index + 1 < Points.Num(); ++Index)
+			{
+				if (Stations[Index] > From && Stations[Index] < To)
+				{
+					Result.Add(At(Stations[Index]));
+				}
+			}
+			Result.Add(At(To));
+			return Result;
+		}
+
+	private:
+		TArray<FVector> Points;
+		TArray<double> Stations;
+		TArray<FVector2D> Normals;
+		double MiterLimit = 4.0;
+	};
+
+	FDreamCityRoadStrip MakeStrip(const TArray<FAbreast>& Stations, const double LeftAt, const double RightAt)
+	{
+		FDreamCityRoadStrip Strip;
+		for (const FAbreast& At : Stations)
+		{
+			Strip.Left.Add(At.Offset(LeftAt));
+			Strip.Right.Add(At.Offset(RightAt));
+			Strip.LeftUV.Add(FVector2D(At.Station, LeftAt));
+			Strip.RightUV.Add(FVector2D(At.Station, RightAt));
+		}
+		return Strip;
+	}
+
+	TArray<FVector> MakeLine(const TArray<FAbreast>& Stations, const double Right)
+	{
+		TArray<FVector> Line;
+		for (const FAbreast& At : Stations)
+		{
+			Line.Add(At.Offset(Right));
+		}
+		return Line;
+	}
+
+	/** Moves one end of a strip onto a junction's cut points, if they are where the strip put that end. */
+	bool SnapEnd(FDreamCityRoadStrip& Strip, const bool bFirst, const FVector2D& Left, const FVector2D& Right, const double Tolerance)
+	{
+		if (Strip.IsEmpty())
+		{
+			return true;
+		}
+		FVector& StripLeft = bFirst ? Strip.Left[0] : Strip.Left.Last();
+		FVector& StripRight = bFirst ? Strip.Right[0] : Strip.Right.Last();
+		if (FVector2D::Distance(FVector2D(StripLeft), Left) > Tolerance || FVector2D::Distance(FVector2D(StripRight), Right) > Tolerance)
+		{
+			return false;
+		}
+		StripLeft.X = Left.X;
+		StripLeft.Y = Left.Y;
+		StripRight.X = Right.X;
+		StripRight.Y = Right.Y;
+		return true;
+	}
+
+	/** The span across the road, right of the centreline, that the lanes going one way take. */
+	struct FBand
+	{
+		double From = 0;
+		double To = 0;
+		int32 Lanes = 0;
+	};
+}
+
+FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
+{
+	using namespace DreamCityRoadSurfacePrivate;
+
+	FDreamCityRoadSurface Out;
+	Out.SubEdge = Input.SubEdge;
+
+	const FCenterline Line(Input.Centerline, Input.MiterLimit);
+	if (!Line.IsValid())
+	{
+		Out.Issues.Add({ EDreamCityRoadIssue::Degenerate, FString::Printf(TEXT("Road %s has no length."), *Input.SubEdge.ToString()) });
+		return Out;
+	}
+
+	const double From = FMath::Max(Input.Start.Cut.Setback, 0.0);
+	const double To = Line.Length() - FMath::Max(Input.End.Cut.Setback, 0.0);
+	if (To - From <= UE_KINDA_SMALL_NUMBER)
+	{
+		Out.Issues.Add({ EDreamCityRoadIssue::NoRoom, FString::Printf(TEXT("Road %s is %.0f cm long but its junctions take %.0f cm of it."),
+			*Input.SubEdge.ToString(), Line.Length(), Input.Start.Cut.Setback + Input.End.Cut.Setback) });
+		return Out;
+	}
+
+	const FDreamCityRoadProfile& Profile = Input.Profile;
+	const double Left = -FMath::Max(Profile.LeftHalfWidth, 0.0);
+	const double Right = FMath::Max(Profile.RightHalfWidth, 0.0);
+	const double LeftStreet = Left - FMath::Max(Profile.LeftSidewalk, 0.0);
+	const double RightStreet = Right + FMath::Max(Profile.RightSidewalk, 0.0);
+
+	const TArray<FAbreast> Whole = Line.Between(From, To);
+	Out.Carriageway = MakeStrip(Whole, Left, Right);
+	if (LeftStreet < Left)
+	{
+		Out.LeftSidewalk = MakeStrip(Whole, LeftStreet, Left);
+	}
+	if (RightStreet > Right)
+	{
+		Out.RightSidewalk = MakeStrip(Whole, Right, RightStreet);
+	}
+
+	const double StartCrossing = FMath::Clamp(Input.Start.Crossing, 0.0, To - From);
+	const double EndCrossing = FMath::Clamp(Input.End.Crossing, 0.0, To - From - StartCrossing);
+	if (StartCrossing > 0)
+	{
+		Out.StartCrossing = MakeStrip(Line.Between(From, From + StartCrossing), Left, Right);
+	}
+	if (EndCrossing > 0)
+	{
+		Out.EndCrossing = MakeStrip(Line.Between(To - EndCrossing, To), Left, Right);
+	}
+
+	// Join the junctions: at the start the cut is seen driving the same way as the road, at the end the other way.
+	const FDreamCityJunctionCut& StartCut = Input.Start.Cut;
+	const FDreamCityJunctionCut& EndCut = Input.End.Cut;
+	const double Tolerance = Input.SnapTolerance;
+	bool bStartJoined = SnapEnd(Out.Carriageway, true, StartCut.Left, StartCut.Right, Tolerance);
+	bStartJoined &= SnapEnd(Out.LeftSidewalk, true, StartCut.StreetLeft, StartCut.Left, Tolerance);
+	bStartJoined &= SnapEnd(Out.RightSidewalk, true, StartCut.Right, StartCut.StreetRight, Tolerance);
+	bStartJoined &= SnapEnd(Out.StartCrossing, true, StartCut.Left, StartCut.Right, Tolerance);
+	bool bEndJoined = SnapEnd(Out.Carriageway, false, EndCut.Right, EndCut.Left, Tolerance);
+	bEndJoined &= SnapEnd(Out.LeftSidewalk, false, EndCut.StreetRight, EndCut.Right, Tolerance);
+	bEndJoined &= SnapEnd(Out.RightSidewalk, false, EndCut.Left, EndCut.StreetLeft, Tolerance);
+	bEndJoined &= SnapEnd(Out.EndCrossing, false, EndCut.Right, EndCut.Left, Tolerance);
+	const auto ReportUnjoined = [&Out, &Input](const TCHAR* End)
+	{
+		Out.Issues.Add({ EDreamCityRoadIssue::CutOffCentreline, FString::Printf(TEXT("Road %s: the junction at its %s cut it away from its centreline, as if the road ran straight from the node."),
+			*Input.SubEdge.ToString(), End) });
+	};
+	if (!bStartJoined)
+	{
+		ReportUnjoined(TEXT("start"));
+	}
+	if (!bEndJoined)
+	{
+		ReportUnjoined(TEXT("end"));
+	}
+
+	// The lanes: each direction keeps to its side of the centreline, or of the median, unless the road is one-way.
+	const int32 Forward = FMath::Max(Profile.ForwardLanes, 0);
+	const int32 Backward = FMath::Max(Profile.BackwardLanes, 0);
+	const bool bTwoWay = Forward > 0 && Backward > 0;
+	const double HalfMedian = bTwoWay ? FMath::Clamp(Profile.Median * 0.5, 0.0, FMath::Min(-Left, Right)) : 0.0;
+	FBand ForwardBand;
+	FBand BackwardBand;
+	if (bTwoWay)
+	{
+		const FBand RightBand{ HalfMedian, Right, 0 };
+		const FBand LeftBand{ Left, -HalfMedian, 0 };
+		ForwardBand = Profile.bKeepRight ? RightBand : LeftBand;
+		BackwardBand = Profile.bKeepRight ? LeftBand : RightBand;
+	}
+	else
+	{
+		ForwardBand = BackwardBand = FBand{ Left, Right, 0 };
+	}
+	ForwardBand.Lanes = Forward;
+	BackwardBand.Lanes = Backward;
+
+	const double PaintFrom = From + StartCrossing + FMath::Max(Input.MarkingGap, 0.0);
+	const double PaintTo = To - EndCrossing - FMath::Max(Input.MarkingGap, 0.0);
+	if (PaintTo <= PaintFrom || Forward + Backward == 0)
+	{
+		return Out;
+	}
+	const TArray<FAbreast> Painted = Line.Between(PaintFrom, PaintTo);
+	if (HalfMedian > 0)
+	{
+		Out.Median = MakeStrip(Painted, -HalfMedian, HalfMedian);
+	}
+	else if (bTwoWay)
+	{
+		Out.Markings.Add({ EDreamCityRoadMarking::Centre, MakeLine(Painted, 0.0) });
+	}
+
+	TArray<double> Dividers;
+	const auto Divide = [&Dividers](const FBand& Band)
+	{
+		for (int32 Lane = 1; Lane < Band.Lanes; ++Lane)
+		{
+			Dividers.Add(Band.From + (Band.To - Band.From) * Lane / Band.Lanes);
+		}
+	};
+	if (bTwoWay)
+	{
+		Divide(BackwardBand);
+		Divide(ForwardBand);
+	}
+	else
+	{
+		Divide(Forward > 0 ? ForwardBand : BackwardBand); // a one-way road's lanes share the one band
+	}
+	Dividers.Sort();
+	for (const double Divider : Dividers)
+	{
+		Out.Markings.Add({ EDreamCityRoadMarking::Lane, MakeLine(Painted, Divider) });
+	}
+
+	if (Input.Start.bStop && Backward > 0)
+	{
+		const FAbreast At = Line.At(PaintFrom);
+		Out.Markings.Add({ EDreamCityRoadMarking::Stop, { At.Offset(BackwardBand.From), At.Offset(BackwardBand.To) } });
+	}
+	if (Input.End.bStop && Forward > 0)
+	{
+		const FAbreast At = Line.At(PaintTo);
+		Out.Markings.Add({ EDreamCityRoadMarking::Stop, { At.Offset(ForwardBand.From), At.Offset(ForwardBand.To) } });
+	}
+	return Out;
+}

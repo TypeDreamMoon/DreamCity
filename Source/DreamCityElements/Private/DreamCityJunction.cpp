@@ -1,0 +1,401 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityJunction.h"
+
+namespace DreamCityJunctionPrivate
+{
+	struct FLeg
+	{
+		int32 Input = INDEX_NONE;
+		FVector2D D = FVector2D::ZeroVector;
+		FVector2D N = FVector2D::ZeroVector; // right normal: (-D.Y, D.X), +Y for a road along +X
+		double Angle = 0;
+		double Hl = 0;
+		double Hr = 0;
+		double Wl = 0; // sidewalks
+		double Wr = 0;
+		double Available = 0;
+		double Radius = 0;
+		double Crossing = 0;
+		double NeedLeft = 0;  // what the corner on the road's left asks of its cut
+		double NeedRight = 0; // what the corner on its right asks
+		double Setback = 0;
+	};
+
+	enum class ECorner : uint8
+	{
+		Convex,   // the kerbs converge: a fillet
+		Straight, // the kerb carries straight on
+		Reflex,   // the outside of a bend: wrap round the node
+	};
+
+	/** Where the right side of one road meets the left side of the next, at given distances from the centrelines. */
+	struct FCorner
+	{
+		ECorner Kind = ECorner::Straight;
+		double Theta = 0;
+		double OffsetI = 0;                  // the first road's centreline to this line
+		double OffsetJ = 0;                  // and the next road's
+		FVector2D K = FVector2D::ZeroVector; // where the two lines meet
+		double AlongI = 0;                   // K's distance along the road on the corner's right
+		double AlongJ = 0;                   // and along the road on its left
+		double Radius = 0;
+		double Tau = 0;                      // tangent length from K to each end of the fillet
+		FVector2D Ti = FVector2D::ZeroVector;
+		FVector2D Tj = FVector2D::ZeroVector;
+		FVector2D ArcCenter = FVector2D::ZeroVector;
+	};
+
+	double Cross(const FVector2D& A, const FVector2D& B)
+	{
+		return A.X * B.Y - A.Y * B.X;
+	}
+
+	double AngleOf(const FVector2D& V)
+	{
+		double Angle = FMath::Atan2(V.Y, V.X);
+		if (Angle < 0)
+		{
+			Angle += UE_DOUBLE_TWO_PI;
+		}
+		return Angle;
+	}
+
+	void AppendPoint(TArray<FVector2D>& Points, const FVector2D& Point)
+	{
+		if (Points.IsEmpty() || !Points.Last().Equals(Point, 1e-6))
+		{
+			Points.Add(Point);
+		}
+	}
+
+	/** Ends a corner's line exactly on the next road's cut, so lines and cuts share their vertices bit for bit;
+	 *  a last point within tolerance of it gives way to it, the first point never does. */
+	void EndAt(TArray<FVector2D>& Line, const FVector2D& Point)
+	{
+		if (Line.Num() > 1 && Line.Last().Equals(Point, 1e-6))
+		{
+			Line.Last() = Point;
+		}
+		else
+		{
+			Line.Add(Point);
+		}
+	}
+
+	/** The points strictly between the ends of an arc; the radius moves linearly from one end to the other. */
+	void AppendArc(TArray<FVector2D>& Points, const FVector2D& Center, const double RadiusFrom, const double RadiusTo,
+		const double AngleFrom, const double Sweep, const int32 PerQuarter)
+	{
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(FMath::Abs(Sweep) / UE_DOUBLE_HALF_PI * FMath::Max(PerQuarter, 1)));
+		for (int32 Step = 1; Step < Steps; ++Step)
+		{
+			const double T = static_cast<double>(Step) / Steps;
+			const double Angle = AngleFrom + Sweep * T;
+			AppendPoint(Points, Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * FMath::Lerp(RadiusFrom, RadiusTo, T));
+		}
+	}
+
+	double SignedArea(const TArray<FVector2D>& Polygon)
+	{
+		double Sum = 0;
+		for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+		{
+			Sum += Cross(Polygon[Index], Polygon[(Index + 1) % Polygon.Num()]);
+		}
+		return Sum * 0.5;
+	}
+
+	bool SegmentsCross(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
+	{
+		const double D1 = Cross(B - A, C - A);
+		const double D2 = Cross(B - A, D - A);
+		const double D3 = Cross(D - C, A - C);
+		const double D4 = Cross(D - C, B - C);
+		return ((D1 > 1e-9 && D2 < -1e-9) || (D1 < -1e-9 && D2 > 1e-9)) && ((D3 > 1e-9 && D4 < -1e-9) || (D3 < -1e-9 && D4 > 1e-9));
+	}
+
+	bool IsSelfIntersecting(const TArray<FVector2D>& Polygon)
+	{
+		const int32 Num = Polygon.Num();
+		for (int32 First = 0; First < Num; ++First)
+		{
+			for (int32 Second = First + 2; Second < Num; ++Second)
+			{
+				if (First == 0 && Second == Num - 1)
+				{
+					continue; // neighbours across the closing edge
+				}
+				if (SegmentsCross(Polygon[First], Polygon[(First + 1) % Num], Polygon[Second], Polygon[(Second + 1) % Num]))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** The corner between a road and the next one counter-clockwise, for lines OffsetI right of the first road's
+	 *  centreline and OffsetJ left of the next one's, rounded at Radius. */
+	FCorner MakeCorner(const FVector2D& Center, const FLeg& I, const FLeg& J, const double OffsetI, const double OffsetJ, const double Radius,
+		const double StraightTolerance)
+	{
+		FCorner Corner;
+		Corner.OffsetI = OffsetI;
+		Corner.OffsetJ = OffsetJ;
+		Corner.Theta = J.Angle - I.Angle;
+		if (Corner.Theta <= 0)
+		{
+			Corner.Theta += UE_DOUBLE_TWO_PI;
+		}
+		if (FMath::Abs(Corner.Theta - UE_DOUBLE_PI) <= StraightTolerance)
+		{
+			Corner.Kind = ECorner::Straight;
+			return Corner;
+		}
+		if (Corner.Theta > UE_DOUBLE_PI)
+		{
+			Corner.Kind = ECorner::Reflex;
+			return Corner;
+		}
+
+		Corner.Kind = ECorner::Convex;
+		// Each line passes abreast of the node at its offset; solve Pi + a Di = Pj + b Dj.
+		const FVector2D Pi = Center + I.N * OffsetI;
+		const FVector2D Pj = Center - J.N * OffsetJ;
+		const FVector2D W = Pj - Pi;
+		const double Denominator = Cross(I.D, J.D);
+		Corner.AlongI = Cross(W, J.D) / Denominator;
+		Corner.AlongJ = Cross(W, I.D) / Denominator;
+		Corner.K = Pi + I.D * Corner.AlongI;
+		Corner.Radius = FMath::Max(Radius, 0.0);
+		Corner.Tau = Corner.Radius / FMath::Tan(Corner.Theta * 0.5);
+		Corner.Ti = Corner.K + I.D * Corner.Tau;
+		Corner.Tj = Corner.K + J.D * Corner.Tau;
+		Corner.ArcCenter = Corner.K + (I.D + J.D).GetSafeNormal() * (Corner.Radius / FMath::Sin(Corner.Theta * 0.5));
+		return Corner;
+	}
+
+	/** The points of a corner's line strictly between the two roads' cuts. */
+	void AppendCorner(TArray<FVector2D>& Line, const FCorner& Corner, const FVector2D& Center, const FLeg& I, const FLeg& J, const int32 PerQuarter)
+	{
+		switch (Corner.Kind)
+		{
+		case ECorner::Convex:
+			if (Corner.Radius > 0 && I.Setback >= Corner.AlongI + Corner.Tau - 1e-6 && J.Setback >= Corner.AlongJ + Corner.Tau - 1e-6)
+			{
+				// Back along the first road to the fillet, round it the short way, out along the next road.
+				AppendPoint(Line, Corner.Ti);
+				const double From = AngleOf(Corner.Ti - Corner.ArcCenter);
+				double Sweep = AngleOf(Corner.Tj - Corner.ArcCenter) - From;
+				if (Sweep > UE_DOUBLE_PI)
+				{
+					Sweep -= UE_DOUBLE_TWO_PI;
+				}
+				else if (Sweep < -UE_DOUBLE_PI)
+				{
+					Sweep += UE_DOUBLE_TWO_PI;
+				}
+				AppendArc(Line, Corner.ArcCenter, Corner.Radius, Corner.Radius, From, Sweep, PerQuarter);
+				AppendPoint(Line, Corner.Tj);
+			}
+			else if (Corner.AlongI <= I.Setback && Corner.AlongJ <= J.Setback)
+			{
+				// No room for the fillet, or none asked for: the lines meet at their sharp corner.
+				AppendPoint(Line, Corner.K);
+			}
+			// Otherwise the cuts stop before the lines even meet, and the corner closes straight from cut to cut.
+			break;
+
+		case ECorner::Reflex:
+			// Back along the first road to abreast of the node, round the node, out along the next road.
+			AppendPoint(Line, Center + I.N * Corner.OffsetI);
+			AppendArc(Line, Center, Corner.OffsetI, Corner.OffsetJ, AngleOf(I.N), Corner.Theta - UE_DOUBLE_PI, PerQuarter);
+			AppendPoint(Line, Center - J.N * Corner.OffsetJ);
+			break;
+
+		case ECorner::Straight:
+			break;
+		}
+	}
+}
+
+FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
+{
+	using namespace DreamCityJunctionPrivate;
+
+	FDreamCityJunction Out;
+	Out.Node = Input.Node;
+	Out.Cuts.SetNum(Input.Legs.Num());
+
+	TArray<FLeg> Legs;
+	for (int32 Index = 0; Index < Input.Legs.Num(); ++Index)
+	{
+		const FDreamCityJunctionLeg& In = Input.Legs[Index];
+		FDreamCityJunctionCut& Cut = Out.Cuts[Index];
+		Cut.SubEdge = In.SubEdge;
+		Cut.Left = Input.Center;
+		Cut.Right = Input.Center;
+		Cut.StreetLeft = Input.Center;
+		Cut.StreetRight = Input.Center;
+
+		const FVector2D Direction = In.Direction.GetSafeNormal();
+		if (Direction.IsNearlyZero())
+		{
+			Out.Issues.Add({ EDreamCityJunctionIssue::DegenerateLeg, Index, FString::Printf(TEXT("Road %s leaves the junction in no direction; it is ignored."), *In.SubEdge.ToString()) });
+			continue;
+		}
+		FLeg& Leg = Legs.AddDefaulted_GetRef();
+		Leg.Input = Index;
+		Leg.D = Direction;
+		Leg.N = FVector2D(-Direction.Y, Direction.X);
+		Leg.Angle = AngleOf(Direction);
+		Leg.Hl = FMath::Max(In.LeftHalfWidth, 0.0);
+		Leg.Hr = FMath::Max(In.RightHalfWidth, 0.0);
+		Leg.Wl = FMath::Max(In.LeftSidewalk, 0.0);
+		Leg.Wr = FMath::Max(In.RightSidewalk, 0.0);
+		Leg.Available = FMath::Max(In.Available, 0.0);
+		Leg.Radius = FMath::Max(In.CornerRadius, 0.0);
+		Leg.Crossing = FMath::Max(In.CrossingDepth, 0.0);
+	}
+
+	// Counter-clockwise. Two roads leaving in exactly the same direction are ordered by identity, then by input
+	// position, so the input's order never decides anything that identities can.
+	Legs.Sort([&Input](const FLeg& A, const FLeg& B)
+	{
+		if (A.Angle != B.Angle)
+		{
+			return A.Angle < B.Angle;
+		}
+		const FDreamCityId& IdA = Input.Legs[A.Input].SubEdge;
+		const FDreamCityId& IdB = Input.Legs[B.Input].SubEdge;
+		if (IdA != IdB)
+		{
+			return IdA < IdB;
+		}
+		return A.Input < B.Input;
+	});
+
+	const auto SetCut = [&Input, &Out](const FLeg& Leg, const double Setback, const double Needed, const bool bClamped)
+	{
+		FDreamCityJunctionCut& Cut = Out.Cuts[Leg.Input];
+		Cut.Setback = Setback;
+		Cut.Needed = Needed;
+		Cut.bClamped = bClamped;
+		const FVector2D At = Input.Center + Leg.D * Setback;
+		Cut.Left = At - Leg.N * Leg.Hl;
+		Cut.Right = At + Leg.N * Leg.Hr;
+		Cut.StreetLeft = At - Leg.N * (Leg.Hl + Leg.Wl);
+		Cut.StreetRight = At + Leg.N * (Leg.Hr + Leg.Wr);
+	};
+
+	const int32 NumLegs = Legs.Num();
+	if (NumLegs <= 1)
+	{
+		// A dead end: the road simply stops.
+		for (const FLeg& Leg : Legs)
+		{
+			SetCut(Leg, 0, 0, false);
+		}
+		return Out;
+	}
+
+	// Kerbs[k] lies between Legs[k], on its right, and Legs[k + 1], on its left: Legs[k]'s right kerb meets
+	// Legs[k + 1]'s left kerb there. Behind it, Streets[k]: the same corner for lines pushed out by the sidewalks,
+	// its fillet shrunk by them so that, for equal sidewalks, it is concentric with the kerb's. A road is cut where
+	// both have rounded the corner, so the sidewalk's corner belongs wholly to the junction.
+	TArray<FCorner> Kerbs;
+	TArray<FCorner> Streets;
+	Kerbs.SetNum(NumLegs);
+	Streets.SetNum(NumLegs);
+	for (int32 K = 0; K < NumLegs; ++K)
+	{
+		FLeg& I = Legs[K];
+		FLeg& J = Legs[(K + 1) % NumLegs];
+		FCorner& Corner = Kerbs[K];
+		Corner = MakeCorner(Input.Center, I, J, I.Hr, J.Hl, FMath::Min(I.Radius, J.Radius), Input.StraightTolerance);
+		const FCorner& Street = Streets[K] = MakeCorner(Input.Center, I, J, I.Hr + I.Wr, J.Hl + J.Wl, Corner.Radius - 0.5 * (I.Wr + J.Wl), Input.StraightTolerance);
+		if (Corner.Kind != ECorner::Convex)
+		{
+			continue;
+		}
+		I.NeedRight = FMath::Max3(Corner.AlongI + Corner.Tau, Street.AlongI + Street.Tau, 0.0);
+		J.NeedLeft = FMath::Max3(Corner.AlongJ + Corner.Tau, Street.AlongJ + Street.Tau, 0.0);
+
+		if (Corner.Theta < Input.AcuteAngle)
+		{
+			Out.Issues.Add({ EDreamCityJunctionIssue::AcuteApproach, I.Input, FString::Printf(TEXT("Roads %s and %s meet at %.1f degrees; their kerbs part only %.0f cm out."),
+				*Input.Legs[I.Input].SubEdge.ToString(), *Input.Legs[J.Input].SubEdge.ToString(), FMath::RadiansToDegrees(Corner.Theta), Corner.AlongI) });
+		}
+	}
+
+	// A road carrying straight on at the same width needs no face; one that changes width tapers.
+	double TaperSetback = 0;
+	if (NumLegs == 2 && Kerbs[0].Kind == ECorner::Straight)
+	{
+		// The first road's right kerb continues as the second road's left kerb, and the other way round.
+		const double Change = FMath::Max(FMath::Abs(Legs[0].Hr - Legs[1].Hl), FMath::Abs(Legs[0].Hl - Legs[1].Hr));
+		if (Change <= Input.WidthTolerance)
+		{
+			for (const FLeg& Leg : Legs)
+			{
+				SetCut(Leg, 0, 0, false);
+			}
+			return Out;
+		}
+		TaperSetback = Change * Input.TaperRatio * 0.5;
+	}
+
+	for (FLeg& Leg : Legs)
+	{
+		const double Needed = FMath::Max3(Leg.NeedLeft, Leg.NeedRight, TaperSetback);
+		const double Room = FMath::Max(Leg.Available - Leg.Crossing, 0.0);
+		const bool bClamped = Needed > Room + UE_KINDA_SMALL_NUMBER;
+		Leg.Setback = bClamped ? Room : Needed;
+		SetCut(Leg, Leg.Setback, Needed, bClamped);
+		if (bClamped)
+		{
+			Out.Issues.Add({ EDreamCityJunctionIssue::Clamped, Leg.Input, FString::Printf(TEXT("Road %s needs %.0f cm of the junction but has %.0f cm before the next one."),
+				*Input.Legs[Leg.Input].SubEdge.ToString(), Needed + Leg.Crossing, Leg.Available) });
+		}
+	}
+
+	// The face, counter-clockwise: each road's cut from its left kerb to its right, then the corner to the next road.
+	Out.Kerbs.SetNum(NumLegs);
+	Out.StreetLines.SetNum(NumLegs);
+	for (int32 K = 0; K < NumLegs; ++K)
+	{
+		const FLeg& I = Legs[K];
+		const FLeg& J = Legs[(K + 1) % NumLegs];
+		const FDreamCityJunctionCut& CutI = Out.Cuts[I.Input];
+		const FDreamCityJunctionCut& CutJ = Out.Cuts[J.Input];
+
+		AppendPoint(Out.Polygon, CutI.Left);
+		AppendPoint(Out.Polygon, CutI.Right);
+
+		TArray<FVector2D>& Kerb = Out.Kerbs[K];
+		Kerb.Add(CutI.Right);
+		AppendCorner(Kerb, Kerbs[K], Input.Center, I, J, Input.ArcPointsPerQuarter);
+		EndAt(Kerb, CutJ.Left);
+		for (int32 Point = 1; Point < Kerb.Num() - 1; ++Point)
+		{
+			AppendPoint(Out.Polygon, Kerb[Point]);
+		}
+
+		TArray<FVector2D>& StreetLine = Out.StreetLines[K];
+		StreetLine.Add(CutI.StreetRight);
+		AppendCorner(StreetLine, Streets[K], Input.Center, I, J, Input.ArcPointsPerQuarter);
+		EndAt(StreetLine, CutJ.StreetLeft);
+	}
+	if (Out.Polygon.Num() > 1 && Out.Polygon.Last().Equals(Out.Polygon[0], 1e-6))
+	{
+		Out.Polygon.Pop();
+	}
+
+	if (Out.Polygon.Num() < 3 || SignedArea(Out.Polygon) <= 0 || IsSelfIntersecting(Out.Polygon))
+	{
+		Out.Issues.Add({ EDreamCityJunctionIssue::SelfIntersecting, INDEX_NONE, FString::Printf(TEXT("The face of junction %s crosses itself: its roads are too wide for the room between them."),
+			*Input.Node.ToString()) });
+	}
+	return Out;
+}
