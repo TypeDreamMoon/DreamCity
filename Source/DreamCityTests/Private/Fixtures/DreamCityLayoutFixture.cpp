@@ -458,7 +458,7 @@ namespace DreamCityTests
 			TArray<FString> Sides;
 			for (const FDreamCityBlockSide& Side : Block.Sides)
 			{
-				Sides.Add(Network.SubEdges[Side.SubEdge].Id.ToString() + (Side.bLeft ? TEXT(" left") : TEXT(" right")));
+				Sides.Add(Network.SubEdges[Side.SubEdge].Id.ToString() + (Side.bRight ? TEXT(" right") : TEXT(" left")));
 			}
 			Object->SetArrayField(TEXT("sides"), Strings(Sides));
 			TArray<FDreamCityId> Spikes;

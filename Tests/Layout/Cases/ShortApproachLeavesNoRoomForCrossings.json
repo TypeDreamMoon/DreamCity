@@ -277,9 +277,9 @@
 				"outer 5000.000 5000.000; -6000.000 5000.000; -6000.000 0.000; 0.000 0.000"
 			],
 			"sides": [
-				"DC:edge:533e7a12b611cbb1 left",
-				"DC:edge:56e5dc10937737ab left",
-				"DC:edge:9966617fa1b395be left"
+				"DC:edge:533e7a12b611cbb1 right",
+				"DC:edge:56e5dc10937737ab right",
+				"DC:edge:9966617fa1b395be right"
 			],
 			"spikes": []
 		},
@@ -297,10 +297,10 @@
 				"outer 6000.000 5000.000; 5000.000 5000.000; 0.000 0.000; 1800.000 0.000; 6000.000 0.000"
 			],
 			"sides": [
-				"DC:edge:1528638f119f44a7 left",
-				"DC:edge:56e5dc10937737ab right",
-				"DC:edge:cc82550a71534780 left",
-				"DC:edge:e55674ad69cf080a left"
+				"DC:edge:1528638f119f44a7 right",
+				"DC:edge:56e5dc10937737ab left",
+				"DC:edge:cc82550a71534780 right",
+				"DC:edge:e55674ad69cf080a right"
 			],
 			"spikes": []
 		},
@@ -318,9 +318,9 @@
 				"outer 6000.000 0.000; 1800.000 0.000; 1800.000 -5000.000; 6000.000 -5000.000"
 			],
 			"sides": [
-				"DC:edge:82499f239649165d left",
-				"DC:edge:cc82550a71534780 right",
-				"DC:edge:dbeb25fb495b825c left"
+				"DC:edge:82499f239649165d right",
+				"DC:edge:cc82550a71534780 left",
+				"DC:edge:dbeb25fb495b825c right"
 			],
 			"spikes": []
 		},
@@ -338,10 +338,10 @@
 				"outer 1800.000 0.000; 0.000 0.000; -6000.000 0.000; -6000.000 -5000.000; 1800.000 -5000.000"
 			],
 			"sides": [
-				"DC:edge:533e7a12b611cbb1 right",
-				"DC:edge:82499f239649165d right",
-				"DC:edge:e55674ad69cf080a right",
-				"DC:edge:e7353d8c29f8c867 left"
+				"DC:edge:533e7a12b611cbb1 left",
+				"DC:edge:82499f239649165d left",
+				"DC:edge:e55674ad69cf080a left",
+				"DC:edge:e7353d8c29f8c867 right"
 			],
 			"spikes": []
 		}

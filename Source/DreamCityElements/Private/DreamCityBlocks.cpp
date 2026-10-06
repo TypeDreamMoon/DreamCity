@@ -281,13 +281,15 @@ namespace DreamCity
 						Block.Spikes.AddUnique(SubEdge);
 						continue;
 					}
-					// The face lies to the right of the way the enumerator walks it.
-					const bool bLeft = !Found->Value;
-					if (!Block.Sides.ContainsByPredicate([SubEdge, bLeft](const FDreamCityBlockSide& Side) { return Side.SubEdge == SubEdge && Side.bLeft == bLeft; }))
+					// The enumerator walks a face clockwise in X/Y terms, so the face lies on the plane's right of the walk,
+					// which is a driver's left in Unreal's left-handed world. Walking against the sub-edge's points puts
+					// the block on the sub-edge's right.
+					const bool bRight = !Found->Value;
+					if (!Block.Sides.ContainsByPredicate([SubEdge, bRight](const FDreamCityBlockSide& Side) { return Side.SubEdge == SubEdge && Side.bRight == bRight; }))
 					{
 						FDreamCityBlockSide& Side = Block.Sides.AddDefaulted_GetRef();
 						Side.SubEdge = SubEdge;
-						Side.bLeft = bLeft;
+						Side.bRight = bRight;
 					}
 					Block.Parents.AddUnique(Network.SubEdges[SubEdge].Parent);
 				}
@@ -296,7 +298,7 @@ namespace DreamCity
 			Block.Spikes.Sort();
 			Block.Sides.Sort([](const FDreamCityBlockSide& A, const FDreamCityBlockSide& B)
 			{
-				return A.SubEdge != B.SubEdge ? A.SubEdge < B.SubEdge : !A.bLeft && B.bLeft;
+				return A.SubEdge != B.SubEdge ? A.SubEdge < B.SubEdge : !A.bRight && B.bRight;
 			});
 
 			// The shape: the block's loop turned counter-clockwise, loose loops inside as holes. The union drops

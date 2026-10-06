@@ -151,8 +151,8 @@
 				"outer 6000.000 0.000; -6000.000 0.000; -6000.000 -5000.000; 6000.000 -5000.000"
 			],
 			"sides": [
-				"DC:edge:908419e30f82c3a2 right",
-				"DC:edge:d9331d092297ad29 left"
+				"DC:edge:908419e30f82c3a2 left",
+				"DC:edge:d9331d092297ad29 right"
 			],
 			"spikes": []
 		},
@@ -169,8 +169,8 @@
 				"outer 6000.000 5000.000; -6000.000 5000.000; -6000.000 0.000; 6000.000 0.000"
 			],
 			"sides": [
-				"DC:edge:7e60a15ffc45e7dd left",
-				"DC:edge:908419e30f82c3a2 left"
+				"DC:edge:7e60a15ffc45e7dd right",
+				"DC:edge:908419e30f82c3a2 right"
 			],
 			"spikes": []
 		}

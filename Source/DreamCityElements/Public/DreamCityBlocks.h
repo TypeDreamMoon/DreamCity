@@ -19,9 +19,11 @@ struct DREAMCITYELEMENTS_API FDreamCityBlockSide
 	UPROPERTY()
 	int32 SubEdge = INDEX_NONE;
 
-	/** The block lies to the left of the sub-edge, looking along its points; otherwise to the right. */
+	/** The block lies on the sub-edge's right, as a driver along its points sees it in Unreal's world (+Y is on the
+	 *  right of a road running along +X); otherwise on its left. Walking the block's boundary counter-clockwise in
+	 *  X/Y terms runs along the points of a sub-edge it lies on the right of. */
 	UPROPERTY()
-	bool bLeft = false;
+	bool bRight = false;
 };
 
 /**
