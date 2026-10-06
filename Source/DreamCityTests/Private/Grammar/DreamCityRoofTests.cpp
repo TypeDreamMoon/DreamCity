@@ -2,16 +2,20 @@
 
 // The roof solver: hip and gable roofs over a rectangle, regular pentagons and hexagons meeting at one apex, a
 // trapezoid, a rectangle shrinking continuously into a square pyramid, per-edge pitches, overhangs, and an L shape
-// that falls back to a flat roof. Every facet is checked against the closed form it comes from.
+// that falls back to a flat roof with a warning. Every facet is checked against the closed form it comes from.
 
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoof.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace DreamCityRoofTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	TArray<FVector2D> RectanglePlan(const double Width, const double Depth)
 	{
 		return { FVector2D(0, 0), FVector2D(Width, 0), FVector2D(Width, Depth), FVector2D(0, Depth) };
@@ -350,7 +354,7 @@ bool FDreamCityRoofShedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoofConcaveTest, "DreamCity.Grammar.Roof.AnLShapeFallsBackToFlat",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoofConcaveTest, "DreamCity.Grammar.Roof.AnLShapeFallsBackToFlatWithAWarning",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityRoofConcaveTest::RunTest(const FString& Parameters)
@@ -362,6 +366,25 @@ bool FDreamCityRoofConcaveTest::RunTest(const FString& Parameters)
 	if (TestEqual(TEXT("one face"), Roof.Faces.Num(), 1))
 	{
 		TestEqual(TEXT("the footprint itself"), Roof.Faces[0].Points.Num(), 6);
+	}
+
+	// Through a grammar, the fallback is a warning at the roof operator.
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, TEXT("grammar L {\n  Lot -> extrude(3m) Mass\n  Mass -> roof(Pitch = 30deg) Roof\n  Roof -> poly(Material = \"/Game/M_Roof\")\n}"), TEXT("L"), Grammar))
+	{
+		return false;
+	}
+	const FDreamCityLot Lot = MakeLot(TEXT("L"), LShape, { EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Side,
+		EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Side }, 300);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	TestTrue(FString::Printf(TEXT("DCG5030 at the roof operator:\n%s"), *DescribeDiagnostics(Output.Diagnostics)),
+		HasDiagnostic(Output.Diagnostics, DreamCity::GrammarCodes::RoofConcave, 3, 11));
+	if (TestEqual(TEXT("one roof polygon"), Output.Polygons.Num(), 1))
+	{
+		for (const FVector& Point : Output.Polygons[0].Points)
+		{
+			TestEqual(TEXT("level with the top of the mass"), Point.Z, 300.0, 1e-6);
+		}
 	}
 	return true;
 }

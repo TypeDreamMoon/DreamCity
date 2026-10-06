@@ -1,0 +1,473 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The interpreter's operators on small grammars whose results can be worked out by hand: setbacks per edge category,
+// kit pieces placed on a facade, conditions, recursion and its depth guard, tapered masses split into floors,
+// rotation, and kit categories.
+
+#include "DreamCityDcgCompiler.h"
+#include "DreamCityPolygon.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityGrammarVMTests
+{
+	using namespace DreamCityTests::Grammar;
+
+	const TCHAR* const OperatorsSource = TEXT(R"DCG(grammar Setback
+{
+    Lot  -> setback(Street = 1m, Sides = 50cm, Rear = edge.wall ? 0m : 2m) Foot
+    Foot -> poly(Material = "foot")
+}
+
+grammar Facade
+{
+    Lot    -> extrude(6m) Mass
+    Mass   -> comp(Faces) { Front: Facade }
+    Facade -> split(Y) "[Storey]*"
+    Storey(Size = 3m) -> split(X) "[Bay]*"
+    Bay(Size = auto) when scope.last && scope.level == 1 -> mesh(Kit.Panel, Mirror = true)
+    Bay -> mesh(Kit.Panel)
+}
+
+grammar Posts
+{
+    Lot    -> extrude(3m) Mass
+    Mass   -> comp(Faces) { Front: Facade }
+    Facade -> split(X) "[Post]*"
+    Post(Size = 1m) when scope.first -> mesh(Kit.First)
+    Post when scope.last -> mesh(Kit.Last)
+    Post when scope.index == 2 -> mesh(Kit.Third)
+    Post -> mesh(Kit.Middle)
+}
+
+grammar Height(MinFrontage = 4m)
+{
+    Lot when lot.height > 10m    -> poly(Material = "tall")
+    Lot when lot.frontage < 6m   -> poly(Material = "narrow")
+    Lot -> poly(Material = "plain")
+}
+
+grammar Stack
+{
+    Lot -> extrude(12m) Stack
+    Stack(Size = 1m, Scalable) when scope.size.z > 3.5m -> split(Z) "[Floor][Stack]"
+    Stack -> mesh(Kit.Cap)
+    Floor(Size = 3m) -> mesh(Kit.Panel)
+}
+
+grammar Forever
+{
+    Lot -> extrude(3m) Up
+    Up  -> translate(0, 0, 1m) Up
+}
+
+grammar Taper
+{
+    Lot   -> extrude(10m) taper(Top = 0.5) Mass
+    Mass  -> split(Z) "[Floor]*"
+    Floor(Size = 2.5m) -> comp(Faces) { Front: Wall  Top: Cap }
+    Wall  -> poly(Material = "wall")
+    Cap   -> poly(Material = "cap")
+}
+
+grammar Turn
+{
+    Lot  -> extrude(3m) rotate(Z, 90deg) Mass
+    Mass -> mesh(Kit.Panel)
+}
+
+grammar Windows
+{
+    Lot    -> extrude(3m) Mass
+    Mass   -> comp(Faces) { Front: Facade  Side: Facade  Back: Facade }
+    Facade -> split(X) "[Bay]*"
+    Bay(Size = 1m) -> mesh(Kit.Window)
+}
+
+grammar Reshape
+{
+    Lot  -> offset(-1m) translate(1m, 0, 0) Foot
+    Foot -> size(X = 50%, Y = 2m) Cut
+    Cut  -> poly(Material = "cut")
+}
+
+grammar Parallel
+{
+    Lot     -> Ground Outline Marker
+    Ground  -> poly(Material = "ground")
+    Outline -> offset(-50cm) poly(Material = "outline")
+    Marker  -> { Flag: 0, nil: 1 }
+    Flag    -> poly(Material = "flag")
+}
+)DCG");
+
+	FDreamCityKit TestKit()
+	{
+		FDreamCityKit Kit;
+		Kit.Name = TEXT("Test");
+		Kit.AddSlot(TEXT("Panel"), FVector(250, 300, 20));
+		Kit.AddSlot(TEXT("First"), FVector(100, 300, 20));
+		Kit.AddSlot(TEXT("Middle"), FVector(100, 300, 20));
+		Kit.AddSlot(TEXT("Third"), FVector(100, 300, 20));
+		Kit.AddSlot(TEXT("Last"), FVector(100, 300, 20));
+		Kit.AddSlot(TEXT("Cap"), FVector(100, 100, 100));
+		Kit.AddSlot(TEXT("Clear"), FVector(100, 300, 5));
+		Kit.AddSlot(TEXT("Leaded"), FVector(100, 300, 5));
+		FDreamCityKitCategory& Window = Kit.Categories.AddDefaulted_GetRef();
+		Window.Name = TEXT("Window");
+		Window.Slots = { TEXT("Clear"), TEXT("Leaded") };
+		Window.Weights = { 3.0, 1.0 };
+		return Kit;
+	}
+
+	bool CompileOperators(FAutomationTestBase& Test, const TCHAR* Name, FDreamCityGrammarIR& Out)
+	{
+		return CompileGrammar(Test, OperatorsSource, Name, Out);
+	}
+
+	bool PointsAre(const TArray<FVector>& Points, const TArray<FVector>& Expected)
+	{
+		if (Points.Num() != Expected.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			if (!Points[Index].Equals(Expected[Index], 1e-6))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FString DescribePoints(const TArray<FVector>& Points)
+	{
+		TArray<FString> Parts;
+		for (const FVector& Point : Points)
+		{
+			Parts.Add(FString::Printf(TEXT("(%.3f, %.3f, %.3f)"), Point.X, Point.Y, Point.Z));
+		}
+		return FString::Join(Parts, TEXT(" "));
+	}
+}
+
+using namespace DreamCityGrammarVMTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMSetbackTest, "DreamCity.Grammar.VM.SetbackMovesEachEdgeByItsCategoryAndTags",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMSetbackTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Grammar;
+	if (!CompileOperators(*this, TEXT("Setback"), Grammar))
+	{
+		return false;
+	}
+	FDreamCityLot Lot = MakeRectLot(TEXT("Deep"), FVector2D(0, 0), 0, 1000, 2000, 900);
+	FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	if (TestEqual(TEXT("one footprint"), Output.Polygons.Num(), 1))
+	{
+		const TArray<FVector> Expected = { FVector(50, 100, 0), FVector(950, 100, 0), FVector(950, 1800, 0), FVector(50, 1800, 0) };
+		TestTrue(FString::Printf(TEXT("1 m from the street, 50 cm from the sides, 2 m from the back, starting at the front: %s"), *DescribePoints(Output.Polygons[0].Points)),
+			PointsAre(Output.Polygons[0].Points, Expected));
+	}
+
+	// An edge tagged "wall" is seen by edge.wall while its own distance is worked out.
+	Lot.Edges[2].Tags.Add(TEXT("wall"));
+	Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	if (TestEqual(TEXT("one footprint against the wall"), Output.Polygons.Num(), 1))
+	{
+		const TArray<FVector> Expected = { FVector(50, 100, 0), FVector(950, 100, 0), FVector(950, 2000, 0), FVector(50, 2000, 0) };
+		TestTrue(FString::Printf(TEXT("built up to the town wall: %s"), *DescribePoints(Output.Polygons[0].Points)), PointsAre(Output.Polygons[0].Points, Expected));
+	}
+
+	// Turned and moved, the same lot gives the same footprint, turned and moved.
+	const FDreamCityLot Turned = MakeRectLot(TEXT("Turned"), FVector2D(3000, -2000), 30, 1000, 2000, 900);
+	Output = ExpandForTest(Turned, Grammar, FDreamCityKit());
+	if (TestEqual(TEXT("one turned footprint"), Output.Polygons.Num(), 1))
+	{
+		TArray<FVector2D> Plan;
+		for (const FVector& Point : Output.Polygons[0].Points)
+		{
+			Plan.Emplace(Point.X, Point.Y);
+		}
+		TestEqual(TEXT("900 by 1700"), DreamCity::Polygon::SignedArea(Plan), 900.0 * 1700.0, 1e-3);
+	}
+
+	// A lot too small for its setback builds nothing and says why.
+	const FDreamCityLot Tiny = MakeRectLot(TEXT("Tiny"), FVector2D(0, 0), 0, 80, 250, 900);
+	Output = ExpandForTest(Tiny, Grammar, FDreamCityKit());
+	TestEqual(TEXT("nothing is left"), Output.Polygons.Num(), 0);
+	TestTrue(TEXT("DCG5010 at the setback"), HasDiagnostic(Output.Diagnostics, DreamCity::GrammarCodes::PolygonCollapsed, 3, 13));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMFacadeTest, "DreamCity.Grammar.VM.KitPiecesSitInTheirCellsFacingTheStreet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMFacadeTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Grammar;
+	if (!CompileOperators(*this, TEXT("Facade"), Grammar))
+	{
+		return false;
+	}
+	const FDreamCityKit Kit = TestKit();
+	const FDreamCityLot Lot = MakeRectLot(TEXT("Facade"), FVector2D(0, 0), 0, 1000, 800, 600);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, Kit);
+	TestEqual(TEXT("no diagnostics"), DescribeDiagnostics(Output.Diagnostics), FString(TEXT("(no diagnostics)")));
+	if (!TestEqual(TEXT("two storeys of four bays"), Output.Instances.Num(), 8))
+	{
+		return false;
+	}
+
+	// Seen from the street, X runs left to right along the front, Y up, Z out towards the street.
+	const FTransform& First = Output.Instances[0].Transform;
+	TestTrue(TEXT("the first bay's corner is the lot's"), First.TransformPosition(FVector::ZeroVector).Equals(FVector(0, 0, 0), 1e-9));
+	TestTrue(TEXT("its far corner is 2.5 m along and 3 m up"), First.TransformPosition(FVector(250, 300, 0)).Equals(FVector(250, 0, 300), 1e-9));
+	TestTrue(TEXT("its depth points at the street"), First.TransformVector(FVector(0, 0, 20)).Equals(FVector(0, -20, 0), 1e-9));
+	TestEqual(TEXT("its path"), Output.Instances[0].Path, FString(TEXT("Lot/Mass/Facade[front.0]/Storey[0]/Bay[0]/mesh[0]")));
+
+	const FDreamCityGrammarInstance& Upper = Output.Instances[5];
+	TestEqual(TEXT("the second bay upstairs"), Upper.Path, FString(TEXT("Lot/Mass/Facade[front.0]/Storey[1]/Bay[1]/mesh[0]")));
+	TestTrue(TEXT("sits 2.5 m along and 3 m up"), Upper.Transform.TransformPosition(FVector::ZeroVector).Equals(FVector(250, 0, 300), 1e-9));
+
+	// The last bay upstairs is mirrored: it covers the same box, entered from the other end.
+	const FDreamCityGrammarInstance& Mirrored = Output.Instances[7];
+	TestTrue(TEXT("mirrored along X"), Mirrored.Transform.GetScale3D().X < 0);
+	TestTrue(TEXT("its origin is at the box's far end"), Mirrored.Transform.TransformPosition(FVector::ZeroVector).Equals(FVector(1000, 0, 300), 1e-9));
+	TestTrue(TEXT("and its far end at the box's near end"), Mirrored.Transform.TransformPosition(FVector(250, 0, 0)).Equals(FVector(750, 0, 300), 1e-9));
+
+	// The same lot turned a quarter: the front runs up Y and faces +X.
+	const FDreamCityLot Turned = MakeRectLot(TEXT("FacadeTurned"), FVector2D(500, 500), 90, 1000, 800, 600);
+	const FDreamCityGrammarOutput TurnedOutput = ExpandForTest(Turned, Grammar, Kit);
+	if (TestEqual(TEXT("the turned lot has eight bays too"), TurnedOutput.Instances.Num(), 8))
+	{
+		const FTransform& Bay = TurnedOutput.Instances[0].Transform;
+		TestTrue(TEXT("along the front is +Y"), Bay.TransformVector(FVector(250, 0, 0)).Equals(FVector(0, 250, 0), 1e-9));
+		TestTrue(TEXT("out of the facade is +X"), Bay.TransformVector(FVector(0, 0, 20)).Equals(FVector(20, 0, 0), 1e-9));
+	}
+
+	// A pivot is honoured: the mesh origin sits at the pivot inside the cell.
+	FDreamCityKit Pivoted = Kit;
+	Pivoted.Slots[Pivoted.FindSlot(TEXT("Panel"))].Pivot = FVector(125, 0, 10);
+	const FDreamCityGrammarOutput PivotOutput = ExpandForTest(Lot, Grammar, Pivoted);
+	if (TestEqual(TEXT("pivoted bays"), PivotOutput.Instances.Num(), 8))
+	{
+		TestTrue(TEXT("the pivot is 1.25 m along the cell"), PivotOutput.Instances[1].Transform.TransformPosition(FVector(-125, 0, -10)).Equals(FVector(250, 0, 0), 1e-9));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMConditionsTest, "DreamCity.Grammar.VM.ConditionsPickTheFirstRuleThatHolds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMConditionsTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Posts;
+	if (CompileOperators(*this, TEXT("Posts"), Posts))
+	{
+		const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Posts"), FVector2D(0, 0), 0, 500, 500, 300), Posts, TestKit());
+		TArray<FString> Slots;
+		for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+		{
+			Slots.Add(Instance.Slot.ToString());
+		}
+		TestEqual(TEXT("first, by index, last and the rest"), FString::Join(Slots, TEXT(" ")), FString(TEXT("First Middle Third Middle Last")));
+	}
+
+	FDreamCityGrammarIR Height;
+	if (CompileOperators(*this, TEXT("Height"), Height))
+	{
+		const auto Material = [this, &Height](const FDreamCityLot& Lot)
+		{
+			const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Height, FDreamCityKit());
+			return Output.Polygons.Num() == 1 ? Output.Polygons[0].Material.ToString() : FString(TEXT("nothing"));
+		};
+		TestEqual(TEXT("a tall lot"), Material(MakeRectLot(TEXT("Tall"), FVector2D(0, 0), 0, 500, 900, 1200)), FString(TEXT("tall")));
+		TestEqual(TEXT("a narrow lot"), Material(MakeRectLot(TEXT("Narrow"), FVector2D(0, 0), 0, 500, 900, 600)), FString(TEXT("narrow")));
+		TestEqual(TEXT("a plain lot"), Material(MakeRectLot(TEXT("Plain"), FVector2D(0, 0), 0, 800, 900, 600)), FString(TEXT("plain")));
+
+		// Below MinFrontage the lot is skipped, with a warning.
+		const FDreamCityGrammarOutput Skipped = ExpandForTest(MakeRectLot(TEXT("Sliver"), FVector2D(0, 0), 0, 350, 900, 600), Height, FDreamCityKit());
+		TestEqual(TEXT("a sliver is skipped"), Skipped.Polygons.Num(), 0);
+		TestTrue(TEXT("and says so"), HasDiagnostic(Skipped.Diagnostics, DreamCity::GrammarCodes::BadLot));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMRecursionTest, "DreamCity.Grammar.VM.RecursionRunsUntilItsConditionFailsOrTheDepthGuard",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMRecursionTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Stack;
+	if (CompileOperators(*this, TEXT("Stack"), Stack))
+	{
+		const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Stack"), FVector2D(0, 0), 0, 1000, 1000, 1200), Stack, TestKit());
+		TestEqual(TEXT("no diagnostics"), DescribeDiagnostics(Output.Diagnostics), FString(TEXT("(no diagnostics)")));
+		const TArray<FString> Paths =
+		{
+			TEXT("Lot/Stack/Floor[0]/mesh[0]"),
+			TEXT("Lot/Stack/Stack[1]/Floor[0]/mesh[0]"),
+			TEXT("Lot/Stack/Stack[1]/Stack[1]/Floor[0]/mesh[0]"),
+			TEXT("Lot/Stack/Stack[1]/Stack[1]/Stack[1]/mesh[0]"),
+		};
+		TArray<FString> Got;
+		for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+		{
+			Got.Add(Instance.Path);
+		}
+		TestEqual(TEXT("three floors, then the cap where less than 3.5 m is left"), FString::Join(Got, TEXT(" ")), FString::Join(Paths, TEXT(" ")));
+		for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("piece %d sits 3 m above the last"), Index), Output.Instances[Index].Transform.GetTranslation().Z, 300.0 * Index, 1e-9);
+		}
+	}
+
+	FDreamCityGrammarIR Forever;
+	if (CompileOperators(*this, TEXT("Forever"), Forever))
+	{
+		const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Forever"), FVector2D(0, 0), 0, 1000, 1000, 300), Forever, TestKit());
+		TestTrue(FString::Printf(TEXT("DCG5040 where the recursion is:\n%s"), *DescribeDiagnostics(Output.Diagnostics)),
+			HasDiagnostic(Output.Diagnostics, DreamCity::GrammarCodes::DepthExceeded, 46, 5));
+		TestTrue(TEXT("reported once"), Output.Diagnostics.Num() == 1);
+		TestEqual(TEXT("the guard stops it at the depth limit"), Output.ScopeCount, DreamCity::GrammarIR::DefaultMaxDepth + 1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMTaperTest, "DreamCity.Grammar.VM.ATaperedMassSplitsIntoShrinkingFloors",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMTaperTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Taper;
+	if (!CompileOperators(*this, TEXT("Taper"), Taper))
+	{
+		return false;
+	}
+	const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Taper"), FVector2D(0, 0), 0, 1000, 1000, 1000), Taper, FDreamCityKit());
+	if (!TestEqual(TEXT("four floors, a wall and a top each"), Output.Polygons.Num(), 8))
+	{
+		return false;
+	}
+	for (int32 Floor = 0; Floor < 4; ++Floor)
+	{
+		const FDreamCityGrammarPolygon& Wall = Output.Polygons[Floor * 2];
+		const FDreamCityGrammarPolygon& Cap = Output.Polygons[Floor * 2 + 1];
+		const double Bottom = 1.0 - 0.5 * Floor / 4.0;
+		const double Top = 1.0 - 0.5 * (Floor + 1) / 4.0;
+		TArray<FVector2D> Plan;
+		for (const FVector& Point : Cap.Points)
+		{
+			Plan.Emplace(Point.X, Point.Y);
+			TestEqual(FString::Printf(TEXT("floor %d's top is level at its height"), Floor), Point.Z, 250.0 * (Floor + 1), 1e-9);
+		}
+		TestEqual(FString::Printf(TEXT("floor %d's top shrinks with the taper"), Floor), DreamCity::Polygon::SignedArea(Plan), 1e6 * Top * Top, 1e-3);
+		TestEqual(FString::Printf(TEXT("floor %d's front is a trapezoid"), Floor), Wall.Points.Num(), 4);
+		TestEqual(FString::Printf(TEXT("floor %d's front is as wide at the bottom as the floor below's top"), Floor),
+			FVector::Distance(Wall.Points[0], Wall.Points[1]), 1000.0 * Bottom, 1e-9);
+		TestTrue(FString::Printf(TEXT("floor %d's front leans back"), Floor), Wall.Normal.Z > 0 && Wall.Normal.Y < 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMRotateTest, "DreamCity.Grammar.VM.RotateTurnsAScopeAboutItsCentre",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMRotateTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Turn;
+	if (!CompileOperators(*this, TEXT("Turn"), Turn))
+	{
+		return false;
+	}
+	const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Turn"), FVector2D(0, 0), 0, 1000, 600, 300), Turn, TestKit());
+	if (!TestEqual(TEXT("one piece"), Output.Instances.Num(), 1))
+	{
+		return false;
+	}
+	// The 10 x 6 x 3 m box turned a quarter about its centre (5, 3) lies 6 m along X and 10 m along Y.
+	const FTransform& Box = Output.Instances[0].Transform;
+	TestTrue(TEXT("its near corner"), Box.TransformPosition(FVector::ZeroVector).Equals(FVector(800, -200, 0), 1e-9));
+	TestTrue(TEXT("its far corner"), Box.TransformPosition(FVector(250, 300, 20)).Equals(FVector(200, 800, 300), 1e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMCategoryTest, "DreamCity.Grammar.VM.AKitCategoryDrawsItsSlotsByWeight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMCategoryTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Windows;
+	if (!CompileOperators(*this, TEXT("Windows"), Windows))
+	{
+		return false;
+	}
+	int32 Clear = 0;
+	int32 Leaded = 0;
+	for (int32 Lot = 0; Lot < 10; ++Lot)
+	{
+		const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(FString::Printf(TEXT("Windows%d"), Lot), FVector2D(0, 0), 0, 2000, 2000, 300), Windows, TestKit());
+		for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+		{
+			Clear += Instance.Slot == FName(TEXT("Clear")) ? 1 : 0;
+			Leaded += Instance.Slot == FName(TEXT("Leaded")) ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("every window is one of the category's slots"), Clear + Leaded, 10 * 4 * 20);
+	TestTrue(FString::Printf(TEXT("3 : 1 comes out near 600 : 200 (%d : %d)"), Clear, Leaded), FMath::Abs(Clear - 600) < 80);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMReshapeTest, "DreamCity.Grammar.VM.OffsetTranslateAndSizeReshapeTheScope",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMReshapeTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Reshape;
+	if (!CompileOperators(*this, TEXT("Reshape"), Reshape))
+	{
+		return false;
+	}
+	// In by 1 m all round, along by 1 m, then half as wide and 2 m deep from the scope's corner.
+	const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Reshape"), FVector2D(0, 0), 0, 1000, 2000, 300), Reshape, FDreamCityKit());
+	if (TestEqual(TEXT("one polygon"), Output.Polygons.Num(), 1))
+	{
+		const TArray<FVector> Expected = { FVector(200, 100, 0), FVector(600, 100, 0), FVector(600, 300, 0), FVector(200, 300, 0) };
+		TestTrue(FString::Printf(TEXT("offset, moved and resized: %s"), *DescribePoints(Output.Polygons[0].Points)), PointsAre(Output.Polygons[0].Points, Expected));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMParallelTest, "DreamCity.Grammar.VM.ParallelSuccessorsEachBuildFromTheSameScope",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMParallelTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Parallel;
+	if (!CompileOperators(*this, TEXT("Parallel"), Parallel))
+	{
+		return false;
+	}
+	const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Parallel"), FVector2D(0, 0), 0, 1000, 1000, 300), Parallel, FDreamCityKit());
+	TArray<FString> Paths;
+	for (const FDreamCityGrammarPolygon& Polygon : Output.Polygons)
+	{
+		Paths.Add(Polygon.Path);
+	}
+	TestEqual(TEXT("both successors build, each under its own name; a pick of nil builds nothing"), FString::Join(Paths, TEXT(" ")),
+		FString(TEXT("Lot/Ground/poly[0] Lot/Outline/poly[0]")));
+	if (Output.Polygons.Num() == 2)
+	{
+		TestEqual(TEXT("the first sees the lot as it is"), Output.Polygons[0].Points[1].X, 1000.0, 1e-9);
+		TestEqual(TEXT("the second's offset does not reach the first"), Output.Polygons[1].Points[1].X, 950.0, 1e-9);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

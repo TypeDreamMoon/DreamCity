@@ -3,6 +3,7 @@
 #include "Grammar/DreamCityGrammarTestUtils.h"
 
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityRandom.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -10,6 +11,14 @@
 
 namespace DreamCityTests::Grammar
 {
+	namespace
+	{
+		bool SameQuat(const FQuat& A, const FQuat& B)
+		{
+			return A.X == B.X && A.Y == B.Y && A.Z == B.Z && A.W == B.W;
+		}
+	}
+
 	FString GrammarDirectory()
 	{
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
@@ -43,6 +52,42 @@ namespace DreamCityTests::Grammar
 		}
 		OutGrammar = *Found;
 		return true;
+	}
+
+	uint64 CityRoot(const int64 Seed)
+	{
+		return DreamCity::SeedRoot(FDreamCityIdBuilder(EDreamCityIdKind::City).Text(TEXT("TestCity")).Build(), Seed);
+	}
+
+	FDreamCityLot MakeLot(const FString& Name, const TArray<FVector2D>& Polygon, const TArray<EDreamCityEdgeCategory>& Categories, const double Height, const int64 Seed)
+	{
+		FDreamCityLot Lot;
+		Lot.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(Name).Build();
+		Lot.Face = FDreamCityIdBuilder(EDreamCityIdKind::Face).Text(TEXT("TestBlock")).Build();
+		Lot.Seed = DreamCity::SeedFor(CityRoot(Seed), Lot.Id);
+		Lot.Polygon = Polygon;
+		for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+		{
+			FDreamCityLotEdge& Edge = Lot.Edges.AddDefaulted_GetRef();
+			Edge.Category = Categories.IsValidIndex(Index) ? Categories[Index] : EDreamCityEdgeCategory::Side;
+			if (Edge.Category == EDreamCityEdgeCategory::Front)
+			{
+				Edge.Neighbor = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(FString::Printf(TEXT("road %s %d"), *Name, Index)).Build();
+			}
+		}
+		Lot.Values.Add(TEXT("height"), Height);
+		return Lot;
+	}
+
+	FDreamCityLot MakeRectLot(const FString& Name, const FVector2D& Origin, const double AngleDegrees, const double Width, const double Depth, const double Height,
+		const TArray<EDreamCityEdgeCategory>& Categories, const int64 Seed)
+	{
+		const double Radians = FMath::DegreesToRadians(AngleDegrees);
+		const FVector2D Along(FMath::Cos(Radians), FMath::Sin(Radians));
+		const FVector2D Inward(-Along.Y, Along.X);
+		const TArray<FVector2D> Polygon = { Origin, Origin + Along * Width, Origin + Along * Width + Inward * Depth, Origin + Inward * Depth };
+		const TArray<EDreamCityEdgeCategory> Defaults = { EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Back, EDreamCityEdgeCategory::Side };
+		return MakeLot(Name, Polygon, Categories.IsEmpty() ? Defaults : Categories, Height, Seed);
 	}
 
 	FDreamCityKit KyotoKit()
@@ -79,6 +124,103 @@ namespace DreamCityTests::Grammar
 		Kit.AddSlot(TEXT("L20_Parapet"), FVector(200, 120, 25));
 		Kit.AddSlot(TEXT("RoofDeck"), FVector(400, 400, 10));
 		return Kit;
+	}
+
+	TArray<FNamedLot> KyotoLots()
+	{
+		using ECategory = EDreamCityEdgeCategory;
+		TArray<FNamedLot> Lots;
+		Lots.Add({ TEXT("KyotoNarrow"), MakeRectLot(TEXT("KyotoNarrow"), FVector2D(2000, 1000), 0, 550, 1500, 560) });
+		Lots.Add({ TEXT("KyotoStandard"), MakeRectLot(TEXT("KyotoStandard"), FVector2D(-5000, 3000), 30, 650, 1800, 700) });
+		TArray<FVector2D> Corner = { FVector2D(0, 0), FVector2D(1100, 0), FVector2D(1100, 700), FVector2D(500, 900), FVector2D(0, 800) };
+		for (FVector2D& Point : Corner)
+		{
+			Point += FVector2D(8000, -4000);
+		}
+		Lots.Add({ TEXT("KyotoCorner"), MakeLot(TEXT("KyotoCorner"), Corner, { ECategory::Front, ECategory::Front, ECategory::Back, ECategory::Back, ECategory::Side }, 560) });
+		return Lots;
+	}
+
+	TArray<FNamedLot> NyLots()
+	{
+		using ECategory = EDreamCityEdgeCategory;
+		TArray<FNamedLot> Lots;
+		Lots.Add({ TEXT("NyBlock"), MakeRectLot(TEXT("NyBlock"), FVector2D(20000, 20000), -15, 1400, 1600, 4000) });
+		TArray<FVector2D> Corner = { FVector2D(0, 0), FVector2D(1600, 0), FVector2D(1500, 1400), FVector2D(0, 1400) };
+		for (FVector2D& Point : Corner)
+		{
+			Point += FVector2D(-20000, 5000);
+		}
+		Lots.Add({ TEXT("NyCorner"), MakeLot(TEXT("NyCorner"), Corner, { ECategory::Front, ECategory::Front, ECategory::Back, ECategory::Side }, 3600) });
+		return Lots;
+	}
+
+	FDreamCityGrammarOutput ExpandForTest(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, const int64 Seed)
+	{
+		FDreamCityExpandOptions Options;
+		Options.CitySeedRoot = CityRoot(Seed);
+		Options.bRecordPaths = true;
+		Options.bRecordScopes = true;
+		return DreamCity::Grammar::Expand(Lot, Grammar, Kit, Options);
+	}
+
+	bool AreBitIdentical(const FDreamCityGrammarOutput& A, const FDreamCityGrammarOutput& B, FString& OutDifference)
+	{
+		if (A.Instances.Num() != B.Instances.Num() || A.Polygons.Num() != B.Polygons.Num() || A.RoofLines.Num() != B.RoofLines.Num()
+			|| A.Diagnostics.Num() != B.Diagnostics.Num() || A.Scopes.Num() != B.Scopes.Num())
+		{
+			OutDifference = FString::Printf(TEXT("counts differ: %d/%d instances, %d/%d polygons, %d/%d roof lines, %d/%d diagnostics, %d/%d scopes"),
+				A.Instances.Num(), B.Instances.Num(), A.Polygons.Num(), B.Polygons.Num(), A.RoofLines.Num(), B.RoofLines.Num(),
+				A.Diagnostics.Num(), B.Diagnostics.Num(), A.Scopes.Num(), B.Scopes.Num());
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Instances.Num(); ++Index)
+		{
+			const FDreamCityGrammarInstance& Left = A.Instances[Index];
+			const FDreamCityGrammarInstance& Right = B.Instances[Index];
+			if (Left.Slot != Right.Slot || Left.Scope != Right.Scope || Left.Instance != Right.Instance || Left.Path != Right.Path
+				|| Left.Transform.GetTranslation() != Right.Transform.GetTranslation() || Left.Transform.GetScale3D() != Right.Transform.GetScale3D()
+				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation()))
+			{
+				OutDifference = FString::Printf(TEXT("instance %d (%s) differs"), Index, *Left.Path);
+				return false;
+			}
+		}
+		for (int32 Index = 0; Index < A.Polygons.Num(); ++Index)
+		{
+			const FDreamCityGrammarPolygon& Left = A.Polygons[Index];
+			const FDreamCityGrammarPolygon& Right = B.Polygons[Index];
+			if (Left.Points != Right.Points || Left.Instance != Right.Instance || Left.Material != Right.Material)
+			{
+				OutDifference = FString::Printf(TEXT("polygon %d (%s) differs"), Index, *Left.Path);
+				return false;
+			}
+		}
+		for (int32 Index = 0; Index < A.RoofLines.Num(); ++Index)
+		{
+			if (A.RoofLines[Index].A != B.RoofLines[Index].A || A.RoofLines[Index].B != B.RoofLines[Index].B)
+			{
+				OutDifference = FString::Printf(TEXT("roof line %d differs"), Index);
+				return false;
+			}
+		}
+		for (int32 Index = 0; Index < A.Diagnostics.Num(); ++Index)
+		{
+			if (A.Diagnostics[Index].ToString() != B.Diagnostics[Index].ToString() || A.Diagnostics[Index].Count != B.Diagnostics[Index].Count)
+			{
+				OutDifference = FString::Printf(TEXT("diagnostic %d differs"), Index);
+				return false;
+			}
+		}
+		for (int32 Index = 0; Index < A.Scopes.Num(); ++Index)
+		{
+			if (A.Scopes[Index].Id != B.Scopes[Index].Id || A.Scopes[Index].Path != B.Scopes[Index].Path)
+			{
+				OutDifference = FString::Printf(TEXT("scope %d (%s) differs"), Index, *A.Scopes[Index].Path);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool HasDiagnostic(const TArray<FDreamCityDiagnostic>& Diagnostics, const TCHAR* Code, const int32 Line, const int32 Column)
