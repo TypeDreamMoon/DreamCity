@@ -1,0 +1,36 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+/** The .dct front end's codes, so tests and tools name them instead of repeating strings. Docs/City.md lists them. */
+namespace DreamCity::DctCodes
+{
+	// Lexing and parsing.
+	inline const TCHAR* const UnknownCharacter = TEXT("DCT1001");
+	inline const TCHAR* const UnterminatedString = TEXT("DCT1002");
+	inline const TCHAR* const UnterminatedComment = TEXT("DCT1003");
+	inline const TCHAR* const BadNumber = TEXT("DCT1004");
+	inline const TCHAR* const BadEscape = TEXT("DCT1005");
+	inline const TCHAR* const Expected = TEXT("DCT1010");
+	inline const TCHAR* const UnexpectedToken = TEXT("DCT1011");
+
+	// Meaning.
+	inline const TCHAR* const NoCity = TEXT("DCT2001");
+	inline const TCHAR* const DuplicateName = TEXT("DCT2002");
+	inline const TCHAR* const UnknownName = TEXT("DCT2003");
+	inline const TCHAR* const UnknownArgument = TEXT("DCT2004");
+	inline const TCHAR* const MissingArgument = TEXT("DCT2005");
+	inline const TCHAR* const WrongArgument = TEXT("DCT2006");
+	inline const TCHAR* const DuplicateArgument = TEXT("DCT2007");
+	inline const TCHAR* const Dimension = TEXT("DCT2010");
+	inline const TCHAR* const Unreachable = TEXT("DCT2020");
+	inline const TCHAR* const NotHere = TEXT("DCT2040");
+	inline const TCHAR* const BadShape = TEXT("DCT2060");
+	inline const TCHAR* const ImportNotResolved = TEXT("DCT2090");
+	inline const TCHAR* const NotSupported = TEXT("DCT2091");
+
+	// Assets.
+	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");
+}

@@ -20,10 +20,6 @@ public class DreamCityCompiler : ModuleRules
 			"Engine",
 			"DreamCityCore",
 			"DreamCityGrammar",
-		});
-
-		PrivateDependencyModuleNames.AddRange(new string[]
-		{
 			"DreamCityElements",
 		});
 	}

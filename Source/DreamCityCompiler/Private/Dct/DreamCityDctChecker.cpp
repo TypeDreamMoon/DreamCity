@@ -1,0 +1,1687 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The .dct front end's last pass: what each statement means where it stands, names, dimensions, and the city
+// definition BuildCity takes. Names are declared before anything is read, so a district may measure from a class or
+// an area declared after it. Districts keep their declaration order, which is the order zoning asks them in; a
+// district's patches follow it and start from its lot rules, height, grammars and reservations.
+
+#include "DreamCityDctCompiler.h"
+
+#include "Dct/DreamCityDctSyntax.h"
+#include "Hash/xxhash.h"
+#include "Text/DreamCityTextExpr.h"
+
+namespace DreamCity::Dct
+{
+	namespace Codes = DreamCity::DctCodes;
+
+	namespace
+	{
+		using namespace DreamCity::Text;
+
+		/** What a shape is read for: the boundary and areas are closed and have no class; roads have one. */
+		enum class EShapeUse : uint8
+		{
+			Boundary,
+			Area,
+			Road,
+		};
+
+		struct FShape
+		{
+			/** A shape drawn in the text is one spline without a GUID. */
+			TArray<FDreamCityDctSpline> Splines;
+			bool bInline = false;
+			FName Class;
+			int32 Level = 0;
+		};
+
+		const TCHAR* const WhereAllows = TEXT("in a Where, which asks about a block: block.*, noise(), dist(), inside() and draws");
+		const TCHAR* const ScoreAllows = TEXT("in a reservation's Where, which scores a block: block.*, noise(), dist(), inside() and draws");
+		const TCHAR* const HeightAllows = TEXT("in a Height, which asks about a lot: lot.*, block.*, noise(), dist(), inside() and draws");
+		const TCHAR* const FixedAllows = TEXT("in a fixed value, which takes numbers only");
+
+		class FChecker final : public FExprCompiler
+		{
+		public:
+			FChecker(const FDctFile& InFile, const IDreamCityDctSplines* InSplines, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FExprCompiler(InFile, TextCodeTable(), InDiagnostics)
+				, File(InFile)
+				, Splines(InSplines)
+			{
+			}
+
+			void Run(FDreamCityDefinition& Out)
+			{
+				City = &Out;
+				ExprOut = &Out.Expressions;
+
+				const FDctStatement* CityBlock = nullptr;
+				for (const int32 Index : File.Top)
+				{
+					const FDctStatement& Statement = File.Statements[Index];
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("city"))
+					{
+						if (CityBlock)
+						{
+							Error(Codes::NoCity, Statement.Pos, FString::Printf(TEXT("a .dct file holds one city, and %s is a second"), *Statement.Name));
+							continue;
+						}
+						CityBlock = &Statement;
+						continue;
+					}
+					Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s cannot stand at the top of a .dct file, which holds imports and one city"), *Describe(Statement)));
+				}
+				if (!CityBlock)
+				{
+					Error(Codes::NoCity, FSourcePos{ 1, 1 }, TEXT("a .dct file holds one city, as in city Harbour(Seed = 7) { ... }"));
+					return;
+				}
+				CompileCity(*CityBlock);
+			}
+
+		private:
+			const FDctFile& File;
+			const IDreamCityDctSplines* Splines;
+			FDreamCityDefinition* City = nullptr;
+
+			TMap<FString, FSourcePos> ClassNames;
+			TMap<FString, FSourcePos> AreaNames;
+			TMap<FString, FSourcePos> DistrictNames;
+			TMap<FString, FSourcePos> RoadNames;
+
+			/** Every district's statement, by index into City->Districts. */
+			TArray<const FDctStatement*> DistrictBlocks;
+
+			// -------------------------------------------------------------- helpers
+
+			const FDctStatement& StatementAt(const int32 Index) const
+			{
+				return File.Statements[Index];
+			}
+
+			static FString Describe(const FDctStatement& Statement)
+			{
+				switch (Statement.Kind)
+				{
+				case EDctStatement::Property:
+					return FString::Printf(TEXT("property %s"), *Statement.Name);
+				case EDctStatement::Call:
+					return FString::Printf(TEXT("%s(...)"), *Statement.Name);
+				default:
+					return Statement.Name.IsEmpty() ? Statement.Keyword : FString::Printf(TEXT("%s %s"), *Statement.Keyword, *Statement.Name);
+				}
+			}
+
+			/** False, reported, if the block already gave this property. */
+			bool Once(TSet<FString>& Given, const FDctStatement& Statement)
+			{
+				bool bAlready = false;
+				Given.Add(Statement.Name, &bAlready);
+				if (bAlready)
+				{
+					Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Statement.Name));
+				}
+				return !bAlready;
+			}
+
+			/** The value as an expression; INDEX_NONE, reported, for a braced set. */
+			int32 ExprOf(const FDctStatement& Statement, const TCHAR* Expected)
+			{
+				if (Statement.bSet || Statement.Value == INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is %s, not a braced set"), *Statement.Name, Expected));
+					return INDEX_NONE;
+				}
+				return Statement.Value;
+			}
+
+			/** The value's bare word, as in Where = else; empty if it is something else. */
+			FString WordOf(const FDctStatement& Statement) const
+			{
+				if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Name)
+				{
+					return ExprAt(Statement.Value).Text;
+				}
+				return FString();
+			}
+
+			/** The value's call, as in Fill = grid(...); null if it is something else. */
+			const FAstCall* CallOf(const FDctStatement& Statement) const
+			{
+				if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Call)
+				{
+					return &Tree.Calls[ExprAt(Statement.Value).Call];
+				}
+				return nullptr;
+			}
+
+			/** An argument's expression; INDEX_NONE, reported, for braces. */
+			int32 ArgExpr(const FAstArg& Arg, const TCHAR* What)
+			{
+				if (Arg.bBraced)
+				{
+					Error(Codes::WrongArgument, Arg.Pos, FString::Printf(TEXT("%s takes a value, not braces"), What));
+					return INDEX_NONE;
+				}
+				return Arg.Expr;
+			}
+
+			// -------------------------------------------------------------- fixed values
+
+			/** A value made of numbers alone, in the dimension wanted. */
+			bool ReadFixed(const int32 AstIndex, const EDim Want, const TCHAR* What, double& OutValue)
+			{
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				TArray<FDreamCityExprNode> Scratch;
+				TArray<FDreamCityExprNode>* Kept = ExprOut;
+				ExprOut = &Scratch;
+				FAllowed Fixed;
+				Fixed.Where = FixedAllows;
+				const int32 Errors = Diagnostics.Num();
+				const int32 Node = CompileAs(AstIndex, Fixed, Want, What);
+				bool bFolded = Node != INDEX_NONE && FoldConstant(Node, OutValue);
+				if (Node != INDEX_NONE && !bFolded)
+				{
+					Error(Codes::NotHere, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is a fixed value, made of numbers alone"), What));
+				}
+				ExprOut = Kept;
+				return bFolded && Diagnostics.Num() == Errors;
+			}
+
+			bool ReadFixedArg(const FAstArg* Arg, const EDim Want, const TCHAR* What, double& OutValue)
+			{
+				return Arg && ReadFixed(ArgExpr(*Arg, What), Want, What, OutValue);
+			}
+
+			/** A whole number of at least Min. */
+			bool ReadWhole(const int32 AstIndex, const TCHAR* What, const int64 Min, int64& OutValue)
+			{
+				double Value = 0;
+				if (!ReadFixed(AstIndex, EDim::Scalar, What, Value))
+				{
+					return false;
+				}
+				if (Value != FMath::RoundToDouble(Value) || Value < static_cast<double>(Min))
+				{
+					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is a whole number of at least %lld"), What, Min));
+					return false;
+				}
+				OutValue = static_cast<int64>(Value);
+				return true;
+			}
+
+			/** A fixed value in [Low, High]. */
+			bool ReadBetween(const FAstArg* Arg, const EDim Want, const TCHAR* What, const double Low, const double High, double& OutValue)
+			{
+				double Value = 0;
+				if (!ReadFixedArg(Arg, Want, What, Value))
+				{
+					return false;
+				}
+				if (Value < Low || Value > High)
+				{
+					Error(Codes::WrongArgument, Arg->Pos, High == TNumericLimits<double>::Max()
+						? FString::Printf(TEXT("%s is at least %g"), What, Low)
+						: FString::Printf(TEXT("%s is between %g and %g"), What, Low, High));
+					return false;
+				}
+				OutValue = Value;
+				return true;
+			}
+
+			/** (x, y) or (x, y, z), lengths. */
+			bool ReadPoint(const int32 AstIndex, const TCHAR* What, FVector& OutPoint)
+			{
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Tuple = ExprAt(AstIndex);
+				if (Tuple.Kind != EAstExpr::Tuple || Tuple.Children.Num() < 2 || Tuple.Children.Num() > 3)
+				{
+					Error(Codes::WrongArgument, Tuple.Pos, FString::Printf(TEXT("%s is a point, (x, y) or (x, y, z), as in (40m, -12m)"), What));
+					return false;
+				}
+				FVector Point = FVector::ZeroVector;
+				for (int32 Axis = 0; Axis < Tuple.Children.Num(); ++Axis)
+				{
+					if (!ReadFixed(Tuple.Children[Axis], EDim::Length, What, Point[Axis]))
+					{
+						return false;
+					}
+				}
+				OutPoint = Point;
+				return true;
+			}
+
+			/** (a, b), both of one dimension. */
+			bool ReadPair(const FAstArg* Arg, const EDim Want, const TCHAR* What, FVector2D& OutPair)
+			{
+				const int32 AstIndex = Arg ? ArgExpr(*Arg, What) : INDEX_NONE;
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Tuple = ExprAt(AstIndex);
+				if (Tuple.Kind != EAstExpr::Tuple || Tuple.Children.Num() != 2)
+				{
+					Error(Codes::WrongArgument, Tuple.Pos, FString::Printf(TEXT("%s takes two values, as in (60m, 90m)"), What));
+					return false;
+				}
+				return ReadFixed(Tuple.Children[0], Want, What, OutPair.X) && ReadFixed(Tuple.Children[1], Want, What, OutPair.Y);
+			}
+
+			/** a .. b (~ skew(k)), or a single value for both ends. */
+			bool ReadSpan(const FAstArg* Arg, const EDim Want, const TCHAR* What, double& OutLow, double& OutHigh, double* OutSkew)
+			{
+				const int32 AstIndex = Arg ? ArgExpr(*Arg, What) : INDEX_NONE;
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Span = ExprAt(AstIndex);
+				if (Span.Kind != EAstExpr::Range)
+				{
+					if (!ReadFixed(AstIndex, Want, What, OutLow))
+					{
+						return false;
+					}
+					OutHigh = OutLow;
+					return true;
+				}
+				if (!ReadFixed(Span.Children[0], Want, What, OutLow) || !ReadFixed(Span.Children[1], Want, What, OutHigh))
+				{
+					return false;
+				}
+				if (Span.Children.Num() > 2)
+				{
+					if (!OutSkew)
+					{
+						Error(Codes::WrongArgument, Span.Pos, FString::Printf(TEXT("%s takes no skew"), What));
+						return false;
+					}
+					if (!ReadFixed(Span.Children[2], EDim::Scalar, TEXT("skew"), *OutSkew))
+					{
+						return false;
+					}
+				}
+				if (OutLow > OutHigh)
+				{
+					Error(Codes::WrongArgument, Span.Pos, FString::Printf(TEXT("%s runs from low to high"), What));
+					return false;
+				}
+				return true;
+			}
+
+			/** A road class's name. */
+			bool ReadClass(const FAstArg* Arg, FName& OutClass)
+			{
+				const int32 AstIndex = Arg ? ArgExpr(*Arg, TEXT("Class")) : INDEX_NONE;
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Expr = ExprAt(AstIndex);
+				if (Expr.Kind != EAstExpr::Name)
+				{
+					Error(Codes::WrongArgument, Expr.Pos, TEXT("Class is the name of a road class the network declares"));
+					return false;
+				}
+				if (!ClassNames.Contains(Expr.Text))
+				{
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("no road class %s; the network declares %s"), *Expr.Text, *KnownClasses()));
+					return false;
+				}
+				OutClass = FName(Expr.Text);
+				return true;
+			}
+
+			FString KnownClasses() const
+			{
+				TArray<FString> Names;
+				ClassNames.GetKeys(Names);
+				return Names.IsEmpty() ? FString(TEXT("none")) : FString::Join(Names, TEXT(", "));
+			}
+
+			void NotSupported(const FSourcePos& Pos, const FString& What)
+			{
+				Warning(Codes::NotSupported, Pos, FString::Printf(TEXT("%s is not supported yet and is left out"), *What));
+			}
+
+			// -------------------------------------------------------------- names
+
+			bool DeclareName(TMap<FString, FSourcePos>& Names, const FString& Name, const FSourcePos& Pos, const TCHAR* What)
+			{
+				if (Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Pos, FString::Printf(TEXT("a %s needs a name"), What));
+					return false;
+				}
+				if (Names.Contains(Name))
+				{
+					Error(Codes::DuplicateName, Pos, FString::Printf(TEXT("%s %s is declared twice"), What, *Name));
+					return false;
+				}
+				Names.Add(Name, Pos);
+				return true;
+			}
+
+			void Declare(const FDctStatement& CityBlock)
+			{
+				for (const int32 Child : CityBlock.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("area"))
+					{
+						DeclareName(AreaNames, Statement.Name, Statement.NamePos, TEXT("area"));
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("network"))
+					{
+						for (const int32 Inner : Statement.Children)
+						{
+							const FDctStatement& Entry = StatementAt(Inner);
+							if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("class"))
+							{
+								DeclareName(ClassNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("road class"));
+							}
+							else if (Entry.Kind == EDctStatement::Property)
+							{
+								DeclareName(RoadNames, Entry.Name, Entry.NamePos, TEXT("road"));
+							}
+						}
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("district"))
+					{
+						DeclareName(DistrictNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("district"));
+						for (const int32 Inner : Statement.Children)
+						{
+							const FDctStatement& Patch = StatementAt(Inner);
+							if (Patch.Kind == EDctStatement::Block && Patch.Keyword == TEXT("patch"))
+							{
+								DeclareName(DistrictNames, Patch.Name, Patch.Name.IsEmpty() ? Patch.Pos : Patch.NamePos, TEXT("district"));
+							}
+						}
+					}
+				}
+				for (const TPair<FString, FSourcePos>& Area : AreaNames)
+				{
+					if (ClassNames.Contains(Area.Key))
+					{
+						Error(Codes::DuplicateName, Area.Value, FString::Printf(TEXT("%s is both an area and a road class, so dist(%s) could mean either"), *Area.Key, *Area.Key));
+					}
+				}
+			}
+
+			// -------------------------------------------------------------- the city
+
+			void CompileCity(const FDctStatement& Block)
+			{
+				City->City = Block.Name;
+				if (Block.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Block.Pos, TEXT("the city needs a name, as in city Harbour(Seed = 7) { ... }"));
+				}
+				if (Block.Call != INDEX_NONE)
+				{
+					TArray<const FAstArg*> Bound;
+					Bind(Tree.Calls[Block.Call], { TEXT("Seed") }, Bound);
+					int64 Seed = 0;
+					if (Bound[0] && ReadWhole(ArgExpr(*Bound[0], TEXT("Seed")), TEXT("Seed"), TNumericLimits<int64>::Min(), Seed))
+					{
+						City->Seed = Seed;
+					}
+				}
+
+				Declare(Block);
+
+				TSet<FString> Given;
+				bool bNetwork = false;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					switch (Statement.Kind)
+					{
+					case EDctStatement::Property:
+						if (!Once(Given, Statement))
+						{
+							break;
+						}
+						if (Statement.Name == TEXT("Boundary"))
+						{
+							CompileBoundary(Statement);
+						}
+						else if (Statement.Name == TEXT("Ground"))
+						{
+							CompileGround(Statement);
+						}
+						else if (Statement.Name == TEXT("Drive"))
+						{
+							CompileDrive(Statement);
+						}
+						else
+						{
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary and Drive"), *Statement.Name));
+						}
+						break;
+
+					case EDctStatement::Declaration:
+						if (Statement.Keyword == TEXT("area"))
+						{
+							CompileArea(Statement);
+						}
+						else
+						{
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("unknown declaration %s: a city declares areas, as in area Old = polygon(...);"), *Statement.Keyword));
+						}
+						break;
+
+					case EDctStatement::Block:
+						if (Statement.Keyword == TEXT("network"))
+						{
+							if (bNetwork)
+							{
+								Error(Codes::DuplicateName, Statement.Pos, TEXT("a city has one network"));
+								break;
+							}
+							bNetwork = true;
+							CompileNetwork(Statement);
+						}
+						else if (Statement.Keyword == TEXT("district"))
+						{
+							CompileDistrict(Statement, INDEX_NONE);
+						}
+						else if (Statement.Keyword == TEXT("landmark"))
+						{
+							NotSupported(Statement.Pos, FString::Printf(TEXT("landmark %s"), *Statement.Name));
+						}
+						else
+						{
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas and landmarks, not %s"), *Describe(Statement)));
+						}
+						break;
+
+					case EDctStatement::Call:
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s(...) belongs in the network's pipeline"), *Statement.Name));
+						break;
+					}
+				}
+
+				if (City->Districts.IsEmpty())
+				{
+					Warning(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("city %s has no district, so no block is zoned and no lot is made"), *Block.Name));
+				}
+				CheckReachable();
+			}
+
+			void CompileGround(const FDctStatement& Statement)
+			{
+				if (WordOf(Statement) == TEXT("Flat"))
+				{
+					return;
+				}
+				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("Project"))
+				{
+					NotSupported(Statement.ValuePos, TEXT("Ground = Project(...)"));
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat"));
+			}
+
+			void CompileDrive(const FDctStatement& Statement)
+			{
+				const FString Word = WordOf(Statement);
+				if (Word == TEXT("Right") || Word == TEXT("Left"))
+				{
+					City->bKeepRight = Word == TEXT("Right");
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Drive is Right or Left: the side traffic keeps to"));
+			}
+
+			void CompileBoundary(const FDctStatement& Statement)
+			{
+				FShape Shape;
+				if (!ReadShape(Statement, EShapeUse::Boundary, Shape))
+				{
+					return;
+				}
+				const FDreamCityDctSpline& Spline = Shape.Splines[0];
+				FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+				Road.Source = Shape.bInline ? InlineGuid(TEXT("Boundary")) : Spline.Guid;
+				Road.Points = Spline.Points;
+				Road.bClosed = true;
+				Road.Kind = EDreamCityRoadKind::Boundary;
+			}
+
+			void CompileArea(const FDctStatement& Statement)
+			{
+				FShape Shape;
+				if (!ReadShape(Statement, EShapeUse::Area, Shape))
+				{
+					return;
+				}
+				TArray<FVector2D>& Ring = City->Areas.FindOrAdd(FName(Statement.Name));
+				Ring.Reset();
+				for (const FVector& Point : Shape.Splines[0].Points)
+				{
+					Ring.Add(FVector2D(Point));
+				}
+			}
+
+			// -------------------------------------------------------------- shapes
+
+			/**
+			 * line(points...) and polygon(points...), circle(Radius, Center, Segments), rect(Size, Center), spline("path")
+			 * and splines("path"); roads also take a Class and a Level.
+			 */
+			bool ReadShape(const FDctStatement& Statement, const EShapeUse Use, FShape& Out)
+			{
+				const bool bRoad = Use == EShapeUse::Road;
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, bRoad
+						? FString::Printf(TEXT("road %s is line(...), polygon(...), circle(...), rect(...), spline(\"...\") or splines(\"...\")"), *Statement.Name)
+						: FString::Printf(TEXT("%s is polygon(...), circle(...), rect(...) or spline(\"...\")"), *Statement.Name));
+					return false;
+				}
+				const FString& Kind = Call->Name;
+				const FAstArg* ClassArg = nullptr;
+				const FAstArg* LevelArg = nullptr;
+
+				if (Kind == TEXT("line") || Kind == TEXT("polygon"))
+				{
+					if (Kind == TEXT("line") && !bRoad)
+					{
+						Error(Codes::BadShape, Call->Pos, FString::Printf(TEXT("%s is closed: polygon(...), circle(...), rect(...) or a closed spline"), *Statement.Name));
+						return false;
+					}
+					FDreamCityDctSpline Drawn;
+					Drawn.bClosed = Kind == TEXT("polygon");
+					for (const FAstArg& Arg : Call->Args)
+					{
+						if (Arg.Name.IsEmpty())
+						{
+							FVector Point;
+							if (!ReadPoint(ArgExpr(Arg, TEXT("a point")), TEXT("a point"), Point))
+							{
+								return false;
+							}
+							Drawn.Points.Add(Point);
+							continue;
+						}
+						const FAstArg** Slot = bRoad && Arg.Name == TEXT("Class") ? &ClassArg : bRoad && Arg.Name == TEXT("Level") ? &LevelArg : nullptr;
+						if (!Slot)
+						{
+							Error(Codes::UnknownArgument, Arg.Pos, FString::Printf(TEXT("%s() takes points%s, not %s"), *Kind, bRoad ? TEXT(", a Class and a Level") : TEXT(""), *Arg.Name));
+							return false;
+						}
+						if (*Slot)
+						{
+							Error(Codes::DuplicateArgument, Arg.Pos, FString::Printf(TEXT("%s's %s is given twice"), *Kind, *Arg.Name));
+							return false;
+						}
+						*Slot = &Arg;
+					}
+					const int32 Needed = Drawn.bClosed ? 3 : 2;
+					if (Drawn.Points.Num() < Needed)
+					{
+						Error(Codes::BadShape, Call->Pos, FString::Printf(TEXT("%s() needs at least %d points"), *Kind, Needed));
+						return false;
+					}
+					Out.Splines.Add(MoveTemp(Drawn));
+					Out.bInline = true;
+				}
+				else if (Kind == TEXT("circle"))
+				{
+					TArray<const FAstArg*> Bound;
+					if (!(bRoad ? Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments"), TEXT("Class"), TEXT("Level") }, Bound)
+						: Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments") }, Bound)))
+					{
+						return false;
+					}
+					Bound.SetNumZeroed(5);
+					double Radius = 0;
+					FVector Center = FVector::ZeroVector;
+					int64 Segments = 64;
+					if (!Bound[0])
+					{
+						Error(Codes::MissingArgument, Call->Pos, TEXT("circle() needs a Radius"));
+						return false;
+					}
+					if (!ReadBetween(Bound[0], EDim::Length, TEXT("Radius"), 1.0, TNumericLimits<double>::Max(), Radius)
+						|| (Bound[1] && !ReadPoint(ArgExpr(*Bound[1], TEXT("Center")), TEXT("Center"), Center))
+						|| (Bound[2] && !ReadWhole(ArgExpr(*Bound[2], TEXT("Segments")), TEXT("Segments"), 3, Segments)))
+					{
+						return false;
+					}
+					FDreamCityDctSpline Drawn;
+					Drawn.bClosed = true;
+					for (int64 Step = 0; Step < Segments; ++Step)
+					{
+						const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(Step) / static_cast<double>(Segments);
+						Drawn.Points.Add(Center + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.0));
+					}
+					Out.Splines.Add(MoveTemp(Drawn));
+					Out.bInline = true;
+					ClassArg = Bound[3];
+					LevelArg = Bound[4];
+				}
+				else if (Kind == TEXT("rect"))
+				{
+					TArray<const FAstArg*> Bound;
+					if (!(bRoad ? Bind(*Call, { TEXT("Size"), TEXT("Center"), TEXT("Class"), TEXT("Level") }, Bound)
+						: Bind(*Call, { TEXT("Size"), TEXT("Center") }, Bound)))
+					{
+						return false;
+					}
+					Bound.SetNumZeroed(4);
+					FVector2D Size = FVector2D::ZeroVector;
+					FVector Center = FVector::ZeroVector;
+					if (!Bound[0])
+					{
+						Error(Codes::MissingArgument, Call->Pos, TEXT("rect() needs a Size, as in rect(Size = (400m, 300m))"));
+						return false;
+					}
+					if (!ReadPair(Bound[0], EDim::Length, TEXT("Size"), Size) || (Bound[1] && !ReadPoint(ArgExpr(*Bound[1], TEXT("Center")), TEXT("Center"), Center)))
+					{
+						return false;
+					}
+					if (Size.X <= 0 || Size.Y <= 0)
+					{
+						Error(Codes::BadShape, Bound[0]->Pos, TEXT("a rectangle's sides are longer than nothing"));
+						return false;
+					}
+					const FVector Half(Size.X * 0.5, Size.Y * 0.5, 0.0);
+					FDreamCityDctSpline Drawn;
+					Drawn.bClosed = true;
+					Drawn.Points = { Center + FVector(-Half.X, -Half.Y, 0), Center + FVector(Half.X, -Half.Y, 0), Center + FVector(Half.X, Half.Y, 0), Center + FVector(-Half.X, Half.Y, 0) };
+					Out.Splines.Add(MoveTemp(Drawn));
+					Out.bInline = true;
+					ClassArg = Bound[2];
+					LevelArg = Bound[3];
+				}
+				else if (Kind == TEXT("spline") || Kind == TEXT("splines"))
+				{
+					TArray<const FAstArg*> Bound;
+					if (!(bRoad ? Bind(*Call, { TEXT("Path"), TEXT("Class"), TEXT("Level") }, Bound) : Bind(*Call, { TEXT("Path") }, Bound)))
+					{
+						return false;
+					}
+					Bound.SetNumZeroed(3);
+					FString Path;
+					if (!Bound[0])
+					{
+						Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("%s() needs a path, as in %s(\"/Game/City/Arterials\")"), *Kind, *Kind));
+						return false;
+					}
+					if (!ReadString(Bound[0], TEXT("the path"), Path))
+					{
+						return false;
+					}
+					if (Kind == TEXT("splines") && !bRoad)
+					{
+						Error(Codes::WrongArgument, Call->Pos, FString::Printf(TEXT("splines() reads several splines; %s is one, spline(\"...\")"), *Statement.Name));
+						return false;
+					}
+					TArray<FDreamCityDctSpline> Read;
+					if (!Splines)
+					{
+						Error(Codes::SplineNotFound, Bound[0]->Pos, FString::Printf(TEXT("there is nothing to read %s from: compile with a spline source, or draw the shape in the text"), *Path));
+						return false;
+					}
+					if (!Splines->Read(Path, Read) || Read.IsEmpty())
+					{
+						Error(Codes::SplineNotFound, Bound[0]->Pos, FString::Printf(TEXT("no spline at %s"), *Path));
+						return false;
+					}
+					if (Kind == TEXT("spline") && Read.Num() != 1)
+					{
+						Error(Codes::WrongArgument, Call->Pos, FString::Printf(TEXT("spline() reads one spline, and %s holds %d; read them with splines()"), *Path, Read.Num()));
+						return false;
+					}
+					for (const FDreamCityDctSpline& Spline : Read)
+					{
+						if (Spline.Points.Num() < (Spline.bClosed ? 3 : 2) || (!bRoad && !Spline.bClosed))
+						{
+							Error(Codes::BadShape, Bound[0]->Pos, !bRoad && !Spline.bClosed
+								? FString::Printf(TEXT("the spline at %s is open, and %s is closed"), *Path, *Statement.Name)
+								: FString::Printf(TEXT("a spline at %s has too few points"), *Path));
+							return false;
+						}
+					}
+					Out.Splines = MoveTemp(Read);
+					ClassArg = Bound[1];
+					LevelArg = Bound[2];
+				}
+				else
+				{
+					Error(Codes::UnknownName, Call->Pos, FString::Printf(TEXT("unknown shape %s(): shapes are line, polygon, circle, rect, spline and splines"), *Kind));
+					return false;
+				}
+
+				if (!bRoad)
+				{
+					return true;
+				}
+				if (!ClassArg)
+				{
+					Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("road %s needs a Class"), *Statement.Name));
+					return false;
+				}
+				int64 Level = 0;
+				if (!ReadClass(ClassArg, Out.Class) || (LevelArg && !ReadWhole(ArgExpr(*LevelArg, TEXT("Level")), TEXT("Level"), -16, Level)))
+				{
+					return false;
+				}
+				Out.Level = static_cast<int32>(Level);
+				return true;
+			}
+
+			// -------------------------------------------------------------- the network
+
+			void CompileNetwork(const FDctStatement& Block)
+			{
+				if (!Block.Name.IsEmpty() || Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, TEXT("network takes no name: it is the city's one network"));
+				}
+				// Classes first: every road takes its widths from its class.
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class"))
+					{
+						CompileClass(Statement);
+					}
+				}
+				bool bPipeline = false;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Property)
+					{
+						CompileRoad(Statement);
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("pipeline"))
+					{
+						if (bPipeline)
+						{
+							Error(Codes::DuplicateName, Statement.Pos, TEXT("a network has one pipeline"));
+							continue;
+						}
+						bPipeline = true;
+						CompilePipeline(Statement);
+					}
+					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes and a pipeline, not %s"), *Describe(Statement)));
+					}
+				}
+			}
+
+			void CompileRoad(const FDctStatement& Statement)
+			{
+				if (Statement.Name == TEXT("Boundary"))
+				{
+					Error(Codes::DuplicateName, Statement.NamePos, TEXT("Boundary is the city's own; name the road something else"));
+					return;
+				}
+				FShape Shape;
+				if (!ReadShape(Statement, EShapeUse::Road, Shape))
+				{
+					return;
+				}
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([&Shape](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Shape.Class; });
+				for (const FDreamCityDctSpline& Spline : Shape.Splines)
+				{
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
+					Road.Points = Spline.Points;
+					Road.bClosed = Spline.bClosed;
+					Road.Class = Shape.Class;
+					Road.Layer = Shape.Level;
+					Road.Width = Class ? Class->Width : FDreamCityRoadClass().Width;
+					Road.Sidewalk = Class ? Class->Sidewalk : FDreamCityRoadClass().Sidewalk;
+				}
+			}
+
+			void CompileClass(const FDctStatement& Block)
+			{
+				FDreamCityRoadClass Class;
+				Class.Name = FName(Block.Name);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("class %s takes its values in braces, as in class %s { Width = 10m; }"), *Block.Name, *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a road class holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					const int32 Value = Name == TEXT("Profile") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					double Number = 0;
+					if (Name == TEXT("Width"))
+					{
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Width"), 1.0, Number))
+						{
+							Class.Width = Number;
+						}
+					}
+					else if (Name == TEXT("Sidewalk") || Name == TEXT("Median") || Name == TEXT("Corner") || Name == TEXT("Crossing"))
+					{
+						if (ReadAtLeast(Value, EDim::Length, *Name, 0.0, Number))
+						{
+							double& Field = Name == TEXT("Sidewalk") ? Class.Sidewalk : Name == TEXT("Median") ? Class.Street.Median : Name == TEXT("Corner") ? Class.Street.CornerRadius : Class.Street.CrossingDepth;
+							Field = Number;
+						}
+					}
+					else if (Name == TEXT("Lanes"))
+					{
+						ReadLanes(Value, Class.Street);
+					}
+					else if (Name == TEXT("Priority"))
+					{
+						int64 Rank = 0;
+						if (ReadWhole(Value, TEXT("Priority"), 0, Rank))
+						{
+							Class.Street.Rank = static_cast<int32>(Rank);
+						}
+					}
+					else if (Name == TEXT("Profile"))
+					{
+						NotSupported(Statement.NamePos, FString::Printf(TEXT("class %s's Profile"), *Block.Name));
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing and Priority"), *Name));
+					}
+				}
+				City->Classes.Add(MoveTemp(Class));
+			}
+
+			bool ReadAtLeast(const int32 AstIndex, const EDim Want, const TCHAR* What, const double Low, double& OutValue)
+			{
+				double Value = 0;
+				if (!ReadFixed(AstIndex, Want, What, Value))
+				{
+					return false;
+				}
+				if (Value < Low)
+				{
+					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, Low > 0 ? FString::Printf(TEXT("%s is more than nothing"), What) : FString::Printf(TEXT("%s is not negative"), What));
+					return false;
+				}
+				OutValue = Value;
+				return true;
+			}
+
+			/** Lanes = 4, split between the two directions, the extra one forward; or Lanes = (forward, backward). */
+			void ReadLanes(const int32 AstIndex, FDreamCityStreetClass& Street)
+			{
+				if (AstIndex == INDEX_NONE)
+				{
+					return;
+				}
+				const FAstExpr& Expr = ExprAt(AstIndex);
+				if (Expr.Kind == EAstExpr::Tuple)
+				{
+					int64 Forward = 0;
+					int64 Backward = 0;
+					if (Expr.Children.Num() != 2)
+					{
+						Error(Codes::WrongArgument, Expr.Pos, TEXT("Lanes is a count, or (forward, backward)"));
+						return;
+					}
+					if (ReadWhole(Expr.Children[0], TEXT("Lanes"), 0, Forward) && ReadWhole(Expr.Children[1], TEXT("Lanes"), 0, Backward))
+					{
+						if (Forward + Backward == 0)
+						{
+							Error(Codes::WrongArgument, Expr.Pos, TEXT("a road has at least one lane"));
+							return;
+						}
+						Street.ForwardLanes = static_cast<int32>(Forward);
+						Street.BackwardLanes = static_cast<int32>(Backward);
+					}
+					return;
+				}
+				int64 Count = 0;
+				if (ReadWhole(AstIndex, TEXT("Lanes"), 1, Count))
+				{
+					Street.ForwardLanes = static_cast<int32>((Count + 1) / 2);
+					Street.BackwardLanes = static_cast<int32>(Count / 2);
+				}
+			}
+
+			void CompilePipeline(const FDctStatement& Block)
+			{
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Call)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a pipeline holds operators, as in Fuse(Tolerance = 50cm);, not %s"), *Describe(Statement)));
+						continue;
+					}
+					const FAstCall& Call = Tree.Calls[Statement.Call];
+					if (Call.Name == TEXT("Fuse"))
+					{
+						TArray<const FAstArg*> Bound;
+						if (!Bind(Call, { TEXT("Tolerance"), TEXT("MinAngle") }, Bound))
+						{
+							continue;
+						}
+						double Tolerance = 0;
+						if (Bound[0] && ReadBetween(Bound[0], EDim::Length, TEXT("Tolerance"), 0.0, TNumericLimits<double>::Max(), Tolerance))
+						{
+							City->FuseTolerance = Tolerance;
+						}
+						if (Bound[1])
+						{
+							NotSupported(Bound[1]->Pos, TEXT("Fuse's MinAngle"));
+						}
+					}
+					else if (Call.Name == TEXT("RemoveLeaves") || Call.Name == TEXT("Spanning") || Call.Name == TEXT("Thin") || Call.Name == TEXT("Straighten")
+						|| Call.Name == TEXT("Smooth") || Call.Name == TEXT("JunctionSpacing"))
+					{
+						NotSupported(Call.Pos, FString::Printf(TEXT("%s()"), *Call.Name));
+					}
+					else
+					{
+						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth and JunctionSpacing"), *Call.Name));
+					}
+				}
+			}
+
+			// -------------------------------------------------------------- districts
+
+			/** A district, or a patch of the district at Parent; its index into City->Districts. */
+			int32 CompileDistrict(const FDctStatement& Block, const int32 Parent)
+			{
+				const bool bPatch = Parent != INDEX_NONE;
+				FDreamCityDistrictRules Rules;
+				if (bPatch)
+				{
+					const FDreamCityDistrictRules& From = City->Districts[Parent];
+					Rules.Lots = From.Lots;
+					Rules.Height = From.Height;
+					Rules.Grammars = From.Grammars;
+					Rules.Reserve = From.Reserve;
+					Rules.ReserveScores = From.ReserveScores;
+				}
+				Rules.Name = FName(Block.Name);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("%s %s takes its rules in braces"), *Block.Keyword, *Block.Name));
+				}
+
+				TSet<FString> Given;
+				TArray<const FDctStatement*> Patches;
+				TOptional<bool> Party;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("patch"))
+					{
+						if (bPatch)
+						{
+							Error(Codes::UnknownArgument, Statement.Pos, TEXT("a patch holds no patches"));
+							continue;
+						}
+						Patches.Add(&Statement);
+						continue;
+					}
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Grammar, Reserve and Party%s, not %s"),
+							*Block.Keyword, bPatch ? TEXT("") : TEXT(", and patches"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Where"))
+					{
+						Rules.Where = CompileWhere(Statement);
+					}
+					else if (Name == TEXT("Fill"))
+					{
+						CompileFill(Statement, Rules.Fill);
+					}
+					else if (Name == TEXT("Lots"))
+					{
+						CompileLots(Statement, Rules.Lots);
+					}
+					else if (Name == TEXT("Height"))
+					{
+						FAllowed Allowed;
+						Allowed.bPlace = true;
+						Allowed.bLot = true;
+						Allowed.bRandom = true;
+						Allowed.Where = HeightAllows;
+						const int32 Value = ExprOf(Statement, TEXT("a length"));
+						Rules.Height = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, TEXT("Height"));
+					}
+					else if (Name == TEXT("Grammar"))
+					{
+						CompileGrammar(Statement, Rules.Grammars);
+					}
+					else if (Name == TEXT("Reserve"))
+					{
+						CompileReserve(Statement, Rules.Reserve, Rules.ReserveScores);
+					}
+					else if (Name == TEXT("Party"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word == TEXT("Shared") || Word == TEXT("None"))
+						{
+							Party = Word == TEXT("Shared");
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Party is Shared, for lots built against each other, or None"));
+						}
+					}
+					else if (bPatch && Name == TEXT("Weight"))
+					{
+						NotSupported(Statement.NamePos, FString::Printf(TEXT("patch %s's Weight"), *Block.Name));
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Grammar, Reserve and Party"), *Block.Keyword, *Name));
+					}
+				}
+				if (Party.IsSet())
+				{
+					Rules.Lots.bPartyWalls = Party.GetValue();
+				}
+
+				const int32 Index = City->Districts.Add(MoveTemp(Rules));
+				DistrictBlocks.Add(&Block);
+				TArray<int32> PatchDistricts;
+				for (const FDctStatement* Patch : Patches)
+				{
+					if (City->Districts[Index].Fill.Kind != EDreamCityFillKind::Patchwork)
+					{
+						Warning(Codes::Unreachable, Patch->Pos, FString::Printf(TEXT("patch %s is never used: district %s's Fill is not a patchwork"), *Patch->Name, *Block.Name));
+					}
+					PatchDistricts.Add(CompileDistrict(*Patch, Index));
+				}
+				City->Districts[Index].PatchDistricts = MoveTemp(PatchDistricts);
+				return Index;
+			}
+
+			int32 CompileWhere(const FDctStatement& Statement)
+			{
+				if (WordOf(Statement) == TEXT("else"))
+				{
+					return INDEX_NONE;
+				}
+				const int32 Value = ExprOf(Statement, TEXT("a condition"));
+				if (Value == INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
+				FAllowed Allowed;
+				Allowed.bPlace = true;
+				Allowed.bRandom = true;
+				Allowed.Where = WhereAllows;
+				return CompileAs(Value, Allowed, EDim::Bool, TEXT("Where"));
+			}
+
+			void CompileFill(const FDctStatement& Statement, FDreamCityFillRules& Fill)
+			{
+				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...) or none");
+				Fill = FDreamCityFillRules();
+				if (WordOf(Statement) == TEXT("none"))
+				{
+					return;
+				}
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("Fill is %s"), Expected));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (Call->Name == TEXT("grid"))
+				{
+					if (!Bind(*Call, { TEXT("Cell"), TEXT("Turn"), TEXT("Jitter"), TEXT("Merge"), TEXT("MinGap"), TEXT("Alley"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityGridSettings& Grid = Fill.Grid;
+					double Turn = 0;
+					if ((Bound[0] && !ReadPair(Bound[0], EDim::Length, TEXT("Cell"), Grid.Cell))
+						|| (Bound[1] && !ReadFixedArg(Bound[1], EDim::Angle, TEXT("Turn"), Turn))
+						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("Jitter"), 0, 1, Grid.Jitter))
+						|| (Bound[3] && !ReadBetween(Bound[3], EDim::Scalar, TEXT("Merge"), 0, 1, Grid.Merge))
+						|| (Bound[4] && !ReadBetween(Bound[4], EDim::Scalar, TEXT("MinGap"), 0, 1, Grid.MinGap))
+						|| !ReadFillClass(*Call, Bound[6], Grid.Class))
+					{
+						return;
+					}
+					if (Grid.Cell.X <= 0 || Grid.Cell.Y <= 0)
+					{
+						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a grid's cells are larger than nothing"));
+						return;
+					}
+					if (Bound[5])
+					{
+						NotSupported(Bound[5]->Pos, TEXT("grid()'s Alley"));
+					}
+					Grid.Turn = FMath::DegreesToRadians(Turn);
+					Fill.Kind = EDreamCityFillKind::Grid;
+				}
+				else if (Call->Name == TEXT("organic"))
+				{
+					if (!Bind(*Call, { TEXT("Spacing"), TEXT("Jitter"), TEXT("Drop"), TEXT("MinRoad"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityOrganicSettings& Organic = Fill.Organic;
+					if ((Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Spacing"), 1.0, TNumericLimits<double>::Max(), Organic.Spacing))
+						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Jitter"), 0, 1, Organic.Jitter))
+						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("Drop"), 0, 1, Organic.Drop))
+						|| (Bound[3] && !ReadBetween(Bound[3], EDim::Scalar, TEXT("MinRoad"), 0, 1, Organic.MinRoad))
+						|| !ReadFillClass(*Call, Bound[4], Organic.Class))
+					{
+						return;
+					}
+					Fill.Kind = EDreamCityFillKind::Organic;
+				}
+				else if (Call->Name == TEXT("patchwork"))
+				{
+					if (!Bind(*Call, { TEXT("Size"), TEXT("Jitter"), TEXT("MinRoad"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityPatchworkSettings& Patchwork = Fill.Patchwork;
+					if ((Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Size"), 1.0, TNumericLimits<double>::Max(), Patchwork.Spacing))
+						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Jitter"), 0, 1, Patchwork.Jitter))
+						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("MinRoad"), 0, 1, Patchwork.MinRoad))
+						|| !ReadFillClass(*Call, Bound[3], Patchwork.Class))
+					{
+						return;
+					}
+					Fill.Kind = EDreamCityFillKind::Patchwork;
+				}
+				else if (Call->Name == TEXT("tensor") || Call->Name == TEXT("fields"))
+				{
+					NotSupported(Call->Pos, FString::Printf(TEXT("Fill = %s(...)"), *Call->Name));
+				}
+				else
+				{
+					Error(Codes::UnknownName, Call->Pos, FString::Printf(TEXT("unknown fill %s(): Fill is %s"), *Call->Name, Expected));
+				}
+			}
+
+			bool ReadFillClass(const FAstCall& Call, const FAstArg* Arg, FName& OutClass)
+			{
+				if (!Arg)
+				{
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("%s() needs the Class of the roads it lays"), *Call.Name));
+					return false;
+				}
+				return ReadClass(Arg, OutClass);
+			}
+
+			void CompileLots(const FDctStatement& Statement, FDreamCityLotRules& Lots)
+			{
+				const bool bParty = Lots.bPartyWalls;
+				Lots = FDreamCityLotRules();
+				Lots.bPartyWalls = bParty;
+				if (WordOf(Statement) == TEXT("whole"))
+				{
+					Lots.bWhole = true;
+					return;
+				}
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("subdivide"))
+				{
+					Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Lots is subdivide(...), or whole for a block that is one lot"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Frontage"), TEXT("Wide"), TEXT("MaxDepth"), TEXT("Angle"), TEXT("MinArea"), TEXT("MaxArea"), TEXT("Flag"), TEXT("Inner") }, Bound))
+				{
+					return;
+				}
+				if (Bound[0])
+				{
+					double Low = 0;
+					double High = 0;
+					double Skew = 1.0;
+					if (ReadSpan(Bound[0], EDim::Length, TEXT("Frontage"), Low, High, &Skew))
+					{
+						if (Low <= 0 || Skew <= 0)
+						{
+							Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a lot's frontage is longer than nothing, and its skew more than 0"));
+						}
+						else
+						{
+							Lots.FrontageMin = Low;
+							Lots.FrontageMax = High;
+							Lots.FrontageSkew = Skew;
+						}
+					}
+				}
+				if (Bound[1])
+				{
+					ReadBetween(Bound[1], EDim::Scalar, TEXT("Wide"), 0, 1, Lots.Wide);
+				}
+				if (Bound[2])
+				{
+					ReadBetween(Bound[2], EDim::Length, TEXT("MaxDepth"), 0, TNumericLimits<double>::Max(), Lots.MaxDepth);
+				}
+				if (Bound[3])
+				{
+					ReadBetween(Bound[3], EDim::Angle, TEXT("Angle"), 0, 45, Lots.Angle);
+				}
+				if (Bound[4])
+				{
+					ReadBetween(Bound[4], EDim::Area, TEXT("MinArea"), 0, TNumericLimits<double>::Max(), Lots.MinArea);
+				}
+				for (int32 Slot = 5; Slot < 8; ++Slot)
+				{
+					if (Bound[Slot])
+					{
+						NotSupported(Bound[Slot]->Pos, FString::Printf(TEXT("subdivide()'s %s"), Slot == 5 ? TEXT("MaxArea") : Slot == 6 ? TEXT("Flag") : TEXT("Inner")));
+					}
+				}
+			}
+
+			void CompileGrammar(const FDctStatement& Statement, TArray<TPair<FName, double>>& Grammars)
+			{
+				Grammars.Reset();
+				if (!Statement.bSet)
+				{
+					const FString Word = WordOf(Statement);
+					if (Word.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Grammar is a grammar's name, or a weighted set, as in { Kyoto: 3, Modern: 1 }"));
+						return;
+					}
+					Grammars.Emplace(FName(Word), 1.0);
+					return;
+				}
+				if (Statement.Items.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Statement.ValuePos, TEXT("a weighted set names at least one grammar"));
+					return;
+				}
+				TSet<FString> Seen;
+				for (const FDctItem& Item : Statement.Items)
+				{
+					bool bAlready = false;
+					Seen.Add(Item.Name, &bAlready);
+					if (bAlready)
+					{
+						Error(Codes::DuplicateName, Item.Pos, FString::Printf(TEXT("%s is in the set twice"), *Item.Name));
+						continue;
+					}
+					if (Item.Args != INDEX_NONE || Item.ValueArgs != INDEX_NONE)
+					{
+						Error(Codes::WrongArgument, Item.Pos, FString::Printf(TEXT("%s takes a weight, as in %s: 3"), *Item.Name, *Item.Name));
+						continue;
+					}
+					double Weight = 1.0;
+					if (Item.Value != INDEX_NONE && !ReadFixed(Item.Value, EDim::Scalar, TEXT("a weight"), Weight))
+					{
+						continue;
+					}
+					if (Weight <= 0)
+					{
+						Error(Codes::WrongArgument, ExprAt(Item.Value).Pos, TEXT("a weight is more than 0"));
+						continue;
+					}
+					Grammars.Emplace(FName(Item.Name), Weight);
+				}
+			}
+
+			void CompileReserve(const FDctStatement& Statement, TArray<FDreamCityReservation>& Reserve, TArray<int32>& Scores)
+			{
+				Reserve.Reset();
+				Scores.Reset();
+				if (!Statement.bSet)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Reserve is a set, as in { Plaza: 10%, Market: 1(Where = block.area) }"));
+					return;
+				}
+				TSet<FString> Seen;
+				for (const FDctItem& Item : Statement.Items)
+				{
+					bool bAlready = false;
+					Seen.Add(Item.Name, &bAlready);
+					if (bAlready)
+					{
+						Error(Codes::DuplicateName, Item.Pos, FString::Printf(TEXT("%s is reserved twice"), *Item.Name));
+						continue;
+					}
+					FDreamCityReservation Reservation;
+					Reservation.Name = FName(Item.Name);
+					if (Item.Args != INDEX_NONE)
+					{
+						TArray<const FAstArg*> Bound;
+						const FAstCall& Call = Tree.Calls[Item.Args];
+						if (!Bind(Call, { TEXT("Area") }, Bound))
+						{
+							continue;
+						}
+						if (Bound[0] && !ReadSpan(Bound[0], EDim::Area, TEXT("Area"), Reservation.MinArea, Reservation.MaxArea, nullptr))
+						{
+							continue;
+						}
+					}
+					if (Item.Value == INDEX_NONE)
+					{
+						Error(Codes::MissingArgument, Item.Pos, FString::Printf(TEXT("%s needs a share, as in %s: 10%%, or a count, as in %s: 1"), *Item.Name, *Item.Name, *Item.Name));
+						continue;
+					}
+					double Amount = 0;
+					if (!ReadFixed(Item.Value, EDim::Scalar, TEXT("a share or a count"), Amount))
+					{
+						continue;
+					}
+					const FAstExpr& Written = ExprAt(Item.Value);
+					int32 Score = INDEX_NONE;
+					if (Written.Kind == EAstExpr::Number && Written.Unit == EUnit::Percent)
+					{
+						if (Amount <= 0 || Amount > 1)
+						{
+							Error(Codes::WrongArgument, Written.Pos, TEXT("a share is more than 0% and at most 100%"));
+							continue;
+						}
+						if (Item.ValueArgs != INDEX_NONE)
+						{
+							Error(Codes::WrongArgument, Tree.Calls[Item.ValueArgs].Pos, TEXT("a share is drawn by lot; only a count chooses its blocks by Where"));
+							continue;
+						}
+						Reservation.Share = Amount;
+					}
+					else if (Amount >= 1 && Amount == FMath::RoundToDouble(Amount))
+					{
+						Reservation.Count = static_cast<int32>(Amount);
+						if (Item.ValueArgs != INDEX_NONE)
+						{
+							TArray<const FAstArg*> Bound;
+							const FAstCall& Call = Tree.Calls[Item.ValueArgs];
+							if (!Bind(Call, { TEXT("Where") }, Bound) || !Bound[0])
+							{
+								continue;
+							}
+							FAllowed Allowed;
+							Allowed.bPlace = true;
+							Allowed.bRandom = true;
+							Allowed.Where = ScoreAllows;
+							EDim Dim = EDim::Error;
+							const int32 Value = ArgExpr(*Bound[0], TEXT("Where"));
+							Score = Value == INDEX_NONE ? INDEX_NONE : CompileExpr(Value, Allowed, Dim);
+							if (Score != INDEX_NONE && !IsNumeric(Dim) && Dim != EDim::Bool)
+							{
+								DimensionError(ExprAt(Value).Pos, FString::Printf(TEXT("a reservation's Where is a score or a condition, not %s"), DimName(Dim)));
+							}
+						}
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Written.Pos, TEXT("write a share as a percentage, as in 10%, or a count as a whole number"));
+						continue;
+					}
+					Reserve.Add(Reservation);
+					Scores.Add(Score);
+				}
+			}
+
+			/** A district after one whose Where is else is never asked; so is a patch after such a patch. */
+			void CheckReachable()
+			{
+				TSet<int32> Patches;
+				for (const FDreamCityDistrictRules& Rules : City->Districts)
+				{
+					Patches.Append(Rules.PatchDistricts);
+				}
+				const auto Check = [this](const TArray<int32>& Order)
+				{
+					const FDctStatement* Else = nullptr;
+					for (const int32 Index : Order)
+					{
+						const FDctStatement& Block = *DistrictBlocks[Index];
+						if (Else)
+						{
+							Warning(Codes::Unreachable, Block.Pos, FString::Printf(TEXT("%s %s is never chosen: %s %s before it takes everything"), *Block.Keyword, *Block.Name, *Else->Keyword, *Else->Name));
+						}
+						else if (City->Districts[Index].Where == INDEX_NONE)
+						{
+							Else = &Block;
+						}
+					}
+				};
+				TArray<int32> Primary;
+				for (int32 Index = 0; Index < City->Districts.Num(); ++Index)
+				{
+					if (!Patches.Contains(Index))
+					{
+						Primary.Add(Index);
+					}
+				}
+				Check(Primary);
+				for (const FDreamCityDistrictRules& Rules : City->Districts)
+				{
+					Check(Rules.PatchDistricts);
+				}
+			}
+
+			// -------------------------------------------------------------- expressions
+
+			virtual int32 CompileName(const FAstExpr& Expr, const FAllowed& Allowed, EDim& Dim) override
+			{
+				const FString& Name = Expr.Text;
+				if (Name == TEXT("else"))
+				{
+					Error(Codes::WrongArgument, Expr.Pos, TEXT("else stands alone, as in Where = else;"));
+				}
+				else if (Name == TEXT("block") || Name == TEXT("lot"))
+				{
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in block.area or lot.frontage"), *Name));
+				}
+				else if (ClassNames.Contains(Name))
+				{
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a road class, not a value: dist(%s) measures to its roads"), *Name, *Name));
+				}
+				else if (AreaNames.Contains(Name))
+				{
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is an area, not a value: inside(%s) and dist(%s) ask about it"), *Name, *Name, *Name));
+				}
+				else
+				{
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("unknown name %s"), *Name));
+				}
+				return INDEX_NONE;
+			}
+
+			virtual const TCHAR* MemberRoots() const override
+			{
+				return TEXT("block and lot");
+			}
+
+			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
+			{
+				const FString& Root = Parts[0];
+				const FString Joined = FString::Join(Parts, TEXT("."));
+				if (Root.Equals(TEXT("block"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bPlace, Pos, TEXT("block.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					if (Parts.Num() != 2 || !(Parts[1] == TEXT("area") || Parts[1] == TEXT("x") || Parts[1] == TEXT("y")))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a block has area, x and y"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Parts[1] == TEXT("area") ? EDim::Area : EDim::Length;
+					const int32 Node = Emit(EDreamCityExprOp::BlockValue);
+					(*ExprOut)[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+				if (Root.Equals(TEXT("lot"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bLot, Pos, TEXT("lot.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					if (Parts.Num() != 2)
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a lot value is lot.<name>"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = LotValueDim(Parts[1]);
+					const int32 Node = Emit(EDreamCityExprOp::LotValue);
+					(*ExprOut)[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+				Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: only block and lot have members"), *Joined));
+				return INDEX_NONE;
+			}
+
+			virtual int32 CompileOtherCall(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim) override
+			{
+				const FString& Name = Call.Name;
+				if (Name == TEXT("noise"))
+				{
+					if (!Allow(Allowed.bPlace, Call.Pos, TEXT("noise()"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					TArray<const FAstArg*> Bound;
+					if (!Bind(Call, { TEXT("Scale"), TEXT("Octaves"), TEXT("Seed") }, Bound))
+					{
+						return INDEX_NONE;
+					}
+					if (!Bound[0])
+					{
+						Error(Codes::MissingArgument, Call.Pos, TEXT("noise() needs a Scale, the size of its features, as in noise(240m)"));
+						return INDEX_NONE;
+					}
+					const int32 Scale = ReadValue(Bound[0], Allowed, EDim::Length, TEXT("Scale"));
+					const int32 Octaves = Bound[1] ? ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Octaves")) : INDEX_NONE;
+					const int32 Seed = Bound[2] ? ReadValue(Bound[2], Allowed, EDim::Scalar, TEXT("Seed")) : INDEX_NONE;
+					if (Scale == INDEX_NONE || (Bound[1] && Octaves == INDEX_NONE) || (Bound[2] && Seed == INDEX_NONE))
+					{
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					return Emit(EDreamCityExprOp::Noise, Scale, Octaves, Seed);
+				}
+				if (Name == TEXT("dist") || Name == TEXT("inside"))
+				{
+					const bool bDist = Name == TEXT("dist");
+					if (!Allow(Allowed.bPlace, Call.Pos, bDist ? TEXT("dist()") : TEXT("inside()"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					const FAstExpr* Target = Call.Args.Num() == 1 && Call.Args[0].Name.IsEmpty() && !Call.Args[0].bBraced ? &ExprAt(Call.Args[0].Expr) : nullptr;
+					const bool bKnown = Target && Target->Kind == EAstExpr::Name && (AreaNames.Contains(Target->Text) || (bDist && ClassNames.Contains(Target->Text)));
+					if (!bKnown)
+					{
+						const FSourcePos& At = Target ? Target->Pos : Call.Pos;
+						Error(Target && Target->Kind == EAstExpr::Name ? Codes::UnknownName : Codes::WrongArgument, At, bDist
+							? FString::Printf(TEXT("dist() takes a road class or an area the city declares%s"), Target && Target->Kind == EAstExpr::Name ? *FString::Printf(TEXT(", and %s is neither"), *Target->Text) : TEXT(""))
+							: FString::Printf(TEXT("inside() takes an area the city declares%s"), Target && Target->Kind == EAstExpr::Name ? *FString::Printf(TEXT(", and %s is not one"), *Target->Text) : TEXT("")));
+						return INDEX_NONE;
+					}
+					Dim = bDist ? EDim::Length : EDim::Bool;
+					const int32 Node = Emit(bDist ? EDreamCityExprOp::Distance : EDreamCityExprOp::Inside);
+					(*ExprOut)[Node].Name = FName(Target->Text);
+					return Node;
+				}
+				static const TCHAR* const Planned[] = { TEXT("follow"), TEXT("east"), TEXT("west"), TEXT("near"), TEXT("outside"), TEXT("highest"), TEXT("center"), TEXT("every"),
+					TEXT("where"), TEXT("palette") };
+				for (const TCHAR* Word : Planned)
+				{
+					if (Name.Equals(Word, ESearchCase::CaseSensitive))
+					{
+						Error(Codes::NotSupported, Call.Pos, FString::Printf(TEXT("%s() is not supported yet"), *Name));
+						return INDEX_NONE;
+					}
+				}
+				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),
+					TEXT("patchwork"), TEXT("subdivide") };
+				for (const TCHAR* Word : NotValues)
+				{
+					if (Name.Equals(Word, ESearchCase::CaseSensitive))
+					{
+						Error(Codes::WrongArgument, Call.Pos, FString::Printf(TEXT("%s() is not a value here"), *Name));
+						return INDEX_NONE;
+					}
+				}
+				Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown function %s()"), *Name));
+				return INDEX_NONE;
+			}
+		};
+	}
+
+	FDreamCityDctResult Compile(const FStringView Source, const IDreamCityDctSplines* Splines)
+	{
+		FDreamCityDctResult Result;
+		const FLineTable Lines(Source);
+		TArray<FToken> Tokens = Text::Lex(Source, Lines, TextCodeTable(), Result.Diagnostics);
+		const FDctFile File = Parse(MoveTemp(Tokens), Result.Diagnostics);
+
+		for (const FDctImport& Import : File.Imports)
+		{
+			Result.Imports.Add(Import.Path);
+			AddDiagnostic(Result.Diagnostics, Codes::ImportNotResolved, EDreamCityDiagnosticSeverity::Warning, Import.Pos,
+				FString::Printf(TEXT("imports are recorded but not resolved yet: %s"), *Import.Path));
+		}
+
+		// Meaning is checked once the text parses: a statement that failed to parse would make every use of its names
+		// an error of its own.
+		if (!Result.HasErrors())
+		{
+			FChecker Checker(File, Splines, Result.Diagnostics);
+			Checker.Run(Result.City);
+		}
+
+		Result.Diagnostics.StableSort([](const FDreamCityDiagnostic& A, const FDreamCityDiagnostic& B)
+		{
+			return A.Line != B.Line ? A.Line < B.Line : A.Column < B.Column;
+		});
+		return Result;
+	}
+
+	FGuid InlineGuid(const FStringView Name)
+	{
+		const FTCHARToUTF8 Utf8(Name.GetData(), Name.Len());
+		const FXxHash128 Hash = FXxHash128::HashBuffer(Utf8.Get(), Utf8.Length());
+		return FGuid(static_cast<uint32>(Hash.HashHigh >> 32), static_cast<uint32>(Hash.HashHigh), static_cast<uint32>(Hash.HashLow >> 32), static_cast<uint32>(Hash.HashLow));
+	}
+}
+
+bool FDreamCityDctResult::HasErrors() const
+{
+	for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			return true;
+		}
+	}
+	return false;
+}
