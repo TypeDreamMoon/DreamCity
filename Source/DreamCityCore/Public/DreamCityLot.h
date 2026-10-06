@@ -1,0 +1,126 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityLot.generated.h"
+
+/**
+ * What a footprint edge is, for comp(Faces): a side face takes the category of the footprint edge it stands on.
+ * Top and Bottom are faces of a mass, not footprint edges, so they are not here.
+ */
+UENUM()
+enum class EDreamCityEdgeCategory : uint8
+{
+	/** Anything that is none of the others. */
+	Side = 0,
+
+	/** Faces a street. A corner lot has two or more. */
+	Front,
+
+	/** Neither front nor shared, with its outward normal within 45 degrees of facing away from the main front. */
+	Back,
+
+	/** Shared with a neighbouring lot built against it, where both build to the line. */
+	Party,
+};
+
+/** One edge of a lot's footprint: Polygon[i] to Polygon[i + 1]. */
+USTRUCT()
+struct DREAMCITYCORE_API FDreamCityLotEdge
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityEdgeCategory Category = EDreamCityEdgeCategory::Side;
+
+	/** Front: the parent road edge the lot faces across this edge. Side, Back or Party between two lots: the
+	 *  neighbouring lot. Invalid where there is nothing across. */
+	UPROPERTY()
+	FDreamCityId Neighbor;
+
+	/** Party edges only: the shared wall's identity, H(Party, smaller lot, larger lot, k). The wall's random
+	 *  seed and instances hang off this, not off the owner, so they survive the owner changing. */
+	UPROPERTY()
+	FDreamCityId Party;
+
+	/** Party edges only: whether this lot builds the shared wall. The owner is the lot with the smaller
+	 *  identity; the other lot builds nothing on this edge below PartyTop. */
+	UPROPERTY()
+	bool bOwnsParty = false;
+
+	/** Party edges only: the shared wall runs from the ground to here (cm above the lot's base), the lower of
+	 *  the two buildings. Whatever either building has above it is that building's own Side face. */
+	UPROPERTY()
+	double PartyTop = 0;
+
+	/** Free-form marks the grammar can test, such as "wall" for an edge that backs onto a town wall. */
+	UPROPERTY()
+	TArray<FName> Tags;
+};
+
+/**
+ * A lot: what the layout hands to the grammar. One lot, one building (building.id == lot.id); the grammar
+ * expands it as a pure function of this struct, the grammar and the kit, so lots expand in any order and on
+ * any thread with the same result.
+ */
+USTRUCT()
+struct DREAMCITYCORE_API FDreamCityLot
+{
+	GENERATED_BODY()
+
+	/** H(Lot, face, frontage parent edge, ordinal), or H(Lot, face, "inner", k) for a lot with no frontage. */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FDreamCityId Face;
+
+	UPROPERTY()
+	FDreamCityId District;
+
+	/** The parent road edge the ordinal counts along; invalid for an inner lot. */
+	UPROPERTY()
+	FDreamCityId FrontageEdge;
+
+	UPROPERTY()
+	int32 Ordinal = 0;
+
+	UPROPERTY()
+	bool bInner = false;
+
+	/** The identity fell back on a quantised position to break a tie, and may change when geometry moves. */
+	UPROPERTY()
+	bool bPositionAnchored = false;
+
+	/** The building's seed, H(seed, city seed root, lot id). Every scope seed derives from it. */
+	UPROPERTY()
+	uint64 Seed = 0;
+
+	/**
+	 * The footprint, in centimetres, world X and Y, wound with a positive signed area (counter-clockwise with X
+	 * to the right and Y up). Polygon[0] is where the front anchor edge starts -- the front edge whose road has
+	 * the smallest identity -- so comp's per-category ordinals have a fixed origin. An inner lot starts at its
+	 * edge with the smallest neighbour identity.
+	 */
+	UPROPERTY()
+	TArray<FVector2D> Polygon;
+
+	/** Edges[i] runs from Polygon[i] to Polygon[(i + 1) % Polygon.Num()]. */
+	UPROPERTY()
+	TArray<FDreamCityLotEdge> Edges;
+
+	/** Height of the ground at the lot, cm. */
+	UPROPERTY()
+	double BaseZ = 0;
+
+	/** The grammar the lot is expanded with, as chosen by zoning. */
+	UPROPERTY()
+	FName Grammar;
+
+	/** The lot.* values a grammar reads: area, frontage, depth, height, floors, clearance, and whatever zoning
+	 *  adds. Centimetres and square centimetres for lengths and areas. */
+	UPROPERTY()
+	TMap<FName, double> Values;
+};
