@@ -43,6 +43,11 @@ node-index edge pairs and enumerates faces with no cluster, point data or contex
 (`FIntersectionAllocations`, `FUnionProcessor`) are built on `PCGExData::FPointIO`, which carries a context
 handle. They are reached through the element that uses them, not called on their own.
 
+**Not its Clipper2 either.** PCGExElementsClipper2 bundles Clipper2, but exports none of it (`ClipperBase`,
+`ClipperOffset` carry no API macro), so another module cannot link against it. Polygon booleans and offsets in
+DreamCity's own code go through the engine's GeometryAlgorithms (GeometryProcessing plugin), Clipper2 underneath;
+note that it treats an open path's offset as the full width, half on each side.
+
 So the compiler's middle end is C++ that drives stock PCGEx elements in order and calls pure-geometry
 entry points directly; see [Architecture.md](Architecture.md).
 
