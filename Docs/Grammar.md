@@ -1,0 +1,165 @@
+# The building grammar
+
+A `.dcg` grammar grows a building on a lot. The front end (`DreamCityCompiler`, `DreamCity::Dcg::Compile`) turns
+source text into a compiled grammar; the interpreter (`DreamCityGrammar`, `DreamCity::Grammar::Expand`) expands one
+lot with one compiled grammar and one kit into mesh instances, polygons and roof lines. Expansion is a pure function
+of those three inputs: no shared state, any thread, the same output to the bit.
+
+## The compiled grammar
+
+`FDreamCityGrammarIR` is plain USTRUCT data (UPROPERTYs throughout), meant to be held by the grammar asset and
+serialized by tagged properties; nothing in it is a pointer. It holds:
+
+- `Symbols`: each with its `Size` (an expression, or `bSizeAuto` with the kit slot it measures), `bScalable`, and its
+  rules in declaration order. Size belongs to the symbol, not a rule: a split fits a symbol before it knows which
+  rule will apply.
+- `Rules`: a condition, operators (`FDreamCityGrammarOp`: a kind, argument expressions, flags), and one tail --
+  successors (one or more, all from the same scope), a weighted pick, `comp`, `split` (with its fit string already
+  parsed), a terminal (`mesh`/`poly`), `nil`, or nothing.
+- `Expressions`: every expression of the grammar as nodes in one array, referring to each other by index.
+- `Consts`, the header's `Kit`, `Modulus`, `Palette`, `MinFrontage`, and `Start` (the `Lot` symbol).
+
+Units are folded at compile time: lengths in cm, areas in cm2, angles in degrees, `10%` is 0.1. Kit references stay
+names until expansion, so one compiled grammar works with any kit that has its slots; pass a kit to `Compile` to have
+them checked as well.
+
+## Expressions
+
+Numbers with units, `true`/`false`, `+ - * /`, comparisons, `&& || !`, `c ? a : b`, ranges `a .. b` (a uniform draw)
+with an optional shape `~ skew(k)` (u^k), and the functions `rand min max clamp lerp floor ceil round abs lognormal`.
+Dimensions are checked: a length plus an angle is an error, a length times a length is an area. A bare `0` goes with
+any dimension. Readable values:
+
+| | |
+| --- | --- |
+| `lot.<name>` | the lot's `Values`; `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given |
+| `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level` | the current scope; `level` is the index of the last vertical split |
+| `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on) |
+| `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
+
+A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
+evaluated in, left to right.
+
+## Scopes and operators
+
+A scope is a frame -- an origin and three unit axes, a proper rotation -- and geometry in its local coordinates,
+shifted so its bounding box starts at the origin; `scope.size` is that box. Every planar scope has its normal on
+local Z:
+
+- a **footprint**: the lot's polygon, X along its front anchor edge (`Polygon[0]` to `Polygon[1]`), Z up;
+- a **mass**: a footprint extruded along Z, its top optionally scaled about its centroid by `taper`;
+- a **face**: a planar polygon; a side face has X along its footprint edge, Y up the wall and Z out of it, so
+  `split(X)` runs left to right as seen from outside and `split(Y)` climbs;
+- a **roof**: the faces the roof operator made.
+
+| Operator | Applies to | Does |
+| --- | --- | --- |
+| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out |
+| `offset(D)` | footprint, face, mass | moves every edge out by D (in when negative) |
+| `extrude(H)` | footprint, face | becomes a mass of height H along Z |
+| `translate(x, y, z)` | any | moves the scope along its own axes |
+| `size(x, y, z)` | not a roof | sets the box; a length is absolute, a plain number a factor; geometry scales with it |
+| `taper(Top)` | mass | the top shrinks by the factor about the centroid |
+| `rotate(Axis, Angle)` | any | turns the scope about its own axis through its centre |
+| `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
+| `comp(Faces) { ... }` | mass, roof | see below |
+| `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material)` | any | places a kit piece in the scope's box (each face of a roof) |
+| `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
+
+Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
+setbacks and splits. Edges a split cuts count as Side.
+
+**comp(Faces)** gives one side face per footprint edge in its edge's category, then Top and Bottom. Ordinals count
+counter-clockwise from the polygon's first edge within each category. A category not named builds nothing. Shared
+walls (Party edges): with a `Party` entry, the owning lot builds the wall from the ground to `PartyTop`, the other lot
+builds nothing below it, and whatever either building has above it is its own Side face; a Party edge always takes a
+Side ordinal, so a neighbour's height never renumbers the other side faces. Without a `Party` entry the shared edge is
+built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end.
+
+**Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
+places it at its own size (`None`) or centred (`Center`), or divides the box into `round(length / piece)` equal cells
+along X and Y (`Tile`; on a polygon that is not its own box, cells whose centre falls outside are left out). The
+slot's pivot is honoured; `Mirror` flips the piece along X within the same box. A kit category draws one of its slots
+by weight.
+
+## The fitter
+
+`DreamCity::Fit::Solve` is the only fitting implementation; tools call it directly. Strings use UE's shape-grammar
+spelling: `[A]` once, `[A]3` three times, `[A]*` as often as it fits, `[A]+` at least once, `[A, B]` a sequence,
+`<A, B>` the first that fits, `{A: 2, B: 1}` a weighted choice; groups nest, any group takes a repetition, and the
+top level is a row of groups.
+
+1. **Expansion.** Left to right; each element is given the length left minus the minimum of everything after it
+   (required parts at their size, the smallest option of a choice or priority, nothing for `*`). A repetition adds
+   occurrences while the next one fits. A priority takes the first option whose minimum fits; a choice draws by
+   weight among the options that fit. Required parts are placed even when they do not fit; if nothing fits a
+   required priority, its smallest option goes in; a required choice draws among all its options.
+2. **Too short.** If the required pieces exceed the length, nothing is placed (`TooShort`, DCG5021).
+3. **Remainder.** Scalable pieces share what is left in proportion to their nominal sizes. Without any, the row is
+   placed by `Fit` -- `Center` (the default), `Start` or `End` -- and the gap reported (`Gap`, DCG5020).
+4. **Pitch** (`Fit = Pitch`) fills greedily, choices drawing among all options, up to the first occurrence that
+   overflows. Keeping it and compressing (`s = L / S`) and dropping it and stretching (`s = L / S_prev`) are compared
+   by `|log s|`; the smaller wins, a tie or an otherwise empty row keeps it. Every piece is scaled by `s`;
+   Scalable is ignored.
+5. **Tile** (`DreamCity::Fit::Tile`): `n = max(1, round(L / piece))`, spacing `L / n`.
+
+No hysteresis: the result is a function of the inputs alone. Sizes come from the symbol (`Size = expr`, evaluated in
+the scope being split), `Size = auto` (the slot's size along the split axis), or the split's `Override`.
+
+## Roofs
+
+Over a convex footprint, `Z(p) = EaveZ + min_k tan(pitch_k) * d_k(p)`, `d_k` the distance inside edge k's line. Each
+pitched edge owns the facet where its plane is lowest; ties between facets are the ridges (level) and hips (sloping),
+emitted as roof lines. A gable edge (pitch 90 degrees) never attains the minimum: its neighbours' slopes run up to it
+and the wall under them is a gable end, whose outline is the lower envelope of the slopes along the edge. `Pitch` is
+evaluated per edge; `Gable = { ... }` lists the categories that are gables (Side also covers Party edges); `Type =
+Gable` is `Gable = { Side }`, `Type = Hip` none, `Type = Flat` a pitch of 0. `Overhang` moves each eave out and the
+formula carries on below it. A level edge flattens the whole roof. A concave footprint gets a flat roof and DCG5030;
+a roof whose every edge is a gable is flat with DCG5031.
+
+## Identity and randomness
+
+A scope's path is the chain of symbols that made it, each with a selector: `comp` gives `[category.ordinal]`, `split`
+the piece's index `[i]`, a weighted pick nothing (the chosen symbol is the segment), a terminal `mesh[n]` or `poly[n]`.
+For example `Lot/Mass/Facade[front.0]/Koshi[1]/Lattice[2]/mesh[0]`.
+
+- scope id = H(Scope, building, path), building = the lot's identity;
+- instance id = H(Instance, terminal scope id);
+- scope seed = H(seed, building seed, path); `rand`, ranges, weighted picks, choices in fit strings and kit
+  categories draw from it.
+
+A shared wall's face starts a new root: its scopes hang off the party identity, path `.../<Symbol>[party]`, and
+draw from H(seed, H(seed, city root, party), path), so the same wall is built, with the same identities and choices,
+whichever lot owns it. The city's seed root comes in as `FDreamCityExpandOptions::CitySeedRoot`.
+
+Changing a rule moves only identities below it; changing the city's seed changes draws, and so paths below a
+weighted pick, but no identity above one.
+
+## Diagnostics
+
+Each has a code, a severity, a message, and the line and column of the source it concerns (expansion reports the
+rule, operator or tail that met the problem, once per position with a `Count`).
+
+| Code | | Code | |
+| --- | --- | --- | --- |
+| DCG1001 | unknown character | DCG2030 | a split symbol has no size |
+| DCG1002 | string not closed | DCG2031 | `Size = auto` on a symbol that is not a mesh terminal |
+| DCG1003 | comment not closed | DCG2032 | a symbol's size given twice |
+| DCG1004 | malformed number or unknown unit | DCG2033 | Override for a symbol not in the string (warning) |
+| DCG1005 | unknown escape | DCG2040 | not constant where it must be |
+| DCG1010 | expected a token | DCG2050 | no `Lot` rule |
+| DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
+| DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot (with a kit given) |
+| DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |
+| DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |
+| DCG2002 | name defined twice or differing only in case | DCG5001 | lot unusable, or narrower than MinFrontage |
+| DCG2003 | unknown name or member | DCG5002 | operator does not apply to this scope |
+| DCG2004 | unknown argument | DCG5010 | setback or offset leaves nothing |
+| DCG2005 | missing argument | DCG5011 | a shared edge is set back (warning) |
+| DCG2006 | wrong kind of argument | DCG5012 | shared edge built twice, no Party entry (warning) |
+| DCG2007 | argument given twice | DCG5020 / 5021 | split leaves a gap / is too short (warning) |
+| DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
+| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: concave / no pitched edge (warning) |
+| DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope budget |
+| | | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
