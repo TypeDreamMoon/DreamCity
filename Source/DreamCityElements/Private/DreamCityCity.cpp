@@ -2,7 +2,10 @@
 
 #include "DreamCityCity.h"
 
+#include "Algo/BinarySearch.h"
+#include "Algo/Reverse.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityNoise.h"
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
@@ -200,6 +203,327 @@ namespace DreamCityCityPrivate
 		int32 Primary = INDEX_NONE;
 		int32 District = INDEX_NONE;
 	};
+
+	using DreamCityGeometry::FPolygon;
+
+	/** A landmark as the roads and lots round it see it: its footprint, grown by however far each has to keep. */
+	struct FKeepClear
+	{
+		FPolygon Footprint;
+		FBox2D Bounds = FBox2D(ForceInit);
+		double Setback = 0;
+		TMap<double, TArray<FPolygon>> Grown;
+
+		const TArray<FPolygon>& GrownBy(const double Distance)
+		{
+			if (const TArray<FPolygon>* Found = Grown.Find(Distance))
+			{
+				return *Found;
+			}
+			return Grown.Add(Distance, Distance > 0 ? DreamCityGeometry::Offset({ Footprint }, Distance) : TArray<FPolygon>{ Footprint });
+		}
+	};
+
+	TArray<const TArray<FVector2D>*> RingsOf(const FPolygon& Polygon)
+	{
+		TArray<const TArray<FVector2D>*> Rings = { &Polygon.GetOuter().GetVertices() };
+		for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+		{
+			Rings.Add(&Hole.GetVertices());
+		}
+		return Rings;
+	}
+
+	/** Where segment A-B crosses segment C-D, as the fraction along A-B; false if it does not. */
+	bool CrossingOn(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, double& OutT)
+	{
+		const FVector2D R = B - A;
+		const FVector2D S = D - C;
+		const double Denominator = R.X * S.Y - R.Y * S.X;
+		if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+		{
+			return false;
+		}
+		const FVector2D AC = C - A;
+		OutT = (AC.X * S.Y - AC.Y * S.X) / Denominator;
+		const double U = (AC.X * R.Y - AC.Y * R.X) / Denominator;
+		return OutT > 0 && OutT < 1 && U >= 0 && U <= 1;
+	}
+
+	/** The runs of a polyline outside every obstacle, in order along it; bTouched says whether any obstacle cut or
+	 *  covered it at all. */
+	TArray<TArray<FVector>> RunsOutside(const TArray<FVector>& Points, TConstArrayView<FPolygon> Obstacles, bool& bTouched)
+	{
+		bTouched = false;
+		const auto Blocked = [Obstacles](const FVector2D& Point)
+		{
+			for (const FPolygon& Obstacle : Obstacles)
+			{
+				if (DreamCityGeometry::PointInPolygon(Point, Obstacle))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		TArray<TArray<FVector>> Runs;
+		int32 Current = INDEX_NONE;
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			const FVector& A = Points[Index];
+			const FVector& B = Points[Index + 1];
+			TArray<double> Cuts = { 0.0, 1.0 };
+			for (const FPolygon& Obstacle : Obstacles)
+			{
+				for (const TArray<FVector2D>* Ring : RingsOf(Obstacle))
+				{
+					for (int32 Edge = 0; Edge < Ring->Num(); ++Edge)
+					{
+						double T = 0;
+						if (CrossingOn(FVector2D(A), FVector2D(B), (*Ring)[Edge], (*Ring)[(Edge + 1) % Ring->Num()], T))
+						{
+							Cuts.Add(T);
+						}
+					}
+				}
+			}
+			Cuts.Sort();
+			bTouched |= Cuts.Num() > 2;
+			for (int32 Cut = 0; Cut + 1 < Cuts.Num(); ++Cut)
+			{
+				const double T0 = Cuts[Cut];
+				const double T1 = Cuts[Cut + 1];
+				if (T1 <= T0)
+				{
+					continue;
+				}
+				if (Blocked(FVector2D(FMath::Lerp(A, B, (T0 + T1) * 0.5))))
+				{
+					bTouched = true;
+					Current = INDEX_NONE;
+					continue;
+				}
+				if (Current == INDEX_NONE)
+				{
+					Current = Runs.AddDefaulted();
+					Runs[Current].Add(T0 == 0 ? A : FMath::Lerp(A, B, T0));
+				}
+				Runs[Current].Add(T1 == 1 ? B : FMath::Lerp(A, B, T1));
+			}
+		}
+		return Runs;
+	}
+
+	double PolylineLength(const TArray<FVector>& Points)
+	{
+		double Length = 0;
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Length += FVector2D::Distance(FVector2D(Points[Index - 1]), FVector2D(Points[Index]));
+		}
+		return Length;
+	}
+
+	/**
+	 * A road a fill laid, kept clear of the landmarks: cut where its surface would come nearer a footprint than the
+	 * landmark's setback. The first piece keeps the road's identity; piece k after it is H(Edge, road, "clear", k).
+	 * The pieces end short of the landmark, as dead ends do.
+	 */
+	TArray<FDreamCityRoad> KeepRoadClear(const FDreamCityRoad& Road, TArray<FKeepClear>& Clears, const bool bRecordRecipes)
+	{
+		const double Margin = Road.Width * 0.5 + Road.Sidewalk;
+		FBox2D Bounds(ForceInit);
+		for (const FVector& Point : Road.Points)
+		{
+			Bounds += FVector2D(Point);
+		}
+		TArray<FPolygon> Obstacles;
+		for (FKeepClear& Clear : Clears)
+		{
+			const double Reach = Clear.Setback + Margin;
+			if (Bounds.ExpandBy(Reach).Intersect(Clear.Bounds))
+			{
+				Obstacles.Append(Clear.GrownBy(Reach));
+			}
+		}
+		if (Obstacles.IsEmpty())
+		{
+			return { Road };
+		}
+		bool bTouched = false;
+		const TArray<TArray<FVector>> Runs = RunsOutside(Road.Points, Obstacles, bTouched);
+		if (!bTouched)
+		{
+			return { Road };
+		}
+		TArray<FDreamCityRoad> Pieces;
+		for (int32 Piece = 0; Piece < Runs.Num(); ++Piece)
+		{
+			if (Runs[Piece].Num() < 2 || PolylineLength(Runs[Piece]) < 100.0)
+			{
+				continue;
+			}
+			FDreamCityRoad& Out = Pieces.Add_GetRef(Road);
+			Out.Points = Runs[Piece];
+			if (Piece > 0)
+			{
+				FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Road.ParentEdge, bRecordRecipes);
+				Builder.Text(TEXT("clear")).Int(Piece);
+				Out.ParentEdge = Builder.Build();
+				Out.ParentRecipe = Builder.Recipe();
+			}
+		}
+		return Pieces;
+	}
+
+	/** The ring wound counter-clockwise. */
+	TArray<FVector2D> CounterClockwise(TArray<FVector2D> Ring)
+	{
+		if (DreamCityGeometry::SignedArea(Ring) < 0)
+		{
+			Algo::Reverse(Ring);
+		}
+		return Ring;
+	}
+
+	/** Index of the block a point lies in, or INDEX_NONE. */
+	int32 BlockAt(const TArray<FDreamCityBlock>& Blocks, const FVector2D& Point)
+	{
+		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		{
+			for (const FDreamCityArea& Area : Blocks[Index].Shape)
+			{
+				if (DreamCityGeometry::PointInPolygon(Point, DreamCityGeometry::ToPolygon(Area)))
+				{
+					return Index;
+				}
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/**
+	 * A landmark's lot: its footprint, starting at its front anchor. An edge is a front when a ground road's
+	 * centreline lies outward of its middle within the setback, the road's half width and sidewalk, and two metres
+	 * more; the anchor is the front facing the road with the smallest identity, the longest of those if several do.
+	 */
+	FDreamCityLot LandmarkLot(const FDreamCityLayout& Layout, const FDreamCityLandmark& Landmark, const FDreamCityId& Id)
+	{
+		constexpr double FrontReach = 200.0;
+		const double BackCos = FMath::Cos(FMath::DegreesToRadians(45.0));
+		const FDreamCityNetwork& Network = Layout.Network;
+		TArray<FVector2D> Ring = CounterClockwise(Landmark.Footprint);
+		const int32 Count = Ring.Num();
+
+		// What each edge faces.
+		TArray<FDreamCityId> Faces;
+		Faces.SetNum(Count);
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			const FVector2D& A = Ring[Edge];
+			const FVector2D& B = Ring[(Edge + 1) % Count];
+			const FVector2D Middle = (A + B) * 0.5;
+			const FVector2D Along = (B - A).GetSafeNormal();
+			const FVector2D Outward(Along.Y, -Along.X);
+			for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
+			{
+				if (SubEdge.Layer != 0 || SubEdge.Width <= 0 || !Network.ParentEdges.IsValidIndex(SubEdge.ParentIndex)
+					|| Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+				{
+					continue;
+				}
+				const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Middle, SubEdge.Points, false);
+				if (Hit.Segment == INDEX_NONE || Hit.Distance > Landmark.Setback + SubEdge.Width * 0.5 + SubEdge.Sidewalk + FrontReach)
+				{
+					continue;
+				}
+				const FVector2D Closest(DreamCityGeometry::PointAtParam(SubEdge.Points, false, Hit.Param()));
+				if (FVector2D::DotProduct(Closest - Middle, Outward) > 0 && (!Faces[Edge].IsValid() || SubEdge.Parent < Faces[Edge]))
+				{
+					Faces[Edge] = SubEdge.Parent;
+				}
+			}
+		}
+		int32 Anchor = INDEX_NONE;
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			if (!Faces[Edge].IsValid())
+			{
+				continue;
+			}
+			const double Length = FVector2D::Distance(Ring[Edge], Ring[(Edge + 1) % Count]);
+			if (Anchor == INDEX_NONE || Faces[Edge] < Faces[Anchor]
+				|| (Faces[Edge] == Faces[Anchor] && Length > FVector2D::Distance(Ring[Anchor], Ring[(Anchor + 1) % Count])))
+			{
+				Anchor = Edge;
+			}
+		}
+		if (Anchor == INDEX_NONE)
+		{
+			// Facing no street: start at the smallest vertex, as an inner lot's ring does.
+			const TArray<FVector2D> Started = DreamCityGeometry::StartAtSmallestVertex(Ring);
+			Anchor = FMath::Max(Ring.IndexOfByKey(Started[0]), 0);
+		}
+		TArray<FVector2D> Rotated;
+		TArray<FDreamCityId> RotatedFaces;
+		for (int32 Step = 0; Step < Count; ++Step)
+		{
+			Rotated.Add(Ring[(Anchor + Step) % Count]);
+			RotatedFaces.Add(Faces[(Anchor + Step) % Count]);
+		}
+
+		FDreamCityLot Lot;
+		Lot.Id = Id;
+		Lot.Seed = DreamCity::SeedFor(Layout.SeedRoot, Id);
+		Lot.Polygon = Rotated;
+		Lot.BaseZ = Landmark.BaseZ;
+		Lot.FrontageEdge = RotatedFaces[0];
+		Lot.bInner = !RotatedFaces[0].IsValid();
+		const FVector2D AnchorAlong = (Rotated[1 % Count] - Rotated[0]).GetSafeNormal();
+		const FVector2D AnchorOut(AnchorAlong.Y, -AnchorAlong.X);
+		TArray<FDreamCityId> FrontStreets;
+		double Frontage = 0;
+		double Depth = 0;
+		for (int32 Step = 0; Step < Count; ++Step)
+		{
+			const FVector2D& A = Rotated[Step];
+			const FVector2D& B = Rotated[(Step + 1) % Count];
+			Depth = FMath::Max(Depth, FMath::Abs(FVector2D::DotProduct(A - Rotated[0], AnchorOut)));
+			const FVector2D Along = (B - A).GetSafeNormal();
+			const FVector2D Outward(Along.Y, -Along.X);
+			FDreamCityLotEdge& Edge = Lot.Edges.AddDefaulted_GetRef();
+			if (RotatedFaces[Step].IsValid())
+			{
+				Edge.Category = EDreamCityEdgeCategory::Front;
+				Edge.Neighbor = RotatedFaces[Step];
+				FrontStreets.AddUnique(RotatedFaces[Step]);
+				Frontage += RotatedFaces[Step] == Lot.FrontageEdge ? FVector2D::Distance(A, B) : 0.0;
+			}
+			else
+			{
+				Edge.Category = !Lot.bInner && FVector2D::DotProduct(Outward, -AnchorOut) >= BackCos ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side;
+			}
+		}
+		const FVector2D Centre = DreamCityGeometry::Centroid(Rotated);
+		const int32 Block = BlockAt(Layout.Blocks, Centre);
+		Lot.Face = Block != INDEX_NONE ? Layout.Blocks[Block].Id : FDreamCityId();
+		Lot.Values.Add(DreamCity::LotValues::Area, DreamCityGeometry::SignedArea(Rotated));
+		Lot.Values.Add(DreamCity::LotValues::Frontage, Frontage);
+		Lot.Values.Add(DreamCity::LotValues::Depth, Depth);
+		Lot.Values.Add(DreamCity::LotValues::Corner, FrontStreets.Num() >= 2 ? 1.0 : 0.0);
+		Lot.Values.Add(DreamCity::LotValues::Landmark, 1.0);
+		return Lot;
+	}
+
+	FDreamCityDiagnostic LandmarkDiagnostic(const TCHAR* Code, const FString& Message, TArray<FDreamCityId> Ids)
+	{
+		FDreamCityDiagnostic Diagnostic;
+		Diagnostic.Code = Code;
+		Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+		Diagnostic.Message = Message;
+		Diagnostic.Ids = MoveTemp(Ids);
+		return Diagnostic;
+	}
 }
 
 namespace DreamCity
@@ -207,6 +531,17 @@ namespace DreamCity
 	FDreamCityId DistrictId(const FDreamCityId& City, const FName Name)
 	{
 		return FDreamCityIdBuilder(EDreamCityIdKind::District, City).Text(Name.ToString()).Build();
+	}
+
+	FDreamCityId LandmarkId(const FDreamCityId& City, const FName Name, const bool bRecordRecipe, FString* OutRecipe)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, City, bRecordRecipe);
+		Builder.Text(TEXT("landmark")).Text(Name.ToString());
+		if (OutRecipe)
+		{
+			*OutRecipe = Builder.Recipe();
+		}
+		return Builder.Build();
 	}
 
 	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner)
@@ -253,6 +588,23 @@ namespace DreamCity
 		{
 			Dress(Road);
 		}
+		// Landmarks keep their ground: fills lay no road across them, and lots keep off.
+		TArray<FKeepClear> Clears;
+		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
+		{
+			if (Landmark.Footprint.Num() < 3)
+			{
+				continue;
+			}
+			FKeepClear& Clear = Clears.AddDefaulted_GetRef();
+			Clear.Footprint = DreamCityGeometry::RingPolygon(Landmark.Footprint);
+			Clear.Setback = Landmark.Setback;
+			for (const FVector2D& Point : Landmark.Footprint)
+			{
+				Clear.Bounds += Point;
+			}
+		}
+
 		FDreamCityStreetSettings Streets;
 		Streets.bKeepRight = Definition.bKeepRight;
 		for (const FDreamCityRoadClass& Class : Definition.Classes)
@@ -303,7 +655,7 @@ namespace DreamCity
 		}
 
 		// Each district's fill in its blocks; a patchwork's patches each choose a district of their own.
-		const auto Fill = [&Laid](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
+		const auto Fill = [&Laid, &Clears, &Definition](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
 			FDreamCityFillResult Result;
 			switch (Rules.Kind)
@@ -322,7 +674,7 @@ namespace DreamCity
 			}
 			for (const FDreamCityFillRoad& Road : Result.Roads)
 			{
-				Out.Add(Laid(Road));
+				Out.Append(KeepRoadClear(Laid(Road), Clears, Definition.bRecordRecipes));
 			}
 			if (Patchwork)
 			{
@@ -462,6 +814,24 @@ namespace DreamCity
 				FDreamCityLotRules& BlockRules = Rules.Add_GetRef(District != INDEX_NONE ? Definition.Districts[District].Lots : FDreamCityLotRules());
 				BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
 				BlockRules.bWhole = !ReservedFor[Index].IsNone();
+				FBox2D BlockBounds(ForceInit);
+				for (const FDreamCityArea& Area : Partial.Blocks[Index].Shape)
+				{
+					for (const FVector2D& Point : Area.Outer.Points)
+					{
+						BlockBounds += Point;
+					}
+				}
+				for (FKeepClear& Clear : Clears)
+				{
+					if (BlockBounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)))
+					{
+						for (const FPolygon& Kept : Clear.GrownBy(Clear.Setback))
+						{
+							BlockRules.KeepOut.Add(Kept.GetOuter().GetVertices());
+						}
+					}
+				}
 			}
 			return Rules;
 		}, Runner);
@@ -504,6 +874,86 @@ namespace DreamCity
 				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, Rules.Height, Host));
 			}
 		}
+		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.
+		TArray<FDreamCityLot> Landmarks;
+		for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
+		{
+			const FDreamCityLandmark& Landmark = Definition.Landmarks[Index];
+			if (Landmark.Footprint.Num() < 3)
+			{
+				continue;
+			}
+			FString Recipe;
+			const FDreamCityId Id = LandmarkId(City, Landmark.Name, Definition.bRecordRecipes, &Recipe);
+			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id));
+			if (!Lot.Face.IsValid())
+			{
+				Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5303"), FString::Printf(TEXT("landmark %s stands in no block: outside the city, or on a road"), *Landmark.Name.ToString()), { Id }));
+			}
+			if (!Landmark.Grammars.IsEmpty())
+			{
+				TArray<double> Weights;
+				for (const TPair<FName, double>& Grammar : Landmark.Grammars)
+				{
+					Weights.Add(Grammar.Value);
+				}
+				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zoning/grammar")));
+				const int32 Pick = Random.Weighted(Weights);
+				Lot.Grammar = Pick != INDEX_NONE ? Landmark.Grammars[Pick].Key : NAME_None;
+			}
+			if (Landmark.Height != INDEX_NONE)
+			{
+				const int32 Block = Layout.FindBlock(Lot.Face);
+				FHost Host(Measures, DreamCityGeometry::Centroid(Lot.Polygon), Block != INDEX_NONE ? Layout.Blocks[Block].Area : 0.0, &Lot, SeedFor(Lot.Seed, TEXT("zoning/height")));
+				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, Landmark.Height, Host));
+			}
+
+			// What it stands on: an authored road through it, another landmark under it.
+			const FPolygon Footprint = DreamCityGeometry::RingPolygon(Landmark.Footprint);
+			for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
+			{
+				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid())
+				{
+					continue;
+				}
+				TArray<FVector2D> Line;
+				for (const FVector& Point : Parent.Points)
+				{
+					Line.Add(FVector2D(Point));
+				}
+				if (Parent.bClosed && !Line.IsEmpty())
+				{
+					Line.Add(Line[0]);
+				}
+				const double Reach = Landmark.Setback + Parent.Width * 0.5 + Parent.Sidewalk - 1.0;
+				if (!DreamCityGeometry::ClipPolylines({ Line }, Reach > 0 ? DreamCityGeometry::Offset({ Footprint }, Reach) : TArray<FPolygon>{ Footprint }).IsEmpty())
+				{
+					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5301"), FString::Printf(TEXT("landmark %s stands on a road drawn by hand, or within its setback of one"), *Landmark.Name.ToString()), { Id, Parent.Id }));
+				}
+			}
+			for (int32 Other = 0; Other < Index; ++Other)
+			{
+				const FDreamCityLandmark& Earlier = Definition.Landmarks[Other];
+				if (Earlier.Footprint.Num() >= 3
+					&& DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, { DreamCityGeometry::RingPolygon(Earlier.Footprint) })) > 1.0)
+				{
+					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5302"), FString::Printf(TEXT("landmarks %s and %s overlap"), *Earlier.Name.ToString(), *Landmark.Name.ToString()),
+						{ LandmarkId(City, Earlier.Name), Id }));
+				}
+			}
+			FDreamCityIdentityRecord Record;
+			Record.Id = Id;
+			Record.Recipe = Recipe;
+			Record.Parent = Lot.Face;
+			Layout.Identities.Insert(MoveTemp(Record), Algo::LowerBound(Layout.Identities, Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
+		}
+		WriteClearances(Layout.Network, Landmarks);
+		for (FDreamCityLot& Lot : Landmarks)
+		{
+			const int32 At = Algo::LowerBound(Layout.Lots, Lot.Id, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; });
+			Layout.Lots.Insert(MoveTemp(Lot), At);
+		}
+
 		ResolvePartyTops(Layout.Lots);
 		return Layout;
 	}

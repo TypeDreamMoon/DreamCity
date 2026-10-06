@@ -156,4 +156,7 @@ namespace DreamCity::LotValues
 
 	/** 1 for a block reserved whole for its grammar. Written by zoning. */
 	inline const FName Reserved = TEXT("reserved");
+
+	/** 1 for a landmark's lot: a footprint placed by hand. Written by zoning. */
+	inline const FName Landmark = TEXT("landmark");
 }

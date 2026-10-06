@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Zoning, on the twin towns (DreamCityCityFixture.h): lots take their district, height, grammar and reservation from
-// it; the same definition gives the same city to the bit; and changing a height expression changes no identity.
+// it; the same definition gives the same city to the bit; changing a height expression changes no identity; and a
+// landmark stands on its own lot, with no road or other lot on its ground.
 
 #include "DreamCityCity.h"
 #include "Fixtures/DreamCityCityFixture.h"
@@ -23,6 +24,29 @@ namespace DreamCityCityTests
 			Sum += Point / Lot.Polygon.Num();
 		}
 		return Sum;
+	}
+
+	bool InLotRing(const TArray<FVector2D>& Ring, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Index];
+			const FVector2D& B = Ring[Previous];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	/** Distance from a point to an axis-aligned box, 0 inside. */
+	double DistanceToBox(const FBox2D& Box, const FVector2D& Point)
+	{
+		const double DX = FMath::Max3(Box.Min.X - Point.X, 0.0, Point.X - Box.Max.X);
+		const double DY = FMath::Max3(Box.Min.Y - Point.Y, 0.0, Point.Y - Box.Max.Y);
+		return FMath::Sqrt(DX * DX + DY * DY);
 	}
 }
 
@@ -118,6 +142,165 @@ bool FDreamCityZoningRepeatTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("a height expression changes no lot"), bSameLots);
 	TestTrue(FString::Printf(TEXT("only heights (%d moved)"), Moved), Moved > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkTest, "DreamCity.City.ALandmarkStandsOnItsOwnGround",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
+{
+	// A tower in the new town's north-east block, 40 m by 30 m, with 6 m of open ground round it.
+	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
+	constexpr double Setback = 600.0;
+	FDreamCityDefinition Definition = TwinTowns();
+	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
+	Tower.Name = TEXT("Tower");
+	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), Footprint.Max, FVector2D(Footprint.Min.X, Footprint.Max.Y) };
+	Tower.Setback = Setback;
+	Tower.Grammars = { { TEXT("NY_Tower"), 1.0 } };
+	FDreamCityExprBuilder Build(Definition.Expressions);
+	Tower.Height = Build.Constant(24000);
+
+	const FDreamCityLayout With = DreamCity::BuildCity(Definition);
+	const FDreamCityLayout Without = DreamCity::BuildCity(TwinTowns());
+	TestFalse(TEXT("no errors"), With.HasErrors());
+	TestFalse(TEXT("nothing to say about where it stands"), With.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code.StartsWith(TEXT("DCT530")); }));
+
+	const FDreamCityId Id = DreamCity::LandmarkId(DreamCity::CityId(TEXT("Twin")), TEXT("Tower"));
+	const int32 Found = With.FindLot(Id);
+	if (!TestTrue(TEXT("the tower has a lot"), Found != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityLot& Lot = With.Lots[Found];
+	TestEqual(TEXT("its footprint"), Lot.Polygon.Num(), 4);
+	TestTrue(TEXT("counter-clockwise"), Lot.Values.FindRef(DreamCity::LotValues::Area) > 0);
+	TestEqual(TEXT("1200 m2"), Lot.Values.FindRef(DreamCity::LotValues::Area), 1.2e7, 1.0);
+	TestEqual(TEXT("its grammar"), Lot.Grammar, FName(TEXT("NY_Tower")));
+	TestEqual(TEXT("its height"), Lot.Values.FindRef(DreamCity::LotValues::Height), 24000.0);
+	TestEqual(TEXT("marked a landmark"), Lot.Values.FindRef(DreamCity::LotValues::Landmark), 1.0);
+	TestTrue(TEXT("in a block"), With.FindBlock(Lot.Face) != INDEX_NONE);
+	TestTrue(TEXT("facing a street, from its front anchor"), !Lot.bInner && Lot.Edges[0].Category == EDreamCityEdgeCategory::Front && Lot.Edges[0].Neighbor == Lot.FrontageEdge);
+
+	// No other lot on its ground or its setback.
+	const FBox2D Kept = Footprint.ExpandBy(Setback - 1.0);
+	int32 Overlaps = 0;
+	for (const FDreamCityLot& Other : With.Lots)
+	{
+		if (Other.Id == Id)
+		{
+			continue;
+		}
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& Point : Other.Polygon)
+		{
+			Bounds += Point;
+		}
+		if (!Bounds.Intersect(Kept))
+		{
+			continue;
+		}
+		for (double X = Kept.Min.X; X <= Kept.Max.X; X += 50.0)
+		{
+			for (double Y = Kept.Min.Y; Y <= Kept.Max.Y; Y += 50.0)
+			{
+				Overlaps += InLotRing(Other.Polygon, FVector2D(X, Y)) ? 1 : 0;
+			}
+		}
+	}
+	TestEqual(TEXT("no lot on the tower's ground"), Overlaps, 0);
+
+	// No road surface nearer than the setback.
+	int32 Near = 0;
+	int32 Cut = 0;
+	for (const FDreamCitySubEdge& SubEdge : With.Network.SubEdges)
+	{
+		if (SubEdge.Layer != 0 || SubEdge.Width <= 0)
+		{
+			continue;
+		}
+		const double Keep = Setback + SubEdge.Width * 0.5 + SubEdge.Sidewalk - 1.0;
+		for (int32 Index = 1; Index < SubEdge.Points.Num(); ++Index)
+		{
+			const FVector2D A(SubEdge.Points[Index - 1]);
+			const FVector2D B(SubEdge.Points[Index]);
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / 50.0));
+			for (int32 Step = 0; Step <= Steps; ++Step)
+			{
+				const double Distance = DistanceToBox(Footprint, FMath::Lerp(A, B, double(Step) / Steps));
+				Near += Distance < Keep ? 1 : 0;
+				Cut += Distance < Keep + 200.0 ? 1 : 0;
+			}
+		}
+	}
+	TestEqual(TEXT("no road on its ground or its setback"), Near, 0);
+	TestTrue(TEXT("and streets cut short to reach it"), Cut > 0);
+
+	// The other districts do not notice.
+	TSet<FDreamCityId> Elsewhere;
+	const FDreamCityId City = DreamCity::CityId(TEXT("Twin"));
+	for (const FDreamCityDistrictRules& Rules : Definition.Districts)
+	{
+		if (Rules.Name != TEXT("New"))
+		{
+			Elsewhere.Add(DreamCity::DistrictId(City, Rules.Name));
+		}
+	}
+	int32 Compared = 0;
+	int32 Moved = 0;
+	for (const FDreamCityLot& Before : Without.Lots)
+	{
+		if (!Elsewhere.Contains(Before.District))
+		{
+			continue;
+		}
+		++Compared;
+		const int32 After = With.FindLot(Before.Id);
+		// The same lot, its corners where they were: the booleans that cut it snap to a grid spanning their input, so
+		// a road changed across the street may move them by a hair.
+		bool bMoved = After == INDEX_NONE || With.Lots[After].Polygon.Num() != Before.Polygon.Num() || With.Lots[After].Grammar != Before.Grammar;
+		for (int32 Point = 0; !bMoved && Point < Before.Polygon.Num(); ++Point)
+		{
+			bMoved = !With.Lots[After].Polygon[Point].Equals(Before.Polygon[Point], 0.1);
+		}
+		Moved += bMoved ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot (%d of %d moved by more than a millimetre)"), Moved, Compared), Compared > 0 && Moved == 0);
+
+	DrawLayout(*this, TEXT("City_TwinLandmark"), With);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkPlacementTest, "DreamCity.City.ALandmarkSaysWhatItStandsOn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkPlacementTest::RunTest(const FString& Parameters)
+{
+	const auto Square = [](const FName Name, const FVector2D& Min, const double Size)
+	{
+		FDreamCityLandmark Landmark;
+		Landmark.Name = Name;
+		Landmark.Footprint = { Min, Min + FVector2D(Size, 0), Min + FVector2D(Size, Size), Min + FVector2D(0, Size) };
+		return Landmark;
+	};
+	FDreamCityDefinition Definition = TwinTowns();
+	Definition.Landmarks.Add(Square(TEXT("Bridge"), FVector2D(10000, 14000), 2000));
+	Definition.Landmarks.Add(Square(TEXT("Offshore"), FVector2D(45000, 10000), 1000));
+	Definition.Landmarks.Add(Square(TEXT("Annex"), FVector2D(11000, 15000), 2000));
+	const FDreamCityLayout City = DreamCity::BuildCity(Definition);
+
+	const FDreamCityId Id = DreamCity::CityId(TEXT("Twin"));
+	const auto Says = [&City](const TCHAR* Code, const FDreamCityId& About)
+	{
+		return City.Diagnostics.ContainsByPredicate([Code, &About](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Code && Diagnostic.Ids.Contains(About); });
+	};
+	TestTrue(TEXT("a landmark on an arterial says so"), Says(TEXT("DCT5301"), DreamCity::LandmarkId(Id, TEXT("Bridge"))));
+	TestTrue(TEXT("two landmarks on one another say so"), Says(TEXT("DCT5302"), DreamCity::LandmarkId(Id, TEXT("Annex"))));
+	TestTrue(TEXT("a landmark outside the city says so"), Says(TEXT("DCT5303"), DreamCity::LandmarkId(Id, TEXT("Offshore"))));
+	TestFalse(TEXT("all of them warnings"), City.HasErrors());
+	TestTrue(TEXT("each still has its lot"), City.FindLot(DreamCity::LandmarkId(Id, TEXT("Bridge"))) != INDEX_NONE
+		&& City.FindLot(DreamCity::LandmarkId(Id, TEXT("Offshore"))) != INDEX_NONE && City.FindLot(DreamCity::LandmarkId(Id, TEXT("Annex"))) != INDEX_NONE);
 	return true;
 }
 

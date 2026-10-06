@@ -28,6 +28,29 @@ laid by a fill, takes its widths from it.
 
 Differences between lots of one district belong to the grammar, through `lot.*` in its conditions.
 
+## Landmarks
+
+`FDreamCityLandmark`: a building placed by hand, its footprint drawn rather than cut. It takes precedence over the
+districts:
+
+- A road a fill lays is cut where its surface would come nearer the footprint than the landmark's `Setback`; the
+  pieces end short of it, as dead ends do. The first piece keeps the road's identity, piece k after it is
+  `H(Edge, road, "clear", k)`.
+- The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it.
+- The footprint is a lot of its own, `H(Lot, city, "landmark", Name)`, in the block its centre lies in, with no
+  district. It draws its grammar from the landmark's weighted set and evaluates the landmark's height as a district's
+  lot does; `lot.landmark` is 1. An edge is a front when a ground road's centreline lies outward of its middle within
+  the setback, the road's half width and sidewalk, and two metres more; the polygon starts at the front facing the
+  road with the smallest identity.
+
+Roads drawn by hand are the author's: a landmark on one, or within its setback of one, is reported, not moved.
+
+| Code | | |
+| --- | --- | --- |
+| `DCT5301` | Warning | a landmark stands on a road drawn by hand, or within its setback of one |
+| `DCT5302` | Warning | two landmarks overlap |
+| `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
+
 ## Expressions
 
 Expressions are shared with the grammar (`DreamCityExpr.h`): arithmetic, comparisons, `&& || !`, `?:`, `min max

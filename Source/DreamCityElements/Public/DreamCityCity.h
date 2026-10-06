@@ -17,7 +17,8 @@ class FDreamCityPCGRunner;
 // lays the patch's streets. Every block of the finished layout belongs to the district of the primary block, or of
 // the patch, it lies in: that district's reservations take whole blocks, its lot rules cut the rest, and each lot
 // draws its height and its grammar from the district's rules. Differences between lots of one district are the
-// grammar's business, through lot.* in its conditions.
+// grammar's business, through lot.* in its conditions. Landmarks come before all of it: fills lay no road across
+// them, no lot takes their ground, and each stands on a lot of its own.
 
 /** A road class: its cross-section, and what it adds at junctions. */
 struct FDreamCityRoadClass
@@ -78,6 +79,31 @@ struct FDreamCityDistrictRules
 	TArray<int32> ReserveScores;
 };
 
+/**
+ * A building placed by hand. It takes precedence over the districts: no road a fill lays crosses its footprint or
+ * comes nearer than its setback, no other lot takes that land, and the footprint is a lot of its own,
+ * H(Lot, city, "landmark", Name), built with the landmark's grammar.
+ */
+struct FDreamCityLandmark
+{
+	FName Name;
+
+	/** Counter-clockwise or not, cm. */
+	TArray<FVector2D> Footprint;
+
+	/** Height of the ground under it, cm. */
+	double BaseZ = 0;
+
+	/** Open ground kept round the footprint: road surfaces and other lots stay this far away, cm. */
+	double Setback = 0;
+
+	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
+	TArray<TPair<FName, double>> Grammars;
+
+	/** lot.height, asked of its lot as a district's is; INDEX_NONE leaves it unset. */
+	int32 Height = INDEX_NONE;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -100,6 +126,8 @@ struct FDreamCityDefinition
 	/** In declaration order: the first district whose Where holds takes a block. */
 	TArray<FDreamCityDistrictRules> Districts;
 
+	TArray<FDreamCityLandmark> Landmarks;
+
 	double FuseTolerance = 50.0;
 	bool bRecordRecipes = false;
 };
@@ -108,6 +136,9 @@ namespace DreamCity
 {
 	/** H(District, city, name). */
 	DREAMCITYELEMENTS_API FDreamCityId DistrictId(const FDreamCityId& City, FName Name);
+
+	/** A landmark's lot: H(Lot, city, "landmark", name). */
+	DREAMCITYELEMENTS_API FDreamCityId LandmarkId(const FDreamCityId& City, FName Name, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
 
 	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. */
 	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr);
