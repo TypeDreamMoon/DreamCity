@@ -2,7 +2,8 @@
 
 `DreamCity::BuildCity(FDreamCityDefinition)` makes a city from what a `.dct` says: the roads drawn by hand, road
 classes, named lines and areas, expressions, and districts with their rules. It returns the layout with every lot's
-district, height, grammar and reservation.
+district, height, grammar and reservation. `DreamCity::Dct::Compile` turns `.dct` text into that definition
+([below](#the-dct-file)).
 
 ## Road classes
 
@@ -42,3 +43,103 @@ names, measured at the block's or patch's centroid, or the lot's:
 | `inside(Name)` | 1 inside the named area |
 
 A district's `Where` draws, if it draws at all, from a stream of the block's own.
+
+## The .dct file
+
+`DreamCity::Dct::Compile(Source, Splines)` (`DreamCityCompiler`) compiles one file to an `FDreamCityDefinition`, with
+its diagnostics and the grammar packages it imports (recorded, not resolved yet). `Splines` answers `spline("...")`
+and `splines("...")`: the level's spline assets in the editor, a table in tests. A city is returned even when it has
+errors, for tools to show; do not build one from a result with errors.
+
+```text
+import "@dreamcity/grammars/Kyoto.dcg";
+
+city Twin(Seed = 11)
+{
+    Boundary = polygon((0m, 0m), (400m, 0m), (400m, 300m), (0m, 300m));
+    area OldTown = polygon((0m, 150m), (200m, 150m), (200m, 300m), (0m, 300m));
+
+    network {
+        Cross = line((-20m, 150m), (420m, 150m), Class = Arterial);
+        Spine = line((200m, -20m), (200m, 320m), Class = Arterial);
+        class Arterial { Width = 18m; Sidewalk = 4m; Priority = 3; Corner = 9m; }
+        class Lane     { Width = 6m;  Sidewalk = 1.5m; Priority = 1; Corner = 3m; }
+    }
+
+    district Old {
+        Where   = inside(OldTown);
+        Fill    = organic(Spacing = 35m, Drop = 15%, Class = Lane);
+        Lots    = subdivide(Frontage = 6m .. 10m, MaxDepth = 18m, MinArea = 40m2, Angle = 2deg);
+        Height  = 6m .. 10m;
+        Grammar = Kyoto;
+        Reserve = { Market: 1(Where = block.area) };
+    }
+
+    district New {
+        Where   = else;
+        Fill    = grid(Cell = (70m, 50m), Class = Lane);
+        Height  = lerp(12m, 40m, noise(150m));
+        Grammar = { NY_Tower: 1, Kyoto: 1 };
+        Reserve = { Park: 8% };
+    }
+}
+```
+
+A file holds imports and one `city`. Statements are blocks (`word Name { ... }`), declarations
+(`area Name = shape;`), properties (`Name = value;`) and, in a pipeline, operators (`Name(...);`). Keywords are lower
+case, names PascalCase, and names are declared before anything is read, so a district may measure from an area or a
+class declared after it. Values are written as in grammars (`Grammar.md`): units fold to cm, cm2 and degrees.
+
+| Where | What it takes |
+| --- | --- |
+| `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; `class Name { ... }`; one `pipeline { Fuse(Tolerance = 50cm); }` |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
+| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
+| `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
+
+Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
+`spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
+closed. A road read from a spline keeps the spline's GUID; a road drawn in the text has none, so its source GUID is
+the 128-bit XXH3 of its name (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new
+identity, as renaming any named declaration is. Every road and every fill names its class.
+
+- **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
+  `else` is never chosen (a warning), and likewise a patch.
+- **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Class)`,
+  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)` or `none`.
+- **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea)`, or `whole`: each block one lot.
+- **Height** is a length asked of each lot.
+- **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
+- **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
+  blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written
+  as a percentage and a count as a whole number.
+
+What an expression may read depends on where it stands:
+
+| | block.\*, noise(), dist(), inside() | lot.\* | draws |
+| --- | --- | --- | --- |
+| `Where`, a reservation's `Where` | yes | | yes |
+| `Height` | yes | yes | yes |
+| widths, fill and lot parameters, points | | | |
+
+The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
+`landmark`, `Ground = Project(...)`, the pipeline operators but `Fuse` and its `MinAngle`, a class's `Profile`,
+`grid`'s `Alley`, `tensor` and `fields` fills, `subdivide`'s `MaxArea`, `Flag` and `Inner`, and a patch's `Weight`.
+In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
+
+| Code | | Code | |
+| --- | --- | --- | --- |
+| DCT1001 | unknown character | DCT2007 | property or argument given twice |
+| DCT1002 | string not closed | DCT2010 | dimensions do not match |
+| DCT1003 | comment not closed | DCT2020 | district or patch never chosen (warning) |
+| DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value |
+| DCT1005 | unknown escape | DCT2060 | bad shape: too few points, open where closed |
+| DCT1010 | expected a token | DCT2090 | import not resolved (warning) |
+| DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning), or an error in an expression |
+| DCT2001 | no city, or more than one | DCT8001 | no spline at the path, or nothing to read splines from |
+| DCT2002 | name declared twice | | |
+| DCT2003 | unknown name, class or area | | |
+| DCT2004 | unknown property, declaration or argument | | |
+| DCT2005 | missing name or argument | | |
+| DCT2006 | wrong kind of value | | |
