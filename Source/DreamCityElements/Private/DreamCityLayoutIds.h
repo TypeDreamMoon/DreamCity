@@ -1,0 +1,59 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityLayoutTypes.h"
+
+// Every identity recipe of the layout, in one place. Each recipe hashes fields only and leaves the builder's
+// parent slot empty, as the pinned parent-edge recipe does: one convention for the whole layer, so a recipe
+// read back from the sidecar can be rebuilt without knowing which input sat in the slot.
+
+namespace DreamCityIds
+{
+	struct FMade
+	{
+		FDreamCityId Id;
+		FString Recipe;
+	};
+
+	/** H(Source, guid). */
+	FMade Source(const FGuid& Guid, bool bRecord);
+
+	/** H(Edge, source). */
+	FMade ParentEdge(const FDreamCityId& Source, bool bRecord);
+
+	/** H(Node, edge, "start" | "end"). */
+	FMade EndNode(const FDreamCityId& Edge, bool bStart, bool bRecord);
+
+	/** H(Node, smaller, larger, k): two parent edges meet. */
+	FMade CrossingNode(const FDreamCityId& A, const FDreamCityId& B, int32 Ordinal, bool bRecord);
+
+	/** H(Node, edge, edge, k): a road crossing itself. */
+	FMade SelfCrossingNode(const FDreamCityId& Edge, int32 Ordinal, bool bRecord);
+
+	/** H(Node, {parent edges}), with k appended only when several nodes share the set (INDEX_NONE otherwise). */
+	FMade JunctionNode(TConstArrayView<FDreamCityId> Parents, int32 Ordinal, bool bRecord);
+
+	/** H(Edge, parent edge, smaller node, larger node), k appended only when the parent edge has several
+	 *  sub-edges between the same two nodes. */
+	FMade SubEdge(const FDreamCityId& Parent, const FDreamCityId& NodeA, const FDreamCityId& NodeB, int32 Ordinal, bool bRecord);
+
+	/** H(Face, {boundary parent edges}), k appended only when several blocks share the set. */
+	FMade Face(TConstArrayView<FDreamCityId> Parents, int32 Ordinal, bool bRecord);
+
+	/** H(Lot, face, frontage parent edge, k). */
+	FMade FrontageLot(const FDreamCityId& Face, const FDreamCityId& Edge, int32 Ordinal, bool bRecord);
+
+	/** H(Lot, face, "inner", k). */
+	FMade InnerLot(const FDreamCityId& Face, int32 Ordinal, bool bRecord);
+
+	/** H(Party, smaller lot, larger lot, k). */
+	FMade Party(const FDreamCityId& A, const FDreamCityId& B, int32 Ordinal, bool bRecord);
+
+	FDreamCityIdentityRecord Record(const FMade& Made, const FDreamCityId& Parent = FDreamCityId(), bool bPositionAnchored = false);
+
+	/** Appends an error for every identity two records share. */
+	void FindCollisions(TConstArrayView<FDreamCityIdentityRecord> Records, TArray<FDreamCityDiagnostic>& Diagnostics);
+}

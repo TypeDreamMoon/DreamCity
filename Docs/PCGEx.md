@@ -18,13 +18,15 @@ generating PCG graph assets. Two ways work, and one does not.
 
 **Whole elements, one at a time.** A PCGEx element runs to completion when given its settings object and
 inputs, exactly as PCG's own element tests run elements: ask the element for a context, then call
-`Execute` until it returns true. `Fixtures/DreamCityPCGElementRunner` does this; the baseline chain runs
-Path : To Clusters, Find All Cells and Clipper2 : Offset through it. What it takes:
+`Execute` until it returns true. `FDreamCityPCGRunner` (DreamCityElements) does this; the layout runs Path : To
+Clusters through it, and the tests' baseline chain runs Path : To Clusters, Find All Cells and Clipper2 : Offset
+through it (`Fixtures/DreamCityPCGElementRunner` wraps it). What it takes:
 
 - The settings object goes into the input collection: a context without a node looks for its settings
   there.
 - The context needs an execution source that answers `GetWorld()`: PCGEx asks for it without checking. A
-  transient PCG component in a world will do.
+  transient PCG component in a world will do; it need not be registered. The runner spawns one in the editor's
+  world when there is one, and in a transient world of its own otherwise (a commandlet, a game, or when asked).
 - A paused context must not be executed. PCGEx pauses its context while its own async tasks run and those
   tasks move their results into the output; PCG's executor waits for them to unpause it, and so must any
   other driver. Executing a paused context validates an output array a worker is still filling -- it
@@ -40,6 +42,11 @@ node-index edge pairs and enumerates faces with no cluster, point data or contex
 **Not the internals of fusing.** Edge-edge intersection, point-edge snapping and the union graph
 (`FIntersectionAllocations`, `FUnionProcessor`) are built on `PCGExData::FPointIO`, which carries a context
 handle. They are reached through the element that uses them, not called on their own.
+
+**Not its Clipper2 either.** PCGExElementsClipper2 bundles Clipper2, but exports none of it (`ClipperBase`,
+`ClipperOffset` carry no API macro), so another module cannot link against it. Polygon booleans and offsets in
+DreamCity's own code go through the engine's GeometryAlgorithms (GeometryProcessing plugin), Clipper2 underneath;
+note that it treats an open path's offset as the full width, half on each side.
 
 So the compiler's middle end is C++ that drives stock PCGEx elements in order and calls pure-geometry
 entry points directly; see [Architecture.md](Architecture.md).

@@ -12,7 +12,10 @@ public class DreamCityElements : ModuleRules
 		// expansion. Each one runs as a PCG element inside a graph and is also called directly by the
 		// compiler, and both callers must get bit-identical results.
 		//
-		// Geometry comes from PCGEx: clusters from PCGExCore, planar faces and cells from PCGExGraphs.
+		// Geometry comes from PCGEx: roads are fused and split by Path : To Clusters (PCGExElementsClusters,
+		// whose settings carry PCGExBlending's intersection details), and blocks are the faces of PCGExGraphs'
+		// planar face enumerator. Polygon booleans and offsets come from the engine's GeometryAlgorithms:
+		// PCGEx bundles Clipper2 too, but does not export it to other modules.
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -24,8 +27,14 @@ public class DreamCityElements : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"Json",
 			"PCGExCore",
+			"PCGExFoundations",
+			"PCGExBlending",
 			"PCGExGraphs",
+			"PCGExElementsClusters",
+			"GeometryCore",
+			"GeometryAlgorithms",
 		});
 	}
 }

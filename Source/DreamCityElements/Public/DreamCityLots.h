@@ -1,0 +1,110 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityLayoutTypes.h"
+#include "DreamCityLot.h"
+#include "DreamCityLots.generated.h"
+
+struct FDreamCityBlock;
+struct FDreamCityNetwork;
+
+/**
+ * How a district cuts its blocks into lots: what `Lots = subdivide(...)` will say once `.dct` is parsed.
+ * Lengths in centimetres, areas in square centimetres, angles in degrees.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLotRules
+{
+	GENERATED_BODY()
+
+	/** A lot's frontage is drawn as FrontageMin + (FrontageMax - FrontageMin) * u^FrontageSkew, u uniform in
+	 *  [0, 1): a skew above 1 favours narrow lots. */
+	UPROPERTY()
+	double FrontageMin = 500.0;
+
+	UPROPERTY()
+	double FrontageMax = 950.0;
+
+	UPROPERTY()
+	double FrontageSkew = 1.0;
+
+	/** The chance a lot is a wide one, its frontage multiplied by WideFactor. */
+	UPROPERTY()
+	double Wide = 0.0;
+
+	UPROPERTY()
+	double WideFactor = 2.1;
+
+	/** How deep a lot reaches from its street. Land deeper than this is cut off and becomes inner lots.
+	 *  0 means no limit. */
+	UPROPERTY()
+	double MaxDepth = 3000.0;
+
+	/** Each cut leans off the street's normal by an angle drawn in [-Angle, Angle]. */
+	UPROPERTY()
+	double Angle = 0.0;
+
+	/** Pieces smaller than this are not lots: they stay open ground. */
+	UPROPERTY()
+	double MinArea = 600000.0;
+
+	/** The district builds lots against each other ("Party = Shared"): the edges between them are shared walls,
+	 *  each built by one of the two lots. */
+	UPROPERTY()
+	bool bPartyWalls = false;
+
+	UPROPERTY()
+	FDreamCityId District;
+};
+
+struct DREAMCITYELEMENTS_API FDreamCityLotsResult
+{
+	/** Sorted by identity. */
+	TArray<FDreamCityLot> Lots;
+	TArray<FDreamCityDiagnostic> Diagnostics;
+	TArray<FDreamCityIdentityRecord> Identities;
+};
+
+namespace DreamCity
+{
+	/** The lot values the layout writes, as keys of FDreamCityLot::Values. */
+	namespace LotValues
+	{
+		DREAMCITYELEMENTS_API extern const FName Area;
+		DREAMCITYELEMENTS_API extern const FName Frontage;
+		DREAMCITYELEMENTS_API extern const FName Depth;
+		DREAMCITYELEMENTS_API extern const FName Corner;
+		DREAMCITYELEMENTS_API extern const FName Clearance;
+
+		/** Written by zoning; read by ResolvePartyTops. */
+		DREAMCITYELEMENTS_API extern const FName Height;
+	}
+
+	/**
+	 * Cuts every block into lots. The buildable part of a block is the block less every road surface in it (half
+	 * the road's width plus its sidewalk). Its edges along a street are frontage; each frontage is walked in its
+	 * parent edge's direction and cut into lots whose widths, wide lots and cut angles are drawn from each lot's
+	 * own identity, so nothing else -- not the city seed, not the order blocks are visited in -- moves them.
+	 * Frontages are claimed in order of their parent edges' identities, so a corner goes to the smaller one, as
+	 * the corner lot's identity does. Lots reach MaxDepth at most; what stays unclaimed and is big enough becomes
+	 * inner lots. Dead ends and loose roads inside a block do not re-cut it: they are carved out of the lots they
+	 * cross, which keep their identities.
+	 *
+	 * Lot identities are H(Lot, face, frontage parent edge, k) with k counted along that parent edge in its
+	 * direction, the frontage parent edge being the smallest of the streets the lot faces; inner lots are
+	 * H(Lot, face, "inner", k) with k from their centroids quantised to a metre, and are position-anchored.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
+		const FDreamCityLotRules& Rules, uint64 SeedRoot, bool bRecordRecipes = false);
+
+	/** Sets every shared wall's top to the lower of its two lots' Height values; zero where either has none.
+	 *  Zoning calls it once it has written heights. */
+	DREAMCITYELEMENTS_API void ResolvePartyTops(TArray<FDreamCityLot>& Lots);
+
+	/** Writes Clearance on every lot an elevated road (layer above 0) passes over: the height of the road's
+	 *  centreline above the lot's base where it is lowest over the lot. */
+	DREAMCITYELEMENTS_API void WriteClearances(const FDreamCityNetwork& Network, TArray<FDreamCityLot>& Lots);
+}

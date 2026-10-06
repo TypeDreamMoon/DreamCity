@@ -1,0 +1,396 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityBlocks.h"
+
+#include "Algo/Reverse.h"
+#include "Clusters/Artifacts/PCGExPlanarFaceEnumerator.h"
+#include "DreamCityGeometry.h"
+#include "DreamCityLayoutIds.h"
+#include "DreamCityRoadNetwork.h"
+#include "PCGExH.h"
+
+namespace DreamCityBlocksPrivate
+{
+	/** Faces with a signed area above this (cm^2, X/Y terms) are outsides: the enumerator winds blocks the
+	 *  other way (Docs/PCGEx.md), and a tree's only face encloses nothing. */
+	constexpr double OutsideAreaFloor = -1.0;
+
+	/** Ties between blocks are broken on centroids quantised to this, cm. */
+	constexpr double TieQuantum = 100.0;
+
+	/** The ground layer as a plain graph: every node, and every bend of every sub-edge, a vertex. */
+	struct FFineGraph
+	{
+		TArray<FVector2D> Positions;
+		TArray<uint64> EdgeKeys;
+
+		/** Directed edge H64(from, to) to the sub-edge it belongs to and whether it runs along its points. */
+		TMap<uint64, TPair<int32, bool>> DirectedToSubEdge;
+
+		/** Union-find parents, for connected components. */
+		TArray<int32> Component;
+
+		int32 Find(int32 Vertex)
+		{
+			while (Component[Vertex] != Vertex)
+			{
+				Component[Vertex] = Component[Component[Vertex]];
+				Vertex = Component[Vertex];
+			}
+			return Vertex;
+		}
+
+		void Join(const int32 A, const int32 B)
+		{
+			const int32 RootA = Find(A);
+			const int32 RootB = Find(B);
+			if (RootA != RootB)
+			{
+				// The smaller root wins, so components do not depend on the order edges are joined in.
+				Component[FMath::Max(RootA, RootB)] = FMath::Min(RootA, RootB);
+			}
+		}
+	};
+
+	FFineGraph BuildFineGraph(const FDreamCityNetwork& Network)
+	{
+		FFineGraph Graph;
+		TArray<int32> VertexOfNode;
+		VertexOfNode.Init(INDEX_NONE, Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			if (Network.Nodes[Node].Layer == 0)
+			{
+				VertexOfNode[Node] = Graph.Positions.Add(FVector2D(Network.Nodes[Node].Position));
+			}
+		}
+		for (int32 SubEdgeIndex = 0; SubEdgeIndex < Network.SubEdges.Num(); ++SubEdgeIndex)
+		{
+			const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
+			if (SubEdge.Layer != 0)
+			{
+				continue;
+			}
+			int32 Previous = VertexOfNode[SubEdge.StartNode];
+			for (int32 Point = 1; Point < SubEdge.Points.Num(); ++Point)
+			{
+				const int32 Current = Point == SubEdge.Points.Num() - 1 ? VertexOfNode[SubEdge.EndNode] : Graph.Positions.Add(FVector2D(SubEdge.Points[Point]));
+				if (Current != Previous)
+				{
+					Graph.EdgeKeys.Add(PCGEx::H64(Previous, Current));
+					Graph.DirectedToSubEdge.Add(PCGEx::H64(Previous, Current), TPair<int32, bool>(SubEdgeIndex, true));
+					Graph.DirectedToSubEdge.Add(PCGEx::H64(Current, Previous), TPair<int32, bool>(SubEdgeIndex, false));
+				}
+				Previous = Current;
+			}
+		}
+		Graph.Component.SetNum(Graph.Positions.Num());
+		for (int32 Vertex = 0; Vertex < Graph.Positions.Num(); ++Vertex)
+		{
+			Graph.Component[Vertex] = Vertex;
+		}
+		for (const uint64 Key : Graph.EdgeKeys)
+		{
+			uint32 A = 0;
+			uint32 B = 0;
+			PCGEx::H64(Key, A, B);
+			Graph.Join(A, B);
+		}
+		return Graph;
+	}
+
+	struct FRawBlockFace
+	{
+		TArray<int32> Loop;
+		double SignedArea = 0;
+		int32 Component = INDEX_NONE;
+		FBox2D Bounds = FBox2D(ForceInit);
+	};
+
+	TArray<FVector2D> LoopPositions(const FFineGraph& Graph, const TArray<int32>& Loop)
+	{
+		TArray<FVector2D> Points;
+		Points.Reserve(Loop.Num());
+		for (const int32 Vertex : Loop)
+		{
+			Points.Add(Graph.Positions[Vertex]);
+		}
+		return Points;
+	}
+
+	/** A point just inside a face, which lies to the right of each of its edges as the enumerator walks them. */
+	FVector2D PointInside(const FFineGraph& Graph, const TArray<int32>& Loop)
+	{
+		int32 Longest = 0;
+		double LongestLength = -1;
+		for (int32 Index = 0; Index < Loop.Num(); ++Index)
+		{
+			const double Length = FVector2D::DistSquared(Graph.Positions[Loop[Index]], Graph.Positions[Loop[(Index + 1) % Loop.Num()]]);
+			if (Length > LongestLength)
+			{
+				LongestLength = Length;
+				Longest = Index;
+			}
+		}
+		const FVector2D A = Graph.Positions[Loop[Longest]];
+		const FVector2D B = Graph.Positions[Loop[(Longest + 1) % Loop.Num()]];
+		const FVector2D Along = (B - A).GetSafeNormal();
+		return (A + B) * 0.5 + FVector2D(Along.Y, -Along.X);
+	}
+}
+
+namespace DreamCity
+{
+	FDreamCityBlocksResult FindBlocks(const FDreamCityNetwork& Network, const bool bRecordRecipes)
+	{
+		using namespace DreamCityBlocksPrivate;
+		FDreamCityBlocksResult Result;
+
+		FFineGraph Graph = BuildFineGraph(Network);
+		if (Graph.EdgeKeys.IsEmpty())
+		{
+			return Result;
+		}
+
+		const TSharedRef<PCGExClusters::FPlanarFaceEnumerator> Enumerator = MakeShared<PCGExClusters::FPlanarFaceEnumerator>();
+		Enumerator->Build(Graph.Positions.Num(), Graph.EdgeKeys, MakeShared<TArray<FVector2D>>(Graph.Positions));
+
+		TArray<FRawBlockFace> Faces;
+		for (const PCGExClusters::FRawFace& RawFace : Enumerator->EnumerateRawFaces())
+		{
+			if (RawFace.Nodes.Num() < 2)
+			{
+				continue;
+			}
+			FRawBlockFace& Face = Faces.AddDefaulted_GetRef();
+			Face.Loop = RawFace.Nodes;
+			const TArray<FVector2D> Points = LoopPositions(Graph, Face.Loop);
+			Face.SignedArea = DreamCityGeometry::SignedArea(Points);
+			Face.Component = Graph.Find(Face.Loop[0]);
+			for (const FVector2D& Point : Points)
+			{
+				Face.Bounds += Point;
+			}
+		}
+
+		// The boundary: a face outside every boundary ring is not a block.
+		TArray<TArray<FVector2D>> BoundaryRings;
+		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
+		{
+			if (Parent.Kind == EDreamCityRoadKind::Boundary && Parent.bClosed)
+			{
+				TArray<FVector2D>& Ring = BoundaryRings.AddDefaulted_GetRef();
+				for (const FVector& Point : Parent.Points)
+				{
+					Ring.Emplace(Point.X, Point.Y);
+				}
+			}
+		}
+
+		TArray<int32> BlockFaces;
+		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); ++FaceIndex)
+		{
+			if (Faces[FaceIndex].SignedArea >= OutsideAreaFloor)
+			{
+				continue;
+			}
+			if (!BoundaryRings.IsEmpty())
+			{
+				const FVector2D Probe = PointInside(Graph, Faces[FaceIndex].Loop);
+				if (!BoundaryRings.ContainsByPredicate([&Probe](const TArray<FVector2D>& Ring) { return DreamCityGeometry::PointInRing(Probe, Ring); }))
+				{
+					continue;
+				}
+			}
+			BlockFaces.Add(FaceIndex);
+		}
+
+		// A component lying loose inside a block of another one: its outside is part of that block.
+		TArray<TArray<int32>> MergedInto;
+		MergedInto.SetNum(Faces.Num());
+		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); ++FaceIndex)
+		{
+			const FRawBlockFace& Outside = Faces[FaceIndex];
+			if (Outside.SignedArea < OutsideAreaFloor)
+			{
+				continue;
+			}
+			const FVector2D Probe = Graph.Positions[Outside.Loop[0]];
+			int32 Container = INDEX_NONE;
+			for (const int32 BlockFace : BlockFaces)
+			{
+				const FRawBlockFace& Candidate = Faces[BlockFace];
+				if (Candidate.Component == Outside.Component || !Candidate.Bounds.IsInside(Probe))
+				{
+					continue;
+				}
+				if (!DreamCityGeometry::PointInRing(Probe, LoopPositions(Graph, Candidate.Loop)))
+				{
+					continue;
+				}
+				// Nested blocks: the innermost holds it.
+				if (Container == INDEX_NONE || FMath::Abs(Candidate.SignedArea) < FMath::Abs(Faces[Container].SignedArea))
+				{
+					Container = BlockFace;
+				}
+			}
+			if (Container != INDEX_NONE)
+			{
+				MergedInto[Container].Add(FaceIndex);
+			}
+		}
+
+		const auto SubEdgeOf = [&Graph](const int32 From, const int32 To) -> const TPair<int32, bool>*
+		{
+			return Graph.DirectedToSubEdge.Find(PCGEx::H64(From, To));
+		};
+
+		TArray<FDreamCityBlock> Blocks;
+		for (const int32 BlockFace : BlockFaces)
+		{
+			TArray<int32> Region = { BlockFace };
+			Region.Append(MergedInto[BlockFace]);
+
+			// Every directed edge of the region; one whose reverse is also in it has the block on both sides.
+			TSet<uint64> Directed;
+			for (const int32 FaceIndex : Region)
+			{
+				const TArray<int32>& Loop = Faces[FaceIndex].Loop;
+				for (int32 Index = 0; Index < Loop.Num(); ++Index)
+				{
+					Directed.Add(PCGEx::H64(Loop[Index], Loop[(Index + 1) % Loop.Num()]));
+				}
+			}
+
+			FDreamCityBlock& Block = Blocks.AddDefaulted_GetRef();
+			for (const int32 FaceIndex : Region)
+			{
+				const TArray<int32>& Loop = Faces[FaceIndex].Loop;
+				for (int32 Index = 0; Index < Loop.Num(); ++Index)
+				{
+					const int32 From = Loop[Index];
+					const int32 To = Loop[(Index + 1) % Loop.Num()];
+					const TPair<int32, bool>* Found = SubEdgeOf(From, To);
+					if (!Found)
+					{
+						continue;
+					}
+					const int32 SubEdge = Found->Key;
+					if (Directed.Contains(PCGEx::H64(To, From)))
+					{
+						Block.Spikes.AddUnique(SubEdge);
+						continue;
+					}
+					// The face lies to the right of the way the enumerator walks it.
+					const bool bLeft = !Found->Value;
+					if (!Block.Sides.ContainsByPredicate([SubEdge, bLeft](const FDreamCityBlockSide& Side) { return Side.SubEdge == SubEdge && Side.bLeft == bLeft; }))
+					{
+						FDreamCityBlockSide& Side = Block.Sides.AddDefaulted_GetRef();
+						Side.SubEdge = SubEdge;
+						Side.bLeft = bLeft;
+					}
+					Block.Parents.AddUnique(Network.SubEdges[SubEdge].Parent);
+				}
+			}
+			Block.Parents.Sort();
+			Block.Spikes.Sort();
+			Block.Sides.Sort([](const FDreamCityBlockSide& A, const FDreamCityBlockSide& B)
+			{
+				return A.SubEdge != B.SubEdge ? A.SubEdge < B.SubEdge : !A.bLeft && B.bLeft;
+			});
+
+			// The shape: the block's loop turned counter-clockwise, loose loops inside as holes. The union drops
+			// the zero-width spikes and the bridges to anything attached by a single road.
+			TArray<FVector2D> Outer = LoopPositions(Graph, Faces[BlockFace].Loop);
+			Algo::Reverse(Outer);
+			DreamCityGeometry::FPolygon Polygon = DreamCityGeometry::RingPolygon(Outer);
+			for (const int32 FaceIndex : MergedInto[BlockFace])
+			{
+				TArray<FVector2D> Hole = LoopPositions(Graph, Faces[FaceIndex].Loop);
+				Algo::Reverse(Hole);
+				Polygon.AddHole(UE::Geometry::FPolygon2d(Hole), /*bCheckContainment=*/false, /*bCheckOrientation=*/false);
+			}
+			const TArray<DreamCityGeometry::FPolygon> Parts = DreamCityGeometry::Union({ Polygon });
+			double CentroidWeight = 0;
+			FVector2D CentroidSum = FVector2D::ZeroVector;
+			for (const DreamCityGeometry::FPolygon& Part : Parts)
+			{
+				FDreamCityArea& Area = Block.Shape.Add_GetRef(DreamCityGeometry::ToArea(Part));
+				const double OuterArea = DreamCityGeometry::SignedArea(Area.Outer.Points);
+				CentroidSum += DreamCityGeometry::Centroid(Area.Outer.Points) * OuterArea;
+				CentroidWeight += OuterArea;
+				for (const FDreamCityRing& Hole : Area.Holes)
+				{
+					const double HoleArea = DreamCityGeometry::SignedArea(Hole.Points);
+					CentroidSum += DreamCityGeometry::Centroid(Hole.Points) * HoleArea;
+					CentroidWeight += HoleArea;
+				}
+			}
+			Block.Area = CentroidWeight;
+			Block.Centroid = CentroidWeight > 0 ? CentroidSum / CentroidWeight : DreamCityGeometry::Centroid(Outer);
+		}
+
+		// Identities: the parent edge set, with an ordinal only where blocks share one.
+		TMap<FDreamCityId, TArray<int32>> Groups;
+		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		{
+			Groups.FindOrAdd(DreamCityIds::Face(Blocks[Index].Parents, INDEX_NONE, false).Id).Add(Index);
+		}
+		for (TPair<FDreamCityId, TArray<int32>>& Group : Groups)
+		{
+			Group.Value.Sort([&Blocks](const int32 A, const int32 B)
+			{
+				const FVector2D& CA = Blocks[A].Centroid;
+				const FVector2D& CB = Blocks[B].Centroid;
+				const int64 QAX = FMath::RoundToInt64(CA.X / TieQuantum);
+				const int64 QAY = FMath::RoundToInt64(CA.Y / TieQuantum);
+				const int64 QBX = FMath::RoundToInt64(CB.X / TieQuantum);
+				const int64 QBY = FMath::RoundToInt64(CB.Y / TieQuantum);
+				if (QAX != QBX)
+				{
+					return QAX < QBX;
+				}
+				if (QAY != QBY)
+				{
+					return QAY < QBY;
+				}
+				return CA.X != CB.X ? CA.X < CB.X : CA.Y < CB.Y;
+			});
+		}
+		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		{
+			FDreamCityBlock& Block = Blocks[Index];
+			const TArray<int32>& Group = Groups.FindChecked(DreamCityIds::Face(Block.Parents, INDEX_NONE, false).Id);
+			if (Group.Num() > 1)
+			{
+				Block.Ordinal = Group.IndexOfByKey(Index);
+				Block.bPositionAnchored = true;
+			}
+			const DreamCityIds::FMade Made = DreamCityIds::Face(Block.Parents, Block.Ordinal, bRecordRecipes);
+			Block.Id = Made.Id;
+			Result.Identities.Add(DreamCityIds::Record(Made, FDreamCityId(), Block.bPositionAnchored));
+			if (Block.Ordinal == 0)
+			{
+				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Info;
+				Diagnostic.Code = TEXT("DCT5105");
+				Diagnostic.Message = FString::Printf(TEXT("%d blocks are bounded by the same parent edges; they are told apart by position, and their identities may change when the roads move."), Group.Num());
+				for (const int32 Member : Group)
+				{
+					Diagnostic.Ids.Add(DreamCityIds::Face(Blocks[Member].Parents, Group.IndexOfByKey(Member), false).Id);
+				}
+			}
+		}
+
+		Blocks.Sort([](const FDreamCityBlock& A, const FDreamCityBlock& B)
+		{
+			if (A.Id != B.Id)
+			{
+				return A.Id < B.Id;
+			}
+			return A.Centroid.X != B.Centroid.X ? A.Centroid.X < B.Centroid.X : A.Centroid.Y < B.Centroid.Y;
+		});
+		Result.Blocks = MoveTemp(Blocks);
+		return Result;
+	}
+}

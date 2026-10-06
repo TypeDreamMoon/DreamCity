@@ -1,0 +1,967 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityRoadNetwork.h"
+
+#include "Algo/BinarySearch.h"
+#include "Algo/Reverse.h"
+#include "Clusters/PCGExClusterCommon.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGPointArrayData.h"
+#include "DreamCityGeometry.h"
+#include "DreamCityLayoutIds.h"
+#include "DreamCityPCGRunner.h"
+#include "Elements/Paths/PCGExPathToClusters.h"
+#include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttributeTpl.h"
+#include "Misc/Optional.h"
+#include "Paths/PCGExPathsCommon.h"
+#include "Paths/PCGExPathsHelpers.h"
+#include "PCGExH.h"
+#include "UObject/StrongObjectPtr.h"
+
+namespace DreamCityNetworkPrivate
+{
+	/** Two candidate segments within this of the best fit to a fused edge fit it equally: the roads overlap. */
+	constexpr double TieSlack = 1.0;
+
+	/** Fused edges shorter than this are left out of overlap reports: near a junction a tiny edge lies within a
+	 *  centimetre of every road through it. */
+	constexpr double MinOverlapEdgeLength = 10.0;
+
+	/** A parameter this close to a road's first or last point is its start or end. */
+	constexpr double EndParamEpsilon = 1e-6;
+
+	/** Cell size of the segment lookup grid, cm. */
+	constexpr double GridCell = 5000.0;
+
+	/** One edge of the graph Path : To Clusters returns: a straight piece of one road between two vertices. */
+	struct FFineEdge
+	{
+		int32 A = INDEX_NONE;
+		int32 B = INDEX_NONE;
+
+		/** Index into the parent edges; INDEX_NONE when it lies on no authored segment. */
+		int32 Parent = INDEX_NONE;
+		double ParamA = 0;
+		double ParamB = 0;
+		double ZA = 0;
+		double ZB = 0;
+
+		int32 Other(const int32 Vertex) const
+		{
+			return Vertex == A ? B : A;
+		}
+
+		double ParamAt(const int32 Vertex) const
+		{
+			return Vertex == A ? ParamA : ParamB;
+		}
+
+		double ZAt(const int32 Vertex) const
+		{
+			return Vertex == A ? ZA : ZB;
+		}
+	};
+
+	struct FLayerGraph
+	{
+		TArray<FVector2D> Positions;
+		TArray<FFineEdge> Edges;
+	};
+
+	int32 NumSegments(const FDreamCityParentEdge& Parent)
+	{
+		return Parent.bClosed ? Parent.Points.Num() : Parent.Points.Num() - 1;
+	}
+
+	const FPCGMetadataAttribute<int64>* FindInt64Attribute(const UPCGBasePointData* Data, const FName Name)
+	{
+		const UPCGMetadata* Metadata = Data ? Data->ConstMetadata() : nullptr;
+		return Metadata ? Metadata->GetConstTypedAttribute<int64>(Name) : nullptr;
+	}
+
+	/** Reads the vertices and edges Path : To Clusters wrote: a vertex carries H64(point index, edge count) in
+	 *  PCGEx/VData, an edge H64(start, end) in PCGEx/EData, both in terms of the vertex data's point indices. */
+	bool ReadClusters(const FDreamCityPCGRun& Run, FLayerGraph& OutGraph, FString& OutError)
+	{
+		const TArray<const UPCGBasePointData*> Vertices = Run.PointsOn(PCGExClusters::Labels::OutputVerticesLabel);
+		const TArray<const UPCGBasePointData*> EdgeSets = Run.PointsOn(PCGExClusters::Labels::OutputEdgesLabel);
+		if (Vertices.IsEmpty())
+		{
+			if (EdgeSets.IsEmpty())
+			{
+				return true;
+			}
+			OutError = TEXT("edges came back without vertices");
+			return false;
+		}
+		if (Vertices.Num() > 1)
+		{
+			OutError = FString::Printf(TEXT("expected one fused vertex set, got %d"), Vertices.Num());
+			return false;
+		}
+
+		const UPCGBasePointData* VertexData = Vertices[0];
+		const TConstPCGValueRange<FTransform> Transforms = VertexData->GetConstTransformValueRange();
+		OutGraph.Positions.Reserve(Transforms.Num());
+		for (const FTransform& Transform : Transforms)
+		{
+			const FVector Location = Transform.GetLocation();
+			OutGraph.Positions.Emplace(Location.X, Location.Y);
+		}
+
+		const FPCGMetadataAttribute<int64>* VertexKeys = FindInt64Attribute(VertexData, PCGExClusters::Labels::Attr_PCGExVtxIdx);
+		if (!VertexKeys)
+		{
+			OutError = TEXT("the vertices carry no PCGEx/VData");
+			return false;
+		}
+		// Looked up, never iterated.
+		TMap<uint32, int32> PointOfKey;
+		{
+			const auto Entries = VertexData->GetConstMetadataEntryValueRange();
+			for (int32 Index = 0; Index < Entries.Num(); ++Index)
+			{
+				uint32 Key = 0;
+				uint32 EdgeCount = 0;
+				PCGEx::H64(static_cast<uint64>(VertexKeys->GetValueFromItemKey(Entries[Index])), Key, EdgeCount);
+				PointOfKey.Add(Key, Index);
+			}
+		}
+
+		for (const UPCGBasePointData* EdgeData : EdgeSets)
+		{
+			const FPCGMetadataAttribute<int64>* Endpoints = FindInt64Attribute(EdgeData, PCGExClusters::Labels::Attr_PCGExEdgeIdx);
+			if (!Endpoints)
+			{
+				OutError = TEXT("an edge set carries no PCGEx/EData");
+				return false;
+			}
+			const auto Entries = EdgeData->GetConstMetadataEntryValueRange();
+			for (int32 Index = 0; Index < Entries.Num(); ++Index)
+			{
+				uint32 KeyA = 0;
+				uint32 KeyB = 0;
+				PCGEx::H64(static_cast<uint64>(Endpoints->GetValueFromItemKey(Entries[Index])), KeyA, KeyB);
+				const int32* A = PointOfKey.Find(KeyA);
+				const int32* B = PointOfKey.Find(KeyB);
+				if (!A || !B)
+				{
+					OutError = TEXT("an edge names a vertex that is not there");
+					return false;
+				}
+				if (*A == *B)
+				{
+					continue;
+				}
+				FFineEdge& Edge = OutGraph.Edges.AddDefaulted_GetRef();
+				Edge.A = *A;
+				Edge.B = *B;
+			}
+		}
+		return true;
+	}
+
+	/** Every authored segment of one layer's roads, bucketed by grid cell for the parent lookup. */
+	class FSegmentGrid
+	{
+	public:
+		struct FSegment
+		{
+			int32 Parent = INDEX_NONE;
+			int32 Segment = INDEX_NONE;
+			FVector2D A = FVector2D::ZeroVector;
+			FVector2D B = FVector2D::ZeroVector;
+		};
+
+		FSegmentGrid(const TArray<FDreamCityParentEdge>& Parents, const TConstArrayView<int32> LayerParents, const double Tolerance)
+		{
+			for (const int32 ParentIndex : LayerParents)
+			{
+				const FDreamCityParentEdge& Parent = Parents[ParentIndex];
+				const int32 Count = NumSegments(Parent);
+				for (int32 Segment = 0; Segment < Count; ++Segment)
+				{
+					FSegment& Entry = Segments.AddDefaulted_GetRef();
+					Entry.Parent = ParentIndex;
+					Entry.Segment = Segment;
+					Entry.A = FVector2D(Parent.Points[Segment]);
+					Entry.B = FVector2D(Parent.Points[(Segment + 1) % Parent.Points.Num()]);
+
+					FBox2D Box(ForceInit);
+					Box += Entry.A;
+					Box += Entry.B;
+					Box = Box.ExpandBy(Tolerance);
+					const FIntPoint Min = CellOf(Box.Min);
+					const FIntPoint Max = CellOf(Box.Max);
+					for (int32 X = Min.X; X <= Max.X; ++X)
+					{
+						for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+						{
+							Cells.FindOrAdd(FIntPoint(X, Y)).Add(Segments.Num() - 1);
+						}
+					}
+				}
+			}
+		}
+
+		/** Segments whose grown bounds cover the point, in the order they were added. */
+		TConstArrayView<int32> Near(const FVector2D& Point) const
+		{
+			const TArray<int32>* Found = Cells.Find(CellOf(Point));
+			return Found ? TConstArrayView<int32>(*Found) : TConstArrayView<int32>();
+		}
+
+		TArray<FSegment> Segments;
+
+	private:
+		static FIntPoint CellOf(const FVector2D& Point)
+		{
+			return FIntPoint(FMath::FloorToInt32(Point.X / GridCell), FMath::FloorToInt32(Point.Y / GridCell));
+		}
+
+		TMap<FIntPoint, TArray<int32>> Cells;
+	};
+
+	/** What one layer's graph turned into. Node indices of the sub-edges are local to the layer. */
+	struct FLayerResult
+	{
+		TArray<FDreamCityNode> Nodes;
+		TArray<FDreamCitySubEdge> SubEdges;
+		TArray<FDreamCityIdentityRecord> Identities;
+	};
+
+	struct FVertexInfo
+	{
+		/** Matched fine edges touching the vertex, in edge order. */
+		TArray<int32> Edges;
+
+		/** Distinct parent edges among them, sorted by identity (then index, should two share one). */
+		TArray<int32> Parents;
+		bool bRoadStart = false;
+		bool bRoadEnd = false;
+		bool bAnchor = false;
+		bool bNode = false;
+		int32 NodeIndex = INDEX_NONE;
+	};
+
+	class FLayerBuilder
+	{
+	public:
+		FLayerBuilder(const TArray<FDreamCityParentEdge>& InParents, FLayerGraph&& InGraph, const int32 InLayer, const FDreamCityNetworkSettings& InSettings)
+			: Parents(InParents)
+			, Graph(MoveTemp(InGraph))
+			, Layer(InLayer)
+			, Settings(InSettings)
+		{
+		}
+
+		void MatchParents(TConstArrayView<int32> LayerParents, TArray<FDreamCityDiagnostic>& Diagnostics);
+		FLayerResult Build();
+
+	private:
+		struct FChain
+		{
+			TArray<int32> Vertices;
+			TArray<int32> Edges;
+		};
+
+		double ParamOn(int32 Vertex, int32 Parent) const;
+		double ZOn(int32 Vertex, int32 Parent) const;
+		void Walk(int32 StartVertex, int32 FirstEdge, FChain& OutChain);
+		bool LessParentIndex(const int32 A, const int32 B) const
+		{
+			return Parents[A].Id != Parents[B].Id ? Parents[A].Id < Parents[B].Id : A < B;
+		}
+
+		const TArray<FDreamCityParentEdge>& Parents;
+		FLayerGraph Graph;
+		int32 Layer = 0;
+		const FDreamCityNetworkSettings& Settings;
+		TArray<FVertexInfo> Info;
+		TArray<bool> Visited;
+	};
+
+	void FLayerBuilder::MatchParents(const TConstArrayView<int32> LayerParents, TArray<FDreamCityDiagnostic>& Diagnostics)
+	{
+		// A fused vertex may sit up to the fuse tolerance from where it was drawn.
+		const double Tolerance = Settings.FuseTolerance + TieSlack;
+		const FSegmentGrid Grid(Parents, LayerParents, Tolerance);
+
+		struct FOverlap
+		{
+			int32 Kept = INDEX_NONE;
+			int32 Other = INDEX_NONE;
+		};
+		TArray<FOverlap> Overlaps;
+		int32 Unmatched = 0;
+
+		for (FFineEdge& Edge : Graph.Edges)
+		{
+			const FVector2D U = Graph.Positions[Edge.A];
+			const FVector2D V = Graph.Positions[Edge.B];
+
+			struct FCandidate
+			{
+				int32 Segment = INDEX_NONE;
+				double Score = 0;
+				double TU = 0;
+				double TV = 0;
+			};
+			TArray<FCandidate, TInlineAllocator<8>> Candidates;
+			for (const int32 SegmentIndex : Grid.Near(U))
+			{
+				const FSegmentGrid::FSegment& Segment = Grid.Segments[SegmentIndex];
+				double TU = 0;
+				double TV = 0;
+				const double DU = DreamCityGeometry::DistanceToSegment(U, Segment.A, Segment.B, TU);
+				const double DV = DreamCityGeometry::DistanceToSegment(V, Segment.A, Segment.B, TV);
+				if (DU <= Tolerance && DV <= Tolerance)
+				{
+					Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
+				}
+			}
+			if (Candidates.IsEmpty())
+			{
+				++Unmatched;
+				continue;
+			}
+
+			double BestScore = TNumericLimits<double>::Max();
+			for (const FCandidate& Candidate : Candidates)
+			{
+				BestScore = FMath::Min(BestScore, Candidate.Score);
+			}
+			// Among the fits as good as the best, the smallest parent edge wins; within one road, the closest
+			// segment, then the earliest.
+			const FCandidate* Chosen = nullptr;
+			for (const FCandidate& Candidate : Candidates)
+			{
+				if (Candidate.Score > BestScore + TieSlack)
+				{
+					continue;
+				}
+				if (!Chosen)
+				{
+					Chosen = &Candidate;
+					continue;
+				}
+				const FSegmentGrid::FSegment& Mine = Grid.Segments[Candidate.Segment];
+				const FSegmentGrid::FSegment& Theirs = Grid.Segments[Chosen->Segment];
+				const bool bBetter = Mine.Parent != Theirs.Parent
+					? LessParentIndex(Mine.Parent, Theirs.Parent)
+					: Candidate.Score < Chosen->Score || (Candidate.Score == Chosen->Score && Mine.Segment < Theirs.Segment);
+				if (bBetter)
+				{
+					Chosen = &Candidate;
+				}
+			}
+
+			const FSegmentGrid::FSegment& Segment = Grid.Segments[Chosen->Segment];
+			const FDreamCityParentEdge& Parent = Parents[Segment.Parent];
+			const FVector& PA = Parent.Points[Segment.Segment];
+			const FVector& PB = Parent.Points[(Segment.Segment + 1) % Parent.Points.Num()];
+			Edge.Parent = Segment.Parent;
+			Edge.ParamA = Segment.Segment + Chosen->TU;
+			Edge.ParamB = Segment.Segment + Chosen->TV;
+			Edge.ZA = FMath::Lerp(PA.Z, PB.Z, Chosen->TU);
+			Edge.ZB = FMath::Lerp(PA.Z, PB.Z, Chosen->TV);
+
+			if (FVector2D::Distance(U, V) >= MinOverlapEdgeLength)
+			{
+				for (const FCandidate& Candidate : Candidates)
+				{
+					const int32 OtherParent = Grid.Segments[Candidate.Segment].Parent;
+					if (Candidate.Score <= BestScore + TieSlack && OtherParent != Segment.Parent
+						&& !Overlaps.ContainsByPredicate([&](const FOverlap& Known) { return Known.Kept == Segment.Parent && Known.Other == OtherParent; }))
+					{
+						Overlaps.Add({ Segment.Parent, OtherParent });
+					}
+				}
+			}
+		}
+
+		for (const FOverlap& Overlap : Overlaps)
+		{
+			FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Diagnostic.Code = TEXT("DCT5101");
+			Diagnostic.Message = FString::Printf(TEXT("Two roads overlap on layer %d: the shared stretch belongs to %s, the smaller identity, and %s has no edge there."),
+				Layer, *Parents[Overlap.Kept].Id.ToString(), *Parents[Overlap.Other].Id.ToString());
+			Diagnostic.Ids = { Parents[Overlap.Kept].Id, Parents[Overlap.Other].Id };
+		}
+		if (Unmatched > 0)
+		{
+			FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+			Diagnostic.Code = TEXT("DCT5102");
+			Diagnostic.Message = FString::Printf(TEXT("%d fused edge(s) on layer %d lie on no authored road segment and were left out."), Unmatched, Layer);
+		}
+	}
+
+	double FLayerBuilder::ParamOn(const int32 Vertex, const int32 Parent) const
+	{
+		double Param = TNumericLimits<double>::Max();
+		for (const int32 EdgeIndex : Info[Vertex].Edges)
+		{
+			const FFineEdge& Edge = Graph.Edges[EdgeIndex];
+			if (Edge.Parent == Parent)
+			{
+				Param = FMath::Min(Param, Edge.ParamAt(Vertex));
+			}
+		}
+		return Param;
+	}
+
+	double FLayerBuilder::ZOn(const int32 Vertex, const int32 Parent) const
+	{
+		for (const int32 EdgeIndex : Info[Vertex].Edges)
+		{
+			const FFineEdge& Edge = Graph.Edges[EdgeIndex];
+			if (Edge.Parent == Parent)
+			{
+				return Edge.ZAt(Vertex);
+			}
+		}
+		return 0;
+	}
+
+	void FLayerBuilder::Walk(const int32 StartVertex, const int32 FirstEdge, FChain& OutChain)
+	{
+		OutChain.Vertices = { StartVertex };
+		OutChain.Edges.Reset();
+		int32 Current = StartVertex;
+		int32 EdgeIndex = FirstEdge;
+		while (true)
+		{
+			Visited[EdgeIndex] = true;
+			OutChain.Edges.Add(EdgeIndex);
+			const int32 Next = Graph.Edges[EdgeIndex].Other(Current);
+			OutChain.Vertices.Add(Next);
+			if (Info[Next].bNode)
+			{
+				break;
+			}
+			// Not a node, so exactly two edges of one road meet here.
+			const TArray<int32>& Around = Info[Next].Edges;
+			const int32 Following = Around[0] == EdgeIndex ? Around[1] : Around[0];
+			if (Visited[Following])
+			{
+				break;
+			}
+			Current = Next;
+			EdgeIndex = Following;
+		}
+	}
+
+	FLayerResult FLayerBuilder::Build()
+	{
+		FLayerResult Result;
+		const int32 NumVertices = Graph.Positions.Num();
+		Info.SetNum(NumVertices);
+		Visited.Init(false, Graph.Edges.Num());
+
+		for (int32 EdgeIndex = 0; EdgeIndex < Graph.Edges.Num(); ++EdgeIndex)
+		{
+			const FFineEdge& Edge = Graph.Edges[EdgeIndex];
+			if (Edge.Parent == INDEX_NONE)
+			{
+				Visited[EdgeIndex] = true;
+				continue;
+			}
+			const FDreamCityParentEdge& Parent = Parents[Edge.Parent];
+			const double LastParam = NumSegments(Parent);
+			for (const int32 Vertex : { Edge.A, Edge.B })
+			{
+				FVertexInfo& Touching = Info[Vertex];
+				Touching.Edges.Add(EdgeIndex);
+				Touching.Parents.AddUnique(Edge.Parent);
+				if (!Parent.bClosed)
+				{
+					const double Param = Edge.ParamAt(Vertex);
+					Touching.bRoadStart |= Param <= EndParamEpsilon;
+					Touching.bRoadEnd |= Param >= LastParam - EndParamEpsilon;
+				}
+			}
+		}
+
+		// A node is where the network branches or ends, where one road hands over to another, or where a road
+		// starts or stops. Everything else is a bend in one road.
+		for (FVertexInfo& Vertex : Info)
+		{
+			Vertex.Parents.Sort([this](const int32 A, const int32 B) { return LessParentIndex(A, B); });
+			Vertex.bNode = !Vertex.Edges.IsEmpty() && (Vertex.Edges.Num() != 2 || Vertex.Parents.Num() > 1 || Vertex.bRoadStart || Vertex.bRoadEnd);
+		}
+
+		TArray<FChain> Chains;
+		for (int32 Vertex = 0; Vertex < NumVertices; ++Vertex)
+		{
+			if (!Info[Vertex].bNode)
+			{
+				continue;
+			}
+			for (const int32 EdgeIndex : Info[Vertex].Edges)
+			{
+				if (!Visited[EdgeIndex])
+				{
+					Walk(Vertex, EdgeIndex, Chains.AddDefaulted_GetRef());
+				}
+			}
+		}
+
+		// What is left are closed roads that meet nothing: each gets a node where it comes closest to its own
+		// first point, named like a road start.
+		for (int32 EdgeIndex = 0; EdgeIndex < Graph.Edges.Num(); ++EdgeIndex)
+		{
+			if (Visited[EdgeIndex])
+			{
+				continue;
+			}
+			const int32 Parent = Graph.Edges[EdgeIndex].Parent;
+			int32 Anchor = Graph.Edges[EdgeIndex].A;
+			{
+				int32 Current = Anchor;
+				int32 Edge = EdgeIndex;
+				for (int32 Guard = 0; Guard <= Graph.Edges.Num(); ++Guard)
+				{
+					const int32 Next = Graph.Edges[Edge].Other(Current);
+					if (Next == Graph.Edges[EdgeIndex].A)
+					{
+						break;
+					}
+					const double NextParam = ParamOn(Next, Parent);
+					const double AnchorParam = ParamOn(Anchor, Parent);
+					if (NextParam < AnchorParam || (NextParam == AnchorParam && Next < Anchor))
+					{
+						Anchor = Next;
+					}
+					const TArray<int32>& Around = Info[Next].Edges;
+					Edge = Around[0] == Edge ? Around[1] : Around[0];
+					Current = Next;
+				}
+			}
+			Info[Anchor].bNode = true;
+			Info[Anchor].bAnchor = true;
+			Walk(Anchor, Info[Anchor].Edges[0], Chains.AddDefaulted_GetRef());
+		}
+
+		// Every chain runs the way its road does.
+		for (FChain& Chain : Chains)
+		{
+			for (int32 Step = 0; Step < Chain.Edges.Num(); ++Step)
+			{
+				const FFineEdge& Edge = Graph.Edges[Chain.Edges[Step]];
+				const double From = Edge.ParamAt(Chain.Vertices[Step]);
+				const double To = Edge.ParamAt(Chain.Vertices[Step + 1]);
+				if (From != To)
+				{
+					if (From > To)
+					{
+						Algo::Reverse(Chain.Vertices);
+						Algo::Reverse(Chain.Edges);
+					}
+					break;
+				}
+			}
+		}
+
+		// Nodes, in vertex order for now.
+		TArray<int32> NodeVertices;
+		for (int32 Vertex = 0; Vertex < NumVertices; ++Vertex)
+		{
+			if (Info[Vertex].bNode)
+			{
+				Info[Vertex].NodeIndex = NodeVertices.Add(Vertex);
+			}
+		}
+
+		struct FNodeShape
+		{
+			EDreamCityNodeKind Kind = EDreamCityNodeKind::End;
+			bool bStart = false;
+			int32 SortParent = INDEX_NONE;
+			FDreamCityId Group;
+		};
+		TArray<FNodeShape> Shapes;
+		Shapes.SetNum(NodeVertices.Num());
+		TMap<FDreamCityId, TArray<int32>> Groups;
+		for (int32 Node = 0; Node < NodeVertices.Num(); ++Node)
+		{
+			const FVertexInfo& Vertex = Info[NodeVertices[Node]];
+			FNodeShape& Shape = Shapes[Node];
+			Shape.SortParent = Vertex.Parents[0];
+			const FDreamCityId& First = Parents[Vertex.Parents[0]].Id;
+			if (Vertex.Parents.Num() == 1)
+			{
+				if (Vertex.bAnchor || Vertex.bRoadStart || Vertex.bRoadEnd)
+				{
+					Shape.Kind = EDreamCityNodeKind::End;
+					Shape.bStart = Vertex.bAnchor || Vertex.bRoadStart;
+					continue;
+				}
+				Shape.Kind = EDreamCityNodeKind::SelfCrossing;
+				Shape.Group = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(First).Id(First).Build();
+			}
+			else if (Vertex.Parents.Num() == 2)
+			{
+				Shape.Kind = EDreamCityNodeKind::Crossing;
+				Shape.Group = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(First).Id(Parents[Vertex.Parents[1]].Id).Build();
+			}
+			else
+			{
+				Shape.Kind = EDreamCityNodeKind::Junction;
+				TArray<FDreamCityId> Ids;
+				for (const int32 Parent : Vertex.Parents)
+				{
+					Ids.Add(Parents[Parent].Id);
+				}
+				Shape.Group = FDreamCityIdBuilder(EDreamCityIdKind::Node).IdSet(Ids).Build();
+			}
+			Groups.FindOrAdd(Shape.Group).Add(Node);
+		}
+		// Within a group the ordinal counts along the smallest parent edge. Sorting each group on its own makes
+		// the order the map is walked in irrelevant.
+		for (TPair<FDreamCityId, TArray<int32>>& Group : Groups)
+		{
+			Group.Value.Sort([&](const int32 A, const int32 B)
+			{
+				const double ParamA = ParamOn(NodeVertices[A], Shapes[A].SortParent);
+				const double ParamB = ParamOn(NodeVertices[B], Shapes[B].SortParent);
+				if (ParamA != ParamB)
+				{
+					return ParamA < ParamB;
+				}
+				// Two nodes at one parameter: only a degenerate road gets here.
+				const FVector2D& PA = Graph.Positions[NodeVertices[A]];
+				const FVector2D& PB = Graph.Positions[NodeVertices[B]];
+				return PA.X != PB.X ? PA.X < PB.X : PA.Y < PB.Y;
+			});
+		}
+
+		const bool bRecord = Settings.bRecordRecipes;
+		Result.Nodes.SetNum(NodeVertices.Num());
+		for (int32 Node = 0; Node < NodeVertices.Num(); ++Node)
+		{
+			const int32 VertexIndex = NodeVertices[Node];
+			const FVertexInfo& Vertex = Info[VertexIndex];
+			const FNodeShape& Shape = Shapes[Node];
+			FDreamCityNode& Out = Result.Nodes[Node];
+			Out.Kind = Shape.Kind;
+			Out.Layer = Layer;
+			for (const int32 Parent : Vertex.Parents)
+			{
+				Out.Parents.Add(Parents[Parent].Id);
+			}
+			const FVector2D& XY = Graph.Positions[VertexIndex];
+			Out.Position = FVector(XY.X, XY.Y, ZOn(VertexIndex, Vertex.Parents[0]));
+
+			const int32 Ordinal = Shape.Kind == EDreamCityNodeKind::End ? INDEX_NONE : Groups.FindChecked(Shape.Group).IndexOfByKey(Node);
+			const int32 GroupSize = Shape.Kind == EDreamCityNodeKind::End ? 1 : Groups.FindChecked(Shape.Group).Num();
+			DreamCityIds::FMade Made;
+			switch (Shape.Kind)
+			{
+			case EDreamCityNodeKind::End:
+				Made = DreamCityIds::EndNode(Out.Parents[0], Shape.bStart, bRecord);
+				break;
+			case EDreamCityNodeKind::Crossing:
+				Made = DreamCityIds::CrossingNode(Out.Parents[0], Out.Parents[1], Ordinal, bRecord);
+				break;
+			case EDreamCityNodeKind::SelfCrossing:
+				Made = DreamCityIds::SelfCrossingNode(Out.Parents[0], Ordinal, bRecord);
+				break;
+			case EDreamCityNodeKind::Junction:
+				// The set alone names a junction; an ordinal is added only when two junctions share the set.
+				Made = DreamCityIds::JunctionNode(Out.Parents, GroupSize > 1 ? Ordinal : INDEX_NONE, bRecord);
+				break;
+			}
+			Out.Id = Made.Id;
+			Result.Identities.Add(DreamCityIds::Record(Made));
+		}
+
+		// Sub-edges.
+		Result.SubEdges.SetNum(Chains.Num());
+		TMap<FDreamCityId, TArray<int32>> SubEdgeGroups;
+		for (int32 ChainIndex = 0; ChainIndex < Chains.Num(); ++ChainIndex)
+		{
+			const FChain& Chain = Chains[ChainIndex];
+			const FFineEdge& FirstEdge = Graph.Edges[Chain.Edges[0]];
+			const FFineEdge& LastEdge = Graph.Edges[Chain.Edges.Last()];
+			const FDreamCityParentEdge& Parent = Parents[FirstEdge.Parent];
+			FDreamCitySubEdge& Out = Result.SubEdges[ChainIndex];
+			Out.Parent = Parent.Id;
+			Out.ParentIndex = FirstEdge.Parent;
+			Out.StartNode = Info[Chain.Vertices[0]].NodeIndex;
+			Out.EndNode = Info[Chain.Vertices.Last()].NodeIndex;
+			Out.StartParam = FirstEdge.ParamAt(Chain.Vertices[0]);
+			Out.EndParam = LastEdge.ParamAt(Chain.Vertices.Last());
+			Out.Layer = Layer;
+			Out.Class = Parent.Class;
+			Out.Width = Parent.Width;
+			Out.Sidewalk = Parent.Sidewalk;
+			Out.Points.Reserve(Chain.Vertices.Num());
+			for (int32 Step = 0; Step < Chain.Vertices.Num(); ++Step)
+			{
+				const int32 VertexIndex = Chain.Vertices[Step];
+				const FFineEdge& Edge = Graph.Edges[Chain.Edges[Step == 0 ? 0 : Step - 1]];
+				const FVector2D& XY = Graph.Positions[VertexIndex];
+				Out.Points.Emplace(XY.X, XY.Y, Edge.ZAt(VertexIndex));
+			}
+			const FDreamCityId Group = DreamCityIds::SubEdge(Out.Parent, Result.Nodes[Out.StartNode].Id, Result.Nodes[Out.EndNode].Id, INDEX_NONE, false).Id;
+			SubEdgeGroups.FindOrAdd(Group).Add(ChainIndex);
+		}
+		for (TPair<FDreamCityId, TArray<int32>>& Group : SubEdgeGroups)
+		{
+			Group.Value.Sort([&Result](const int32 A, const int32 B)
+			{
+				const FDreamCitySubEdge& EA = Result.SubEdges[A];
+				const FDreamCitySubEdge& EB = Result.SubEdges[B];
+				return EA.StartParam != EB.StartParam ? EA.StartParam < EB.StartParam : EA.EndParam < EB.EndParam;
+			});
+		}
+		for (int32 Index = 0; Index < Result.SubEdges.Num(); ++Index)
+		{
+			FDreamCitySubEdge& Out = Result.SubEdges[Index];
+			const FDreamCityId& A = Result.Nodes[Out.StartNode].Id;
+			const FDreamCityId& B = Result.Nodes[Out.EndNode].Id;
+			const TArray<int32>& Group = SubEdgeGroups.FindChecked(DreamCityIds::SubEdge(Out.Parent, A, B, INDEX_NONE, false).Id);
+			// Only a closed road met at exactly two nodes, or a road between the same two crossings twice, has two
+			// sub-edges between one pair of nodes; they are told apart by their order along the road.
+			const DreamCityIds::FMade Made = DreamCityIds::SubEdge(Out.Parent, A, B, Group.Num() > 1 ? Group.IndexOfByKey(Index) : INDEX_NONE, bRecord);
+			Out.Id = Made.Id;
+			Result.Identities.Add(DreamCityIds::Record(Made, Out.Parent));
+		}
+		return Result;
+	}
+
+	bool LessNode(const FDreamCityNode& A, const FDreamCityNode& B)
+	{
+		if (A.Id != B.Id)
+		{
+			return A.Id < B.Id;
+		}
+		if (A.Position.X != B.Position.X)
+		{
+			return A.Position.X < B.Position.X;
+		}
+		return A.Position.Y < B.Position.Y;
+	}
+}
+
+int32 FDreamCityNetwork::FindNode(const FDreamCityId& Id) const
+{
+	const int32 Index = Algo::LowerBound(Nodes, Id, [](const FDreamCityNode& Node, const FDreamCityId& Value) { return Node.Id < Value; });
+	return Nodes.IsValidIndex(Index) && Nodes[Index].Id == Id ? Index : INDEX_NONE;
+}
+
+int32 FDreamCityNetwork::FindSubEdge(const FDreamCityId& Id) const
+{
+	const int32 Index = Algo::LowerBound(SubEdges, Id, [](const FDreamCitySubEdge& Edge, const FDreamCityId& Value) { return Edge.Id < Value; });
+	return SubEdges.IsValidIndex(Index) && SubEdges[Index].Id == Id ? Index : INDEX_NONE;
+}
+
+int32 FDreamCityNetwork::FindParentEdge(const FDreamCityId& Id) const
+{
+	const int32 Index = Algo::LowerBound(ParentEdges, Id, [](const FDreamCityParentEdge& Edge, const FDreamCityId& Value) { return Edge.Id < Value; });
+	return ParentEdges.IsValidIndex(Index) && ParentEdges[Index].Id == Id ? Index : INDEX_NONE;
+}
+
+namespace DreamCity
+{
+	FDreamCityId SourceId(const FGuid& Guid)
+	{
+		return DreamCityIds::Source(Guid, false).Id;
+	}
+
+	FDreamCityId ParentEdgeId(const FDreamCityId& Source)
+	{
+		return DreamCityIds::ParentEdge(Source, false).Id;
+	}
+
+	FDreamCityNetworkResult BuildRoadNetwork(const TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings, FDreamCityPCGRunner* Runner)
+	{
+		using namespace DreamCityNetworkPrivate;
+
+		FDreamCityNetworkResult Result;
+		FDreamCityNetwork& Network = Result.Network;
+
+		TOptional<FDreamCityPCGRunner> OwnRunner;
+		if (!Runner)
+		{
+			OwnRunner.Emplace();
+			Runner = &OwnRunner.GetValue();
+		}
+
+		// Parent edges, sorted by identity from the start so every index into them is final.
+		for (int32 RoadIndex = 0; RoadIndex < Roads.Num(); ++RoadIndex)
+		{
+			const FDreamCityRoad& Road = Roads[RoadIndex];
+			const DreamCityIds::FMade Source = DreamCityIds::Source(Road.Source, Settings.bRecordRecipes);
+			const DreamCityIds::FMade Edge = DreamCityIds::ParentEdge(Source.Id, Settings.bRecordRecipes);
+			if (Road.Points.Num() < 2 || (Road.bClosed && Road.Points.Num() < 3))
+			{
+				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+				Diagnostic.Code = TEXT("DCT5104");
+				Diagnostic.Message = FString::Printf(TEXT("Road %d has too few points to be a road and was left out."), RoadIndex);
+				Diagnostic.Ids = { Edge.Id };
+				continue;
+			}
+			FDreamCityParentEdge& Parent = Network.ParentEdges.AddDefaulted_GetRef();
+			Parent.Id = Edge.Id;
+			Parent.Source = Source.Id;
+			Parent.Road = RoadIndex;
+			Parent.Kind = Road.Kind;
+			Parent.Class = Road.Class;
+			Parent.Width = Road.Kind == EDreamCityRoadKind::Boundary ? 0.0 : Road.Width;
+			Parent.Sidewalk = Road.Kind == EDreamCityRoadKind::Boundary ? 0.0 : Road.Sidewalk;
+			Parent.Layer = Road.Kind == EDreamCityRoadKind::Boundary ? 0 : Road.Layer;
+			Parent.bClosed = Road.bClosed;
+			Parent.Points = Road.Points;
+			Result.Identities.Add(DreamCityIds::Record(Source));
+			Result.Identities.Add(DreamCityIds::Record(Edge, Source.Id));
+		}
+		Network.ParentEdges.Sort([](const FDreamCityParentEdge& A, const FDreamCityParentEdge& B)
+		{
+			return A.Id != B.Id ? A.Id < B.Id : A.Road < B.Road;
+		});
+
+		TArray<int32> Layers;
+		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
+		{
+			Layers.AddUnique(Parent.Layer);
+		}
+		Layers.Sort();
+
+		for (const int32 Layer : Layers)
+		{
+			TArray<int32> LayerParents;
+			for (int32 ParentIndex = 0; ParentIndex < Network.ParentEdges.Num(); ++ParentIndex)
+			{
+				if (Network.ParentEdges[ParentIndex].Layer == Layer)
+				{
+					LayerParents.Add(ParentIndex);
+				}
+			}
+
+			// Each layer is fused on its own and flat: on one layer every crossing is a junction whatever the
+			// heights, and roads on different layers never meet. Heights come back from the authored points.
+			TArray<TStrongObjectPtr<UPCGBasePointData>> Paths;
+			FPCGDataCollection Inputs;
+			for (const int32 ParentIndex : LayerParents)
+			{
+				const FDreamCityParentEdge& Parent = Network.ParentEdges[ParentIndex];
+				UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
+				Path->SetNumPoints(Parent.Points.Num());
+				TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
+				for (int32 Point = 0; Point < Parent.Points.Num(); ++Point)
+				{
+					Transforms[Point] = FTransform(FVector(Parent.Points[Point].X, Parent.Points[Point].Y, 0.0));
+				}
+				PCGExPaths::Helpers::SetClosedLoop(Path, Parent.bClosed);
+				Paths.Emplace(Path);
+				FDreamCityPCGRunner::AddInput(Inputs, PCGExPaths::Labels::SourcePathsLabel, Path);
+			}
+
+			const TStrongObjectPtr<UPCGExPathToClustersSettings> ToClusters(NewObject<UPCGExPathToClustersSettings>());
+			ToClusters->bFusePaths = true;
+			ToClusters->PointPointIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
+			ToClusters->bFindPointEdgeIntersections = true;
+			ToClusters->PointEdgeIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
+			ToClusters->bFindEdgeEdgeIntersections = true;
+			const FDreamCityPCGRun Run = Runner->Run(ToClusters.Get(), Inputs);
+
+			FLayerGraph Graph;
+			FString Error;
+			if (!Run.bCompleted || !ReadClusters(Run, Graph, Error))
+			{
+				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+				Diagnostic.Code = TEXT("DCT5901");
+				Diagnostic.Message = Run.bCompleted
+					? FString::Printf(TEXT("Path : To Clusters gave layer %d back in a form the layout cannot read: %s."), Layer, *Error)
+					: FString::Printf(TEXT("Path : To Clusters did not finish layer %d."), Layer);
+				return Result;
+			}
+
+			FLayerBuilder Builder(Network.ParentEdges, MoveTemp(Graph), Layer, Settings);
+			Builder.MatchParents(LayerParents, Result.Diagnostics);
+			FLayerResult LayerResult = Builder.Build();
+
+			const int32 NodeOffset = Network.Nodes.Num();
+			Network.Nodes.Append(MoveTemp(LayerResult.Nodes));
+			for (FDreamCitySubEdge& SubEdge : LayerResult.SubEdges)
+			{
+				SubEdge.StartNode += NodeOffset;
+				SubEdge.EndNode += NodeOffset;
+				Network.SubEdges.Add(MoveTemp(SubEdge));
+			}
+			Result.Identities.Append(MoveTemp(LayerResult.Identities));
+		}
+
+		// Everything in identity order, so nothing downstream sees the order PCGEx produced things in.
+		TArray<int32> NodeOrder;
+		for (int32 Index = 0; Index < Network.Nodes.Num(); ++Index)
+		{
+			NodeOrder.Add(Index);
+		}
+		NodeOrder.Sort([&Network](const int32 A, const int32 B) { return LessNode(Network.Nodes[A], Network.Nodes[B]); });
+		TArray<int32> NodeRemap;
+		NodeRemap.SetNum(NodeOrder.Num());
+		TArray<FDreamCityNode> SortedNodes;
+		SortedNodes.Reserve(NodeOrder.Num());
+		for (int32 Rank = 0; Rank < NodeOrder.Num(); ++Rank)
+		{
+			NodeRemap[NodeOrder[Rank]] = Rank;
+			SortedNodes.Add(MoveTemp(Network.Nodes[NodeOrder[Rank]]));
+		}
+		Network.Nodes = MoveTemp(SortedNodes);
+		for (FDreamCitySubEdge& SubEdge : Network.SubEdges)
+		{
+			SubEdge.StartNode = NodeRemap[SubEdge.StartNode];
+			SubEdge.EndNode = NodeRemap[SubEdge.EndNode];
+		}
+		Network.SubEdges.Sort([](const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
+		{
+			if (A.Id != B.Id)
+			{
+				return A.Id < B.Id;
+			}
+			return A.StartParam != B.StartParam ? A.StartParam < B.StartParam : A.EndParam < B.EndParam;
+		});
+
+		// What junction shaping reads: every node's sub-edges, counter-clockwise by the way they leave it.
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& SubEdge = Network.SubEdges[Index];
+			const TArray<FVector>& Points = SubEdge.Points;
+			const FVector2D Leave = FVector2D(Points[1] - Points[0]);
+			const FVector2D Arrive = FVector2D(Points[Points.Num() - 2] - Points.Last());
+			FDreamCityNodeLink& Leaving = Network.Nodes[SubEdge.StartNode].Links.AddDefaulted_GetRef();
+			Leaving.SubEdge = Index;
+			Leaving.bLeaves = true;
+			Leaving.Angle = FMath::Atan2(Leave.Y, Leave.X);
+			FDreamCityNodeLink& Arriving = Network.Nodes[SubEdge.EndNode].Links.AddDefaulted_GetRef();
+			Arriving.SubEdge = Index;
+			Arriving.bLeaves = false;
+			Arriving.Angle = FMath::Atan2(Arrive.Y, Arrive.X);
+		}
+		for (FDreamCityNode& Node : Network.Nodes)
+		{
+			Node.Links.Sort([&Network](const FDreamCityNodeLink& A, const FDreamCityNodeLink& B)
+			{
+				if (A.Angle != B.Angle)
+				{
+					return A.Angle < B.Angle;
+				}
+				if (A.SubEdge != B.SubEdge)
+				{
+					return Network.SubEdges[A.SubEdge].Id < Network.SubEdges[B.SubEdge].Id;
+				}
+				return A.bLeaves && !B.bLeaves;
+			});
+		}
+
+		Result.bCompleted = true;
+		return Result;
+	}
+}
