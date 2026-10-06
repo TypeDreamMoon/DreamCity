@@ -3,7 +3,7 @@
 // Fills: a grid's streets where its spacing puts them and nowhere along the block's own roads, identities that
 // survive dragging the block and jittering the streets, merges and turns, a street the outline cuts in two; a
 // patchwork that tiles its block, borders that run between the nearest two sites, identities that survive a
-// corner moving; and drawings of both, and of an island town laid out with them.
+// corner moving; organic lanes meeting three at a time; and drawings of them all, an island town and an old one.
 
 #include "DreamCityFills.h"
 #include "DreamCityRandom.h"
@@ -274,6 +274,61 @@ bool FDreamCityPatchworkTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOrganicTest, "DreamCity.Fills.OrganicStreetsMeetThreeAtATimeAndDropSome",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOrganicTest::RunTest(const FString& Parameters)
+{
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(30000, 0), FVector2D(30000, 30000), FVector2D(0, 30000) };
+	FDreamCityOrganicSettings Settings;
+	Settings.Drop = 0;
+	const FDreamCityFillResult All = FillOrganic(Frame(Square), Settings);
+
+	// Inside the block, every place streets meet is where three meet.
+	TArray<FVector2D> Ends;
+	for (const FDreamCityFillRoad& Road : All.Roads)
+	{
+		Ends.Add(Road.Points[0]);
+		Ends.Add(Road.Points.Last());
+	}
+	int32 Corners = 0;
+	int32 Threes = 0;
+	for (const FVector2D& End : Ends)
+	{
+		if (End.X < 1 || End.Y < 1 || End.X > 29999 || End.Y > 29999)
+		{
+			continue; // on the block's own roads
+		}
+		++Corners;
+		int32 Meeting = 0;
+		for (const FVector2D& Other : Ends)
+		{
+			Meeting += FVector2D::Distance(End, Other) < 1e-3 ? 1 : 0;
+		}
+		Threes += Meeting == 3 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("%d of %d street ends meet two others"), Threes, Corners), Corners > 100 && Threes == Corners);
+
+	Settings.Drop = 0.3;
+	const FDreamCityFillResult Dropped = FillOrganic(Frame(Square), Settings);
+	const double Kept = static_cast<double>(Dropped.Roads.Num()) / All.Roads.Num();
+	TestTrue(FString::Printf(TEXT("dropping 30%% keeps %.2f"), Kept), Kept > 0.6 && Kept < 0.8);
+
+	// Moving the far corner keeps the streets away from it.
+	const FDreamCityFillResult Moved = FillOrganic(Frame({ FVector2D(0, 0), FVector2D(30000, 0), FVector2D(31000, 29000), FVector2D(0, 30000) }), Settings);
+	bool bKept = true;
+	for (const FDreamCityFillRoad& Road : Dropped.Roads)
+	{
+		if (Road.Points[0].X < 20000 && Road.Points[0].Y < 20000 && Road.Points.Last().X < 20000 && Road.Points.Last().Y < 20000)
+		{
+			const FDreamCityFillRoad* Same = Moved.Roads.FindByPredicate([&Road](const FDreamCityFillRoad& Other) { return Other.ParentEdge == Road.ParentEdge; });
+			bKept &= Same && Same->Points == Road.Points;
+		}
+	}
+	TestTrue(TEXT("streets away from the moved corner keep their identities and places"), bKept);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillDrawingsTest, "DreamCity.Fills.DrawingsShowGridsPatchworkAndAnIslandTown",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -362,6 +417,24 @@ bool FDreamCityFillDrawingsTest::RunTest(const FString& Parameters)
 			Grids.Add(FillGrid(Inner, Grid));
 		}
 		Draw(TEXT("Fill_Island"), Coast, Patchwork, Grids);
+	}
+
+	// An old town: lanes that wander, inside a rough ring.
+	{
+		TArray<FVector2D> Ring;
+		for (int32 Step = 0; Step < 48; ++Step)
+		{
+			const double Angle = UE_DOUBLE_TWO_PI * Step / 48;
+			const double Radius = 16000.0 * (1.0 + 0.08 * FMath::Sin(2 * Angle + 0.3) + 0.05 * FMath::Sin(5 * Angle + 1.3));
+			Ring.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+		}
+		FDreamCityFillFrame Town = Frame(Ring);
+		Town.Axis = (Ring[1] - Ring[0]).GetSafeNormal();
+		FDreamCityOrganicSettings Lanes;
+		Lanes.Spacing = 3100;
+		Lanes.Jitter = 0.9;
+		Lanes.Drop = 0.2;
+		Draw(TEXT("Fill_OldTown"), Ring, FDreamCityFillResult(), { FillOrganic(Town, Lanes) });
 	}
 	return true;
 }

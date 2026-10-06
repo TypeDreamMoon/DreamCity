@@ -85,6 +85,27 @@ struct FDreamCityPatchworkSettings
 	FName Class;
 };
 
+/** Streets that wander: the borders of a heavily jittered lattice's cells, the way an old town's lanes run between
+ *  plots that grew rather than were laid out. Borders meet three at a time at odd angles; dropping some joins
+ *  plots into larger irregular blocks. */
+struct FDreamCityOrganicSettings
+{
+	/** Distance between neighbouring lattice points, cm: about the size of a block. */
+	double Spacing = 3100;
+
+	/** Each lattice point moved by up to this fraction of half the spacing. */
+	double Jitter = 0.9;
+
+	/** The chance that a border carries no street. */
+	double Drop = 0.12;
+
+	/** A street shorter than this fraction of the spacing is left out. None by default: leaving a short street
+	 *  out would part the two lanes it joins, where merging its two junctions makes one crossing of them. */
+	double MinRoad = 0;
+
+	FName Class;
+};
+
 /** One patch: a district of its own, H(District, district, "patch", face, i, j) from its lattice position. */
 struct FDreamCityPatch
 {
@@ -120,3 +141,9 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillGrid(const FDreamCityFillFrame& F
  * patch a later block belongs to is the patch whose site is nearest the block: Voronoi cells are exactly that.
  */
 DREAMCITYELEMENTS_API FDreamCityFillResult FillPatchwork(const FDreamCityFillFrame& Frame, const FDreamCityPatchworkSettings& Settings);
+
+/**
+ * Organic streets. Each border is a road, H(Edge, district, "organic", face, i, j, i', j', piece) from the lattice
+ * positions of its two cells, the earlier row first; whether it is dropped is drawn from that identity.
+ */
+DREAMCITYELEMENTS_API FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamCityOrganicSettings& Settings);

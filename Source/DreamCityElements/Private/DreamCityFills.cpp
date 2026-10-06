@@ -279,122 +279,205 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 	return Result;
 }
 
+namespace DreamCityFillsPrivate
+{
+	/** A jittered hexagonal lattice over a block, a row beyond it all round, and each point's Voronoi cell. */
+	struct FLattice
+	{
+		TArray<FIntPoint> Indices;
+		TArray<FVector2D> Sites;
+		TArray<uint64> Seeds;
+		TArray<FLabelledConvex> Cells;
+	};
+
+	/** SeedOf gives each lattice point the seed its jitter is drawn from. */
+	FLattice BuildLattice(const FDreamCityFillFrame& Frame, const double Spacing, const double Jitter, const TFunctionRef<uint64(int32 I, int32 J)> SeedOf)
+	{
+		FLattice Lattice;
+		const FVector2D U = Frame.Axis.GetSafeNormal();
+		const FVector2D V(-U.Y, U.X);
+		const double Row = Spacing * UE_DOUBLE_HALF_SQRT_3;
+
+		double MinU = TNumericLimits<double>::Max();
+		double MaxU = TNumericLimits<double>::Lowest();
+		double MinV = MinU;
+		double MaxV = MaxU;
+		for (const FVector2D& Point : Frame.Polygon)
+		{
+			const FVector2D Local = Point - Frame.Anchor;
+			MinU = FMath::Min(MinU, FVector2D::DotProduct(Local, U));
+			MaxU = FMath::Max(MaxU, FVector2D::DotProduct(Local, U));
+			MinV = FMath::Min(MinV, FVector2D::DotProduct(Local, V));
+			MaxV = FMath::Max(MaxV, FVector2D::DotProduct(Local, V));
+		}
+		for (int32 J = FMath::FloorToInt32(MinV / Row) - 1; J <= FMath::CeilToInt32(MaxV / Row) + 1; ++J)
+		{
+			for (int32 I = FMath::FloorToInt32(MinU / Spacing) - 2; I <= FMath::CeilToInt32(MaxU / Spacing) + 1; ++I)
+			{
+				const uint64 Seed = SeedOf(I, J);
+				FDreamCityRandom Random(Seed);
+				const double Angle = Random.Fraction() * UE_DOUBLE_TWO_PI;
+				const double Radius = Jitter * 0.5 * Spacing * FMath::Sqrt(Random.Fraction());
+				Lattice.Indices.Add(FIntPoint(I, J));
+				Lattice.Seeds.Add(Seed);
+				Lattice.Sites.Add(Frame.Anchor + U * (I * Spacing + ((J & 1) ? Spacing * 0.5 : 0.0)) + V * (J * Row)
+					+ FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+			}
+		}
+
+		// Each cell: a square well round its site, cut by the bisector with every site near enough to matter.
+		Lattice.Cells.SetNum(Lattice.Sites.Num());
+		for (int32 A = 0; A < Lattice.Sites.Num(); ++A)
+		{
+			const FVector2D& Center = Lattice.Sites[A];
+			const double Half = 2.0 * Spacing;
+			FLabelledConvex& Cell = Lattice.Cells[A];
+			Cell.Points = { Center + FVector2D(-Half, -Half), Center + FVector2D(Half, -Half), Center + FVector2D(Half, Half), Center + FVector2D(-Half, Half) };
+			Cell.Labels = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+			for (int32 B = 0; B < Lattice.Sites.Num(); ++B)
+			{
+				if (B != A && FVector2D::DistSquared(Center, Lattice.Sites[B]) < FMath::Square(3.0 * Spacing))
+				{
+					Cell = ClipConvex(Cell, (Center + Lattice.Sites[B]) * 0.5, Lattice.Sites[B] - Center, B);
+				}
+			}
+		}
+		return Lattice;
+	}
+
+	/** Lattice order: row, then column. Borders are taken once, from the earlier of their two points. */
+	bool LatticeLess(const FIntPoint& A, const FIntPoint& B)
+	{
+		return A.Y != B.Y ? A.Y < B.Y : A.X < B.X;
+	}
+
+	/**
+	 * Every border between two cells, cut to the block, as pieces numbered along it. Visit is told the two cells,
+	 * the piece's number (pieces left out for being short keep theirs) and its ends.
+	 */
+	void ForEachBorder(const FDreamCityFillFrame& Frame, const FLattice& Lattice, const double MinLength,
+		const TFunctionRef<void(int32 A, int32 B, int32 Piece, const FVector2D& Start, const FVector2D& End)> Visit)
+	{
+		for (int32 A = 0; A < Lattice.Sites.Num(); ++A)
+		{
+			const FLabelledConvex& Cell = Lattice.Cells[A];
+			for (int32 Edge = 0; Edge < Cell.Points.Num(); ++Edge)
+			{
+				const int32 B = Cell.Labels[Edge];
+				if (B == INDEX_NONE || !LatticeLess(Lattice.Indices[A], Lattice.Indices[B]))
+				{
+					continue;
+				}
+				const FVector2D Start = Cell.Points[Edge];
+				const FVector2D End = Cell.Points[(Edge + 1) % Cell.Points.Num()];
+				int32 Piece = 0;
+				for (const TPair<double, double>& Span : InsideSpans(Frame.Polygon, Start, End - Start))
+				{
+					const double From = FMath::Max(Span.Key, 0.0);
+					const double To = FMath::Min(Span.Value, 1.0);
+					if (To <= From)
+					{
+						continue;
+					}
+					const int32 Index = Piece++;
+					const FVector2D PieceStart = FMath::Lerp(Start, End, From);
+					const FVector2D PieceEnd = FMath::Lerp(Start, End, To);
+					if (FVector2D::Distance(PieceStart, PieceEnd) >= MinLength)
+					{
+						Visit(A, B, Index, PieceStart, PieceEnd);
+					}
+				}
+			}
+		}
+	}
+}
+
 FDreamCityFillResult FillPatchwork(const FDreamCityFillFrame& Frame, const FDreamCityPatchworkSettings& Settings)
 {
 	using namespace DreamCityFillsPrivate;
 
 	FDreamCityFillResult Result;
-	const double Spacing = Settings.Spacing;
-	if (Frame.Polygon.Num() < 3 || Spacing <= 0)
+	if (Frame.Polygon.Num() < 3 || Settings.Spacing <= 0)
 	{
 		return Result;
 	}
-	const FVector2D U = Frame.Axis.GetSafeNormal();
-	const FVector2D V(-U.Y, U.X);
-	const double Row = Spacing * UE_DOUBLE_HALF_SQRT_3;
-
-	double MinU = TNumericLimits<double>::Max();
-	double MaxU = TNumericLimits<double>::Lowest();
-	double MinV = MinU;
-	double MaxV = MaxU;
-	for (const FVector2D& Point : Frame.Polygon)
+	const auto PatchId = [&Frame](const int32 I, const int32 J)
 	{
-		const FVector2D Local = Point - Frame.Anchor;
-		MinU = FMath::Min(MinU, FVector2D::DotProduct(Local, U));
-		MaxU = FMath::Max(MaxU, FVector2D::DotProduct(Local, U));
-		MinV = FMath::Min(MinV, FVector2D::DotProduct(Local, V));
-		MaxV = FMath::Max(MaxV, FVector2D::DotProduct(Local, V));
-	}
-
-	// The lattice, a row beyond the block all round so the outermost patches have their neighbours.
-	TArray<FDreamCityPatch> Sites;
-	for (int32 J = FMath::FloorToInt32(MinV / Row) - 1; J <= FMath::CeilToInt32(MaxV / Row) + 1; ++J)
+		return FDreamCityIdBuilder(EDreamCityIdKind::District, Frame.District).Text(TEXT("patch")).Id(Frame.Face).Int(I).Int(J).Build();
+	};
+	const FLattice Lattice = BuildLattice(Frame, Settings.Spacing, Settings.Jitter, [&Frame, &PatchId](const int32 I, const int32 J)
 	{
-		for (int32 I = FMath::FloorToInt32(MinU / Spacing) - 2; I <= FMath::CeilToInt32(MaxU / Spacing) + 1; ++I)
-		{
-			FDreamCityPatch& Site = Sites.AddDefaulted_GetRef();
-			Site.Lattice = FIntPoint(I, J);
-			Site.Id = FDreamCityIdBuilder(EDreamCityIdKind::District, Frame.District).Text(TEXT("patch")).Id(Frame.Face).Int(I).Int(J).Build();
-			Site.Seed = DreamCity::SeedFor(Frame.Seed, Site.Id);
-			FDreamCityRandom Random(Site.Seed);
-			const double Angle = Random.Fraction() * UE_DOUBLE_TWO_PI;
-			const double Radius = Settings.Jitter * 0.5 * Spacing * FMath::Sqrt(Random.Fraction());
-			Site.Site = Frame.Anchor + U * (I * Spacing + ((J & 1) ? Spacing * 0.5 : 0.0)) + V * (J * Row)
-				+ FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
-		}
-	}
-
-	// Each site's cell: a square well round it, cut by the bisector with every site near enough to matter.
-	TArray<FLabelledConvex> Cells;
-	Cells.SetNum(Sites.Num());
-	for (int32 A = 0; A < Sites.Num(); ++A)
-	{
-		const FVector2D& Center = Sites[A].Site;
-		const double Half = 2.0 * Spacing;
-		FLabelledConvex& Cell = Cells[A];
-		Cell.Points = { Center + FVector2D(-Half, -Half), Center + FVector2D(Half, -Half), Center + FVector2D(Half, Half), Center + FVector2D(-Half, Half) };
-		Cell.Labels = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
-		for (int32 B = 0; B < Sites.Num(); ++B)
-		{
-			if (B != A && FVector2D::DistSquared(Center, Sites[B].Site) < FMath::Square(3.0 * Spacing))
-			{
-				Cell = ClipConvex(Cell, (Center + Sites[B].Site) * 0.5, Sites[B].Site - Center, B);
-			}
-		}
-	}
+		return DreamCity::SeedFor(Frame.Seed, PatchId(I, J));
+	});
 
 	// The patches are the cells' shares of the block.
 	TArray<int32> PatchOf;
-	PatchOf.Init(INDEX_NONE, Sites.Num());
-	for (int32 A = 0; A < Sites.Num(); ++A)
+	PatchOf.Init(INDEX_NONE, Lattice.Sites.Num());
+	for (int32 A = 0; A < Lattice.Sites.Num(); ++A)
 	{
-		TArray<FVector2D> Share = ClipToConvex(Frame.Polygon, Cells[A].Points);
+		TArray<FVector2D> Share = ClipToConvex(Frame.Polygon, Lattice.Cells[A].Points);
 		if (Share.Num() >= 3 && SignedArea(Share) > 1.0)
 		{
 			PatchOf[A] = Result.Patches.Num();
-			FDreamCityPatch& Patch = Result.Patches.Add_GetRef(Sites[A]);
+			FDreamCityPatch& Patch = Result.Patches.AddDefaulted_GetRef();
+			Patch.Lattice = Lattice.Indices[A];
+			Patch.Id = PatchId(Patch.Lattice.X, Patch.Lattice.Y);
+			Patch.Site = Lattice.Sites[A];
+			Patch.Seed = Lattice.Seeds[A];
 			Patch.Polygon = MoveTemp(Share);
 		}
 	}
 
 	// A road along each border two patches share, where it runs inside the block.
-	for (int32 A = 0; A < Sites.Num(); ++A)
+	ForEachBorder(Frame, Lattice, Settings.MinRoad * Settings.Spacing, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Start, const FVector2D& End)
 	{
-		const FLabelledConvex& Cell = Cells[A];
-		for (int32 Edge = 0; Edge < Cell.Points.Num(); ++Edge)
+		if (PatchOf[A] == INDEX_NONE || PatchOf[B] == INDEX_NONE)
 		{
-			const int32 B = Cell.Labels[Edge];
-			if (B == INDEX_NONE || PatchOf[A] == INDEX_NONE || PatchOf[B] == INDEX_NONE || !(Sites[A].Id < Sites[B].Id))
-			{
-				continue; // each border once, from the patch with the smaller identity
-			}
-			const FVector2D Start = Cell.Points[Edge];
-			const FVector2D End = Cell.Points[(Edge + 1) % Cell.Points.Num()];
-			const TArray<TPair<double, double>> Spans = InsideSpans(Frame.Polygon, Start, End - Start);
-			int32 Piece = 0;
-			for (const TPair<double, double>& Span : Spans)
-			{
-				const double From = FMath::Max(Span.Key, 0.0);
-				const double To = FMath::Min(Span.Value, 1.0);
-				if (To <= From)
-				{
-					continue;
-				}
-				const int32 Index = Piece++;
-				const FVector2D PieceStart = FMath::Lerp(Start, End, From);
-				const FVector2D PieceEnd = FMath::Lerp(Start, End, To);
-				if (FVector2D::Distance(PieceStart, PieceEnd) < Settings.MinRoad * Spacing)
-				{
-					continue;
-				}
-				FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
-				Road.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("patchwork")).Id(Frame.Face)
-					.Id(Sites[A].Id).Id(Sites[B].Id).Int(Index).Build();
-				Road.Class = Settings.Class;
-				Road.Points = { PieceStart, PieceEnd };
-			}
+			return;
 		}
+		const FDreamCityId& First = Result.Patches[PatchOf[A]].Id;
+		const FDreamCityId& Second = Result.Patches[PatchOf[B]].Id;
+		FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
+		Road.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("patchwork")).Id(Frame.Face)
+			.Id(First < Second ? First : Second).Id(First < Second ? Second : First).Int(Piece).Build();
+		Road.Class = Settings.Class;
+		Road.Points = { Start, End };
+	});
+	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
+	return Result;
+}
+
+FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamCityOrganicSettings& Settings)
+{
+	using namespace DreamCityFillsPrivate;
+
+	FDreamCityFillResult Result;
+	if (Frame.Polygon.Num() < 3 || Settings.Spacing <= 0)
+	{
+		return Result;
 	}
+	const FLattice Lattice = BuildLattice(Frame, Settings.Spacing, Settings.Jitter, [&Frame](const int32 I, const int32 J)
+	{
+		return DreamCity::SeedFor(Frame.Seed, FString::Printf(TEXT("organic/%d/%d"), I, J));
+	});
+
+	// A street along every border between two cells, unless the draw for that border drops it.
+	ForEachBorder(Frame, Lattice, Settings.MinRoad * Settings.Spacing, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Start, const FVector2D& End)
+	{
+		const FIntPoint& First = Lattice.Indices[A];
+		const FIntPoint& Second = Lattice.Indices[B];
+		const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("organic")).Id(Frame.Face)
+			.Int(First.X).Int(First.Y).Int(Second.X).Int(Second.Y).Int(Piece).Build();
+		FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, Id));
+		if (Random.Fraction() < Settings.Drop)
+		{
+			return;
+		}
+		FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
+		Road.ParentEdge = Id;
+		Road.Class = Settings.Class;
+		Road.Points = { Start, End };
+	});
 	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
 	return Result;
 }
