@@ -1,0 +1,1400 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityLots.h"
+
+#include "Algo/BinarySearch.h"
+#include "Algo/Reverse.h"
+#include "DreamCityBlocks.h"
+#include "DreamCityGeometry.h"
+#include "DreamCityLayoutIds.h"
+#include "DreamCityRandom.h"
+#include "DreamCityRoadNetwork.h"
+
+namespace DreamCity::LotValues
+{
+	const FName Area(TEXT("area"));
+	const FName Frontage(TEXT("frontage"));
+	const FName Depth(TEXT("depth"));
+	const FName Corner(TEXT("corner"));
+	const FName Clearance(TEXT("clearance"));
+	const FName Height(TEXT("height"));
+}
+
+namespace DreamCityLotsPrivate
+{
+	using DreamCityGeometry::FPolygon;
+
+	/** An edge of buildable land runs along a street when both its ends lie the street's surface radius from
+	 *  its centreline, within this much... */
+	constexpr double LabelSlack = 1.0;
+
+	/** ...plus this share of the radius: round road ends are polygons, and where two of them cross the corner
+	 *  lies inside both arcs. */
+	constexpr double LabelArcShare = 0.004;
+
+	/** How far inside the frontage the unclaimed stretches are looked for and a lot's own point is put, cm. */
+	constexpr double ProbeInset = 50.0;
+
+	/** Cut cells reach this far past the frontage into the street, so clipping them never grazes the edge. */
+	constexpr double FrontageOverhang = 100.0;
+
+	/** Unclaimed stretches closer than this are one, and shorter ones are none, cm. */
+	constexpr double StretchSlack = 10.0;
+
+	/** Lot corners closer than this are the same corner, cm. */
+	constexpr double MatchTolerance = 1.0;
+
+	/** A lot corner this close to the line through its neighbours is no corner, cm. */
+	constexpr double StraightDeviation = 0.05;
+
+	/** Inner lots are ordered by centroids quantised to this, cm. */
+	constexpr double TieQuantum = 100.0;
+
+	struct FStreet
+	{
+		int32 SubEdge = INDEX_NONE;
+		int32 Parent = INDEX_NONE;
+		FDreamCityId ParentId;
+		FDreamCityId SubEdgeId;
+		double Radius = 0;
+		double Tolerance = 0;
+
+		/** A street a lot can face; the city boundary is not one. */
+		bool bFrontage = false;
+		TArray<FVector2D> Points;
+		FBox2D Bounds = FBox2D(ForceInit);
+	};
+
+	FStreet MakeStreet(const FDreamCityNetwork& Network, const int32 SubEdgeIndex)
+	{
+		const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
+		const FDreamCityParentEdge& Parent = Network.ParentEdges[SubEdge.ParentIndex];
+		FStreet Street;
+		Street.SubEdge = SubEdgeIndex;
+		Street.Parent = SubEdge.ParentIndex;
+		Street.ParentId = SubEdge.Parent;
+		Street.SubEdgeId = SubEdge.Id;
+		Street.bFrontage = Parent.Kind == EDreamCityRoadKind::Road;
+		Street.Radius = Street.bFrontage ? SubEdge.Width * 0.5 + SubEdge.Sidewalk : 0.0;
+		Street.Tolerance = LabelSlack + Street.Radius * LabelArcShare;
+		for (const FVector& Point : SubEdge.Points)
+		{
+			Street.Points.Emplace(Point.X, Point.Y);
+			Street.Bounds += FVector2D(Point.X, Point.Y);
+		}
+		return Street;
+	}
+
+	TArray<FPolygon> Surface(const FStreet& Street)
+	{
+		return DreamCityGeometry::Buffer(Street.Points, /*bClosed=*/false, Street.Radius);
+	}
+
+	/** The street an edge of land runs along, or INDEX_NONE. Equally good fits go to the smaller parent edge. */
+	int32 StreetAlong(const FVector2D& A, const FVector2D& B, const TConstArrayView<FStreet> Streets)
+	{
+		int32 Best = INDEX_NONE;
+		double BestError = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Streets.Num(); ++Index)
+		{
+			const FStreet& Street = Streets[Index];
+			const FBox2D Reach = Street.Bounds.ExpandBy(Street.Radius + Street.Tolerance);
+			if (!Reach.IsInside(A) || !Reach.IsInside(B))
+			{
+				continue;
+			}
+			const double ErrorA = FMath::Abs(DreamCityGeometry::ClosestOnPolyline(A, Street.Points, false).Distance - Street.Radius);
+			const double ErrorB = FMath::Abs(DreamCityGeometry::ClosestOnPolyline(B, Street.Points, false).Distance - Street.Radius);
+			if (ErrorA > Street.Tolerance || ErrorB > Street.Tolerance)
+			{
+				continue;
+			}
+			const double Error = ErrorA + ErrorB;
+			bool bBetter = Best == INDEX_NONE || Error < BestError - LabelSlack;
+			if (!bBetter && Error <= BestError + LabelSlack)
+			{
+				const FStreet& Current = Streets[Best];
+				bBetter = Street.ParentId != Current.ParentId ? Street.ParentId < Current.ParentId : Street.SubEdgeId < Current.SubEdgeId;
+			}
+			if (bBetter)
+			{
+				Best = Index;
+				BestError = Error;
+			}
+		}
+		return Best;
+	}
+
+	/** A stretch of buildable land's edge along one parent edge, in that edge's direction. */
+	struct FRun
+	{
+		int32 Parent = INDEX_NONE;
+		FDreamCityId ParentId;
+		TArray<FVector2D> Points;
+		TArray<double> Arc;
+
+		/** The land lies to the left, looking along the run. */
+		bool bInsideLeft = true;
+		double StartParam = 0;
+
+		double Length() const
+		{
+			return Arc.IsEmpty() ? 0.0 : Arc.Last();
+		}
+
+		int32 SegmentAt(const double S) const
+		{
+			for (int32 Segment = 0; Segment + 1 < Points.Num(); ++Segment)
+			{
+				if (S < Arc[Segment + 1])
+				{
+					return Segment;
+				}
+			}
+			return Points.Num() - 2;
+		}
+
+		FVector2D PointAt(const double S) const
+		{
+			const int32 Segment = SegmentAt(S);
+			const double Span = Arc[Segment + 1] - Arc[Segment];
+			const double T = Span > 0 ? FMath::Clamp((S - Arc[Segment]) / Span, 0.0, 1.0) : 0.0;
+			return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
+		}
+
+		FVector2D Inward(const int32 Segment) const
+		{
+			const FVector2D Along = (Points[Segment + 1] - Points[Segment]).GetSafeNormal();
+			const FVector2D Left(-Along.Y, Along.X);
+			return bInsideLeft ? Left : -Left;
+		}
+
+		FVector2D InwardAtVertex(const int32 Vertex) const
+		{
+			const int32 Last = Points.Num() - 2;
+			const FVector2D Before = Inward(FMath::Clamp(Vertex - 1, 0, Last));
+			const FVector2D After = Inward(FMath::Clamp(Vertex, 0, Last));
+			const FVector2D Mean = (Before + After).GetSafeNormal();
+			return Mean.IsNearlyZero() ? After : Mean;
+		}
+
+		double ArcOf(const FVector2D& Point) const
+		{
+			const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Points, false);
+			return Arc[Hit.Segment] + Hit.T * (Arc[Hit.Segment + 1] - Arc[Hit.Segment]);
+		}
+	};
+
+	double ParamOnParent(const FDreamCityParentEdge& Parent, const FVector2D& Point)
+	{
+		return DreamCityGeometry::ClosestOnPolyline(Point, Parent.Points, Parent.bClosed).Param();
+	}
+
+	void FinishRun(FRun& Run, const FDreamCityNetwork& Network)
+	{
+		const FDreamCityParentEdge& Parent = Network.ParentEdges[Run.Parent];
+		const double Period = Parent.bClosed ? Parent.Points.Num() : 0.0;
+		double Sum = 0;
+		double Previous = ParamOnParent(Parent, Run.Points[0]);
+		for (int32 Index = 1; Index < Run.Points.Num(); ++Index)
+		{
+			const double Current = ParamOnParent(Parent, Run.Points[Index]);
+			double Delta = Current - Previous;
+			if (Period > 0)
+			{
+				Delta = FMath::Fmod(Delta + Period * 1.5, Period) - Period * 0.5;
+			}
+			Sum += Delta;
+			Previous = Current;
+		}
+		if (Sum < 0)
+		{
+			Algo::Reverse(Run.Points);
+			Run.bInsideLeft = false;
+		}
+	}
+
+	void MeasureRun(FRun& Run, const FDreamCityNetwork& Network)
+	{
+		Run.StartParam = ParamOnParent(Network.ParentEdges[Run.Parent], Run.Points[0]);
+		Run.Arc.SetNum(Run.Points.Num());
+		Run.Arc[0] = 0;
+		for (int32 Index = 1; Index < Run.Points.Num(); ++Index)
+		{
+			Run.Arc[Index] = Run.Arc[Index - 1] + FVector2D::Distance(Run.Points[Index - 1], Run.Points[Index]);
+		}
+	}
+
+	/** A run turning more sharply than this is cut there: each side of a corner is walked on its own, as two
+	 *  streets meeting at a corner are, though the ordinals still count along the one parent edge. */
+	constexpr double SharpTurnDegrees = 40.0;
+
+	void AddRun(FRun&& Run, const FDreamCityNetwork& Network, TArray<FRun>& OutRuns)
+	{
+		FinishRun(Run, Network);
+		const double SharpCos = FMath::Cos(FMath::DegreesToRadians(SharpTurnDegrees));
+		int32 PieceStart = 0;
+		for (int32 Vertex = 1; Vertex < Run.Points.Num(); ++Vertex)
+		{
+			bool bCut = Vertex == Run.Points.Num() - 1;
+			if (!bCut)
+			{
+				const FVector2D In = (Run.Points[Vertex] - Run.Points[Vertex - 1]).GetSafeNormal();
+				const FVector2D Out = (Run.Points[Vertex + 1] - Run.Points[Vertex]).GetSafeNormal();
+				bCut = FVector2D::DotProduct(In, Out) < SharpCos;
+			}
+			if (!bCut)
+			{
+				continue;
+			}
+			FRun& Piece = OutRuns.AddDefaulted_GetRef();
+			Piece.Parent = Run.Parent;
+			Piece.ParentId = Run.ParentId;
+			Piece.bInsideLeft = Run.bInsideLeft;
+			for (int32 Index = PieceStart; Index <= Vertex; ++Index)
+			{
+				Piece.Points.Add(Run.Points[Index]);
+			}
+			MeasureRun(Piece, Network);
+			PieceStart = Vertex;
+		}
+	}
+
+	/** The frontage runs of one ring of buildable land (counter-clockwise outer or clockwise hole: the land
+	 *  lies to the left of the ring's direction either way). */
+	void RunsOfRing(const TArray<FVector2D>& Ring, const TConstArrayView<FStreet> Streets, const FDreamCityNetwork& Network, TArray<FRun>& OutRuns)
+	{
+		const int32 Count = Ring.Num();
+		if (Count < 3)
+		{
+			return;
+		}
+		TArray<int32> Owner;
+		Owner.SetNum(Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const int32 Street = StreetAlong(Ring[Index], Ring[(Index + 1) % Count], Streets);
+			Owner[Index] = Street != INDEX_NONE && Streets[Street].bFrontage ? Streets[Street].Parent : INDEX_NONE;
+		}
+
+		int32 Start = INDEX_NONE;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (Owner[Index] != Owner[(Index + Count - 1) % Count])
+			{
+				Start = Index;
+				break;
+			}
+		}
+
+		if (Start == INDEX_NONE)
+		{
+			if (Owner[0] == INDEX_NONE)
+			{
+				return;
+			}
+			// One street all the way round: open the ring where it comes closest to the street's start.
+			const FDreamCityParentEdge& Parent = Network.ParentEdges[Owner[0]];
+			int32 First = 0;
+			double FirstParam = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const double Param = ParamOnParent(Parent, Ring[Index]);
+				if (Param < FirstParam)
+				{
+					FirstParam = Param;
+					First = Index;
+				}
+			}
+			FRun Run;
+			Run.Parent = Owner[0];
+			Run.ParentId = Parent.Id;
+			for (int32 Offset = 0; Offset <= Count; ++Offset)
+			{
+				Run.Points.Add(Ring[(First + Offset) % Count]);
+			}
+			AddRun(MoveTemp(Run), Network, OutRuns);
+			return;
+		}
+
+		for (int32 Offset = 0; Offset < Count;)
+		{
+			const int32 Index = (Start + Offset) % Count;
+			if (Owner[Index] == INDEX_NONE)
+			{
+				++Offset;
+				continue;
+			}
+			FRun Run;
+			Run.Parent = Owner[Index];
+			Run.ParentId = Network.ParentEdges[Run.Parent].Id;
+			Run.Points.Add(Ring[Index]);
+			while (Offset < Count && Owner[(Start + Offset) % Count] == Run.Parent)
+			{
+				Run.Points.Add(Ring[(Start + Offset + 1) % Count]);
+				++Offset;
+			}
+			AddRun(MoveTemp(Run), Network, OutRuns);
+		}
+	}
+
+	/** What a lot draws, from a stream of its own seeded by its identity alone: the city seed stays out, so a
+	 *  new seed never changes how many lots a street has. */
+	struct FLotDraw
+	{
+		double Width = 0;
+		bool bWide = false;
+		double Angle = 0;
+	};
+
+	FLotDraw DrawLot(const FDreamCityId& Slot, const FDreamCityLotRules& Rules)
+	{
+		FDreamCityRandom Random(FDreamCityIdBuilder(EDreamCityIdKind::Seed).Id(Slot).Text(TEXT("subdivide")).Build().Value);
+		FLotDraw Draw;
+		// Always all three, in this order, so adding a rule never shifts another's draw.
+		const double U = Random.Fraction();
+		const double WideRoll = Random.Fraction();
+		const double AngleRoll = Random.Fraction();
+		Draw.Width = Rules.FrontageMin + (Rules.FrontageMax - Rules.FrontageMin) * FMath::Pow(U, FMath::Max(Rules.FrontageSkew, UE_DOUBLE_SMALL_NUMBER));
+		Draw.bWide = WideRoll < Rules.Wide;
+		if (Draw.bWide)
+		{
+			Draw.Width *= Rules.WideFactor;
+		}
+		Draw.Angle = FMath::DegreesToRadians(Rules.Angle * (2.0 * AngleRoll - 1.0));
+		return Draw;
+	}
+
+	FVector2D Rotate(const FVector2D& Vector, const double Radians)
+	{
+		const double Cos = FMath::Cos(Radians);
+		const double Sin = FMath::Sin(Radians);
+		return FVector2D(Vector.X * Cos - Vector.Y * Sin, Vector.X * Sin + Vector.Y * Cos);
+	}
+
+	bool SegmentsCross(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, FVector2D& OutPoint)
+	{
+		const FVector2D R = B - A;
+		const FVector2D S = D - C;
+		const double Denominator = FVector2D::CrossProduct(R, S);
+		if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+		{
+			return false;
+		}
+		const double T = FVector2D::CrossProduct(C - A, S) / Denominator;
+		const double U = FVector2D::CrossProduct(C - A, R) / Denominator;
+		if (T < 0 || T > 1 || U < 0 || U > 1)
+		{
+			return false;
+		}
+		OutPoint = A + R * T;
+		return true;
+	}
+
+	/** The land a lot between S0 and S1 along a run may take: bounded by the frontage (pushed out into the street),
+	 *  the two cuts, and the depth. */
+	FPolygon MakeCell(const FRun& Run, const double S0, const double S1, const double Angle0, const double Angle1, const double Depth)
+	{
+		const int32 Segment0 = Run.SegmentAt(S0);
+		const int32 Segment1 = Run.SegmentAt(S1);
+		const FVector2D C0 = Run.PointAt(S0);
+		const FVector2D C1 = Run.PointAt(S1);
+		const FVector2D N0 = Run.Inward(Segment0);
+		const FVector2D N1 = Run.Inward(Segment1);
+		const FVector2D F0 = C0 + Rotate(N0, Angle0) * Depth;
+		const FVector2D F1 = C1 + Rotate(N1, Angle1) * Depth;
+
+		TArray<FVector2D> Ring;
+		Ring.Add(C0 - N0 * FrontageOverhang);
+		for (int32 Vertex = Segment0 + 1; Vertex <= Segment1; ++Vertex)
+		{
+			Ring.Add(Run.Points[Vertex] - Run.InwardAtVertex(Vertex) * FrontageOverhang);
+		}
+		Ring.Add(C1 - N1 * FrontageOverhang);
+		FVector2D Meet;
+		if (SegmentsCross(C0, F0, C1, F1, Meet))
+		{
+			Ring.Add(Meet);
+		}
+		else
+		{
+			Ring.Add(F1);
+			Ring.Add(F0);
+		}
+		return DreamCityGeometry::RingPolygon(Ring);
+	}
+
+	/** The stretches of a run whose land is still unclaimed, as arc lengths along it. */
+	TArray<TPair<double, double>> Unclaimed(const FRun& Run, const TArray<FPolygon>& Available)
+	{
+		TArray<FVector2D> Line;
+		for (int32 Vertex = 0; Vertex < Run.Points.Num(); ++Vertex)
+		{
+			Line.Add(Run.Points[Vertex] + Run.InwardAtVertex(Vertex) * ProbeInset);
+		}
+		TArray<TPair<double, double>> Stretches;
+		for (const TArray<FVector2D>& Piece : DreamCityGeometry::ClipPolylines({ Line }, Available))
+		{
+			if (Piece.Num() < 2)
+			{
+				continue;
+			}
+			const double A = Run.ArcOf(Piece[0]);
+			const double B = Run.ArcOf(Piece.Last());
+			Stretches.Emplace(FMath::Min(A, B), FMath::Max(A, B));
+		}
+		Stretches.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+		TArray<TPair<double, double>> Merged;
+		for (const TPair<double, double>& Stretch : Stretches)
+		{
+			if (!Merged.IsEmpty() && Stretch.Key <= Merged.Last().Value + StretchSlack)
+			{
+				Merged.Last().Value = FMath::Max(Merged.Last().Value, Stretch.Value);
+			}
+			else
+			{
+				Merged.Add(Stretch);
+			}
+		}
+		Merged.RemoveAll([](const TPair<double, double>& Stretch) { return Stretch.Value - Stretch.Key < StretchSlack; });
+		return Merged;
+	}
+
+	/** Splits a polygon along a vertical line through a hole, until no part has a hole. */
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame)
+	{
+		TArray<FPolygon> Done;
+		TArray<FPolygon> Pending = { Polygon };
+		for (int32 Guard = 0; !Pending.IsEmpty() && Guard < 64; ++Guard)
+		{
+			const FPolygon Current = Pending.Pop(EAllowShrinking::No);
+			if (!Current.HasHoles())
+			{
+				Done.Add(Current);
+				continue;
+			}
+			// A point strictly inside the first hole: off the middle of its longest edge, on the hole's side.
+			const TArray<FVector2D>& Hole = Current.GetHoles()[0].GetVertices();
+			int32 Longest = 0;
+			for (int32 Index = 1; Index < Hole.Num(); ++Index)
+			{
+				if (FVector2D::DistSquared(Hole[Index], Hole[(Index + 1) % Hole.Num()]) > FVector2D::DistSquared(Hole[Longest], Hole[(Longest + 1) % Hole.Num()]))
+				{
+					Longest = Index;
+				}
+			}
+			const FVector2D A = Hole[Longest];
+			const FVector2D B = Hole[(Longest + 1) % Hole.Num()];
+			const FVector2D Along = (B - A).GetSafeNormal();
+			const bool bClockwise = DreamCityGeometry::SignedArea(Hole) < 0;
+			const FVector2D IntoHole = bClockwise ? FVector2D(Along.Y, -Along.X) : FVector2D(-Along.Y, Along.X);
+			const double CutX = ((A + B) * 0.5 + IntoHole * 0.5).X;
+
+			const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Current).ExpandBy(100.0);
+			const FPolygon Left = DreamCityGeometry::RingPolygon({ Bounds.Min, FVector2D(CutX, Bounds.Min.Y), FVector2D(CutX, Bounds.Max.Y), FVector2D(Bounds.Min.X, Bounds.Max.Y) });
+			const FPolygon Right = DreamCityGeometry::RingPolygon({ FVector2D(CutX, Bounds.Min.Y), FVector2D(Bounds.Max.X, Bounds.Min.Y), Bounds.Max, FVector2D(CutX, Bounds.Max.Y) });
+			Pending.Append(DreamCityGeometry::Intersection({ Current }, { Left }, Frame));
+			Pending.Append(DreamCityGeometry::Intersection({ Current }, { Right }, Frame));
+		}
+		return Done;
+	}
+
+	/** How far a ray goes before it meets the boundary of any of the polygons; Max when it meets none. */
+	double RayDistance(const FVector2D& From, const FVector2D& Direction, const TArray<FPolygon>& Polygons)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		const auto Test = [&](const TArray<FVector2D>& Ring)
+		{
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				const FVector2D A = Ring[Index];
+				const FVector2D Edge = Ring[(Index + 1) % Ring.Num()] - A;
+				const double Denominator = FVector2D::CrossProduct(Direction, Edge);
+				if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+				{
+					continue;
+				}
+				const double T = FVector2D::CrossProduct(A - From, Edge) / Denominator;
+				const double U = FVector2D::CrossProduct(A - From, Direction) / Denominator;
+				if (T > MatchTolerance && U >= 0 && U <= 1)
+				{
+					Nearest = FMath::Min(Nearest, T);
+				}
+			}
+		};
+		for (const FPolygon& Polygon : Polygons)
+		{
+			Test(Polygon.GetOuter().GetVertices());
+			for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+			{
+				Test(Hole.GetVertices());
+			}
+		}
+		return Nearest;
+	}
+
+	int32 PieceHolding(const TArray<FPolygon>& Pieces, const FVector2D& Probe)
+	{
+		int32 Largest = INDEX_NONE;
+		double LargestArea = 0;
+		for (int32 Index = 0; Index < Pieces.Num(); ++Index)
+		{
+			if (DreamCityGeometry::PointInPolygon(Probe, Pieces[Index]))
+			{
+				return Index;
+			}
+			const double Area = DreamCityGeometry::PolygonArea(Pieces[Index]);
+			if (Area > LargestArea)
+			{
+				LargestArea = Area;
+				Largest = Index;
+			}
+		}
+		return Largest;
+	}
+
+	/** A lot while a block is being cut. */
+	struct FWorkLot
+	{
+		TArray<FVector2D> Ring;
+		bool bInner = false;
+		int32 SlotParent = INDEX_NONE;
+		FDreamCityId Id;
+		FDreamCityId FrontageEdge;
+		int32 FrontageParent = INDEX_NONE;
+		int32 Ordinal = 0;
+		FVector2D Centroid = FVector2D::ZeroVector;
+
+		// Per edge of Ring, once the lots are final.
+		TArray<int32> NeighborLot;
+		TArray<int32> NeighborEdge;
+		TArray<int32> Street;
+	};
+
+	FBox2D RingBounds(const TArray<FVector2D>& Ring)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D& Point : Ring)
+		{
+			Box += Point;
+		}
+		return Box;
+	}
+
+	/** A ring without hairline cracks (a boolean can leave one along an edge two pieces share, a grid unit wide),
+	 *  without vertices closer than a centimetre, and without vertices that are no corner; removing one kind can
+	 *  expose another, so until none is left. */
+	TArray<FVector2D> CleanRing(const TArray<FVector2D>& Ring)
+	{
+		TArray<FVector2D> Current = Ring;
+		for (int32 Pass = 0; Pass < 16; ++Pass)
+		{
+			TArray<FVector2D> Next = DreamCityGeometry::RemoveCracks(DreamCityGeometry::SimplifyRing(Current, MatchTolerance, StraightDeviation), MatchTolerance);
+			if (Next.Num() == Current.Num())
+			{
+				return Next;
+			}
+			Current = MoveTemp(Next);
+		}
+		return Current;
+	}
+
+	/** A piece's outer ring, counter-clockwise and clean. */
+	TArray<FVector2D> OuterRing(const FPolygon& Polygon)
+	{
+		TArray<FVector2D> Ring = Polygon.GetOuter().GetVertices();
+		if (DreamCityGeometry::SignedArea(Ring) < 0)
+		{
+			Algo::Reverse(Ring);
+		}
+		return CleanRing(Ring);
+	}
+
+	/** Cuts one block. */
+	class FBlockCutter
+	{
+	public:
+		FBlockCutter(const FDreamCityNetwork& InNetwork, const FDreamCityBlock& InBlock, const FDreamCityLotRules& InRules, const uint64 InSeedRoot, const bool bInRecord)
+			: Network(InNetwork)
+			, Block(InBlock)
+			, Rules(InRules)
+			, SeedRoot(InSeedRoot)
+			, bRecord(bInRecord)
+		{
+		}
+
+		void Cut(FDreamCityLotsResult& Result);
+
+	private:
+		/** Whether a point on the buildable land's edge lies along a street (not the boundary, not open ground). */
+		bool FacesStreet(const FVector2D& Point) const
+		{
+			for (const FStreet& Street : Streets)
+			{
+				if (Street.bFrontage && FMath::Abs(DreamCityGeometry::ClosestOnPolyline(Point, Street.Points, false).Distance - Street.Radius) <= Street.Tolerance + MatchTolerance)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void GatherStreets();
+		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
+		void AssignIdentities(FDreamCityLotsResult& Result);
+		void Carve();
+		void Conform();
+		void Classify(FDreamCityLotsResult& Result);
+
+		const FDreamCityNetwork& Network;
+		const FDreamCityBlock& Block;
+		const FDreamCityLotRules& Rules;
+		uint64 SeedRoot = 0;
+		bool bRecord = false;
+
+		/** Streets the block's land is cut back from: its boundary and every road reaching into it, its own dead
+		 *  ends and loose roads aside. */
+		TArray<FStreet> Streets;
+
+		/** The block's dead ends and loose roads, carved out of the lots afterwards. */
+		TArray<FStreet> Spikes;
+
+		TArray<FWorkLot> Lots;
+		double Depth = 0;
+
+		/** Every boolean of the block snaps to the grid of this frame, so the pieces cut from one another share
+		 *  their edges exactly. */
+		FBox2D Frame = FBox2D(ForceInit);
+	};
+
+	void FBlockCutter::GatherStreets()
+	{
+		FBox2D BlockBounds(ForceInit);
+		for (const FDreamCityArea& Area : Block.Shape)
+		{
+			for (const FVector2D& Point : Area.Outer.Points)
+			{
+				BlockBounds += Point;
+			}
+		}
+		for (int32 SubEdgeIndex = 0; SubEdgeIndex < Network.SubEdges.Num(); ++SubEdgeIndex)
+		{
+			const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
+			if (SubEdge.Layer != 0)
+			{
+				continue;
+			}
+			const bool bSide = Block.Sides.ContainsByPredicate([SubEdgeIndex](const FDreamCityBlockSide& Side) { return Side.SubEdge == SubEdgeIndex; });
+			if (Block.Spikes.Contains(SubEdgeIndex))
+			{
+				if (!bSide)
+				{
+					Spikes.Add(MakeStreet(Network, SubEdgeIndex));
+				}
+				continue;
+			}
+			FStreet Street = MakeStreet(Network, SubEdgeIndex);
+			if (bSide || (Street.bFrontage && Street.Bounds.ExpandBy(Street.Radius).Intersect(BlockBounds)))
+			{
+				Streets.Add(MoveTemp(Street));
+			}
+		}
+		Depth = Rules.MaxDepth > 0 ? Rules.MaxDepth : BlockBounds.GetSize().Size() + 1.0;
+		Frame = BlockBounds.ExpandBy(Depth + 10000.0);
+	}
+
+	void FBlockCutter::CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available)
+	{
+		TArray<FRun> Runs;
+		for (const FPolygon& Part : Buildable)
+		{
+			const FDreamCityArea Area = DreamCityGeometry::ToArea(Part);
+			RunsOfRing(Area.Outer.Points, Streets, Network, Runs);
+			for (const FDreamCityRing& Hole : Area.Holes)
+			{
+				RunsOfRing(Hole.Points, Streets, Network, Runs);
+			}
+		}
+		// The smaller parent edge claims first, so a corner goes to the street the corner lot is named after.
+		Runs.Sort([](const FRun& A, const FRun& B)
+		{
+			if (A.ParentId != B.ParentId)
+			{
+				return A.ParentId < B.ParentId;
+			}
+			return A.StartParam != B.StartParam ? A.StartParam < B.StartParam : A.Length() > B.Length();
+		});
+
+		const double ShortestLot = Rules.FrontageMin * 0.5;
+		const double Margin = Depth * FMath::Tan(FMath::DegreesToRadians(FMath::Abs(Rules.Angle))) + FrontageOverhang;
+		int32 CurrentParent = INDEX_NONE;
+		int32 Slot = 0;
+		for (const FRun& Run : Runs)
+		{
+			if (Run.Parent != CurrentParent)
+			{
+				CurrentParent = Run.Parent;
+				Slot = 0;
+			}
+			if (Run.Length() < ShortestLot)
+			{
+				continue;
+			}
+			for (const TPair<double, double>& Stretch : Unclaimed(Run, Available))
+			{
+				if (Stretch.Value - Stretch.Key < ShortestLot)
+				{
+					continue;
+				}
+				double S = Stretch.Key;
+				bool bFirst = true;
+				while (S < Stretch.Value - StretchSlack)
+				{
+					const FDreamCityId SlotId = DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot, false).Id;
+					const FLotDraw Draw = DrawLot(SlotId, Rules);
+					double E = S + Draw.Width;
+					const bool bLast = Stretch.Value - E < ShortestLot;
+					if (bLast)
+					{
+						E = Stretch.Value;
+					}
+					// The cut between two lots leans by the angle the later one drew; the stretch's own ends stand
+					// square and reach a little past it, so no sliver is left beside land claimed before.
+					const double CellStart = bFirst ? FMath::Max(0.0, S - Margin) : S;
+					const double CellEnd = bLast ? FMath::Min(Run.Length(), E + Margin) : E;
+					const double AngleStart = bFirst ? 0.0 : Draw.Angle;
+					const double AngleEnd = bLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules).Angle;
+					// Back to back: where another street lies across this frontage less than two lots deep, and
+					// nothing has claimed the land between yet, the lot takes half and leaves the rest to the street
+					// opposite. Land already claimed across is taken up to; land backing onto no street is taken
+					// whole.
+					double CellDepth = Depth;
+					if (Rules.MaxDepth > 0)
+					{
+						const double Middle = (S + E) * 0.5;
+						const FVector2D Inward = Run.Inward(Run.SegmentAt(Middle));
+						const FVector2D From = Run.PointAt(Middle) + Inward * ProbeInset;
+						const double Hit = RayDistance(From, Inward, Buildable);
+						const double Across = Hit + ProbeInset;
+						const double Free = RayDistance(From, Inward, Available) + ProbeInset;
+						if (Free >= Across - MatchTolerance && Across < 2.0 * Rules.MaxDepth && FacesStreet(From + Inward * Hit))
+						{
+							CellDepth = Across * 0.5;
+						}
+					}
+					const FPolygon Cell = MakeCell(Run, CellStart, CellEnd, AngleStart, AngleEnd, CellDepth);
+
+					const FVector2D Probe = Run.PointAt((S + E) * 0.5) + Run.Inward(Run.SegmentAt((S + E) * 0.5)) * ProbeInset;
+					TArray<FPolygon> Pieces = DreamCityGeometry::Intersection({ Cell }, Available, Frame);
+					const int32 Chosen = PieceHolding(Pieces, Probe);
+					if (Chosen != INDEX_NONE)
+					{
+						// A lot never keeps a hole; what the cut leaves beside the frontage stays available.
+						TArray<FPolygon> Parts = WithoutHoles(Pieces[Chosen], Frame);
+						const int32 Kept = PieceHolding(Parts, Probe);
+						if (Kept != INDEX_NONE && DreamCityGeometry::PolygonArea(Parts[Kept]) >= Rules.MinArea)
+						{
+							FWorkLot& Lot = Lots.AddDefaulted_GetRef();
+							Lot.Ring = OuterRing(Parts[Kept]);
+							Lot.SlotParent = Run.Parent;
+							Available = DreamCityGeometry::Difference(Available, { Parts[Kept] }, Frame);
+							++Slot;
+						}
+					}
+					S = E;
+					bFirst = false;
+					if (bLast)
+					{
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	void FBlockCutter::AssignIdentities(FDreamCityLotsResult& Result)
+	{
+		// The streets each lot faces, before anything is carved out of it.
+		TArray<int32> FrontLots;
+		TArray<int32> InnerLots;
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
+		{
+			FWorkLot& Lot = Lots[Index];
+			Lot.Centroid = DreamCityGeometry::Centroid(Lot.Ring);
+			if (Lot.bInner)
+			{
+				InnerLots.Add(Index);
+				continue;
+			}
+			int32 Smallest = INDEX_NONE;
+			for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
+			{
+				const int32 Street = StreetAlong(Lot.Ring[Edge], Lot.Ring[(Edge + 1) % Lot.Ring.Num()], Streets);
+				if (Street != INDEX_NONE && Streets[Street].bFrontage
+					&& (Smallest == INDEX_NONE || Network.ParentEdges[Streets[Street].Parent].Id < Network.ParentEdges[Smallest].Id))
+				{
+					Smallest = Streets[Street].Parent;
+				}
+			}
+			// A lot always faces the street it was cut from; should rounding hide it, that street names it.
+			Lot.FrontageParent = Smallest != INDEX_NONE ? Smallest : Lot.SlotParent;
+			Lot.FrontageEdge = Network.ParentEdges[Lot.FrontageParent].Id;
+			FrontLots.Add(Index);
+		}
+
+		// Ordinals count along the frontage parent edge, in its direction, from where each lot's frontage starts.
+		TArray<double> Position;
+		Position.Init(TNumericLimits<double>::Max(), Lots.Num());
+		for (const int32 Index : FrontLots)
+		{
+			FWorkLot& Lot = Lots[Index];
+			const FDreamCityParentEdge& Parent = Network.ParentEdges[Lot.FrontageParent];
+			for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
+			{
+				const FVector2D& A = Lot.Ring[Edge];
+				const FVector2D& B = Lot.Ring[(Edge + 1) % Lot.Ring.Num()];
+				const int32 Street = StreetAlong(A, B, Streets);
+				if (Street != INDEX_NONE && Streets[Street].Parent == Lot.FrontageParent)
+				{
+					Position[Index] = FMath::Min(Position[Index], ParamOnParent(Parent, (A + B) * 0.5));
+				}
+			}
+			if (Position[Index] == TNumericLimits<double>::Max())
+			{
+				Position[Index] = ParamOnParent(Parent, Lot.Centroid);
+			}
+		}
+		FrontLots.Sort([this, &Position](const int32 A, const int32 B)
+		{
+			if (Lots[A].FrontageEdge != Lots[B].FrontageEdge)
+			{
+				return Lots[A].FrontageEdge < Lots[B].FrontageEdge;
+			}
+			return Position[A] != Position[B] ? Position[A] < Position[B] : A < B;
+		});
+		for (int32 Rank = 0; Rank < FrontLots.Num(); ++Rank)
+		{
+			FWorkLot& Lot = Lots[FrontLots[Rank]];
+			Lot.Ordinal = Rank > 0 && Lots[FrontLots[Rank - 1]].FrontageEdge == Lot.FrontageEdge ? Lots[FrontLots[Rank - 1]].Ordinal + 1 : 0;
+			const DreamCityIds::FMade Made = DreamCityIds::FrontageLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord);
+			Lot.Id = Made.Id;
+			Result.Identities.Add(DreamCityIds::Record(Made, Block.Id));
+		}
+
+		InnerLots.Sort([this](const int32 A, const int32 B)
+		{
+			const FVector2D& CA = Lots[A].Centroid;
+			const FVector2D& CB = Lots[B].Centroid;
+			const int64 QAX = FMath::RoundToInt64(CA.X / TieQuantum);
+			const int64 QBX = FMath::RoundToInt64(CB.X / TieQuantum);
+			if (QAX != QBX)
+			{
+				return QAX < QBX;
+			}
+			const int64 QAY = FMath::RoundToInt64(CA.Y / TieQuantum);
+			const int64 QBY = FMath::RoundToInt64(CB.Y / TieQuantum);
+			if (QAY != QBY)
+			{
+				return QAY < QBY;
+			}
+			return CA.X != CB.X ? CA.X < CB.X : CA.Y < CB.Y;
+		});
+		for (int32 Rank = 0; Rank < InnerLots.Num(); ++Rank)
+		{
+			FWorkLot& Lot = Lots[InnerLots[Rank]];
+			Lot.Ordinal = Rank;
+			const DreamCityIds::FMade Made = DreamCityIds::InnerLot(Block.Id, Rank, bRecord);
+			Lot.Id = Made.Id;
+			Result.Identities.Add(DreamCityIds::Record(Made, Block.Id, /*bPositionAnchored=*/true));
+		}
+	}
+
+	void FBlockCutter::Carve()
+	{
+		if (Spikes.IsEmpty())
+		{
+			return;
+		}
+		TArray<FPolygon> Surfaces;
+		for (const FStreet& Spike : Spikes)
+		{
+			if (Spike.bFrontage)
+			{
+				Surfaces.Append(Surface(Spike));
+			}
+		}
+		if (Surfaces.IsEmpty())
+		{
+			return;
+		}
+		for (int32 Index = Lots.Num() - 1; Index >= 0; --Index)
+		{
+			FWorkLot& Lot = Lots[Index];
+			const FBox2D Bounds = RingBounds(Lot.Ring);
+			if (!Spikes.ContainsByPredicate([&Bounds](const FStreet& Spike) { return Spike.Bounds.ExpandBy(Spike.Radius).Intersect(Bounds); }))
+			{
+				continue;
+			}
+			TArray<FPolygon> Parts;
+			for (const FPolygon& Piece : DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Lot.Ring) }, Surfaces, Frame))
+			{
+				Parts.Append(WithoutHoles(Piece, Frame));
+			}
+			int32 Largest = INDEX_NONE;
+			double LargestArea = 0;
+			for (int32 Part = 0; Part < Parts.Num(); ++Part)
+			{
+				const double Area = DreamCityGeometry::PolygonArea(Parts[Part]);
+				if (Area > LargestArea)
+				{
+					LargestArea = Area;
+					Largest = Part;
+				}
+			}
+			if (Largest == INDEX_NONE || LargestArea < UE_KINDA_SMALL_NUMBER)
+			{
+				Lots.RemoveAt(Index);
+				continue;
+			}
+			Lot.Ring = OuterRing(Parts[Largest]);
+		}
+	}
+
+	void FBlockCutter::Conform()
+	{
+		for (FWorkLot& Lot : Lots)
+		{
+			Lot.Ring = CleanRing(Lot.Ring);
+		}
+		// A corner of one lot in the middle of another's edge splits that edge, so every edge has one thing across.
+		TArray<FBox2D> Bounds;
+		for (const FWorkLot& Lot : Lots)
+		{
+			Bounds.Add(RingBounds(Lot.Ring).ExpandBy(MatchTolerance));
+		}
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
+		{
+			TArray<FVector2D> Conformed;
+			const TArray<FVector2D>& Ring = Lots[Index].Ring;
+			for (int32 Edge = 0; Edge < Ring.Num(); ++Edge)
+			{
+				const FVector2D& A = Ring[Edge];
+				const FVector2D& B = Ring[(Edge + 1) % Ring.Num()];
+				Conformed.Add(A);
+				TArray<TPair<double, FVector2D>> Inserted;
+				for (int32 Other = 0; Other < Lots.Num(); ++Other)
+				{
+					if (Other == Index || !Bounds[Other].Intersect(Bounds[Index]))
+					{
+						continue;
+					}
+					for (const FVector2D& Corner : Lots[Other].Ring)
+					{
+						double T = 0;
+						if (DreamCityGeometry::DistanceToSegment(Corner, A, B, T) <= MatchTolerance
+							&& FVector2D::Distance(Corner, A) > MatchTolerance && FVector2D::Distance(Corner, B) > MatchTolerance)
+						{
+							Inserted.Emplace(T, Corner);
+						}
+					}
+				}
+				Inserted.Sort([](const TPair<double, FVector2D>& X, const TPair<double, FVector2D>& Y) { return X.Key < Y.Key; });
+				for (const TPair<double, FVector2D>& Point : Inserted)
+				{
+					if (FVector2D::Distance(Point.Value, Conformed.Last()) > MatchTolerance)
+					{
+						Conformed.Add(Point.Value);
+					}
+				}
+			}
+			Lots[Index].Ring = MoveTemp(Conformed);
+		}
+	}
+
+	void FBlockCutter::Classify(FDreamCityLotsResult& Result)
+	{
+		TArray<FStreet> Faced = Streets;
+		Faced.Append(Spikes);
+
+		// What lies across every edge: another lot sharing it, a street, or nothing.
+		TArray<FBox2D> Bounds;
+		for (const FWorkLot& Lot : Lots)
+		{
+			Bounds.Add(RingBounds(Lot.Ring).ExpandBy(MatchTolerance));
+		}
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
+		{
+			FWorkLot& Lot = Lots[Index];
+			const int32 Count = Lot.Ring.Num();
+			Lot.NeighborLot.Init(INDEX_NONE, Count);
+			Lot.NeighborEdge.Init(INDEX_NONE, Count);
+			Lot.Street.Init(INDEX_NONE, Count);
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				const FVector2D& A = Lot.Ring[Edge];
+				const FVector2D& B = Lot.Ring[(Edge + 1) % Count];
+				for (int32 Other = 0; Other < Lots.Num() && Lot.NeighborLot[Edge] == INDEX_NONE; ++Other)
+				{
+					if (Other == Index || !Bounds[Other].Intersect(Bounds[Index]))
+					{
+						continue;
+					}
+					const TArray<FVector2D>& OtherRing = Lots[Other].Ring;
+					for (int32 OtherEdge = 0; OtherEdge < OtherRing.Num(); ++OtherEdge)
+					{
+						if (FVector2D::Distance(OtherRing[OtherEdge], B) <= MatchTolerance && FVector2D::Distance(OtherRing[(OtherEdge + 1) % OtherRing.Num()], A) <= MatchTolerance)
+						{
+							Lot.NeighborLot[Edge] = Other;
+							Lot.NeighborEdge[Edge] = OtherEdge;
+							break;
+						}
+					}
+				}
+				if (Lot.NeighborLot[Edge] == INDEX_NONE)
+				{
+					Lot.Street[Edge] = StreetAlong(A, B, Faced);
+				}
+			}
+		}
+
+		// Polygon[0] starts the front anchor edge: the longest unbroken frontage on the smallest street the lot
+		// faces. An inner lot starts at its edge with the smallest neighbour.
+		TArray<int32> Rotation;
+		Rotation.Init(0, Lots.Num());
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
+		{
+			const FWorkLot& Lot = Lots[Index];
+			const int32 Count = Lot.Ring.Num();
+			FDreamCityId SmallestStreet;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				const int32 Street = Lot.Street[Edge];
+				if (Street != INDEX_NONE && Faced[Street].bFrontage && (!SmallestStreet.IsValid() || Faced[Street].ParentId < SmallestStreet))
+				{
+					SmallestStreet = Faced[Street].ParentId;
+				}
+			}
+			const auto OnSmallest = [&](const int32 Edge)
+			{
+				const int32 Street = Lot.Street[(Edge + Count) % Count];
+				return Street != INDEX_NONE && Faced[Street].bFrontage && Faced[Street].ParentId == SmallestStreet;
+			};
+			int32 Anchor = INDEX_NONE;
+			if (SmallestStreet.IsValid())
+			{
+				double BestLength = -1;
+				for (int32 Edge = 0; Edge < Count; ++Edge)
+				{
+					// Only where a run of frontage on that street begins.
+					if (!OnSmallest(Edge) || OnSmallest(Edge - 1))
+					{
+						continue;
+					}
+					double Length = 0;
+					for (int32 Step = 0; Step < Count && OnSmallest(Edge + Step); ++Step)
+					{
+						Length += FVector2D::Distance(Lot.Ring[(Edge + Step) % Count], Lot.Ring[(Edge + Step + 1) % Count]);
+					}
+					if (Length > BestLength + MatchTolerance)
+					{
+						BestLength = Length;
+						Anchor = Edge;
+					}
+				}
+				if (Anchor == INDEX_NONE)
+				{
+					// Every edge faces that street.
+					Anchor = 0;
+				}
+			}
+			else
+			{
+				FDreamCityId SmallestNeighbor;
+				for (int32 Edge = 0; Edge < Count; ++Edge)
+				{
+					if (Lot.NeighborLot[Edge] != INDEX_NONE && (!SmallestNeighbor.IsValid() || Lots[Lot.NeighborLot[Edge]].Id < SmallestNeighbor))
+					{
+						SmallestNeighbor = Lots[Lot.NeighborLot[Edge]].Id;
+						Anchor = Edge;
+					}
+				}
+				if (Anchor == INDEX_NONE)
+				{
+					const TArray<FVector2D> Started = DreamCityGeometry::StartAtSmallestVertex(Lot.Ring);
+					Anchor = Lot.Ring.IndexOfByKey(Started[0]);
+				}
+			}
+			Rotation[Index] = Anchor;
+		}
+
+		const double BackCos = FMath::Cos(FMath::DegreesToRadians(45.0));
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
+		{
+			const FWorkLot& Work = Lots[Index];
+			const int32 Count = Work.Ring.Num();
+			const int32 Shift = Rotation[Index];
+			FDreamCityLot& Lot = Result.Lots.AddDefaulted_GetRef();
+			Lot.Id = Work.Id;
+			Lot.Face = Block.Id;
+			Lot.District = Rules.District;
+			Lot.bInner = Work.bInner;
+			Lot.Ordinal = Work.Ordinal;
+			Lot.bPositionAnchored = Work.bInner;
+			Lot.FrontageEdge = Work.bInner ? FDreamCityId() : Work.FrontageEdge;
+			Lot.Seed = DreamCity::SeedFor(SeedRoot, Work.Id);
+			for (int32 Step = 0; Step < Count; ++Step)
+			{
+				Lot.Polygon.Add(Work.Ring[(Shift + Step) % Count]);
+			}
+
+			const FVector2D AnchorAlong = (Lot.Polygon[1 % Count] - Lot.Polygon[0]).GetSafeNormal();
+			const FVector2D AnchorOut(AnchorAlong.Y, -AnchorAlong.X);
+			const bool bHasFront = !Work.bInner || Work.Street.ContainsByPredicate([&Faced](const int32 Street) { return Street != INDEX_NONE && Faced[Street].bFrontage; });
+
+			TArray<FDreamCityId> FrontStreets;
+			double Frontage = 0;
+			double LotDepth = 0;
+			for (int32 Step = 0; Step < Count; ++Step)
+			{
+				const int32 Edge = (Shift + Step) % Count;
+				const FVector2D& A = Lot.Polygon[Step];
+				const FVector2D& B = Lot.Polygon[(Step + 1) % Count];
+				LotDepth = FMath::Max(LotDepth, FMath::Abs(FVector2D::DotProduct(A - Lot.Polygon[0], AnchorOut)));
+				FDreamCityLotEdge& Out = Lot.Edges.AddDefaulted_GetRef();
+				const FVector2D Along = (B - A).GetSafeNormal();
+				const FVector2D Outward(Along.Y, -Along.X);
+				const bool bFacingAway = bHasFront && FVector2D::DotProduct(Outward, -AnchorOut) >= BackCos;
+				if (Work.NeighborLot[Edge] != INDEX_NONE)
+				{
+					Out.Neighbor = Lots[Work.NeighborLot[Edge]].Id;
+					Out.Category = Rules.bPartyWalls ? EDreamCityEdgeCategory::Party : (bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side);
+				}
+				else if (Work.Street[Edge] != INDEX_NONE && Faced[Work.Street[Edge]].bFrontage)
+				{
+					const FDreamCityId& Street = Faced[Work.Street[Edge]].ParentId;
+					Out.Category = EDreamCityEdgeCategory::Front;
+					Out.Neighbor = Street;
+					FrontStreets.AddUnique(Street);
+					if (Street == Lot.FrontageEdge)
+					{
+						Frontage += FVector2D::Distance(A, B);
+					}
+				}
+				else
+				{
+					Out.Category = bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side;
+					if (Work.Street[Edge] != INDEX_NONE)
+					{
+						Out.Tags.Add(TEXT("boundary"));
+					}
+				}
+			}
+
+			Lot.Values.Add(DreamCity::LotValues::Area, DreamCityGeometry::SignedArea(Lot.Polygon));
+			Lot.Values.Add(DreamCity::LotValues::Frontage, Frontage);
+			Lot.Values.Add(DreamCity::LotValues::Depth, LotDepth);
+			Lot.Values.Add(DreamCity::LotValues::Corner, FrontStreets.Num() >= 2 ? 1.0 : 0.0);
+
+			// The ground under a lot: its street's height where the lot meets it, or the block's mean height.
+			if (!Work.bInner)
+			{
+				const FDreamCityParentEdge& Parent = Network.ParentEdges[Work.FrontageParent];
+				Lot.BaseZ = DreamCityGeometry::PointAtParam(Parent.Points, Parent.bClosed, ParamOnParent(Parent, Lot.Polygon[0])).Z;
+			}
+			else
+			{
+				double Sum = 0;
+				int32 Samples = 0;
+				for (const FDreamCityBlockSide& Side : Block.Sides)
+				{
+					for (const FVector& Point : Network.SubEdges[Side.SubEdge].Points)
+					{
+						Sum += Point.Z;
+						++Samples;
+					}
+				}
+				Lot.BaseZ = Samples > 0 ? Sum / Samples : 0.0;
+			}
+		}
+		const int32 FirstOut = Result.Lots.Num() - Lots.Num();
+
+		// Shared walls: named from the smaller lot, numbered along its boundary from its Polygon[0], and built
+		// by it.
+		if (Rules.bPartyWalls)
+		{
+			for (int32 Index = 0; Index < Lots.Num(); ++Index)
+			{
+				FDreamCityLot& Lot = Result.Lots[FirstOut + Index];
+				const int32 Count = Lot.Edges.Num();
+				TArray<int32> WallsWith;
+				for (int32 Step = 0; Step < Count; ++Step)
+				{
+					const int32 Edge = (Rotation[Index] + Step) % Count;
+					const int32 Other = Lots[Index].NeighborLot[Edge];
+					if (Other == INDEX_NONE || !(Lot.Id < Lots[Other].Id))
+					{
+						continue;
+					}
+					int32 Ordinal = 0;
+					for (int32 Seen = 0; Seen < WallsWith.Num(); ++Seen)
+					{
+						Ordinal += WallsWith[Seen] == Other ? 1 : 0;
+					}
+					WallsWith.Add(Other);
+					const DreamCityIds::FMade Made = DreamCityIds::Party(Lot.Id, Lots[Other].Id, Ordinal, bRecord);
+					Result.Identities.Add(DreamCityIds::Record(Made));
+
+					FDreamCityLotEdge& Mine = Lot.Edges[Step];
+					Mine.Party = Made.Id;
+					Mine.bOwnsParty = true;
+					FDreamCityLot& Theirs = Result.Lots[FirstOut + Other];
+					const int32 TheirStep = (Lots[Index].NeighborEdge[Edge] - Rotation[Other] + Theirs.Edges.Num()) % Theirs.Edges.Num();
+					Theirs.Edges[TheirStep].Party = Made.Id;
+					Theirs.Edges[TheirStep].bOwnsParty = false;
+				}
+			}
+		}
+	}
+
+	void FBlockCutter::Cut(FDreamCityLotsResult& Result)
+	{
+		GatherStreets();
+
+		// The buildable land: the block less every road surface reaching into it.
+		TArray<FPolygon> BlockShape;
+		for (const FDreamCityArea& Area : Block.Shape)
+		{
+			BlockShape.Add(DreamCityGeometry::ToPolygon(Area));
+		}
+		TArray<FPolygon> Surfaces;
+		for (const FStreet& Street : Streets)
+		{
+			if (Street.bFrontage)
+			{
+				Surfaces.Append(Surface(Street));
+			}
+		}
+		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(BlockShape, Surfaces, Frame);
+		TArray<FPolygon> Available = Buildable;
+
+		CutFrontages(Buildable, Available);
+
+		// What no frontage reached: inner lots, if big enough.
+		for (const FPolygon& Piece : Available)
+		{
+			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+			{
+				if (DreamCityGeometry::PolygonArea(Part) >= Rules.MinArea)
+				{
+					FWorkLot& Lot = Lots.AddDefaulted_GetRef();
+					Lot.Ring = OuterRing(Part);
+					Lot.bInner = true;
+				}
+			}
+		}
+
+		AssignIdentities(Result);
+		Carve();
+		Conform();
+		Classify(Result);
+	}
+}
+
+namespace DreamCity
+{
+	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const FDreamCityLotRules& Rules,
+		const uint64 SeedRoot, const bool bRecordRecipes)
+	{
+		FDreamCityLotsResult Result;
+		for (const FDreamCityBlock& Block : Blocks)
+		{
+			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Block, Rules, SeedRoot, bRecordRecipes);
+			Cutter.Cut(Result);
+		}
+		Result.Lots.Sort([](const FDreamCityLot& A, const FDreamCityLot& B) { return A.Id < B.Id; });
+		return Result;
+	}
+
+	void ResolvePartyTops(TArray<FDreamCityLot>& Lots)
+	{
+		const auto HeightOf = [&Lots](const FDreamCityId& Id, double& OutHeight)
+		{
+			const int32 Index = Algo::LowerBound(Lots, Id, [](const FDreamCityLot& Lot, const FDreamCityId& Value) { return Lot.Id < Value; });
+			if (!Lots.IsValidIndex(Index) || Lots[Index].Id != Id)
+			{
+				return false;
+			}
+			const double* Height = Lots[Index].Values.Find(LotValues::Height);
+			if (!Height)
+			{
+				return false;
+			}
+			OutHeight = *Height;
+			return true;
+		};
+		for (FDreamCityLot& Lot : Lots)
+		{
+			for (FDreamCityLotEdge& Edge : Lot.Edges)
+			{
+				if (Edge.Category != EDreamCityEdgeCategory::Party)
+				{
+					continue;
+				}
+				double Mine = 0;
+				double Theirs = 0;
+				Edge.PartyTop = HeightOf(Lot.Id, Mine) && HeightOf(Edge.Neighbor, Theirs) ? FMath::Min(Mine, Theirs) : 0.0;
+			}
+		}
+	}
+
+	void WriteClearances(const FDreamCityNetwork& Network, TArray<FDreamCityLot>& Lots)
+	{
+		using namespace DreamCityLotsPrivate;
+		for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
+		{
+			if (SubEdge.Layer <= 0)
+			{
+				continue;
+			}
+			TArray<FVector2D> Centreline;
+			FBox2D Bounds(ForceInit);
+			for (const FVector& Point : SubEdge.Points)
+			{
+				Centreline.Emplace(Point.X, Point.Y);
+				Bounds += FVector2D(Point.X, Point.Y);
+			}
+			const double HalfWidth = SubEdge.Width * 0.5;
+			Bounds = Bounds.ExpandBy(HalfWidth);
+			const TArray<FPolygon> Deck = DreamCityGeometry::Buffer(Centreline, false, HalfWidth);
+			for (FDreamCityLot& Lot : Lots)
+			{
+				const FPolygon Footprint = DreamCityGeometry::RingPolygon(Lot.Polygon);
+				if (!Bounds.Intersect(DreamCityGeometry::PolygonBounds(Footprint)))
+				{
+					continue;
+				}
+				if (DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, Deck)) <= 1.0)
+				{
+					continue;
+				}
+				// The lowest point of the centreline over the lot, the lot grown by the deck's half width.
+				double Lowest = TNumericLimits<double>::Max();
+				for (const TArray<FVector2D>& Piece : DreamCityGeometry::ClipPolylines({ Centreline }, DreamCityGeometry::Offset({ Footprint }, HalfWidth)))
+				{
+					for (const FVector2D& Point : Piece)
+					{
+						const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, SubEdge.Points, false);
+						Lowest = FMath::Min(Lowest, DreamCityGeometry::PointAtParam(SubEdge.Points, false, Hit.Param()).Z);
+					}
+				}
+				if (Lowest == TNumericLimits<double>::Max())
+				{
+					continue;
+				}
+				const double Clearance = Lowest - Lot.BaseZ;
+				double& Value = Lot.Values.FindOrAdd(LotValues::Clearance, Clearance);
+				Value = FMath::Min(Value, Clearance);
+			}
+		}
+	}
+}
