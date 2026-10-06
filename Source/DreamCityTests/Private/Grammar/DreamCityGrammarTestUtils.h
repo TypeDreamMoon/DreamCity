@@ -11,8 +11,8 @@
 
 class FAutomationTestBase;
 
-// What the grammar tests share: lots and kits built in code, compiling a source and expanding it, and comparing two
-// expansions to the bit.
+// What the grammar tests share: lots and kits built in code, compiling a source and expanding it, comparing two
+// expansions to the bit, and goldens under Tests/Grammar.
 
 namespace DreamCityTests::Grammar
 {
@@ -67,4 +67,14 @@ namespace DreamCityTests::Grammar
 	bool HasDiagnostic(const TArray<FDreamCityDiagnostic>& Diagnostics, const TCHAR* Code, int32 Line = 0, int32 Column = 0);
 
 	FString DescribeDiagnostics(const TArray<FDreamCityDiagnostic>& Diagnostics);
+
+	/** The output as golden JSON: one record per line, numbers to a tenth of a millimetre. */
+	FString ToGoldenJson(const FString& Grammar, const FString& Lot, const FDreamCityGrammarOutput& Output);
+
+	/**
+	 * Compares Json with Tests/Grammar/<Name>.json, numbers within Tolerance and diagnostic messages ignored. A missing
+	 * or different golden writes <Name>.json.actual next to it and fails: review it and rename it over the golden if
+	 * it is right. A stale .actual is removed once the result matches again.
+	 */
+	bool CheckGolden(FAutomationTestBase& Test, const FString& Name, const FString& Json, double Tolerance);
 }

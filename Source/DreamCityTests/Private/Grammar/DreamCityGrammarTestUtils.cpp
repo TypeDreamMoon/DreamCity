@@ -4,18 +4,146 @@
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityRandom.h"
+#include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace DreamCityTests::Grammar
 {
 	namespace
 	{
+		FString Number(double Value)
+		{
+			// No "-0.0000" against "0.0000" noise in the goldens.
+			if (FMath::Abs(Value) < 5e-5)
+			{
+				Value = 0;
+			}
+			return FString::Printf(TEXT("%.4f"), Value);
+		}
+
+		FString Vector(const FVector& Value)
+		{
+			return FString::Printf(TEXT("[%s, %s, %s]"), *Number(Value.X), *Number(Value.Y), *Number(Value.Z));
+		}
+
+		FString Quoted(const FString& Text)
+		{
+			FString Escaped;
+			for (const TCHAR Character : Text)
+			{
+				if (Character == TEXT('"') || Character == TEXT('\\'))
+				{
+					Escaped.AppendChar(TEXT('\\'));
+					Escaped.AppendChar(Character);
+				}
+				else if (Character < 0x20)
+				{
+					Escaped += FString::Printf(TEXT("\\u%04x"), static_cast<uint32>(Character));
+				}
+				else
+				{
+					Escaped.AppendChar(Character);
+				}
+			}
+			return TEXT("\"") + Escaped + TEXT("\"");
+		}
+
 		bool SameQuat(const FQuat& A, const FQuat& B)
 		{
 			return A.X == B.X && A.Y == B.Y && A.Z == B.Z && A.W == B.W;
+		}
+
+		bool CompareJson(const TSharedPtr<FJsonValue>& Expected, const TSharedPtr<FJsonValue>& Actual, const FString& Where, const double Tolerance, FString& OutDifference)
+		{
+			if (!Expected.IsValid() || !Actual.IsValid() || Expected->Type != Actual->Type)
+			{
+				OutDifference = FString::Printf(TEXT("%s: the kinds of value differ"), *Where);
+				return false;
+			}
+			switch (Expected->Type)
+			{
+			case EJson::Number:
+				if (FMath::Abs(Expected->AsNumber() - Actual->AsNumber()) > Tolerance)
+				{
+					OutDifference = FString::Printf(TEXT("%s: expected %.4f, got %.4f"), *Where, Expected->AsNumber(), Actual->AsNumber());
+					return false;
+				}
+				return true;
+			case EJson::String:
+				if (!Expected->AsString().Equals(Actual->AsString(), ESearchCase::CaseSensitive))
+				{
+					OutDifference = FString::Printf(TEXT("%s: expected \"%s\", got \"%s\""), *Where, *Expected->AsString(), *Actual->AsString());
+					return false;
+				}
+				return true;
+			case EJson::Boolean:
+				if (Expected->AsBool() != Actual->AsBool())
+				{
+					OutDifference = FString::Printf(TEXT("%s: the flags differ"), *Where);
+					return false;
+				}
+				return true;
+			case EJson::Array:
+			{
+				const TArray<TSharedPtr<FJsonValue>>& Left = Expected->AsArray();
+				const TArray<TSharedPtr<FJsonValue>>& Right = Actual->AsArray();
+				if (Left.Num() != Right.Num())
+				{
+					OutDifference = FString::Printf(TEXT("%s: expected %d entries, got %d"), *Where, Left.Num(), Right.Num());
+					return false;
+				}
+				for (int32 Index = 0; Index < Left.Num(); ++Index)
+				{
+					if (!CompareJson(Left[Index], Right[Index], FString::Printf(TEXT("%s[%d]"), *Where, Index), Tolerance, OutDifference))
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+			case EJson::Object:
+			{
+				const TSharedPtr<FJsonObject>& Left = Expected->AsObject();
+				const TSharedPtr<FJsonObject>& Right = Actual->AsObject();
+				TArray<FString> Keys;
+				for (const auto& Pair : Left->Values)
+				{
+					Keys.Add(FString(*Pair.Key));
+				}
+				Keys.Sort();
+				for (const FString& Key : Keys)
+				{
+					// Wording may change without the result changing.
+					if (Key == TEXT("message"))
+					{
+						continue;
+					}
+					const TSharedPtr<FJsonValue> Got = Right->TryGetField(Key);
+					if (!Got.IsValid())
+					{
+						OutDifference = FString::Printf(TEXT("%s.%s is missing"), *Where, *Key);
+						return false;
+					}
+					if (!CompareJson(Left->TryGetField(Key), Got, Where + TEXT(".") + Key, Tolerance, OutDifference))
+					{
+						return false;
+					}
+				}
+				if (Right->Values.Num() != Left->Values.Num())
+				{
+					OutDifference = FString::Printf(TEXT("%s has fields the golden does not"), *Where);
+					return false;
+				}
+				return true;
+			}
+			default:
+				return true;
+			}
 		}
 	}
 
@@ -243,5 +371,108 @@ namespace DreamCityTests::Grammar
 			Lines.Add(Diagnostic.ToString());
 		}
 		return Lines.IsEmpty() ? FString(TEXT("(no diagnostics)")) : FString::Join(Lines, TEXT("\n"));
+	}
+
+	FString ToGoldenJson(const FString& Grammar, const FString& Lot, const FDreamCityGrammarOutput& Output)
+	{
+		TStringBuilder<1024> Json;
+		Json << TEXT("{\n  \"grammar\": ") << Quoted(Grammar) << TEXT(",\n  \"lot\": ") << Quoted(Lot) << TEXT(",\n  \"instances\": [");
+		for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
+		{
+			const FDreamCityGrammarInstance& Instance = Output.Instances[Index];
+			const FMatrix Matrix = Instance.Transform.ToMatrixWithScale();
+			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
+				<< TEXT("{\"path\": ") << Quoted(Instance.Path)
+				<< TEXT(", \"slot\": ") << Quoted(Instance.Slot.ToString())
+				<< TEXT(", \"scope\": ") << Quoted(Instance.Scope.ToString())
+				<< TEXT(", \"instance\": ") << Quoted(Instance.Instance.ToString())
+				<< TEXT(", \"t\": ") << Vector(Instance.Transform.GetTranslation())
+				<< TEXT(", \"x\": ") << Vector(Matrix.GetScaledAxis(EAxis::X))
+				<< TEXT(", \"y\": ") << Vector(Matrix.GetScaledAxis(EAxis::Y))
+				<< TEXT(", \"z\": ") << Vector(Matrix.GetScaledAxis(EAxis::Z)) << TEXT("}");
+		}
+		Json << TEXT("\n  ],\n  \"polygons\": [");
+		for (int32 Index = 0; Index < Output.Polygons.Num(); ++Index)
+		{
+			const FDreamCityGrammarPolygon& Polygon = Output.Polygons[Index];
+			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
+				<< TEXT("{\"path\": ") << Quoted(Polygon.Path)
+				<< TEXT(", \"material\": ") << Quoted(Polygon.Material.ToString())
+				<< TEXT(", \"instance\": ") << Quoted(Polygon.Instance.ToString())
+				<< TEXT(", \"points\": [");
+			for (int32 Point = 0; Point < Polygon.Points.Num(); ++Point)
+			{
+				Json << (Point == 0 ? TEXT("") : TEXT(", ")) << Vector(Polygon.Points[Point]);
+			}
+			Json << TEXT("]}");
+		}
+		Json << TEXT("\n  ],\n  \"roofLines\": [");
+		for (int32 Index = 0; Index < Output.RoofLines.Num(); ++Index)
+		{
+			const FDreamCityGrammarRoofLine& Line = Output.RoofLines[Index];
+			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
+				<< TEXT("{\"kind\": ") << Quoted(Line.Kind == EDreamCityRoofLineKind::Ridge ? TEXT("ridge") : TEXT("hip"))
+				<< TEXT(", \"a\": ") << Vector(Line.A) << TEXT(", \"b\": ") << Vector(Line.B) << TEXT("}");
+		}
+		Json << TEXT("\n  ],\n  \"diagnostics\": [");
+		for (int32 Index = 0; Index < Output.Diagnostics.Num(); ++Index)
+		{
+			const FDreamCityDiagnostic& Diagnostic = Output.Diagnostics[Index];
+			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
+				<< TEXT("{\"code\": ") << Quoted(Diagnostic.Code)
+				<< TEXT(", \"severity\": ") << Quoted(FDreamCityDiagnostic::SeverityName(Diagnostic.Severity))
+				<< TEXT(", \"line\": ") << Diagnostic.Line << TEXT(", \"column\": ") << Diagnostic.Column << TEXT(", \"count\": ") << Diagnostic.Count
+				<< TEXT(", \"message\": ") << Quoted(Diagnostic.Message) << TEXT("}");
+		}
+		Json << TEXT("\n  ]\n}\n");
+		return FString(Json.ToView());
+	}
+
+	bool CheckGolden(FAutomationTestBase& Test, const FString& Name, const FString& Json, const double Tolerance)
+	{
+		const FString Directory = GrammarDirectory();
+		if (Directory.IsEmpty())
+		{
+			Test.AddError(TEXT("The DreamCity plugin directory is unknown, so there is nowhere to look for goldens."));
+			return false;
+		}
+		const FString GoldenPath = FPaths::Combine(Directory, Name + TEXT(".json"));
+		const FString ActualPath = GoldenPath + TEXT(".actual");
+		const auto WriteActual = [&Json, &ActualPath]()
+		{
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(ActualPath), /*Tree=*/true);
+			FFileHelper::SaveStringToFile(Json, *ActualPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		};
+
+		FString GoldenText;
+		if (!FFileHelper::LoadFileToString(GoldenText, *GoldenPath))
+		{
+			WriteActual();
+			Test.AddError(FString::Printf(TEXT("No golden at %s. Wrote %s: review it and rename it over the golden."), *GoldenPath, *ActualPath));
+			return false;
+		}
+
+		TSharedPtr<FJsonValue> Golden;
+		TSharedPtr<FJsonValue> Actual;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(GoldenText), Golden) || !Golden.IsValid())
+		{
+			Test.AddError(FString::Printf(TEXT("%s is not valid JSON"), *GoldenPath));
+			return false;
+		}
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Actual) || !Actual.IsValid())
+		{
+			Test.AddError(TEXT("The result does not serialize to valid JSON"));
+			return false;
+		}
+
+		FString Difference;
+		if (!CompareJson(Golden, Actual, Name, Tolerance, Difference))
+		{
+			WriteActual();
+			Test.AddError(FString::Printf(TEXT("%s differs from its golden: %s. Wrote %s."), *Name, *Difference, *ActualPath));
+			return false;
+		}
+		IFileManager::Get().Delete(*ActualPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
+		return true;
 	}
 }
