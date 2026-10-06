@@ -5,6 +5,7 @@
 // with its roads listed in another order.
 
 #include "DreamCityJunction.h"
+#include "Fixtures/DreamCitySvg.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -90,6 +91,7 @@ namespace DreamCityJunctionTests
 }
 
 using namespace DreamCityJunctionTests;
+using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionCrossTest, "DreamCity.Junctions.ACrossFollowsItsKerbsAndRoundsEachCorner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -325,6 +327,74 @@ bool FDreamCityJunctionWideTest::RunTest(const FString& Parameters)
 		bWithinArterial &= Vertex.Y >= -900.0 - 0.01;
 	}
 	TestTrue(TEXT("nothing crosses the arterial's south kerb"), bWithinArterial);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionDrawingsTest, "DreamCity.Junctions.DrawingsShowTheShapedFaces",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionDrawingsTest::RunTest(const FString& Parameters)
+{
+	// Not a check: drawings of the junctions above under Saved/DreamCity/Drawings, for a person to look at.
+	TArray<TPair<FString, FDreamCityJunctionInput>> Junctions;
+	const auto Add = [&Junctions](const TCHAR* Name, const TArray<FDreamCityJunctionLeg>& Legs, const TFunction<void(FDreamCityJunctionInput&)>& Adjust = nullptr)
+	{
+		FDreamCityJunctionInput Input;
+		Input.Legs = Legs;
+		if (Adjust)
+		{
+			Adjust(Input);
+		}
+		Junctions.Emplace(Name, Input);
+	};
+	Add(TEXT("Junction_Cross"), { Leg(1, 0, 1200), Leg(2, 90, 1200), Leg(3, 180, 1200), Leg(4, 270, 1200) });
+	Add(TEXT("Junction_Tee"), { Leg(1, 0, 1200), Leg(2, 90, 1200), Leg(3, 180, 1200) });
+	Add(TEXT("Junction_Bend"), { Leg(1, 0, 1200), Leg(2, 90, 1200) });
+	Add(TEXT("Junction_Taper"), { Leg(1, 0, 1200), Leg(2, 180, 800) });
+	Add(TEXT("Junction_Acute"), { Leg(1, 0, 1200), Leg(2, 25, 1200), Leg(3, 180, 1200) });
+	Add(TEXT("Junction_AcuteCutShort"), { Leg(1, 0, 1200), Leg(2, 25, 1200), Leg(3, 180, 1200) }, [](FDreamCityJunctionInput& Input)
+	{
+		Input.Legs[0].Available = 1500;
+		Input.Legs[1].Available = 1500;
+	});
+	Add(TEXT("Junction_FiveWay"), { Leg(11, 5, 1800, 900), Leg(12, 80, 800), Leg(13, 150, 1200), Leg(14, 215, 800), Leg(15, 290, 1200) });
+	Add(TEXT("Junction_WideWithBranches"), { Leg(1, 0, 1800, 900), Leg(2, 60, 800), Leg(3, 120, 800), Leg(4, 180, 1800, 900) });
+
+	for (const TPair<FString, FDreamCityJunctionInput>& Entry : Junctions)
+	{
+		const FDreamCityJunctionInput& Input = Entry.Value;
+		const FDreamCityJunction Junction = ShapeJunction(Input);
+
+		FSvgLayer Roads;
+		Roads.Fill = TEXT("#c9c6bd");
+		Roads.Stroke = TEXT("none");
+		FSvgLayer Face;
+		Face.Fill = TEXT("#6f7680");
+		Face.Stroke = TEXT("#3b4048");
+		Face.Opacity = 0.85;
+		FSvgLayer Kerbs;
+		Kerbs.Stroke = TEXT("#1d2026");
+		Kerbs.StrokeWidth = 2.0;
+		FSvgLayer Cuts;
+		Cuts.Stroke = TEXT("#c0392b");
+		Cuts.StrokeWidth = 2.0;
+		for (int32 Index = 0; Index < Input.Legs.Num(); ++Index)
+		{
+			const FDreamCityJunctionLeg& In = Input.Legs[Index];
+			const FDreamCityJunctionCut& Cut = Junction.Cuts[Index];
+			const FVector2D D = In.Direction.GetSafeNormal();
+			const FVector2D N(-D.Y, D.X);
+			const double Far = FMath::Min(Cut.Setback + 2000.0, In.Available);
+			Roads.Polygons.Add({ Input.Center - N * In.RightHalfWidth, Input.Center + D * Far - N * In.RightHalfWidth, Input.Center + D * Far + N * In.LeftHalfWidth, Input.Center + N * In.LeftHalfWidth });
+			Cuts.Lines.Add({ Cut.Right, Cut.Left });
+		}
+		if (!Junction.Polygon.IsEmpty())
+		{
+			Face.Polygons.Add(Junction.Polygon);
+		}
+		Kerbs.Lines = Junction.Kerbs;
+		TestTrue(FString::Printf(TEXT("%s drawn"), *Entry.Key), WriteSvg(DrawingPath(Entry.Key), { Roads, Face, Kerbs, Cuts }));
+	}
 	return true;
 }
 
