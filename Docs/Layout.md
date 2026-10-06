@@ -1,0 +1,111 @@
+# The layout
+
+Roads in, identified blocks and lots out. `DreamCity::BuildLayout(FDreamCityLayoutInput)` (DreamCityElements,
+`DreamCityLayout.h`) runs three stages, each callable on its own:
+
+| Stage | Call | Gives |
+| --- | --- | --- |
+| Road network | `DreamCity::BuildRoadNetwork` | parent edges, nodes, sub-edges |
+| Blocks | `DreamCity::FindBlocks` | the bounded faces of the ground layer |
+| Lots | `DreamCity::SubdivideBlocks`, then `WriteClearances` | `FDreamCityLot`s |
+
+Everything is plain USTRUCT data, every array sorted by identity, and the whole layout is the same to the bit for
+the same input (`DreamCity.Layout.Determinism.*`). `DreamCity::WriteIdentitySidecar` writes `<city>.dcid.json`:
+every identity with its recipe, kind, position-anchored mark and parent.
+
+## Input
+
+`FDreamCityRoad`: a source GUID, a polyline in centimetres with heights, closed or open, a class, a width, a
+sidewalk width, a layer (0 the ground, positive elevated, negative underground) and a kind (`Road`, or
+`Boundary` for the city boundary, which has no surface and gives no frontage). The lot rules are a
+`FDreamCityLotRules` until `.dct` is parsed.
+
+## The network
+
+Each layer is fused on its own by PCGEx's Path : To Clusters (run through `FDreamCityPCGRunner`), flat: on one
+layer every crossing is a junction whatever the heights, and roads on different layers never meet. The result is
+read back from `PCGEx/VData` and `PCGEx/EData`, and each fused edge's parent edge is found geometrically: the
+authored segment both its ends lie on, within the fuse tolerance. Where several fit equally (roads drawn over one
+another), the smallest parent edge takes the stretch and `DCT5101` reports it. Heights come back from the authored
+points: a sub-edge's points carry its own road's heights, a node the height of its smallest incident road.
+
+A vertex is a node where the network branches or ends, where one parent edge hands over to another, or where a
+road starts or stops. Bends are geometry. A closed road meeting nothing gets one node where it comes closest to
+its first point. Nodes keep their incident sub-edges counter-clockwise (`FDreamCityNode::Links`), with class,
+width and sidewalk on every sub-edge, for junction shaping.
+
+## Blocks
+
+The faces of the ground layer's graph, from PCGEx's cluster-free planar face enumerator, the outsides left out
+(blocks wind one way, outsides the other; see `PCGEx.md`). A sub-edge with the block on both sides -- a dead end,
+a road lying loose inside -- is a spike, not boundary. A component lying loose inside a block is merged into it:
+its outline becomes a hole whose roads are boundary. Faces outside every `Boundary` road are not blocks.
+
+## Identities as implemented
+
+Every recipe hashes fields only and leaves `FDreamCityIdBuilder`'s parent slot empty, as the pinned parent-edge
+recipe does; the sidecar's `parent` is the thing an identity belongs to, recorded beside the recipe.
+
+| Thing | Recipe | Notes |
+| --- | --- | --- |
+| Source | `source(guid)` | |
+| Parent edge | `edge(source)` | |
+| Node, road end | `node(edge, "start" \| "end")` | also a closed road's lone node |
+| Node, two parent edges | `node(smaller, larger, k)` | k counts that pair's crossings along the smaller |
+| Node, three or more | `node({edges})` | k appended when two junctions share the set, counted along the smallest |
+| Node, road crossing itself | `node(edge, edge, k)` | |
+| Sub-edge | `edge(parent edge, smaller node, larger node)` | k appended when one parent edge has two sub-edges between the same nodes (a closed road met twice), counted along it |
+| Block | `face({boundary parent edges})` | spikes left out, holes' roads in; k appended to every block sharing a set, by centroid quantised to 1 m: position-anchored, `DCT5105` |
+| Lot | `lot(face, frontage edge, k)` | frontage edge = the smallest street the lot faces; k counts along it in its direction |
+| Inner lot | `lot(face, "inner", k)` | k by centroid quantised to 1 m: position-anchored |
+| Shared wall | `party(smaller lot, larger lot, k)` | k counts the pair's walls along the smaller lot from its `Polygon[0]` |
+
+Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is
+the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing else in the layout reads the seed.
+
+## Lots
+
+The buildable land of a block is the block less every road surface reaching into it: half the road's width plus
+its sidewalk, round at ends and joins. Its edges along a street are frontage, grouped into runs by parent edge and
+cut where they turn more than 40 degrees. Runs are claimed in order of their parent edges' identities, so a corner
+goes to the smaller street, the one the corner lot is named after. Each run is walked in its parent edge's
+direction over the stretches still unclaimed, cutting lots:
+
+| `FDreamCityLotRules` | Meaning |
+| --- | --- |
+| `FrontageMin`, `FrontageMax`, `FrontageSkew` | a lot's frontage: Min + (Max - Min) * u^Skew |
+| `Wide`, `WideFactor` | the chance a lot is wide, and how much wider |
+| `MaxDepth` | how deep a lot reaches; deeper land becomes inner lots (0: no limit) |
+| `Angle` | each cut leans off the street's normal by up to this, degrees |
+| `MinArea` | smaller pieces are not lots |
+| `bPartyWalls` | lots build against each other: edges between them are shared walls |
+| `District` | copied onto every lot |
+
+Each lot draws its frontage, wide roll and cut angle, in that order, from a stream seeded by its own identity
+alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
+than half a minimum frontage would remain. Where another street lies across less than two lots deep and the
+land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
+onto the boundary or open ground is taken whole. What no frontage reaches, if at least `MinArea`, becomes inner
+lots. Dead ends and loose roads in a block do not re-cut it: they are carved
+out of the lots they cross, which keep their identities (a lot carved away entirely is gone).
+
+Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
+parent edge as neighbour), `Party` or `Side` / `Back` towards another lot (the neighbour), or `Side` / `Back` with
+nothing across (`#boundary` along the city boundary). Values: `area`, `frontage` (along the frontage edge),
+`depth` (from the anchor edge's line), `corner` (two or more streets), and `clearance` under an elevated road: the
+height of its centreline above the lot's base, where lowest. `ResolvePartyTops` sets each shared wall's top to the
+lower of the two lots' `height` values once zoning has written them.
+
+Every boolean of one block snaps to one fixed grid (see `DreamCityGeometry::Difference`), so lots cut from one
+another share their edges exactly; rings are cleaned of the zero-width cracks a boolean can still leave.
+
+## Diagnostics
+
+| Code | Severity | |
+| --- | --- | --- |
+| `DCT5101` | Warning | roads overlap; the smaller parent edge keeps the stretch |
+| `DCT5102` | Error | a fused edge lies on no authored segment and was left out |
+| `DCT5103` | Error | two things share an identity |
+| `DCT5104` | Error | a road with too few points was left out |
+| `DCT5105` | Info | blocks share their parent edges and are told apart by position |
+| `DCT5901` | Error | Path : To Clusters did not finish or gave back something unreadable |
