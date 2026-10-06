@@ -15,33 +15,6 @@ namespace DreamCityDctTests
 {
 	using namespace DreamCityTests;
 
-	/** Splines by path, as the editor would read them from the level. */
-	class FSplineTable final : public IDreamCityDctSplines
-	{
-	public:
-		TMap<FString, TArray<FDreamCityDctSpline>> Paths;
-
-		virtual bool Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const override
-		{
-			const TArray<FDreamCityDctSpline>* Found = Paths.Find(Path);
-			if (!Found)
-			{
-				return false;
-			}
-			OutSplines = *Found;
-			return true;
-		}
-	};
-
-	FDreamCityDctSpline DctSpline(const FGuid& Guid, const TArray<FVector>& Points, const bool bClosed = false)
-	{
-		FDreamCityDctSpline Spline;
-		Spline.Guid = Guid;
-		Spline.Points = Points;
-		Spline.bClosed = bClosed;
-		return Spline;
-	}
-
 	void LogDiagnostics(FAutomationTestBase& Test, const FDreamCityDctResult& Result)
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : Result.Diagnostics)
@@ -132,9 +105,9 @@ namespace DreamCityDctTests
 	}
 
 	/** Two splines across a kilometre: one wandering west to east, one south to north. */
-	FSplineTable DemoSplines()
+	FDctSplineTable DemoSplines()
 	{
-		FSplineTable Table;
+		FDctSplineTable Table;
 		TArray<FVector> WestEast;
 		TArray<FVector> SouthNorth;
 		for (int32 Step = 0; Step <= 26; ++Step)
@@ -143,8 +116,8 @@ namespace DreamCityDctTests
 			WestEast.Emplace(T, 6000.0 * FMath::Sin(T / 30000.0), 0.0);
 			SouthNorth.Emplace(-8000.0 + 5000.0 * FMath::Sin(T / 22000.0), T, 0.0);
 		}
-		Table.Paths.Add(TEXT("/Game/City/Arterials"), { DctSpline(FGuid(1, 2, 3, 4), WestEast), DctSpline(FGuid(5, 6, 7, 8), SouthNorth) });
-		Table.Paths.Add(TEXT("/Game/City/MainTower"), { DctSpline(FGuid(9, 9, 9, 9), { FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, 3000, 0) }, true) });
+		Table.Add(TEXT("/Game/City/Arterials"), FGuid(1, 2, 3, 4), WestEast);
+		Table.Add(TEXT("/Game/City/Arterials"), FGuid(5, 6, 7, 8), SouthNorth);
 		return Table;
 	}
 
@@ -251,9 +224,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctShapesTest, "DreamCity.City.Dct.Sh
 
 bool FDreamCityDctShapesTest::RunTest(const FString& Parameters)
 {
-	FSplineTable Table;
-	Table.Paths.Add(TEXT("/Game/Ring/Avenues"), { DctSpline(FGuid(1, 1, 1, 1), { FVector(-15000, 500, 0), FVector(15000, 500, 0) }),
-		DctSpline(FGuid(2, 2, 2, 2), { FVector(500, -15000, 0), FVector(500, 15000, 0) }) });
+	FDctSplineTable Table;
+	Table.Add(TEXT("/Game/Ring/Avenues"), FGuid(1, 1, 1, 1), { FVector(-15000, 500, 0), FVector(15000, 500, 0) });
+	Table.Add(TEXT("/Game/Ring/Avenues"), FGuid(2, 2, 2, 2), { FVector(500, -15000, 0), FVector(500, 15000, 0) });
 	const TCHAR* Source = TEXT(R"DCT(
 city Ring(Seed = -3)
 {
@@ -335,7 +308,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctDemoTest, "DreamCity.City.Dct.TheP
 
 bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 {
-	const FSplineTable Table = DemoSplines();
+	const FDctSplineTable Table = DemoSplines();
 	const FDreamCityDctResult Result = DreamCity::Dct::Compile(DemoCircularSource(), &Table);
 	LogDiagnostics(*this, Result);
 	TestFalse(TEXT("no errors"), Result.HasErrors());

@@ -3,6 +3,10 @@
 #include "Fixtures/DreamCityCityFixture.h"
 
 #include "Fixtures/DreamCityRoadFixture.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 namespace DreamCityTests
 {
@@ -29,6 +33,37 @@ namespace DreamCityTests
 			Rules.Angle = 2.0;
 			return Rules;
 		}
+	}
+
+	void FDctSplineTable::Add(const FString& Path, const FGuid& Guid, const TArray<FVector>& Points, const bool bClosed)
+	{
+		FDreamCityDctSpline& Spline = Paths.FindOrAdd(Path).AddDefaulted_GetRef();
+		Spline.Guid = Guid;
+		Spline.Points = Points;
+		Spline.bClosed = bClosed;
+	}
+
+	bool FDctSplineTable::Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const
+	{
+		const TArray<FDreamCityDctSpline>* Found = Paths.Find(Path);
+		if (!Found)
+		{
+			return false;
+		}
+		OutSplines = *Found;
+		return true;
+	}
+
+	bool LoadCitySource(FAutomationTestBase& Test, const FString& FileName, FString& OutSource)
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+		const FString Path = Plugin.IsValid() ? FPaths::Combine(Plugin->GetBaseDir(), TEXT("Tests"), TEXT("City"), FileName) : FileName;
+		if (!FFileHelper::LoadFileToString(OutSource, *Path))
+		{
+			Test.AddError(FString::Printf(TEXT("Could not read %s"), *Path));
+			return false;
+		}
+		return true;
 	}
 
 	FDreamCityDefinition TwinTowns(const double NewLow, const double NewHigh)
