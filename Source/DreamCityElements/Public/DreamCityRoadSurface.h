@@ -1,0 +1,149 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityJunction.h"
+
+// A road's own surface between the junctions at its ends: the carriageway from cut to cut, the sidewalks either
+// side out to the street lines, the crossings at its ends, a median, and the paint.
+//
+// Everything paved is a strip -- pairs of points abreast, from the road's start towards its end -- whose texture
+// coordinates do not depend on where the road was cut: U is the distance along the centreline from the start node
+// and V the distance right of the centreline, both in centimetres. A material tiles them at whatever size it
+// likes, and a road re-cut by a moved junction keeps its texture where it was. Junction faces take their X and Y
+// as texture coordinates instead, so no seam has to agree with any road's.
+//
+// Left and right are a driver's, from the start node towards the end, as in junction shaping. The strips' ends
+// are the junctions' cut points exactly, so a road and the junctions it joins share their vertices.
+
+struct FDreamCityRoadProfile
+{
+	/** Centreline to kerb on each side, cm. */
+	double LeftHalfWidth = 0;
+	double RightHalfWidth = 0;
+
+	/** Kerb to street line on each side, cm; 0 for none. */
+	double LeftSidewalk = 0;
+	double RightSidewalk = 0;
+
+	/** Lanes travelling towards the end node, and towards the start node. A one-way road has none one way. */
+	int32 ForwardLanes = 1;
+	int32 BackwardLanes = 1;
+
+	/** A raised strip on the centreline between the two directions, cm wide; 0 for a painted centre line. */
+	double Median = 0;
+
+	/** Traffic keeps to the right; false for the left. */
+	bool bKeepRight = true;
+};
+
+/** One end of the road, where a junction cut it. */
+struct FDreamCityRoadEnd
+{
+	/** The junction's cut of this road, as junction shaping gave it: seen from that junction's node. */
+	FDreamCityJunctionCut Cut;
+
+	/** Depth of the pedestrian crossing at this end, cm; 0 for none. The junction was shaped with the same. */
+	double Crossing = 0;
+
+	/** Traffic arriving at this end stops there: a stop line across its lanes. */
+	bool bStop = false;
+};
+
+struct FDreamCityRoadSurfaceInput
+{
+	FDreamCityId SubEdge;
+
+	/** From the start node to the end node, cm, heights kept. The strips lie flat across it. */
+	TArray<FVector> Centerline;
+
+	FDreamCityRoadProfile Profile;
+
+	FDreamCityRoadEnd Start;
+	FDreamCityRoadEnd End;
+
+	/** Paint keeps this far from the crossings, cm. */
+	double MarkingGap = 100.0;
+
+	/** At a bend, an offset point moves out at most this many times its offset. */
+	double MiterLimit = 4.0;
+
+	/** A cut point further than this from where the centreline puts it is not snapped to, but reported, cm. */
+	double SnapTolerance = 10.0;
+};
+
+/** Pairs of points abreast, from the road's start towards its end. */
+struct FDreamCityRoadStrip
+{
+	TArray<FVector> Left;
+	TArray<FVector> Right;
+
+	/** U along the centreline from the start node, V right of the centreline, cm. */
+	TArray<FVector2D> LeftUV;
+	TArray<FVector2D> RightUV;
+
+	bool IsEmpty() const { return Left.IsEmpty(); }
+};
+
+enum class EDreamCityRoadMarking : uint8
+{
+	/** Between the two directions, where no median divides them. */
+	Centre,
+
+	/** Between two lanes going the same way. */
+	Lane,
+
+	/** Across the lanes arriving at a junction. */
+	Stop,
+};
+
+struct FDreamCityRoadMarking
+{
+	EDreamCityRoadMarking Kind = EDreamCityRoadMarking::Lane;
+	TArray<FVector> Points;
+};
+
+enum class EDreamCityRoadIssue : uint8
+{
+	/** The centreline has fewer than two distinct points. */
+	Degenerate,
+
+	/** The junctions' cuts meet or pass each other: no surface is left between them. */
+	NoRoom,
+
+	/** A junction's cut is not where the centreline puts it; the surface was not joined to it. */
+	CutOffCentreline,
+};
+
+struct FDreamCityRoadIssue
+{
+	EDreamCityRoadIssue Kind = EDreamCityRoadIssue::NoRoom;
+	FString Message;
+};
+
+struct FDreamCityRoadSurface
+{
+	FDreamCityId SubEdge;
+
+	/** Kerb to kerb, cut to cut. */
+	FDreamCityRoadStrip Carriageway;
+
+	/** Street line to kerb, and kerb to street line; empty where there is no sidewalk. */
+	FDreamCityRoadStrip LeftSidewalk;
+	FDreamCityRoadStrip RightSidewalk;
+
+	/** Kerb to kerb over each crossing's depth; empty where there is none. They lie on the carriageway. */
+	FDreamCityRoadStrip StartCrossing;
+	FDreamCityRoadStrip EndCrossing;
+
+	/** Between the crossings; empty where there is none. It lies on the carriageway. */
+	FDreamCityRoadStrip Median;
+
+	TArray<FDreamCityRoadMarking> Markings;
+
+	TArray<FDreamCityRoadIssue> Issues;
+};
+
+/** Builds one road's surface. A pure function of its input. */
+DREAMCITYELEMENTS_API FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input);
