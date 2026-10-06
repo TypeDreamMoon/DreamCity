@@ -336,8 +336,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionStreetLinesTest, "DreamCity.J
 
 bool FDreamCityJunctionStreetLinesTest::RunTest(const FString& Parameters)
 {
-	// The cross again, with 3 m sidewalks: each corner's street line is the kerb's fillet shrunk by the sidewalk,
-	// round the same centre, and joins the roads' cut lines carried across the sidewalks.
+	// The cross again, with 3 m sidewalks: each corner's street line turns a square corner 9 m out from both
+	// centrelines, and joins the roads' cut lines carried across the sidewalks.
 	{
 		FDreamCityJunctionInput Input;
 		Input.Legs = { Leg(1, 0, 1200), Leg(2, 90, 1200), Leg(3, 180, 1200), Leg(4, 270, 1200) };
@@ -356,16 +356,21 @@ bool FDreamCityJunctionStreetLinesTest::RunTest(const FString& Parameters)
 		const TArray<FVector2D>& NorthEast = Junction.StreetLines[0];
 		TestTrue(TEXT("from the east road's right street end"), NorthEast[0] == Junction.Cuts[0].StreetRight && NorthEast[0].Equals(FVector2D(1200, 900), 0.01));
 		TestTrue(TEXT("to the north road's left street end"), NorthEast.Last() == Junction.Cuts[1].StreetLeft && NorthEast.Last().Equals(FVector2D(900, 1200), 0.01));
-		bool bOnCircle = NorthEast.Num() > 2;
-		for (const FVector2D& Point : NorthEast)
+		TestTrue(TEXT("by the square corner"), NorthEast.Num() == 3 && NorthEast[1].Equals(FVector2D(900, 900), 0.01));
+
+		// Asked for, the corner is rounded instead, round the kerb's centre when the sidewalks are equal.
+		Input.StreetCornerRadius = 300;
+		const TArray<FVector2D> Round = ShapeJunction(Input).StreetLines[0];
+		bool bOnCircle = Round.Num() > 3;
+		for (const FVector2D& Point : Round)
 		{
 			bOnCircle &= FMath::IsNearlyEqual(FVector2D::Distance(Point, FVector2D(1200, 1200)), 300.0, 0.01);
 		}
-		TestTrue(TEXT("round the kerb's centre at 3 m"), bOnCircle);
+		TestTrue(TEXT("rounded at 3 m round the kerb's centre"), bOnCircle);
 	}
 
-	// Sidewalks wider than the kerb's fillet: the street line turns a sharp corner, and the roads are cut beyond
-	// it so the sidewalk's corner stays in the junction.
+	// Sidewalks wider than the kerb's fillet: the street lines meet beyond the cuts, which only the kerbs decide; the
+	// street line still turns its square corner there rather than cut inside the kerb.
 	{
 		FDreamCityJunctionInput Input;
 		Input.Legs = { Leg(1, 0, 1200, 200), Leg(2, 90, 1200, 200), Leg(3, 180, 1200, 200), Leg(4, 270, 1200, 200) };
@@ -375,9 +380,28 @@ bool FDreamCityJunctionStreetLinesTest::RunTest(const FString& Parameters)
 			Each.RightSidewalk = 300;
 		}
 		const FDreamCityJunction Junction = ShapeJunction(Input);
-		TestEqual(TEXT("cut at the street line's corner, not the kerb's 8 m"), Junction.Cuts[0].Setback, 900.0, 0.01);
+		TestEqual(TEXT("cut where the kerb's fillet ends, 8 m out"), Junction.Cuts[0].Setback, 800.0, 0.01);
 		const TArray<FVector2D>& Corner = Junction.StreetLines[0];
-		TestTrue(TEXT("the corner is one sharp point, where both cuts end"), Corner.Num() == 2 && Corner[0].Equals(FVector2D(900, 900), 0.01) && Corner[1].Equals(FVector2D(900, 900), 0.01));
+		TestTrue(TEXT("the street line turns its square corner 9 m out"), Corner.Num() == 3 && Corner[1].Equals(FVector2D(900, 900), 0.01));
+	}
+
+	// A big kerb fillet and a narrow sidewalk: a square street corner would lie inside the kerb's curve, so the street
+	// line follows the curve a sidewalk's width out instead.
+	{
+		FDreamCityJunctionInput Input;
+		Input.Legs = { Leg(1, 0, 1200), Leg(2, 90, 1200), Leg(3, 180, 1200), Leg(4, 270, 1200) };
+		for (FDreamCityJunctionLeg& Each : Input.Legs)
+		{
+			Each.LeftSidewalk = 100;
+			Each.RightSidewalk = 100;
+		}
+		const TArray<FVector2D> Round = ShapeJunction(Input).StreetLines[0];
+		bool bOnCircle = Round.Num() > 3;
+		for (const FVector2D& Point : Round)
+		{
+			bOnCircle &= FMath::IsNearlyEqual(FVector2D::Distance(Point, FVector2D(1200, 1200)), 500.0, 0.01);
+		}
+		TestTrue(TEXT("round the kerb's centre at 5 m"), bOnCircle);
 	}
 
 	// A road with a sidewalk on one side only: its other side's street line is its kerb.

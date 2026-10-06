@@ -72,6 +72,10 @@ struct FDreamCityJunctionInput
 
 	/** Polyline points per quarter turn of a fillet or a wrap. */
 	int32 ArcPointsPerQuarter = 6;
+
+	/** Rounds the street lines' corners, cm. 0, the default, keeps them sharp, as property lines usually are: the
+	 *  kerb is rounded, the sidewalk widens round it, and the lots on the corner keep a square corner. */
+	double StreetCornerRadius = 0;
 };
 
 enum class EDreamCityJunctionIssue : uint8
@@ -138,7 +142,8 @@ struct FDreamCityJunction
 	TArray<TArray<FVector2D>> Kerbs;
 
 	/** Alongside each kerb, the street line behind its sidewalk -- where the lots begin -- from the one road's
-	 *  StreetRight to the next road's StreetLeft. The kerb itself where the roads have no sidewalks. */
+	 *  StreetRight to the next road's StreetLeft: its corner where the two meet within the cuts, straight across
+	 *  from cut to cut where they would meet beyond them. */
 	TArray<TArray<FVector2D>> StreetLines;
 
 	TArray<FDreamCityJunctionIssue> Issues;

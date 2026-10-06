@@ -31,9 +31,12 @@ the road runs before the next junction's share) go in.
 - The face follows the kerbs, never a hull. Where two roads converge, the corner is a fillet of the smaller
   of their radii; where they turn away from each other by more than a straight line, the kerb wraps round
   the node; where they carry straight on, it runs straight.
-- Each road is cut as far out as both its corners need: the fillet's tangent point, and the same for the
-  street line behind the sidewalk, so a sidewalk's corner always belongs to the junction. A cut that needs
+- Each road is cut as far out as both its corners' kerbs need: the fillet's tangent point. A cut that needs
   more road than there is, less the crossing, is clamped and reported.
+- Behind each kerb runs the street line, where the lots begin: the roads' kerbs pushed out by their sidewalks,
+  meeting at a square corner, as property lines usually do, unless `StreetCornerRadius` rounds it. Where a round
+  kerb bulges past that corner -- a narrow sidewalk -- the line follows the kerb's curve a sidewalk's width out.
+  Only where the kerbs themselves meet beyond the cuts does it run straight across from one cut to the other.
 - Degree two: carrying straight on at the same width needs no face; a width change tapers over `TaperRatio`
   times the change. A dead end needs none.
 - Out come the face, each road's cut (kerb ends and street-line ends), and for each corner its kerb and its

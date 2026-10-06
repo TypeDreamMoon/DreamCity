@@ -273,9 +273,9 @@ bool FDreamCityRoadBlockTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// 82 m square less a 3 m rounding at each corner; the roundings are polylines, hence the tolerance.
-	const double Expected = 8200.0 * 8200.0 - 4 * (300.0 * 300.0 - UE_DOUBLE_PI * 300.0 * 300.0 / 4.0);
-	TestTrue(FString::Printf(TEXT("the lot's area %.0f is the hand-worked %.0f"), PolygonArea(Lot), Expected), FMath::IsNearlyEqual(PolygonArea(Lot), Expected, 5000.0));
+	// An 82 m square: the kerbs are rounded, the street lines keep square corners.
+	const double Expected = 8200.0 * 8200.0;
+	TestTrue(FString::Printf(TEXT("the lot's area %.0f is the hand-worked %.0f"), PolygonArea(Lot), Expected), FMath::IsNearlyEqual(PolygonArea(Lot), Expected, 1.0));
 	return true;
 }
 
