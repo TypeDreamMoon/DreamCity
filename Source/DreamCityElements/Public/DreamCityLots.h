@@ -61,6 +61,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	UPROPERTY()
 	bool bWhole = false;
 
+	/** Land no lot may take, as rings, cm: the footprints of the landmarks standing in the block, grown by their
+	 *  setbacks. Zoning fills it; it is not saved. */
+	TArray<TArray<FVector2D>> KeepOut;
+
 	UPROPERTY()
 	FDreamCityId District;
 };

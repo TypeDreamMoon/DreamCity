@@ -1440,6 +1440,15 @@ namespace DreamCityLotsPrivate
 				Surfaces.Append(SurfaceOf(Street));
 			}
 		}
+		// And less the land landmarks keep, cut to the frame so every boolean of the block snaps alike.
+		if (!Rules.KeepOut.IsEmpty())
+		{
+			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
+			for (const TArray<FVector2D>& Ring : Rules.KeepOut)
+			{
+				Surfaces.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ring) }, { FrameBox }, Frame));
+			}
+		}
 		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(BlockShape, Surfaces, Frame);
 		TArray<FPolygon> Available = Buildable;
 
