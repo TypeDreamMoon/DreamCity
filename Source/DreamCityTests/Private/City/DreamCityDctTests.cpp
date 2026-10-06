@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The .dct front end: the twin towns written as text compile to the city the fixture builds by hand, to the bit;
-// shapes, classes and splines become what they say; the city the syntax proposal shows compiles and builds; and
+// shapes, classes and splines become what they say; the circular city of the syntax proposal compiles and builds; and
 // every problem is reported where it is, under its code.
 
 #include "DreamCityDctCompiler.h"
@@ -148,22 +148,29 @@ city Demo_Circular1km(Seed = 1337)
         }
     }
 
-    district Core {
-        Where   = dist(Arterial) < 60m;
-        Fill    = grid(Cell = (60m, 90m), Jitter = 0.15, Class = Collector);
-        Lots    = subdivide(MinArea = 400m2, MaxArea = 1200m2, Frontage = 12m, Inner = Merge);
-        Height  = 30m .. 90m;
-        Grammar = { NY_Tower: 3, NY_Slab: 1 };
-        Reserve = { Plaza: 10% };
-    }
+    // The arterials and the boundary close four great blocks. Each is a patchwork of quarters, and the quarters near
+    // an arterial are the core: Where is asked of a block the arterials close, or of a patch.
+    district City {
+        Where = else;
+        Fill  = patchwork(Size = 240m, Jitter = 0.5, Class = Collector);
 
-    district Fringe {
-        Where   = else;
-        Fill    = grid(Cell = (90m, 130m), Jitter = 0.25, Class = Local);
-        Lots    = subdivide(MinArea = 180m2, MaxArea = 400m2, Frontage = 6m, Flag = Allow, Inner = Courtyard);
-        Height  = 6m .. 12m;
-        Grammar = Kyoto;
-        Reserve = { Park: 5% };
+        patch Core {
+            Where   = dist(Arterial) < 60m;
+            Fill    = grid(Cell = (60m, 90m), Jitter = 0.15, Class = Collector);
+            Lots    = subdivide(MinArea = 400m2, MaxArea = 1200m2, Frontage = 16m .. 24m, MaxDepth = 40m, Inner = Merge);
+            Height  = 30m .. 90m;
+            Grammar = { NY_Tower: 3, NY_Slab: 1 };
+            Reserve = { Plaza: 10% };
+        }
+
+        patch Fringe {
+            Where   = else;
+            Fill    = grid(Cell = (90m, 130m), Jitter = 0.25, Class = Local);
+            Lots    = subdivide(MinArea = 180m2, MaxArea = 400m2, Frontage = 6m, Flag = Allow, Inner = Courtyard);
+            Height  = 6m .. 12m;
+            Grammar = Kyoto;
+            Reserve = { Park: 5% };
+        }
     }
 
     landmark MainTower {
@@ -327,13 +334,23 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	const FDreamCityId Id = DreamCity::CityId(TEXT("Demo_Circular1km"));
 	int32 Core = 0;
 	int32 Fringe = 0;
+	int32 Plazas = 0;
 	int32 Parks = 0;
+	int32 CoreFar = 0;
 	for (const FDreamCityLot& Lot : City.Lots)
 	{
 		const bool bReserved = Lot.Values.FindRef(DreamCity::LotValues::Reserved) == 1.0;
 		if (Lot.District == DreamCity::DistrictId(Id, TEXT("Core")))
 		{
 			++Core;
+			Plazas += bReserved && Lot.Grammar == TEXT("Plaza") ? 1 : 0;
+			// A core quarter's site lies within 60 m of an arterial; its lots stay within a quarter's reach of that.
+			FVector2D Centre = FVector2D::ZeroVector;
+			for (const FVector2D& Point : Lot.Polygon)
+			{
+				Centre += Point / Lot.Polygon.Num();
+			}
+			CoreFar += FMath::Min(FMath::Abs(Centre.Y - 6000.0 * FMath::Sin(Centre.X / 30000.0)), FMath::Abs(Centre.X + 8000.0 - 5000.0 * FMath::Sin(Centre.Y / 22000.0))) > 6000.0 + 12000.0 ? 1 : 0;
 		}
 		else if (Lot.District == DreamCity::DistrictId(Id, TEXT("Fringe")))
 		{
@@ -341,10 +358,10 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 			Parks += bReserved && Lot.Grammar == TEXT("Park") ? 1 : 0;
 		}
 	}
-	// Where is asked of the blocks the arterials and the boundary close: here four quarters of the circle, whose
-	// centres lie far from both arterials, so the core takes none of them.
 	AddInfo(FString::Printf(TEXT("%d lots: %d in the core, %d in the fringe"), City.Lots.Num(), Core, Fringe));
+	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 50 && Plazas > 0);
 	TestTrue(FString::Printf(TEXT("the fringe has lots (%d) and parks (%d)"), Fringe, Parks), Fringe > 100 && Parks > 0);
+	TestEqual(TEXT("no core lot far from the arterials"), CoreFar, 0);
 	DrawLayout(*this, TEXT("City_DemoCircular"), City);
 	return true;
 }
