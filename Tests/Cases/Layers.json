@@ -1,0 +1,40 @@
+{
+  "about": "Layered network cases: layouts where roads on different layers cross. Units are metres; widths are full road widths; a point may carry its height as a third number, and a road its layer (0, the ground, when missing). Each case runs through the layout and its result is recorded as a golden (Tests/Layout/Cases/<name>.json). Roads on different layers never make a node, never cut a sub-edge and never split a block.",
+  "cases": [
+    {
+      "name": "ViaductOverAGroundRoad",
+      "summary": "A viaduct on layer 1, 8 m up, crosses a ground arterial and the ring of ground roads around it.",
+      "expected": "No node and no cut where the viaduct crosses the arterial or the ring; the ring and the arterial make two blocks, each named by its ground roads alone; the lots under the viaduct get a clearance of about 8 m.",
+      "roads": [
+        {
+          "class": "Arterial",
+          "width": 18,
+          "points": [
+            [-80, 0],
+            [80, 0]
+          ]
+        },
+        {
+          "class": "Highway",
+          "width": 14,
+          "layer": 1,
+          "points": [
+            [-20, -70, 8],
+            [20, 70, 8]
+          ]
+        },
+        {
+          "class": "Frame",
+          "width": 12,
+          "closed": true,
+          "points": [
+            [-60, -50],
+            [60, -50],
+            [60, 50],
+            [-60, 50]
+          ]
+        }
+      ]
+    }
+  ]
+}
