@@ -1,0 +1,59 @@
+# Roads and junctions
+
+How the paved part of the city is shaped: which near junctions become one, what each junction's face looks
+like, and the surface of each road between two junctions. All three are pure functions in
+`DreamCityElements`; the layout feeds them, and nothing about them depends on PCG.
+
+Left and right are a driver's in Unreal's world (a road along +X has +Y on its right); counter-clockwise is a
+positive signed area in X/Y terms. See [Architecture.md](Architecture.md).
+
+## Merging near junctions -- `PlanJunctionMerges`
+
+Two junctions overlap when the faces they need, plus their crossings, do not fit on the road between them.
+The planner merges them where that gives a sane junction and reports the rest; rewriting the graph is the
+layout's job.
+
+- Candidates are ranked by the merged junction's number of roads (fewest first), then by overlap (worst
+  first), then by identity -- so two branches 14 m apart become one cross before either swallows a crossing
+  further on.
+- A merge is refused when the result has more than `MaxDegree` roads (5), two roads leaving within
+  `MinLegAngle` (12°), or the sites are further apart than `MaxMergeDistance` (35 m).
+- A merged junction stands at the centroid of its highest-class sites; an arterial's junction is never dragged
+  towards a side street. Moved sites re-aim their roads at where they lead.
+- After each merge everything is re-shaped and looked at again, until nothing overlaps or nothing more may
+  merge. What still overlaps comes back as a conflict with its reason.
+
+## Shaping a junction -- `ShapeJunction`
+
+A node and the roads leaving it (direction, half widths, sidewalks, corner radius, crossing depth, and how far
+the road runs before the next junction's share) go in.
+
+- The face follows the kerbs, never a hull. Where two roads converge, the corner is a fillet of the smaller
+  of their radii; where they turn away from each other by more than a straight line, the kerb wraps round
+  the node; where they carry straight on, it runs straight.
+- Each road is cut as far out as both its corners need: the fillet's tangent point, and the same for the
+  street line behind the sidewalk, so a sidewalk's corner always belongs to the junction. A cut that needs
+  more road than there is, less the crossing, is clamped and reported.
+- Degree two: carrying straight on at the same width needs no face; a width change tapers over `TaperRatio`
+  times the change. A dead end needs none.
+- Out come the face, each road's cut (kerb ends and street-line ends), and for each corner its kerb and its
+  street line. The kerb and street line end exactly on the cuts' points.
+- Issues: an acute approach, a clamped cut, a road with no direction, a face that crosses itself.
+
+The face takes its X and Y as texture coordinates.
+
+## A road's surface -- `BuildRoadSurface`
+
+A road's centreline from its start node to its end node, its profile, and the two junctions' cuts go in.
+
+- Strips -- pairs of points abreast -- for the carriageway (cut to cut), each sidewalk (kerb to street line),
+  each crossing, and the median. Their ends are the junctions' cut points, bit for bit, so roads and junctions
+  share vertices and a block's street line closes: the roads' street lines and the corners' street lines,
+  taken in turn round the block.
+- Texture coordinates: U is the distance along the centreline from the start node, V the distance right of
+  it, both in centimetres. Neither depends on where the road was cut.
+- Paint: a centre line where no median divides the two directions, lane lines within each direction, and stop
+  lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
+  otherwise.
+- Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
+  puts it -- the road bends inside the junction -- is not joined but reported.
