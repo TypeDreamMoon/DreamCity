@@ -1,0 +1,155 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityExpr.generated.h"
+
+class FDreamCityRandom;
+
+/**
+ * Expressions are values, the same in a city and in a building: arithmetic, comparisons, a few functions, and draws
+ * from ranges and distributions. What a name means -- lot.height, scope.size.x, block.area, dist(Arterial) --
+ * depends on where the expression is evaluated, so the evaluator asks the place it runs in, its host, for those, and
+ * for the random stream its draws come from.
+ *
+ * Operands are evaluated left to right, explicitly: two draws in one expression come out of the stream in the same
+ * order on every compiler.
+ */
+UENUM()
+enum class EDreamCityExprOp : uint8
+{
+	/** Value. */
+	Constant,
+	/** Index: a grammar const. */
+	Const,
+	/** Name: lot.<Name>. */
+	LotValue,
+	/** Index: the axis of scope.size. */
+	ScopeSize,
+	ScopeIndex,
+	ScopeCount,
+	ScopeFirst,
+	ScopeLast,
+	ScopeLevel,
+	/** Name: whether the footprint edge under the scope carries this tag. */
+	EdgeTag,
+	/** Index: whether the footprint edge under the scope is of this face category. */
+	EdgeCategory,
+	/** Name: a kit slot; Index: the axis of its size. */
+	KitSize,
+	Negate,
+	Not,
+	Add,
+	Subtract,
+	Multiply,
+	Divide,
+	Less,
+	LessEqual,
+	Greater,
+	GreaterEqual,
+	Equal,
+	NotEqual,
+	And,
+	Or,
+	/** A ? B : C. */
+	Select,
+	/** A uniform draw in [A, B); with C, the draw u is shaped as u^C before scaling (a skew). */
+	Range,
+	/** A draw with median A and log-spread B. */
+	LogNormal,
+	Minimum,
+	Maximum,
+	/** A clamped to [B, C]. */
+	Clamp,
+	/** A + (B - A) * C. */
+	Lerp,
+	Floor,
+	Ceil,
+	Round,
+	Abs,
+	/** Name: block.<Name> -- area, x, y. */
+	BlockValue,
+	/** The city's noise field where the expression is evaluated, in [0, 1]: A its scale, B its octaves (1 without),
+	 *  C a seed of its own (0 without). */
+	Noise,
+	/** Name: how far it is to the nearest road of that class, or to the named line or area. */
+	Distance,
+	/** Name: whether it lies inside the named area. */
+	Inside,
+};
+
+/** One node of an expression tree. Expressions share one node array; A, B and C index into it. */
+USTRUCT()
+struct DREAMCITYCORE_API FDreamCityExprNode
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityExprOp Op = EDreamCityExprOp::Constant;
+
+	UPROPERTY()
+	double Value = 0;
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Index = 0;
+
+	UPROPERTY()
+	int32 A = INDEX_NONE;
+
+	UPROPERTY()
+	int32 B = INDEX_NONE;
+
+	UPROPERTY()
+	int32 C = INDEX_NONE;
+};
+
+/** Where an expression is evaluated: what its names mean there, and the stream its draws come from. */
+class IDreamCityExprHost
+{
+public:
+	virtual ~IDreamCityExprHost() = default;
+
+	/** An operation the evaluator does not know by itself: a named value, a lookup, noise. Arg evaluates one of the
+	 *  node's operands. Unknown operations are 0. */
+	virtual double Leaf(const FDreamCityExprNode& Node, TFunctionRef<double(int32 Operand)> Arg) = 0;
+
+	virtual FDreamCityRandom& Random() = 0;
+
+	/** A division by zero; the evaluator goes on with 0. */
+	virtual void DivisionByZero()
+	{
+	}
+};
+
+namespace DreamCity
+{
+	/** The value of the expression rooted at Index; 0 for none. */
+	DREAMCITYCORE_API double Evaluate(TConstArrayView<FDreamCityExprNode> Nodes, int32 Index, IDreamCityExprHost& Host);
+}
+
+/** Builds expressions in code, for tests and for front ends: each call adds a node and returns its index. */
+class DREAMCITYCORE_API FDreamCityExprBuilder
+{
+public:
+	explicit FDreamCityExprBuilder(TArray<FDreamCityExprNode>& InNodes)
+		: Nodes(InNodes)
+	{
+	}
+
+	int32 Constant(double Value);
+	int32 Named(EDreamCityExprOp Op, FName Name, int32 Index = 0);
+	int32 Op(EDreamCityExprOp Op, int32 A, int32 B = INDEX_NONE, int32 C = INDEX_NONE);
+
+	/** A uniform draw between two constants. */
+	int32 Range(double Low, double High, double Skew = 1.0);
+
+	/** noise(Scale, Octaves) as a value in [0, 1]. */
+	int32 Noise(double Scale, int32 Octaves = 1);
+
+private:
+	TArray<FDreamCityExprNode>& Nodes;
+};

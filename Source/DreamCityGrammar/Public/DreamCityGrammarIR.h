@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityExpr.h"
 #include "DreamCityFit.h"
 #include "DreamCityGrammarIR.generated.h"
 
@@ -41,88 +42,6 @@ enum class EDreamCityAxis : uint8
 	X,
 	Y,
 	Z,
-};
-
-UENUM()
-enum class EDreamCityExprOp : uint8
-{
-	/** Value. */
-	Constant,
-	/** Index: a grammar const. */
-	Const,
-	/** Name: lot.<Name>. */
-	LotValue,
-	/** Index: the axis of scope.size. */
-	ScopeSize,
-	ScopeIndex,
-	ScopeCount,
-	ScopeFirst,
-	ScopeLast,
-	ScopeLevel,
-	/** Name: whether the footprint edge under the scope carries this tag. */
-	EdgeTag,
-	/** Index: whether the footprint edge under the scope is of this EDreamCityFaceCategory. */
-	EdgeCategory,
-	/** Name: a kit slot; Index: the axis of its size. */
-	KitSize,
-	Negate,
-	Not,
-	Add,
-	Subtract,
-	Multiply,
-	Divide,
-	Less,
-	LessEqual,
-	Greater,
-	GreaterEqual,
-	Equal,
-	NotEqual,
-	And,
-	Or,
-	/** A ? B : C. */
-	Select,
-	/** A uniform draw in [A, B); with C, the draw u is shaped as u^C before scaling (a skew). */
-	Range,
-	/** A draw with median A and log-spread B. */
-	LogNormal,
-	Minimum,
-	Maximum,
-	/** A clamped to [B, C]. */
-	Clamp,
-	/** A + (B - A) * C. */
-	Lerp,
-	Floor,
-	Ceil,
-	Round,
-	Abs,
-};
-
-/** One node of an expression tree. All of a grammar's expressions share one node array; A, B and C index into it. */
-USTRUCT()
-struct DREAMCITYGRAMMAR_API FDreamCityExprNode
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	EDreamCityExprOp Op = EDreamCityExprOp::Constant;
-
-	UPROPERTY()
-	double Value = 0;
-
-	UPROPERTY()
-	FName Name;
-
-	UPROPERTY()
-	int32 Index = 0;
-
-	UPROPERTY()
-	int32 A = INDEX_NONE;
-
-	UPROPERTY()
-	int32 B = INDEX_NONE;
-
-	UPROPERTY()
-	int32 C = INDEX_NONE;
 };
 
 UENUM()

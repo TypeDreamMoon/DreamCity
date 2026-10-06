@@ -485,183 +485,76 @@ namespace DreamCityGrammarVMPrivate
 
 		double Eval(const int32 Index, FScope* Scope, const FEdgeContext& Edge, const int32 Line, const int32 Column)
 		{
-			if (!Grammar.Expressions.IsValidIndex(Index))
+			// What only a building knows: its consts, its lot, its scopes, its footprint's edges and its kit.
+			struct FHost final : IDreamCityExprHost
 			{
-				return 0;
-			}
-			const FDreamCityExprNode& Node = Grammar.Expressions[Index];
-			// Operands are evaluated left to right, explicitly: two draws in one expression must come out of the
-			// stream in the same order on every compiler.
-			const auto Arg = [this, Scope, &Edge, Line, Column](const int32 Child)
-			{
-				return Eval(Child, Scope, Edge, Line, Column);
+				FExpander& Self;
+				FScope* Scope;
+				const FEdgeContext& Edge;
+				int32 Line;
+				int32 Column;
+
+				FHost(FExpander& InSelf, FScope* InScope, const FEdgeContext& InEdge, const int32 InLine, const int32 InColumn)
+					: Self(InSelf)
+					, Scope(InScope)
+					, Edge(InEdge)
+					, Line(InLine)
+					, Column(InColumn)
+				{
+				}
+
+				virtual double Leaf(const FDreamCityExprNode& Node, TFunctionRef<double(int32)> Arg) override
+				{
+					switch (Node.Op)
+					{
+					case EDreamCityExprOp::Const:
+						return Self.ConstValues.IsValidIndex(Node.Index) ? Self.ConstValues[Node.Index] : 0.0;
+					case EDreamCityExprOp::LotValue:
+						return Self.LotNumber(Node.Name, Line, Column);
+					case EDreamCityExprOp::ScopeSize:
+						return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
+					case EDreamCityExprOp::ScopeIndex:
+						return Scope ? Scope->Index : 0.0;
+					case EDreamCityExprOp::ScopeCount:
+						return Scope ? Scope->Count : 0.0;
+					case EDreamCityExprOp::ScopeFirst:
+						return Scope && Scope->bFirst ? 1.0 : 0.0;
+					case EDreamCityExprOp::ScopeLast:
+						return Scope && Scope->bLast ? 1.0 : 0.0;
+					case EDreamCityExprOp::ScopeLevel:
+						return Scope ? Scope->Level : 0.0;
+					case EDreamCityExprOp::EdgeTag:
+						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
+					case EDreamCityExprOp::EdgeCategory:
+						return Edge.bValid && static_cast<int32>(Edge.Category) == Node.Index ? 1.0 : 0.0;
+					case EDreamCityExprOp::KitSize:
+					{
+						const int32 Slot = Self.Kit.FindSlot(Node.Name);
+						if (Slot == INDEX_NONE)
+						{
+							Self.Report(Codes::MissingKitSlot, EDreamCityDiagnosticSeverity::Error, Line, Column,
+								FString::Printf(TEXT("kit %s has no slot %s"), *Self.Kit.Name, *Node.Name.ToString()));
+							return 0;
+						}
+						return Self.Kit.Slots[Slot].Size[FMath::Clamp(Node.Index, 0, 2)];
+					}
+					default:
+						return 0;
+					}
+				}
+
+				virtual FDreamCityRandom& Random() override
+				{
+					return Self.RandomOf(Scope);
+				}
+
+				virtual void DivisionByZero() override
+				{
+					Self.Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, TEXT("division by zero: 0 is used"));
+				}
 			};
-			switch (Node.Op)
-			{
-			case EDreamCityExprOp::Constant:
-				return Node.Value;
-			case EDreamCityExprOp::Const:
-				return ConstValues.IsValidIndex(Node.Index) ? ConstValues[Node.Index] : 0.0;
-			case EDreamCityExprOp::LotValue:
-				return LotNumber(Node.Name, Line, Column);
-			case EDreamCityExprOp::ScopeSize:
-				return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
-			case EDreamCityExprOp::ScopeIndex:
-				return Scope ? Scope->Index : 0.0;
-			case EDreamCityExprOp::ScopeCount:
-				return Scope ? Scope->Count : 0.0;
-			case EDreamCityExprOp::ScopeFirst:
-				return Scope && Scope->bFirst ? 1.0 : 0.0;
-			case EDreamCityExprOp::ScopeLast:
-				return Scope && Scope->bLast ? 1.0 : 0.0;
-			case EDreamCityExprOp::ScopeLevel:
-				return Scope ? Scope->Level : 0.0;
-			case EDreamCityExprOp::EdgeTag:
-				return Lot.Edges.IsValidIndex(Edge.LotEdge) && Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
-			case EDreamCityExprOp::EdgeCategory:
-				return Edge.bValid && static_cast<int32>(Edge.Category) == Node.Index ? 1.0 : 0.0;
-			case EDreamCityExprOp::KitSize:
-			{
-				const int32 Slot = Kit.FindSlot(Node.Name);
-				if (Slot == INDEX_NONE)
-				{
-					Report(Codes::MissingKitSlot, EDreamCityDiagnosticSeverity::Error, Line, Column,
-						FString::Printf(TEXT("kit %s has no slot %s"), *Kit.Name, *Node.Name.ToString()));
-					return 0;
-				}
-				return Kit.Slots[Slot].Size[FMath::Clamp(Node.Index, 0, 2)];
-			}
-			case EDreamCityExprOp::Negate:
-				return -Arg(Node.A);
-			case EDreamCityExprOp::Not:
-				return Arg(Node.A) != 0 ? 0.0 : 1.0;
-			case EDreamCityExprOp::Add:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				return Left + Right;
-			}
-			case EDreamCityExprOp::Subtract:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				return Left - Right;
-			}
-			case EDreamCityExprOp::Multiply:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				return Left * Right;
-			}
-			case EDreamCityExprOp::Divide:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				if (Right == 0)
-				{
-					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, TEXT("division by zero: 0 is used"));
-					return 0;
-				}
-				return Left / Right;
-			}
-			case EDreamCityExprOp::Less:
-			case EDreamCityExprOp::LessEqual:
-			case EDreamCityExprOp::Greater:
-			case EDreamCityExprOp::GreaterEqual:
-			case EDreamCityExprOp::Equal:
-			case EDreamCityExprOp::NotEqual:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				bool bResult = false;
-				switch (Node.Op)
-				{
-				case EDreamCityExprOp::Less:
-					bResult = Left < Right;
-					break;
-				case EDreamCityExprOp::LessEqual:
-					bResult = Left <= Right;
-					break;
-				case EDreamCityExprOp::Greater:
-					bResult = Left > Right;
-					break;
-				case EDreamCityExprOp::GreaterEqual:
-					bResult = Left >= Right;
-					break;
-				case EDreamCityExprOp::Equal:
-					bResult = Left == Right;
-					break;
-				default:
-					bResult = Left != Right;
-					break;
-				}
-				return bResult ? 1.0 : 0.0;
-			}
-			case EDreamCityExprOp::And:
-				return Arg(Node.A) != 0 && Arg(Node.B) != 0 ? 1.0 : 0.0;
-			case EDreamCityExprOp::Or:
-				return Arg(Node.A) != 0 || Arg(Node.B) != 0 ? 1.0 : 0.0;
-			case EDreamCityExprOp::Select:
-				return Arg(Node.A) != 0 ? Arg(Node.B) : Arg(Node.C);
-			case EDreamCityExprOp::Range:
-			{
-				const double Low = Arg(Node.A);
-				const double High = Arg(Node.B);
-				const double Skew = Node.C != INDEX_NONE ? Arg(Node.C) : 1.0;
-				double Draw = RandomOf(Scope).Fraction();
-				if (Skew != 1.0)
-				{
-					Draw = FMath::Pow(Draw, FMath::Max(Skew, 1e-6));
-				}
-				return Low + (High - Low) * Draw;
-			}
-			case EDreamCityExprOp::LogNormal:
-			{
-				const double Median = Arg(Node.A);
-				const double Spread = Arg(Node.B);
-				FDreamCityRandom& Random = RandomOf(Scope);
-				// Box-Muller from two draws of the scope's stream.
-				const double First = FMath::Max(Random.Fraction(), 1e-12);
-				const double Second = Random.Fraction();
-				const double Normal = FMath::Sqrt(-2.0 * FMath::Loge(First)) * FMath::Cos(2.0 * UE_DOUBLE_PI * Second);
-				return Median * FMath::Exp(Spread * Normal);
-			}
-			case EDreamCityExprOp::Minimum:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				return FMath::Min(Left, Right);
-			}
-			case EDreamCityExprOp::Maximum:
-			{
-				const double Left = Arg(Node.A);
-				const double Right = Arg(Node.B);
-				return FMath::Max(Left, Right);
-			}
-			case EDreamCityExprOp::Clamp:
-			{
-				const double Value = Arg(Node.A);
-				const double Low = Arg(Node.B);
-				const double High = Arg(Node.C);
-				return FMath::Clamp(Value, Low, High);
-			}
-			case EDreamCityExprOp::Lerp:
-			{
-				const double From = Arg(Node.A);
-				const double To = Arg(Node.B);
-				const double Alpha = Arg(Node.C);
-				return From + (To - From) * Alpha;
-			}
-			case EDreamCityExprOp::Floor:
-				return FMath::FloorToDouble(Arg(Node.A));
-			case EDreamCityExprOp::Ceil:
-				return FMath::CeilToDouble(Arg(Node.A));
-			case EDreamCityExprOp::Round:
-				return FMath::FloorToDouble(Arg(Node.A) + 0.5);
-			case EDreamCityExprOp::Abs:
-				return FMath::Abs(Arg(Node.A));
-			}
-			return 0;
+			FHost Host(*this, Scope, Edge, Line, Column);
+			return DreamCity::Evaluate(Grammar.Expressions, Index, Host);
 		}
 
 		double EvalArg(const FDreamCityGrammarOp& Op, const int32 Slot, FScope& Scope, const FEdgeContext& Edge, const double Default)
