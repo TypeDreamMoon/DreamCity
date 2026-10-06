@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DreamCityDiagnostic.h"
+#include "DreamCityGrammarCodes.h"
 #include "DreamCityGrammarIR.h"
 
 struct FDreamCityKit;

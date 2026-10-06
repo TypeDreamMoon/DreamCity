@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DreamCityDiagnostic.h"
+#include "DreamCityGrammarCodes.h"
 
 // The .dcg front end's first two passes: the lexer turns text into tokens, the parser turns tokens into a syntax
 // tree. Neither knows what a name means; the checker (DreamCityDcgChecker.cpp) does that and emits the IR.

@@ -3,51 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DreamCityDiagnostic.generated.h"
-
-UENUM()
-enum class EDreamCityDiagnosticSeverity : uint8
-{
-	Info,
-	Warning,
-	Error,
-};
-
-/**
- * One message from the .dcg front end or from expanding a lot. The code says what went wrong independently of the
- * wording: DCG1xxx for lexing and parsing, DCG2xxx for meaning, DCG5xxx for geometry found while expanding. Line and
- * column are 1-based and point into the .dcg source; expansion reports the position of the rule, operator or
- * terminal that ran into the problem.
- */
-USTRUCT()
-struct DREAMCITYGRAMMAR_API FDreamCityDiagnostic
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FString Code;
-
-	UPROPERTY()
-	EDreamCityDiagnosticSeverity Severity = EDreamCityDiagnosticSeverity::Error;
-
-	UPROPERTY()
-	FString Message;
-
-	UPROPERTY()
-	int32 Line = 0;
-
-	UPROPERTY()
-	int32 Column = 0;
-
-	/** Expansion reports a problem once per code and source position; this counts how often it happened in the lot. */
-	UPROPERTY()
-	int32 Count = 1;
-
-	/** "12:5: error DCG2001: ..." */
-	FString ToString() const;
-
-	static const TCHAR* SeverityName(EDreamCityDiagnosticSeverity Severity);
-};
+#include "DreamCityDiagnostic.h"
 
 /** The codes, so tests and tools name them instead of repeating strings. Docs/Grammar.md lists what each means. */
 namespace DreamCity::GrammarCodes

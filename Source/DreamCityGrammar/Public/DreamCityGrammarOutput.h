@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DreamCityDiagnostic.h"
+#include "DreamCityGrammarCodes.h"
 #include "DreamCityId.h"
 #include "DreamCityRoof.h"
 #include "DreamCityGrammarOutput.generated.h"
