@@ -106,4 +106,64 @@ namespace DreamCityTests
 		NewTown.ReserveScores = { INDEX_NONE };
 		return City;
 	}
+
+	const TCHAR* TwinTownsSource()
+	{
+		return TEXT(R"DCT(// Two towns quartered by two arterials: an old town of lanes, a quarter of dense and sparse patches,
+// and a new town of blocks around it.
+city Twin(Seed = 11)
+{
+    Boundary = polygon((0m, 0m), (400m, 0m), (400m, 300m), (0m, 300m));
+    area OldTown = polygon((0m, 150m), (200m, 150m), (200m, 300m), (0m, 300m));
+
+    network {
+        Cross = line((-20m, 150m), (420m, 150m), Class = Arterial);
+        Spine = line((200m, -20m), (200m, 320m), Class = Arterial);
+
+        class Arterial { Width = 18m; Sidewalk = 4m;   Priority = 3; Corner = 9m; }
+        class Local    { Width = 9m;  Sidewalk = 2.5m; Priority = 2; Corner = 6m; }
+        class Lane     { Width = 6m;  Sidewalk = 1.5m; Priority = 1; Corner = 3m; }
+    }
+
+    district Old {
+        Where   = inside(OldTown);
+        Fill    = organic(Spacing = 35m, Drop = 15%, Class = Lane);
+        Lots    = subdivide(Frontage = 6m .. 10m, MaxDepth = 18m, MinArea = 40m2, Angle = 2deg);
+        Height  = 6m .. 10m;
+        Grammar = Kyoto;
+        Reserve = { Market: 1(Where = block.area) };
+    }
+
+    district Quarter {
+        Where = block.x > 200m && block.y < 150m;
+        Fill  = patchwork(Size = 80m, Class = Local);
+        Lots  = subdivide(Frontage = 10m .. 16m, MaxDepth = 25m, MinArea = 40m2, Angle = 2deg);
+
+        patch Dense {
+            Where   = noise(120m) > 0.5;
+            Fill    = grid(Cell = (40m, 30m), Class = Lane);
+            Lots    = subdivide(Frontage = 8m .. 12m, MaxDepth = 20m, MinArea = 40m2, Angle = 2deg);
+            Height  = 20m .. 30m;
+            Grammar = NY_Tower;
+        }
+
+        patch Sparse {
+            Fill    = grid(Cell = (70m, 50m), Class = Local);
+            Lots    = subdivide(Frontage = 12m .. 18m, MaxDepth = 25m, MinArea = 40m2, Angle = 2deg);
+            Height  = 8m .. 12m;
+            Grammar = Kyoto;
+        }
+    }
+
+    district New {
+        Where   = else;
+        Fill    = grid(Cell = (70m, 50m), Class = Local);
+        Lots    = subdivide(Frontage = 10m .. 18m, MaxDepth = 25m, MinArea = 40m2, Angle = 2deg);
+        Height  = lerp(12m, 40m, noise(150m));
+        Grammar = { NY_Tower: 1, Kyoto: 1 };
+        Reserve = { Park: 8% };
+    }
+}
+)DCT");
+	}
 }

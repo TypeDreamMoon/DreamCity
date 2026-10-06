@@ -25,4 +25,8 @@ namespace DreamCityTests
 	 * park.
 	 */
 	FDreamCityDefinition TwinTowns(double NewLow = 1200.0, double NewHigh = 4000.0);
+
+	/** The twin towns written as a .dct. It compiles to TwinTowns() except for the boundary's source GUID: the text
+	 *  draws the boundary, and so names it Boundary where TwinTowns() calls it Edge. */
+	const TCHAR* TwinTownsSource();
 }

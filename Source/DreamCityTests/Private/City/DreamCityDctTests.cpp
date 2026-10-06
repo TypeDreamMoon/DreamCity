@@ -1,0 +1,428 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The .dct front end: the twin towns written as text compile to the city the fixture builds by hand, to the bit;
+// shapes, classes and splines become what they say; the city the syntax proposal shows compiles and builds; and
+// every problem is reported where it is, under its code.
+
+#include "DreamCityDctCompiler.h"
+#include "Fixtures/DreamCityCityFixture.h"
+#include "Fixtures/DreamCityLayoutFixture.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityDctTests
+{
+	using namespace DreamCityTests;
+
+	/** Splines by path, as the editor would read them from the level. */
+	class FSplineTable final : public IDreamCityDctSplines
+	{
+	public:
+		TMap<FString, TArray<FDreamCityDctSpline>> Paths;
+
+		virtual bool Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const override
+		{
+			const TArray<FDreamCityDctSpline>* Found = Paths.Find(Path);
+			if (!Found)
+			{
+				return false;
+			}
+			OutSplines = *Found;
+			return true;
+		}
+	};
+
+	FDreamCityDctSpline DctSpline(const FGuid& Guid, const TArray<FVector>& Points, const bool bClosed = false)
+	{
+		FDreamCityDctSpline Spline;
+		Spline.Guid = Guid;
+		Spline.Points = Points;
+		Spline.bClosed = bClosed;
+		return Spline;
+	}
+
+	void LogDiagnostics(FAutomationTestBase& Test, const FDreamCityDctResult& Result)
+	{
+		for (const FDreamCityDiagnostic& Diagnostic : Result.Diagnostics)
+		{
+			Test.AddInfo(Diagnostic.ToString());
+		}
+	}
+
+	bool SameLotRules(const FDreamCityLotRules& A, const FDreamCityLotRules& B)
+	{
+		return A.FrontageMin == B.FrontageMin && A.FrontageMax == B.FrontageMax && A.FrontageSkew == B.FrontageSkew && A.Wide == B.Wide && A.WideFactor == B.WideFactor
+			&& A.MaxDepth == B.MaxDepth && A.Angle == B.Angle && A.MinArea == B.MinArea && A.bPartyWalls == B.bPartyWalls && A.bWhole == B.bWhole;
+	}
+
+	bool SameFill(const FDreamCityFillRules& A, const FDreamCityFillRules& B)
+	{
+		if (A.Kind != B.Kind)
+		{
+			return false;
+		}
+		switch (A.Kind)
+		{
+		case EDreamCityFillKind::Grid:
+			return A.Grid.Cell == B.Grid.Cell && A.Grid.Turn == B.Grid.Turn && A.Grid.Jitter == B.Grid.Jitter && A.Grid.Merge == B.Grid.Merge && A.Grid.MinGap == B.Grid.MinGap && A.Grid.Class == B.Grid.Class;
+		case EDreamCityFillKind::Patchwork:
+			return A.Patchwork.Spacing == B.Patchwork.Spacing && A.Patchwork.Jitter == B.Patchwork.Jitter && A.Patchwork.MinRoad == B.Patchwork.MinRoad && A.Patchwork.Class == B.Patchwork.Class;
+		case EDreamCityFillKind::Organic:
+			return A.Organic.Spacing == B.Organic.Spacing && A.Organic.Jitter == B.Organic.Jitter && A.Organic.Drop == B.Organic.Drop && A.Organic.MinRoad == B.Organic.MinRoad && A.Organic.Class == B.Organic.Class;
+		default:
+			return true;
+		}
+	}
+
+	/** Everything but the expressions, which are compared by what they build. */
+	void CompareDefinitions(FAutomationTestBase& Test, const FDreamCityDefinition& Got, const FDreamCityDefinition& Want)
+	{
+		Test.TestEqual(TEXT("city"), Got.City, Want.City);
+		Test.TestEqual(TEXT("seed"), Got.Seed, Want.Seed);
+		Test.TestEqual(TEXT("keep right"), Got.bKeepRight, Want.bKeepRight);
+		Test.TestEqual(TEXT("fuse tolerance"), Got.FuseTolerance, Want.FuseTolerance);
+		if (Test.TestEqual(TEXT("roads"), Got.Roads.Num(), Want.Roads.Num()))
+		{
+			for (int32 Index = 0; Index < Got.Roads.Num(); ++Index)
+			{
+				const FDreamCityRoad& A = Got.Roads[Index];
+				const FDreamCityRoad& B = Want.Roads[Index];
+				Test.TestTrue(FString::Printf(TEXT("road %d"), Index), A.Source == B.Source && A.Points == B.Points && A.bClosed == B.bClosed && A.Class == B.Class
+					&& A.Width == B.Width && A.Sidewalk == B.Sidewalk && A.Layer == B.Layer && A.Kind == B.Kind);
+			}
+		}
+		if (Test.TestEqual(TEXT("classes"), Got.Classes.Num(), Want.Classes.Num()))
+		{
+			for (int32 Index = 0; Index < Got.Classes.Num(); ++Index)
+			{
+				const FDreamCityRoadClass& A = Got.Classes[Index];
+				const FDreamCityRoadClass& B = Want.Classes[Index];
+				Test.TestTrue(FString::Printf(TEXT("class %s"), *B.Name.ToString()), A.Name == B.Name && A.Width == B.Width && A.Sidewalk == B.Sidewalk
+					&& A.Street.ForwardLanes == B.Street.ForwardLanes && A.Street.BackwardLanes == B.Street.BackwardLanes && A.Street.Median == B.Street.Median
+					&& A.Street.CornerRadius == B.Street.CornerRadius && A.Street.CrossingDepth == B.Street.CrossingDepth && A.Street.Rank == B.Street.Rank);
+			}
+		}
+		Test.TestTrue(TEXT("areas"), Got.Areas.OrderIndependentCompareEqual(Want.Areas));
+		if (Test.TestEqual(TEXT("districts"), Got.Districts.Num(), Want.Districts.Num()))
+		{
+			for (int32 Index = 0; Index < Got.Districts.Num(); ++Index)
+			{
+				const FDreamCityDistrictRules& A = Got.Districts[Index];
+				const FDreamCityDistrictRules& B = Want.Districts[Index];
+				const FString Name = B.Name.ToString();
+				Test.TestEqual(FString::Printf(TEXT("district %d's name"), Index), A.Name, B.Name);
+				Test.TestEqual(Name + TEXT(" is the else district or not"), A.Where == INDEX_NONE, B.Where == INDEX_NONE);
+				Test.TestTrue(Name + TEXT("'s fill"), SameFill(A.Fill, B.Fill));
+				Test.TestEqual(Name + TEXT("'s patches"), A.PatchDistricts, B.PatchDistricts);
+				Test.TestTrue(Name + TEXT("'s lot rules"), SameLotRules(A.Lots, B.Lots));
+				Test.TestEqual(Name + TEXT(" has a height or not"), A.Height == INDEX_NONE, B.Height == INDEX_NONE);
+				Test.TestTrue(Name + TEXT("'s grammars"), A.Grammars == B.Grammars);
+				bool bSameReserve = A.Reserve.Num() == B.Reserve.Num() && A.ReserveScores.Num() == B.ReserveScores.Num();
+				for (int32 Reserved = 0; bSameReserve && Reserved < A.Reserve.Num(); ++Reserved)
+				{
+					const FDreamCityReservation& X = A.Reserve[Reserved];
+					const FDreamCityReservation& Y = B.Reserve[Reserved];
+					bSameReserve = X.Name == Y.Name && X.Share == Y.Share && X.Count == Y.Count && X.MinArea == Y.MinArea && X.MaxArea == Y.MaxArea
+						&& (A.ReserveScores[Reserved] == INDEX_NONE) == (B.ReserveScores[Reserved] == INDEX_NONE);
+				}
+				Test.TestTrue(Name + TEXT("'s reservations"), bSameReserve);
+			}
+		}
+	}
+
+	/** Two splines across a kilometre: one wandering west to east, one south to north. */
+	FSplineTable DemoSplines()
+	{
+		FSplineTable Table;
+		TArray<FVector> WestEast;
+		TArray<FVector> SouthNorth;
+		for (int32 Step = 0; Step <= 26; ++Step)
+		{
+			const double T = -52000.0 + Step * 4000.0;
+			WestEast.Emplace(T, 6000.0 * FMath::Sin(T / 30000.0), 0.0);
+			SouthNorth.Emplace(-8000.0 + 5000.0 * FMath::Sin(T / 22000.0), T, 0.0);
+		}
+		Table.Paths.Add(TEXT("/Game/City/Arterials"), { DctSpline(FGuid(1, 2, 3, 4), WestEast), DctSpline(FGuid(5, 6, 7, 8), SouthNorth) });
+		Table.Paths.Add(TEXT("/Game/City/MainTower"), { DctSpline(FGuid(9, 9, 9, 9), { FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, 3000, 0) }, true) });
+		return Table;
+	}
+
+	/** The circular city of the syntax proposal, as it is written there. */
+	const TCHAR* DemoCircularSource()
+	{
+		return TEXT(R"DCT(// DCity/Cities/Demo_Circular1km.dct
+import "@dreamcity/grammars/NY_Imported.dcg";
+import "@dreamcity/grammars/Kyoto.dcg";
+
+city Demo_Circular1km(Seed = 1337)
+{
+    Ground   = Flat;
+    Boundary = circle(Radius = 500m);
+
+    network {
+        Arterials = splines("/Game/City/Arterials", Class = Arterial);
+
+        class Arterial  { Width = 24m; Lanes = 4; Sidewalk = 4m; Median = 1m; Priority = 3; }
+        class Collector { Width = 16m; Lanes = 2; Sidewalk = 3m; Priority = 2; }
+        class Local     { Width = 10m; Lanes = 2; Sidewalk = 2m; Priority = 1; }
+
+        pipeline {
+            Fuse(Tolerance = 50cm, MinAngle = 15deg);
+            RemoveLeaves(MinLength = 40m, Recursive = true);
+            Straighten(MaxTurn = 12deg, Damping = 0.5);
+            JunctionSpacing(Min = 25m);
+        }
+    }
+
+    district Core {
+        Where   = dist(Arterial) < 60m;
+        Fill    = grid(Cell = (60m, 90m), Jitter = 0.15, Class = Collector);
+        Lots    = subdivide(MinArea = 400m2, MaxArea = 1200m2, Frontage = 12m, Inner = Merge);
+        Height  = 30m .. 90m;
+        Grammar = { NY_Tower: 3, NY_Slab: 1 };
+        Reserve = { Plaza: 10% };
+    }
+
+    district Fringe {
+        Where   = else;
+        Fill    = grid(Cell = (90m, 130m), Jitter = 0.25, Class = Local);
+        Lots    = subdivide(MinArea = 180m2, MaxArea = 400m2, Frontage = 6m, Flag = Allow, Inner = Courtyard);
+        Height  = 6m .. 12m;
+        Grammar = Kyoto;
+        Reserve = { Park: 5% };
+    }
+
+    landmark MainTower {
+        Footprint = spline("/Game/City/MainTower");
+        Grammar   = NY_Tower;
+        Height    = 240m;
+    }
+}
+)DCT");
+	}
+
+	struct FProblem
+	{
+		const TCHAR* Source;
+		const TCHAR* Code;
+		int32 Line;
+		int32 Column;
+		EDreamCityDiagnosticSeverity Severity;
+	};
+}
+
+using namespace DreamCityDctTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTwinTest, "DreamCity.City.Dct.TheTwinTownsWrittenAsTextAreTheTwinTowns",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctTwinTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(TwinTownsSource());
+	LogDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	if (Result.HasErrors())
+	{
+		return false;
+	}
+
+	FDreamCityDefinition Want = TwinTowns();
+	Want.Roads[0].Source = DreamCity::Dct::InlineGuid(TEXT("Boundary"));
+	CompareDefinitions(*this, Result.City, Want);
+
+	// The expressions by what they build: the same city, to the bit.
+	const FDreamCityLayout Got = DreamCity::BuildCity(Result.City);
+	const FDreamCityLayout Built = DreamCity::BuildCity(Want);
+	TestFalse(TEXT("the compiled city builds"), Got.HasErrors());
+	bool bSame = Got.Lots.Num() == Built.Lots.Num() && Got.Blocks.Num() == Built.Blocks.Num();
+	for (int32 Index = 0; bSame && Index < Got.Lots.Num(); ++Index)
+	{
+		const FDreamCityLot& A = Got.Lots[Index];
+		const FDreamCityLot& B = Built.Lots[Index];
+		bSame = A.Id == B.Id && A.District == B.District && A.Polygon == B.Polygon && A.Grammar == B.Grammar && A.Values.OrderIndependentCompareEqual(B.Values);
+	}
+	TestTrue(FString::Printf(TEXT("the same %d lots in %d blocks, with the same districts, heights, grammars and reservations"), Built.Lots.Num(), Built.Blocks.Num()), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctShapesTest, "DreamCity.City.Dct.ShapesClassesAndSplinesBecomeWhatTheySay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctShapesTest::RunTest(const FString& Parameters)
+{
+	FSplineTable Table;
+	Table.Paths.Add(TEXT("/Game/Ring/Avenues"), { DctSpline(FGuid(1, 1, 1, 1), { FVector(-15000, 500, 0), FVector(15000, 500, 0) }),
+		DctSpline(FGuid(2, 2, 2, 2), { FVector(500, -15000, 0), FVector(500, 15000, 0) }) });
+	const TCHAR* Source = TEXT(R"DCT(
+city Ring(Seed = -3)
+{
+    Boundary = circle(Radius = 100m, Center = (10m, 20m), Segments = 8);
+    Drive = Left;
+    area Square = rect(Size = (40m, 20m));
+
+    network {
+        Avenues = splines("/Game/Ring/Avenues", Class = Avenue);
+        Viaduct = line((-120m, 0m, 8m), (120m, 0m, 8m), Class = Avenue, Level = 1);
+        Loop    = polygon((-30m, -30m), (30m, -30m), (30m, 30m), Class = Oneway);
+
+        class Avenue { Width = 20m; Sidewalk = 3m; Lanes = 3; Median = 1m; Corner = 8m; Crossing = 4m; Priority = 4; }
+        class Oneway { Lanes = (1, 0); }
+
+        pipeline { Fuse(Tolerance = 30cm); }
+    }
+
+    district All {
+        Fill  = none;
+        Lots  = whole;
+        Party = Shared;
+    }
+}
+)DCT");
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(Source, &Table);
+	LogDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	const FDreamCityDefinition& City = Result.City;
+	TestEqual(TEXT("a negative seed"), City.Seed, static_cast<int64>(-3));
+	TestFalse(TEXT("traffic keeps left"), City.bKeepRight);
+	TestEqual(TEXT("fuse tolerance"), City.FuseTolerance, 30.0);
+	if (!TestEqual(TEXT("the boundary, two avenues, the viaduct and the loop"), City.Roads.Num(), 5))
+	{
+		return false;
+	}
+
+	const FDreamCityRoad& Boundary = City.Roads[0];
+	TestEqual(TEXT("the boundary is one"), Boundary.Kind, EDreamCityRoadKind::Boundary);
+	TestTrue(TEXT("closed"), Boundary.bClosed);
+	TestEqual(TEXT("eight segments"), Boundary.Points.Num(), 8);
+	TestTrue(TEXT("starting east of the centre"), Boundary.Points[0].Equals(FVector(11000, 2000, 0), 1e-6));
+	TestTrue(TEXT("and turning counter-clockwise"), Boundary.Points[2].Equals(FVector(1000, 12000, 0), 1e-6));
+	TestEqual(TEXT("its source is its name's"), Boundary.Source, DreamCity::Dct::InlineGuid(TEXT("Boundary")));
+
+	TestEqual(TEXT("the first avenue keeps its spline's GUID"), City.Roads[1].Source, FGuid(1, 1, 1, 1));
+	TestEqual(TEXT("so does the second"), City.Roads[2].Source, FGuid(2, 2, 2, 2));
+	TestEqual(TEXT("an avenue's width from its class"), City.Roads[1].Width, 2000.0);
+	TestEqual(TEXT("and its sidewalk"), City.Roads[1].Sidewalk, 300.0);
+
+	const FDreamCityRoad& Viaduct = City.Roads[3];
+	TestEqual(TEXT("the viaduct's source is its name's"), Viaduct.Source, DreamCity::Dct::InlineGuid(TEXT("Viaduct")));
+	TestEqual(TEXT("one level up"), Viaduct.Layer, 1);
+	TestTrue(TEXT("eight metres high"), Viaduct.Points.Num() == 2 && Viaduct.Points[0].Z == 800.0);
+	TestTrue(TEXT("the loop is closed"), City.Roads[4].bClosed && City.Roads[4].Points.Num() == 3);
+
+	const TArray<FVector2D>* Square = City.Areas.Find(TEXT("Square"));
+	TestTrue(TEXT("the square, counter-clockwise from its south-west corner"), Square && *Square == TArray<FVector2D>{ FVector2D(-2000, -1000), FVector2D(2000, -1000), FVector2D(2000, 1000), FVector2D(-2000, 1000) });
+
+	if (TestEqual(TEXT("two classes"), City.Classes.Num(), 2))
+	{
+		const FDreamCityRoadClass& Avenue = City.Classes[0];
+		TestTrue(TEXT("three lanes, the odd one forward"), Avenue.Street.ForwardLanes == 2 && Avenue.Street.BackwardLanes == 1);
+		TestTrue(TEXT("median, corner, crossing and priority"), Avenue.Street.Median == 100 && Avenue.Street.CornerRadius == 800 && Avenue.Street.CrossingDepth == 400 && Avenue.Street.Rank == 4);
+		TestTrue(TEXT("one way"), City.Classes[1].Street.ForwardLanes == 1 && City.Classes[1].Street.BackwardLanes == 0);
+	}
+	if (TestEqual(TEXT("one district"), City.Districts.Num(), 1))
+	{
+		const FDreamCityDistrictRules& All = City.Districts[0];
+		TestTrue(TEXT("no Where: the else district"), All.Where == INDEX_NONE);
+		TestEqual(TEXT("no fill"), All.Fill.Kind, EDreamCityFillKind::None);
+		TestTrue(TEXT("whole blocks, built against each other"), All.Lots.bWhole && All.Lots.bPartyWalls);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctDemoTest, "DreamCity.City.Dct.TheProposalsCircularCityCompilesAndBuilds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
+{
+	const FSplineTable Table = DemoSplines();
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(DemoCircularSource(), &Table);
+	LogDiagnostics(*this, Result);
+	TestFalse(TEXT("no errors"), Result.HasErrors());
+	TestEqual(TEXT("two imports recorded"), Result.Imports.Num(), 2);
+	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 12 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code != DreamCity::DctCodes::NotSupported && Diagnostic.Code != DreamCity::DctCodes::ImportNotResolved;
+	}));
+	if (Result.HasErrors())
+	{
+		return false;
+	}
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Result.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	const FDreamCityId Id = DreamCity::CityId(TEXT("Demo_Circular1km"));
+	int32 Core = 0;
+	int32 Fringe = 0;
+	int32 Parks = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		const bool bReserved = Lot.Values.FindRef(DreamCity::LotValues::Reserved) == 1.0;
+		if (Lot.District == DreamCity::DistrictId(Id, TEXT("Core")))
+		{
+			++Core;
+		}
+		else if (Lot.District == DreamCity::DistrictId(Id, TEXT("Fringe")))
+		{
+			++Fringe;
+			Parks += bReserved && Lot.Grammar == TEXT("Park") ? 1 : 0;
+		}
+	}
+	// Where is asked of the blocks the arterials and the boundary close: here four quarters of the circle, whose
+	// centres lie far from both arterials, so the core takes none of them.
+	AddInfo(FString::Printf(TEXT("%d lots: %d in the core, %d in the fringe"), City.Lots.Num(), Core, Fringe));
+	TestTrue(FString::Printf(TEXT("the fringe has lots (%d) and parks (%d)"), Fringe, Parks), Fringe > 100 && Parks > 0);
+	DrawLayout(*this, TEXT("City_DemoCircular"), City);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctProblemsTest, "DreamCity.City.Dct.ProblemsAreReportedWhereTheyAre",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::DctCodes;
+	constexpr EDreamCityDiagnosticSeverity Error = EDreamCityDiagnosticSeverity::Error;
+	constexpr EDreamCityDiagnosticSeverity Warning = EDreamCityDiagnosticSeverity::Warning;
+	const FProblem Problems[] =
+	{
+		{ TEXT("city A {\n}\n$"), UnknownCharacter, 3, 1, Error },
+		{ TEXT("city A(Seed = 3km) {}"), BadNumber, 1, 16, Error },
+		{ TEXT("city A {\n  Ground = Flat\n}"), Expected, 3, 1, Error },
+		{ TEXT("// nothing\n"), NoCity, 1, 1, Error },
+		{ TEXT("city A {}\ncity B {}"), NoCity, 2, 1, Error },
+		{ TEXT("city A {\n  Weather = Rain;\n}"), UnknownArgument, 2, 3, Error },
+		{ TEXT("city A {\n  Ground = Flat;\n  Ground = Flat;\n}"), DuplicateArgument, 3, 3, Error },
+		{ TEXT("city A {\n  district D { }\n  district D { }\n}"), DuplicateName, 3, 12, Error },
+		{ TEXT("city A {\n  network { class Road { } }\n  district D { Fill = grid(Class = Street); }\n}"), UnknownName, 3, 36, Error },
+		{ TEXT("city A {\n  district D { Fill = grid(Cell = (60m, 90m)); }\n}"), MissingArgument, 2, 23, Error },
+		{ TEXT("city A {\n  district D { Where = block.area > 30m; }\n}"), Dimension, 2, 35, Error },
+		{ TEXT("city A {\n  district D { Where = block.area; }\n}"), Dimension, 2, 24, Error },
+		{ TEXT("city A {\n  district D { Where = lot.area > 30m2; }\n}"), NotHere, 2, 24, Error },
+		{ TEXT("city A {\n  district D { Height = block.x > 3m; }\n}"), Dimension, 2, 33, Error },
+		{ TEXT("city A {\n  network { class R { Width = noise(10m); } }\n}"), NotHere, 2, 31, Error },
+		{ TEXT("city A {\n  district D { Reserve = { Park: 0.5 }; }\n}"), WrongArgument, 2, 34, Error },
+		{ TEXT("city A {\n  district D { Where = else && block.x > 0; }\n}"), WrongArgument, 2, 24, Error },
+		{ TEXT("city A {\n  district D { Where = dist(Canal) < 10m; }\n}"), UnknownName, 2, 29, Error },
+		{ TEXT("city A {\n  Boundary = spline(\"/Game/Edge\");\n}"), SplineNotFound, 2, 21, Error },
+		{ TEXT("city A {\n  area Q = polygon((0m, 0m), (1m, 0m));\n}"), BadShape, 2, 12, Error },
+		{ TEXT("city A {\n  district D { Where = else; }\n  district E { }\n}"), Unreachable, 3, 3, Warning },
+		{ TEXT("city A {\n  landmark Tower { }\n}"), NotSupported, 2, 3, Warning },
+	};
+	for (const FProblem& Problem : Problems)
+	{
+		const FDreamCityDctResult Result = DreamCity::Dct::Compile(Problem.Source);
+		const FDreamCityDiagnostic* Found = Result.Diagnostics.FindByPredicate([&Problem](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Problem.Code; });
+		const FString Source = FString(Problem.Source).Replace(TEXT("\n"), TEXT(" | "));
+		if (!TestNotNull(FString::Printf(TEXT("%s in: %s"), Problem.Code, *Source), Found))
+		{
+			LogDiagnostics(*this, Result);
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%s's place in: %s (%s)"), Problem.Code, *Source, *Found->Message), FIntPoint(Found->Line, Found->Column), FIntPoint(Problem.Line, Problem.Column));
+		TestEqual(FString::Printf(TEXT("%s's severity in: %s"), Problem.Code, *Source), Found->Severity, Problem.Severity);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
