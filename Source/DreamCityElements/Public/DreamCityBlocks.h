@@ -1,0 +1,89 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityLayoutTypes.h"
+#include "DreamCityBlocks.generated.h"
+
+struct FDreamCityNetwork;
+
+/** One side of a sub-edge that bounds a block. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityBlockSide
+{
+	GENERATED_BODY()
+
+	/** Index into FDreamCityNetwork::SubEdges. */
+	UPROPERTY()
+	int32 SubEdge = INDEX_NONE;
+
+	/** The block lies to the left of the sub-edge, looking along its points; otherwise to the right. */
+	UPROPERTY()
+	bool bLeft = false;
+};
+
+/**
+ * A block: a bounded face of the ground layer's roads, H(Face, {parent edges on its boundary}). The boundary
+ * is every sub-edge with the block on one side only: a dead end, or a road lying loose inside the block, has
+ * the block on both sides and is a spike, not boundary, so adding one keeps the block. A loop of roads lying
+ * loose inside is a hole, and its roads are boundary.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityBlock
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Id;
+
+	/** The parent edges on the boundary, sorted: the recipe. */
+	UPROPERTY()
+	TArray<FDreamCityId> Parents;
+
+	/** Several blocks share the parent edges; this one is told apart by the order of the blocks' centroids,
+	 *  quantised to a metre, and its identity may change when the geometry moves. */
+	UPROPERTY()
+	bool bPositionAnchored = false;
+
+	/** The tie-break ordinal, or INDEX_NONE. */
+	UPROPERTY()
+	int32 Ordinal = INDEX_NONE;
+
+	/** The block's area between road centrelines; usually one part. */
+	UPROPERTY()
+	TArray<FDreamCityArea> Shape;
+
+	UPROPERTY()
+	TArray<FDreamCityBlockSide> Sides;
+
+	/** Sub-edges with the block on both sides, by index. */
+	UPROPERTY()
+	TArray<int32> Spikes;
+
+	/** cm^2. */
+	UPROPERTY()
+	double Area = 0;
+
+	UPROPERTY()
+	FVector2D Centroid = FVector2D::ZeroVector;
+};
+
+struct DREAMCITYELEMENTS_API FDreamCityBlocksResult
+{
+	/** Sorted by identity. */
+	TArray<FDreamCityBlock> Blocks;
+	TArray<FDreamCityDiagnostic> Diagnostics;
+	TArray<FDreamCityIdentityRecord> Identities;
+};
+
+namespace DreamCity
+{
+	/**
+	 * The blocks of a network: the bounded faces of its ground layer, from PCGEx's cluster-free planar face
+	 * enumerator, the outside left out. A boundary road (EDreamCityRoadKind::Boundary) is a parent edge like
+	 * any other, and faces outside it are not blocks.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityBlocksResult FindBlocks(const FDreamCityNetwork& Network, bool bRecordRecipes = false);
+}
