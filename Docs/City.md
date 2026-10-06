@@ -51,6 +51,8 @@ its diagnostics and the grammar packages it imports (recorded, not resolved yet)
 and `splines("...")`: the level's spline assets in the editor, a table in tests. A city is returned even when it has
 errors, for tools to show; do not build one from a result with errors.
 
+`Tests/City/Island.dct`, the island town the demo test builds and draws, is a whole city written this way.
+
 ```text
 import "@dreamcity/grammars/Kyoto.dcg";
 
