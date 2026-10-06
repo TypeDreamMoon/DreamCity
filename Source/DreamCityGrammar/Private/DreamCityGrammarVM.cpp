@@ -305,11 +305,11 @@ namespace DreamCityGrammarVMPrivate
 		/** Only for an expression evaluated outside any scope, which the compiler does not allow to draw. */
 		FDreamCityRandom Fallback;
 
-		const FName NameArea = TEXT("area");
-		const FName NameFrontage = TEXT("frontage");
-		const FName NameDepth = TEXT("depth");
-		const FName NameCorner = TEXT("corner");
-		const FName NameInner = TEXT("inner");
+		const FName NameArea = DreamCity::LotValues::Area;
+		const FName NameFrontage = DreamCity::LotValues::Frontage;
+		const FName NameDepth = DreamCity::LotValues::Depth;
+		const FName NameCorner = DreamCity::LotValues::Corner;
+		const FName NameInner = DreamCity::LotValues::Inner;
 		double LotArea = 0;
 		double LotFrontage = 0;
 		double LotDepth = 0;

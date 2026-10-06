@@ -124,8 +124,36 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	FName Grammar;
 
-	/** The lot.* values a grammar reads: area, frontage, depth, height, floors, clearance, and whatever zoning
-	 *  adds. Centimetres and square centimetres for lengths and areas. */
+	/** The lot.* values a grammar reads: those in DreamCity::LotValues, and whatever zoning adds. Centimetres and
+	 *  square centimetres for lengths and areas. */
 	UPROPERTY()
 	TMap<FName, double> Values;
 };
+
+/** The keys of FDreamCityLot::Values that more than one part of DreamCity writes or reads. */
+namespace DreamCity::LotValues
+{
+	/** The footprint's area, cm2. Written by the layout. */
+	inline const FName Area = TEXT("area");
+
+	/** The length of street the lot faces, cm. Written by the layout. */
+	inline const FName Frontage = TEXT("frontage");
+
+	/** From the street to the back of the lot, cm. Written by the layout. */
+	inline const FName Depth = TEXT("depth");
+
+	/** 1 for a lot facing two streets or more. Written by the layout. */
+	inline const FName Corner = TEXT("corner");
+
+	/** 1 for a lot facing no street. */
+	inline const FName Inner = TEXT("inner");
+
+	/** Room under an elevated road above the lot, cm. Written by the layout. */
+	inline const FName Clearance = TEXT("clearance");
+
+	/** The building's height, cm. Written by zoning; shared walls' tops are read from it. */
+	inline const FName Height = TEXT("height");
+
+	/** 1 for a block reserved whole for its grammar. Written by zoning. */
+	inline const FName Reserved = TEXT("reserved");
+}

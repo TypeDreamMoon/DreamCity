@@ -10,16 +10,6 @@
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 
-namespace DreamCity::LotValues
-{
-	const FName Area(TEXT("area"));
-	const FName Frontage(TEXT("frontage"));
-	const FName Depth(TEXT("depth"));
-	const FName Corner(TEXT("corner"));
-	const FName Clearance(TEXT("clearance"));
-	const FName Height(TEXT("height"));
-}
-
 namespace DreamCityLotsPrivate
 {
 	using DreamCityGeometry::FPolygon;

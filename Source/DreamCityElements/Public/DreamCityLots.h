@@ -70,19 +70,6 @@ struct DREAMCITYELEMENTS_API FDreamCityLotsResult
 
 namespace DreamCity
 {
-	/** The lot values the layout writes, as keys of FDreamCityLot::Values. */
-	namespace LotValues
-	{
-		DREAMCITYELEMENTS_API extern const FName Area;
-		DREAMCITYELEMENTS_API extern const FName Frontage;
-		DREAMCITYELEMENTS_API extern const FName Depth;
-		DREAMCITYELEMENTS_API extern const FName Corner;
-		DREAMCITYELEMENTS_API extern const FName Clearance;
-
-		/** Written by zoning; read by ResolvePartyTops. */
-		DREAMCITYELEMENTS_API extern const FName Height;
-	}
-
 	/**
 	 * Cuts every block into lots. The buildable part of a block is the block less every road surface in it (half
 	 * the road's width plus its sidewalk). Its edges along a street are frontage; each frontage is walked in its
