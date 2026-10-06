@@ -1,0 +1,369 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Fills: a grid's streets where its spacing puts them and nowhere along the block's own roads, identities that
+// survive dragging the block and jittering the streets, merges and turns, a street the outline cuts in two; a
+// patchwork that tiles its block, borders that run between the nearest two sites, identities that survive a
+// corner moving; and drawings of both, and of an island town laid out with them.
+
+#include "DreamCityFills.h"
+#include "DreamCityRandom.h"
+#include "Fixtures/DreamCitySvg.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityFillTests
+{
+	FDreamCityFillFrame Frame(const TArray<FVector2D>& Polygon)
+	{
+		FDreamCityFillFrame Frame;
+		Frame.District = FDreamCityId(EDreamCityIdKind::District, 0xD157);
+		Frame.Face = FDreamCityId(EDreamCityIdKind::Face, 0xFACE);
+		Frame.Polygon = Polygon;
+		Frame.Anchor = Polygon[0];
+		Frame.Axis = FVector2D(1, 0);
+		Frame.Seed = 1337;
+		return Frame;
+	}
+
+	TArray<FDreamCityId> Ids(const FDreamCityFillResult& Result)
+	{
+		TArray<FDreamCityId> Out;
+		for (const FDreamCityFillRoad& Road : Result.Roads)
+		{
+			Out.Add(Road.ParentEdge);
+		}
+		Out.Sort();
+		return Out;
+	}
+
+	double RoadLength(const FDreamCityFillResult& Result)
+	{
+		double Sum = 0;
+		for (const FDreamCityFillRoad& Road : Result.Roads)
+		{
+			for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+			{
+				Sum += FVector2D::Distance(Road.Points[Index - 1], Road.Points[Index]);
+			}
+		}
+		return Sum;
+	}
+
+	double FillArea(const TArray<FVector2D>& Polygon)
+	{
+		double Sum = 0;
+		for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+		{
+			const FVector2D& A = Polygon[Index];
+			const FVector2D& B = Polygon[(Index + 1) % Polygon.Num()];
+			Sum += A.X * B.Y - B.X * A.Y;
+		}
+		return Sum * 0.5;
+	}
+
+	bool Inside(const TArray<FVector2D>& Polygon, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Polygon.Num() - 1; Index < Polygon.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Polygon[Index];
+			const FVector2D& B = Polygon[Previous];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	const TArray<FVector2D> Oblong = { FVector2D(0, 0), FVector2D(10000, 0), FVector2D(10000, 6000), FVector2D(0, 6000) };
+
+	/** A muted colour of its own for each patch. */
+	FString PatchColour(const uint64 Seed)
+	{
+		static const TCHAR* Colours[] = { TEXT("#c9b79c"), TEXT("#a9b8a0"), TEXT("#b7a7b5"), TEXT("#9fb3bf"), TEXT("#c4a99a"), TEXT("#b9b98f"), TEXT("#a3a7b8") };
+		return Colours[Seed % UE_ARRAY_COUNT(Colours)];
+	}
+}
+
+using namespace DreamCityFillTests;
+using namespace DreamCityTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridPlacesTest, "DreamCity.Fills.AGridLaysItsStreetsAtItsSpacingAndNotAlongTheBlocksRoads",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridPlacesTest::RunTest(const FString& Parameters)
+{
+	// 100 m by 60 m, streets every 25 m one way and 20 m the other: two streets along, three across. The streets
+	// that would lie on the block's own roads are left out.
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(2500, 2000);
+	const FDreamCityFillResult Result = FillGrid(Frame(Oblong), Grid);
+	if (!TestEqual(TEXT("five streets"), Result.Roads.Num(), 5))
+	{
+		return false;
+	}
+	int32 Along = 0;
+	int32 Across = 0;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		const FVector2D Start = Road.Points[0];
+		const FVector2D End = Road.Points.Last();
+		if (FMath::IsNearlyEqual(Start.Y, End.Y))
+		{
+			++Along;
+			TestTrue(TEXT("a street along runs wall to wall"), FMath::IsNearlyEqual(FMath::Min(Start.X, End.X), 0.0) && FMath::IsNearlyEqual(FMath::Max(Start.X, End.X), 10000.0));
+			TestTrue(TEXT("at 20 or 40 m"), FMath::IsNearlyEqual(Start.Y, 2000.0) || FMath::IsNearlyEqual(Start.Y, 4000.0));
+			TestEqual(TEXT("with a vertex where each street across meets it"), Road.Points.Num(), 5);
+		}
+		else
+		{
+			++Across;
+			TestTrue(TEXT("at 25, 50 or 75 m"), FMath::IsNearlyEqual(FMath::Fmod(Start.X, 2500.0), 0.0) && Start.X > 0 && Start.X < 10000);
+		}
+	}
+	TestTrue(TEXT("two along, three across"), Along == 2 && Across == 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridIdentityTest, "DreamCity.Fills.AGridsIdentitiesSurviveDraggingTheBlockAndJitter",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridIdentityTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(2500, 2000);
+	const TArray<FDreamCityId> Before = Ids(FillGrid(Frame(Oblong), Grid));
+
+	const FDreamCityFillResult Dragged = FillGrid(Frame({ FVector2D(0, 0), FVector2D(10400, 300), FVector2D(10200, 6300), FVector2D(-200, 5800) }), Grid);
+	TestEqual(TEXT("the corners dragged: the same streets"), Ids(Dragged), Before);
+
+	Grid.Jitter = 0.5;
+	const FDreamCityFillResult Jittered = FillGrid(Frame(Oblong), Grid);
+	TestEqual(TEXT("jittered: the same streets"), Ids(Jittered), Before);
+	bool bMoved = false;
+	for (const FDreamCityFillRoad& Road : Jittered.Roads)
+	{
+		bMoved |= !FMath::IsNearlyEqual(FMath::Fmod(Road.Points[0].Y, 2000.0), 0.0) && Road.Points[0].Y != 0;
+	}
+	TestTrue(TEXT("but not where they were"), bMoved);
+
+	const FDreamCityFillResult Again = FillGrid(Frame(Oblong), Grid);
+	bool bSame = Again.Roads.Num() == Jittered.Roads.Num();
+	for (int32 Index = 0; bSame && Index < Again.Roads.Num(); ++Index)
+	{
+		bSame = Again.Roads[Index].ParentEdge == Jittered.Roads[Index].ParentEdge && Again.Roads[Index].Points == Jittered.Roads[Index].Points;
+	}
+	TestTrue(TEXT("and to the bit the same every time"), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridShapesTest, "DreamCity.Fills.AGridMergesTurnsAndIsCutByTheOutline",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridShapesTest::RunTest(const FString& Parameters)
+{
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(8000, 0), FVector2D(8000, 8000), FVector2D(0, 8000) };
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(1600, 1600);
+	const double Whole = RoadLength(FillGrid(Frame(Square), Grid));
+
+	Grid.Merge = 0.4;
+	const double Merged = RoadLength(FillGrid(Frame(Square), Grid));
+	TestTrue(FString::Printf(TEXT("merging leaves some street out (%.0f of %.0f)"), Merged, Whole), Merged < Whole * 0.9 && Merged > Whole * 0.3);
+	Grid.Merge = 1.0;
+	TestEqual(TEXT("merging everything leaves no street"), FillGrid(Frame(Square), Grid).Roads.Num(), 0);
+
+	Grid.Merge = 0;
+	Grid.Turn = FMath::DegreesToRadians(30.0);
+	const FDreamCityFillResult Turned = FillGrid(Frame(Square), Grid);
+	bool bTurned = !Turned.Roads.IsEmpty();
+	const FVector2D Along(FMath::Cos(FMath::DegreesToRadians(30.0)), FMath::Sin(FMath::DegreesToRadians(30.0)));
+	for (const FDreamCityFillRoad& Road : Turned.Roads)
+	{
+		const FVector2D Direction = (Road.Points.Last() - Road.Points[0]).GetSafeNormal();
+		bTurned &= FMath::IsNearlyEqual(FMath::Abs(FVector2D::DotProduct(Direction, Along)), 1.0, 1e-9) || FMath::IsNearlyEqual(FVector2D::DotProduct(Direction, Along), 0.0, 1e-9);
+	}
+	TestTrue(TEXT("turned 30 degrees, every street runs at 30 or 120"), bTurned);
+
+	// A U-shaped block: the street 60 m up crosses both arms, and each piece is a road of its own.
+	const TArray<FVector2D> Horseshoe = { FVector2D(0, 0), FVector2D(10000, 0), FVector2D(10000, 10000), FVector2D(7000, 10000),
+		FVector2D(7000, 4000), FVector2D(3000, 4000), FVector2D(3000, 10000), FVector2D(0, 10000) };
+	Grid.Turn = 0;
+	Grid.Cell = FVector2D(2000, 2000);
+	TArray<FDreamCityId> Pieces;
+	for (const FDreamCityFillRoad& Road : FillGrid(Frame(Horseshoe), Grid).Roads)
+	{
+		if (FMath::IsNearlyEqual(Road.Points[0].Y, 6000.0) && FMath::IsNearlyEqual(Road.Points.Last().Y, 6000.0))
+		{
+			Pieces.AddUnique(Road.ParentEdge);
+		}
+	}
+	TestEqual(TEXT("the street through both arms is two roads"), Pieces.Num(), 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkTest, "DreamCity.Fills.APatchworkTilesItsBlockWithBordersBetweenNearestSites",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPatchworkTest::RunTest(const FString& Parameters)
+{
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(60000, 0), FVector2D(60000, 60000), FVector2D(0, 60000) };
+	FDreamCityPatchworkSettings Settings;
+	Settings.Spacing = 21000;
+	Settings.Jitter = 0.5;
+	const FDreamCityFillResult Result = FillPatchwork(Frame(Square), Settings);
+
+	double Area = 0;
+	bool bWound = true;
+	for (const FDreamCityPatch& Patch : Result.Patches)
+	{
+		Area += FillArea(Patch.Polygon);
+		bWound &= FillArea(Patch.Polygon) > 0;
+	}
+	TestTrue(FString::Printf(TEXT("%d patches"), Result.Patches.Num()), Result.Patches.Num() >= 9 && Result.Patches.Num() <= 25);
+	TestTrue(TEXT("each wound counter-clockwise"), bWound);
+	TestTrue(FString::Printf(TEXT("together exactly the block (%.6g)"), Area), FMath::IsNearlyEqual(Area, 60000.0 * 60000.0, 1.0));
+
+	// Every border runs where its two nearest sites are equally near, and no site is nearer.
+	bool bBetween = !Result.Roads.IsEmpty();
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		const FVector2D Middle = (Road.Points[0] + Road.Points.Last()) * 0.5;
+		TArray<double> Distances;
+		for (const FDreamCityPatch& Patch : Result.Patches)
+		{
+			Distances.Add(FVector2D::Distance(Middle, Patch.Site));
+		}
+		Distances.Sort();
+		bBetween &= FMath::IsNearlyEqual(Distances[0], Distances[1], 1e-6 * Settings.Spacing);
+	}
+	TestTrue(TEXT("borders lie between the two nearest sites"), bBetween);
+
+	// The patch a point is in is the patch whose site is nearest.
+	FDreamCityRandom Random(7);
+	bool bNearest = true;
+	for (int32 Sample = 0; Sample < 200; ++Sample)
+	{
+		const FVector2D Point(Random.Range(0, 60000), Random.Range(0, 60000));
+		const FDreamCityPatch* Nearest = nullptr;
+		for (const FDreamCityPatch& Patch : Result.Patches)
+		{
+			if (!Nearest || FVector2D::DistSquared(Point, Patch.Site) < FVector2D::DistSquared(Point, Nearest->Site))
+			{
+				Nearest = &Patch;
+			}
+		}
+		bNearest &= Nearest && Inside(Nearest->Polygon, Point);
+	}
+	TestTrue(TEXT("a point lies in the patch of its nearest site"), bNearest);
+
+	// Moving the far corner keeps every patch away from it, where it was.
+	const FDreamCityFillResult Moved = FillPatchwork(Frame({ FVector2D(0, 0), FVector2D(60000, 0), FVector2D(61000, 59000), FVector2D(0, 60000) }), Settings);
+	bool bKept = true;
+	for (const FDreamCityPatch& Patch : Result.Patches)
+	{
+		if (Patch.Site.X < 40000 && Patch.Site.Y < 40000 && Patch.Site.X > 0 && Patch.Site.Y > 0)
+		{
+			const FDreamCityPatch* Same = Moved.Patches.FindByPredicate([&Patch](const FDreamCityPatch& Other) { return Other.Id == Patch.Id; });
+			bKept &= Same && Same->Site == Patch.Site;
+		}
+	}
+	TestTrue(TEXT("patches away from the moved corner keep their identities and sites"), bKept);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillDrawingsTest, "DreamCity.Fills.DrawingsShowGridsPatchworkAndAnIslandTown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillDrawingsTest::RunTest(const FString& Parameters)
+{
+	// Not a check: drawings under Saved/DreamCity/Drawings, for a person to look at.
+	const auto Draw = [this](const TCHAR* Name, const TArray<FVector2D>& Outline, const FDreamCityFillResult& Patchwork, const TArray<FDreamCityFillResult>& Grids)
+	{
+		TArray<FSvgLayer> Layers;
+		FSvgLayer& Ground = Layers.AddDefaulted_GetRef();
+		Ground.Fill = TEXT("#ece6d8");
+		Ground.Stroke = TEXT("#1d2026");
+		Ground.StrokeWidth = 2.0;
+		Ground.Polygons.Add(Outline);
+		for (const FDreamCityPatch& Patch : Patchwork.Patches)
+		{
+			FSvgLayer& Layer = Layers.AddDefaulted_GetRef();
+			Layer.Fill = PatchColour(Patch.Seed);
+			Layer.Stroke = TEXT("none");
+			Layer.Polygons.Add(Patch.Polygon);
+		}
+		FSvgLayer& Locals = Layers.AddDefaulted_GetRef();
+		Locals.Stroke = TEXT("#6b6f76");
+		Locals.StrokeWidth = 1.0;
+		for (const FDreamCityFillResult& Grid : Grids)
+		{
+			for (const FDreamCityFillRoad& Road : Grid.Roads)
+			{
+				Locals.Lines.Add(Road.Points);
+			}
+		}
+		FSvgLayer& Borders = Layers.AddDefaulted_GetRef();
+		Borders.Stroke = TEXT("#3b4048");
+		Borders.StrokeWidth = 2.5;
+		for (const FDreamCityFillRoad& Road : Patchwork.Roads)
+		{
+			Borders.Lines.Add(Road.Points);
+		}
+		TestTrue(FString::Printf(TEXT("%s drawn"), Name), WriteSvg(DrawingPath(Name), Layers, 900.0, 1500.0));
+	};
+
+	// A grid on a skewed block, turned, jittered and merged.
+	{
+		const TArray<FVector2D> Block = { FVector2D(0, 0), FVector2D(24000, 2000), FVector2D(22000, 16000), FVector2D(1000, 14000) };
+		FDreamCityFillFrame Fill = Frame(Block);
+		Fill.Axis = (Block[1] - Block[0]).GetSafeNormal();
+		FDreamCityGridSettings Grid;
+		Grid.Cell = FVector2D(4000, 3000);
+		Grid.Turn = FMath::DegreesToRadians(8.0);
+		Grid.Jitter = 0.3;
+		Grid.Merge = 0.15;
+		Draw(TEXT("Fill_Grid"), Block, FDreamCityFillResult(), { FillGrid(Fill, Grid) });
+	}
+
+	// An island: an irregular coast, a patchwork of districts, each laid out with a grid of its own.
+	{
+		TArray<FVector2D> Coast;
+		for (int32 Step = 0; Step < 72; ++Step)
+		{
+			const double Angle = UE_DOUBLE_TWO_PI * Step / 72;
+			const double Radius = 50000.0 * (1.0 + 0.12 * FMath::Sin(3 * Angle + 0.7) + 0.07 * FMath::Sin(7 * Angle + 2.1) + 0.04 * FMath::Sin(13 * Angle));
+			Coast.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+		}
+		FDreamCityFillFrame Island = Frame(Coast);
+		Island.Anchor = Coast[0];
+		Island.Axis = (Coast[1] - Coast[0]).GetSafeNormal();
+		FDreamCityPatchworkSettings Patches;
+		Patches.Spacing = 21000;
+		Patches.Jitter = 0.6;
+		const FDreamCityFillResult Patchwork = FillPatchwork(Island, Patches);
+		TArray<FDreamCityFillResult> Grids;
+		for (const FDreamCityPatch& Patch : Patchwork.Patches)
+		{
+			FDreamCityRandom Random(Patch.Seed);
+			FDreamCityFillFrame Inner;
+			Inner.District = Patch.Id;
+			Inner.Face = Patch.Id;
+			Inner.Polygon = Patch.Polygon;
+			Inner.Anchor = Patch.Site;
+			Inner.Axis = FVector2D(1, 0).GetRotated(Random.Range(0, 90));
+			Inner.Seed = Patch.Seed;
+			FDreamCityGridSettings Grid;
+			Grid.Cell = FVector2D(Random.Range(5000, 11000), Random.Range(3500, 7000));
+			Grid.Jitter = Random.Range(0, 0.4);
+			Grid.Merge = Random.Range(0, 0.25);
+			Grids.Add(FillGrid(Inner, Grid));
+		}
+		Draw(TEXT("Fill_Island"), Coast, Patchwork, Grids);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
