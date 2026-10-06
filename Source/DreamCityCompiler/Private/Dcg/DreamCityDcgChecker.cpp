@@ -1580,6 +1580,7 @@ namespace DreamCity::Dcg
 				{
 					const int32 Fit = ReadWord(Bound[2], { TEXT("Center"), TEXT("Start"), TEXT("End"), TEXT("Pitch") }, TEXT("split's Fit"));
 					Split.Fit = static_cast<EDreamCityFitMode>(FMath::Max(Fit, 0));
+					Split.bFitGiven = true;
 				}
 
 				FString Problem;

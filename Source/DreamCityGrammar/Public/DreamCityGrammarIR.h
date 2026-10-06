@@ -178,8 +178,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSplit
 	UPROPERTY()
 	EDreamCityAxis Axis = EDreamCityAxis::X;
 
+	/** Only when bFitGiven; otherwise a split runs from the bottom when its axis points up, and is centred when not. */
 	UPROPERTY()
 	EDreamCityFitMode Fit = EDreamCityFitMode::Center;
+
+	UPROPERTY()
+	bool bFitGiven = false;
 
 	UPROPERTY()
 	FDreamCityFitString Pattern;

@@ -1557,7 +1557,14 @@ namespace DreamCityGrammarVMPrivate
 			}
 
 			const double Length = Geo.Size[Axis];
-			const FDreamCityFitResult Fitted = DreamCity::Fit::Solve(Split.Pattern, Sizes, Length, Split.Fit, RandomOf(&Scope));
+			// Unless told otherwise, storeys stand on the ground: a split whose axis points up runs from the bottom.
+			EDreamCityFitMode Mode = Split.Fit;
+			if (!Split.bFitGiven)
+			{
+				const FVector Along = Axis == 0 ? Geo.Frame.X : (Axis == 1 ? Geo.Frame.Y : Geo.Frame.Z);
+				Mode = Along.GetSafeNormal().Z > UE_DOUBLE_HALF_SQRT_2 ? EDreamCityFitMode::Start : EDreamCityFitMode::Center;
+			}
+			const FDreamCityFitResult Fitted = DreamCity::Fit::Solve(Split.Pattern, Sizes, Length, Mode, RandomOf(&Scope));
 			if (Fitted.bTooManyRepeats)
 			{
 				Report(Codes::TooManyRepeats, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,

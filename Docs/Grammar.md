@@ -97,7 +97,9 @@ top level is a row of groups.
    required priority, its smallest option goes in; a required choice draws among all its options.
 2. **Too short.** If the required pieces exceed the length, nothing is placed (`TooShort`, DCG5021).
 3. **Remainder.** Scalable pieces share what is left in proportion to their nominal sizes. Without any, the row is
-   placed by `Fit` -- `Center` (the default), `Start` or `End` -- and the gap reported (`Gap`, DCG5020).
+   placed by `Fit` -- `Center`, `Start` or `End` -- and the gap reported (`Gap`, DCG5020). Without a `Fit`, a split
+   whose axis points up (within 45 degrees of world up) runs from the bottom, so storeys stand on the ground; any
+   other split is centred.
 4. **Pitch** (`Fit = Pitch`) fills greedily, choices drawing among all options, up to the first occurrence that
    overflows. Keeping it and compressing (`s = L / S`) and dropping it and stretching (`s = L / S_prev`) are compared
    by `|log s|`; the smaller wins, a tie or an otherwise empty row keeps it. Every piece is scaled by `s`;
