@@ -104,6 +104,23 @@ Why: Unreal's world is left-handed, so the plane's textbook left normal, (-y, x)
 Profiles are authored by people who think of the kerb a car pulls up to, and a one-sided sidewalk, a bus lane
 or which side traffic keeps to must come out on the side they wrote.
 
+## 2026-10-07
+
+### The layout's draws leave the city seed out
+
+Lot widths, wide lots and cut angles are drawn from streams seeded by each lot's identity alone, not by the
+city's seed root. A lot's building seed still comes from the seed root.
+
+Why: identities must not depend on the seed. If the seed moved lot widths, a street could gain or lose a lot
+when the seed changed, and every lot after it along the street would be renumbered.
+
+### Dead ends carve lots, they do not re-cut them
+
+A dead end added inside a block is subtracted from the lots it runs through; the block is not cut again. The
+lots keep their identities and lose the dead end's road surface.
+
+Why: a dead end does not change a block's identity, and cutting the block again would rename every lot in it.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

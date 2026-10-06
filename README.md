@@ -12,14 +12,18 @@ building survives changing a global parameter and compiling again. Geometry runs
 [PCGEx](https://github.com/PCGEx/PCGExtendedToolkit) clusters, through a fork that carries only patches
 meant to go back upstream.
 
-Status: groundwork. The plugin builds in its host project against a pinned PCGEx fork. Its tests pin down
-the PCGEx behaviour DreamCity relies on, run a baseline layout chain (roads to blocks to lots) against
-goldens, and hold a collection of junction cases that junction shaping will be measured against. The
-building grammar works end to end: `.dcg` sources compile, and a lot expands into kit instances, polygons and
-roofs with stable identities. The `.dct` and `.dck` languages and DreamCity's own elements are not written yet.
+Status: the pieces work one at a time, not yet as a city. Roads go in and come out as a planarized network,
+blocks and lots with stable identities; fills lay grids, patchworks and organic lanes inside blocks; junctions
+are shaped and near ones merged; roads get their surfaces, sidewalks, crossings and paint; and a lot expands
+through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots pass to and from PCG as polygons.
+What is missing: the `.dct` and `.dck` languages, zoning, the chain from a `.dct` to a baked city, and the
+editor.
 
 - [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
+- [Docs/Layout.md](Docs/Layout.md): roads to network, blocks and lots, and how their identities are made.
+- [Docs/Fills.md](Docs/Fills.md): grids, patchworks and organic lanes inside a block.
+- [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
 - [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
@@ -27,7 +31,7 @@ roofs with stable identities. The `.dct` and `.dck` languages and DreamCity's ow
 
 | Module | Type | |
 | --- | --- | --- |
-| `DreamCityCore` | Runtime | identities, seeds and random streams, compiled city data; no PCG, no PCGEx |
+| `DreamCityCore` | Runtime | identities, seeds, random streams and noise, the lot handed to grammars, diagnostics; no PCG, no PCGEx |
 | `DreamCityGrammar` | Runtime | the building grammar at run time: compiled grammars, kits as grammars see them, the fitter, roofs, expanding a lot; no PCG, no PCGEx |
 | `DreamCityElements` | Runtime | the city elements, callable from PCG graphs and from the compiler alike |
 | `DreamCityCompiler` | UncookedOnly | `dcc`: the front ends, the stage scheduler, the commandlet |
