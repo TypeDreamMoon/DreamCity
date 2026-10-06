@@ -66,7 +66,7 @@ namespace DreamCityLayoutNetworkTests
 using namespace DreamCityTests;
 using namespace DreamCityLayoutNetworkTests;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutBendsTest, "DreamCity.Result.Network.BendsAreGeometryAndOnlyCrossingsAndEndsAreNodes",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutBendsTest, "DreamCity.Layout.Network.BendsAreGeometryAndOnlyCrossingsAndEndsAreNodes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutBendsTest::RunTest(const FString& Parameters)
@@ -113,7 +113,7 @@ bool FDreamCityLayoutBendsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTwoCrossingsTest, "DreamCity.Result.Network.TwoCrossingsOfOnePairAreNumberedAlongTheSmallerRoad",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTwoCrossingsTest, "DreamCity.Layout.Network.TwoCrossingsOfOnePairAreNumberedAlongTheSmallerRoad",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutTwoCrossingsTest::RunTest(const FString& Parameters)
@@ -137,7 +137,7 @@ bool FDreamCityLayoutTwoCrossingsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutJunctionTest, "DreamCity.Result.Network.ThreeRoadsMeetingMakeOneJunctionNamedByTheirSet",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutJunctionTest, "DreamCity.Layout.Network.ThreeRoadsMeetingMakeOneJunctionNamedByTheirSet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutJunctionTest::RunTest(const FString& Parameters)
@@ -170,7 +170,7 @@ bool FDreamCityLayoutJunctionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutLayersTest, "DreamCity.Result.Network.LayersNeverMeetAndHeightsAreKept",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutLayersTest, "DreamCity.Layout.Network.LayersNeverMeetAndHeightsAreKept",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutLayersTest::RunTest(const FString& Parameters)
@@ -224,7 +224,7 @@ bool FDreamCityLayoutLayersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutOverlapTest, "DreamCity.Result.Network.OverlappingRoadsAreReportedAndTheSmallerTakesTheStretch",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutOverlapTest, "DreamCity.Layout.Network.OverlappingRoadsAreReportedAndTheSmallerTakesTheStretch",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutOverlapTest::RunTest(const FString& Parameters)
@@ -263,7 +263,7 @@ bool FDreamCityLayoutOverlapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutLoneLoopTest, "DreamCity.Result.Network.AClosedRoadMeetingNothingHasOneNodeAtItsFirstPoint",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutLoneLoopTest, "DreamCity.Layout.Network.AClosedRoadMeetingNothingHasOneNodeAtItsFirstPoint",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutLoneLoopTest::RunTest(const FString& Parameters)
