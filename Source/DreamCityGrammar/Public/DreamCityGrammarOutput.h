@@ -1,0 +1,144 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityId.h"
+#include "DreamCityRoof.h"
+#include "DreamCityGrammarOutput.generated.h"
+
+/**
+ * One placed kit piece. Its scope is the terminal's own scope (path ".../mesh[n]"), and its instance identity is
+ * H(Instance, scope): the key an instance-level hand edit is stored under.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
+{
+	GENERATED_BODY()
+
+	/** The kit slot placed; none when the rule named an asset path instead. */
+	UPROPERTY()
+	FName Slot;
+
+	UPROPERTY()
+	FString Asset;
+
+	/** Places the piece's own origin; a mirrored piece has a negative X scale. */
+	UPROPERTY()
+	FTransform Transform;
+
+	UPROPERTY()
+	FDreamCityId Scope;
+
+	UPROPERTY()
+	FDreamCityId Instance;
+
+	/** The symbol whose rule emitted it: the key of a rule-level hand edit. */
+	UPROPERTY()
+	FName Rule;
+
+	UPROPERTY()
+	FName Material;
+
+	/** The scope path; filled only when the expansion was asked to record paths. */
+	UPROPERTY()
+	FString Path;
+};
+
+/** One procedural polygon, from poly(...). */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
+{
+	GENERATED_BODY()
+
+	/** World space, counter-clockwise seen from outside. */
+	UPROPERTY()
+	TArray<FVector> Points;
+
+	UPROPERTY()
+	FVector Normal = FVector::UpVector;
+
+	UPROPERTY()
+	FName Material;
+
+	UPROPERTY()
+	FDreamCityId Scope;
+
+	UPROPERTY()
+	FDreamCityId Instance;
+
+	UPROPERTY()
+	FName Rule;
+
+	UPROPERTY()
+	FString Path;
+};
+
+/** A ridge or hip of a roof, in world space, kept for ridge tiles and finials laid along it later. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarRoofLine
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector A = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector B = FVector::ZeroVector;
+
+	UPROPERTY()
+	EDreamCityRoofLineKind Kind = EDreamCityRoofLineKind::Ridge;
+
+	/** The scope the roof operator ran in. */
+	UPROPERTY()
+	FDreamCityId Scope;
+};
+
+/** One expanded scope, recorded only on request: the identity sidecar and the tests read these. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarScopeRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FString Path;
+
+	UPROPERTY()
+	FName Symbol;
+
+	/** The record of the scope this one came from; INDEX_NONE for the lot's own. */
+	UPROPERTY()
+	int32 Parent = INDEX_NONE;
+};
+
+/** Everything one lot expands to, in a fixed order: depth first, children in the order their operator makes them. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarInstance> Instances;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarPolygon> Polygons;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarRoofLine> RoofLines;
+
+	UPROPERTY()
+	TArray<FDreamCityDiagnostic> Diagnostics;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarScopeRecord> Scopes;
+
+	/** How many scopes ran a rule. */
+	UPROPERTY()
+	int32 ScopeCount = 0;
+
+	bool HasErrors() const;
+};

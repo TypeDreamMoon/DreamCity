@@ -16,6 +16,7 @@ bool FDreamCityModulesLoadTest::RunTest(const FString& Parameters)
 	static const TCHAR* const ModuleNames[] =
 	{
 		TEXT("DreamCityCore"),
+		TEXT("DreamCityGrammar"),
 		TEXT("DreamCityElements"),
 		TEXT("DreamCityCompiler"),
 		TEXT("DreamCityTests"),

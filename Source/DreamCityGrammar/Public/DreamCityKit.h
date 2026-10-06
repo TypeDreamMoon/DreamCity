@@ -1,0 +1,77 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityKit.generated.h"
+
+/**
+ * One piece of a kit, as the grammar sees it: a name and a box.
+ *
+ * The box is given in the frame of the scope the piece is placed in -- X along the face, Y up the face, Z out of it
+ * -- so `Kit.Wall.Size.y` is a wall panel's height whatever axis its mesh was modelled along. Turning a mesh's own
+ * axes into these is the kit importer's job, not the grammar's.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** The piece's box, cm. A split reads its `Size = auto` from the component along the split axis. */
+	UPROPERTY()
+	FVector Size = FVector::ZeroVector;
+
+	/** Where the mesh's own origin sits relative to the box's minimum corner, cm, in the same axes. */
+	UPROPERTY()
+	FVector Pivot = FVector::ZeroVector;
+
+	/** The asset the slot stands for. The grammar only passes it through. */
+	UPROPERTY()
+	FString Mesh;
+};
+
+/** A named group of slots that `mesh(Kit.<Category>)` draws one of, by weight, from the scope's random stream. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitCategory
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	TArray<FName> Slots;
+
+	/** Per slot; missing entries weigh 1. */
+	UPROPERTY()
+	TArray<double> Weights;
+};
+
+/**
+ * What the grammar needs to know about a kit: slot sizes and pivots, and categories. A kit asset imported from a
+ * .dck will produce one of these; tests build them in code. Slots are looked up by name, in declaration order, so a
+ * kit with two slots of one name uses the first.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Name;
+
+	UPROPERTY()
+	TArray<FDreamCityKitSlot> Slots;
+
+	UPROPERTY()
+	TArray<FDreamCityKitCategory> Categories;
+
+	int32 FindSlot(FName SlotName) const;
+	int32 FindCategory(FName CategoryName) const;
+
+	/** Adds a slot and returns it, for kits built in code. */
+	FDreamCityKitSlot& AddSlot(FName SlotName, const FVector& Size, const FVector& Pivot = FVector::ZeroVector);
+};

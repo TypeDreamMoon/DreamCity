@@ -1,0 +1,35 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityGrammarIR.h"
+
+struct FDreamCityKit;
+
+/** What compiling one .dcg file gives: every grammar in it, and every diagnostic in source order of discovery. */
+struct DREAMCITYCOMPILER_API FDreamCityDcgResult
+{
+	TArray<FDreamCityGrammarIR> Grammars;
+	TArray<FDreamCityDiagnostic> Diagnostics;
+	/** The packages the file imports, as written. They are recorded, not resolved yet. */
+	TArray<FString> Imports;
+
+	bool HasErrors() const;
+	const FDreamCityGrammarIR* Find(FName Grammar) const;
+};
+
+namespace DreamCity::Dcg
+{
+	/**
+	 * Compiles .dcg source text: lexing and parsing (DCG1xxx), then names, dimensions, sizes and the rest of the
+	 * meaning (DCG2xxx). A grammar is returned even when it has errors, so tools can show what was understood; do not
+	 * expand a grammar from a result with errors.
+	 *
+	 * Kit references (Kit.<Slot>, mesh(Kit.<Slot>), Size = auto) are resolved when a lot is expanded, against the kit
+	 * given then, so one compiled grammar works with any kit that has its slots. Pass a kit here to have the slots
+	 * checked now as well.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDcgResult Compile(FStringView Source, const FString& FileName = FString(), const FDreamCityKit* Kit = nullptr);
+}

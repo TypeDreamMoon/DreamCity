@@ -31,6 +31,7 @@ public class DreamCityTests : ModuleRules
 			"PCGExElementsPathfinding",
 			"PCGExElementsClipper2",
 			"DreamCityCore",
+			"DreamCityGrammar",
 			"DreamCityElements",
 			"DreamCityCompiler",
 		});

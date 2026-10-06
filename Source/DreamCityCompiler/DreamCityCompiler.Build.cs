@@ -19,6 +19,7 @@ public class DreamCityCompiler : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"DreamCityCore",
+			"DreamCityGrammar",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -1,0 +1,435 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityFit.h"
+#include "DreamCityGrammarIR.generated.h"
+
+/**
+ * The compiled grammar: what the .dcg front end produces and the interpreter runs. It is plain USTRUCT data -- the
+ * grammar asset will hold it as UPROPERTYs and serialize it by tagged properties, and cache keys can be derived from
+ * it by reflection -- with no pointers: everything refers to everything else by index.
+ *
+ * Lengths are centimetres, areas square centimetres, angles degrees, ratios plain numbers (10% is 0.1).
+ */
+
+namespace DreamCity::GrammarIR
+{
+	/** Bumped whenever the meaning of the data below changes, so a stale compiled grammar is rebuilt, not misread. */
+	inline constexpr int32 FormatVersion = 1;
+
+	/** Scopes nest at most this deep; recursion past it stops with a diagnostic. */
+	inline constexpr int32 DefaultMaxDepth = 64;
+}
+
+/** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom. */
+UENUM()
+enum class EDreamCityFaceCategory : uint8
+{
+	Front,
+	Side,
+	Back,
+	Party,
+	Top,
+	Bottom,
+};
+
+UENUM()
+enum class EDreamCityAxis : uint8
+{
+	X,
+	Y,
+	Z,
+};
+
+UENUM()
+enum class EDreamCityExprOp : uint8
+{
+	/** Value. */
+	Constant,
+	/** Index: a grammar const. */
+	Const,
+	/** Name: lot.<Name>. */
+	LotValue,
+	/** Index: the axis of scope.size. */
+	ScopeSize,
+	ScopeIndex,
+	ScopeCount,
+	ScopeFirst,
+	ScopeLast,
+	ScopeLevel,
+	/** Name: whether the footprint edge under the scope carries this tag. */
+	EdgeTag,
+	/** Index: whether the footprint edge under the scope is of this EDreamCityFaceCategory. */
+	EdgeCategory,
+	/** Name: a kit slot; Index: the axis of its size. */
+	KitSize,
+	Negate,
+	Not,
+	Add,
+	Subtract,
+	Multiply,
+	Divide,
+	Less,
+	LessEqual,
+	Greater,
+	GreaterEqual,
+	Equal,
+	NotEqual,
+	And,
+	Or,
+	/** A ? B : C. */
+	Select,
+	/** A uniform draw in [A, B); with C, the draw u is shaped as u^C before scaling (a skew). */
+	Range,
+	/** A draw with median A and log-spread B. */
+	LogNormal,
+	Minimum,
+	Maximum,
+	/** A clamped to [B, C]. */
+	Clamp,
+	/** A + (B - A) * C. */
+	Lerp,
+	Floor,
+	Ceil,
+	Round,
+	Abs,
+};
+
+/** One node of an expression tree. All of a grammar's expressions share one node array; A, B and C index into it. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityExprNode
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityExprOp Op = EDreamCityExprOp::Constant;
+
+	UPROPERTY()
+	double Value = 0;
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Index = 0;
+
+	UPROPERTY()
+	int32 A = INDEX_NONE;
+
+	UPROPERTY()
+	int32 B = INDEX_NONE;
+
+	UPROPERTY()
+	int32 C = INDEX_NONE;
+};
+
+UENUM()
+enum class EDreamCityOpKind : uint8
+{
+	/** Args: Street, Sides, Rear. Moves each footprint edge in by the distance for its category, evaluated per edge. */
+	Setback,
+	/** Args: Distance. Moves every edge out by the distance (in when negative). */
+	Offset,
+	/** Args: Height. A footprint or face becomes a mass along its normal. */
+	Extrude,
+	/** Args: X, Y, Z. Moves the scope along its own axes. */
+	Translate,
+	/** Args: X, Y, Z. Sets the scope's size; Flags bit i marks axis i as a factor rather than a length. */
+	Size,
+	/** Args: Top. The top of a mass shrinks about its centroid by the factor. */
+	Taper,
+	/** Args: Angle; Flags: the EDreamCityAxis. Turns the scope about its centre. */
+	Rotate,
+	/** Args: Pitch, Overhang, each evaluated per edge; Flags: the gable categories, bit per EDreamCityFaceCategory. */
+	Roof,
+};
+
+/** An operator applied to the scope before the rule's successors run. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarOp
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityOpKind Kind = EDreamCityOpKind::Translate;
+
+	/** Expression roots in the order EDreamCityOpKind lists; INDEX_NONE where the source left one out. */
+	UPROPERTY()
+	TArray<int32> Args;
+
+	UPROPERTY()
+	int32 Flags = 0;
+
+	UPROPERTY()
+	int32 Line = 0;
+
+	UPROPERTY()
+	int32 Column = 0;
+};
+
+/** split(Axis, Override = { ... }, Fit = ...) "<fit string>". */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarSplit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityAxis Axis = EDreamCityAxis::X;
+
+	UPROPERTY()
+	EDreamCityFitMode Fit = EDreamCityFitMode::Center;
+
+	UPROPERTY()
+	FDreamCityFitString Pattern;
+
+	/** Per pattern symbol: the grammar symbol it names. */
+	UPROPERTY()
+	TArray<int32> Symbols;
+
+	/** Per pattern symbol: an Override size expression, or INDEX_NONE to use the symbol's own Size. */
+	UPROPERTY()
+	TArray<int32> Overrides;
+};
+
+/** comp(Faces) { Front: A  Side: B ... }. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
+{
+	GENERATED_BODY()
+
+	/** Per EDreamCityFaceCategory: the successor symbol, or INDEX_NONE where the source says nil or says nothing. */
+	UPROPERTY()
+	TArray<int32> Successors;
+
+	/** An unmentioned Party is built as Side by both lots; a mentioned one follows the shared-wall rules. */
+	UPROPERTY()
+	bool bPartyMentioned = false;
+};
+
+UENUM()
+enum class EDreamCityTerminalKind : uint8
+{
+	Mesh,
+	Poly,
+};
+
+UENUM()
+enum class EDreamCityMeshFit : uint8
+{
+	/** Scaled to fill the scope on every axis it has extent along; a face's depth keeps the piece's own. */
+	Stretch,
+	/** The piece's own size, at the scope's origin. */
+	None,
+	/** The piece's own size, centred in the scope. */
+	Center,
+	/** Equal division along the scope's X and Y: n = max(1, round(length / piece)) pieces each way. */
+	Tile,
+};
+
+/** mesh(...) or poly(...). */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityTerminalKind Kind = EDreamCityTerminalKind::Mesh;
+
+	/** Mesh: a kit slot or a kit category (Kit.<Name>). */
+	UPROPERTY()
+	FName Slot;
+
+	/** Mesh: an asset path given instead of a kit slot; it has no size, so it is placed unscaled. */
+	UPROPERTY()
+	FString Asset;
+
+	UPROPERTY()
+	EDreamCityMeshFit Fit = EDreamCityMeshFit::Stretch;
+
+	/** Mesh: a boolean expression; mirrored pieces are flipped along the scope's X. INDEX_NONE is false. */
+	UPROPERTY()
+	int32 Mirror = INDEX_NONE;
+
+	UPROPERTY()
+	FName Material;
+};
+
+UENUM()
+enum class EDreamCityRuleTail : uint8
+{
+	/** The operators run and nothing follows: the scope builds nothing. */
+	None,
+	/** One or more symbols, each continuing from the same scope. */
+	Successors,
+	/** One symbol drawn by weight from the scope's random stream. */
+	Weighted,
+	Comp,
+	Split,
+	Terminal,
+	/** nil: nothing. */
+	Nil,
+};
+
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarSuccessor
+{
+	GENERATED_BODY()
+
+	/** INDEX_NONE for nil in a weighted set. */
+	UPROPERTY()
+	int32 Symbol = INDEX_NONE;
+
+	/** Weighted: the weight expression. */
+	UPROPERTY()
+	int32 Weight = INDEX_NONE;
+};
+
+/** Symbol [(attributes)] [when Condition] -> operators tail. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Symbol = INDEX_NONE;
+
+	/** A boolean expression, or INDEX_NONE for a rule that always applies. */
+	UPROPERTY()
+	int32 Condition = INDEX_NONE;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarOp> Ops;
+
+	UPROPERTY()
+	EDreamCityRuleTail Tail = EDreamCityRuleTail::None;
+
+	/** Successors and Weighted. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarSuccessor> Successors;
+
+	/** Comp only. */
+	UPROPERTY()
+	FDreamCityGrammarComp Comp;
+
+	/** Split only. */
+	UPROPERTY()
+	FDreamCityGrammarSplit Split;
+
+	/** Terminal only. */
+	UPROPERTY()
+	FDreamCityGrammarTerminal Terminal;
+
+	UPROPERTY()
+	int32 Line = 0;
+
+	UPROPERTY()
+	int32 Column = 0;
+
+	/** Where the tail (comp, split, mesh, poly, the successors) starts, for diagnostics about it. */
+	UPROPERTY()
+	int32 TailLine = 0;
+
+	UPROPERTY()
+	int32 TailColumn = 0;
+};
+
+/** A rule symbol. Its size and scalability belong to the symbol, not to one of its rules, since a split fits a
+ *  symbol before it knows which of its rules will apply. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarSymbol
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** Size = <expression>, evaluated in the scope being split; INDEX_NONE if not given. */
+	UPROPERTY()
+	int32 Size = INDEX_NONE;
+
+	/** Size = auto: the size of AutoSlot along the split axis. */
+	UPROPERTY()
+	bool bSizeAuto = false;
+
+	UPROPERTY()
+	FName AutoSlot;
+
+	UPROPERTY()
+	bool bScalable = false;
+
+	/** Indices into FDreamCityGrammarIR::Rules, in declaration order. */
+	UPROPERTY()
+	TArray<int32> Rules;
+
+	UPROPERTY()
+	int32 Line = 0;
+
+	UPROPERTY()
+	int32 Column = 0;
+};
+
+/** const Name = <expression>: constant per kit, evaluated once per expansion in declaration order. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarConst
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Value = INDEX_NONE;
+};
+
+/** One compiled grammar. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Version = DreamCity::GrammarIR::FormatVersion;
+
+	UPROPERTY()
+	FName Name;
+
+	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
+	UPROPERTY()
+	FString Kit;
+
+	UPROPERTY()
+	double Modulus = 0;
+
+	/** Lots narrower than this at the front are skipped (0: no limit). */
+	UPROPERTY()
+	double MinFrontage = 0;
+
+	UPROPERTY()
+	FString Palette;
+
+	UPROPERTY()
+	FString SourceFile;
+
+	/** The symbol a lot starts as: Lot. */
+	UPROPERTY()
+	int32 Start = INDEX_NONE;
+
+	UPROPERTY()
+	int32 MaxDepth = DreamCity::GrammarIR::DefaultMaxDepth;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarConst> Consts;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarSymbol> Symbols;
+
+	UPROPERTY()
+	TArray<FDreamCityGrammarRule> Rules;
+
+	UPROPERTY()
+	TArray<FDreamCityExprNode> Expressions;
+
+	int32 FindSymbol(FName SymbolName) const;
+};

@@ -1,0 +1,75 @@
+// NY_Tower: written the way the shape grammar importer writes SGD_CHA_A out, then hand-edited. The levels the
+// importer copies verbatim are L00 and L01; the rest stand in for the RULE assets of the other levels, using the
+// fit-string constructs those assets use.
+grammar NY_Tower(Kit = "@citysample/kits/CHA")
+{
+    Lot  -> setback(Street = 1.5m, Sides = 1m) extrude(lot.height) Mass
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat }
+
+    // SGD_CHA_A's main grammar: one slot per level; L06 and L09 repeat to fill the height.
+    Wall -> split(Y) "[L00][L01][L02][L03][L04][L05][L06]*[L07][L08][L09]*[L10][L20]"
+
+    // Each level's split is its RULE asset's grammar field; level heights come from the SGD slot sizes, and module
+    // symbols carry their level's prefix so the same module name on two levels stays two symbols.
+    L00(Size = 480cm) -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    L01(Size = 420cm) -> split(X) "[L01_FC][L01_WS1][L01_W1]+[L01_LC]"
+    L02(Size = 360cm) -> split(X) "[L02_FC][L02_W1, L02_P]*[L02_W1][L02_LC]"
+    L03(Size = 360cm) -> split(X) "[L03_FC]<[L03_W2], [L03_W1]>*[L03_LC]"
+    L04(Size = 360cm) -> split(X) "[L04_FC][L04_W1]+[L04_LC]"
+    L05(Size = 360cm) -> split(X) "[L05_FC]{L05_W1: 3, L05_W2: 1}+[L05_LC]"
+    L06(Size = 360cm, Scalable) -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
+    L07(Size = 360cm) -> split(X) "[L07_FC][L07_W1]+[L07_LC]"
+    L08(Size = 360cm) -> split(X) "[L08_FC][L08_W1]+[L08_LC]"
+    L09(Size = 360cm) -> split(X) "[L09_FC][L09_W1]+[L09_LC]"
+    L10(Size = 300cm) -> split(X, Fit = Pitch) "[L10_Cornice]+"
+    L20(Size = 120cm) -> split(X) "[L20_Parapet]+"
+
+    L00_FC (Size = auto)           -> mesh(Kit.L00_CornerEx)
+    L00_FS2(Size = auto, Scalable) -> mesh(Kit.L00_Foundation_02)
+    L00_LC (Size = auto)           -> mesh(Kit.L00_CornerEx, Mirror = true)
+
+    L01_FC (Size = auto)           -> mesh(Kit.L01_CornerEx)
+    L01_WS1(Size = auto)           -> mesh(Kit.L01_WindowSmall_01)
+    L01_W1 (Size = auto, Scalable) -> mesh(Kit.L01_Window_01)
+    L01_LC (Size = auto)           -> mesh(Kit.L01_CornerEx, Mirror = true)
+
+    L02_FC (Size = auto)           -> mesh(Kit.L02_CornerEx)
+    L02_W1 (Size = auto, Scalable) -> mesh(Kit.L02_Window_01)
+    L02_P  (Size = auto)           -> mesh(Kit.L02_Pilaster)
+    L02_LC (Size = auto)           -> mesh(Kit.L02_CornerEx, Mirror = true)
+
+    L03_FC (Size = auto)           -> mesh(Kit.L03_CornerEx)
+    L03_W1 (Size = auto, Scalable) -> mesh(Kit.L03_Window_01)
+    L03_W2 (Size = auto)           -> mesh(Kit.L03_Window_02)
+    L03_LC (Size = auto)           -> mesh(Kit.L03_CornerEx, Mirror = true)
+
+    L04_FC (Size = auto)           -> mesh(Kit.L04_CornerEx)
+    L04_W1 (Size = auto, Scalable) -> mesh(Kit.L04_Window_01)
+    L04_LC (Size = auto)           -> mesh(Kit.L04_CornerEx, Mirror = true)
+
+    L05_FC (Size = auto)           -> mesh(Kit.L05_CornerEx)
+    L05_W1 (Size = auto, Scalable) -> mesh(Kit.L05_Window_01)
+    L05_W2 (Size = auto)           -> mesh(Kit.L05_Window_02)
+    L05_LC (Size = auto)           -> mesh(Kit.L05_CornerEx, Mirror = true)
+
+    L06_FC (Size = auto)           -> mesh(Kit.L06_CornerEx)
+    L06_W1 (Size = auto, Scalable) -> mesh(Kit.L06_Window_01)
+    L06_LC (Size = auto)           -> mesh(Kit.L06_CornerEx, Mirror = true)
+
+    L07_FC (Size = auto)           -> mesh(Kit.L07_CornerEx)
+    L07_W1 (Size = auto, Scalable) -> mesh(Kit.L07_Window_01)
+    L07_LC (Size = auto)           -> mesh(Kit.L07_CornerEx, Mirror = true)
+
+    L08_FC (Size = auto)           -> mesh(Kit.L08_CornerEx)
+    L08_W1 (Size = auto, Scalable) -> mesh(Kit.L08_Window_01)
+    L08_LC (Size = auto)           -> mesh(Kit.L08_CornerEx, Mirror = true)
+
+    L09_FC (Size = auto)           -> mesh(Kit.L09_CornerEx)
+    L09_W1 (Size = auto, Scalable) -> mesh(Kit.L09_Window_01)
+    L09_LC (Size = auto)           -> mesh(Kit.L09_CornerEx, Mirror = true)
+
+    L10_Cornice(Size = auto)       -> mesh(Kit.L10_Cornice)
+    L20_Parapet(Size = auto)       -> mesh(Kit.L20_Parapet)
+
+    RoofFlat -> roof(Type = Flat) mesh(Kit.RoofDeck, Fit = Tile)
+}
