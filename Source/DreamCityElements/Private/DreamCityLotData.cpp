@@ -64,7 +64,7 @@ namespace DreamCity
 		}
 		SetData<int64>(Lots, LotId, Bits(Lot.Id));
 		SetData<int64>(Lots, FaceId, Bits(Lot.Face));
-		SetData<int64>(Lots, DistrictId, Bits(Lot.District));
+		SetData<int64>(Lots, LotAttributes::DistrictId, Bits(Lot.District));
 		SetData<int64>(Lots, FrontageEdgeId, Bits(Lot.FrontageEdge));
 		SetData<int32>(Lots, Ordinal, Lot.Ordinal);
 		SetData<bool>(Lots, Inner, Lot.bInner);
@@ -148,7 +148,7 @@ namespace DreamCity
 		FDreamCityLot Lot;
 		Lot.Id = FromBits(GetData<int64>(*Lots, LotId), EDreamCityIdKind::Lot);
 		Lot.Face = FromBits(GetData<int64>(*Lots, FaceId), EDreamCityIdKind::Face);
-		Lot.District = FromBits(GetData<int64>(*Lots, DistrictId), EDreamCityIdKind::District);
+		Lot.District = FromBits(GetData<int64>(*Lots, LotAttributes::DistrictId), EDreamCityIdKind::District);
 		Lot.FrontageEdge = FromBits(GetData<int64>(*Lots, FrontageEdgeId), EDreamCityIdKind::Edge);
 		Lot.Ordinal = GetData<int32>(*Lots, Ordinal);
 		Lot.bInner = GetData<bool>(*Lots, Inner);

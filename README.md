@@ -16,11 +16,12 @@ Status: the pieces work one at a time, not yet as a city. Roads go in and come o
 blocks and lots with stable identities; fills lay grids, patchworks and organic lanes inside blocks; junctions
 are shaped and near ones merged; roads get their surfaces, sidewalks, crossings and paint; and a lot expands
 through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots pass to and from PCG as polygons.
-What is missing: the `.dct` and `.dck` languages, zoning, the chain from a `.dct` to a baked city, and the
-editor.
+Zoning builds a whole city from its definition: districts chosen by expressions, their fills, reservations, lot
+rules, heights and grammars. What is missing: the `.dct` and `.dck` languages, baking, and the editor.
 
 - [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
+- [Docs/City.md](Docs/City.md): a city from its definition: road classes, districts, zoning in two levels.
 - [Docs/Layout.md](Docs/Layout.md): roads to network, blocks and lots, and how their identities are made.
 - [Docs/Fills.md](Docs/Fills.md): grids, patchworks and organic lanes inside a block.
 - [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
