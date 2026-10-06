@@ -94,6 +94,16 @@ that assumption were baked into the data or into the identity recipes, adding th
 existing junctions and blocks and orphan every hand edit attached to them. Deciding now costs a field and two
 rules; PCGEx already tests crossings in three dimensions, so fusing does not stand in the way.
 
+### Left and right are a driver's, in the engine's world
+
+A road's left and right are as a driver on it sees them in Unreal's world: travelling along +X, +Y is on the
+right. Winding stays algebraic -- counter-clockwise is a positive signed area in X/Y terms -- which the
+editor's top view shows clockwise, and drawings with Y up show mirrored.
+
+Why: Unreal's world is left-handed, so the plane's textbook left normal, (-y, x), points to a driver's right.
+Profiles are authored by people who think of the kerb a car pulls up to, and a one-sided sidewalk, a bus lane
+or which side traffic keeps to must come out on the side they wrote.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

@@ -109,7 +109,8 @@ bool FDreamCityJunctionCrossTest::RunTest(const FString& Parameters)
 		// Half the other road's width to its kerb, plus the fillet's tangent length.
 		TestEqual(TEXT("each road is cut 12 m out"), Cut.Setback, 1200.0, 0.01);
 	}
-	TestTrue(TEXT("the east road's cut runs kerb to kerb"), Junction.Cuts[0].Right.Equals(FVector2D(1200, -600), 0.01) && Junction.Cuts[0].Left.Equals(FVector2D(1200, 600), 0.01));
+	// Driving east in Unreal's world, +Y is on the right.
+	TestTrue(TEXT("the east road's cut runs kerb to kerb"), Junction.Cuts[0].Right.Equals(FVector2D(1200, 600), 0.01) && Junction.Cuts[0].Left.Equals(FVector2D(1200, -600), 0.01));
 
 	// The crossing square, four 6 m arms, four fillet pieces; the fillets are polylines, hence the tolerance.
 	const double Expected = 1200.0 * 1200.0 + 4 * 600.0 * 1200.0 + 4 * FilletPiece;
@@ -330,6 +331,67 @@ bool FDreamCityJunctionWideTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionStreetLinesTest, "DreamCity.Junctions.StreetLinesRunBehindTheSidewalksRoundEachCorner",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionStreetLinesTest::RunTest(const FString& Parameters)
+{
+	// The cross again, with 3 m sidewalks: each corner's street line is the kerb's fillet shrunk by the sidewalk,
+	// round the same centre, and joins the roads' cut lines carried across the sidewalks.
+	{
+		FDreamCityJunctionInput Input;
+		Input.Legs = { Leg(1, 0, 1200), Leg(2, 90, 1200), Leg(3, 180, 1200), Leg(4, 270, 1200) };
+		for (FDreamCityJunctionLeg& Each : Input.Legs)
+		{
+			Each.LeftSidewalk = 300;
+			Each.RightSidewalk = 300;
+		}
+		const FDreamCityJunction Junction = ShapeJunction(Input);
+		TestTrue(TEXT("no issues"), Junction.Issues.IsEmpty());
+		TestEqual(TEXT("cut where it was without sidewalks"), Junction.Cuts[0].Setback, 1200.0, 0.01);
+		if (!TestEqual(TEXT("four street lines"), Junction.StreetLines.Num(), 4))
+		{
+			return false;
+		}
+		const TArray<FVector2D>& NorthEast = Junction.StreetLines[0];
+		TestTrue(TEXT("from the east road's right street end"), NorthEast[0] == Junction.Cuts[0].StreetRight && NorthEast[0].Equals(FVector2D(1200, 900), 0.01));
+		TestTrue(TEXT("to the north road's left street end"), NorthEast.Last() == Junction.Cuts[1].StreetLeft && NorthEast.Last().Equals(FVector2D(900, 1200), 0.01));
+		bool bOnCircle = NorthEast.Num() > 2;
+		for (const FVector2D& Point : NorthEast)
+		{
+			bOnCircle &= FMath::IsNearlyEqual(FVector2D::Distance(Point, FVector2D(1200, 1200)), 300.0, 0.01);
+		}
+		TestTrue(TEXT("round the kerb's centre at 3 m"), bOnCircle);
+	}
+
+	// Sidewalks wider than the kerb's fillet: the street line turns a sharp corner, and the roads are cut beyond
+	// it so the sidewalk's corner stays in the junction.
+	{
+		FDreamCityJunctionInput Input;
+		Input.Legs = { Leg(1, 0, 1200, 200), Leg(2, 90, 1200, 200), Leg(3, 180, 1200, 200), Leg(4, 270, 1200, 200) };
+		for (FDreamCityJunctionLeg& Each : Input.Legs)
+		{
+			Each.LeftSidewalk = 300;
+			Each.RightSidewalk = 300;
+		}
+		const FDreamCityJunction Junction = ShapeJunction(Input);
+		TestEqual(TEXT("cut at the street line's corner, not the kerb's 8 m"), Junction.Cuts[0].Setback, 900.0, 0.01);
+		const TArray<FVector2D>& Corner = Junction.StreetLines[0];
+		TestTrue(TEXT("the corner is one sharp point, where both cuts end"), Corner.Num() == 2 && Corner[0].Equals(FVector2D(900, 900), 0.01) && Corner[1].Equals(FVector2D(900, 900), 0.01));
+	}
+
+	// A road with a sidewalk on one side only: its other side's street line is its kerb.
+	{
+		FDreamCityJunctionInput Input;
+		Input.Legs = { Leg(1, 0, 1200), Leg(2, 90, 1200), Leg(3, 180, 1200) };
+		Input.Legs[0].RightSidewalk = 400;
+		const FDreamCityJunction Junction = ShapeJunction(Input);
+		TestTrue(TEXT("the east road's street line is 4 m out on its right"), Junction.Cuts[0].StreetRight.Equals(Junction.Cuts[0].Right + FVector2D(0, 400), 0.01));
+		TestTrue(TEXT("and on its kerb on its left"), Junction.Cuts[0].StreetLeft == Junction.Cuts[0].Left);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionDrawingsTest, "DreamCity.Junctions.DrawingsShowTheShapedFaces",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -360,9 +422,14 @@ bool FDreamCityJunctionDrawingsTest::RunTest(const FString& Parameters)
 	Add(TEXT("Junction_FiveWay"), { Leg(11, 5, 1800, 900), Leg(12, 80, 800), Leg(13, 150, 1200), Leg(14, 215, 800), Leg(15, 290, 1200) });
 	Add(TEXT("Junction_WideWithBranches"), { Leg(1, 0, 1800, 900), Leg(2, 60, 800), Leg(3, 120, 800), Leg(4, 180, 1800, 900) });
 
-	for (const TPair<FString, FDreamCityJunctionInput>& Entry : Junctions)
+	for (TPair<FString, FDreamCityJunctionInput>& Entry : Junctions)
 	{
-		const FDreamCityJunctionInput& Input = Entry.Value;
+		FDreamCityJunctionInput& Input = Entry.Value;
+		for (FDreamCityJunctionLeg& Leg : Input.Legs)
+		{
+			Leg.LeftSidewalk = 300;
+			Leg.RightSidewalk = 300;
+		}
 		const FDreamCityJunction Junction = ShapeJunction(Input);
 
 		FSvgLayer Roads;
@@ -378,22 +445,30 @@ bool FDreamCityJunctionDrawingsTest::RunTest(const FString& Parameters)
 		FSvgLayer Cuts;
 		Cuts.Stroke = TEXT("#c0392b");
 		Cuts.StrokeWidth = 2.0;
+		FSvgLayer Streets;
+		Streets.Stroke = TEXT("#2e7d4f");
+		Streets.StrokeWidth = 1.5;
 		for (int32 Index = 0; Index < Input.Legs.Num(); ++Index)
 		{
 			const FDreamCityJunctionLeg& In = Input.Legs[Index];
 			const FDreamCityJunctionCut& Cut = Junction.Cuts[Index];
 			const FVector2D D = In.Direction.GetSafeNormal();
-			const FVector2D N(-D.Y, D.X);
+			const FVector2D Right(-D.Y, D.X);
 			const double Far = FMath::Min(Cut.Setback + 2000.0, In.Available);
-			Roads.Polygons.Add({ Input.Center - N * In.RightHalfWidth, Input.Center + D * Far - N * In.RightHalfWidth, Input.Center + D * Far + N * In.LeftHalfWidth, Input.Center + N * In.LeftHalfWidth });
-			Cuts.Lines.Add({ Cut.Right, Cut.Left });
+			const double ToLeft = In.LeftHalfWidth + In.LeftSidewalk;
+			const double ToRight = In.RightHalfWidth + In.RightSidewalk;
+			Roads.Polygons.Add({ Input.Center - Right * ToLeft, Input.Center + D * Far - Right * ToLeft, Input.Center + D * Far + Right * ToRight, Input.Center + Right * ToRight });
+			Cuts.Lines.Add({ Cut.StreetLeft, Cut.StreetRight });
+			Streets.Lines.Add({ Cut.StreetLeft, Cut.StreetLeft + D * (Far - Cut.Setback) });
+			Streets.Lines.Add({ Cut.StreetRight, Cut.StreetRight + D * (Far - Cut.Setback) });
 		}
 		if (!Junction.Polygon.IsEmpty())
 		{
 			Face.Polygons.Add(Junction.Polygon);
 		}
 		Kerbs.Lines = Junction.Kerbs;
-		TestTrue(FString::Printf(TEXT("%s drawn"), *Entry.Key), WriteSvg(DrawingPath(Entry.Key), { Roads, Face, Kerbs, Cuts }));
+		Streets.Lines.Append(Junction.StreetLines);
+		TestTrue(FString::Printf(TEXT("%s drawn"), *Entry.Key), WriteSvg(DrawingPath(Entry.Key), { Roads, Face, Kerbs, Streets, Cuts }));
 	}
 	return true;
 }
