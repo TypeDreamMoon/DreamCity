@@ -31,6 +31,14 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 	UPROPERTY()
 	FGuid Source;
 
+	/** A road a fill laid has no source: it carries the parent edge identity the fill gave it, and its recipe when
+	 *  recipes are recorded. An authored road leaves this invalid and its parent edge is H(Edge, source). */
+	UPROPERTY()
+	FDreamCityId ParentEdge;
+
+	UPROPERTY()
+	FString ParentRecipe;
+
 	UPROPERTY()
 	TArray<FVector> Points;
 

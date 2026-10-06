@@ -34,12 +34,19 @@ struct FDreamCityFillFrame
 
 	/** The fill's own seed; every random stream derives from it and an identity. */
 	uint64 Seed = 0;
+
+	/** Keep each identity's readable recipe, for the identity sidecar. */
+	bool bRecordRecipes = false;
 };
 
 /** One road a fill lays. */
 struct FDreamCityFillRoad
 {
 	FDreamCityId ParentEdge;
+
+	/** Empty unless the frame asked for recipes. */
+	FString Recipe;
+
 	FName Class;
 
 	/** Ends on the block's outline, or at a crossing where a merge took the rest away. */
@@ -147,3 +154,18 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillPatchwork(const FDreamCityFillFra
  * positions of its two cells, the earlier row first; whether it is dropped is drawn from that identity.
  */
 DREAMCITYELEMENTS_API FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamCityOrganicSettings& Settings);
+
+struct FDreamCityNetwork;
+struct FDreamCityBlock;
+
+namespace DreamCity
+{
+	/**
+	 * The frame a fill counts from in a block: the block's outer outline, its anchor -- the node on its boundary
+	 * with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the road with
+	 * the smallest parent edge identity among those that do. The seed is H(seed, district seed, block). Holes are
+	 * not part of the outline: a fill lays its roads across them.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District,
+		uint64 DistrictSeed, bool bRecordRecipes = false);
+}

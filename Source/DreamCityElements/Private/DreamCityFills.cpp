@@ -2,7 +2,9 @@
 
 #include "DreamCityFills.h"
 
+#include "DreamCityBlocks.h"
 #include "DreamCityRandom.h"
+#include "DreamCityRoadNetwork.h"
 
 namespace DreamCityFillsPrivate
 {
@@ -267,7 +269,10 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 				++Stretch;
 			}
 			FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
-			Road.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("grid")).Id(Frame.Face).Int(Piece.Axis).Int(Piece.Line).Int(Piece.Piece).Int(First).Build();
+			FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+			Builder.Text(TEXT("grid")).Id(Frame.Face).Int(Piece.Axis).Int(Piece.Line).Int(Piece.Piece).Int(First);
+			Road.ParentEdge = Builder.Build();
+			Road.Recipe = Builder.Recipe();
 			Road.Class = Settings.Class;
 			for (int32 Stop = First; Stop <= Stretch; ++Stop)
 			{
@@ -438,8 +443,10 @@ FDreamCityFillResult FillPatchwork(const FDreamCityFillFrame& Frame, const FDrea
 		const FDreamCityId& First = Result.Patches[PatchOf[A]].Id;
 		const FDreamCityId& Second = Result.Patches[PatchOf[B]].Id;
 		FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
-		Road.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("patchwork")).Id(Frame.Face)
-			.Id(First < Second ? First : Second).Id(First < Second ? Second : First).Int(Piece).Build();
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+		Builder.Text(TEXT("patchwork")).Id(Frame.Face).Id(First < Second ? First : Second).Id(First < Second ? Second : First).Int(Piece);
+		Road.ParentEdge = Builder.Build();
+		Road.Recipe = Builder.Recipe();
 		Road.Class = Settings.Class;
 		Road.Points = { Start, End };
 	});
@@ -466,8 +473,9 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 	{
 		const FIntPoint& First = Lattice.Indices[A];
 		const FIntPoint& Second = Lattice.Indices[B];
-		const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("organic")).Id(Frame.Face)
-			.Int(First.X).Int(First.Y).Int(Second.X).Int(Second.Y).Int(Piece).Build();
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+		Builder.Text(TEXT("organic")).Id(Frame.Face).Int(First.X).Int(First.Y).Int(Second.X).Int(Second.Y).Int(Piece);
+		const FDreamCityId Id = Builder.Build();
 		FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, Id));
 		if (Random.Fraction() < Settings.Drop)
 		{
@@ -475,9 +483,65 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 		}
 		FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
 		Road.ParentEdge = Id;
+		Road.Recipe = Builder.Recipe();
 		Road.Class = Settings.Class;
 		Road.Points = { Start, End };
 	});
 	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
 	return Result;
+}
+
+namespace DreamCity
+{
+	FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District, const uint64 DistrictSeed,
+		const bool bRecordRecipes)
+	{
+		FDreamCityFillFrame Frame;
+		Frame.District = District;
+		Frame.Face = Block.Id;
+		Frame.Seed = SeedFor(DistrictSeed, Block.Id);
+		Frame.bRecordRecipes = bRecordRecipes;
+		if (!Block.Shape.IsEmpty())
+		{
+			Frame.Polygon = Block.Shape[0].Outer.Points;
+		}
+
+		// The anchor: the boundary's node with the smallest identity.
+		int32 Anchor = INDEX_NONE;
+		for (const FDreamCityBlockSide& Side : Block.Sides)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			for (const int32 Node : { Edge.StartNode, Edge.EndNode })
+			{
+				if (Anchor == INDEX_NONE || Network.Nodes[Node].Id < Network.Nodes[Anchor].Id)
+				{
+					Anchor = Node;
+				}
+			}
+		}
+		if (Anchor == INDEX_NONE)
+		{
+			return Frame;
+		}
+		Frame.Anchor = FVector2D(Network.Nodes[Anchor].Position);
+
+		// The axis: along the boundary road with the smallest parent edge leaving the anchor.
+		const FDreamCitySubEdge* Best = nullptr;
+		for (const FDreamCityBlockSide& Side : Block.Sides)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			if ((Edge.StartNode == Anchor || Edge.EndNode == Anchor) && (!Best || Edge.Parent < Best->Parent || (Edge.Parent == Best->Parent && Edge.Id < Best->Id)))
+			{
+				Best = &Edge;
+			}
+		}
+		if (Best && Best->Points.Num() >= 2)
+		{
+			const bool bFromStart = Best->StartNode == Anchor;
+			const FVector2D From(bFromStart ? Best->Points[0] : Best->Points.Last());
+			const FVector2D To(bFromStart ? Best->Points[1] : Best->Points.Last(1));
+			Frame.Axis = (To - From).GetSafeNormal();
+		}
+		return Frame;
+	}
 }

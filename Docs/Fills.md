@@ -12,6 +12,11 @@ boundary parent edge leaving it. Fills number what they make from there -- grid 
 block keeps its fill's identities while its boundary keeps its parent edges, however its corners move. Random
 values (jitter, merges, drops) are drawn after identities are assigned, from streams seeded by them.
 
+`DreamCity::FillFrameOf(Network, Block, District, DistrictSeed)` makes the frame from a layout's block. A fill's
+roads go back into the layout as `FDreamCityRoad`s carrying the identity the fill gave them (`ParentEdge`, and
+`ParentRecipe` when recipes are recorded) instead of a source GUID; the network keeps that identity for their
+parent edges and cuts them into sub-edges like any other road.
+
 ## Grid -- `FillGrid`
 
 Two families of straight streets at right angles, `Cell` apart, turned `Turn` from the axis.

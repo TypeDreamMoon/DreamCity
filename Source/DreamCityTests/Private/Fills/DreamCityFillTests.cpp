@@ -5,8 +5,11 @@
 // patchwork that tiles its block, borders that run between the nearest two sites, identities that survive a
 // corner moving; organic lanes meeting three at a time; and drawings of them all, an island town and an old one.
 
+#include "DreamCityBlocks.h"
 #include "DreamCityFills.h"
+#include "DreamCityRoadNetwork.h"
 #include "DreamCityRandom.h"
+#include "Fixtures/DreamCityRoadFixture.h"
 #include "Fixtures/DreamCitySvg.h"
 #include "Misc/AutomationTest.h"
 
@@ -326,6 +329,66 @@ bool FDreamCityOrganicTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("streets away from the moved corner keep their identities and places"), bKept);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillNetworkTest, "DreamCity.Fills.AFillsRoadsJoinTheNetworkUnderTheirOwnIdentities",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillNetworkTest::RunTest(const FString& Parameters)
+{
+	// A grid in the town's first block, laid into the network with the town's roads.
+	const FDreamCityId District(EDreamCityIdKind::District, 0xD157);
+	const auto GridIn = [&District](const TArray<FDreamCityRoad>& Roads, FDreamCityNetwork& OutNetwork)
+	{
+		OutNetwork = DreamCity::BuildRoadNetwork(Roads, FDreamCityNetworkSettings()).Network;
+		const FDreamCityBlocksResult Blocks = DreamCity::FindBlocks(OutNetwork);
+		const FDreamCityBlock* Block = Blocks.Blocks.FindByPredicate([](const FDreamCityBlock& Each) { return Each.Id == DreamCityTests::TownBlock(0, 0); });
+		FDreamCityGridSettings Grid;
+		Grid.Cell = FVector2D(3000, 3000);
+		return Block ? FillGrid(DreamCity::FillFrameOf(OutNetwork, *Block, District, 99), Grid) : FDreamCityFillResult();
+	};
+	TArray<FDreamCityRoad> Roads = DreamCityTests::TownRoads();
+	FDreamCityNetwork Network;
+	const FDreamCityFillResult Fill = GridIn(Roads, Network);
+	if (!TestTrue(FString::Printf(TEXT("the grid lays streets (%d)"), Fill.Roads.Num()), Fill.Roads.Num() >= 4))
+	{
+		return false;
+	}
+	for (const FDreamCityFillRoad& Laid : Fill.Roads)
+	{
+		FDreamCityRoad& Road = Roads.AddDefaulted_GetRef();
+		Road.ParentEdge = Laid.ParentEdge;
+		Road.Width = 600;
+		Road.Sidewalk = 150;
+		for (const FVector2D& Point : Laid.Points)
+		{
+			Road.Points.Add(FVector(Point, 0.0));
+		}
+	}
+	const FDreamCityNetwork Filled = DreamCity::BuildRoadNetwork(Roads, FDreamCityNetworkSettings()).Network;
+	bool bAll = true;
+	for (const FDreamCityFillRoad& Laid : Fill.Roads)
+	{
+		bAll &= Filled.FindParentEdge(Laid.ParentEdge) != INDEX_NONE && Filled.SubEdges.ContainsByPredicate([&Laid](const FDreamCitySubEdge& Edge) { return Edge.Parent == Laid.ParentEdge; });
+	}
+	TestTrue(TEXT("every street the grid laid is a parent edge of the network, cut into sub-edges"), bAll);
+
+	// The block's corner dragged 3 m: the same anchor, so the same streets.
+	TArray<FDreamCityRoad> Dragged = DreamCityTests::TownRoads();
+	Dragged[0].Points[0].Y += 300.0;
+	FDreamCityNetwork Unused;
+	TArray<FDreamCityId> Before;
+	TArray<FDreamCityId> After;
+	for (const FDreamCityFillRoad& Road : Fill.Roads)
+	{
+		Before.Add(Road.ParentEdge);
+	}
+	for (const FDreamCityFillRoad& Road : GridIn(Dragged, Unused).Roads)
+	{
+		After.Add(Road.ParentEdge);
+	}
+	TestEqual(TEXT("dragging the block keeps the grid's streets"), After, Before);
 	return true;
 }
 

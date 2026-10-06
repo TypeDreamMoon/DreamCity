@@ -795,8 +795,9 @@ namespace DreamCity
 		for (int32 RoadIndex = 0; RoadIndex < Roads.Num(); ++RoadIndex)
 		{
 			const FDreamCityRoad& Road = Roads[RoadIndex];
-			const DreamCityIds::FMade Source = DreamCityIds::Source(Road.Source, Settings.bRecordRecipes);
-			const DreamCityIds::FMade Edge = DreamCityIds::ParentEdge(Source.Id, Settings.bRecordRecipes);
+			const bool bLaid = Road.ParentEdge.IsValid();
+			const DreamCityIds::FMade Source = bLaid ? DreamCityIds::FMade() : DreamCityIds::Source(Road.Source, Settings.bRecordRecipes);
+			const DreamCityIds::FMade Edge = bLaid ? DreamCityIds::FMade{ Road.ParentEdge, Road.ParentRecipe } : DreamCityIds::ParentEdge(Source.Id, Settings.bRecordRecipes);
 			if (Road.Points.Num() < 2 || (Road.bClosed && Road.Points.Num() < 3))
 			{
 				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
@@ -817,7 +818,10 @@ namespace DreamCity
 			Parent.Layer = Road.Kind == EDreamCityRoadKind::Boundary ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
 			Parent.Points = Road.Points;
-			Result.Identities.Add(DreamCityIds::Record(Source));
+			if (!bLaid)
+			{
+				Result.Identities.Add(DreamCityIds::Record(Source));
+			}
 			Result.Identities.Add(DreamCityIds::Record(Edge, Source.Id));
 		}
 		Network.ParentEdges.Sort([](const FDreamCityParentEdge& A, const FDreamCityParentEdge& B)
