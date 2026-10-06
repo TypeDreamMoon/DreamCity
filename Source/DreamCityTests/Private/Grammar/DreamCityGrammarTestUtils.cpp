@@ -286,7 +286,6 @@ namespace DreamCityTests::Grammar
 	FDreamCityGrammarOutput ExpandForTest(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, const int64 Seed)
 	{
 		FDreamCityExpandOptions Options;
-		Options.CitySeedRoot = CityRoot(Seed);
 		Options.bRecordPaths = true;
 		Options.bRecordScopes = true;
 		return DreamCity::Grammar::Expand(Lot, Grammar, Kit, Options);

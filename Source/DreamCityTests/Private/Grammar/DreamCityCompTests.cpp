@@ -115,6 +115,7 @@ grammar NoParty
 		for (FDreamCityLotEdge* Edge : { &Row.West.Edges[1], &Row.East.Edges[3] })
 		{
 			Edge->Party = Party;
+			Edge->PartySeed = DreamCity::SeedFor(CityRoot(), Party);
 			Edge->PartyTop = PartyTop;
 		}
 		Row.West.Edges[1].Neighbor = Row.East.Id;

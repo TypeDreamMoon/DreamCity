@@ -45,6 +45,11 @@ struct DREAMCITYCORE_API FDreamCityLotEdge
 	UPROPERTY()
 	FDreamCityId Party;
 
+	/** Party edges only: the shared wall's seed, H(seed, city seed root, party). Its randomness draws from this,
+	 *  never from the owner's seed, so the wall looks the same whichever lot builds it. */
+	UPROPERTY()
+	uint64 PartySeed = 0;
+
 	/** Party edges only: whether this lot builds the shared wall. The owner is the lot with the smaller
 	 *  identity; the other lot builds nothing on this edge below PartyTop. */
 	UPROPERTY()

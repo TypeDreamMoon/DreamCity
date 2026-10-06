@@ -45,6 +45,7 @@ namespace DreamCityLotDataTests
 			MakeEdge(EDreamCityEdgeCategory::Side, FDreamCityId()),
 		};
 		Lot.Edges[2].Party = FDreamCityId(EDreamCityIdKind::Party, 0xABC);
+		Lot.Edges[2].PartySeed = 0xF00DF00DF00DF00Dull;
 		Lot.Edges[2].bOwnsParty = true;
 		Lot.Edges[2].PartyTop = 900;
 		Lot.Edges[3].Tags = { TEXT("wall"), TEXT("gate") };
@@ -103,7 +104,7 @@ bool FDreamCityLotDataRoundTripTest::RunTest(const FString& Parameters)
 		{
 			const FDreamCityLotEdge& A = Lot.Edges[Index];
 			const FDreamCityLotEdge& B = Back.Edges[Index];
-			TestTrue(FString::Printf(TEXT("edge %d"), Index), A.Category == B.Category && A.Neighbor == B.Neighbor && A.Party == B.Party
+			TestTrue(FString::Printf(TEXT("edge %d"), Index), A.Category == B.Category && A.Neighbor == B.Neighbor && A.Party == B.Party && A.PartySeed == B.PartySeed
 				&& A.bOwnsParty == B.bOwnsParty && A.PartyTop == B.PartyTop && A.Tags == B.Tags);
 		}
 	}

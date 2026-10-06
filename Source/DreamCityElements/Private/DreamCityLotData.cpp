@@ -94,6 +94,7 @@ namespace DreamCity
 		FPCGMetadataAttribute<FName>* Categories = Vertices.CreateAttribute<FName>(EdgeCategory, NAME_None, false, false);
 		FPCGMetadataAttribute<int64>* Neighbors = Vertices.CreateAttribute<int64>(NeighborId, 0, false, false);
 		FPCGMetadataAttribute<int64>* Parties = Vertices.CreateAttribute<int64>(PartyId, 0, false, false);
+		FPCGMetadataAttribute<int64>* PartySeeds = Vertices.CreateAttribute<int64>(PartySeed, 0, false, false);
 		FPCGMetadataAttribute<bool>* Owners = Vertices.CreateAttribute<bool>(OwnsParty, false, false, false);
 		FPCGMetadataAttribute<double>* Tops = Vertices.CreateAttribute<double>(PartyTop, 0.0, false, false);
 		FPCGMetadataAttribute<FString>* Tags = Vertices.CreateAttribute<FString>(EdgeTags, FString(), false, false);
@@ -105,6 +106,7 @@ namespace DreamCity
 			Categories->SetValue(Key, FName(*CategoryEnum->GetNameStringByValue(static_cast<int64>(Edge.Category))));
 			Neighbors->SetValue(Key, Bits(Edge.Neighbor));
 			Parties->SetValue(Key, Bits(Edge.Party));
+			PartySeeds->SetValue(Key, static_cast<int64>(Edge.PartySeed));
 			Owners->SetValue(Key, Edge.bOwnsParty);
 			Tops->SetValue(Key, Edge.PartyTop);
 			Tags->SetValue(Key, FString::JoinBy(Edge.Tags, TEXT(","), [](const FName Tag) { return Tag.ToString(); }));
@@ -179,6 +181,7 @@ namespace DreamCity
 		const FPCGMetadataAttribute<FName>* Categories = Vertices ? Vertices->GetConstTypedAttribute<FName>(EdgeCategory) : nullptr;
 		const FPCGMetadataAttribute<int64>* Neighbors = Vertices ? Vertices->GetConstTypedAttribute<int64>(NeighborId) : nullptr;
 		const FPCGMetadataAttribute<int64>* Parties = Vertices ? Vertices->GetConstTypedAttribute<int64>(PartyId) : nullptr;
+		const FPCGMetadataAttribute<int64>* PartySeeds = Vertices ? Vertices->GetConstTypedAttribute<int64>(PartySeed) : nullptr;
 		const FPCGMetadataAttribute<bool>* Owners = Vertices ? Vertices->GetConstTypedAttribute<bool>(OwnsParty) : nullptr;
 		const FPCGMetadataAttribute<double>* Tops = Vertices ? Vertices->GetConstTypedAttribute<double>(PartyTop) : nullptr;
 		const FPCGMetadataAttribute<FString>* Tags = Vertices ? Vertices->GetConstTypedAttribute<FString>(EdgeTags) : nullptr;
@@ -190,6 +193,7 @@ namespace DreamCity
 			Edge.Category = Category == INDEX_NONE ? EDreamCityEdgeCategory::Side : static_cast<EDreamCityEdgeCategory>(Category);
 			Edge.Neighbor = FromBits(GetVertex<int64>(Neighbors, Keys, Vertex), Edge.Category == EDreamCityEdgeCategory::Front ? EDreamCityIdKind::Edge : EDreamCityIdKind::Lot);
 			Edge.Party = FromBits(GetVertex<int64>(Parties, Keys, Vertex), EDreamCityIdKind::Party);
+			Edge.PartySeed = static_cast<uint64>(GetVertex<int64>(PartySeeds, Keys, Vertex));
 			Edge.bOwnsParty = GetVertex<bool>(Owners, Keys, Vertex);
 			Edge.PartyTop = GetVertex<double>(Tops, Keys, Vertex);
 			TArray<FString> TagNames;

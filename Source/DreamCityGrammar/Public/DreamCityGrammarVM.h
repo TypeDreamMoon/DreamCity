@@ -13,13 +13,6 @@ struct FDreamCityExpandOptions
 	/** The symbol the lot starts as; none means the grammar's own start symbol (Lot). */
 	FName Start;
 
-	/**
-	 * The city's seed root, H(seed, city, Seed). Shared walls draw their randomness from H(seed, root, party) rather
-	 * than from the owning building, so a wall looks the same whichever lot builds it -- and the lot does not carry
-	 * that seed yet, so it comes in here.
-	 */
-	uint64 CitySeedRoot = 0;
-
 	/** Fill FDreamCityGrammarInstance::Path and FDreamCityGrammarPolygon::Path. */
 	bool bRecordPaths = false;
 

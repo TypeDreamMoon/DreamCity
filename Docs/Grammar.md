@@ -133,7 +133,8 @@ For example `Lot/Mass/Facade[front.0]/Koshi[1]/Lattice[2]/mesh[0]`.
 
 A shared wall's face starts a new root: its scopes hang off the party identity, path `.../<Symbol>[party]`, and
 draw from H(seed, H(seed, city root, party), path), so the same wall is built, with the same identities and choices,
-whichever lot owns it. The city's seed root comes in as `FDreamCityExpandOptions::CitySeedRoot`.
+whichever lot owns it. The lot's edge carries that seed (`FDreamCityLotEdge::PartySeed`), so expansion depends on
+the lot alone.
 
 Changing a rule moves only identities below it; changing the city's seed changes draws, and so paths below a
 weighted pick, but no identity above one.

@@ -1375,7 +1375,7 @@ namespace DreamCityGrammarVMPrivate
 					if (Party.IsValid())
 					{
 						Child.Root = Party;
-						Child.RootSeed = DreamCity::SeedFor(Options.CitySeedRoot, Party);
+						Child.RootSeed = Lot.Edges[Face.LotEdge].PartySeed;
 					}
 					else
 					{
