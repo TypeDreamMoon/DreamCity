@@ -27,6 +27,7 @@ public class DreamCityElements : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"Json",
 			"PCGExCore",
 			"PCGExFoundations",
 			"PCGExBlending",
