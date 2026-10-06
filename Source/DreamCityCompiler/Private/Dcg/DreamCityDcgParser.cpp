@@ -27,16 +27,16 @@ namespace DreamCity::Dcg
 			return false;
 		}
 
-		class FParser
+		class FParser : public Text::FTextParser
 		{
 		public:
-			FParser(TArray<FToken>&& InTokens, TArray<FDreamCityDiagnostic>& InDiagnostics)
-				: Tokens(MoveTemp(InTokens))
-				, Diagnostics(InDiagnostics)
+			FParser(TArray<FToken>&& InTokens, FAstFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FTextParser(MoveTemp(InTokens), TextCodeTable(), InFile, InDiagnostics)
+				, File(InFile)
 			{
 			}
 
-			FAstFile Run()
+			void Run()
 			{
 				while (!AtEnd())
 				{
@@ -58,96 +58,10 @@ namespace DreamCity::Dcg
 						}
 					}
 				}
-				return MoveTemp(File);
 			}
 
 		private:
-			TArray<FToken> Tokens;
-			TArray<FDreamCityDiagnostic>& Diagnostics;
-			FAstFile File;
-			int32 Cursor = 0;
-
-			// -------------------------------------------------------------- tokens
-
-			const FToken& Peek(const int32 Ahead = 0) const
-			{
-				return Tokens[FMath::Min(Cursor + Ahead, Tokens.Num() - 1)];
-			}
-
-			const FToken& Advance()
-			{
-				const int32 Current = Cursor;
-				if (Cursor < Tokens.Num() - 1)
-				{
-					++Cursor;
-				}
-				return Tokens[Current];
-			}
-
-			bool AtEnd() const
-			{
-				return Peek().Kind == ETokenKind::End;
-			}
-
-			static bool IsPunct(const FToken& Token, const TCHAR* Punct)
-			{
-				return Token.Kind == ETokenKind::Punct && Token.Text.Equals(Punct, ESearchCase::CaseSensitive);
-			}
-
-			static bool IsWord(const FToken& Token, const TCHAR* Word)
-			{
-				return Token.Kind == ETokenKind::Identifier && Token.Text.Equals(Word, ESearchCase::CaseSensitive);
-			}
-
-			bool Accept(const TCHAR* Punct)
-			{
-				if (IsPunct(Peek(), Punct))
-				{
-					Advance();
-					return true;
-				}
-				return false;
-			}
-
-			bool Expect(const TCHAR* Punct, const FString& Context)
-			{
-				if (Accept(Punct))
-				{
-					return true;
-				}
-				Error(Peek(), Codes::Expected, FString::Printf(TEXT("expected '%s' %s, found %s"), Punct, *Context, *Describe(Peek())));
-				return false;
-			}
-
-			bool ExpectIdentifier(const TCHAR* What, FString& OutName, FSourcePos& OutPos)
-			{
-				if (Peek().Kind != ETokenKind::Identifier)
-				{
-					Error(Peek(), Codes::Expected, FString::Printf(TEXT("expected %s, found %s"), What, *Describe(Peek())));
-					return false;
-				}
-				OutPos = Peek().Pos;
-				OutName = Advance().Text;
-				return true;
-			}
-
-			void Error(const FToken& At, const TCHAR* Code, const FString& Message)
-			{
-				AddDiagnostic(Diagnostics, Code, EDreamCityDiagnosticSeverity::Error, At.Pos, Message);
-			}
-
-			static FString Describe(const FToken& Token)
-			{
-				switch (Token.Kind)
-				{
-				case ETokenKind::End:
-					return TEXT("the end of the file");
-				case ETokenKind::String:
-					return TEXT("a string");
-				default:
-					return FString::Printf(TEXT("'%s'"), *Token.Text);
-				}
-			}
+			FAstFile& File;
 
 			bool IsRuleStart(const int32 Index) const
 			{
@@ -171,11 +85,6 @@ namespace DreamCity::Dcg
 				{
 					Advance();
 				}
-			}
-
-			int32 AddExpr(FAstExpr&& Expr)
-			{
-				return File.Exprs.Add(MoveTemp(Expr));
 			}
 
 			// -------------------------------------------------------------- declarations
@@ -484,364 +393,31 @@ namespace DreamCity::Dcg
 				}
 				return Expect(TEXT("}"), TEXT("to close comp's faces"));
 			}
-
-			/** { Name, Name } or { Name: value, ... }; nil may stand for a name where bAllowNil. */
-			bool ParseBraced(TArray<FAstItem>& Items, const bool bAllowNil)
-			{
-				Advance();
-				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")))
-				{
-					FAstItem Item;
-					Item.Pos = Peek().Pos;
-					if (bAllowNil && IsWord(Peek(), TEXT("nil")))
-					{
-						Item.bNil = true;
-						Item.Name = Advance().Text;
-					}
-					else if (!ExpectIdentifier(TEXT("a name"), Item.Name, Item.Pos))
-					{
-						return false;
-					}
-					if (Accept(TEXT(":")))
-					{
-						Item.Value = ParseExpr();
-						if (Item.Value == INDEX_NONE)
-						{
-							return false;
-						}
-					}
-					Items.Add(MoveTemp(Item));
-					if (!Accept(TEXT(",")))
-					{
-						break;
-					}
-				}
-				return Expect(TEXT("}"), TEXT("to close the braces"));
-			}
-
-			/** name ( [Name =] value, ... ). The cursor is on the name, or on the '(' when bAtName is false. */
-			int32 ParseCall(const FString& Name, const FSourcePos& Pos, const bool bAtName = false)
-			{
-				if (bAtName)
-				{
-					Advance();
-				}
-				FAstCall Call;
-				Call.Name = Name;
-				Call.Pos = Pos;
-				if (!Expect(TEXT("("), FString::Printf(TEXT("after %s"), *Name)))
-				{
-					return INDEX_NONE;
-				}
-				while (!IsPunct(Peek(), TEXT(")")))
-				{
-					FAstArg Arg;
-					Arg.Pos = Peek().Pos;
-					if (Peek().Kind == ETokenKind::Identifier && IsPunct(Peek(1), TEXT("=")))
-					{
-						Arg.Name = Advance().Text;
-						Advance();
-					}
-					if (IsPunct(Peek(), TEXT("{")))
-					{
-						Arg.bBraced = true;
-						if (!ParseBraced(Arg.Items, false))
-						{
-							return INDEX_NONE;
-						}
-					}
-					else
-					{
-						Arg.Expr = ParseExpr();
-						if (Arg.Expr == INDEX_NONE)
-						{
-							return INDEX_NONE;
-						}
-					}
-					Call.Args.Add(MoveTemp(Arg));
-					if (!Accept(TEXT(",")))
-					{
-						break;
-					}
-				}
-				if (!Expect(TEXT(")"), FString::Printf(TEXT("to close %s(...)"), *Name)))
-				{
-					return INDEX_NONE;
-				}
-				return File.Calls.Add(MoveTemp(Call));
-			}
-
-			// -------------------------------------------------------------- expressions
-
-			int32 ParseExpr()
-			{
-				return ParseTernary();
-			}
-
-			int32 Binary(const FString& Op, const FSourcePos& Pos, const int32 Left, const int32 Right)
-			{
-				if (Left == INDEX_NONE || Right == INDEX_NONE)
-				{
-					return INDEX_NONE;
-				}
-				FAstExpr Expr;
-				Expr.Kind = EAstExpr::Binary;
-				Expr.Pos = Pos;
-				Expr.Text = Op;
-				Expr.Children = { Left, Right };
-				return AddExpr(MoveTemp(Expr));
-			}
-
-			int32 ParseTernary()
-			{
-				const int32 Condition = ParseOr();
-				if (Condition == INDEX_NONE || !IsPunct(Peek(), TEXT("?")))
-				{
-					return Condition;
-				}
-				const FSourcePos Pos = Advance().Pos;
-				const int32 Then = ParseExpr();
-				if (Then == INDEX_NONE || !Expect(TEXT(":"), TEXT("in a ? : conditional")))
-				{
-					return INDEX_NONE;
-				}
-				const int32 Else = ParseExpr();
-				if (Else == INDEX_NONE)
-				{
-					return INDEX_NONE;
-				}
-				FAstExpr Expr;
-				Expr.Kind = EAstExpr::Ternary;
-				Expr.Pos = Pos;
-				Expr.Children = { Condition, Then, Else };
-				return AddExpr(MoveTemp(Expr));
-			}
-
-			template <typename NextFn>
-			int32 ParseLeftAssociative(NextFn&& Next, const std::initializer_list<const TCHAR*> Ops)
-			{
-				int32 Left = Next();
-				for (;;)
-				{
-					if (Left == INDEX_NONE)
-					{
-						return INDEX_NONE;
-					}
-					const TCHAR* Matched = nullptr;
-					for (const TCHAR* Op : Ops)
-					{
-						if (IsPunct(Peek(), Op))
-						{
-							Matched = Op;
-							break;
-						}
-					}
-					if (!Matched)
-					{
-						return Left;
-					}
-					const FSourcePos Pos = Advance().Pos;
-					Left = Binary(Matched, Pos, Left, Next());
-				}
-			}
-
-			int32 ParseOr()
-			{
-				return ParseLeftAssociative([this]() { return ParseAnd(); }, { TEXT("||") });
-			}
-
-			int32 ParseAnd()
-			{
-				return ParseLeftAssociative([this]() { return ParseEquality(); }, { TEXT("&&") });
-			}
-
-			int32 ParseEquality()
-			{
-				return ParseLeftAssociative([this]() { return ParseRelational(); }, { TEXT("=="), TEXT("!=") });
-			}
-
-			int32 ParseRelational()
-			{
-				return ParseLeftAssociative([this]() { return ParseRange(); }, { TEXT("<="), TEXT(">="), TEXT("<"), TEXT(">") });
-			}
-
-			int32 ParseRange()
-			{
-				const int32 Low = ParseAdditive();
-				if (Low == INDEX_NONE || !IsPunct(Peek(), TEXT("..")))
-				{
-					return Low;
-				}
-				const FSourcePos Pos = Advance().Pos;
-				const int32 High = ParseAdditive();
-				if (High == INDEX_NONE)
-				{
-					return INDEX_NONE;
-				}
-				FAstExpr Expr;
-				Expr.Kind = EAstExpr::Range;
-				Expr.Pos = Pos;
-				Expr.Children = { Low, High };
-				if (Accept(TEXT("~")))
-				{
-					if (IsWord(Peek(), TEXT("uniform")))
-					{
-						Advance();
-					}
-					else if (IsWord(Peek(), TEXT("skew")))
-					{
-						Advance();
-						if (!Expect(TEXT("("), TEXT("after skew")))
-						{
-							return INDEX_NONE;
-						}
-						const int32 Skew = ParseExpr();
-						if (Skew == INDEX_NONE || !Expect(TEXT(")"), TEXT("to close skew(...)")))
-						{
-							return INDEX_NONE;
-						}
-						Expr.Children.Add(Skew);
-					}
-					else
-					{
-						Error(Peek(), Codes::Expected, FString::Printf(TEXT("expected uniform or skew(k) after '~', found %s"), *Describe(Peek())));
-						return INDEX_NONE;
-					}
-				}
-				return AddExpr(MoveTemp(Expr));
-			}
-
-			int32 ParseAdditive()
-			{
-				return ParseLeftAssociative([this]() { return ParseTerm(); }, { TEXT("+"), TEXT("-") });
-			}
-
-			int32 ParseTerm()
-			{
-				return ParseLeftAssociative([this]() { return ParseUnary(); }, { TEXT("*"), TEXT("/") });
-			}
-
-			int32 ParseUnary()
-			{
-				if (IsPunct(Peek(), TEXT("-")) || IsPunct(Peek(), TEXT("!")))
-				{
-					const FToken& Op = Advance();
-					FAstExpr Expr;
-					Expr.Kind = EAstExpr::Unary;
-					Expr.Pos = Op.Pos;
-					Expr.Text = Op.Text;
-					const int32 Operand = ParseUnary();
-					if (Operand == INDEX_NONE)
-					{
-						return INDEX_NONE;
-					}
-					Expr.Children = { Operand };
-					return AddExpr(MoveTemp(Expr));
-				}
-				return ParsePostfix();
-			}
-
-			int32 ParsePostfix()
-			{
-				int32 Base = ParsePrimary();
-				while (Base != INDEX_NONE && IsPunct(Peek(), TEXT(".")))
-				{
-					Advance();
-					FAstExpr Expr;
-					Expr.Kind = EAstExpr::Member;
-					FSourcePos Pos;
-					if (!ExpectIdentifier(TEXT("a member name after '.'"), Expr.Text, Pos))
-					{
-						return INDEX_NONE;
-					}
-					Expr.Pos = File.Exprs[Base].Pos;
-					Expr.Children = { Base };
-					Base = AddExpr(MoveTemp(Expr));
-				}
-				return Base;
-			}
-
-			int32 ParsePrimary()
-			{
-				const FToken& Token = Peek();
-				FAstExpr Expr;
-				Expr.Pos = Token.Pos;
-				switch (Token.Kind)
-				{
-				case ETokenKind::Number:
-					Expr.Kind = EAstExpr::Number;
-					Expr.Number = Token.Number;
-					Expr.Unit = Token.Unit;
-					Expr.Text = Token.Text;
-					Advance();
-					return AddExpr(MoveTemp(Expr));
-				case ETokenKind::String:
-					Expr.Kind = EAstExpr::String;
-					Expr.Text = Token.Text;
-					Advance();
-					return AddExpr(MoveTemp(Expr));
-				case ETokenKind::Identifier:
-					if (IsWord(Token, TEXT("true")) || IsWord(Token, TEXT("false")))
-					{
-						Expr.Kind = EAstExpr::Bool;
-						Expr.bBool = IsWord(Token, TEXT("true"));
-						Advance();
-						return AddExpr(MoveTemp(Expr));
-					}
-					if (IsPunct(Peek(1), TEXT("(")))
-					{
-						const FString Name = Token.Text;
-						Expr.Kind = EAstExpr::Call;
-						Expr.Text = Name;
-						Expr.Call = ParseCall(Name, Token.Pos, true);
-						if (Expr.Call == INDEX_NONE)
-						{
-							return INDEX_NONE;
-						}
-						return AddExpr(MoveTemp(Expr));
-					}
-					Expr.Kind = EAstExpr::Name;
-					Expr.Text = Token.Text;
-					Advance();
-					return AddExpr(MoveTemp(Expr));
-				case ETokenKind::Punct:
-					if (IsPunct(Token, TEXT("(")))
-					{
-						Advance();
-						const int32 First = ParseExpr();
-						if (First == INDEX_NONE)
-						{
-							return INDEX_NONE;
-						}
-						if (!IsPunct(Peek(), TEXT(",")))
-						{
-							return Expect(TEXT(")"), TEXT("to close the parenthesis")) ? First : INDEX_NONE;
-						}
-						Expr.Kind = EAstExpr::Tuple;
-						Expr.Children.Add(First);
-						while (Accept(TEXT(",")))
-						{
-							const int32 Item = ParseExpr();
-							if (Item == INDEX_NONE)
-							{
-								return INDEX_NONE;
-							}
-							Expr.Children.Add(Item);
-						}
-						if (!Expect(TEXT(")"), TEXT("to close the tuple")))
-						{
-							return INDEX_NONE;
-						}
-						return AddExpr(MoveTemp(Expr));
-					}
-					break;
-				default:
-					break;
-				}
-				Error(Token, Codes::Expected, FString::Printf(TEXT("expected a value, found %s"), *Describe(Token)));
-				return INDEX_NONE;
-			}
 		};
+	}
+
+	const Text::FTextCodes& TextCodeTable()
+	{
+		static const Text::FTextCodes Table = []
+		{
+			Text::FTextCodes Out;
+			Out.UnknownCharacter = Codes::UnknownCharacter;
+			Out.UnterminatedString = Codes::UnterminatedString;
+			Out.UnterminatedComment = Codes::UnterminatedComment;
+			Out.BadNumber = Codes::BadNumber;
+			Out.BadEscape = Codes::BadEscape;
+			Out.Expected = Codes::Expected;
+			Out.UnexpectedToken = Codes::UnexpectedToken;
+			Out.UnknownName = Codes::UnknownName;
+			Out.UnknownArgument = Codes::UnknownArgument;
+			Out.MissingArgument = Codes::MissingArgument;
+			Out.WrongArgument = Codes::WrongArgument;
+			Out.DuplicateArgument = Codes::DuplicateArgument;
+			Out.Dimension = Codes::Dimension;
+			Out.NotHere = Codes::NotConstant;
+			return Out;
+		}();
+		return Table;
 	}
 
 	bool IsBodyKeyword(const FStringView Word)
@@ -851,7 +427,9 @@ namespace DreamCity::Dcg
 
 	FAstFile Parse(TArray<FToken> Tokens, TArray<FDreamCityDiagnostic>& Diagnostics)
 	{
-		FParser Parser(MoveTemp(Tokens), Diagnostics);
-		return Parser.Run();
+		FAstFile File;
+		FParser Parser(MoveTemp(Tokens), File, Diagnostics);
+		Parser.Run();
+		return File;
 	}
 }

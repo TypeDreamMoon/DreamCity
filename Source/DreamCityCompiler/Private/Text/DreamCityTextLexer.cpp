@@ -1,14 +1,12 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-#include "Dcg/DreamCityDcgSyntax.h"
+#include "Text/DreamCityTextSyntax.h"
 
 #include "Algo/BinarySearch.h"
 #include "Misc/Parse.h"
 
-namespace DreamCity::Dcg
+namespace DreamCity::Text
 {
-	namespace Codes = DreamCity::GrammarCodes;
-
 	FLineTable::FLineTable(const FStringView Source)
 	{
 		Starts.Add(0);
@@ -67,7 +65,7 @@ namespace DreamCity::Dcg
 		};
 	}
 
-	TArray<FToken> Lex(const FStringView Source, const FLineTable& Lines, TArray<FDreamCityDiagnostic>& Diagnostics)
+	TArray<FToken> Lex(const FStringView Source, const FLineTable& Lines, const FTextCodes& Codes, TArray<FDreamCityDiagnostic>& Diagnostics)
 	{
 		TArray<FToken> Tokens;
 		const int32 Length = Source.Len();
@@ -103,7 +101,7 @@ namespace DreamCity::Dcg
 				}
 				if (Position >= Length)
 				{
-					AddDiagnostic(Diagnostics, Codes::UnterminatedComment, EDreamCityDiagnosticSeverity::Error, Lines.At(Start), TEXT("a /* comment is never closed"));
+					AddDiagnostic(Diagnostics, Codes.UnterminatedComment, EDreamCityDiagnosticSeverity::Error, Lines.At(Start), TEXT("a /* comment is never closed"));
 					break;
 				}
 				Position += 2;
@@ -166,7 +164,7 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						AddDiagnostic(Diagnostics, Codes::BadNumber, EDreamCityDiagnosticSeverity::Error, Lines.At(UnitStart),
+						AddDiagnostic(Diagnostics, Codes.BadNumber, EDreamCityDiagnosticSeverity::Error, Lines.At(UnitStart),
 							FString::Printf(TEXT("unknown unit '%.*s': lengths are m, cm or mm, angles deg, areas m2, ratios %%"), Unit.Len(), Unit.GetData()));
 					}
 				}
@@ -241,7 +239,7 @@ namespace DreamCity::Dcg
 					}
 					if (Resolved == 0)
 					{
-						AddDiagnostic(Diagnostics, Codes::BadEscape, EDreamCityDiagnosticSeverity::Error, Lines.At(Escape),
+						AddDiagnostic(Diagnostics, Codes.BadEscape, EDreamCityDiagnosticSeverity::Error, Lines.At(Escape),
 							TEXT("unknown escape: strings take \\\", \\\\, \\n, \\t and \\uXXXX"));
 						Consumed = Next == TEXT('\0') ? 1 : 2;
 					}
@@ -254,7 +252,7 @@ namespace DreamCity::Dcg
 				}
 				if (!bClosed)
 				{
-					AddDiagnostic(Diagnostics, Codes::UnterminatedString, EDreamCityDiagnosticSeverity::Error, Token.Pos, TEXT("a string is not closed before the end of the line"));
+					AddDiagnostic(Diagnostics, Codes.UnterminatedString, EDreamCityDiagnosticSeverity::Error, Token.Pos, TEXT("a string is not closed before the end of the line"));
 				}
 				Token.Kind = ETokenKind::String;
 				Token.EndOffset = Position;
@@ -278,7 +276,7 @@ namespace DreamCity::Dcg
 			}
 			if (!bMatched)
 			{
-				AddDiagnostic(Diagnostics, Codes::UnknownCharacter, EDreamCityDiagnosticSeverity::Error, Token.Pos,
+				AddDiagnostic(Diagnostics, Codes.UnknownCharacter, EDreamCityDiagnosticSeverity::Error, Token.Pos,
 					FString::Printf(TEXT("unexpected character '%c' (U+%04X)"), Character, static_cast<uint32>(Character)));
 				++Position;
 			}
