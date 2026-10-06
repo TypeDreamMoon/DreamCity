@@ -74,6 +74,26 @@ needed later they go into a module of their own, after hand edits work.
 
 Why: interiors multiply the identity and override surface without helping the first version's promise.
 
+## 2026-10-06
+
+### Road networks are layered from the start
+
+Every road edge carries a layer -- 0 for the ground, positive for elevated levels, negative for underground --
+in the network data, in `UDreamCityData` and in the PCG attributes (`DC/Layer`). Planarization connects only
+edges of the same layer; blocks are the faces of the ground layer alone; an elevated road's footprint reaches
+the lots below it only as a value (`lot.clearance`). Spline heights are kept, not flattened on the way in. The
+first version only produces layer 0.
+
+The layer is a value, not part of any identity: parent edges, sub-edges, nodes, blocks and lots keep the
+recipes they have. A road changed from ground to elevated changes identities exactly as the topology changes
+-- its level crossings disappear, the blocks it divided merge -- and a new viaduct that never meets the ground
+changes none.
+
+Why: viaducts, tunnels, ramps and interchanges break the assumption that every crossing is a junction. If
+that assumption were baked into the data or into the identity recipes, adding them later would rename
+existing junctions and blocks and orphan every hand edit attached to them. Deciding now costs a field and two
+rules; PCGEx already tests crossings in three dimensions, so fusing does not stand in the way.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit
