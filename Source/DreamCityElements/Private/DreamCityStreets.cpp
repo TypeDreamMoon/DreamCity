@@ -3,6 +3,8 @@
 #include "DreamCityStreets.h"
 
 #include "Algo/Reverse.h"
+#include "DreamCityJunctionMerge.h"
+#include "DreamCityLayoutIds.h"
 #include "DreamCityRoadNetwork.h"
 
 namespace DreamCityStreetsPrivate
@@ -95,6 +97,80 @@ namespace DreamCityStreetsPrivate
 	}
 }
 
+namespace DreamCityStreetsPrivate
+{
+	/** A node's road legs as junction shaping takes them, with the network link each one is. */
+	void LegsOf(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const int32 Node, TArray<FDreamCityJunctionLeg>& OutLegs, TArray<int32>& OutLinks)
+	{
+		const FDreamCityNode& Source = Network.Nodes[Node];
+		int32 RoadCount = 0;
+		for (const FDreamCityNodeLink& Link : Source.Links)
+		{
+			RoadCount += IsRoad(Network, Link.SubEdge) ? 1 : 0;
+		}
+		for (int32 LinkIndex = 0; LinkIndex < Source.Links.Num(); ++LinkIndex)
+		{
+			const FDreamCityNodeLink& Link = Source.Links[LinkIndex];
+			if (!IsRoad(Network, Link.SubEdge))
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+			const FDreamCityStreetClass& Class = Settings.ClassOf(Edge.Class);
+			FDreamCityJunctionLeg& Leg = OutLegs.AddDefaulted_GetRef();
+			Leg.SubEdge = Edge.Id;
+			Leg.Direction = LeavingDirection(Edge, Link.bLeaves);
+			Leg.LeftHalfWidth = Edge.Width * 0.5;
+			Leg.RightHalfWidth = Edge.Width * 0.5;
+			Leg.LeftSidewalk = Edge.Sidewalk;
+			Leg.RightSidewalk = Edge.Sidewalk;
+			Leg.CornerRadius = Class.CornerRadius;
+			Leg.CrossingDepth = RoadCount >= 3 ? Class.CrossingDepth : 0.0;
+			OutLinks.Add(LinkIndex);
+		}
+	}
+
+	/** Every node's links again, counter-clockwise by the way each sub-edge leaves it, as the network builds them. */
+	void Relink(FDreamCityNetwork& Network)
+	{
+		for (FDreamCityNode& Node : Network.Nodes)
+		{
+			Node.Links.Reset();
+		}
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& SubEdge = Network.SubEdges[Index];
+			const TArray<FVector>& Points = SubEdge.Points;
+			const FVector2D Leave = FVector2D(Points[1] - Points[0]);
+			const FVector2D Arrive = FVector2D(Points[Points.Num() - 2] - Points.Last());
+			FDreamCityNodeLink& Leaving = Network.Nodes[SubEdge.StartNode].Links.AddDefaulted_GetRef();
+			Leaving.SubEdge = Index;
+			Leaving.bLeaves = true;
+			Leaving.Angle = FMath::Atan2(Leave.Y, Leave.X);
+			FDreamCityNodeLink& Arriving = Network.Nodes[SubEdge.EndNode].Links.AddDefaulted_GetRef();
+			Arriving.SubEdge = Index;
+			Arriving.bLeaves = false;
+			Arriving.Angle = FMath::Atan2(Arrive.Y, Arrive.X);
+		}
+		for (FDreamCityNode& Node : Network.Nodes)
+		{
+			Node.Links.Sort([&Network](const FDreamCityNodeLink& A, const FDreamCityNodeLink& B)
+			{
+				if (A.Angle != B.Angle)
+				{
+					return A.Angle < B.Angle;
+				}
+				if (A.SubEdge != B.SubEdge)
+				{
+					return Network.SubEdges[A.SubEdge].Id < Network.SubEdges[B.SubEdge].Id;
+				}
+				return A.bLeaves && !B.bLeaves;
+			});
+		}
+	}
+}
+
+
 TArray<TArray<FVector2D>> FDreamCityStreets::NodeSurface(const int32 Node) const
 {
 	using namespace DreamCityStreetsPrivate;
@@ -172,35 +248,10 @@ namespace DreamCity
 		Inputs.SetNum(NumNodes);
 		for (int32 Node = 0; Node < NumNodes; ++Node)
 		{
-			const FDreamCityNode& Source = Network.Nodes[Node];
 			FDreamCityJunctionInput& Input = Inputs[Node];
-			Input.Node = Source.Id;
-			Input.Center = FVector2D(Source.Position);
-			int32 RoadCount = 0;
-			for (const FDreamCityNodeLink& Link : Source.Links)
-			{
-				RoadCount += IsRoad(Network, Link.SubEdge) ? 1 : 0;
-			}
-			for (int32 LinkIndex = 0; LinkIndex < Source.Links.Num(); ++LinkIndex)
-			{
-				const FDreamCityNodeLink& Link = Source.Links[LinkIndex];
-				if (!IsRoad(Network, Link.SubEdge))
-				{
-					continue;
-				}
-				const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
-				const FDreamCityStreetClass& Class = Settings.ClassOf(Edge.Class);
-				FDreamCityJunctionLeg& Leg = Input.Legs.AddDefaulted_GetRef();
-				Leg.SubEdge = Edge.Id;
-				Leg.Direction = LeavingDirection(Edge, Link.bLeaves);
-				Leg.LeftHalfWidth = Edge.Width * 0.5;
-				Leg.RightHalfWidth = Edge.Width * 0.5;
-				Leg.LeftSidewalk = Edge.Sidewalk;
-				Leg.RightSidewalk = Edge.Sidewalk;
-				Leg.CornerRadius = Class.CornerRadius;
-				Leg.CrossingDepth = RoadCount >= 3 ? Class.CrossingDepth : 0.0;
-				Out.LegLinks[Node].Add(LinkIndex);
-			}
+			Input.Node = Network.Nodes[Node].Id;
+			Input.Center = FVector2D(Network.Nodes[Node].Position);
+			LegsOf(Network, Settings, Node, Input.Legs, Out.LegLinks[Node]);
 		}
 
 		// What each end of each road asks for: its junction's cut, and its crossing.
@@ -342,5 +393,200 @@ namespace DreamCity
 			}
 		}
 		return Out;
+	}
+}
+
+namespace DreamCity
+{
+	int32 MergeNearJunctions(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const bool bRecordRecipes,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics, TArray<FDreamCityIdentityRecord>& OutIdentities)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		// Every node is a site; every road between two different nodes is a link between them -- except at a node
+		// on the city boundary, where a road meets the edge of the land and is merged with nothing, and at a road's
+		// loose end, which asks nothing of the road: a junction near it is simply cut there.
+		TArray<bool> bFixed;
+		TArray<int32> Degree;
+		bFixed.Init(false, Network.Nodes.Num());
+		Degree.Init(0, Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				const bool bRoad = IsRoad(Network, Link.SubEdge);
+				bFixed[Node] |= !bRoad;
+				Degree[Node] += bRoad ? 1 : 0;
+			}
+			bFixed[Node] |= Degree[Node] <= 1;
+		}
+		TArray<FDreamCityJunctionLink> Links;
+		TArray<int32> LinkOf;
+		LinkOf.Init(INDEX_NONE, Network.SubEdges.Num());
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			if (IsRoad(Network, SubEdge) && Edge.StartNode != Edge.EndNode && !bFixed[Edge.StartNode] && !bFixed[Edge.EndNode])
+			{
+				LinkOf[SubEdge] = Links.Num();
+				Links.Add({ Edge.StartNode, Edge.EndNode, Length2D(Edge.Points) });
+			}
+		}
+		TArray<FDreamCityJunctionSite> Sites;
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			FDreamCityJunctionSite& Site = Sites.AddDefaulted_GetRef();
+			Site.Node = Network.Nodes[Node].Id;
+			Site.Center = FVector2D(Network.Nodes[Node].Position);
+			TArray<int32> LegLinks;
+			LegsOf(Network, Settings, Node, Site.Legs, LegLinks);
+			int32 Rank = 0;
+			for (const int32 LinkIndex : LegLinks)
+			{
+				const int32 SubEdge = Network.Nodes[Node].Links[LinkIndex].SubEdge;
+				Site.LegLinks.Add(LinkOf[SubEdge]);
+				Rank = FMath::Max(Rank, Settings.ClassOf(Network.SubEdges[SubEdge].Class).Rank);
+			}
+			// Its roads' class first, then how many meet there: a merged junction stands where the most important
+			// roads crossed, never dragged towards a bend in one of them.
+			Site.ClassRank = Rank * 8 + FMath::Min(Degree[Node], 7);
+		}
+
+		const FDreamCityJunctionMergePlan Plan = PlanJunctionMerges(Sites, Links, FDreamCityJunctionMergeSettings());
+		static const TCHAR* Reasons[] = { TEXT("it would make a junction of too many roads"), TEXT("two of its roads would leave almost together"), TEXT("they are too far apart") };
+		for (const FDreamCityJunctionConflict& Conflict : Plan.Conflicts)
+		{
+			const FDreamCityId A = Sites[Plan.Groups[Conflict.GroupA][0]].Node;
+			const FDreamCityId B = Sites[Plan.Groups[Conflict.GroupB][0]].Node;
+			FDreamCityDiagnostic& Diagnostic = OutDiagnostics.AddDefaulted_GetRef();
+			Diagnostic.Code = TEXT("DCT5207");
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Diagnostic.Message = FString::Printf(TEXT("Junctions %s and %s overlap but are not merged: %s. Move them apart or re-route a road."),
+				*A.ToString(), *B.ToString(), Reasons[static_cast<int32>(Conflict.Refusal)]);
+			Diagnostic.Ids = { A, B };
+		}
+		int32 Merged = 0;
+		for (const TArray<int32>& Group : Plan.Groups)
+		{
+			Merged += Group.Num() > 1 ? 1 : 0;
+		}
+		if (Merged == 0)
+		{
+			return 0;
+		}
+
+		// One node per group: a single node as it was, a merged one at the group's centre, named by every parent
+		// edge that meets there.
+		TArray<int32> NewIndexOf;
+		NewIndexOf.Init(INDEX_NONE, Network.Nodes.Num());
+		TArray<bool> bMoved;
+		TArray<FDreamCityNode> Nodes;
+		for (int32 GroupIndex = 0; GroupIndex < Plan.Groups.Num(); ++GroupIndex)
+		{
+			const TArray<int32>& Group = Plan.Groups[GroupIndex];
+			for (const int32 Member : Group)
+			{
+				NewIndexOf[Member] = Nodes.Num();
+			}
+			if (Group.Num() == 1)
+			{
+				Nodes.Add(Network.Nodes[Group[0]]);
+				bMoved.Add(false);
+				continue;
+			}
+			FDreamCityNode& Node = Nodes.AddDefaulted_GetRef();
+			bMoved.Add(true);
+			const FDreamCityNode& First = Network.Nodes[Group[0]];
+			Node.Layer = First.Layer;
+			Node.Kind = EDreamCityNodeKind::Junction;
+			Node.Position = FVector(Plan.Centers[GroupIndex], First.Position.Z);
+			for (const int32 Member : Group)
+			{
+				for (const FDreamCityId& Parent : Network.Nodes[Member].Parents)
+				{
+					Node.Parents.AddUnique(Parent);
+				}
+			}
+			Node.Parents.Sort();
+			const DreamCityIds::FMade Made = DreamCityIds::JunctionNode(Node.Parents, INDEX_NONE, bRecordRecipes);
+			Node.Id = Made.Id;
+			OutIdentities.Add(DreamCityIds::Record(Made));
+		}
+
+		// The roads between merged nodes go; the others are re-ended on the merged nodes and renamed by their new ends.
+		TArray<FDreamCitySubEdge> SubEdges;
+		for (const FDreamCitySubEdge& Old : Network.SubEdges)
+		{
+			const int32 Start = NewIndexOf[Old.StartNode];
+			const int32 End = NewIndexOf[Old.EndNode];
+			if (Start == End && Old.StartNode != Old.EndNode)
+			{
+				continue;
+			}
+			FDreamCitySubEdge& Edge = SubEdges.Add_GetRef(Old);
+			Edge.StartNode = Start;
+			Edge.EndNode = End;
+			if (bMoved[Start])
+			{
+				Edge.Points[0] = FVector(FVector2D(Nodes[Start].Position), Edge.Points[0].Z);
+			}
+			if (bMoved[End])
+			{
+				Edge.Points.Last() = FVector(FVector2D(Nodes[End].Position), Edge.Points.Last().Z);
+			}
+		}
+		// Names, with an ordinal only where one parent edge now runs twice between the same two nodes.
+		TMap<TTuple<FDreamCityId, FDreamCityId, FDreamCityId>, TArray<int32>> Keys;
+		for (int32 Index = 0; Index < SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Edge = SubEdges[Index];
+			const FDreamCityId& A = Nodes[Edge.StartNode].Id;
+			const FDreamCityId& B = Nodes[Edge.EndNode].Id;
+			Keys.FindOrAdd(MakeTuple(Edge.Parent, A < B ? A : B, A < B ? B : A)).Add(Index);
+		}
+		for (TPair<TTuple<FDreamCityId, FDreamCityId, FDreamCityId>, TArray<int32>>& Key : Keys)
+		{
+			const bool bTouched = Key.Value.ContainsByPredicate([&](const int32 Index) { return bMoved[SubEdges[Index].StartNode] || bMoved[SubEdges[Index].EndNode]; });
+			if (!bTouched)
+			{
+				continue;
+			}
+			Key.Value.Sort([&SubEdges](const int32 A, const int32 B) { return SubEdges[A].StartParam < SubEdges[B].StartParam; });
+			for (int32 Ordinal = 0; Ordinal < Key.Value.Num(); ++Ordinal)
+			{
+				FDreamCitySubEdge& Edge = SubEdges[Key.Value[Ordinal]];
+				const DreamCityIds::FMade Made = DreamCityIds::SubEdge(Edge.Parent, Key.Key.Get<1>(), Key.Key.Get<2>(), Key.Value.Num() > 1 ? Ordinal : INDEX_NONE, bRecordRecipes);
+				Edge.Id = Made.Id;
+				OutIdentities.Add(DreamCityIds::Record(Made, Edge.Parent));
+			}
+		}
+
+		// In identity order again, and linked again.
+		TArray<int32> Order;
+		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+		{
+			Order.Add(Index);
+		}
+		Order.Sort([&Nodes](const int32 A, const int32 B) { return Nodes[A].Id != Nodes[B].Id ? Nodes[A].Id < Nodes[B].Id : Nodes[A].Position.X < Nodes[B].Position.X; });
+		TArray<int32> Rank;
+		Rank.SetNum(Order.Num());
+		Network.Nodes.Reset();
+		for (int32 Position = 0; Position < Order.Num(); ++Position)
+		{
+			Rank[Order[Position]] = Position;
+			Network.Nodes.Add(MoveTemp(Nodes[Order[Position]]));
+		}
+		for (FDreamCitySubEdge& Edge : SubEdges)
+		{
+			Edge.StartNode = Rank[Edge.StartNode];
+			Edge.EndNode = Rank[Edge.EndNode];
+		}
+		SubEdges.Sort([](const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
+		{
+			return A.Id != B.Id ? A.Id < B.Id : A.StartParam < B.StartParam;
+		});
+		Network.SubEdges = MoveTemp(SubEdges);
+		Relink(Network);
+		return Merged;
 	}
 }

@@ -23,6 +23,14 @@ layout's job.
 - After each merge everything is re-shaped and looked at again, until nothing overlaps or nothing more may
   merge. What still overlaps comes back as a conflict with its reason.
 
+`MergeNearJunctions` applies the plan to a network, and the layout does so before shaping its streets
+(`bMergeJunctions`). Every node is a site and every road between two nodes a link, except at a node on the city
+boundary, where a road meets the edge of the land, and at a road's loose end, which asks nothing of the road: a
+junction near it is simply cut there. A site ranks by its roads' class, then by how many roads meet there, so a
+merged junction stands where the most important roads crossed. Each group becomes one node at its centre,
+`H(Node, {every parent edge meeting there})`; the roads between its members go, and the roads that reached them
+now end at it, renamed by their new ends. Overlaps that may not be merged are `DCT5207`.
+
 ## Shaping a junction -- `ShapeJunction`
 
 A node and the roads leaving it (direction, half widths, sidewalks, corner radius, crossing depth, and how far
@@ -63,6 +71,7 @@ covers what it should.
 | `DCT5204` | Error | a road leaves a node in no direction |
 | `DCT5205` | Error | a road has no length |
 | `DCT5206` | Warning | a junction cut a road off its centreline: the road bends inside the junction |
+| `DCT5207` | Warning | two junctions overlap but may not be merged: too many roads, two leaving together, or too far apart |
 
 ## A road's surface -- `BuildRoadSurface`
 

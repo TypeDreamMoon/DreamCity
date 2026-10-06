@@ -76,9 +76,11 @@ namespace DreamCityDemoTests
 		Main.Median = 200;
 		Main.CornerRadius = 900;
 		Main.CrossingDepth = 400;
+		Main.Rank = 3;
 		FDreamCityStreetClass& Middle = Settings.Classes.Add(CollectorClass);
 		Middle.CornerRadius = 700;
 		Middle.CrossingDepth = 300;
+		Middle.Rank = 2;
 		FDreamCityStreetClass& Small = Settings.Classes.Add(LocalClass);
 		Small.CornerRadius = 450;
 		Small.CrossingDepth = 250;

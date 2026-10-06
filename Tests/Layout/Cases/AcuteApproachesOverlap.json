@@ -1381,6 +1381,9 @@
 		}
 	],
 	"diagnostics": [
+		"DCT5207 DC:node:3fa33b169be8a28f DC:node:4a5dff7ece3141f0",
+		"DCT5207 DC:node:3fa33b169be8a28f DC:node:d443dbf692d4ae98",
+		"DCT5207 DC:node:4a5dff7ece3141f0 DC:node:d443dbf692d4ae98",
 		"DCT5201 DC:edge:b4c0f2bef8835e1c DC:node:3fa33b169be8a28f DC:node:4a5dff7ece3141f0",
 		"DCT5201 DC:edge:eec5739238b2044a DC:node:d443dbf692d4ae98 DC:node:9ccb7c5fba981e8c",
 		"DCT5201 DC:edge:f261ea2209f9cb93 DC:node:3fa33b169be8a28f DC:node:d443dbf692d4ae98",

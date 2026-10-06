@@ -39,6 +39,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	UPROPERTY()
 	bool bShapeStreets = true;
 
+	/** Merge junctions too near each other to be shaped apart before shaping them. */
+	UPROPERTY()
+	bool bMergeJunctions = true;
+
 	/** What each road class adds to the widths the roads carry. */
 	FDreamCityStreetSettings Streets;
 

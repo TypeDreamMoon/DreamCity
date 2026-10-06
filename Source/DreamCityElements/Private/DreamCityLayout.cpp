@@ -59,6 +59,38 @@ namespace DreamCity
 			return Layout;
 		}
 
+		if (Input.bShapeStreets && Input.bMergeJunctions)
+		{
+			TArray<FDreamCityIdentityRecord> Made;
+			if (MergeNearJunctions(Layout.Network, Input.Streets, Input.bRecordRecipes, Layout.Diagnostics, Made) > 0)
+			{
+				// The nodes and sub-edges merged away are no longer part of the city.
+				TSet<FDreamCityId> Present;
+				for (const FDreamCityNode& Node : Layout.Network.Nodes)
+				{
+					Present.Add(Node.Id);
+				}
+				for (const FDreamCitySubEdge& SubEdge : Layout.Network.SubEdges)
+				{
+					Present.Add(SubEdge.Id);
+				}
+				for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
+				{
+					Present.Add(Parent.Id);
+				}
+				TSet<FDreamCityId> Remade;
+				for (const FDreamCityIdentityRecord& Record : Made)
+				{
+					Remade.Add(Record.Id);
+				}
+				Layout.Identities.RemoveAll([&Present, &Remade](const FDreamCityIdentityRecord& Record)
+				{
+					return (Record.Id.Kind == EDreamCityIdKind::Node || Record.Id.Kind == EDreamCityIdKind::Edge) && (!Present.Contains(Record.Id) || Remade.Contains(Record.Id));
+				});
+				Layout.Identities.Append(MoveTemp(Made));
+			}
+		}
+
 		FDreamCityBlocksResult Blocks = FindBlocks(Layout.Network, Input.bRecordRecipes);
 		Layout.Blocks = MoveTemp(Blocks.Blocks);
 		Layout.Diagnostics.Append(MoveTemp(Blocks.Diagnostics));

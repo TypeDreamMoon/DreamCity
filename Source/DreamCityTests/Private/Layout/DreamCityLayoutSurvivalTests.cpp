@@ -90,11 +90,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySurvivalExtraCrossingTest, "DreamCity
 
 bool FDreamCitySurvivalExtraCrossingTest::RunTest(const FString& Parameters)
 {
-	// S comes up across H0 at x = 150 and stops inside block (1, 0); bent back, it crosses H0 a second time.
+	// S comes up across H0 at x = 150 and stops inside block (1, 0); bent back, it crosses H0 a second time, 30 m on,
+	// far enough for the two junctions to keep apart.
 	FDreamCityLayoutInput Input = TownInput();
 	Input.Roads.Add(MakeRoad(TEXT("S"), { FVector2D(150, -60), FVector2D(150, 60) }, 8.0, 2.0));
 	const FDreamCityLayout Before = RunLayout(*this, Input);
-	*FindRoad(Input, TEXT("S")) = MakeRoad(TEXT("S"), { FVector2D(150, -60), FVector2D(150, 60), FVector2D(170, 60), FVector2D(170, -30) }, 8.0, 2.0);
+	*FindRoad(Input, TEXT("S")) = MakeRoad(TEXT("S"), { FVector2D(150, -60), FVector2D(150, 60), FVector2D(180, 60), FVector2D(180, -30) }, 8.0, 2.0);
 	const FDreamCityLayout After = RunLayout(*this, Input);
 	const FSurvival Survival = CompareLayouts(Before, After);
 
@@ -102,7 +103,7 @@ bool FDreamCitySurvivalExtraCrossingTest::RunTest(const FString& Parameters)
 	const FDreamCityId S = ParentOf(TEXT("S"));
 	ExpectUnchanged(*this, TEXT("parent edges"), Survival.ParentEdges);
 	TestTrue(FString::Printf(TEXT("one new node, none lost (%s)"), *Survival.Nodes.Describe()), Survival.Nodes.Removed.IsEmpty() && Survival.Nodes.Added.Num() == 1);
-	const FDreamCityNode* Second = NodeAt(After, FVector2D(170, 0));
+	const FDreamCityNode* Second = NodeAt(After, FVector2D(180, 0));
 	if (TestNotNull(TEXT("the new crossing"), Second))
 	{
 		TestTrue(TEXT("it is the new node, H(Node, H0, S, 1)"), Survival.Nodes.Added.Contains(Second->Id)

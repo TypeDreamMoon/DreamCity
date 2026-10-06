@@ -31,6 +31,9 @@ struct FDreamCityStreetClass
 
 	/** Depth of the pedestrian crossing where this class meets a junction of three roads or more, cm. */
 	double CrossingDepth = 300;
+
+	/** Higher is more important. Merged junctions stand where their most important roads met. */
+	int32 Rank = 1;
 };
 
 struct FDreamCityStreetSettings
@@ -78,4 +81,13 @@ namespace DreamCity
 {
 	/** Shapes every junction and every road of the network. A pure function of its inputs. */
 	DREAMCITYELEMENTS_API FDreamCityStreets ShapeStreets(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings);
+
+	/**
+	 * Merges junctions too near each other to be shaped apart, as PlanJunctionMerges plans: each group becomes one
+	 * node at the group's centre, H(Node, {every parent edge meeting there}); the roads between its members go, and
+	 * the roads that reached them now end at it, renamed by their new ends. Overlaps that may not be merged are
+	 * reported. Returns how many junctions were made; the identities made are added to OutIdentities.
+	 */
+	DREAMCITYELEMENTS_API int32 MergeNearJunctions(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, bool bRecordRecipes,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics, TArray<FDreamCityIdentityRecord>& OutIdentities);
 }
