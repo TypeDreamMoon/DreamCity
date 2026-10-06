@@ -26,6 +26,7 @@ languages and DreamCity's own elements are not written yet.
 | Module | Type | |
 | --- | --- | --- |
 | `DreamCityCore` | Runtime | identities, seeds and random streams, compiled city data; no PCG, no PCGEx |
+| `DreamCityGrammar` | Runtime | the building grammar at run time: compiled grammars, kits as grammars see them, the fitter, roofs, expanding a lot; no PCG, no PCGEx |
 | `DreamCityElements` | Runtime | the city elements, callable from PCG graphs and from the compiler alike |
 | `DreamCityCompiler` | UncookedOnly | `dcc`: the front ends, the stage scheduler, the commandlet |
 | `DreamCityEditor` | Editor | kit editor, override workflow, diagnostics |
