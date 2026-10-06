@@ -106,4 +106,9 @@ namespace DreamCity
 	 * for the call when none is given.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityLayout BuildLayout(const FDreamCityLayoutInput& Input, FDreamCityPCGRunner* Runner = nullptr);
+
+	/** The same, each block cut with rules of its own: RulesFor is given the layout once its blocks are found and
+	 *  answers one set of rules per block, in the blocks' order. Zoning chooses them. */
+	DREAMCITYELEMENTS_API FDreamCityLayout BuildLayout(const FDreamCityLayoutInput& Input, TFunctionRef<TArray<FDreamCityLotRules>(const FDreamCityLayout& Layout)> RulesFor,
+		FDreamCityPCGRunner* Runner = nullptr);
 }

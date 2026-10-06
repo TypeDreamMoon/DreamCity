@@ -34,6 +34,17 @@ namespace DreamCity
 
 	FDreamCityLayout BuildLayout(const FDreamCityLayoutInput& Input, FDreamCityPCGRunner* Runner)
 	{
+		return BuildLayout(Input, [&Input](const FDreamCityLayout& Layout)
+		{
+			TArray<FDreamCityLotRules> Rules;
+			Rules.Init(Input.Lots, Layout.Blocks.Num());
+			return Rules;
+		}, Runner);
+	}
+
+	FDreamCityLayout BuildLayout(const FDreamCityLayoutInput& Input, const TFunctionRef<TArray<FDreamCityLotRules>(const FDreamCityLayout& Layout)> RulesFor,
+		FDreamCityPCGRunner* Runner)
+	{
 		FDreamCityLayout Layout;
 		const FDreamCityIdBuilder CityBuilder = FDreamCityIdBuilder(EDreamCityIdKind::City, FDreamCityId(), Input.bRecordRecipes).Text(Input.City);
 		Layout.City = CityBuilder.Build();
@@ -102,7 +113,8 @@ namespace DreamCity
 			Layout.Diagnostics.Append(Layout.Streets.Diagnostics);
 		}
 
-		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Input.Lots, Layout.SeedRoot, Input.bRecordRecipes,
+		const TArray<FDreamCityLotRules> Rules = RulesFor(Layout);
+		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Rules, Layout.SeedRoot, Input.bRecordRecipes,
 			Input.bShapeStreets ? &Layout.Streets : nullptr);
 		Layout.Lots = MoveTemp(Lots.Lots);
 		Layout.Diagnostics.Append(MoveTemp(Lots.Diagnostics));

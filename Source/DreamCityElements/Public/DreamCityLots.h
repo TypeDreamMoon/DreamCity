@@ -57,6 +57,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	UPROPERTY()
 	bool bPartyWalls = false;
 
+	/** The block is not cut: its buildable land is one lot, as a block reserved whole for one grammar is. */
+	UPROPERTY()
+	bool bWhole = false;
+
 	UPROPERTY()
 	FDreamCityId District;
 };
@@ -91,6 +95,10 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
 		const FDreamCityLotRules& Rules, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr);
+
+	/** The same with rules of each block's own -- its district's -- in the blocks' order. */
+	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
+		TConstArrayView<FDreamCityLotRules> RulesPerBlock, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr);
 
 	/** Sets every shared wall's top to the lower of its two lots' Height values; zero where either has none.
 	 *  Zoning calls it once it has written heights. */

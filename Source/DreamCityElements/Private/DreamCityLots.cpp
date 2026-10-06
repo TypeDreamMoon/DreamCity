@@ -1443,6 +1443,34 @@ namespace DreamCityLotsPrivate
 		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(BlockShape, Surfaces, Frame);
 		TArray<FPolygon> Available = Buildable;
 
+		if (Rules.bWhole)
+		{
+			// Reserved whole: each part of the buildable land is one lot, named by the smallest street it faces.
+			for (const FPolygon& Piece : Buildable)
+			{
+				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+				{
+					FWorkLot& Lot = Lots.AddDefaulted_GetRef();
+					Lot.Ring = OuterRing(Part);
+					for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
+					{
+						const int32 Street = StreetAlong(Lot.Ring[Edge], Lot.Ring[(Edge + 1) % Lot.Ring.Num()], Streets);
+						if (Street != INDEX_NONE && Streets[Street].bFrontage
+							&& (Lot.SlotParent == INDEX_NONE || Network.ParentEdges[Streets[Street].Parent].Id < Network.ParentEdges[Lot.SlotParent].Id))
+						{
+							Lot.SlotParent = Streets[Street].Parent;
+						}
+					}
+					Lot.bInner = Lot.SlotParent == INDEX_NONE;
+				}
+			}
+			AssignIdentities(Result);
+			Carve();
+			Conform();
+			Classify(Result);
+			return;
+		}
+
 		CutFrontages(Buildable, Available);
 
 		// What no frontage reached: inner lots, if big enough.
@@ -1471,9 +1499,23 @@ namespace DreamCity
 	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const FDreamCityLotRules& Rules,
 		const uint64 SeedRoot, const bool bRecordRecipes, const FDreamCityStreets* Streets)
 	{
+		TArray<FDreamCityLotRules> Each;
+		Each.Init(Rules, Blocks.Num());
+		return SubdivideBlocks(Network, Blocks, Each, SeedRoot, bRecordRecipes, Streets);
+	}
+
+	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const TConstArrayView<FDreamCityLotRules> RulesPerBlock,
+		const uint64 SeedRoot, const bool bRecordRecipes, const FDreamCityStreets* Streets)
+	{
 		FDreamCityLotsResult Result;
-		for (const FDreamCityBlock& Block : Blocks)
+		if (RulesPerBlock.IsEmpty())
 		{
+			return Result;
+		}
+		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		{
+			const FDreamCityBlock& Block = Blocks[Index];
+			const FDreamCityLotRules& Rules = RulesPerBlock[FMath::Min(Index, RulesPerBlock.Num() - 1)];
 			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Block, Rules, SeedRoot, bRecordRecipes, Streets);
 			Cutter.Cut(Result);
 		}

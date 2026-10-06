@@ -85,6 +85,10 @@ direction over the stretches still unclaimed, cutting lots:
 | `MinArea` | smaller pieces are not lots |
 | `bPartyWalls` | lots build against each other: edges between them are shared walls |
 | `District` | copied onto every lot |
+| `bWhole` | the block is not cut: each part of its buildable land is one lot, as for a block reserved whole |
+
+Every block may have rules of its own: `SubdivideBlocks` and `BuildLayout` take one set per block, which zoning
+chooses by district.
 
 Each lot draws its frontage, wide roll and cut angle, in that order, from a stream seeded by its own identity
 alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
