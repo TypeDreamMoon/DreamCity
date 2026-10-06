@@ -161,6 +161,7 @@ bool FDreamCityLayoutCaseTest::RunTest(const FString& Parameters)
 		}));
 	}
 
+	DrawLayout(*this, TEXT("Case_") + Case->Name, Layout);
 	CheckLayoutGolden(*this, FString::Printf(TEXT("Layout/Cases/%s"), *Case->Name), Layout);
 	return true;
 }

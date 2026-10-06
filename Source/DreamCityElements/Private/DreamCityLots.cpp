@@ -9,6 +9,7 @@
 #include "DreamCityLayoutIds.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityStreets.h"
 
 namespace DreamCityLotsPrivate
 {
@@ -53,7 +54,45 @@ namespace DreamCityLotsPrivate
 		bool bFrontage = false;
 		TArray<FVector2D> Points;
 		FBox2D Bounds = FBox2D(ForceInit);
+
+		/** With shaped streets, the street lines land along this street ends on: its own on both sides, and its
+		 *  junctions' corners on either side of it. Land then faces the street where it lies on one of them. */
+		TArray<TArray<FVector2D>> Lines;
+		FBox2D LineBounds = FBox2D(ForceInit);
+
+		/** Near a dead end in the block, land along the street ends on its corridor instead, Radius out from the
+		 *  centreline, until the dead end carves its junction out. */
+		bool bCorridor = false;
 	};
+
+	/** How far a point is from where land along the street ends. */
+	double LineError(const FStreet& Street, const FVector2D& Point)
+	{
+		if (Street.Lines.IsEmpty())
+		{
+			return FMath::Abs(DreamCityGeometry::ClosestOnPolyline(Point, Street.Points, false).Distance - Street.Radius);
+		}
+		double Best = Street.bCorridor ? FMath::Abs(DreamCityGeometry::ClosestOnPolyline(Point, Street.Points, false).Distance - Street.Radius) : TNumericLimits<double>::Max();
+		for (const TArray<FVector2D>& Line : Street.Lines)
+		{
+			Best = FMath::Min(Best, DreamCityGeometry::ClosestOnPolyline(Point, Line, false).Distance);
+		}
+		return Best;
+	}
+
+	FBox2D ReachOf(const FStreet& Street)
+	{
+		if (Street.Lines.IsEmpty())
+		{
+			return Street.Bounds.ExpandBy(Street.Radius + Street.Tolerance);
+		}
+		FBox2D Reach = Street.LineBounds.ExpandBy(Street.Tolerance);
+		if (Street.bCorridor)
+		{
+			Reach += Street.Bounds.ExpandBy(Street.Radius + Street.Tolerance);
+		}
+		return Reach;
+	}
 
 	FStreet MakeStreet(const FDreamCityNetwork& Network, const int32 SubEdgeIndex)
 	{
@@ -88,13 +127,13 @@ namespace DreamCityLotsPrivate
 		for (int32 Index = 0; Index < Streets.Num(); ++Index)
 		{
 			const FStreet& Street = Streets[Index];
-			const FBox2D Reach = Street.Bounds.ExpandBy(Street.Radius + Street.Tolerance);
+			const FBox2D Reach = ReachOf(Street);
 			if (!Reach.IsInside(A) || !Reach.IsInside(B))
 			{
 				continue;
 			}
-			const double ErrorA = FMath::Abs(DreamCityGeometry::ClosestOnPolyline(A, Street.Points, false).Distance - Street.Radius);
-			const double ErrorB = FMath::Abs(DreamCityGeometry::ClosestOnPolyline(B, Street.Points, false).Distance - Street.Radius);
+			const double ErrorA = LineError(Street, A);
+			const double ErrorB = LineError(Street, B);
 			if (ErrorA > Street.Tolerance || ErrorB > Street.Tolerance)
 			{
 				continue;
@@ -604,12 +643,14 @@ namespace DreamCityLotsPrivate
 	class FBlockCutter
 	{
 	public:
-		FBlockCutter(const FDreamCityNetwork& InNetwork, const FDreamCityBlock& InBlock, const FDreamCityLotRules& InRules, const uint64 InSeedRoot, const bool bInRecord)
+		FBlockCutter(const FDreamCityNetwork& InNetwork, const FDreamCityBlock& InBlock, const FDreamCityLotRules& InRules, const uint64 InSeedRoot, const bool bInRecord,
+			const FDreamCityStreets* InStreets)
 			: Network(InNetwork)
 			, Block(InBlock)
 			, Rules(InRules)
 			, SeedRoot(InSeedRoot)
 			, bRecord(bInRecord)
+			, Shaped(InStreets)
 		{
 		}
 
@@ -621,12 +662,115 @@ namespace DreamCityLotsPrivate
 		{
 			for (const FStreet& Street : Streets)
 			{
-				if (Street.bFrontage && FMath::Abs(DreamCityGeometry::ClosestOnPolyline(Point, Street.Points, false).Distance - Street.Radius) <= Street.Tolerance + MatchTolerance)
+				if (Street.bFrontage && LineError(Street, Point) <= Street.Tolerance + MatchTolerance)
 				{
 					return true;
 				}
 			}
 			return false;
+		}
+
+		/**
+		 * What a street paves and walks on: its shaped surface and its two junctions' when there are shaped streets.
+		 * A junction where a dead end in this block meets the street is left to the dead end, which carves it out
+		 * once the lots are cut, so the lots along the street are cut as if the dead end were not there; the
+		 * street's own corridor, grown from its centreline, stands in for it until then.
+		 */
+		TArray<FPolygon> SurfaceOf(const FStreet& Street) const
+		{
+			if (!Shaped || !Shaped->Roads.IsValidIndex(Street.SubEdge))
+			{
+				return Surface(Street);
+			}
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Street.SubEdge];
+			const bool bSpike = Block.Spikes.Contains(Street.SubEdge);
+			TArray<TArray<FVector2D>> Rings = Shaped->RoadSurface(Street.SubEdge);
+			bool bCorridor = false;
+			for (const int32 Node : { Edge.StartNode, Edge.EndNode })
+			{
+				if (!bSpike && SpikeNodes.Contains(Node))
+				{
+					bCorridor = true;
+				}
+				else
+				{
+					Rings.Append(Shaped->NodeSurface(Node));
+				}
+			}
+			TArray<FPolygon> Polygons = bCorridor ? Surface(Street) : TArray<FPolygon>();
+			for (const TArray<FVector2D>& Ring : Rings)
+			{
+				Polygons.Add(DreamCityGeometry::RingPolygon(Ring));
+			}
+			return Polygons;
+		}
+
+		/** Where land along a street ends, from the shaped streets. */
+		void AttachLines(FStreet& Street) const
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Street.SubEdge];
+			const FDreamCityRoadSurface& Road = Shaped->Roads[Street.SubEdge];
+			const auto Add = [&Street](TArray<FVector2D> Line)
+			{
+				if (Line.Num() >= 2)
+				{
+					for (const FVector2D& Point : Line)
+					{
+						Street.LineBounds += Point;
+					}
+					Street.Lines.Add(MoveTemp(Line));
+				}
+			};
+			const auto Flat = [](const TArray<FVector>& Points)
+			{
+				TArray<FVector2D> Line;
+				for (const FVector& Point : Points)
+				{
+					Line.Emplace(Point.X, Point.Y);
+				}
+				return Line;
+			};
+			Add(Flat(Road.RightSidewalk.IsEmpty() ? Road.Carriageway.Right : Road.RightSidewalk.Right));
+			Add(Flat(Road.LeftSidewalk.IsEmpty() ? Road.Carriageway.Left : Road.LeftSidewalk.Left));
+			for (const TPair<int32, bool> End : { TPair<int32, bool>(Edge.StartNode, true), TPair<int32, bool>(Edge.EndNode, false) })
+			{
+				if (!Shaped->Junctions.IsValidIndex(End.Key))
+				{
+					continue;
+				}
+				const FDreamCityJunction& Junction = Shaped->Junctions[End.Key];
+				const TArray<int32>& Legs = Shaped->LegLinks[End.Key];
+				for (int32 Leg = 0; Leg < Legs.Num(); ++Leg)
+				{
+					const FDreamCityNodeLink& Link = Network.Nodes[End.Key].Links[Legs[Leg]];
+					if (Link.SubEdge != Street.SubEdge || Link.bLeaves != End.Value)
+					{
+						continue;
+					}
+					// The corners on either side of this road: one starts at its cut, the other ends there. Each road
+					// takes its half of a corner, up to the corner point, so land along the other road beyond it is
+					// never taken for this one's; a corner cut straight across belongs to both.
+					const FDreamCityJunctionCut& Cut = Junction.Cuts[Leg];
+					for (const TArray<FVector2D>& Line : Junction.StreetLines)
+					{
+						if (Line.Num() < 2)
+						{
+							continue;
+						}
+						const int32 Middle = Line.Num() / 2;
+						if (Line[0] == Cut.StreetRight)
+						{
+							Add(Line.Num() == 2 ? Line : TArray<FVector2D>(Line.GetData(), Middle + 1));
+						}
+						if (Line.Last() == Cut.StreetLeft)
+						{
+							Add(Line.Num() == 2 ? Line : TArray<FVector2D>(Line.GetData() + Middle, Line.Num() - Middle));
+						}
+					}
+				}
+			}
+			Street.Tolerance = LabelSlack + MatchTolerance;
+			Street.bCorridor = !Block.Spikes.Contains(Street.SubEdge) && (SpikeNodes.Contains(Edge.StartNode) || SpikeNodes.Contains(Edge.EndNode));
 		}
 
 		void GatherStreets();
@@ -641,6 +785,10 @@ namespace DreamCityLotsPrivate
 		const FDreamCityLotRules& Rules;
 		uint64 SeedRoot = 0;
 		bool bRecord = false;
+		const FDreamCityStreets* Shaped = nullptr;
+
+		/** Nodes a dead end in this block starts or ends at. */
+		TSet<int32> SpikeNodes;
 
 		/** Streets the block's land is cut back from: its boundary and every road reaching into it, its own dead
 		 *  ends and loose roads aside. */
@@ -687,6 +835,28 @@ namespace DreamCityLotsPrivate
 			if (bSide || (Street.bFrontage && Street.Bounds.ExpandBy(Street.Radius).Intersect(BlockBounds)))
 			{
 				Streets.Add(MoveTemp(Street));
+			}
+		}
+		if (Shaped)
+		{
+			for (const int32 Spike : Block.Spikes)
+			{
+				SpikeNodes.Add(Network.SubEdges[Spike].StartNode);
+				SpikeNodes.Add(Network.SubEdges[Spike].EndNode);
+			}
+			for (FStreet& Street : Streets)
+			{
+				if (Street.bFrontage && Shaped->Roads.IsValidIndex(Street.SubEdge))
+				{
+					AttachLines(Street);
+				}
+			}
+			for (FStreet& Spike : Spikes)
+			{
+				if (Spike.bFrontage && Shaped->Roads.IsValidIndex(Spike.SubEdge))
+				{
+					AttachLines(Spike);
+				}
 			}
 		}
 		Depth = Rules.MaxDepth > 0 ? Rules.MaxDepth : BlockBounds.GetSize().Size() + 1.0;
@@ -910,18 +1080,24 @@ namespace DreamCityLotsPrivate
 		{
 			if (Spike.bFrontage)
 			{
-				Surfaces.Append(Surface(Spike));
+				Surfaces.Append(SurfaceOf(Spike));
 			}
 		}
 		if (Surfaces.IsEmpty())
 		{
 			return;
 		}
+		// What the dead ends reach, their junctions' corners included.
+		TArray<FBox2D> Reaches;
+		for (const FPolygon& Surface : Surfaces)
+		{
+			Reaches.Add(DreamCityGeometry::PolygonBounds(Surface));
+		}
 		for (int32 Index = Lots.Num() - 1; Index >= 0; --Index)
 		{
 			FWorkLot& Lot = Lots[Index];
 			const FBox2D Bounds = RingBounds(Lot.Ring);
-			if (!Spikes.ContainsByPredicate([&Bounds](const FStreet& Spike) { return Spike.Bounds.ExpandBy(Spike.Radius).Intersect(Bounds); }))
+			if (!Reaches.ContainsByPredicate([&Bounds](const FBox2D& Reach) { return Reach.Intersect(Bounds); }))
 			{
 				continue;
 			}
@@ -1261,7 +1437,7 @@ namespace DreamCityLotsPrivate
 		{
 			if (Street.bFrontage)
 			{
-				Surfaces.Append(Surface(Street));
+				Surfaces.Append(SurfaceOf(Street));
 			}
 		}
 		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(BlockShape, Surfaces, Frame);
@@ -1293,12 +1469,12 @@ namespace DreamCityLotsPrivate
 namespace DreamCity
 {
 	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const FDreamCityLotRules& Rules,
-		const uint64 SeedRoot, const bool bRecordRecipes)
+		const uint64 SeedRoot, const bool bRecordRecipes, const FDreamCityStreets* Streets)
 	{
 		FDreamCityLotsResult Result;
 		for (const FDreamCityBlock& Block : Blocks)
 		{
-			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Block, Rules, SeedRoot, bRecordRecipes);
+			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Block, Rules, SeedRoot, bRecordRecipes, Streets);
 			Cutter.Cut(Result);
 		}
 		Result.Lots.Sort([](const FDreamCityLot& A, const FDreamCityLot& B) { return A.Id < B.Id; });

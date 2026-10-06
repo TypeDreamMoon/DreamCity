@@ -10,6 +10,7 @@
 
 struct FDreamCityBlock;
 struct FDreamCityNetwork;
+struct FDreamCityStreets;
 
 /**
  * How a district cuts its blocks into lots: what `Lots = subdivide(...)` will say once `.dct` is parsed.
@@ -83,9 +84,13 @@ namespace DreamCity
 	 * Lot identities are H(Lot, face, frontage parent edge, k) with k counted along that parent edge in its
 	 * direction, the frontage parent edge being the smallest of the streets the lot faces; inner lots are
 	 * H(Lot, face, "inner", k) with k from their centroids quantised to a metre, and are position-anchored.
+	 *
+	 * Given the network's shaped streets, the road surfaces are those -- carriageways, sidewalks, junction faces and
+	 * the sidewalks round their corners -- so lots end on the street lines and their corners follow the kerbs';
+	 * without, each road's surface is its centreline grown by its half width and sidewalk.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
-		const FDreamCityLotRules& Rules, uint64 SeedRoot, bool bRecordRecipes = false);
+		const FDreamCityLotRules& Rules, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr);
 
 	/** Sets every shared wall's top to the lower of its two lots' Height values; zero where either has none.
 	 *  Zoning calls it once it has written heights. */

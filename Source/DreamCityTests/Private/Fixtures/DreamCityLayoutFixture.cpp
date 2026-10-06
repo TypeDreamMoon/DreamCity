@@ -2,6 +2,8 @@
 
 #include "Fixtures/DreamCityLayoutFixture.h"
 
+#include "Fixtures/DreamCitySvg.h"
+
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
@@ -599,4 +601,75 @@ namespace DreamCityTests
 		IFileManager::Get().Delete(*ActualPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
 		return true;
 	}
+
+	void DrawLayout(FAutomationTestBase& Test, const FString& Name, const FDreamCityLayout& Layout)
+	{
+		FSvgLayer Walks;
+		Walks.Fill = TEXT("#d8d3c6");
+		Walks.Stroke = TEXT("none");
+		FSvgLayer Asphalt;
+		Asphalt.Fill = TEXT("#5d636b");
+		Asphalt.Stroke = TEXT("none");
+		FSvgLayer Faces;
+		Faces.Fill = TEXT("#4d535b");
+		Faces.Stroke = TEXT("#c0392b");
+		Faces.StrokeWidth = 0.6;
+		FSvgLayer Lots;
+		Lots.Fill = TEXT("#c9b79c");
+		Lots.Stroke = TEXT("#6b5d48");
+		Lots.StrokeWidth = 0.6;
+		FSvgLayer Fronts;
+		Fronts.Stroke = TEXT("#2e7d4f");
+		Fronts.StrokeWidth = 1.5;
+		FSvgLayer Paint;
+		Paint.Stroke = TEXT("#f2f2f2");
+		Paint.StrokeWidth = 0.5;
+
+		const FDreamCityStreets& Streets = Layout.Streets;
+		for (const FDreamCityJunction& Junction : Streets.Junctions)
+		{
+			if (!Junction.Polygon.IsEmpty())
+			{
+				Faces.Polygons.Add(Junction.Polygon);
+			}
+			for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
+			{
+				TArray<FVector2D> Piece = Junction.Kerbs[Corner];
+				for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+				{
+					Piece.Add(Junction.StreetLines[Corner][Index]);
+				}
+				Walks.Polygons.Add(MoveTemp(Piece));
+			}
+		}
+		for (int32 SubEdge = 0; SubEdge < Streets.Roads.Num(); ++SubEdge)
+		{
+			const TArray<TArray<FVector2D>> Surface = Streets.RoadSurface(SubEdge);
+			for (int32 Index = 0; Index < Surface.Num(); ++Index)
+			{
+				(Index == 0 ? Asphalt : Walks).Polygons.Add(Surface[Index]);
+			}
+			for (const FDreamCityRoadMarking& Marking : Streets.Roads[SubEdge].Markings)
+			{
+				TArray<FVector2D>& Line = Paint.Lines.AddDefaulted_GetRef();
+				for (const FVector& Point : Marking.Points)
+				{
+					Line.Add(FVector2D(Point));
+				}
+			}
+		}
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			Lots.Polygons.Add(Lot.Polygon);
+			for (int32 Edge = 0; Edge < Lot.Edges.Num(); ++Edge)
+			{
+				if (Lot.Edges[Edge].Category == EDreamCityEdgeCategory::Front)
+				{
+					Fronts.Lines.Add({ Lot.Polygon[Edge], Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()] });
+				}
+			}
+		}
+		Test.TestTrue(FString::Printf(TEXT("%s drawn"), *Name), WriteSvg(DrawingPath(Name), { Walks, Asphalt, Faces, Paint, Lots, Fronts }, 1600.0, 500.0));
+	}
+
 }

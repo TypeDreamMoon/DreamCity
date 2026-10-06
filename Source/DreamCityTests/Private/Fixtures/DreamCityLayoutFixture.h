@@ -13,6 +13,10 @@ namespace DreamCityTests
 	/** Finds a road of an input by name. */
 	FDreamCityRoad* FindRoad(FDreamCityLayoutInput& Input, FStringView Name);
 
+	/** Draws a layout's streets, lots and their fronts under Saved/DreamCity/Drawings/<Name>.svg, for a person to
+	 *  look at. */
+	void DrawLayout(FAutomationTestBase& Test, const FString& Name, const FDreamCityLayout& Layout);
+
 	/** The test town (TownRoads) with its lot rules, recipes recorded. */
 	FDreamCityLayoutInput TownInput();
 

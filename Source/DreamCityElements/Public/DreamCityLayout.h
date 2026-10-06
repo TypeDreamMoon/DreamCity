@@ -9,6 +9,7 @@
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityStreets.h"
 #include "DreamCityLayout.generated.h"
 
 class FDreamCityPCGRunner;
@@ -32,6 +33,14 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 
 	UPROPERTY()
 	FDreamCityLotRules Lots;
+
+	/** Shape the junctions and roads, and cut lots to their street lines; otherwise lots keep each road's
+	 *  centreline grown by its half width and sidewalk off. */
+	UPROPERTY()
+	bool bShapeStreets = true;
+
+	/** What each road class adds to the widths the roads carry. */
+	FDreamCityStreetSettings Streets;
 
 	/** Road ends closer than this fuse, and a road end this close to another road joins it, cm. */
 	UPROPERTY()
@@ -66,6 +75,9 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	UPROPERTY()
 	TArray<FDreamCityLot> Lots;
+
+	/** The junctions and road surfaces, when the input asked for them. */
+	FDreamCityStreets Streets;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

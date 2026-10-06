@@ -65,8 +65,13 @@ the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing els
 
 ## Lots
 
-The buildable land of a block is the block less every road surface reaching into it: half the road's width plus
-its sidewalk, round at ends and joins. Its edges along a street are frontage, grouped into runs by parent edge and
+The buildable land of a block is the block less every road surface reaching into it. With shaped streets (the
+default, see [Roads.md](Roads.md)) those are the streets' own -- carriageways, sidewalks, junction faces and the
+sidewalks round their corners -- so lots end on the street lines and meet at their square corners; without, each
+road's surface is half its width plus its sidewalk, round at ends and joins. A junction where a dead end in the
+block meets a street is left to the dead end: the street's corridor stands in for it while the lots are cut, and
+the dead end carves its surface and its junction's out of them afterwards, so the lots keep their identities. Its
+edges along a street are frontage, grouped into runs by parent edge and
 cut where they turn more than 40 degrees. Runs are claimed in order of their parent edges' identities, so a corner
 goes to the smaller street, the one the corner lot is named after. Each run is walked in its parent edge's
 direction over the stretches still unclaimed, cutting lots:

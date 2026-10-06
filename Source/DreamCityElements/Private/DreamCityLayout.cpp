@@ -64,7 +64,14 @@ namespace DreamCity
 		Layout.Diagnostics.Append(MoveTemp(Blocks.Diagnostics));
 		Layout.Identities.Append(MoveTemp(Blocks.Identities));
 
-		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Input.Lots, Layout.SeedRoot, Input.bRecordRecipes);
+		if (Input.bShapeStreets)
+		{
+			Layout.Streets = ShapeStreets(Layout.Network, Input.Streets);
+			Layout.Diagnostics.Append(Layout.Streets.Diagnostics);
+		}
+
+		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Input.Lots, Layout.SeedRoot, Input.bRecordRecipes,
+			Input.bShapeStreets ? &Layout.Streets : nullptr);
 		Layout.Lots = MoveTemp(Lots.Lots);
 		Layout.Diagnostics.Append(MoveTemp(Lots.Diagnostics));
 		Layout.Identities.Append(MoveTemp(Lots.Identities));
