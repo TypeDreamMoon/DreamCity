@@ -1,6 +1,7 @@
-// An island town. The coast and the arterials A and B are splines drawn in the level; C runs straight across.
-// Every block the arterials close is a patchwork of quarters, and each quarter is a harbour along the coast, the old
-// town round the centre, or dense or sparse by the noise field, with streets of its own.
+// A modern island city. The coast and the arterials A and B are splines drawn in the level; C runs straight across
+// the north-west. Every block the arterials close is a patchwork of quarters, and each quarter is the harbour along the
+// coast, the business district round the centre, a dense quarter where the noise field is high, or homes, each with a
+// grid of its own. A tower stands in the business district.
 import "@dreamcity/grammars/Kyoto.dcg";
 import "@dreamcity/grammars/NY_Tower.dcg";
 
@@ -13,65 +14,62 @@ city Island(Seed = 7)
     network {
         A = spline("/Game/Island/A", Class = Arterial);
         B = spline("/Game/Island/B", Class = Arterial);
-        C = line((-330m, -270m), (330m, 230m), Class = Arterial);
+        C = line((-340m, -60m), (200m, 330m), Class = Arterial);
 
-        class Arterial  { Width = 18m; Sidewalk = 4m;   Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; }
-        class Collector { Width = 12m; Sidewalk = 3m;   Priority = 2; Corner = 7m;   Crossing = 3m; }
-        class Local     { Width = 8m;  Sidewalk = 2m;   Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
-        class Lane      { Width = 6m;  Sidewalk = 1.5m; Priority = 1; Corner = 3m;   Crossing = 0m; }
+        class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; }
+        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; }
+        class Local     { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
     }
 
     district Patchwork {
-        Fill  = patchwork(Size = 160m, Jitter = 0.6, Class = Collector);
-        Lots  = subdivide(Frontage = 10m .. 16m ~ skew(1.4), Wide = 10%, MaxDepth = 24m, Angle = 2deg, MinArea = 50m2);
-        Party = Shared;
+        Fill  = patchwork(Size = 200m, Jitter = 0.5, Class = Collector);
+        Lots  = subdivide(Frontage = 14m .. 24m, MaxDepth = 30m, Angle = 1deg, MinArea = 80m2);
+        Party = None;
 
-        // Within 90 m of the coast: long low sheds on wide lots.
+        // Within 90 m of the coast: warehouses and offices on wide lots.
         patch Harbour {
             Where   = dist(Coast) < 90m;
-            Fill    = grid(Cell = (90m, 60m), Jitter = 0.2, Class = Local);
-            Lots    = subdivide(Frontage = 14m .. 24m ~ skew(1.4), Wide = 10%, MaxDepth = 30m, Angle = 2deg, MinArea = 50m2);
-            Party   = None;
-            Height  = 7m .. 11m;
-            Grammar = Kyoto;
+            Fill    = grid(Cell = (100m, 70m), Jitter = 0.1, Class = Local);
+            Lots    = subdivide(Frontage = 20m .. 36m ~ skew(1.3), MaxDepth = 40m, MinArea = 150m2);
+            Height  = 12m .. 24m;
+            Grammar = NY_Tower;
         }
 
-        // Round the centre: organic lanes, low houses built against each other, and a market by the arterials.
-        patch OldTown {
+        // Round the centre: the business district, its towers rising with the noise field, and a few plazas.
+        patch Business {
             Where   = inside(Centre);
-            Fill    = organic(Spacing = 32m, Drop = 15%, Class = Lane);
-            Lots    = subdivide(Frontage = 5.5m .. 9.5m ~ skew(1.4), Wide = 10%, MaxDepth = 16m, Angle = 2deg, MinArea = 50m2);
-            Height  = 6m .. 10m ~ skew(1.5);
-            Grammar = Kyoto;
-            Reserve = { Market: 1(Where = -dist(Arterial)) };
+            Fill    = grid(Cell = (70m, 50m), Jitter = 0.05, Class = Local);
+            Lots    = subdivide(Frontage = 18m .. 32m, MaxDepth = 30m, MinArea = 150m2);
+            Height  = lerp(60m, 160m, noise(150m));
+            Grammar = NY_Tower;
+            Reserve = { Plaza: 8% };
         }
 
-        // Towers where the noise field is high, rising with a finer one, and the odd square.
+        // Where the noise field is high: mid-rise blocks, and the odd square.
         patch Dense {
             Where   = noise(200m, 2) > 0.5;
-            Fill    = grid(Cell = (55m, 38m), Turn = 4deg, Jitter = 0.15, Merge = 10%, Class = Local);
-            Lots    = subdivide(Frontage = 9m .. 15m ~ skew(1.4), Wide = 10%, MaxDepth = 22m, Angle = 2deg, MinArea = 50m2);
-            Height  = lerp(18m, 60m, noise(120m));
-            Grammar = { NY_Tower: 3, Kyoto: 1 };
+            Fill    = grid(Cell = (60m, 45m), Turn = 4deg, Jitter = 0.1, Merge = 10%, Class = Local);
+            Lots    = subdivide(Frontage = 14m .. 24m, MaxDepth = 26m, MinArea = 100m2);
+            Height  = lerp(24m, 70m, noise(120m));
+            Grammar = NY_Tower;
             Reserve = { Square: 5% };
         }
 
-        // Everywhere else: wider blocks, detached houses, parks.
-        patch Sparse {
-            Fill    = grid(Cell = (85m, 55m), Turn = -6deg, Jitter = 0.25, Merge = 15%, Class = Local);
-            Lots    = subdivide(Frontage = 12m .. 20m ~ skew(1.4), Wide = 10%, MaxDepth = 26m, Angle = 2deg, MinArea = 50m2);
-            Party   = None;
-            Height  = 8m .. 14m;
+        // Everywhere else: homes on narrower lots, and parks.
+        patch Homes {
+            Fill    = grid(Cell = (80m, 55m), Turn = -6deg, Jitter = 0.2, Merge = 15%, Class = Local);
+            Lots    = subdivide(Frontage = 12m .. 18m ~ skew(1.4), Wide = 10%, MaxDepth = 26m, Angle = 2deg, MinArea = 60m2);
+            Height  = 7m .. 12m;
             Grammar = Kyoto;
             Reserve = { Park: 10% };
         }
     }
 
-    // The clock tower on the old town's square: its lanes stop short of it, and no house stands within 8 m.
-    landmark ClockTower {
-        Footprint = rect(Size = (24m, 24m), Center = (-60m, 50m));
+    // The city's tower, in the business district: the grid stops short of it, and 10 m of plaza is kept round it.
+    landmark SkyTower {
+        Footprint = rect(Size = (30m, 30m), Center = (60m, -30m));
         Grammar   = NY_Tower;
-        Height    = 80m;
-        Setback   = 8m;
+        Height    = 200m;
+        Setback   = 10m;
     }
 }
