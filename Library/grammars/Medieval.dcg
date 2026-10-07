@@ -1,5 +1,5 @@
 // Medieval: a hand-written style pack for a walled market town. Half-timbered houses stand in terraces on the street
-// line, their upper storeys jettied out over the ground floor, under steep tiled roofs whose ridges run along the
+// line, their upper storeys jettied out over the ground floor, under steep tiled roofs turning their gables to the
 // street. A town wall's stretches carry a parapet of merlons over a wall walk; its gatehouses are two towers either side
 // of an arched gateway. A castle keeps a curtain wall round a tall keep; a cathedral is a buttressed nave with a tower
 // and spire at its west end; the market is paved round its cross; and fields are hedged round their grain, pasture or
@@ -37,6 +37,9 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     FlankUpper(Size = Storey, Scalable)  -> mesh(Kit.Panel, Fit = Tile)
     PartyWall -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
 
+    // A deep, narrow house turns its gable to the street, as a terrace's do; only a wide one runs its ridge along it.
+    // Either way the roof rises over the house's short side, so a deep plot never raises a roof taller than its walls.
+    RoofBase when lot.depth > lot.frontage -> roof(Pitch = 52deg, Overhang = 40cm, Gable = { Front, Back }) Roof
     RoofBase -> roof(Type = Gable, Pitch = 52deg, Overhang = 40cm) Roof
     Roof     -> comp(Faces) { Top: Tiles  Side: GableEnd }
     Tiles    -> mesh(Kit.RoofTile, Fit = Tile)
