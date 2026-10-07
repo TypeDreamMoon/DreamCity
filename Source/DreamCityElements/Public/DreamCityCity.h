@@ -258,6 +258,23 @@ struct FDreamCityDefinition
 	bool bRecordRecipes = false;
 };
 
+/** What of its definition each road and block of a built city comes from, so a problem its layout finds with one can be
+ *  said where the definition makes it. */
+struct FDreamCityOrigins
+{
+	/** By parent edge: the source GUID of the road, water or wall drawn in the definition -- the boundary among them --
+	 *  that it is, or is a piece of. Every road, water and wall drawn has its whole road's parent edge here, laid out or
+	 *  not. */
+	TMap<FDreamCityId, FGuid> Drawn;
+
+	/** By parent edge: the district whose fill laid it, or a road it is a piece of, by index into the definition's
+	 *  districts. */
+	TMap<FDreamCityId, int32> Laid;
+
+	/** By block: the district it is zoned, by index into the definition's districts. */
+	TMap<FDreamCityId, int32> Zoned;
+};
+
 namespace DreamCity
 {
 	/** H(District, city, name). */
@@ -280,6 +297,7 @@ namespace DreamCity
 	 *  k). */
 	DREAMCITYELEMENTS_API FDreamCityId WallTowerId(const FDreamCityId& City, const FGuid& Wall, int32 Tower, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
 
-	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. */
-	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr);
+	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. What
+	 *  its roads and blocks come from goes into OutOrigins, when given; it changes nothing that is built. */
+	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr, FDreamCityOrigins* OutOrigins = nullptr);
 }

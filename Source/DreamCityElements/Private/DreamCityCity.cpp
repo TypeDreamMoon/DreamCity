@@ -1255,10 +1255,11 @@ namespace DreamCityCityPrivate
 	/**
 	 * Blocks of a district that came out with no lot -- paved over by their streets, or too small to cut -- each give
 	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those. Blocks a
-	 * landmark stands in keep theirs. False when no block could.
+	 * landmark stands in keep theirs. False when no block could. The pieces left of a road go into Laid, when given,
+	 * as laid by the district the road was.
 	 */
 	bool MergeUnbuiltBlocks(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
-		TConstArrayView<FKeepClear> Clears, const bool bRecordRecipes, TArray<FDreamCityRoad>& OutRoads)
+		TConstArrayView<FKeepClear> Clears, const bool bRecordRecipes, TArray<FDreamCityRoad>& OutRoads, TMap<FDreamCityId, int32>* Laid)
 	{
 		const FDreamCityNetwork& Network = Layout.Network;
 		TArray<int32> LotsPerBlock;
@@ -1327,7 +1328,14 @@ namespace DreamCityCityPrivate
 		{
 			if (const TArray<TPair<double, double>>* Stretches = Drops.Find(Index))
 			{
+				const int32 First = OutRoads.Num();
 				OutRoads.Append(DropStretches(Roads[Index], *Stretches, bRecordRecipes));
+				const int32* LaidBy = Laid ? Laid->Find(Roads[Index].ParentEdge) : nullptr;
+				const int32 District = LaidBy ? *LaidBy : INDEX_NONE;
+				for (int32 Piece = First; District != INDEX_NONE && Piece < OutRoads.Num(); ++Piece)
+				{
+					Laid->Add(OutRoads[Piece].ParentEdge, District);
+				}
 			}
 			else
 			{
@@ -1538,7 +1546,7 @@ namespace DreamCity
 		return Builder.Build();
 	}
 
-	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner)
+	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins)
 	{
 		using namespace DreamCityCityPrivate;
 
@@ -1586,6 +1594,37 @@ namespace DreamCity
 		const TArray<FWaterShape> Waters = LayWater(Definition, Roads);
 		const TArray<FWallShape> Walls = LayWalls(Definition, Roads);
 		CutAtBoundary(Roads, Waters, Walls, Early);
+		// What each road drawn comes from, its pieces with it: the boundary cuts a road, a shore and a wall's faces are made
+		// of the water and the wall, piece k after the first drawn from PieceSource(source, k), counted from 1 with none
+		// left out.
+		if (OutOrigins)
+		{
+			TSet<FGuid> Sources;
+			for (const FDreamCityRoad& Road : Roads)
+			{
+				Sources.Add(Road.Source);
+			}
+			const auto Note = [OutOrigins, &Sources](const FGuid& Whole)
+			{
+				OutOrigins->Drawn.Add(ParentEdgeId(SourceId(Whole)), Whole);
+				for (int32 Piece = 1; Sources.Contains(PieceSource(Whole, Piece)); ++Piece)
+				{
+					OutOrigins->Drawn.Add(ParentEdgeId(SourceId(PieceSource(Whole, Piece))), Whole);
+				}
+			};
+			for (const FDreamCityRoad& Road : Definition.Roads)
+			{
+				Note(Road.Source);
+			}
+			for (const FDreamCityWater& Water : Definition.Waters)
+			{
+				Note(Water.Source);
+			}
+			for (const FDreamCityWall& Wall : Definition.Walls)
+			{
+				Note(Wall.Source);
+			}
+		}
 		// Landmarks keep their ground: fills lay no road across them, and lots keep off.
 		TArray<FKeepClear> Clears;
 		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
@@ -1660,9 +1699,11 @@ namespace DreamCity
 		// H(Edge, road, "hole", k). A grid's back alleys are kept as the land they take, square at their ends and clear of
 		// the landmarks.
 		TArray<FPolygon> Alleys;
-		const auto Fill = [&Laid, &Clears, &Definition, &Alleys, &Measures](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, const FDreamCityNetwork& Network,
+		const auto Fill = [&Laid, &Clears, &Definition, &Alleys, &Measures, OutOrigins](const int32 District, const FDreamCityFillFrame& Frame, const FDreamCityNetwork& Network,
 			const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
+			const FDreamCityFillRules& Rules = Definition.Districts[District].Fill;
+			const int32 First = Out.Num();
 			const TArray<FPolygon> Sealed = SealedHoles(Network, Block);
 			// A turn or an orientation asked of each block, at its centre, from a stream of the block's own.
 			const auto Ask = [&Definition, &Measures, &Frame, &Block](const int32 Expr, const TCHAR* What)
@@ -1753,6 +1794,10 @@ namespace DreamCity
 			{
 				*Patchwork = MoveTemp(Result);
 			}
+			for (int32 Index = First; OutOrigins && Index < Out.Num(); ++Index)
+			{
+				OutOrigins->Laid.Add(Out[Index].ParentEdge, District);
+			}
 		};
 		TArray<FDreamCityRoad> Filled = Roads;
 		TArray<FPatchOf> Patches;
@@ -1766,7 +1811,7 @@ namespace DreamCity
 			const FDreamCityDistrictRules& Rules = Definition.Districts[District];
 			const FDreamCityBlock& Block = PrimaryBlocks.Blocks[Index];
 			FDreamCityFillResult Patchwork;
-			Fill(Rules.Fill, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes), Primary.Network, Block, Filled, &Patchwork);
+			Fill(District, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes), Primary.Network, Block, Filled, &Patchwork);
 			for (const FDreamCityPatch& Patch : Patchwork.Patches)
 			{
 				FPatchOf& Of = Patches.AddDefaulted_GetRef();
@@ -1816,8 +1861,7 @@ namespace DreamCity
 				const FPatchOf* Of = PatchOf(ContainingBlock(PrimaryBlocks.Blocks, Block), Block.Centroid);
 				if (Of && Of->District != DistrictOfPrimary[Of->Primary])
 				{
-					Fill(Definition.Districts[Of->District].Fill, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed, Definition.bRecordRecipes), Middle.Network, Block, Streets2,
-						nullptr);
+					Fill(Of->District, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed, Definition.bRecordRecipes), Middle.Network, Block, Streets2, nullptr);
 				}
 			}
 			Filled.Append(Streets2);
@@ -1941,12 +1985,20 @@ namespace DreamCity
 		for (int32 Round = 0; Round < 3; ++Round)
 		{
 			TArray<FDreamCityRoad> Merged;
-			if (!MergeUnbuiltBlocks(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Definition.bRecordRecipes, Merged))
+			if (!MergeUnbuiltBlocks(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Definition.bRecordRecipes, Merged, OutOrigins ? &OutOrigins->Laid : nullptr))
 			{
 				break;
 			}
 			Input.Roads = MoveTemp(Merged);
 			Layout = MakeLayout();
+		}
+		// The district each block is zoned, as the roads a fill laid were noted with theirs.
+		for (int32 Block = 0; OutOrigins && Block < Layout.Blocks.Num(); ++Block)
+		{
+			if (DistrictOfBlock.IsValidIndex(Block) && DistrictOfBlock[Block] != INDEX_NONE)
+			{
+				OutOrigins->Zoned.Add(Layout.Blocks[Block].Id, DistrictOfBlock[Block]);
+			}
 		}
 
 		// Every lot's height and grammar; lots of no district are left open.
