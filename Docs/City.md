@@ -126,7 +126,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | --- | --- |
 | `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
@@ -137,6 +137,10 @@ closed. Every road and every fill names its class. A road drawn by hand on the g
 what lies past it is cut away, and a road that leaves and comes back is several roads, the first piece keeping the
 road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
 bridge out to the mainland -- are left whole.
+
+A class's `Profile = Road_City` names the street profile its roads are to be dressed with. It is kept on the class
+(`FDreamCityRoadClass::Profile`) for the bake to use; nothing draws profiles yet, so today it changes nothing: the
+roads are drawn from the class's widths, lanes and median.
 
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
@@ -188,8 +192,8 @@ the highest hit), their surfaces and paint cut every 5 m so they follow it, and 
 under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
-The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built: a
-class's `Profile`, `grid`'s `Alley`, `fields` fills, and a patch's `Weight`.
+The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
+`grid`'s `Alley`, `fields` fills, and a patch's `Weight`.
 In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
 
 | Code | | Code | |

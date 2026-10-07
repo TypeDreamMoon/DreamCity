@@ -1050,11 +1050,19 @@ namespace DreamCity::Dct
 					}
 					else if (Name == TEXT("Profile"))
 					{
-						NotSupported(Statement.NamePos, FString::Printf(TEXT("class %s's Profile"), *Block.Name));
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Profile is the name of a street profile, as in Profile = Road_City"));
+						}
+						else
+						{
+							Class.Profile = FName(Word);
+						}
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing and Priority"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Priority and Profile"), *Name));
 					}
 				}
 				City->Classes.Add(MoveTemp(Class));

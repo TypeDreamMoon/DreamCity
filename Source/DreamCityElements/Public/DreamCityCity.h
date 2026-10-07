@@ -30,6 +30,10 @@ struct FDreamCityRoadClass
 	double Sidewalk = 200;
 
 	FDreamCityStreetClass Street;
+
+	/** The street profile the class's roads are to be dressed with, by name. Kept for the bake; nothing draws profiles
+	 *  yet, and the roads are drawn from the widths above. */
+	FName Profile;
 };
 
 enum class EDreamCityFillKind : uint8
