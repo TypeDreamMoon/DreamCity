@@ -1,11 +1,54 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityData.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
+
+namespace DreamCityBakePrivate
+{
+	/** Where a lot's building goes: the city's own surfaces and pieces, or a lot let go of. */
+	struct FTarget
+	{
+		TArray<FDreamCitySurfaceMesh>* Surfaces = nullptr;
+		TArray<FDreamCityInstanceGroup>* Instances = nullptr;
+		TMap<FString, int32> SurfaceOf;
+		TMap<FString, int32> GroupOf;
+
+		void AddPolygon(const FDreamCityGrammarPolygon& Polygon)
+		{
+			const FString Material = Polygon.Material.IsNone() ? FString() : Polygon.Material.ToString();
+			int32* Found = SurfaceOf.Find(Material);
+			if (!Found)
+			{
+				FDreamCitySurfaceMesh& Surface = Surfaces->AddDefaulted_GetRef();
+				Surface.Kind = EDreamCitySurfaceKind::Building;
+				Surface.Material = Material;
+				Found = &SurfaceOf.Add(Material, Surfaces->Num() - 1);
+			}
+			(*Surfaces)[*Found].AddPolygon(Polygon.Points, Polygon.Normal);
+		}
+
+		void AddPiece(const FString& Mesh, const FTransform& Transform, const FDreamCityId& Instance, const FDreamCityId& Lot)
+		{
+			int32* Found = GroupOf.Find(Mesh);
+			if (!Found)
+			{
+				Instances->AddDefaulted_GetRef().Mesh = Mesh;
+				Found = &GroupOf.Add(Mesh, Instances->Num() - 1);
+			}
+			FDreamCityInstanceGroup& Group = (*Instances)[*Found];
+			Group.Transforms.Add(Transform);
+			Group.Instances.Add(Instance);
+			Group.Lots.Add(Lot);
+		}
+	};
+}
 
 namespace DreamCity::Project
 {
-	void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists)
+	using namespace DreamCityBakePrivate;
+
+	void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists, const UDreamCityOverrides* Overrides)
 	{
 		const FDreamCityLayout& Layout = Built.Layout;
 		Out.City = City.Definition.City;
@@ -13,47 +56,69 @@ namespace DreamCity::Project
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
 		Out.Sources = City.Sources;
+		const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
+		const TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstanceOverrides = Overrides ? Overrides->InstancesById() : TMap<FDreamCityId, const FDreamCityInstanceOverride*>();
 
-		// The ground and the streets, then the grammars' polygons by material.
+		// The ground and the streets.
 		Out.Surfaces.Reset();
+		Out.Instances.Reset();
+		Out.Detached.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces);
 		if (Built.bOnGround)
 		{
 			// The ground the city stands on is its blocks' land.
 			Out.Surfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; });
 		}
-		TMap<FString, int32> SurfaceOf;
-		for (const FDreamCityGrammarOutput& Building : Built.Buildings)
+
+		// Every lot's building: into the city's own surfaces and pieces, or, let go of, into a lot of its own.
+		const int32 Count = FMath::Min(Built.Buildings.Num(), Layout.Lots.Num());
+		TArray<int32> TargetOf;
+		TargetOf.Init(INDEX_NONE, Count);
+		for (int32 Index = 0; Index < Count; ++Index)
 		{
-			for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
+			const FDreamCityLotOverride* const* Override = LotOverrides.Find(Layout.Lots[Index].Id);
+			if (Override && (*Override)->bDetached)
 			{
-				const FString Material = Polygon.Material.IsNone() ? FString() : Polygon.Material.ToString();
-				int32* Found = SurfaceOf.Find(Material);
-				if (!Found)
-				{
-					FDreamCitySurfaceMesh& Surface = Out.Surfaces.AddDefaulted_GetRef();
-					Surface.Kind = EDreamCitySurfaceKind::Building;
-					Surface.Material = Material;
-					Found = &SurfaceOf.Add(Material, Out.Surfaces.Num() - 1);
-				}
-				Out.Surfaces[*Found].AddPolygon(Polygon.Points, Polygon.Normal);
+				TargetOf[Index] = Out.Detached.Num();
+				Out.Detached.AddDefaulted_GetRef().Lot = Layout.Lots[Index].Id;
 			}
 		}
-
-		// The kit pieces, grouped by mesh: a mesh turned into its scope's axes, or a box the size of its slot.
-		Out.Instances.Reset();
-		TMap<FString, int32> GroupOf;
-		TMap<FString, bool> Known;
-		for (int32 Index = 0; Index < Built.Buildings.Num() && Index < Layout.Lots.Num(); ++Index)
+		FTarget Whole;
+		Whole.Surfaces = &Out.Surfaces;
+		Whole.Instances = &Out.Instances;
+		TArray<FTarget> Apart;
+		Apart.SetNum(Out.Detached.Num());
+		for (int32 Index = 0; Index < Apart.Num(); ++Index)
 		{
-			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Layout.Lots[Index].Grammar);
+			Apart[Index].Surfaces = &Out.Detached[Index].Surfaces;
+			Apart[Index].Instances = &Out.Detached[Index].Instances;
+		}
+
+		TMap<FString, bool> Known;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const FDreamCityLot& Lot = Layout.Lots[Index];
+			FTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
+			for (const FDreamCityGrammarPolygon& Polygon : Built.Buildings[Index].Polygons)
+			{
+				Target.AddPolygon(Polygon);
+			}
+
+			// The kit pieces: a mesh turned into its scope's axes, or a box the size of its slot, then moved by hand.
+			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
 			const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 			for (const FDreamCityGrammarInstance& Instance : Built.Buildings[Index].Instances)
 			{
+				const FDreamCityInstanceOverride* const* Found = InstanceOverrides.Find(Instance.Instance);
+				const FDreamCityInstanceOverride* Override = Found ? *Found : nullptr;
+				if (Override && Override->bHidden)
+				{
+					continue;
+				}
 				const int32 SlotIndex = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 				const FDreamCityKitSlot* Slot = SlotIndex != INDEX_NONE ? &Kit->Slots[SlotIndex] : nullptr;
-				// The kit's mesh for a slot, as the kit says now; a path the rule named for anything else.
-				FString Mesh = Slot ? Slot->Mesh : Instance.Asset;
+				// A mesh given by hand, else the kit's mesh for a slot as the kit says now, else a path the rule named.
+				FString Mesh = Override && !Override->Mesh.IsEmpty() ? Override->Mesh : Slot ? Slot->Mesh : Instance.Asset;
 				if (!Mesh.IsEmpty())
 				{
 					bool* Exists = Known.Find(Mesh);
@@ -80,14 +145,11 @@ namespace DreamCity::Project
 				{
 					Transform = FTransform(Slot ? Slot->MeshRotation : FQuat::Identity) * Instance.Transform;
 				}
-				int32* Found = GroupOf.Find(Mesh);
-				if (!Found)
+				if (Override)
 				{
-					Out.Instances.AddDefaulted_GetRef().Mesh = Mesh;
-					Found = &GroupOf.Add(Mesh, Out.Instances.Num() - 1);
+					Transform = Override->Offset * Transform;
 				}
-				Out.Instances[*Found].Transforms.Add(Transform);
-				Out.Instances[*Found].Instances.Add(Instance.Instance);
+				Target.AddPiece(Mesh, Transform, Instance.Instance, Lot.Id);
 			}
 		}
 
@@ -103,19 +165,27 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Bounds = FBox(ForceInit);
-		for (const FDreamCitySurfaceMesh& Surface : Out.Surfaces)
+		const auto Reach = [&Out](TConstArrayView<FDreamCitySurfaceMesh> Surfaces, TConstArrayView<FDreamCityInstanceGroup> Groups)
 		{
-			for (const FVector3f& Position : Surface.Positions)
+			for (const FDreamCitySurfaceMesh& Surface : Surfaces)
 			{
-				Out.Bounds += FVector(Position);
+				for (const FVector3f& Position : Surface.Positions)
+				{
+					Out.Bounds += FVector(Position);
+				}
 			}
-		}
-		for (const FDreamCityInstanceGroup& Group : Out.Instances)
+			for (const FDreamCityInstanceGroup& Group : Groups)
+			{
+				for (const FTransform& Transform : Group.Transforms)
+				{
+					Out.Bounds += Transform.GetLocation();
+				}
+			}
+		};
+		Reach(Out.Surfaces, Out.Instances);
+		for (const FDreamCityDetachedLot& Detached : Out.Detached)
 		{
-			for (const FTransform& Transform : Group.Transforms)
-			{
-				Out.Bounds += Transform.GetLocation();
-			}
+			Reach(Detached.Surfaces, Detached.Instances);
 		}
 		++Out.Revision;
 	}

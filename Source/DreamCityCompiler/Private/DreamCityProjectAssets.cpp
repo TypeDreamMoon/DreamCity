@@ -2,6 +2,7 @@
 
 #include "DreamCityData.h"
 #include "DreamCityLevelSplines.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
 #include "Misc/PackageName.h"
@@ -61,7 +62,7 @@ namespace DreamCity::Project
 		return LoadMesh(Path) != nullptr;
 	}
 
-	bool CompileAndBuild(const FString& File, const UWorld* World, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt)
+	bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt)
 	{
 		TUniquePtr<FDreamCityLevelSplines> Splines;
 		FDreamCityProjectSources Sources;
@@ -79,7 +80,7 @@ namespace DreamCity::Project
 		const FString& Path = OutCity.Definition.Ground;
 		if (Path.IsEmpty())
 		{
-			OutBuilt = BuildCity(OutCity);
+			OutBuilt = BuildCity(OutCity, nullptr, nullptr, Overrides);
 			return true;
 		}
 		const TUniquePtr<FDreamCityLevelGround> Ground = World ? MakeUnique<FDreamCityLevelGround>(*World, Path) : nullptr;
@@ -94,8 +95,36 @@ namespace DreamCity::Project
 				: FString::Printf(TEXT("the city stands on %s: compile it in the level that holds it"), *Path);
 			return false;
 		}
-		OutBuilt = BuildCity(OutCity, nullptr, Ground.Get());
+		OutBuilt = BuildCity(OutCity, nullptr, Ground.Get(), Overrides);
 		return true;
+	}
+
+	template <typename T>
+	T* LoadOrCreate(const FString& Path)
+	{
+		const FString Name = FPackageName::GetShortName(Path);
+		if (FPackageName::DoesPackageExist(Path))
+		{
+			if (UPackage* Package = LoadPackage(nullptr, *Path, LOAD_None))
+			{
+				if (T* Found = FindObject<T>(Package, *Name))
+				{
+					return Found;
+				}
+			}
+		}
+		UPackage* Package = CreatePackage(*Path);
+		Package->FullyLoad();
+		if (T* Found = FindObject<T>(Package, *Name))
+		{
+			return Found;
+		}
+		return NewObject<T>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+	}
+
+	UDreamCityOverrides* LoadOrCreateOverrides(const FString& Path)
+	{
+		return LoadOrCreate<UDreamCityOverrides>(Path);
 	}
 
 	UDreamCityData* LoadOrCreateData(const FString& Path)

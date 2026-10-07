@@ -6,6 +6,7 @@
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityRoadSurface.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
@@ -381,8 +382,9 @@ namespace DreamCity::Project
 		return Out;
 	}
 
-	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground)
+	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground, const UDreamCityOverrides* Overrides)
 	{
+		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
 		Out.Layout = DreamCity::BuildCity(City.Definition, Runner);
 		if (Ground && !City.Definition.Ground.IsEmpty())
@@ -391,6 +393,27 @@ namespace DreamCity::Project
 			SetOnGround(Out.Layout, *Ground);
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
+
+		// Lots overridden by hand: another grammar, other lot.* values.
+		TSet<FDreamCityId> LotsMade;
+		if (Overrides)
+		{
+			const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides->LotsById();
+			for (FDreamCityLot& Lot : Out.Layout.Lots)
+			{
+				LotsMade.Add(Lot.Id);
+				const FDreamCityLotOverride* const* Found = LotOverrides.Find(Lot.Id);
+				if (!Found)
+				{
+					continue;
+				}
+				if (!(*Found)->Grammar.IsNone())
+				{
+					Lot.Grammar = (*Found)->Grammar;
+				}
+				Lot.Values.Append((*Found)->Values);
+			}
+		}
 
 		// Every lot whose grammar the city holds, each a pure function of the lot, the grammar and the kit.
 		static const FDreamCityKit NoKit;
@@ -413,6 +436,37 @@ namespace DreamCity::Project
 				Diagnostic.Ids.AddUnique(Lots[Index].Id);
 				Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
 				Out.Diagnostics.Add(MoveTemp(Diagnostic));
+			}
+		}
+
+		// Overrides whose lot or piece the city no longer makes: said, and kept for when it makes them again.
+		if (Overrides)
+		{
+			TSet<FDreamCityId> PiecesMade;
+			for (const FDreamCityGrammarOutput& Building : Out.Buildings)
+			{
+				for (const FDreamCityGrammarInstance& Instance : Building.Instances)
+				{
+					PiecesMade.Add(Instance.Instance);
+				}
+			}
+			for (const FDreamCityLotOverride& Override : Overrides->Lots)
+			{
+				if (!LotsMade.Contains(Override.Lot))
+				{
+					Report(Out.Diagnostics, OverriddenLotGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
+						FString::Printf(TEXT("lot %s was overridden by hand, and the city no longer makes it"), *Override.Lot.ToString()));
+					Out.Diagnostics.Last().Ids.Add(Override.Lot);
+				}
+			}
+			for (const FDreamCityInstanceOverride& Override : Overrides->Instances)
+			{
+				if (!PiecesMade.Contains(Override.Instance))
+				{
+					Report(Out.Diagnostics, OverriddenPieceGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
+						FString::Printf(TEXT("piece %s was overridden by hand, and the city no longer makes it"), *Override.Instance.ToString()));
+					Out.Diagnostics.Last().Ids.Add(Override.Instance);
+				}
 			}
 		}
 		return Out;

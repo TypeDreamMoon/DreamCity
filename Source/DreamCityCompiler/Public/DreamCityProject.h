@@ -12,6 +12,7 @@
 
 class FDreamCityPCGRunner;
 class UDreamCityData;
+class UDreamCityOverrides;
 class UWorld;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
@@ -108,17 +109,21 @@ namespace DreamCity::Project
 
 	/**
 	 * Lays the compiled city out and expands every lot whose grammar it holds. A city that stands on ground of its own
-	 * is projected onto Ground first: its roads, cut into pieces of at most 5 m, and its landmarks; then each lot
-	 * stands at the lowest ground under its corners.
+	 * is set on Ground once laid out (see Docs/City.md). A lot overridden by hand is grown with the grammar and lot.*
+	 * values its override gives; an override whose lot or piece the city no longer makes is reported (DCT6001,
+	 * DCT6002), and kept.
 	 */
-	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr);
+	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
+		const UDreamCityOverrides* Overrides = nullptr);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
 	 * triangles, its kit pieces grouped by mesh. A piece whose slot has no mesh, or a mesh MeshExists does not know, is
-	 * the engine's unit cube made the slot's box.
+	 * the engine's unit cube made the slot's box. A piece overridden by hand is hidden, given its mesh, or moved by its
+	 * offset in its own frame; a lot let go of goes into Out.Detached instead of the city's surfaces and pieces.
 	 */
-	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists);
+	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists,
+		const UDreamCityOverrides* Overrides = nullptr);
 
 	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
 	 *  file relative to the project. */
@@ -132,8 +137,11 @@ namespace DreamCity::Project
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
 	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). False, with
 	 *  the diagnostics in City, when it does not. */
-	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt);
+	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);
+
+	/** The overrides asset at a package path: the one saved there, or a new, empty one. */
+	DREAMCITYCOMPILER_API UDreamCityOverrides* LoadOrCreateOverrides(const FString& Path);
 }
