@@ -1,0 +1,15 @@
+// The street kit: what stands along a modern city's streets -- a lamp post whose arm leans over the carriageway, a
+// street tree in its grate, a bollard, a bench and a kerb stone. Its meshes (/DreamCity/Kits/Street) fill exactly the
+// sizes given here, X across the road, Y along it and Z up: every piece is modelled standing on the ground, and its
+// pivot is where a street profile bends it onto the road -- a post's foot, a tree's trunk. The paint is drawn once per
+// road from the palette, so a street's lamps, bollards and benches are one colour and the streets differ.
+kit "@dreamcity/kits/Street"
+{
+    palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
+
+    Lamp    { Mesh = "/DreamCity/Kits/Street/SM_Lamp";    Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; }
+    Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree";    Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; }
+    Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm);   Pivot = (12cm, 12cm, 0);   Up = Y; Materials = ("", Paint); }
+    Bench   { Mesh = "/DreamCity/Kits/Street/SM_Bench";   Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); }
+    Kerb    { Mesh = "/DreamCity/Kits/Street/SM_Kerb";    Size = (30cm, 100cm, 12cm);   Pivot = (15cm, 0, 0);      Up = Y; }
+}

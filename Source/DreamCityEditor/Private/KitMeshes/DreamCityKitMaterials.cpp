@@ -47,7 +47,8 @@ namespace DreamCity::KitMeshes
 	FSurfaceLook LookOf(const ESurface Surface)
 	{
 		// Muted and a little warm; glass dark and glossy, metal a dark bronze; the medieval kit's sandstone, clay and slate
-		// roofs, hedges and grain as worn and dusty as the rest.
+		// roofs, hedges and grain as worn and dusty as the rest; the street kit's paints satin, its leaves a little fresher
+		// than the hedges, its lenses a pale warm white.
 		switch (Surface)
 		{
 		case ESurface::Wall:
@@ -88,6 +89,14 @@ namespace DreamCity::KitMeshes
 			return Look(FColor(70, 84, 56), 0.95f, 0.0f, 0.1f, 0.15f, 0.2f);
 		case ESurface::Crop:
 			return Look(FColor(170, 158, 108), 0.95f, 0.0f, 0.08f, 0.2f, 0.15f);
+		case ESurface::Paint:
+			return Look(FColor(50, 52, 54), 0.5f, 0.0f, 0.04f, 0.0f, 0.02f);
+		case ESurface::PaintGreen:
+			return Look(FColor(46, 62, 54), 0.5f, 0.0f, 0.04f, 0.0f, 0.02f);
+		case ESurface::Leaves:
+			return Look(FColor(78, 96, 60), 0.9f, 0.0f, 0.14f, 0.12f, 0.2f);
+		case ESurface::Lens:
+			return Look(FColor(226, 220, 204), 0.3f);
 		default:
 			return FSurfaceLook();
 		}

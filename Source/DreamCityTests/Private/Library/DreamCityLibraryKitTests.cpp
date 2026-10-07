@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The library's kits against the meshes made for them (-run=DreamCityKitMeshes, in the plugin's content): every slot
-// names a mesh that is there, each mesh fills exactly the box its slot gives, and the island compiles with them read
-// from the assets, its polygons' materials and every street surface's there too.
+// names a mesh that is there, each mesh fills exactly the box its slot gives, every material a slot or a palette names
+// is there, and the island compiles with them read from the assets, its polygons' materials and every street surface's
+// there too.
 
 #include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
@@ -61,7 +62,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryKitMeshesTest, "DreamCity.Libr
 bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 {
 	const FAssetMeshes Meshes;
-	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval") })
+	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval"), TEXT("@dreamcity/kits/Street") })
 	{
 		FString Source;
 		if (!TestTrue(FString::Printf(TEXT("%s is in the library"), Package), FFileHelper::LoadFileToString(Source, *LibraryFile(Package, TEXT(".dck")))))
@@ -77,6 +78,14 @@ bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(FString::Printf(TEXT("%s compiles"), Package), Kit))
 		{
 			continue;
+		}
+		for (const FDreamCityKitPalette& Palette : Kit->Palettes)
+		{
+			for (const FString& Material : Palette.Materials)
+			{
+				TestNotNull(*FString::Printf(TEXT("%s's palette %s has %s"), Package, *Palette.Name.ToString(), *Material),
+					LoadObject<UMaterialInterface>(nullptr, *ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet));
+			}
 		}
 		for (const FDreamCityKitSlot& Slot : Kit->Slots)
 		{

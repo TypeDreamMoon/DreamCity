@@ -30,6 +30,14 @@ namespace DreamCity::KitMeshes
 		Hedge,
 		/** Ripe grain in a field. */
 		Crop,
+		/** Street furniture's paint, a dark charcoal: lamp posts, bollards, bench frames. */
+		Paint,
+		/** The street kit's other paint, a dark green; a palette's choice, no piece is modelled in it. */
+		PaintGreen,
+		/** A street tree's crown. */
+		Leaves,
+		/** A street lamp's lens. */
+		Lens,
 		Num,
 	};
 

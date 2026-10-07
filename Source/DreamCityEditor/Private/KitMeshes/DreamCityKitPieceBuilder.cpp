@@ -44,6 +44,14 @@ namespace DreamCity::KitMeshes
 			return TEXT("Hedge");
 		case ESurface::Crop:
 			return TEXT("Crop");
+		case ESurface::Paint:
+			return TEXT("Paint");
+		case ESurface::PaintGreen:
+			return TEXT("PaintGreen");
+		case ESurface::Leaves:
+			return TEXT("Leaves");
+		case ESurface::Lens:
+			return TEXT("Lens");
 		default:
 			return TEXT("Surface");
 		}

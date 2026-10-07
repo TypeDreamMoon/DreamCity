@@ -184,9 +184,10 @@ before it is written; a file already there is replaced only with `-Force`.
 
 ## The library's meshes
 
-The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A` and `@dreamcity/kits/Medieval`, name meshes in
-the plugin's own content, `/DreamCity/Kits/<Tower|Kyoto|Medieval>/SM_<slot>`. They are original and modelled in code
-(`DreamCityEditor`, `Private/KitMeshes`), and made again, with their materials, by
+The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval` and
+`@dreamcity/kits/Street`, name meshes in the plugin's own content, `/DreamCity/Kits/<kit>/SM_<slot>` (`Kyoto` for
+`Kyoto_A`). They are original and modelled in code (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their
+materials, by
 
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
@@ -199,7 +200,14 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   exactly the box its slot gives, so the sizes written in the `.dck` and the meshes' bounds agree; the test
   `DreamCity.Library.KitsCompileAgainstTheirMeshes` holds them to it. Facade pieces keep the default axes, the mesh
   standing on Z and facing -Y; the roof deck, the roof tiles and slates, and what stands on the ground -- the market
-  cross, a field's grain and trees -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or up.
+  cross, a field's grain and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z
+  is out of the roof or up.
+- The street kit -- a lamp post, a street tree, a bollard, a bench and a kerb stone -- is modelled as a street
+  profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
+  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The lamp's arm reaches
+  along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
+  they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
+  green, drawn once per road.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
@@ -207,7 +215,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and varies brightness per instance, over the world and as a fine grain. It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
-  behind an opening), Ashlar, ClayTile, Slate, Hedge and Crop -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
+  modelled in it), Leaves and Lens -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's among them. Texture
   coordinates are positions projected along a face's main axis, in metres.
 

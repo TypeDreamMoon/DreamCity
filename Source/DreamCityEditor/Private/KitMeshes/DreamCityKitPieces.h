@@ -36,4 +36,8 @@ namespace DreamCity::KitMeshes
 	 *  ashlar, merlons, slits and gate arch; a church's lancets, buttresses and slates; a market cross; a field's hedge,
 	 *  grain and trees. */
 	TArray<FKitPiece> MedievalPieces();
+
+	/** @dreamcity/kits/Street: what stands along a modern street -- a lamp post leaning over the carriageway, a street tree
+	 *  in its grate, a bollard, a bench and a kerb stone. */
+	TArray<FKitPiece> StreetPieces();
 }
