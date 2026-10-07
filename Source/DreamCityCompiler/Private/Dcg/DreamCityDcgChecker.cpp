@@ -19,8 +19,8 @@ namespace DreamCity::Dcg
 	{
 		using namespace DreamCity::Text;
 
-		const TCHAR* const CategoryNames[] = { TEXT("Front"), TEXT("Side"), TEXT("Back"), TEXT("Party"), TEXT("Top"), TEXT("Bottom") };
-		constexpr int32 NumCategories = 6;
+		const TCHAR* const CategoryNames[] = { TEXT("Front"), TEXT("Side"), TEXT("Back"), TEXT("Party"), TEXT("Top"), TEXT("Bottom"), TEXT("Ridge"), TEXT("Hip") };
+		constexpr int32 NumCategories = 8;
 		static_assert(UE_ARRAY_COUNT(CategoryNames) == NumCategories, "one name per EDreamCityFaceCategory");
 
 		int32 CategoryIndex(const FStringView Name)
@@ -803,7 +803,7 @@ namespace DreamCity::Dcg
 					const int32 Category = CategoryIndex(Entry.Name);
 					if (Category == INDEX_NONE)
 					{
-						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not a face category: Front, Side, Back, Party, Top or Bottom"), *Entry.Name));
+						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not a face category: Front, Side, Back, Party, Top or Bottom, or on a roof Ridge or Hip"), *Entry.Name));
 						continue;
 					}
 					if (Seen[Category])

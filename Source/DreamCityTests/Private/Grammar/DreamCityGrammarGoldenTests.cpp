@@ -47,6 +47,7 @@ namespace DreamCityGrammarGoldenTests
 		Kit.AddSlot(TEXT("ShopWindow"), FVector(240, 260, 10));
 		Kit.AddSlot(TEXT("ShopFront"), FVector(240, 260, 15));
 		Kit.AddSlot(TEXT("Roofing"), FVector(100, 100, 5));
+		Kit.AddSlot(TEXT("RidgeCap"), FVector(50, 30, 40));
 		FDreamCityKitCategory& Glazing = Kit.Categories.AddDefaulted_GetRef();
 		Glazing.Name = TEXT("Glazing");
 		Glazing.Slots = { TEXT("ShopWindow"), TEXT("ShopFront") };
@@ -162,6 +163,42 @@ bool FDreamCityOperatorsGoldenTest::RunTest(const FString& Parameters)
 	Expect(TEXT("repetition"), Unused(Repeats));
 	TestTrue(TEXT("a split's Fit is given"), bFitGiven);
 	TestTrue(TEXT("a kit category is drawn from"), !Kit.Categories.IsEmpty());
+
+	// A roof's ridges and hips are lines comp hands on: caps along each, standing up across it, end to end.
+	for (const FNamedLot& Lot : OperatorsLots())
+	{
+		const FDreamCityGrammarOutput Output = ExpandForTest(Lot.Lot, Grammar, Kit);
+		int32 Lines = 0;
+		double Length = 0;
+		for (const FDreamCityGrammarRoofLine& Line : Output.RoofLines)
+		{
+			++Lines;
+			Length += FVector::Distance(Line.A, Line.B);
+		}
+		int32 Caps = 0;
+		bool bUpright = true;
+		bool bOnALine = true;
+		for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+		{
+			if (Instance.Slot != TEXT("RidgeCap"))
+			{
+				continue;
+			}
+			++Caps;
+			const FTransform& Placed = Instance.Transform;
+			bUpright &= Placed.GetRotation().GetAxisY().Z > 0.0;
+			// The middle of the cap's foot: half along it, at its bottom, half across it.
+			const FVector Foot = Placed.TransformPosition(FVector(25.0, 0.0, 20.0));
+			bOnALine &= Output.RoofLines.ContainsByPredicate([&Foot](const FDreamCityGrammarRoofLine& Line)
+			{
+				return FMath::PointDistToSegment(Foot, Line.A, Line.B) < 0.5;
+			});
+		}
+		AddInfo(FString::Printf(TEXT("%s: %d ridge caps along %d roof lines, %.0f cm of them"), *Lot.Name, Caps, Lines, Length));
+		TestTrue(FString::Printf(TEXT("%s: caps run along its roof lines"), *Lot.Name), Lines > 0 && FMath::Abs(Caps - Length / 50.0) <= Lines);
+		TestTrue(FString::Printf(TEXT("%s: standing up across them"), *Lot.Name), bUpright);
+		TestTrue(FString::Printf(TEXT("%s: each with the middle of its foot on a line"), *Lot.Name), bOnALine);
+	}
 
 	return CheckAll(*this, TEXT("Operators.dcg"), TEXT("Operators"), Kit, OperatorsLots());
 }

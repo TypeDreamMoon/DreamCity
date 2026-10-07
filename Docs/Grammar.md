@@ -63,7 +63,7 @@ local Z:
 | `taper(Top)` | mass | the top shrinks by the factor about the centroid |
 | `rotate(Axis, Angle)` | any | turns the scope about its own axis through its centre |
 | `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
-| `comp(Faces) { ... }` | mass, roof | see below |
+| `comp(Faces) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
@@ -76,7 +76,10 @@ counter-clockwise from the polygon's first edge within each category. A category
 walls (Party edges): with a `Party` entry, the owning lot builds the wall from the ground to `PartyTop`, the other lot
 builds nothing below it, and whatever either building has above it is its own Side face; a Party edge always takes a
 Side ordinal, so a neighbour's height never renumbers the other side faces. Without a `Party` entry the shared edge is
-built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end.
+built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end, and `Ridge`
+and `Hip` each ridge and hip: a line, X along it and Y up across it, with no extent but its length. A mesh stands on
+a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as ridge tiles are
+laid. A line cannot be split.
 
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
 places it at its own size (`None`) or centred (`Center`), or divides the box into `round(length / piece)` equal cells

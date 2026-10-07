@@ -24,7 +24,8 @@ namespace DreamCity::GrammarIR
 	inline constexpr int32 DefaultMaxDepth = 64;
 }
 
-/** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom. */
+/** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom; and on a
+ *  roof, its ridges and hips, which are lines. */
 UENUM()
 enum class EDreamCityFaceCategory : uint8
 {
@@ -34,6 +35,8 @@ enum class EDreamCityFaceCategory : uint8
 	Party,
 	Top,
 	Bottom,
+	Ridge,
+	Hip,
 };
 
 UENUM()

@@ -62,6 +62,8 @@ namespace DreamCityGrammarVMPrivate
 		Mass,
 		Face,
 		Roof,
+		/** A roof's ridge or hip: X along it, Y up across it, no extent but its length. */
+		Line,
 	};
 
 	const TCHAR* ShapeName(const EShape Shape)
@@ -76,6 +78,8 @@ namespace DreamCityGrammarVMPrivate
 			return TEXT("a face");
 		case EShape::Roof:
 			return TEXT("a roof");
+		case EShape::Line:
+			return TEXT("a ridge or a hip");
 		}
 		return TEXT("a scope");
 	}
@@ -96,6 +100,10 @@ namespace DreamCityGrammarVMPrivate
 			return TEXT("top");
 		case EDreamCityFaceCategory::Bottom:
 			return TEXT("bottom");
+		case EDreamCityFaceCategory::Ridge:
+			return TEXT("ridge");
+		case EDreamCityFaceCategory::Hip:
+			return TEXT("hip");
 		}
 		return TEXT("face");
 	}
@@ -113,9 +121,21 @@ namespace DreamCityGrammarVMPrivate
 		int32 LotEdge = INDEX_NONE;
 	};
 
+	/** A ridge or a hip, in the roof scope's local coordinates: X along it, Y up across it, Z out of the roof's slope
+	 *  where it runs level. */
+	struct FRoofLineShape
+	{
+		FFrame Frame;
+		double Length = 0;
+		EDreamCityFaceCategory Category = EDreamCityFaceCategory::Ridge;
+		int32 Ordinal = 0;
+		int32 Count = 1;
+	};
+
 	struct FRoofShape
 	{
 		TArray<FRoofFaceShape> Faces;
+		TArray<FRoofLineShape> Lines;
 	};
 
 	struct FGeometry
@@ -960,11 +980,42 @@ namespace DreamCityGrammarVMPrivate
 				Face.Count = Counts[Face.Category == EDreamCityFaceCategory::Side ? 1 : 0];
 			}
 
+			// The ridges and hips, as lines for comp to hand on: X along each, Y up across it.
+			int32 LineCounts[2] = { 0, 0 };
+			for (const FDreamCityRoofLine& Line : Solved.Lines)
+			{
+				const FVector Along = Line.B - Line.A;
+				const double Length = Along.Size();
+				const FVector X = Length > Tiny ? Along / Length : FVector::ZeroVector;
+				const FVector Up = FVector::UpVector - X * FVector::DotProduct(FVector::UpVector, X);
+				if (X.IsZero() || Up.Size() <= Tiny)
+				{
+					continue;
+				}
+				const bool bRidge = Line.Kind == EDreamCityRoofLineKind::Ridge;
+				FRoofLineShape& Out = Shape->Lines.AddDefaulted_GetRef();
+				Out.Category = bRidge ? EDreamCityFaceCategory::Ridge : EDreamCityFaceCategory::Hip;
+				Out.Ordinal = LineCounts[bRidge ? 0 : 1]++;
+				Out.Length = Length;
+				Out.Frame.Origin = Line.A;
+				Out.Frame.X = X;
+				Out.Frame.Y = Up.GetSafeNormal();
+				Out.Frame.Z = FVector::CrossProduct(X, Out.Frame.Y);
+			}
+			for (FRoofLineShape& Line : Shape->Lines)
+			{
+				Line.Count = LineCounts[Line.Category == EDreamCityFaceCategory::Ridge ? 0 : 1];
+			}
+
 			// The roof scope's box is the roof's bounds, overhang included.
 			const FVector Min = Bounds.IsValid ? Bounds.Min : FVector::ZeroVector;
 			for (FRoofFaceShape& Face : Shape->Faces)
 			{
 				Face.Frame.Origin -= Min;
+			}
+			for (FRoofLineShape& Line : Shape->Lines)
+			{
+				Line.Frame.Origin -= Min;
 			}
 			Geo.Frame = Base;
 			Geo.Frame.Origin = Base.ToWorld(Min);
@@ -1326,6 +1377,32 @@ namespace DreamCityGrammarVMPrivate
 					return;
 				}
 			}
+			for (const FRoofLineShape& Line : Roof->Lines)
+			{
+				const int32 Symbol = Rule.Comp.Successors.IsValidIndex(static_cast<int32>(Line.Category)) ? Rule.Comp.Successors[static_cast<int32>(Line.Category)] : INDEX_NONE;
+				if (!Grammar.Symbols.IsValidIndex(Symbol))
+				{
+					continue;
+				}
+				FGeometry Geo;
+				Geo.Shape = EShape::Line;
+				Geo.Frame = Scope.Geo.Frame.Compose(Line.Frame);
+				Geo.Size = FVector(Line.Length, 0.0, 0.0);
+				Geo.FaceCategory = Line.Category;
+				Geo.bHasFaceCategory = true;
+				TStringBuilder<32> Selector;
+				Selector << TEXT('[') << CategoryName(Line.Category) << TEXT('.') << Line.Ordinal << TEXT(']');
+				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Geo));
+				Child.Index = Line.Ordinal;
+				Child.Count = Line.Count;
+				Child.bFirst = Line.Ordinal == 0;
+				Child.bLast = Line.Ordinal == Line.Count - 1;
+				ExpandScope(Child);
+				if (bAborted)
+				{
+					return;
+				}
+			}
 		}
 
 		// ------------------------------------------------------------------ split
@@ -1397,7 +1474,7 @@ namespace DreamCityGrammarVMPrivate
 			const FDreamCityGrammarSplit& Split = Rule.Split;
 			const int32 Axis = static_cast<int32>(Split.Axis);
 			const FGeometry& Geo = Scope.Geo;
-			if (Geo.Shape == EShape::Roof || (Geo.Shape != EShape::Mass && Axis == 2) || (Geo.Shape == EShape::Mass && Axis != 2 && Geo.Taper != 1.0))
+			if (Geo.Shape == EShape::Roof || Geo.Shape == EShape::Line || (Geo.Shape != EShape::Mass && Axis == 2) || (Geo.Shape == EShape::Mass && Axis != 2 && Geo.Taper != 1.0))
 			{
 				NotApplicable(Scope, Axis == 2 ? TEXT("split(Z)") : Geo.Shape == EShape::Mass ? TEXT("split(X|Y) of a tapered mass") : TEXT("split"),
 					Rule.TailLine, Rule.TailColumn);
@@ -1528,6 +1605,7 @@ namespace DreamCityGrammarVMPrivate
 			{
 			case EShape::Footprint:
 			case EShape::Face:
+			case EShape::Line:
 			{
 				FTarget& Target = Targets.AddDefaulted_GetRef();
 				Target.Frame = Geo.Frame;
@@ -1693,11 +1771,13 @@ namespace DreamCityGrammarVMPrivate
 				}
 			};
 
+			// On a ridge or a hip a piece stands on the line, the line running through the middle of its depth.
+			const FVector Start(0.0, 0.0, Scope.Geo.Shape == EShape::Line && Slot ? -Slot->Size.Z * 0.5 : 0.0);
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
 				if (Terminal.Fit != EDreamCityMeshFit::Tile || !Slot)
 				{
-					Emit(Place(Target.Frame, FVector::ZeroVector, Target.Size, Slot, Terminal.Fit, bMirror));
+					Emit(Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror));
 					continue;
 				}
 				// Equal division along X and Y; on a polygon that is not its own box, cells whose centre falls
@@ -1713,7 +1793,7 @@ namespace DreamCityGrammarVMPrivate
 				{
 					for (int32 Column = 0; Column < Across.Count && !bAborted; ++Column)
 					{
-						const FVector Corner(Column * Across.Spacing, Row * Up.Spacing, 0.0);
+						const FVector Corner = Start + FVector(Column * Across.Spacing, Row * Up.Spacing, 0.0);
 						const FVector Cell(Across.Spacing, Up.Spacing, Target.Size.Z);
 						if (Target.Polygon.Num() >= 3 && !DreamCity::Polygon::Contains(Target.Polygon, FVector2D(Corner.X + Cell.X * 0.5, Corner.Y + Cell.Y * 0.5)))
 						{

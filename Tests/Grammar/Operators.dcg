@@ -27,13 +27,14 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Back  -> offset(-10cm) poly(Material = "/Game/M_Back")
 
     Cap      -> size(X = 80%, Y = 80%) rotate(Z, 15deg) roof(Pitch = 30deg, Overhang = 30cm, Gable = { Side }) Gabled
-    Gabled   -> comp(Faces) { Top: Tiles  Side: GableEnd }
+    Gabled   -> comp(Faces) { Top: Tiles  Side: GableEnd  Ridge: Capping  Hip: Capping }
     Tiles    -> mesh(Kit.Roofing, Fit = Tile)
     GableEnd -> poly(Material = "/Game/M_Gable")
 
     Hipped -> roof(Type = Hip, Pitch = 25deg .. 35deg, Overhang = 20cm) Covered
     Covered -> { Slated: 3, Sheet: 1 }
-    Slated -> comp(Faces) { Top: Tiles }
+    Slated -> comp(Faces) { Top: Tiles  Ridge: Capping  Hip: Capping }
+    Capping -> mesh(Kit.RidgeCap, Fit = Tile)
     Sheet  -> comp(Faces) { Top: Metal }
     Metal  -> poly(Material = "/Game/M_Metal")
 }
