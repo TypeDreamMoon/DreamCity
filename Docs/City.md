@@ -165,7 +165,9 @@ declaration is.
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
   `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
   declared after the district.
-- **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea)`, or `whole`: each block one lot.
+- **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea, MaxArea, Flag, Inner)`, or
+  `whole`: each block one lot. `Inner` is `Lots`, `Courtyard` or `Merge`; `Flag` is `Allow` (a 3 m pole), `Deny`, or
+  a pole's width (`Layout.md`).
 - **Height** is a length asked of each lot.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
@@ -187,8 +189,7 @@ under its corners; the bake leaves the blocks' land to the ground itself. Raised
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
 The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built: a
-class's `Profile`, `grid`'s `Alley`, `fields` fills, `subdivide`'s `MaxArea`, `Flag` and `Inner`, and a patch's
-`Weight`.
+class's `Profile`, `grid`'s `Alley`, `fields` fills, and a patch's `Weight`.
 In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
 
 | Code | | Code | |

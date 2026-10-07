@@ -1783,11 +1783,41 @@ namespace DreamCity::Dct
 				{
 					ReadBetween(Bound[4], EDim::Area, TEXT("MinArea"), 0, TNumericLimits<double>::Max(), Lots.MinArea);
 				}
-				for (int32 Slot = 5; Slot < 8; ++Slot)
+				if (Bound[5] && ReadBetween(Bound[5], EDim::Area, TEXT("MaxArea"), 0, TNumericLimits<double>::Max(), Lots.MaxArea) && Lots.MaxArea > 0 && Lots.MaxArea < Lots.MinArea)
 				{
-					if (Bound[Slot])
+					Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("MaxArea is no smaller than MinArea"));
+				}
+				const auto WordArg = [this](const FAstArg* Arg)
+				{
+					return !Arg->bBraced && Tree.Exprs.IsValidIndex(Arg->Expr) && ExprAt(Arg->Expr).Kind == EAstExpr::Name ? ExprAt(Arg->Expr).Text : FString();
+				};
+				if (Bound[6])
+				{
+					// A flag lot's pole is 3 m wide unless its width is given.
+					const FString Word = WordArg(Bound[6]);
+					if (Word == TEXT("Allow") || Word == TEXT("Deny"))
 					{
-						NotSupported(Bound[Slot]->Pos, FString::Printf(TEXT("subdivide()'s %s"), Slot == 5 ? TEXT("MaxArea") : Slot == 6 ? TEXT("Flag") : TEXT("Inner")));
+						Lots.Flag = Word == TEXT("Allow") ? 300.0 : 0.0;
+					}
+					else if (!Word.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Bound[6]->Pos, TEXT("Flag is Allow, Deny, or the width of a flag lot's pole, as in Flag = 4m"));
+					}
+					else
+					{
+						ReadBetween(Bound[6], EDim::Length, TEXT("Flag"), 0, TNumericLimits<double>::Max(), Lots.Flag);
+					}
+				}
+				if (Bound[7])
+				{
+					const FString Word = WordArg(Bound[7]);
+					if (Word == TEXT("Lots") || Word == TEXT("Courtyard") || Word == TEXT("Merge"))
+					{
+						Lots.Inner = Word == TEXT("Lots") ? EDreamCityInnerLand::Lots : Word == TEXT("Courtyard") ? EDreamCityInnerLand::Courtyard : EDreamCityInnerLand::Merge;
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Bound[7]->Pos, TEXT("Inner is Lots, Courtyard or Merge"));
 					}
 				}
 			}

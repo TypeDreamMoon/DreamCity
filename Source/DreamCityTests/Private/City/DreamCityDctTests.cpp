@@ -482,10 +482,19 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	LogDiagnostics(*this, Result);
 	TestFalse(TEXT("no errors"), Result.HasErrors());
 	TestEqual(TEXT("two imports recorded"), Result.Imports.Num(), 2);
-	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 7 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	TestTrue(FString::Printf(TEXT("what it says that is not built yet is left out, with a warning each (%d)"), Result.Diagnostics.Num()),
+		Result.Diagnostics.Num() == 2 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
 	{
 		return Diagnostic.Code != DreamCity::DctCodes::NotSupported && Diagnostic.Code != DreamCity::DctCodes::ImportNotResolved;
 	}));
+	const FDreamCityDistrictRules* CoreRules = Result.City.Districts.FindByPredicate([](const FDreamCityDistrictRules& District) { return District.Name == TEXT("Core"); });
+	const FDreamCityDistrictRules* FringeRules = Result.City.Districts.FindByPredicate([](const FDreamCityDistrictRules& District) { return District.Name == TEXT("Fringe"); });
+	if (TestNotNull(TEXT("the core's rules"), CoreRules) && TestNotNull(TEXT("the fringe's rules"), FringeRules))
+	{
+		TestTrue(TEXT("the core's lots: at most 1200 m2, inner land merged"), CoreRules->Lots.MaxArea == 1200.0 * 10000.0 && CoreRules->Lots.Inner == EDreamCityInnerLand::Merge);
+		TestTrue(TEXT("the fringe's: at most 400 m2, flag lots 3 m wide, courtyards"), FringeRules->Lots.MaxArea == 400.0 * 10000.0 && FringeRules->Lots.Flag == 300.0
+			&& FringeRules->Lots.Inner == EDreamCityInnerLand::Courtyard);
+	}
 	TestEqual(TEXT("its pipeline: MinAngle, RemoveLeaves, Straighten, JunctionSpacing"), Result.City.Pipeline.Steps.Num(), 4);
 	if (Result.HasErrors())
 	{
