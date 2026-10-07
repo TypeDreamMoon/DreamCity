@@ -99,14 +99,19 @@ one declared twice too (`DCK2002`).
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
-`.dck` files under the package roots (`Project.md`): the files and their kits on the left; on the right the chosen
-kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up -- then the file's diagnostics, then the fit preview.
-The text is the only truth: a cell shows its property as the file writes it (a mesh's path without its quotes), an
-empty cell a property not written, with what the slot compiles to greyed in it and in the cell's tooltip.
+`.dck` files under the package roots (`Project.md`): the files and their kits on the left; in the middle the chosen
+kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up -- then the file's diagnostics, then the fit preview;
+on the right a 3D view of the chosen slot or of the fit preview's row. The text is the only truth: a cell shows its
+property as the file writes it (a mesh's path without its quotes), an empty cell a property not written, with what
+the slot compiles to greyed in it and in the cell's tooltip.
 
-- Committing a cell (Enter, or moving away) edits the file: a name renames the slot, a value sets the property, an
-  emptied cell removes it. A mesh cell takes a package path, an object path or a reference copied from the Content
-  Browser; a value in quotes is written as it is.
+- Committing a cell (Enter, or moving away) edits the file: a name renames the slot (below, Renaming a slot), a value
+  sets the property, an emptied cell removes it. A mesh cell takes a package path, an object path or a reference
+  copied from the Content Browser; a value in quotes is written as it is.
+- Clicking a row's icon chooses the slot, Ctrl or Shift choosing several; clicking into a row's cells chooses it too,
+  unless it is among those chosen already. A right click on a chosen row opens what can be done with them: open the
+  slot in VS Code, rename it everywhere, set their pivots. The button before a row's bin opens the `.dck` in VS Code
+  at the slot's line.
 - A static mesh dropped on a row is its Mesh. **Add slot** adds `Slot { }` after the last slot, to be named in its
   row; **Add slots from selected meshes** adds a slot per static mesh selected in the Content Browser, named and
   written as an import writes it; the bin at the end of a row removes the slot.
@@ -117,7 +122,65 @@ empty cell a property not written, with what the slot compiles to greyed in it a
 - While the tab is open the roots are watched: a file changed by a text editor or a pull shows as it is now, and a
   file added or removed appears or goes. The tab's own writes read back as what it holds, and change nothing.
 - A file that does not lex or parse is listed with its diagnostics and is not edited until its text is fixed.
-  Double-clicking a diagnostic, or **Open file**, opens the file in the source code editor at its line.
+  Double-clicking a diagnostic, or **Open file**, opens the file in VS Code at its line (`DreamCitySourceLinks.h`;
+  without VS Code, in whatever opens the file's type).
+
+### The 3D view
+
+The view is a building's front face standing along the world's X: the scope's X runs along +X, its Y up and its Z out
+of the face, towards -Y -- the frame the grammar gives a lot's front face, so a mesh with the default axes stands as it
+was modelled. Seen from in front, as the camera starts, X runs to the left: `split(X)` starts at the right. The axes
+are drawn from the scope's origin and named; orbit, pan and zoom as in any asset viewer, and F frames what is shown.
+
+- **Slot** shows the slot last chosen, at its own size with its box from the scope's origin, as `mesh(Kit.<Slot>,
+  Fit = None)` stands it: its mesh turned into the scope's axes by Forward and Up and moved by its pivot, as a bake
+  places it (`DreamCity::PlacePiece`), made of the slot's materials (a palette's first); its box, solid; the mesh's own
+  bounds where they end up, dashed; and the pivot, a cross through the mesh's origin. A slot without a mesh, or whose
+  mesh is not there, shows its box alone. An edit to the slot, in the tab or in a text editor, redraws it; the camera
+  stays where it is until another slot is chosen.
+- **Fit row** shows the fit preview's row with the kit's meshes, each piece in its cell of a face as tall as the fit
+  preview's **Face height** (0: the tallest piece's), filling it as its **Mesh fit** says -- Stretch, the default of
+  `mesh(...)`, None or Center. Editing the fit string, the width or another of its inputs turns the view to the row and
+  redraws it. A row is shown up to its first 512 pieces.
+
+The view places nothing itself: a piece's box is where `DreamCity::Grammar::PlaceInBox` -- the placing the interpreter
+does for every `mesh(...)` -- puts it, and its mesh where `DreamCity::PlacePiece` puts it from there, so a piece stands
+in the view as it stands in a city. The lines are muted, so the meshes stay what the eye goes to.
+
+### Setting pivots
+
+**Pivot**, over the table, or the right-click menu sets the Pivot of every chosen slot in one edit of the file, each
+from the box it compiles to (`DreamCity::Dck::SetPivots`):
+
+| | Pivot | for a mesh modelled with its origin |
+| --- | --- | --- |
+| From the bounds | `auto` | anywhere: the box is the mesh's bounds |
+| Minimum corner | `(0, 0, 0)` | at the corner of its box |
+| Bottom centre | `(x/2, 0, z/2)` | at the middle of its foot, as posts and doors are |
+| Centre | `(x/2, y/2, z/2)` | at the middle of its box |
+
+A slot that has a Pivot has its value replaced; one that does not gets it added, as Setting and Adding write them
+(below). Lengths are written to a ten-thousandth of a centimetre, `0` bare. `auto` of a slot without a mesh, or the
+middle of a box with no size, refuses the whole edit. The tab keeps no undo of its own; a batch is one change of the
+text, which version control shows, and takes back, as one.
+
+### Renaming a slot
+
+A slot is named in its kit -- the slot, the kit's categories -- and in every grammar and profile built from the kit, at
+each `Kit.<Slot>` (`mesh(Kit.Window)`, `Kit.Window.Size.y`). Renaming it, in its Name cell or with **Rename
+everywhere...**, renames it in all of them (`DreamCity::Dck::RenameSlotEverywhere`, `DreamCitySlotRename.h`):
+
+- The `.dcg` files under the package roots are read, and in each grammar and profile whose header's `Kit` names the kit
+  every `Kit.<Slot>` is found by the grammar parser, compared without case as the compiler compares slots, and the
+  slot's name replaced where the parser says it stands. Comments, strings and grammars of other kits are left alone;
+  every other character of every file is kept, line endings and encodings with them.
+- When a grammar names the slot, a window shows what will change before anything does: the new name, each file with how
+  many names change in it, and each place with its line, which opens in VS Code at that line. **Rename** writes it.
+  When only the kit names the slot, an edit of its Name cell renames it at once.
+- Refused, changing nothing: a name that is not one, or that a slot or category of the kit has, as the kit's own rename
+  refuses it; a name a grammar of the kit already uses as `Kit.<Name>`, which would then mean the renamed slot; and a
+  grammar file that names the kit and does not parse, whose references cannot be found. Before writing, every file is
+  checked to be as it was read and writable; then the `.dck` is written, then the grammars.
 
 ### How an edit changes the text
 
@@ -139,8 +202,10 @@ comments, blank lines, line endings and order are kept byte for byte.
   of the others when the kit aligns them; or over several lines, its brace where the last slot has it. A doc comment
   goes above it as `///` lines. In a kit with no slots it goes before the categories.
 - **Renaming** a slot renames it and the kit's category entries that name it, keeping its brace in its column; the
-  grammars that name it are not touched. **Removing** a slot leaves the categories that name it, which then report
-  `DCK2003` until they are edited.
+  grammars that name it are renamed by `RenameSlotEverywhere` (above), which calls it. **Removing** a slot leaves the
+  categories that name it, which then report `DCK2003` until they are edited.
+- **Setting pivots** (`SetPivots`) sets each slot's Pivot in turn on the text the last one left, and gives the whole as
+  one change; a slot that cannot be set refuses all of them.
 - New lines end as the file's first line does; indentation steps as its first indented line does.
 - An edit is refused when the file has lexing or parsing errors, when the kit or the slot is not there, when a name
   is not one (`import` and `category` are keywords), when a slot or category of the name is already there, and when
@@ -153,7 +218,10 @@ into a width with a fit mode, the symbols listed as Scalable taking up what is l
 `DreamCity::Dck::FitKit` sizes each symbol as `Size = auto` does in a split along the face -- a slot by its size along
 X, a category by its first slot's -- and calls `DreamCity::Fit::Solve`, the grammar's own fitter, so the row shown is
 the row a split makes. It is drawn to scale, each piece listed with its size, where it starts and its scale, and the
-preview says whether the row fills, leaves a gap or is too short.
+preview says whether the row fills, leaves a gap or is too short. `DreamCity::Dck::PlaceKitRow` then places each piece
+in its cell of a face **Face height** tall as `mesh(Kit.<Symbol>, Fit = ...)` would, a category drawing one of its
+slots per piece, for the 3D view; a test holds it to what the interpreter places on a face of the same width, piece for
+piece.
 
 ### Importing a kit
 

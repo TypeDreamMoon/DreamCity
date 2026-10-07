@@ -89,7 +89,9 @@ along X and Y (`Tile`; on a polygon that is not its own box, cells whose centre 
 slot's pivot is honoured; `Mirror` flips the piece along X within the same box. `Place = p` stands the piece at its own
 width across the scope, `p` of the way along what the scope leaves it -- 0 at its start, 0.5 centred, 1 flush with its
 end; out of that range it is clamped, with DCG5060 -- the fit still deciding Y and Z; it does not go with `Tile`.
-`Offset = (x, y, z)` moves the placed piece, or each tile, along the scope's axes. `Fit = Deform`, a piece bent along a
+`Offset = (x, y, z)` moves the placed piece, or each tile, along the scope's axes. Where a piece goes in its box is
+`DreamCity::Grammar::PlaceInBox`, in the scope's axes; the interpreter places every piece through it, and the kit
+editor's 3D view does too (`Kits.md`). `Fit = Deform`, a piece bent along a
 curved road, is reserved (DCG2080). A kit category draws one of its slots by weight. `Material` is a material's path
 or one of the kit's palettes, and goes over the piece's first material slot; the others are as the kit's slot says
 (`Kits.md`, Materials and palettes). `Tint` tints the pieces with the kit's colours: one, `Tint = Rust`; any of several,
