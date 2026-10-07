@@ -11,6 +11,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityData.generated.h"
 
+class UMeshComponent;
 struct FDreamCityLayout;
 
 // A compiled city, as an asset: its layout -- network, blocks, lots, each with its identity -- and what a bake made of
@@ -76,7 +77,7 @@ struct TStructOpsTypeTraits<FDreamCitySurfaceMesh> : TStructOpsTypeTraitsBase2<F
 	};
 };
 
-/** Every instance of one mesh. */
+/** Every instance of one mesh made of the same materials. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 {
@@ -85,6 +86,10 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	/** The mesh; empty for kit slots without one, whose instances are the engine's unit cube made the slot's box. */
 	UPROPERTY()
 	FString Mesh;
+
+	/** Per material slot of the mesh, the material it is drawn with; empty, or an empty entry, keeps the mesh's own. */
+	UPROPERTY()
+	TArray<FString> Materials;
 
 	UPROPERTY()
 	TArray<FTransform> Transforms;
@@ -264,9 +269,17 @@ namespace DreamCity
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
 	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
 
+	/** The object a path names, as a loader takes it: "/Game/Kit/MI_Brick" is "/Game/Kit/MI_Brick.MI_Brick"; a path that
+	 *  names its object, or none, is kept. */
+	DREAMCITYELEMENTS_API FString ObjectPathOf(const FString& Path);
+
 	/** The object a piece's mesh names, as a loader takes it: "/Game/Kit/SM_Wall" is "/Game/Kit/SM_Wall.SM_Wall", and no
 	 *  mesh is BoxMesh. */
 	DREAMCITYELEMENTS_API FString MeshObjectPath(const FString& Mesh);
+
+	/** Draws a group's mesh with its materials: each material slot given one is set to it, where it loads; the others
+	 *  keep the mesh's own. */
+	DREAMCITYELEMENTS_API void ApplyMaterials(UMeshComponent& Component, TConstArrayView<FString> Materials);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

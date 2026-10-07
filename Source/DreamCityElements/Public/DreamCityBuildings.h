@@ -21,6 +21,10 @@ struct FDreamCityPlacedPiece
 
 	/** H(Instance, scope): what hands change it by. */
 	FDreamCityId Instance;
+
+	/** Per material slot of its mesh, the material it is made of; empty or none keeps the mesh's own. A mesh given by
+	 *  hand keeps all its own. */
+	TArray<FString> Materials;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -34,7 +38,8 @@ struct FDreamCityBuilding
 };
 
 /** Where buildings are gathered as a bake gathers them: polygons into a building surface per material, pieces into a
- *  group per mesh, each surface and group made when it is first needed and filled in the order things come. */
+ *  group per mesh and materials, each surface and group made when it is first needed and filled in the order things
+ *  come. */
 struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 {
 	TArray<FDreamCitySurfaceMesh>* Surfaces = nullptr;

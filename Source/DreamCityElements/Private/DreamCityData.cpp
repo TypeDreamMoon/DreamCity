@@ -4,11 +4,13 @@
 
 #include "Algo/BinarySearch.h"
 #include "CompGeom/PolygonTriangulation.h"
+#include "Components/MeshComponent.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
 #include "Hash/xxhash.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
@@ -175,8 +177,10 @@ namespace DreamCityDataVersion
 		Bulk = 1,
 		/** What lots are grown with at run time. */
 		Expansion = 2,
+		/** The materials an instance group's mesh is drawn with. */
+		GroupMaterials = 3,
 
-		Latest = Expansion,
+		Latest = GroupMaterials,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -331,6 +335,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 		return false;
 	}
 	Ar << Mesh;
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::GroupMaterials)
+	{
+		Ar << Materials;
+	}
 	Ar << Transforms;
 	DreamCityDataVersion::SerializeIds(Ar, Instances);
 	DreamCityDataVersion::SerializeIds(Ar, Lots);
@@ -500,7 +508,9 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			int32* Found = GroupOf.Find(Key);
 			if (!Found)
 			{
-				Cell.Instances.AddDefaulted_GetRef().Mesh = Group.Mesh;
+				FDreamCityInstanceGroup& Added = Cell.Instances.AddDefaulted_GetRef();
+				Added.Mesh = Group.Mesh;
+				Added.Materials = Group.Materials;
 				Found = &GroupOf.Add(Key, Cell.Instances.Num() - 1);
 			}
 			Cell.Instances[*Found].Transforms.Add(Group.Transforms[Index]);
@@ -524,13 +534,34 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 
 namespace DreamCity
 {
+	FString ObjectPathOf(const FString& Path)
+	{
+		if (Path.IsEmpty() || Path.Contains(TEXT(".")))
+		{
+			return Path;
+		}
+		return Path + TEXT(".") + FPackageName::GetShortName(Path);
+	}
+
 	FString MeshObjectPath(const FString& Mesh)
 	{
-		if (Mesh.IsEmpty())
+		return Mesh.IsEmpty() ? FString(BoxMesh) : ObjectPathOf(Mesh);
+	}
+
+	void ApplyMaterials(UMeshComponent& Component, const TConstArrayView<FString> Materials)
+	{
+		for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
 		{
-			return BoxMesh;
+			const FString& Path = Materials[Slot];
+			if (Path.IsEmpty())
+			{
+				continue;
+			}
+			if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				Component.SetMaterial(Slot, Material);
+			}
 		}
-		return Mesh.Contains(TEXT(".")) ? Mesh : Mesh + TEXT(".") + FPackageName::GetShortName(Mesh);
 	}
 
 	FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface)

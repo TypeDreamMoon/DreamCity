@@ -5,21 +5,16 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 
 namespace DreamCityProjectAssetsPrivate
 {
-	/** "/Game/Kit/SM_Wall" names the asset "/Game/Kit/SM_Wall.SM_Wall". */
-	FString ObjectPathOf(const FString& Path)
-	{
-		return Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
-	}
-
 	UStaticMesh* LoadMesh(const FString& Path)
 	{
-		return LoadObject<UStaticMesh>(nullptr, *ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		return LoadObject<UStaticMesh>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
 	class FAssetMeshes final : public IDreamCityDckMeshes
@@ -33,6 +28,11 @@ namespace DreamCityProjectAssetsPrivate
 				OutBounds = Mesh->GetBoundingBox();
 			}
 			return Mesh != nullptr;
+		}
+
+		virtual bool MaterialExists(const FString& Path) const override
+		{
+			return LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet) != nullptr;
 		}
 	};
 }

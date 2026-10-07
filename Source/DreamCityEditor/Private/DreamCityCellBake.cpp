@@ -165,7 +165,7 @@ namespace DreamCityCellBakePrivate
 		}
 	}
 
-	/** Sets an actor's pieces to these: an instanced mesh per mesh, reused when the mesh is the same. */
+	/** Sets an actor's pieces to these: an instanced mesh per mesh and materials, reused when both are the same. */
 	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
 	{
 		TArray<FDreamCityCellPieces> Old = MoveTemp(Pieces);
@@ -177,7 +177,7 @@ namespace DreamCityCellBakePrivate
 			{
 				continue;
 			}
-			const int32 Reused = Old.IndexOfByPredicate([&Group](const FDreamCityCellPieces& Pieces) { return Pieces.Mesh == Group.Mesh && Pieces.Component; });
+			const int32 Reused = Old.IndexOfByPredicate([&Group](const FDreamCityCellPieces& Pieces) { return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.Component; });
 			UInstancedStaticMeshComponent* Component = nullptr;
 			if (Reused != INDEX_NONE)
 			{
@@ -198,10 +198,12 @@ namespace DreamCityCellBakePrivate
 			{
 				Component->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, FallbackMaterial));
 			}
+			DreamCity::ApplyMaterials(*Component, Group.Materials);
 			Component->AddInstances(Group.Transforms, false, true);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
 			Added.Mesh = Group.Mesh;
+			Added.Materials = Group.Materials;
 			Added.Instances = Group.Instances;
 			Added.Lots = Group.Lots;
 			Added.Baked = Group.Transforms;

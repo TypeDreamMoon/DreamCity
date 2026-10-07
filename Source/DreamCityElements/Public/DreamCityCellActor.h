@@ -23,6 +23,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	UPROPERTY()
 	FString Mesh;
 
+	/** Per material slot of the mesh, the material its pieces are made of; empty keeps the mesh's own. */
+	UPROPERTY()
+	TArray<FString> Materials;
+
 	UPROPERTY()
 	TArray<FDreamCityId> Instances;
 

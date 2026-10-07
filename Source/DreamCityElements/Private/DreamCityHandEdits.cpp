@@ -269,7 +269,9 @@ namespace DreamCity::HandEdits
 				const FString Mesh = MeshOf(*Pieces.Component);
 				if (Mesh != PackageOf(BakedMesh(Pieces)))
 				{
+					// A mesh given by hand is drawn with its own materials.
 					Pieces.Mesh = Mesh;
+					Pieces.Materials.Reset();
 				}
 			}
 			Cell->MarkPackageDirty();

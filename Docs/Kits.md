@@ -2,8 +2,8 @@
 
 A grammar places kit pieces by slot: `mesh(Kit.Window)` asks its kit for the slot `Window`, its size and how its mesh
 sits. A `.dck` file lists those slots. `DreamCity::Dck::Compile(Source, Meshes)` (`DreamCityCompiler`) compiles one
-file to its kits, with its diagnostics; `Meshes` answers `Size = auto` and `Pivot = auto` from the meshes' bounds --
-the loaded assets in the editor and the commandlet, a table in tests.
+file to its kits, with its diagnostics; `Meshes` answers `Size = auto` and `Pivot = auto` from the meshes' bounds, and
+whether a material named is there -- the loaded assets in the editor and the commandlet, a table in tests.
 
 ```text
 // The Kyoto kit: posts, doors, panels and tiles, sized by hand.
@@ -32,6 +32,8 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Size` | `auto`, a length along X, `(x, y)` or `(x, y, z)`; what is not given comes from the mesh's bounds |
 | `Pivot` | `auto` or `(x, y, z)`: where the mesh's origin sits, from the box's minimum corner; the bounds say it when not given |
 | `Forward`, `Up` | the mesh's axes that run along the face and up it: `X`, `Y`, `Z`, `-X`, `-Y` or `-Z` (default `X` and `Z`); out of the face is Forward x Up |
+| `Materials` | one per material slot of the mesh, in order: a material's path, one of the kit's palettes, or `""` to keep the mesh's own; slots after the last keep theirs |
+| `Material` | the first of `Materials`, alone |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is
@@ -40,8 +42,36 @@ an error (`DCK8001`); with meshes to read, a mesh that is not there is one too (
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
 of its slots, drawn per scope.
 
-The syntax proposal's other slot words -- `Scalable`, `Tileable`, `Mirrorable`, `Flip`, `Tags`, `Material` -- and
-arguments to the kit are accepted and left out with a warning (`DCK2091`); a kit imports nothing yet (`DCK2090`).
+The syntax proposal's other slot words -- `Scalable`, `Tileable`, `Mirrorable`, `Flip`, `Tags` -- and arguments to the
+kit are accepted and left out with a warning (`DCK2091`); a kit imports nothing yet (`DCK2090`).
+
+## Materials and palettes
+
+A kit made of one set of meshes dressed many ways -- the same wall panel white, cream or black, the same window lit
+warm or cool -- says so per slot, and a **palette** says which ways:
+
+```text
+kit "@game/kits/Tokyo"
+{
+    palette Panel = { "/Game/Tokyo/MI_Panel_White": 3, "/Game/Tokyo/MI_Panel_Cream", "/Game/Tokyo/MI_Panel_Black" };
+    palette Light = { "/Game/Tokyo/MI_Window_LitWarm", "/Game/Tokyo/MI_Window_LitCool" };
+
+    Wall   { Mesh = "/Game/Tokyo/SM_Wall";   Material = Panel; }
+    Window { Mesh = "/Game/Tokyo/SM_Window"; Materials = (Panel, Light); }
+    Sign   { Mesh = "/Game/Tokyo/SM_Sign";   Materials = ("", "/Game/Tokyo/MI_Sign_Red"); }
+}
+```
+
+A palette is a weighted set of materials' paths, a weight defaulting to 1. Each building draws once from each palette
+its pieces name, from a stream of its own -- `palette/<name>` under the lot's seed -- so every piece of one building
+naming `Panel` is the same panel, the buildings of a street differ, and what else the grammar draws never moves it. A
+grammar's `mesh(Kit.Wall, Material = ...)` puts a material's path or one of the kit's palettes over the first material
+slot. A mesh given by hand keeps its own materials.
+
+A bake groups pieces by mesh and materials: an instanced mesh per mesh and the materials it is drawn with. The Expand
+Building node writes each piece's materials as `DC/Material0`, `DC/Material1` and on, for a static mesh spawner's
+material overrides by attribute. A material that is not there is an error with something to look it up in
+(`DCK8003`); without, it is drawn with the mesh's own.
 
 ## The kit editor
 
@@ -170,6 +200,6 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK1010 | expected a token | DCK2090 | import not resolved (warning) |
 | DCK1011 | unexpected token | DCK2091 | not supported yet: left out (warning) |
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
-| DCK2002 | slot or category declared twice | DCK8002 | no mesh at the path |
-| DCK2003 | unknown name or slot | | |
+| DCK2002 | slot, category or palette declared twice | DCK8002 | no mesh at the path |
+| DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
 | DCK2004 | unknown property or statement | | |

@@ -121,6 +121,7 @@ void ADreamCityActor::Rebuild()
 		{
 			Piece->SetMaterial(0, DreamCityDrawing::MaterialFor(this, DreamCityDrawing::BoxKind, FString()));
 		}
+		DreamCity::ApplyMaterials(*Piece, Group.Materials);
 		Piece->RegisterComponent();
 		Piece->AddInstances(Group.Transforms, false);
 		Pieces.Add(Piece);

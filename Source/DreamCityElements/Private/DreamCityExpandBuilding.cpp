@@ -60,18 +60,33 @@ namespace DreamCityExpandBuildingPrivate
 		FPCGMetadataAttribute<FSoftObjectPath>* Meshes = Domain.CreateAttribute<FSoftObjectPath>(Mesh, FSoftObjectPath(), false, false);
 		FPCGMetadataAttribute<int64>* Instances = Domain.CreateAttribute<int64>(InstanceId, 0, false, false);
 		FPCGMetadataAttribute<int64>* Lots = Domain.CreateAttribute<int64>(LotId, 0, false, false);
+		TArray<FPCGMetadataAttribute<FSoftObjectPath>*> Materials;
+		for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
+		{
+			while (Materials.Num() < Piece.Materials.Num())
+			{
+				Materials.Add(Domain.CreateAttribute<FSoftObjectPath>(MaterialAttribute(Materials.Num()), FSoftObjectPath(), false, false));
+			}
+		}
 		TMap<FString, FSoftObjectPath> PathOf;
+		const auto Find = [&PathOf](const FString& Object) -> const FSoftObjectPath&
+		{
+			const FSoftObjectPath* Path = PathOf.Find(Object);
+			return Path ? *Path : PathOf.Add(Object, FSoftObjectPath(Object));
+		};
 		for (int32 Index = 0; Index < Building.Pieces.Num(); ++Index)
 		{
 			const FDreamCityPlacedPiece& Piece = Building.Pieces[Index];
 			Transforms[Index] = Piece.Transform;
 			Entries[Index] = Metadata->AddEntry();
-			FSoftObjectPath* Path = PathOf.Find(Piece.Mesh);
-			if (!Path)
+			Meshes->SetValue(Entries[Index], Find(DreamCity::MeshObjectPath(Piece.Mesh)));
+			for (int32 Slot = 0; Slot < Piece.Materials.Num(); ++Slot)
 			{
-				Path = &PathOf.Add(Piece.Mesh, FSoftObjectPath(DreamCity::MeshObjectPath(Piece.Mesh)));
+				if (!Piece.Materials[Slot].IsEmpty())
+				{
+					Materials[Slot]->SetValue(Entries[Index], Find(DreamCity::ObjectPathOf(Piece.Materials[Slot])));
+				}
 			}
-			Meshes->SetValue(Entries[Index], *Path);
 			Instances->SetValue(Entries[Index], Bits(Piece.Instance));
 			Lots->SetValue(Entries[Index], Bits(Building.Lot));
 		}

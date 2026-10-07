@@ -53,11 +53,20 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
 {
-	int32* Found = GroupOf.Find(Piece.Mesh);
+	// A group is a mesh made of given materials: the key holds both, a character no path has between them.
+	FString Key = Piece.Mesh;
+	for (const FString& Material : Piece.Materials)
+	{
+		Key += TEXT('|');
+		Key += Material;
+	}
+	int32* Found = GroupOf.Find(Key);
 	if (!Found)
 	{
-		Instances->AddDefaulted_GetRef().Mesh = Piece.Mesh;
-		Found = &GroupOf.Add(Piece.Mesh, Instances->Num() - 1);
+		FDreamCityInstanceGroup& Added = Instances->AddDefaulted_GetRef();
+		Added.Mesh = Piece.Mesh;
+		Added.Materials = Piece.Materials;
+		Found = &GroupOf.Add(Key, Instances->Num() - 1);
 	}
 	FDreamCityInstanceGroup& Group = (*Instances)[*Found];
 	Group.Transforms.Add(Piece.Transform);
@@ -115,9 +124,18 @@ namespace DreamCity
 		for (const FDreamCityGrammarInstance& Instance : Instances)
 		{
 			FDreamCityPlacedPiece Piece;
-			if (PlacePiece(Instance, Kit, OverrideOf(Instance.Instance), MeshExists, Piece.Mesh, Piece.Transform))
+			const FDreamCityInstanceOverride* Override = OverrideOf(Instance.Instance);
+			if (PlacePiece(Instance, Kit, Override, MeshExists, Piece.Mesh, Piece.Transform))
 			{
 				Piece.Instance = Instance.Instance;
+				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
+				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))
+				{
+					for (const FName& Material : Instance.Materials)
+					{
+						Piece.Materials.Add(Material.IsNone() ? FString() : Material.ToString());
+					}
+				}
 				Pieces.Add(MoveTemp(Piece));
 			}
 		}

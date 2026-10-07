@@ -188,6 +188,20 @@ bool UDreamCityRuntimeComponent::Prepare()
 		for (const FDreamCityKitSlot& Slot : Kit.Slots)
 		{
 			AddMesh(Slot.Mesh);
+			for (const FString& Material : Slot.Materials)
+			{
+				if (Material.StartsWith(TEXT("/")))
+				{
+					AddIfThere(Paths, Material);
+				}
+			}
+		}
+		for (const FDreamCityKitPalette& Palette : Kit.Palettes)
+		{
+			for (const FString& Material : Palette.Materials)
+			{
+				AddIfThere(Paths, Material);
+			}
 		}
 	}
 	for (const FDreamCityInstanceOverride& Piece : Data->Expansion.Pieces)
@@ -201,7 +215,8 @@ bool UDreamCityRuntimeComponent::Prepare()
 			if (Rule.Tail == EDreamCityRuleTail::Terminal)
 			{
 				AddMesh(Rule.Terminal.Asset);
-				if (!Rule.Terminal.Material.IsNone())
+				// A path; a palette's name is the kit's, and its materials are on their way above.
+				if (Rule.Terminal.Material.ToString().StartsWith(TEXT("/")))
 				{
 					AddIfThere(Paths, Rule.Terminal.Material.ToString());
 				}
@@ -393,11 +408,12 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		FDreamCityRuntimeCell& Cell = Cells.FindChecked(Batch.Key);
 		for (FDreamCityInstanceGroup& Group : Batch.Value->Groups)
 		{
-			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each) { return Each.Mesh == Group.Mesh; });
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each) { return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials; });
 			if (!Pieces)
 			{
 				Pieces = &Cell.Pieces.AddDefaulted_GetRef();
 				Pieces->Mesh = Group.Mesh;
+				Pieces->Materials = Group.Materials;
 				if (UStaticMesh* Mesh = MeshFor(Group.Mesh))
 				{
 					UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
@@ -407,6 +423,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 					{
 						Component->SetMaterial(0, MaterialFor(DreamCityDrawing::BoxKind, FString()));
 					}
+					DreamCity::ApplyMaterials(*Component, Group.Materials);
 					Component->RegisterComponent();
 					Pieces->Component = Component;
 				}
