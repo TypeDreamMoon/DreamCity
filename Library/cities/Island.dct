@@ -69,6 +69,13 @@ city Island(Seed = 7)
         class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; }
         class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; }
         class Local     { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
+
+        // Where a quarter's streets run nearly along the road beside them, the lesser one goes; where one leaves a
+        // junction too sharply, it is bent to meet it.
+        pipeline {
+            Fuse(MinAngle = 12deg);
+            Realign(MinAngle = 35deg, Reach = 25m);
+        }
     }
 
     district Patchwork {
