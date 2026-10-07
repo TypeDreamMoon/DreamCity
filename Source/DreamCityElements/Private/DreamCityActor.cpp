@@ -148,9 +148,10 @@ void ADreamCityActor::Rebuild()
 		}
 		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
 		{
+			// The asset winds (b - a) x (c - a) out; a dynamic mesh, left-handed, takes (c - a) x (b - a).
 			const int32 A = Surface.Indices[Index];
-			const int32 B = Surface.Indices[Index + 1];
-			const int32 C = Surface.Indices[Index + 2];
+			const int32 B = Surface.Indices[Index + 2];
+			const int32 C = Surface.Indices[Index + 1];
 			const int32 Triangle = Mesh.AppendTriangle(Vertices[A], Vertices[B], Vertices[C]);
 			if (Triangle >= 0)
 			{
