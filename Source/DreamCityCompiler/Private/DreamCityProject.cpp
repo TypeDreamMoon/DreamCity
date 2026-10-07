@@ -46,6 +46,14 @@ namespace DreamCityProjectPrivate
 		Diagnostic.Message = Message;
 	}
 
+	/** How a city records a source it read: as its package where a root holds it, so it is found again wherever the
+	 *  roots are; as the file otherwise. */
+	FString SourceOf(const FDreamCityPackages& Packages, const FString& File)
+	{
+		const FString Package = Packages.PackageOf(File);
+		return Package.IsEmpty() ? File : Package;
+	}
+
 	/** Reads the file a package names; false, reported against From, when it cannot. */
 	bool ReadPackage(const FDreamCityProjectSources& Sources, const IDreamCityTextFiles& Files, const FString& Package, const TCHAR* Extension, const FString& From,
 		FString& OutFile, FString& OutText, FDreamCityCompiledCity& Out)
@@ -61,7 +69,7 @@ namespace DreamCityProjectPrivate
 			Report(Out.Diagnostics, FileNotFound, EDreamCityDiagnosticSeverity::Error, From, FString::Printf(TEXT("%s names %s, and there is no such file"), *Package, *OutFile));
 			return false;
 		}
-		Out.Sources.Add(OutFile, DreamCity::Project::Fingerprint(OutText));
+		Out.Sources.Add(SourceOf(Sources.Packages, OutFile), DreamCity::Project::Fingerprint(OutText));
 		return true;
 	}
 
@@ -264,6 +272,26 @@ bool FDreamCityPackages::Resolve(const FStringView Package, const FStringView Ex
 	return true;
 }
 
+FString FDreamCityPackages::PackageOf(const FString& File) const
+{
+	FString Full = FPaths::ConvertRelativePathToFull(File);
+	FPaths::NormalizeFilename(Full);
+	FString Best;
+	int32 BestLength = 0;
+	for (const TPair<FString, FString>& Root : Roots)
+	{
+		FString Directory = FPaths::ConvertRelativePathToFull(Root.Value);
+		FPaths::NormalizeDirectoryName(Directory);
+		Directory += TEXT("/");
+		if (Directory.Len() > BestLength && Full.StartsWith(Directory, ESearchCase::IgnoreCase))
+		{
+			Best = FString::Printf(TEXT("@%s/%s"), *Root.Key, *Full.Mid(Directory.Len()));
+			BestLength = Directory.Len();
+		}
+	}
+	return Best;
+}
+
 FDreamCityPackages FDreamCityPackages::Default()
 {
 	FDreamCityPackages Packages;
@@ -290,6 +318,33 @@ namespace DreamCity::Project
 		return FString::Printf(TEXT("%016llx"), FXxHash64::HashBuffer(Utf8.Get(), Utf8.Length()).Hash);
 	}
 
+	TArray<FDreamCitySourceChange> ChangedSources(const TMap<FString, FString>& Compiled, const FDreamCityProjectSources& Sources)
+	{
+		const FDiskFiles Disk;
+		const IDreamCityTextFiles& Files = Sources.Files ? *Sources.Files : static_cast<const IDreamCityTextFiles&>(Disk);
+		TArray<FDreamCitySourceChange> Out;
+		for (const TPair<FString, FString>& Each : Compiled)
+		{
+			FString File = Each.Key;
+			if (Each.Key.StartsWith(TEXT("@")) && !Sources.Packages.Resolve(Each.Key, FStringView(), File))
+			{
+				Out.Add({ Each.Key, Each.Key, true });
+				continue;
+			}
+			FString Text;
+			if (!Files.Read(File, Text))
+			{
+				Out.Add({ Each.Key, File, true });
+			}
+			else if (Fingerprint(Text) != Each.Value)
+			{
+				Out.Add({ Each.Key, File, false });
+			}
+		}
+		Out.Sort([](const FDreamCitySourceChange& A, const FDreamCitySourceChange& B) { return A.Source < B.Source; });
+		return Out;
+	}
+
 	FDreamCityCompiledCity CompileCity(const FString& File, const FDreamCityProjectSources& Sources)
 	{
 		using namespace DreamCity::DctCodes;
@@ -303,7 +358,7 @@ namespace DreamCity::Project
 			Report(Out.Diagnostics, FileNotFound, EDreamCityDiagnosticSeverity::Error, File, TEXT("there is no such file"));
 			return Out;
 		}
-		Out.Sources.Add(File, Fingerprint(Text));
+		Out.Sources.Add(SourceOf(Sources.Packages, File), Fingerprint(Text));
 		FDreamCityDctResult City = Dct::Compile(Text, Sources.Splines);
 		// The imports are resolved here, so the front end's word that they are not is moot.
 		City.Diagnostics.RemoveAll([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == ImportNotResolved; });

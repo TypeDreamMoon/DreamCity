@@ -48,6 +48,10 @@ struct DREAMCITYCOMPILER_API FDreamCityPackages
 	/** The file a package names, Extension (".dck") added when it has none of its own. False if its scope has no root. */
 	bool Resolve(FStringView Package, FStringView Extension, FString& OutFile) const;
 
+	/** The package a file lies in, "@scope/rest.ext" with its extension, as Resolve takes it back: under the deepest
+	 *  root that holds it. Empty when no root holds it. */
+	FString PackageOf(const FString& File) const;
+
 	/** "dreamcity": the plugin's Library folder; "Game": the project's DCity folder. */
 	static FDreamCityPackages Default();
 };
@@ -140,10 +144,30 @@ struct DREAMCITYCOMPILER_API FDreamCitySurvival
 	FString ToString() const;
 };
 
+/** A source a city was compiled from that no longer reads as it did. */
+struct FDreamCitySourceChange
+{
+	/** As the city records it: a package, "@scope/rest.ext", or a file no package root holds. */
+	FString Source;
+
+	/** Where it is looked for now. */
+	FString File;
+
+	/** There is no file there any more. */
+	bool bMissing = false;
+};
+
 namespace DreamCity::Project
 {
 	/** The fingerprint of a source's text: 64-bit XXH3 of its UTF-8, in hex. */
 	DREAMCITYCOMPILER_API FString Fingerprint(FStringView Text);
+
+	/**
+	 * Of the sources a city was compiled from -- FDreamCityCompiledCity::Sources, UDreamCityData::Sources: each with the
+	 * fingerprint of the text compiled -- those whose text is not that any more, or that are gone, sorted by source. A
+	 * package is looked for where the package roots put it now, so a project opened elsewhere still finds its sources.
+	 */
+	DREAMCITYCOMPILER_API TArray<FDreamCitySourceChange> ChangedSources(const TMap<FString, FString>& Compiled, const FDreamCityProjectSources& Sources = FDreamCityProjectSources());
 
 	/**
 	 * Compiles the .dct at File and everything it names: each import as a .dcg, each grammar's Kit as a .dck. Every

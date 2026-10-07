@@ -47,7 +47,7 @@ bool FDreamCityProjectCompileTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the grammar it imports"), City.Grammars.Contains(TEXT("Box")));
 	TestTrue(TEXT("the kit the grammar names"), City.Kits.Contains(TEXT("@dreamcity/kits/Box")));
 	TestEqual(TEXT("three files read"), City.Sources.Num(), 3);
-	TestEqual(TEXT("each fingerprinted"), City.Sources.FindRef(TEXT("Lib/kits/Box.dck")), DreamCity::Project::Fingerprint(BoxKit));
+	TestEqual(TEXT("each fingerprinted"), City.Sources.FindRef(TEXT("@dreamcity/kits/Box.dck")), DreamCity::Project::Fingerprint(BoxKit));
 	if (City.HasErrors())
 	{
 		return false;
