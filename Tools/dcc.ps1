@@ -15,7 +15,7 @@
               Saved\DreamCity\Verify\<city>.json)
       shot    run a map in -game off screen, the camera at -Camera "X Y Z Pitch Yaw Roll" (cm, degrees), and save a
               screenshot to -Out; -Warm <seconds> only runs it that long first, so shaders compile and meshes stream
-              before the shot is taken
+              before the shot is taken; -Exec "cmd,cmd" runs console commands first, as r.EyeAdaptation.MethodOverride 3
       kitmeshes
               make the library's kit meshes and materials again, into the plugin's Content
       ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
@@ -85,6 +85,9 @@ param(
     [string] $Camera,
     [string] $Out,
     [int] $Warm = 0,
+
+    # shot: console commands to run before the camera moves, comma-separated.
+    [string] $Exec,
 
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
@@ -258,6 +261,7 @@ switch ($Command) {
         New-Item -ItemType Directory -Force -Path $Shots | Out-Null
         $Before = @(Get-ChildItem -LiteralPath $Shots -Recurse -Filter *.png | ForEach-Object FullName)
         $Commands = "EnableCheats,BugItGo $Camera"
+        if ($Exec) { $Commands = "$Exec,$Commands" }
         if ($Warm -le 0) { $Commands += ',HighResShot 1' }
         # Far off to the right of any screen, so the window never shows on anyone's desktop.
         $Arguments = @("`"$UProject`"", $Map, '-game', '-windowed', '-ResX=1600', '-ResY=900', '-WinX=8000', '-WinY=100',
