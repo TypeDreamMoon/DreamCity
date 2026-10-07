@@ -82,7 +82,7 @@ direction over the stretches still unclaimed, cutting lots:
 | `Wide`, `WideFactor` | the chance a lot is wide, and how much wider |
 | `MaxDepth` | how deep a lot reaches; deeper land becomes inner lots (0: no limit) |
 | `Angle` | each cut leans off the street's normal by up to this, degrees |
-| `MinArea` | smaller pieces are not lots |
+| `MinArea` | smaller pieces are not lots: they join the lot beside them, or stay open ground |
 | `bPartyWalls` | lots build against each other: edges between them are shared walls |
 | `District` | copied onto every lot |
 | `bWhole` | the block is not cut: each part of its buildable land is one lot, as for a block reserved whole |
@@ -96,7 +96,10 @@ than half a minimum frontage would remain. Where another street lies across less
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
 onto the boundary or open ground is taken whole. What no frontage reaches, if at least `MinArea`, becomes inner
 lots. Dead ends and loose roads in a block do not re-cut it: they are carved
-out of the lots they cross, which keep their identities (a lot carved away entirely is gone).
+out of the lots they cross, which keep their identities (a lot carved away entirely is gone). What is left of the
+block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
+corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
+stays open ground otherwise; the lot keeps its identity.
 
 Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
 parent edge as neighbour), `Party` or `Side` / `Back` towards another lot (the neighbour), or `Side` / `Back` with
