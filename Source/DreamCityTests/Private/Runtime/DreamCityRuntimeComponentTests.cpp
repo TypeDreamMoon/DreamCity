@@ -4,6 +4,7 @@
 // for piece and to the bit; cells out of range go; no update places more lots than it may. And what the island's busiest
 // cell costs the game thread as it streams in, update by update -- the number Docs/Runtime.md quotes.
 
+#include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityLog.h"
@@ -256,6 +257,75 @@ bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
 		Stats.bPeakStreets ? TEXT(", its streets drawn") : TEXT(""), Stats.TotalSeconds * 1000.0);
 	AddInfo(Report);
 	UE_LOG(LogDreamCity, Display, TEXT("%s"), *Report);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeProxiesTest, "DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeProxiesTest::RunTest(const FString& Parameters)
+{
+	FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	const UDreamCityData& Data = *Town.Data;
+
+	// 50 m cells; only the two the source stands between grow, the rest of the town is far.
+	constexpr double CellSize = 5000.0;
+	FGrowingWorld Growing(*Town.Data, CellSize, 1.0, 4);
+	Growing.Runtime->FarRange = 30000.0;
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->WaitForAssets();
+	if (!TestTrue(TEXT("the near cells grow"), Growing.Settle()))
+	{
+		return false;
+	}
+	// A proxy an update: as many more as it takes.
+	for (int32 Update = 0; Update < 32; ++Update)
+	{
+		Growing.Runtime->Update();
+	}
+
+	TSet<FIntPoint> WithLots;
+	for (const FDreamCityLot& Lot : Data.Lots)
+	{
+		if (!Data.IsDetached(Lot.Id))
+		{
+			WithLots.Add(UDreamCityRuntimeComponent::CellOfLot(Lot, CellSize));
+		}
+	}
+	const TMap<FIntPoint, FDreamCityRuntimeCell>& Cells = Growing.Runtime->GetCells();
+	const TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Proxies = Growing.Runtime->GetProxies();
+	int32 Grown = 0;
+	int32 Drawn = 0;
+	int32 Wrong = 0;
+	for (const FIntPoint& Cell : WithLots)
+	{
+		const FDreamCityRuntimeCell* Near = Cells.Find(Cell);
+		if (Near && Near->IsGrown())
+		{
+			++Grown;
+			Wrong += Proxies.Contains(Cell) ? 1 : 0;
+			continue;
+		}
+		const TObjectPtr<UDynamicMeshComponent>* Proxy = Proxies.Find(Cell);
+		const bool bDrawn = Proxy && *Proxy && (*Proxy)->GetMesh()->TriangleCount() > 0;
+		Drawn += bDrawn ? 1 : 0;
+		Wrong += bDrawn ? 0 : 1;
+	}
+	TestTrue(FString::Printf(TEXT("the near cells grown (%d), every other cell with lots a proxy of its masses (%d)"), Grown, Drawn), Grown >= 1 && Drawn >= 4);
+	TestEqual(TEXT("no grown cell drawn twice, no far cell missing"), Wrong, 0);
+	// The near cells were drawn too while they grew, and their proxies went once they had.
+	const int32 Made = Growing.Runtime->GetStats().Proxies;
+	TestTrue(FString::Printf(TEXT("a proxy made an update for each far cell and each near one before it grew (%d)"), Made), Made >= Drawn && Made <= Drawn + Grown);
+
+	// Out of range, everything goes.
+	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });
+	Growing.Runtime->Update();
+	TestTrue(TEXT("far away, no cells and no proxies"), Growing.Runtime->GetCells().IsEmpty() && Growing.Runtime->GetProxies().IsEmpty());
 	return true;
 }
 

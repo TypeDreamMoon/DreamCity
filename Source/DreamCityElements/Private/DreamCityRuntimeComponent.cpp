@@ -239,6 +239,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 
 void UDreamCityRuntimeComponent::Release()
 {
+	DropProxies();
 	TArray<FIntPoint> Grown;
 	Cells.GetKeys(Grown);
 	for (const FIntPoint& Cell : Grown)
@@ -354,6 +355,135 @@ namespace DreamCityRuntimePrivate
 	}
 }
 
+void UDreamCityRuntimeComponent::DropProxies()
+{
+	for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Proxy : Proxies)
+	{
+		if (Proxy.Value)
+		{
+			Proxy.Value->DestroyComponent();
+		}
+	}
+	Proxies.Reset();
+}
+
+UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cell)
+{
+	// Each lot's footprint raised to its height: a top, and a wall down each edge facing out.
+	FDreamCitySurfaceMesh Masses;
+	Masses.Kind = EDreamCitySurfaceKind::Building;
+	for (const int32 Index : LotsByCell.FindRef(Cell))
+	{
+		const FDreamCityLot& Lot = Prepared->Lots[Index];
+		const double Height = Lot.Values.FindRef(DreamCity::LotValues::Height);
+		if (Height <= 0 || Lot.Polygon.Num() < 3)
+		{
+			continue;
+		}
+		const double Bottom = Lot.BaseZ;
+		const double Top = Lot.BaseZ + Height;
+		TArray<FVector> Roof;
+		for (const FVector2D& Corner : Lot.Polygon)
+		{
+			Roof.Add(FVector(Corner, Top));
+		}
+		Masses.AddPolygon(Roof, FVector::UpVector);
+		for (int32 Edge = 0; Edge < Lot.Polygon.Num(); ++Edge)
+		{
+			const FVector2D& A = Lot.Polygon[Edge];
+			const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
+			const FVector2D Along = B - A;
+			if (Along.IsNearlyZero())
+			{
+				continue;
+			}
+			// The footprint runs counter-clockwise, so out of it is to the right of each edge.
+			const FVector Out = FVector(FVector2D(Along.Y, -Along.X).GetSafeNormal(), 0.0);
+			Masses.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, Out);
+		}
+	}
+	if (Masses.Indices.IsEmpty())
+	{
+		return nullptr;
+	}
+	UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+	Component->SetupAttachment(this);
+	Component->SetMesh(DreamCityDrawing::MeshOf({ Masses }));
+	Component->ConfigureMaterialSet({ MaterialFor(DreamCityDrawing::BoxKind, FString()) });
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetCastShadow(false);
+	Component->RegisterComponent();
+	return Component;
+}
+
+bool UDreamCityRuntimeComponent::UpdateProxies(const TArray<FVector>& Points)
+{
+	using namespace DreamCityRuntimePrivate;
+	if (FarRange <= 0)
+	{
+		DropProxies();
+		return false;
+	}
+	const auto IsGrown = [this](const FIntPoint& Cell)
+	{
+		const FDreamCityRuntimeCell* Grown = Cells.Find(Cell);
+		return Grown && Grown->IsGrown();
+	};
+
+	// A proxy goes once its cell is grown, or is out of range and half a cell.
+	TArray<FIntPoint> Gone;
+	for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Proxy : Proxies)
+	{
+		const bool bNear = Points.ContainsByPredicate([this, &Proxy](const FVector& Point) { return Distance(Proxy.Key, CellSize, Point) <= FarRange + CellSize * 0.5; });
+		if (!bNear || IsGrown(Proxy.Key))
+		{
+			Gone.Add(Proxy.Key);
+		}
+	}
+	for (const FIntPoint& Cell : Gone)
+	{
+		if (UDynamicMeshComponent* Proxy = Proxies.FindAndRemoveChecked(Cell))
+		{
+			Proxy->DestroyComponent();
+		}
+	}
+
+	// The nearest cell with lots in range that is neither grown nor drawn yet, ties to the lower cell.
+	bool bFound = false;
+	FIntPoint Best = FIntPoint::ZeroValue;
+	double BestAway = TNumericLimits<double>::Max();
+	for (const FVector& Point : Points)
+	{
+		const FIntPoint Min = UDreamCityData::CellOf(Point - FVector(FarRange), CellSize);
+		const FIntPoint Max = UDreamCityData::CellOf(Point + FVector(FarRange), CellSize);
+		for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+		{
+			for (int32 X = Min.X; X <= Max.X; ++X)
+			{
+				const FIntPoint Cell(X, Y);
+				if (!LotsByCell.Contains(Cell) || Proxies.Contains(Cell) || IsGrown(Cell))
+				{
+					continue;
+				}
+				const double Away = Distance(Cell, CellSize, Point);
+				const bool bBetter = Away < BestAway || (Away == BestAway && (Cell.Y != Best.Y ? Cell.Y < Best.Y : Cell.X < Best.X));
+				if (Away <= FarRange && (!bFound || bBetter))
+				{
+					bFound = true;
+					Best = Cell;
+					BestAway = Away;
+				}
+			}
+		}
+	}
+	if (!bFound)
+	{
+		return false;
+	}
+	Proxies.Add(Best, NewProxy(Best));
+	return true;
+}
+
 bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 {
 	using namespace DreamCityRuntimePrivate;
@@ -455,6 +585,7 @@ void UDreamCityRuntimeComponent::Update()
 	const double Started = FPlatformTime::Seconds();
 	int32 PlacedNow = 0;
 	bool bStreetsNow = false;
+	bool bProxyNow = false;
 	if (Prepare())
 	{
 		// Cells out of range go, with what of them is queued.
@@ -529,6 +660,9 @@ void UDreamCityRuntimeComponent::Update()
 			}
 		}
 
+		// Cells too far to grow, or not grown yet, drawn as proxies.
+		bProxyNow = UpdateProxies(Points);
+
 		// The lots at the front of the queue grow on worker threads, twice as many as are placed per update.
 		const FDreamCityExpansion* Expansion = &Prepared->Expansion;
 		const int32 Growing = FMath::Min(Queue.Num(), LotsPerFrame * 2);
@@ -561,7 +695,8 @@ void UDreamCityRuntimeComponent::Update()
 	++Stats.Updates;
 	Stats.LotsPlaced += PlacedNow;
 	Stats.MostLots = FMath::Max(Stats.MostLots, PlacedNow);
-	Stats.Busy += PlacedNow > 0 || bStreetsNow ? 1 : 0;
+	Stats.Busy += PlacedNow > 0 || bStreetsNow || bProxyNow ? 1 : 0;
+	Stats.Proxies += bProxyNow ? 1 : 0;
 	Stats.TotalSeconds += Seconds;
 	if (Seconds > Stats.PeakSeconds)
 	{

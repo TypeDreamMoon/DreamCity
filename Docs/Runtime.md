@@ -91,6 +91,12 @@ or to any actor with `City` set; in a game, a city actor with one draws no previ
   into one dynamic mesh, collision cooked off the game thread.
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   placed until they are in.
+- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy: each lot's footprint
+  raised to its height, one dynamic mesh a cell, of the boxes' muted material, with no collision and no shadow -- the
+  city's skyline before its buildings. One cell's proxy is made per update, nearest first; it stays while its cell grows
+  and goes once the cell is grown, or once the cell is further than `FarRange` and half a cell. A city grown at run time
+  has no HLODs built from its meshes; the proxies stand in for them
+  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`).
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
@@ -117,6 +123,7 @@ again on other hardware.
 ## Not yet
 
 - Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself.
-- Cells grown at run time have no HLODs; a baked city's do.
+- Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
+  city's cells have those.
 - Changing `CellSize`, or baking the asset again, while a city grows is not followed until the component is registered
   again.

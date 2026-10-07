@@ -55,8 +55,12 @@ struct FDreamCityRuntimeStats
 	int32 LotsPlaced = 0;
 	double TotalSeconds = 0;
 
-	/** Updates that placed lots or drew a cell's streets: the frames a cell streaming in is felt in. */
+	/** Updates that placed lots, drew a cell's streets or made a cell's proxy: the frames a cell streaming in is felt
+	 *  in. */
 	int32 Busy = 0;
+
+	/** Cells' proxies made. */
+	int32 Proxies = 0;
 
 	/** The dearest update: what it cost, how many lots it placed, whether it drew a cell's streets. */
 	double PeakSeconds = 0;
@@ -100,6 +104,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
 	double LoadingRange = 25600.0;
 
+	/** Out to this far from a streaming source, cm, a cell with lots that is not grown is drawn as a proxy -- each lot's
+	 *  footprint raised to its height, one mesh a cell, of the boxes' muted material, without collision -- until the
+	 *  cell is grown, or is further than this and half a cell. One cell's proxy is made per update, nearest first. 0
+	 *  draws none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
+	double FarRange = 0.0;
+
 	/** At most this many lots are placed per update; the rest wait their turn. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 1))
 	int32 LotsPerFrame = 4;
@@ -129,6 +140,12 @@ public:
 	const FDreamCityRuntimeStats& GetStats() const
 	{
 		return Stats;
+	}
+
+	/** The cells drawn as proxies, each its mesh; none for a cell whose lots have no height. */
+	const TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& GetProxies() const
+	{
+		return Proxies;
 	}
 
 	void ResetStats()
@@ -167,11 +184,18 @@ private:
 	/** False when the cell has no streets to draw. */
 	bool DrawStreets(FDreamCityRuntimeCell& Cell);
 	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished);
+	/** Drops the proxies of cells grown or out of FarRange and makes the nearest one missing; true when it made one. */
+	bool UpdateProxies(const TArray<FVector>& Points);
+	UDynamicMeshComponent* NewProxy(const FIntPoint& Cell);
+	void DropProxies();
 	UStaticMesh* MeshFor(const FString& Mesh);
 	UMaterialInterface* MaterialFor(uint8 Kind, const FString& Material);
 
 	UPROPERTY(Transient)
 	TMap<FIntPoint, FDreamCityRuntimeCell> Cells;
+
+	UPROPERTY(Transient)
+	TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>> Proxies;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamCityData> Prepared;
