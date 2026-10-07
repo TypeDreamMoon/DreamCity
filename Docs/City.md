@@ -25,6 +25,10 @@ laid by a fill, takes its widths from it.
 5. Each lot draws its **grammar** from the district's weighted set and evaluates the district's **height**
    expression, each from a stream of the lot's own (`H(seed, lot seed, "zoning/grammar")`, `".../height"`): changing
    a height expression moves heights, never lots.
+6. A block of a district that comes out with no lot -- its streets and junctions paved it over, or it is too small to
+   cut -- gives up one side a fill laid, the side of the lowest class and the longest of those, and joins the block
+   across it; the layout is made again, three rounds at most. The road keeps its identity up to the stretch it gave
+   up, and piece k after it is `H(Edge, road, "merge", k)`. A block a landmark stands in keeps its sides.
 
 Differences between lots of one district belong to the grammar, through `lot.*` in its conditions.
 

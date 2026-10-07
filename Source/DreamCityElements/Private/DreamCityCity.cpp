@@ -2,6 +2,7 @@
 
 #include "DreamCityCity.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/Reverse.h"
 #include "DreamCityBlocks.h"
@@ -374,6 +375,143 @@ namespace DreamCityCityPrivate
 			}
 		}
 		return Pieces;
+	}
+
+	/**
+	 * A road a fill laid, less the stretches given (as parameters along it, see FDreamCityParentEdge::Points). The
+	 * first piece left keeps the road's identity; piece k after it is H(Edge, road, "merge", k).
+	 */
+	TArray<FDreamCityRoad> DropStretches(const FDreamCityRoad& Road, TArray<TPair<double, double>> Stretches, const bool bRecordRecipes)
+	{
+		const double End = Road.Points.Num() - 1;
+		Stretches.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+		TArray<TPair<double, double>> Kept;
+		double From = 0;
+		for (const TPair<double, double>& Stretch : Stretches)
+		{
+			const double Low = FMath::Min(Stretch.Key, Stretch.Value);
+			const double High = FMath::Max(Stretch.Key, Stretch.Value);
+			if (Low > From)
+			{
+				Kept.Emplace(From, Low);
+			}
+			From = FMath::Max(From, High);
+		}
+		if (From < End)
+		{
+			Kept.Emplace(From, End);
+		}
+		TArray<FDreamCityRoad> Pieces;
+		for (int32 Piece = 0; Piece < Kept.Num(); ++Piece)
+		{
+			const double Low = Kept[Piece].Key;
+			const double High = Kept[Piece].Value;
+			TArray<FVector> Points = { DreamCityGeometry::PointAtParam(Road.Points, false, Low) };
+			for (int32 Index = FMath::FloorToInt32(Low) + 1; Index < High; ++Index)
+			{
+				Points.Add(Road.Points[Index]);
+			}
+			Points.Add(DreamCityGeometry::PointAtParam(Road.Points, false, High));
+			if (PolylineLength(Points) < 100.0)
+			{
+				continue;
+			}
+			FDreamCityRoad& Out = Pieces.Add_GetRef(Road);
+			Out.Points = MoveTemp(Points);
+			if (Piece > 0)
+			{
+				FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Road.ParentEdge, bRecordRecipes);
+				Builder.Text(TEXT("merge")).Int(Piece);
+				Out.ParentEdge = Builder.Build();
+				Out.ParentRecipe = Builder.Recipe();
+			}
+		}
+		return Pieces;
+	}
+
+	/**
+	 * Blocks of a district that came out with no lot -- paved over by their streets, or too small to cut -- each give
+	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those. Blocks a
+	 * landmark stands in keep theirs. False when no block could.
+	 */
+	bool MergeUnbuiltBlocks(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
+		TConstArrayView<FKeepClear> Clears, const bool bRecordRecipes, TArray<FDreamCityRoad>& OutRoads)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		TArray<int32> LotsPerBlock;
+		LotsPerBlock.SetNumZeroed(Layout.Blocks.Num());
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			const int32 Block = Layout.FindBlock(Lot.Face);
+			if (Block != INDEX_NONE)
+			{
+				++LotsPerBlock[Block];
+			}
+		}
+		TMap<int32, TArray<TPair<double, double>>> Drops;
+		for (int32 Index = 0; Index < Layout.Blocks.Num(); ++Index)
+		{
+			const FDreamCityBlock& Block = Layout.Blocks[Index];
+			if (LotsPerBlock[Index] > 0 || !DistrictOfBlock.IsValidIndex(Index) || DistrictOfBlock[Index] == INDEX_NONE)
+			{
+				continue;
+			}
+			FBox2D Bounds(ForceInit);
+			for (const FDreamCityArea& Area : Block.Shape)
+			{
+				Bounds += FBox2D(Area.Outer.Points);
+			}
+			if (Algo::AnyOf(Clears, [&Bounds](const FKeepClear& Clear) { return Bounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)); }))
+			{
+				continue;
+			}
+			int32 Best = INDEX_NONE;
+			int32 BestRank = 0;
+			double BestLength = 0;
+			for (const FDreamCityBlockSide& Side : Block.Sides)
+			{
+				if (Block.Spikes.Contains(Side.SubEdge) || !Network.SubEdges.IsValidIndex(Side.SubEdge))
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& SubEdge = Network.SubEdges[Side.SubEdge];
+				const FDreamCityParentEdge& Parent = Network.ParentEdges[SubEdge.ParentIndex];
+				if (Parent.Kind != EDreamCityRoadKind::Road || !Roads.IsValidIndex(Parent.Road) || !Roads[Parent.Road].ParentEdge.IsValid())
+				{
+					continue;
+				}
+				const int32 Rank = RankOf(Parent.Class);
+				const double Length = PolylineLength(SubEdge.Points);
+				if (Best == INDEX_NONE || Rank < BestRank || (Rank == BestRank && (Length > BestLength || (Length == BestLength && SubEdge.Id < Network.SubEdges[Best].Id))))
+				{
+					Best = Side.SubEdge;
+					BestRank = Rank;
+					BestLength = Length;
+				}
+			}
+			if (Best != INDEX_NONE)
+			{
+				const FDreamCitySubEdge& SubEdge = Network.SubEdges[Best];
+				Drops.FindOrAdd(Network.ParentEdges[SubEdge.ParentIndex].Road).AddUnique(TPair<double, double>(SubEdge.StartParam, SubEdge.EndParam));
+			}
+		}
+		if (Drops.IsEmpty())
+		{
+			return false;
+		}
+		OutRoads.Reset();
+		for (int32 Index = 0; Index < Roads.Num(); ++Index)
+		{
+			if (const TArray<TPair<double, double>>* Stretches = Drops.Find(Index))
+			{
+				OutRoads.Append(DropStretches(Roads[Index], *Stretches, bRecordRecipes));
+			}
+			else
+			{
+				OutRoads.Add(Roads[Index]);
+			}
+		}
+		return true;
 	}
 
 	/** The ring wound counter-clockwise. */
@@ -751,90 +889,112 @@ namespace DreamCity
 		Input.bRecordRecipes = Definition.bRecordRecipes;
 		TArray<int32> DistrictOfBlock;
 		TArray<FName> ReservedFor;
-		FDreamCityLayout Layout = BuildLayout(Input, [&](const FDreamCityLayout& Partial)
+		const auto MakeLayout = [&]()
 		{
-			const int32 NumBlocks = Partial.Blocks.Num();
-			DistrictOfBlock.Init(INDEX_NONE, NumBlocks);
-			ReservedFor.Init(NAME_None, NumBlocks);
-			for (int32 Index = 0; Index < NumBlocks; ++Index)
+			return BuildLayout(Input, [&](const FDreamCityLayout& Partial)
 			{
-				const FDreamCityBlock& Block = Partial.Blocks[Index];
-				const int32 PrimaryIndex = ContainingBlock(PrimaryBlocks.Blocks, Block);
-				if (PrimaryIndex == INDEX_NONE)
-				{
-					continue;
-				}
-				const FPatchOf* Of = PatchOf(PrimaryIndex, Block.Centroid);
-				DistrictOfBlock[Index] = Of ? Of->District : DistrictOfPrimary[PrimaryIndex];
-			}
-
-			// Each district's reservations over its own blocks.
-			Measures.TakeRoads(Partial.Network);
-			for (int32 District = 0; District < NumDistricts; ++District)
-			{
-				const FDreamCityDistrictRules& Zone = Definition.Districts[District];
-				if (Zone.Reserve.IsEmpty())
-				{
-					continue;
-				}
-				TArray<int32> Members;
-				TArray<FDreamCityReserveCandidate> Candidates;
+				const int32 NumBlocks = Partial.Blocks.Num();
+				DistrictOfBlock.Init(INDEX_NONE, NumBlocks);
+				ReservedFor.Init(NAME_None, NumBlocks);
 				for (int32 Index = 0; Index < NumBlocks; ++Index)
 				{
-					if (DistrictOfBlock[Index] != District)
+					const FDreamCityBlock& Block = Partial.Blocks[Index];
+					const int32 PrimaryIndex = ContainingBlock(PrimaryBlocks.Blocks, Block);
+					if (PrimaryIndex == INDEX_NONE)
 					{
 						continue;
 					}
-					const FDreamCityBlock& Block = Partial.Blocks[Index];
-					Members.Add(Index);
-					FDreamCityReserveCandidate& Candidate = Candidates.AddDefaulted_GetRef();
-					Candidate.Block = Block.Id;
-					Candidate.Area = Block.Area;
-					for (int32 Reservation = 0; Reservation < Zone.Reserve.Num(); ++Reservation)
-					{
-						if (Zone.Reserve[Reservation].Count > 0)
-						{
-							const int32 Score = Zone.ReserveScores.IsValidIndex(Reservation) ? Zone.ReserveScores[Reservation] : INDEX_NONE;
-							FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(Seeds[District], Block.Id));
-							Candidate.Scores.Add(Score == INDEX_NONE ? 0.0 : Evaluate(Expressions, Score, Host));
-						}
-					}
+					const FPatchOf* Of = PatchOf(PrimaryIndex, Block.Centroid);
+					DistrictOfBlock[Index] = Of ? Of->District : DistrictOfPrimary[PrimaryIndex];
 				}
-				const TArray<FName> Reserved = ReserveBlocks(Candidates, Zone.Reserve, Seeds[District]);
-				for (int32 Member = 0; Member < Members.Num(); ++Member)
-				{
-					ReservedFor[Members[Member]] = Reserved[Member];
-				}
-			}
 
-			TArray<FDreamCityLotRules> Rules;
-			for (int32 Index = 0; Index < NumBlocks; ++Index)
-			{
-				const int32 District = DistrictOfBlock[Index];
-				FDreamCityLotRules& BlockRules = Rules.Add_GetRef(District != INDEX_NONE ? Definition.Districts[District].Lots : FDreamCityLotRules());
-				BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
-				BlockRules.bWhole = !ReservedFor[Index].IsNone();
-				FBox2D BlockBounds(ForceInit);
-				for (const FDreamCityArea& Area : Partial.Blocks[Index].Shape)
+				// Each district's reservations over its own blocks.
+				Measures.TakeRoads(Partial.Network);
+				for (int32 District = 0; District < NumDistricts; ++District)
 				{
-					for (const FVector2D& Point : Area.Outer.Points)
+					const FDreamCityDistrictRules& Zone = Definition.Districts[District];
+					if (Zone.Reserve.IsEmpty())
 					{
-						BlockBounds += Point;
+						continue;
+					}
+					TArray<int32> Members;
+					TArray<FDreamCityReserveCandidate> Candidates;
+					for (int32 Index = 0; Index < NumBlocks; ++Index)
+					{
+						if (DistrictOfBlock[Index] != District)
+						{
+							continue;
+						}
+						const FDreamCityBlock& Block = Partial.Blocks[Index];
+						Members.Add(Index);
+						FDreamCityReserveCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+						Candidate.Block = Block.Id;
+						Candidate.Area = Block.Area;
+						for (int32 Reservation = 0; Reservation < Zone.Reserve.Num(); ++Reservation)
+						{
+							if (Zone.Reserve[Reservation].Count > 0)
+							{
+								const int32 Score = Zone.ReserveScores.IsValidIndex(Reservation) ? Zone.ReserveScores[Reservation] : INDEX_NONE;
+								FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(Seeds[District], Block.Id));
+								Candidate.Scores.Add(Score == INDEX_NONE ? 0.0 : Evaluate(Expressions, Score, Host));
+							}
+						}
+					}
+					const TArray<FName> Reserved = ReserveBlocks(Candidates, Zone.Reserve, Seeds[District]);
+					for (int32 Member = 0; Member < Members.Num(); ++Member)
+					{
+						ReservedFor[Members[Member]] = Reserved[Member];
 					}
 				}
-				for (FKeepClear& Clear : Clears)
+
+				TArray<FDreamCityLotRules> Rules;
+				for (int32 Index = 0; Index < NumBlocks; ++Index)
 				{
-					if (BlockBounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)))
+					const int32 District = DistrictOfBlock[Index];
+					FDreamCityLotRules& BlockRules = Rules.Add_GetRef(District != INDEX_NONE ? Definition.Districts[District].Lots : FDreamCityLotRules());
+					BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
+					BlockRules.bWhole = !ReservedFor[Index].IsNone();
+					FBox2D BlockBounds(ForceInit);
+					for (const FDreamCityArea& Area : Partial.Blocks[Index].Shape)
 					{
-						for (const FPolygon& Kept : Clear.GrownBy(Clear.Setback))
+						for (const FVector2D& Point : Area.Outer.Points)
 						{
-							BlockRules.KeepOut.Add(Kept.GetOuter().GetVertices());
+							BlockBounds += Point;
+						}
+					}
+					for (FKeepClear& Clear : Clears)
+					{
+						if (BlockBounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)))
+						{
+							for (const FPolygon& Kept : Clear.GrownBy(Clear.Setback))
+							{
+								BlockRules.KeepOut.Add(Kept.GetOuter().GetVertices());
+							}
 						}
 					}
 				}
+				return Rules;
+			}, Runner);
+		};
+		FDreamCityLayout Layout = MakeLayout();
+
+		// Blocks left with no lot give up a road a fill laid and join a neighbour, and the layout is made again: three
+		// rounds at most, as each can leave a merged block still too small.
+		const auto RankOf = [&ClassOf](const FName Class)
+		{
+			const FDreamCityRoadClass* Found = ClassOf(Class);
+			return Found ? Found->Street.Rank : 0;
+		};
+		for (int32 Round = 0; Round < 3; ++Round)
+		{
+			TArray<FDreamCityRoad> Merged;
+			if (!MergeUnbuiltBlocks(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Definition.bRecordRecipes, Merged))
+			{
+				break;
 			}
-			return Rules;
-		}, Runner);
+			Input.Roads = MoveTemp(Merged);
+			Layout = MakeLayout();
+		}
 
 		// Every lot's height and grammar; lots of no district are left open.
 		Measures.TakeRoads(Layout.Network);

@@ -114,6 +114,37 @@ bool FDreamCityDemoIslandTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the town has no errors"), Town.HasErrors());
 	TestTrue(FString::Printf(TEXT("a town of lots (%d roads, %d blocks, %d lots)"), Town.Network.ParentEdges.Num(), Town.Blocks.Num(), Town.Lots.Num()), Town.Lots.Num() > 300);
 
+	// A block its streets paved over, or too small to cut, gives up a road a fill laid and joins a neighbour: none is
+	// left empty that a fill's road bounds.
+	{
+		TArray<int32> LotsPerBlock;
+		LotsPerBlock.SetNumZeroed(Town.Blocks.Num());
+		for (const FDreamCityLot& Lot : Town.Lots)
+		{
+			const int32 Block = Town.FindBlock(Lot.Face);
+			if (Block != INDEX_NONE)
+			{
+				++LotsPerBlock[Block];
+			}
+		}
+		int32 Empty = 0;
+		int32 EmptyWithFillSide = 0;
+		for (int32 Block = 0; Block < Town.Blocks.Num(); ++Block)
+		{
+			if (LotsPerBlock[Block] > 0)
+			{
+				continue;
+			}
+			++Empty;
+			EmptyWithFillSide += Town.Blocks[Block].Sides.ContainsByPredicate([&Town](const FDreamCityBlockSide& Side)
+			{
+				const FDreamCityParentEdge& Parent = Town.Network.ParentEdges[Town.Network.SubEdges[Side.SubEdge].ParentIndex];
+				return Parent.Kind == EDreamCityRoadKind::Road && !Parent.Source.IsValid();
+			}) ? 1 : 0;
+		}
+		TestEqual(FString::Printf(TEXT("no empty block a fill's road bounds (%d of %d blocks empty)"), Empty, Town.Blocks.Num()), EmptyWithFillSide, 0);
+	}
+
 	const FDreamCityId City = DreamCity::CityId(Definition.City);
 	TArray<FDreamCityId> Districts;
 	for (const FDreamCityDistrictRules& Rules : Definition.Districts)
