@@ -73,7 +73,9 @@ FString FDreamCityLevelSplines::PathOf(const AActor& Actor)
 {
 	using namespace DreamCityLevelSplinesPrivate;
 #if WITH_EDITOR
-	const FString Folder = NormalizePath(Actor.GetFolderPath().ToString());
+	// An actor in no folder has none, not one called None.
+	const FName FolderPath = Actor.GetFolderPath();
+	const FString Folder = FolderPath.IsNone() ? FString() : NormalizePath(FolderPath.ToString());
 	const FString Label = Actor.GetActorLabel();
 #else
 	const FString Folder;

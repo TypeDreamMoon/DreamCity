@@ -90,6 +90,12 @@ bool FDreamCityLevelPathsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a spline it read is one it reads"), Data->Reads(TEXT("Island/A")) && Data->Reads(TEXT("Island/Coast")));
 	TestFalse(TEXT("a spline elsewhere is not"), Data->Reads(TEXT("Island/C")) || Data->Reads(TEXT("Island/AB")) || Data->Reads(TEXT("Island")));
 
+	// An actor in no folder is named by its label alone.
+	FDreamCityDctSpline Loose;
+	Loose.Points = { FVector(0, 0, 0), FVector(1000, 0, 0) };
+	Loose.Guid = FGuid::NewGuid();
+	TestEqual(TEXT("an actor in no folder is its label"), FDreamCityLevelSplines::PathOf(*DreamCityLevelEditTests::DrawSpline(*World, TEXT("Loose"), Loose)), FString(TEXT("Loose")));
+
 	// A folder read is everything in it, however deep, and nothing beside it.
 	Data->LevelPaths = { TEXT("Town/Roads") };
 	TestTrue(TEXT("in a folder read, at any depth"), Data->Reads(TEXT("Town/Roads/Main")) && Data->Reads(TEXT("Town/Roads/Old/Lane")));
