@@ -70,6 +70,16 @@ void ADreamCityActor::PostRegisterAllComponents()
 }
 
 #if WITH_EDITOR
+TFunction<void(ADreamCityActor&)> ADreamCityActor::CompileHandler;
+
+void ADreamCityActor::Compile()
+{
+	if (CompileHandler)
+	{
+		CompileHandler(*this);
+	}
+}
+
 void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);

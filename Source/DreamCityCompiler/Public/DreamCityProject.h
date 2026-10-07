@@ -12,6 +12,7 @@
 
 class FDreamCityPCGRunner;
 class UDreamCityData;
+class UWorld;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
 // Text is read through IDreamCityTextFiles, packages are found through FDreamCityPackages, splines and mesh bounds come
@@ -101,4 +102,20 @@ namespace DreamCity::Project
 	 * the engine's unit cube made the slot's box.
 	 */
 	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists);
+
+	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
+	 *  file relative to the project. */
+	DREAMCITYCOMPILER_API FString ResolveCity(const FString& City, const FDreamCityPackages& Packages = FDreamCityPackages::Default());
+
+	/** Mesh bounds from the assets themselves, and whether a mesh is there: what the editor and the commandlet compile
+	 *  and bake with. */
+	DREAMCITYCOMPILER_API const IDreamCityDckMeshes& AssetMeshes();
+	DREAMCITYCOMPILER_API bool MeshExists(const FString& Path);
+
+	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
+	 *  when it compiles. False, with the diagnostics in City, when it does not. */
+	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt);
+
+	/** The city's asset at a package path: the one saved there, or a new one. */
+	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);
 }

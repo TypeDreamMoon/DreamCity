@@ -1,0 +1,104 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityData.h"
+#include "DreamCityLevelSplines.h"
+#include "DreamCityProject.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
+
+namespace DreamCityProjectAssetsPrivate
+{
+	/** "/Game/Kit/SM_Wall" names the asset "/Game/Kit/SM_Wall.SM_Wall". */
+	FString ObjectPathOf(const FString& Path)
+	{
+		return Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+	}
+
+	UStaticMesh* LoadMesh(const FString& Path)
+	{
+		return LoadObject<UStaticMesh>(nullptr, *ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	class FAssetMeshes final : public IDreamCityDckMeshes
+	{
+	public:
+		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
+		{
+			const UStaticMesh* Mesh = LoadMesh(Path);
+			if (Mesh)
+			{
+				OutBounds = Mesh->GetBoundingBox();
+			}
+			return Mesh != nullptr;
+		}
+	};
+}
+
+namespace DreamCity::Project
+{
+	using namespace DreamCityProjectAssetsPrivate;
+
+	FString ResolveCity(const FString& City, const FDreamCityPackages& Packages)
+	{
+		FString File;
+		if ((City.StartsWith(TEXT("@")) || City.StartsWith(TEXT("/Game/"))) && Packages.Resolve(City, TEXT(".dct"), File))
+		{
+			return File;
+		}
+		return FPaths::IsRelative(City) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), City) : City;
+	}
+
+	const IDreamCityDckMeshes& AssetMeshes()
+	{
+		static const FAssetMeshes Meshes;
+		return Meshes;
+	}
+
+	bool MeshExists(const FString& Path)
+	{
+		return LoadMesh(Path) != nullptr;
+	}
+
+	bool CompileAndBuild(const FString& File, const UWorld* World, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt)
+	{
+		TUniquePtr<FDreamCityLevelSplines> Splines;
+		FDreamCityProjectSources Sources;
+		Sources.Meshes = &AssetMeshes();
+		if (World)
+		{
+			Splines = MakeUnique<FDreamCityLevelSplines>(*World);
+			Sources.Splines = Splines.Get();
+		}
+		OutCity = CompileCity(File, Sources);
+		if (OutCity.HasErrors())
+		{
+			return false;
+		}
+		OutBuilt = BuildCity(OutCity);
+		return true;
+	}
+
+	UDreamCityData* LoadOrCreateData(const FString& Path)
+	{
+		const FString Name = FPackageName::GetShortName(Path);
+		if (FPackageName::DoesPackageExist(Path))
+		{
+			if (UPackage* Package = LoadPackage(nullptr, *Path, LOAD_None))
+			{
+				if (UDreamCityData* Found = FindObject<UDreamCityData>(Package, *Name))
+				{
+					return Found;
+				}
+			}
+		}
+		UPackage* Package = CreatePackage(*Path);
+		Package->FullyLoad();
+		if (UDreamCityData* Found = FindObject<UDreamCityData>(Package, *Name))
+		{
+			return Found;
+		}
+		return NewObject<UDreamCityData>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+	}
+}

@@ -1,0 +1,206 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityWorldCompile.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "DreamCityActor.h"
+#include "DreamCityData.h"
+#include "DreamCityLog.h"
+#include "DreamCityProject.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/Level.h"
+#include "Engine/SkyLight.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "Logging/MessageLog.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
+
+#define LOCTEXT_NAMESPACE "DreamCityWorldCompile"
+
+namespace DreamCityWorldCompilePrivate
+{
+	/** How many warnings the message log lists before it only counts them. */
+	constexpr int32 WarningsListed = 500;
+
+	EMessageSeverity::Type SeverityOf(const EDreamCityDiagnosticSeverity Severity)
+	{
+		switch (Severity)
+		{
+		case EDreamCityDiagnosticSeverity::Error:
+			return EMessageSeverity::Error;
+		case EDreamCityDiagnosticSeverity::Warning:
+			return EMessageSeverity::Warning;
+		default:
+			return EMessageSeverity::Info;
+		}
+	}
+
+	void ToMessageLog(FMessageLog& Log, TConstArrayView<FDreamCityDiagnostic> Diagnostics)
+	{
+		int32 Warnings = 0;
+		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning && Warnings++ >= WarningsListed)
+			{
+				continue;
+			}
+			Log.AddMessage(FTokenizedMessage::Create(SeverityOf(Diagnostic.Severity), FText::FromString(Diagnostic.ToString())));
+		}
+		if (Warnings > WarningsListed)
+		{
+			Log.Info(FText::Format(LOCTEXT("MoreWarnings", "... and {0} more warnings"), Warnings - WarningsListed));
+		}
+	}
+}
+
+namespace DreamCityEditor
+{
+	using namespace DreamCityWorldCompilePrivate;
+
+	ADreamCityActor& PlaceCity(UWorld& World, UDreamCityData& Data, const FString& City)
+	{
+		ADreamCityActor* Found = nullptr;
+		for (TActorIterator<ADreamCityActor> It(&World); It && !Found; ++It)
+		{
+			if (It->City == &Data || (!City.IsEmpty() && It->Source == City))
+			{
+				Found = *It;
+			}
+		}
+		if (!Found)
+		{
+			Found = World.SpawnActor<ADreamCityActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+#if WITH_EDITOR
+			Found->SetActorLabel(Data.City.IsEmpty() ? TEXT("City") : Data.City);
+#endif
+		}
+		Found->Modify();
+		Found->City = &Data;
+		Found->Source = City;
+		Found->MarkPackageDirty();
+		return *Found;
+	}
+
+	void FurnishNewMap(UWorld& World, const UDreamCityData& Data)
+	{
+		// Everything movable, so nothing waits on a lighting build.
+		ADirectionalLight* Sun = World.SpawnActor<ADirectionalLight>(FVector(0, 0, 10000), FRotator(-38, -50, 0));
+		Sun->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+		Sun->GetComponent()->SetAtmosphereSunLight(true);
+		ASkyLight* Sky = World.SpawnActor<ASkyLight>(FVector(0, 0, 10000), FRotator::ZeroRotator);
+		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+		Sky->GetLightComponent()->bRealTimeCapture = true;
+		World.SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
+		World.SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator);
+
+#if WITH_EDITORONLY_DATA
+		// The editor opens the map looking down over the whole city from its south-west.
+		constexpr int32 PerspectiveView = 3; // ELevelViewportType::LVT_Perspective, an editor type
+		if (Data.Bounds.IsValid && World.EditorViews.IsValidIndex(PerspectiveView))
+		{
+			const FVector Centre = Data.Bounds.GetCenter();
+			const double Span = FMath::Max(Data.Bounds.GetSize().X, Data.Bounds.GetSize().Y);
+			const FVector Eye = Centre + FVector(-0.55, -0.55, 0.45) * Span;
+			World.EditorViews[PerspectiveView] = FLevelViewportInfo(Eye, (Centre - Eye).Rotation(), World.EditorViews[PerspectiveView].CamOrthoZoom);
+		}
+#endif
+	}
+
+	bool SaveWorld(UWorld& World)
+	{
+		TArray<UPackage*> Packages = { World.GetPackage() };
+		for (const ULevel* Level : World.GetLevels())
+		{
+			if (!Level)
+			{
+				continue;
+			}
+			for (const AActor* Actor : Level->Actors)
+			{
+				UPackage* Package = Actor ? Actor->GetExternalPackage() : nullptr;
+				if (Package && Package->IsDirty())
+				{
+					Packages.AddUnique(Package);
+				}
+			}
+		}
+		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, false);
+		UE_LOG(LogDreamCity, Display, TEXT("%s %s (%d packages)"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *World.GetPackage()->GetName(), Packages.Num());
+		return bSaved;
+	}
+
+	void LogDiagnostics(const TConstArrayView<FDreamCityDiagnostic> Diagnostics, const int32 WarningsShown)
+	{
+		int32 Warnings = 0;
+		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				UE_LOG(LogDreamCity, Warning, TEXT("%s"), *Diagnostic.ToString());
+			}
+			else if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning && Warnings++ < WarningsShown)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("%s"), *Diagnostic.ToString());
+			}
+		}
+		if (Warnings > WarningsShown)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("... and %d more warnings"), Warnings - WarningsShown);
+		}
+	}
+
+	void CompileActor(ADreamCityActor& Actor)
+	{
+		FMessageLog Log(TEXT("DreamCity"));
+		if (Actor.Source.IsEmpty())
+		{
+			Log.Error(FText::Format(LOCTEXT("NoSource", "{0} has no Source: name the .dct it is compiled from"), FText::FromString(Actor.GetActorNameOrLabel())));
+			Log.Open(EMessageSeverity::Error);
+			return;
+		}
+		FScopedSlowTask Task(2, FText::Format(LOCTEXT("Compiling", "Compiling {0}"), FText::FromString(Actor.Source)));
+		Task.MakeDialog();
+		Task.EnterProgressFrame(1);
+
+		const FString File = DreamCity::Project::ResolveCity(Actor.Source);
+		FDreamCityCompiledCity City;
+		FDreamCityBuiltCity Built;
+		const double Started = FPlatformTime::Seconds();
+		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), City, Built);
+		Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
+		ToMessageLog(Log, City.Diagnostics);
+		if (!bBuilt)
+		{
+			Log.Open(EMessageSeverity::Error);
+			return;
+		}
+		ToMessageLog(Log, Built.Diagnostics);
+
+		Task.EnterProgressFrame(1);
+		UDreamCityData* Data = Actor.City;
+		if (!Data)
+		{
+			const FString Name = City.Definition.City.IsEmpty() ? FPaths::GetBaseFilename(File) : City.Definition.City;
+			Data = DreamCity::Project::LoadOrCreateData(FString::Printf(TEXT("/Game/DreamCity/%s"), *Name));
+			FAssetRegistryModule::AssetCreated(Data);
+		}
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); });
+		Data->MarkPackageDirty();
+		Actor.Modify();
+		Actor.City = Data;
+		Actor.Rebuild();
+
+		Log.Info(FText::Format(LOCTEXT("Done", "{0}: {1} blocks, {2} lots, {3} pieces in {4} s; {5} errors, {6} warnings"),
+			FText::FromString(Data->City), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), Data->InstanceCount(),
+			FText::AsNumber(FMath::RoundToInt((FPlatformTime::Seconds() - Started) * 10.0) / 10.0), Data->Errors, Data->Warnings));
+		Log.Notify(FText::Format(LOCTEXT("Compiled", "Compiled {0}"), FText::FromString(Data->City)), Data->Errors > 0 ? EMessageSeverity::Warning : EMessageSeverity::Info, true);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

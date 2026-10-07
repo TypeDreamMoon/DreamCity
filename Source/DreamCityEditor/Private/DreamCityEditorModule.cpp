@@ -1,5 +1,35 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "DreamCityActor.h"
+#include "DreamCityWorldCompile.h"
+#include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, DreamCityEditor);
+#define LOCTEXT_NAMESPACE "DreamCityEditor"
+
+class FDreamCityEditorModule final : public IModuleInterface
+{
+public:
+	virtual void StartupModule() override
+	{
+		FMessageLogModule& MessageLog = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));
+		FMessageLogInitializationOptions Options;
+		Options.bShowPages = true;
+		Options.bAllowClear = true;
+		MessageLog.RegisterLogListing(TEXT("DreamCity"), LOCTEXT("Log", "Dream City"), Options);
+		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
+	}
+
+	virtual void ShutdownModule() override
+	{
+		ADreamCityActor::CompileHandler = nullptr;
+		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
+		{
+			MessageLog->UnregisterLogListing(TEXT("DreamCity"));
+		}
+	}
+};
+
+IMPLEMENT_MODULE(FDreamCityEditorModule, DreamCityEditor);
+
+#undef LOCTEXT_NAMESPACE

@@ -27,9 +27,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	TObjectPtr<UDreamCityData> City;
 
+	/** The .dct the city is compiled from: a file relative to the project, or a package, "@dreamcity/cities/Island". */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	FString Source;
+
 	/** Draws the city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")
 	void Rebuild();
+
+#if WITH_EDITOR
+	/** Compiles Source with this level's splines, bakes it into City -- a new asset under /Game/DreamCity when there is
+	 *  none -- and draws it. What is said goes to the Dream City message log. */
+	UFUNCTION(CallInEditor, Category = "Dream City")
+	void Compile();
+
+	/** What Compile does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> CompileHandler;
+#endif
 
 	virtual void PostRegisterAllComponents() override;
 

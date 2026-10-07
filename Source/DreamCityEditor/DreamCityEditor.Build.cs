@@ -8,8 +8,9 @@ public class DreamCityEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		// Editor-only tooling: the kit editor bound both ways to .dck files, the override workflow
-		// (revert, adopt, detach), diagnostics that point back at source lines.
+		// Editor-only tooling: compiling a city into a level (the commandlet and a city actor's Compile),
+		// the kit editor bound both ways to .dck files, the override workflow (revert, adopt, detach),
+		// diagnostics that point back at source lines.
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -23,6 +24,11 @@ public class DreamCityEditor : ModuleRules
 			"UnrealEd",
 			"Slate",
 			"SlateCore",
+			"MessageLog",
+			"AssetRegistry",
+			"DreamCityGrammar",
+			"DreamCityElements",
+			"DreamCityCompiler",
 		});
 	}
 }

@@ -2,17 +2,12 @@
 
 #include "DreamCityCompileCommandlet.h"
 
-#include "Components/DirectionalLightComponent.h"
-#include "Components/SkyAtmosphereComponent.h"
-#include "Components/SkyLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "DreamCityProject.h"
-#include "Engine/DirectionalLight.h"
-#include "Engine/ExponentialHeightFog.h"
-#include "Engine/SkyLight.h"
-#include "Engine/StaticMesh.h"
+#include "DreamCityWorldCompile.h"
+#include "EditorWorldUtils.h"
 #include "Engine/World.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -24,109 +19,46 @@ namespace DreamCityCompileCommandletPrivate
 	/** How many warnings are printed before the rest are only counted. */
 	constexpr int32 WarningsShown = 20;
 
-	/** "/Game/Kit/SM_Wall" names the asset "/Game/Kit/SM_Wall.SM_Wall". */
-	FString ObjectPathOf(const FString& Path)
-	{
-		return Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
-	}
-
-	UStaticMesh* LoadMesh(const FString& Path)
-	{
-		return LoadObject<UStaticMesh>(nullptr, *ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	}
-
-	/** Mesh bounds from the assets themselves. */
-	class FEngineMeshes final : public IDreamCityDckMeshes
-	{
-	public:
-		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
-		{
-			const UStaticMesh* Mesh = LoadMesh(Path);
-			if (Mesh)
-			{
-				OutBounds = Mesh->GetBoundingBox();
-			}
-			return Mesh != nullptr;
-		}
-	};
-
-	/** A package ("@scope/rest", "/Game/rest") through the package roots, anything else relative to the project. */
-	FString ResolveCity(const FString& City, const FDreamCityPackages& Packages)
-	{
-		FString File;
-		if ((City.StartsWith(TEXT("@")) || City.StartsWith(TEXT("/Game/"))) && Packages.Resolve(City, TEXT(".dct"), File))
-		{
-			return File;
-		}
-		return FPaths::IsRelative(City) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), City) : City;
-	}
-
-	bool Save(UPackage* Package, UObject* Asset, const FString& Extension)
+	bool SaveAsset(UObject& Asset)
 	{
 		FSavePackageArgs Args;
 		Args.TopLevelFlags = RF_Public | RF_Standalone;
 		Args.SaveFlags = SAVE_NoError;
-		const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), Extension);
-		const bool bSaved = UPackage::SavePackage(Package, Asset, *Filename, Args);
+		UPackage* Package = Asset.GetOutermost();
+		const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+		const bool bSaved = UPackage::SavePackage(Package, &Asset, *Filename, Args);
 		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		return bSaved;
 	}
 
-	/** The city's asset: the one already saved at Path, or a new one. */
-	UDreamCityData* LoadOrCreateData(const FString& Path)
+	UWorld::InitializationValues WorldValues()
 	{
-		const FString Name = FPackageName::GetShortName(Path);
-		if (FPackageName::DoesPackageExist(Path))
-		{
-			if (UPackage* Package = LoadPackage(nullptr, *Path, LOAD_None))
-			{
-				if (UDreamCityData* Found = FindObject<UDreamCityData>(Package, *Name))
-				{
-					return Found;
-				}
-			}
-		}
-		UPackage* Package = CreatePackage(*Path);
-		Package->FullyLoad();
-		return NewObject<UDreamCityData>(Package, *Name, RF_Public | RF_Standalone);
+		UWorld::InitializationValues Values;
+		Values.RequiresHitProxies(false);
+		Values.ShouldSimulatePhysics(false);
+		Values.EnableTraceCollision(true);
+		Values.CreateNavigation(false);
+		Values.CreateAISystem(false);
+		Values.AllowAudioPlayback(false);
+		Values.CreatePhysicsScene(true);
+		return Values;
 	}
 
 	/** A new map with a sun, a sky and the city drawn in it. */
-	bool CreateMap(const FString& Path, UDreamCityData* Data)
+	bool CreateMap(const FString& Path, UDreamCityData& Data, const FString& City)
 	{
 		UPackage* Package = CreatePackage(*Path);
 		UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, FName(FPackageName::GetShortName(Path)), Package);
 		World->SetFlags(RF_Public | RF_Standalone);
+		DreamCityEditor::FurnishNewMap(*World, Data);
+		DreamCityEditor::PlaceCity(*World, Data, City);
 
-		// Everything movable, so nothing waits on a lighting build.
-		ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 10000), FRotator(-38, -50, 0));
-		Sun->GetRootComponent()->SetMobility(EComponentMobility::Movable);
-		Sun->GetComponent()->SetAtmosphereSunLight(true);
-		ASkyLight* Sky = World->SpawnActor<ASkyLight>(FVector(0, 0, 10000), FRotator::ZeroRotator);
-		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-		Sky->GetLightComponent()->bRealTimeCapture = true;
-		World->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
-		World->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator);
-
-		ADreamCityActor* City = World->SpawnActor<ADreamCityActor>(FVector::ZeroVector, FRotator::ZeroRotator);
-#if WITH_EDITOR
-		City->SetActorLabel(Data->City.IsEmpty() ? TEXT("City") : Data->City);
-#endif
-		City->City = Data;
-
-#if WITH_EDITORONLY_DATA
-		// The editor opens the map looking down over the whole city from its south-west.
-		constexpr int32 PerspectiveView = 3; // ELevelViewportType::LVT_Perspective, an editor type
-		if (Data->Bounds.IsValid && World->EditorViews.IsValidIndex(PerspectiveView))
-		{
-			const FVector Centre = Data->Bounds.GetCenter();
-			const double Span = FMath::Max(Data->Bounds.GetSize().X, Data->Bounds.GetSize().Y);
-			const FVector Eye = Centre + FVector(-0.55, -0.55, 0.45) * Span;
-			World->EditorViews[PerspectiveView] = FLevelViewportInfo(Eye, (Centre - Eye).Rotation(), World->EditorViews[PerspectiveView].CamOrthoZoom);
-		}
-#endif
-
-		const bool bSaved = Save(Package, World, FPackageName::GetMapPackageExtension());
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		Args.SaveFlags = SAVE_NoError;
+		const FString Filename = FPackageName::LongPackageNameToFilename(Path, FPackageName::GetMapPackageExtension());
+		const bool bSaved = UPackage::SavePackage(Package, World, *Filename, Args);
+		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		World->DestroyWorld(false);
 		return bSaved;
 	}
@@ -150,53 +82,13 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap]"));
 		return 1;
 	}
-
-	// Compile: the city, its grammars, their kits.
-	const FEngineMeshes Meshes;
-	FDreamCityProjectSources Sources;
-	Sources.Meshes = &Meshes;
-	const FString File = ResolveCity(CityArgument, Sources.Packages);
-	UE_LOG(LogDreamCity, Display, TEXT("Compiling %s"), *File);
-	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File, Sources);
-	if (City.HasErrors())
-	{
-		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
-		{
-			UE_LOG(LogDreamCity, Error, TEXT("%s"), *Diagnostic.ToString());
-		}
-		return 1;
-	}
-
-	// Build: the layout, then every lot.
-	const double Started = FPlatformTime::Seconds();
-	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
-	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s"), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started);
-	int32 Warnings = 0;
-	for (const TArray<FDreamCityDiagnostic>* Diagnostics : { &City.Diagnostics, &Built.Diagnostics })
-	{
-		for (const FDreamCityDiagnostic& Diagnostic : *Diagnostics)
-		{
-			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
-			{
-				UE_LOG(LogDreamCity, Warning, TEXT("%s"), *Diagnostic.ToString());
-			}
-			else if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning && Warnings++ < WarningsShown)
-			{
-				UE_LOG(LogDreamCity, Display, TEXT("%s"), *Diagnostic.ToString());
-			}
-		}
-	}
-	if (Warnings > WarningsShown)
-	{
-		UE_LOG(LogDreamCity, Display, TEXT("... and %d more warnings"), Warnings - WarningsShown);
-	}
-
-	// Bake into the asset, and give it a map.
-	const FString Name = City.Definition.City.IsEmpty() ? FPaths::GetBaseFilename(File) : City.Definition.City;
+	const FString File = DreamCity::Project::ResolveCity(CityArgument);
+	const FString Name = FPaths::GetBaseFilename(File);
 	FString AssetPath = FString::Printf(TEXT("/Game/DreamCity/%s"), *Name);
 	FParse::Value(*Params, TEXT("Asset="), AssetPath);
 	FString MapPath = AssetPath + TEXT("_Map");
 	FParse::Value(*Params, TEXT("Map="), MapPath);
+	const bool bMap = !FParse::Param(*Params, TEXT("NoMap"));
 	FText Reason;
 	if (!FPackageName::IsValidLongPackageName(AssetPath, false, &Reason) || !FPackageName::IsValidLongPackageName(MapPath, false, &Reason))
 	{
@@ -204,8 +96,40 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
-	UDreamCityData* Data = LoadOrCreateData(AssetPath);
-	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return LoadMesh(Mesh) != nullptr; });
+	// A map that is already there is read from -- its splines -- and drawn into.
+	TUniquePtr<FScopedEditorWorld> Existing;
+	if (bMap && FPackageName::DoesPackageExist(MapPath))
+	{
+		Existing = MakeUnique<FScopedEditorWorld>(MapPath, WorldValues());
+		if (!Existing->GetWorld())
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("Could not load %s"), *MapPath);
+			return 1;
+		}
+	}
+	UWorld* World = Existing ? Existing->GetWorld() : nullptr;
+
+	// Compile and build.
+	UE_LOG(LogDreamCity, Display, TEXT("Compiling %s%s"), *File, World ? *FString::Printf(TEXT(" with the splines of %s"), *MapPath) : TEXT(""));
+	const double Started = FPlatformTime::Seconds();
+	FDreamCityCompiledCity City;
+	FDreamCityBuiltCity Built;
+	if (!DreamCity::Project::CompileAndBuild(File, World, City, Built))
+	{
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("%s"), *Diagnostic.ToString());
+		}
+		return 1;
+	}
+	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s"), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started);
+	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
+	Diagnostics.Append(Built.Diagnostics);
+	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
+
+	// Bake into the asset, and draw it in the map.
+	UDreamCityData* Data = DreamCity::Project::LoadOrCreateData(AssetPath);
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); });
 	int32 Triangles = 0;
 	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
 	{
@@ -214,21 +138,18 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes; %d errors, %d warnings"),
 		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->Errors, Data->Warnings);
 	Data->MarkPackageDirty();
-	if (!Save(Data->GetOutermost(), Data, FPackageName::GetAssetPackageExtension()))
+	if (!SaveAsset(*Data))
 	{
 		return 1;
 	}
-
-	if (!FParse::Param(*Params, TEXT("NoMap")))
+	if (!bMap)
 	{
-		if (FPackageName::DoesPackageExist(MapPath))
-		{
-			UE_LOG(LogDreamCity, Display, TEXT("%s is already there; left as it is"), *MapPath);
-		}
-		else if (!CreateMap(MapPath, Data))
-		{
-			return 1;
-		}
+		return 0;
 	}
-	return 0;
+	if (World)
+	{
+		DreamCityEditor::PlaceCity(*World, *Data, CityArgument);
+		return DreamCityEditor::SaveWorld(*World) ? 0 : 1;
+	}
+	return CreateMap(MapPath, *Data, CityArgument) ? 0 : 1;
 }
