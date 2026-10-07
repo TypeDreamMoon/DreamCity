@@ -11,6 +11,7 @@
 class FDreamCityKitFiles;
 class SDreamCityKitFitPreview;
 class SDreamCityKitViewport;
+enum class EDreamCityPivotAnchor : uint8;
 struct FDreamCityDckEdit;
 struct FDreamCityKit;
 struct FDreamCityKitFile;
@@ -137,11 +138,19 @@ private:
 	void UpdateViewport();
 	void SetView(EView NewView);
 
+	/** The slots whose rows are selected, in the table's order. */
+	TArray<FString> SelectedSlots() const;
+
+	/** Sets the Pivot of the selected slots to Anchor of each one's box, in one edit. */
+	void SetPivots(EDreamCityPivotAnchor Anchor);
+	TSharedRef<SWidget> MakePivotMenu();
+
 	TSharedRef<ITableRow> MakeTreeRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& Owner);
 	void GetTreeChildren(TSharedPtr<FTreeItem> Item, TArray<TSharedPtr<FTreeItem>>& OutChildren);
 	void OnTreeSelection(TSharedPtr<FTreeItem> Item, ESelectInfo::Type How);
 	TSharedRef<ITableRow> MakeSlotRow(TSharedPtr<FSlotRow> Row, const TSharedRef<STableViewBase>& Owner);
 	void OnSlotSelection(TSharedPtr<FSlotRow> Row, ESelectInfo::Type How);
+	TSharedPtr<SWidget> MakeSlotContextMenu();
 	TSharedRef<ITableRow> MakeDiagnosticRow(TSharedPtr<FDreamCityDiagnostic> Diagnostic, const TSharedRef<STableViewBase>& Owner);
 	void OnDiagnosticOpened(TSharedPtr<FDreamCityDiagnostic> Diagnostic);
 };

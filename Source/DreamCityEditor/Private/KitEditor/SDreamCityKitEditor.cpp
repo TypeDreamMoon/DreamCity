@@ -8,6 +8,7 @@
 #include "DreamCityDckPatch.h"
 #include "DreamCitySourceLinks.h"
 #include "Engine/StaticMesh.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "KitEditor/DreamCityKitFiles.h"
@@ -19,6 +20,7 @@
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
@@ -103,6 +105,28 @@ namespace DreamCityKitEditorPrivate
 		}
 	}
 
+	/** The pivots the kit editor sets, with what the menu calls them and says of them. */
+	struct FPivotChoice
+	{
+		EDreamCityPivotAnchor Anchor;
+		FText Label;
+		FText Tip;
+	};
+
+	TArray<FPivotChoice> PivotChoices()
+	{
+		return {
+			{ EDreamCityPivotAnchor::Auto, LOCTEXT("PivotAuto", "From the bounds (auto)"),
+				LOCTEXT("PivotAutoTip", "Pivot = auto: the box is the mesh's bounds, wherever the mesh has its origin") },
+			{ EDreamCityPivotAnchor::MinCorner, LOCTEXT("PivotCorner", "Minimum corner"),
+				LOCTEXT("PivotCornerTip", "The mesh is modelled from the corner of its box: Pivot = (0, 0, 0)") },
+			{ EDreamCityPivotAnchor::BottomCenter, LOCTEXT("PivotFoot", "Bottom centre"),
+				LOCTEXT("PivotFootTip", "The mesh has its origin at the middle of its foot, as posts and doors are modelled: half along, at the bottom, half out of the face") },
+			{ EDreamCityPivotAnchor::Center, LOCTEXT("PivotMiddle", "Centre"),
+				LOCTEXT("PivotMiddleTip", "The mesh has its origin at the middle of its box") },
+		};
+	}
+
 	/**
 	 * A mesh as a .dck names it, by its package, from a path as the Content Browser copies it
 	 * ("/Script/Engine.StaticMesh'/Game/Kit/SM_Wall.SM_Wall'") or an object path ("/Game/Kit/SM_Wall.SM_Wall").
@@ -161,12 +185,12 @@ namespace DreamCityKitEditorPrivate
 		{
 			if (Column == SelectColumn)
 			{
-				// Nothing to edit here: a click selects the row.
+				// Nothing to edit here: a click selects the row, with Ctrl or Shift several, and a right click opens its menu.
 				const TSharedPtr<FSlotRow> Item = Row;
 				return SNew(SBox)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
-					.ToolTipText(LOCTEXT("SelectTip", "Click to show the slot in the 3D view"))
+					.ToolTipText(LOCTEXT("SelectTip", "Click to show the slot in the 3D view; Ctrl or Shift to select several; right-click for what can be done with them"))
 					[
 						SNew(SImage)
 						.Image_Lambda([Item] { return FAppStyle::GetBrush(Item->bHasMesh ? "ClassIcon.StaticMesh" : "ClassIcon.BoxComponent"); })
@@ -499,6 +523,21 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Center)
 					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 					[
+						SNew(SComboButton)
+						.ToolTipText(LOCTEXT("PivotButtonTip", "Set the Pivot of the selected slots -- click a row's icon, with Ctrl or Shift for several -- in one edit of the file"))
+						.IsEnabled_Lambda([this] { return SlotList->GetNumItemsSelected() > 0 && SelectedCompiledKit() != nullptr; })
+						.OnGetMenuContent(this, &SDreamCityKitEditor::MakePivotMenu)
+						.ButtonContent()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PivotButton", "Pivot"))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
 						SNew(SButton)
 						.Text(LOCTEXT("OpenFile", "Open file"))
 						.ToolTipText(LOCTEXT("OpenFileTip", "Open the .dck file in VS Code, at the kit"))
@@ -530,6 +569,7 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 							.SelectionMode(ESelectionMode::Multi)
 							.OnGenerateRow(this, &SDreamCityKitEditor::MakeSlotRow)
 							.OnSelectionChanged(this, &SDreamCityKitEditor::OnSlotSelection)
+							.OnContextMenuOpening(this, &SDreamCityKitEditor::MakeSlotContextMenu)
 							.HeaderRow(SlotHeader)
 						]
 						+ SSplitter::Slot()
@@ -1079,6 +1119,77 @@ void SDreamCityKitEditor::UpdateViewport()
 		return;
 	}
 	Viewport->ShowSlot(*Kit, FName(ShownSlot));
+}
+
+TArray<FString> SDreamCityKitEditor::SelectedSlots() const
+{
+	TArray<FString> Names;
+	for (const TSharedPtr<FSlotRow>& Row : Rows)
+	{
+		if (SlotList->IsItemSelected(Row))
+		{
+			Names.Add(Row->Name);
+		}
+	}
+	return Names;
+}
+
+void SDreamCityKitEditor::SetPivots(const EDreamCityPivotAnchor Anchor)
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityKit* Kit = SelectedCompiledKit();
+	const TArray<FString> Slots = SelectedSlots();
+	if (!File || !Kit || Slots.IsEmpty())
+	{
+		SetStatus(TEXT("Select the slots to set the pivot of first: click their rows' icons, with Ctrl or Shift for several"), true);
+		return;
+	}
+	const TCHAR* const Words = Anchor == EDreamCityPivotAnchor::Auto ? TEXT("auto")
+		: Anchor == EDreamCityPivotAnchor::MinCorner ? TEXT("the minimum corner")
+		: Anchor == EDreamCityPivotAnchor::BottomCenter ? TEXT("the middle of the foot") : TEXT("the middle");
+	Write(*File, DreamCity::Dck::SetPivots(File->Text, *Kit, Slots, Anchor), FString::Printf(TEXT("set the pivot of %s to %s"), *FString::Join(Slots, TEXT(", ")), Words));
+	Refresh();
+}
+
+TSharedRef<SWidget> SDreamCityKitEditor::MakePivotMenu()
+{
+	using namespace DreamCityKitEditorPrivate;
+	const int32 Count = SelectedSlots().Num();
+	FMenuBuilder Menu(true, nullptr);
+	Menu.BeginSection(NAME_None, FText::Format(LOCTEXT("PivotSection", "Pivot of {0} {0}|plural(one=slot,other=slots), from the box each compiles to"), FText::AsNumber(Count)));
+	for (const FPivotChoice& Choice : PivotChoices())
+	{
+		Menu.AddMenuEntry(Choice.Label, Choice.Tip, FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SDreamCityKitEditor::SetPivots, Choice.Anchor)));
+	}
+	Menu.EndSection();
+	return Menu.MakeWidget();
+}
+
+TSharedPtr<SWidget> SDreamCityKitEditor::MakeSlotContextMenu()
+{
+	using namespace DreamCityKitEditorPrivate;
+	TArray<TSharedPtr<FSlotRow>> Selected;
+	SlotList->GetSelectedItems(Selected);
+	if (Selected.IsEmpty())
+	{
+		return nullptr;
+	}
+	// The slot shown, when it is among those selected; otherwise the first.
+	const TSharedPtr<FSlotRow>* Shown = Selected.FindByPredicate([this](const TSharedPtr<FSlotRow>& Row) { return Row->Name.Equals(ShownSlot, ESearchCase::CaseSensitive); });
+	const TSharedPtr<FSlotRow> First = Shown ? *Shown : Selected[0];
+	FMenuBuilder Menu(true, nullptr);
+	Menu.BeginSection(NAME_None, FText::FromString(First->Name));
+	Menu.AddMenuEntry(LOCTEXT("MenuReveal", "Open in VS Code"), LOCTEXT("MenuRevealTip", "Open the .dck in VS Code at the slot's line"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.OpenSourceLocation"), FUIAction(FExecuteAction::CreateLambda([this, First] { RevealSlot(First); })));
+	Menu.EndSection();
+	Menu.BeginSection(NAME_None, FText::Format(LOCTEXT("MenuPivotSection", "Pivot of {0} {0}|plural(one=slot,other=slots)"), FText::AsNumber(Selected.Num())));
+	for (const FPivotChoice& Choice : PivotChoices())
+	{
+		Menu.AddMenuEntry(Choice.Label, Choice.Tip, FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SDreamCityKitEditor::SetPivots, Choice.Anchor),
+			FCanExecuteAction::CreateLambda([this] { return SelectedCompiledKit() != nullptr; })));
+	}
+	Menu.EndSection();
+	return Menu.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE
