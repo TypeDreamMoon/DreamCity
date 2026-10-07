@@ -23,6 +23,14 @@ changes its pieces as the bake did (`Runtime.md`). A lot let go of is baked apar
 gives it an `ADreamCityLotActor` of its own the first time -- its polygons as a static mesh, its pieces as instanced
 meshes -- and never touches that actor again: it is the hands' now.
 
+A city follows its overrides in the editor. An edit to the asset that lands (not a value still being dragged), an
+undo or a redo of one, and the Hand Edits tab's Adopt and Let Go only mark the cities that keep their overrides there
+(`DreamCityReevaluation.h`); at the end of the frame each city marked is made again once, however many changes marked
+it -- compiled into its asset, and baked into cells again when its preview is off -- so one Ctrl+Z is one remake, and
+nothing is compiled inside an edit or an undo. The overrides and everything else hands set are properties written
+after `Modify()`, inside the transaction; what is made from them is not, and is made again instead.
+`bRemakeWhenOverridesChange` on the city actor turns this off for a city too big to compile on every change.
+
 An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002`, and kept: changing a
 parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
 lots' frontages, which cuts some lots differently, keeps 109 and reports the other 9.

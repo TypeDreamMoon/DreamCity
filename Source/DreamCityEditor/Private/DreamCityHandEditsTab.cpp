@@ -9,6 +9,7 @@
 #include "DreamCityHandEdits.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
+#include "DreamCityReevaluation.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -245,6 +246,8 @@ namespace DreamCityHandEditsTabPrivate
 					DreamCity::HandEdits::LetGo(Entry.Value, *Overrides);
 				}
 				Overrides->MarkPackageDirty();
+				// The asset is made again with them, so the city grown at run time keeps them too.
+				DreamCity::Reevaluation::MarkDirty(*Overrides);
 			}
 			Refresh();
 			return FReply::Handled();

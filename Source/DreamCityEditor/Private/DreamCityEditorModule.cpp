@@ -2,6 +2,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityHandEditsTab.h"
+#include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityWorldCompile.h"
 #include "KitEditor/DreamCityKitEditorTab.h"
@@ -22,6 +23,18 @@ public:
 		MessageLog.RegisterLogListing(TEXT("DreamCity"), LOCTEXT("Log", "Dream City"), Options);
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
+		// A city whose preview is off is baked into cells: those are what it is made again into.
+		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
+		{
+			if (Actor.bPreview)
+			{
+				DreamCityEditor::CompileActor(Actor);
+			}
+			else
+			{
+				DreamCityEditor::BakeActor(Actor);
+			}
+		});
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCity::KitEditor::RegisterTab();
 		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
@@ -37,6 +50,7 @@ public:
 		DreamCity::KitEditor::UnregisterTab();
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
+		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterHandEditsTab();
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
