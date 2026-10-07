@@ -1859,6 +1859,7 @@ namespace DreamCity
 					const FDreamCityId Id = WallStretchId(City, Wall.Source, Segment, Piece, Definition.bRecordRecipes, &Recipe);
 					FDreamCityLot Lot = WallLot(Id, Parts[Piece].GetOuter().GetVertices(), Outward, Wall.Width, Shape.BaseZ, Root);
 					Lot.Values.Add(LotValues::Wall, 1.0);
+					Lot.Values.Add(LotValues::Gate, 0.0);
 					AddWallLot(MoveTemp(Lot), Wall);
 					AddIdentity(Id, Recipe);
 				}
@@ -1877,6 +1878,7 @@ namespace DreamCity
 				{
 					Edge.Neighbor = Edge.Category == EDreamCityEdgeCategory::Front ? Gate.Gate.Road : FDreamCityId();
 				}
+				Lot.Values.Add(LotValues::Wall, 0.0);
 				Lot.Values.Add(LotValues::Gate, 1.0);
 				Lot.Values.Add(LotValues::Opening, Gate.Gate.Opening);
 				AddWallLot(MoveTemp(Lot), Wall);

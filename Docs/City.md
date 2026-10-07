@@ -182,10 +182,10 @@ What of the wall stands inside the boundary, less the openings the gate roads pa
 its own (`EDreamCitySurfaceKind::Wall`): a top at its height and faces down every side of it. A wall with a `Grammar`
 is built by it instead, and the bake lays only the ground under it: each segment of its middle less the gatehouses is
 a stretch, piece k along segment i a lot `H(Lot, city, "wall", wall source, i, k)` (`DreamCity::WallStretchId`) with
-`lot.wall` 1, and each gate's footprint is a gatehouse's lot under the gate's identity, with `lot.gate` 1 and
-`lot.opening` its gateway's width. Both stand in no block, draw their grammar from the wall's weighted set as a
-landmark does, take `lot.height` from the wall, start at their longest face out of the town (`Front`; the faces into
-it are `Back`, the rest `Side`) and a gatehouse's fronts face its road.
+`lot.wall` 1 and `lot.gate` 0, and each gate's footprint is a gatehouse's lot under the gate's identity, with
+`lot.gate` 1, `lot.wall` 0 and `lot.opening` its gateway's width. Both stand in no block, draw their grammar from the
+wall's weighted set as a landmark does, take `lot.height` from the wall, start at their longest face out of the town
+(`Front`; the faces into it are `Back`, the rest `Side`) and a gatehouse's fronts face its road.
 
 A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
 is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,
