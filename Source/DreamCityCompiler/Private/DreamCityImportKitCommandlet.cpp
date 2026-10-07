@@ -120,7 +120,9 @@ int32 UDreamCityImportKitCommandlet::Main(const FString& Params)
 	for (int32 Index = 0; Index < Imported->Slots.Num() && Index < Meshes.Num(); ++Index)
 	{
 		const FDreamCityKitSlot& Slot = Imported->Slots[Index];
-		UE_LOG(LogDreamCity, Display, TEXT("%-24s %s  %.1f x %.1f x %.1f cm"), *Slot.Name.ToString(), *Meshes[Index], Slot.Size.X, Slot.Size.Y, Slot.Size.Z);
+		// The pivot is where the mesh's origin sits from its box's minimum corner: which way a piece reaches from it.
+		UE_LOG(LogDreamCity, Display, TEXT("%-24s %s  %.1f x %.1f x %.1f cm, pivot (%.1f, %.1f, %.1f)"), *Slot.Name.ToString(), *Meshes[Index],
+			Slot.Size.X, Slot.Size.Y, Slot.Size.Z, Slot.Pivot.X, Slot.Pivot.Y, Slot.Pivot.Z);
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Wrote %s: kit %s, %d slots; their names are guesses"), *File, *Kit, Imported->Slots.Num());
 	return 0;
