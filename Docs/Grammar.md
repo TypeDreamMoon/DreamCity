@@ -54,7 +54,7 @@ local Z:
 
 | Operator | Applies to | Does |
 | --- | --- | --- |
-| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out |
+| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out. On a concave footprint a needle narrower than its two setbacks goes, and two edges at different distances that run on almost straight step rather than meet far off |
 | `offset(D)` | footprint, face, mass | moves every edge out by D (in when negative) |
 | `extrude(H)` | footprint, face | becomes a mass of height H along Z |
 | `translate(x, y, z)` | any | moves the scope along its own axes |
@@ -164,5 +164,5 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2007 | argument given twice | DCG5020 / 5021 | split leaves a gap / is too short (warning) |
 | DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
 | DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: concave / no pitched edge (warning) |
-| DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope budget |
+| DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | | | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |

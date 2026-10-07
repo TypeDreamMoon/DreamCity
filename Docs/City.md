@@ -78,7 +78,9 @@ its diagnostics and the grammar packages it imports (recorded, not resolved yet)
 and `splines("...")`: the level's spline assets in the editor, a table in tests. A city is returned even when it has
 errors, for tools to show; do not build one from a result with errors.
 
-`Tests/City/Island.dct`, the island town the demo test builds and draws, is a whole city written this way.
+`Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
+`Library/cities/Island.dct` is the same city with its splines drawn point by point. `Project.md` compiles a city
+together with the grammars and kits it names.
 
 ```text
 import "@dreamcity/grammars/Kyoto.dcg";
@@ -167,9 +169,9 @@ In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the li
 | DCT1005 | unknown escape | DCT2060 | bad shape: too few points, open where closed |
 | DCT1010 | expected a token | DCT2090 | import not resolved (warning) |
 | DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning), or an error in an expression |
-| DCT2001 | no city, or more than one | DCT8001 | no spline at the path, or nothing to read splines from |
-| DCT2002 | name declared twice | | |
-| DCT2003 | unknown name, class or area | | |
+| DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
+| DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
+| DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | | |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |

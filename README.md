@@ -12,13 +12,14 @@ building survives changing a global parameter and compiling again. Geometry runs
 [PCGEx](https://github.com/PCGEx/PCGExtendedToolkit) clusters, through a fork that carries only patches
 meant to go back upstream.
 
-Status: the pieces work one at a time, not yet as a city. Roads go in and come out as a planarized network,
+Status: a city builds from text and shows in the level as massing. Roads go in and come out as a planarized network,
 blocks and lots with stable identities; fills lay grids, patchworks and organic lanes inside blocks; junctions
 are shaped and near ones merged; roads get their surfaces, sidewalks, crossings and paint; and a lot expands
 through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots pass to and from PCG as polygons.
 Zoning builds a whole city from its definition: districts chosen by expressions, their fills, reservations, lot
-rules, heights and grammars, compiled from `.dct` text. What is missing: the `.dck` language, baking, and the
-editor.
+rules, heights and grammars, compiled from `.dct` text. A city compiles with the grammars and kits it names, bakes
+into an asset and is drawn by an actor; `dcc.ps1 compile` puts the library's island into a project as an asset and a
+map. What is missing: splines read from the level, real kit meshes in the library, and the editor.
 
 - [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
@@ -28,6 +29,9 @@ editor.
 - [Docs/Fills.md](Docs/Fills.md): grids, patchworks and organic lanes inside a block.
 - [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
 - [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities.
+- [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories.
+- [Docs/Project.md](Docs/Project.md): packages, compiling a city with what it names, baking, the actor and the
+  commandlet.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules
@@ -49,4 +53,5 @@ DreamCity is developed in its own host project, which carries the PCGEx fork nex
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 build
 pwsh -NoProfile -File Tools\dcc.ps1 test
+pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
