@@ -2,10 +2,12 @@
 
 // A city compiled with what it names: the .dct finds its grammars through its imports and the grammars their kits
 // through their Kit, every file is fingerprinted, every lot with a grammar is built, and what cannot be found is
-// reported against the file that names it. Baked, it is an asset of triangles and instances an actor can draw.
+// reported against the file that names it, where it names it; a problem the layout finds, where the .dct makes what it
+// is about. Baked, it is an asset of triangles and instances an actor can draw.
 
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityData.h"
+#include "DreamCityDctCompiler.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityProject.h"
@@ -13,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Fixtures/DreamCityCityFixture.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/MemoryReader.h"
@@ -28,6 +31,25 @@ namespace DreamCityProjectTests
 	{
 		return Diagnostics.FindByPredicate([Code](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Code; });
 	}
+
+	/** A town whose layout has things to say: a road drawn in the text and one read from a spline, both wholly outside
+	 *  the boundary, and a grid of cells too small for its junctions. */
+	const TCHAR* const ProblemCity = TEXT(R"DCT(city Problems(Seed = 5)
+{
+    Boundary = rect(Size = (200m, 150m), Center = (100m, 75m));
+
+    network {
+        class Road { Width = 10m; Sidewalk = 2m; }
+        Main   = line((-10m, 75m), (210m, 75m), Class = Road);
+        Stray  = line((300m, 300m), (400m, 300m), Class = Road);
+        Bypass = spline("Roads/Bypass", Class = Road);
+    }
+
+    district Tight {
+        Fill = grid(Cell = (16m, 16m), Class = Road);
+    }
+}
+)DCT");
 }
 
 using namespace DreamCityProjectTests;
@@ -110,6 +132,66 @@ bool FDreamCityProjectProblemsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("a grammar's own error, in the grammar's file at its line"), Found && Found->File == TEXT("Lib/grammars/Box.dcg") && Found->Line == 5
 			&& Found->ToString().StartsWith(TEXT("Lib/grammars/Box.dcg:5:")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectLayoutPlacesTest, "DreamCity.City.Project.WhatTheLayoutFindsIsReportedWhereTheCityMakesIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectLayoutPlacesTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files;
+	Files.Texts.Add(TEXT("Cities/Problems.dct"), ProblemCity);
+	FDctSplineTable Splines;
+	Splines.Add(TEXT("Roads/Bypass"), FGuid(0x5eed, 1, 2, 3), { FVector(30000, -10000, 0), FVector(40000, -10000, 0) });
+	FDreamCityProjectSources Sources = SmallSources(Files);
+	Sources.Splines = &Splines;
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Problems.dct"), Sources);
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestTrue(TEXT("every problem the layout finds is said against the city"), Built.Diagnostics.Num() > 0
+		&& !Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.File != TEXT("Cities/Problems.dct"); }));
+
+	// The roads left out, each where it is drawn: the one drawn in the text, and the one read from a spline.
+	const auto LeftOut = [&Built](const FGuid& Source)
+	{
+		const FDreamCityId Road = DreamCity::ParentEdgeId(DreamCity::SourceId(Source));
+		return Built.Diagnostics.FindByPredicate([&Road](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5304") && Diagnostic.Ids.Contains(Road); });
+	};
+	const FDreamCityDiagnostic* Stray = LeftOut(DreamCity::Dct::InlineGuid(TEXT("Stray")));
+	TestTrue(TEXT("a road drawn in the text, at its line"), Stray && Stray->Line == 8 && Stray->Column == 9);
+	const FDreamCityDiagnostic* Bypass = LeftOut(FGuid(0x5eed, 1, 2, 3));
+	TestTrue(TEXT("a road read from a spline, at its spline()"), Bypass && Bypass->Line == 9 && Bypass->Column == 9);
+
+	// The junctions the grid's cells are too small for, each on the road it is about: a street the fill laid at the
+	// district's Fill, the road drawn at its line.
+	const FDreamCityNetwork& Network = Built.Layout.Network;
+	const FDreamCityId Main = DreamCity::SourceId(DreamCity::Dct::InlineGuid(TEXT("Main")));
+	int32 Laid = 0;
+	int32 Drawn = 0;
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		const int32 SubEdge = Diagnostic.Code == TEXT("DCT5201") && !Diagnostic.Ids.IsEmpty() ? Network.FindSubEdge(Diagnostic.Ids[0]) : INDEX_NONE;
+		if (SubEdge == INDEX_NONE)
+		{
+			continue;
+		}
+		const FDreamCityParentEdge& Parent = Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex];
+		const bool bLaid = !Parent.Source.IsValid();
+		Laid += bLaid ? 1 : 0;
+		Drawn += Parent.Source == Main ? 1 : 0;
+		const int32 Line = bLaid ? 13 : Parent.Source == Main ? 7 : 0;
+		TestTrue(FString::Printf(TEXT("%s, at %d:9"), *Diagnostic.ToString(), Line), Diagnostic.Line == Line && Diagnostic.Column == 9);
+	}
+	TestTrue(FString::Printf(TEXT("on streets the fill laid (%d)"), Laid), Laid > 0);
+	AddInfo(FString::Printf(TEXT("%d on the road drawn"), Drawn));
 	return true;
 }
 

@@ -69,6 +69,9 @@ struct FDreamCityProjectSources
 /** A city compiled with every grammar and kit it names. */
 struct DREAMCITYCOMPILER_API FDreamCityCompiledCity
 {
+	/** The .dct it was compiled from, as given: what its layout's diagnostics are said against. */
+	FString File;
+
 	FDreamCityDefinition Definition;
 
 	/** By grammar name. */
@@ -99,8 +102,9 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** Every road whose class's profile the city holds, dressed with it, in the network's order. */
 	TArray<FDreamCityDressedStreet> Streets;
 
-	/** The layout's and the expansions'. An expansion's are said once per place in a grammar or a profile, however many
-	 *  lots or roads met it: Count counts every time, Ids names every lot and road. */
+	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
+	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
+	 *  grammar or a profile, however many lots or roads met it: Count counts every time, Ids names every lot and road. */
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
@@ -178,9 +182,10 @@ namespace DreamCity::Project
 
 	/**
 	 * Compiles the .dct at File and everything it names: each import as a .dcg, each grammar's and profile's Kit as a
-	 * .dck. Every diagnostic carries the file it is about. A grammar a district, a landmark or a wall names but no import
-	 * holds is reported; its lots stay open. A profile a road class names that no import holds, a profile named as a
-	 * grammar or a grammar named as a profile is an error (DCT2093), at the class where it can say where.
+	 * .dck. Every diagnostic carries the file it is about, and the line where it can say: an import, a Kit or a grammar
+	 * not found is said where it is named. A grammar a district, a landmark or a wall names but no import holds is
+	 * reported; its lots stay open. A profile a road class names that no import holds, a profile named as a grammar or a
+	 * grammar named as a profile is an error (DCT2093).
 	 */
 	DREAMCITYCOMPILER_API FDreamCityCompiledCity CompileCity(const FString& File, const FDreamCityProjectSources& Sources = FDreamCityProjectSources());
 

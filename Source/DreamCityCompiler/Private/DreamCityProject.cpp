@@ -78,6 +78,156 @@ namespace DreamCityProjectPrivate
 		return true;
 	}
 
+	/**
+	 * Where the .dct makes what its layout found a problem with: a road drawn -- line(...) and the like, spline("...") or
+	 * splines("..."), the boundary, water or a wall, or a piece of one -- at the statement drawing it; a road a fill laid
+	 * at its district's Fill; a block or a lot at the Lots it is cut by, else its district; a landmark's lot at the
+	 * landmark; a sub-edge as its road, and a node as the first road through it that has a place.
+	 */
+	class FLayoutPlaces
+	{
+	public:
+		FLayoutPlaces(const FDreamCityDefinition& InDefinition, const FDreamCityLayout& InLayout, const FDreamCityOrigins& InOrigins)
+			: Definition(InDefinition)
+			, Layout(InLayout)
+			, Origins(InOrigins)
+		{
+			for (int32 Index = 0; Index < Definition.Districts.Num(); ++Index)
+			{
+				Districts.Add(DreamCity::DistrictId(Layout.City, Definition.Districts[Index].Name), Index);
+			}
+			for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
+			{
+				Landmarks.Add(DreamCity::LandmarkId(Layout.City, Definition.Landmarks[Index].Name), Index);
+			}
+			for (const TPair<FGuid, FDreamCitySourcePosition>& Drawn : Definition.DrawnAt)
+			{
+				Sources.Add(DreamCity::SourceId(Drawn.Key), Drawn.Key);
+			}
+			for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
+			{
+				if (const FGuid* Whole = Parent.Source.IsValid() ? Origins.Drawn.Find(Parent.Id) : nullptr)
+				{
+					Sources.Add(Parent.Source, *Whole);
+				}
+			}
+		}
+
+		/** Unset where the .dct makes nothing Id names. */
+		FDreamCitySourcePosition Of(const FDreamCityId& Id) const
+		{
+			switch (Id.Kind)
+			{
+			case EDreamCityIdKind::Source:
+			{
+				const FGuid* Whole = Sources.Find(Id);
+				return Whole ? Definition.DrawnAt.FindRef(*Whole) : FDreamCitySourcePosition();
+			}
+			case EDreamCityIdKind::Edge:
+			{
+				// A sub-edge, or a parent edge: laid out or not.
+				const int32 SubEdge = Layout.Network.FindSubEdge(Id);
+				return OfRoad(SubEdge != INDEX_NONE ? Layout.Network.SubEdges[SubEdge].Parent : Id);
+			}
+			case EDreamCityIdKind::Node:
+			{
+				const int32 Node = Layout.Network.FindNode(Id);
+				if (Node == INDEX_NONE)
+				{
+					return FDreamCitySourcePosition();
+				}
+				for (const FDreamCityId& Parent : Layout.Network.Nodes[Node].Parents)
+				{
+					const FDreamCitySourcePosition Road = OfRoad(Parent);
+					if (Road.IsSet())
+					{
+						return Road;
+					}
+				}
+				return FDreamCitySourcePosition();
+			}
+			case EDreamCityIdKind::Face:
+			{
+				const int32* District = Origins.Zoned.Find(Id);
+				return District ? CutBy(*District) : FDreamCitySourcePosition();
+			}
+			case EDreamCityIdKind::Lot:
+			{
+				if (const int32* Landmark = Landmarks.Find(Id))
+				{
+					return Definition.Landmarks[*Landmark].Position;
+				}
+				const int32 Lot = Layout.FindLot(Id);
+				const int32* District = Lot != INDEX_NONE ? Districts.Find(Layout.Lots[Lot].District) : nullptr;
+				return District ? CutBy(*District) : FDreamCitySourcePosition();
+			}
+			case EDreamCityIdKind::District:
+			{
+				const int32* District = Districts.Find(Id);
+				return District ? Definition.Districts[*District].Position : FDreamCitySourcePosition();
+			}
+			default:
+				return FDreamCitySourcePosition();
+			}
+		}
+
+	private:
+		const FDreamCityDefinition& Definition;
+		const FDreamCityLayout& Layout;
+		const FDreamCityOrigins& Origins;
+
+		/** By identity, the districts' and the landmarks' indices, and the source GUID of each road, water and wall drawn
+		 *  as the .dct draws it, its pieces' among them. */
+		TMap<FDreamCityId, int32> Districts;
+		TMap<FDreamCityId, int32> Landmarks;
+		TMap<FDreamCityId, FGuid> Sources;
+
+		/** A parent edge: where it is drawn, or the Fill of the district that laid it. */
+		FDreamCitySourcePosition OfRoad(const FDreamCityId& Parent) const
+		{
+			if (const FGuid* Whole = Origins.Drawn.Find(Parent))
+			{
+				return Definition.DrawnAt.FindRef(*Whole);
+			}
+			if (const int32* District = Origins.Laid.Find(Parent))
+			{
+				const FDreamCityDistrictRules& Rules = Definition.Districts[*District];
+				return Rules.FillPosition.IsSet() ? Rules.FillPosition : Rules.Position;
+			}
+			return FDreamCitySourcePosition();
+		}
+
+		FDreamCitySourcePosition CutBy(const int32 District) const
+		{
+			const FDreamCityDistrictRules& Rules = Definition.Districts[District];
+			return Rules.LotsPosition.IsSet() ? Rules.LotsPosition : Rules.Position;
+		}
+	};
+
+	/** The layout's diagnostics said against the .dct, each at the first thing it is about that has a place there. */
+	void PlaceLayoutDiagnostics(TArray<FDreamCityDiagnostic>& Diagnostics, const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, const FDreamCityOrigins& Origins)
+	{
+		const FLayoutPlaces Places(City.Definition, Layout, Origins);
+		for (FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			if (!Diagnostic.File.IsEmpty())
+			{
+				continue;
+			}
+			Diagnostic.File = City.File;
+			for (const FDreamCityId& Id : Diagnostic.Ids)
+			{
+				const FDreamCitySourcePosition At = Places.Of(Id);
+				if (At.IsSet())
+				{
+					Diagnostic.Line = At.Line;
+					Diagnostic.Column = At.Column;
+					break;
+				}
+			}
+		}
+	}
+
 	/** How long a piece of street may be before it is cut, so that set on the ground it follows it, cm. */
 	constexpr double GroundStep = 500.0;
 
@@ -356,6 +506,7 @@ namespace DreamCity::Project
 		const FDiskFiles Disk;
 		const IDreamCityTextFiles& Files = Sources.Files ? *Sources.Files : static_cast<const IDreamCityTextFiles&>(Disk);
 		FDreamCityCompiledCity Out;
+		Out.File = File;
 
 		FString Text;
 		if (!Files.Read(File, Text))
@@ -492,13 +643,15 @@ namespace DreamCity::Project
 	{
 		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
-		Out.Layout = DreamCity::BuildCity(City.Definition, Runner);
+		FDreamCityOrigins Origins;
+		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins);
 		if (Ground && !City.Definition.Ground.IsEmpty())
 		{
 			Out.bOnGround = true;
 			SetOnGround(Out.Layout, *Ground);
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
+		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
 
 		// Lots overridden by hand: another grammar, other lot.* values.
 		TSet<FDreamCityId> LotsMade;
