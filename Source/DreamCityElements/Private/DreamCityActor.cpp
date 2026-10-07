@@ -111,10 +111,20 @@ void ADreamCityActor::Rebuild()
 	Surfaces->SetTwoSided(true);
 	Surfaces->RegisterComponent();
 
-	// The kit pieces: an instanced mesh per mesh, boxes for slots without one.
+	// The kit pieces, the lots' and then what the street profiles placed: an instanced mesh per mesh, boxes for slots
+	// without one.
 	UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, DreamCity::BoxMesh);
-	for (const FDreamCityInstanceGroup& Group : City->Instances)
+	TArray<const FDreamCityInstanceGroup*> Groups;
+	for (const TArray<FDreamCityInstanceGroup>* Each : { &City->Instances, &City->StreetPieces })
 	{
+		for (const FDreamCityInstanceGroup& Group : *Each)
+		{
+			Groups.Add(&Group);
+		}
+	}
+	for (const FDreamCityInstanceGroup* Each : Groups)
+	{
+		const FDreamCityInstanceGroup& Group = *Each;
 		UStaticMesh* StaticMesh = Group.Mesh.IsEmpty() ? Box : LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Group.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (!StaticMesh || Group.Transforms.IsEmpty())
 		{

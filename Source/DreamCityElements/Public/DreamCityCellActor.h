@@ -45,7 +45,8 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 
 /**
  * One cell of a baked city: its streets, ground and the grammars' polygons as a static mesh of their own, its kit
- * pieces as an instanced mesh per mesh. Everything is saved with the level, so a partitioned world streams the city
+ * pieces as an instanced mesh per mesh, the lots' and what the street profiles placed apart. Everything is saved with
+ * the level, so a partitioned world streams the city
  * cell by cell and HLODs are built from it like any other actor's. A bake updates the cell actors it made before, in
  * place, by city and cell.
  */
@@ -69,6 +70,11 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FDreamCityCellPieces> Pieces;
+
+	/** What the street profiles placed in the cell, as Pieces are kept; each piece's lot is its road's sub-edge. No hand
+	 *  edit is looked for in them: a bake sets them again as the profiles place them. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<FDreamCityCellPieces> StreetPieces;
 };
 
 /**

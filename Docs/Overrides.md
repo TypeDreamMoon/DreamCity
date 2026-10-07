@@ -54,7 +54,9 @@ made again 100% of 70 blocks, 97.3% of 338 lots, ...; 12 of 14 overrides (lost: 
 
 ## Hand edits in baked cells
 
-A cell actor keeps, for each of its instanced meshes, every piece's identity, its lot, and where it was baked.
+A cell actor keeps, for each of its instanced meshes, every piece's identity, its lot, and where it was baked. Only
+the lots' pieces are looked at: what the street profiles placed (`StreetPieces`) is the profile's to change, and a bake
+sets it again as the profile places it.
 `DreamCity::HandEdits::Find` compares that with what the cell holds now: the pieces they share at either end are as they
 were; in between, the longest run still where it was baked anchors the rest, and between two anchors baked pieces and
 instances pair up in order -- moved -- the baked pieces left over removed and the instances left over added (an

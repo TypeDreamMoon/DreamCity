@@ -309,6 +309,7 @@ namespace DreamCityEditor
 			UStaticMesh* Surfaces = Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Cell.Cell)), Cell.Surfaces, Origin);
 			Actor->Surfaces->SetStaticMesh(Surfaces);
 			SetPieces(*Actor, Actor->Pieces, Cell.Instances);
+			SetPieces(*Actor, Actor->StreetPieces, Cell.StreetPieces);
 			Actor->MarkPackageDirty();
 			++Result.Cells;
 		}

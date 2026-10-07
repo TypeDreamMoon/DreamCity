@@ -60,7 +60,8 @@ it is not, 1 when there is no asset.
   grown again with `DreamCity::GrowBuilding` is the baked building to the bit (`Runtime.md`).
 
 `ADreamCityActor` is the city in a level: its `Source`, its asset, and a preview of the asset -- the surfaces as one
-dynamic mesh with a material slot per kind, the pieces as an instanced mesh per mesh. A street surface asks for the
+dynamic mesh with a material slot per kind, the pieces, the lots' and the street profiles', as an instanced mesh per
+mesh. A street surface asks for the
 plugin's `/DreamCity/Materials/Streets/MI_<Kind>`, a building surface for the material its grammar named; whatever
 does not load is drawn in a muted colour. The preview is transient: made when the actor is registered and again
 whenever the asset's `Revision` changes, never saved with the level.
@@ -71,7 +72,8 @@ whenever the asset's `Revision` changes, never saved with the level.
 their centroid, pieces by their origin; 128 m, the default runtime grid's cell) and gives each an
 `ADreamCityCellActor`: the cell's surfaces as a static mesh asset of its own beside the city's asset
 (`<asset>_Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can be walked on) and its pieces as an
-instanced mesh per mesh, each piece's identity and baked transform kept in order. Everything is saved with the level,
+instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
+street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
 their HLOD setup from the grid they stream in. A bake updates the cell actors an earlier bake of the same asset made,
 in place, so their packages keep their names; cells now empty are deleted with their meshes. The city actor's preview
