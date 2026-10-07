@@ -952,6 +952,9 @@ namespace DreamCity
 			case EDreamCityFillKind::Patchwork:
 				Result = FillPatchwork(Frame, Rules.Patchwork);
 				break;
+			case EDreamCityFillKind::Tensor:
+				Result = FillTensor(Frame, Rules.Tensor);
+				break;
 			case EDreamCityFillKind::None:
 				break;
 			}
