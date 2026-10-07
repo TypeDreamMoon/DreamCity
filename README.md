@@ -15,12 +15,14 @@ meant to go back upstream.
 Status: a city builds from text and shows in the level as massing. Roads go in and come out as a planarized network,
 blocks and lots with stable identities; fills lay grids, patchworks and organic lanes inside blocks; junctions
 are shaped and near ones merged; roads get their surfaces, sidewalks, crossings and paint; and a lot expands
-through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots pass to and from PCG as polygons.
+through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots pass to and from PCG as polygons, road
+networks as PCGEx clusters.
 Zoning builds a whole city from its definition: districts chosen by expressions, their fills, reservations, lot
 rules, heights and grammars, compiled from `.dct` text. A city compiles with the grammars and kits it names, bakes
 into an asset and is drawn by an actor; `dcc.ps1 compile` puts the library's island into a project as an asset and a
 map. A city reads its splines from the level, bakes into the cells of a partitioned world and keeps hand edits as
-overrides. What is missing: expanding the city at run time.
+overrides. Its asset keeps the grammars and kits it was grown with, so a packaged game grows the buildings again, the
+baked ones to the bit: through the Expand Building PCG node, or cell by cell around the player.
 
 - [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
@@ -36,6 +38,8 @@ overrides. What is missing: expanding the city at run time.
   commandlet.
 - [Docs/Overrides.md](Docs/Overrides.md): what hands change -- overrides by identity, hand edits in baked cells,
   lots let go of.
+- [Docs/Runtime.md](Docs/Runtime.md): a city at run time -- what its asset keeps, the Expand Building node and PCG's
+  time slicing, growing cells around the player and what a cell costs a frame.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules

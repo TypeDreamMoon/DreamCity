@@ -1,0 +1,107 @@
+# A city at run time
+
+A compiled city is consumed two ways. Baked, it is in the level for good: cell actors, saved with the map, streamed by
+the world partition (`Project.md`). Grown, it is made again where it is needed, from its asset alone: in a PCG graph by
+the Expand Building node, or cell by cell around the player by `UDreamCityRuntimeComponent`. Both ways make the same
+buildings to the bit, for the same asset: the asset keeps what the bake grew the lots with, and one function places
+every piece, for the bake and for everything after it.
+
+## What the asset keeps
+
+`UDreamCityData::Expansion` holds, as the bake left them:
+
+- the city's compiled grammars and the kits they are built from (the compiler, `DreamCityCompiler`, is UncookedOnly and
+  never ships);
+- the overrides of pieces -- hidden, moved, given another mesh -- by instance identity;
+- every mesh the bake asked for and did not find: a piece of one is a box, as it was baked.
+
+A lot's own overrides (another grammar, lot.* values) are already in the asset's lots, and a lot let go of
+(`Overrides.md`) grows nothing: it has an actor of its own.
+
+The expansion is written in bulk, as the asset's surfaces and pieces are: the structs' properties in binary, each name
+once, behind a fingerprint of the structs' layout -- 23 KB for the library's island, two grammars and two kits. An
+asset whose fingerprint does not match the build reading it reads as empty and says so (`LogDreamCity`); baking it
+again brings it back.
+
+`DreamCity::GrowBuilding(Lot, Expansion)` (`DreamCityBuildings.h`) expands one lot with the grammar it names and that
+grammar's kit and places its pieces with `DreamCity::PlacePiece`: the mesh given by hand, else the slot's, else the
+rule's; turned into the scope's axes and stretched along them; the engine's unit cube made the slot's box where there is
+no mesh; moved by hand last. It runs on any thread. Pinned by `DreamCity.Runtime.Expand.*`: the whole small test town,
+with every kind of override, grown again from its asset and gathered as the bake gathers, is the baked town, every
+transform to the bit and every triangle.
+
+## In PCG
+
+| Data | As | Where |
+| --- | --- | --- |
+| A lot | a Polygon2D, its fields as `DC/*` attributes | `DreamCityLotData.h` |
+| A road network | a PCGEx cluster and its roads as paths | `DreamCityNetworkData.h`, `PCGEx.md` |
+| A building's pieces | points | Expand Building |
+
+**Expand Building** (`UDreamCityExpandBuildingSettings`, a runtime module, so a packaged game can run it) takes lots on
+its Lots pin and the city's asset (`City`, overridable) and gives, per lot and in their order, a point data with the
+lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh as a soft object path -- a box names
+`/Engine/BasicShapes/Cube.Cube`, stretched to its slot as the bake draws it), `DC/InstanceId` and `DC/LotId`. A Static
+Mesh Spawner set to take its mesh from `DC/Mesh` draws them. The asset is loaded on the game thread; lots grow on any.
+The node is not cached: a bake changes the asset under the same path.
+
+### Does PCG's time slicing cover it?
+
+Not by itself. PCG's executor gives graphs a budget per frame (`pcg.FrameTime`, 5 ms in a game), but it looks at the
+clock only between calls to an element's Execute: a call runs to its end, however long. And an element that may run on
+a worker can still be picked to run on the game thread, inside the frame. An Expand Building that grew all its lots in
+one call would cost a whole cell's growth in one step: on the library's island, the busiest 128 m cell's 28 lots take
+5.3 ms on one thread.
+
+So the node grows one lot per step and hands control back once `ShouldStop()` says the time is up; PCG's budget then
+reaches between lots, and its smallest step is one lot: 0.5 ms for the island's dearest. Pinned by
+`DreamCity.Runtime.Expand.TheExpandBuildingNodeGrowsLotsAsTheBakeDid`, which runs it with no time to spare and counts a
+step per lot.
+
+## Grown around the player
+
+`UDreamCityRuntimeComponent` grows a baked city cell by cell. Add it to the city actor (its `City` is then the actor's)
+or to any actor with `City` set; in a game, a city actor with one draws no preview.
+
+- The ground is cut into square cells of `CellSize`, the bake's 128 m by default. A lot belongs to the cell its corners'
+  centre lies in, so each lot is grown once, whole, by one cell.
+- A cell within `LoadingRange` of a streaming source is wanted: the world partition's streaming sources, the players'
+  views in a world without one, or points given by `SetSources`. It is dropped once it is further than `LoadingRange`
+  and half a cell, with whatever of it is still queued.
+- A wanted cell gets its streets and ground from the asset's surfaces, split as the bake splits them, and its lots
+  queued by identity, each once however many sources or updates ask for it.
+- Queued lots grow on worker threads (`GrowBuilding`). Each update places at most `LotsPerFrame` (4) of those
+  finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in is spread over
+  frames instead of landing in one. The pieces go into an instanced mesh per mesh; the polygons placed in one update
+  into one dynamic mesh, collision cooked off the game thread.
+- The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
+  placed until they are in.
+
+What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
+so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
+small town and finds every baked piece in it, in its lot's cell, to the bit, and every triangle of the bake's surfaces.
+
+### What a cell costs the game thread
+
+`DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame` streams in the island's busiest cell -- 28 lots,
+8297 pieces -- at 4 lots an update, the city prepared and its meshes loaded first, and prints what the updates cost. On
+an Intel Core Ultra 7 270K Plus (24 threads), editor build, `-nullrhi`:
+
+| | |
+| --- | --- |
+| The dearest update | **0.86 ms**: the one that drew the cell's streets; none placing 4 lots cost more |
+| Updates the cell is felt in | 9 |
+| All of them together | 4.9 ms |
+| Growing the 28 lots at once on one thread, for comparison | 5.3 ms |
+| The dearest lot | 0.49 ms |
+
+`-nullrhi` leaves the render thread's share out. The numbers move from run to run -- the dearest update by a few
+hundredths of a millisecond, the total by up to one -- and are printed every run (`LogDreamCity`), so they can be read
+again on other hardware.
+
+## Not yet
+
+- Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself.
+- Cells grown at run time have no HLODs; a baked city's do.
+- Changing `CellSize`, or baking the asset again, while a city grows is not followed until the component is registered
+  again.
