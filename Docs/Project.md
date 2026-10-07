@@ -36,9 +36,23 @@ parallel; each expansion's diagnostics carry the lot and the grammar's file.
 - kit pieces as transforms grouped by mesh. A slot's mesh is the kit's. A slot with no mesh, or a mesh `MeshExists`
   does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts it.
 
-`ADreamCityActor` draws the asset: the surfaces as one dynamic mesh with a material slot per kind (a named material
-when it loads, a muted colour otherwise), the pieces as an instanced mesh per mesh. What it draws is transient: it is
-made when the actor is registered and again whenever the asset's `Revision` changes, and never saved with the level.
+`ADreamCityActor` is the city in a level: its `Source`, its asset, and a preview of the asset -- the surfaces as one
+dynamic mesh with a material slot per kind, the pieces as an instanced mesh per mesh. A street surface asks for the
+plugin's `/DreamCity/Materials/Streets/MI_<Kind>`, a building surface for the material its grammar named; whatever
+does not load is drawn in a muted colour. The preview is transient: made when the actor is registered and again
+whenever the asset's `Revision` changes, never saved with the level.
+
+## Into the level for good: cells
+
+`DreamCityEditor::BakeCells` splits the asset into square cells (`UDreamCityData::SplitIntoCells`: triangles by
+their centroid, pieces by their origin; 128 m, the default runtime grid's cell) and gives each an
+`ADreamCityCellActor`: the cell's surfaces as a static mesh asset of its own beside the city's asset
+(`<asset>_Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can be walked on) and its pieces as an
+instanced mesh per mesh, each piece's identity and baked transform kept in order. Everything is saved with the level,
+so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
+their HLOD setup from the grid they stream in. A bake updates the cell actors an earlier bake of the same asset made,
+in place, so their packages keep their names; cells now empty are deleted with their meshes. The city actor's preview
+is turned off.
 
 ## In the editor
 
@@ -54,10 +68,12 @@ draws it. Diagnostics go to the Dream City message log, each with its file, line
 pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
-runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap]` headlessly. The
-asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and `_Map`. A map that is already there
-is loaded first and the city's splines are read from it; the actor drawing the city there is set to the new asset (or
-one is added) and the map saved, with every actor package that changed. A new map gets a movable sun, a sky light, an
-atmosphere, fog and the actor, and the editor opens it looking down over the whole city. It fails when the city does
+runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview]
+[-CellSize=<cm>]` headlessly. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
+`_Map`. A map that is already there is loaded first and the city's splines are read from it; a new one is a
+partitioned world with a movable sun, a sky light, an atmosphere and fog, and the editor opens it looking down over the
+whole city. The city actor there is set to the new asset (or one is added), the city baked into cells (only drawn by
+the actor with `-Preview`) and everything saved. `dcc.ps1 compile -HLOD` then runs the engine's HLOD builder on the
+map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
 not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`,
 it refuses to run while an editor has the project open.
