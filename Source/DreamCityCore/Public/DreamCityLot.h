@@ -148,6 +148,9 @@ namespace DreamCity::LotValues
 	/** 1 for a lot facing no street. */
 	inline const FName Inner = TEXT("inner");
 
+	/** 1 for an inner lot that reaches a street through a pole: a flag lot. Written by the layout. */
+	inline const FName Flag = TEXT("flag");
+
 	/** Room under an elevated road above the lot, cm. Written by the layout. */
 	inline const FName Clearance = TEXT("clearance");
 

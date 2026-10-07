@@ -123,6 +123,9 @@ direction over the stretches still unclaimed, cutting lots:
 | `MaxDepth` | how deep a lot reaches; deeper land becomes inner lots (0: no limit) |
 | `Angle` | each cut leans off the street's normal by up to this, degrees |
 | `MinArea` | smaller pieces are not lots: they join the lot beside them, or stay open ground |
+| `MaxArea` | larger lots are halved, and their halves again (0: no limit) |
+| `Inner` | land no frontage reaches: `Lots` (inner lots), `Courtyard` (open ground) or `Merge` (the lots around it grow into it) |
+| `Flag` | the width of the pole an inner lot may reach a street through (0: none) |
 | `bPartyWalls` | lots build against each other: edges between them are shared walls |
 | `District` | copied onto every lot |
 | `bWhole` | the block is not cut: each part of its buildable land is one lot, as for a block reserved whole |
@@ -135,7 +138,21 @@ alone, so neither the city seed nor any other lot moves it. A stretch's last lot
 than half a minimum frontage would remain. Where another street lies across less than two lots deep and the
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
 onto the boundary or open ground is taken whole. What no frontage reaches, if at least `MinArea`, becomes inner
-lots. Dead ends and loose roads in a block do not re-cut it: they are carved
+lots; or, with `Inner = Courtyard`, stays open ground; or, with `Inner = Merge`, is taken by the lots around it
+once every frontage is cut, each growing deeper along its own cell -- to the middle of the block where a street
+lies opposite -- what is still left joining a lot as a scrap would (below).
+
+A lot larger than `MaxArea` is cut in two across the longer side of its smallest bounding rectangle, through its
+middle, and each half again, at most four times over, while both halves keep `MinArea`. A half that faces no street
+is an inner lot. Identities follow as for any lot: halves along a street take the ordinals along it, the others
+inner identities.
+
+With `Flag`, an inner lot facing no street takes a pole that wide from a frontage lot beside it: along one end of that
+lot's street edge, from the street until it opens onto the inner lot, the shortest such pole of all the lots around
+it, as long as what is left of the frontage lot stays whole and at least `MinArea`. The inner lot keeps its identity,
+faces the street through its pole (its `frontage` is the pole's width) and has `flag` set.
+
+Dead ends and loose roads in a block do not re-cut it: they are carved
 out of the lots they cross, which keep their identities (a lot carved away entirely is gone). What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
 corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and

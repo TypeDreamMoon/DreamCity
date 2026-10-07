@@ -12,8 +12,22 @@ struct FDreamCityBlock;
 struct FDreamCityNetwork;
 struct FDreamCityStreets;
 
+/** What becomes of a block's land no frontage reaches. */
+UENUM()
+enum class EDreamCityInnerLand : uint8
+{
+	/** Inner lots, each facing no street. */
+	Lots,
+	/** Open ground: the lots around it are its courtyard's walls. */
+	Courtyard,
+	/** Once every frontage is cut, each frontage lot grows deeper along its own cell: to the middle of the block where
+	 *  a street lies opposite, to its far side where none does. What is still left goes to the lot it shares the most
+	 *  boundary with where that leaves the lot a shape a building fits, and is open ground where not. */
+	Merge,
+};
+
 /**
- * How a district cuts its blocks into lots: what `Lots = subdivide(...)` will say once `.dct` is parsed.
+ * How a district cuts its blocks into lots: `Lots = subdivide(...)`.
  * Lengths in centimetres, areas in square centimetres, angles in degrees.
  */
 USTRUCT()
@@ -51,6 +65,19 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	/** Pieces smaller than this are not lots: they stay open ground. */
 	UPROPERTY()
 	double MinArea = 600000.0;
+
+	/** A lot larger than this is cut in two across its longest side, and its halves again, while both halves keep
+	 *  MinArea; a half that faces no street is an inner lot. 0 means no limit. */
+	UPROPERTY()
+	double MaxArea = 0.0;
+
+	UPROPERTY()
+	EDreamCityInnerLand Inner = EDreamCityInnerLand::Lots;
+
+	/** Inner lots may reach a street through a pole this wide, cut out of a frontage lot beside them along its side:
+	 *  flag lots. 0: they may not. */
+	UPROPERTY()
+	double Flag = 0.0;
 
 	/** The district builds lots against each other ("Party = Shared"): the edges between them are shared walls,
 	 *  each built by one of the two lots. */
