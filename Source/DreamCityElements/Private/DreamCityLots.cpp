@@ -1887,6 +1887,11 @@ namespace DreamCityLotsPrivate
 			{
 				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
 				{
+					// Hairlines the booleans leave between the streets are not land.
+					if (DreamCityGeometry::PolygonArea(Part) < ScrapMinArea)
+					{
+						continue;
+					}
 					FWorkLot& Lot = Lots.AddDefaulted_GetRef();
 					Lot.Ring = OuterRing(Part);
 					for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
