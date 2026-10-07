@@ -1,0 +1,244 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityData.h"
+
+#include "CompGeom/PolygonTriangulation.h"
+#include "ConstrainedDelaunay2.h"
+#include "DreamCityGeometry.h"
+#include "DreamCityLayout.h"
+
+namespace DreamCityDataPrivate
+{
+	using DreamCityGeometry::FPolygon;
+
+	/** How far above the carriageway what lies on it is drawn, cm, so nothing flickers against it. */
+	constexpr float GroundDrop = 3.0f;
+	constexpr float SidewalkLift = 1.0f;
+	constexpr float OnCarriagewayLift = 2.0f;
+	constexpr float MarkingLift = 3.0f;
+	constexpr double MarkingHalfWidth = 7.5;
+
+	/** Appends a triangle, wound so it faces Normal. */
+	void AddTriangle(FDreamCitySurfaceMesh& Mesh, const int32 A, int32 B, int32 C, const FVector& Normal)
+	{
+		const FVector PA(Mesh.Positions[A]);
+		const FVector PB(Mesh.Positions[B]);
+		const FVector PC(Mesh.Positions[C]);
+		if (FVector::DotProduct(FVector::CrossProduct(PB - PA, PC - PA), Normal) < 0)
+		{
+			Swap(B, C);
+		}
+		Mesh.Indices.Append({ A, B, C });
+	}
+
+	int32 AddVertex(FDreamCitySurfaceMesh& Mesh, const FVector& Position, const FVector2D& UV)
+	{
+		Mesh.Positions.Add(FVector3f(Position));
+		Mesh.UVs.Add(FVector2f(UV));
+		return Mesh.Positions.Num() - 1;
+	}
+
+	/** Land with holes at one height: constrained Delaunay, which also copes with a ring that touches itself. */
+	void AddFlat(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
+	{
+		TArray<UE::Geometry::TVector2<double>> Vertices;
+		const TArray<UE::Geometry::FIndex3i> Triangles = UE::Geometry::ConstrainedDelaunayTriangulateWithVertices<double>(Polygon, Vertices);
+		const int32 First = Mesh.Positions.Num();
+		for (const UE::Geometry::TVector2<double>& Vertex : Vertices)
+		{
+			AddVertex(Mesh, FVector(Vertex.X, Vertex.Y, Z), FVector2D(Vertex.X, Vertex.Y));
+		}
+		for (const UE::Geometry::FIndex3i& Triangle : Triangles)
+		{
+			AddTriangle(Mesh, First + Triangle.A, First + Triangle.B, First + Triangle.C, FVector::UpVector);
+		}
+	}
+
+	/** A ring at one height, made simple first: junction faces and corners can cross themselves where cut short. */
+	void AddRing(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector2D> Ring, const double Z)
+	{
+		if (Ring.Num() < 3)
+		{
+			return;
+		}
+		for (const FPolygon& Piece : DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Ring) }))
+		{
+			AddFlat(Mesh, Piece, Z);
+		}
+	}
+
+	/** A strip's quads, its own texture coordinates kept. */
+	void AddStrip(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift)
+	{
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		if (Count < 2)
+		{
+			return;
+		}
+		const FVector Up(0, 0, Lift);
+		const int32 First = Mesh.Positions.Num();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			AddVertex(Mesh, Strip.Left[Index] + Up, Strip.LeftUV.IsValidIndex(Index) ? Strip.LeftUV[Index] : FVector2D(Strip.Left[Index]));
+			AddVertex(Mesh, Strip.Right[Index] + Up, Strip.RightUV.IsValidIndex(Index) ? Strip.RightUV[Index] : FVector2D(Strip.Right[Index]));
+		}
+		for (int32 Index = 0; Index + 1 < Count; ++Index)
+		{
+			const int32 L0 = First + Index * 2;
+			const int32 R0 = L0 + 1;
+			const int32 L1 = L0 + 2;
+			const int32 R1 = L0 + 3;
+			AddTriangle(Mesh, L0, R0, R1, FVector::UpVector);
+			AddTriangle(Mesh, L0, R1, L1, FVector::UpVector);
+		}
+	}
+
+	/** A line of paint, as a thin strip along it. */
+	void AddLine(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector> Points)
+	{
+		FDreamCityRoadStrip Strip;
+		double Along = 0;
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			const FVector2D Direction = FVector2D(Points[FMath::Min(Index + 1, Points.Num() - 1)] - Points[FMath::Max(Index - 1, 0)]).GetSafeNormal();
+			const FVector Side(-Direction.Y * MarkingHalfWidth, Direction.X * MarkingHalfWidth, 0.0);
+			Along += Index > 0 ? FVector::Dist2D(Points[Index - 1], Points[Index]) : 0.0;
+			Strip.Left.Add(Points[Index] - Side);
+			Strip.Right.Add(Points[Index] + Side);
+			Strip.LeftUV.Emplace(Along, -MarkingHalfWidth);
+			Strip.RightUV.Emplace(Along, MarkingHalfWidth);
+		}
+		AddStrip(Mesh, Strip, MarkingLift);
+	}
+
+	int32 SurfaceFor(TArray<FDreamCitySurfaceMesh>& Surfaces, const EDreamCitySurfaceKind Kind)
+	{
+		for (int32 Index = 0; Index < Surfaces.Num(); ++Index)
+		{
+			if (Surfaces[Index].Kind == Kind && Surfaces[Index].Material.IsEmpty())
+			{
+				return Index;
+			}
+		}
+		FDreamCitySurfaceMesh& Surface = Surfaces.AddDefaulted_GetRef();
+		Surface.Kind = Kind;
+		return Surfaces.Num() - 1;
+	}
+}
+
+void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, const FVector& Normal)
+{
+	using namespace DreamCityDataPrivate;
+	if (Points.Num() < 3)
+	{
+		return;
+	}
+	// Into the polygon's plane, triangulated there; texture coordinates are the plane's, in cm.
+	FVector AxisU;
+	FVector AxisV;
+	Normal.GetSafeNormal().FindBestAxisVectors(AxisU, AxisV);
+	TArray<UE::Geometry::TVector2<double>> Flat;
+	for (const FVector& Point : Points)
+	{
+		Flat.Emplace(FVector::DotProduct(Point, AxisU), FVector::DotProduct(Point, AxisV));
+	}
+	TArray<UE::Geometry::FIndex3i> Triangles;
+	PolygonTriangulation::TriangulateSimplePolygon<double>(Flat, Triangles, false);
+	const int32 First = Positions.Num();
+	for (int32 Index = 0; Index < Points.Num(); ++Index)
+	{
+		AddVertex(*this, Points[Index], FVector2D(Flat[Index].X, Flat[Index].Y));
+	}
+	for (const UE::Geometry::FIndex3i& Triangle : Triangles)
+	{
+		AddTriangle(*this, First + Triangle.A, First + Triangle.B, First + Triangle.C, Normal);
+	}
+}
+
+int32 UDreamCityData::InstanceCount() const
+{
+	int32 Count = 0;
+	for (const FDreamCityInstanceGroup& Group : Instances)
+	{
+		Count += Group.Transforms.Num();
+	}
+	return Count;
+}
+
+namespace DreamCity
+{
+	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces)
+	{
+		using namespace DreamCityDataPrivate;
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		const int32 GroundAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Ground);
+		const int32 CarriagewayAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Carriageway);
+		const int32 SidewalkAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Sidewalk);
+		const int32 CrossingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Crossing);
+		const int32 MedianAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Median);
+		const int32 MarkingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Marking);
+		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
+		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
+		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
+		FDreamCitySurfaceMesh& Crossing = OutSurfaces[CrossingAt];
+		FDreamCitySurfaceMesh& Median = OutSurfaces[MedianAt];
+		FDreamCitySurfaceMesh& Marking = OutSurfaces[MarkingAt];
+
+		// The blocks' land, at the mean height of the roads round each.
+		for (const FDreamCityBlock& Block : Layout.Blocks)
+		{
+			double Sum = 0;
+			int32 Samples = 0;
+			for (const FDreamCityBlockSide& Side : Block.Sides)
+			{
+				if (Network.SubEdges.IsValidIndex(Side.SubEdge))
+				{
+					for (const FVector& Point : Network.SubEdges[Side.SubEdge].Points)
+					{
+						Sum += Point.Z;
+						++Samples;
+					}
+				}
+			}
+			const double Z = (Samples > 0 ? Sum / Samples : 0.0) - GroundDrop;
+			for (const FDreamCityArea& Area : Block.Shape)
+			{
+				AddFlat(Ground, DreamCityGeometry::ToPolygon(Area), Z);
+			}
+		}
+
+		// The roads between their junctions.
+		for (const FDreamCityRoadSurface& Road : Streets.Roads)
+		{
+			AddStrip(Carriageway, Road.Carriageway, 0.0f);
+			AddStrip(Sidewalk, Road.LeftSidewalk, SidewalkLift);
+			AddStrip(Sidewalk, Road.RightSidewalk, SidewalkLift);
+			AddStrip(Crossing, Road.StartCrossing, OnCarriagewayLift);
+			AddStrip(Crossing, Road.EndCrossing, OnCarriagewayLift);
+			AddStrip(Median, Road.Median, OnCarriagewayLift);
+			for (const FDreamCityRoadMarking& Line : Road.Markings)
+			{
+				AddLine(Marking, Line.Points);
+			}
+		}
+
+		// The junction faces and the sidewalks round their corners, at their nodes' heights.
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
+		{
+			const FDreamCityJunction& Junction = Streets.Junctions[Node];
+			const double Z = Network.Nodes[Node].Position.Z;
+			AddRing(Carriageway, Junction.Polygon, Z);
+			for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
+			{
+				TArray<FVector2D> Ring = Junction.Kerbs[Corner];
+				for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+				{
+					Ring.Add(Junction.StreetLines[Corner][Index]);
+				}
+				AddRing(Sidewalk, Ring, Z + SidewalkLift);
+			}
+		}
+		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
+	}
+}
