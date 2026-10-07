@@ -104,6 +104,28 @@ struct FDreamCityLandmark
 	int32 Height = INDEX_NONE;
 };
 
+/** A river or a lake: water() in a network. */
+struct FDreamCityWater
+{
+	FName Name;
+
+	/** The spline it was drawn with, or the 128-bit XXH3 of its name when drawn in the text. */
+	FGuid Source;
+
+	/** A river's middle, open; a lake's shore, closed. cm. */
+	TArray<FVector> Points;
+	bool bClosed = false;
+
+	/** A river's width; a lake is as wide as its shore. cm. */
+	double Width = 0;
+
+	/** Land kept clear along each shore, cm: no lot reaches nearer the water. */
+	double Bank = 0;
+
+	/** The road classes that cross it on bridges; every other road drawn by hand ends at its bank. */
+	TArray<FName> Bridges;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -120,6 +142,9 @@ struct FDreamCityDefinition
 
 	TArray<FDreamCityRoadClass> Classes;
 	bool bKeepRight = true;
+
+	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
+	TArray<FDreamCityWater> Waters;
 
 	/** Named lines and areas the expressions measure from, cm, closed rings for areas. */
 	TMap<FName, TArray<FVector2D>> Areas;

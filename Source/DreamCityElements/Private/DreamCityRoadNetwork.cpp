@@ -813,9 +813,10 @@ namespace DreamCity
 			Parent.Road = RoadIndex;
 			Parent.Kind = Road.Kind;
 			Parent.Class = Road.Class;
-			Parent.Width = Road.Kind == EDreamCityRoadKind::Boundary ? 0.0 : Road.Width;
-			Parent.Sidewalk = Road.Kind == EDreamCityRoadKind::Boundary ? 0.0 : Road.Sidewalk;
-			Parent.Layer = Road.Kind == EDreamCityRoadKind::Boundary ? 0 : Road.Layer;
+			const bool bEdge = Road.Kind != EDreamCityRoadKind::Road;
+			Parent.Width = bEdge ? 0.0 : Road.Width;
+			Parent.Sidewalk = bEdge ? 0.0 : Road.Sidewalk;
+			Parent.Layer = bEdge ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
 			Parent.Points = Road.Points;
 			if (!bLaid)

@@ -387,13 +387,61 @@ namespace DreamCityCityPrivate
 		return FGuid(static_cast<uint32>(Hash.HashHigh >> 32), static_cast<uint32>(Hash.HashHigh), static_cast<uint32>(Hash.HashLow >> 32), static_cast<uint32>(Hash.HashLow));
 	}
 
+	/** A river or a lake, as the layout sees it: its water, and its shore -- the water grown by its bank. */
+	struct FWaterShape
+	{
+		TArray<FPolygon> Wet;
+		TArray<FPolygon> Shore;
+		TArray<FName> Bridges;
+	};
+
 	/**
-	 * Roads drawn by hand end at the city's boundary: on the ground layer, what lies past it is cut away. A road that
-	 * leaves and comes back is several roads: the first piece inside keeps the road's source, piece k after it is
-	 * drawn from PieceSource(source, k), so all stay roads drawn by hand. Raised and sunken roads -- a bridge out to
-	 * the mainland -- are left whole. A road with nothing inside is left out, and said (DCT5304).
+	 * Each river and lake made a shape, and its shore given to the network as closed Water roads, one per piece of
+	 * shore: the first keeps the water's source, piece k after it is drawn from PieceSource(source, k).
 	 */
-	void CutAtBoundary(TArray<FDreamCityRoad>& Roads, TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	TArray<FWaterShape> LayWater(const FDreamCityDefinition& Definition, TArray<FDreamCityRoad>& Roads)
+	{
+		TArray<FWaterShape> Shapes;
+		for (const FDreamCityWater& Water : Definition.Waters)
+		{
+			if (Water.Points.Num() < (Water.bClosed ? 3 : 2))
+			{
+				continue;
+			}
+			TArray<FVector2D> Line;
+			double Height = 0;
+			for (const FVector& Point : Water.Points)
+			{
+				Line.Add(FVector2D(Point));
+				Height += Point.Z / Water.Points.Num();
+			}
+			FWaterShape& Shape = Shapes.AddDefaulted_GetRef();
+			Shape.Wet = Water.bClosed ? DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Line) }) : DreamCityGeometry::Buffer(Line, false, FMath::Max(Water.Width, 100.0) * 0.5);
+			Shape.Shore = Water.Bank > 0 ? DreamCityGeometry::Union(DreamCityGeometry::Offset(Shape.Wet, Water.Bank)) : Shape.Wet;
+			Shape.Bridges = Water.Bridges;
+			for (int32 Piece = 0; Piece < Shape.Shore.Num(); ++Piece)
+			{
+				FDreamCityRoad& Shore = Roads.AddDefaulted_GetRef();
+				Shore.Kind = EDreamCityRoadKind::Water;
+				Shore.bClosed = true;
+				Shore.Source = Piece == 0 ? Water.Source : PieceSource(Water.Source, Piece);
+				for (const FVector2D& Point : Shape.Shore[Piece].GetOuter().GetVertices())
+				{
+					Shore.Points.Add(FVector(Point, Height));
+				}
+			}
+		}
+		return Shapes;
+	}
+
+	/**
+	 * Roads drawn by hand end at the city's boundary and at the bank of water they do not bridge: on the ground
+	 * layer, what lies past the one or within the other is cut away. A road that leaves and comes back is several
+	 * roads: the first piece inside keeps the road's source, piece k after it is drawn from PieceSource(source, k),
+	 * so all stay roads drawn by hand. Raised and sunken roads -- a bridge out to the mainland -- are left whole. A
+	 * road with nothing left is left out, and said (DCT5304).
+	 */
+	void CutAtBoundary(TArray<FDreamCityRoad>& Roads, TConstArrayView<FWaterShape> Waters, TArray<FDreamCityDiagnostic>& OutDiagnostics)
 	{
 		TArray<FPolygon> Inside;
 		FBox2D Frame(ForceInit);
@@ -413,12 +461,13 @@ namespace DreamCityCityPrivate
 				Inside.Add(DreamCityGeometry::RingPolygon(Ring));
 			}
 		}
-		if (Inside.IsEmpty() || !Frame.bIsValid)
+		if ((Inside.IsEmpty() && Waters.IsEmpty()) || !Frame.bIsValid)
 		{
 			return;
 		}
 		Frame = Frame.ExpandBy(1000.0);
-		const TArray<FPolygon> Outside = DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) }) }, Inside);
+		const TArray<FPolygon> Outside = Inside.IsEmpty() ? TArray<FPolygon>()
+			: DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) }) }, Inside);
 
 		TArray<FDreamCityRoad> Cut;
 		for (FDreamCityRoad& Road : Roads)
@@ -428,8 +477,16 @@ namespace DreamCityCityPrivate
 				Cut.Add(MoveTemp(Road));
 				continue;
 			}
+			TArray<FPolygon> Obstacles = Outside;
+			for (const FWaterShape& Water : Waters)
+			{
+				if (!Water.Bridges.Contains(Road.Class))
+				{
+					Obstacles.Append(Water.Shore);
+				}
+			}
 			bool bTouched = false;
-			const TArray<TArray<FVector>> Runs = RunsOutside(Road.Points, Outside, bTouched);
+			const TArray<TArray<FVector>> Runs = RunsOutside(Road.Points, Obstacles, bTouched);
 			if (!bTouched)
 			{
 				Cut.Add(MoveTemp(Road));
@@ -455,7 +512,7 @@ namespace DreamCityCityPrivate
 				FDreamCityDiagnostic& Diagnostic = OutDiagnostics.AddDefaulted_GetRef();
 				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
 				Diagnostic.Code = TEXT("DCT5304");
-				Diagnostic.Message = FString::Printf(TEXT("a road of class %s lies wholly outside the city's boundary and was left out"), *Road.Class.ToString());
+				Diagnostic.Message = FString::Printf(TEXT("a road of class %s lies wholly outside the city's boundary, or in water it does not bridge, and was left out"), *Road.Class.ToString());
 				Diagnostic.Ids = { DreamCityIds::ParentEdge(DreamCityIds::Source(Road.Source, false).Id, false).Id };
 			}
 		}
@@ -812,7 +869,8 @@ namespace DreamCity
 			Dress(Road);
 		}
 		TArray<FDreamCityDiagnostic> Early;
-		CutAtBoundary(Roads, Early);
+		const TArray<FWaterShape> Waters = LayWater(Definition, Roads);
+		CutAtBoundary(Roads, Waters, Early);
 		// Landmarks keep their ground: fills lay no road across them, and lots keep off.
 		TArray<FKeepClear> Clears;
 		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
@@ -1203,6 +1261,34 @@ namespace DreamCity
 
 		ResolvePartyTops(Layout.Lots);
 		Layout.Diagnostics.Append(Early);
+
+		// The water and its banks, inside the boundary, for the streets to be drawn with.
+		TArray<FPolygon> Land;
+		for (const FDreamCityRoad& Road : Definition.Roads)
+		{
+			if (Road.Kind == EDreamCityRoadKind::Boundary && Road.bClosed && Road.Points.Num() >= 3)
+			{
+				TArray<FVector2D> Ring;
+				for (const FVector& Point : Road.Points)
+				{
+					Ring.Add(FVector2D(Point));
+				}
+				Land.Add(DreamCityGeometry::RingPolygon(Ring));
+			}
+		}
+		for (const FWaterShape& Water : Waters)
+		{
+			const TArray<FPolygon> Wet = Land.IsEmpty() ? Water.Wet : DreamCityGeometry::Intersection(Water.Wet, Land);
+			const TArray<FPolygon> Shore = Land.IsEmpty() ? Water.Shore : DreamCityGeometry::Intersection(Water.Shore, Land);
+			for (const FPolygon& Piece : Wet)
+			{
+				Layout.Water.Add(DreamCityGeometry::ToArea(Piece));
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Difference(Shore, Wet))
+			{
+				Layout.Banks.Add(DreamCityGeometry::ToArea(Piece));
+			}
+		}
 		return Layout;
 	}
 }

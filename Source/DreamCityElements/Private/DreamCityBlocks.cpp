@@ -119,6 +119,31 @@ namespace DreamCityBlocksPrivate
 	}
 
 	/** A point just inside a face, which lies to the right of each of its edges as the enumerator walks them. */
+	/**
+	 * Whether a face is water: most of it inside a shore. A shore can run beside a road for a long way and the two
+	 * cross where they meet the coast, so a face's outline weaves between them and one point near an edge cannot
+	 * tell; its area can.
+	 */
+	bool InWater(const TArray<FVector2D>& Face, TConstArrayView<TArray<FVector2D>> Shores)
+	{
+		const double Area = FMath::Abs(DreamCityGeometry::SignedArea(Face));
+		if (Area <= 0)
+		{
+			return false;
+		}
+		TArray<DreamCityGeometry::FPolygon> Water;
+		for (const TArray<FVector2D>& Shore : Shores)
+		{
+			Water.Add(DreamCityGeometry::RingPolygon(Shore));
+		}
+		double Wet = 0;
+		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Face) }, Water))
+		{
+			Wet += FMath::Abs(Piece.SignedArea());
+		}
+		return Wet > Area * 0.5;
+	}
+
 	FVector2D PointInside(const FFineGraph& Graph, const TArray<int32>& Loop)
 	{
 		int32 Longest = 0;
@@ -173,13 +198,14 @@ namespace DreamCity
 			}
 		}
 
-		// The boundary: a face outside every boundary ring is not a block.
+		// The boundary: a face outside every boundary ring is not a block, and neither is one inside a shore.
 		TArray<TArray<FVector2D>> BoundaryRings;
+		TArray<TArray<FVector2D>> ShoreRings;
 		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
 		{
-			if (Parent.Kind == EDreamCityRoadKind::Boundary && Parent.bClosed)
+			if (Parent.Kind != EDreamCityRoadKind::Road && Parent.bClosed)
 			{
-				TArray<FVector2D>& Ring = BoundaryRings.AddDefaulted_GetRef();
+				TArray<FVector2D>& Ring = (Parent.Kind == EDreamCityRoadKind::Water ? ShoreRings : BoundaryRings).AddDefaulted_GetRef();
 				for (const FVector& Point : Parent.Points)
 				{
 					Ring.Emplace(Point.X, Point.Y);
@@ -201,6 +227,10 @@ namespace DreamCity
 				{
 					continue;
 				}
+			}
+			if (!ShoreRings.IsEmpty() && InWater(LoopPositions(Graph, Faces[FaceIndex].Loop), ShoreRings))
+			{
+				continue;
 			}
 			BlockFaces.Add(FaceIndex);
 		}

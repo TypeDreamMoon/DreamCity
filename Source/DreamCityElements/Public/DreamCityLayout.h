@@ -83,6 +83,13 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** The junctions and road surfaces, when the input asked for them. */
 	FDreamCityStreets Streets;
 
+	/** Rivers and lakes inside the boundary: their water, and the banks kept clear along it. */
+	UPROPERTY()
+	TArray<FDreamCityArea> Water;
+
+	UPROPERTY()
+	TArray<FDreamCityArea> Banks;
+
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;
 

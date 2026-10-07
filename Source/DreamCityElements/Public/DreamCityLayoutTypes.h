@@ -16,6 +16,10 @@ enum class EDreamCityRoadKind : uint8
 	/** The city's boundary: a parent edge of the blocks it closes, with no surface and no frontage. Blocks
 	 *  outside it are not blocks. Always on the ground layer. */
 	Boundary,
+
+	/** The shore of a river or a lake, its bank included: closed, it closes blocks as the boundary does, with no
+	 *  surface and no frontage, and what lies inside it is water, not blocks. Always on the ground layer. */
+	Water,
 };
 
 /**
