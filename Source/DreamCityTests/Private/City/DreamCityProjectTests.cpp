@@ -2,8 +2,9 @@
 
 // A city compiled with what it names: the .dct finds its grammars through its imports and the grammars their kits
 // through their Kit, every file is fingerprinted, every lot with a grammar is built, and what cannot be found is
-// reported against the file that names it.
+// reported against the file that names it. Baked, it is an asset of triangles and instances an actor can draw.
 
+#include "DreamCityData.h"
 #include "DreamCityProject.h"
 #include "Misc/AutomationTest.h"
 
@@ -155,6 +156,112 @@ bool FDreamCityProjectProblemsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("a grammar's own error, in the grammar's file at its line"), Found && Found->File == TEXT("Lib/grammars/Box.dcg") && Found->Line == 5
 			&& Found->ToString().StartsWith(TEXT("Lib/grammars/Box.dcg:5:")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectBakeTest, "DreamCity.City.Project.ABuiltCityIsBakedIntoAnAsset",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectBakeTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files = SmallFiles();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+
+	TestEqual(TEXT("the city's name"), Data->City, FString(TEXT("Small")));
+	TestEqual(TEXT("its lots"), Data->Lots.Num(), Built.Layout.Lots.Num());
+	TestEqual(TEXT("its blocks"), Data->Blocks.Num(), Built.Layout.Blocks.Num());
+	TestEqual(TEXT("the files it was compiled from"), Data->Sources.Num(), 3);
+	TestEqual(TEXT("baked once"), Data->Revision, 1);
+
+	// The ground and the streets, facing up; the roofs, of the material the grammar names.
+	const auto Surface = [Data](const EDreamCitySurfaceKind Kind, const TCHAR* Material)
+	{
+		return Data->Surfaces.FindByPredicate([Kind, Material](const FDreamCitySurfaceMesh& Mesh) { return Mesh.Kind == Kind && Mesh.Material == Material; });
+	};
+	for (const EDreamCitySurfaceKind Kind : { EDreamCitySurfaceKind::Ground, EDreamCitySurfaceKind::Carriageway, EDreamCitySurfaceKind::Sidewalk })
+	{
+		TestNotNull(*FString::Printf(TEXT("%s is drawn"), *StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Kind))), Surface(Kind, TEXT("")));
+	}
+	for (const FDreamCitySurfaceMesh& Each : Data->Surfaces)
+	{
+		if (Each.Kind == EDreamCitySurfaceKind::Building)
+		{
+			continue;
+		}
+		const FDreamCitySurfaceMesh* Mesh = &Each;
+		const FString What = StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Each.Kind));
+		int32 Down = 0;
+		for (int32 Index = 0; Index + 2 < Mesh->Indices.Num(); Index += 3)
+		{
+			const FVector3f A = Mesh->Positions[Mesh->Indices[Index]];
+			const FVector3f B = Mesh->Positions[Mesh->Indices[Index + 1]];
+			const FVector3f C = Mesh->Positions[Mesh->Indices[Index + 2]];
+			Down += FVector3f::CrossProduct(B - A, C - A).Z < -1e-3f ? 1 : 0;
+		}
+		TestEqual(*FString::Printf(TEXT("%s: %d triangles, all facing up"), *What, Mesh->Indices.Num() / 3), Down, 0);
+		TestEqual(*FString::Printf(TEXT("%s: a texture coordinate per vertex"), *What), Mesh->UVs.Num(), Mesh->Positions.Num());
+	}
+	const FDreamCitySurfaceMesh* Roofs = Surface(EDreamCitySurfaceKind::Building, TEXT("/Game/M_Roof"));
+	TestTrue(TEXT("a roof over every lot"), Roofs && Roofs->Indices.Num() / 3 >= Data->Lots.Num());
+
+	// Every panel a box: a slot with no mesh is the unit cube made its slot's size, stretched over its wall, so each
+	// building's boxes stand from its lot's ground to its height and keep within a panel's depth of its lot.
+	int32 Panels = 0;
+	for (const FDreamCityGrammarOutput& Building : Built.Buildings)
+	{
+		Panels += Building.Instances.Num();
+	}
+	if (!TestEqual(TEXT("one group of boxes"), Data->Instances.Num(), 1) || !TestTrue(TEXT("of no mesh"), Data->Instances[0].Mesh.IsEmpty()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("a box per panel"), Data->InstanceCount(), Panels);
+	TestEqual(TEXT("each with its identity"), Data->Instances[0].Instances.Num(), Panels);
+	int32 Box = 0;
+	int32 Misplaced = 0;
+	for (int32 Index = 0; Index < Built.Buildings.Num(); ++Index)
+	{
+		const FDreamCityLot& Lot = Built.Layout.Lots[Index];
+		const FBox2D Footprint = FBox2D(Lot.Polygon).ExpandBy(25.0);
+		FBox Reach(ForceInit);
+		for (int32 Piece = 0; Piece < Built.Buildings[Index].Instances.Num(); ++Piece, ++Box)
+		{
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector Point((Corner & 1) ? 50.0 : -50.0, (Corner & 2) ? 50.0 : -50.0, (Corner & 4) ? 50.0 : -50.0);
+				Reach += Data->Instances[0].Transforms[Box].TransformPosition(Point);
+			}
+		}
+		const bool bStands = FMath::IsNearlyEqual(Reach.Min.Z, Lot.BaseZ, 1.0) && Reach.Max.Z > Lot.BaseZ + 899.0 && Reach.Max.Z < Lot.BaseZ + 1501.0;
+		const bool bWithin = Footprint.IsInside(FVector2D(Reach.Min)) && Footprint.IsInside(FVector2D(Reach.Max));
+		if (Reach.IsValid && (!bStands || !bWithin) && Misplaced++ < 3)
+		{
+			AddError(FString::Printf(TEXT("lot %s: its boxes reach %s"), *Lot.Id.ToString(), *Reach.ToString()));
+		}
+	}
+	TestEqual(TEXT("every building's boxes stand on its lot"), Misplaced, 0);
+
+	// A mesh that is there is placed turned into the scope's axes; baking again says so.
+	Files.Texts.Add(TEXT("Lib/kits/Box.dck"), FString(BoxKit).Replace(TEXT("Panel { "), TEXT("Panel { Mesh = \"/Game/Kit/SM_Panel\"; ")));
+	const FDreamCityCompiledCity Meshed = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+	TestFalse(TEXT("the kit with a mesh compiles"), Meshed.HasErrors());
+	DreamCity::Project::Bake(Meshed, Built, *Data, [](const FString& Mesh) { return Mesh == TEXT("/Game/Kit/SM_Panel"); });
+	TestEqual(TEXT("baked twice"), Data->Revision, 2);
+	if (TestEqual(TEXT("one group of the mesh"), Data->Instances.Num(), 1) && TestEqual(TEXT("named"), Data->Instances[0].Mesh, FString(TEXT("/Game/Kit/SM_Panel"))))
+	{
+		const FDreamCityKitSlot& Slot = Meshed.Kits[TEXT("@dreamcity/kits/Box")].Slots[0];
+		const FDreamCityGrammarOutput* First = Built.Buildings.FindByPredicate([](const FDreamCityGrammarOutput& Building) { return !Building.Instances.IsEmpty(); });
+		TestTrue(TEXT("placed where the grammar put it, turned"), First && Data->Instances[0].Transforms[0].Equals(FTransform(Slot.MeshRotation) * First->Instances[0].Transform, 1e-3));
+	}
+	DreamCity::Project::Bake(Meshed, Built, *Data, [](const FString&) { return false; });
+	TestTrue(TEXT("a mesh that is not there is a box again"), Data->Instances.Num() == 1 && Data->Instances[0].Mesh.IsEmpty() && Data->InstanceCount() == Panels);
 	return true;
 }
 

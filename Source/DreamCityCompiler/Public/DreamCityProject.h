@@ -11,6 +11,7 @@
 #include "DreamCityKit.h"
 
 class FDreamCityPCGRunner;
+class UDreamCityData;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
 // Text is read through IDreamCityTextFiles, packages are found through FDreamCityPackages, splines and mesh bounds come
@@ -93,4 +94,11 @@ namespace DreamCity::Project
 
 	/** Lays the compiled city out and expands every lot whose grammar it holds. */
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr);
+
+	/**
+	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
+	 * triangles, its kit pieces grouped by mesh. A piece whose slot has no mesh, or a mesh MeshExists does not know, is
+	 * the engine's unit cube made the slot's box.
+	 */
+	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists);
 }
