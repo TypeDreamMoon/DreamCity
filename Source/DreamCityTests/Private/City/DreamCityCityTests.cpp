@@ -2,8 +2,8 @@
 
 // Zoning, on the twin towns (DreamCityCityFixture.h): lots take their district, height, grammar and reservation from
 // it; the same definition gives the same city to the bit; changing a height expression changes no identity; a
-// landmark stands on its own lot, with no road or other lot on its ground; and roads drawn by hand end at the city's
-// boundary.
+// landmark stands on its own lot, with no road or other lot on its ground; roads drawn by hand end at the city's
+// boundary; and a river keeps blocks and lots off its water and banks, bridged only by the classes it names.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -361,6 +361,113 @@ bool FDreamCityBoundaryCutTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each from a source of its own, all drawn by hand"), Sources.Num(), 3);
 	TestEqual(TEXT("nothing on the ground past the boundary"), Outside, 0);
 	TestTrue(TEXT("the road never inside is said (DCT5304)"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5304"); }));
+	return true;
+}
+
+namespace DreamCityCityTests
+{
+	const TCHAR* const Riverside = TEXT(R"DCT(city Riverside(Seed = 9)
+{
+    Boundary = rect(Size = (400m, 300m), Center = (0m, 0m));
+
+    network {
+        River = water(line((-250m, -20m), (0m, 10m), (250m, 0m)), Width = 30m, Bank = 6m, Bridges = Arterial);
+        Main  = line((0m, -200m), (0m, 200m), Class = Arterial);
+        Side  = line((-100m, -200m), (-100m, 200m), Class = Local);
+        class Arterial { Width = 16m; Sidewalk = 3m; }
+        class Local    { Width = 8m;  Sidewalk = 2m; }
+    }
+
+    district All {
+        Fill = grid(Cell = (60m, 40m), Class = Local);
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m, MinArea = 60m2);
+    }
+}
+)DCT");
+
+	/** How far a point is from the river's middle, cm. */
+	double FromRiver(const FVector2D& Point)
+	{
+		const TArray<FVector> Middle = { FVector(-25000, -2000, 0), FVector(0, 1000, 0), FVector(25000, 0, 0) };
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Middle.Num(); ++Index)
+		{
+			Nearest = FMath::Min(Nearest, FMath::PointDistToSegment(FVector(Point, 0.0), Middle[Index], Middle[Index + 1]));
+		}
+		return Nearest;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRiverTest, "DreamCity.City.ARiverKeepsTheCityOffItsWaterAndBanks",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRiverTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Riverside);
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()) || !TestEqual(TEXT("one river"), Compiled.City.Waters.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityWater& River = Compiled.City.Waters[0];
+	TestTrue(TEXT("30 m wide, 6 m of bank, bridged by arterials"), River.Width == 3000.0 && River.Bank == 600.0 && River.Bridges == TArray<FName>{ TEXT("Arterial") } && !River.bClosed);
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestTrue(TEXT("its shore closes blocks"), City.Network.ParentEdges.ContainsByPredicate([](const FDreamCityParentEdge& Parent) { return Parent.Kind == EDreamCityRoadKind::Water && Parent.bClosed; }));
+	TestTrue(TEXT("blocks on both sides"), City.Blocks.Num() >= 4);
+	int32 Wet = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		for (const FVector2D& Corner : Lot.Polygon)
+		{
+			Wet += FromRiver(Corner) < 1500.0 + 600.0 - 1.0 ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("lots on both banks (%d)"), City.Lots.Num()), City.Lots.Num() > 20);
+	TestEqual(TEXT("no lot reaches into the water or onto a bank"), Wet, 0);
+
+	// The arterial crosses on its bridge; the local road ends at either bank.
+	int32 MainPieces = 0;
+	int32 SidePieces = 0;
+	bool bMainCrosses = false;
+	int32 SideInWater = 0;
+	for (const FDreamCityParentEdge& Parent : City.Network.ParentEdges)
+	{
+		if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Points.IsEmpty())
+		{
+			continue;
+		}
+		const double X = Parent.Points[0].X;
+		if (FMath::IsNearlyEqual(X, 0.0, 1.0) && FMath::IsNearlyEqual(Parent.Points.Last().X, 0.0, 1.0))
+		{
+			++MainPieces;
+			bMainCrosses |= Parent.Points.ContainsByPredicate([](const FVector& Point) { return Point.Y < -5000.0; }) && Parent.Points.ContainsByPredicate([](const FVector& Point) { return Point.Y > 5000.0; });
+		}
+		else if (FMath::IsNearlyEqual(X, -10000.0, 1.0) && FMath::IsNearlyEqual(Parent.Points.Last().X, -10000.0, 1.0))
+		{
+			++SidePieces;
+			for (const FVector& Point : Parent.Points)
+			{
+				SideInWater += FromRiver(FVector2D(Point)) < 1500.0 + 600.0 - 1.0 ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(TEXT("the arterial is one road across the river"), MainPieces == 1 && bMainCrosses);
+	TestEqual(TEXT("the local road is two, one on each bank"), SidePieces, 2);
+	TestEqual(TEXT("neither reaching the water"), SideInWater, 0);
+	TestTrue(TEXT("the water and its banks are there to be drawn"), !City.Water.IsEmpty() && !City.Banks.IsEmpty());
+
+	// Problems, where they are.
+	const auto Fails = [this](const FString& Text, const TCHAR* Code, const TCHAR* What)
+	{
+		const FDreamCityDctResult Result = DreamCity::Dct::Compile(Text);
+		TestTrue(What, Result.Diagnostics.ContainsByPredicate([Code](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Code && Diagnostic.Line == 6; }));
+	};
+	Fails(FString(Riverside).Replace(TEXT("Width = 30m, "), TEXT("")), DreamCity::DctCodes::MissingArgument, TEXT("a river needs a Width"));
+	Fails(FString(Riverside).Replace(TEXT("Bridges = Arterial"), TEXT("Bridges = Ferry")), DreamCity::DctCodes::UnknownName, TEXT("bridges name road classes"));
 	return true;
 }
 
