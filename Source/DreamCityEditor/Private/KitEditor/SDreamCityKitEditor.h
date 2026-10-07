@@ -103,6 +103,9 @@ private:
 
 	FReply AddSlot();
 
+	/** A slot per static mesh selected in the Content Browser, named after it as an import names it. */
+	FReply AddSlotsFromSelectedMeshes();
+
 	/** Opens the chosen file in the source code editor, at Line. */
 	void OpenFile(int32 Line) const;
 

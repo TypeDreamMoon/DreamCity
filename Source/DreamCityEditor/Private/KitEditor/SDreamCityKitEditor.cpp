@@ -2,10 +2,13 @@
 
 #include "KitEditor/SDreamCityKitEditor.h"
 
+#include "ContentBrowserModule.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "DreamCityDckImport.h"
 #include "DreamCityDckPatch.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
+#include "IContentBrowserSingleton.h"
 #include "KitEditor/DreamCityKitFiles.h"
 #include "KitEditor/SDreamCityKitFitPreview.h"
 #include "Misc/PackageName.h"
@@ -430,6 +433,17 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(SButton)
+						.Text(LOCTEXT("AddFromMeshes", "Add slots from selected meshes"))
+						.ToolTipText(LOCTEXT("AddFromMeshesTip", "A slot per static mesh selected in the Content Browser, named after it -- a guess, said so above it -- its size and pivot read from its bounds"))
+						.IsEnabled_Lambda([this] { const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile(); return File && File->Outline.Find(SelectedKit) != nullptr; })
+						.OnClicked(this, &SDreamCityKitEditor::AddSlotsFromSelectedMeshes)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
 						.Text(LOCTEXT("OpenFile", "Open file"))
 						.ToolTipText(LOCTEXT("OpenFileTip", "Open the .dck file in the source code editor, at the kit"))
 						.IsEnabled_Lambda([this] { return SelectedKitFile().IsValid(); })
@@ -746,6 +760,54 @@ FReply SDreamCityKitEditor::AddSlot()
 		Name = FString::Printf(TEXT("Slot%d"), Suffix);
 	}
 	Write(*File, DreamCity::Dck::AddSlot(File->Text, SelectedKit, Name, {}), FString::Printf(TEXT("added slot %s"), *Name));
+	Refresh();
+	return FReply::Handled();
+}
+
+FReply SDreamCityKitEditor::AddSlotsFromSelectedMeshes()
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+	if (!Kit)
+	{
+		return FReply::Handled();
+	}
+	TArray<FAssetData> Selected;
+	FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser")).Get().GetSelectedAssets(Selected);
+	TArray<FString> Meshes;
+	for (const FAssetData& Asset : Selected)
+	{
+		if (Asset.IsInstanceOf<UStaticMesh>())
+		{
+			Meshes.AddUnique(Asset.PackageName.ToString());
+		}
+	}
+	if (Meshes.IsEmpty())
+	{
+		SetStatus(TEXT("Select static meshes in the Content Browser first"), true);
+		return FReply::Handled();
+	}
+
+	// Every slot added to the text in turn, then written once.
+	TArray<FString> Taken = Kit->Categories;
+	for (const FDreamCityDckOutlineSlot& Slot : Kit->Slots)
+	{
+		Taken.Add(Slot.Name);
+	}
+	const TArray<FString> Names = DreamCity::Dck::GuessSlotNames(Meshes, Taken);
+	FDreamCityDckEdit Edit;
+	Edit.Text = File->Text;
+	for (int32 Index = 0; Index < Meshes.Num() && Edit.Succeeded(); ++Index)
+	{
+		const FDreamCityDckProperty Slot[] =
+		{
+			{ TEXT("Mesh"), DreamCity::Dck::Quote(Meshes[Index]) },
+			{ TEXT("Size"), TEXT("auto") },
+			{ TEXT("Pivot"), TEXT("auto") },
+		};
+		Edit = DreamCity::Dck::AddSlot(Edit.Text, SelectedKit, Names[Index], Slot, TEXT("guessed"));
+	}
+	Write(*File, Edit, FString::Printf(TEXT("added %s"), *FString::Join(Names, TEXT(", "))));
 	Refresh();
 	return FReply::Handled();
 }

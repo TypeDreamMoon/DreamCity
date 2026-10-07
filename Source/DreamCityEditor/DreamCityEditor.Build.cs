@@ -34,6 +34,7 @@ public class DreamCityEditor : ModuleRules
 			"WorkspaceMenuStructure",
 			"DreamCityCompiler",
 			"DirectoryWatcher",
+			"ContentBrowser",
 		});
 	}
 }
