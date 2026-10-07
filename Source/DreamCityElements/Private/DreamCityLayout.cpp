@@ -8,6 +8,32 @@
 #include "DreamCityRandom.h"
 #include "Misc/Optional.h"
 
+namespace DreamCityLayoutPrivate
+{
+	/** Drops the records of nodes and edges the network no longer has, and of those in Remade, whose new records
+	 *  follow. */
+	void ForgetGone(FDreamCityLayout& Layout, const TSet<FDreamCityId>& Remade)
+	{
+		TSet<FDreamCityId> Present;
+		for (const FDreamCityNode& Node : Layout.Network.Nodes)
+		{
+			Present.Add(Node.Id);
+		}
+		for (const FDreamCitySubEdge& SubEdge : Layout.Network.SubEdges)
+		{
+			Present.Add(SubEdge.Id);
+		}
+		for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
+		{
+			Present.Add(Parent.Id);
+		}
+		Layout.Identities.RemoveAll([&Present, &Remade](const FDreamCityIdentityRecord& Record)
+		{
+			return (Record.Id.Kind == EDreamCityIdKind::Node || Record.Id.Kind == EDreamCityIdKind::Edge) && (!Present.Contains(Record.Id) || Remade.Contains(Record.Id));
+		});
+	}
+}
+
 int32 FDreamCityLayout::FindBlock(const FDreamCityId& Id) const
 {
 	const int32 Index = Algo::LowerBound(Blocks, Id, [](const FDreamCityBlock& Block, const FDreamCityId& Value) { return Block.Id < Value; });
@@ -70,34 +96,29 @@ namespace DreamCity
 			return Layout;
 		}
 
+		// The pipeline's refinements; what they leave out is no longer part of the city.
+		if (!Input.Pipeline.Steps.IsEmpty())
+		{
+			FDreamCityPipelineResult Refined = RefineNetwork(Layout.Network, Input.Pipeline, Input.Streets);
+			Layout.Diagnostics.Append(MoveTemp(Refined.Diagnostics));
+			if (Refined.Removed > 0)
+			{
+				DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
+			}
+		}
+
 		if (Input.bShapeStreets && Input.bMergeJunctions)
 		{
 			TArray<FDreamCityIdentityRecord> Made;
 			if (MergeNearJunctions(Layout.Network, Input.Streets, Input.bRecordRecipes, Layout.Diagnostics, Made) > 0)
 			{
 				// The nodes and sub-edges merged away are no longer part of the city.
-				TSet<FDreamCityId> Present;
-				for (const FDreamCityNode& Node : Layout.Network.Nodes)
-				{
-					Present.Add(Node.Id);
-				}
-				for (const FDreamCitySubEdge& SubEdge : Layout.Network.SubEdges)
-				{
-					Present.Add(SubEdge.Id);
-				}
-				for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
-				{
-					Present.Add(Parent.Id);
-				}
 				TSet<FDreamCityId> Remade;
 				for (const FDreamCityIdentityRecord& Record : Made)
 				{
 					Remade.Add(Record.Id);
 				}
-				Layout.Identities.RemoveAll([&Present, &Remade](const FDreamCityIdentityRecord& Record)
-				{
-					return (Record.Id.Kind == EDreamCityIdKind::Node || Record.Id.Kind == EDreamCityIdKind::Edge) && (!Present.Contains(Record.Id) || Remade.Contains(Record.Id));
-				});
+				DreamCityLayoutPrivate::ForgetGone(Layout, Remade);
 				Layout.Identities.Append(MoveTemp(Made));
 			}
 		}

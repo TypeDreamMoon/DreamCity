@@ -1013,7 +1013,9 @@ namespace DreamCity
 		};
 		if (!Patches.IsEmpty())
 		{
-			const FDreamCityNetworkResult Middle = BuildRoadNetwork(Filled, NetworkSettings, Runner);
+			FDreamCityNetworkResult Middle = BuildRoadNetwork(Filled, NetworkSettings, Runner);
+			// Refined as the layout will be, so the patches fill the blocks the pipeline leaves.
+			RefineNetwork(Middle.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult MiddleBlocks = FindBlocks(Middle.Network);
 			TArray<FDreamCityRoad> Streets2;
 			for (const FDreamCityBlock& Block : MiddleBlocks.Blocks)
@@ -1033,6 +1035,7 @@ namespace DreamCity
 		Input.Seed = Definition.Seed;
 		Input.Roads = MoveTemp(Filled);
 		Input.Streets = Streets;
+		Input.Pipeline = Definition.Pipeline;
 		Input.FuseTolerance = Definition.FuseTolerance;
 		Input.bRecordRecipes = Definition.bRecordRecipes;
 		TArray<int32> DistrictOfBlock;

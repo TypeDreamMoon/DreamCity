@@ -1,0 +1,924 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityPipeline.h"
+
+#include "DreamCityRoadNetwork.h"
+#include "DreamCityStreets.h"
+
+namespace DreamCityPipelinePrivate
+{
+	/** A move shorter than this is no move, cm. */
+	constexpr double LeastMove = 1.0;
+
+	double Cross(const FVector2D& A, const FVector2D& B)
+	{
+		return A.X * B.Y - A.Y * B.X;
+	}
+
+	bool IsRoad(const FDreamCityNetwork& Network, const int32 SubEdge)
+	{
+		const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+		return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
+	}
+
+	/** Laid by a fill: a road with no source of its own. */
+	bool IsLaid(const FDreamCityNetwork& Network, const int32 SubEdge)
+	{
+		return IsRoad(Network, SubEdge) && !Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex].Source.IsValid();
+	}
+
+	/** Only roads fills laid reach the node, so it may move. */
+	bool IsFree(const FDreamCityNetwork& Network, const int32 Node)
+	{
+		const TArray<FDreamCityNodeLink>& Links = Network.Nodes[Node].Links;
+		return !Links.IsEmpty() && !Links.ContainsByPredicate([&Network](const FDreamCityNodeLink& Link) { return !IsLaid(Network, Link.SubEdge); });
+	}
+
+	double Length2D(const TArray<FVector>& Points)
+	{
+		double Sum = 0;
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Sum += FVector2D::Distance(FVector2D(Points[Index - 1]), FVector2D(Points[Index]));
+		}
+		return Sum;
+	}
+
+	/** Away from the node along the sub-edge: the way its first stretch of a centimetre or more leaves. */
+	FVector2D Leaving(const FDreamCitySubEdge& Edge, const bool bLeaves)
+	{
+		const TArray<FVector>& Points = Edge.Points;
+		const int32 Num = Points.Num();
+		const FVector2D From(bLeaves ? Points[0] : Points[Num - 1]);
+		for (int32 Step = 1; Step < Num; ++Step)
+		{
+			const FVector2D To(bLeaves ? Points[Step] : Points[Num - 1 - Step]);
+			if (!To.Equals(From, 1.0))
+			{
+				return (To - From).GetSafeNormal();
+			}
+		}
+		return FVector2D::ZeroVector;
+	}
+
+	int32 OtherEnd(const FDreamCitySubEdge& Edge, const FDreamCityNodeLink& Link)
+	{
+		return Link.bLeaves ? Edge.EndNode : Edge.StartNode;
+	}
+
+	FDreamCityDiagnostic Warning(const TCHAR* Code, const FString& Message, TArray<FDreamCityId> Ids)
+	{
+		FDreamCityDiagnostic Diagnostic;
+		Diagnostic.Code = Code;
+		Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+		Diagnostic.Message = Message;
+		Diagnostic.Ids = MoveTemp(Ids);
+		return Diagnostic;
+	}
+
+	/** Of two roads, whether A goes before B: the lower class first, then the shorter, then the larger identity. */
+	bool GoesFirst(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const int32 A, const int32 B)
+	{
+		const FDreamCitySubEdge& First = Network.SubEdges[A];
+		const FDreamCitySubEdge& Second = Network.SubEdges[B];
+		const int32 RankA = Streets.ClassOf(First.Class).Rank;
+		const int32 RankB = Streets.ClassOf(Second.Class).Rank;
+		if (RankA != RankB)
+		{
+			return RankA < RankB;
+		}
+		const double LengthA = Length2D(First.Points);
+		const double LengthB = Length2D(Second.Points);
+		if (LengthA != LengthB)
+		{
+			return LengthA < LengthB;
+		}
+		return Second.Id < First.Id;
+	}
+
+	/**
+	 * The sub-edges marked gone are removed, then every node no sub-edge reaches and every parent edge no sub-edge is
+	 * part of. A node's parents become those of the sub-edges still reaching it; its identity stays. Everything keeps
+	 * its order, so every array stays sorted by identity, and the nodes are linked again.
+	 */
+	void Compact(FDreamCityNetwork& Network, const TArray<bool>& Gone)
+	{
+		if (!Gone.Contains(true))
+		{
+			return;
+		}
+		TArray<FDreamCitySubEdge> SubEdges;
+		TArray<bool> NodeUsed;
+		TArray<bool> ParentUsed;
+		NodeUsed.Init(false, Network.Nodes.Num());
+		ParentUsed.Init(false, Network.ParentEdges.Num());
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			if (Gone[Index])
+			{
+				continue;
+			}
+			FDreamCitySubEdge& Edge = SubEdges.Add_GetRef(MoveTemp(Network.SubEdges[Index]));
+			NodeUsed[Edge.StartNode] = true;
+			NodeUsed[Edge.EndNode] = true;
+			ParentUsed[Edge.ParentIndex] = true;
+		}
+		TArray<int32> NodeIndex;
+		NodeIndex.Init(INDEX_NONE, Network.Nodes.Num());
+		TArray<FDreamCityNode> Nodes;
+		for (int32 Index = 0; Index < Network.Nodes.Num(); ++Index)
+		{
+			if (NodeUsed[Index])
+			{
+				NodeIndex[Index] = Nodes.Add(MoveTemp(Network.Nodes[Index]));
+			}
+		}
+		TArray<int32> ParentIndex;
+		ParentIndex.Init(INDEX_NONE, Network.ParentEdges.Num());
+		TArray<FDreamCityParentEdge> Parents;
+		for (int32 Index = 0; Index < Network.ParentEdges.Num(); ++Index)
+		{
+			if (ParentUsed[Index])
+			{
+				ParentIndex[Index] = Parents.Add(MoveTemp(Network.ParentEdges[Index]));
+			}
+		}
+		for (FDreamCityNode& Node : Nodes)
+		{
+			Node.Parents.Reset();
+		}
+		for (FDreamCitySubEdge& Edge : SubEdges)
+		{
+			Edge.StartNode = NodeIndex[Edge.StartNode];
+			Edge.EndNode = NodeIndex[Edge.EndNode];
+			Edge.ParentIndex = ParentIndex[Edge.ParentIndex];
+			Nodes[Edge.StartNode].Parents.AddUnique(Edge.Parent);
+			Nodes[Edge.EndNode].Parents.AddUnique(Edge.Parent);
+		}
+		for (FDreamCityNode& Node : Nodes)
+		{
+			Node.Parents.Sort();
+		}
+		Network.SubEdges = MoveTemp(SubEdges);
+		Network.Nodes = MoveTemp(Nodes);
+		Network.ParentEdges = MoveTemp(Parents);
+		DreamCity::LinkNodes(Network);
+	}
+
+	/** Whether two sub-edges cross anywhere but where they meet at a node. */
+	bool Crosses(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
+	{
+		constexpr double Margin = 1e-9;
+		for (int32 First = 0; First + 1 < A.Points.Num(); ++First)
+		{
+			const FVector2D P(A.Points[First]);
+			const FVector2D R = FVector2D(A.Points[First + 1]) - P;
+			for (int32 Second = 0; Second + 1 < B.Points.Num(); ++Second)
+			{
+				const FVector2D Q(B.Points[Second]);
+				const FVector2D S = FVector2D(B.Points[Second + 1]) - Q;
+				const double Denominator = Cross(R, S);
+				if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+				{
+					continue;
+				}
+				const double T = Cross(Q - P, S) / Denominator;
+				const double U = Cross(Q - P, R) / Denominator;
+				if (T > Margin && T < 1 - Margin && U > Margin && U < 1 - Margin)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** The sub-edges among Changed that now cross another sub-edge of their layer, and those they cross. */
+	TArray<int32> CrossingAny(const FDreamCityNetwork& Network, const TArray<int32>& Changed)
+	{
+		TArray<FBox2D> Bounds;
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+		{
+			FBox2D& Box = Bounds.Emplace_GetRef(ForceInit);
+			for (const FVector& Point : Edge.Points)
+			{
+				Box += FVector2D(Point);
+			}
+		}
+		TArray<int32> Out;
+		for (const int32 Edge : Changed)
+		{
+			for (int32 Other = 0; Other < Network.SubEdges.Num(); ++Other)
+			{
+				if (Other != Edge && Network.SubEdges[Other].Layer == Network.SubEdges[Edge].Layer && Bounds[Edge].Intersect(Bounds[Other])
+					&& Crosses(Network.SubEdges[Edge], Network.SubEdges[Other]))
+				{
+					Out.AddUnique(Edge);
+					Out.AddUnique(Other);
+				}
+			}
+		}
+		return Out;
+	}
+
+	/** Moves a polyline's ends by the shifts given, every point in between by a share of each, as far along as it lies. */
+	void MoveEnds(TArray<FVector>& Points, const FVector2D& AtStart, const FVector2D& AtEnd)
+	{
+		TArray<double> Along = { 0.0 };
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Along.Add(Along.Last() + FVector2D::Distance(FVector2D(Points[Index - 1]), FVector2D(Points[Index])));
+		}
+		const double Total = Along.Last();
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			const double T = Total > 0 ? Along[Index] / Total : (Index == 0 ? 0.0 : 1.0);
+			const FVector2D Shift = FMath::Lerp(AtStart, AtEnd, T);
+			Points[Index].X += Shift.X;
+			Points[Index].Y += Shift.Y;
+		}
+	}
+
+	/**
+	 * Moves nodes by Shift, the points of their sub-edges following. A node whose move would make one of its roads
+	 * cross another stays where it is, and that is reported; the rest are tried again without it.
+	 */
+	void MoveNodes(FDreamCityNetwork& Network, TArray<FVector2D>& Shift, const TCHAR* Operator, FDreamCityPipelineResult& Result)
+	{
+		TArray<TArray<FVector>> Original;
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+		{
+			Original.Add(Edge.Points);
+		}
+		for (bool bSettled = false; !bSettled;)
+		{
+			TArray<int32> Changed;
+			for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+			{
+				FDreamCitySubEdge& Edge = Network.SubEdges[Index];
+				Edge.Points = Original[Index];
+				if (!Shift[Edge.StartNode].IsZero() || !Shift[Edge.EndNode].IsZero())
+				{
+					MoveEnds(Edge.Points, Shift[Edge.StartNode], Shift[Edge.EndNode]);
+					Changed.Add(Index);
+				}
+			}
+			bSettled = true;
+			for (const int32 Edge : CrossingAny(Network, Changed))
+			{
+				for (const int32 Node : { Network.SubEdges[Edge].StartNode, Network.SubEdges[Edge].EndNode })
+				{
+					if (!Shift[Node].IsZero())
+					{
+						Shift[Node] = FVector2D::ZeroVector;
+						bSettled = false;
+						Result.Diagnostics.Add(Warning(TEXT("DCT5403"), FString::Printf(TEXT("%s left node %s where it was: moving it would have made a road cross another."),
+							Operator, *Network.Nodes[Node].Id.ToString()), { Network.Nodes[Node].Id }));
+					}
+				}
+			}
+		}
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			if (!Shift[Node].IsZero())
+			{
+				Network.Nodes[Node].Position.X += Shift[Node].X;
+				Network.Nodes[Node].Position.Y += Shift[Node].Y;
+				++Result.Moved;
+			}
+		}
+		DreamCity::LinkNodes(Network);
+	}
+}
+
+namespace DreamCityPipelinePrivate
+{
+	/** Fuse's MinAngle: at every node, of two neighbouring roads leaving closer together than the angle, one a fill
+	 *  laid goes, until none are that close; roads drawn by hand are left, and said. */
+	void KeepApart(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, FDreamCityPipelineResult& Result)
+	{
+		struct FAround
+		{
+			int32 SubEdge = INDEX_NONE;
+			double Angle = 0;
+		};
+		TArray<bool> Gone;
+		Gone.Init(false, Network.SubEdges.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			TArray<FAround> Around;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				if (!Gone[Link.SubEdge])
+				{
+					const FVector2D Direction = Leaving(Network.SubEdges[Link.SubEdge], Link.bLeaves);
+					Around.Add({ Link.SubEdge, FMath::Atan2(Direction.Y, Direction.X) });
+				}
+			}
+			Around.Sort([&Network](const FAround& A, const FAround& B)
+			{
+				return A.Angle != B.Angle ? A.Angle < B.Angle : Network.SubEdges[A.SubEdge].Id < Network.SubEdges[B.SubEdge].Id;
+			});
+			TArray<TPair<int32, int32>> Excused;
+			bool bReported = false;
+			while (Around.Num() >= 2)
+			{
+				int32 Narrowest = INDEX_NONE;
+				double Smallest = Step.MinAngle;
+				for (int32 Index = 0; Index < Around.Num(); ++Index)
+				{
+					const FAround& A = Around[Index];
+					const FAround& B = Around[(Index + 1) % Around.Num()];
+					const double Gap = Index + 1 < Around.Num() ? B.Angle - A.Angle : B.Angle + UE_DOUBLE_TWO_PI - A.Angle;
+					const TPair<int32, int32> Pair(FMath::Min(A.SubEdge, B.SubEdge), FMath::Max(A.SubEdge, B.SubEdge));
+					if (Gap < Smallest && !Excused.Contains(Pair))
+					{
+						Smallest = Gap;
+						Narrowest = Index;
+					}
+				}
+				if (Narrowest == INDEX_NONE)
+				{
+					break;
+				}
+				const int32 First = Around[Narrowest].SubEdge;
+				const int32 Second = Around[(Narrowest + 1) % Around.Num()].SubEdge;
+				const bool bFirst = IsLaid(Network, First);
+				const bool bSecond = IsLaid(Network, Second);
+				if (!bFirst && !bSecond)
+				{
+					Excused.Emplace(FMath::Min(First, Second), FMath::Max(First, Second));
+					if (!bReported)
+					{
+						bReported = true;
+						const FDreamCityNode& Here = Network.Nodes[Node];
+						Result.Diagnostics.Add(Warning(TEXT("DCT5401"), FString::Printf(TEXT("Roads drawn by hand leave node %s less than %.0f degrees apart; MinAngle leaves them as they are drawn."),
+							*Here.Id.ToString(), FMath::RadiansToDegrees(Step.MinAngle)), { Here.Id, Network.SubEdges[First].Parent, Network.SubEdges[Second].Parent }));
+					}
+					continue;
+				}
+				const int32 Victim = bFirst && bSecond ? (GoesFirst(Network, Streets, First, Second) ? First : Second) : (bFirst ? First : Second);
+				Gone[Victim] = true;
+				++Result.Removed;
+				Around.RemoveAll([Victim](const FAround& Item) { return Item.SubEdge == Victim; });
+			}
+		}
+		Compact(Network, Gone);
+	}
+
+	/** Dead ends a fill laid: each walked back from its loose end through nodes where only it runs on, to where it
+	 *  meets the rest, and left out whole when shorter than MinLength. */
+	void RemoveLeaves(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, FDreamCityPipelineResult& Result)
+	{
+		for (bool bAgain = true; bAgain;)
+		{
+			bAgain = false;
+			TArray<bool> Gone;
+			Gone.Init(false, Network.SubEdges.Num());
+			for (int32 Leaf = 0; Leaf < Network.Nodes.Num(); ++Leaf)
+			{
+				const TArray<FDreamCityNodeLink>& Links = Network.Nodes[Leaf].Links;
+				if (Links.Num() != 1 || Gone[Links[0].SubEdge])
+				{
+					continue;
+				}
+				TArray<int32> Chain;
+				double Length = 0;
+				int32 At = Leaf;
+				FDreamCityNodeLink Via = Links[0];
+				while (IsLaid(Network, Via.SubEdge) && !Chain.Contains(Via.SubEdge))
+				{
+					const FDreamCitySubEdge& Edge = Network.SubEdges[Via.SubEdge];
+					Chain.Add(Via.SubEdge);
+					Length += Length2D(Edge.Points);
+					const int32 Next = OtherEnd(Edge, Via);
+					const TArray<FDreamCityNodeLink>& Onward = Network.Nodes[Next].Links;
+					if (Next == At || Onward.Num() != 2 || !IsFree(Network, Next))
+					{
+						break;
+					}
+					Via = Onward[0].SubEdge == Via.SubEdge ? Onward[1] : Onward[0];
+					At = Next;
+				}
+				if (Chain.IsEmpty() || (Step.MinLength > 0 && Length >= Step.MinLength))
+				{
+					continue;
+				}
+				for (const int32 Edge : Chain)
+				{
+					Gone[Edge] = true;
+				}
+				Result.Removed += Chain.Num();
+				bAgain = Step.bRecursive;
+			}
+			Compact(Network, Gone);
+		}
+	}
+
+	/** A minimum spanning tree of the roads fills laid, grown by length from what is kept whole: the roads drawn by
+	 *  hand, the boundary and the classes in Keep. Every road that would close a loop goes, so the longest go first. */
+	void Span(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, FDreamCityPipelineResult& Result)
+	{
+		TArray<int32> Root;
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			Root.Add(Node);
+		}
+		const auto Find = [&Root](int32 Node)
+		{
+			while (Root[Node] != Node)
+			{
+				Root[Node] = Root[Root[Node]];
+				Node = Root[Node];
+			}
+			return Node;
+		};
+		TArray<int32> Candidates;
+		TArray<double> Lengths;
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
+			Lengths.Add(Length2D(Edge.Points));
+			if (IsLaid(Network, Index) && !Step.Keep.Contains(Edge.Class))
+			{
+				Candidates.Add(Index);
+			}
+			else
+			{
+				Root[Find(Edge.StartNode)] = Find(Edge.EndNode);
+			}
+		}
+		Candidates.Sort([&Network, &Lengths](const int32 A, const int32 B)
+		{
+			return Lengths[A] != Lengths[B] ? Lengths[A] < Lengths[B] : Network.SubEdges[A].Id < Network.SubEdges[B].Id;
+		});
+		TArray<bool> Gone;
+		Gone.Init(false, Network.SubEdges.Num());
+		for (const int32 Index : Candidates)
+		{
+			const int32 A = Find(Network.SubEdges[Index].StartNode);
+			const int32 B = Find(Network.SubEdges[Index].EndNode);
+			if (A == B)
+			{
+				Gone[Index] = true;
+				++Result.Removed;
+			}
+			else
+			{
+				Root[A] = B;
+			}
+		}
+		Compact(Network, Gone);
+	}
+
+	/** The Gabriel graph: a road a fill laid goes when a node of its layer lies inside the circle its two ends are a
+	 *  diameter of. */
+	void Thin(FDreamCityNetwork& Network, FDreamCityPipelineResult& Result)
+	{
+		constexpr double Cell = 5000.0;
+		const auto CellOf = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell)); };
+		TMap<FIntPoint, TArray<int32>> Buckets;
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			Buckets.FindOrAdd(CellOf(FVector2D(Network.Nodes[Node].Position))).Add(Node);
+		}
+		TArray<bool> Gone;
+		Gone.Init(false, Network.SubEdges.Num());
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
+			if (!IsLaid(Network, Index) || Edge.StartNode == Edge.EndNode)
+			{
+				continue;
+			}
+			const FVector2D A(Network.Nodes[Edge.StartNode].Position);
+			const FVector2D B(Network.Nodes[Edge.EndNode].Position);
+			const FVector2D Middle = (A + B) * 0.5;
+			const double Radius = FVector2D::Distance(A, B) * 0.5;
+			if (Radius <= LeastMove)
+			{
+				continue;
+			}
+			// Strictly inside: a node on the circle, as at the corners of a square, does not count.
+			const double Reach = FMath::Square(Radius - LeastMove);
+			const FIntPoint Min = CellOf(Middle - FVector2D(Radius, Radius));
+			const FIntPoint Max = CellOf(Middle + FVector2D(Radius, Radius));
+			for (int32 X = Min.X; X <= Max.X && !Gone[Index]; ++X)
+			{
+				for (int32 Y = Min.Y; Y <= Max.Y && !Gone[Index]; ++Y)
+				{
+					const TArray<int32>* Nodes = Buckets.Find(FIntPoint(X, Y));
+					for (int32 Witness = 0; Nodes && Witness < Nodes->Num(); ++Witness)
+					{
+						const int32 Node = (*Nodes)[Witness];
+						if (Node != Edge.StartNode && Node != Edge.EndNode && Network.Nodes[Node].Layer == Edge.Layer
+							&& FVector2D::DistSquared(FVector2D(Network.Nodes[Node].Position), Middle) < Reach)
+						{
+							Gone[Index] = true;
+							++Result.Removed;
+							break;
+						}
+					}
+				}
+			}
+		}
+		Compact(Network, Gone);
+	}
+
+	/**
+	 * A node only roads fills laid reach, where one road or two run nearly straight through, moves towards where they
+	 * would be straight: onto the line between the far ends of one road's two sub-edges, or where the lines of two
+	 * roads cross. Damping holds back that share of the move; no node moves more than a quarter of its shortest road.
+	 */
+	void Straighten(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, FDreamCityPipelineResult& Result)
+	{
+		struct FLeg
+		{
+			FVector2D Direction;
+			FVector2D Far;
+		};
+		struct FThrough
+		{
+			int32 A = INDEX_NONE;
+			int32 B = INDEX_NONE;
+			double Straightness = 0;
+		};
+		const double LeastStraightness = FMath::Cos(Step.MaxTurn);
+		TArray<FVector2D> Shift;
+		Shift.Init(FVector2D::ZeroVector, Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			if (!IsFree(Network, Node))
+			{
+				continue;
+			}
+			const FVector2D At(Network.Nodes[Node].Position);
+			TArray<FLeg> Legs;
+			bool bLoop = false;
+			double Shortest = TNumericLimits<double>::Max();
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+				bLoop |= Edge.StartNode == Edge.EndNode;
+				const FVector2D Far(Network.Nodes[OtherEnd(Edge, Link)].Position);
+				Legs.Add({ Leaving(Edge, Link.bLeaves), Far });
+				Shortest = FMath::Min(Shortest, FVector2D::Distance(At, Far));
+			}
+			if (bLoop || Legs.Num() < 2)
+			{
+				continue;
+			}
+			TArray<FThrough> Pairs;
+			for (int32 A = 0; A < Legs.Num(); ++A)
+			{
+				for (int32 B = A + 1; B < Legs.Num(); ++B)
+				{
+					const double Straightness = -FVector2D::DotProduct(Legs[A].Direction, Legs[B].Direction);
+					if (Straightness >= LeastStraightness)
+					{
+						Pairs.Add({ A, B, Straightness });
+					}
+				}
+			}
+			Pairs.Sort([](const FThrough& X, const FThrough& Y)
+			{
+				return X.Straightness != Y.Straightness ? X.Straightness > Y.Straightness : (X.A != Y.A ? X.A < Y.A : X.B < Y.B);
+			});
+			TArray<bool> Used;
+			Used.Init(false, Legs.Num());
+			TArray<FThrough> Taken;
+			for (const FThrough& Pair : Pairs)
+			{
+				if (!Used[Pair.A] && !Used[Pair.B] && Taken.Num() < 2)
+				{
+					Used[Pair.A] = true;
+					Used[Pair.B] = true;
+					Taken.Add(Pair);
+				}
+			}
+			if (Taken.IsEmpty())
+			{
+				continue;
+			}
+			const FVector2D From = Legs[Taken[0].A].Far;
+			const FVector2D Along = Legs[Taken[0].B].Far - From;
+			if (Along.SizeSquared() < UE_DOUBLE_SMALL_NUMBER)
+			{
+				continue;
+			}
+			FVector2D Target = From + Along * (FVector2D::DotProduct(At - From, Along) / Along.SizeSquared());
+			if (Taken.Num() == 2)
+			{
+				const FVector2D OtherFrom = Legs[Taken[1].A].Far;
+				const FVector2D OtherAlong = Legs[Taken[1].B].Far - OtherFrom;
+				const double Denominator = Cross(Along, OtherAlong);
+				if (FMath::Abs(Denominator) > 1e-6 * Along.Size() * OtherAlong.Size())
+				{
+					Target = From + Along * (Cross(OtherFrom - From, OtherAlong) / Denominator);
+				}
+			}
+			const FVector2D Move = (Target - At) * (1.0 - Step.Damping);
+			if (Move.Size() >= LeastMove && Move.Size() <= Shortest * 0.25)
+			{
+				Shift[Node] = Move;
+			}
+		}
+		MoveNodes(Network, Shift, TEXT("Straighten"), Result);
+	}
+
+	/**
+	 * Runs of road a fill laid, through nodes where only two of them meet, smoothed: each pass moves every point but
+	 * the run's two ends towards the middle of its neighbours by Strength. A run that would then cross another road
+	 * is left as it was, and that is reported.
+	 */
+	void Smooth(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, FDreamCityPipelineResult& Result)
+	{
+		struct FPiece
+		{
+			int32 SubEdge = INDEX_NONE;
+			bool bForward = true;
+		};
+		struct FRun
+		{
+			TArray<FPiece> Pieces;
+			/** The run's points, its pieces' end to end; Starts[k] is where piece k's first point is. */
+			TArray<FVector> Points;
+			TArray<int32> Starts;
+		};
+		const int32 NumNodes = Network.Nodes.Num();
+		TArray<bool> Through;
+		Through.Init(false, NumNodes);
+		for (int32 Node = 0; Node < NumNodes; ++Node)
+		{
+			const TArray<FDreamCityNodeLink>& Links = Network.Nodes[Node].Links;
+			Through[Node] = Links.Num() == 2 && Links[0].SubEdge != Links[1].SubEdge && IsFree(Network, Node);
+		}
+		const auto EndOf = [&Network](const FPiece& Piece) { const FDreamCitySubEdge& Edge = Network.SubEdges[Piece.SubEdge]; return Piece.bForward ? Edge.EndNode : Edge.StartNode; };
+		const auto StartOf = [&Network](const FPiece& Piece) { const FDreamCitySubEdge& Edge = Network.SubEdges[Piece.SubEdge]; return Piece.bForward ? Edge.StartNode : Edge.EndNode; };
+		const auto OnwardFrom = [&Network](const int32 Node, const int32 SubEdge)
+		{
+			const TArray<FDreamCityNodeLink>& Links = Network.Nodes[Node].Links;
+			return Links[0].SubEdge == SubEdge ? Links[1] : Links[0];
+		};
+
+		TArray<bool> Taken;
+		Taken.Init(false, Network.SubEdges.Num());
+		TArray<FRun> Runs;
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			if (Taken[Index] || !IsLaid(Network, Index))
+			{
+				continue;
+			}
+			Taken[Index] = true;
+			TArray<FPiece> Pieces = { { Index, true } };
+			for (int32 Node = EndOf(Pieces.Last()); Through[Node] && Node != StartOf(Pieces[0]);)
+			{
+				const FDreamCityNodeLink Next = OnwardFrom(Node, Pieces.Last().SubEdge);
+				if (Taken[Next.SubEdge])
+				{
+					break;
+				}
+				Taken[Next.SubEdge] = true;
+				Pieces.Add({ Next.SubEdge, Next.bLeaves });
+				Node = EndOf(Pieces.Last());
+			}
+			for (int32 Node = StartOf(Pieces[0]); Through[Node] && Node != EndOf(Pieces.Last());)
+			{
+				const FDreamCityNodeLink Previous = OnwardFrom(Node, Pieces[0].SubEdge);
+				if (Taken[Previous.SubEdge])
+				{
+					break;
+				}
+				Taken[Previous.SubEdge] = true;
+				Pieces.Insert({ Previous.SubEdge, !Previous.bLeaves }, 0);
+				Node = StartOf(Pieces[0]);
+			}
+
+			FRun Run;
+			Run.Pieces = MoveTemp(Pieces);
+			for (const FPiece& Piece : Run.Pieces)
+			{
+				const TArray<FVector>& Points = Network.SubEdges[Piece.SubEdge].Points;
+				Run.Starts.Add(FMath::Max(Run.Points.Num() - 1, 0));
+				for (int32 Point = Run.Points.IsEmpty() ? 0 : 1; Point < Points.Num(); ++Point)
+				{
+					Run.Points.Add(Points[Piece.bForward ? Point : Points.Num() - 1 - Point]);
+				}
+			}
+			if (Run.Points.Num() < 3)
+			{
+				continue;
+			}
+			TArray<FVector> Before = Run.Points;
+			for (int32 Pass = 0; Pass < Step.Iterations; ++Pass)
+			{
+				const TArray<FVector> Last = Run.Points;
+				for (int32 Point = 1; Point + 1 < Last.Num(); ++Point)
+				{
+					const FVector2D Here(Last[Point]);
+					const FVector2D Middle = (FVector2D(Last[Point - 1]) + FVector2D(Last[Point + 1])) * 0.5;
+					const FVector2D Moved = Here + (Middle - Here) * Step.Strength;
+					Run.Points[Point].X = Moved.X;
+					Run.Points[Point].Y = Moved.Y;
+				}
+			}
+			bool bMoved = false;
+			for (int32 Point = 0; Point < Before.Num() && !bMoved; ++Point)
+			{
+				bMoved = FVector2D::Distance(FVector2D(Before[Point]), FVector2D(Run.Points[Point])) >= LeastMove;
+			}
+			if (bMoved)
+			{
+				Runs.Add(MoveTemp(Run));
+			}
+		}
+
+		// Write the runs in; a run that crosses another road goes back as it was, until none does.
+		TArray<TArray<FVector>> Original;
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+		{
+			Original.Add(Edge.Points);
+		}
+		TArray<int32> RunOf;
+		RunOf.Init(INDEX_NONE, Network.SubEdges.Num());
+		for (int32 RunIndex = 0; RunIndex < Runs.Num(); ++RunIndex)
+		{
+			for (const FPiece& Piece : Runs[RunIndex].Pieces)
+			{
+				RunOf[Piece.SubEdge] = RunIndex;
+			}
+		}
+		TArray<bool> Kept;
+		Kept.Init(true, Runs.Num());
+		for (bool bSettled = false; !bSettled;)
+		{
+			TArray<int32> Changed;
+			for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+			{
+				TArray<FVector>& Points = Network.SubEdges[Index].Points;
+				Points = Original[Index];
+				const int32 RunIndex = RunOf[Index];
+				if (RunIndex == INDEX_NONE || !Kept[RunIndex])
+				{
+					continue;
+				}
+				const FRun& Run = Runs[RunIndex];
+				const int32 Piece = Run.Pieces.IndexOfByPredicate([Index](const FPiece& Each) { return Each.SubEdge == Index; });
+				for (int32 Point = 0; Point < Points.Num(); ++Point)
+				{
+					const FVector& Smoothed = Run.Points[Run.Starts[Piece] + Point];
+					FVector& Out = Points[Run.Pieces[Piece].bForward ? Point : Points.Num() - 1 - Point];
+					Out.X = Smoothed.X;
+					Out.Y = Smoothed.Y;
+				}
+				Changed.Add(Index);
+			}
+			bSettled = true;
+			for (const int32 Edge : CrossingAny(Network, Changed))
+			{
+				const int32 RunIndex = RunOf[Edge];
+				if (RunIndex != INDEX_NONE && Kept[RunIndex])
+				{
+					Kept[RunIndex] = false;
+					bSettled = false;
+					const FDreamCityId& First = Network.SubEdges[Runs[RunIndex].Pieces[0].SubEdge].Id;
+					Result.Diagnostics.Add(Warning(TEXT("DCT5403"), FString::Printf(TEXT("Smooth left the road through %s as it was: smoothing it would have made it cross another."),
+						*First.ToString()), { First }));
+				}
+			}
+		}
+
+		// The nodes a kept run passes through move with it.
+		for (int32 RunIndex = 0; RunIndex < Runs.Num(); ++RunIndex)
+		{
+			if (!Kept[RunIndex])
+			{
+				continue;
+			}
+			const FRun& Run = Runs[RunIndex];
+			for (int32 Piece = 1; Piece < Run.Pieces.Num(); ++Piece)
+			{
+				FDreamCityNode& Node = Network.Nodes[StartOf(Run.Pieces[Piece])];
+				Node.Position.X = Run.Points[Run.Starts[Piece]].X;
+				Node.Position.Y = Run.Points[Run.Starts[Piece]].Y;
+			}
+			++Result.Moved;
+		}
+		DreamCity::LinkNodes(Network);
+	}
+
+	/**
+	 * Junctions -- nodes where three roads or more meet -- nearer each other along a road than MinSpacing are parted:
+	 * of the side streets at either end, every road there but the one between them and the one carrying it straight
+	 * on, one a fill laid goes, the lower class first, then the shorter, then the larger identity; again until no two
+	 * are that near or nothing a fill laid is left to leave out, which is said.
+	 */
+	void SpaceJunctions(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, FDreamCityPipelineResult& Result)
+	{
+		TSet<FDreamCityId> Reported;
+		for (bool bAgain = true; bAgain;)
+		{
+			bAgain = false;
+			TArray<int32> Degree;
+			Degree.Init(0, Network.Nodes.Num());
+			for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+			{
+				for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+				{
+					Degree[Node] += IsRoad(Network, Link.SubEdge) ? 1 : 0;
+				}
+			}
+			for (int32 Index = 0; Index < Network.SubEdges.Num() && !bAgain; ++Index)
+			{
+				const FDreamCitySubEdge& Short = Network.SubEdges[Index];
+				if (!IsRoad(Network, Index) || Short.StartNode == Short.EndNode || Degree[Short.StartNode] < 3 || Degree[Short.EndNode] < 3
+					|| Length2D(Short.Points) >= Step.MinSpacing)
+				{
+					continue;
+				}
+				int32 Victim = INDEX_NONE;
+				for (const int32 Node : { Short.StartNode, Short.EndNode })
+				{
+					const FVector2D Back = -Leaving(Short, Node == Short.StartNode);
+					int32 Straight = INDEX_NONE;
+					double Best = UE_DOUBLE_HALF_SQRT_2;
+					for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+					{
+						const double Dot = FVector2D::DotProduct(Leaving(Network.SubEdges[Link.SubEdge], Link.bLeaves), Back);
+						if (Link.SubEdge != Index && IsRoad(Network, Link.SubEdge) && Dot >= Best)
+						{
+							Best = Dot;
+							Straight = Link.SubEdge;
+						}
+					}
+					for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+					{
+						if (Link.SubEdge != Index && Link.SubEdge != Straight && IsLaid(Network, Link.SubEdge)
+							&& (Victim == INDEX_NONE || GoesFirst(Network, Streets, Link.SubEdge, Victim)))
+						{
+							Victim = Link.SubEdge;
+						}
+					}
+				}
+				if (Victim == INDEX_NONE)
+				{
+					bool bAlready = false;
+					Reported.Add(Short.Id, &bAlready);
+					if (!bAlready)
+					{
+						const FDreamCityId& A = Network.Nodes[Short.StartNode].Id;
+						const FDreamCityId& B = Network.Nodes[Short.EndNode].Id;
+						Result.Diagnostics.Add(Warning(TEXT("DCT5402"), FString::Printf(TEXT("Junctions %s and %s are %.0f cm apart along %s, nearer than JunctionSpacing's %.0f cm, and no side street a fill laid is there to leave out."),
+							*A.ToString(), *B.ToString(), Length2D(Short.Points), *Short.Id.ToString(), Step.MinSpacing), { A, B, Short.Id }));
+					}
+					continue;
+				}
+				TArray<bool> Gone;
+				Gone.Init(false, Network.SubEdges.Num());
+				Gone[Victim] = true;
+				++Result.Removed;
+				Compact(Network, Gone);
+				bAgain = true;
+			}
+		}
+	}
+}
+
+namespace DreamCity
+{
+	FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets)
+	{
+		using namespace DreamCityPipelinePrivate;
+
+		FDreamCityPipelineResult Result;
+		for (const FDreamCityPipelineStep& Step : Pipeline.Steps)
+		{
+			switch (Step.Op)
+			{
+			case EDreamCityPipelineOp::MinAngle:
+				KeepApart(Network, Step, Streets, Result);
+				break;
+			case EDreamCityPipelineOp::RemoveLeaves:
+				RemoveLeaves(Network, Step, Result);
+				break;
+			case EDreamCityPipelineOp::Spanning:
+				Span(Network, Step, Result);
+				break;
+			case EDreamCityPipelineOp::Thin:
+				Thin(Network, Result);
+				break;
+			case EDreamCityPipelineOp::Straighten:
+				Straighten(Network, Step, Result);
+				break;
+			case EDreamCityPipelineOp::Smooth:
+				Smooth(Network, Step, Result);
+				break;
+			case EDreamCityPipelineOp::JunctionSpacing:
+				SpaceJunctions(Network, Step, Streets, Result);
+				break;
+			}
+		}
+		return Result;
+	}
+}

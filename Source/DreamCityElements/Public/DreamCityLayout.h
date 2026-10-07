@@ -8,6 +8,7 @@
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
+#include "DreamCityPipeline.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 #include "DreamCityLayout.generated.h"
@@ -45,6 +46,9 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 
 	/** What each road class adds to the widths the roads carry. */
 	FDreamCityStreetSettings Streets;
+
+	/** Refinements run on the network once it is fused, before its junctions are merged and its blocks found. */
+	FDreamCityPipeline Pipeline;
 
 	/** Road ends closer than this fuse, and a road end this close to another road joins it, cm. */
 	UPROPERTY()

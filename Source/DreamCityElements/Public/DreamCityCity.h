@@ -160,6 +160,10 @@ struct FDreamCityDefinition
 	TArray<FDreamCityLandmark> Landmarks;
 
 	double FuseTolerance = 50.0;
+
+	/** The network's refinements, in order: run on the network the fills made, before its blocks are found. */
+	FDreamCityPipeline Pipeline;
+
 	bool bRecordRecipes = false;
 };
 
