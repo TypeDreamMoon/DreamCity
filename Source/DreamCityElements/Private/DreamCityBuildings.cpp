@@ -72,6 +72,15 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
+	// Tints run beside the transforms once a piece of the group has one, the pieces without white.
+	if (Piece.bTinted || !Group.Tints.IsEmpty())
+	{
+		while (Group.Tints.Num() < Group.Transforms.Num() - 1)
+		{
+			Group.Tints.Add(FVector3f::OneVector);
+		}
+		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
+	}
 }
 
 namespace DreamCity
@@ -128,6 +137,8 @@ namespace DreamCity
 			if (PlacePiece(Instance, Kit, Override, MeshExists, Piece.Mesh, Piece.Transform))
 			{
 				Piece.Instance = Instance.Instance;
+				Piece.bTinted = Instance.bTinted;
+				Piece.Tint = Instance.Tint;
 				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
 				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))
 				{

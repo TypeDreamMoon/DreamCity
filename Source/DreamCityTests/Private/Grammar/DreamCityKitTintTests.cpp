@@ -1,12 +1,18 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Tints: a kit names its colours, a grammar's mesh() tints its pieces with them -- one colour, palette(...) or a weighted
-// set -- and each piece draws its own from a stream of its identity, so the colours never move a piece.
+// set -- and each piece draws its own from a stream of its identity, so the colours never move a piece. A bake keeps
+// the tints beside the transforms of each instance group, white for the pieces without one, through cells and saving.
 
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityBuildings.h"
+#include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDckCompiler.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -232,6 +238,108 @@ bool FDreamCityTintDrawTest::RunTest(const FString& Parameters)
 	Bare.Colors.Reset();
 	const FDreamCityGrammarOutput Uncoloured = ExpandForTest(RowLot(0), Tinted, Bare);
 	TestTrue(TEXT("a kit without the colours leaves the pieces untinted"), !Uncoloured.Instances.ContainsByPredicate([](const FDreamCityGrammarInstance& Instance) { return Instance.bTinted; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTintGroupsTest, "DreamCity.Grammar.Tint.TintsRunBesideTheTransformsOfAGroup",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTintGroupsTest::RunTest(const FString& Parameters)
+{
+	const FVector3f White = FVector3f::OneVector;
+	const FLinearColor Red(0.5f, 0.1f, 0.05f);
+	const FVector3f RedRgb(Red.R, Red.G, Red.B);
+	const auto Piece = [](const FString& Mesh, const double X, const bool bTinted, const FLinearColor& Tint, const uint64 Id)
+	{
+		FDreamCityPlacedPiece Out;
+		Out.Mesh = Mesh;
+		Out.Transform = FTransform(FVector(X, 0, 0));
+		Out.Instance = FDreamCityId(EDreamCityIdKind::Instance, Id);
+		Out.bTinted = bTinted;
+		Out.Tint = Tint;
+		return Out;
+	};
+
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Groups;
+	FDreamCityBuildingTarget Target(Surfaces, Groups);
+	const FDreamCityId Lot(EDreamCityIdKind::Lot, 9);
+	Target.AddPiece(Piece(TEXT("/Game/Kit/SM_Wall"), 0.0, false, FLinearColor::White, 1), Lot);
+	Target.AddPiece(Piece(TEXT("/Game/Kit/SM_Wall"), 100.0, false, FLinearColor::White, 2), Lot);
+	Target.AddPiece(Piece(TEXT("/Game/Kit/SM_Wall"), 9000.0, true, Red, 3), Lot);
+	Target.AddPiece(Piece(TEXT("/Game/Kit/SM_Wall"), 9100.0, false, FLinearColor::White, 4), Lot);
+	Target.AddPiece(Piece(TEXT("/Game/Kit/SM_Door"), 200.0, false, FLinearColor::White, 5), Lot);
+	const FDreamCityInstanceGroup* Walls = Groups.FindByPredicate([](const FDreamCityInstanceGroup& Group) { return Group.Mesh == TEXT("/Game/Kit/SM_Wall"); });
+	const FDreamCityInstanceGroup* Doors = Groups.FindByPredicate([](const FDreamCityInstanceGroup& Group) { return Group.Mesh == TEXT("/Game/Kit/SM_Door"); });
+	if (!TestTrue(TEXT("walls and doors"), Walls && Doors && Walls->Transforms.Num() == 4))
+	{
+		return false;
+	}
+	TestTrue(TEXT("tints beside the walls, white for the untinted ones"), Walls->Tints == TArray<FVector3f>{ White, White, RedRgb, White });
+	TestTrue(TEXT("a group with nothing tinted keeps no tints"), Doors->Tints.IsEmpty());
+
+	// Through cells: each cell's walls keep their own tints.
+	UDreamCityData* Data = NewObject<UDreamCityData>();
+	Data->Instances = Groups;
+	const TArray<FDreamCityCell> Cells = Data->SplitIntoCells(5000.0);
+	bool bSplit = Cells.Num() == 2;
+	for (const FDreamCityCell& Cell : Cells)
+	{
+		for (const FDreamCityInstanceGroup& Group : Cell.Instances)
+		{
+			if (Group.Mesh == TEXT("/Game/Kit/SM_Door"))
+			{
+				bSplit &= Group.Tints.IsEmpty();
+			}
+			else if (Cell.Cell.X == 0)
+			{
+				bSplit &= Group.Tints == TArray<FVector3f>{ White, White };
+			}
+			else
+			{
+				bSplit &= Group.Tints == TArray<FVector3f>{ RedRgb, White };
+			}
+		}
+	}
+	TestTrue(TEXT("split into two cells, the tints with their pieces"), bSplit);
+
+	// Saved and read back.
+	FDreamCityInstanceGroup Written = *Walls;
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Written.Serialize(Writer);
+	FMemoryReader Reader(Bytes);
+	Reader.SetCustomVersions(Writer.GetCustomVersions());
+	FDreamCityInstanceGroup Read;
+	Read.Serialize(Reader);
+	TestTrue(TEXT("tints saved and read back"), !Reader.IsError() && Reader.AtEnd() && Read.Tints == Written.Tints && Read.Transforms.Num() == Written.Transforms.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTintCustomDataTest, "DreamCity.Grammar.Tint.AnInstancedMeshCarriesTheTintsAsCustomData",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTintCustomDataTest::RunTest(const FString& Parameters)
+{
+	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>();
+	Component->AddInstances({ FTransform(FVector(0, 0, 0)), FTransform(FVector(100, 0, 0)) }, false);
+	DreamCity::ApplyTints(*Component, 0, {});
+	TestEqual(TEXT("no tints, no custom data"), Component->NumCustomDataFloats, 0);
+
+	// Two more, the first of them red: the two there before are white.
+	const int32 First = Component->GetInstanceCount();
+	Component->AddInstances({ FTransform(FVector(200, 0, 0)), FTransform(FVector(300, 0, 0)) }, false);
+	DreamCity::ApplyTints(*Component, First, { FVector3f(0.5f, 0.1f, 0.05f) });
+	const TArray<float> Expected = { 1, 1, 1, 1, 1, 1, 0.5f, 0.1f, 0.05f, 1, 1, 1 };
+	TestEqual(TEXT("three floats an instance"), Component->NumCustomDataFloats, 3);
+	TestTrue(TEXT("the red one red, the others white"), Component->PerInstanceSMCustomData == Expected);
+
+	// One more without a tint, once the mesh carries them: white, not black.
+	const int32 Then = Component->GetInstanceCount();
+	Component->AddInstance(FTransform(FVector(400, 0, 0)));
+	DreamCity::ApplyTints(*Component, Then, {});
+	TestTrue(TEXT("an untinted one added later is white"), Component->PerInstanceSMCustomData.Num() == 15
+		&& Component->PerInstanceSMCustomData[12] == 1.0f && Component->PerInstanceSMCustomData[13] == 1.0f && Component->PerInstanceSMCustomData[14] == 1.0f);
 	return true;
 }
 

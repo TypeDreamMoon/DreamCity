@@ -11,6 +11,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityData.generated.h"
 
+class UInstancedStaticMeshComponent;
 class UMeshComponent;
 struct FDreamCityLayout;
 
@@ -91,6 +92,10 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	/** Per material slot of the mesh, the material it is drawn with; empty, or an empty entry, keeps the mesh's own. */
 	UPROPERTY()
 	TArray<FString> Materials;
+
+	/** Per instance, its tint, linear RGB, once a piece of the group is tinted -- the others white; empty when none is. */
+	UPROPERTY()
+	TArray<FVector3f> Tints;
 
 	UPROPERTY()
 	TArray<FTransform> Transforms;
@@ -282,6 +287,11 @@ namespace DreamCity
 	/** Draws a group's mesh with its materials: each material slot given one is set to it, where it loads; the others
 	 *  keep the mesh's own. */
 	DREAMCITYELEMENTS_API void ApplyMaterials(UMeshComponent& Component, TConstArrayView<FString> Materials);
+
+	/** Gives an instanced mesh's instances from First on their tints, as custom data 0 to 2 where a material reads them,
+	 *  white past the end of Tints. A mesh given tints for the first time carries three floats of custom data from then
+	 *  on, the instances it had white. Nothing when Tints is empty and the mesh carries none. */
+	DREAMCITYELEMENTS_API void ApplyTints(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

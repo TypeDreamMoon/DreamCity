@@ -7,6 +7,7 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
+#include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
@@ -170,7 +171,12 @@ namespace DreamCity::KitMeshes
 		Connect(Sum(Sum(PerInstance, OverWorld), Mottle), Brightness, TEXT("A"));
 		Brightness->ConstB = 1.0f;
 
-		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Brightness), FString(), MP_BaseColor);
+		// A grammar's Tint, as the instance's custom data 0 to 2; white for a piece without one.
+		UMaterialExpressionPerInstanceCustomData3Vector* Tint = CastChecked<UMaterialExpressionPerInstanceCustomData3Vector>(Make(UMaterialExpressionPerInstanceCustomData3Vector::StaticClass()));
+		Tint->DataIndex = 0;
+		Tint->ConstDefaultValue = FLinearColor::White;
+
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Product(Colour, Brightness), Tint), FString(), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);

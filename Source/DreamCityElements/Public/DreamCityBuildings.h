@@ -25,6 +25,10 @@ struct FDreamCityPlacedPiece
 	/** Per material slot of its mesh, the material it is made of; empty or none keeps the mesh's own. A mesh given by
 	 *  hand keeps all its own. */
 	TArray<FString> Materials;
+
+	/** Its tint, linear, when its rule tints it. */
+	bool bTinted = false;
+	FLinearColor Tint = FLinearColor::White;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its

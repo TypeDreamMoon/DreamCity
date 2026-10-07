@@ -225,6 +225,7 @@ namespace DreamCityCellBakePrivate
 			DreamCity::ApplyMaterials(*Component, Group.Materials);
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
+			DreamCity::ApplyTints(*Component, 0, Group.Tints);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
 			Added.Mesh = Group.Mesh;
@@ -232,6 +233,7 @@ namespace DreamCityCellBakePrivate
 			Added.Instances = Group.Instances;
 			Added.Lots = Group.Lots;
 			Added.Baked = Group.Transforms;
+			Added.Tints = Group.Tints;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{

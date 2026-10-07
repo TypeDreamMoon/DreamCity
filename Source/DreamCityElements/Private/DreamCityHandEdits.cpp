@@ -254,6 +254,7 @@ namespace DreamCity::HandEdits
 				TArray<FDreamCityId> Instances;
 				TArray<FDreamCityId> Lots;
 				TArray<FTransform> Baked;
+				TArray<FVector3f> Tints;
 				for (int32 Piece = 0; Piece < NowOf.Num(); ++Piece)
 				{
 					if (NowOf[Piece] != INDEX_NONE)
@@ -261,11 +262,16 @@ namespace DreamCity::HandEdits
 						Instances.Add(Pieces.Instances.IsValidIndex(Piece) ? Pieces.Instances[Piece] : FDreamCityId());
 						Lots.Add(Pieces.Lots.IsValidIndex(Piece) ? Pieces.Lots[Piece] : FDreamCityId());
 						Baked.Add(Now[NowOf[Piece]]);
+						if (!Pieces.Tints.IsEmpty())
+						{
+							Tints.Add(Pieces.Tints.IsValidIndex(Piece) ? Pieces.Tints[Piece] : FVector3f::OneVector);
+						}
 					}
 				}
 				Pieces.Instances = MoveTemp(Instances);
 				Pieces.Lots = MoveTemp(Lots);
 				Pieces.Baked = MoveTemp(Baked);
+				Pieces.Tints = MoveTemp(Tints);
 				const FString Mesh = MeshOf(*Pieces.Component);
 				if (Mesh != PackageOf(BakedMesh(Pieces)))
 				{
@@ -306,6 +312,7 @@ namespace DreamCity::HandEdits
 				}
 				Pieces.Component->ClearInstances();
 				Pieces.Component->AddInstances(Pieces.Baked, false, true);
+				DreamCity::ApplyTints(*Pieces.Component, 0, Pieces.Tints);
 			}
 			Cell->MarkPackageDirty();
 		}

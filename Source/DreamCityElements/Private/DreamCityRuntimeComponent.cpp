@@ -560,7 +560,21 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			}
 			if (Pieces->Component)
 			{
+				const int32 First = Pieces->Component->GetInstanceCount();
 				Pieces->Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+				DreamCity::ApplyTints(*Pieces->Component, First, Group.Tints);
+			}
+			// Tints run beside the pieces once one is tinted, the others white.
+			if (!Group.Tints.IsEmpty() || !Pieces->Tints.IsEmpty())
+			{
+				while (Pieces->Tints.Num() < Pieces->Baked.Num())
+				{
+					Pieces->Tints.Add(FVector3f::OneVector);
+				}
+				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+				{
+					Pieces->Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+				}
 			}
 			Pieces->Instances.Append(Group.Instances);
 			Pieces->Lots.Append(Group.Lots);

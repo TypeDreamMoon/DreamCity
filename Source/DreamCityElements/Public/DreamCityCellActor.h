@@ -37,6 +37,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	/** Where each piece was baked, so a hand edit can be told from the bake. */
 	UPROPERTY()
 	TArray<FTransform> Baked;
+
+	/** Each piece's tint, linear, once one of them is tinted; empty when none is. */
+	UPROPERTY()
+	TArray<FVector3f> Tints;
 };
 
 /**

@@ -130,6 +130,7 @@ void ADreamCityActor::Rebuild()
 		DreamCity::ApplyMaterials(*Piece, Group.Materials);
 		Piece->RegisterComponent();
 		Piece->AddInstances(Group.Transforms, false);
+		DreamCity::ApplyTints(*Piece, 0, Group.Tints);
 		Pieces.Add(Piece);
 	}
 }

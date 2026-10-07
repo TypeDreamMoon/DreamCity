@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "CompGeom/PolygonTriangulation.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityGeometry.h"
@@ -179,8 +180,10 @@ namespace DreamCityDataVersion
 		Expansion = 2,
 		/** The materials an instance group's mesh is drawn with. */
 		GroupMaterials = 3,
+		/** The tints of an instance group's instances. */
+		GroupTints = 4,
 
-		Latest = GroupMaterials,
+		Latest = GroupTints,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -342,6 +345,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	Ar << Transforms;
 	DreamCityDataVersion::SerializeIds(Ar, Instances);
 	DreamCityDataVersion::SerializeIds(Ar, Lots);
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::GroupTints)
+	{
+		Ar << Tints;
+	}
 	return true;
 }
 
@@ -522,6 +529,10 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			{
 				Cell.Instances[*Found].Lots.Add(Group.Lots[Index]);
 			}
+			if (!Group.Tints.IsEmpty())
+			{
+				Cell.Instances[*Found].Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+			}
 			Cell.Bounds += Origin;
 		}
 	}
@@ -562,6 +573,30 @@ namespace DreamCity
 				Component.SetMaterial(Slot, Material);
 			}
 		}
+	}
+
+	void ApplyTints(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints)
+	{
+		if (Tints.IsEmpty() && Component.NumCustomDataFloats == 0)
+		{
+			return;
+		}
+		int32 From = First;
+		if (Component.NumCustomDataFloats < 3)
+		{
+			// Every instance's custom data starts again at zero, black: the ones it had are white again.
+			Component.SetNumCustomDataFloats(3);
+			From = 0;
+		}
+		const int32 Count = Component.GetInstanceCount();
+		for (int32 Index = FMath::Max(From, 0); Index < Count; ++Index)
+		{
+			const int32 Entry = Index - First;
+			const FVector3f Tint = Entry >= 0 && Tints.IsValidIndex(Entry) ? Tints[Entry] : FVector3f::OneVector;
+			const float Floats[3] = { Tint.X, Tint.Y, Tint.Z };
+			Component.SetCustomData(Index, MakeArrayView(Floats), false);
+		}
+		Component.MarkRenderStateDirty();
 	}
 
 	FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface)
