@@ -26,7 +26,7 @@ them checked as well.
 ## Expressions
 
 Numbers with units, `true`/`false`, `+ - * /`, comparisons, `&& || !`, `c ? a : b`, ranges `a .. b` (a uniform draw)
-with an optional shape `~ skew(k)` (u^k), and the functions `rand min max clamp lerp floor ceil round abs lognormal`.
+with an optional shape `~ skew(k)` (u^k), `a ± b` for the range `a - b .. a + b`, and the functions `rand min max clamp lerp floor ceil round abs lognormal`.
 Dimensions are checked: a length plus an angle is an error, a length times a length is an area. A bare `0` goes with
 any dimension. Readable values:
 

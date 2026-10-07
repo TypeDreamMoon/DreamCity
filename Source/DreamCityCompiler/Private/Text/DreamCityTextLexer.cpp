@@ -62,6 +62,8 @@ namespace DreamCity::Text
 			TEXT("->"), TEXT(".."), TEXT("<="), TEXT(">="), TEXT("=="), TEXT("!="), TEXT("&&"), TEXT("||"),
 			TEXT("("), TEXT(")"), TEXT("{"), TEXT("}"), TEXT("["), TEXT("]"), TEXT("<"), TEXT(">"), TEXT(","), TEXT(";"),
 			TEXT(":"), TEXT("="), TEXT("."), TEXT("+"), TEXT("-"), TEXT("*"), TEXT("/"), TEXT("!"), TEXT("?"), TEXT("~"),
+			// Plus-minus, U+00B1: a +/- b.
+			TEXT("\x00B1"),
 		};
 	}
 

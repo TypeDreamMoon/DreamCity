@@ -282,6 +282,21 @@ namespace DreamCity::Text
 	int32 FTextParser::ParseRange()
 	{
 		const int32 Low = ParseAdditive();
+		// a +/- b, written with the plus-minus sign, is the range a - b .. a + b.
+		if (Low != INDEX_NONE && IsPunct(Peek(), TEXT("\x00B1")))
+		{
+			const FSourcePos Pos = Advance().Pos;
+			const int32 Spread = ParseAdditive();
+			if (Spread == INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+			FAstExpr Expr;
+			Expr.Kind = EAstExpr::Range;
+			Expr.Pos = Pos;
+			Expr.Children = { Binary(TEXT("-"), Pos, Low, Spread), Binary(TEXT("+"), Pos, Low, Spread) };
+			return AddExpr(MoveTemp(Expr));
+		}
 		if (Low == INDEX_NONE || !IsPunct(Peek(), TEXT("..")))
 		{
 			return Low;
