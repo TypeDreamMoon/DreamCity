@@ -25,6 +25,8 @@ namespace DreamCity::Dct
 			Boundary,
 			Area,
 			Road,
+			/** A river's middle or a lake's shore: open or closed, no class. */
+			Water,
 		};
 
 		struct FShape
@@ -597,10 +599,11 @@ namespace DreamCity::Dct
 			 * line(points...) and polygon(points...), circle(Radius, Center, Segments), rect(Size, Center), spline("path")
 			 * and splines("path"); roads also take a Class and a Level.
 			 */
-			bool ReadShape(const FDctStatement& Statement, const EShapeUse Use, FShape& Out)
+			bool ReadShape(const FDctStatement& Statement, const EShapeUse Use, FShape& Out, const FAstCall* Inner = nullptr)
 			{
 				const bool bRoad = Use == EShapeUse::Road;
-				const FAstCall* Call = CallOf(Statement);
+				const bool bOpen = bRoad || Use == EShapeUse::Water;
+				const FAstCall* Call = Inner ? Inner : CallOf(Statement);
 				if (!Call)
 				{
 					Error(Codes::WrongArgument, Statement.ValuePos, bRoad
@@ -614,7 +617,7 @@ namespace DreamCity::Dct
 
 				if (Kind == TEXT("line") || Kind == TEXT("polygon"))
 				{
-					if (Kind == TEXT("line") && !bRoad)
+					if (Kind == TEXT("line") && !bOpen)
 					{
 						Error(Codes::BadShape, Call->Pos, FString::Printf(TEXT("%s is closed: polygon(...), circle(...), rect(...) or a closed spline"), *Statement.Name));
 						return false;
@@ -765,9 +768,9 @@ namespace DreamCity::Dct
 					}
 					for (const FDreamCityDctSpline& Spline : Read)
 					{
-						if (Spline.Points.Num() < (Spline.bClosed ? 3 : 2) || (!bRoad && !Spline.bClosed))
+						if (Spline.Points.Num() < (Spline.bClosed ? 3 : 2) || (!bOpen && !Spline.bClosed))
 						{
-							Error(Codes::BadShape, Bound[0]->Pos, !bRoad && !Spline.bClosed
+							Error(Codes::BadShape, Bound[0]->Pos, !bOpen && !Spline.bClosed
 								? FString::Printf(TEXT("the spline at %s is open, and %s is closed"), *Path, *Statement.Name)
 								: FString::Printf(TEXT("a spline at %s has too few points"), *Path));
 							return false;
@@ -861,6 +864,11 @@ namespace DreamCity::Dct
 					Error(Codes::DuplicateName, Statement.NamePos, TEXT("Boundary is the city's own; name the road something else"));
 					return;
 				}
+				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("water"))
+				{
+					CompileWater(Statement, *Call);
+					return;
+				}
 				FShape Shape;
 				if (!ReadShape(Statement, EShapeUse::Road, Shape))
 				{
@@ -877,6 +885,77 @@ namespace DreamCity::Dct
 					Road.Layer = Shape.Level;
 					Road.Width = Class ? Class->Width : FDreamCityRoadClass().Width;
 					Road.Sidewalk = Class ? Class->Sidewalk : FDreamCityRoadClass().Sidewalk;
+				}
+			}
+
+			/** River = water(spline("...") | line(...) | polygon(...), Width = 40m, Bank = 8m, Bridges = Arterial | { A, B }). */
+			void CompileWater(const FDctStatement& Statement, const FAstCall& Call)
+			{
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Shape"), TEXT("Width"), TEXT("Bank"), TEXT("Bridges") }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(4);
+				const int32 ShapeExpr = Bound[0] ? ArgExpr(*Bound[0], TEXT("the water's shape")) : INDEX_NONE;
+				if (ShapeExpr == INDEX_NONE || ExprAt(ShapeExpr).Kind != EAstExpr::Call)
+				{
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("water %s is drawn first, as in water(spline(\"Folder/River\"), Width = 40m)"), *Statement.Name));
+					return;
+				}
+				FShape Shape;
+				if (!ReadShape(Statement, EShapeUse::Water, Shape, &Tree.Calls[ExprAt(ShapeExpr).Call]))
+				{
+					return;
+				}
+				double Width = 0;
+				double Bank = 0;
+				const bool bOpen = Shape.Splines.ContainsByPredicate([](const FDreamCityDctSpline& Spline) { return !Spline.bClosed; });
+				if (bOpen && !Bound[1])
+				{
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("river %s needs a Width"), *Statement.Name));
+					return;
+				}
+				if ((Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Width"), 100.0, TNumericLimits<double>::Max(), Width))
+					|| (Bound[2] && !ReadBetween(Bound[2], EDim::Length, TEXT("Bank"), 0.0, TNumericLimits<double>::Max(), Bank)))
+				{
+					return;
+				}
+				TArray<FName> Bridges;
+				if (const FAstArg* Arg = Bound[3])
+				{
+					if (Arg->bBraced)
+					{
+						for (const FAstItem& Item : Arg->Items)
+						{
+							if (!ClassNames.Contains(Item.Name))
+							{
+								Error(Codes::UnknownName, Item.Pos, FString::Printf(TEXT("no road class %s; the network declares %s"), *Item.Name, *KnownClasses()));
+								return;
+							}
+							Bridges.AddUnique(FName(Item.Name));
+						}
+					}
+					else
+					{
+						FName Class;
+						if (!ReadClass(Arg, Class))
+						{
+							return;
+						}
+						Bridges.Add(Class);
+					}
+				}
+				for (const FDreamCityDctSpline& Spline : Shape.Splines)
+				{
+					FDreamCityWater& Water = City->Waters.AddDefaulted_GetRef();
+					Water.Name = FName(Statement.Name);
+					Water.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
+					Water.Points = Spline.Points;
+					Water.bClosed = Spline.bClosed;
+					Water.Width = Width;
+					Water.Bank = Bank;
+					Water.Bridges = Bridges;
 				}
 			}
 
