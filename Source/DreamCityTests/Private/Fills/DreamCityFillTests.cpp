@@ -207,6 +207,72 @@ bool FDreamCityGridShapesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridAlleyTest, "DreamCity.Fills.AGridsBackAlleysRunDownTheMiddleOfItsCells",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridAlleyTest::RunTest(const FString& Parameters)
+{
+	// 100 m by 60 m in cells 25 m along and 20 m across: the cells are long along X, so their alleys run along X, 10, 30
+	// and 50 m up, between the streets 20 and 40 m up and the block's own roads, broken at the three streets across.
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(2500, 2000);
+	const FDreamCityFillResult Plain = FillGrid(Frame(Oblong), Grid);
+	TestEqual(TEXT("no alley without the chance of one"), Plain.Alleys.Num(), 0);
+
+	Grid.Alley = 1.0;
+	const FDreamCityFillResult Every = FillGrid(Frame(Oblong), Grid);
+	TestEqual(TEXT("the streets are the same with alleys"), Ids(Every), Ids(Plain));
+	if (!TestEqual(TEXT("an alley in every cell: three rows of four"), Every.Alleys.Num(), 12))
+	{
+		return false;
+	}
+	bool bPlaced = true;
+	for (const FDreamCityFillAlley& Alley : Every.Alleys)
+	{
+		const FVector2D& A = Alley.Points[0];
+		const FVector2D& B = Alley.Points.Last();
+		bPlaced &= FMath::IsNearlyEqual(A.Y, B.Y) && (FMath::IsNearlyEqual(A.Y, 1000.0) || FMath::IsNearlyEqual(A.Y, 3000.0) || FMath::IsNearlyEqual(A.Y, 5000.0));
+		bPlaced &= FMath::IsNearlyEqual(FMath::Abs(B.X - A.X), 2500.0) && Alley.Width == 260.0;
+	}
+	TestTrue(TEXT("each down the middle of its cell, a cell long, 2.6 m wide"), bPlaced);
+
+	// Drawn stretch by stretch: about half at even odds, the same half every time, and following jittered streets.
+	Grid.Alley = 0.5;
+	const FDreamCityFillResult Half = FillGrid(Frame(Oblong), Grid);
+	TestTrue(FString::Printf(TEXT("about half the cells (%d)"), Half.Alleys.Num()), Half.Alleys.Num() >= 2 && Half.Alleys.Num() <= 10);
+	const FDreamCityFillResult Again = FillGrid(Frame(Oblong), Grid);
+	bool bSame = Again.Alleys.Num() == Half.Alleys.Num();
+	for (int32 Index = 0; bSame && Index < Half.Alleys.Num(); ++Index)
+	{
+		bSame = Again.Alleys[Index].Points == Half.Alleys[Index].Points;
+	}
+	TestTrue(TEXT("the same alleys every time"), bSame);
+
+	Grid.Alley = 1.0;
+	Grid.Jitter = 0.5;
+	const FDreamCityFillResult Jittered = FillGrid(Frame(Oblong), Grid);
+	bool bMidway = true;
+	for (const FDreamCityFillAlley& Alley : Jittered.Alleys)
+	{
+		// Midway between the streets along either side of it, or between a street and the block's edge.
+		const double Y = Alley.Points[0].Y;
+		double Below = 0;
+		double Above = 6000;
+		for (const FDreamCityFillRoad& Road : Jittered.Roads)
+		{
+			const double RoadY = Road.Points[0].Y;
+			if (FMath::IsNearlyEqual(RoadY, Road.Points.Last().Y))
+			{
+				Below = RoadY < Y ? FMath::Max(Below, RoadY) : Below;
+				Above = RoadY > Y ? FMath::Min(Above, RoadY) : Above;
+			}
+		}
+		bMidway &= FMath::Abs(Y - (Below + Above) * 0.5) < 600.0;
+	}
+	TestTrue(TEXT("jittered, each still runs between the streets either side"), bMidway && Jittered.Alleys.Num() == 12);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkTest, "DreamCity.Fills.APatchworkTilesItsBlockWithBordersBetweenNearestSites",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

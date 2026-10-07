@@ -193,9 +193,9 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
 
 	/**
-	 * The layout's ground and streets as triangles: each block's land a little below the streets; carriageways,
-	 * sidewalks, crossings, medians and junction faces from the shaped streets, each road's strips keeping their
-	 * texture coordinates; paint as thin strips a little above.
+	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys
+	 * paved just above it; carriageways, sidewalks, crossings, medians and junction faces from the shaped streets, each
+	 * road's strips keeping their texture coordinates; paint as thin strips a little above.
 	 */
 	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces);
 }

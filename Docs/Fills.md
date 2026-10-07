@@ -28,6 +28,12 @@ Two families of straight streets at right angles, `Cell` apart, turned `Turn` fr
 - `Merge` is the chance that a stretch between two crossings is left out, joining the blocks either side.
 - A street whose middle lies within `MinGap` spacings of the outline is left out: it would run along one of
   the block's own roads or cut a sliver off it. Pieces keep their numbers when one is left out.
+- `Alley` is the chance that a cell has a back alley down its middle, 2.6 m wide (`AlleyWidth`), along the cell's
+  long sides: midway between streets k and k + 1 of that axis, as they are jittered, cut to the block and broken where
+  the streets across it cross, each stretch drawn from street k's stream (`"alley/<piece>/<stretch>"`). An alley is
+  not a road: it changes no block and no identity. It is land no lot takes, so the rows of lots facing the two streets
+  meet across it back to back, and the layout keeps it (`FDreamCityLayout::Alleys`) to be paved. A stretch shorter
+  than two alley widths, or whose middle lies within half `MinGap` spacings of the outline, is left out.
 
 ## Patchwork -- `FillPatchwork`
 

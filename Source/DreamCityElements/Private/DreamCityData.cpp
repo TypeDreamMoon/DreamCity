@@ -355,6 +355,7 @@ namespace DreamCity
 		FDreamCitySurfaceMesh& Water = OutSurfaces[WaterAt];
 
 		// The blocks' land, at the mean height of the roads round each.
+		TArray<double> LandZ;
 		for (const FDreamCityBlock& Block : Layout.Blocks)
 		{
 			double Sum = 0;
@@ -371,10 +372,28 @@ namespace DreamCity
 				}
 			}
 			const double Z = (Samples > 0 ? Sum / Samples : 0.0) - GroundDrop;
+			LandZ.Add(Z);
 			for (const FDreamCityArea& Area : Block.Shape)
 			{
 				AddFlat(Ground, DreamCityGeometry::ToPolygon(Area), Z);
 			}
+		}
+
+		// Back alleys, paved a little above the land of the block they run through.
+		for (const FDreamCityArea& Area : Layout.Alleys)
+		{
+			const FPolygon Alley = DreamCityGeometry::ToPolygon(Area);
+			const FVector2D Middle = DreamCityGeometry::Centroid(Area.Outer.Points);
+			double Z = -GroundDrop;
+			for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
+			{
+				if (Layout.Blocks[Block].Shape.ContainsByPredicate([&Middle](const FDreamCityArea& Part) { return DreamCityGeometry::PointInPolygon(Middle, DreamCityGeometry::ToPolygon(Part)); }))
+				{
+					Z = LandZ[Block];
+					break;
+				}
+			}
+			AddFlat(Sidewalk, Alley, Z + SidewalkLift);
 		}
 
 		// Rivers and lakes, below the ground; their banks a promenade, at the height of the shore.

@@ -1571,6 +1571,7 @@ namespace DreamCity::Dct
 						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("Jitter"), 0, 1, Grid.Jitter))
 						|| (Bound[3] && !ReadBetween(Bound[3], EDim::Scalar, TEXT("Merge"), 0, 1, Grid.Merge))
 						|| (Bound[4] && !ReadBetween(Bound[4], EDim::Scalar, TEXT("MinGap"), 0, 1, Grid.MinGap))
+						|| (Bound[5] && !ReadBetween(Bound[5], EDim::Scalar, TEXT("Alley"), 0, 1, Grid.Alley))
 						|| !ReadFillClass(*Call, Bound[6], Grid.Class))
 					{
 						return;
@@ -1579,10 +1580,6 @@ namespace DreamCity::Dct
 					{
 						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a grid's cells are larger than nothing"));
 						return;
-					}
-					if (Bound[5])
-					{
-						NotSupported(Bound[5]->Pos, TEXT("grid()'s Alley"));
 					}
 					Grid.Turn = FMath::DegreesToRadians(Turn);
 					Fill.Kind = EDreamCityFillKind::Grid;

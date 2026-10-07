@@ -94,6 +94,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	TArray<FDreamCityArea> Banks;
 
+	/** The back alleys grids leave through their cells: paving between the rows of lots, which no lot takes. */
+	UPROPERTY()
+	TArray<FDreamCityArea> Alleys;
+
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;
 

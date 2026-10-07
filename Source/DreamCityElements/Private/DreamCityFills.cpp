@@ -189,6 +189,18 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		MaxV = FMath::Max(MaxV, FVector2D::DotProduct(Local, V));
 	}
 
+	// Street k of an axis: its identity, and how far across from the anchor it runs, jittered.
+	const auto LineIdOf = [&Frame](const int32 AxisIndex, const int64 Line)
+	{
+		return FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("grid")).Id(Frame.Face).Int(AxisIndex).Int(Line).Build();
+	};
+	const auto OffsetOf = [&Frame, &Settings, &LineIdOf](const int32 AxisIndex, const int64 Line)
+	{
+		const double Spacing = AxisIndex == 0 ? Settings.Cell.Y : Settings.Cell.X;
+		FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, LineIdOf(AxisIndex, Line)));
+		return Line * Spacing + Settings.Jitter * 0.5 * Spacing * (2.0 * Random.Fraction() - 1.0);
+	};
+
 	// Every street's pieces inside the block. Axis 0 streets run along U, k spacings across along V; axis 1
 	// streets run along V, k spacings along U. A piece keeps its index whether or not it is left out, so a sliver
 	// appearing elsewhere never renumbers the rest.
@@ -202,9 +214,8 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		const double To = AxisIndex == 0 ? MaxV : MaxU;
 		for (int64 Line = FMath::FloorToInt64(From / Spacing); Line <= FMath::CeilToInt64(To / Spacing); ++Line)
 		{
-			const FDreamCityId LineId = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("grid")).Id(Frame.Face).Int(AxisIndex).Int(Line).Build();
-			FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, LineId));
-			const double Offset = Line * Spacing + Settings.Jitter * 0.5 * Spacing * (2.0 * Random.Fraction() - 1.0);
+			const FDreamCityId LineId = LineIdOf(AxisIndex, Line);
+			const double Offset = OffsetOf(AxisIndex, Line);
 			const FVector2D Origin = Frame.Anchor + Across * Offset;
 			const TArray<TPair<double, double>> Spans = InsideSpans(Frame.Polygon, Origin, Along);
 			for (int32 Span = 0; Span < Spans.Num(); ++Span)
@@ -282,6 +293,57 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		}
 	}
 	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
+
+	// Back alleys down the middle of the cells, along their long sides: midway between streets k and k + 1 of that axis,
+	// cut to the block and broken where the streets across it cross, each stretch drawn from street k's stream. A middle
+	// lying along the block's edge would only cut a sliver off the lots there, and is left out.
+	if (Settings.Alley > 0)
+	{
+		const int32 AlleyAxis = Settings.Cell.X >= Settings.Cell.Y ? 0 : 1;
+		const FVector2D Along = AlleyAxis == 0 ? U : V;
+		const FVector2D Across = AlleyAxis == 0 ? V : U;
+		const double Spacing = AlleyAxis == 0 ? Settings.Cell.Y : Settings.Cell.X;
+		const double From = AlleyAxis == 0 ? MinV : MinU;
+		const double To = AlleyAxis == 0 ? MaxV : MaxU;
+		for (int64 Line = FMath::FloorToInt64(From / Spacing) - 1; Line <= FMath::CeilToInt64(To / Spacing); ++Line)
+		{
+			const double Offset = (OffsetOf(AlleyAxis, Line) + OffsetOf(AlleyAxis, Line + 1)) * 0.5;
+			const FVector2D Origin = Frame.Anchor + Across * Offset;
+			const uint64 Stream = DreamCity::SeedFor(Frame.Seed, LineIdOf(AlleyAxis, Line));
+			const TArray<TPair<double, double>> Spans = InsideSpans(Frame.Polygon, Origin, Along);
+			for (int32 Span = 0; Span < Spans.Num(); ++Span)
+			{
+				const FVector2D Start = Origin + Along * Spans[Span].Key;
+				const FVector2D End = Origin + Along * Spans[Span].Value;
+				TArray<double> Stops = { 0.0, 1.0 };
+				for (const FPiece& Piece : Pieces)
+				{
+					double T = 0;
+					double S = 0;
+					if (Piece.Axis != AlleyAxis && SegmentCross(Start, End, Piece.Start, Piece.End, T, S))
+					{
+						Stops.Add(T);
+					}
+				}
+				Stops.Sort();
+				for (int32 Stretch = 0; Stretch + 1 < Stops.Num(); ++Stretch)
+				{
+					FDreamCityRandom Random(DreamCity::SeedFor(Stream, FString::Printf(TEXT("alley/%d/%d"), Span, Stretch)));
+					const bool bAlley = Random.Fraction() < Settings.Alley;
+					const FVector2D A = FMath::Lerp(Start, End, Stops[Stretch]);
+					const FVector2D B = FMath::Lerp(Start, End, Stops[Stretch + 1]);
+					if (!bAlley || FVector2D::Distance(A, B) < 2.0 * Settings.AlleyWidth
+						|| DistanceToOutline(Frame.Polygon, (A + B) * 0.5) < 0.5 * Settings.MinGap * Spacing)
+					{
+						continue;
+					}
+					FDreamCityFillAlley& Alley = Result.Alleys.AddDefaulted_GetRef();
+					Alley.Points = { A, B };
+					Alley.Width = Settings.AlleyWidth;
+				}
+			}
+		}
+	}
 	return Result;
 }
 

@@ -72,7 +72,24 @@ struct FDreamCityGridSettings
 	 *  would only cut a sliver off the block, or run along one of the block's own roads. */
 	double MinGap = 0.35;
 
+	/** The chance that a stretch of a cell's middle, between two crossings, is a back alley: a strip of paving between
+	 *  the two rows of lots that face the streets along the cell's long sides. Alleys are not roads. */
+	double Alley = 0;
+
+	/** How wide a back alley is, cm. */
+	double AlleyWidth = 260;
+
 	FName Class;
+};
+
+/** A back alley a grid leaves through a cell: no lot reaches into it. */
+struct FDreamCityFillAlley
+{
+	/** Its middle, cm. */
+	TArray<FVector2D> Points;
+
+	/** cm. */
+	double Width = 0;
 };
 
 /** Districts within a district: patches of a jittered hexagonal lattice, each the land nearest its lattice point,
@@ -157,12 +174,17 @@ struct FDreamCityFillResult
 
 	/** Patchwork only. */
 	TArray<FDreamCityPatch> Patches;
+
+	/** Grid only: its back alleys. */
+	TArray<FDreamCityFillAlley> Alleys;
 };
 
 /**
  * A grid. Street k of axis U runs along the grid's first direction, k spacings across from the anchor; street k
  * of axis V runs across it. A street the outline cuts into several pieces, or a merge breaks into several
- * stretches, gives one road per run: H(Edge, district, "grid", face, axis, k, piece, first stretch).
+ * stretches, gives one road per run: H(Edge, district, "grid", face, axis, k, piece, first stretch). With an Alley
+ * chance, the middle of the cells between streets k and k + 1 of the axis along the cells' long sides is a back alley
+ * stretch by stretch between the streets crossing it, each drawn from street k's stream.
  */
 DREAMCITYELEMENTS_API FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCityGridSettings& Settings);
 

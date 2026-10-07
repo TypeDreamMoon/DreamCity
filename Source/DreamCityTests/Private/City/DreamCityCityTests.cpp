@@ -503,6 +503,83 @@ bool FDreamCityWholeLotsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAlleyLotsTest, "DreamCity.City.BackAlleysKeepTheRowsOfLotsApart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAlleyLotsTest::RunTest(const FString& Parameters)
+{
+	const FString Source = TEXT(R"DCT(city Alleys(Seed = 6)
+{
+    Boundary = rect(Size = (240m, 180m));
+
+    network {
+        NorthSouth = line((0m, -100m), (0m, 100m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 3m; }
+        class Lane   { Width = 7m; Sidewalk = 1.5m; }
+    }
+
+    district Rows {
+        Fill = grid(Cell = (70m, 44m), Alley = 100%, Class = Lane);
+        Lots = subdivide(Frontage = 8m .. 12m, MaxDepth = 30m, MinArea = 50m2);
+    }
+}
+)DCT");
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("nothing to say: the alley is read, not left out"), Compiled.Diagnostics.Num(), 0);
+	if (Compiled.HasErrors())
+	{
+		return false;
+	}
+	TestEqual(TEXT("every cell has its alley"), Compiled.City.Districts[0].Fill.Grid.Alley, 1.0);
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	TestTrue(FString::Printf(TEXT("alleys to be paved (%d) and lots (%d)"), City.Alleys.Num(), City.Lots.Num()), City.Alleys.Num() >= 6 && City.Lots.Num() > 60);
+
+	// No lot reaches into an alley: no corner of a lot, taken a little into the lot, inside one, and no alley's middle in
+	// a lot.
+	int32 Into = 0;
+	for (const FDreamCityArea& Alley : City.Alleys)
+	{
+		FVector2D Middle = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Alley.Outer.Points)
+		{
+			Middle += Point / Alley.Outer.Points.Num();
+		}
+		for (const FDreamCityLot& Lot : City.Lots)
+		{
+			const FVector2D LotMiddle = CentroidOf(Lot);
+			Into += InLotRing(Lot.Polygon, Middle) ? 1 : 0;
+			for (const FVector2D& Corner : Lot.Polygon)
+			{
+				if (InLotRing(Alley.Outer.Points, Corner + (LotMiddle - Corner).GetSafeNormal() * 5.0))
+				{
+					++Into;
+					AddInfo(FString::Printf(TEXT("lot %s [%s] corner %s in the alley %s"), *Lot.Id.ToString(), *FString::JoinBy(Lot.Polygon, TEXT(" "), [](const FVector2D& P) { return FString::Printf(TEXT("(%.0f,%.0f)"), P.X, P.Y); }), *Corner.ToString(), *FString::JoinBy(Alley.Outer.Points, TEXT(" "), [](const FVector2D& P) { return P.ToString(); })));
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("no lot reaches into an alley"), Into, 0);
+
+	// An alley is not a road: the same network, the same blocks, without one.
+	FDreamCityDefinition Without = Compiled.City;
+	Without.Districts[0].Fill.Grid.Alley = 0;
+	const FDreamCityLayout Plain = DreamCity::BuildCity(Without);
+	TestTrue(TEXT("no alley without the chance of one"), Plain.Alleys.IsEmpty());
+	bool bSameNetwork = Plain.Network.SubEdges.Num() == City.Network.SubEdges.Num() && Plain.Blocks.Num() == City.Blocks.Num();
+	for (int32 Index = 0; bSameNetwork && Index < City.Network.SubEdges.Num(); ++Index)
+	{
+		bSameNetwork = Plain.Network.SubEdges[Index].Id == City.Network.SubEdges[Index].Id;
+	}
+	TestTrue(TEXT("the same network and blocks with or without alleys"), bSameNetwork);
+	DrawLayout(*this, TEXT("City_Alleys"), City);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHoleZoningTest, "DreamCity.City.ABlockInAnothersHoleIsZonedByItsOwn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

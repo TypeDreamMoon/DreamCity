@@ -1027,8 +1027,10 @@ namespace DreamCity
 			}
 		}
 
-		// Each district's fill in its blocks; a patchwork's patches each choose a district of their own.
-		const auto Fill = [&Laid, &Clears, &Definition](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
+		// Each district's fill in its blocks; a patchwork's patches each choose a district of their own. A grid's back
+		// alleys are kept as the land they take, square at their ends and clear of the landmarks.
+		TArray<FPolygon> Alleys;
+		const auto Fill = [&Laid, &Clears, &Definition, &Alleys](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
 			FDreamCityFillResult Result;
 			switch (Rules.Kind)
@@ -1051,6 +1053,20 @@ namespace DreamCity
 			for (const FDreamCityFillRoad& Road : Result.Roads)
 			{
 				Out.Append(KeepRoadClear(Laid(Road), Clears, Definition.bRecordRecipes));
+			}
+			for (const FDreamCityFillAlley& Alley : Result.Alleys)
+			{
+				// Taken a little past its ends, so it parts the land cleanly where it meets the block's edge.
+				const FVector2D Along = (Alley.Points.Last() - Alley.Points[0]).GetSafeNormal();
+				const FVector2D A = Alley.Points[0] - Along * 50.0;
+				const FVector2D B = Alley.Points.Last() + Along * 50.0;
+				const FVector2D Side = FVector2D(-Along.Y, Along.X) * Alley.Width * 0.5;
+				TArray<FPolygon> Strip = { DreamCityGeometry::RingPolygon({ A - Side, B - Side, B + Side, A + Side }) };
+				for (FKeepClear& Clear : Clears)
+				{
+					Strip = DreamCityGeometry::Difference(Strip, Clear.GrownBy(Clear.Setback));
+				}
+				Alleys.Append(Strip);
 			}
 			if (Patchwork)
 			{
@@ -1219,6 +1235,13 @@ namespace DreamCity
 							}
 						}
 					}
+					for (const FPolygon& Alley : Alleys)
+					{
+						if (BlockBounds.Intersect(DreamCityGeometry::PolygonBounds(Alley)))
+						{
+							BlockRules.KeepOut.Add(Alley.GetOuter().GetVertices());
+						}
+					}
 				}
 				return Rules;
 			}, Runner);
@@ -1363,6 +1386,12 @@ namespace DreamCity
 
 		ResolvePartyTops(Layout.Lots);
 		Layout.Diagnostics.Append(Early);
+
+		// The back alleys, to be paved.
+		for (const FPolygon& Alley : Alleys)
+		{
+			Layout.Alleys.Add(DreamCityGeometry::ToArea(Alley));
+		}
 
 		// The water and its banks, inside the boundary, for the streets to be drawn with.
 		TArray<FPolygon> Land;

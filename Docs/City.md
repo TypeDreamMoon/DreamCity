@@ -178,7 +178,7 @@ declaration is.
   from a stream of the patch's own (`H(seed, patch seed, "weight/<name>")`), and otherwise the next patch is asked. A
   patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
   one patch in sixteen a park, the same ones every time.
-- **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Class)`,
+- **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
   `tensor(Field, Spacing, Class)` or `none`. A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
@@ -208,7 +208,7 @@ under its corners; the bake leaves the blocks' land to the ground itself. Raised
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
 The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
-`grid`'s `Alley` and `fields` fills.
+`fields` fills.
 In expressions, `follow()`, `highest()`, `center()` and the like are errors for now.
 
 | Code | | Code | |
