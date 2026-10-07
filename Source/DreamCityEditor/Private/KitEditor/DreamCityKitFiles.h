@@ -7,6 +7,8 @@
 #include "DreamCityDckPatch.h"
 #include "DreamCityProject.h"
 
+struct FFileChangeData;
+
 /** How a .dck file is encoded on disk, so it is written back the way it was. */
 enum class EDreamCityKitFileEncoding : uint8
 {
@@ -39,14 +41,24 @@ struct FDreamCityKitFile
 	FDreamCityDckResult Compiled;
 };
 
-/** The .dck files under the package roots, read from and written to the disk. */
+/** The .dck files under the package roots, read from and written to the disk, and watched there. */
 class FDreamCityKitFiles
 {
 public:
 	explicit FDreamCityKitFiles(const FDreamCityPackages& InPackages);
+	~FDreamCityKitFiles();
 
-	/** Finds every .dck file under the roots and reads those whose text changed; files no longer there are dropped. */
-	void Scan();
+	/** Broadcast once a file under the roots was added, removed, or changed by something other than Write. */
+	FSimpleMulticastDelegate OnChanged;
+
+	/** Watches the roots that exist, so a file edited in a text editor is read again without asking. */
+	void Watch();
+
+	/**
+	 * Finds every .dck file under the roots and reads it; files no longer there are dropped. True if a file was added
+	 * or dropped, or read with a text it did not hold.
+	 */
+	bool Scan();
 
 	const TArray<TSharedRef<FDreamCityKitFile>>& Files() const;
 	TSharedPtr<FDreamCityKitFile> Find(const FString& Path) const;
@@ -67,6 +79,11 @@ public:
 private:
 	FDreamCityPackages Packages;
 	TArray<TSharedRef<FDreamCityKitFile>> KitFiles;
+
+	/** Each root watched, with its watch. */
+	TArray<TPair<FString, FDelegateHandle>> Watches;
+
+	void OnDirectoryChanged(const TArray<FFileChangeData>& Changes);
 
 	/** The outline and the compile, from the text. */
 	static void Derive(FDreamCityKitFile& File);

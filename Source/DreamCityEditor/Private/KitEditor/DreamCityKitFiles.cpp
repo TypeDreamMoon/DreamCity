@@ -2,7 +2,9 @@
 
 #include "KitEditor/DreamCityKitFiles.h"
 
+#include "DirectoryWatcherModule.h"
 #include "Engine/StaticMesh.h"
+#include "IDirectoryWatcher.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -36,6 +38,12 @@ namespace DreamCityKitFilesPrivate
 			return Mesh != nullptr;
 		}
 	};
+
+	IDirectoryWatcher* DirectoryWatcher()
+	{
+		FDirectoryWatcherModule* Module = FModuleManager::Get().LoadModulePtr<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
+		return Module ? Module->Get() : nullptr;
+	}
 
 	/** Reads Path, and says how it is encoded; false when it cannot be read. */
 	bool ReadText(const FString& Path, FString& OutText, EDreamCityKitFileEncoding& OutEncoding)
@@ -93,6 +101,76 @@ FDreamCityKitFiles::FDreamCityKitFiles(const FDreamCityPackages& InPackages)
 {
 }
 
+FDreamCityKitFiles::~FDreamCityKitFiles()
+{
+	FDirectoryWatcherModule* Module = FModuleManager::GetModulePtr<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
+	IDirectoryWatcher* Watcher = Module ? Module->Get() : nullptr;
+	for (const TPair<FString, FDelegateHandle>& Watch : Watches)
+	{
+		if (Watcher)
+		{
+			Watcher->UnregisterDirectoryChangedCallback_Handle(Watch.Key, Watch.Value);
+		}
+	}
+}
+
+void FDreamCityKitFiles::Watch()
+{
+	using namespace DreamCityKitFilesPrivate;
+	IDirectoryWatcher* Watcher = DirectoryWatcher();
+	if (!Watcher)
+	{
+		return;
+	}
+	for (const FString& Root : Roots())
+	{
+		if (Watches.ContainsByPredicate([&Root](const TPair<FString, FDelegateHandle>& Watch) { return Watch.Key == Root; }))
+		{
+			continue;
+		}
+		FDelegateHandle Handle;
+		if (Watcher->RegisterDirectoryChangedCallback_Handle(Root, IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FDreamCityKitFiles::OnDirectoryChanged), Handle))
+		{
+			Watches.Emplace(Root, Handle);
+		}
+	}
+}
+
+void FDreamCityKitFiles::OnDirectoryChanged(const TArray<FFileChangeData>& Changes)
+{
+	using namespace DreamCityKitFilesPrivate;
+	bool bChanged = false;
+	bool bScan = false;
+	for (const FFileChangeData& Change : Changes)
+	{
+		if (Change.Action == FFileChangeData::FCA_RescanRequired)
+		{
+			bScan = true;
+			continue;
+		}
+		if (!FPaths::GetExtension(Change.Filename).Equals(TEXT("dck"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		const TSharedPtr<FDreamCityKitFile> File = Find(Normalized(Change.Filename));
+		if (!File || Change.Action != FFileChangeData::FCA_Modified)
+		{
+			bScan = true;
+			continue;
+		}
+		// A file written by Write reads back as the text it holds already, and is no change.
+		bChanged |= Reload(*File);
+	}
+	if (bScan)
+	{
+		bChanged |= Scan();
+	}
+	if (bChanged)
+	{
+		OnChanged.Broadcast();
+	}
+}
+
 const TArray<TSharedRef<FDreamCityKitFile>>& FDreamCityKitFiles::Files() const
 {
 	return KitFiles;
@@ -122,13 +200,15 @@ TArray<FString> FDreamCityKitFiles::Roots() const
 	return Out;
 }
 
-void FDreamCityKitFiles::Scan()
+bool FDreamCityKitFiles::Scan()
 {
 	using namespace DreamCityKitFilesPrivate;
 	TArray<FString> Scopes;
 	Packages.Roots.GetKeys(Scopes);
 	Scopes.Sort();
 	TArray<TSharedRef<FDreamCityKitFile>> Found;
+	bool bChanged = false;
+	int32 Kept = 0;
 	for (const FString& Scope : Scopes)
 	{
 		const FString Root = Normalized(Packages.Roots[Scope]);
@@ -150,11 +230,14 @@ void FDreamCityKitFiles::Scan()
 			const TSharedRef<FDreamCityKitFile> File = Known ? Known.ToSharedRef() : MakeShared<FDreamCityKitFile>();
 			File->Path = Path;
 			File->Package = PackageOf(Scope, Root, Path);
-			Reload(*File);
+			bChanged |= Reload(*File);
+			Kept += Known ? 1 : 0;
 			Found.Add(File);
 		}
 	}
+	bChanged |= Kept != KitFiles.Num();
 	KitFiles = MoveTemp(Found);
+	return bChanged;
 }
 
 bool FDreamCityKitFiles::Reload(FDreamCityKitFile& File)

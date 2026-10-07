@@ -33,6 +33,7 @@ public class DreamCityEditor : ModuleRules
 			"InputCore",
 			"WorkspaceMenuStructure",
 			"DreamCityCompiler",
+			"DirectoryWatcher",
 		});
 	}
 }

@@ -478,6 +478,7 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 		]
 	];
 
+	Files->OnChanged.AddSP(this, &SDreamCityKitEditor::OnFilesChanged);
 	Rescan();
 }
 
@@ -489,6 +490,13 @@ TSharedPtr<FDreamCityKitFile> SDreamCityKitEditor::SelectedKitFile() const
 void SDreamCityKitEditor::Rescan()
 {
 	Files->Scan();
+	Files->Watch();
+	Refresh();
+}
+
+void SDreamCityKitEditor::OnFilesChanged()
+{
+	SetStatus(TEXT("Read again: a file changed on disk"), false);
 	Refresh();
 }
 

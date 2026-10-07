@@ -87,6 +87,9 @@ private:
 	/** Reads the roots again, then shows what they hold. */
 	void Rescan();
 
+	/** Files changed on disk by something else: shows them as they are now. */
+	void OnFilesChanged();
+
 	/** Shows the files and the chosen kit as they are now. */
 	void Refresh();
 	void RefreshTree();
