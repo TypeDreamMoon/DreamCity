@@ -75,6 +75,15 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	TArray<FDreamCityId> Instances;
 };
 
+/** What of a city lies in one square cell of the ground: triangles by their centroid, pieces by their origin. */
+struct FDreamCityCell
+{
+	FIntPoint Cell = FIntPoint::ZeroValue;
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Instances;
+	FBox Bounds = FBox(ForceInit);
+};
+
 UCLASS(BlueprintType)
 class DREAMCITYELEMENTS_API UDreamCityData : public UObject
 {
@@ -117,10 +126,21 @@ public:
 	int32 Revision = 0;
 
 	int32 InstanceCount() const;
+
+	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
+	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use. */
+	TArray<FDreamCityCell> SplitIntoCells(double CellSize) const;
+
+	/** The cell a point lies in. */
+	static FIntPoint CellOf(const FVector& Point, double CellSize);
 };
 
 namespace DreamCity
 {
+	/** The material a surface asks for: a building surface the one its grammar named, a street surface the plugin's for
+	 *  its kind, /DreamCity/Materials/Streets/MI_<Kind>. Whoever draws it falls back when the path does not load. */
+	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
+
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets; carriageways,
 	 * sidewalks, crossings, medians and junction faces from the shaped streets, each road's strips keeping their

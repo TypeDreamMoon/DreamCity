@@ -165,8 +165,101 @@ int32 UDreamCityData::InstanceCount() const
 	return Count;
 }
 
+FIntPoint UDreamCityData::CellOf(const FVector& Point, const double CellSize)
+{
+	return FIntPoint(FMath::FloorToInt32(Point.X / CellSize), FMath::FloorToInt32(Point.Y / CellSize));
+}
+
+TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) const
+{
+	TMap<FIntPoint, FDreamCityCell> Cells;
+	const auto CellAt = [&Cells](const FIntPoint& Key) -> FDreamCityCell&
+	{
+		FDreamCityCell* Found = Cells.Find(Key);
+		if (!Found)
+		{
+			Found = &Cells.Add(Key);
+			Found->Cell = Key;
+		}
+		return *Found;
+	};
+
+	// Triangles by their centroid; each cell's surface keeps the vertices it uses, in the order it first uses them.
+	for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+	{
+		TMap<FIntPoint, TPair<int32, TMap<int32, int32>>> Remap;
+		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			const FVector3f Centroid = (Surface.Positions[Surface.Indices[Index]] + Surface.Positions[Surface.Indices[Index + 1]] + Surface.Positions[Surface.Indices[Index + 2]]) / 3.0f;
+			const FIntPoint Key = CellOf(FVector(Centroid), CellSize);
+			FDreamCityCell& Cell = CellAt(Key);
+			TPair<int32, TMap<int32, int32>>* Found = Remap.Find(Key);
+			if (!Found)
+			{
+				FDreamCitySurfaceMesh& Piece = Cell.Surfaces.AddDefaulted_GetRef();
+				Piece.Kind = Surface.Kind;
+				Piece.Material = Surface.Material;
+				Found = &Remap.Add(Key);
+				Found->Key = Cell.Surfaces.Num() - 1;
+			}
+			FDreamCitySurfaceMesh& Piece = Cell.Surfaces[Found->Key];
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				const int32 Vertex = Surface.Indices[Index + Corner];
+				int32* Mapped = Found->Value.Find(Vertex);
+				if (!Mapped)
+				{
+					Piece.Positions.Add(Surface.Positions[Vertex]);
+					Piece.UVs.Add(Surface.UVs.IsValidIndex(Vertex) ? Surface.UVs[Vertex] : FVector2f::ZeroVector);
+					Mapped = &Found->Value.Add(Vertex, Piece.Positions.Num() - 1);
+					Cell.Bounds += FVector(Surface.Positions[Vertex]);
+				}
+				Piece.Indices.Add(*Mapped);
+			}
+		}
+	}
+
+	// Pieces by their origin.
+	for (const FDreamCityInstanceGroup& Group : Instances)
+	{
+		TMap<FIntPoint, int32> GroupOf;
+		for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+		{
+			const FVector Origin = Group.Transforms[Index].GetLocation();
+			const FIntPoint Key = CellOf(Origin, CellSize);
+			FDreamCityCell& Cell = CellAt(Key);
+			int32* Found = GroupOf.Find(Key);
+			if (!Found)
+			{
+				Cell.Instances.AddDefaulted_GetRef().Mesh = Group.Mesh;
+				Found = &GroupOf.Add(Key, Cell.Instances.Num() - 1);
+			}
+			Cell.Instances[*Found].Transforms.Add(Group.Transforms[Index]);
+			if (Group.Instances.IsValidIndex(Index))
+			{
+				Cell.Instances[*Found].Instances.Add(Group.Instances[Index]);
+			}
+			Cell.Bounds += Origin;
+		}
+	}
+
+	TArray<FDreamCityCell> Out;
+	Cells.GenerateValueArray(Out);
+	Out.Sort([](const FDreamCityCell& A, const FDreamCityCell& B) { return A.Cell.Y != B.Cell.Y ? A.Cell.Y < B.Cell.Y : A.Cell.X < B.Cell.X; });
+	return Out;
+}
+
 namespace DreamCity
 {
+	FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface)
+	{
+		if (Surface.Kind == EDreamCitySurfaceKind::Building)
+		{
+			return Surface.Material;
+		}
+		return FString::Printf(TEXT("/DreamCity/Materials/Streets/MI_%s"), *StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Surface.Kind)));
+	}
+
 	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces)
 	{
 		using namespace DreamCityDataPrivate;
