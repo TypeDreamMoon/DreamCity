@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The .dck front end: a kit's slots -- each a mesh, the box it fills and where its origin sits in it, in the axes of the
-// scope it is placed in -- and its categories, from statements read by the shared parser.
+// scope it is placed in, and the materials it is made of -- its categories and its palettes, from statements read by the
+// shared parser.
 
 #include "DreamCityDckCompiler.h"
 
@@ -167,7 +168,15 @@ namespace DreamCity::Dck
 						NotSupported(Arg.Pos, FString::Printf(TEXT("the kit's %s"), Arg.Name.IsEmpty() ? TEXT("argument") : *Arg.Name));
 					}
 				}
-				// Slots first: categories name them.
+				// Palettes first, then slots: slots name palettes, categories name slots.
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Declaration && Statement.Keyword == TEXT("palette"))
+					{
+						CompilePalette(Statement, Kit);
+					}
+				}
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
@@ -182,7 +191,9 @@ namespace DreamCity::Dck
 						{
 							Error(Codes::WrongArgument, Statement.NamePos, FString::Printf(TEXT("slot %s takes its values in braces, as in %s { Mesh = \"...\"; }"), *Statement.Keyword, *Statement.Keyword));
 						}
-						CompileSlot(Statement, Kit.Slots.AddDefaulted_GetRef());
+						FDreamCityKitSlot Slot;
+						CompileSlot(Statement, Kit, Slot);
+						Kit.Slots.Add(MoveTemp(Slot));
 					}
 				}
 				for (const int32 Child : Block.Children)
@@ -192,18 +203,19 @@ namespace DreamCity::Dck
 					{
 						CompileCategory(Statement, Kit);
 					}
-					else if (Statement.Kind != EStatement::Block)
+					else if (Statement.Kind != EStatement::Block && !(Statement.Kind == EStatement::Declaration && Statement.Keyword == TEXT("palette")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, and categories, as in category Window = { A, B };"));
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, categories, as in category Window = { A, B };, and palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };"));
 					}
 				}
 			}
 
-			void CompileSlot(const FStatement& Block, FDreamCityKitSlot& Slot)
+			void CompileSlot(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
 			{
 				Slot.Name = FName(Block.Keyword);
 				const FStatement* SizeOf = nullptr;
 				const FStatement* PivotOf = nullptr;
+				const FStatement* MaterialsOf = nullptr;
 				FVector Forward(1, 0, 0);
 				FVector Up(0, 0, 1);
 				FSourcePos AxesPos = Block.Pos;
@@ -213,7 +225,7 @@ namespace DreamCity::Dck
 					const FStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward and Up"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Up and Materials"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -251,14 +263,27 @@ namespace DreamCity::Dck
 						Up = ReadAxis(Statement);
 						AxesPos = Statement.ValuePos;
 					}
-					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Tags") || Name == TEXT("Material"))
+					else if (Name == TEXT("Material") || Name == TEXT("Materials"))
+					{
+						if (MaterialsOf)
+						{
+							Error(Codes::DuplicateArgument, Statement.NamePos, TEXT("Material and Materials are given both; Material is the first of Materials"));
+							continue;
+						}
+						MaterialsOf = &Statement;
+					}
+					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Tags"))
 					{
 						NotSupported(Statement.NamePos, FString::Printf(TEXT("slot %s's %s"), *Block.Keyword, *Name));
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward and Up"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Up and Materials"), *Name));
 					}
+				}
+				if (MaterialsOf)
+				{
+					ReadMaterials(*MaterialsOf, Kit, Slot);
 				}
 
 				// The mesh's axes to the scope's: X runs along Forward, Y up Up, Z out of the face, Forward x Up.
@@ -363,6 +388,89 @@ namespace DreamCity::Dck
 				}
 			}
 
+			/** Material = one material; Materials = one per material slot of the mesh, in order. Each is a path, a palette
+			 *  of the kit, or "" to keep the mesh's own. */
+			void ReadMaterials(const FStatement& Statement, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
+			{
+				const bool bOne = Statement.Name == TEXT("Material");
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (!Value || (bOne && Value->Kind == EAstExpr::Tuple))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, bOne
+						? TEXT("Material is a material's path or a palette's name; Materials gives one per material slot, as in (\"/Game/Kit/MI_Frame\", Glass)")
+						: TEXT("Materials is one per material slot of the mesh, as in (\"/Game/Kit/MI_Frame\", Glass, \"\")"));
+					return;
+				}
+				const TArray<int32> Parts = Value->Kind == EAstExpr::Tuple ? Value->Children : TArray<int32>{ Statement.Value };
+				for (const int32 Part : Parts)
+				{
+					const FAstExpr& Each = ExprAt(Part);
+					FString Material;
+					if (Each.Kind == EAstExpr::String && (Each.Text.IsEmpty() || Each.Text.StartsWith(TEXT("/"))))
+					{
+						Material = Each.Text;
+						if (!Material.IsEmpty() && Meshes && !Meshes->MaterialExists(Material))
+						{
+							Error(Codes::MaterialNotFound, Each.Pos, FString::Printf(TEXT("slot %s's material %s is not there"), *Slot.Name.ToString(), *Material));
+						}
+					}
+					else if (Each.Kind == EAstExpr::Name)
+					{
+						Material = Each.Text;
+						if (Kit.FindPalette(FName(Material)) == INDEX_NONE)
+						{
+							Error(Codes::UnknownName, Each.Pos, FString::Printf(TEXT("the kit has no palette %s"), *Material));
+						}
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Each.Pos, TEXT("a material is its path, as in \"/Game/Kit/MI_Brick\", a palette's name, or \"\" to keep the mesh's own"));
+					}
+					// Every entry keeps its place, so the ones after stay on their material slots.
+					Slot.Materials.Add(Material);
+				}
+			}
+
+			void CompilePalette(const FStatement& Statement, FDreamCityKit& Kit)
+			{
+				if (Kit.FindPalette(FName(Statement.Name)) != INDEX_NONE)
+				{
+					Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("palette %s is declared twice"), *Statement.Name));
+					return;
+				}
+				if (!Statement.bSet || Statement.Items.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a palette is a set of materials, as in { \"/Game/Kit/MI_White\": 2, \"/Game/Kit/MI_Cream\" }"));
+					return;
+				}
+				FDreamCityKitPalette& Palette = Kit.Palettes.AddDefaulted_GetRef();
+				Palette.Name = FName(Statement.Name);
+				for (const FSetItem& Item : Statement.Items)
+				{
+					if (!Item.bQuoted || !Item.Name.StartsWith(TEXT("/")))
+					{
+						Error(Codes::WrongArgument, Item.Pos, FString::Printf(TEXT("a palette holds materials' paths, strings, as in \"/Game/Kit/%s\""), *Item.Name));
+						continue;
+					}
+					if (Meshes && !Meshes->MaterialExists(Item.Name))
+					{
+						Error(Codes::MaterialNotFound, Item.Pos, FString::Printf(TEXT("palette %s's material %s is not there"), *Statement.Name, *Item.Name));
+						continue;
+					}
+					double Weight = 1.0;
+					if (Item.Value != INDEX_NONE && (!ReadFixed(Item.Value, EDim::Scalar, TEXT("a weight"), Weight) || Weight <= 0))
+					{
+						if (Weight <= 0)
+						{
+							Error(Codes::WrongArgument, ExprAt(Item.Value).Pos, TEXT("a weight is more than 0"));
+						}
+						continue;
+					}
+					Palette.Materials.Add(Item.Name);
+					Palette.Weights.Add(Weight);
+				}
+			}
+
 			void CompileCategory(const FStatement& Statement, FDreamCityKit& Kit)
 			{
 				if (Kit.FindCategory(FName(Statement.Name)) != INDEX_NONE || Kit.FindSlot(FName(Statement.Name)) != INDEX_NONE)
@@ -379,7 +487,7 @@ namespace DreamCity::Dck
 				Category.Name = FName(Statement.Name);
 				for (const FSetItem& Item : Statement.Items)
 				{
-					if (Kit.FindSlot(FName(Item.Name)) == INDEX_NONE)
+					if (Item.bQuoted || Kit.FindSlot(FName(Item.Name)) == INDEX_NONE)
 					{
 						Error(Codes::UnknownName, Item.Pos, FString::Printf(TEXT("the kit has no slot %s"), *Item.Name));
 						continue;

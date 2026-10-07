@@ -32,4 +32,5 @@ namespace DreamCity::DckCodes
 	// Assets.
 	inline const TCHAR* const NoBounds = TEXT("DCK8001");
 	inline const TCHAR* const MeshNotFound = TEXT("DCK8002");
+	inline const TCHAR* const MaterialNotFound = TEXT("DCK8003");
 }

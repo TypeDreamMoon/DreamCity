@@ -85,7 +85,8 @@ laid. A line cannot be split.
 places it at its own size (`None`) or centred (`Center`), or divides the box into `round(length / piece)` equal cells
 along X and Y (`Tile`; on a polygon that is not its own box, cells whose centre falls outside are left out). The
 slot's pivot is honoured; `Mirror` flips the piece along X within the same box. A kit category draws one of its slots
-by weight.
+by weight. `Material` is a material's path or one of the kit's palettes, and goes over the piece's first material slot;
+the others are as the kit's slot says (`Kits.md`, Materials and palettes).
 
 ## The fitter
 

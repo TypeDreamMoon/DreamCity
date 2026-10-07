@@ -326,7 +326,67 @@ namespace DreamCityGrammarVMPrivate
 		TArray<FString> SymbolNames;
 		TArray<double> ConstValues;
 		TMap<FString, int32> Reported;
+		/** Each palette the building has drawn from, and what it drew: none when the kit has no such palette. */
+		TMap<FName, FName> PaletteChoices;
 		bool bAborted = false;
+
+		/** What a palette gives the building, drawn once from a stream of its own, H(seed, building seed,
+		 *  "palette/<name>"), so a piece's draws never move it and every piece naming it agrees. */
+		FName PaletteChoice(const FName PaletteName)
+		{
+			if (const FName* Drawn = PaletteChoices.Find(PaletteName))
+			{
+				return *Drawn;
+			}
+			FName Choice;
+			const int32 Index = Kit.FindPalette(PaletteName);
+			if (Index != INDEX_NONE && !Kit.Palettes[Index].Materials.IsEmpty())
+			{
+				const FDreamCityKitPalette& Palette = Kit.Palettes[Index];
+				TArray<double, TInlineAllocator<8>> Weights;
+				for (int32 Entry = 0; Entry < Palette.Materials.Num(); ++Entry)
+				{
+					Weights.Add(Palette.Weights.IsValidIndex(Entry) ? Palette.Weights[Entry] : 1.0);
+				}
+				FDreamCityRandom Random(DreamCity::SeedFor(Lot.Seed, FString(TEXT("palette/")) + PaletteName.ToString()));
+				const int32 Pick = Random.Weighted(Weights);
+				Choice = Pick == INDEX_NONE ? NAME_None : FName(*Palette.Materials[Pick]);
+			}
+			PaletteChoices.Add(PaletteName, Choice);
+			return Choice;
+		}
+
+		/** A piece's materials, per material slot of its mesh: its kit slot's, each palette drawn for the building, the
+		 *  rule's Material -- a path, or one of the kit's palettes -- over the first. Empty when none of them changes the
+		 *  mesh's own. */
+		TArray<FName> MaterialsOf(const FDreamCityKitSlot* Slot, const FName RuleMaterial)
+		{
+			TArray<FName> Out;
+			if (Slot)
+			{
+				for (const FString& Entry : Slot->Materials)
+				{
+					Out.Add(Entry.IsEmpty() ? FName() : Entry.StartsWith(TEXT("/")) ? FName(*Entry) : PaletteChoice(FName(*Entry)));
+				}
+			}
+			if (!RuleMaterial.IsNone())
+			{
+				const FName First = Kit.FindPalette(RuleMaterial) != INDEX_NONE ? PaletteChoice(RuleMaterial) : RuleMaterial;
+				if (Out.IsEmpty())
+				{
+					Out.Add(First);
+				}
+				else
+				{
+					Out[0] = First;
+				}
+			}
+			if (!Out.ContainsByPredicate([](const FName& Material) { return !Material.IsNone(); }))
+			{
+				Out.Reset();
+			}
+			return Out;
+		}
 
 		/** Only for an expression evaluated outside any scope, which the compiler does not allow to draw. */
 		FDreamCityRandom Fallback;
@@ -1840,6 +1900,7 @@ namespace DreamCityGrammarVMPrivate
 				Instance.Transform = Transform;
 				Instance.Rule = RuleName;
 				Instance.Material = Terminal.Material;
+				Instance.Materials = MaterialsOf(Slot, Terminal.Material);
 				const FString Path = FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++);
 				Instance.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Instance.Instance = DreamCity::Grammar::InstanceId(Instance.Scope);

@@ -6,6 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "IDirectoryWatcher.h"
 #include "HAL/FileManager.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -36,6 +37,19 @@ namespace DreamCityKitFilesPrivate
 				OutBounds = Mesh->GetBoundingBox();
 			}
 			return Mesh != nullptr;
+		}
+
+		virtual bool MaterialExists(const FString& Path) const override
+		{
+			int32 Dot = INDEX_NONE;
+			const FString PackageName = Path.FindChar(TEXT('.'), Dot) ? Path.Left(Dot) : Path;
+			if (!FPackageName::IsValidLongPackageName(PackageName))
+			{
+				return false;
+			}
+			const FString ObjectPath = Dot != INDEX_NONE ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+			return FindObject<UMaterialInterface>(nullptr, *ObjectPath)
+				|| (FPackageName::DoesPackageExist(PackageName) && LoadObject<UMaterialInterface>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet));
 		}
 	};
 

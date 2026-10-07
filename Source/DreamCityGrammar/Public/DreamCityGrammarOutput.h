@@ -41,6 +41,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	FName Material;
 
+	/** Per material slot of its mesh, the material it is made of: the slot's materials with each palette drawn for the
+	 *  building, the rule's Material over the first; none keeps the mesh's own. Empty when nothing is changed. */
+	UPROPERTY()
+	TArray<FName> Materials;
+
 	/** The scope path; filled only when the expansion was asked to record paths. */
 	UPROPERTY()
 	FString Path;

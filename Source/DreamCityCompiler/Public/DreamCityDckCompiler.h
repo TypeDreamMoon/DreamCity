@@ -7,7 +7,8 @@
 #include "DreamCityDiagnostic.h"
 #include "DreamCityKit.h"
 
-/** Where Size = auto and Pivot = auto read a mesh's bounds from: the loaded asset in the editor, a table in tests. */
+/** Where Size = auto and Pivot = auto read a mesh's bounds from, and where a slot's materials are looked for: the loaded
+ *  assets in the editor, a table in tests. */
 class IDreamCityDckMeshes
 {
 public:
@@ -15,6 +16,12 @@ public:
 
 	/** The mesh's bounds in its own axes, cm; false if there is no mesh at Path. */
 	virtual bool Bounds(const FString& Path, FBox& OutBounds) const = 0;
+
+	/** Whether there is a material at Path; true where nothing can tell. */
+	virtual bool MaterialExists(const FString& Path) const
+	{
+		return true;
+	}
 };
 
 /** What compiling one .dck file gives: its kits, and every diagnostic in source order. */

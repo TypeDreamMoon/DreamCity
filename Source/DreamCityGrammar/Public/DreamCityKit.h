@@ -36,6 +36,30 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	 *  ignores it. */
 	UPROPERTY()
 	FQuat MeshRotation = FQuat::Identity;
+
+	/** Per material slot of the mesh: a material's path, the name of one of the kit's palettes, or empty to keep the
+	 *  mesh's own. */
+	UPROPERTY()
+	TArray<FString> Materials;
+};
+
+/** A weighted set of materials a building draws one of, once: every piece of it whose slot names the palette is made of
+ *  the same material. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitPalette
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** Materials' paths. */
+	UPROPERTY()
+	TArray<FString> Materials;
+
+	/** Per material; missing entries weigh 1. */
+	UPROPERTY()
+	TArray<double> Weights;
 };
 
 /** A named group of slots that `mesh(Kit.<Category>)` draws one of, by weight, from the scope's random stream. */
@@ -74,8 +98,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityKit
 	UPROPERTY()
 	TArray<FDreamCityKitCategory> Categories;
 
+	UPROPERTY()
+	TArray<FDreamCityKitPalette> Palettes;
+
 	int32 FindSlot(FName SlotName) const;
 	int32 FindCategory(FName CategoryName) const;
+	int32 FindPalette(FName PaletteName) const;
 
 	/** Adds a slot and returns it, for kits built in code. */
 	FDreamCityKitSlot& AddSlot(FName SlotName, const FVector& Size, const FVector& Pivot = FVector::ZeroVector);
