@@ -1873,36 +1873,8 @@ namespace DreamCityGrammarVMPrivate
 		static FTransform Place(const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, const EDreamCityMeshFit Fit, const bool bMirror,
 			const FPlacing& Placing = FPlacing())
 		{
-			const FVector Piece = Slot ? Slot->Size : FVector::ZeroVector;
-			const FVector Pivot = Slot ? Slot->Pivot : FVector::ZeroVector;
-			FVector Scale = FVector::OneVector;
-			FVector Corner = BoxOrigin;
-			for (int32 Axis = 0; Axis < 3; ++Axis)
-			{
-				if (Axis == 0 && Placing.Across.IsSet())
-				{
-					Corner.X += (BoxSize.X - Piece.X) * Placing.Across.GetValue();
-					continue;
-				}
-				if ((Fit == EDreamCityMeshFit::Stretch || Fit == EDreamCityMeshFit::Tile) && BoxSize[Axis] > Tiny && Piece[Axis] > Tiny)
-				{
-					Scale[Axis] = BoxSize[Axis] / Piece[Axis];
-				}
-				if (Fit == EDreamCityMeshFit::Center && BoxSize[Axis] > Tiny)
-				{
-					Corner[Axis] += (BoxSize[Axis] - Piece[Axis]) * 0.5;
-				}
-			}
-			Corner += Placing.Offset;
-			FVector Local = Corner + Scale * Pivot;
-			FVector Scale3D = Scale;
-			if (bMirror)
-			{
-				// Flipped along X within the same box: the mesh origin moves to the mirror image of the pivot.
-				Local.X = Corner.X + Piece.X * Scale.X - Scale.X * Pivot.X;
-				Scale3D.X = -Scale.X;
-			}
-			return FTransform(Frame.Rotation(), Frame.ToWorld(Local), Scale3D);
+			const FTransform Local = DreamCity::Grammar::PlaceInBox(BoxOrigin, BoxSize, Slot, Fit, bMirror, Placing.Across, Placing.Offset);
+			return FTransform(Frame.Rotation(), Frame.ToWorld(Local.GetTranslation()), Local.GetScale3D());
 		}
 
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
@@ -2085,6 +2057,42 @@ namespace DreamCity::Grammar
 	FDreamCityId InstanceId(const FDreamCityId& Scope)
 	{
 		return FDreamCityIdBuilder(EDreamCityIdKind::Instance, Scope).Build();
+	}
+
+	FTransform PlaceInBox(const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, const EDreamCityMeshFit Fit, const bool bMirror,
+		const TOptional<double> Across, const FVector& Offset)
+	{
+		using DreamCityGrammarVMPrivate::Tiny;
+		const FVector Piece = Slot ? Slot->Size : FVector::ZeroVector;
+		const FVector Pivot = Slot ? Slot->Pivot : FVector::ZeroVector;
+		FVector Scale = FVector::OneVector;
+		FVector Corner = BoxOrigin;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (Axis == 0 && Across.IsSet())
+			{
+				Corner.X += (BoxSize.X - Piece.X) * Across.GetValue();
+				continue;
+			}
+			if ((Fit == EDreamCityMeshFit::Stretch || Fit == EDreamCityMeshFit::Tile) && BoxSize[Axis] > Tiny && Piece[Axis] > Tiny)
+			{
+				Scale[Axis] = BoxSize[Axis] / Piece[Axis];
+			}
+			if (Fit == EDreamCityMeshFit::Center && BoxSize[Axis] > Tiny)
+			{
+				Corner[Axis] += (BoxSize[Axis] - Piece[Axis]) * 0.5;
+			}
+		}
+		Corner += Offset;
+		FVector Local = Corner + Scale * Pivot;
+		FVector Scale3D = Scale;
+		if (bMirror)
+		{
+			// Flipped along X within the same box: the mesh origin moves to the mirror image of the pivot.
+			Local.X = Corner.X + Piece.X * Scale.X - Scale.X * Pivot.X;
+			Scale3D.X = -Scale.X;
+		}
+		return FTransform(FQuat::Identity, Local, Scale3D);
 	}
 }
 

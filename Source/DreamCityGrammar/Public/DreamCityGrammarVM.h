@@ -95,4 +95,15 @@ namespace DreamCity::Grammar
 
 	/** The identity of the instance a terminal scope emits: H(Instance, scope). */
 	DREAMCITYGRAMMAR_API FDreamCityId InstanceId(const FDreamCityId& Scope);
+
+	/**
+	 * Where mesh(...) puts a kit piece in a box of its scope, in the scope's own axes: the mesh's origin, where the slot's
+	 * pivot puts it, and the scale along the scope's axes that Fit gives the piece -- stretched to the box on each axis
+	 * it has extent along, at its own size, or centred. Mirror flips it along X within the box; Across stands it at its
+	 * own width that far along what the box leaves it (mesh(..., Place)); Offset moves it last (mesh(..., Offset)). The
+	 * interpreter places every piece through it, and a tool that shows where a piece goes calls it too; the scope's
+	 * frame then turns the transform into the world.
+	 */
+	DREAMCITYGRAMMAR_API FTransform PlaceInBox(const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, EDreamCityMeshFit Fit, bool bMirror = false,
+		TOptional<double> Across = TOptional<double>(), const FVector& Offset = FVector::ZeroVector);
 }
