@@ -1110,7 +1110,7 @@ namespace DreamCity
 					const int32 District = DistrictOfBlock[Index];
 					FDreamCityLotRules& BlockRules = Rules.Add_GetRef(District != INDEX_NONE ? Definition.Districts[District].Lots : FDreamCityLotRules());
 					BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
-					BlockRules.bWhole = !ReservedFor[Index].IsNone();
+					BlockRules.bWhole |= !ReservedFor[Index].IsNone();
 					FBox2D BlockBounds(ForceInit);
 					for (const FDreamCityArea& Area : Partial.Blocks[Index].Shape)
 					{

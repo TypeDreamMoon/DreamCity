@@ -471,6 +471,38 @@ bool FDreamCityRiverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWholeLotsTest, "DreamCity.City.ADistrictsWholeBlocksAreNotCut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWholeLotsTest::RunTest(const FString& Parameters)
+{
+	// Four blocks a cross of avenues closes, the two west of it whole, the two east of it cut into lots.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Whole(Seed = 3)
+{
+    Boundary = rect(Size = (200m, 160m));
+
+    network {
+        NorthSouth = line((0m, -100m), (0m, 100m), Class = Avenue);
+        WestEast   = line((-120m, 0m), (120m, 0m), Class = Avenue);
+        class Avenue { Width = 10m; Sidewalk = 2m; }
+    }
+
+    district West { Where = block.x < 0m; Fill = none; Lots = whole; }
+    district East { Where = else; Fill = none; Lots = subdivide(Frontage = 12m .. 16m, MaxDepth = 20m, MinArea = 60m2); }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	const FDreamCityId West = DreamCity::DistrictId(DreamCity::CityId(TEXT("Whole")), TEXT("West"));
+	const int32 Whole = City.Lots.FilterByPredicate([&West](const FDreamCityLot& Lot) { return Lot.District == West; }).Num();
+	TestEqual(TEXT("a lot for each of the western blocks"), Whole, 2);
+	TestTrue(FString::Printf(TEXT("and many in the eastern ones (%d)"), City.Lots.Num() - Whole), City.Lots.Num() - Whole > 10);
+	return true;
+}
+
 namespace DreamCityCityTests
 {
 	/** A patchwork whose patches are parks by a weight of WeightText, and homes otherwise. */
