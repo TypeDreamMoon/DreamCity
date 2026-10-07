@@ -2,6 +2,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityHandEditsTab.h"
+#include "DreamCityStaleSources.h"
 #include "DreamCityWorldCompile.h"
 #include "KitEditor/DreamCityKitEditorTab.h"
 #include "MessageLogModule.h"
@@ -23,10 +24,16 @@ public:
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCity::KitEditor::RegisterTab();
+		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
+		if (!IsRunningCommandlet())
+		{
+			DreamCityEditor::RegisterStaleSourceWatch();
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		DreamCityEditor::UnregisterStaleSourceWatch();
 		DreamCity::KitEditor::UnregisterTab();
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;

@@ -19,13 +19,25 @@ plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
 `DreamCity::Project::CompileCity(File, Sources)` compiles the `.dct` at `File`, each import as a `.dcg`, and each
 grammar's `Kit` as a `.dck`. Text is read through `IDreamCityTextFiles` (the disk unless a table is given), splines
 through `IDreamCityDctSplines`, mesh bounds through `IDreamCityDckMeshes`. Every file read is kept with the 64-bit
-XXH3 of its text, so a compiled city can tell when it is stale, and every diagnostic names the file it is about
+XXH3 of its text -- by its package, `@scope/rest.ext`, when a root holds it, so it is found again wherever the roots
+are -- so a compiled city can tell when it is stale (below), and every diagnostic names the file it is about
 (`file:line:col: severity code: message`). A grammar a district or a landmark names but no import holds is a warning
 (`DCT2092`) and its lots stay open; a package outside every root (`DCT8002`) or a file that is not there (`DCT8003`)
 is an error against the file that names it.
 
 `DreamCity::Project::BuildCity(City)` lays the city out and expands every lot whose grammar it holds, the lots in
 parallel; each expansion's diagnostics carry the lot and the grammar's file.
+
+### Stale cities
+
+`DreamCity::Project::ChangedSources(Data->Sources)` lists the sources a baked city was compiled from whose text is
+not what was compiled any more, or that are gone: a package looked for where the roots put it now, anything else at
+its file. Any edit counts, a comment too, since only compiling again can tell whether it changes the city. Splines
+drawn in the level are not sources and are not checked; compiling with them is what reads them. The editor tells of a
+city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` or `.dck` under the roots is written:
+a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
+`dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
+it is not, 1 when there is no asset.
 
 ## Baking
 
