@@ -29,6 +29,7 @@ public class DreamCityEditor : ModuleRules
 			"MeshDescription",
 			"StaticMeshDescription",
 			"WorkspaceMenuStructure",
+			"ToolMenus",
 			"InputCore",
 			"MaterialEditor",
 			"DreamCityGrammar",

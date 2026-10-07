@@ -2,6 +2,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityHandEditsTab.h"
+#include "DreamCityIdentityTools.h"
 #include "DreamCityLevelWatch.h"
 #include "DreamCityPanel.h"
 #include "DreamCityReevaluation.h"
@@ -40,6 +41,7 @@ public:
 		});
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCityEditor::RegisterPanel();
+		DreamCityEditor::RegisterIdentityTools();
 		DreamCity::KitEditor::RegisterTab();
 		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
 		if (!IsRunningCommandlet())
@@ -59,6 +61,7 @@ public:
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterHandEditsTab();
 		DreamCityEditor::UnregisterPanel();
+		DreamCityEditor::UnregisterIdentityTools();
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
 			MessageLog->UnregisterLogListing(TEXT("DreamCity"));
