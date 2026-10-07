@@ -503,6 +503,56 @@ bool FDreamCityWholeLotsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHoleZoningTest, "DreamCity.City.ABlockInAnothersHoleIsZonedByItsOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHoleZoningTest::RunTest(const FString& Parameters)
+{
+	// A ring road lying loose in the town: the land round it has the ring as a hole, and the land in it is a block of
+	// its own, zoned by its own district.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Holed(Seed = 2)
+{
+    Boundary = rect(Size = (200m, 200m));
+    area Yard = rect(Size = (60m, 60m), Center = (50m, 50m));
+
+    network {
+        Ring = polygon((20m, 20m), (80m, 20m), (80m, 80m), (20m, 80m), Class = Lane);
+        class Lane { Width = 6m; Sidewalk = 1m; }
+    }
+
+    district Inner { Where = inside(Yard); Fill = none; Lots = whole; }
+    district Outer { Where = else; Fill = none; Lots = subdivide(Frontage = 12m .. 16m, MaxDepth = 20m, MinArea = 60m2); }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	const FDreamCityId Id = DreamCity::CityId(TEXT("Holed"));
+	const FBox2D Yard(FVector2D(2000, 2000), FVector2D(8000, 8000));
+	int32 Inner = 0;
+	int32 Outer = 0;
+	int32 Misplaced = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		const bool bInYard = !Lot.Polygon.ContainsByPredicate([&Yard](const FVector2D& Point) { return !Yard.IsInside(Point); });
+		if (Lot.District == DreamCity::DistrictId(Id, TEXT("Inner")))
+		{
+			++Inner;
+			Misplaced += bInYard ? 0 : 1;
+		}
+		else
+		{
+			++Outer;
+			Misplaced += bInYard ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the yard is of its own district, the land round it of the other (%d, %d)"), Inner, Outer), Inner >= 1 && Outer > 10);
+	TestEqual(TEXT("each lot in its own district"), Misplaced, 0);
+	return true;
+}
+
 namespace DreamCityCityTests
 {
 	/** A patchwork whose patches are parks by a weight of WeightText, and homes otherwise. */

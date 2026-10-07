@@ -166,8 +166,21 @@ namespace DreamCityCityPrivate
 		return Where == INDEX_NONE || DreamCity::Evaluate(Expressions, Where, Host) != 0;
 	}
 
+	/** Inside a block's shape: within one of its parts and none of that part's holes. */
+	bool InBlock(const FDreamCityBlock& Block, const FVector2D& Point)
+	{
+		for (const FDreamCityArea& Area : Block.Shape)
+		{
+			if (InRing(Area.Outer.Points, Point) && !Area.Holes.ContainsByPredicate([&Point](const FDreamCityRing& Hole) { return InRing(Hole.Points, Point); }))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The block of Blocks most of Block's corners lie in, each pulled a tenth of the way to its centroid so none sits
-	 *  on the road between two blocks. */
+	 *  on the road between two blocks. A block lying in another's hole is not in the other. */
 	int32 ContainingBlock(const TArray<FDreamCityBlock>& Blocks, const FDreamCityBlock& Block)
 	{
 		if (Block.Shape.IsEmpty())
@@ -180,7 +193,7 @@ namespace DreamCityCityPrivate
 			const FVector2D Probe = Corner + (Block.Centroid - Corner) * 0.1;
 			for (int32 Index = 0; Index < Blocks.Num(); ++Index)
 			{
-				if (!Blocks[Index].Shape.IsEmpty() && InRing(Blocks[Index].Shape[0].Outer.Points, Probe))
+				if (InBlock(Blocks[Index], Probe))
 				{
 					++Votes.FindOrAdd(Index);
 					break;
