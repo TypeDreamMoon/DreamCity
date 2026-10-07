@@ -1,0 +1,102 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MeshDescription.h"
+
+namespace DreamCity::KitMeshes
+{
+	/** What a piece is made of: each is a material slot of the meshes that use it, and a material instance. */
+	enum class ESurface : uint8
+	{
+		Wall,
+		Stone,
+		Trim,
+		Glass,
+		Metal,
+		Roof,
+		Wood,
+		Plaster,
+		Shoji,
+		Noren,
+		RoofTile,
+		/** The dark behind a doorway or a lattice. */
+		Shadow,
+		Num,
+	};
+
+	/** "Wall", "Stone", ...: the material slot's name, and MI_<name> the material instance's. */
+	const TCHAR* SurfaceName(ESurface Surface);
+
+	/** The faces of a box, to leave some out. */
+	namespace Faces
+	{
+		constexpr uint8 Left = 1 << 0;
+		constexpr uint8 Right = 1 << 1;
+		constexpr uint8 Bottom = 1 << 2;
+		constexpr uint8 Top = 1 << 3;
+		constexpr uint8 Back = 1 << 4;
+		constexpr uint8 Front = 1 << 5;
+	}
+
+	/**
+	 * Builds one kit piece in its slot's axes -- X along the face, Y up it, Z out of it, cm from the box's minimum
+	 * corner -- and turns it into the mesh's own axes when it is made a mesh description: the inverse of what a .dck
+	 * slot's Forward and Up do, with the mesh's origin at the slot's pivot. A piece built to fill its slot's box
+	 * therefore measures exactly the slot's Size and Pivot, whatever axes it is stored in.
+	 *
+	 * Faces are flat-shaded unless given normals, and their texture coordinates are their positions projected along
+	 * the face's main axis, in metres, so a tiling material keeps its scale from piece to piece.
+	 */
+	class FPieceBuilder
+	{
+	public:
+		/** Forward and Up as the slot gives them (the mesh's axes along and up the face); Pivot in the slot's axes. */
+		FPieceBuilder(const FVector& Forward, const FVector& Up, const FVector& Pivot);
+
+		/** A planar convex polygon, corners in order around it either way; Out is the side it faces. */
+		void Polygon(TConstArrayView<FVector> Corners, const FVector& Out, ESurface Surface);
+
+		/** A quad with a normal at each corner, for curved surfaces; (B - A) x (C - A) faces out. */
+		void SmoothQuad(const FVector& A, const FVector& B, const FVector& C, const FVector& D,
+			const FVector& NormalA, const FVector& NormalB, const FVector& NormalC, const FVector& NormalD, ESurface Surface);
+
+		/** An axis-aligned box; the faces in Skip are left out (by default the back, which lies on the wall). */
+		void Box(const FVector& Min, const FVector& Max, ESurface Surface, uint8 Skip = Faces::Back);
+
+		/**
+		 * A convex profile in the plane of the axes U and V (Profile's X and Y), swept along W from From to To, with both
+		 * ends capped.
+		 */
+		void Prism(TConstArrayView<FVector2D> Profile, const FVector& U, const FVector& V, const FVector& W, double From, double To, ESurface Surface);
+
+		int32 NumTriangles() const;
+
+		/** The mesh description, a polygon group per surface used, named as the surface. */
+		FMeshDescription MakeMeshDescription() const;
+
+		/** The surfaces used, in the order of the mesh description's polygon groups. */
+		TArray<ESurface> SurfacesUsed() const;
+
+	private:
+		struct FCorner
+		{
+			FVector Position;
+			FVector Normal;
+		};
+
+		struct FTriangle
+		{
+			/** (B - A) x (C - A) faces out, in the slot's axes. */
+			FCorner Corners[3];
+			ESurface Surface = ESurface::Wall;
+		};
+
+		FQuat ToMesh;
+		FVector Pivot;
+		TArray<FTriangle> Triangles;
+
+		void Add(const FCorner& A, const FCorner& B, const FCorner& C, ESurface Surface);
+	};
+}

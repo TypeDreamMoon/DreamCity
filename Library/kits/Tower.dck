@@ -1,32 +1,33 @@
-// The tower kit as massing: every slot a box of its size until it is given a mesh. Sizes run along the face, up
-// and out.
+// The tower kit: a stone tower's shop fronts, window bays, corners, cornice and parapet, whose meshes
+// (/DreamCity/Kits/Tower) fill exactly the sizes given here. Sizes run along the face, up and out. The roof deck is
+// modelled lying down, its own Z out of the roof.
 kit "@dreamcity/kits/Tower"
 {
-    L00_CornerEx        { Size = (60cm, 480cm, 40cm); }
-    L00_Foundation_02   { Size = (300cm, 480cm, 30cm); }
-    L01_CornerEx        { Size = (60cm, 420cm, 40cm); }
-    L01_WindowSmall_01  { Size = (150cm, 420cm, 30cm); }
-    L01_Window_01       { Size = (300cm, 420cm, 30cm); }
-    L02_Pilaster        { Size = (40cm, 360cm, 35cm); }
-    L02_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L02_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L03_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L03_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L03_Window_02       { Size = (450cm, 360cm, 30cm); }
-    L04_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L04_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L05_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L05_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L05_Window_02       { Size = (200cm, 360cm, 30cm); }
-    L06_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L06_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L07_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L07_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L08_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L08_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L09_CornerEx        { Size = (60cm, 360cm, 40cm); }
-    L09_Window_01       { Size = (300cm, 360cm, 30cm); }
-    L10_Cornice         { Size = (250cm, 300cm, 60cm); }
-    L20_Parapet         { Size = (200cm, 120cm, 25cm); }
-    RoofDeck            { Size = (400cm, 400cm, 10cm); }
+    L00_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L00_CornerEx"; Size = (60cm, 480cm, 40cm); }
+    L00_Foundation_02   { Mesh = "/DreamCity/Kits/Tower/SM_L00_Foundation_02"; Size = (300cm, 480cm, 30cm); }
+    L01_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L01_CornerEx"; Size = (60cm, 420cm, 40cm); }
+    L01_WindowSmall_01  { Mesh = "/DreamCity/Kits/Tower/SM_L01_WindowSmall_01"; Size = (150cm, 420cm, 30cm); }
+    L01_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L01_Window_01"; Size = (300cm, 420cm, 30cm); }
+    L02_Pilaster        { Mesh = "/DreamCity/Kits/Tower/SM_L02_Pilaster"; Size = (40cm, 360cm, 35cm); }
+    L02_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L02_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L02_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L02_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L03_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L03_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L03_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L03_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L03_Window_02       { Mesh = "/DreamCity/Kits/Tower/SM_L03_Window_02"; Size = (450cm, 360cm, 30cm); }
+    L04_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L04_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L04_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L04_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L05_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L05_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L05_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L05_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L05_Window_02       { Mesh = "/DreamCity/Kits/Tower/SM_L05_Window_02"; Size = (200cm, 360cm, 30cm); }
+    L06_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L06_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L06_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L06_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L07_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L07_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L07_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L07_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L08_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L08_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L08_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L08_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L09_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L09_CornerEx"; Size = (60cm, 360cm, 40cm); }
+    L09_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L09_Window_01"; Size = (300cm, 360cm, 30cm); }
+    L10_Cornice         { Mesh = "/DreamCity/Kits/Tower/SM_L10_Cornice"; Size = (250cm, 300cm, 60cm); }
+    L20_Parapet         { Mesh = "/DreamCity/Kits/Tower/SM_L20_Parapet"; Size = (200cm, 120cm, 25cm); }
+    RoofDeck            { Mesh = "/DreamCity/Kits/Tower/SM_RoofDeck"; Size = (400cm, 400cm, 10cm); Up = Y; }
 }

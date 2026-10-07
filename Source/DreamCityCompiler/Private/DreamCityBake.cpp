@@ -42,6 +42,24 @@ namespace DreamCityBakePrivate
 			Group.Lots.Add(Lot);
 		}
 	};
+
+	/**
+	 * A mesh placed as its instance says: turned into the scope's axes, then scaled, rotated and moved by the instance.
+	 * The instance's scale runs along the scope's axes, so each is carried to the mesh axis turned onto it; composing the
+	 * two transforms would scale the mesh along its own axes, and a mesh modelled standing on Z would be stretched out
+	 * of its face where the scope stretches it up.
+	 */
+	FTransform MeshTransform(const FQuat& Turn, const FTransform& Instance)
+	{
+		const FVector Scale = Instance.GetScale3D();
+		FVector MeshScale;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			const FVector Onto = Turn.RotateVector(FVector(Axis == 0, Axis == 1, Axis == 2)).GetAbs();
+			MeshScale[Axis] = Scale[Onto.X >= Onto.Y && Onto.X >= Onto.Z ? 0 : (Onto.Y >= Onto.Z ? 1 : 2)];
+		}
+		return FTransform(Instance.GetRotation() * Turn, Instance.GetTranslation(), MeshScale);
+	}
 }
 
 namespace DreamCity::Project
@@ -143,7 +161,7 @@ namespace DreamCity::Project
 				}
 				else
 				{
-					Transform = FTransform(Slot ? Slot->MeshRotation : FQuat::Identity) * Instance.Transform;
+					Transform = MeshTransform(Slot ? Slot->MeshRotation : FQuat::Identity, Instance.Transform);
 				}
 				if (Override)
 				{

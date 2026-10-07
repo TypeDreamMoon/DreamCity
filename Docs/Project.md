@@ -10,7 +10,8 @@ root of `Game`; the extension is added when the package has none. `FDreamCityPac
 
 The library holds a city to start from: `@dreamcity/cities/Island`, the modern island with its coast and arterials
 drawn point by point, its grammars (`@dreamcity/grammars/Kyoto.dcg`, `NY_Tower.dcg`) and their kits
-(`@dreamcity/kits/Kyoto_A`, `Tower`), whose slots are boxes until they are given meshes.
+(`@dreamcity/kits/Kyoto_A`, `Tower`), whose slots name meshes and materials in the plugin's own content, made by
+`dcc.ps1 kitmeshes` (`Kits.md`).
 
 ## Compiling
 
@@ -33,8 +34,10 @@ parallel; each expansion's diagnostics carry the lot and the grammar's file.
 - surfaces as triangles of one kind and material: each block's ground a little below the streets, carriageways and
   junction faces, sidewalks, crossings and medians, paint as thin strips a little above, and the grammars' polygons by
   material;
-- kit pieces as transforms grouped by mesh. A slot's mesh is the kit's. A slot with no mesh, or a mesh `MeshExists`
-  does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts it.
+- kit pieces as transforms grouped by mesh. A slot's mesh is the kit's, turned into the scope's axes and stretched
+  along them as the grammar fit the slot's box, whichever of its own axes the mesh was modelled along. A slot with no
+  mesh, or a mesh `MeshExists` does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts
+  it.
 
 `ADreamCityActor` is the city in a level: its `Source`, its asset, and a preview of the asset -- the surfaces as one
 dynamic mesh with a material slot per kind, the pieces as an instanced mesh per mesh. A street surface asks for the

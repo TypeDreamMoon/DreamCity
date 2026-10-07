@@ -15,12 +15,12 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     Noren(Size = auto)             -> mesh(Kit.NorenDoor)
     Shoji(Size = auto, Scalable)   -> mesh(Kit.ShojiPanel, Fit = Stretch)
     Lattice(Size = auto, Scalable) -> mesh(Kit.KoshiWindow, Fit = Stretch)
-    Plaster                        -> poly(Material = "/Game/Kyoto/M_Plaster")
+    Plaster                        -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
 
     RoofBase when lot.frontage < 6m -> roof(Type = Flat) RoofFlat
     RoofBase                        -> roof(Type = Gable, Pitch = 30deg, Overhang = 60cm) Roof
     Roof     -> comp(Faces) { Top: RoofTiles  Side: GableWall }
     RoofFlat -> mesh(Kit.RoofTile, Fit = Tile)
     RoofTiles -> mesh(Kit.RoofTile, Fit = Tile)
-    GableWall -> poly(Material = "/Game/Kyoto/M_Plaster")
+    GableWall -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
 }

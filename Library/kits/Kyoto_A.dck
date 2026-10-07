@@ -1,10 +1,12 @@
-// The Kyoto kit as massing: every slot a box of its size until it is given a mesh.
+// The Kyoto kit: a machiya's posts, noren doorway, shoji, koshi lattice and roof tiles, whose meshes
+// (/DreamCity/Kits/Kyoto) fill exactly the sizes given here. The roof tile is modelled lying down, its own Z out of
+// the roof.
 kit "@dreamcity/kits/Kyoto_A"
 {
     /// Posts stand on the foot of their centre line.
-    Post        { Size = (12cm, 280cm, 12cm); Pivot = (6cm, 0, 6cm); }
-    NorenDoor   { Size = (182cm, 220cm, 6cm); }
-    ShojiPanel  { Size = (91cm, 220cm, 4cm); }
-    KoshiWindow { Size = (91cm, 280cm, 8cm); }
-    RoofTile    { Size = (91cm, 91cm, 6cm); }
+    Post        { Mesh = "/DreamCity/Kits/Kyoto/SM_Post";        Size = (12cm, 280cm, 12cm); Pivot = (6cm, 0, 6cm); }
+    NorenDoor   { Mesh = "/DreamCity/Kits/Kyoto/SM_NorenDoor";   Size = (182cm, 220cm, 6cm); }
+    ShojiPanel  { Mesh = "/DreamCity/Kits/Kyoto/SM_ShojiPanel";  Size = (91cm, 220cm, 4cm); }
+    KoshiWindow { Mesh = "/DreamCity/Kits/Kyoto/SM_KoshiWindow"; Size = (91cm, 280cm, 8cm); }
+    RoofTile    { Mesh = "/DreamCity/Kits/Kyoto/SM_RoofTile";    Size = (91cm, 91cm, 6cm); Up = Y; }
 }
