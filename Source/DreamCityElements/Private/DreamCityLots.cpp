@@ -700,7 +700,10 @@ namespace DreamCityLotsPrivate
 			TArray<FPolygon> Polygons = bCorridor ? Surface(Street) : TArray<FPolygon>();
 			for (const TArray<FVector2D>& Ring : Rings)
 			{
-				Polygons.Add(DreamCityGeometry::RingPolygon(Ring));
+				// A piece of a junction's fan can cross itself where the kerb turns back on the node. Alone it covers both
+				// its lobes, but beside another piece its backward lobe winds the other way and cancels what that piece
+				// covers: so each piece is made simple first.
+				Polygons.Append(DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Ring) }));
 			}
 			return Polygons;
 		}
