@@ -2,6 +2,7 @@
 
 #include "DreamCityCellBake.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityActor.h"
@@ -19,6 +20,7 @@
 #include "Misc/PackageName.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
+#include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/WorldPartition.h"
@@ -145,11 +147,14 @@ namespace DreamCityCellBakePrivate
 		return Mesh;
 	}
 
-	/** Deletes an asset's package: unloaded, and its file removed. */
+	/** Deletes an asset's package, or an actor's of a partitioned world: unloaded, and its file removed. */
 	void DeleteAsset(const FString& Path)
 	{
 		if (UPackage* Package = FindPackage(nullptr, *Path))
 		{
+			FAssetRegistryModule::PackageDeleted(Package);
+			// A package read from disk holds its file open until its loader lets go; the file cannot go before then.
+			ResetLoaders(Package);
 			ForEachObjectWithPackage(Package, [](UObject* Object)
 			{
 				Object->ClearFlags(RF_Public | RF_Standalone);
@@ -314,11 +319,18 @@ namespace DreamCityEditor
 			++Result.Cells;
 		}
 
-		// Cells now empty go, with their meshes.
+		// Cells now empty go, with their meshes. In a partitioned world each keeps a package of its own, which no save
+		// collects once the actor has left its level: it goes too, or the cell is back the next time the world loads.
 		for (const TPair<FIntPoint, ADreamCityCellActor*>& Gone : Existing)
 		{
 			DeleteAsset(FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Gone.Key)));
-			World.DestroyActor(Gone.Value);
+			const UPackage* External = Gone.Value->GetExternalPackage();
+			const FString ExternalPath = External ? External->GetName() : FString();
+			World.EditorDestroyActor(Gone.Value, true);
+			if (!ExternalPath.IsEmpty())
+			{
+				DeleteAsset(ExternalPath);
+			}
 			++Result.Removed;
 		}
 
