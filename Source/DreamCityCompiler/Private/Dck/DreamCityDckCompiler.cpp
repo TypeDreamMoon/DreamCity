@@ -1,0 +1,466 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The .dck front end: a kit's slots -- each a mesh, the box it fills and where its origin sits in it, in the axes of the
+// scope it is placed in -- and its categories, from statements read by the shared parser.
+
+#include "DreamCityDckCompiler.h"
+
+#include "Text/DreamCityTextExpr.h"
+#include "Text/DreamCityTextStatements.h"
+
+namespace DreamCity::Dck
+{
+	namespace Codes = DreamCity::DckCodes;
+
+	namespace
+	{
+		using namespace DreamCity::Text;
+
+		const FTextCodes& TextCodeTable()
+		{
+			static const FTextCodes Table = []
+			{
+				FTextCodes Out;
+				Out.UnknownCharacter = Codes::UnknownCharacter;
+				Out.UnterminatedString = Codes::UnterminatedString;
+				Out.UnterminatedComment = Codes::UnterminatedComment;
+				Out.BadNumber = Codes::BadNumber;
+				Out.BadEscape = Codes::BadEscape;
+				Out.Expected = Codes::Expected;
+				Out.UnexpectedToken = Codes::UnexpectedToken;
+				Out.UnknownName = Codes::UnknownName;
+				Out.UnknownArgument = Codes::UnknownArgument;
+				Out.MissingArgument = Codes::MissingArgument;
+				Out.WrongArgument = Codes::WrongArgument;
+				Out.DuplicateArgument = Codes::DuplicateArgument;
+				Out.Dimension = Codes::Dimension;
+				Out.NotHere = Codes::NotHere;
+				return Out;
+			}();
+			return Table;
+		}
+
+		class FChecker final : public FExprCompiler
+		{
+		public:
+			FChecker(const FStatementFile& InFile, const IDreamCityDckMeshes* InMeshes, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FExprCompiler(InFile, TextCodeTable(), InDiagnostics)
+				, File(InFile)
+				, Meshes(InMeshes)
+			{
+			}
+
+			void Run(TArray<FDreamCityKit>& OutKits)
+			{
+				for (const int32 Index : File.Top)
+				{
+					const FStatement& Statement = File.Statements[Index];
+					if (Statement.Kind != EStatement::Block || Statement.Keyword != TEXT("kit"))
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a .dck file holds imports and kits, as in kit \"@studio/kits/Brick\" { ... }"));
+						continue;
+					}
+					if (OutKits.ContainsByPredicate([&Statement](const FDreamCityKit& Kit) { return Kit.Name == Statement.Name; }))
+					{
+						Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("kit %s is declared twice"), *Statement.Name));
+						continue;
+					}
+					CompileKit(Statement, OutKits.AddDefaulted_GetRef());
+				}
+				if (OutKits.IsEmpty())
+				{
+					Error(Codes::NoKit, FSourcePos{ 1, 1 }, TEXT("a .dck file holds at least one kit, as in kit \"@studio/kits/Brick\" { ... }"));
+				}
+			}
+
+		private:
+			const FStatementFile& File;
+			const IDreamCityDckMeshes* Meshes;
+
+			const FStatement& StatementAt(const int32 Index) const
+			{
+				return File.Statements[Index];
+			}
+
+			void NotSupported(const FSourcePos& Pos, const FString& What)
+			{
+				Warning(Codes::NotSupported, Pos, FString::Printf(TEXT("%s is not supported yet and is left out"), *What));
+			}
+
+			/** A value made of numbers alone, in the dimension wanted. */
+			bool ReadFixed(const int32 AstIndex, const EDim Want, const TCHAR* What, double& OutValue)
+			{
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				TArray<FDreamCityExprNode> Scratch;
+				ExprOut = &Scratch;
+				FAllowed Fixed;
+				Fixed.Where = TEXT("in a kit, which takes numbers only");
+				const int32 Errors = Diagnostics.Num();
+				const int32 Node = CompileAs(AstIndex, Fixed, Want, What);
+				const bool bFolded = Node != INDEX_NONE && FoldConstant(Node, OutValue);
+				if (Node != INDEX_NONE && !bFolded)
+				{
+					Error(Codes::NotHere, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is a fixed value, made of numbers alone"), What));
+				}
+				ExprOut = nullptr;
+				return bFolded && Diagnostics.Num() == Errors;
+			}
+
+			/** The value's bare word; empty if it is something else. */
+			FString WordOf(const FStatement& Statement) const
+			{
+				if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Name)
+				{
+					return ExprAt(Statement.Value).Text;
+				}
+				return FString();
+			}
+
+			/** X, Y, Z, -X, -Y or -Z, as a unit vector; zero, reported, otherwise. */
+			FVector ReadAxis(const FStatement& Statement)
+			{
+				const FAstExpr* Expr = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				double Sign = 1.0;
+				if (Expr && Expr->Kind == EAstExpr::Unary && Expr->Text == TEXT("-"))
+				{
+					Sign = -1.0;
+					Expr = &ExprAt(Expr->Children[0]);
+				}
+				if (Expr && Expr->Kind == EAstExpr::Name)
+				{
+					if (Expr->Text == TEXT("X"))
+					{
+						return FVector(Sign, 0, 0);
+					}
+					if (Expr->Text == TEXT("Y"))
+					{
+						return FVector(0, Sign, 0);
+					}
+					if (Expr->Text == TEXT("Z"))
+					{
+						return FVector(0, 0, Sign);
+					}
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is one of the mesh's axes: X, Y, Z, -X, -Y or -Z"), *Statement.Name));
+				return FVector::ZeroVector;
+			}
+
+			void CompileKit(const FStatement& Block, FDreamCityKit& Kit)
+			{
+				Kit.Name = Block.Name;
+				if (Block.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Block.Pos, TEXT("a kit is named by its package, as in kit \"@studio/kits/Brick\" { ... }"));
+				}
+				else if (!Block.bQuotedName)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("a kit is named by its package, a string: kit \"@studio/kits/%s\""), *Block.Name));
+				}
+				if (Block.Call != INDEX_NONE)
+				{
+					for (const FAstArg& Arg : Tree.Calls[Block.Call].Args)
+					{
+						NotSupported(Arg.Pos, FString::Printf(TEXT("the kit's %s"), Arg.Name.IsEmpty() ? TEXT("argument") : *Arg.Name));
+					}
+				}
+				// Slots first: categories name them.
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Block)
+					{
+						if (Kit.FindSlot(FName(Statement.Keyword)) != INDEX_NONE)
+						{
+							Error(Codes::DuplicateName, Statement.Pos, FString::Printf(TEXT("slot %s is declared twice"), *Statement.Keyword));
+							continue;
+						}
+						if (!Statement.Name.IsEmpty() || Statement.Call != INDEX_NONE)
+						{
+							Error(Codes::WrongArgument, Statement.NamePos, FString::Printf(TEXT("slot %s takes its values in braces, as in %s { Mesh = \"...\"; }"), *Statement.Keyword, *Statement.Keyword));
+						}
+						CompileSlot(Statement, Kit.Slots.AddDefaulted_GetRef());
+					}
+				}
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Declaration && Statement.Keyword == TEXT("category"))
+					{
+						CompileCategory(Statement, Kit);
+					}
+					else if (Statement.Kind != EStatement::Block)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, and categories, as in category Window = { A, B };"));
+					}
+				}
+			}
+
+			void CompileSlot(const FStatement& Block, FDreamCityKitSlot& Slot)
+			{
+				Slot.Name = FName(Block.Keyword);
+				const FStatement* SizeOf = nullptr;
+				const FStatement* PivotOf = nullptr;
+				FVector Forward(1, 0, 0);
+				FVector Up(0, 0, 1);
+				FSourcePos AxesPos = Block.Pos;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward and Up"), *Block.Keyword));
+						continue;
+					}
+					bool bAlready = false;
+					Given.Add(Statement.Name, &bAlready);
+					if (bAlready)
+					{
+						Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Statement.Name));
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Mesh"))
+					{
+						if (Statement.bSet || !Tree.Exprs.IsValidIndex(Statement.Value) || ExprAt(Statement.Value).Kind != EAstExpr::String)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Mesh is the mesh asset's path, a string"));
+							continue;
+						}
+						Slot.Mesh = ExprAt(Statement.Value).Text;
+					}
+					else if (Name == TEXT("Size"))
+					{
+						SizeOf = &Statement;
+					}
+					else if (Name == TEXT("Pivot"))
+					{
+						PivotOf = &Statement;
+					}
+					else if (Name == TEXT("Forward"))
+					{
+						Forward = ReadAxis(Statement);
+						AxesPos = Statement.ValuePos;
+					}
+					else if (Name == TEXT("Up"))
+					{
+						Up = ReadAxis(Statement);
+						AxesPos = Statement.ValuePos;
+					}
+					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Tags") || Name == TEXT("Material"))
+					{
+						NotSupported(Statement.NamePos, FString::Printf(TEXT("slot %s's %s"), *Block.Keyword, *Name));
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward and Up"), *Name));
+					}
+				}
+
+				// The mesh's axes to the scope's: X runs along Forward, Y up Up, Z out of the face, Forward x Up.
+				if (Forward.IsZero() || Up.IsZero())
+				{
+					return;
+				}
+				if (FMath::Abs(FVector::DotProduct(Forward, Up)) > 0.5)
+				{
+					Error(Codes::WrongArgument, AxesPos, FString::Printf(TEXT("slot %s's Forward and Up are the same axis"), *Block.Keyword));
+					return;
+				}
+				const FVector Out = FVector::CrossProduct(Forward, Up);
+				Slot.MeshRotation = FQuat(FMatrix(FVector(Forward.X, Up.X, Out.X), FVector(Forward.Y, Up.Y, Out.Y), FVector(Forward.Z, Up.Z, Out.Z), FVector::ZeroVector));
+
+				// What the mesh's bounds say, in the scope's axes.
+				FBox Box(ForceInit);
+				bool bBounds = false;
+				if (!Slot.Mesh.IsEmpty() && Meshes)
+				{
+					FBox MeshBounds(ForceInit);
+					if (Meshes->Bounds(Slot.Mesh, MeshBounds))
+					{
+						for (int32 Corner = 0; Corner < 8; ++Corner)
+						{
+							const FVector Point((Corner & 1) ? MeshBounds.Max.X : MeshBounds.Min.X, (Corner & 2) ? MeshBounds.Max.Y : MeshBounds.Min.Y, (Corner & 4) ? MeshBounds.Max.Z : MeshBounds.Min.Z);
+							Box += Slot.MeshRotation.RotateVector(Point);
+						}
+						bBounds = true;
+					}
+					else
+					{
+						Error(Codes::MeshNotFound, Block.Pos, FString::Printf(TEXT("slot %s's mesh %s is not there"), *Block.Keyword, *Slot.Mesh));
+					}
+				}
+				const auto NeedBounds = [this, &Block, bBounds, &Slot](const FStatement& Statement)
+				{
+					if (!bBounds)
+					{
+						Error(Codes::NoBounds, Statement.ValuePos, Slot.Mesh.IsEmpty()
+							? FString::Printf(TEXT("slot %s has no mesh to measure %s from"), *Block.Keyword, *Statement.Name)
+							: FString::Printf(TEXT("%s = auto measures the mesh, and nothing can be read here: compile in the editor, or give %s"), *Statement.Name, *Statement.Name));
+					}
+					return bBounds;
+				};
+
+				// Size: auto, a length along X, (x, y) or (x, y, z); what is not given comes from the bounds.
+				Slot.Size = bBounds ? Box.GetSize() : FVector::ZeroVector;
+				if (SizeOf)
+				{
+					if (WordOf(*SizeOf) == TEXT("auto"))
+					{
+						NeedBounds(*SizeOf);
+					}
+					else if (!SizeOf->bSet && Tree.Exprs.IsValidIndex(SizeOf->Value))
+					{
+						const FAstExpr& Value = ExprAt(SizeOf->Value);
+						const TArray<int32> Parts = Value.Kind == EAstExpr::Tuple ? Value.Children : TArray<int32>{ SizeOf->Value };
+						if (Parts.Num() > 3)
+						{
+							Error(Codes::WrongArgument, SizeOf->ValuePos, TEXT("Size is auto, a length, (x, y) or (x, y, z)"));
+						}
+						for (int32 Axis = 0; Axis < FMath::Min(Parts.Num(), 3); ++Axis)
+						{
+							double Length = 0;
+							if (ReadFixed(Parts[Axis], EDim::Length, TEXT("Size"), Length))
+							{
+								Slot.Size[Axis] = Length;
+							}
+						}
+					}
+					else
+					{
+						Error(Codes::WrongArgument, SizeOf->ValuePos, TEXT("Size is auto, a length, (x, y) or (x, y, z)"));
+					}
+				}
+
+				// Pivot: auto or (x, y, z), where the mesh's origin sits from the box's minimum corner; the bounds say it
+				// when not given.
+				Slot.Pivot = bBounds ? -Box.Min : FVector::ZeroVector;
+				if (PivotOf)
+				{
+					if (WordOf(*PivotOf) == TEXT("auto"))
+					{
+						NeedBounds(*PivotOf);
+					}
+					else
+					{
+						const FAstExpr* Value = !PivotOf->bSet && Tree.Exprs.IsValidIndex(PivotOf->Value) ? &ExprAt(PivotOf->Value) : nullptr;
+						if (!Value || Value->Kind != EAstExpr::Tuple || Value->Children.Num() != 3)
+						{
+							Error(Codes::WrongArgument, PivotOf->ValuePos, TEXT("Pivot is auto or (x, y, z)"));
+						}
+						else
+						{
+							for (int32 Axis = 0; Axis < 3; ++Axis)
+							{
+								ReadFixed(Value->Children[Axis], EDim::Length, TEXT("Pivot"), Slot.Pivot[Axis]);
+							}
+						}
+					}
+				}
+			}
+
+			void CompileCategory(const FStatement& Statement, FDreamCityKit& Kit)
+			{
+				if (Kit.FindCategory(FName(Statement.Name)) != INDEX_NONE || Kit.FindSlot(FName(Statement.Name)) != INDEX_NONE)
+				{
+					Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("%s is already a slot or a category of the kit"), *Statement.Name));
+					return;
+				}
+				if (!Statement.bSet || Statement.Items.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a category is a set of slots, as in { KoshiWindow: 2, ShojiPanel }"));
+					return;
+				}
+				FDreamCityKitCategory& Category = Kit.Categories.AddDefaulted_GetRef();
+				Category.Name = FName(Statement.Name);
+				for (const FSetItem& Item : Statement.Items)
+				{
+					if (Kit.FindSlot(FName(Item.Name)) == INDEX_NONE)
+					{
+						Error(Codes::UnknownName, Item.Pos, FString::Printf(TEXT("the kit has no slot %s"), *Item.Name));
+						continue;
+					}
+					double Weight = 1.0;
+					if (Item.Value != INDEX_NONE && (!ReadFixed(Item.Value, EDim::Scalar, TEXT("a weight"), Weight) || Weight <= 0))
+					{
+						if (Weight <= 0)
+						{
+							Error(Codes::WrongArgument, ExprAt(Item.Value).Pos, TEXT("a weight is more than 0"));
+						}
+						continue;
+					}
+					Category.Slots.Add(FName(Item.Name));
+					Category.Weights.Add(Weight);
+				}
+			}
+
+			// -------------------------------------------------------------- expressions: numbers only
+
+			virtual int32 CompileName(const FAstExpr& Expr, const FAllowed& Allowed, EDim& Dim) override
+			{
+				Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("unknown name %s"), *Expr.Text));
+				return INDEX_NONE;
+			}
+
+			virtual const TCHAR* MemberRoots() const override
+			{
+				return TEXT("no names in a kit");
+			}
+
+			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
+			{
+				Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a kit takes numbers only"), *FString::Join(Parts, TEXT("."))));
+				return INDEX_NONE;
+			}
+
+			virtual int32 CompileOtherCall(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim) override
+			{
+				Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown function %s()"), *Call.Name));
+				return INDEX_NONE;
+			}
+		};
+	}
+
+	FDreamCityDckResult Compile(const FStringView Source, const IDreamCityDckMeshes* Meshes)
+	{
+		FDreamCityDckResult Result;
+		const FLineTable Lines(Source);
+		TArray<FToken> Tokens = Lex(Source, Lines, TextCodeTable(), Result.Diagnostics);
+		const FStatementFile File = ParseStatements(MoveTemp(Tokens), TextCodeTable(), Result.Diagnostics);
+		for (const FStatementImport& Import : File.Imports)
+		{
+			AddDiagnostic(Result.Diagnostics, Codes::ImportNotResolved, EDreamCityDiagnosticSeverity::Warning, Import.Pos,
+				FString::Printf(TEXT("a kit imports nothing yet: %s is left out"), *Import.Path));
+		}
+		if (!Result.HasErrors())
+		{
+			FChecker Checker(File, Meshes, Result.Diagnostics);
+			Checker.Run(Result.Kits);
+		}
+		Result.Diagnostics.StableSort([](const FDreamCityDiagnostic& A, const FDreamCityDiagnostic& B)
+		{
+			return A.Line != B.Line ? A.Line < B.Line : A.Column < B.Column;
+		});
+		return Result;
+	}
+}
+
+bool FDreamCityDckResult::HasErrors() const
+{
+	for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+const FDreamCityKit* FDreamCityDckResult::Find(const FStringView Kit) const
+{
+	return Kits.FindByPredicate([Kit](const FDreamCityKit& Candidate) { return Candidate.Name == Kit; });
+}

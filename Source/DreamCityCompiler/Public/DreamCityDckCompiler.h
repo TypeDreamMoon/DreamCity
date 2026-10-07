@@ -1,0 +1,38 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDckCodes.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityKit.h"
+
+/** Where Size = auto and Pivot = auto read a mesh's bounds from: the loaded asset in the editor, a table in tests. */
+class IDreamCityDckMeshes
+{
+public:
+	virtual ~IDreamCityDckMeshes() = default;
+
+	/** The mesh's bounds in its own axes, cm; false if there is no mesh at Path. */
+	virtual bool Bounds(const FString& Path, FBox& OutBounds) const = 0;
+};
+
+/** What compiling one .dck file gives: its kits, and every diagnostic in source order. */
+struct DREAMCITYCOMPILER_API FDreamCityDckResult
+{
+	TArray<FDreamCityKit> Kits;
+	TArray<FDreamCityDiagnostic> Diagnostics;
+
+	bool HasErrors() const;
+	const FDreamCityKit* Find(FStringView Kit) const;
+};
+
+namespace DreamCity::Dck
+{
+	/**
+	 * Compiles .dck source text: lexing and parsing (DCK1xxx), then the slots and categories (DCK2xxx), and the meshes'
+	 * bounds Size = auto and Pivot = auto read (DCK8xxx). A kit's name is the package it is written as, the string a
+	 * grammar's Kit names it by.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDckResult Compile(FStringView Source, const IDreamCityDckMeshes* Meshes = nullptr);
+}

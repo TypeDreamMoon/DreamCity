@@ -31,6 +31,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	/** The asset the slot stands for. The grammar only passes it through. */
 	UPROPERTY()
 	FString Mesh;
+
+	/** Turns the mesh's own axes into the scope's: a bake rotates the mesh by it before placing it. The grammar
+	 *  ignores it. */
+	UPROPERTY()
+	FQuat MeshRotation = FQuat::Identity;
 };
 
 /** A named group of slots that `mesh(Kit.<Category>)` draws one of, by weight, from the scope's random stream. */
