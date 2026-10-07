@@ -6,6 +6,7 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "DreamCityDckImport.h"
 #include "DreamCityDckPatch.h"
+#include "DreamCitySourceLinks.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
@@ -13,7 +14,6 @@
 #include "KitEditor/SDreamCityKitFitPreview.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "SourceCodeNavigation.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
@@ -35,6 +35,7 @@ namespace DreamCityKitEditorPrivate
 	using FSlotRow = SDreamCityKitEditor::FSlotRow;
 
 	const FName NameColumn(TEXT("Name"));
+	const FName RevealColumn(TEXT("Reveal"));
 	const FName RemoveColumn(TEXT("Remove"));
 	const FName SeverityColumn(TEXT("Severity"));
 	const FName CodeColumn(TEXT("Code"));
@@ -155,6 +156,26 @@ namespace DreamCityKitEditorPrivate
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
 		{
+			if (Column == RevealColumn)
+			{
+				return SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(LOCTEXT("RevealSlotTip", "Open the .dck in VS Code at the slot's line"))
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda([this]
+					{
+						if (const TSharedPtr<SDreamCityKitEditor> Pinned = Editor.Pin())
+						{
+							Pinned->RevealSlot(Row);
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.OpenSourceLocation"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					];
+			}
 			if (Column == RemoveColumn)
 			{
 				return SNew(SButton)
@@ -315,6 +336,9 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 			.DefaultLabel(LOCTEXT("UpColumn", "Up"))
 			.DefaultTooltip(LOCTEXT("UpTip", "The mesh's axis up the face: X, Y, Z, -X, -Y or -Z"))
 			.FillWidth(0.08f)
+		+ SHeaderRow::Column(RevealColumn)
+			.DefaultLabel(FText::GetEmpty())
+			.FixedWidth(28.0f)
 		+ SHeaderRow::Column(RemoveColumn)
 			.DefaultLabel(FText::GetEmpty())
 			.FixedWidth(28.0f);
@@ -446,7 +470,7 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 					[
 						SNew(SButton)
 						.Text(LOCTEXT("OpenFile", "Open file"))
-						.ToolTipText(LOCTEXT("OpenFileTip", "Open the .dck file in the source code editor, at the kit"))
+						.ToolTipText(LOCTEXT("OpenFileTip", "Open the .dck file in VS Code, at the kit"))
 						.IsEnabled_Lambda([this] { return SelectedKitFile().IsValid(); })
 						.OnClicked_Lambda([this]
 						{
@@ -813,12 +837,11 @@ FReply SDreamCityKitEditor::AddSlotsFromSelectedMeshes()
 	return FReply::Handled();
 }
 
-void SDreamCityKitEditor::OpenFile(const int32 Line) const
+void SDreamCityKitEditor::OpenFile(const int32 Line, const int32 Column) const
 {
-	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
-	if (File && !FSourceCodeNavigation::OpenSourceFile(File->Path, FMath::Max(Line, 1), 1))
+	if (const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile())
 	{
-		FPlatformProcess::LaunchFileInDefaultExternalApplication(*File->Path);
+		DreamCityEditor::OpenSource(File->Path, FMath::Max(Line, 1), Column);
 	}
 }
 
@@ -883,7 +906,18 @@ void SDreamCityKitEditor::OnDiagnosticOpened(TSharedPtr<FDreamCityDiagnostic> Di
 {
 	if (Diagnostic)
 	{
-		OpenFile(Diagnostic->Line);
+		OpenFile(Diagnostic->Line, Diagnostic->Column);
+	}
+}
+
+void SDreamCityKitEditor::RevealSlot(const TSharedPtr<FSlotRow>& Row) const
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+	const FDreamCityDckOutlineSlot* Slot = Kit && Row ? Kit->Find(Row->Name) : nullptr;
+	if (File)
+	{
+		DreamCityEditor::OpenSource(File->Path, Slot ? Slot->Line : Kit ? Kit->Line : 1, Slot ? Slot->Column : 0);
 	}
 }
 

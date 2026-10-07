@@ -60,6 +60,9 @@ public:
 
 	void RemoveSlot(const TSharedPtr<FSlotRow>& Row);
 
+	/** Opens the slot's line of the .dck in VS Code. */
+	void RevealSlot(const TSharedPtr<FSlotRow>& Row) const;
+
 private:
 	TSharedPtr<FDreamCityKitFiles> Files;
 
@@ -106,8 +109,8 @@ private:
 	/** A slot per static mesh selected in the Content Browser, named after it as an import names it. */
 	FReply AddSlotsFromSelectedMeshes();
 
-	/** Opens the chosen file in the source code editor, at Line. */
-	void OpenFile(int32 Line) const;
+	/** Opens the chosen file in VS Code, at Line and Column. */
+	void OpenFile(int32 Line, int32 Column = 0) const;
 
 	TSharedRef<ITableRow> MakeTreeRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& Owner);
 	void GetTreeChildren(TSharedPtr<FTreeItem> Item, TArray<TSharedPtr<FTreeItem>>& OutChildren);
