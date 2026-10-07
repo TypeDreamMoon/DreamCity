@@ -988,8 +988,14 @@ namespace DreamCity
 				Of.District = District;
 				for (const int32 Candidate : Rules.PatchDistricts)
 				{
+					if (!Definition.Districts.IsValidIndex(Candidate))
+					{
+						continue;
+					}
+					const FDreamCityDistrictRules& Patched = Definition.Districts[Candidate];
 					FHost Host(Measures, Patch.Site, RingArea(Patch.Polygon), nullptr, Patch.Seed);
-					if (Definition.Districts.IsValidIndex(Candidate) && Holds(Expressions, Definition.Districts[Candidate].Where, Host))
+					if (Holds(Expressions, Patched.Where, Host) && (Patched.Weight >= 1.0
+						|| FDreamCityRandom(SeedFor(Patch.Seed, FString(TEXT("weight/")) + Patched.Name.ToString())).Fraction() < Patched.Weight))
 					{
 						Of.District = Candidate;
 						break;

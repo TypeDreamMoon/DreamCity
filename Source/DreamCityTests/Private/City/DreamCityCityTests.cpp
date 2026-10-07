@@ -471,4 +471,103 @@ bool FDreamCityRiverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityCityTests
+{
+	/** A patchwork whose patches are parks by a weight of WeightText, and homes otherwise. */
+	FString WeightedPatches(const TCHAR* WeightText)
+	{
+		return FString::Printf(TEXT(R"DCT(city Weighted(Seed = 5)
+{
+    Boundary = rect(Size = (600m, 500m));
+
+    network {
+        class Collector { Width = 10m; Sidewalk = 2m; }
+        class Lane      { Width = 6m;  Sidewalk = 1.5m; }
+    }
+
+    district Town {
+        Fill = patchwork(Size = 90m, Jitter = 0.4, Class = Collector);
+        Lots = subdivide(Frontage = 10m .. 16m, MaxDepth = 20m, MinArea = 60m2);
+
+        patch Park {
+            Weight = %s;
+            Fill   = none;
+            Lots   = whole;
+        }
+
+        patch Homes {
+            Fill = grid(Cell = (45m, 35m), Class = Lane);
+        }
+    }
+}
+)DCT"), WeightText);
+	}
+
+	/** How many of the city's patches each of its patch districts took, by the lots they hold: every patch has some. */
+	TMap<FName, TSet<FDreamCityId>> PatchesByDistrict(const FDreamCityDefinition& Definition, const FDreamCityLayout& City)
+	{
+		const FDreamCityId Id = DreamCity::CityId(Definition.City);
+		TMap<FName, TSet<FDreamCityId>> Blocks;
+		for (const FDreamCityLot& Lot : City.Lots)
+		{
+			for (const FDreamCityDistrictRules& Rules : Definition.Districts)
+			{
+				if (Lot.District == DreamCity::DistrictId(Id, Rules.Name))
+				{
+					Blocks.FindOrAdd(Rules.Name).Add(Lot.Face);
+				}
+			}
+		}
+		return Blocks;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchWeightTest, "DreamCity.City.APatchIsChosenByItsWeight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPatchWeightTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(WeightedPatches(TEXT("30%")));
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("nothing to say: the weight is read, and the homes after the parks are reached"), Compiled.Diagnostics.Num(), 0);
+	if (Compiled.HasErrors() || !TestEqual(TEXT("a district and two patches"), Compiled.City.Districts.Num(), 3))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the parks' weight"), Compiled.City.Districts[1].Weight, 0.3);
+	TestEqual(TEXT("the homes are always chosen"), Compiled.City.Districts[2].Weight, 1.0);
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	const TMap<FName, TSet<FDreamCityId>> Blocks = PatchesByDistrict(Compiled.City, City);
+	const int32 Parks = Blocks.Contains(TEXT("Park")) ? Blocks[TEXT("Park")].Num() : 0;
+	const int32 Homes = Blocks.Contains(TEXT("Homes")) ? Blocks[TEXT("Homes")].Num() : 0;
+	AddInfo(FString::Printf(TEXT("%d park blocks, %d blocks of homes"), Parks, Homes));
+	TestTrue(FString::Printf(TEXT("some patches are parks, and many more are homes (%d, %d)"), Parks, Homes), Parks >= 2 && Homes > Parks);
+
+	// Drawn from each patch's own stream: the same parks every time, and none when the weight is all but nothing.
+	const TMap<FName, TSet<FDreamCityId>> Again = PatchesByDistrict(Compiled.City, DreamCity::BuildCity(Compiled.City));
+	TestTrue(TEXT("the same parks every time"), Again.Contains(TEXT("Park")) && Blocks.Contains(TEXT("Park"))
+		&& Again[TEXT("Park")].Num() == Blocks[TEXT("Park")].Num() && Again[TEXT("Park")].Includes(Blocks[TEXT("Park")]));
+	const FDreamCityDctResult Rare = DreamCity::Dct::Compile(WeightedPatches(TEXT("0.001%")));
+	const TMap<FName, TSet<FDreamCityId>> Few = PatchesByDistrict(Rare.City, DreamCity::BuildCity(Rare.City));
+	TestFalse(TEXT("no park at a weight of next to nothing"), Few.Contains(TEXT("Park")));
+
+	// Out of range, or on a district.
+	const FDreamCityDctResult Over = DreamCity::Dct::Compile(WeightedPatches(TEXT("150%")));
+	TestTrue(TEXT("a weight is at most 100%"), Over.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == DreamCity::DctCodes::WrongArgument && Diagnostic.Line == 15;
+	}));
+	const FDreamCityDctResult OnDistrict = DreamCity::Dct::Compile(TEXT("city A {\n  district D { Weight = 50%; }\n}"));
+	TestTrue(TEXT("a district has no weight"), OnDistrict.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == DreamCity::DctCodes::UnknownArgument && Diagnostic.Line == 2;
+	}));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -128,7 +128,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
-| `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
+| `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
@@ -163,6 +163,10 @@ declaration is.
 
 - **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
   `else` is never chosen (a warning), and likewise a patch.
+- **Weight**, a patch's alone, is a share: where the patch's `Where` holds, it takes the patch with that chance, drawn
+  from a stream of the patch's own (`H(seed, patch seed, "weight/<name>")`), and otherwise the next patch is asked. A
+  patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
+  one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
   `tensor(Field, Spacing, Class)` or `none`. A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
@@ -193,7 +197,7 @@ under its corners; the bake leaves the blocks' land to the ground itself. Raised
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
 The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
-`grid`'s `Alley`, `fields` fills, and a patch's `Weight`.
+`grid`'s `Alley` and `fields` fills.
 In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
 
 | Code | | Code | |

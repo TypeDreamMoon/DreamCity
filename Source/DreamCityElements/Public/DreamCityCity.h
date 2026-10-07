@@ -65,6 +65,9 @@ struct FDreamCityDistrictRules
 	 *  the `else` district. */
 	int32 Where = INDEX_NONE;
 
+	/** A patch's chance of being chosen where its Where holds, drawn from the patch's own stream: 1 always. */
+	double Weight = 1.0;
+
 	FDreamCityFillRules Fill;
 
 	/** For a patchwork fill: the districts its patches may be, by index, asked in order. */

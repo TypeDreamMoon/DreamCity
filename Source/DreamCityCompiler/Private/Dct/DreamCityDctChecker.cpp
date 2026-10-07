@@ -1449,11 +1449,24 @@ namespace DreamCity::Dct
 					}
 					else if (bPatch && Name == TEXT("Weight"))
 					{
-						NotSupported(Statement.NamePos, FString::Printf(TEXT("patch %s's Weight"), *Block.Name));
+						double Weight = 1.0;
+						const int32 Value = ExprOf(Statement, TEXT("a share"));
+						if (ReadFixed(Value, EDim::Scalar, TEXT("Weight"), Weight))
+						{
+							if (Weight <= 0 || Weight > 1)
+							{
+								Error(Codes::WrongArgument, ExprAt(Value).Pos, TEXT("a patch's Weight is a share, more than 0% and at most 100%"));
+							}
+							else
+							{
+								Rules.Weight = Weight;
+							}
+						}
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Grammar, Reserve and Party"), *Block.Keyword, *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Grammar, Reserve%s and Party"), *Block.Keyword, *Name,
+							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
 				if (Party.IsSet())
@@ -1990,7 +2003,7 @@ namespace DreamCity::Dct
 						{
 							Warning(Codes::Unreachable, Block.Pos, FString::Printf(TEXT("%s %s is never chosen: %s %s before it takes everything"), *Block.Keyword, *Block.Name, *Else->Keyword, *Else->Name));
 						}
-						else if (City->Districts[Index].Where == INDEX_NONE)
+						else if (City->Districts[Index].Where == INDEX_NONE && City->Districts[Index].Weight >= 1.0)
 						{
 							Else = &Block;
 						}
