@@ -2,7 +2,9 @@
 // their own rhythm, a cornice and a parapet -- whose middle levels repeat to fill the lot's height.
 grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
 {
-    Lot  -> setback(Street = 1.5m, Sides = 1m) extrude(lot.height) Mass
+    // Every wall below is its ground floor and parapet, 6 m, and storeys of 3.6 m: the tower is the nearest such height
+    // to the lot's, so the levels fill its walls and the roof sits on the parapet.
+    Lot  -> setback(Street = 1.5m, Sides = 1m) extrude(6m + max(0, round((lot.height - 6m) / 3.6m)) * 3.6m) Mass
     Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat }
 
     // One slot per level; L06 and L09 repeat to fill the height. A building too low for every level keeps its ground
