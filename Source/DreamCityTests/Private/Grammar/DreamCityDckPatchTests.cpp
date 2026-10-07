@@ -447,4 +447,58 @@ bool FDreamCityDckPatchOutlineTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDckPatchPivotsTest, "DreamCity.Grammar.Dck.Patch.PivotsOfSeveralSlotsAreSetInOneEdit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDckPatchPivotsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityDckPatchTests;
+	using namespace DreamCity::Dck;
+	TestEqual(TEXT("auto"), PivotText(EDreamCityPivotAnchor::Auto, FVector(91, 280, 8)), FString(TEXT("auto")));
+	TestEqual(TEXT("the minimum corner"), PivotText(EDreamCityPivotAnchor::MinCorner, FVector(91, 280, 8)), FString(TEXT("(0, 0, 0)")));
+	TestEqual(TEXT("the foot's middle"), PivotText(EDreamCityPivotAnchor::BottomCenter, FVector(91, 280, 8)), FString(TEXT("(45.5cm, 0, 4cm)")));
+	TestEqual(TEXT("the middle"), PivotText(EDreamCityPivotAnchor::Center, FVector(12, 280, 12)), FString(TEXT("(6cm, 140cm, 6cm)")));
+	TestEqual(TEXT("a ten-thousandth of a centimetre"), PivotText(EDreamCityPivotAnchor::Center, FVector(91.43219, 0.000002, 10)), FString(TEXT("(45.7161cm, 0, 5cm)")));
+
+	const FString Source = KyotoText;
+	const FDreamCityDckResult Original = Compile(Source);
+	const FDreamCityKit* Kit = CompiledKit(*this, TEXT("before"), Original, KyotoPackage);
+	if (!Kit)
+	{
+		return false;
+	}
+
+	// Added where a slot has none, replaced where it has one; the doc comment and the aligned braces stay.
+	const FString Text = Applied(*this, TEXT("bottom centre"), SetPivots(Source, *Kit, { TEXT("NorenDoor"), TEXT("KoshiWindow"), TEXT("Post") }, EDreamCityPivotAnchor::BottomCenter));
+	ExpectText(*this, TEXT("three slots in one edit"), Text, Source
+		.Replace(TEXT("NorenDoor   { Size = (182cm, 220cm, 6cm); }"), TEXT("NorenDoor   { Size = (182cm, 220cm, 6cm); Pivot = (91cm, 0, 3cm); }"))
+		.Replace(TEXT("KoshiWindow { Size = (91cm, 280cm, 8cm); }"), TEXT("KoshiWindow { Size = (91cm, 280cm, 8cm); Pivot = (45.5cm, 0, 4cm); }")));
+	const FDreamCityDckResult Pivoted = Compile(Text);
+	if (const FDreamCityKit* After = CompiledKit(*this, TEXT("after"), Pivoted, KyotoPackage))
+	{
+		TestTrue(TEXT("the door's origin at its foot's middle"), After->Slots[After->FindSlot(TEXT("NorenDoor"))].Pivot.Equals(FVector(91, 0, 3), 1e-9));
+		TestTrue(TEXT("the window's too"), After->Slots[After->FindSlot(TEXT("KoshiWindow"))].Pivot.Equals(FVector(45.5, 0, 4), 1e-9));
+		TestTrue(TEXT("the post was there already"), SameSlot(After->Slots[After->FindSlot(TEXT("Post"))], Kit->Slots[Kit->FindSlot(TEXT("Post"))]));
+		TestTrue(TEXT("the panel is as it was"), SameSlot(After->Slots[After->FindSlot(TEXT("ShojiPanel"))], Kit->Slots[Kit->FindSlot(TEXT("ShojiPanel"))]));
+	}
+	ExpectText(*this, TEXT("the middle replaces a pivot"), Applied(*this, TEXT("centre"), SetPivots(Source, *Kit, { TEXT("Post") }, EDreamCityPivotAnchor::Center)),
+		Source.Replace(TEXT("Pivot = (6cm, 0, 6cm)"), TEXT("Pivot = (6cm, 140cm, 6cm)")));
+	ExpectText(*this, TEXT("the corner"), Applied(*this, TEXT("corner"), SetPivots(Source, *Kit, { TEXT("Post") }, EDreamCityPivotAnchor::MinCorner)),
+		Source.Replace(TEXT("Pivot = (6cm, 0, 6cm)"), TEXT("Pivot = (0, 0, 0)")));
+
+	// auto needs a mesh to measure; a slot not in the kit cannot be set; neither half-applies.
+	const FDreamCityDckEdit NoMesh = SetPivots(Source, *Kit, { TEXT("Post"), TEXT("NorenDoor") }, EDreamCityPivotAnchor::Auto);
+	TestTrue(TEXT("auto without a mesh is refused"), !NoMesh.Succeeded() && NoMesh.Text.Equals(Source, ESearchCase::CaseSensitive));
+	const FDreamCityDckEdit Missing = SetPivots(Source, *Kit, { TEXT("Post"), TEXT("Gate") }, EDreamCityPivotAnchor::MinCorner);
+	TestTrue(TEXT("a slot not there is refused, the others left too"), !Missing.Succeeded() && Missing.Text.Equals(Source, ESearchCase::CaseSensitive));
+
+	const FString Meshed = TEXT("kit \"@a/k\"\n{\n    Panel { Mesh = \"/Game/Kit/SM_Panel\"; Size = auto; Pivot = (0, 0, 0); } // by hand\n}\n");
+	FDreamCityKit Measured;
+	Measured.Name = TEXT("@a/k");
+	Measured.AddSlot(TEXT("Panel"), FVector(100, 300, 4)).Mesh = TEXT("/Game/Kit/SM_Panel");
+	ExpectText(*this, TEXT("auto with a mesh"), Applied(*this, TEXT("auto"), SetPivots(Meshed, Measured, { TEXT("Panel") }, EDreamCityPivotAnchor::Auto)),
+		Meshed.Replace(TEXT("Pivot = (0, 0, 0)"), TEXT("Pivot = auto")));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

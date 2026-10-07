@@ -7,6 +7,7 @@
 #include "DreamCityDckPatch.h"
 
 #include "Dck/DreamCityDckText.h"
+#include "DreamCityKit.h"
 #include "Text/DreamCityTextStatements.h"
 
 namespace DreamCity::Dck
@@ -821,6 +822,78 @@ namespace DreamCity::Dck
 			}
 		}
 		return Out;
+	}
+
+	FString PivotText(const EDreamCityPivotAnchor Anchor, const FVector& Size)
+	{
+		// A length as the library writes one: "45.5cm", and 0 bare.
+		const auto Length = [](const double Value)
+		{
+			const double Rounded = FMath::RoundToDouble(Value * 10000.0) / 10000.0;
+			if (FMath::IsNearlyZero(Rounded, 1e-9))
+			{
+				return FString(TEXT("0"));
+			}
+			FString Text = FString::Printf(TEXT("%.4f"), Rounded);
+			while (Text.EndsWith(TEXT("0")))
+			{
+				Text.LeftChopInline(1);
+			}
+			Text.RemoveFromEnd(TEXT("."));
+			return Text + TEXT("cm");
+		};
+		FVector Pivot = FVector::ZeroVector;
+		switch (Anchor)
+		{
+		case EDreamCityPivotAnchor::Auto:
+			return TEXT("auto");
+		case EDreamCityPivotAnchor::MinCorner:
+			break;
+		case EDreamCityPivotAnchor::BottomCenter:
+			Pivot = FVector(Size.X * 0.5, 0.0, Size.Z * 0.5);
+			break;
+		case EDreamCityPivotAnchor::Center:
+			Pivot = Size * 0.5;
+			break;
+		}
+		return FString::Printf(TEXT("(%s, %s, %s)"), *Length(Pivot.X), *Length(Pivot.Y), *Length(Pivot.Z));
+	}
+
+	FDreamCityDckEdit SetPivots(const FStringView Source, const FDreamCityKit& Kit, const TConstArrayView<FString> Slots, const EDreamCityPivotAnchor Anchor)
+	{
+		FDreamCityDckEdit Edit = Unchanged(Source);
+		for (const FString& Slot : Slots)
+		{
+			const int32 Index = Kit.FindSlot(FName(Slot));
+			if (Index == INDEX_NONE)
+			{
+				Refuse(Edit, FString::Printf(TEXT("kit %s does not compile a slot %s"), *Kit.Name, *Slot));
+				Edit.Text = FString(Source);
+				return Edit;
+			}
+			const FDreamCityKitSlot& Compiled = Kit.Slots[Index];
+			if (Anchor == EDreamCityPivotAnchor::Auto && Compiled.Mesh.IsEmpty())
+			{
+				Refuse(Edit, FString::Printf(TEXT("slot %s has no mesh to read its pivot from"), *Slot));
+				Edit.Text = FString(Source);
+				return Edit;
+			}
+			if ((Anchor == EDreamCityPivotAnchor::BottomCenter || Anchor == EDreamCityPivotAnchor::Center) && Compiled.Size.IsNearlyZero())
+			{
+				Refuse(Edit, FString::Printf(TEXT("slot %s has no size to find its middle in"), *Slot));
+				Edit.Text = FString(Source);
+				return Edit;
+			}
+			// Each slot set in turn in the text the last one left, and the whole written as one change.
+			FDreamCityDckEdit Next = SetProperty(Edit.Text, Kit.Name, Slot, TEXT("Pivot"), PivotText(Anchor, Compiled.Size));
+			if (!Next.Succeeded())
+			{
+				Next.Text = FString(Source);
+				return Next;
+			}
+			Edit = MoveTemp(Next);
+		}
+		return Edit;
 	}
 
 	FString Quote(const FStringView Text)

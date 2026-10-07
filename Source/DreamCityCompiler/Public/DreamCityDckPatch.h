@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "DreamCityDiagnostic.h"
 
+struct FDreamCityKit;
+
 // Field-level edits of .dck text, for tools that show a kit and write what is changed back into its file: the kit
 // editor, an importer. The text stays the only truth. Each edit finds what it changes through the parser's source
 // positions and rewrites that span alone, so every other character of the file -- comments, /// doc comments, blank
@@ -86,6 +88,19 @@ struct FDreamCityDckProperty
 	FString Value;
 };
 
+/** Where a slot's mesh has its origin, for SetPivots: where its bounds say, or a point of the slot's box. */
+enum class EDreamCityPivotAnchor : uint8
+{
+	/** Pivot = auto: the box is the mesh's bounds, wherever its origin is. */
+	Auto,
+	/** The box's minimum corner, (0, 0, 0): a piece modelled from its corner. */
+	MinCorner,
+	/** The middle of the box's foot -- half along it, at the bottom, half out of the face -- as posts are modelled. */
+	BottomCenter,
+	/** The middle of the box. */
+	Center,
+};
+
 /** Where a name is written in a source text: its offset and length, and its line and column, both 1-based. */
 struct FDreamCityTextSpan
 {
@@ -131,6 +146,19 @@ namespace DreamCity::Dck
 	 * in source order. Empty when the file does not lex and parse, or has no such kit or slot.
 	 */
 	DREAMCITYCOMPILER_API TArray<FDreamCityTextSpan> FindSlotNames(FStringView Source, FStringView Kit, FStringView Slot);
+
+	/**
+	 * The Pivot that puts a mesh's origin at Anchor of a box of Size, as a .dck writes it: "auto", "(0, 0, 0)",
+	 * "(45.5cm, 0, 4cm)". Lengths are rounded to a ten-thousandth of a centimetre.
+	 */
+	DREAMCITYCOMPILER_API FString PivotText(EDreamCityPivotAnchor Anchor, const FVector& Size);
+
+	/**
+	 * Sets the Pivot of several slots of one kit in one edit, each to Anchor of its own box as Kit -- the kit as its file
+	 * compiles -- measures it. Refused, changing nothing, when a slot is not in the text or the kit, when Auto is asked
+	 * of a slot with no mesh to measure, and when a box with no size is to be anchored at its middle.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit SetPivots(FStringView Source, const FDreamCityKit& Kit, TConstArrayView<FString> Slots, EDreamCityPivotAnchor Anchor);
 
 	/** Text as a .dck string literal, quoted and escaped: a mesh's path for SetProperty. */
 	DREAMCITYCOMPILER_API FString Quote(FStringView Text);
