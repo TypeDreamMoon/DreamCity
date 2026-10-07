@@ -340,10 +340,11 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	LogDiagnostics(*this, Result);
 	TestFalse(TEXT("no errors"), Result.HasErrors());
 	TestEqual(TEXT("two imports recorded"), Result.Imports.Num(), 2);
-	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 11 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 7 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
 	{
 		return Diagnostic.Code != DreamCity::DctCodes::NotSupported && Diagnostic.Code != DreamCity::DctCodes::ImportNotResolved;
 	}));
+	TestEqual(TEXT("its pipeline: MinAngle, RemoveLeaves, Straighten, JunctionSpacing"), Result.City.Pipeline.Steps.Num(), 4);
 	if (Result.HasErrors())
 	{
 		return false;

@@ -339,6 +339,23 @@ namespace DreamCity::Dct
 			}
 
 			/** A road class's name. */
+			/** true or false. */
+			bool ReadBool(const FAstArg* Arg, const TCHAR* What, bool& OutValue)
+			{
+				const int32 AstIndex = Arg ? ArgExpr(*Arg, What) : INDEX_NONE;
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				if (ExprAt(AstIndex).Kind != EAstExpr::Bool)
+				{
+					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is true or false"), What));
+					return false;
+				}
+				OutValue = ExprAt(AstIndex).bBool;
+				return true;
+			}
+
 			bool ReadClass(const FAstArg* Arg, FName& OutClass)
 			{
 				const int32 AstIndex = Arg ? ArgExpr(*Arg, TEXT("Class")) : INDEX_NONE;
@@ -1093,6 +1110,10 @@ namespace DreamCity::Dct
 				}
 			}
 
+			/**
+			 * The network's refinements, in the order written. Fuse's Tolerance applies when the roads are fused, before
+			 * any of them; its MinAngle runs where Fuse stands.
+			 */
 			void CompilePipeline(const FDctStatement& Block)
 			{
 				for (const int32 Child : Block.Children)
@@ -1104,9 +1125,10 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FAstCall& Call = Tree.Calls[Statement.Call];
+					TArray<const FAstArg*> Bound;
+					FDreamCityPipelineStep Step;
 					if (Call.Name == TEXT("Fuse"))
 					{
-						TArray<const FAstArg*> Bound;
 						if (!Bind(Call, { TEXT("Tolerance"), TEXT("MinAngle") }, Bound))
 						{
 							continue;
@@ -1116,21 +1138,125 @@ namespace DreamCity::Dct
 						{
 							City->FuseTolerance = Tolerance;
 						}
-						if (Bound[1])
+						double MinAngle = 0;
+						if (Bound[1] && ReadBetween(Bound[1], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))
 						{
-							NotSupported(Bound[1]->Pos, TEXT("Fuse's MinAngle"));
+							Step.Op = EDreamCityPipelineOp::MinAngle;
+							Step.MinAngle = FMath::DegreesToRadians(MinAngle);
+							City->Pipeline.Steps.Add(Step);
 						}
 					}
-					else if (Call.Name == TEXT("RemoveLeaves") || Call.Name == TEXT("Spanning") || Call.Name == TEXT("Thin") || Call.Name == TEXT("Straighten")
-						|| Call.Name == TEXT("Smooth") || Call.Name == TEXT("JunctionSpacing"))
+					else if (Call.Name == TEXT("RemoveLeaves"))
 					{
-						NotSupported(Call.Pos, FString::Printf(TEXT("%s()"), *Call.Name));
+						if (!Bind(Call, { TEXT("MinLength"), TEXT("Recursive") }, Bound)
+							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("MinLength"), 0.0, TNumericLimits<double>::Max(), Step.MinLength))
+							|| (Bound[1] && !ReadBool(Bound[1], TEXT("Recursive"), Step.bRecursive)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::RemoveLeaves;
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Spanning"))
+					{
+						if (!Bind(Call, { TEXT("Keep") }, Bound) || (Bound[0] && !ReadClasses(*Bound[0], Step.Keep)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Spanning;
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Thin"))
+					{
+						if (!Bind(Call, { TEXT("Method") }, Bound) || (Bound[0] && ReadWord(Bound[0], { TEXT("Gabriel") }, TEXT("Method")) == INDEX_NONE))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Thin;
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Straighten"))
+					{
+						double MaxTurn = FMath::RadiansToDegrees(Step.MaxTurn);
+						if (!Bind(Call, { TEXT("MaxTurn"), TEXT("Damping") }, Bound)
+							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MaxTurn"), 0.0, 45.0, MaxTurn))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Damping"), 0.0, 1.0, Step.Damping)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Straighten;
+						Step.MaxTurn = FMath::DegreesToRadians(MaxTurn);
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Smooth"))
+					{
+						int64 Iterations = Step.Iterations;
+						if (!Bind(Call, { TEXT("Iterations"), TEXT("Strength") }, Bound)
+							|| (Bound[0] && !ReadWhole(ArgExpr(*Bound[0], TEXT("Iterations")), TEXT("Iterations"), 1, Iterations))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Strength"), 0.0, 1.0, Step.Strength)))
+						{
+							continue;
+						}
+						if (Iterations > 100)
+						{
+							Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("Iterations is at most 100"));
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Smooth;
+						Step.Iterations = static_cast<int32>(Iterations);
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("JunctionSpacing"))
+					{
+						if (!Bind(Call, { TEXT("Min") }, Bound))
+						{
+							continue;
+						}
+						if (!Bound[0])
+						{
+							Error(Codes::MissingArgument, Call.Pos, TEXT("JunctionSpacing() needs the least distance between two junctions, as in JunctionSpacing(Min = 25m)"));
+							continue;
+						}
+						if (!ReadBetween(Bound[0], EDim::Length, TEXT("Min"), 0.0, TNumericLimits<double>::Max(), Step.MinSpacing))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::JunctionSpacing;
+						City->Pipeline.Steps.Add(Step);
 					}
 					else
 					{
 						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth and JunctionSpacing"), *Call.Name));
 					}
 				}
+			}
+
+			/** A road class's name, or several in parentheses. */
+			bool ReadClasses(const FAstArg& Arg, TArray<FName>& OutClasses)
+			{
+				const int32 AstIndex = ArgExpr(Arg, TEXT("Keep"));
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Expr = ExprAt(AstIndex);
+				const TArray<int32> Names = Expr.Kind == EAstExpr::Tuple ? Expr.Children : TArray<int32>{ AstIndex };
+				for (const int32 Name : Names)
+				{
+					const FAstExpr& Item = ExprAt(Name);
+					if (Item.Kind != EAstExpr::Name)
+					{
+						Error(Codes::WrongArgument, Item.Pos, TEXT("Keep is a road class, or several in parentheses, as in Keep = (Arterial, Collector)"));
+						return false;
+					}
+					if (!ClassNames.Contains(Item.Text))
+					{
+						Error(Codes::UnknownName, Item.Pos, FString::Printf(TEXT("no road class %s; the network declares %s"), *Item.Text, *KnownClasses()));
+						return false;
+					}
+					OutClasses.AddUnique(FName(Item.Text));
+				}
+				return true;
 			}
 
 			// -------------------------------------------------------------- landmarks
