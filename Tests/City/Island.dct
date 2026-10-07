@@ -7,13 +7,13 @@ import "@dreamcity/grammars/NY_Tower.dcg";
 
 city Island(Seed = 7)
 {
-    Boundary    = spline("/Game/Island/Coast");
-    area Coast  = spline("/Game/Island/Coast");
+    Boundary    = spline("Island/Coast");
+    area Coast  = spline("Island/Coast");
     area Centre = circle(Radius = 130m, Segments = 24);
 
     network {
-        A = spline("/Game/Island/A", Class = Arterial);
-        B = spline("/Game/Island/B", Class = Arterial);
+        A = spline("Island/A", Class = Arterial);
+        B = spline("Island/B", Class = Arterial);
         C = line((-340m, -60m), (200m, 330m), Class = Arterial);
 
         class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; }

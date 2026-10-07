@@ -39,6 +39,11 @@ namespace DreamCityTests
 		virtual bool Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const override;
 	};
 
+	/** The splines Island.dct reads, as the level holds them: Island/Coast, a closed wobbly ring 300 m across, and the
+	 *  arterials Island/A, west to east, and Island/B, south to north, each a gentle wave; their ids are NameGuid of
+	 *  Coast, A and B. */
+	FDctSplineTable IslandSplines();
+
 	/** Reads Tests/City/<FileName>. */
 	bool LoadCitySource(FAutomationTestBase& Test, const FString& FileName, FString& OutSource);
 

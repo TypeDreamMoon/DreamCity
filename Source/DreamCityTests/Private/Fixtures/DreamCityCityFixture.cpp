@@ -54,6 +54,43 @@ namespace DreamCityTests
 		return true;
 	}
 
+	namespace
+	{
+		TArray<FVector2D> IslandCoast()
+		{
+			TArray<FVector2D> Coast;
+			for (int32 Step = 0; Step < 48; ++Step)
+			{
+				const double Angle = UE_DOUBLE_TWO_PI * Step / 48;
+				const double Radius = 300.0 * (1.0 + 0.12 * FMath::Sin(3 * Angle + 0.7) + 0.07 * FMath::Sin(5 * Angle + 2.1));
+				Coast.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+			}
+			return Coast;
+		}
+	}
+
+	FDctSplineTable IslandSplines()
+	{
+		FDctSplineTable Table;
+		TArray<FVector> Coast;
+		for (const FVector2D& Point : IslandCoast())
+		{
+			Coast.Emplace(Point.X * 100.0, Point.Y * 100.0, 0.0);
+		}
+		Table.Add(TEXT("Island/Coast"), NameGuid(TEXT("Coast")), Coast, true);
+		TArray<FVector> West;
+		TArray<FVector> North;
+		for (int32 Step = 0; Step <= 34; ++Step)
+		{
+			const double T = -400.0 + Step * 800.0 / 34;
+			West.Emplace(T * 100.0, 30.0 * FMath::Sin(T / 120.0) * 100.0, 0.0);
+			North.Emplace((-20.0 + 40.0 * FMath::Sin(T / 150.0)) * 100.0, T * 100.0, 0.0);
+		}
+		Table.Add(TEXT("Island/A"), NameGuid(TEXT("A")), West);
+		Table.Add(TEXT("Island/B"), NameGuid(TEXT("B")), North);
+		return Table;
+	}
+
 	bool LoadCitySource(FAutomationTestBase& Test, const FString& FileName, FString& OutSource)
 	{
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));

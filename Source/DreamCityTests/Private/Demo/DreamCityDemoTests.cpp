@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A modern island city from its text to its buildings. Tests/City/Island.dct draws a coast and three arterials, two
-// of them splines in the level; the blocks they close are a patchwork, and each patch is the harbour along the coast,
+// of them splines in the level (IslandSplines() stands in for them); the blocks they close are a patchwork, and each patch is the harbour along the coast,
 // the business district round the centre, a dense quarter where the noise field is high, or homes, each with a grid
 // of its own; a tower stands in the business district. Every lot is built with its grammar -- NY_Tower or Kyoto --
 // and the city is drawn by district.
@@ -29,41 +29,6 @@ namespace DreamCityDemoTests
 		IslandDense,
 		IslandHomes,
 	};
-
-	TArray<FVector2D> IslandCoast()
-	{
-		TArray<FVector2D> Coast;
-		for (int32 Step = 0; Step < 48; ++Step)
-		{
-			const double Angle = UE_DOUBLE_TWO_PI * Step / 48;
-			const double Radius = 300.0 * (1.0 + 0.12 * FMath::Sin(3 * Angle + 0.7) + 0.07 * FMath::Sin(5 * Angle + 2.1));
-			Coast.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
-		}
-		return Coast;
-	}
-
-	/** The splines Island.dct reads, as the editor reads them from the level: the coast, and the arterials A and B. */
-	FDctSplineTable IslandSplines()
-	{
-		FDctSplineTable Table;
-		TArray<FVector> Coast;
-		for (const FVector2D& Point : IslandCoast())
-		{
-			Coast.Emplace(Point.X * 100.0, Point.Y * 100.0, 0.0);
-		}
-		Table.Add(TEXT("/Game/Island/Coast"), NameGuid(TEXT("Coast")), Coast, true);
-		TArray<FVector> West;
-		TArray<FVector> North;
-		for (int32 Step = 0; Step <= 34; ++Step)
-		{
-			const double T = -400.0 + Step * 800.0 / 34;
-			West.Emplace(T * 100.0, 30.0 * FMath::Sin(T / 120.0) * 100.0, 0.0);
-			North.Emplace((-20.0 + 40.0 * FMath::Sin(T / 150.0)) * 100.0, T * 100.0, 0.0);
-		}
-		Table.Add(TEXT("/Game/Island/A"), NameGuid(TEXT("A")), West);
-		Table.Add(TEXT("/Game/Island/B"), NameGuid(TEXT("B")), North);
-		return Table;
-	}
 
 	FString DistrictColour(const int32 District, const double Height)
 	{
