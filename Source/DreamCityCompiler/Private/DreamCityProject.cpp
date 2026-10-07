@@ -428,14 +428,40 @@ namespace DreamCity::Project
 				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit);
 			}
 		});
+		// The expansions' diagnostics, one per place in a grammar: a rule that meets the same problem on many lots is
+		// said once, counting them all and naming every lot.
+		TMap<FString, int32> Said;
+		TArray<int32> LotsOf;
+		const int32 First = Out.Diagnostics.Num();
 		for (int32 Index = 0; Index < Lots.Num(); ++Index)
 		{
 			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 			for (FDreamCityDiagnostic Diagnostic : Out.Buildings[Index].Diagnostics)
 			{
-				Diagnostic.Ids.AddUnique(Lots[Index].Id);
 				Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
+				const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity));
+				if (const int32* Found = Said.Find(Key))
+				{
+					FDreamCityDiagnostic& Earlier = Out.Diagnostics[*Found];
+					Earlier.Count += Diagnostic.Count;
+					if (!Earlier.Ids.Contains(Lots[Index].Id))
+					{
+						Earlier.Ids.Add(Lots[Index].Id);
+						++LotsOf[*Found - First];
+					}
+					continue;
+				}
+				Diagnostic.Ids.AddUnique(Lots[Index].Id);
+				Said.Add(Key, Out.Diagnostics.Num());
+				LotsOf.Add(1);
 				Out.Diagnostics.Add(MoveTemp(Diagnostic));
+			}
+		}
+		for (int32 Index = First; Index < Out.Diagnostics.Num(); ++Index)
+		{
+			if (LotsOf[Index - First] > 1)
+			{
+				Out.Diagnostics[Index].Message += FString::Printf(TEXT(" (and on %d more lots)"), LotsOf[Index - First] - 1);
 			}
 		}
 

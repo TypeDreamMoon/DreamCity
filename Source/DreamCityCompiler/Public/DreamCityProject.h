@@ -88,7 +88,8 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** One per lot, in the layout's order; empty for a lot with no grammar to expand. */
 	TArray<FDreamCityGrammarOutput> Buildings;
 
-	/** The layout's and the expansions', each expansion's reported once per code and lot. */
+	/** The layout's and the expansions'. An expansion's are said once per place in a grammar, however many lots met
+	 *  it: Count counts every time, Ids names every lot. */
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
