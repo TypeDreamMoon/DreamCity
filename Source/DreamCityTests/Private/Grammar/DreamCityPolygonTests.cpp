@@ -1,0 +1,142 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Setbacks on concave footprints: a needle narrower than its two setbacks goes instead of flying off, two edges at
+// different distances that run on almost straight step, a corner whose one side stays still loses the mitre the other
+// side's distance reaches to, and every edge of the result keeps the tag of the edge it was moved from.
+
+#include "DreamCityPolygon.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityPolygonTests
+{
+	FDreamCityTrackedPolygon Tagged(const TArray<FVector2D>& Points)
+	{
+		FDreamCityTrackedPolygon Polygon;
+		Polygon.Points = Points;
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			Polygon.Edges.Add(Index);
+		}
+		return Polygon;
+	}
+
+	FBox2D BoundsOf(const TArray<FVector2D>& Points)
+	{
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& Point : Points)
+		{
+			Bounds += Point;
+		}
+		return Bounds;
+	}
+
+	bool HasPointNear(const FDreamCityTrackedPolygon& Polygon, const FVector2D& Point, const double Tolerance)
+	{
+		return Polygon.Points.ContainsByPredicate([&Point, Tolerance](const FVector2D& Each) { return FVector2D::Distance(Each, Point) <= Tolerance; });
+	}
+
+	FString Describe(const FDreamCityTrackedPolygon& Polygon)
+	{
+		TArray<FString> Parts;
+		for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+		{
+			Parts.Add(FString::Printf(TEXT("(%.2f, %.2f)#%d"), Polygon.Points[Index].X, Polygon.Points[Index].Y, Polygon.Edges[Index]));
+		}
+		return FString::Join(Parts, TEXT(" "));
+	}
+
+	/** An L whose bottom bends by a hundredth of a degree where its two parts meet. */
+	FDreamCityTrackedPolygon BentL()
+	{
+		const double Rise = 1000.0 * FMath::Tan(FMath::DegreesToRadians(0.01));
+		return Tagged({ FVector2D(0, 0), FVector2D(1000, 0), FVector2D(2000, Rise), FVector2D(2000, 1000), FVector2D(1000, 1000), FVector2D(1000, 2000), FVector2D(0, 2000) });
+	}
+}
+
+using namespace DreamCityPolygonTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonNeedleTest, "DreamCity.Grammar.Polygon.ANeedleNarrowerThanItsSetbacksGoes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonNeedleTest::RunTest(const FString& Parameters)
+{
+	// A lot the island laid out: its front along the top, a needle 8 to 32 cm wide and 5.3 m long hanging from its
+	// back corner. Front 0, sides 90 cm, back 2 m, as Kyoto sets it back.
+	const FDreamCityTrackedPolygon Lot = Tagged({ FVector2D(0, 0), FVector2D(-1238.6431, -59.7130), FVector2D(-1121.4041, -2657.0674),
+		FVector2D(-1113.6289, -2656.6859), FVector2D(-1113.6289, -2125.1080), FVector2D(158.9344, -2063.8488) });
+	const TArray<double> Inward = { 0, 90, 200, 90, 200, 90 };
+	TestTrue(TEXT("the lot winds counter-clockwise"), DreamCity::Polygon::SignedArea(Lot.Points) > 0);
+	FDreamCityTrackedPolygon Set;
+	if (!TestTrue(TEXT("it is set back"), DreamCity::Polygon::Offset(Lot, Inward, Set)))
+	{
+		return false;
+	}
+	const FBox2D Bounds = BoundsOf(Set.Points);
+	TestTrue(FString::Printf(TEXT("within the lot: %s"), *Describe(Set)), BoundsOf(Lot.Points).ExpandBy(1e-3).IsInside(Bounds));
+	TestTrue(TEXT("the needle is gone: nothing reaches below the back's setback"), Bounds.Min.Y > -2125.1080 + 150.0);
+	TestTrue(TEXT("simple"), DreamCity::Polygon::IsSimple(Set.Points));
+	const double Area = DreamCity::Polygon::SignedArea(Set.Points);
+	TestTrue(FString::Printf(TEXT("about the lot less its setbacks: %.1f m2"), Area / 1e4), Area > 180e4 && Area < 240e4);
+	for (const int32 Tag : { 0, 1, 4, 5 })
+	{
+		TestTrue(FString::Printf(TEXT("edge %d keeps its tag"), Tag), Set.Edges.Contains(Tag));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonStepTest, "DreamCity.Grammar.Polygon.EdgesAtDifferentDistancesThatRunOnAlmostStraightStep",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonStepTest::RunTest(const FString& Parameters)
+{
+	// Moved in by 90 cm and 2 m, the bottom's halves would meet 630 m away; they step where they meet instead.
+	const FDreamCityTrackedPolygon L = BentL();
+	FDreamCityTrackedPolygon In;
+	if (TestTrue(TEXT("set back"), DreamCity::Polygon::Offset(L, { 90, 200, 100, 100, 100, 100, 100 }, In)))
+	{
+		TestTrue(FString::Printf(TEXT("within the L: %s"), *Describe(In)), BoundsOf(L.Points).IsInside(BoundsOf(In.Points)));
+		TestTrue(TEXT("the near half 90 cm in"), HasPointNear(In, FVector2D(1000, 90), 1.0));
+		TestTrue(TEXT("the far half 2 m in, from the same place"), HasPointNear(In, FVector2D(1000, 200), 1.0));
+	}
+
+	// Moved out, the same halves are mitred apart from the step too.
+	FDreamCityTrackedPolygon Out;
+	if (TestTrue(TEXT("grown"), DreamCity::Polygon::Offset(L, { -90, -200, -100, -100, -100, -100, -100 }, Out)))
+	{
+		TestTrue(FString::Printf(TEXT("no further out than its furthest edge: %s"), *Describe(Out)), BoundsOf(L.Points).ExpandBy(200.0 + 1.0).IsInside(BoundsOf(Out.Points)));
+		TestTrue(TEXT("the near half 90 cm out"), HasPointNear(Out, FVector2D(1000, -90), 1.0));
+		TestTrue(TEXT("the far half 2 m out"), HasPointNear(Out, FVector2D(1000, -200), 1.0));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonCornerTest, "DreamCity.Grammar.Polygon.ACornerWhoseOneSideStaysLosesTheMitre",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonCornerTest::RunTest(const FString& Parameters)
+{
+	// Only the edge from (600, 700) down to (300, 320) moves, by 1.5 m. Along the top, which stays, the footprint
+	// gives up as far as that edge's distance reaches: 1.5 m / sin(51.7 deg) past the corner.
+	const FDreamCityTrackedPolygon Plan = Tagged({ FVector2D(0, 0), FVector2D(2000, 0), FVector2D(2000, 700), FVector2D(600, 700), FVector2D(300, 320), FVector2D(0, 520) });
+	FDreamCityTrackedPolygon Set;
+	if (!TestTrue(TEXT("set back"), DreamCity::Polygon::Offset(Plan, { 0, 0, 0, 150, 0, 0 }, Set)))
+	{
+		return false;
+	}
+	const FVector2D Direction = (FVector2D(300, 320) - FVector2D(600, 700)).GetSafeNormal();
+	const double Reach = 150.0 / FMath::Abs(Direction.Y);
+	TestTrue(FString::Printf(TEXT("the top ends %.1f cm past the corner: %s"), Reach, *Describe(Set)), HasPointNear(Set, FVector2D(600 + Reach, 700), 0.1));
+	TestFalse(TEXT("the corner itself is gone"), HasPointNear(Set, FVector2D(600, 700), 1.0));
+	const FVector2D Normal(-Direction.Y, Direction.X);
+	TestTrue(TEXT("and nothing is nearer the moved edge than 1.5 m"), !Set.Points.ContainsByPredicate([&](const FVector2D& Point)
+	{
+		const double Along = FVector2D::DotProduct(Point - FVector2D(600, 700), Direction);
+		return Along > -1.0 && Along < 484.0 && FVector2D::DotProduct(Point - FVector2D(600, 700), Normal) < 150.0 - 1e-3;
+	}));
+	TestEqual(TEXT("the top keeps its tag"), Set.Edges[Set.Points.IndexOfByPredicate([&](const FVector2D& Point) { return FVector2D::Distance(Point, FVector2D(2000, 700)) < 1e-3; })], 2);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -2,10 +2,21 @@
 
 #include "DreamCityPolygon.h"
 
+#include "Algo/Reverse.h"
+#include "Curve/GeneralPolygon2.h"
+#include "Curve/PolygonIntersectionUtils.h"
+
 namespace DreamCityPolygonPrivate
 {
 	/** A point this close to a cut line (cm) counts as on it, and so as kept. */
 	constexpr double ClipEpsilon = 1e-9;
+
+	/**
+	 * How far, in offset distances, a mitred corner may lie from the corner it moved from. A turn of less than a right
+	 * angle with one distance on both sides mitres within sqrt(2) of it; past this, two edges at different distances
+	 * that run on almost straight meet far off, and step instead, as edges that run on exactly straight do.
+	 */
+	constexpr double MiterLimit = 2.0;
 
 	double Cross(const FVector2D& A, const FVector2D& B)
 	{
@@ -131,6 +142,19 @@ namespace DreamCityPolygonPrivate
 				const FVector2D Point(
 					(Lines[Previous] * Nc.Y - Np.Y * Lines[Current]) / Determinant,
 					(Np.X * Lines[Current] - Lines[Previous] * Nc.X) / Determinant);
+				if ((Previous + 1) % Count == Current && FVector2D::DotProduct(Directions[Previous], Directions[Current]) > 0)
+				{
+					const FVector2D& Shared = In.Points[Current];
+					const double Reach = MiterLimit * FMath::Max(FMath::Abs(Inward[Previous]), FMath::Abs(Inward[Current]));
+					if (FVector2D::DistSquared(Point, Shared) > Reach * Reach)
+					{
+						FirstOf[Slot] = Candidate.Points.Add(Shared + Np * Inward[Previous]);
+						Candidate.Edges.Add(In.Edges[Current]);
+						StartOf[Slot] = Candidate.Points.Add(Shared + Nc * Inward[Current]);
+						Candidate.Edges.Add(In.Edges[Current]);
+						continue;
+					}
+				}
 				FirstOf[Slot] = StartOf[Slot] = Candidate.Points.Add(Point);
 				Candidate.Edges.Add(In.Edges[Current]);
 			}
@@ -161,6 +185,184 @@ namespace DreamCityPolygonPrivate
 			return true;
 		}
 		return false;
+	}
+
+	UE::Geometry::FGeneralPolygon2d Piece(TArray<FVector2D> Points)
+	{
+		if (DreamCity::Polygon::SignedArea(Points) < 0)
+		{
+			Algo::Reverse(Points);
+		}
+		return UE::Geometry::FGeneralPolygon2d(UE::Geometry::FPolygon2d(Points));
+	}
+
+	/**
+	 * Insets a concave polygon by taking away what each edge sweeps as it moves in, and at each corner what lies
+	 * within either edge's distance between their sweeps: up to the mitre where the moved edges meet near the corner,
+	 * the half-plane offset; where they would meet far off -- a needle narrower than its two setbacks, two edges at
+	 * different distances that run on almost straight -- only the triangle between the corner and its two moved
+	 * ends, so the needle goes and the corner steps instead of a mitre flying off. Each edge of the result takes the
+	 * tag of the moved edge it lies along. Of several pieces the largest is kept.
+	 */
+	bool BandInset(const FDreamCityTrackedPolygon& In, const TArrayView<const double> Inward, FDreamCityTrackedPolygon& Out)
+	{
+		const int32 Count = In.Num();
+		TArray<FVector2D> Directions;
+		TArray<FVector2D> Normals;
+		Directions.SetNum(Count);
+		Normals.SetNum(Count);
+		FBox2D Bounds(ForceInit);
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			Directions[Edge] = (In.Points[(Edge + 1) % Count] - In.Points[Edge]).GetSafeNormal();
+			Normals[Edge] = InwardNormal(Directions[Edge]);
+			Bounds += In.Points[Edge];
+		}
+
+		TArray<UE::Geometry::FGeneralPolygon2d> Taken;
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			if (Inward[Edge] <= 1e-9 || Directions[Edge].IsZero())
+			{
+				continue;
+			}
+			const FVector2D& A = In.Points[Edge];
+			const FVector2D& B = In.Points[(Edge + 1) % Count];
+			const FVector2D Moved = Normals[Edge] * Inward[Edge];
+			Taken.Add(Piece({ A, B, B + Moved, A + Moved }));
+		}
+		for (int32 Current = 0; Current < Count; ++Current)
+		{
+			const int32 Previous = (Current + Count - 1) % Count;
+			if ((Inward[Previous] <= 1e-9 && Inward[Current] <= 1e-9) || Directions[Previous].IsZero() || Directions[Current].IsZero())
+			{
+				continue;
+			}
+			const FVector2D& Corner = In.Points[Current];
+			const FVector2D OnPrevious = Corner + Normals[Previous] * Inward[Previous];
+			const FVector2D OnCurrent = Corner + Normals[Current] * Inward[Current];
+			const double Turn = Cross(Directions[Previous], Directions[Current]);
+			const double Reach = MiterLimit * FMath::Max(Inward[Previous], Inward[Current]);
+			if (FMath::Abs(Turn) > 1e-9)
+			{
+				const double Along = Cross(OnCurrent - OnPrevious, Directions[Current]) / Turn;
+				const FVector2D Mitre = OnPrevious + Directions[Previous] * Along;
+				if (FVector2D::DistSquared(Mitre, Corner) <= Reach * Reach)
+				{
+					Taken.Add(Piece({ Corner, OnPrevious, Mitre, OnCurrent }));
+					continue;
+				}
+			}
+			if (FMath::Abs(Cross(OnPrevious - Corner, OnCurrent - Corner)) > 1e-9)
+			{
+				Taken.Add(Piece({ Corner, OnPrevious, OnCurrent }));
+			}
+		}
+
+		// Taken away in one go: the pieces overlap, and the non-zero rule joins them. (Joined first, the bands round a
+		// polygon whose every edge moves would make a ring, and its hole would have to survive the round trip.)
+		TArray<UE::Geometry::FGeneralPolygon2d> Left;
+		const UE::Geometry::FGeneralPolygon2d Whole = Piece(In.Points);
+		UE::Geometry::PolygonsDifference(MakeArrayView(&Whole, 1), Taken, Left);
+		const UE::Geometry::FGeneralPolygon2d* Largest = nullptr;
+		double LargestArea = 0;
+		for (const UE::Geometry::FGeneralPolygon2d& Each : Left)
+		{
+			const double Area = FMath::Abs(DreamCity::Polygon::SignedArea(Each.GetOuter().GetVertices()));
+			if (Area > LargestArea)
+			{
+				Largest = &Each;
+				LargestArea = Area;
+			}
+		}
+		if (!Largest || LargestArea <= 1e-6)
+		{
+			return false;
+		}
+
+		// Where a piece taken away ran along an edge that stays, the boundary can run out and straight back: drop
+		// such spikes, and repeated points.
+		TArray<FVector2D> Points(Largest->GetOuter().GetVertices());
+		if (DreamCity::Polygon::SignedArea(Points) < 0)
+		{
+			Algo::Reverse(Points);
+		}
+		const double Tolerance = 1e-7 * FMath::Max(1.0, Bounds.GetSize().GetMax());
+		for (bool bChanged = true; bChanged && Points.Num() >= 3;)
+		{
+			bChanged = false;
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const FVector2D& Before = Points[(Index + Points.Num() - 1) % Points.Num()];
+				const FVector2D& Here = Points[Index];
+				const FVector2D& After = Points[(Index + 1) % Points.Num()];
+				const FVector2D InDirection = Here - Before;
+				const FVector2D OutDirection = After - Here;
+				const bool bRepeated = InDirection.SizeSquared() <= Tolerance * Tolerance;
+				const bool bSpike = FVector2D::DotProduct(InDirection, OutDirection) < 0
+					&& FMath::Abs(Cross(InDirection, OutDirection)) <= Tolerance * FMath::Max(InDirection.Size(), OutDirection.Size());
+				if (bRepeated || bSpike)
+				{
+					Points.RemoveAt(Index);
+					bChanged = true;
+					break;
+				}
+			}
+		}
+		if (Points.Num() < 3)
+		{
+			return false;
+		}
+
+		// Each edge takes the tag of the moved edge it lies along; a step lies along none, and takes the nearest's.
+		FDreamCityTrackedPolygon Result;
+		Result.Points = Points;
+		Result.Edges.SetNum(Points.Num());
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			const FVector2D& A = Points[Index];
+			const FVector2D& B = Points[(Index + 1) % Points.Num()];
+			const FVector2D Direction = (B - A).GetSafeNormal();
+			int32 Best = INDEX_NONE;
+			double BestScore = TNumericLimits<double>::Max();
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				if (FVector2D::DotProduct(Direction, Directions[Edge]) <= 0.5)
+				{
+					continue;
+				}
+				const double Line = FVector2D::DotProduct(Normals[Edge], In.Points[Edge]) + FMath::Max(Inward[Edge], 0.0);
+				const double Score = FMath::Max(FMath::Abs(FVector2D::DotProduct(Normals[Edge], A) - Line), FMath::Abs(FVector2D::DotProduct(Normals[Edge], B) - Line));
+				if (Score < BestScore)
+				{
+					BestScore = Score;
+					Best = Edge;
+				}
+			}
+			if (Best == INDEX_NONE || BestScore > Tolerance)
+			{
+				const FVector2D Middle = (A + B) * 0.5;
+				BestScore = TNumericLimits<double>::Max();
+				for (int32 Edge = 0; Edge < Count; ++Edge)
+				{
+					const FVector2D Closest = FMath::ClosestPointOnSegment2D(Middle, In.Points[Edge], In.Points[(Edge + 1) % Count]);
+					const double Distance = FVector2D::DistSquared(Middle, Closest);
+					if (Distance < BestScore)
+					{
+						BestScore = Distance;
+						Best = Edge;
+					}
+				}
+			}
+			Result.Edges[Index] = In.Edges[Best];
+		}
+		DreamCity::Polygon::Clean(Result);
+		if (Result.IsEmpty() || !DreamCity::Polygon::IsSimple(Result.Points))
+		{
+			return false;
+		}
+		Out = MoveTemp(Result);
+		return true;
 	}
 }
 
@@ -410,7 +612,7 @@ namespace DreamCity::Polygon
 			return true;
 		}
 
-		return MiterOffset(In, Inward, Out);
+		return bAnyOutward ? MiterOffset(In, Inward, Out) : BandInset(In, Inward, Out);
 	}
 
 	void Clean(FDreamCityTrackedPolygon& Polygon, const double Tolerance)

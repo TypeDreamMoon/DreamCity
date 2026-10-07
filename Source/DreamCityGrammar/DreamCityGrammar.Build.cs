@@ -20,5 +20,12 @@ public class DreamCityGrammar : ModuleRules
 			"CoreUObject",
 			"DreamCityCore",
 		});
+
+		// Polygon booleans for insetting concave footprints.
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"GeometryCore",
+			"GeometryAlgorithms",
+		});
 	}
 }
