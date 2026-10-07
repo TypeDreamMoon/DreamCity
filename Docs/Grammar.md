@@ -164,13 +164,28 @@ into the same `FDreamCityGrammarIR` (with `bProfile`) and run by the same interp
 profiles share one set of names.
 
 ```text
-profile Road_City(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 8m)
+// The library's collectors (@dreamcity/grammars/Streets.dcg), but for their benches. X runs from the street line on a
+// driver's right to the one on the left, so each sidewalk is written from its own side, its lamps mirrored on the left.
+profile Street(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 14m)
 {
-    Section -> split(X) "[Walk][Road][Walk]"
+    Section -> split(X) "[RightWalk][Road][LeftWalk]"
     Road(Size = road.width, Scalable) -> nil
-    Walk(Size = road.sidewalk) -> split(Y) "[Gap][Post][Gap]*"
-    Gap(Size = 12m, Scalable) -> nil
-    Post(Size = auto) -> mesh(Kit.LampPost, Fit = Center, Place = 0.2)
+    RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Kerb]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftVerge][Path]"
+    Path(Size = 1m, Scalable) -> nil
+
+    // A lamp every 10 m or so, its box flush with the kerb's side and moved 1.4 m out, so its arm leans over the road.
+    RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
+    RightVerge -> nil
+    LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
+    LeftVerge -> nil
+    Gap(Size = 10m, Scalable) -> nil
+    RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
+    LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+
+    // Kerb stones 2 m long or so, short enough to follow a bend.
+    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
+    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb)
 }
 ```
 
@@ -190,7 +205,11 @@ a grammar's read the lot:
 | `road.layer` | 0 on the ground, above it for raised roads, below for sunken ones |
 
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
-nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class.
+nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
+piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
+what runs along the road -- a kerb, a hedge -- is split along Y into short pieces; `Fit = Deform`, a piece bent along
+the road, is reserved (DCG2080). The library holds two profiles over `@dreamcity/kits/Street`, `Boulevard` and
+`Street` (`@dreamcity/grammars/Streets.dcg`).
 
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure
 function of its inputs. The section (`FDreamCityRoadSection`) is the piece straightened: a rectangle footprint, X

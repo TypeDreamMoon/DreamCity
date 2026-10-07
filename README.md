@@ -4,7 +4,8 @@ Procedural cities authored as text, on Unreal Engine 5.8.
 
 - `.dct` lays a city out: the network (hand-drawn arterials, rivers, rings), districts and the rules that
   fill them.
-- `.dcg` grammars grow the buildings on the lots: masses, facades, roofs.
+- `.dcg` grammars grow the buildings on the lots: masses, facades, roofs; profiles in the same files dress the
+  roads with lamps, trees and kerbs.
 - `.dck` lists the kit the grammars build from, and stays in step with the kit editor both ways.
 
 Identities are derived from names and topology, never from coordinates or the seed, so a hand edit to one
@@ -16,7 +17,9 @@ Status: a city builds from text and shows in the level as massing. Roads go in a
 blocks and lots with stable identities; fills lay grids, patchworks, organic lanes and streets along a tensor field
 inside blocks, and a pipeline refines what they laid; junctions are shaped and near ones merged; roads get their
 surfaces, sidewalks, crossings and paint; and a lot expands through a compiled `.dcg` grammar into kit instances,
-polygons and roofs. Lots pass to and from PCG as polygons, road networks as PCGEx clusters.
+polygons and roofs. A road class's street profile, written and run as a grammar is, lines each road between its
+junctions with kit pieces -- lamps, trees, bollards, kerbs -- bent along its centreline. Lots pass to and from PCG as
+polygons, road networks as PCGEx clusters.
 Zoning builds a whole city from its definition: districts chosen by expressions, their fills, reservations, lot
 rules, heights and grammars, compiled from `.dct` text. A city compiles with the grammars and kits it names, bakes
 into an asset and is drawn by an actor; `dcc.ps1 compile` puts the library's island into a project as an asset and a
@@ -32,7 +35,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
   identities are made.
 - [Docs/Fills.md](Docs/Fills.md): grids, patchworks, organic lanes and tensor fields inside a block.
 - [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
-- [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities.
+- [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities --
+  and street profiles.
 - [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories -- the kit editor and
   importing a kit.
 - [Docs/Project.md](Docs/Project.md): packages, compiling a city with what it names, baking, the actor and the

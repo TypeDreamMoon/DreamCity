@@ -189,6 +189,13 @@ shaped, and the project build does so for every road whose class names one it ho
 - A piece's identity hangs off the road's sub-edge and its path, H(Instance, H(Scope, sub-edge, path)), and its draws
   come from H(seed, city seed root, sub-edge): what stands along one road keeps its identities, its draws and its place
   when another road changes, as long as its own road and its junctions do not.
+- The bake places what the profiles placed as it places the lots' pieces, with their slots' materials and the palettes
+  each road drew from, and keeps it apart from them, each piece under its road (`UDreamCityData::StreetPieces`,
+  `Project.md`). The city actor's preview, the baked cells and a city grown at run time draw it (`Runtime.md`); hands do
+  not change it, and nothing grows it again at run time.
+
+The library's island dresses its arterials as boulevards and its collectors as streets
+(`@dreamcity/grammars/Streets.dcg`, `Grammar.md`): `class Arterial { ...; Profile = Boulevard; }`.
 
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on

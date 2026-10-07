@@ -151,6 +151,22 @@ identity, grows them on worker threads and places a few per frame.
 Why: PCG's executor checks its frame budget only between an element's Execute calls, and may run an element that
 could go to a worker on the game thread. Its time slicing covers an element only as finely as the element yields.
 
+## 2026-10-08
+
+### Street profiles run on the grammar's interpreter, and are baked, not grown again
+
+A road class's street profile is a `profile` block in a `.dcg`, compiled into the grammar's IR and run by the
+interpreter that grows buildings, over each road straightened into a section between its junctions' crossings; what it
+places is bent back onto the road by its distance along the centreline, one U for the whole road, each piece upright
+and turned where its origin stands. The bake keeps what the profiles placed in the city's asset, apart from the lots'
+pieces, and the preview, the cells and the run-time component draw it from there; nothing grows it again in a game.
+
+Why: one interpreter is one set of operators, one fitter and one identity scheme -- a road's pieces hang off its
+sub-edge as a building's hang off its lot, so they survive edits elsewhere. The centreline's U is the one that neither
+shears nor seams at a bend; junction faces are the streets' own. And a road's piece depends on its junctions' shapes,
+which the asset does not keep: growing it in a game would mean shaping the streets again, for far fewer pieces than the
+buildings have.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit
