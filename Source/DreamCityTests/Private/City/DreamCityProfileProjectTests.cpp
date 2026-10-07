@@ -160,6 +160,12 @@ bool FDreamCityProfileProjectBakeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("every street piece in a cell"), InCells, Placed);
 	TestEqual(TEXT("each where it stands, none among the lots'"), Misplaced, 0);
+
+	// What grows the lots again keeps the grammar and its kit, and leaves out the profile and the kit only it names.
+	TestNotNull(TEXT("the grammar is kept to grow the lots"), Data->Expansion.FindGrammar(TEXT("Box")));
+	TestNotNull(TEXT("and its kit"), Data->Expansion.FindKit(TEXT("@dreamcity/kits/Box")));
+	TestNull(TEXT("the profile is not"), Data->Expansion.FindGrammar(TEXT("Walks")));
+	TestNull(TEXT("nor the street kit"), Data->Expansion.FindKit(TEXT("@dreamcity/kits/Street")));
 	return true;
 }
 

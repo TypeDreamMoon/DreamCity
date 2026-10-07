@@ -107,10 +107,27 @@ namespace DreamCity::Project
 			}
 		}
 
-		// What growing the lots again needs: the grammars and kits, the pieces hands changed, the meshes not found.
+		// What growing the lots again needs: the grammars and kits, the pieces hands changed, the meshes not found. The
+		// street profiles, whose pieces are baked, and the kits only they name stay out.
 		Out.Expansion = FDreamCityExpansion();
-		City.Grammars.GenerateValueArray(Out.Expansion.Grammars);
-		City.Kits.GenerateValueArray(Out.Expansion.Kits);
+		TSet<FString> Named;
+		TSet<FString> NamedByProfiles;
+		for (const TPair<FName, FDreamCityGrammarIR>& Grammar : City.Grammars)
+		{
+			(Grammar.Value.bProfile ? NamedByProfiles : Named).Add(Grammar.Value.Kit.ToLower());
+			if (!Grammar.Value.bProfile)
+			{
+				Out.Expansion.Grammars.Add(Grammar.Value);
+			}
+		}
+		for (const TPair<FString, FDreamCityKit>& Kit : City.Kits)
+		{
+			const FString Name = Kit.Key.ToLower();
+			if (Named.Contains(Name) || !NamedByProfiles.Contains(Name))
+			{
+				Out.Expansion.Kits.Add(Kit.Value);
+			}
+		}
 		for (const TPair<FDreamCityId, const FDreamCityInstanceOverride*>& Piece : InstanceOverrides)
 		{
 			Out.Expansion.Pieces.Add(*Piece.Value);
