@@ -78,7 +78,9 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
 runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview]
-[-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>]` headlessly. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
+[-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly. `-Grammar`
+grows every lot a grammar builds with the one named instead -- the same lots in another style, for comparing styles --
+through overrides that last only the run; the city must import it, and reserved lots and landmarks keep theirs. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
 `_Map`. A map that is already there is loaded first and the city's splines are read from it; a new one is a
 partitioned world with a movable sun, a sky light, an atmosphere and fog, and the editor opens it looking down over the
 whole city. The city actor there is set to the new asset (or one is added), the city baked into cells (only drawn by

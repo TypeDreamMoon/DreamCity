@@ -146,7 +146,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -213,6 +213,33 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			WriteReport(ReportPath, CityArgument, File, City.Diagnostics, nullptr);
 		}
 		return 1;
+	}
+
+	// -Grammar grows every lot a grammar builds with that one instead -- the same lots in another style -- through
+	// overrides that live only as long as this run; reserved lots and landmarks keep theirs.
+	FString Style;
+	if (FParse::Value(*Params, TEXT("Grammar="), Style))
+	{
+		const FName StyleName(*Style);
+		if (!City.Grammars.Contains(StyleName))
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("%s imports no grammar %s: import it to grow the city in it"), *File, *Style);
+			return 1;
+		}
+		UDreamCityOverrides* Styled = NewObject<UDreamCityOverrides>(GetTransientPackage());
+		for (const FDreamCityLot& Lot : Built.Layout.Lots)
+		{
+			if (City.Grammars.Contains(Lot.Grammar) && Lot.Values.FindRef(DreamCity::LotValues::Landmark) != 1.0)
+			{
+				Styled->FindOrAddLot(Lot.Id).Grammar = StyleName;
+			}
+		}
+		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built))
+		{
+			return 1;
+		}
+		Overrides = Styled;
+		UE_LOG(LogDreamCity, Display, TEXT("Grown in %s: %d lots"), *Style, Styled->Lots.Num());
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s"), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started);
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;

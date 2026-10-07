@@ -74,6 +74,10 @@ param(
     # verify (and compile): where the JSON report goes.
     [string] $Report,
 
+    # compile and verify: grow every lot a grammar builds with this one (the city must import it): the same lots
+    # in another style.
+    [string] $Grammar,
+
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
 
@@ -191,6 +195,7 @@ switch ($Command) {
         if ($Preview) { $Arguments += '-Preview' }
         if ($NoMap) { $Arguments += '-NoMap' }
         if ($Report) { $Arguments += "-Report=$Report" }
+        if ($Grammar) { $Arguments += "-Grammar=$Grammar" }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
@@ -217,6 +222,7 @@ switch ($Command) {
         $Arguments = @($UProject, '-run=DreamCityCompile', "-City=$City", '-Verify', "-Report=$ReportPath", '-log=DreamCityVerify.log',
             '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
         if ($Map) { $Arguments += "-Map=$Map" } else { $Arguments += '-NoMap' }
+        if ($Grammar) { $Arguments += "-Grammar=$Grammar" }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         if ($Raw) { $Output | ForEach-Object { "$_" } | Write-Output }
