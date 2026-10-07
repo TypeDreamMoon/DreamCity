@@ -64,6 +64,10 @@ struct FDreamCityJunctionInput
 	/** Two neighbouring roads closer than this are an acute approach, which is reported. Radians. */
 	double AcuteAngle = FMath::DegreesToRadians(30.0);
 
+	/** The kerb between two roads at an acute approach -- the nose of a Y -- is rounded at no more than this, cm: the
+	 *  roads' own corner radius there would push the junction far down both of them. */
+	double NoseRadius = 50.0;
+
 	/** Width changes at a degree-two node smaller than this need no face, cm. */
 	double WidthTolerance = 10.0;
 

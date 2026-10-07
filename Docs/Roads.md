@@ -38,7 +38,9 @@ the road runs before the next junction's share) go in.
 
 - The face follows the kerbs, never a hull. Where two roads converge, the corner is a fillet of the smaller
   of their radii; where they turn away from each other by more than a straight line, the kerb wraps round
-  the node; where they carry straight on, it runs straight.
+  the node; where they carry straight on, it runs straight. Two roads closer than `AcuteAngle` (30 degrees) are an
+  acute approach, a Y: the nose between them is rounded at `NoseRadius` (50 cm) at most, since a fillet's tangents
+  run out as 1 / tan(half the angle) and the roads' own radius would push the junction far down both.
 - Each road is cut as far out as both its corners' kerbs need: the fillet's tangent point. A cut that needs
   more road than there is, less the crossing, is clamped and reported.
 - Behind each kerb runs the street line, where the lots begin: the roads' kerbs pushed out by their sidewalks,

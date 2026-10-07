@@ -228,6 +228,12 @@ bool FDreamCityJunctionAcuteTest::RunTest(const FString& Parameters)
 		const double Parting = 600.0 / FMath::Tan(FMath::DegreesToRadians(12.5));
 		TestTrue(FString::Printf(TEXT("the first road is cut beyond the parting (%.0f > %.0f)"), Junction.Cuts[0].Setback, Parting), Junction.Cuts[0].Setback > Parting);
 		TestTrue(TEXT("so is the second"), Junction.Cuts[1].Setback > Parting);
+
+		// The nose between them is rounded tight, not at the roads' 6 m: a 6 m fillet's tangents would run out
+		// 6 m / tan(12.5 deg), another 27 m, down both roads.
+		const double Nose = Input.NoseRadius / FMath::Tan(FMath::DegreesToRadians(12.5));
+		TestTrue(FString::Printf(TEXT("cut no further than the nose asks (%.0f <= %.0f)"), Junction.Cuts[0].Setback, Parting + Nose + 1.0),
+			Junction.Cuts[0].Setback <= Parting + Nose + 1.0);
 	}
 	// The same with only 15 m before the next junction: cut short, and said so.
 	{

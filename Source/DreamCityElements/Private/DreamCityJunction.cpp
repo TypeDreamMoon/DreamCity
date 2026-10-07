@@ -328,6 +328,11 @@ FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
 		FLeg& J = Legs[(K + 1) % NumLegs];
 		FCorner& Corner = Kerbs[K];
 		Corner = MakeCorner(Input.Center, I, J, I.Hr, J.Hl, FMath::Min(I.Radius, J.Radius), Input.StraightTolerance);
+		if (Corner.Kind == ECorner::Convex && Corner.Theta < Input.AcuteAngle && Corner.Radius > Input.NoseRadius)
+		{
+			// The fillet's tangents run out as 1 / tan(theta / 2): a Y's nose is rounded tight instead.
+			Corner = MakeCorner(Input.Center, I, J, I.Hr, J.Hl, FMath::Max(Input.NoseRadius, 0.0), Input.StraightTolerance);
+		}
 		// A square street corner must stay behind the kerb. Where the kerb's fillet bulges past it -- a round kerb
 		// and a narrow sidewalk -- the street line follows the fillet instead, a sidewalk's width out.
 		double StreetRadius = Input.StreetCornerRadius;
