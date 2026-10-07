@@ -59,7 +59,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryKitMeshesTest, "DreamCity.Libr
 bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 {
 	const FAssetMeshes Meshes;
-	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A") })
+	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval") })
 	{
 		FString Source;
 		if (!TestTrue(FString::Printf(TEXT("%s is in the library"), Package), FFileHelper::LoadFileToString(Source, *LibraryFile(Package, TEXT(".dck")))))

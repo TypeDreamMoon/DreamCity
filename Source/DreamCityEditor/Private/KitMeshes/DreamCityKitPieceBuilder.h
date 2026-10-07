@@ -23,6 +23,13 @@ namespace DreamCity::KitMeshes
 		RoofTile,
 		/** The dark behind a doorway or a lattice. */
 		Shadow,
+		/** Dressed sandstone: town walls, towers, churches. */
+		Ashlar,
+		ClayTile,
+		Slate,
+		Hedge,
+		/** Ripe grain in a field. */
+		Crop,
 		Num,
 	};
 
