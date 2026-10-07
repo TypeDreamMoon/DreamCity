@@ -1632,6 +1632,28 @@ namespace DreamCity
 			const int32 Block = Layout.FindBlock(Lot.Face);
 			return Block == INDEX_NONE || !DistrictOfBlock.IsValidIndex(Block) || DistrictOfBlock[Block] == INDEX_NONE;
 		});
+		// A reserved block whose land the dead ends in it leave in several parts is reserved in its largest; the rest is
+		// left open.
+		TMap<int32, const FDreamCityLot*> ReservedLot;
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			const int32 Block = Layout.FindBlock(Lot.Face);
+			if (ReservedFor[Block].IsNone())
+			{
+				continue;
+			}
+			const FDreamCityLot*& Largest = ReservedLot.FindOrAdd(Block);
+			const double Area = Lot.Values.FindRef(LotValues::Area);
+			if (!Largest || Area > Largest->Values.FindRef(LotValues::Area) || (Area == Largest->Values.FindRef(LotValues::Area) && Lot.Id < Largest->Id))
+			{
+				Largest = &Lot;
+			}
+		}
+		TSet<FDreamCityId> ReservedIds;
+		for (const TPair<int32, const FDreamCityLot*>& Reserved : ReservedLot)
+		{
+			ReservedIds.Add(Reserved.Value->Id);
+		}
 		for (FDreamCityLot& Lot : Layout.Lots)
 		{
 			const int32 Block = Layout.FindBlock(Lot.Face);
@@ -1643,8 +1665,11 @@ namespace DreamCity
 			}
 			if (!ReservedFor[Block].IsNone())
 			{
-				Lot.Grammar = ReservedFor[Block];
-				Lot.Values.Add(LotValues::Reserved, 1.0);
+				if (ReservedIds.Contains(Lot.Id))
+				{
+					Lot.Grammar = ReservedFor[Block];
+					Lot.Values.Add(LotValues::Reserved, 1.0);
+				}
 			}
 			else if (!Rules.Grammars.IsEmpty())
 			{

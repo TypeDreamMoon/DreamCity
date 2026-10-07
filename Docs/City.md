@@ -20,8 +20,9 @@ laid by a fill, takes its widths from it.
    lays the patch's streets.
 3. Every block of the finished layout belongs to the district of the primary block, or the patch, it lies in.
 4. The district's **reservations** take whole blocks (by share, or by the score an expression gives each block for a
-   count); a reserved block is one lot whose grammar is the reservation's name and whose `lot.reserved` is 1. Its
-   **lot rules** cut the other blocks.
+   count); a reserved block is one lot whose grammar is the reservation's name and whose `lot.reserved` is 1 -- where
+   the dead ends in it leave its land in several parts, the largest, the others left open. Its **lot rules** cut the
+   other blocks.
 5. Each lot draws its **grammar** from the district's weighted set and evaluates the district's **height**
    expression, each from a stream of the lot's own (`H(seed, lot seed, "zoning/grammar")`, `".../height"`): changing
    a height expression moves heights, never lots.
