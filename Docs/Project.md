@@ -8,10 +8,11 @@ Files name each other by package. `@scope/rest` lives under the root registered 
 root of `Game`; the extension is added when the package has none. `FDreamCityPackages::Default()` registers
 `dreamcity` as the plugin's `Library` folder and `Game` as the project's `DCity` folder.
 
-The library holds a city to start from: `@dreamcity/cities/Island`, the modern island with its coast and arterials
+The library holds cities to start from: `@dreamcity/cities/Island`, the modern island with its coast and arterials
 drawn point by point, its grammars (`@dreamcity/grammars/Kyoto.dcg`, `NY_Tower.dcg`) and their kits
-(`@dreamcity/kits/Kyoto_A`, `Tower`), whose slots name meshes and materials in the plugin's own content, made by
-`dcc.ps1 kitmeshes` (`Kits.md`).
+(`@dreamcity/kits/Kyoto_A`, `Tower`); and `@dreamcity/cities/Medieval`, a walled market town with its fields, built by
+`@dreamcity/grammars/Medieval.dcg` from `@dreamcity/kits/Medieval`. The kits' slots name meshes and materials in the
+plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
 
 ## Compiling
 

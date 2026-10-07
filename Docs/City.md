@@ -93,8 +93,10 @@ and `splines("...")`: the level's Dream City splines in the editor (`FDreamCityL
 errors, for tools to show; do not build one from a result with errors.
 
 `Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
-`Library/cities/Island.dct` is the same city with its splines drawn point by point. `Project.md` compiles a city
-together with the grammars and kits it names.
+`Library/cities/Island.dct` is the same city with its splines drawn point by point. `Library/cities/Medieval.dct` is
+a walled market town: four roads enter it through the gates of its wall, an organic old town inside holds a market, a
+castle and a cathedral reserved by place, and fields lie outside. `Project.md` compiles a city together with the
+grammars and kits it names.
 
 ```text
 import "@dreamcity/grammars/Kyoto.dcg";
