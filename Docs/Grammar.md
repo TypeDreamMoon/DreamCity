@@ -121,7 +121,9 @@ emitted as roof lines. A gable edge (pitch 90 degrees) never attains the minimum
 and the wall under them is a gable end, whose outline is the lower envelope of the slopes along the edge. `Pitch` is
 evaluated per edge; `Gable = { ... }` lists the categories that are gables (Side also covers Party edges); `Type =
 Gable` is `Gable = { Side }`, `Type = Hip` none, `Type = Flat` a pitch of 0. `Overhang` moves each eave out and the
-formula carries on below it. A level edge flattens the whole roof. A concave footprint gets a flat roof and DCG5030;
+formula carries on below it. A level edge flattens the whole roof. A concave footprint that fills 85% or more of its
+convex hull -- a notch a scrap of land left, a corner cut -- is roofed over the hull, its eaves reaching over the notch,
+each hull edge taking the category of the longest footprint edge it spans; a more concave one gets a flat roof and DCG5030;
 a roof whose every edge is a gable is flat with DCG5031.
 
 ## Identity and randomness

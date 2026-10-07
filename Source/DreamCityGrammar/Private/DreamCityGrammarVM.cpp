@@ -865,6 +865,69 @@ namespace DreamCityGrammarVMPrivate
 			return true;
 		}
 
+		/** How much of its convex hull a concave footprint must fill to be roofed over the hull, eaves over its notches. */
+		static constexpr double RoofHullShare = 0.85;
+
+		/** A footprint's convex hull, counter-clockwise from the earliest of its corners on it; each hull edge keeps the tag
+		 *  of the longest footprint edge it passes over. */
+		static FDreamCityTrackedPolygon HullOf(const FDreamCityTrackedPolygon& Footprint)
+		{
+			const int32 Count = Footprint.Num();
+			TArray<int32> Order;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Order.Add(Index);
+			}
+			const TArray<FVector2D>& P = Footprint.Points;
+			Order.Sort([&P](const int32 A, const int32 B) { return P[A].X != P[B].X ? P[A].X < P[B].X : (P[A].Y != P[B].Y ? P[A].Y < P[B].Y : A < B); });
+			const auto Turn = [&P](const int32 O, const int32 A, const int32 B) { return FVector2D::CrossProduct(P[A] - P[O], P[B] - P[O]); };
+			TArray<int32> Hull;
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				const int32 Floor = Hull.Num();
+				for (int32 Step = 0; Step < Count; ++Step)
+				{
+					const int32 Index = Order[Pass == 0 ? Step : Count - 1 - Step];
+					while (Hull.Num() >= Floor + 2 && Turn(Hull[Hull.Num() - 2], Hull.Last(), Index) <= Tiny)
+					{
+						Hull.Pop();
+					}
+					Hull.Add(Index);
+				}
+				Hull.Pop();
+			}
+			FDreamCityTrackedPolygon Out;
+			if (Hull.Num() < 3)
+			{
+				return Out;
+			}
+			// Hull order follows the footprint's own; start at its earliest corner.
+			int32 First = 0;
+			for (int32 Index = 1; Index < Hull.Num(); ++Index)
+			{
+				First = Hull[Index] < Hull[First] ? Index : First;
+			}
+			for (int32 Step = 0; Step < Hull.Num(); ++Step)
+			{
+				const int32 From = Hull[(First + Step) % Hull.Num()];
+				const int32 To = Hull[(First + Step + 1) % Hull.Num()];
+				int32 Tag = Footprint.Edges.IsValidIndex(From) ? Footprint.Edges[From] : INDEX_NONE;
+				double Longest = -1;
+				for (int32 Edge = From; Edge != To; Edge = (Edge + 1) % Count)
+				{
+					const double Length = FVector2D::Distance(P[Edge], P[(Edge + 1) % Count]);
+					if (Length > Longest && Footprint.Edges.IsValidIndex(Edge))
+					{
+						Longest = Length;
+						Tag = Footprint.Edges[Edge];
+					}
+				}
+				Out.Points.Add(P[From]);
+				Out.Edges.Add(Tag);
+			}
+			return Out;
+		}
+
 		static bool IsGableCategory(const EDreamCityFaceCategory Category, const int32 Mask)
 		{
 			// In a gable set Side also covers shared edges: a row house's party walls are its gable ends.
@@ -897,23 +960,38 @@ namespace DreamCityGrammarVMPrivate
 				return false;
 			}
 
-			TArray<FDreamCityRoofEdge> Edges;
-			for (int32 Index = 0; Index < Footprint.Num(); ++Index)
+			const auto RoofEdgesOf = [this, &Op, &Scope](const FDreamCityTrackedPolygon& Polygon)
 			{
-				const FEdgeContext Edge = EdgeOf(Footprint.Edges[Index]);
-				FDreamCityRoofEdge& RoofEdge = Edges.AddDefaulted_GetRef();
-				RoofEdge.bGable = IsGableCategory(Edge.Category, Op.Flags);
-				RoofEdge.Pitch = EvalArg(Op, 0, Scope, Edge, 0.0);
-				RoofEdge.Overhang = EvalArg(Op, 1, Scope, Edge, 0.0);
-				if (!(RoofEdge.Pitch >= 0))
+				TArray<FDreamCityRoofEdge> Edges;
+				for (int32 Index = 0; Index < Polygon.Num(); ++Index)
 				{
-					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
-						FString::Printf(TEXT("a roof pitch cannot be negative (at %s): 0 is used"), *Scope.Path));
-					RoofEdge.Pitch = 0;
+					const FEdgeContext Edge = EdgeOf(Polygon.Edges.IsValidIndex(Index) ? Polygon.Edges[Index] : INDEX_NONE);
+					FDreamCityRoofEdge& RoofEdge = Edges.AddDefaulted_GetRef();
+					RoofEdge.bGable = IsGableCategory(Edge.Category, Op.Flags);
+					RoofEdge.Pitch = EvalArg(Op, 0, Scope, Edge, 0.0);
+					RoofEdge.Overhang = EvalArg(Op, 1, Scope, Edge, 0.0);
+					if (!(RoofEdge.Pitch >= 0))
+					{
+						Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
+							FString::Printf(TEXT("a roof pitch cannot be negative (at %s): 0 is used"), *Scope.Path));
+						RoofEdge.Pitch = 0;
+					}
+				}
+				return Edges;
+			};
+
+			FDreamCityRoofResult Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
+			if (Solved.Fallback == EDreamCityRoofFallback::Concave)
+			{
+				// Nearly convex -- a notch a scrap of land left, a corner cut -- the roof spans the hull, its eaves over the
+				// notch, rather than going flat.
+				FDreamCityTrackedPolygon Hull = HullOf(Footprint);
+				if (Hull.Num() >= 3 && DreamCity::Polygon::SignedArea(Footprint.Points) >= RoofHullShare * DreamCity::Polygon::SignedArea(Hull.Points))
+				{
+					Footprint = MoveTemp(Hull);
+					Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
 				}
 			}
-
-			const FDreamCityRoofResult Solved = DreamCity::Roof::Solve(Footprint.Points, Edges);
 			switch (Solved.Fallback)
 			{
 			case EDreamCityRoofFallback::Concave:

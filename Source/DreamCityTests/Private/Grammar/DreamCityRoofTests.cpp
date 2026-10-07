@@ -389,4 +389,34 @@ bool FDreamCityRoofConcaveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoofNotchTest, "DreamCity.Grammar.Roof.ANotchedFootprintIsRoofedOverItsHull",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoofNotchTest::RunTest(const FString& Parameters)
+{
+	// A 10 m by 7 m house with a 1.5 m by 1 m notch out of a back corner: concave, but 99% of its hull.
+	const TArray<FVector2D> Notched = { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 600), FVector2D(850, 600), FVector2D(850, 700), FVector2D(0, 700) };
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, TEXT("grammar N {\n  Lot -> extrude(3m) Mass\n  Mass -> roof(Pitch = 30deg) Roof\n  Roof -> poly(Material = \"/Game/M_Roof\")\n}"), TEXT("N"), Grammar))
+	{
+		return false;
+	}
+	using ECategory = EDreamCityEdgeCategory;
+	const FDreamCityLot Lot = MakeLot(TEXT("N"), Notched, { ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side, ECategory::Back, ECategory::Side }, 300);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	TestFalse(FString::Printf(TEXT("no flat-roof warning:\n%s"), *DescribeDiagnostics(Output.Diagnostics)), HasDiagnostic(Output.Diagnostics, DreamCity::GrammarCodes::RoofConcave));
+	double Top = TNumericLimits<double>::Lowest();
+	for (const FDreamCityGrammarPolygon& Polygon : Output.Polygons)
+	{
+		for (const FVector& Point : Polygon.Points)
+		{
+			Top = FMath::Max(Top, Point.Z);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("pitched: several facets (%d)"), Output.Polygons.Num()), Output.Polygons.Num() >= 4);
+	// Hipped over the 10 m by 7 m hull at 30 degrees: the ridge stands 3.5 m * tan(30) above the eaves.
+	TestEqual(TEXT("its ridge as the hull's"), Top, 300.0 + 350.0 * FMath::Tan(FMath::DegreesToRadians(30.0)), 1.0);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
