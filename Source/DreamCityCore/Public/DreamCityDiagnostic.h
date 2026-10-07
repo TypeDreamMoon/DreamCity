@@ -34,6 +34,10 @@ struct DREAMCITYCORE_API FDreamCityDiagnostic
 	UPROPERTY()
 	FString Message;
 
+	/** The source file Line and Column are in, when a compile reads more than one; empty otherwise. */
+	UPROPERTY()
+	FString File;
+
 	UPROPERTY()
 	int32 Line = 0;
 
@@ -47,7 +51,7 @@ struct DREAMCITYCORE_API FDreamCityDiagnostic
 	UPROPERTY()
 	TArray<FDreamCityId> Ids;
 
-	/** "12:5: error DCG2001: ...", or without the position where there is none. */
+	/** "Kyoto.dcg:12:5: error DCG2001: ...", without the file or the position where there is none. */
 	FString ToString() const;
 
 	static const TCHAR* SeverityName(EDreamCityDiagnosticSeverity Severity);

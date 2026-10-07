@@ -17,9 +17,7 @@ const TCHAR* FDreamCityDiagnostic::SeverityName(const EDreamCityDiagnosticSeveri
 
 FString FDreamCityDiagnostic::ToString() const
 {
-	if (Line <= 0)
-	{
-		return FString::Printf(TEXT("%s %s: %s"), SeverityName(Severity), *Code, *Message);
-	}
-	return FString::Printf(TEXT("%d:%d: %s %s: %s"), Line, Column, SeverityName(Severity), *Code, *Message);
+	const FString Where = Line > 0 ? FString::Printf(TEXT("%s%d:%d: "), File.IsEmpty() ? TEXT("") : *(File + TEXT(":")), Line, Column)
+		: (File.IsEmpty() ? FString() : File + TEXT(": "));
+	return FString::Printf(TEXT("%s%s %s: %s"), *Where, SeverityName(Severity), *Code, *Message);
 }
