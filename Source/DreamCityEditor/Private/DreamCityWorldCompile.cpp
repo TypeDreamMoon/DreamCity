@@ -23,13 +23,18 @@
 #include "Logging/MessageLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopedSlowTask.h"
+#include "UObject/ObjectKey.h"
 #include "Serialization/JsonSerializer.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityWorldCompile"
 
 namespace DreamCityWorldCompilePrivate
 {
+	TMap<TObjectKey<ADreamCityActor>, FDreamCityCompileRecord> Records;
+	FOnDreamCityCompiled Compiled;
+
 	/** How many warnings the message log lists before it only counts them. */
 	constexpr int32 WarningsListed = 500;
 
@@ -225,41 +230,77 @@ namespace DreamCityEditor
 		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DreamCity/Diagnostics"), Name + TEXT(".json"));
 	}
 
-	bool CompileActor(ADreamCityActor& Actor)
+	const FDreamCityCompileRecord* LastCompile(const ADreamCityActor& Actor)
+	{
+		return Records.Find(&Actor);
+	}
+
+	FOnDreamCityCompiled& OnCityCompiled()
+	{
+		return Compiled;
+	}
+
+	bool CompileActor(ADreamCityActor& Actor, const bool bQuiet)
 	{
 		FMessageLog Log(TEXT("DreamCity"));
 		if (Actor.Source.IsEmpty())
 		{
-			Log.Error(FText::Format(LOCTEXT("NoSource", "{0} has no Source: name the .dct it is compiled from"), FText::FromString(Actor.GetActorNameOrLabel())));
-			Log.Open(EMessageSeverity::Error);
+			if (!bQuiet)
+			{
+				Log.Error(FText::Format(LOCTEXT("NoSource", "{0} has no Source: name the .dct it is compiled from"), FText::FromString(Actor.GetActorNameOrLabel())));
+				Log.Open(EMessageSeverity::Error);
+			}
 			return false;
 		}
-		FScopedSlowTask Task(2, FText::Format(LOCTEXT("Compiling", "Compiling {0}"), FText::FromString(Actor.Source)));
-		Task.MakeDialog();
-		Task.EnterProgressFrame(1);
+		TOptional<FScopedSlowTask> Task;
+		if (!bQuiet)
+		{
+			Task.Emplace(2, FText::Format(LOCTEXT("Compiling", "Compiling {0}"), FText::FromString(Actor.Source)));
+			Task->MakeDialog();
+			Task->EnterProgressFrame(1);
+		}
 
 		const FString File = DreamCity::Project::ResolveCity(Actor.Source);
 		FDreamCityCompiledCity City;
 		FDreamCityBuiltCity Built;
 		const double Started = FPlatformTime::Seconds();
 		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built);
-		Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
-		ToMessageLog(Log, City.Diagnostics);
+		if (!bQuiet)
+		{
+			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
+			ToMessageLog(Log, City.Diagnostics);
+		}
 		// What tools read, a text editor's among them: every compile in the editor says what it found.
-		TArray<FDreamCityDiagnostic> Said = City.Diagnostics;
+		FDreamCityCompileRecord& Record = Records.FindOrAdd(&Actor);
+		Record.Source = Actor.Source;
+		Record.File = File;
+		Record.bBuilt = bBuilt;
+		Record.When = FDateTime::Now();
+		Record.Diagnostics = City.Diagnostics;
 		if (bBuilt)
 		{
-			Said.Append(Built.Diagnostics);
+			Record.Diagnostics.Append(Built.Diagnostics);
 		}
-		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, Said, bBuilt ? &Built : nullptr);
+		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, Record.Diagnostics, bBuilt ? &Built : nullptr);
 		if (!bBuilt)
 		{
-			Log.Open(EMessageSeverity::Error);
+			Record.Seconds = FPlatformTime::Seconds() - Started;
+			if (bQuiet)
+			{
+				UE_LOG(LogDreamCity, Warning, TEXT("%s does not compile any more; Dream City lists what it found"), *Actor.Source);
+			}
+			else
+			{
+				Log.Open(EMessageSeverity::Error);
+			}
+			Compiled.Broadcast(Actor);
 			return false;
 		}
-		ToMessageLog(Log, Built.Diagnostics);
-
-		Task.EnterProgressFrame(1);
+		if (!bQuiet)
+		{
+			ToMessageLog(Log, Built.Diagnostics);
+			Task->EnterProgressFrame(1);
+		}
 		UDreamCityData* Data = Actor.City;
 		if (!Data)
 		{
@@ -267,7 +308,7 @@ namespace DreamCityEditor
 			Data = DreamCity::Project::LoadOrCreateData(FString::Printf(TEXT("/Game/DreamCity/%s"), *Name));
 			FAssetRegistryModule::AssetCreated(Data);
 		}
-		if (Data->Revision > 0)
+		if (Data->Revision > 0 && !bQuiet)
 		{
 			Log.Info(FText::Format(LOCTEXT("Survival", "Since the last bake: {0}"), FText::FromString(DreamCity::Project::Survival(*Data, Built, Actor.Overrides).ToString())));
 		}
@@ -276,19 +317,26 @@ namespace DreamCityEditor
 		Actor.Modify();
 		Actor.City = Data;
 		Actor.Rebuild();
+		Record.Seconds = FPlatformTime::Seconds() - Started;
+		Compiled.Broadcast(Actor);
 
+		if (bQuiet)
+		{
+			UE_LOG(LogDreamCity, Log, TEXT("Compiled %s again in %.2f s"), *Data->City, Record.Seconds);
+			return true;
+		}
 		Log.Info(FText::Format(LOCTEXT("Done", "{0}: {1} blocks, {2} lots, {3} pieces in {4} s; {5} errors, {6} warnings"),
 			FText::FromString(Data->City), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), Data->InstanceCount(),
-			FText::AsNumber(FMath::RoundToInt((FPlatformTime::Seconds() - Started) * 10.0) / 10.0), Data->Errors, Data->Warnings));
+			FText::AsNumber(FMath::RoundToInt(Record.Seconds * 10.0) / 10.0), Data->Errors, Data->Warnings));
 		Log.Notify(FText::Format(LOCTEXT("Compiled", "Compiled {0}"), FText::FromString(Data->City)), Data->Errors > 0 ? EMessageSeverity::Warning : EMessageSeverity::Info, true);
 		return true;
 	}
 
-	void BakeActor(ADreamCityActor& Actor)
+	void BakeActor(ADreamCityActor& Actor, const bool bQuiet)
 	{
 		static FDreamCityBakeResult LastBake;
 		UWorld* World = Actor.GetWorld();
-		if (!World || !CompileActor(Actor) || !Actor.City)
+		if (!World || !CompileActor(Actor, bQuiet) || !Actor.City)
 		{
 			return;
 		}
@@ -301,6 +349,11 @@ namespace DreamCityEditor
 				FText::FromString(Actor.City->City), LastBake.HandEdits));
 			Log.Open(EMessageSeverity::Error);
 			OpenHandEdits();
+			return;
+		}
+		if (bQuiet)
+		{
+			UE_LOG(LogDreamCity, Log, TEXT("Baked %s again into %d cells (%d new, %d removed)"), *Actor.City->City, LastBake.Cells, LastBake.Added, LastBake.Removed);
 			return;
 		}
 		FMessageLog(TEXT("DreamCity")).Info(FText::Format(LOCTEXT("Baked", "{0} baked into {1} cells ({2} new, {3} removed): save the level to keep them"),

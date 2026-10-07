@@ -23,16 +23,17 @@ public:
 		MessageLog.RegisterLogListing(TEXT("DreamCity"), LOCTEXT("Log", "Dream City"), Options);
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
-		// A city whose preview is off is baked into cells: those are what it is made again into.
+		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
+		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
 		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
 		{
 			if (Actor.bPreview)
 			{
-				DreamCityEditor::CompileActor(Actor);
+				DreamCityEditor::CompileActor(Actor, true);
 			}
 			else
 			{
-				DreamCityEditor::BakeActor(Actor);
+				DreamCityEditor::BakeActor(Actor, true);
 			}
 		});
 		DreamCityEditor::RegisterHandEditsTab();

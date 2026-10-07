@@ -3,12 +3,26 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
 
 class ADreamCityActor;
 class UDreamCityData;
 class UWorld;
 struct FDreamCityBuiltCity;
 struct FDreamCityDiagnostic;
+
+/** What the last compile of a city in the editor found. */
+struct FDreamCityCompileRecord
+{
+	FString Source;
+	FString File;
+	bool bBuilt = false;
+	double Seconds = 0;
+	FDateTime When;
+	TArray<FDreamCityDiagnostic> Diagnostics;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnDreamCityCompiled, ADreamCityActor&);
 
 // A compiled city in a level: what the commandlet and a city actor's Compile share.
 namespace DreamCityEditor
@@ -26,13 +40,20 @@ namespace DreamCityEditor
 	bool SaveAll();
 
 	/** Compiles the actor's Source with its level's splines, bakes it into the actor's asset (a new one under
-	 *  /Game/DreamCity when it has none) and draws it; what is said goes to the Dream City message log. False when it
-	 *  does not compile. */
-	bool CompileActor(ADreamCityActor& Actor);
+	 *  /Game/DreamCity when it has none) and draws it; what is said goes to the Dream City message log. Quiet, as when
+	 *  the city follows a change, it shows no progress and says nothing there: what it found is its LastCompile. False
+	 *  when it does not compile. */
+	bool CompileActor(ADreamCityActor& Actor, bool bQuiet = false);
 
 	/** Compiles as CompileActor does, then bakes the city into cell actors in the actor's level. The cell actors stay
 	 *  loaded until the next bake, so a partitioned world keeps them for the save. */
-	void BakeActor(ADreamCityActor& Actor);
+	void BakeActor(ADreamCityActor& Actor, bool bQuiet = false);
+
+	/** What the last compile of the actor in this session found; null before the first. */
+	const FDreamCityCompileRecord* LastCompile(const ADreamCityActor& Actor);
+
+	/** Broadcast after every compile of a city in the editor, whether it compiled or not. */
+	FOnDreamCityCompiled& OnCityCompiled();
 
 	/** Brings up the Dream City Hand Edits tab. */
 	void OpenHandEdits();
