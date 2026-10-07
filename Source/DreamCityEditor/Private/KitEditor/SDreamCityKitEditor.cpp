@@ -1,0 +1,890 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "KitEditor/SDreamCityKitEditor.h"
+
+#include "ContentBrowserModule.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "DreamCityDckImport.h"
+#include "DreamCityDckPatch.h"
+#include "Engine/StaticMesh.h"
+#include "HAL/FileManager.h"
+#include "IContentBrowserSingleton.h"
+#include "KitEditor/DreamCityKitFiles.h"
+#include "KitEditor/SDreamCityKitFitPreview.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "SourceCodeNavigation.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
+
+#define LOCTEXT_NAMESPACE "DreamCityKitEditor"
+
+const TCHAR* const SDreamCityKitEditor::Properties[5] = { TEXT("Mesh"), TEXT("Size"), TEXT("Pivot"), TEXT("Forward"), TEXT("Up") };
+
+namespace DreamCityKitEditorPrivate
+{
+	using FSlotRow = SDreamCityKitEditor::FSlotRow;
+
+	const FName NameColumn(TEXT("Name"));
+	const FName RemoveColumn(TEXT("Remove"));
+	const FName SeverityColumn(TEXT("Severity"));
+	const FName CodeColumn(TEXT("Code"));
+	const FName WhereColumn(TEXT("Where"));
+	const FName MessageColumn(TEXT("Message"));
+
+	constexpr int32 MeshProperty = 0;
+	constexpr int32 PropertyCount = UE_ARRAY_COUNT(SDreamCityKitEditor::Properties);
+
+	/** 0 for the name column, 1 + the property's index for a property's. */
+	int32 ColumnIndexOf(const FName Column)
+	{
+		for (int32 Index = 0; Index < PropertyCount; ++Index)
+		{
+			if (Column == FName(SDreamCityKitEditor::Properties[Index]))
+			{
+				return Index + 1;
+			}
+		}
+		return 0;
+	}
+
+	FString Number(const double Value)
+	{
+		return FString::SanitizeFloat(Value, 0);
+	}
+
+	FString VectorText(const FVector& Value)
+	{
+		return FString::Printf(TEXT("(%scm, %scm, %scm)"), *Number(Value.X), *Number(Value.Y), *Number(Value.Z));
+	}
+
+	/** An axis of the mesh as a .dck writes it: X, -Y and so on. */
+	FString AxisText(const FVector& Axis)
+	{
+		static const TCHAR* const Names[] = { TEXT("X"), TEXT("Y"), TEXT("Z") };
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			if (FMath::IsNearlyEqual(FMath::Abs(Axis[Index]), 1.0, 1e-6))
+			{
+				return Axis[Index] < 0 ? FString(TEXT("-")) + Names[Index] : FString(Names[Index]);
+			}
+		}
+		return VectorText(Axis);
+	}
+
+	/** What a slot compiles to, for one of the table's properties. */
+	FString CompiledText(const FDreamCityKitSlot& Slot, const int32 Property)
+	{
+		switch (Property)
+		{
+		case 0:
+			return Slot.Mesh.IsEmpty() ? FString(TEXT("none: a box of its size")) : Slot.Mesh;
+		case 1:
+			return VectorText(Slot.Size);
+		case 2:
+			return VectorText(Slot.Pivot);
+		case 3:
+			return AxisText(Slot.MeshRotation.Inverse().RotateVector(FVector::XAxisVector));
+		default:
+			return AxisText(Slot.MeshRotation.Inverse().RotateVector(FVector::YAxisVector));
+		}
+	}
+
+	/**
+	 * A mesh as a .dck names it, by its package, from a path as the Content Browser copies it
+	 * ("/Script/Engine.StaticMesh'/Game/Kit/SM_Wall.SM_Wall'") or an object path ("/Game/Kit/SM_Wall.SM_Wall").
+	 */
+	FString MeshPathOf(FString Text)
+	{
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+		if (Text.FindChar(TEXT('\''), First) && Text.FindLastChar(TEXT('\''), Last) && Last > First)
+		{
+			Text = Text.Mid(First + 1, Last - First - 1);
+		}
+		int32 Dot = INDEX_NONE;
+		if (Text.FindLastChar(TEXT('.'), Dot) && Text.Mid(Dot + 1) == FPackageName::GetShortName(Text.Left(Dot)))
+		{
+			Text.LeftInline(Dot);
+		}
+		return Text;
+	}
+
+	/** The first static mesh an asset drag carries, as its package; empty for anything else. */
+	FString DraggedMesh(const FDragDropEvent& Event)
+	{
+		if (const TSharedPtr<FAssetDragDropOp> Operation = Event.GetOperationAs<FAssetDragDropOp>())
+		{
+			for (const FAssetData& Asset : Operation->GetAssets())
+			{
+				if (Asset.IsInstanceOf<UStaticMesh>())
+				{
+					return Asset.PackageName.ToString();
+				}
+			}
+		}
+		return FString();
+	}
+
+	/** A slot's row: its name and properties as editable text; a static mesh dropped on it becomes its Mesh. */
+	class SSlotRow final : public SMultiColumnTableRow<TSharedPtr<FSlotRow>>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SSlotRow) {}
+			SLATE_ARGUMENT(TSharedPtr<FSlotRow>, Row)
+			SLATE_ARGUMENT(TWeakPtr<SDreamCityKitEditor>, Editor)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& Owner)
+		{
+			Row = InArgs._Row;
+			Editor = InArgs._Editor;
+			FSuperRowType::Construct(FSuperRowType::FArguments()
+				.OnCanAcceptDrop(this, &SSlotRow::CanAcceptDrop)
+				.OnAcceptDrop(this, &SSlotRow::AcceptDrop), Owner);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
+		{
+			if (Column == RemoveColumn)
+			{
+				return SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(LOCTEXT("RemoveSlotTip", "Remove the slot from the file, with its doc comment"))
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda([this]
+					{
+						if (const TSharedPtr<SDreamCityKitEditor> Pinned = Editor.Pin())
+						{
+							Pinned->RemoveSlot(Row);
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Delete"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					];
+			}
+			const int32 Index = ColumnIndexOf(Column);
+			const TSharedPtr<FSlotRow> Item = Row;
+			return SNew(SBox)
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SEditableTextBox)
+					.Text_Lambda([Item, Index] { return FText::FromString(Index == 0 ? Item->Name : Item->Cells[Index - 1]); })
+					.HintText_Lambda([Item, Index] { return Index == 0 ? FText::GetEmpty() : Item->Hints[Index - 1]; })
+					.ToolTipText_Lambda([Item, Index] { return Index == 0 ? FText::GetEmpty() : Item->Tips[Index - 1]; })
+					.Font(Index == 0 ? FAppStyle::GetFontStyle("NormalFont") : FCoreStyle::GetDefaultFontStyle("Mono", 9))
+					.SelectAllTextWhenFocused(true)
+					.RevertTextOnEscape(true)
+					.OnTextCommitted_Lambda([this, Index](const FText& Text, const ETextCommit::Type How)
+					{
+						const TSharedPtr<SDreamCityKitEditor> Pinned = Editor.Pin();
+						if (Pinned && (How == ETextCommit::OnEnter || How == ETextCommit::OnUserMovedFocus))
+						{
+							Pinned->CommitCell(Row, Index, Text.ToString());
+						}
+					})
+				];
+		}
+
+	private:
+		TSharedPtr<FSlotRow> Row;
+		TWeakPtr<SDreamCityKitEditor> Editor;
+
+		TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& Event, EItemDropZone, TSharedPtr<FSlotRow>) const
+		{
+			return DraggedMesh(Event).IsEmpty() ? TOptional<EItemDropZone>() : TOptional<EItemDropZone>(EItemDropZone::OntoItem);
+		}
+
+		FReply AcceptDrop(const FDragDropEvent& Event, EItemDropZone, TSharedPtr<FSlotRow> Item)
+		{
+			const FString Mesh = DraggedMesh(Event);
+			const TSharedPtr<SDreamCityKitEditor> Pinned = Editor.Pin();
+			if (Mesh.IsEmpty() || !Pinned)
+			{
+				return FReply::Unhandled();
+			}
+			Pinned->SetMesh(Item, Mesh);
+			return FReply::Handled();
+		}
+	};
+
+	/** A diagnostic of the chosen file: severity, code, line:column and message. */
+	class SDiagnosticRow final : public SMultiColumnTableRow<TSharedPtr<FDreamCityDiagnostic>>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SDiagnosticRow) {}
+			SLATE_ARGUMENT(TSharedPtr<FDreamCityDiagnostic>, Diagnostic)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& Owner)
+		{
+			Diagnostic = InArgs._Diagnostic;
+			FSuperRowType::Construct(FSuperRowType::FArguments(), Owner);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
+		{
+			if (Column == SeverityColumn)
+			{
+				const bool bError = Diagnostic->Severity == EDreamCityDiagnosticSeverity::Error;
+				const bool bWarning = Diagnostic->Severity == EDreamCityDiagnosticSeverity::Warning;
+				return SNew(SBox)
+					.Padding(FMargin(4.0f, 1.0f))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush(bError ? "Icons.Error" : bWarning ? "Icons.Warning" : "Icons.Info"))
+						.ColorAndOpacity(bError ? FStyleColors::Error : bWarning ? FStyleColors::Warning : FSlateColor::UseForeground())
+						.ToolTipText(FText::FromString(FDreamCityDiagnostic::SeverityName(Diagnostic->Severity)))
+					];
+			}
+			FString Text;
+			if (Column == CodeColumn)
+			{
+				Text = Diagnostic->Code;
+			}
+			else if (Column == WhereColumn)
+			{
+				Text = Diagnostic->Line > 0 ? FString::Printf(TEXT("%d:%d"), Diagnostic->Line, Diagnostic->Column) : FString();
+			}
+			else
+			{
+				Text = Diagnostic->Message;
+			}
+			return SNew(SBox)
+				.Padding(FMargin(4.0f, 1.0f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Text))
+					.ToolTipText(FText::FromString(Diagnostic->ToString()))
+				];
+		}
+
+	private:
+		TSharedPtr<FDreamCityDiagnostic> Diagnostic;
+	};
+}
+
+void SDreamCityKitEditor::Construct(const FArguments& InArgs)
+{
+	using namespace DreamCityKitEditorPrivate;
+	const FDreamCityPackages Packages = FDreamCityPackages::Default();
+	Files = MakeShared<FDreamCityKitFiles>(Packages);
+	TArray<FString> Roots;
+	for (const TPair<FString, FString>& Root : Packages.Roots)
+	{
+		Roots.Add(FString::Printf(TEXT("%s (%s)"), *FPaths::ConvertRelativePathToFull(Root.Value), *Root.Key));
+	}
+	Roots.Sort();
+	EmptyText = FText::Format(LOCTEXT("NoFiles", "No .dck files under the package roots:\n{0}"), FText::FromString(FString::Join(Roots, TEXT("\n"))));
+
+	TSharedRef<SHeaderRow> SlotHeader = SNew(SHeaderRow)
+		+ SHeaderRow::Column(NameColumn)
+			.DefaultLabel(LOCTEXT("NameColumn", "Name"))
+			.DefaultTooltip(LOCTEXT("NameTip", "The slot's name: renaming it renames the kit's category entries too, not the grammars that name it"))
+			.FillWidth(0.15f)
+		+ SHeaderRow::Column(Properties[0])
+			.DefaultLabel(LOCTEXT("MeshColumn", "Mesh"))
+			.DefaultTooltip(LOCTEXT("MeshTip", "The static mesh's path; drop a mesh from the Content Browser on a row to set it"))
+			.FillWidth(0.24f)
+		+ SHeaderRow::Column(Properties[1])
+			.DefaultLabel(LOCTEXT("SizeColumn", "Size"))
+			.DefaultTooltip(LOCTEXT("SizeTip", "auto, a length along the face, (x, y) or (x, y, z): along the face, up it and out of it"))
+			.FillWidth(0.23f)
+		+ SHeaderRow::Column(Properties[2])
+			.DefaultLabel(LOCTEXT("PivotColumn", "Pivot"))
+			.DefaultTooltip(LOCTEXT("PivotTip", "auto or (x, y, z): where the mesh's origin sits, from the box's minimum corner"))
+			.FillWidth(0.21f)
+		+ SHeaderRow::Column(Properties[3])
+			.DefaultLabel(LOCTEXT("ForwardColumn", "Forward"))
+			.DefaultTooltip(LOCTEXT("ForwardTip", "The mesh's axis along the face: X, Y, Z, -X, -Y or -Z"))
+			.FillWidth(0.08f)
+		+ SHeaderRow::Column(Properties[4])
+			.DefaultLabel(LOCTEXT("UpColumn", "Up"))
+			.DefaultTooltip(LOCTEXT("UpTip", "The mesh's axis up the face: X, Y, Z, -X, -Y or -Z"))
+			.FillWidth(0.08f)
+		+ SHeaderRow::Column(RemoveColumn)
+			.DefaultLabel(FText::GetEmpty())
+			.FixedWidth(28.0f);
+
+	TSharedRef<SHeaderRow> DiagnosticHeader = SNew(SHeaderRow)
+		+ SHeaderRow::Column(SeverityColumn).DefaultLabel(FText::GetEmpty()).FixedWidth(28.0f)
+		+ SHeaderRow::Column(CodeColumn).DefaultLabel(LOCTEXT("CodeColumn", "Code")).FixedWidth(76.0f)
+		+ SHeaderRow::Column(WhereColumn).DefaultLabel(LOCTEXT("WhereColumn", "Line:Col")).FixedWidth(64.0f)
+		+ SHeaderRow::Column(MessageColumn).DefaultLabel(LOCTEXT("MessageColumn", "Message")).FillWidth(1.0f);
+
+	ChildSlot
+	[
+		SNew(SSplitter)
+		+ SSplitter::Slot()
+		.Value(0.22f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.Padding(4.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("FilesTitle", "Kit files"))
+						.Font(FAppStyle::GetFontStyle("BoldFont"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText(LOCTEXT("RescanTip", "Look for .dck files under the package roots again"))
+						.OnClicked_Lambda([this] { Rescan(); return FReply::Handled(); })
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.Refresh"))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SAssignNew(Tree, STreeView<TSharedPtr<FTreeItem>>)
+					.TreeItemsSource(&TreeItems)
+					.SelectionMode(ESelectionMode::Single)
+					.OnGenerateRow(this, &SDreamCityKitEditor::MakeTreeRow)
+					.OnGetChildren(this, &SDreamCityKitEditor::GetTreeChildren)
+					.OnSelectionChanged(this, &SDreamCityKitEditor::OnTreeSelection)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this] { return EmptyText; })
+					.AutoWrapText(true)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Visibility_Lambda([this] { return TreeItems.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
+			]
+		]
+		+ SSplitter::Slot()
+		.Value(0.78f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.Padding(4.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this] { return KitTitle; })
+							.Font(FAppStyle::GetFontStyle("BoldFont"))
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this] { return FileTitle; })
+							.ToolTipText_Lambda([this] { return FileTitle; })
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("AddSlot", "Add slot"))
+						.ToolTipText(LOCTEXT("AddSlotTip", "Add an empty slot after the kit's last one; name it in its row"))
+						.IsEnabled_Lambda([this] { const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile(); return File && File->Outline.Find(SelectedKit) != nullptr; })
+						.OnClicked(this, &SDreamCityKitEditor::AddSlot)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("AddFromMeshes", "Add slots from selected meshes"))
+						.ToolTipText(LOCTEXT("AddFromMeshesTip", "A slot per static mesh selected in the Content Browser, named after it -- a guess, said so above it -- its size and pivot read from its bounds"))
+						.IsEnabled_Lambda([this] { const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile(); return File && File->Outline.Find(SelectedKit) != nullptr; })
+						.OnClicked(this, &SDreamCityKitEditor::AddSlotsFromSelectedMeshes)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("OpenFile", "Open file"))
+						.ToolTipText(LOCTEXT("OpenFileTip", "Open the .dck file in the source code editor, at the kit"))
+						.IsEnabled_Lambda([this] { return SelectedKitFile().IsValid(); })
+						.OnClicked_Lambda([this]
+						{
+							const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+							const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+							OpenFile(Kit ? Kit->Line : 1);
+							return FReply::Handled();
+						})
+					]
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SNew(SSplitter)
+					.Orientation(Orient_Vertical)
+					+ SSplitter::Slot()
+					.Value(0.5f)
+					[
+						SAssignNew(SlotList, SListView<TSharedPtr<FSlotRow>>)
+						.ListItemsSource(&Rows)
+						.SelectionMode(ESelectionMode::None)
+						.OnGenerateRow(this, &SDreamCityKitEditor::MakeSlotRow)
+						.HeaderRow(SlotHeader)
+					]
+					+ SSplitter::Slot()
+					.Value(0.2f)
+					[
+						SAssignNew(DiagnosticList, SListView<TSharedPtr<FDreamCityDiagnostic>>)
+						.ListItemsSource(&Diagnostics)
+						.SelectionMode(ESelectionMode::Single)
+						.OnGenerateRow(this, &SDreamCityKitEditor::MakeDiagnosticRow)
+						.OnMouseButtonDoubleClick(this, &SDreamCityKitEditor::OnDiagnosticOpened)
+						.HeaderRow(DiagnosticHeader)
+					]
+					+ SSplitter::Slot()
+					.Value(0.3f)
+					[
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						.Padding(0.0f, 4.0f)
+						[
+							SAssignNew(FitPreview, SDreamCityKitFitPreview)
+						]
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 4.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this] { return Status; })
+					.AutoWrapText(true)
+					.ColorAndOpacity_Lambda([this] { return bStatusIsError ? FStyleColors::Error : FSlateColor::UseSubduedForeground(); })
+				]
+			]
+		]
+	];
+
+	Files->OnChanged.AddSP(this, &SDreamCityKitEditor::OnFilesChanged);
+	Rescan();
+}
+
+TSharedPtr<FDreamCityKitFile> SDreamCityKitEditor::SelectedKitFile() const
+{
+	return SelectedFile.IsEmpty() ? nullptr : Files->Find(SelectedFile);
+}
+
+void SDreamCityKitEditor::Rescan()
+{
+	Files->Scan();
+	Files->Watch();
+	Refresh();
+}
+
+void SDreamCityKitEditor::OnFilesChanged()
+{
+	SetStatus(TEXT("Read again: a file changed on disk"), false);
+	Refresh();
+}
+
+void SDreamCityKitEditor::Refresh()
+{
+	RefreshTree();
+	RefreshKit();
+}
+
+void SDreamCityKitEditor::RefreshTree()
+{
+	TreeItems.Reset();
+	TSharedPtr<FTreeItem> Selected;
+	TSharedPtr<FTreeItem> SelectedFileItem;
+	for (const TSharedRef<FDreamCityKitFile>& File : Files->Files())
+	{
+		const TSharedRef<FTreeItem> Item = MakeShared<FTreeItem>();
+		Item->File = File->Path;
+		Item->Label = FText::FromString(File->Package + TEXT(".dck"));
+		Item->bProblem = !File->ReadError.IsEmpty() || File->Compiled.HasErrors();
+		for (const FDreamCityDckOutlineKit& Kit : File->Outline.Kits)
+		{
+			const TSharedRef<FTreeItem> Child = MakeShared<FTreeItem>();
+			Child->File = File->Path;
+			Child->Kit = Kit.Name;
+			Child->Label = FText::FromString(Kit.Name);
+			Item->Children.Add(Child);
+			if (File->Path == SelectedFile && Kit.Name.Equals(SelectedKit, ESearchCase::CaseSensitive))
+			{
+				Selected = Child;
+			}
+		}
+		if (File->Path == SelectedFile)
+		{
+			SelectedFileItem = Item;
+		}
+		TreeItems.Add(Item);
+	}
+
+	// What was chosen and is still there stays chosen, even when its file no longer parses into the kit; otherwise the
+	// first kit there is.
+	if (!Selected)
+	{
+		Selected = SelectedFileItem;
+	}
+	if (!Selected)
+	{
+		for (const TSharedPtr<FTreeItem>& Item : TreeItems)
+		{
+			if (!Item->Children.IsEmpty())
+			{
+				Selected = Item->Children[0];
+				break;
+			}
+		}
+		if (!Selected && !TreeItems.IsEmpty())
+		{
+			Selected = TreeItems[0];
+		}
+		SelectedFile = Selected ? Selected->File : FString();
+		SelectedKit = Selected ? Selected->Kit : FString();
+	}
+
+	TGuardValue<bool> Syncing(bSyncingSelection, true);
+	Tree->RequestTreeRefresh();
+	for (const TSharedPtr<FTreeItem>& Item : TreeItems)
+	{
+		Tree->SetItemExpansion(Item, true);
+	}
+	if (Selected)
+	{
+		Tree->SetSelection(Selected);
+	}
+	else
+	{
+		Tree->ClearSelection();
+	}
+}
+
+void SDreamCityKitEditor::RefreshKit()
+{
+	using namespace DreamCityKitEditorPrivate;
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+	const FDreamCityKit* Compiled = File ? File->Compiled.Find(SelectedKit) : nullptr;
+
+	KitTitle = SelectedKit.IsEmpty() ? LOCTEXT("NoKit", "No kit") : FText::FromString(SelectedKit);
+	FileTitle = !File ? FText::GetEmpty() : IFileManager::Get().IsReadOnly(*File->Path)
+		? FText::Format(LOCTEXT("ReadOnlyFile", "{0} (read-only)"), FText::FromString(File->Path))
+		: FText::FromString(File->Path);
+
+	// Rows are kept by slot name, so a row being edited keeps its widgets when the file is read back.
+	TArray<TSharedPtr<FSlotRow>> Next;
+	if (Kit)
+	{
+		for (const FDreamCityDckOutlineSlot& Slot : Kit->Slots)
+		{
+			const TSharedPtr<FSlotRow>* Known = Rows.FindByPredicate([&Slot](const TSharedPtr<FSlotRow>& Row) { return Row->Name.Equals(Slot.Name, ESearchCase::CaseSensitive); });
+			const TSharedPtr<FSlotRow> Row = Known ? *Known : MakeShared<FSlotRow>();
+			Row->Name = Slot.Name;
+			Row->Cells.SetNum(PropertyCount);
+			Row->Written.SetNum(PropertyCount);
+			Row->Hints.SetNum(PropertyCount);
+			Row->Tips.SetNum(PropertyCount);
+			const int32 Built = Compiled ? Compiled->FindSlot(FName(Slot.Name)) : INDEX_NONE;
+			for (int32 Property = 0; Property < PropertyCount; ++Property)
+			{
+				const FDreamCityDckOutlineProperty* Written = Slot.Find(Properties[Property]);
+				Row->Written[Property] = Written != nullptr;
+				Row->Cells[Property] = !Written ? FString() : Property == MeshProperty && Written->bString ? Written->String : Written->Text;
+				const FString Value = Built != INDEX_NONE ? CompiledText(Compiled->Slots[Built], Property) : FString();
+				Row->Hints[Property] = Written || Value.IsEmpty() ? FText::GetEmpty() : FText::FromString(Value);
+				Row->Tips[Property] = Value.IsEmpty() ? FText::GetEmpty() : FText::Format(LOCTEXT("CompilesTo", "Compiles to {0}"), FText::FromString(Value));
+			}
+			Next.Add(Row);
+		}
+	}
+	Rows = MoveTemp(Next);
+	SlotList->RequestListRefresh();
+	FitPreview->SetKit(Compiled);
+
+	Diagnostics.Reset();
+	if (File && !File->ReadError.IsEmpty())
+	{
+		const TSharedRef<FDreamCityDiagnostic> Unreadable = MakeShared<FDreamCityDiagnostic>();
+		Unreadable->Message = File->ReadError;
+		Diagnostics.Add(Unreadable);
+	}
+	if (File)
+	{
+		for (const FDreamCityDiagnostic& Diagnostic : File->Compiled.Diagnostics)
+		{
+			Diagnostics.Add(MakeShared<FDreamCityDiagnostic>(Diagnostic));
+		}
+	}
+	DiagnosticList->RequestListRefresh();
+}
+
+bool SDreamCityKitEditor::Write(FDreamCityKitFile& File, const FDreamCityDckEdit& Edit, const FString& Done)
+{
+	if (!Edit.Succeeded())
+	{
+		SetStatus(Edit.Error, true);
+		return false;
+	}
+	if (Edit.Text.Equals(File.Text, ESearchCase::CaseSensitive))
+	{
+		return true;
+	}
+	FString Error;
+	if (!Files->Write(File, Edit.Text, Error))
+	{
+		SetStatus(Error, true);
+		return false;
+	}
+	SetStatus(FString::Printf(TEXT("%s: %s"), *FPaths::GetCleanFilename(File.Path), *Done), false);
+	return true;
+}
+
+void SDreamCityKitEditor::SetStatus(const FString& Message, const bool bError)
+{
+	Status = FText::FromString(Message);
+	bStatusIsError = bError;
+}
+
+void SDreamCityKitEditor::CommitCell(const TSharedPtr<FSlotRow>& Row, const int32 Column, const FString& Text)
+{
+	using namespace DreamCityKitEditorPrivate;
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	if (!Row || !File)
+	{
+		return;
+	}
+	const FString Value = Text.TrimStartAndEnd();
+	if (Column == 0)
+	{
+		if (Value.Equals(Row->Name, ESearchCase::CaseSensitive))
+		{
+			return;
+		}
+		const FString OldName = Row->Name;
+		if (Write(*File, DreamCity::Dck::RenameSlot(File->Text, SelectedKit, OldName, Value), FString::Printf(TEXT("renamed %s to %s"), *OldName, *Value)))
+		{
+			Row->Name = Value;
+		}
+		Refresh();
+		return;
+	}
+
+	const int32 Property = Column - 1;
+	if (!Row->Cells.IsValidIndex(Property) || Value.Equals(Row->Cells[Property], ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	const TCHAR* const Name = Properties[Property];
+	if (Value.IsEmpty())
+	{
+		Write(*File, DreamCity::Dck::RemoveProperty(File->Text, SelectedKit, Row->Name, Name), FString::Printf(TEXT("removed %s's %s"), *Row->Name, Name));
+	}
+	else
+	{
+		// A mesh is given as its path; a value already quoted is taken as written.
+		const FString Written = Property == MeshProperty && !Value.StartsWith(TEXT("\"")) ? DreamCity::Dck::Quote(MeshPathOf(Value)) : Value;
+		Write(*File, DreamCity::Dck::SetProperty(File->Text, SelectedKit, Row->Name, Name, Written), FString::Printf(TEXT("set %s's %s to %s"), *Row->Name, Name, *Written));
+	}
+	Refresh();
+}
+
+void SDreamCityKitEditor::SetMesh(const TSharedPtr<FSlotRow>& Row, const FString& MeshPath)
+{
+	CommitCell(Row, 1 + DreamCityKitEditorPrivate::MeshProperty, MeshPath);
+}
+
+void SDreamCityKitEditor::RemoveSlot(const TSharedPtr<FSlotRow>& Row)
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	if (Row && File)
+	{
+		Write(*File, DreamCity::Dck::RemoveSlot(File->Text, SelectedKit, Row->Name), FString::Printf(TEXT("removed slot %s"), *Row->Name));
+		Refresh();
+	}
+}
+
+FReply SDreamCityKitEditor::AddSlot()
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+	if (!Kit)
+	{
+		return FReply::Handled();
+	}
+	FString Name = TEXT("Slot");
+	for (int32 Suffix = 2; Kit->Find(Name) || Kit->Categories.Contains(Name); ++Suffix)
+	{
+		Name = FString::Printf(TEXT("Slot%d"), Suffix);
+	}
+	Write(*File, DreamCity::Dck::AddSlot(File->Text, SelectedKit, Name, {}), FString::Printf(TEXT("added slot %s"), *Name));
+	Refresh();
+	return FReply::Handled();
+}
+
+FReply SDreamCityKitEditor::AddSlotsFromSelectedMeshes()
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+	if (!Kit)
+	{
+		return FReply::Handled();
+	}
+	TArray<FAssetData> Selected;
+	FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser")).Get().GetSelectedAssets(Selected);
+	TArray<FString> Meshes;
+	for (const FAssetData& Asset : Selected)
+	{
+		if (Asset.IsInstanceOf<UStaticMesh>())
+		{
+			Meshes.AddUnique(Asset.PackageName.ToString());
+		}
+	}
+	if (Meshes.IsEmpty())
+	{
+		SetStatus(TEXT("Select static meshes in the Content Browser first"), true);
+		return FReply::Handled();
+	}
+
+	// Every slot added to the text in turn, then written once.
+	TArray<FString> Taken = Kit->Categories;
+	for (const FDreamCityDckOutlineSlot& Slot : Kit->Slots)
+	{
+		Taken.Add(Slot.Name);
+	}
+	const TArray<FString> Names = DreamCity::Dck::GuessSlotNames(Meshes, Taken);
+	FDreamCityDckEdit Edit;
+	Edit.Text = File->Text;
+	for (int32 Index = 0; Index < Meshes.Num() && Edit.Succeeded(); ++Index)
+	{
+		const FDreamCityDckProperty Slot[] =
+		{
+			{ TEXT("Mesh"), DreamCity::Dck::Quote(Meshes[Index]) },
+			{ TEXT("Size"), TEXT("auto") },
+			{ TEXT("Pivot"), TEXT("auto") },
+		};
+		Edit = DreamCity::Dck::AddSlot(Edit.Text, SelectedKit, Names[Index], Slot, TEXT("guessed"));
+	}
+	Write(*File, Edit, FString::Printf(TEXT("added %s"), *FString::Join(Names, TEXT(", "))));
+	Refresh();
+	return FReply::Handled();
+}
+
+void SDreamCityKitEditor::OpenFile(const int32 Line) const
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	if (File && !FSourceCodeNavigation::OpenSourceFile(File->Path, FMath::Max(Line, 1), 1))
+	{
+		FPlatformProcess::LaunchFileInDefaultExternalApplication(*File->Path);
+	}
+}
+
+TSharedRef<ITableRow> SDreamCityKitEditor::MakeTreeRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& Owner)
+{
+	const bool bKit = !Item->Kit.IsEmpty();
+	return SNew(STableRow<TSharedPtr<FTreeItem>>, Owner)
+		.ToolTipText(FText::FromString(Item->File))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 1.0f, 4.0f, 1.0f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush(bKit ? "ClassIcon.StaticMesh" : "Icons.Edit"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Item->Label)
+				.ColorAndOpacity(Item->bProblem ? FStyleColors::Error : FSlateColor::UseForeground())
+			]
+		];
+}
+
+void SDreamCityKitEditor::GetTreeChildren(TSharedPtr<FTreeItem> Item, TArray<TSharedPtr<FTreeItem>>& OutChildren)
+{
+	OutChildren = Item->Children;
+}
+
+void SDreamCityKitEditor::OnTreeSelection(TSharedPtr<FTreeItem> Item, ESelectInfo::Type How)
+{
+	if (bSyncingSelection || !Item)
+	{
+		return;
+	}
+	SelectedFile = Item->File;
+	SelectedKit = !Item->Kit.IsEmpty() ? Item->Kit : !Item->Children.IsEmpty() ? Item->Children[0]->Kit : FString();
+	SetStatus(FString(), false);
+	RefreshKit();
+}
+
+TSharedRef<ITableRow> SDreamCityKitEditor::MakeSlotRow(TSharedPtr<FSlotRow> Row, const TSharedRef<STableViewBase>& Owner)
+{
+	return SNew(DreamCityKitEditorPrivate::SSlotRow, Owner)
+		.Row(Row)
+		.Editor(SharedThis(this));
+}
+
+TSharedRef<ITableRow> SDreamCityKitEditor::MakeDiagnosticRow(TSharedPtr<FDreamCityDiagnostic> Diagnostic, const TSharedRef<STableViewBase>& Owner)
+{
+	return SNew(DreamCityKitEditorPrivate::SDiagnosticRow, Owner)
+		.Diagnostic(Diagnostic);
+}
+
+void SDreamCityKitEditor::OnDiagnosticOpened(TSharedPtr<FDreamCityDiagnostic> Diagnostic)
+{
+	if (Diagnostic)
+	{
+		OpenFile(Diagnostic->Line);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

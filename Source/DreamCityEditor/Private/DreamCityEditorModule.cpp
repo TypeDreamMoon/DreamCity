@@ -3,6 +3,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityHandEditsTab.h"
 #include "DreamCityWorldCompile.h"
+#include "KitEditor/DreamCityKitEditorTab.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 
@@ -21,10 +22,12 @@ public:
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
 		DreamCityEditor::RegisterHandEditsTab();
+		DreamCity::KitEditor::RegisterTab();
 	}
 
 	virtual void ShutdownModule() override
 	{
+		DreamCity::KitEditor::UnregisterTab();
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
 		DreamCityEditor::UnregisterHandEditsTab();

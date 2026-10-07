@@ -19,7 +19,8 @@ through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots p
 Zoning builds a whole city from its definition: districts chosen by expressions, their fills, reservations, lot
 rules, heights and grammars, compiled from `.dct` text. A city compiles with the grammars and kits it names, bakes
 into an asset and is drawn by an actor; `dcc.ps1 compile` puts the library's island into a project as an asset and a
-map. What is missing: splines read from the level, real kit meshes in the library, and the editor.
+map. A city reads its splines from the level, bakes into the cells of a partitioned world and keeps hand edits as
+overrides. What is missing: real kit meshes in the library, and expanding the city at run time.
 
 - [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
@@ -29,7 +30,8 @@ map. What is missing: splines read from the level, real kit meshes in the librar
 - [Docs/Fills.md](Docs/Fills.md): grids, patchworks and organic lanes inside a block.
 - [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
 - [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities.
-- [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories.
+- [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories -- the kit editor and
+  importing a kit.
 - [Docs/Project.md](Docs/Project.md): packages, compiling a city with what it names, baking, the actor and the
   commandlet.
 - [Docs/Overrides.md](Docs/Overrides.md): what hands change -- overrides by identity, hand edits in baked cells,

@@ -55,6 +55,12 @@ namespace DreamCity::Text
 				return File.Statements.Add(MoveTemp(Statement));
 			}
 
+			/** The source offset just past the last token read. */
+			int32 EndOfPrevious() const
+			{
+				return Tokens[FMath::Max(Cursor - 1, 0)].EndOffset;
+			}
+
 			/** After an error: skip the rest of the statement -- to its ';', past its braces, or to the '}' that closes the
 			 *  block around it. */
 			void Synchronize()
@@ -115,6 +121,7 @@ namespace DreamCity::Text
 
 				FStatement Statement;
 				Statement.Pos = First.Pos;
+				Statement.Begin = First.Offset;
 				const FToken& Second = Peek(1);
 				if (IsPunct(Second, TEXT("=")))
 				{
@@ -127,6 +134,7 @@ namespace DreamCity::Text
 					{
 						return INDEX_NONE;
 					}
+					Statement.End = EndOfPrevious();
 					return AddStatement(MoveTemp(Statement));
 				}
 				if (IsPunct(Second, TEXT("(")))
@@ -139,6 +147,7 @@ namespace DreamCity::Text
 					{
 						return INDEX_NONE;
 					}
+					Statement.End = EndOfPrevious();
 					return AddStatement(MoveTemp(Statement));
 				}
 				if (Second.Kind != ETokenKind::Identifier && Second.Kind != ETokenKind::String && !IsPunct(Second, TEXT("{")))
@@ -163,6 +172,7 @@ namespace DreamCity::Text
 					{
 						return INDEX_NONE;
 					}
+					Statement.End = EndOfPrevious();
 					return AddStatement(MoveTemp(Statement));
 				}
 				if (IsPunct(Peek(), TEXT("(")))
@@ -181,6 +191,7 @@ namespace DreamCity::Text
 				}
 
 				Statement.Kind = EStatement::Block;
+				Statement.OpenBrace = Tokens[Cursor - 1].Offset;
 				const int32 Index = AddStatement(MoveTemp(Statement));
 				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")))
 				{
@@ -202,7 +213,12 @@ namespace DreamCity::Text
 					}
 					File.Statements[Index].Children.Add(Child);
 				}
+				if (IsPunct(Peek(), TEXT("}")))
+				{
+					File.Statements[Index].CloseBrace = Peek().Offset;
+				}
 				Expect(TEXT("}"), FString::Printf(TEXT("to close %s"), *Opened));
+				File.Statements[Index].End = EndOfPrevious();
 				return Index;
 			}
 
@@ -210,9 +226,11 @@ namespace DreamCity::Text
 			bool ParseValue(FStatement& Statement)
 			{
 				Statement.ValuePos = Peek().Pos;
+				Statement.ValueBegin = Peek().Offset;
 				if (!IsPunct(Peek(), TEXT("{")))
 				{
 					Statement.Value = ParseExpr();
+					Statement.ValueEnd = EndOfPrevious();
 					return Statement.Value != INDEX_NONE;
 				}
 				Statement.bSet = true;
@@ -220,6 +238,7 @@ namespace DreamCity::Text
 				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")))
 				{
 					FSetItem Item;
+					Item.Offset = Peek().Offset;
 					if (!ExpectIdentifier(TEXT("a name"), Item.Name, Item.Pos))
 					{
 						return false;
@@ -254,7 +273,9 @@ namespace DreamCity::Text
 						break;
 					}
 				}
-				return Expect(TEXT("}"), TEXT("to close the braces"));
+				const bool bClosed = Expect(TEXT("}"), TEXT("to close the braces"));
+				Statement.ValueEnd = EndOfPrevious();
+				return bClosed;
 			}
 		};
 	}

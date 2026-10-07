@@ -43,6 +43,92 @@ of its slots, drawn per scope.
 The syntax proposal's other slot words -- `Scalable`, `Tileable`, `Mirrorable`, `Flip`, `Tags`, `Material` -- and
 arguments to the kit are accepted and left out with a warning (`DCK2091`); a kit imports nothing yet (`DCK2090`).
 
+## The kit editor
+
+**Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
+`.dck` files under the package roots (`Project.md`): the files and their kits on the left; on the right the chosen
+kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up -- then the file's diagnostics, then the fit preview.
+The text is the only truth: a cell shows its property as the file writes it (a mesh's path without its quotes), an
+empty cell a property not written, with what the slot compiles to greyed in it and in the cell's tooltip.
+
+- Committing a cell (Enter, or moving away) edits the file: a name renames the slot, a value sets the property, an
+  emptied cell removes it. A mesh cell takes a package path, an object path or a reference copied from the Content
+  Browser; a value in quotes is written as it is.
+- A static mesh dropped on a row is its Mesh. **Add slot** adds `Slot { }` after the last slot, to be named in its
+  row; **Add slots from selected meshes** adds a slot per static mesh selected in the Content Browser, named and
+  written as an import writes it; the bin at the end of a row removes the slot.
+- An edit is written at once, in the encoding the file was read in (UTF-8 with or without a byte-order mark,
+  UTF-16), and the file is then read back and compiled again; the tab keeps nothing the file does not say. A
+  read-only file is not written. A file that changed on disk since it was read is read again and the edit refused,
+  to be made on what is there.
+- While the tab is open the roots are watched: a file changed by a text editor or a pull shows as it is now, and a
+  file added or removed appears or goes. The tab's own writes read back as what it holds, and change nothing.
+- A file that does not lex or parse is listed with its diagnostics and is not edited until its text is fixed.
+  Double-clicking a diagnostic, or **Open file**, opens the file in the source code editor at its line.
+
+### How an edit changes the text
+
+`DreamCityDckPatch.h` (`DreamCityCompiler`) holds the edits the tab makes -- `SetProperty`, `RemoveProperty`,
+`AddSlot`, `RemoveSlot`, `RenameSlot` -- and `Outline`, the kits, slots and property texts as written. Each edit takes
+a file's text and gives the whole new text, or a reason and the text unchanged. It finds what it changes through the
+parser's source spans (a statement, its value, its braces) and rewrites that span alone: comments, `///` doc
+comments, blank lines, line endings and order are kept byte for byte.
+
+- **Setting** a property replaces its value's text and nothing else. A value must read as exactly one value, so it
+  cannot spill into the statements around it: `1m; Pivot = auto` and `1m // tall` are refused.
+- **Adding** a property puts it in the order Mesh, Size, Pivot, Forward, Up: before the first property that comes
+  after it, otherwise after the slot's last statement. A slot on one line stays on one line. A slot over several lines
+  gets a line of its own, indented as its neighbours: above the comment lines that lead into the property it goes
+  before, after the trailing comment of the one it follows.
+- **Removing** a statement that stands alone on its lines takes those lines, the `///` doc comment above it and a `//`
+  comment after it; a `//` comment above it stays. A statement sharing its line goes with the blanks after it.
+- **Adding a slot** writes it after the kit's last slot, as that slot is written: on one line, its brace in the column
+  of the others when the kit aligns them; or over several lines, its brace where the last slot has it. A doc comment
+  goes above it as `///` lines. In a kit with no slots it goes before the categories.
+- **Renaming** a slot renames it and the kit's category entries that name it, keeping its brace in its column; the
+  grammars that name it are not touched. **Removing** a slot leaves the categories that name it, which then report
+  `DCK2003` until they are edited.
+- New lines end as the file's first line does; indentation steps as its first indented line does.
+- An edit is refused when the file has lexing or parsing errors, when the kit or the slot is not there, when a name
+  is not one (`import` and `category` are keywords), when a slot or category of the name is already there, and when
+  a property to remove is not written. Names are compared as the compiler compares them, without case.
+
+### The fit preview
+
+Under the diagnostics, a fit string over the chosen kit's slots and categories -- `[Post][Lattice]+[Post]` -- is fitted
+into a width with a fit mode, the symbols listed as Scalable taking up what is left and choices drawn from a seed.
+`DreamCity::Dck::FitKit` sizes each symbol as `Size = auto` does in a split along the face -- a slot by its size along
+X, a category by its first slot's -- and calls `DreamCity::Fit::Solve`, the grammar's own fitter, so the row shown is
+the row a split makes. It is drawn to scale, each piece listed with its size, where it starts and its scale, and the
+preview says whether the row fills, leaves a gap or is too short.
+
+### Importing a kit
+
+```powershell
+UnrealEditor-Cmd <project> -run=DreamCityImportKit -Folder=/Game/Fence/Meshes -Kit=@game/kits/Fence [-Recursive] [-Force]
+```
+
+writes the file the kit's package names (here `<project>/DCity/kits/Fence.dck`) with a slot per static mesh in the
+folder, and under it with `-Recursive`:
+
+```text
+// Imported from /Game/Fence/Meshes: a slot per static mesh, its name guessed from the mesh's, its size and
+// pivot read from the mesh's bounds.
+kit "@game/kits/Fence"
+{
+    /// guessed
+    Post    { Mesh = "/Game/Fence/Meshes/SM_Post"; Size = auto; Pivot = auto; }
+    /// guessed
+    Lattice { Mesh = "/Game/Fence/Meshes/SM_Lattice_01"; Size = auto; Pivot = auto; }
+}
+```
+
+A slot's name is guessed from its mesh's (`DreamCity::Dck::GuessSlotName`): the `SM_` prefix and trailing LOD and
+number parts go (`SM_Window_02_LOD1` and `SM_Window01` are `Window`; `SM_Floor_2x2` stays `Floor2x2`), the rest is
+PascalCase, a name that would start with a digit starts with `Slot`, and names that meet are told apart in order
+(`Window`, `Window2`). Every slot says above it that its name is a guess. The kit is compiled with the meshes' bounds
+before it is written; a file already there is replaced only with `-Force`.
+
 ## Codes
 
 | Code | | Code | |

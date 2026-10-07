@@ -5,6 +5,7 @@
 
 #include "DreamCityDckCompiler.h"
 
+#include "Dck/DreamCityDckText.h"
 #include "Text/DreamCityTextExpr.h"
 #include "Text/DreamCityTextStatements.h"
 
@@ -12,33 +13,33 @@ namespace DreamCity::Dck
 {
 	namespace Codes = DreamCity::DckCodes;
 
+	const Text::FTextCodes& TextCodeTable()
+	{
+		static const Text::FTextCodes Table = []
+		{
+			Text::FTextCodes Out;
+			Out.UnknownCharacter = Codes::UnknownCharacter;
+			Out.UnterminatedString = Codes::UnterminatedString;
+			Out.UnterminatedComment = Codes::UnterminatedComment;
+			Out.BadNumber = Codes::BadNumber;
+			Out.BadEscape = Codes::BadEscape;
+			Out.Expected = Codes::Expected;
+			Out.UnexpectedToken = Codes::UnexpectedToken;
+			Out.UnknownName = Codes::UnknownName;
+			Out.UnknownArgument = Codes::UnknownArgument;
+			Out.MissingArgument = Codes::MissingArgument;
+			Out.WrongArgument = Codes::WrongArgument;
+			Out.DuplicateArgument = Codes::DuplicateArgument;
+			Out.Dimension = Codes::Dimension;
+			Out.NotHere = Codes::NotHere;
+			return Out;
+		}();
+		return Table;
+	}
+
 	namespace
 	{
 		using namespace DreamCity::Text;
-
-		const FTextCodes& TextCodeTable()
-		{
-			static const FTextCodes Table = []
-			{
-				FTextCodes Out;
-				Out.UnknownCharacter = Codes::UnknownCharacter;
-				Out.UnterminatedString = Codes::UnterminatedString;
-				Out.UnterminatedComment = Codes::UnterminatedComment;
-				Out.BadNumber = Codes::BadNumber;
-				Out.BadEscape = Codes::BadEscape;
-				Out.Expected = Codes::Expected;
-				Out.UnexpectedToken = Codes::UnexpectedToken;
-				Out.UnknownName = Codes::UnknownName;
-				Out.UnknownArgument = Codes::UnknownArgument;
-				Out.MissingArgument = Codes::MissingArgument;
-				Out.WrongArgument = Codes::WrongArgument;
-				Out.DuplicateArgument = Codes::DuplicateArgument;
-				Out.Dimension = Codes::Dimension;
-				Out.NotHere = Codes::NotHere;
-				return Out;
-			}();
-			return Table;
-		}
 
 		class FChecker final : public FExprCompiler
 		{

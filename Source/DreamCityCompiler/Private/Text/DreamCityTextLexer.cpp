@@ -110,6 +110,7 @@ namespace DreamCity::Text
 
 			FToken Token;
 			Token.Pos = Lines.At(Position);
+			Token.Offset = Position;
 			const int32 Start = Position;
 
 			if (IsDigit(Character))
@@ -169,6 +170,7 @@ namespace DreamCity::Text
 					}
 				}
 				Token.Text = FString(Source.Mid(Start, Position - Start));
+				Token.EndOffset = Position;
 				Tokens.Add(MoveTemp(Token));
 				continue;
 			}
@@ -181,6 +183,7 @@ namespace DreamCity::Text
 				}
 				Token.Kind = ETokenKind::Identifier;
 				Token.Text = FString(Source.Mid(Start, Position - Start));
+				Token.EndOffset = Position;
 				Tokens.Add(MoveTemp(Token));
 				continue;
 			}
@@ -269,6 +272,7 @@ namespace DreamCity::Text
 					Token.Kind = ETokenKind::Punct;
 					Token.Text = Punct;
 					Position += PunctLength;
+					Token.EndOffset = Position;
 					Tokens.Add(MoveTemp(Token));
 					bMatched = true;
 					break;
@@ -285,6 +289,8 @@ namespace DreamCity::Text
 		FToken End;
 		End.Kind = ETokenKind::End;
 		End.Pos = Lines.At(Length);
+		End.Offset = Length;
+		End.EndOffset = Length;
 		Tokens.Add(MoveTemp(End));
 		return Tokens;
 	}

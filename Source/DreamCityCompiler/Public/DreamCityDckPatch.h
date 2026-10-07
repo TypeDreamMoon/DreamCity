@@ -1,0 +1,122 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+
+// Field-level edits of .dck text, for tools that show a kit and write what is changed back into its file: the kit
+// editor, an importer. The text stays the only truth. Each edit finds what it changes through the parser's source
+// positions and rewrites that span alone, so every other character of the file -- comments, /// doc comments, blank
+// lines, line endings, the order of everything -- is kept as it was.
+//
+// An edit is refused, with a message, when the file does not lex and parse cleanly, when the kit or the slot is not
+// there, or when a name or a value it is given is not one; it never half-applies.
+
+/** A property of a slot as it is written: Size = (12cm, 280cm, 12cm); has the text "(12cm, 280cm, 12cm)". */
+struct FDreamCityDckOutlineProperty
+{
+	FString Name;
+
+	/** The value's text, exactly as written. */
+	FString Text;
+
+	/** A value that is a single string, such as a mesh's path: its contents, escapes resolved. */
+	bool bString = false;
+	FString String;
+
+	int32 Line = 0;
+	int32 Column = 0;
+};
+
+struct DREAMCITYCOMPILER_API FDreamCityDckOutlineSlot
+{
+	FString Name;
+	int32 Line = 0;
+	int32 Column = 0;
+
+	/** In the order they are written; a property written twice is listed twice. */
+	TArray<FDreamCityDckOutlineProperty> Properties;
+
+	/** The first property of that name, as the compiler reads it; null if it is not written. */
+	const FDreamCityDckOutlineProperty* Find(FStringView Property) const;
+};
+
+struct DREAMCITYCOMPILER_API FDreamCityDckOutlineKit
+{
+	/** The package the kit is named by. */
+	FString Name;
+	int32 Line = 0;
+
+	TArray<FDreamCityDckOutlineSlot> Slots;
+	TArray<FString> Categories;
+
+	const FDreamCityDckOutlineSlot* Find(FStringView Slot) const;
+};
+
+/** A .dck file's kits, slots and properties as written: what a tool shows and edits, before meaning is checked. */
+struct DREAMCITYCOMPILER_API FDreamCityDckOutline
+{
+	/** In file order; a kit declared twice is listed once, as the compiler keeps the first. */
+	TArray<FDreamCityDckOutlineKit> Kits;
+
+	/** Lexing and parsing problems (DCK1xxx). A file with any of them is not edited. */
+	TArray<FDreamCityDiagnostic> Problems;
+
+	bool CanEdit() const;
+	const FDreamCityDckOutlineKit* Find(FStringView Kit) const;
+};
+
+/** What an edit gives: the whole new text, or why there is none. */
+struct DREAMCITYCOMPILER_API FDreamCityDckEdit
+{
+	/** The file after the edit; the source as it was when the edit is refused. */
+	FString Text;
+
+	/** Empty when the edit applied. */
+	FString Error;
+
+	bool Succeeded() const;
+};
+
+/** One property of a slot to write, its value as text: { TEXT("Size"), TEXT("auto") }. */
+struct FDreamCityDckProperty
+{
+	FString Name;
+	FString Value;
+};
+
+namespace DreamCity::Dck
+{
+	/** Reads the kits, slots and properties of .dck source text as written. */
+	DREAMCITYCOMPILER_API FDreamCityDckOutline Outline(FStringView Source);
+
+	/**
+	 * Sets a slot's property to Value, given as text ("(91cm, 280cm, 8cm)", "auto", a quoted path). A property that is
+	 * written has its value's text replaced and nothing else; one that is not is added in the slot's braces, in the
+	 * order Mesh, Size, Pivot, Forward, Up, in the slot's style: a slot on one line stays on one line, a slot over
+	 * several lines gets a line of its own, indented as its neighbours.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit SetProperty(FStringView Source, FStringView Kit, FStringView Slot, FStringView Property, FStringView Value);
+
+	/** Removes a slot's property, with its line when it stands alone on it, and the /// doc comment above it. */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit RemoveProperty(FStringView Source, FStringView Kit, FStringView Slot, FStringView Property);
+
+	/**
+	 * Adds a slot after the kit's last slot, written as that slot is: on one line, its brace aligned with the last
+	 * slot's when the kit aligns them, or over several lines. Doc, when given, goes above it as /// lines.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit AddSlot(FStringView Source, FStringView Kit, FStringView Slot, TConstArrayView<FDreamCityDckProperty> Properties, FStringView Doc = FStringView());
+
+	/** Removes a slot, with its /// doc comment. Categories that name it are left as they are, and report it. */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit RemoveSlot(FStringView Source, FStringView Kit, FStringView Slot);
+
+	/** Renames a slot, and the entries of the kit's categories that name it. Grammars that name it are not touched. */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit RenameSlot(FStringView Source, FStringView Kit, FStringView Slot, FStringView NewName);
+
+	/** Text as a .dck string literal, quoted and escaped: a mesh's path for SetProperty. */
+	DREAMCITYCOMPILER_API FString Quote(FStringView Text);
+
+	/** Whether Name can name a slot or a property: a letter or '_', then letters, digits and '_'. */
+	DREAMCITYCOMPILER_API bool IsName(FStringView Name);
+}
