@@ -265,4 +265,64 @@ bool FDreamCityProjectBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectCellsTest, "DreamCity.City.Project.ABakedCitySplitsIntoCells",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectCellsTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files = SmallFiles();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
+
+	// 50 m cells over a city 200 m by 150 m: every triangle and every piece in exactly one, where it lies.
+	constexpr double CellSize = 5000.0;
+	const TArray<FDreamCityCell> Cells = Data->SplitIntoCells(CellSize);
+	TestTrue(FString::Printf(TEXT("a dozen cells or so (%d)"), Cells.Num()), Cells.Num() >= 12 && Cells.Num() <= 30);
+	int32 Triangles = 0;
+	int32 CellTriangles = 0;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		Triangles += Surface.Indices.Num() / 3;
+	}
+	TSet<FDreamCityId> Pieces;
+	int32 Misplaced = 0;
+	for (int32 Index = 0; Index < Cells.Num(); ++Index)
+	{
+		const FDreamCityCell& Cell = Cells[Index];
+		if (Index > 0)
+		{
+			const FIntPoint& Before = Cells[Index - 1].Cell;
+			TestTrue(TEXT("cells by row, then column"), Before.Y < Cell.Cell.Y || (Before.Y == Cell.Cell.Y && Before.X < Cell.Cell.X));
+		}
+		for (const FDreamCitySurfaceMesh& Surface : Cell.Surfaces)
+		{
+			CellTriangles += Surface.Indices.Num() / 3;
+			for (int32 Corner = 0; Corner + 2 < Surface.Indices.Num(); Corner += 3)
+			{
+				const FVector3f Centroid = (Surface.Positions[Surface.Indices[Corner]] + Surface.Positions[Surface.Indices[Corner + 1]] + Surface.Positions[Surface.Indices[Corner + 2]]) / 3.0f;
+				Misplaced += UDreamCityData::CellOf(FVector(Centroid), CellSize) == Cell.Cell ? 0 : 1;
+			}
+			TestEqual(TEXT("a texture coordinate per vertex"), Surface.UVs.Num(), Surface.Positions.Num());
+		}
+		for (const FDreamCityInstanceGroup& Group : Cell.Instances)
+		{
+			TestEqual(TEXT("an identity per piece"), Group.Instances.Num(), Group.Transforms.Num());
+			for (int32 Piece = 0; Piece < Group.Transforms.Num(); ++Piece)
+			{
+				Misplaced += UDreamCityData::CellOf(Group.Transforms[Piece].GetLocation(), CellSize) == Cell.Cell ? 0 : 1;
+				Pieces.Add(Group.Instances[Piece]);
+			}
+		}
+	}
+	TestEqual(TEXT("every triangle in a cell"), CellTriangles, Triangles);
+	TestEqual(TEXT("every piece in a cell, once"), Pieces.Num(), Data->InstanceCount());
+	TestEqual(TEXT("each where it lies"), Misplaced, 0);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
