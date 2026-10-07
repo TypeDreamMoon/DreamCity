@@ -1396,13 +1396,7 @@ namespace DreamCity
 		ResolvePartyTops(Layout.Lots);
 		Layout.Diagnostics.Append(Early);
 
-		// The back alleys, to be paved.
-		for (const FPolygon& Alley : Alleys)
-		{
-			Layout.Alleys.Add(DreamCityGeometry::ToArea(Alley));
-		}
-
-		// The water and its banks, inside the boundary, for the streets to be drawn with.
+		// The water and its banks, and the back alleys, inside the boundary, for the streets to be drawn with.
 		TArray<FPolygon> Land;
 		for (const FDreamCityRoad& Road : Definition.Roads)
 		{
@@ -1415,6 +1409,10 @@ namespace DreamCity
 				}
 				Land.Add(DreamCityGeometry::RingPolygon(Ring));
 			}
+		}
+		for (const FPolygon& Alley : Land.IsEmpty() ? Alleys : DreamCityGeometry::Intersection(Alleys, Land))
+		{
+			Layout.Alleys.Add(DreamCityGeometry::ToArea(Alley));
 		}
 		for (const FWaterShape& Water : Waters)
 		{
