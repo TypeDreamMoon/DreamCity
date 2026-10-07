@@ -81,6 +81,9 @@ public:
 	/** The roots that exist, as absolute directories with forward slashes. */
 	TArray<FString> Roots() const;
 
+	/** Every .dcg file under the roots, absolute with forward slashes, in order. */
+	TArray<FString> GrammarFiles() const;
+
 	/** Reads the file from the disk again; true if what it holds changed. */
 	bool Reload(FDreamCityKitFile& File);
 
@@ -90,6 +93,12 @@ public:
 	 * edit can be made against what is there.
 	 */
 	bool Write(FDreamCityKitFile& File, const FString& NewText, FString& OutError);
+
+	/** Reads a text source, and says how it is encoded; false when it cannot be read. */
+	static bool ReadText(const FString& Path, FString& OutText, EDreamCityKitFileEncoding& OutEncoding);
+
+	/** Writes a text source in the encoding it was read in. */
+	static bool WriteText(const FString& Path, const FString& Text, EDreamCityKitFileEncoding Encoding);
 
 private:
 	FDreamCityPackages Packages;

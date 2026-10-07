@@ -6,13 +6,16 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "DreamCityDckImport.h"
 #include "DreamCityDckPatch.h"
+#include "DreamCitySlotRename.h"
 #include "DreamCitySourceLinks.h"
 #include "Engine/StaticMesh.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "KitEditor/DreamCityKitFiles.h"
 #include "KitEditor/SDreamCityKitFitPreview.h"
+#include "KitEditor/SDreamCityKitRename.h"
 #include "KitEditor/SDreamCityKitViewport.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -27,6 +30,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 
@@ -369,7 +373,7 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 			.FixedWidth(24.0f)
 		+ SHeaderRow::Column(NameColumn)
 			.DefaultLabel(LOCTEXT("NameColumn", "Name"))
-			.DefaultTooltip(LOCTEXT("NameTip", "The slot's name: renaming it renames the kit's category entries too, not the grammars that name it"))
+			.DefaultTooltip(LOCTEXT("NameTip", "The slot's name: renaming it renames the kit's category entries and every Kit.<Slot> of the grammars built from the kit, after showing what will change when a grammar names it"))
 			.FillWidth(0.15f)
 		+ SHeaderRow::Column(Properties[0])
 			.DefaultLabel(LOCTEXT("MeshColumn", "Mesh"))
@@ -853,16 +857,7 @@ void SDreamCityKitEditor::CommitCell(const TSharedPtr<FSlotRow>& Row, const int3
 		{
 			return;
 		}
-		const FString OldName = Row->Name;
-		if (Write(*File, DreamCity::Dck::RenameSlot(File->Text, SelectedKit, OldName, Value), FString::Printf(TEXT("renamed %s to %s"), *OldName, *Value)))
-		{
-			Row->Name = Value;
-			if (ShownSlot.Equals(OldName, ESearchCase::CaseSensitive))
-			{
-				ShownSlot = Value;
-			}
-		}
-		Refresh();
+		RenameSlot(Row, Value, false);
 		return;
 	}
 
@@ -1181,6 +1176,10 @@ TSharedPtr<SWidget> SDreamCityKitEditor::MakeSlotContextMenu()
 	Menu.BeginSection(NAME_None, FText::FromString(First->Name));
 	Menu.AddMenuEntry(LOCTEXT("MenuReveal", "Open in VS Code"), LOCTEXT("MenuRevealTip", "Open the .dck in VS Code at the slot's line"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.OpenSourceLocation"), FUIAction(FExecuteAction::CreateLambda([this, First] { RevealSlot(First); })));
+	Menu.AddMenuEntry(LOCTEXT("MenuRename", "Rename everywhere..."),
+		LOCTEXT("MenuRenameTip", "Rename the slot in the kit, its categories and every grammar built from the kit, after showing what will change"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+		FUIAction(FExecuteAction::CreateLambda([this, First] { RenameEverywhere(First); }), FCanExecuteAction::CreateLambda([Count = Selected.Num()] { return Count == 1; })));
 	Menu.EndSection();
 	Menu.BeginSection(NAME_None, FText::Format(LOCTEXT("MenuPivotSection", "Pivot of {0} {0}|plural(one=slot,other=slots)"), FText::AsNumber(Selected.Num())));
 	for (const FPivotChoice& Choice : PivotChoices())
@@ -1190,6 +1189,157 @@ TSharedPtr<SWidget> SDreamCityKitEditor::MakeSlotContextMenu()
 	}
 	Menu.EndSection();
 	return Menu.MakeWidget();
+}
+
+void SDreamCityKitEditor::RenameEverywhere(const TSharedPtr<FSlotRow>& Row)
+{
+	if (Row)
+	{
+		RenameSlot(Row, Row->Name, true);
+	}
+}
+
+TArray<SDreamCityKitEditor::FGrammarText> SDreamCityKitEditor::ReadGrammars() const
+{
+	TArray<FGrammarText> Out;
+	for (const FString& Path : Files->GrammarFiles())
+	{
+		FGrammarText Grammar;
+		Grammar.Path = Path;
+		if (FDreamCityKitFiles::ReadText(Path, Grammar.Text, Grammar.Encoding))
+		{
+			Out.Add(MoveTemp(Grammar));
+		}
+	}
+	return Out;
+}
+
+void SDreamCityKitEditor::RenameSlot(const TSharedPtr<FSlotRow>& Row, const FString& NewName, const bool bAsk)
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	if (!Row || !File)
+	{
+		return;
+	}
+	const TArray<FGrammarText> Grammars = ReadGrammars();
+	TArray<FDreamCitySourceFile> Sources;
+	for (const FGrammarText& Grammar : Grammars)
+	{
+		Sources.Add(FDreamCitySourceFile{ Grammar.Path, Grammar.Text });
+	}
+	const FDreamCitySourceFile KitSource{ File->Path, File->Text };
+	FString Name = NewName.TrimStartAndEnd();
+	FDreamCitySlotRename Rename = DreamCity::Dck::RenameSlotEverywhere(KitSource, SelectedKit, Row->Name, Name, Sources);
+
+	// What only the kit says is renamed at once, as the cell was edited; what grammars say is shown first.
+	if (bAsk || (Rename.Succeeded() && Rename.Files.Num() > 1))
+	{
+		const TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::Format(LOCTEXT("RenameTitle", "Rename slot {0}"), FText::FromString(Row->Name)))
+			.ClientSize(FVector2D(720.0, 440.0))
+			.SupportsMinimize(false)
+			.SupportsMaximize(false);
+		const FDreamCityPackages Packages = FDreamCityPackages::Default();
+		TSharedPtr<SDreamCityKitRename> Dialog;
+		Window->SetContent(SAssignNew(Dialog, SDreamCityKitRename)
+			.KitFile(KitSource)
+			.Kit(SelectedKit)
+			.SlotName(Row->Name)
+			.NewName(Name)
+			.Grammars(Sources)
+			.DisplayName([Packages](const FString& Path) { return Packages.PackageOf(Path); })
+			.Window(Window));
+		FSlateApplication::Get().AddModalWindow(Window, SharedThis(this));
+		if (!Dialog->IsConfirmed())
+		{
+			SetStatus(FString::Printf(TEXT("%s keeps its name"), *Row->Name), false);
+			Refresh();
+			return;
+		}
+		Rename = Dialog->GetRename();
+		Name = Dialog->GetName().TrimStartAndEnd();
+	}
+	if (!Rename.Succeeded())
+	{
+		SetStatus(Rename.Error, true);
+	}
+	else if (!Rename.Files.IsEmpty())
+	{
+		ApplyRename(*File, KitSource.Text, Rename, Grammars, Row, Name);
+	}
+	Refresh();
+}
+
+void SDreamCityKitEditor::ApplyRename(FDreamCityKitFile& File, const FString& KitText, const FDreamCitySlotRename& Rename, const TArray<FGrammarText>& Grammars,
+	const TSharedPtr<FSlotRow>& Row, const FString& NewName)
+{
+	if (!File.Text.Equals(KitText, ESearchCase::CaseSensitive))
+	{
+		SetStatus(FString::Printf(TEXT("%s changed while the rename was shown; nothing was renamed, rename it again"), *FPaths::GetCleanFilename(File.Path)), true);
+		return;
+	}
+
+	// Every grammar file to write is checked before anything is written, so a rename refused leaves every file as it was.
+	TArray<const FGrammarText*> Targets;
+	for (int32 Index = 1; Index < Rename.Files.Num(); ++Index)
+	{
+		const FDreamCityRenamedFile& Renamed = Rename.Files[Index];
+		const FString Name = FPaths::GetCleanFilename(Renamed.Path);
+		const FGrammarText* Grammar = Grammars.FindByPredicate([&Renamed](const FGrammarText& Each) { return Each.Path == Renamed.Path; });
+		FString OnDisk;
+		EDreamCityKitFileEncoding Encoding = EDreamCityKitFileEncoding::Utf8;
+		if (!Grammar || !FDreamCityKitFiles::ReadText(Renamed.Path, OnDisk, Encoding) || !OnDisk.Equals(Grammar->Text, ESearchCase::CaseSensitive))
+		{
+			SetStatus(FString::Printf(TEXT("%s changed on disk since the rename was worked out; nothing was renamed, rename it again"), *Name), true);
+			return;
+		}
+		if (IFileManager::Get().IsReadOnly(*Renamed.Path))
+		{
+			SetStatus(FString::Printf(TEXT("%s is read-only: check it out or make it writable, then rename again; nothing was renamed"), *Name), true);
+			return;
+		}
+		Targets.Add(Grammar);
+	}
+
+	const FString OldName = Row->Name;
+	FDreamCityDckEdit Edit;
+	Edit.Text = Rename.Files[0].Text;
+	if (!Write(File, Edit, FString::Printf(TEXT("renamed %s to %s"), *OldName, *NewName)))
+	{
+		return;
+	}
+	Row->Name = NewName;
+	if (ShownSlot.Equals(OldName, ESearchCase::IgnoreCase))
+	{
+		ShownSlot = NewName;
+	}
+
+	int32 Written = 0;
+	int32 Names = 0;
+	TArray<FString> Failed;
+	for (int32 Index = 1; Index < Rename.Files.Num(); ++Index)
+	{
+		const FDreamCityRenamedFile& Renamed = Rename.Files[Index];
+		if (FDreamCityKitFiles::WriteText(Renamed.Path, Renamed.Text, Targets[Index - 1]->Encoding))
+		{
+			++Written;
+			Names += Renamed.Names.Num();
+		}
+		else
+		{
+			Failed.Add(FPaths::GetCleanFilename(Renamed.Path));
+		}
+	}
+	FString Said = FString::Printf(TEXT("Renamed %s to %s in %s"), *OldName, *NewName, *FPaths::GetCleanFilename(File.Path));
+	if (Written > 0)
+	{
+		Said += FString::Printf(TEXT(", and %d %s in %d grammar %s"), Names, Names == 1 ? TEXT("reference") : TEXT("references"), Written, Written == 1 ? TEXT("file") : TEXT("files"));
+	}
+	if (!Failed.IsEmpty())
+	{
+		Said += FString::Printf(TEXT("; %s could not be written, and still %s Kit.%s"), *FString::Join(Failed, TEXT(", ")), Failed.Num() == 1 ? TEXT("names") : TEXT("name"), *OldName);
+	}
+	SetStatus(Said, !Failed.IsEmpty());
 }
 
 #undef LOCTEXT_NAMESPACE

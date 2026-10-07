@@ -11,10 +11,12 @@
 class FDreamCityKitFiles;
 class SDreamCityKitFitPreview;
 class SDreamCityKitViewport;
+enum class EDreamCityKitFileEncoding : uint8;
 enum class EDreamCityPivotAnchor : uint8;
 struct FDreamCityDckEdit;
 struct FDreamCityKit;
 struct FDreamCityKitFile;
+struct FDreamCitySlotRename;
 
 /**
  * The kit editor: the .dck files under the package roots and their kits on the left; the chosen kit's slots in a table
@@ -58,7 +60,10 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/** A cell committed: column 0 renames the slot; the others set a property, or remove it when left empty. */
+	/**
+	 * A cell committed: column 0 renames the slot, in its kit and in the grammars built from the kit; the others set a
+	 * property, or remove it when left empty.
+	 */
 	void CommitCell(const TSharedPtr<FSlotRow>& Row, int32 Column, const FString& Text);
 
 	/** A static mesh dropped on a slot's row. */
@@ -72,7 +77,18 @@ public:
 	/** Opens the slot's line of the .dck in VS Code. */
 	void RevealSlot(const TSharedPtr<FSlotRow>& Row) const;
 
+	/** Shows what renaming the slot in its kit and its kit's grammars will change, and renames it once confirmed. */
+	void RenameEverywhere(const TSharedPtr<FSlotRow>& Row);
+
 private:
+	/** A grammar file as read for a rename, so it is written back in its encoding. */
+	struct FGrammarText
+	{
+		FString Path;
+		FString Text;
+		EDreamCityKitFileEncoding Encoding{};
+	};
+
 	/** What the 3D view shows: the slot last chosen, or the fit preview's row. */
 	enum class EView : uint8
 	{
@@ -144,6 +160,19 @@ private:
 	/** Sets the Pivot of the selected slots to Anchor of each one's box, in one edit. */
 	void SetPivots(EDreamCityPivotAnchor Anchor);
 	TSharedRef<SWidget> MakePivotMenu();
+
+	/**
+	 * Renames a slot to NewName in its kit and the grammars built from it: at once when only the kit names it,
+	 * otherwise once what will change has been shown and confirmed; always after asking when bAsk.
+	 */
+	void RenameSlot(const TSharedPtr<FSlotRow>& Row, const FString& NewName, bool bAsk);
+
+	/** Every grammar file under the package roots, as it is on disk. */
+	TArray<FGrammarText> ReadGrammars() const;
+
+	/** Writes a confirmed rename into the kit and the grammar files, after checking none changed since it was worked out. */
+	void ApplyRename(FDreamCityKitFile& File, const FString& KitText, const FDreamCitySlotRename& Rename, const TArray<FGrammarText>& Grammars,
+		const TSharedPtr<FSlotRow>& Row, const FString& NewName);
 
 	TSharedRef<ITableRow> MakeTreeRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& Owner);
 	void GetTreeChildren(TSharedPtr<FTreeItem> Item, TArray<TSharedPtr<FTreeItem>>& OutChildren);

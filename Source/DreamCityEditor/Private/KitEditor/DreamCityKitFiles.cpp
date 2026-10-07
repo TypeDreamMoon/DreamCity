@@ -39,40 +39,6 @@ namespace DreamCityKitFilesPrivate
 		return Module ? Module->Get() : nullptr;
 	}
 
-	/** Reads Path, and says how it is encoded; false when it cannot be read. */
-	bool ReadText(const FString& Path, FString& OutText, EDreamCityKitFileEncoding& OutEncoding)
-	{
-		TArray<uint8> Bytes;
-		if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
-		{
-			return false;
-		}
-		OutEncoding = EDreamCityKitFileEncoding::Utf8;
-		if (Bytes.Num() >= 3 && Bytes[0] == 0xEF && Bytes[1] == 0xBB && Bytes[2] == 0xBF)
-		{
-			OutEncoding = EDreamCityKitFileEncoding::Utf8WithBom;
-		}
-		else if (Bytes.Num() >= 2 && ((Bytes[0] == 0xFF && Bytes[1] == 0xFE) || (Bytes[0] == 0xFE && Bytes[1] == 0xFF)))
-		{
-			OutEncoding = EDreamCityKitFileEncoding::Utf16;
-		}
-		FFileHelper::BufferToString(OutText, Bytes.GetData(), Bytes.Num());
-		return true;
-	}
-
-	FFileHelper::EEncodingOptions OptionsOf(const EDreamCityKitFileEncoding Encoding)
-	{
-		switch (Encoding)
-		{
-		case EDreamCityKitFileEncoding::Utf8WithBom:
-			return FFileHelper::EEncodingOptions::ForceUTF8;
-		case EDreamCityKitFileEncoding::Utf16:
-			return FFileHelper::EEncodingOptions::ForceUnicode;
-		default:
-			return FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM;
-		}
-	}
-
 	FString Normalized(const FString& Path)
 	{
 		FString Out = FPaths::ConvertRelativePathToFull(Path);
@@ -215,6 +181,57 @@ TArray<FString> FDreamCityKitFiles::Roots() const
 	return Out;
 }
 
+TArray<FString> FDreamCityKitFiles::GrammarFiles() const
+{
+	using namespace DreamCityKitFilesPrivate;
+	TArray<FString> Out;
+	for (const FString& Root : Roots())
+	{
+		TArray<FString> Paths;
+		IFileManager::Get().FindFilesRecursive(Paths, *Root, TEXT("*.dcg"), true, false);
+		for (const FString& Path : Paths)
+		{
+			Out.AddUnique(Normalized(Path));
+		}
+	}
+	Out.Sort();
+	return Out;
+}
+
+bool FDreamCityKitFiles::ReadText(const FString& Path, FString& OutText, EDreamCityKitFileEncoding& OutEncoding)
+{
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
+	{
+		return false;
+	}
+	OutEncoding = EDreamCityKitFileEncoding::Utf8;
+	if (Bytes.Num() >= 3 && Bytes[0] == 0xEF && Bytes[1] == 0xBB && Bytes[2] == 0xBF)
+	{
+		OutEncoding = EDreamCityKitFileEncoding::Utf8WithBom;
+	}
+	else if (Bytes.Num() >= 2 && ((Bytes[0] == 0xFF && Bytes[1] == 0xFE) || (Bytes[0] == 0xFE && Bytes[1] == 0xFF)))
+	{
+		OutEncoding = EDreamCityKitFileEncoding::Utf16;
+	}
+	FFileHelper::BufferToString(OutText, Bytes.GetData(), Bytes.Num());
+	return true;
+}
+
+bool FDreamCityKitFiles::WriteText(const FString& Path, const FString& Text, const EDreamCityKitFileEncoding Encoding)
+{
+	FFileHelper::EEncodingOptions Options = FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM;
+	if (Encoding == EDreamCityKitFileEncoding::Utf8WithBom)
+	{
+		Options = FFileHelper::EEncodingOptions::ForceUTF8;
+	}
+	else if (Encoding == EDreamCityKitFileEncoding::Utf16)
+	{
+		Options = FFileHelper::EEncodingOptions::ForceUnicode;
+	}
+	return FFileHelper::SaveStringToFile(Text, *Path, Options);
+}
+
 bool FDreamCityKitFiles::Scan()
 {
 	using namespace DreamCityKitFilesPrivate;
@@ -304,7 +321,7 @@ bool FDreamCityKitFiles::Write(FDreamCityKitFile& File, const FString& NewText, 
 		OutError = FString::Printf(TEXT("%s is read-only: check it out or make it writable, then make the edit again"), *Name);
 		return false;
 	}
-	if (!FFileHelper::SaveStringToFile(NewText, *File.Path, OptionsOf(File.Encoding)))
+	if (!WriteText(File.Path, NewText, File.Encoding))
 	{
 		OutError = FString::Printf(TEXT("%s could not be written"), *Name);
 		return false;
