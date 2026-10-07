@@ -202,7 +202,16 @@ bool FDreamCityProjectBakeTest::RunTest(const FString& Parameters)
 	{
 		const FDreamCityKitSlot& Slot = Meshed.Kits[TEXT("@dreamcity/kits/Box")].Slots[0];
 		const FDreamCityGrammarOutput* First = Built.Buildings.FindByPredicate([](const FDreamCityGrammarOutput& Building) { return !Building.Instances.IsEmpty(); });
-		TestTrue(TEXT("placed where the grammar put it, turned"), First && Data->Instances[0].Transforms[0].Equals(FTransform(Slot.MeshRotation) * First->Instances[0].Transform, 1e-3));
+		// Turned into the scope's axes and stretched along them: each corner of the mesh, modelled standing on its Z, lands
+		// where the grammar put that corner of the slot's box, so the panel stretched over its wall reaches the wall's top.
+		bool bPlaced = First != nullptr;
+		for (int32 Corner = 0; bPlaced && Corner < 8; ++Corner)
+		{
+			const FVector Point((Corner & 1) ? 300.0 : 0.0, (Corner & 2) ? -20.0 : 0.0, (Corner & 4) ? 300.0 : 0.0);
+			const FVector Expected = First->Instances[0].Transform.TransformPosition(Slot.MeshRotation.RotateVector(Point));
+			bPlaced = Data->Instances[0].Transforms[0].TransformPosition(Point).Equals(Expected, 0.1);
+		}
+		TestTrue(TEXT("placed where the grammar put it, turned and stretched along the scope's axes"), bPlaced);
 	}
 	DreamCity::Project::Bake(Meshed, Built, *Data, [](const FString&) { return false; });
 	TestTrue(TEXT("a mesh that is not there is a box again"), Data->Instances.Num() == 1 && Data->Instances[0].Mesh.IsEmpty() && Data->InstanceCount() == Panels);
