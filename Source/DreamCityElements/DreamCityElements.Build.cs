@@ -35,6 +35,7 @@ public class DreamCityElements : ModuleRules
 			"PCGExElementsClusters",
 			"GeometryCore",
 			"GeometryAlgorithms",
+			"GeometryFramework",
 		});
 	}
 }
