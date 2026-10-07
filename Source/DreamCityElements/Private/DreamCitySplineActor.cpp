@@ -43,6 +43,9 @@ void ADreamCitySplineActor::PostEditUndo()
 	{
 		Registry->Reindex();
 	}
+	// An identity, a point or a place put back is a change to the road: what follows it follows.
+	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCitySplineActor, SourceId)), EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, Event);
 }
 
 void ADreamCitySplineActor::PostEditImport()

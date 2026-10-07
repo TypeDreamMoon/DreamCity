@@ -107,6 +107,16 @@ ADreamCityPaintActor::ADreamCityPaintActor()
 #endif
 }
 
+#if WITH_EDITOR
+void ADreamCityPaintActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// A stroke undone or done again is a change to the paint: what follows it follows.
+	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityPaintActor, Paint)), EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, Event);
+}
+#endif
+
 FDreamCityPaint ADreamCityPaintActor::InWorld() const
 {
 	FDreamCityPaint Placed = Paint;

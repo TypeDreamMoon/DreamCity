@@ -82,4 +82,8 @@ public:
 
 	/** The paint where it lies in the world, as a city reads it. */
 	FDreamCityPaint InWorld() const;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
