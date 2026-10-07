@@ -5,7 +5,10 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     Lot  -> setback(Street = 1.5m, Sides = 1m) extrude(lot.height) Mass
     Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat }
 
-    // One slot per level; L06 and L09 repeat to fill the height.
+    // One slot per level; L06 and L09 repeat to fill the height. A building too low for every level keeps its ground
+    // floor and parapet, and a cornice once it is tall enough for one; L06 fills what is left.
+    Wall when scope.size.y < 13.2m -> split(Y) "[L00][L06]*[L20]"
+    Wall when scope.size.y < 34.8m -> split(Y) "[L00][L01][L06]*[L10][L20]"
     Wall -> split(Y) "[L00][L01][L02][L03][L04][L05][L06]*[L07][L08][L09]*[L10][L20]"
 
     // Each level is split along the face into its modules; module symbols carry their level's prefix so the same
@@ -21,7 +24,7 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L08(Size = 360cm) -> split(X) "[L08_FC][L08_W1]+[L08_LC]"
     L09(Size = 360cm) -> split(X) "[L09_FC][L09_W1]+[L09_LC]"
     L10(Size = 300cm) -> split(X, Fit = Pitch) "[L10_Cornice]+"
-    L20(Size = 120cm) -> split(X) "[L20_Parapet]+"
+    L20(Size = 120cm) -> split(X, Fit = Pitch) "[L20_Parapet]+"
 
     L00_FC (Size = auto)           -> mesh(Kit.L00_CornerEx)
     L00_FS2(Size = auto, Scalable) -> mesh(Kit.L00_Foundation_02)
