@@ -12,6 +12,7 @@
 #include "IContentBrowserSingleton.h"
 #include "KitEditor/DreamCityKitFiles.h"
 #include "KitEditor/SDreamCityKitFitPreview.h"
+#include "KitEditor/SDreamCityKitViewport.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
@@ -19,6 +20,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -34,6 +36,7 @@ namespace DreamCityKitEditorPrivate
 {
 	using FSlotRow = SDreamCityKitEditor::FSlotRow;
 
+	const FName SelectColumn(TEXT("Select"));
 	const FName NameColumn(TEXT("Name"));
 	const FName RevealColumn(TEXT("Reveal"));
 	const FName RemoveColumn(TEXT("Remove"));
@@ -156,6 +159,20 @@ namespace DreamCityKitEditorPrivate
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
 		{
+			if (Column == SelectColumn)
+			{
+				// Nothing to edit here: a click selects the row.
+				const TSharedPtr<FSlotRow> Item = Row;
+				return SNew(SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ToolTipText(LOCTEXT("SelectTip", "Click to show the slot in the 3D view"))
+					[
+						SNew(SImage)
+						.Image_Lambda([Item] { return FAppStyle::GetBrush(Item->bHasMesh ? "ClassIcon.StaticMesh" : "ClassIcon.BoxComponent"); })
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					];
+			}
 			if (Column == RevealColumn)
 			{
 				return SNew(SButton)
@@ -217,6 +234,17 @@ namespace DreamCityKitEditorPrivate
 						}
 					})
 				];
+		}
+
+		virtual FReply OnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
+		{
+			// A click into a cell goes to the cell; the row learns of it first, so the slot being edited is the one shown.
+			const TSharedPtr<SDreamCityKitEditor> Pinned = Editor.Pin();
+			if (Pinned && Event.GetEffectingButton() == EKeys::LeftMouseButton && !Event.IsControlDown() && !Event.IsShiftDown())
+			{
+				Pinned->FocusRow(Row);
+			}
+			return FReply::Unhandled();
 		}
 
 	private:
@@ -312,6 +340,9 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 	EmptyText = FText::Format(LOCTEXT("NoFiles", "No .dck files under the package roots:\n{0}"), FText::FromString(FString::Join(Roots, TEXT("\n"))));
 
 	TSharedRef<SHeaderRow> SlotHeader = SNew(SHeaderRow)
+		+ SHeaderRow::Column(SelectColumn)
+			.DefaultLabel(FText::GetEmpty())
+			.FixedWidth(24.0f)
 		+ SHeaderRow::Column(NameColumn)
 			.DefaultLabel(LOCTEXT("NameColumn", "Name"))
 			.DefaultTooltip(LOCTEXT("NameTip", "The slot's name: renaming it renames the kit's category entries too, not the grammars that name it"))
@@ -485,34 +516,80 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 				.FillHeight(1.0f)
 				[
 					SNew(SSplitter)
-					.Orientation(Orient_Vertical)
+					.Orientation(Orient_Horizontal)
 					+ SSplitter::Slot()
-					.Value(0.5f)
+					.Value(0.6f)
 					[
-						SAssignNew(SlotList, SListView<TSharedPtr<FSlotRow>>)
-						.ListItemsSource(&Rows)
-						.SelectionMode(ESelectionMode::None)
-						.OnGenerateRow(this, &SDreamCityKitEditor::MakeSlotRow)
-						.HeaderRow(SlotHeader)
-					]
-					+ SSplitter::Slot()
-					.Value(0.2f)
-					[
-						SAssignNew(DiagnosticList, SListView<TSharedPtr<FDreamCityDiagnostic>>)
-						.ListItemsSource(&Diagnostics)
-						.SelectionMode(ESelectionMode::Single)
-						.OnGenerateRow(this, &SDreamCityKitEditor::MakeDiagnosticRow)
-						.OnMouseButtonDoubleClick(this, &SDreamCityKitEditor::OnDiagnosticOpened)
-						.HeaderRow(DiagnosticHeader)
-					]
-					+ SSplitter::Slot()
-					.Value(0.3f)
-					[
-						SNew(SScrollBox)
-						+ SScrollBox::Slot()
-						.Padding(0.0f, 4.0f)
+						SNew(SSplitter)
+						.Orientation(Orient_Vertical)
+						+ SSplitter::Slot()
+						.Value(0.5f)
 						[
-							SAssignNew(FitPreview, SDreamCityKitFitPreview)
+							SAssignNew(SlotList, SListView<TSharedPtr<FSlotRow>>)
+							.ListItemsSource(&Rows)
+							.SelectionMode(ESelectionMode::Multi)
+							.OnGenerateRow(this, &SDreamCityKitEditor::MakeSlotRow)
+							.OnSelectionChanged(this, &SDreamCityKitEditor::OnSlotSelection)
+							.HeaderRow(SlotHeader)
+						]
+						+ SSplitter::Slot()
+						.Value(0.2f)
+						[
+							SAssignNew(DiagnosticList, SListView<TSharedPtr<FDreamCityDiagnostic>>)
+							.ListItemsSource(&Diagnostics)
+							.SelectionMode(ESelectionMode::Single)
+							.OnGenerateRow(this, &SDreamCityKitEditor::MakeDiagnosticRow)
+							.OnMouseButtonDoubleClick(this, &SDreamCityKitEditor::OnDiagnosticOpened)
+							.HeaderRow(DiagnosticHeader)
+						]
+						+ SSplitter::Slot()
+						.Value(0.3f)
+						[
+							SNew(SScrollBox)
+							+ SScrollBox::Slot()
+							.Padding(0.0f, 4.0f)
+							[
+								SAssignNew(FitPreview, SDreamCityKitFitPreview)
+								.OnEdited_Lambda([this] { SetView(EView::Row); })
+							]
+						]
+					]
+					+ SSplitter::Slot()
+					.Value(0.4f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(4.0f, 0.0f, 0.0f, 4.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ViewTitle", "In a face"))
+								.Font(FAppStyle::GetFontStyle("BoldFont"))
+								.ToolTipText(LOCTEXT("ViewTitleTip", "The chosen slot, or the fit preview's row, in a building's front face as the grammar places it: X along the face, Y up it, Z out of it"))
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(SSegmentedControl<EView>)
+								.Value_Lambda([this] { return View; })
+								.OnValueChanged_Lambda([this](const EView Value) { SetView(Value); })
+								+ SSegmentedControl<EView>::Slot(EView::Slot)
+									.Text(LOCTEXT("ViewSlot", "Slot"))
+									.ToolTip(LOCTEXT("ViewSlotTip", "The slot last chosen in the table, as the kit places it, with its box, its pivot and its mesh's bounds"))
+								+ SSegmentedControl<EView>::Slot(EView::Row)
+									.Text(LOCTEXT("ViewRow", "Fit row"))
+									.ToolTip(LOCTEXT("ViewRowTip", "The fit preview's row with the kit's meshes, each piece in its cell as the grammar places it"))
+							]
+						]
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						[
+							SAssignNew(Viewport, SDreamCityKitViewport)
 						]
 					]
 				]
@@ -536,6 +613,12 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 TSharedPtr<FDreamCityKitFile> SDreamCityKitEditor::SelectedKitFile() const
 {
 	return SelectedFile.IsEmpty() ? nullptr : Files->Find(SelectedFile);
+}
+
+const FDreamCityKit* SDreamCityKitEditor::SelectedCompiledKit() const
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	return File ? File->Compiled.Find(SelectedKit) : nullptr;
 }
 
 void SDreamCityKitEditor::Rescan()
@@ -653,6 +736,7 @@ void SDreamCityKitEditor::RefreshKit()
 			Row->Hints.SetNum(PropertyCount);
 			Row->Tips.SetNum(PropertyCount);
 			const int32 Built = Compiled ? Compiled->FindSlot(FName(Slot.Name)) : INDEX_NONE;
+			Row->bHasMesh = Built != INDEX_NONE && !Compiled->Slots[Built].Mesh.IsEmpty();
 			for (int32 Property = 0; Property < PropertyCount; ++Property)
 			{
 				const FDreamCityDckOutlineProperty* Written = Slot.Find(Properties[Property]);
@@ -668,6 +752,7 @@ void SDreamCityKitEditor::RefreshKit()
 	Rows = MoveTemp(Next);
 	SlotList->RequestListRefresh();
 	FitPreview->SetKit(Compiled);
+	UpdateViewport();
 
 	Diagnostics.Reset();
 	if (File && !File->ReadError.IsEmpty())
@@ -732,6 +817,10 @@ void SDreamCityKitEditor::CommitCell(const TSharedPtr<FSlotRow>& Row, const int3
 		if (Write(*File, DreamCity::Dck::RenameSlot(File->Text, SelectedKit, OldName, Value), FString::Printf(TEXT("renamed %s to %s"), *OldName, *Value)))
 		{
 			Row->Name = Value;
+			if (ShownSlot.Equals(OldName, ESearchCase::CaseSensitive))
+			{
+				ShownSlot = Value;
+			}
 		}
 		Refresh();
 		return;
@@ -883,8 +972,15 @@ void SDreamCityKitEditor::OnTreeSelection(TSharedPtr<FTreeItem> Item, ESelectInf
 	{
 		return;
 	}
+	const FString Kit = !Item->Kit.IsEmpty() ? Item->Kit : !Item->Children.IsEmpty() ? Item->Children[0]->Kit : FString();
+	if (Item->File != SelectedFile || !Kit.Equals(SelectedKit, ESearchCase::CaseSensitive))
+	{
+		// Another kit's slots: none of them is chosen yet.
+		ShownSlot.Reset();
+		SlotList->ClearSelection();
+	}
 	SelectedFile = Item->File;
-	SelectedKit = !Item->Kit.IsEmpty() ? Item->Kit : !Item->Children.IsEmpty() ? Item->Children[0]->Kit : FString();
+	SelectedKit = Kit;
 	SetStatus(FString(), false);
 	RefreshKit();
 }
@@ -910,6 +1006,32 @@ void SDreamCityKitEditor::OnDiagnosticOpened(TSharedPtr<FDreamCityDiagnostic> Di
 	}
 }
 
+void SDreamCityKitEditor::FocusRow(const TSharedPtr<FSlotRow>& Row)
+{
+	if (!Row)
+	{
+		return;
+	}
+	if (!SlotList->IsItemSelected(Row))
+	{
+		SlotList->SetSelection(Row, ESelectInfo::OnMouseClick);
+		return;
+	}
+	// Among the rows selected: they stay selected, for what is done to all of them.
+	ShownSlot = Row->Name;
+	SetView(EView::Slot);
+}
+
+void SDreamCityKitEditor::OnSlotSelection(TSharedPtr<FSlotRow> Row, const ESelectInfo::Type How)
+{
+	// A selection the list makes itself -- rows that went when the file was read again -- chooses nothing.
+	if (How != ESelectInfo::Direct && Row && SlotList->IsItemSelected(Row))
+	{
+		ShownSlot = Row->Name;
+		SetView(EView::Slot);
+	}
+}
+
 void SDreamCityKitEditor::RevealSlot(const TSharedPtr<FSlotRow>& Row) const
 {
 	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
@@ -919,6 +1041,44 @@ void SDreamCityKitEditor::RevealSlot(const TSharedPtr<FSlotRow>& Row) const
 	{
 		DreamCityEditor::OpenSource(File->Path, Slot ? Slot->Line : Kit ? Kit->Line : 1, Slot ? Slot->Column : 0);
 	}
+}
+
+void SDreamCityKitEditor::SetView(const EView NewView)
+{
+	View = NewView;
+	UpdateViewport();
+}
+
+void SDreamCityKitEditor::UpdateViewport()
+{
+	if (!Viewport)
+	{
+		return;
+	}
+	const FDreamCityKit* Kit = SelectedCompiledKit();
+	if (!Kit)
+	{
+		Viewport->ShowNothing(SelectedKit.IsEmpty() ? LOCTEXT("ViewNoKit", "No kit is chosen") : LOCTEXT("ViewNoCompile", "The kit does not compile: its diagnostics say why"));
+		return;
+	}
+	if (View == EView::Row)
+	{
+		if (const FDreamCityKitFit* Fit = FitPreview->GetFit())
+		{
+			Viewport->ShowRow(*Kit, *Fit, FitPreview->GetRow());
+		}
+		else
+		{
+			Viewport->ShowNothing(FitPreview->GetStatus());
+		}
+		return;
+	}
+	if (ShownSlot.IsEmpty() || Kit->FindSlot(FName(ShownSlot)) == INDEX_NONE)
+	{
+		Viewport->ShowNothing(LOCTEXT("ViewChooseSlot", "Click a slot's row to see it as the kit places it"));
+		return;
+	}
+	Viewport->ShowSlot(*Kit, FName(ShownSlot));
 }
 
 #undef LOCTEXT_NAMESPACE

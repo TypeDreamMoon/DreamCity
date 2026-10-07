@@ -41,6 +41,21 @@ struct FDreamCityKitFile
 	FDreamCityDckResult Compiled;
 };
 
+namespace DreamCity::KitEditor
+{
+	/**
+	 * The asset a .dck names, by its package ("/Game/Kit/SM_Wall") or its object path, of Class: loaded when it is not
+	 * already, quietly; null when there is none.
+	 */
+	UObject* LoadKitAsset(const FString& Path, UClass* Class);
+
+	template <typename AssetType>
+	AssetType* LoadKitAsset(const FString& Path)
+	{
+		return Cast<AssetType>(LoadKitAsset(Path, AssetType::StaticClass()));
+	}
+}
+
 /** The .dck files under the package roots, read from and written to the disk, and watched there. */
 class FDreamCityKitFiles
 {

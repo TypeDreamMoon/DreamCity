@@ -19,19 +19,7 @@ namespace DreamCityKitFilesPrivate
 	public:
 		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
 		{
-			// "/Game/Kit/SM_Wall" names the asset "/Game/Kit/SM_Wall.SM_Wall".
-			int32 Dot = INDEX_NONE;
-			const FString PackageName = Path.FindChar(TEXT('.'), Dot) ? Path.Left(Dot) : Path;
-			if (!FPackageName::IsValidLongPackageName(PackageName))
-			{
-				return false;
-			}
-			const FString ObjectPath = Dot != INDEX_NONE ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
-			const UStaticMesh* Mesh = FindObject<UStaticMesh>(nullptr, *ObjectPath);
-			if (!Mesh && FPackageName::DoesPackageExist(PackageName))
-			{
-				Mesh = LoadObject<UStaticMesh>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-			}
+			const UStaticMesh* Mesh = DreamCity::KitEditor::LoadKitAsset<UStaticMesh>(Path);
 			if (Mesh)
 			{
 				OutBounds = Mesh->GetBoundingBox();
@@ -41,15 +29,7 @@ namespace DreamCityKitFilesPrivate
 
 		virtual bool MaterialExists(const FString& Path) const override
 		{
-			int32 Dot = INDEX_NONE;
-			const FString PackageName = Path.FindChar(TEXT('.'), Dot) ? Path.Left(Dot) : Path;
-			if (!FPackageName::IsValidLongPackageName(PackageName))
-			{
-				return false;
-			}
-			const FString ObjectPath = Dot != INDEX_NONE ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
-			return FindObject<UMaterialInterface>(nullptr, *ObjectPath)
-				|| (FPackageName::DoesPackageExist(PackageName) && LoadObject<UMaterialInterface>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet));
+			return DreamCity::KitEditor::LoadKitAsset<UMaterialInterface>(Path) != nullptr;
 		}
 	};
 
@@ -107,6 +87,27 @@ namespace DreamCityKitFilesPrivate
 		FPaths::MakePathRelativeTo(Relative, *(Root / TEXT("")));
 		Relative = FPaths::GetBaseFilename(Relative, false);
 		return Scope == TEXT("Game") ? TEXT("/Game/") + Relative : FString::Printf(TEXT("@%s/%s"), *Scope, *Relative);
+	}
+}
+
+namespace DreamCity::KitEditor
+{
+	UObject* LoadKitAsset(const FString& Path, UClass* Class)
+	{
+		// "/Game/Kit/SM_Wall" names the asset "/Game/Kit/SM_Wall.SM_Wall".
+		int32 Dot = INDEX_NONE;
+		const FString PackageName = Path.FindChar(TEXT('.'), Dot) ? Path.Left(Dot) : Path;
+		if (!FPackageName::IsValidLongPackageName(PackageName))
+		{
+			return nullptr;
+		}
+		const FString ObjectPath = Dot != INDEX_NONE ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+		UObject* Asset = StaticFindObject(Class, nullptr, *ObjectPath);
+		if (!Asset && FPackageName::DoesPackageExist(PackageName))
+		{
+			Asset = StaticLoadObject(Class, nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		return Asset && Asset->IsA(Class) ? Asset : nullptr;
 	}
 }
 

@@ -22,6 +22,8 @@ public class DreamCityEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"UnrealEd",
+			"EditorFramework",
+			"AdvancedPreviewScene",
 			"Slate",
 			"SlateCore",
 			"MessageLog",

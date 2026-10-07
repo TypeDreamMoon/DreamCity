@@ -10,13 +10,16 @@
 
 class FDreamCityKitFiles;
 class SDreamCityKitFitPreview;
+class SDreamCityKitViewport;
 struct FDreamCityDckEdit;
+struct FDreamCityKit;
 struct FDreamCityKitFile;
 
 /**
  * The kit editor: the .dck files under the package roots and their kits on the left; the chosen kit's slots in a table
- * on the right, the file's diagnostics under it. Committing a cell is a field-level edit of the file's text, written at
- * once and read back, so the table never holds anything the file does not say.
+ * on the right, the file's diagnostics and the fit preview under it, and a 3D view of the chosen slot or the fitted row
+ * beside it. Committing a cell is a field-level edit of the file's text, written at once and read back, so the table
+ * never holds anything the file does not say.
  */
 class SDreamCityKitEditor : public SCompoundWidget
 {
@@ -45,6 +48,8 @@ public:
 		/** Per property column: what the slot compiles to, shown greyed in an empty cell and as the cell's tooltip. */
 		TArray<FText> Hints;
 		TArray<FText> Tips;
+		/** Whether the slot compiles to a mesh, or to a box alone. */
+		bool bHasMesh = false;
 	};
 
 	/** The properties of the table's columns after the name, in order. */
@@ -60,10 +65,20 @@ public:
 
 	void RemoveSlot(const TSharedPtr<FSlotRow>& Row);
 
+	/** A row clicked into: its slot is shown, and the row selected unless it is among those selected already. */
+	void FocusRow(const TSharedPtr<FSlotRow>& Row);
+
 	/** Opens the slot's line of the .dck in VS Code. */
 	void RevealSlot(const TSharedPtr<FSlotRow>& Row) const;
 
 private:
+	/** What the 3D view shows: the slot last chosen, or the fit preview's row. */
+	enum class EView : uint8
+	{
+		Slot,
+		Row,
+	};
+
 	TSharedPtr<FDreamCityKitFiles> Files;
 
 	/** What is chosen, by name: the file's path and the kit's package. */
@@ -86,8 +101,14 @@ private:
 	TArray<TSharedPtr<FDreamCityDiagnostic>> Diagnostics;
 	TSharedPtr<SListView<TSharedPtr<FDreamCityDiagnostic>>> DiagnosticList;
 	TSharedPtr<SDreamCityKitFitPreview> FitPreview;
+	TSharedPtr<SDreamCityKitViewport> Viewport;
+	EView View = EView::Slot;
+	FString ShownSlot;
 
 	TSharedPtr<FDreamCityKitFile> SelectedKitFile() const;
+
+	/** The chosen kit as its file compiles; null when it does not compile into it. */
+	const FDreamCityKit* SelectedCompiledKit() const;
 
 	/** Reads the roots again, then shows what they hold. */
 	void Rescan();
@@ -112,10 +133,15 @@ private:
 	/** Opens the chosen file in VS Code, at Line and Column. */
 	void OpenFile(int32 Line, int32 Column = 0) const;
 
+	/** Shows the chosen slot, or the fit row, in the 3D view as they are now. */
+	void UpdateViewport();
+	void SetView(EView NewView);
+
 	TSharedRef<ITableRow> MakeTreeRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& Owner);
 	void GetTreeChildren(TSharedPtr<FTreeItem> Item, TArray<TSharedPtr<FTreeItem>>& OutChildren);
 	void OnTreeSelection(TSharedPtr<FTreeItem> Item, ESelectInfo::Type How);
 	TSharedRef<ITableRow> MakeSlotRow(TSharedPtr<FSlotRow> Row, const TSharedRef<STableViewBase>& Owner);
+	void OnSlotSelection(TSharedPtr<FSlotRow> Row, ESelectInfo::Type How);
 	TSharedRef<ITableRow> MakeDiagnosticRow(TSharedPtr<FDreamCityDiagnostic> Diagnostic, const TSharedRef<STableViewBase>& Owner);
 	void OnDiagnosticOpened(TSharedPtr<FDreamCityDiagnostic> Diagnostic);
 };
