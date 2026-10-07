@@ -37,12 +37,15 @@ namespace DreamCityProjectPrivate
 		}
 	}
 
-	void Report(TArray<FDreamCityDiagnostic>& Into, const TCHAR* Code, const EDreamCityDiagnosticSeverity Severity, const FString& File, const FString& Message)
+	void Report(TArray<FDreamCityDiagnostic>& Into, const TCHAR* Code, const EDreamCityDiagnosticSeverity Severity, const FString& File, const FString& Message,
+		const FDreamCitySourcePosition& At = FDreamCitySourcePosition())
 	{
 		FDreamCityDiagnostic& Diagnostic = Into.AddDefaulted_GetRef();
 		Diagnostic.Code = Code;
 		Diagnostic.Severity = Severity;
 		Diagnostic.File = File;
+		Diagnostic.Line = At.Line;
+		Diagnostic.Column = At.Column;
 		Diagnostic.Message = Message;
 	}
 
@@ -54,19 +57,21 @@ namespace DreamCityProjectPrivate
 		return Package.IsEmpty() ? File : Package;
 	}
 
-	/** Reads the file a package names; false, reported against From, when it cannot. */
+	/** Reads the file a package names; false, reported against From where it names the package, when it cannot. */
 	bool ReadPackage(const FDreamCityProjectSources& Sources, const IDreamCityTextFiles& Files, const FString& Package, const TCHAR* Extension, const FString& From,
-		FString& OutFile, FString& OutText, FDreamCityCompiledCity& Out)
+		const FDreamCitySourcePosition& NamedAt, FString& OutFile, FString& OutText, FDreamCityCompiledCity& Out)
 	{
 		using namespace DreamCity::DctCodes;
 		if (!Sources.Packages.Resolve(Package, Extension, OutFile))
 		{
-			Report(Out.Diagnostics, PackageNotFound, EDreamCityDiagnosticSeverity::Error, From, FString::Printf(TEXT("%s is in no package root the compile knows"), *Package));
+			Report(Out.Diagnostics, PackageNotFound, EDreamCityDiagnosticSeverity::Error, From, FString::Printf(TEXT("%s is in no package root the compile knows"), *Package),
+				NamedAt);
 			return false;
 		}
 		if (!Files.Read(OutFile, OutText))
 		{
-			Report(Out.Diagnostics, FileNotFound, EDreamCityDiagnosticSeverity::Error, From, FString::Printf(TEXT("%s names %s, and there is no such file"), *Package, *OutFile));
+			Report(Out.Diagnostics, FileNotFound, EDreamCityDiagnosticSeverity::Error, From, FString::Printf(TEXT("%s names %s, and there is no such file"), *Package, *OutFile),
+				NamedAt);
 			return false;
 		}
 		Out.Sources.Add(SourceOf(Sources.Packages, OutFile), DreamCity::Project::Fingerprint(OutText));
@@ -365,12 +370,13 @@ namespace DreamCity::Project
 		Attribute(Out.Diagnostics, MoveTemp(City.Diagnostics), File);
 		Out.Definition = MoveTemp(City.City);
 
-		// The grammars it imports.
+		// The grammars it imports, and where each names its kit.
+		TMap<FName, FDreamCitySourcePosition> KitNamedAt;
 		for (const FDreamCityDctImport& Import : City.Imports)
 		{
 			FString GrammarFile;
 			FString GrammarText;
-			if (!ReadPackage(Sources, Files, Import.Path, TEXT(".dcg"), File, GrammarFile, GrammarText, Out))
+			if (!ReadPackage(Sources, Files, Import.Path, TEXT(".dcg"), File, Import.Position, GrammarFile, GrammarText, Out))
 			{
 				continue;
 			}
@@ -381,9 +387,10 @@ namespace DreamCity::Project
 				if (Out.Grammars.Contains(Grammar.Name))
 				{
 					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
-						FString::Printf(TEXT("grammar %s comes from two imports"), *Grammar.Name.ToString()));
+						FString::Printf(TEXT("grammar %s comes from two imports"), *Grammar.Name.ToString()), Grammars.GrammarPositions.FindRef(Grammar.Name));
 					continue;
 				}
+				KitNamedAt.Add(Grammar.Name, Grammars.KitPositions.FindRef(Grammar.Name));
 				Out.Grammars.Add(Grammar.Name, MoveTemp(Grammar));
 			}
 		}
@@ -401,7 +408,7 @@ namespace DreamCity::Project
 			}
 			FString KitFile;
 			FString KitText;
-			if (!ReadPackage(Sources, Files, Grammar.Kit, TEXT(".dck"), Grammar.SourceFile, KitFile, KitText, Out))
+			if (!ReadPackage(Sources, Files, Grammar.Kit, TEXT(".dck"), Grammar.SourceFile, KitNamedAt.FindRef(Name), KitFile, KitText, Out))
 			{
 				continue;
 			}
@@ -418,28 +425,31 @@ namespace DreamCity::Project
 			}
 		}
 
-		// Grammars the city names that no import holds.
+		// Grammars the city names that no import holds, said where it first names each.
 		TArray<FName> Named;
+		TMap<FName, FDreamCitySourcePosition> NamedAt;
+		const auto Note = [&Named, &NamedAt](const TArray<TPair<FName, double>>& Grammars, const FDreamCitySourcePosition& At)
+		{
+			for (const TPair<FName, double>& Grammar : Grammars)
+			{
+				if (!Named.Contains(Grammar.Key))
+				{
+					Named.Add(Grammar.Key);
+					NamedAt.Add(Grammar.Key, At);
+				}
+			}
+		};
 		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
 		{
-			for (const TPair<FName, double>& Grammar : District.Grammars)
-			{
-				Named.AddUnique(Grammar.Key);
-			}
+			Note(District.Grammars, District.GrammarPosition);
 		}
 		for (const FDreamCityLandmark& Landmark : Out.Definition.Landmarks)
 		{
-			for (const TPair<FName, double>& Grammar : Landmark.Grammars)
-			{
-				Named.AddUnique(Grammar.Key);
-			}
+			Note(Landmark.Grammars, Landmark.GrammarPosition);
 		}
 		for (const FDreamCityWall& Wall : Out.Definition.Walls)
 		{
-			for (const TPair<FName, double>& Grammar : Wall.Grammars)
-			{
-				Named.AddUnique(Grammar.Key);
-			}
+			Note(Wall.Grammars, Out.Definition.DrawnAt.FindRef(Wall.Source));
 		}
 		for (const FName Name : Named)
 		{
@@ -447,12 +457,13 @@ namespace DreamCity::Project
 			if (!Grammar)
 			{
 				Report(Out.Diagnostics, GrammarNotFound, EDreamCityDiagnosticSeverity::Warning, File,
-					FString::Printf(TEXT("no import holds grammar %s: its lots are left open"), *Name.ToString()));
+					FString::Printf(TEXT("no import holds grammar %s: its lots are left open"), *Name.ToString()), NamedAt[Name]);
 			}
 			else if (Grammar->bProfile)
 			{
 				Report(Out.Diagnostics, ProfileNotFound, EDreamCityDiagnosticSeverity::Error, File,
-					FString::Printf(TEXT("%s is a street profile, which a road class names as its Profile; a district, a landmark or a wall names a grammar"), *Name.ToString()));
+					FString::Printf(TEXT("%s is a street profile, which a road class names as its Profile; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
 			}
 		}
 

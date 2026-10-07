@@ -81,16 +81,26 @@ bool FDreamCityProjectProblemsTest::RunTest(const FString& Parameters)
 		Files.Texts.Add(TEXT("Cities/Small.dct"), FString(SmallCity).Replace(TEXT("@dreamcity/grammars/Box.dcg"), TEXT("@nowhere/Box.dcg")));
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
 		const FDreamCityDiagnostic* Found = FindDiagnostic(City.Diagnostics, PackageNotFound);
-		TestTrue(TEXT("an import in no package root, against the city"), Found && Found->File == TEXT("Cities/Small.dct"));
+		TestTrue(TEXT("an import in no package root, against the city at the import"), Found && Found->File == TEXT("Cities/Small.dct") && Found->Line == 1
+			&& Found->Column == 1);
 		const FDreamCityDiagnostic* Missing = FindDiagnostic(City.Diagnostics, GrammarNotFound);
-		TestTrue(TEXT("and its grammar missing, a warning"), Missing && Missing->Severity == EDreamCityDiagnosticSeverity::Warning);
+		TestTrue(TEXT("and its grammar missing, a warning where the district names it"), Missing && Missing->Severity == EDreamCityDiagnosticSeverity::Warning
+			&& Missing->Line == 16 && Missing->Column == 9);
+	}
+	{
+		FFileTable Files = SmallFiles();
+		Files.Texts.Add(TEXT("Cities/Small.dct"), FString(SmallCity).Replace(TEXT("@dreamcity/grammars/Box.dcg"), TEXT("@dreamcity/grammars/Gone.dcg")));
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+		const FDreamCityDiagnostic* Found = FindDiagnostic(City.Diagnostics, FileNotFound);
+		TestTrue(TEXT("an import whose file is not there, at the import"), Found && Found->File == TEXT("Cities/Small.dct") && Found->Line == 1 && Found->Column == 1);
 	}
 	{
 		FFileTable Files = SmallFiles();
 		Files.Texts.Remove(TEXT("Lib/kits/Box.dck"));
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
 		const FDreamCityDiagnostic* Found = FindDiagnostic(City.Diagnostics, FileNotFound);
-		TestTrue(TEXT("a kit file that is not there, against the grammar"), Found && Found->File == TEXT("Lib/grammars/Box.dcg"));
+		TestTrue(TEXT("a kit file that is not there, against the grammar where it names the kit"), Found && Found->File == TEXT("Lib/grammars/Box.dcg") && Found->Line == 1
+			&& Found->Column == 13);
 	}
 	{
 		FFileTable Files = SmallFiles();

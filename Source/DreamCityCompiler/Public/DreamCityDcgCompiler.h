@@ -16,6 +16,11 @@ struct DREAMCITYCOMPILER_API FDreamCityDcgResult
 	/** The packages the file imports, as written. They are recorded, not resolved yet. */
 	TArray<FString> Imports;
 
+	/** By grammar: where the file declares it, and where its header names its Kit. For a compile that reads the file
+	 *  with others, to say a problem with either there. */
+	TMap<FName, FDreamCitySourcePosition> GrammarPositions;
+	TMap<FName, FDreamCitySourcePosition> KitPositions;
+
 	bool HasErrors() const;
 	const FDreamCityGrammarIR* Find(FName Grammar) const;
 };

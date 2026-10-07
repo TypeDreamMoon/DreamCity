@@ -98,6 +98,9 @@ namespace DreamCity::Dcg
 				}
 			}
 
+			/** Where the header names the Kit; unset when it names none. */
+			FSourcePos KitPos;
+
 		private:
 			const FAstFile& File;
 			const FAstGrammar& GrammarAst;
@@ -449,6 +452,7 @@ namespace DreamCity::Dcg
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
+					KitPos = Bound[0]->Pos;
 				}
 				if (Bound[2])
 				{
@@ -481,6 +485,7 @@ namespace DreamCity::Dcg
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
+					KitPos = Bound[0]->Pos;
 				}
 				if (Bound[1])
 				{
@@ -1299,10 +1304,15 @@ namespace DreamCity::Dcg
 			IR.Name = FName(Grammar.Name);
 			IR.bProfile = Grammar.bProfile;
 			IR.SourceFile = FileName;
+			Result.GrammarPositions.Add(IR.Name, { Grammar.Pos.Line, Grammar.Pos.Column });
 			if (bParsed)
 			{
 				FChecker Checker(File, Grammar, Kit, Lines, Result.Diagnostics);
 				Checker.Run(IR);
+				if (Checker.KitPos.Line > 0)
+				{
+					Result.KitPositions.Add(IR.Name, { Checker.KitPos.Line, Checker.KitPos.Column });
+				}
 			}
 		}
 

@@ -99,6 +99,8 @@ namespace DreamCity::Project
 			Diagnostic.Code = DreamCity::DctCodes::GroundNotFound;
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
 			Diagnostic.File = File;
+			Diagnostic.Line = OutCity.Definition.GroundPosition.Line;
+			Diagnostic.Column = OutCity.Definition.GroundPosition.Column;
 			Diagnostic.Message = World
 				? FString::Printf(TEXT("the city stands on %s, and the level has no actor there with collision to stand on"), *Path)
 				: FString::Printf(TEXT("the city stands on %s: compile it in the level that holds it"), *Path);
