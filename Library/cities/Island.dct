@@ -1,0 +1,122 @@
+// A modern island city, the one the demo map shows. The coast and the arterials A and B are drawn here point by
+// point so the city compiles without a level; C runs straight across the north-west. Every block the arterials close
+// is a patchwork of quarters, and each quarter is the harbour along the coast, the business district round the centre,
+// a dense quarter where the noise field is high, or homes, each with a grid of its own. A tower stands in the business
+// district.
+//
+// Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Island
+import "@dreamcity/grammars/Kyoto.dcg";
+import "@dreamcity/grammars/NY_Tower.dcg";
+
+city Island(Seed = 7)
+{
+    Boundary = polygon(
+        (341.3m, 0m), (337m, 44.4m), (319.1m, 85.5m), (293.4m, 121.5m),
+        (265.5m, 153.3m), (238m, 182.6m), (210.5m, 210.5m), (181m, 235.8m),
+        (147.5m, 255.5m), (110.5m, 266.9m), (72.2m, 269.4m), (35m, 266m),
+        (0m, 261.9m), (-34.5m, 261.7m), (-71.6m, 267.2m), (-114.1m, 275.5m),
+        (-161.7m, 280m), (-209.9m, 273.6m), (-251.9m, 251.9m), (-280.6m, 215.3m),
+        (-292.7m, 169m), (-289.8m, 120m), (-278.3m, 74.6m), (-266m, 35m),
+        (-258.7m, 0m), (-257.9m, -34m), (-260.5m, -69.8m), (-260.9m, -108.1m),
+        (-254.1m, -146.7m), (-238m, -182.6m), (-213.7m, -213.7m), (-184.3m, -240.2m),
+        (-152.5m, -264.1m), (-119.1m, -287.5m), (-83.1m, -310.2m), (-43.3m, -328.9m),
+        (0m, -338.1m), (43.9m, -333.1m), (83.7m, -312.3m), (115.5m, -278.8m),
+        (138.3m, -239.6m), (155.3m, -202.4m), (172.4m, -172.4m), (195.4m, -150m),
+        (227m, -131m), (264.5m, -109.6m), (301.2m, -80.7m), (328.9m, -43.3m));
+    area Coast = polygon(
+        (341.3m, 0m), (337m, 44.4m), (319.1m, 85.5m), (293.4m, 121.5m),
+        (265.5m, 153.3m), (238m, 182.6m), (210.5m, 210.5m), (181m, 235.8m),
+        (147.5m, 255.5m), (110.5m, 266.9m), (72.2m, 269.4m), (35m, 266m),
+        (0m, 261.9m), (-34.5m, 261.7m), (-71.6m, 267.2m), (-114.1m, 275.5m),
+        (-161.7m, 280m), (-209.9m, 273.6m), (-251.9m, 251.9m), (-280.6m, 215.3m),
+        (-292.7m, 169m), (-289.8m, 120m), (-278.3m, 74.6m), (-266m, 35m),
+        (-258.7m, 0m), (-257.9m, -34m), (-260.5m, -69.8m), (-260.9m, -108.1m),
+        (-254.1m, -146.7m), (-238m, -182.6m), (-213.7m, -213.7m), (-184.3m, -240.2m),
+        (-152.5m, -264.1m), (-119.1m, -287.5m), (-83.1m, -310.2m), (-43.3m, -328.9m),
+        (0m, -338.1m), (43.9m, -333.1m), (83.7m, -312.3m), (115.5m, -278.8m),
+        (138.3m, -239.6m), (155.3m, -202.4m), (172.4m, -172.4m), (195.4m, -150m),
+        (227m, -131m), (264.5m, -109.6m), (301.2m, -80.7m), (328.9m, -43.3m));
+    area Centre = circle(Radius = 130m, Segments = 24);
+
+    network {
+        A = line(
+            (-400m, 5.7m), (-376.5m, -0.1m), (-352.9m, -6m), (-329.4m, -11.6m),
+            (-305.9m, -16.8m), (-282.4m, -21.3m), (-258.8m, -25m), (-235.3m, -27.7m),
+            (-211.8m, -29.4m), (-188.2m, -30m), (-164.7m, -29.4m), (-141.2m, -27.7m),
+            (-117.6m, -24.9m), (-94.1m, -21.2m), (-70.6m, -16.6m), (-47.1m, -11.5m),
+            (-23.5m, -5.8m), (0m, 0m), (23.5m, 5.8m), (47.1m, 11.5m),
+            (70.6m, 16.6m), (94.1m, 21.2m), (117.6m, 24.9m), (141.2m, 27.7m),
+            (164.7m, 29.4m), (188.2m, 30m), (211.8m, 29.4m), (235.3m, 27.7m),
+            (258.8m, 25m), (282.4m, 21.3m), (305.9m, 16.8m), (329.4m, 11.6m),
+            (352.9m, 6m), (376.5m, 0.1m), (400m, -5.7m),
+            Class = Arterial);
+        B = line(
+            (-38.3m, -400m), (-43.6m, -376.5m), (-48.4m, -352.9m), (-52.4m, -329.4m),
+            (-55.7m, -305.9m), (-58.1m, -282.4m), (-59.5m, -258.8m), (-60m, -235.3m),
+            (-59.5m, -211.8m), (-58m, -188.2m), (-55.6m, -164.7m), (-52.3m, -141.2m),
+            (-48.3m, -117.6m), (-43.5m, -94.1m), (-38.1m, -70.6m), (-32.3m, -47.1m),
+            (-26.2m, -23.5m), (-20m, 0m), (-13.8m, 23.5m), (-7.7m, 47.1m),
+            (-1.9m, 70.6m), (3.5m, 94.1m), (8.3m, 117.6m), (12.3m, 141.2m),
+            (15.6m, 164.7m), (18m, 188.2m), (19.5m, 211.8m), (20m, 235.3m),
+            (19.5m, 258.8m), (18.1m, 282.4m), (15.7m, 305.9m), (12.4m, 329.4m),
+            (8.4m, 352.9m), (3.6m, 376.5m), (-1.7m, 400m),
+            Class = Arterial);
+        C = line((-340m, -60m), (200m, 330m), Class = Arterial);
+
+        class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; }
+        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; }
+        class Local     { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
+    }
+
+    district Patchwork {
+        Fill  = patchwork(Size = 200m, Jitter = 0.5, Class = Collector);
+        Lots  = subdivide(Frontage = 14m .. 24m, MaxDepth = 30m, Angle = 1deg, MinArea = 80m2);
+        Party = None;
+
+        // Within 90 m of the coast: warehouses and offices on wide lots.
+        patch Harbour {
+            Where   = dist(Coast) < 90m;
+            Fill    = grid(Cell = (100m, 70m), Jitter = 0.1, Class = Local);
+            Lots    = subdivide(Frontage = 20m .. 36m ~ skew(1.3), MaxDepth = 40m, MinArea = 150m2);
+            Height  = 12m .. 24m;
+            Grammar = NY_Tower;
+        }
+
+        // Round the centre: the business district, its towers rising with the noise field, and a few plazas.
+        patch Business {
+            Where   = inside(Centre);
+            Fill    = grid(Cell = (70m, 50m), Jitter = 0.05, Class = Local);
+            Lots    = subdivide(Frontage = 18m .. 32m, MaxDepth = 30m, MinArea = 150m2);
+            Height  = lerp(60m, 160m, noise(150m));
+            Grammar = NY_Tower;
+            Reserve = { Plaza: 8% };
+        }
+
+        // Where the noise field is high: mid-rise blocks, and the odd square.
+        patch Dense {
+            Where   = noise(200m, 2) > 0.5;
+            Fill    = grid(Cell = (60m, 45m), Turn = 4deg, Jitter = 0.1, Merge = 10%, Class = Local);
+            Lots    = subdivide(Frontage = 14m .. 24m, MaxDepth = 26m, MinArea = 100m2);
+            Height  = lerp(24m, 70m, noise(120m));
+            Grammar = NY_Tower;
+            Reserve = { Square: 5% };
+        }
+
+        // Everywhere else: homes on narrower lots, and parks.
+        patch Homes {
+            Fill    = grid(Cell = (80m, 55m), Turn = -6deg, Jitter = 0.2, Merge = 15%, Class = Local);
+            Lots    = subdivide(Frontage = 12m .. 18m ~ skew(1.4), Wide = 10%, MaxDepth = 26m, Angle = 2deg, MinArea = 60m2);
+            Height  = 7m .. 12m;
+            Grammar = Kyoto;
+            Reserve = { Park: 10% };
+        }
+    }
+
+    // The city's tower, in the business district: the grid stops short of it, and 10 m of plaza is kept round it.
+    landmark SkyTower {
+        Footprint = rect(Size = (30m, 30m), Center = (60m, -30m));
+        Grammar   = NY_Tower;
+        Height    = 200m;
+        Setback   = 10m;
+    }
+}

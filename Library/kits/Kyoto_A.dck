@@ -1,0 +1,10 @@
+// The Kyoto kit as massing: every slot a box of its size until it is given a mesh.
+kit "@dreamcity/kits/Kyoto_A"
+{
+    /// Posts stand on the foot of their centre line.
+    Post        { Size = (12cm, 280cm, 12cm); Pivot = (6cm, 0, 6cm); }
+    NorenDoor   { Size = (182cm, 220cm, 6cm); }
+    ShojiPanel  { Size = (91cm, 220cm, 4cm); }
+    KoshiWindow { Size = (91cm, 280cm, 8cm); }
+    RoofTile    { Size = (91cm, 91cm, 6cm); }
+}

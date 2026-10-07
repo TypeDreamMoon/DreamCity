@@ -1,0 +1,26 @@
+// Kyoto: a hand-written style pack. Machiya stand on the street line with a gabled roof whose ridge runs along
+// the street; narrow lots get a flat roof instead.
+grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
+{
+    const FloorH = Kit.KoshiWindow.Size.y;   // storeys are as tall as the lattice window measures
+
+    Lot  -> setback(Street = 0m, Sides = 0.9m, Rear = 2m) extrude(lot.height) Mass
+    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Plaster  Top: RoofBase }
+
+    Facade -> split(Y) "[Shop][Koshi]+"
+    Shop(Size = FloorH)  -> split(X) "[Post][Noren][Shoji]*[Post]"
+    Koshi(Size = FloorH) -> split(X) "[Post][Lattice]+[Post]"
+
+    Post(Size = auto)              -> mesh(Kit.Post)
+    Noren(Size = auto)             -> mesh(Kit.NorenDoor)
+    Shoji(Size = auto, Scalable)   -> mesh(Kit.ShojiPanel, Fit = Stretch)
+    Lattice(Size = auto, Scalable) -> mesh(Kit.KoshiWindow, Fit = Stretch)
+    Plaster                        -> poly(Material = "/Game/Kyoto/M_Plaster")
+
+    RoofBase when lot.frontage < 6m -> roof(Type = Flat) RoofFlat
+    RoofBase                        -> roof(Type = Gable, Pitch = 30deg, Overhang = 60cm) Roof
+    Roof     -> comp(Faces) { Top: RoofTiles  Side: GableWall }
+    RoofFlat -> mesh(Kit.RoofTile, Fit = Tile)
+    RoofTiles -> mesh(Kit.RoofTile, Fit = Tile)
+    GableWall -> poly(Material = "/Game/Kyoto/M_Plaster")
+}
