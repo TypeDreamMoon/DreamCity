@@ -1,0 +1,31 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "KitMeshes/DreamCityKitPieceBuilder.h"
+
+namespace DreamCity::KitMeshes
+{
+	/**
+	 * One slot of a library kit and how its mesh is modelled. Size, Pivot, Forward and Up are the slot's, as its .dck
+	 * gives them; Build fills the slot's box, in the slot's axes, so the mesh measures exactly what the .dck says.
+	 */
+	struct FKitPiece
+	{
+		/** The folder under /DreamCity/Kits its mesh goes in. */
+		FString Kit;
+		FName Slot;
+		FVector Size = FVector::ZeroVector;
+		FVector Pivot = FVector::ZeroVector;
+		FVector Forward = FVector::XAxisVector;
+		FVector Up = FVector::ZAxisVector;
+		TFunction<void(FPieceBuilder&)> Build;
+
+		/** /DreamCity/Kits/<Kit>/SM_<Slot> */
+		FString MeshPath() const;
+	};
+
+	/** @dreamcity/kits/Tower: a stone tower with a glazed ground floor, window bays, corners, a cornice and a parapet. */
+	TArray<FKitPiece> TowerPieces();
+}

@@ -3,12 +3,24 @@
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
 #include "DreamCityLog.h"
+#include "Engine/StaticMesh.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
+#include "KitMeshes/DreamCityKitPieces.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/PackageName.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+
+namespace DreamCity::KitMeshes
+{
+	FString FKitPiece::MeshPath() const
+	{
+		return FString::Printf(TEXT("/DreamCity/Kits/%s/SM_%s"), *Kit, *Slot.ToString());
+	}
+}
 
 namespace DreamCityKitMeshesCommandletPrivate
 {
@@ -42,6 +54,70 @@ namespace DreamCityKitMeshesCommandletPrivate
 		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		return bSaved;
 	}
+
+	/**
+	 * A piece made into a static mesh: Nanite, which turns the faces of a mirrored instance back out where an instanced
+	 * mesh without it would draw them inside out, and a box to collide with.
+	 */
+	UStaticMesh* CreateMesh(const FKitPiece& Piece, const TMap<ESurface, UMaterialInterface*>& Materials, int32& OutTriangles)
+	{
+		FPieceBuilder Builder(Piece.Forward, Piece.Up, Piece.Pivot);
+		Piece.Build(Builder);
+		OutTriangles = Builder.NumTriangles();
+		FMeshDescription Description = Builder.MakeMeshDescription();
+
+		FBox Bounds(ForceInit);
+		const TVertexAttributesConstRef<FVector3f> Positions = FStaticMeshConstAttributes(Description).GetVertexPositions();
+		for (const FVertexID Vertex : Description.Vertices().GetElementIDs())
+		{
+			Bounds += FVector(Positions[Vertex]);
+		}
+
+		const FString Path = Piece.MeshPath();
+		UStaticMesh* Mesh = NewObject<UStaticMesh>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+		Mesh->SetNumSourceModels(1);
+		FMeshBuildSettings& Build = Mesh->GetSourceModel(0).BuildSettings;
+		Build.bRecomputeNormals = false;
+		Build.bRecomputeTangents = true;
+		Build.bUseMikkTSpace = true;
+		Build.bGenerateLightmapUVs = false;
+		Build.bRemoveDegenerates = true;
+
+		// One material slot per surface, in the order of the polygon groups, which name them.
+		const TArray<ESurface> Surfaces = Builder.SurfacesUsed();
+		TArray<FStaticMaterial> Slots;
+		for (const ESurface Surface : Surfaces)
+		{
+			FStaticMaterial& Slot = Slots.Emplace_GetRef(Materials.FindRef(Surface), FName(SurfaceName(Surface)), FName(SurfaceName(Surface)));
+			Slot.UVChannelData = FMeshUVChannelInfo(1.0f);
+		}
+		Mesh->SetStaticMaterials(Slots);
+		Mesh->CreateMeshDescription(0, MoveTemp(Description));
+		UStaticMesh::FCommitMeshDescriptionParams Commit;
+		Commit.bMarkPackageDirty = false;
+		Commit.bUseHashAsGuid = true;
+		Mesh->CommitMeshDescription(0, Commit);
+		for (int32 Section = 0; Section < Surfaces.Num(); ++Section)
+		{
+			Mesh->GetSectionInfoMap().Set(0, Section, FMeshSectionInfo(Section));
+		}
+		Mesh->GetOriginalSectionInfoMap().CopyFrom(Mesh->GetSectionInfoMap());
+
+		FMeshNaniteSettings Nanite = Mesh->GetNaniteSettings();
+		Nanite.bEnabled = true;
+		Mesh->SetNaniteSettings(Nanite);
+
+		Mesh->CreateBodySetup();
+		UBodySetup* Body = Mesh->GetBodySetup();
+		Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+		const FVector Extent = Bounds.GetSize();
+		FKBoxElem Box(static_cast<float>(Extent.X), static_cast<float>(Extent.Y), static_cast<float>(Extent.Z));
+		Box.Center = Bounds.GetCenter();
+		Body->AggGeom.BoxElems.Add(Box);
+
+		Mesh->PostEditChange();
+		return Mesh;
+	}
 }
 
 UDreamCityKitMeshesCommandlet::UDreamCityKitMeshesCommandlet()
@@ -67,17 +143,27 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)));
 	Failed += Save(Master) ? 0 : 1;
 
+	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)
 	{
 		const ESurface Surface = static_cast<ESurface>(Index);
 		const FString Path = SurfaceMaterialPath(Surface);
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Master, LookOf(Surface));
+		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 	for (const TPair<FString, FSurfaceLook>& Street : StreetLooks())
 	{
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), Master, Street.Value);
 		Failed += Save(Instance) ? 0 : 1;
+	}
+
+	for (const FKitPiece& Piece : TowerPieces())
+	{
+		int32 Triangles = 0;
+		UStaticMesh* Mesh = CreateMesh(Piece, Materials, Triangles);
+		UE_LOG(LogDreamCity, Display, TEXT("%s: %d triangles, %s"), *Piece.MeshPath(), Triangles, *Mesh->GetBoundingBox().ToString());
+		Failed += Save(Mesh) ? 0 : 1;
 	}
 
 	if (Failed > 0)

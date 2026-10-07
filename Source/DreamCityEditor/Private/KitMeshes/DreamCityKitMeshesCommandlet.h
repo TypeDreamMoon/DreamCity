@@ -7,13 +7,14 @@
 #include "DreamCityKitMeshesCommandlet.generated.h"
 
 /**
- * Makes the library's materials again, into the plugin's own content:
+ * Makes the library's kit meshes and materials again, into the plugin's own content:
  *
  *   UnrealEditor-Cmd <project> -run=DreamCityKitMeshes
  *
  * writes a master material (/DreamCity/Materials/M_Surface), an instance of it per surface the kits are made of
- * (/DreamCity/Kits/Materials/MI_<surface>) and per kind of street surface (/DreamCity/Materials/Streets/MI_<kind>).
- * What is there already is replaced. Fails when anything cannot be saved.
+ * (/DreamCity/Kits/Materials/MI_<surface>) and per kind of street surface (/DreamCity/Materials/Streets/MI_<kind>), and
+ * a static mesh per slot of @dreamcity/kits/Tower (/DreamCity/Kits/Tower/SM_<slot>), each modelled in code to fill
+ * exactly the box its .dck slot gives. What is there already is replaced. Fails when anything cannot be saved.
  */
 UCLASS()
 class UDreamCityKitMeshesCommandlet : public UCommandlet

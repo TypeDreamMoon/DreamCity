@@ -10,6 +10,8 @@
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
+      kitmeshes
+              make the library's kit meshes and materials again, into the plugin's Content
 
     The project is found by walking up from -Project or from this script (which lives in
     <Host>\Plugins\DreamCity\Tools); the engine comes from the .uproject's EngineAssociation.
@@ -29,11 +31,14 @@
 
 .EXAMPLE
     pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
+
+.EXAMPLE
+    pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile')]
+    [ValidateSet('build', 'test', 'compile', 'kitmeshes')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -181,6 +186,16 @@ switch ($Command) {
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('HLOD actors', 'LogWorldPartitionBuilder: Error', 'Fatal', 'Assertion failed')
         Write-Output ("hlod exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityHLOD.log'))
+        exit $Code
+    }
+    'kitmeshes' {
+        if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
+        $Arguments = @($UProject, '-run=DreamCityKitMeshes', '-log=DreamCityKitMeshes.log',
+            '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
+        Write-Output ("kitmeshes exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityKitMeshes.log'))
         exit $Code
     }
 }
