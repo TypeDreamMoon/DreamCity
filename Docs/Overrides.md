@@ -12,7 +12,7 @@ holds:
 | | By | What |
 | --- | --- | --- |
 | `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go |
-| `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden` |
+| `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
 
 The layout -- roads, blocks, lots -- is never overridden.
 
@@ -25,6 +25,23 @@ meshes -- and never touches that actor again: it is the hands' now.
 An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002`, and kept: changing a
 parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
 lots' frontages, which cuts some lots differently, keeps 109 and reports the other 9.
+
+## What a compile keeps
+
+`DreamCity::Project::Survival(Before, After, Overrides)` compares a built city with its asset as last baked: of the
+nodes, sub-edges, blocks, lots and pieces the bake made, how many are made again, by identity; and of the overrides,
+which are made again and why each of the others is not:
+
+| | |
+| --- | --- |
+| block gone | its lot's block is gone: a road now crosses it, or no longer parts it from a neighbour |
+| lot cut again | its lot's block is there, cut into lots another way |
+| lot gone | a piece whose lot is gone |
+| building grown without it | a piece whose lot is there, grown without it: another height, grammar or kit |
+| not in the last bake | nothing says where it was |
+
+The commandlet and the city actor's Compile print it before they bake over an asset baked before (`Since the last bake:
+made again 100% of 70 blocks, 97.3% of 338 lots, ...; 12 of 14 overrides (lost: 2 lot cut again)`).
 
 ## Hand edits in baked cells
 

@@ -96,6 +96,50 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	bool bOnGround = false;
 };
 
+/** Of what one bake made, how much a later compile makes again. */
+struct FDreamCityKept
+{
+	int32 Before = 0;
+	int32 Kept = 0;
+
+	/** Kept of Before; 1 when there was nothing to keep. */
+	double Rate() const { return Before > 0 ? static_cast<double>(Kept) / Before : 1.0; }
+};
+
+/** Why the lot or piece an override names is no longer made. */
+enum class EDreamCityOverrideLoss : uint8
+{
+	/** Its lot's block is gone: a road now crosses it, or no longer parts it from a neighbour. */
+	BlockGone,
+	/** Its lot's block is there, cut into lots another way. */
+	LotCutAgain,
+	/** A piece whose lot is gone. */
+	LotGone,
+	/** A piece whose lot is there, its building grown without it: another height, grammar or kit. */
+	GrownWithout,
+	/** Not in the bake compared with either: there is nothing to say where it was. */
+	NotBaked,
+};
+
+/** A built city against the asset as it was last baked. */
+struct DREAMCITYCOMPILER_API FDreamCitySurvival
+{
+	FDreamCityKept Nodes;
+	FDreamCityKept SubEdges;
+	FDreamCityKept Blocks;
+	FDreamCityKept Lots;
+	FDreamCityKept Pieces;
+	FDreamCityKept Overrides;
+
+	/** Each override whose lot or piece is no longer made, and why. */
+	TArray<TPair<FDreamCityId, EDreamCityOverrideLoss>> Lost;
+
+	int32 LostTo(EDreamCityOverrideLoss Loss) const;
+
+	/** What was made again, and why the overrides that were not went. */
+	FString ToString() const;
+};
+
 namespace DreamCity::Project
 {
 	/** The fingerprint of a source's text: 64-bit XXH3 of its UTF-8, in hex. */
@@ -125,6 +169,13 @@ namespace DreamCity::Project
 	 */
 	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists,
 		const UDreamCityOverrides* Overrides = nullptr);
+
+	/**
+	 * How much of the city as Before baked it After makes again -- nodes, sub-edges, blocks, lots and pieces, by identity
+	 * -- and, of Overrides, which are made again and why the others are not. A lost lot is placed by Before's lots; a
+	 * lost piece by the lot its override keeps, else by Before's pieces.
+	 */
+	DREAMCITYCOMPILER_API FDreamCitySurvival Survival(const UDreamCityData& Before, const FDreamCityBuiltCity& After, const UDreamCityOverrides* Overrides);
 
 	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
 	 *  file relative to the project. */

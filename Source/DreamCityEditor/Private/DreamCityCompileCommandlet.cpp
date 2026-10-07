@@ -153,6 +153,10 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 
 	// Bake into the asset, and draw it in the map.
 	UDreamCityData* Data = DreamCity::Project::LoadOrCreateData(AssetPath);
+	if (Data->Revision > 0)
+	{
+		UE_LOG(LogDreamCity, Display, TEXT("Since the last bake: %s"), *DreamCity::Project::Survival(*Data, Built, Overrides).ToString());
+	}
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Overrides);
 	int32 Triangles = 0;
 	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)

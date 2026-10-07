@@ -317,4 +317,77 @@ bool FDreamCityOverridesSurviveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySurvivalReportTest, "DreamCity.City.Overrides.TheSurvivalReportSaysWhatWasMadeAgainAndWhyOverridesWent",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySurvivalReportTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = CompileSmall(SmallCity);
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Before = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Plain, *Before, [](const FString&) { return false; });
+
+	// A third of the lots raised by hand, a fifth of the pieces hidden, each knowing its lot; and one of a lot never made.
+	UDreamCityOverrides* Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage());
+	for (int32 Index = 0; Index < Plain.Layout.Lots.Num(); Index += 3)
+	{
+		Overrides->FindOrAddLot(Plain.Layout.Lots[Index].Id).Values.Add(TEXT("height"), 2500.0);
+	}
+	int32 Piece = 0;
+	for (int32 Index = 0; Index < Plain.Buildings.Num(); ++Index)
+	{
+		for (const FDreamCityGrammarInstance& Instance : Plain.Buildings[Index].Instances)
+		{
+			if (Piece++ % 5 == 0)
+			{
+				Overrides->FindOrAddInstance(Instance.Instance, Plain.Layout.Lots[Index].Id).bHidden = true;
+			}
+		}
+	}
+	Overrides->FindOrAddLot(FDreamCityId(EDreamCityIdKind::Lot, 42));
+	const int32 Total = Overrides->Lots.Num() + Overrides->Instances.Num();
+
+	const auto Report = [this, Before, Overrides, Total](const FString& Text, const TCHAR* What)
+	{
+		const FDreamCitySurvival Survival = DreamCity::Project::Survival(*Before, DreamCity::Project::BuildCity(CompileSmall(Text), nullptr, nullptr, Overrides), Overrides);
+		AddInfo(FString::Printf(TEXT("%s: %s"), What, *Survival.ToString()));
+		TestEqual(FString::Printf(TEXT("%s: every override counted"), What), Survival.Overrides.Before, Total);
+		TestEqual(FString::Printf(TEXT("%s: every override made again or said why not"), What), Survival.Overrides.Kept + Survival.Lost.Num(), Total);
+		TestEqual(FString::Printf(TEXT("%s: only the lot never made is not placed"), What), Survival.LostTo(EDreamCityOverrideLoss::NotBaked), 1);
+		return Survival;
+	};
+
+	// Nothing changed: everything made again.
+	{
+		const FDreamCitySurvival Same = Report(SmallCity, TEXT("the same city"));
+		TestTrue(TEXT("every block, lot and piece made again"), Same.Blocks.Rate() == 1.0 && Same.Lots.Rate() == 1.0 && Same.Pieces.Rate() == 1.0
+			&& Same.Nodes.Rate() == 1.0 && Same.SubEdges.Rate() == 1.0);
+		TestEqual(TEXT("the bake's pieces are all counted"), Same.Pieces.Before, Before->InstanceCount());
+		TestEqual(TEXT("only the override of nothing is lost"), Same.Lost.Num(), 1);
+	}
+
+	// Other frontages: the blocks stay, the lots are cut again.
+	{
+		const FDreamCitySurvival Wider = Report(FString(SmallCity).Replace(TEXT("Frontage = 10m .. 16m"), TEXT("Frontage = 11m .. 17m")), TEXT("frontages changed"));
+		TestEqual(TEXT("every block made again"), Wider.Blocks.Rate(), 1.0);
+		TestTrue(TEXT("some lots are not"), Wider.Lots.Rate() < 1.0);
+		TestTrue(TEXT("lots lost are cut again, not gone with their blocks"), Wider.LostTo(EDreamCityOverrideLoss::LotCutAgain) > 0 && Wider.LostTo(EDreamCityOverrideLoss::BlockGone) == 0);
+		TestTrue(TEXT("pieces lost went with their lots"), Wider.LostTo(EDreamCityOverrideLoss::LotGone) > 0);
+		TestTrue(TEXT("and the report says so"), Wider.ToString().Contains(TEXT("lot cut again")));
+	}
+
+	// A road across the town: the blocks it crosses go, and their lots with them.
+	{
+		const FDreamCitySurvival Crossed = Report(FString(SmallCity).Replace(TEXT("        class Road"), TEXT("        Cross = line((30m, -10m), (170m, 160m), Class = Road);\n        class Road")),
+			TEXT("a road across"));
+		TestTrue(TEXT("some blocks are not made again"), Crossed.Blocks.Rate() < 1.0);
+		TestTrue(TEXT("lots lost with their blocks"), Crossed.LostTo(EDreamCityOverrideLoss::BlockGone) > 0);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
