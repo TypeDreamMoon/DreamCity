@@ -39,9 +39,9 @@ namespace DreamCity::Dct
 			int32 Level = 0;
 		};
 
-		const TCHAR* const WhereAllows = TEXT("in a Where, which asks about a block: block.*, noise(), dist(), inside() and draws");
-		const TCHAR* const ScoreAllows = TEXT("in a reservation's Where, which scores a block: block.*, noise(), dist(), inside() and draws");
-		const TCHAR* const HeightAllows = TEXT("in a Height, which asks about a lot: lot.*, block.*, noise(), dist(), inside() and draws");
+		const TCHAR* const WhereAllows = TEXT("in a Where, which asks about a block: block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
+		const TCHAR* const ScoreAllows = TEXT("in a reservation's Where, which scores a block: block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
+		const TCHAR* const HeightAllows = TEXT("in a Height, which asks about a lot: lot.*, block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
 		const TCHAR* const FixedAllows = TEXT("in a fixed value, which takes numbers only");
 
 		class FChecker final : public FExprCompiler
@@ -114,6 +114,10 @@ namespace DreamCity::Dct
 			};
 			TOptional<FNamedField> PendingField;
 			TArray<FNamedField> NamedFields;
+
+			/** inside() and outside() asked of a road or water, checked once every one is read: it must close on
+			 *  itself. */
+			TArray<TPair<FString, FSourcePos>> InsideLines;
 
 			// -------------------------------------------------------------- helpers
 
@@ -457,6 +461,14 @@ namespace DreamCity::Dct
 						Error(Codes::DuplicateName, Area.Value, FString::Printf(TEXT("%s is both an area and a road class, so dist(%s) could mean either"), *Area.Key, *Area.Key));
 					}
 				}
+				for (const TPair<FString, FSourcePos>& Road : RoadNames)
+				{
+					if (ClassNames.Contains(Road.Key) || AreaNames.Contains(Road.Key))
+					{
+						Error(Codes::DuplicateName, Road.Value, FString::Printf(TEXT("%s is both a road and %s, so dist(%s) could mean either"), *Road.Key,
+							ClassNames.Contains(Road.Key) ? TEXT("a road class") : TEXT("an area"), *Road.Key));
+					}
+				}
 			}
 
 			// -------------------------------------------------------------- the city
@@ -558,7 +570,25 @@ namespace DreamCity::Dct
 					Warning(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("city %s has no district, so no block is zoned and no lot is made"), *Block.Name));
 				}
 				ResolveFields();
+				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
+				{
+					City->Lines.Add(FName(Named.Key), Named.Value);
+				}
+				CheckInsideLines();
 				CheckReachable();
+			}
+
+			/** inside() and outside() of a road or water ask whether a place lies within it: it has to close. */
+			void CheckInsideLines()
+			{
+				for (const TPair<FString, FSourcePos>& Asked : InsideLines)
+				{
+					const TArray<TArray<FVector2D>>* Lines = RoadLines.Find(Asked.Key);
+					if (Lines && !Lines->ContainsByPredicate([](const TArray<FVector2D>& Line) { return Line.Num() >= 4 && Line[0] == Line.Last(); }))
+					{
+						Error(Codes::WrongArgument, Asked.Value, FString::Printf(TEXT("%s is an open line, with no inside: inside() and outside() take an area, or a road or water that closes on itself"), *Asked.Key));
+					}
+				}
 			}
 
 			void CompileGround(const FDctStatement& Statement)
@@ -2045,6 +2075,10 @@ namespace DreamCity::Dct
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is an area, not a value: inside(%s) and dist(%s) ask about it"), *Name, *Name, *Name));
 				}
+				else if (RoadNames.Contains(Name))
+				{
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a line of the network, not a value: dist(%s), near(%s, d), east(%s) and west(%s) ask about it"), *Name, *Name, *Name, *Name, *Name));
+				}
 				else
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("unknown name %s"), *Name));
@@ -2097,6 +2131,72 @@ namespace DreamCity::Dct
 				return INDEX_NONE;
 			}
 
+			/**
+			 * What a place is asked about the city's lines and areas: dist(Name) and near(Name, d) of a road class, of a
+			 * road or water the network names, or of an area; inside(Name) and outside(Name) of an area, or of such a
+			 * line that closes on itself; east(Name) and west(Name) of such a line or an area.
+			 */
+			int32 CompilePlace(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim)
+			{
+				const FString& Name = Call.Name;
+				const bool bNear = Name == TEXT("near");
+				const bool bMeasure = bNear || Name == TEXT("dist");
+				const bool bInside = Name == TEXT("inside") || Name == TEXT("outside");
+				const FString What = Name + TEXT("()");
+				if (!Allow(Allowed.bPlace, Call.Pos, *What, Allowed))
+				{
+					return INDEX_NONE;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!(bNear ? Bind(Call, { TEXT("Name"), TEXT("Distance") }, Bound) : Bind(Call, { TEXT("Name") }, Bound)))
+				{
+					return INDEX_NONE;
+				}
+				const FAstExpr* Target = Bound[0] && !Bound[0]->bBraced ? &ExprAt(Bound[0]->Expr) : nullptr;
+				const bool bName = Target && Target->Kind == EAstExpr::Name;
+				const bool bKnown = bName && (AreaNames.Contains(Target->Text) || RoadNames.Contains(Target->Text) || (bMeasure && ClassNames.Contains(Target->Text)));
+				if (!bKnown)
+				{
+					const TCHAR* Takes = bMeasure ? TEXT("a road class, a road or water the network names, or an area")
+						: bInside ? TEXT("an area, or a road or water the network names that closes on itself")
+						: TEXT("a road or water the network names, or an area");
+					const FString Why = !bName ? FString()
+						: ClassNames.Contains(Target->Text) ? FString::Printf(TEXT(", and %s is a road class"), *Target->Text)
+						: FString::Printf(TEXT(", and the city declares no %s"), *Target->Text);
+					Error(bName ? Codes::UnknownName : Codes::WrongArgument, Target ? Target->Pos : Call.Pos, FString::Printf(TEXT("%s takes %s%s"), *What, Takes, *Why));
+					return INDEX_NONE;
+				}
+				if (bNear && !Bound[1])
+				{
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("near() needs a distance, as in near(%s, 50m)"), *Target->Text));
+					return INDEX_NONE;
+				}
+				const int32 Within = bNear ? ReadValue(Bound[1], Allowed, EDim::Length, TEXT("near()'s distance")) : INDEX_NONE;
+				if (bNear && Within == INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
+				if (bInside && !AreaNames.Contains(Target->Text))
+				{
+					InsideLines.Emplace(Target->Text, Target->Pos);
+				}
+
+				const EDreamCityExprOp Op = bMeasure ? EDreamCityExprOp::Distance : bInside ? EDreamCityExprOp::Inside
+					: Name == TEXT("east") ? EDreamCityExprOp::East : EDreamCityExprOp::West;
+				int32 Node = Emit(Op);
+				(*ExprOut)[Node].Name = FName(Target->Text);
+				Dim = Name == TEXT("dist") ? EDim::Length : EDim::Bool;
+				if (bNear)
+				{
+					Node = Emit(EDreamCityExprOp::Less, Node, Within);
+				}
+				else if (Name == TEXT("outside"))
+				{
+					Node = Emit(EDreamCityExprOp::Not, Node);
+				}
+				return Node;
+			}
+
 			virtual int32 CompileOtherCall(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim) override
 			{
 				const FString& Name = Call.Name;
@@ -2126,30 +2226,11 @@ namespace DreamCity::Dct
 					Dim = EDim::Scalar;
 					return Emit(EDreamCityExprOp::Noise, Scale, Octaves, Seed);
 				}
-				if (Name == TEXT("dist") || Name == TEXT("inside"))
+				if (Name == TEXT("dist") || Name == TEXT("near") || Name == TEXT("inside") || Name == TEXT("outside") || Name == TEXT("east") || Name == TEXT("west"))
 				{
-					const bool bDist = Name == TEXT("dist");
-					if (!Allow(Allowed.bPlace, Call.Pos, bDist ? TEXT("dist()") : TEXT("inside()"), Allowed))
-					{
-						return INDEX_NONE;
-					}
-					const FAstExpr* Target = Call.Args.Num() == 1 && Call.Args[0].Name.IsEmpty() && !Call.Args[0].bBraced ? &ExprAt(Call.Args[0].Expr) : nullptr;
-					const bool bKnown = Target && Target->Kind == EAstExpr::Name && (AreaNames.Contains(Target->Text) || (bDist && ClassNames.Contains(Target->Text)));
-					if (!bKnown)
-					{
-						const FSourcePos& At = Target ? Target->Pos : Call.Pos;
-						Error(Target && Target->Kind == EAstExpr::Name ? Codes::UnknownName : Codes::WrongArgument, At, bDist
-							? FString::Printf(TEXT("dist() takes a road class or an area the city declares%s"), Target && Target->Kind == EAstExpr::Name ? *FString::Printf(TEXT(", and %s is neither"), *Target->Text) : TEXT(""))
-							: FString::Printf(TEXT("inside() takes an area the city declares%s"), Target && Target->Kind == EAstExpr::Name ? *FString::Printf(TEXT(", and %s is not one"), *Target->Text) : TEXT("")));
-						return INDEX_NONE;
-					}
-					Dim = bDist ? EDim::Length : EDim::Bool;
-					const int32 Node = Emit(bDist ? EDreamCityExprOp::Distance : EDreamCityExprOp::Inside);
-					(*ExprOut)[Node].Name = FName(Target->Text);
-					return Node;
+					return CompilePlace(Call, Allowed, Dim);
 				}
-				static const TCHAR* const Planned[] = { TEXT("follow"), TEXT("east"), TEXT("west"), TEXT("near"), TEXT("outside"), TEXT("highest"), TEXT("center"), TEXT("every"),
-					TEXT("where"), TEXT("palette") };
+				static const TCHAR* const Planned[] = { TEXT("follow"), TEXT("highest"), TEXT("center"), TEXT("every"), TEXT("where"), TEXT("palette") };
 				for (const TCHAR* Word : Planned)
 				{
 					if (Name.Equals(Word, ESearchCase::CaseSensitive))

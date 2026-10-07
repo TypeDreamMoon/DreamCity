@@ -60,12 +60,52 @@ namespace DreamCityCityPrivate
 		return FMath::Abs(Sum * 0.5);
 	}
 
+	/** An open line is taken on this far past each end, along its first and last segments, cm, so it parts the plane. */
+	constexpr double LineReach = 1.0e7;
+
+	/** A line closes on itself where its last point is its first. */
+	bool IsClosedLine(const TArray<FVector2D>& Line)
+	{
+		return Line.Num() >= 4 && Line[0].Equals(Line.Last(), 0.01);
+	}
+
+	/**
+	 * Where a line through Point parallel to X crosses a polyline: whether it does west of Point (towards -X), and east
+	 * of it. An open polyline is taken on past its ends.
+	 */
+	void CrossingsAlongX(const TArray<FVector2D>& Line, const bool bRing, const FVector2D& Point, bool& bWest, bool& bEast)
+	{
+		if (Line.Num() < 2)
+		{
+			return;
+		}
+		TArray<FVector2D> Points = Line;
+		if (!bRing && !IsClosedLine(Line))
+		{
+			Points.Insert(Line[0] + (Line[0] - Line[1]).GetSafeNormal() * LineReach, 0);
+			Points.Add(Line.Last() + (Line.Last() - Line[Line.Num() - 2]).GetSafeNormal() * LineReach);
+		}
+		const int32 Segments = bRing ? Points.Num() : Points.Num() - 1;
+		for (int32 Index = 0; Index < Segments; ++Index)
+		{
+			const FVector2D& A = Points[Index];
+			const FVector2D& B = Points[(Index + 1) % Points.Num()];
+			if ((A.Y > Point.Y) == (B.Y > Point.Y))
+			{
+				continue;
+			}
+			const double X = A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y);
+			(X < Point.X ? bWest : bEast) = true;
+		}
+	}
+
 	/** What a city's expressions measure: its noise field, its roads by class, its named lines and areas. */
 	struct FMeasures
 	{
 		uint64 NoiseSeed = 0;
 		TMap<FName, TArray<TArray<FVector2D>>> RoadsByClass;
 		const TMap<FName, TArray<FVector2D>>* Areas = nullptr;
+		const TMap<FName, TArray<TArray<FVector2D>>>* Lines = nullptr;
 
 		void TakeRoads(const FDreamCityNetwork& Network)
 		{
@@ -91,7 +131,8 @@ namespace DreamCityCityPrivate
 				return DistanceToPolyline(Point, *Area, true);
 			}
 			double Best = 1.0e12;
-			if (const TArray<TArray<FVector2D>>* Roads = RoadsByClass.Find(Name))
+			const TArray<TArray<FVector2D>>* Named = Lines ? Lines->Find(Name) : nullptr;
+			if (const TArray<TArray<FVector2D>>* Roads = Named ? Named : RoadsByClass.Find(Name))
 			{
 				for (const TArray<FVector2D>& Line : *Roads)
 				{
@@ -101,10 +142,42 @@ namespace DreamCityCityPrivate
 			return Best;
 		}
 
+		/** Inside the named area, or inside a named line that closes on itself. */
 		bool Inside(const FName Name, const FVector2D& Point) const
 		{
-			const TArray<FVector2D>* Area = Areas ? Areas->Find(Name) : nullptr;
-			return Area && Area->Num() >= 3 && InRing(*Area, Point);
+			if (const TArray<FVector2D>* Area = Areas ? Areas->Find(Name) : nullptr)
+			{
+				return Area->Num() >= 3 && InRing(*Area, Point);
+			}
+			bool bInside = false;
+			if (const TArray<TArray<FVector2D>>* Named = Lines ? Lines->Find(Name) : nullptr)
+			{
+				for (const TArray<FVector2D>& Line : *Named)
+				{
+					bInside |= IsClosedLine(Line) && InRing(Line, Point);
+				}
+			}
+			return bInside;
+		}
+
+		/** East of the named line or area: a line through the point parallel to X meets it to the west and not to the
+		 *  east. West is the other way round. */
+		bool Beside(const FName Name, const FVector2D& Point, const bool bEastOf) const
+		{
+			bool bWest = false;
+			bool bEast = false;
+			if (const TArray<FVector2D>* Area = Areas ? Areas->Find(Name) : nullptr)
+			{
+				CrossingsAlongX(*Area, true, Point, bWest, bEast);
+			}
+			else if (const TArray<TArray<FVector2D>>* Named = Lines ? Lines->Find(Name) : nullptr)
+			{
+				for (const TArray<FVector2D>& Line : *Named)
+				{
+					CrossingsAlongX(Line, false, Point, bWest, bEast);
+				}
+			}
+			return bEastOf ? bWest && !bEast : bEast && !bWest;
 		}
 	};
 
@@ -150,6 +223,9 @@ namespace DreamCityCityPrivate
 				return City.DistanceTo(Node.Name, Position);
 			case EDreamCityExprOp::Inside:
 				return City.Inside(Node.Name, Position) ? 1.0 : 0.0;
+			case EDreamCityExprOp::East:
+			case EDreamCityExprOp::West:
+				return City.Beside(Node.Name, Position, Node.Op == EDreamCityExprOp::East) ? 1.0 : 0.0;
 			default:
 				return 0;
 			}
@@ -929,6 +1005,7 @@ namespace DreamCity
 		FMeasures Measures;
 		Measures.NoiseSeed = SeedFor(Root, TEXT("noise"));
 		Measures.Areas = &Definition.Areas;
+		Measures.Lines = &Definition.Lines;
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 

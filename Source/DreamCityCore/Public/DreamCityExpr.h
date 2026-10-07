@@ -75,8 +75,13 @@ enum class EDreamCityExprOp : uint8
 	Noise,
 	/** Name: how far it is to the nearest road of that class, or to the named line or area. */
 	Distance,
-	/** Name: whether it lies inside the named area. */
+	/** Name: whether it lies inside the named area, or inside a named line that closes on itself. */
 	Inside,
+	/** Name: whether it lies east (towards +X) of the named line: a line through it parallel to X meets the named line
+	 *  to the west of it and not to the east. */
+	East,
+	/** Name: the same, the other way round. */
+	West,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

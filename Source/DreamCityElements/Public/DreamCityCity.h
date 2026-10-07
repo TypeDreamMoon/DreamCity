@@ -155,8 +155,12 @@ struct FDreamCityDefinition
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 
-	/** Named lines and areas the expressions measure from, cm, closed rings for areas. */
+	/** Named areas the expressions measure from, cm, closed rings. */
 	TMap<FName, TArray<FVector2D>> Areas;
+
+	/** Named lines the expressions measure from: each road and water the network names, as its lines, cm. A line
+	 *  that closes on itself repeats its first point at its end. */
+	TMap<FName, TArray<TArray<FVector2D>>> Lines;
 
 	/** Every expression the districts refer to. */
 	TArray<FDreamCityExprNode> Expressions;

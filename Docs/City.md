@@ -68,7 +68,18 @@ names, measured at the block's or patch's centroid, or the lot's:
 | `lot.<name>` | the lot's values: area, frontage, depth, corner, ... |
 | `noise(Scale, Octaves, Seed)` | the city's noise field there, in [0, 1] |
 | `dist(Name)` | cm to the nearest road of that class, or to the named line or area |
-| `inside(Name)` | 1 inside the named area |
+| `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
+| `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
+| `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
+
+The named lines are what the network names: a road drawn by hand (its centreline, every spline of a `splines()`) and
+water (a river's middle, a lake's shore). A road may not share its name with a class or an area (`DCT2002`), since
+`dist()` could then mean either; `inside()` and `outside()` of a line that does not close are an error (`DCT2006`).
+
+East is +X and west -X. A place is east of a line when a line through it parallel to X meets the named line to the
+west of it and not to the east, and west of it the other way round; an open line is taken on past its ends, straight
+along its first and last segments, so a river running roughly north and south parts the whole city. A place in a
+bend that the line comes back round, or inside a closed line or an area, is neither east nor west of it.
 
 A district's `Where` draws, if it draws at all, from a stream of the block's own.
 
@@ -184,7 +195,7 @@ declaration is.
 
 What an expression may read depends on where it stands:
 
-| | block.\*, noise(), dist(), inside() | lot.\* | draws |
+| | block.\*, noise(), dist(), near(), inside(), outside(), east(), west() | lot.\* | draws |
 | --- | --- | --- | --- |
 | `Where`, a reservation's `Where` | yes | | yes |
 | `Height` | yes | yes | yes |
@@ -198,7 +209,7 @@ heights. It compiles only in the level that holds the actor (`DCT8005` otherwise
 
 The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
 `grid`'s `Alley` and `fields` fills.
-In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
+In expressions, `follow()`, `highest()`, `center()` and the like are errors for now.
 
 | Code | | Code | |
 | --- | --- | --- | --- |
