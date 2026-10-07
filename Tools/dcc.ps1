@@ -10,6 +10,8 @@
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
+      status  say whether a city's asset (-City, -Asset) is still what its sources compile to: exit 0 when it is, 2
+              when a .dct, .dcg or .dck it was compiled from changed or went since the bake
       verify  compile and build a city (-City), with a map's splines if -Map names one, and write nothing but a
               report: every diagnostic with its file, line and column, as JSON (-Report, by default
               Saved\DreamCity\Verify\<city>.json)
@@ -52,7 +54,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile', 'verify', 'shot', 'kitmeshes', 'ci')]
+    [ValidateSet('build', 'test', 'compile', 'status', 'verify', 'shot', 'kitmeshes', 'ci')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -61,7 +63,7 @@ param(
     # compile: the .dct, relative to the project, or a package ("@dreamcity/cities/Island").
     [string] $City,
 
-    # compile: the asset and the map to write, /Game/... (default /Game/DreamCity/<city> and <asset>_Map).
+    # compile and status: the asset (and, compiling, the map) to write, /Game/... (default /Game/DreamCity/<city> and <asset>_Map).
     [string] $Asset,
     [string] $Map,
 
@@ -221,6 +223,19 @@ switch ($Command) {
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('HLOD actors', 'LogWorldPartitionBuilder: Error', 'Fatal', 'Assertion failed')
         Write-Output ("hlod exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityHLOD.log'))
+        exit $Code
+    }
+    'status' {
+        if (-not $City) { throw 'status needs -City.' }
+        if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
+        $Arguments = @($UProject, '-run=DreamCityCompile', "-City=$City", '-Status', '-log=DreamCityStatus.log',
+            '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        if ($Asset) { $Arguments += "-Asset=$Asset" }
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        if ($Raw) { $Output | ForEach-Object { "$_" } | Write-Output }
+        Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
+        Write-Output ("status exit {0}" -f $Code)
         exit $Code
     }
     'verify' {

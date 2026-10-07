@@ -167,6 +167,29 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
+	// -Status says whether the asset is still what its sources compile to, and writes nothing: exit 0 when it is, 2
+	// when a source changed or went since the bake.
+	if (FParse::Param(*Params, TEXT("Status")))
+	{
+		const UDreamCityData* Data = FPackageName::DoesPackageExist(AssetPath)
+			? LoadObject<UDreamCityData>(nullptr, *(AssetPath + TEXT(".") + FPackageName::GetShortName(AssetPath)))
+			: nullptr;
+		if (!Data)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("%s has not been baked into %s"), *CityArgument, *AssetPath);
+			return 1;
+		}
+		const TArray<FDreamCitySourceChange> Changes = DreamCity::Project::ChangedSources(Data->Sources);
+		for (const FDreamCitySourceChange& Change : Changes)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("%s: %s since the bake"), *Change.Source, Change.bMissing ? TEXT("gone") : TEXT("changed"));
+		}
+		UE_LOG(LogDreamCity, Display, TEXT("%s is %s"), *AssetPath, Changes.IsEmpty()
+			? TEXT("up to date with its sources")
+			: *FString::Printf(TEXT("out of date: %d of its %d sources changed since the bake"), Changes.Num(), Data->Sources.Num()));
+		return Changes.IsEmpty() ? 0 : 2;
+	}
+
 	// A map that is already there is read from -- its splines -- and drawn into.
 	TUniquePtr<FScopedEditorWorld> Existing;
 	if (bMap && FPackageName::DoesPackageExist(MapPath))
