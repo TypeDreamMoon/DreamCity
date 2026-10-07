@@ -182,6 +182,89 @@ PascalCase, a name that would start with a digit starts with `Slot`, and names t
 (`Window`, `Window2`). Every slot says above it that its name is a guess. The kit is compiled with the meshes' bounds
 before it is written; a file already there is replaced only with `-Force`.
 
+### Importing City Sample's shape grammars
+
+City Sample grows its buildings with UE's PCG shape grammars. A shape grammar definition (an `SGD_` asset) stacks
+slots up a building's walls, one per level, and names for each the rule (a `RULE_` asset) that splits it along the
+face: a fit string, in the spelling DreamCity's fitter reads, and the modules its symbols stand for, each a length
+that places a mesh or is left empty.
+
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 import-sgd -Sgd /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A -Kit @game/kits/CHA_A -Grammar @game/grammars/CHA_A
+```
+
+runs `-run=DreamCityImportSgd` and writes the files the two packages name, here `<project>/DCity/kits/CHA_A.dck`
+and `<project>/DCity/grammars/CHA_A.dcg`, the grammar named as its file. A definition whose main grammar is
+`L00, L01*, L20` -- a foundation, a wall level that repeats and a parapet -- is written as:
+
+```text
+grammar Example(Kit = "@game/kits/Example", MinFrontage = 500cm)
+{
+    Lot  -> extrude(150.5cm + max(0, round((lot.height - 150.5cm) / 300cm)) * 300cm) Mass
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: Roof }
+    Roof -> poly()
+
+    Wall -> split(Y) "[L00][L01]*[L20]"
+
+    L00(Size = 0.5cm) -> split(X) "[L00_FC][L00_FS]+[L00_LC]"
+    L01(Size = 300cm) -> split(X) "[L01_FC][L01_WS1][L01_W1]+[L01_LC]"
+    L20(Size = 150cm) -> split(X) "[L20_P]+"
+
+    L01_W1 (Size = auto)           -> mesh(Kit.L01_Wall_01)
+    L01_WS1(Size = auto, Scalable) -> mesh(Kit.L01_Wall_01)
+    L01_FC (Size = 0.1cm)          -> nil
+    ...
+}
+```
+
+- **The levels.** The definition's main grammar stacks them up each wall (`split(Y)`), and each level is split along
+  the face as its rule's string says, its symbols prefixed with the level's so one symbol on two levels stays two.
+  A level's height is its slot's size, `Scalable` as the slot says. A rule that does not override the profile
+  grammar takes the definition's rule grammar; a slot with two rules grows both over itself (`L01 -> L01_R1
+  L01_R2`); a definition that does not use its grammar stacks every slot once. The building is as tall as the levels
+  that always stand and as many of those that repeat as come nearest the lot's height, so the levels fill its walls.
+  `Minimum Size` is the header's `MinFrontage`, the description the grammar's `///`.
+- **The fit strings** are kept as written, symbols prefixed, when the fitter reads them as UE's parser does;
+  otherwise they are written again (`DreamCity::Sgd::TranslateFitString`): a bare symbol at the top or one repeated
+  as a group (`L06*` is `[L06]*`), every weight of a choice given, and what UE's parser drops -- an empty group, a
+  repetition of 0, a word after an item with no comma before it -- left out and said.
+- **The modules.** One with a mesh is a mesh terminal, `Size = auto`, `Scalable` as it says and `Mirror = true` on a
+  mirrored slot; one without is a gap of its size, `nil`.
+- **The kit** has a slot per mesh the levels' modules place, modules alike in mesh, length, height and pivot sharing
+  one, each saying above it which modules use it. A slot is named after its level and its mesh
+  (`DreamCity::Sgd::GuessSlotName`: a mesh `SM_BLDG_<city>_L01_A_Wall_01_N1` on L01 is `L01_Wall_01`, the prefix,
+  city, level, variant and LOD gone) and told apart by its module's symbol, then by number. `Size` is the module's
+  length along the face and the level's height, `Pivot` where the module puts the mesh's origin -- on the face, at
+  the level's foot, as far along as the module's pivot offset says -- and `Forward` the module's forward axis (City
+  Sample's run along Y). These come from the modules, so a kit is written for meshes the project does not have; only
+  a module that measures its mesh (`GuessSize`, `GuessPivotOffset`) needs it there.
+
+Both files are compiled before either is written, the kit with the meshes and the grammar against the kit; a mesh
+that is not in the project is reported, and a city built with the kit reports it too (`DCK8002`) until it is
+brought in. A file already there is replaced only with `-Force`. A horizontal definition -- a road's cross-section,
+City Sample's `Roads/` -- is refused: roads are not imported.
+
+What a building grammar has no place for is listed at the top of the grammar and printed by the import: a slot's
+offset, a corner slot, a slot the main grammar does not stack, a rule's position on its slot, up vector, random
+ranges, offset, scale and spline meshes, and a definition that runs its spline reversed (a face's modules run as
+`split(X)` runs them, from the right as seen from outside). Two things show in the buildings:
+
+- **Corners.** City Sample places its corner modules apart from the rows, at the footprint's corners, and begins and
+  ends each row with a gap of 0.1 cm. The corner meshes are in the kit and nothing places them, so walls meet at a
+  corner without one.
+- **Narrow faces.** A level whose string needs more than its face has places nothing there (`DCG5021`), and some of
+  City Sample's strings need faces over 30 m wide. The grammar says, above the levels, which level needs the widest
+  face and how wide, and so does the import; give such a grammar lots that wide and deep.
+
+City Sample's content is never part of DreamCity. A project imports from it with City Sample's
+`Plugins/Experimental/CitySamplePCG` copied into its `Plugins` and enabled -- the definitions and rules alone need
+only PCG and PCG Primitives of its dependencies -- and City Sample's `Content/Building` copied into its own for the
+meshes most rules name. The definitions' and rules' classes are Blueprints of the engine's PCG Primitives plugin
+(`/PCGPrimitives/Grammar/BP/BP_ShapeGrammarDefinition`), read by their fields' names (`DreamCity::Sgd::Read`); a
+project that cannot enable the engine's plugin without rebuilding engine modules can carry a plugin of the same name
+with its `Content/Grammar` alone. The test `DreamCity.Grammar.Sgd.ReadsAndImportsACitySampleBuilding` reads and
+imports SGD_CHA_A where the plugin is, and says it skipped where it is not.
+
 ## The library's meshes
 
 The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval` and

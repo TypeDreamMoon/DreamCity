@@ -37,8 +37,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
 - [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
 - [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities --
   and street profiles.
-- [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories -- the kit editor and
-  importing a kit.
+- [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories -- the kit editor,
+  importing a kit and importing City Sample's shape grammars.
 - [Docs/Project.md](Docs/Project.md): packages, compiling a city with what it names, baking, the actor and the
   commandlet.
 - [Docs/Overrides.md](Docs/Overrides.md): what hands change -- overrides by identity, hand edits in baked cells,
