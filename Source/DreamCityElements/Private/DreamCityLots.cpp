@@ -38,6 +38,12 @@ namespace DreamCityLotsPrivate
 	/** A lot corner this close to the line through its neighbours is no corner, cm. */
 	constexpr double StraightDeviation = 0.05;
 
+	/** Land left between lots smaller than this is a hairline of the arithmetic, not a scrap, cm2. */
+	constexpr double ScrapMinArea = 2500.0;
+
+	/** A lot takes a scrap only if it stays at least this share of its convex hull. */
+	constexpr double ScrapHullShare = 0.85;
+
 	/** Inner lots are ordered by centroids quantised to this, cm. */
 	constexpr double TieQuantum = 100.0;
 
@@ -610,6 +616,33 @@ namespace DreamCityLotsPrivate
 		return Box;
 	}
 
+	/** The convex hull of a ring's points, counter-clockwise (Andrew's monotone chain). */
+	TArray<FVector2D> ConvexHull(TArray<FVector2D> Points)
+	{
+		Points.Sort([](const FVector2D& A, const FVector2D& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		if (Points.Num() < 3)
+		{
+			return Points;
+		}
+		const auto Turn = [](const FVector2D& O, const FVector2D& A, const FVector2D& B) { return (A.X - O.X) * (B.Y - O.Y) - (A.Y - O.Y) * (B.X - O.X); };
+		TArray<FVector2D> Hull;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const int32 Floor = Hull.Num();
+			for (int32 Step = 0; Step < Points.Num(); ++Step)
+			{
+				const FVector2D& Point = Points[Pass == 0 ? Step : Points.Num() - 1 - Step];
+				while (Hull.Num() >= Floor + 2 && Turn(Hull[Hull.Num() - 2], Hull.Last(), Point) <= 0)
+				{
+					Hull.Pop();
+				}
+				Hull.Add(Point);
+			}
+			Hull.Pop();
+		}
+		return Hull;
+	}
+
 	/** A ring without hairline cracks (a boolean can leave one along an edge two pieces share, a grid unit wide),
 	 *  without vertices closer than a centimetre, and without vertices that are no corner; removing one kind can
 	 *  expose another, so until none is left. */
@@ -674,9 +707,10 @@ namespace DreamCityLotsPrivate
 		 * What a street paves and walks on: its shaped surface and its two junctions' when there are shaped streets.
 		 * A junction where a dead end in this block meets the street is left to the dead end, which carves it out
 		 * once the lots are cut, so the lots along the street are cut as if the dead end were not there; the
-		 * street's own corridor, grown from its centreline, stands in for it until then.
+		 * street's own corridor, grown from its centreline, stands in for it until then. bAsShaped asks for the shaped
+		 * surfaces whatever the dead ends.
 		 */
-		TArray<FPolygon> SurfaceOf(const FStreet& Street) const
+		TArray<FPolygon> SurfaceOf(const FStreet& Street, const bool bAsShaped = false) const
 		{
 			if (!Shaped || !Shaped->Roads.IsValidIndex(Street.SubEdge))
 			{
@@ -688,7 +722,7 @@ namespace DreamCityLotsPrivate
 			bool bCorridor = false;
 			for (const int32 Node : { Edge.StartNode, Edge.EndNode })
 			{
-				if (!bSpike && SpikeNodes.Contains(Node))
+				if (!bSpike && !bAsShaped && SpikeNodes.Contains(Node))
 				{
 					bCorridor = true;
 				}
@@ -778,6 +812,9 @@ namespace DreamCityLotsPrivate
 
 		void GatherStreets();
 		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
+		void AbsorbScraps(const TArray<FPolygon>& Scraps);
+		void AbsorbLeftovers();
+		TArray<FPolygon> SpikeSurfaces() const;
 		void AssignIdentities(FDreamCityLotsResult& Result);
 		void Carve();
 		void Conform();
@@ -806,6 +843,10 @@ namespace DreamCityLotsPrivate
 		/** Every boolean of the block snaps to the grid of this frame, so the pieces cut from one another share
 		 *  their edges exactly. */
 		FBox2D Frame = FBox2D(ForceInit);
+
+		/** The block's land, and what of it landmarks keep. */
+		TArray<FPolygon> Land;
+		TArray<FPolygon> KeptOut;
 	};
 
 	void FBlockCutter::GatherStreets()
@@ -975,6 +1016,50 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::AbsorbScraps(const TArray<FPolygon>& Scraps)
+	{
+		// How far a scrap is grown to find what it touches: past the booleans' snapping, short of reaching across a
+		// street.
+		constexpr double Reach = 5.0;
+		for (const FPolygon& Scrap : Scraps)
+		{
+			const TArray<FPolygon> Grown = DreamCityGeometry::Offset({ Scrap }, Reach);
+			const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Scrap).ExpandBy(Reach);
+			int32 Best = INDEX_NONE;
+			double BestShared = 0;
+			for (int32 Index = 0; Index < Lots.Num(); ++Index)
+			{
+				if (!RingBounds(Lots[Index].Ring).Intersect(Bounds))
+				{
+					continue;
+				}
+				// Overlap of the grown scrap with the lot: about the length they share times the reach.
+				const double Shared = DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Grown, { DreamCityGeometry::RingPolygon(Lots[Index].Ring) }, Frame));
+				if (Shared > BestShared)
+				{
+					Best = Index;
+					BestShared = Shared;
+				}
+			}
+			// Touching at a corner is not sharing a side: half a metre at least.
+			if (Best == INDEX_NONE || BestShared < Reach * 50.0)
+			{
+				continue;
+			}
+			const TArray<FPolygon> Joined = DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Lots[Best].Ring), Scrap }, Frame);
+			if (Joined.Num() != 1 || !Joined[0].GetHoles().IsEmpty())
+			{
+				continue;
+			}
+			// A lot keeps a shape a building fits: a scrap that would leave it with a notch or a tail stays open ground.
+			const TArray<FVector2D> Ring = OuterRing(Joined[0]);
+			if (DreamCityGeometry::SignedArea(Ring) >= ScrapHullShare * DreamCityGeometry::SignedArea(ConvexHull(Ring)))
+			{
+				Lots[Best].Ring = Ring;
+			}
+		}
+	}
+
 	void FBlockCutter::AssignIdentities(FDreamCityLotsResult& Result)
 	{
 		// The streets each lot faces, before anything is carved out of it.
@@ -1072,12 +1157,8 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
-	void FBlockCutter::Carve()
+	TArray<FPolygon> FBlockCutter::SpikeSurfaces() const
 	{
-		if (Spikes.IsEmpty())
-		{
-			return;
-		}
 		TArray<FPolygon> Surfaces;
 		for (const FStreet& Spike : Spikes)
 		{
@@ -1086,6 +1167,52 @@ namespace DreamCityLotsPrivate
 				Surfaces.Append(SurfaceOf(Spike));
 			}
 		}
+		return Surfaces;
+	}
+
+	void FBlockCutter::AbsorbLeftovers()
+	{
+		// What the streets, as they are shaped, and the lots leave of the block: scraps beside a frontage too short for
+		// a lot, pieces a dead end cut off a lot, the land between a corridor that stood in for a junction and the
+		// junction itself.
+		TArray<FPolygon> Taken = KeptOut;
+		for (const TArray<FStreet>* Group : { &Streets, &Spikes })
+		{
+			for (const FStreet& Street : *Group)
+			{
+				if (Street.bFrontage)
+				{
+					Taken.Append(SurfaceOf(Street, /*bAsShaped=*/true));
+				}
+			}
+		}
+		for (const FWorkLot& Lot : Lots)
+		{
+			Taken.Add(DreamCityGeometry::RingPolygon(Lot.Ring));
+		}
+		TArray<FPolygon> Scraps;
+		for (const FPolygon& Piece : DreamCityGeometry::Difference(Land, Taken, Frame))
+		{
+			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+			{
+				// Hairlines between lots the cleaning of rings left are not land.
+				const double Area = DreamCityGeometry::PolygonArea(Part);
+				if (Area >= ScrapMinArea && Area < Rules.MinArea)
+				{
+					Scraps.Add(Part);
+				}
+			}
+		}
+		AbsorbScraps(Scraps);
+	}
+
+	void FBlockCutter::Carve()
+	{
+		if (Spikes.IsEmpty())
+		{
+			return;
+		}
+		const TArray<FPolygon> Surfaces = SpikeSurfaces();
 		if (Surfaces.IsEmpty())
 		{
 			return;
@@ -1430,10 +1557,9 @@ namespace DreamCityLotsPrivate
 		GatherStreets();
 
 		// The buildable land: the block less every road surface reaching into it.
-		TArray<FPolygon> BlockShape;
 		for (const FDreamCityArea& Area : Block.Shape)
 		{
-			BlockShape.Add(DreamCityGeometry::ToPolygon(Area));
+			Land.Add(DreamCityGeometry::ToPolygon(Area));
 		}
 		TArray<FPolygon> Surfaces;
 		for (const FStreet& Street : Streets)
@@ -1449,10 +1575,11 @@ namespace DreamCityLotsPrivate
 			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 			for (const TArray<FVector2D>& Ring : Rules.KeepOut)
 			{
-				Surfaces.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ring) }, { FrameBox }, Frame));
+				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ring) }, { FrameBox }, Frame));
 			}
+			Surfaces.Append(KeptOut);
 		}
-		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(BlockShape, Surfaces, Frame);
+		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(Land, Surfaces, Frame);
 		TArray<FPolygon> Available = Buildable;
 
 		if (Rules.bWhole)
@@ -1478,6 +1605,7 @@ namespace DreamCityLotsPrivate
 			}
 			AssignIdentities(Result);
 			Carve();
+			AbsorbLeftovers();
 			Conform();
 			Classify(Result);
 			return;
@@ -1501,6 +1629,9 @@ namespace DreamCityLotsPrivate
 
 		AssignIdentities(Result);
 		Carve();
+		// The scraps too small to be lots join the lot they share the most boundary with, so no sliver of open ground
+		// is left between lots and streets.
+		AbsorbLeftovers();
 		Conform();
 		Classify(Result);
 	}
