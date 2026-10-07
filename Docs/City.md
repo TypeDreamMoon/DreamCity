@@ -125,7 +125,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { Fuse(Tolerance = 50cm); }` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
@@ -160,7 +160,10 @@ declaration is.
 - **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
   `else` is never chosen (a warning), and likewise a patch.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Class)`,
-  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)` or `none`.
+  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
+  `tensor(Field, Spacing, Class)` or `none`. A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
+  road the network declares, an area, `Boundary`, or `spline("path")` and `splines("path")`; with none, the block's own
+  roads. A name is read once the whole city is, so the road or the area may be declared after the district.
 - **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea)`, or `whole`: each block one lot.
 - **Height** is a length asked of each lot.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
@@ -182,9 +185,9 @@ the highest hit), their surfaces and paint cut every 5 m so they follow it, and 
 under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
-The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built: the
-pipeline operators but `Fuse` and its `MinAngle`, a class's `Profile`,
-`grid`'s `Alley`, `tensor` and `fields` fills, `subdivide`'s `MaxArea`, `Flag` and `Inner`, and a patch's `Weight`.
+The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built: a
+class's `Profile`, `grid`'s `Alley`, `fields` fills, `subdivide`'s `MaxArea`, `Flag` and `Inner`, and a patch's
+`Weight`.
 In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
 
 | Code | | Code | |

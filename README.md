@@ -13,9 +13,10 @@ building survives changing a global parameter and compiling again. Geometry runs
 meant to go back upstream.
 
 Status: a city builds from text and shows in the level as massing. Roads go in and come out as a planarized network,
-blocks and lots with stable identities; fills lay grids, patchworks and organic lanes inside blocks; junctions
-are shaped and near ones merged; roads get their surfaces, sidewalks, crossings and paint; and a lot expands
-through a compiled `.dcg` grammar into kit instances, polygons and roofs. Lots pass to and from PCG as polygons.
+blocks and lots with stable identities; fills lay grids, patchworks, organic lanes and streets along a tensor field
+inside blocks, and a pipeline refines what they laid; junctions are shaped and near ones merged; roads get their
+surfaces, sidewalks, crossings and paint; and a lot expands through a compiled `.dcg` grammar into kit instances,
+polygons and roofs. Lots pass to and from PCG as polygons.
 Zoning builds a whole city from its definition: districts chosen by expressions, their fills, reservations, lot
 rules, heights and grammars, compiled from `.dct` text. A city compiles with the grammars and kits it names, bakes
 into an asset and is drawn by an actor; `dcc.ps1 compile` puts the library's island into a project as an asset and a
@@ -26,8 +27,9 @@ overrides. What is missing: expanding the city at run time.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
 - [Docs/City.md](Docs/City.md): a city from its definition and from `.dct` text: road classes, districts, zoning in
   two levels.
-- [Docs/Layout.md](Docs/Layout.md): roads to network, blocks and lots, and how their identities are made.
-- [Docs/Fills.md](Docs/Fills.md): grids, patchworks and organic lanes inside a block.
+- [Docs/Layout.md](Docs/Layout.md): roads to network, the pipeline that refines it, blocks and lots, and how their
+  identities are made.
+- [Docs/Fills.md](Docs/Fills.md): grids, patchworks, organic lanes and tensor fields inside a block.
 - [Docs/Roads.md](Docs/Roads.md): junction merging and shaping, and road surfaces.
 - [Docs/Grammar.md](Docs/Grammar.md): the building grammar -- compiled form, operators, fitter, roofs, identities.
 - [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories -- the kit editor and

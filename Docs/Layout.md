@@ -5,7 +5,7 @@ Roads in, identified blocks and lots out. `DreamCity::BuildLayout(FDreamCityLayo
 
 | Stage | Call | Gives |
 | --- | --- | --- |
-| Road network | `DreamCity::BuildRoadNetwork` | parent edges, nodes, sub-edges |
+| Road network | `DreamCity::BuildRoadNetwork`, then `DreamCity::RefineNetwork` | parent edges, nodes, sub-edges |
 | Blocks | `DreamCity::FindBlocks` | the bounded faces of the ground layer |
 | Lots | `DreamCity::SubdivideBlocks`, then `WriteClearances` | `FDreamCityLot`s |
 
@@ -33,6 +33,46 @@ A vertex is a node where the network branches or ends, where one parent edge han
 road starts or stops. Bends are geometry. A closed road meeting nothing gets one node where it comes closest to
 its first point. Nodes keep their incident sub-edges counter-clockwise (`FDreamCityNode::Links`), with class,
 width and sidewalk on every sub-edge, for junction shaping.
+
+## The pipeline
+
+`DreamCity::RefineNetwork(Network, Pipeline, Streets)` (`DreamCityPipeline.h`) runs the operators of a `.dct`'s
+`network { pipeline { ... } }`, in the order written, on the network once its roads are fused: after
+`BuildRoadNetwork`, before near junctions are merged and blocks are found (`FDreamCityLayoutInput::Pipeline`).
+`BuildCity` runs it on the network its patchwork's blocks are found in as well, so patches fill the blocks it leaves.
+
+The operators refine what fills laid. A road drawn by hand and the boundary are never removed, moved or reshaped, and a
+node one of them reaches stays where it is; where an operator could only do its work by changing one, it says so. An
+operator removes sub-edges and moves points, and nothing else. Every sub-edge and node that stays keeps its identity
+wherever it moved: moved geometry is a value. A removed sub-edge is gone, with any node left with no road and any parent
+edge left with no sub-edge, and their records leave the layout's identities. A node that roads leave keeps its identity,
+and its `Parents` become those of the sub-edges still reaching it. A parent edge keeps the polyline it was laid with --
+a sub-edge's `StartParam` and `EndParam` still say where along it the sub-edge lies -- while the sub-edge's points are
+where the road now runs. Where an operator chooses which of two laid roads goes, the lower class goes first, then the
+shorter, then the larger identity.
+
+| Operator | |
+| --- | --- |
+| `Fuse(Tolerance, MinAngle)` | `Tolerance`: road ends this near fuse, when the roads are fused, before any operator runs. `MinAngle` runs where `Fuse` stands: at every node, of two neighbouring roads leaving closer together than the angle, one a fill laid goes, until none are that close |
+| `RemoveLeaves(MinLength, Recursive)` | each dead end a fill laid, walked back from its loose end through nodes where only it runs on, goes when it is shorter than `MinLength`, or whatever its length without one; `Recursive` goes round again until no dead end short enough is left |
+| `Spanning(Keep)` | only a minimum spanning tree of the roads fills laid stays, grown by length from what is kept whole: roads drawn by hand, the boundary and the classes `Keep` names (one, or several in parentheses). Every laid road that would close a loop goes, the longest first |
+| `Thin(Method = Gabriel)` | a road a fill laid goes when a node of its layer lies inside the circle its two ends are a diameter of, as PCGEx's Refine : Gabriel does; nodes on the circle, as at the corners of a square grid, do not count |
+| `Straighten(MaxTurn = 10deg, Damping = 0.5)` | a node only laid roads reach, where one road or two run through turning less than `MaxTurn`, moves towards where they would be straight: onto the line between its neighbours along the one road, or where the lines of the two cross. `Damping` holds back that share of the move; no node moves more than a quarter of its shortest road |
+| `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |
+| `JunctionSpacing(Min)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near |
+
+`Straighten` and `Smooth` never make a road cross another: a node or a run whose move would is left where it was, and
+said. Where the design says little, these are the readings chosen, each the one that changes least:
+
+- `MinAngle` leaves a road out rather than merging the two: merging would make one road of two identities.
+- `MinLength` is the length below which a dead end goes, as the design's example `RemoveLeaves(MinLength = 40m)` keeps
+  longer cul-de-sacs; a dead end is measured from its loose end to where it meets more than one road.
+- `Spanning` keeps what is kept whole joined first, so the tree a grid becomes hangs off the roads round the block, as
+  cul-de-sacs.
+- `Straighten` moves nodes, never the points between them; a sub-edge's points follow its ends in proportion to how far
+  along it they lie.
+- `JunctionSpacing` leaves a side street out rather than moving or merging the junctions: a moved junction drags every
+  road there with it, and a merged one is a new junction. Junction merging (`Roads.md`) still merges what overlaps.
 
 ## Blocks
 
@@ -120,4 +160,7 @@ another share their edges exactly; rings are cleaned of the zero-width cracks a 
 | `DCT5103` | Error | two things share an identity |
 | `DCT5104` | Error | a road with too few points was left out |
 | `DCT5105` | Info | blocks share their parent edges and are told apart by position |
+| `DCT5401` | Warning | roads drawn by hand leave a node closer together than `Fuse`'s `MinAngle`, and are left as drawn |
+| `DCT5402` | Warning | junctions are nearer each other than `JunctionSpacing`'s `Min`, and no side street a fill laid is there to leave out |
+| `DCT5403` | Warning | `Straighten` or `Smooth` left a node or a run where it was: moving it would have made a road cross another |
 | `DCT5901` | Error | Path : To Clusters did not finish or gave back something unreadable |
