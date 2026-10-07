@@ -1,12 +1,14 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Headless driver for DreamCity: build the host and run the automation tests without opening the editor.
+    Headless driver for DreamCity: build the host, run the automation tests and compile cities without opening the
+    editor.
 
 .DESCRIPTION
     Commands
       build   build the host's editor target (the host module, DreamCity, the PCGEx fork)
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
+      compile compile a city (-City), bake it into an asset under the project's /Game and give it a map
 
     The project is found by walking up from -Project or from this script (which lives in
     <Host>\Plugins\DreamCity\Tools); the engine comes from the .uproject's EngineAssociation.
@@ -15,7 +17,7 @@
     have to rebuild an engine module stops before its first action and lists what it would have
     written, instead of rebuilding modules other projects use. Pass -AllowEngineChanges to let it.
 
-    Both commands refuse to run while an editor has the host project open: a build would fail to
+    Every command refuses to run while an editor has the host project open: a build would fail to
     replace the loaded plugin DLLs, and a second editor on the same project fights the first.
 
 .EXAMPLE
@@ -23,15 +25,25 @@
 
 .EXAMPLE
     pwsh -NoProfile -File Tools\dcc.ps1 test -Filter DreamCity.Smoke
+
+.EXAMPLE
+    pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test')]
+    [ValidateSet('build', 'test', 'compile')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
     [string] $Filter = 'DreamCity',
+
+    # compile: the .dct, relative to the project, or a package ("@dreamcity/cities/Island").
+    [string] $City,
+
+    # compile: the asset and the map to write, /Game/... (default /Game/DreamCity/<city> and <asset>_Map).
+    [string] $Asset,
+    [string] $Map,
 
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
@@ -139,5 +151,18 @@ switch ($Command) {
             exit 1
         }
         exit $Failed
+    }
+    'compile' {
+        if (-not $City) { throw 'compile needs -City.' }
+        if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
+        $Arguments = @($UProject, '-run=DreamCityCompile', "-City=$City", '-log=DreamCityCompile.log',
+            '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        if ($Asset) { $Arguments += "-Asset=$Asset" }
+        if ($Map) { $Arguments += "-Map=$Map" }
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
+        Write-Output ("compile exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityCompile.log'))
+        exit $Code
     }
 }
