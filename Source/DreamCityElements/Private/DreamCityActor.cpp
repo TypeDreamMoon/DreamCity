@@ -37,6 +37,8 @@ namespace DreamCityActorPrivate
 			return FLinearColor(0.18f, 0.22f, 0.14f);
 		case EDreamCitySurfaceKind::Marking:
 			return FLinearColor(0.70f, 0.70f, 0.65f);
+		case EDreamCitySurfaceKind::Water:
+			return FLinearColor(0.10f, 0.16f, 0.20f);
 		case EDreamCitySurfaceKind::Building:
 		{
 			static const FLinearColor Palette[] = { FLinearColor(0.55f, 0.50f, 0.45f), FLinearColor(0.45f, 0.47f, 0.50f), FLinearColor(0.60f, 0.57f, 0.50f), FLinearColor(0.50f, 0.42f, 0.38f) };

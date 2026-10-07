@@ -28,6 +28,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Marking,
 	/** A grammar's poly(...), of the material it names. */
 	Building,
+	/** A river's or a lake's surface, a little below the ground. */
+	Water,
 };
 
 /** Triangles of one kind and material, world space, cm; texture coordinates in cm. */

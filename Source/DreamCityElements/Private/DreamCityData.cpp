@@ -17,6 +17,7 @@ namespace DreamCityDataPrivate
 	constexpr float SidewalkLift = 1.0f;
 	constexpr float OnCarriagewayLift = 2.0f;
 	constexpr float MarkingLift = 3.0f;
+	constexpr float WaterDrop = 60.0f;
 	constexpr double MarkingHalfWidth = 7.5;
 
 	/** Appends a triangle, wound so it faces Normal. */
@@ -344,12 +345,14 @@ namespace DreamCity
 		const int32 CrossingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Crossing);
 		const int32 MedianAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Median);
 		const int32 MarkingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Marking);
+		const int32 WaterAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Water);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
 		FDreamCitySurfaceMesh& Crossing = OutSurfaces[CrossingAt];
 		FDreamCitySurfaceMesh& Median = OutSurfaces[MedianAt];
 		FDreamCitySurfaceMesh& Marking = OutSurfaces[MarkingAt];
+		FDreamCitySurfaceMesh& Water = OutSurfaces[WaterAt];
 
 		// The blocks' land, at the mean height of the roads round each.
 		for (const FDreamCityBlock& Block : Layout.Blocks)
@@ -372,6 +375,28 @@ namespace DreamCity
 			{
 				AddFlat(Ground, DreamCityGeometry::ToPolygon(Area), Z);
 			}
+		}
+
+		// Rivers and lakes, below the ground; their banks a promenade, at the height of the shore.
+		const auto ShoreHeight = [&Network]()
+		{
+			for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
+			{
+				if (Parent.Kind == EDreamCityRoadKind::Water && !Parent.Points.IsEmpty())
+				{
+					return Parent.Points[0].Z;
+				}
+			}
+			return 0.0;
+		};
+		const double Shore = ShoreHeight();
+		for (const FDreamCityArea& Area : Layout.Water)
+		{
+			AddFlat(Water, DreamCityGeometry::ToPolygon(Area), Shore - WaterDrop);
+		}
+		for (const FDreamCityArea& Area : Layout.Banks)
+		{
+			AddFlat(Sidewalk, DreamCityGeometry::ToPolygon(Area), Shore + SidewalkLift);
 		}
 
 		// The roads between their junctions.
