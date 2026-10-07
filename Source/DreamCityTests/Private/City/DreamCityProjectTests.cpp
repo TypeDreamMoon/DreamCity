@@ -50,6 +50,32 @@ namespace DreamCityProjectTests
     }
 }
 )DCT");
+
+	/** A town a river parts and a wall stands in: the road across it is cut at the river's banks, the wall is two faces,
+	 *  and a grid and a patchwork fill the rest. */
+	const TCHAR* const OriginCity = TEXT(R"DCT(city Origins(Seed = 2)
+{
+    Boundary = rect(Size = (300m, 200m), Center = (150m, 100m));
+
+    network {
+        class Road { Width = 8m; Sidewalk = 2m; }
+        Main  = line((-10m, 100m), (310m, 100m), Class = Road);
+        River = water(line((150m, -10m), (150m, 210m)), Width = 20m, Bank = 4m);
+        Walls = wall(polygon((20m, 120m), (120m, 120m), (120m, 190m), (20m, 190m)), Width = 3m, Gates = Road);
+    }
+
+    district East {
+        Where = block.x > 150m;
+        Fill  = patchwork(Size = 60m, Class = Road);
+        patch Dense { Fill = grid(Cell = (30m, 20m), Class = Road); }
+    }
+
+    district West {
+        Fill = grid(Cell = (40m, 30m), Class = Road);
+        Lots = subdivide(Frontage = 10m .. 14m, MaxDepth = 18m);
+    }
+}
+)DCT");
 }
 
 using namespace DreamCityProjectTests;
@@ -192,6 +218,73 @@ bool FDreamCityProjectLayoutPlacesTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("on streets the fill laid (%d)"), Laid), Laid > 0);
 	AddInfo(FString::Printf(TEXT("%d on the road drawn"), Drawn));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectOriginsTest, "DreamCity.City.Project.EveryRoadAndBlockKnowsWhatMadeIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectOriginsTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(OriginCity);
+	for (const FDreamCityDiagnostic& Diagnostic : Result.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	if (!TestFalse(TEXT("it compiles"), Result.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityDefinition& City = Result.City;
+	const auto At = [](const FDreamCitySourcePosition& Position, const int32 Line, const int32 Column) { return Position.Line == Line && Position.Column == Column; };
+	TestTrue(TEXT("the boundary, where it is drawn"), At(City.DrawnAt.FindRef(DreamCity::Dct::InlineGuid(TEXT("Boundary"))), 3, 5));
+	TestTrue(TEXT("a road"), At(City.DrawnAt.FindRef(DreamCity::Dct::InlineGuid(TEXT("Main"))), 7, 9));
+	TestTrue(TEXT("water"), At(City.DrawnAt.FindRef(DreamCity::Dct::InlineGuid(TEXT("River"))), 8, 9));
+	TestTrue(TEXT("a wall"), At(City.DrawnAt.FindRef(DreamCity::Dct::InlineGuid(TEXT("Walls"))), 9, 9));
+	if (TestEqual(TEXT("three districts"), City.Districts.Num(), 3))
+	{
+		TestTrue(TEXT("a district, its block and its Fill"), At(City.Districts[0].Position, 12, 5) && At(City.Districts[0].FillPosition, 14, 9));
+		TestTrue(TEXT("a patch, its own Fill"), At(City.Districts[1].Position, 15, 9) && At(City.Districts[1].FillPosition, 15, 23));
+		TestTrue(TEXT("a district's Lots"), At(City.Districts[2].LotsPosition, 20, 9));
+	}
+
+	FDreamCityOrigins Origins;
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City, nullptr, &Origins);
+	TestFalse(TEXT("it builds"), Layout.HasErrors());
+	TMap<FGuid, int32> Drawn;
+	int32 Laid = 0;
+	TSet<int32> Districts;
+	for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
+	{
+		const FGuid* Whole = Origins.Drawn.Find(Parent.Id);
+		const int32* District = Origins.Laid.Find(Parent.Id);
+		if (!TestTrue(FString::Printf(TEXT("road %s comes from something"), *Parent.Id.ToString()), (Whole != nullptr) != (District != nullptr)))
+		{
+			continue;
+		}
+		if (Whole)
+		{
+			TestTrue(FString::Printf(TEXT("road %s is drawn, and from the definition"), *Parent.Id.ToString()), Parent.Source.IsValid() && City.DrawnAt.Contains(*Whole));
+			++Drawn.FindOrAdd(*Whole);
+		}
+		else
+		{
+			TestFalse(FString::Printf(TEXT("road %s is laid"), *Parent.Id.ToString()), Parent.Source.IsValid());
+			++Laid;
+			Districts.Add(*District);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the road across the river, in two pieces (%d)"), Drawn.FindRef(DreamCity::Dct::InlineGuid(TEXT("Main")))),
+		Drawn.FindRef(DreamCity::Dct::InlineGuid(TEXT("Main"))) >= 2);
+	TestTrue(FString::Printf(TEXT("the wall, its faces (%d)"), Drawn.FindRef(DreamCity::Dct::InlineGuid(TEXT("Walls")))), Drawn.FindRef(DreamCity::Dct::InlineGuid(TEXT("Walls"))) >= 2);
+	TestTrue(TEXT("the river's shore"), Drawn.Contains(DreamCity::Dct::InlineGuid(TEXT("River"))));
+	TestTrue(FString::Printf(TEXT("streets laid by every district that fills (%d streets, %d districts)"), Laid, Districts.Num()), Laid > 0 && Districts.Num() == 3);
+	int32 Unzoned = 0;
+	for (const FDreamCityLot& Lot : Layout.Lots)
+	{
+		Unzoned += Lot.Values.FindRef(DreamCity::LotValues::Landmark) != 1.0 && !Origins.Zoned.Contains(Lot.Face) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("every block with lots is zoned (%d lots, %d not)"), Layout.Lots.Num(), Unzoned), Layout.Lots.Num() > 0 && Unzoned == 0);
 	return true;
 }
 
