@@ -10,7 +10,8 @@ root of `Game`; the extension is added when the package has none. `FDreamCityPac
 
 The library holds a city to start from: `@dreamcity/cities/Island`, the modern island with its coast and arterials
 drawn point by point, its grammars (`@dreamcity/grammars/Kyoto.dcg`, `NY_Tower.dcg`) and their kits
-(`@dreamcity/kits/Kyoto_A`, `Tower`), whose slots are boxes until they are given meshes.
+(`@dreamcity/kits/Kyoto_A`, `Tower`), whose slots name meshes and materials in the plugin's own content, made by
+`dcc.ps1 kitmeshes` (`Kits.md`).
 
 ## Compiling
 

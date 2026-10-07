@@ -20,7 +20,7 @@ Zoning builds a whole city from its definition: districts chosen by expressions,
 rules, heights and grammars, compiled from `.dct` text. A city compiles with the grammars and kits it names, bakes
 into an asset and is drawn by an actor; `dcc.ps1 compile` puts the library's island into a project as an asset and a
 map. A city reads its splines from the level, bakes into the cells of a partitioned world and keeps hand edits as
-overrides. What is missing: real kit meshes in the library, and expanding the city at run time.
+overrides. What is missing: expanding the city at run time.
 
 - [Docs/Architecture.md](Docs/Architecture.md): decisions the code depends on.
 - [Docs/PCGEx.md](Docs/PCGEx.md): what DreamCity knows about PCGEx and how it calls it.
