@@ -4,8 +4,15 @@
 // through their Kit, every file is fingerprinted, every lot with a grammar is built, and what cannot be found is
 // reported against the file that names it. Baked, it is an asset of triangles and instances an actor can draw.
 
+#include "Components/StaticMeshComponent.h"
 #include "DreamCityData.h"
+#include "DreamCityLayout.h"
+#include "DreamCityLevelSplines.h"
 #include "DreamCityProject.h"
+#include "DreamCityRoadSurface.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -322,6 +329,92 @@ bool FDreamCityProjectCellsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("every triangle in a cell"), CellTriangles, Triangles);
 	TestEqual(TEXT("every piece in a cell, once"), Pieces.Num(), Data->InstanceCount());
 	TestEqual(TEXT("each where it lies"), Misplaced, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectGroundTest, "DreamCity.City.Project.ACityStandsOnTheGroundItNames",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectGroundTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::DctCodes;
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Small.dct"), FString(SmallCity).Replace(TEXT("    Boundary ="), TEXT("    Ground   = Project(Actor = \"Island/Terrain\");\n    Boundary =")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()) || !TestEqual(TEXT("standing on the terrain"), City.Definition.Ground, FString(TEXT("Island/Terrain"))))
+	{
+		return false;
+	}
+	{
+		FFileTable Bad = SmallFiles();
+		Bad.Texts.Add(TEXT("Cities/Small.dct"), FString(SmallCity).Replace(TEXT("    Boundary ="), TEXT("    Ground   = Project();\n    Boundary =")));
+		const FDreamCityCompiledCity Without = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Bad));
+		TestTrue(TEXT("Project() names the actor"), Without.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == MissingArgument; }));
+	}
+
+	// A slab tipped 3 degrees, under the whole city.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+	};
+	AStaticMeshActor* Slab = World->SpawnActor<AStaticMeshActor>(FVector(10000, 7500, 0), FRotator(3, 0, 0));
+	Slab->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Slab->SetActorScale3D(FVector(300, 250, 1));
+	Slab->SetActorLabel(TEXT("Terrain"));
+	Slab->SetFolderPath(TEXT("Island"));
+	TestTrue(TEXT("nothing to stand on at a path no actor is at"), FDreamCityLevelGround(*World, TEXT("Island/Sea")).IsEmpty());
+	const FDreamCityLevelGround Ground(*World, TEXT("Island/Terrain"));
+	if (!TestFalse(TEXT("the terrain is found"), Ground.IsEmpty()))
+	{
+		return false;
+	}
+
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City, nullptr, &Ground);
+	TestTrue(TEXT("built on the ground"), Built.bOnGround);
+	double Low = TNumericLimits<double>::Max();
+	double High = TNumericLimits<double>::Lowest();
+	int32 Off = 0;
+	const auto OnGround = [&Ground, &Off](const FVector& Point)
+	{
+		double Z = 0;
+		Off += Ground.Height(FVector2D(Point), Z) && FMath::IsNearlyEqual(Point.Z, Z, 0.5) ? 0 : 1;
+	};
+	for (const FDreamCityNode& Node : Built.Layout.Network.Nodes)
+	{
+		OnGround(Node.Position);
+		Low = FMath::Min(Low, Node.Position.Z);
+		High = FMath::Max(High, Node.Position.Z);
+	}
+	for (const FDreamCityRoadSurface& Road : Built.Layout.Streets.Roads)
+	{
+		for (const FVector& Point : Road.Carriageway.Left)
+		{
+			OnGround(Point);
+		}
+	}
+	TestEqual(TEXT("every node and every carriageway edge on the ground"), Off, 0);
+	TestTrue(FString::Printf(TEXT("which rises across the city (%.0f to %.0f cm)"), Low, High), High - Low > 500.0);
+	int32 Floating = 0;
+	for (const FDreamCityLot& Lot : Built.Layout.Lots)
+	{
+		double Lowest = TNumericLimits<double>::Max();
+		for (const FVector2D& Corner : Lot.Polygon)
+		{
+			double Z = 0;
+			if (Ground.Height(Corner, Z))
+			{
+				Lowest = FMath::Min(Lowest, Z);
+			}
+		}
+		Floating += FMath::IsNearlyEqual(Lot.BaseZ, Lowest, 0.5) ? 0 : 1;
+	}
+	TestEqual(TEXT("every lot at the lowest ground under its corners"), Floating, 0);
+
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	TestFalse(TEXT("the ground is the blocks' land"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; }));
+	TestTrue(TEXT("and the streets are there"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Carriageway; }));
 	return true;
 }
 

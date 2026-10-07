@@ -123,7 +123,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
+| `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; `class Name { ... }`; one `pipeline { Fuse(Tolerance = 50cm); }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
@@ -164,8 +164,14 @@ What an expression may read depends on where it stands:
 | `Height` | yes | yes | yes |
 | widths, fill and lot parameters, points | | | |
 
-The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
-`Ground = Project(...)`, the pipeline operators but `Fuse` and its `MinAngle`, a class's `Profile`,
+`Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
+the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
+the highest hit), their surfaces and paint cut every 5 m so they follow it, and every lot stands at the lowest ground
+under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
+heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
+
+The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built: the
+pipeline operators but `Fuse` and its `MinAngle`, a class's `Profile`,
 `grid`'s `Alley`, `tensor` and `fields` fills, `subdivide`'s `MaxArea`, `Flag` and `Inner`, and a patch's `Weight`.
 In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
 
@@ -182,5 +188,6 @@ In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the li
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
+| | | DCT8005 | no ground to stand on (project compile) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |

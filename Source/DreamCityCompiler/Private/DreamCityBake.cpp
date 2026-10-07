@@ -17,6 +17,11 @@ namespace DreamCity::Project
 		// The ground and the streets, then the grammars' polygons by material.
 		Out.Surfaces.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces);
+		if (Built.bOnGround)
+		{
+			// The ground the city stands on is its blocks' land.
+			Out.Surfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; });
+		}
 		TMap<FString, int32> SurfaceOf;
 		for (const FDreamCityGrammarOutput& Building : Built.Buildings)
 		{

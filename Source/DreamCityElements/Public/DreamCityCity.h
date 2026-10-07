@@ -110,6 +110,10 @@ struct FDreamCityDefinition
 	FString City;
 	int64 Seed = 0;
 
+	/** The level actor the city stands on, by outliner folder and label: its roads, landmarks and lots are projected
+	 *  onto it when it is built. Empty for flat ground, the roads' own heights. */
+	FString Ground;
+
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */
 	TArray<FDreamCityRoad> Roads;

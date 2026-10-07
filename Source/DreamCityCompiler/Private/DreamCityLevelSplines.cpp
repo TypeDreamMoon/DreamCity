@@ -2,6 +2,7 @@
 
 #include "DreamCityLevelSplines.h"
 
+#include "Components/PrimitiveComponent.h"
 #include "Components/SplineComponent.h"
 #include "DreamCitySplineActor.h"
 #include "Engine/Level.h"
@@ -130,4 +131,55 @@ bool FDreamCityLevelSplines::Read(const FString& Path, TArray<FDreamCityDctSplin
 		}
 	}
 	return !OutSplines.IsEmpty();
+}
+
+FDreamCityLevelGround::FDreamCityLevelGround(const UWorld& World, const FString& Path)
+{
+	using namespace DreamCityLevelSplinesPrivate;
+	const FString Wanted = Normalize(Path);
+	for (const ULevel* Level : World.GetLevels())
+	{
+		if (!Level)
+		{
+			continue;
+		}
+		for (const AActor* Actor : Level->Actors)
+		{
+			if (!Actor || !IsValid(Actor))
+			{
+				continue;
+			}
+			const FString ActorPath = FDreamCityLevelSplines::PathOf(*Actor);
+			if (ActorPath != Wanted && !ActorPath.StartsWith(Wanted + TEXT("/")))
+			{
+				continue;
+			}
+			Actor->ForEachComponent<UPrimitiveComponent>(false, [this](UPrimitiveComponent* Component)
+			{
+				if (Component->IsCollisionEnabled())
+				{
+					Components.Add(Component);
+					Bounds += Component->Bounds.GetBox();
+				}
+			});
+		}
+	}
+}
+
+bool FDreamCityLevelGround::Height(const FVector2D& Point, double& OutZ) const
+{
+	const FVector Start(Point, Bounds.Max.Z + 100.0);
+	const FVector End(Point, Bounds.Min.Z - 100.0);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DreamCityGround), true);
+	bool bFound = false;
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Component : Components)
+	{
+		FHitResult Hit;
+		if (Component.IsValid() && Component->LineTraceComponent(Hit, Start, End, Params) && (!bFound || Hit.ImpactPoint.Z > OutZ))
+		{
+			OutZ = Hit.ImpactPoint.Z;
+			bFound = true;
+		}
+	}
+	return bFound;
 }

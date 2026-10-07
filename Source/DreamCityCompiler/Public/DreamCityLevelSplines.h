@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityProject.h"
 
+class UPrimitiveComponent;
 class UWorld;
 
 /**
@@ -37,4 +39,23 @@ private:
 	};
 
 	TArray<FEntry> Entries;
+};
+
+/** The ground a city stands on in a level: the actors at a path as splines are named, every collision of theirs
+ *  traced straight down, the highest hit taken. */
+class DREAMCITYCOMPILER_API FDreamCityLevelGround final : public IDreamCityGround
+{
+public:
+	FDreamCityLevelGround(const UWorld& World, const FString& Path);
+
+	bool IsEmpty() const
+	{
+		return Components.IsEmpty();
+	}
+
+	virtual bool Height(const FVector2D& Point, double& OutZ) const override;
+
+private:
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> Components;
+	FBox Bounds = FBox(ForceInit);
 };

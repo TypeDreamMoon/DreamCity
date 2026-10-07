@@ -18,6 +18,16 @@ class UWorld;
 // Text is read through IDreamCityTextFiles, packages are found through FDreamCityPackages, splines and mesh bounds come
 // from the sources given, so the whole compile runs the same in the editor, in a commandlet and in a test.
 
+/** The height of the ground a city stands on: a level actor in the editor, a function in tests. */
+class IDreamCityGround
+{
+public:
+	virtual ~IDreamCityGround() = default;
+
+	/** The ground's height at Point, cm; false where there is no ground. */
+	virtual bool Height(const FVector2D& Point, double& OutZ) const = 0;
+};
+
 /** Reads text sources: the disk by default, a table in tests. */
 class IDreamCityTextFiles
 {
@@ -79,6 +89,9 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 
 	/** The layout's and the expansions', each expansion's reported once per code and lot. */
 	TArray<FDreamCityDiagnostic> Diagnostics;
+
+	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
+	bool bOnGround = false;
 };
 
 namespace DreamCity::Project
@@ -93,8 +106,12 @@ namespace DreamCity::Project
 	 */
 	DREAMCITYCOMPILER_API FDreamCityCompiledCity CompileCity(const FString& File, const FDreamCityProjectSources& Sources = FDreamCityProjectSources());
 
-	/** Lays the compiled city out and expands every lot whose grammar it holds. */
-	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr);
+	/**
+	 * Lays the compiled city out and expands every lot whose grammar it holds. A city that stands on ground of its own
+	 * is projected onto Ground first: its roads, cut into pieces of at most 5 m, and its landmarks; then each lot
+	 * stands at the lowest ground under its corners.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
@@ -113,7 +130,8 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API bool MeshExists(const FString& Path);
 
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
-	 *  when it compiles. False, with the diagnostics in City, when it does not. */
+	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). False, with
+	 *  the diagnostics in City, when it does not. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */

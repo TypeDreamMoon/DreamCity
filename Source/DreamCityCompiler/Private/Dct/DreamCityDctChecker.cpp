@@ -533,10 +533,21 @@ namespace DreamCity::Dct
 				}
 				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("Project"))
 				{
-					NotSupported(Statement.ValuePos, TEXT("Ground = Project(...)"));
+					TArray<const FAstArg*> Bound;
+					if (!Bind(*Call, { TEXT("Actor") }, Bound))
+					{
+						return;
+					}
+					Bound.SetNumZeroed(1);
+					if (!Bound[0])
+					{
+						Error(Codes::MissingArgument, Call->Pos, TEXT("Project() needs the actor to stand on, as in Project(Actor = \"Island/Terrain\")"));
+						return;
+					}
+					ReadString(Bound[0], TEXT("the actor"), City->Ground);
 					return;
 				}
-				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat"));
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat or Project(Actor = \"Folder/Label\")"));
 			}
 
 			void CompileDrive(const FDctStatement& Statement)

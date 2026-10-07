@@ -76,7 +76,25 @@ namespace DreamCity::Project
 		{
 			return false;
 		}
-		OutBuilt = BuildCity(OutCity);
+		const FString& Path = OutCity.Definition.Ground;
+		if (Path.IsEmpty())
+		{
+			OutBuilt = BuildCity(OutCity);
+			return true;
+		}
+		const TUniquePtr<FDreamCityLevelGround> Ground = World ? MakeUnique<FDreamCityLevelGround>(*World, Path) : nullptr;
+		if (!Ground || Ground->IsEmpty())
+		{
+			FDreamCityDiagnostic& Diagnostic = OutCity.Diagnostics.AddDefaulted_GetRef();
+			Diagnostic.Code = DreamCity::DctCodes::GroundNotFound;
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+			Diagnostic.File = File;
+			Diagnostic.Message = World
+				? FString::Printf(TEXT("the city stands on %s, and the level has no actor there with collision to stand on"), *Path)
+				: FString::Printf(TEXT("the city stands on %s: compile it in the level that holds it"), *Path);
+			return false;
+		}
+		OutBuilt = BuildCity(OutCity, nullptr, Ground.Get());
 		return true;
 	}
 

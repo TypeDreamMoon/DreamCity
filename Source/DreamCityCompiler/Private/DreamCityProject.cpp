@@ -5,6 +5,8 @@
 #include "Async/ParallelFor.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityLayout.h"
+#include "DreamCityRoadSurface.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -60,6 +62,160 @@ namespace DreamCityProjectPrivate
 		}
 		Out.Sources.Add(OutFile, DreamCity::Project::Fingerprint(OutText));
 		return true;
+	}
+
+	/** How long a piece of street may be before it is cut, so that set on the ground it follows it, cm. */
+	constexpr double GroundStep = 500.0;
+
+	void SetOnGround(FVector& Point, const IDreamCityGround& Ground)
+	{
+		double Z = 0;
+		if (Ground.Height(FVector2D(Point), Z))
+		{
+			Point.Z = Z;
+		}
+	}
+
+	/** A line cut every GroundStep and set on the ground. */
+	void SetOnGround(TArray<FVector>& Line, const IDreamCityGround& Ground)
+	{
+		TArray<FVector> Cut;
+		for (int32 Index = 0; Index < Line.Num(); ++Index)
+		{
+			if (Index > 0)
+			{
+				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Line[Index - 1], Line[Index]) / GroundStep));
+				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				{
+					Cut.Add(FMath::Lerp(Line[Index - 1], Line[Index], static_cast<double>(Piece) / Pieces));
+				}
+			}
+			Cut.Add(Line[Index]);
+		}
+		for (FVector& Point : Cut)
+		{
+			SetOnGround(Point, Ground);
+		}
+		Line = MoveTemp(Cut);
+	}
+
+	/** A strip cut across every GroundStep along its longer side, its texture coordinates following, and set on the
+	 *  ground. */
+	void SetOnGround(FDreamCityRoadStrip& Strip, const IDreamCityGround& Ground)
+	{
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		const bool bUVs = Strip.LeftUV.Num() >= Count && Strip.RightUV.Num() >= Count;
+		FDreamCityRoadStrip Cut;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (Index > 0)
+			{
+				const double Length = FMath::Max(FVector::Dist2D(Strip.Left[Index - 1], Strip.Left[Index]), FVector::Dist2D(Strip.Right[Index - 1], Strip.Right[Index]));
+				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / GroundStep));
+				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				{
+					const double Along = static_cast<double>(Piece) / Pieces;
+					Cut.Left.Add(FMath::Lerp(Strip.Left[Index - 1], Strip.Left[Index], Along));
+					Cut.Right.Add(FMath::Lerp(Strip.Right[Index - 1], Strip.Right[Index], Along));
+					if (bUVs)
+					{
+						Cut.LeftUV.Add(FMath::Lerp(Strip.LeftUV[Index - 1], Strip.LeftUV[Index], Along));
+						Cut.RightUV.Add(FMath::Lerp(Strip.RightUV[Index - 1], Strip.RightUV[Index], Along));
+					}
+				}
+			}
+			Cut.Left.Add(Strip.Left[Index]);
+			Cut.Right.Add(Strip.Right[Index]);
+			if (bUVs)
+			{
+				Cut.LeftUV.Add(Strip.LeftUV[Index]);
+				Cut.RightUV.Add(Strip.RightUV[Index]);
+			}
+		}
+		for (FVector& Point : Cut.Left)
+		{
+			SetOnGround(Point, Ground);
+		}
+		for (FVector& Point : Cut.Right)
+		{
+			SetOnGround(Point, Ground);
+		}
+		Strip = MoveTemp(Cut);
+	}
+
+	/** The lowest ground under a polygon's corners; Fallback where there is none. */
+	double LowestGround(TConstArrayView<FVector2D> Polygon, const IDreamCityGround& Ground, const double Fallback)
+	{
+		double Lowest = TNumericLimits<double>::Max();
+		for (const FVector2D& Corner : Polygon)
+		{
+			double Z = 0;
+			if (Ground.Height(Corner, Z))
+			{
+				Lowest = FMath::Min(Lowest, Z);
+			}
+		}
+		return Lowest == TNumericLimits<double>::Max() ? Fallback : Lowest;
+	}
+
+	/**
+	 * A layout set on the ground: the ground layer's nodes and roads at its height (their points only moved, since a
+	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each lot at
+	 * the lowest ground under its corners. Raised and sunken layers keep their own heights.
+	 */
+	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground)
+	{
+		FDreamCityNetwork& Network = Layout.Network;
+		for (FDreamCityNode& Node : Network.Nodes)
+		{
+			if (Node.Layer == 0)
+			{
+				SetOnGround(Node.Position, Ground);
+			}
+		}
+		TSet<FDreamCityId> Raised;
+		for (FDreamCityParentEdge& Parent : Network.ParentEdges)
+		{
+			for (FVector& Point : Parent.Points)
+			{
+				if (Parent.Layer == 0)
+				{
+					SetOnGround(Point, Ground);
+				}
+			}
+		}
+		for (FDreamCitySubEdge& Sub : Network.SubEdges)
+		{
+			const bool bOnGround = !Network.ParentEdges.IsValidIndex(Sub.ParentIndex) || Network.ParentEdges[Sub.ParentIndex].Layer == 0;
+			if (!bOnGround)
+			{
+				Raised.Add(Sub.Id);
+				continue;
+			}
+			for (FVector& Point : Sub.Points)
+			{
+				SetOnGround(Point, Ground);
+			}
+		}
+		for (FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+		{
+			if (Raised.Contains(Road.SubEdge))
+			{
+				continue;
+			}
+			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median })
+			{
+				SetOnGround(*Strip, Ground);
+			}
+			for (FDreamCityRoadMarking& Marking : Road.Markings)
+			{
+				SetOnGround(Marking.Points, Ground);
+			}
+		}
+		for (FDreamCityLot& Lot : Layout.Lots)
+		{
+			Lot.BaseZ = LowestGround(Lot.Polygon, Ground, Lot.BaseZ);
+		}
 	}
 }
 
@@ -225,10 +381,15 @@ namespace DreamCity::Project
 		return Out;
 	}
 
-	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner)
+	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground)
 	{
 		FDreamCityBuiltCity Out;
 		Out.Layout = DreamCity::BuildCity(City.Definition, Runner);
+		if (Ground && !City.Definition.Ground.IsEmpty())
+		{
+			Out.bOnGround = true;
+			SetOnGround(Out.Layout, *Ground);
+		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
 
 		// Every lot whose grammar the city holds, each a pure function of the lot, the grammar and the kit.
