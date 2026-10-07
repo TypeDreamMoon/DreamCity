@@ -107,9 +107,24 @@ namespace DreamCityCityPrivate
 		const TMap<FName, TArray<FVector2D>>* Areas = nullptr;
 		const TMap<FName, TArray<TArray<FVector2D>>>* Lines = nullptr;
 
+		/** The streets on the ground as points at most HeightStep apart, by HeightCell square, with their heights: what
+		 *  highest asks. */
+		static constexpr double HeightCell = 5000.0;
+		static constexpr double HeightStep = 2000.0;
+		TMap<FIntPoint, TArray<FVector>> Heights;
+		double LowestZ = 0;
+		double HighestZ = 0;
+
+		/** The city's centre and how far from it its farthest corner lies: what center asks. */
+		FVector2D Centre = FVector2D::ZeroVector;
+		double Reach = 0;
+
 		void TakeRoads(const FDreamCityNetwork& Network)
 		{
 			RoadsByClass.Reset();
+			Heights.Reset();
+			LowestZ = TNumericLimits<double>::Max();
+			HighestZ = TNumericLimits<double>::Lowest();
 			for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
 			{
 				if (SubEdge.Layer != 0 || SubEdge.Width <= 0)
@@ -117,11 +132,148 @@ namespace DreamCityCityPrivate
 					continue;
 				}
 				TArray<FVector2D>& Line = RoadsByClass.FindOrAdd(SubEdge.Class).AddDefaulted_GetRef();
-				for (const FVector& Point : SubEdge.Points)
+				for (int32 Index = 0; Index < SubEdge.Points.Num(); ++Index)
 				{
+					const FVector& Point = SubEdge.Points[Index];
 					Line.Add(FVector2D(Point));
+					const FVector& Next = SubEdge.Points[FMath::Min(Index + 1, SubEdge.Points.Num() - 1)];
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(FVector2D(Point), FVector2D(Next)) / HeightStep));
+					for (int32 Step = 0; Step < (Index + 1 < SubEdge.Points.Num() ? Steps : 1); ++Step)
+					{
+						const FVector Sample = FMath::Lerp(Point, Next, static_cast<double>(Step) / Steps);
+						Heights.FindOrAdd(FIntPoint(FMath::FloorToInt32(Sample.X / HeightCell), FMath::FloorToInt32(Sample.Y / HeightCell))).Add(Sample);
+						LowestZ = FMath::Min(LowestZ, Sample.Z);
+						HighestZ = FMath::Max(HighestZ, Sample.Z);
+					}
 				}
 			}
+		}
+
+		/** The centre of the city's boundary, else of its streets, and the reach of the farthest of its points. */
+		void TakeCentre(const FDreamCityDefinition& Definition)
+		{
+			TArray<FVector2D> Points;
+			for (const FDreamCityRoad& Road : Definition.Roads)
+			{
+				if (Road.Kind == EDreamCityRoadKind::Boundary && Road.bClosed && Road.Points.Num() >= 3)
+				{
+					for (const FVector& Point : Road.Points)
+					{
+						Points.Add(FVector2D(Point));
+					}
+					Centre = DreamCityGeometry::Centroid(Points);
+				}
+			}
+			if (Points.IsEmpty())
+			{
+				FBox2D Bounds(ForceInit);
+				for (const TPair<FIntPoint, TArray<FVector>>& Cell : Heights)
+				{
+					for (const FVector& Point : Cell.Value)
+					{
+						Bounds += FVector2D(Point);
+						Points.Add(FVector2D(Point));
+					}
+				}
+				Centre = Bounds.bIsValid ? Bounds.GetCenter() : FVector2D::ZeroVector;
+			}
+			Reach = 0;
+			for (const FVector2D& Point : Points)
+			{
+				Reach = FMath::Max(Reach, FVector2D::Distance(Point, Centre));
+			}
+		}
+
+		/** The ground's height at Point, as the nearest point of a street on the ground has it, from 0 at the lowest to 1
+		 *  at the highest; 0 on level ground. */
+		double HighestAt(const FVector2D& Point) const
+		{
+			if (Heights.IsEmpty() || HighestZ - LowestZ < 1.0)
+			{
+				return 0.0;
+			}
+			const FIntPoint Cell(FMath::FloorToInt32(Point.X / HeightCell), FMath::FloorToInt32(Point.Y / HeightCell));
+			double Best = TNumericLimits<double>::Max();
+			double Z = LowestZ;
+			for (int32 Ring = 0; Ring < 256; ++Ring)
+			{
+				for (int32 X = -Ring; X <= Ring; ++X)
+				{
+					for (int32 Y = -Ring; Y <= Ring; ++Y)
+					{
+						if (FMath::Max(FMath::Abs(X), FMath::Abs(Y)) != Ring)
+						{
+							continue;
+						}
+						if (const TArray<FVector>* Samples = Heights.Find(Cell + FIntPoint(X, Y)))
+						{
+							for (const FVector& Sample : *Samples)
+							{
+								const double Distance = FVector2D::DistSquared(FVector2D(Sample), Point);
+								if (Distance < Best)
+								{
+									Best = Distance;
+									Z = Sample.Z;
+								}
+							}
+						}
+					}
+				}
+				// Nothing in a ring further out can be nearer than the nearest found once the ring's inside is past it.
+				if (Best < TNumericLimits<double>::Max() && FMath::Square(Ring * HeightCell) > Best)
+				{
+					break;
+				}
+			}
+			return (Z - LowestZ) / (HighestZ - LowestZ);
+		}
+
+		/** How near the city's centre Point is, from 0 at its farthest point to 1 at the centre. */
+		double CenterAt(const FVector2D& Point) const
+		{
+			return Reach > 0 ? FMath::Clamp(1.0 - FVector2D::Distance(Point, Centre) / Reach, 0.0, 1.0) : 1.0;
+		}
+
+		/** The direction of the nearest segment of a road of that class, or of the named line or area, at Point; false
+		 *  when there is none. */
+		bool DirectionOf(const FName Name, const FVector2D& Point, FVector2D& OutDirection) const
+		{
+			double Best = TNumericLimits<double>::Max();
+			const auto Look = [&Point, &Best, &OutDirection](const TArray<FVector2D>& Line, const bool bClosed)
+			{
+				const int32 Segments = bClosed ? Line.Num() : Line.Num() - 1;
+				for (int32 Index = 0; Index < Segments; ++Index)
+				{
+					const FVector2D& A = Line[Index];
+					const FVector2D& B = Line[(Index + 1) % Line.Num()];
+					const FVector2D Along = B - A;
+					const double Length2 = Along.SizeSquared();
+					if (Length2 <= 0)
+					{
+						continue;
+					}
+					const double T = FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Length2, 0.0, 1.0);
+					const double Distance = FVector2D::DistSquared(Point, A + Along * T);
+					if (Distance < Best)
+					{
+						Best = Distance;
+						OutDirection = Along.GetSafeNormal();
+					}
+				}
+			};
+			if (const TArray<FVector2D>* Area = Areas ? Areas->Find(Name) : nullptr)
+			{
+				Look(*Area, true);
+			}
+			const TArray<TArray<FVector2D>>* Named = Lines ? Lines->Find(Name) : nullptr;
+			if (const TArray<TArray<FVector2D>>* Roads = Named ? Named : RoadsByClass.Find(Name))
+			{
+				for (const TArray<FVector2D>& Line : *Roads)
+				{
+					Look(Line, false);
+				}
+			}
+			return Best < TNumericLimits<double>::Max();
 		}
 
 		double DistanceTo(const FName Name, const FVector2D& Point) const
@@ -190,6 +342,9 @@ namespace DreamCityCityPrivate
 		const FDreamCityLot* Lot = nullptr;
 		FDreamCityRandom Stream;
 
+		/** The axis of the fill's frame a Turn or an Orient is asked for: what follow() turns from. */
+		FVector2D FrameAxis = FVector2D(1, 0);
+
 		FHost(const FMeasures& InCity, const FVector2D& InPosition, const double InBlockArea, const FDreamCityLot* InLot, const uint64 Seed)
 			: City(InCity)
 			, Position(InPosition)
@@ -226,6 +381,29 @@ namespace DreamCityCityPrivate
 			case EDreamCityExprOp::East:
 			case EDreamCityExprOp::West:
 				return City.Beside(Node.Name, Position, Node.Op == EDreamCityExprOp::East) ? 1.0 : 0.0;
+			case EDreamCityExprOp::Highest:
+				return City.HighestAt(Position);
+			case EDreamCityExprOp::Center:
+				return City.CenterAt(Position);
+			case EDreamCityExprOp::Follow:
+			{
+				FVector2D Direction;
+				if (!City.DirectionOf(Node.Name, Position, Direction))
+				{
+					return 0;
+				}
+				// A street runs both ways: the smaller of the two turns that bring the axis along it.
+				double Turn = FMath::UnwindDegrees(FMath::RadiansToDegrees(FMath::Atan2(Direction.Y, Direction.X) - FMath::Atan2(FrameAxis.Y, FrameAxis.X)));
+				if (Turn > 90.0)
+				{
+					Turn -= 180.0;
+				}
+				else if (Turn <= -90.0)
+				{
+					Turn += 180.0;
+				}
+				return Turn;
+			}
 			default:
 				return 0;
 			}
@@ -1339,6 +1517,7 @@ namespace DreamCity
 		const FDreamCityNetworkResult Primary = BuildRoadNetwork(Roads, NetworkSettings, Runner);
 		const FDreamCityBlocksResult PrimaryBlocks = FindBlocks(Primary.Network);
 		Measures.TakeRoads(Primary.Network);
+		Measures.TakeCentre(Definition);
 		TArray<int32> DistrictOfPrimary;
 		for (const FDreamCityBlock& Block : PrimaryBlocks.Blocks)
 		{
@@ -1358,14 +1537,28 @@ namespace DreamCity
 		// H(Edge, road, "hole", k). A grid's back alleys are kept as the land they take, square at their ends and clear of
 		// the landmarks.
 		TArray<FPolygon> Alleys;
-		const auto Fill = [&Laid, &Clears, &Definition, &Alleys](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, const FDreamCityNetwork& Network,
+		const auto Fill = [&Laid, &Clears, &Definition, &Alleys, &Measures](const FDreamCityFillRules& Rules, const FDreamCityFillFrame& Frame, const FDreamCityNetwork& Network,
 			const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
 			const TArray<FPolygon> Sealed = SealedHoles(Network, Block);
+			// A turn or an orientation asked of each block, at its centre, from a stream of the block's own.
+			const auto Ask = [&Definition, &Measures, &Frame, &Block](const int32 Expr, const TCHAR* What)
+			{
+				FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(SeedFor(Frame.Seed, Frame.Face), What));
+				Host.FrameAxis = Frame.Axis.GetSafeNormal();
+				return FMath::DegreesToRadians(DreamCity::Evaluate(Definition.Expressions, Expr, Host));
+			};
 			FDreamCityFillResult Result;
 			switch (Rules.Kind)
 			{
 			case EDreamCityFillKind::Grid:
+				if (Rules.Grid.TurnExpr != INDEX_NONE)
+				{
+					FDreamCityGridSettings Grid = Rules.Grid;
+					Grid.Turn = Ask(Grid.TurnExpr, TEXT("fill/turn"));
+					Result = FillGrid(Frame, Grid);
+					break;
+				}
 				Result = FillGrid(Frame, Rules.Grid);
 				break;
 			case EDreamCityFillKind::Organic:
@@ -1378,6 +1571,14 @@ namespace DreamCity
 				Result = FillTensor(Frame, Rules.Tensor);
 				break;
 			case EDreamCityFillKind::Fields:
+				if (Rules.Fields.OrientExpr != INDEX_NONE)
+				{
+					FDreamCityFieldSettings Fields = Rules.Fields;
+					Fields.Orient = Ask(Fields.OrientExpr, TEXT("fill/orient"));
+					Fields.bOriented = true;
+					Result = FillFields(Frame, Fields);
+					break;
+				}
 				Result = FillFields(Frame, Rules.Fields);
 				break;
 			case EDreamCityFillKind::None:

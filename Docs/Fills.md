@@ -23,7 +23,9 @@ piece keeps the road's identity, piece k after it is `H(Edge, road, "hole", k)`.
 
 ## Grid -- `FillGrid`
 
-Two families of straight streets at right angles, `Cell` apart, turned `Turn` from the axis.
+Two families of straight streets at right angles, `Cell` apart, turned `Turn` from the axis. Zoning asks a `Turn`
+that is not fixed of each block before the fill runs, `follow()` among it (`City.md`), so the fill itself always gets
+an angle.
 
 - Street k of axis U runs along the grid's first direction, k spacings across from the anchor; axis V runs
   across it. A street the outline cuts into pieces, or a merge breaks into runs, gives one road per run:

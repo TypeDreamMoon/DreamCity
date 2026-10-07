@@ -60,8 +60,8 @@ Roads drawn by hand are the author's: a landmark on one, or within its setback o
 ## Expressions
 
 Expressions are shared with the grammar (`DreamCityExpr.h`): arithmetic, comparisons, `&& || !`, `?:`, `min max
-clamp lerp floor ceil round abs`, and draws (`a .. b` with an optional skew, a log-normal). Zoning answers the city's
-names, measured at the block's or patch's centroid, or the lot's:
+clamp lerp floor ceil round abs`, and draws (`a .. b` with an optional skew, `a ± b`, a log-normal). Zoning answers the
+city's names, measured at the block's or patch's centroid, or the lot's:
 
 | Name | Value |
 | --- | --- |
@@ -72,6 +72,9 @@ names, measured at the block's or patch's centroid, or the lot's:
 | `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
+| `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground; 0 everywhere on level ground |
+| `center` | how near the city's centre it is, from 0 at the boundary's farthest corner to 1 at its centroid (without a boundary, the middle of its streets) |
+| `follow(Name)` | in a fill's `Turn` or `Orient` only: the turn, degrees, that brings the fill's axis along the nearest road of that class, or the named line or area, at the block's centre -- the smaller of the two, as a street runs both ways |
 
 The named lines are what the network names: a road drawn by hand (its centreline, every spline of a `splines()`),
 water (a river's middle, a lake's shore) and a wall (its middle), so `inside(Walls)` is the town a wall closes round. A
@@ -83,7 +86,11 @@ west of it and not to the east, and west of it the other way round; an open line
 along its first and last segments, so a river running roughly north and south parts the whole city. A place in a
 bend that the line comes back round, or inside a closed line or an area, is neither east nor west of it.
 
-A district's `Where` draws, if it draws at all, from a stream of the block's own.
+A district's `Where` draws, if it draws at all, from a stream of the block's own; so does a fill's `Turn` or `Orient`
+asked of each block, `Turn = follow(Arterial) ± 8deg`, from `H(fill seed, block, "fill/turn")` (or `"fill/orient"`).
+`highest` and `center` are scores: `Reserve = { Castle: 1(Where = highest), Market: 1(Where = center) }` puts the
+castle on the highest block and the market on the most central, and they add like any number, `Where = highest +
+center`.
 
 ## The .dct file
 
@@ -215,7 +222,11 @@ declaration is.
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
-  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class)` or `none`. A fields fill's blocks are its
+  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)` or `none`. A grid's `Turn` and a
+  fields fill's `Orient` turn it from the block's own axis: a fixed angle, or one asked of each block --
+  `Turn = follow(Arterial)`, `Turn = 0deg ± 4deg` -- that may read `follow()`, block.\*, `noise()`, `highest`,
+  `center`, `dist()` and draw. Fields given an `Orient` are laid along it and across it; without one each piece is cut
+  across the longer side of the smallest box round it. A fields fill's blocks are its
   fields, each one lot with `lot.field` 1 and `lot.hedge` its hedge's width, whatever `Lots` says (a warning if it
   says anything, `DCT2040`). A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
@@ -236,7 +247,10 @@ What an expression may read depends on where it stands:
 | --- | --- | --- | --- |
 | `Where`, a reservation's `Where` | yes | | yes |
 | `Height` | yes | yes | yes |
-| widths, fill and lot parameters, points | | | |
+| a fill's `Turn` or `Orient`, which may also read `follow()` | yes | | yes |
+| widths, other fill and lot parameters, points | | | |
+
+`highest` and `center` stand with `block.*` and `noise()`: wherever a place is asked about.
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
@@ -244,8 +258,8 @@ the highest hit), their surfaces and paint cut every 5 m so they follow it, and 
 under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
-In expressions, the syntax proposal's `follow()`, `highest()`, `center()` and the like are not built yet, and are
-errors (`DCT2091`).
+In expressions, the syntax proposal's `palette()` is not built yet, and is an error (`DCT2091`); `highest()` and
+`center()` are written without brackets, and `every()` and `where()` belong to a wall.
 
 | Code | | Code | |
 | --- | --- | --- | --- |

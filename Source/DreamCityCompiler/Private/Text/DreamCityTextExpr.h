@@ -50,9 +50,11 @@ namespace DreamCity::Text
 		bool bScope = false;
 		/** Grammars: Kit.*. */
 		bool bKit = false;
-		/** Cities: block.*, noise(), and what a place is asked about lines and areas: dist(), near(), inside(),
-		 *  outside(), east() and west(). */
+		/** Cities: block.*, noise(), highest, center, and what a place is asked about lines and areas: dist(), near(),
+		 *  inside(), outside(), east() and west(). */
 		bool bPlace = false;
+		/** Cities: follow(), in a fill's Turn or Orient. */
+		bool bFollow = false;
 		/** Grammars: consts [0, Consts) are visible. */
 		int32 Consts = 0;
 		/** Finishes "... cannot be used": where the expression stands and what it may use. */

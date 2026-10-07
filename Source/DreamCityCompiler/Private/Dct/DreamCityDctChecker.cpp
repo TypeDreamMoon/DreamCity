@@ -46,6 +46,7 @@ namespace DreamCity::Dct
 		const TCHAR* const ScoreAllows = TEXT("in a reservation's Where, which scores a block: block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
 		const TCHAR* const HeightAllows = TEXT("in a Height, which asks about a lot: lot.*, block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
 		const TCHAR* const FixedAllows = TEXT("in a fixed value, which takes numbers only");
+		const TCHAR* const FillAngleAllows = TEXT("in a fill's Turn or Orient, which asks about a block: follow(), block.*, noise(), highest, center, dist() and draws");
 
 		class FChecker final : public FExprCompiler
 		{
@@ -1756,9 +1757,8 @@ namespace DreamCity::Dct
 						return;
 					}
 					FDreamCityGridSettings& Grid = Fill.Grid;
-					double Turn = 0;
 					if ((Bound[0] && !ReadPair(Bound[0], EDim::Length, TEXT("Cell"), Grid.Cell))
-						|| (Bound[1] && !ReadFixedArg(Bound[1], EDim::Angle, TEXT("Turn"), Turn))
+						|| !ReadFillAngle(Bound[1], TEXT("Turn"), Grid.Turn, Grid.TurnExpr)
 						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("Jitter"), 0, 1, Grid.Jitter))
 						|| (Bound[3] && !ReadBetween(Bound[3], EDim::Scalar, TEXT("Merge"), 0, 1, Grid.Merge))
 						|| (Bound[4] && !ReadBetween(Bound[4], EDim::Scalar, TEXT("MinGap"), 0, 1, Grid.MinGap))
@@ -1772,7 +1772,6 @@ namespace DreamCity::Dct
 						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a grid's cells are larger than nothing"));
 						return;
 					}
-					Grid.Turn = FMath::DegreesToRadians(Turn);
 					Fill.Kind = EDreamCityFillKind::Grid;
 				}
 				else if (Call->Name == TEXT("organic"))
@@ -1825,17 +1824,19 @@ namespace DreamCity::Dct
 				}
 				else if (Call->Name == TEXT("fields"))
 				{
-					if (!Bind(*Call, { TEXT("Size"), TEXT("Hedge"), TEXT("Class") }, Bound))
+					if (!Bind(*Call, { TEXT("Size"), TEXT("Hedge"), TEXT("Class"), TEXT("Orient") }, Bound))
 					{
 						return;
 					}
 					FDreamCityFieldSettings& Fields = Fill.Fields;
 					if ((Bound[0] && !ReadSpan(Bound[0], EDim::Length, TEXT("Size"), Fields.SizeMin, Fields.SizeMax, nullptr))
 						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Hedge"), 0.0, TNumericLimits<double>::Max(), Fields.Hedge))
-						|| !ReadFillClass(*Call, Bound[2], Fields.Class))
+						|| !ReadFillClass(*Call, Bound[2], Fields.Class)
+						|| !ReadFillAngle(Bound[3], TEXT("Orient"), Fields.Orient, Fields.OrientExpr))
 					{
 						return;
 					}
+					Fields.bOriented = Bound[3] != nullptr;
 					if (Fields.SizeMin < 1000.0)
 					{
 						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a field is at least 10 m long"));
@@ -2259,6 +2260,15 @@ namespace DreamCity::Dct
 			virtual int32 CompileName(const FAstExpr& Expr, const FAllowed& Allowed, EDim& Dim) override
 			{
 				const FString& Name = Expr.Text;
+				if (Name == TEXT("highest") || Name == TEXT("center"))
+				{
+					if (!Allow(Allowed.bPlace, Expr.Pos, *Name, Allowed))
+					{
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					return Emit(Name == TEXT("highest") ? EDreamCityExprOp::Highest : EDreamCityExprOp::Center);
+				}
 				if (Name == TEXT("else"))
 				{
 					Error(Codes::WrongArgument, Expr.Pos, TEXT("else stands alone, as in Where = else;"));
@@ -2336,6 +2346,69 @@ namespace DreamCity::Dct
 			 * road, water or wall the network names, or of an area; inside(Name) and outside(Name) of an area, or of such a
 			 * line that closes on itself; east(Name) and west(Name) of such a line or an area.
 			 */
+			/** follow(Name): the turn, degrees, that brings a fill's frame along the nearest road of the class, or the
+			 *  named line or area, at the block's centre. */
+			int32 CompileFollow(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim)
+			{
+				if (!Allow(Allowed.bFollow, Call.Pos, TEXT("follow()"), Allowed))
+				{
+					return INDEX_NONE;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Name") }, Bound))
+				{
+					return INDEX_NONE;
+				}
+				const FAstExpr* Target = Bound[0] && !Bound[0]->bBraced ? &ExprAt(Bound[0]->Expr) : nullptr;
+				if (!Target || Target->Kind != EAstExpr::Name
+					|| !(ClassNames.Contains(Target->Text) || RoadNames.Contains(Target->Text) || AreaNames.Contains(Target->Text)))
+				{
+					Error(Target && Target->Kind == EAstExpr::Name ? Codes::UnknownName : Codes::WrongArgument, Target ? Target->Pos : Call.Pos,
+						TEXT("follow() takes a road class, a road, water or wall the network names, or an area"));
+					return INDEX_NONE;
+				}
+				const int32 Node = Emit(EDreamCityExprOp::Follow);
+				(*ExprOut)[Node].Name = FName(Target->Text);
+				Dim = EDim::Angle;
+				return Node;
+			}
+
+			/** A fill's Turn or Orient: an angle fixed for every block, or asked of each block -- follow(), a draw,
+			 *  block.* -- radians; OutExpr is then the city's expression that says it, degrees, else INDEX_NONE. */
+			bool ReadFillAngle(const FAstArg* Arg, const TCHAR* What, double& OutAngle, int32& OutExpr)
+			{
+				OutExpr = INDEX_NONE;
+				if (!Arg)
+				{
+					return true;
+				}
+				const int32 AstIndex = ArgExpr(*Arg, What);
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				FAllowed Allowed;
+				Allowed.bPlace = true;
+				Allowed.bRandom = true;
+				Allowed.bFollow = true;
+				Allowed.Where = FillAngleAllows;
+				const int32 Node = CompileAs(AstIndex, Allowed, EDim::Angle, What);
+				if (Node == INDEX_NONE)
+				{
+					return false;
+				}
+				double Degrees = 0;
+				if (FoldConstant(Node, Degrees))
+				{
+					OutAngle = FMath::DegreesToRadians(Degrees);
+				}
+				else
+				{
+					OutExpr = Node;
+				}
+				return true;
+			}
+
 			int32 CompilePlace(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim)
 			{
 				const FString& Name = Call.Name;
@@ -2430,14 +2503,25 @@ namespace DreamCity::Dct
 				{
 					return CompilePlace(Call, Allowed, Dim);
 				}
-				static const TCHAR* const Planned[] = { TEXT("follow"), TEXT("highest"), TEXT("center"), TEXT("every"), TEXT("where"), TEXT("palette") };
-				for (const TCHAR* Word : Planned)
+				if (Name == TEXT("follow"))
 				{
-					if (Name.Equals(Word, ESearchCase::CaseSensitive))
-					{
-						Error(Codes::NotSupported, Call.Pos, FString::Printf(TEXT("%s() is not supported yet"), *Name));
-						return INDEX_NONE;
-					}
+					return CompileFollow(Call, Allowed, Dim);
+				}
+				if (Name == TEXT("highest") || Name == TEXT("center"))
+				{
+					Error(Codes::WrongArgument, Call.Pos, FString::Printf(TEXT("%s is a value, written without brackets"), *Name));
+					return INDEX_NONE;
+				}
+				if (Name == TEXT("every") || Name == TEXT("where"))
+				{
+					Error(Codes::WrongArgument, Call.Pos, Name == TEXT("every") ? TEXT("every() is a wall's Towers, as in wall(..., Towers = every(40m .. 60m))")
+						: TEXT("where() is a wall's Gates, as in wall(..., Gates = where(Arterial))"));
+					return INDEX_NONE;
+				}
+				if (Name == TEXT("palette"))
+				{
+					Error(Codes::NotSupported, Call.Pos, TEXT("palette() is not supported yet"));
+					return INDEX_NONE;
 				}
 				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),
 					TEXT("patchwork"), TEXT("tensor"), TEXT("fields"), TEXT("subdivide"), TEXT("water"), TEXT("wall") };

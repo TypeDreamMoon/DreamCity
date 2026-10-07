@@ -82,6 +82,13 @@ enum class EDreamCityExprOp : uint8
 	East,
 	/** Name: the same, the other way round. */
 	West,
+	/** Name: how far a fill's frame turns, degrees, to run along the nearest road of that class, or the named line,
+	 *  where the expression is evaluated: a fill's Turn or Orient. */
+	Follow,
+	/** How high the ground is where it is evaluated, from 0 at the city's lowest street to 1 at its highest. */
+	Highest,
+	/** How near the city's centre it is, from 0 at its farthest to 1 at the centre. */
+	Center,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

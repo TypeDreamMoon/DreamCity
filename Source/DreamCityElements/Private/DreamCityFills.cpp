@@ -1182,6 +1182,36 @@ namespace DreamCityFillsPrivate
 		double MaxShort = 0;
 	};
 
+	/** The box round a polygon along Long and across it, its longer side first. */
+	FFieldBox AlignedBox(const TArray<FVector2D>& Polygon, const FVector2D& Along)
+	{
+		FFieldBox Box;
+		Box.Long = Along.GetSafeNormal();
+		Box.Short = FVector2D(-Box.Long.Y, Box.Long.X);
+		Box.MinLong = Box.MinShort = TNumericLimits<double>::Max();
+		Box.MaxLong = Box.MaxShort = TNumericLimits<double>::Lowest();
+		for (const FVector2D& Point : Polygon)
+		{
+			const double L = FVector2D::DotProduct(Point, Box.Long);
+			const double S = FVector2D::DotProduct(Point, Box.Short);
+			Box.MinLong = FMath::Min(Box.MinLong, L);
+			Box.MaxLong = FMath::Max(Box.MaxLong, L);
+			Box.MinShort = FMath::Min(Box.MinShort, S);
+			Box.MaxShort = FMath::Max(Box.MaxShort, S);
+		}
+		if (Box.MaxShort - Box.MinShort > Box.MaxLong - Box.MinLong)
+		{
+			Swap(Box.Long, Box.Short);
+			Box.Short = -Box.Short;
+			Swap(Box.MinLong, Box.MinShort);
+			Swap(Box.MaxLong, Box.MaxShort);
+			const double MinShort = -Box.MaxShort;
+			Box.MaxShort = -Box.MinShort;
+			Box.MinShort = MinShort;
+		}
+		return Box;
+	}
+
 	FFieldBox SmallestBox(const TArray<FVector2D>& Polygon)
 	{
 		FFieldBox Best;
@@ -1282,7 +1312,8 @@ FDreamCityFillResult FillFields(const FDreamCityFillFrame& Frame, const FDreamCi
 		FDreamCityRandom Random(FDreamCityIdBuilder(EDreamCityIdKind::Seed).Id(PieceId).Text(TEXT("fields")).Build().Value);
 		const double Size = FMath::Lerp(Settings.SizeMin, Settings.SizeMax, Random.Fraction());
 		const double Cut = 0.35 + 0.3 * Random.Fraction();
-		const FFieldBox Box = SmallestBox(Piece.Polygon);
+		const FFieldBox Box = Settings.bOriented ? AlignedBox(Piece.Polygon, Frame.Axis.GetSafeNormal().GetRotated(FMath::RadiansToDegrees(Settings.Orient)))
+			: SmallestBox(Piece.Polygon);
 		const double Length = Box.MaxLong - Box.MinLong;
 		if (Length <= Size || Piece.Depth >= MaxDepth)
 		{

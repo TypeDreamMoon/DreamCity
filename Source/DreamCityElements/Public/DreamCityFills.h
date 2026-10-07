@@ -62,6 +62,10 @@ struct FDreamCityGridSettings
 	/** The grid turned from the block's axis, radians. */
 	double Turn = 0;
 
+	/** When it is asked of each block instead -- follow(), a draw -- the expression of the city's that says it, degrees
+	 *  (FDreamCityDefinition::Expressions); INDEX_NONE when Turn says it. */
+	int32 TurnExpr = INDEX_NONE;
+
 	/** Each street moved sideways by up to this fraction of half its spacing. */
 	double Jitter = 0;
 
@@ -169,6 +173,15 @@ struct FDreamCityFieldSettings
 
 	/** A track shorter than this fraction of the smallest size is left out, joining the two fields it would part. */
 	double MinRoad = 0.15;
+
+	/** The fields' sides run along Orient and across it, radians from the block's axis; without it each piece is cut
+	 *  across the longer side of the smallest box round it. */
+	bool bOriented = false;
+	double Orient = 0;
+
+	/** When Orient is asked of each block -- follow(), a draw -- the expression of the city's that says it, degrees;
+	 *  INDEX_NONE when Orient says it. */
+	int32 OrientExpr = INDEX_NONE;
 
 	/** Class of the tracks. */
 	FName Class;
