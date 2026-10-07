@@ -10,7 +10,6 @@ class UDreamCityData;
 class UDreamCityOverrides;
 class UDynamicMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
-class UMaterialInterface;
 
 /**
  * A compiled city in a level: the .dct it comes from, its asset, and -- until it is baked into cells -- a preview of
@@ -82,5 +81,4 @@ private:
 	int32 DrawnRevision = INDEX_NONE;
 
 	void Clear();
-	UMaterialInterface* MaterialFor(uint8 Kind, const FString& Material) const;
 };
