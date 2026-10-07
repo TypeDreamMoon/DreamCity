@@ -42,6 +42,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bPreview = true;
 
+	/** Compiles the city again -- and bakes it into cells again where it was -- when its overrides change: edited,
+	 *  adopted, undone or redone. At most once a frame, however many change. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bRemakeWhenOverridesChange = true;
+
 	/** Draws the city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")
 	void Rebuild();

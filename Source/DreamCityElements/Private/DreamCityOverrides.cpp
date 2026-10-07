@@ -2,6 +2,25 @@
 
 #include "DreamCityOverrides.h"
 
+#include "DreamCityReevaluation.h"
+
+#if WITH_EDITOR
+void UDreamCityOverrides::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	if (Event.ChangeType != EPropertyChangeType::Interactive)
+	{
+		DreamCity::Reevaluation::MarkDirty(*this);
+	}
+}
+
+void UDreamCityOverrides::PostEditUndo()
+{
+	Super::PostEditUndo();
+	DreamCity::Reevaluation::MarkDirty(*this);
+}
+#endif
+
 const FDreamCityLotOverride* UDreamCityOverrides::FindLot(const FDreamCityId& Lot) const
 {
 	return Lots.FindByPredicate([&Lot](const FDreamCityLotOverride& Override) { return Override.Lot == Lot; });

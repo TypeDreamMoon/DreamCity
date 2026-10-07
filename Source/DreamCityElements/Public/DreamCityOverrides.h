@@ -76,4 +76,11 @@ public:
 	/** By identity, for applying them to a whole city at once. */
 	TMap<FDreamCityId, const FDreamCityLotOverride*> LotsById() const;
 	TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstancesById() const;
+
+#if WITH_EDITOR
+	/** An edit that lands, an undo or a redo marks the cities that keep their overrides here, to be made again at the
+	 *  end of the frame (DreamCityReevaluation.h); a value still being dragged marks nothing. */
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PostEditUndo() override;
+#endif
 };

@@ -6,6 +6,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityReevaluation.h"
 #include "DreamCityRuntimeComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -56,6 +57,11 @@ void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, City) || Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, bPreview))
 	{
 		Rebuild();
+	}
+	// Other overrides are other hands: the city is made with them.
+	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, Overrides) && bRemakeWhenOverridesChange && Event.ChangeType != EPropertyChangeType::Interactive)
+	{
+		DreamCity::Reevaluation::MarkDirty(*this);
 	}
 }
 #endif
