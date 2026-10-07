@@ -192,7 +192,8 @@ namespace DreamCity::Project
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
-	 * triangles, its kit pieces grouped by mesh. A piece whose slot has no mesh, or a mesh MeshExists does not know, is
+	 * triangles, its kit pieces grouped by mesh, and what the street profiles placed grouped the same way, apart from
+	 * them, in Out.StreetPieces. A piece whose slot has no mesh, or a mesh MeshExists does not know, is
 	 * the engine's unit cube made the slot's box. A piece overridden by hand is hidden, given its mesh, or moved by its
 	 * offset in its own frame; a lot let go of goes into Out.Detached instead of the city's surfaces and pieces. The
 	 * grammars and kits, the overrides of pieces and the meshes not found go into Out.Expansion, so the lots can be

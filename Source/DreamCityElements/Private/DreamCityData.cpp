@@ -182,8 +182,10 @@ namespace DreamCityDataVersion
 		GroupMaterials = 3,
 		/** The tints of an instance group's instances. */
 		GroupTints = 4,
+		/** What the street profiles placed along the roads. */
+		StreetPieces = 5,
 
-		Latest = GroupTints,
+		Latest = StreetPieces,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -449,6 +451,16 @@ int32 UDreamCityData::InstanceCount() const
 	return Count;
 }
 
+int32 UDreamCityData::StreetPieceCount() const
+{
+	int32 Count = 0;
+	for (const FDreamCityInstanceGroup& Group : StreetPieces)
+	{
+		Count += Group.Transforms.Num();
+	}
+	return Count;
+}
+
 FIntPoint UDreamCityData::CellOf(const FVector& Point, const double CellSize)
 {
 	return FIntPoint(FMath::FloorToInt32(Point.X / CellSize), FMath::FloorToInt32(Point.Y / CellSize));
@@ -503,39 +515,45 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 		}
 	}
 
-	// Pieces by their origin.
-	for (const FDreamCityInstanceGroup& Group : Instances)
+	// Pieces by their origin, the lots' and the streets' apart.
+	const auto SplitPieces = [&CellAt, CellSize](const TArray<FDreamCityInstanceGroup>& Groups, TArray<FDreamCityInstanceGroup> FDreamCityCell::* Into)
 	{
-		TMap<FIntPoint, int32> GroupOf;
-		for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+		for (const FDreamCityInstanceGroup& Group : Groups)
 		{
-			const FVector Origin = Group.Transforms[Index].GetLocation();
-			const FIntPoint Key = CellOf(Origin, CellSize);
-			FDreamCityCell& Cell = CellAt(Key);
-			int32* Found = GroupOf.Find(Key);
-			if (!Found)
+			TMap<FIntPoint, int32> GroupOf;
+			for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
 			{
-				FDreamCityInstanceGroup& Added = Cell.Instances.AddDefaulted_GetRef();
-				Added.Mesh = Group.Mesh;
-				Added.Materials = Group.Materials;
-				Found = &GroupOf.Add(Key, Cell.Instances.Num() - 1);
+				const FVector Origin = Group.Transforms[Index].GetLocation();
+				const FIntPoint Key = CellOf(Origin, CellSize);
+				FDreamCityCell& Cell = CellAt(Key);
+				TArray<FDreamCityInstanceGroup>& CellGroups = Cell.*Into;
+				int32* Found = GroupOf.Find(Key);
+				if (!Found)
+				{
+					FDreamCityInstanceGroup& Added = CellGroups.AddDefaulted_GetRef();
+					Added.Mesh = Group.Mesh;
+					Added.Materials = Group.Materials;
+					Found = &GroupOf.Add(Key, CellGroups.Num() - 1);
+				}
+				CellGroups[*Found].Transforms.Add(Group.Transforms[Index]);
+				if (Group.Instances.IsValidIndex(Index))
+				{
+					CellGroups[*Found].Instances.Add(Group.Instances[Index]);
+				}
+				if (Group.Lots.IsValidIndex(Index))
+				{
+					CellGroups[*Found].Lots.Add(Group.Lots[Index]);
+				}
+				if (!Group.Tints.IsEmpty())
+				{
+					CellGroups[*Found].Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+				}
+				Cell.Bounds += Origin;
 			}
-			Cell.Instances[*Found].Transforms.Add(Group.Transforms[Index]);
-			if (Group.Instances.IsValidIndex(Index))
-			{
-				Cell.Instances[*Found].Instances.Add(Group.Instances[Index]);
-			}
-			if (Group.Lots.IsValidIndex(Index))
-			{
-				Cell.Instances[*Found].Lots.Add(Group.Lots[Index]);
-			}
-			if (!Group.Tints.IsEmpty())
-			{
-				Cell.Instances[*Found].Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
-			}
-			Cell.Bounds += Origin;
 		}
-	}
+	};
+	SplitPieces(Instances, &FDreamCityCell::Instances);
+	SplitPieces(StreetPieces, &FDreamCityCell::StreetPieces);
 
 	TArray<FDreamCityCell> Out;
 	Cells.GenerateValueArray(Out);

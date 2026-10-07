@@ -16,8 +16,9 @@ class UMeshComponent;
 struct FDreamCityLayout;
 
 // A compiled city, as an asset: its layout -- network, blocks, lots, each with its identity -- and what a bake made of
-// it: the streets and the grammars' polygons as triangles, the kit pieces as instances grouped by mesh. Plain arrays,
-// no PCG data, so it serializes as long as the structs do. ADreamCityActor draws it.
+// it: the streets and the grammars' polygons as triangles, the kit pieces as instances grouped by mesh, and what the
+// street profiles placed along the roads, grouped the same way. Plain arrays, no PCG data, so it serializes as long as
+// the structs do. ADreamCityActor draws it.
 
 UENUM()
 enum class EDreamCitySurfaceKind : uint8
@@ -198,6 +199,10 @@ struct FDreamCityCell
 	FIntPoint Cell = FIntPoint::ZeroValue;
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 	TArray<FDreamCityInstanceGroup> Instances;
+
+	/** What the street profiles placed, apart from the lots' pieces. */
+	TArray<FDreamCityInstanceGroup> StreetPieces;
+
 	FBox Bounds = FBox(ForceInit);
 };
 
@@ -224,6 +229,11 @@ public:
 
 	UPROPERTY()
 	TArray<FDreamCityInstanceGroup> Instances;
+
+	/** What the street profiles placed along the roads, grouped by mesh and materials as Instances are; each piece's lot
+	 *  is the road's sub-edge. Drawn with the streets, never grown again, and out of reach of hand edits. */
+	UPROPERTY()
+	TArray<FDreamCityInstanceGroup> StreetPieces;
 
 	/** The lots let go of, apart from the rest: never in Surfaces or Instances. */
 	UPROPERTY()
@@ -252,6 +262,9 @@ public:
 
 	int32 InstanceCount() const;
 
+	/** How many pieces the street profiles placed. */
+	int32 StreetPieceCount() const;
+
 	/** A lot by identity; INDEX_NONE when the city has none. */
 	int32 FindLot(const FDreamCityId& Lot) const;
 
@@ -259,7 +272,8 @@ public:
 	bool IsDetached(const FDreamCityId& Lot) const;
 
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
-	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use. */
+	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use; street
+	 *  pieces stay apart from the lots'. */
 	TArray<FDreamCityCell> SplitIntoCells(double CellSize) const;
 
 	/** The cell a point lies in. */

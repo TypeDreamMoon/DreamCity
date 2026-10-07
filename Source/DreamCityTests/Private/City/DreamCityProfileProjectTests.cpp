@@ -1,9 +1,11 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A road class dressed with the profile its city imports: the compile finds the profile and its kit, the build lays it
-// along every road of the class, and a profile no import holds -- or a grammar where a profile belongs, or a profile
-// where a grammar does -- is an error said where the .dct names it.
+// along every road of the class, the bake keeps what it placed apart from the lots' pieces, grouped by mesh and
+// materials, and a profile no import holds -- or a grammar where a profile belongs, or a profile where a grammar does --
+// is an error said where the .dct names it.
 
+#include "DreamCityData.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
@@ -88,6 +90,76 @@ bool FDreamCityProfileProjectBuildTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each by its class's profile"), OtherClass, 0);
 	TestEqual(TEXT("without errors"), Errors, 0);
 	TestTrue(FString::Printf(TEXT("posts stand along them (%d)"), Posts), Posts > 50);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProfileProjectBakeTest, "DreamCity.City.Project.StreetPiecesAreBakedApartByMeshAndMaterials",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProfileProjectBakeTest::RunTest(const FString& Parameters)
+{
+	const FFileTable Files = DressedFiles();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return Mesh == PostMesh; });
+
+	int32 Placed = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		Placed += Street.Output.Instances.Num();
+	}
+	TestTrue(FString::Printf(TEXT("every post placed is baked (%d)"), Placed), Placed > 0 && Data->StreetPieceCount() == Placed);
+	TestFalse(TEXT("none among the lots' pieces"), Data->Instances.ContainsByPredicate([](const FDreamCityInstanceGroup& Group) { return Group.Mesh == PostMesh; }));
+
+	// A group per mesh and materials: the post painted with what each road drew from the palette, its cap as the slot
+	// says. Every road draws once, so all its posts are in one group, and the roads between them draw both colours.
+	const TSet<FString> Paints = { TEXT("/Game/Street/MI_Green"), TEXT("/Game/Street/MI_Black") };
+	TMap<FDreamCityId, int32> GroupOfRoad;
+	int32 Mixed = 0;
+	int32 NotRoads = 0;
+	int32 Outside = 0;
+	for (int32 Group = 0; Group < Data->StreetPieces.Num(); ++Group)
+	{
+		const FDreamCityInstanceGroup& Pieces = Data->StreetPieces[Group];
+		TestTrue(FString::Printf(TEXT("group %d is the post, painted and capped (%s)"), Group, *FString::Join(Pieces.Materials, TEXT(", "))), Pieces.Mesh == PostMesh
+			&& Pieces.Materials.Num() == 2 && Paints.Contains(Pieces.Materials[0]) && Pieces.Materials[1] == TEXT("/Game/Street/MI_Cap"));
+		TestTrue(TEXT("an identity and a road per piece"), Pieces.Instances.Num() == Pieces.Transforms.Num() && Pieces.Lots.Num() == Pieces.Transforms.Num());
+		for (int32 Index = 0; Index < Pieces.Lots.Num(); ++Index)
+		{
+			const FDreamCityId& Road = Pieces.Lots[Index];
+			NotRoads += Road.Kind == EDreamCityIdKind::Edge && Data->Network.FindSubEdge(Road) != INDEX_NONE ? 0 : 1;
+			Mixed += GroupOfRoad.FindOrAdd(Road, Group) == Group ? 0 : 1;
+			Outside += Data->Bounds.IsInsideOrOn(Pieces.Transforms[Index].GetLocation()) ? 0 : 1;
+		}
+	}
+	TestEqual(TEXT("both colours drawn"), Data->StreetPieces.Num(), 2);
+	TestEqual(TEXT("each piece under the road it stands on"), NotRoads, 0);
+	TestEqual(TEXT("one colour to a road"), Mixed, 0);
+	TestEqual(TEXT("within the city's bounds"), Outside, 0);
+
+	// Into cells, apart from the lots' pieces, each in the cell of its origin.
+	constexpr double CellSize = 5000.0;
+	int32 InCells = 0;
+	int32 Misplaced = 0;
+	for (const FDreamCityCell& Cell : Data->SplitIntoCells(CellSize))
+	{
+		Misplaced += Cell.Instances.ContainsByPredicate([](const FDreamCityInstanceGroup& Group) { return Group.Mesh == PostMesh; }) ? 1 : 0;
+		for (const FDreamCityInstanceGroup& Group : Cell.StreetPieces)
+		{
+			for (const FTransform& Transform : Group.Transforms)
+			{
+				++InCells;
+				Misplaced += UDreamCityData::CellOf(Transform.GetLocation(), CellSize) == Cell.Cell ? 0 : 1;
+			}
+		}
+	}
+	TestEqual(TEXT("every street piece in a cell"), InCells, Placed);
+	TestEqual(TEXT("each where it stands, none among the lots'"), Misplaced, 0);
 	return true;
 }
 

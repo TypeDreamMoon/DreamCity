@@ -51,6 +51,9 @@ it is not, 1 when there is no asset.
   along them as the grammar fit the slot's box, whichever of its own axes the mesh was modelled along. A slot with no
   mesh, or a mesh `MeshExists` does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts
   it;
+- what the street profiles placed along the roads (`UDreamCityData::StreetPieces`): placed as the kit pieces are, with
+  their slots' materials and the palettes each road drew from, grouped by mesh and materials apart from the lots' pieces,
+  each under its road's sub-edge;
 - what growing the lots again needs once the compiler is gone (`UDreamCityData::Expansion`): the compiled grammars and
   kits, the pieces hands changed, and the meshes `MeshExists` did not know, written in bulk. Placing a piece is
   `DreamCity::PlacePiece` (`DreamCityBuildings.h`), the one function the bake and everything after it share, so a lot

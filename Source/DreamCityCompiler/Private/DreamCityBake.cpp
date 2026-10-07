@@ -21,6 +21,7 @@ namespace DreamCity::Project
 		// The ground and the streets.
 		Out.Surfaces.Reset();
 		Out.Instances.Reset();
+		Out.StreetPieces.Reset();
 		Out.Detached.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces);
 		// A kind the city gives a material of its own: its texture coordinates, drawn in metres, in repeats of the
@@ -91,6 +92,21 @@ namespace DreamCity::Project
 			}
 		}
 
+		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
+		// each under its road; hands do not change them.
+		TArray<FDreamCitySurfaceMesh> NoSurfaces;
+		FDreamCityBuildingTarget Streets(NoSurfaces, Out.StreetPieces);
+		for (const FDreamCityDressedStreet& Street : Built.Streets)
+		{
+			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
+			const FDreamCityKit* Kit = Profile ? City.Kits.Find(Profile->Kit) : nullptr;
+			const FDreamCityId& Road = Layout.Network.SubEdges[Street.SubEdge].Id;
+			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists))
+			{
+				Streets.AddPiece(Piece, Road);
+			}
+		}
+
 		// What growing the lots again needs: the grammars and kits, the pieces hands changed, the meshes not found.
 		Out.Expansion = FDreamCityExpansion();
 		City.Grammars.GenerateValueArray(Out.Expansion.Grammars);
@@ -138,6 +154,7 @@ namespace DreamCity::Project
 			}
 		};
 		Reach(Out.Surfaces, Out.Instances);
+		Reach({}, Out.StreetPieces);
 		for (const FDreamCityDetachedLot& Detached : Out.Detached)
 		{
 			Reach(Detached.Surfaces, Detached.Instances);

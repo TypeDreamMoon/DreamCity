@@ -298,8 +298,8 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		Triangles += Surface.Indices.Num() / 3;
 	}
-	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes; %d errors, %d warnings"),
-		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->Errors, Data->Warnings);
+	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes, %d pieces along the streets; %d errors, %d warnings"),
+		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->StreetPieceCount(), Data->Errors, Data->Warnings);
 	Data->MarkPackageDirty();
 	if (!SaveAsset(*Data))
 	{
