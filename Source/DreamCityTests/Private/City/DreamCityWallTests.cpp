@@ -419,6 +419,97 @@ bool FDreamCityWallBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWallTowersTest, "DreamCity.City.Walls.TowersStandAtTheCornersAndAlongTheWall",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWallTowersTest::RunTest(const FString& Parameters)
+{
+	FDreamCityDefinition Definition;
+	if (!Compiles(*this, Walled(TEXT(", Gates = where(Arterial), Grammar = TownWall, Towers = every(40m .. 60m)")), Definition))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Gates = where(Arterial) is Gates = Arterial"), Definition.Walls[0].Gates == TArray<FName>{ TEXT("Arterial") });
+	TestTrue(TEXT("towers 40 to 60 m apart"), Definition.Walls[0].TowerSpacingMin == 4000.0 && Definition.Walls[0].TowerSpacingMax == 6000.0);
+	const FDreamCityLayout City = DreamCity::BuildCity(Definition);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+
+	const auto Inside = [](const TArray<FVector2D>& Square, const FVector2D& Point)
+	{
+		// Strictly inside a convex square, a centimetre in from each side.
+		for (int32 Index = 0; Index < Square.Num(); ++Index)
+		{
+			const FVector2D Edge = Square[(Index + 1) % Square.Num()] - Square[Index];
+			if (FVector2D::CrossProduct(Edge.GetSafeNormal(), Point - Square[Index]) < 1.0)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	TArray<const FDreamCityLot*> Towers;
+	TArray<const FDreamCityLot*> Others;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		if (Lot.Values.FindRef(DreamCity::LotValues::Tower) == 1.0)
+		{
+			Towers.Add(&Lot);
+		}
+		else if (Lot.Values.FindRef(DreamCity::LotValues::Wall) == 1.0 || Lot.Values.FindRef(DreamCity::LotValues::Gate) == 1.0)
+		{
+			Others.Add(&Lot);
+		}
+	}
+	// About 1070 m round: four corners and some twenty between, less the ones the two gatehouses take.
+	TestTrue(FString::Printf(TEXT("towers at the corners and along the wall (%d)"), Towers.Num()), Towers.Num() >= 16 && Towers.Num() <= 28);
+	const FDreamCityId City_ = DreamCity::CityId(TEXT("Walled"));
+	int32 Corners = 0;
+	for (const FDreamCityLot* Tower : Towers)
+	{
+		FVector2D Centre = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Tower->Polygon)
+		{
+			Centre += Point;
+		}
+		Centre /= Tower->Polygon.Num();
+		bool bNamed = false;
+		for (int32 Ordinal = 0; Ordinal < 64 && !bNamed; ++Ordinal)
+		{
+			bNamed = Tower->Id == DreamCity::WallTowerId(City_, Definition.Walls[0].Source, Ordinal);
+		}
+		TestTrue(TEXT("a tower is named by its place along the wall, a square on its middle, a third above it, in no block"), bNamed && Tower->Polygon.Num() == 4
+			&& FromMiddle(Centre) < 1.0 && Tower->Values.FindRef(DreamCity::LotValues::Height) == 1200.0 && !Tower->Face.IsValid() && Tower->Grammar == TEXT("TownWall"));
+		Corners += WallMiddle.ContainsByPredicate([&Centre](const FVector2D& Corner) { return FVector2D::Distance(Corner, Centre) < 1.0; }) ? 1 : 0;
+		for (const FDreamCityLot* Other : Others)
+		{
+			for (const FVector2D& Point : Other->Polygon)
+			{
+				TestFalse(TEXT("no stretch or gatehouse reaches into a tower"), Inside(Tower->Polygon, Point));
+			}
+		}
+	}
+	TestEqual(TEXT("one at each corner"), Corners, 4);
+
+	// The same towers, by identity, however high the wall.
+	FDreamCityDefinition Higher = Definition;
+	Higher.Walls[0].Height = 1400.0;
+	const FDreamCityLayout Raised = DreamCity::BuildCity(Higher);
+	int32 Kept = 0;
+	for (const FDreamCityLot* Tower : Towers)
+	{
+		Kept += Raised.FindLot(Tower->Id) != INDEX_NONE ? 1 : 0;
+	}
+	TestEqual(TEXT("raising the wall keeps every tower"), Kept, Towers.Num());
+
+	// Without a grammar the bake stands the towers up a third above the wall.
+	FDreamCityDefinition Plain = Definition;
+	Plain.Walls[0].Grammars.Reset();
+	const FDreamCityLayout Bare = DreamCity::BuildCity(Plain);
+	const int32 TowerPieces = Bare.Walls.FilterByPredicate([](const FDreamCityWallPiece& Piece) { return Piece.Height == 1200.0; }).Num();
+	TestTrue(FString::Printf(TEXT("a piece of wall for each tower, a third higher (%d)"), TowerPieces), TowerPieces == Towers.Num());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWallProblemsTest, "DreamCity.City.Walls.AWallsProblemsAreReportedWhereTheyAre",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -437,6 +528,10 @@ bool FDreamCityWallProblemsTest::RunTest(const FString& Parameters)
 	Says(TEXT("Walls = wall(circle(Radius = 100m), Width = 10cm);"), WrongArgument, TEXT("a wall is thicker than half a metre"));
 	Says(TEXT("Walls = wall(circle(Radius = 100m), Grammar = 3m);"), WrongArgument, TEXT("a wall's grammar is a name or a weighted set"));
 	Says(TEXT("Walls = wall(circle(Radius = 100m), Grammar = { A: 0 });"), WrongArgument, TEXT("a weight is more than nothing"));
+	Says(TEXT("Walls = wall(circle(Radius = 100m), Gates = where(Ferry));"), UnknownName, TEXT("where() names road classes"));
+	Says(TEXT("Walls = wall(circle(Radius = 100m), Gates = when(Arterial));"), WrongArgument, TEXT("gates are classes or where() of them"));
+	Says(TEXT("Walls = wall(circle(Radius = 100m), Towers = 50m);"), WrongArgument, TEXT("towers are every(spacing)"));
+	Says(TEXT("Walls = wall(circle(Radius = 100m), Width = 4m, Towers = every(5m));"), WrongArgument, TEXT("towers stand three widths apart at least"));
 	return true;
 }
 

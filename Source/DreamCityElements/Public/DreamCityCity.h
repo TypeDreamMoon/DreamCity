@@ -163,6 +163,11 @@ struct FDreamCityWall
 	/** The grammars its stretches and gatehouses are built with, by weight; none leaves the bake to stand it up as a
 	 *  plain wall of its height. */
 	TArray<TPair<FName, double>> Grammars;
+
+	/** Towers along it, so far apart, cm: each run between two corners draws its spacing between the two. None when
+	 *  the most is 0. */
+	double TowerSpacingMin = 0;
+	double TowerSpacingMax = 0;
 };
 
 /** A kind of street surface drawn with a material of the city's own. */
@@ -243,6 +248,10 @@ namespace DreamCity
 	 *  counted along the segment, H(Lot, city, "wall", wall source, i, k). */
 	DREAMCITYELEMENTS_API FDreamCityId WallStretchId(const FDreamCityId& City, const FGuid& Wall, int32 Segment, int32 Piece, bool bRecordRecipe = false,
 		FString* OutRecipe = nullptr);
+
+	/** Tower k of a wall with a grammar, counted along its middle from its start: H(Lot, city, "tower", wall source,
+	 *  k). */
+	DREAMCITYELEMENTS_API FDreamCityId WallTowerId(const FDreamCityId& City, const FGuid& Wall, int32 Tower, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
 
 	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. */
 	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr);

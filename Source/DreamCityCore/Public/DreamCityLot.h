@@ -177,4 +177,7 @@ namespace DreamCity::LotValues
 
 	/** How wide a gatehouse's gateway is, cm: the road's width and sidewalks. Written by zoning. */
 	inline const FName Opening = TEXT("opening");
+
+	/** 1 for a tower's lot on a town wall. Written by zoning. */
+	inline const FName Tower = TEXT("tower");
 }

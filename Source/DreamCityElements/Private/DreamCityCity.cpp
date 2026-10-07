@@ -1014,9 +1014,117 @@ namespace DreamCityCityPrivate
 		return Found;
 	}
 
+	/** A tower on a town wall: its square, and which way is out of the town where it stands. */
+	struct FWallTower
+	{
+		/** Counted along the wall from its start, before the gatehouses take any: its identity's k. */
+		int32 Ordinal = 0;
+		TArray<FVector2D> Square;
+		FVector2D Outward = FVector2D::ZeroVector;
+	};
+
 	/**
-	 * A lot on a town wall: a stretch of it or a gatehouse. Its edges facing out of the town are Front, those facing in
-	 * Back, the rest Side, and it starts at its longest front edge; it stands in no block.
+	 * A town wall's towers: one at each corner where its middle turns by 30 degrees or more and at each end of an open
+	 * wall, and along each run between two of them as many as its length takes at the spacing the run draws, evenly
+	 * spaced; a closed wall with no corner is one run round it from its first point. Each is a square a wall's width and
+	 * a half across, along the wall, or along the corner's bisector; none stands in a gatehouse.
+	 */
+	TArray<FWallTower> PlaceTowers(const FWallShape& Shape, const TArray<FPolygon>& Gatehouses, const uint64 Seed)
+	{
+		const FDreamCityWall& Wall = *Shape.Wall;
+		const TArray<FVector2D>& Line = Shape.Line;
+		const int32 Count = Line.Num();
+		TArray<FWallTower> Towers;
+		if (Wall.TowerSpacingMax <= 0 || Count < 2)
+		{
+			return Towers;
+		}
+		const bool bClosed = Wall.bClosed;
+		const int32 Segments = bClosed ? Count : Count - 1;
+		TArray<double> At = { 0.0 };
+		for (int32 Segment = 0; Segment < Segments; ++Segment)
+		{
+			At.Add(At.Last() + FVector2D::Distance(Line[Segment], Line[(Segment + 1) % Count]));
+		}
+		const double Length = At.Last();
+		const double Side = Wall.Width * 1.5;
+
+		// Where along the middle: the corners, then the runs between them.
+		TArray<double> Corners;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (!bClosed && (Index == 0 || Index == Count - 1))
+			{
+				Corners.Add(At[Index]);
+				continue;
+			}
+			const FVector2D In = (Line[Index] - Line[(Index - 1 + Count) % Count]).GetSafeNormal();
+			const FVector2D Out = (Line[(Index + 1) % Count] - Line[Index]).GetSafeNormal();
+			if (FVector2D::DotProduct(In, Out) < FMath::Cos(FMath::DegreesToRadians(30.0)))
+			{
+				Corners.Add(At[Index]);
+			}
+		}
+		TArray<double> Places = Corners;
+		const bool bRound = Corners.IsEmpty();
+		const int32 Runs = bRound ? 1 : (bClosed ? Corners.Num() : Corners.Num() - 1);
+		for (int32 Run = 0; Run < Runs; ++Run)
+		{
+			const double From = bRound ? 0.0 : Corners[Run];
+			const double To = bRound ? Length : (Run + 1 < Corners.Num() ? Corners[Run + 1] : Corners[0] + Length);
+			FDreamCityRandom Random(DreamCity::SeedFor(Seed, FString::Printf(TEXT("tower/%d"), Run)));
+			const double Spacing = FMath::Lerp(Wall.TowerSpacingMin, Wall.TowerSpacingMax, Random.Fraction());
+			const int32 Gaps = FMath::Max(1, FMath::RoundToInt32((To - From) / FMath::Max(Spacing, 1.0)));
+			for (int32 Gap = bRound ? 0 : 1; Gap < Gaps; ++Gap)
+			{
+				Places.Add(FMath::Fmod(From + (To - From) * Gap / Gaps, Length + UE_DOUBLE_KINDA_SMALL_NUMBER));
+			}
+		}
+		Places.Sort();
+
+		for (int32 Ordinal = 0; Ordinal < Places.Num(); ++Ordinal)
+		{
+			// The segment it stands on, and the way along the wall there: the corner's bisector at a corner.
+			const double Place = Places[Ordinal];
+			int32 Segment = 0;
+			while (Segment + 1 < Segments && At[Segment + 1] <= Place)
+			{
+				++Segment;
+			}
+			const FVector2D& A = Line[Segment];
+			const FVector2D& B = Line[(Segment + 1) % Count];
+			const double SegmentLength = At[Segment + 1] - At[Segment];
+			const FVector2D Centre = SegmentLength > 0 ? FMath::Lerp(A, B, (Place - At[Segment]) / SegmentLength) : A;
+			FVector2D Along = (B - A).GetSafeNormal();
+			const int32 Point = Place - At[Segment] < 1.0 ? Segment : (At[Segment + 1] - Place < 1.0 ? (Segment + 1) % Count : INDEX_NONE);
+			if (Point != INDEX_NONE && (bClosed || (Point > 0 && Point < Count - 1)))
+			{
+				const FVector2D In = (Line[Point] - Line[(Point - 1 + Count) % Count]).GetSafeNormal();
+				const FVector2D Out = (Line[(Point + 1) % Count] - Line[Point]).GetSafeNormal();
+				Along = (In + Out).IsNearlyZero() ? Out : (In + Out).GetSafeNormal();
+			}
+			const FVector2D Across(-Along.Y, Along.X);
+			FWallTower Tower;
+			Tower.Ordinal = Ordinal;
+			const double Half = Side * 0.5;
+			Tower.Square = { Centre - Along * Half - Across * Half, Centre + Along * Half - Across * Half, Centre + Along * Half + Across * Half, Centre - Along * Half + Across * Half };
+			if (!Gatehouses.IsEmpty() && !DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Tower.Square) }, Gatehouses).IsEmpty())
+			{
+				continue;
+			}
+			Tower.Outward = Across;
+			if (bClosed && DreamCityGeometry::PointInRing(Centre + Across * Wall.Width, Line))
+			{
+				Tower.Outward = -Across;
+			}
+			Towers.Add(MoveTemp(Tower));
+		}
+		return Towers;
+	}
+
+	/**
+	 * A lot on a town wall: a stretch of it, a gatehouse or a tower. Its edges facing out of the town are Front, those
+	 * facing in Back, the rest Side, and it starts at its longest front edge; it stands in no block.
 	 */
 	FDreamCityLot WallLot(const FDreamCityId& Id, TArray<FVector2D> Ring, const FVector2D& Outward, const double Depth, const double BaseZ, const uint64 SeedRoot)
 	{
@@ -1409,6 +1517,17 @@ namespace DreamCity
 	{
 		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, City, bRecordRecipe);
 		Builder.Text(TEXT("wall")).Guid(Wall).Int(Segment).Int(Piece);
+		if (OutRecipe)
+		{
+			*OutRecipe = Builder.Recipe();
+		}
+		return Builder.Build();
+	}
+
+	FDreamCityId WallTowerId(const FDreamCityId& City, const FGuid& Wall, const int32 Tower, const bool bRecordRecipe, FString* OutRecipe)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, City, bRecordRecipe);
+		Builder.Text(TEXT("tower")).Guid(Wall).Int(Tower);
 		if (OutRecipe)
 		{
 			*OutRecipe = Builder.Recipe();
@@ -2020,7 +2139,7 @@ namespace DreamCity
 			Record.Recipe = Recipe;
 			Layout.Identities.Insert(MoveTemp(Record), Algo::LowerBound(Layout.Identities, Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
 		};
-		const auto AddWallLot = [&Layout](FDreamCityLot&& Lot, const FDreamCityWall& Wall)
+		const auto AddWallLot = [&Layout](FDreamCityLot&& Lot, const FDreamCityWall& Wall, const double Height)
 		{
 			TArray<double> Weights;
 			for (const TPair<FName, double>& Grammar : Wall.Grammars)
@@ -2030,7 +2149,7 @@ namespace DreamCity
 			FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zoning/grammar")));
 			const int32 Pick = Random.Weighted(Weights);
 			Lot.Grammar = Pick != INDEX_NONE ? Wall.Grammars[Pick].Key : NAME_None;
-			Lot.Values.Add(LotValues::Height, Wall.Height);
+			Lot.Values.Add(LotValues::Height, Height);
 			const int32 At = Algo::LowerBound(Layout.Lots, Lot.Id, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; });
 			Layout.Lots.Insert(MoveTemp(Lot), At);
 		};
@@ -2049,7 +2168,17 @@ namespace DreamCity
 				}
 			}
 			const bool bBuilt = !Wall.Grammars.IsEmpty();
-			for (const FPolygon& Piece : InsideLand(Openings.IsEmpty() ? Shape.Band : DreamCityGeometry::Difference(Shape.Band, Openings)))
+			// Its towers stand a third above it.
+			const TArray<FWallTower> Towers = PlaceTowers(Shape, Footprints, SeedFor(Root, Wall.Source.ToString()));
+			const double TowerHeight = Wall.Height * 4.0 / 3.0;
+			TArray<FPolygon> TowerSquares;
+			for (const FWallTower& Tower : Towers)
+			{
+				TowerSquares.Add(DreamCityGeometry::RingPolygon(Tower.Square));
+			}
+			TArray<FPolygon> Cut = Openings;
+			Cut.Append(TowerSquares);
+			for (const FPolygon& Piece : InsideLand(Cut.IsEmpty() ? Shape.Band : DreamCityGeometry::Difference(Shape.Band, Cut)))
 			{
 				FDreamCityWallPiece& Out = Layout.Walls.AddDefaulted_GetRef();
 				Out.Wall = Wall.Name;
@@ -2057,10 +2186,19 @@ namespace DreamCity
 				Out.BaseZ = Shape.BaseZ;
 				Out.Height = bBuilt ? 0.0 : Wall.Height;
 			}
+			for (const FPolygon& Piece : InsideLand(TowerSquares))
+			{
+				FDreamCityWallPiece& Out = Layout.Walls.AddDefaulted_GetRef();
+				Out.Wall = Wall.Name;
+				Out.Area = DreamCityGeometry::ToArea(Piece);
+				Out.BaseZ = Shape.BaseZ;
+				Out.Height = bBuilt ? 0.0 : TowerHeight;
+			}
 			if (!bBuilt)
 			{
 				continue;
 			}
+			Footprints.Append(TowerSquares);
 
 			// Its stretches: each segment of its middle less the gatehouses, piece by piece along it.
 			const int32 Count = Shape.Line.Num();
@@ -2086,8 +2224,25 @@ namespace DreamCity
 					FDreamCityLot Lot = WallLot(Id, Parts[Piece].GetOuter().GetVertices(), Outward, Wall.Width, Shape.BaseZ, Root);
 					Lot.Values.Add(LotValues::Wall, 1.0);
 					Lot.Values.Add(LotValues::Gate, 0.0);
-					AddWallLot(MoveTemp(Lot), Wall);
+					AddWallLot(MoveTemp(Lot), Wall, Wall.Height);
 					AddIdentity(Id, Recipe);
+				}
+			}
+
+			// Its towers, square on the wall.
+			for (const FWallTower& Tower : Towers)
+			{
+				for (const FPolygon& Piece : InsideLand({ DreamCityGeometry::RingPolygon(Tower.Square) }))
+				{
+					FString Recipe;
+					const FDreamCityId Id = WallTowerId(City, Wall.Source, Tower.Ordinal, Definition.bRecordRecipes, &Recipe);
+					FDreamCityLot Lot = WallLot(Id, Piece.GetOuter().GetVertices(), Tower.Outward, Wall.Width * 1.5, Shape.BaseZ, Root);
+					Lot.Values.Add(LotValues::Wall, 0.0);
+					Lot.Values.Add(LotValues::Gate, 0.0);
+					Lot.Values.Add(LotValues::Tower, 1.0);
+					AddWallLot(MoveTemp(Lot), Wall, TowerHeight);
+					AddIdentity(Id, Recipe);
+					break;
 				}
 			}
 
@@ -2107,7 +2262,7 @@ namespace DreamCity
 				Lot.Values.Add(LotValues::Wall, 0.0);
 				Lot.Values.Add(LotValues::Gate, 1.0);
 				Lot.Values.Add(LotValues::Opening, Gate.Gate.Opening);
-				AddWallLot(MoveTemp(Lot), Wall);
+				AddWallLot(MoveTemp(Lot), Wall, Wall.Height);
 			}
 		}
 		for (const FGateFound& Gate : Gates)

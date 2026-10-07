@@ -1109,14 +1109,25 @@ namespace DreamCity::Dct
 				}
 			}
 
-			/** Walls = wall(polygon(...) | line(...) | spline("..."), Width = 3m, Height = 8m, Gates = Arterial | { A, B },
-			 *  Grammar = Name | { A: 3, B: 1 }). */
+			/** Walls = wall(polygon(...) | line(...) | spline("..."), Width = 3m, Height = 8m, Gates = Arterial | { A, B } |
+			 *  where(...), Grammar = Name | { A: 3, B: 1 }, Towers = every(40m .. 60m)). */
 			void CompileWall(const FDctStatement& Statement, const FAstCall& Call)
 			{
 				TArray<const FAstArg*> Bound;
-				if (!Bind(Call, { TEXT("Shape"), TEXT("Width"), TEXT("Height"), TEXT("Gates"), TEXT("Grammar") }, Bound))
+				if (!Bind(Call, { TEXT("Shape"), TEXT("Width"), TEXT("Height"), TEXT("Gates"), TEXT("Grammar"), TEXT("Towers") }, Bound))
 				{
 					return;
+				}
+				// Gates = where(Arterial) is Gates = Arterial, as the proposal writes it.
+				if (Bound[3] && !Bound[3]->bBraced && ExprAt(Bound[3]->Expr).Kind == EAstExpr::Call)
+				{
+					const FAstCall& Where = Tree.Calls[ExprAt(Bound[3]->Expr).Call];
+					if (Where.Name != TEXT("where") || Where.Args.Num() != 1 || !Where.Args[0].Name.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Where.Pos, TEXT("Gates is a road class, several in braces, or where(...) of them, as in Gates = where(Arterial)"));
+						return;
+					}
+					Bound[3] = &Where.Args[0];
 				}
 				const int32 ShapeExpr = Bound[0] ? ArgExpr(*Bound[0], TEXT("the wall's shape")) : INDEX_NONE;
 				if (ShapeExpr == INDEX_NONE || ExprAt(ShapeExpr).Kind != EAstExpr::Call)
@@ -1133,7 +1144,8 @@ namespace DreamCity::Dct
 				if ((Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Width"), 50.0, TNumericLimits<double>::Max(), Wall.Width))
 					|| (Bound[2] && !ReadBetween(Bound[2], EDim::Length, TEXT("Height"), 0.0, TNumericLimits<double>::Max(), Wall.Height))
 					|| (Bound[3] && !ReadClasses(*Bound[3], TEXT("Gates"), Wall.Gates))
-					|| (Bound[4] && !ReadGrammars(*Bound[4], Wall.Grammars)))
+					|| (Bound[4] && !ReadGrammars(*Bound[4], Wall.Grammars))
+					|| (Bound[5] && !ReadTowers(*Bound[5], Wall)))
 				{
 					return;
 				}
@@ -1147,6 +1159,39 @@ namespace DreamCity::Dct
 					Out.Points = Spline.Points;
 					Out.bClosed = Spline.bClosed;
 				}
+			}
+
+			/** Towers = every(40m .. 60m) or every(50m): how far apart a wall's towers stand. */
+			bool ReadTowers(const FAstArg& Arg, FDreamCityWall& Wall)
+			{
+				const TCHAR* Expected = TEXT("Towers is every(spacing), as in Towers = every(40m .. 60m)");
+				const int32 AstIndex = Arg.bBraced ? INDEX_NONE : Arg.Expr;
+				if (AstIndex == INDEX_NONE || ExprAt(AstIndex).Kind != EAstExpr::Call || Tree.Calls[ExprAt(AstIndex).Call].Name != TEXT("every"))
+				{
+					Error(Codes::WrongArgument, Arg.Pos, Expected);
+					return false;
+				}
+				const FAstCall& Every = Tree.Calls[ExprAt(AstIndex).Call];
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Every, { TEXT("Spacing") }, Bound))
+				{
+					return false;
+				}
+				if (!Bound[0])
+				{
+					Error(Codes::MissingArgument, Every.Pos, Expected);
+					return false;
+				}
+				if (!ReadSpan(Bound[0], EDim::Length, TEXT("a tower's spacing"), Wall.TowerSpacingMin, Wall.TowerSpacingMax, nullptr))
+				{
+					return false;
+				}
+				if (Wall.TowerSpacingMin < 3.0 * Wall.Width)
+				{
+					Error(Codes::WrongArgument, Bound[0]->Pos, FString::Printf(TEXT("towers stand at least three of the wall's widths apart, %g m"), 3.0 * Wall.Width / 100.0));
+					return false;
+				}
+				return true;
 			}
 
 			/** A grammar's name, or a weighted set of them in braces, as an argument. */

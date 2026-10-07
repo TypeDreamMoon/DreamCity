@@ -148,7 +148,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | --- | --- |
 | `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
@@ -178,8 +178,8 @@ the classes in Bridges cross it; every other one ends at the bank, cut as at the
 below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
 road's.
 
-`Walls = wall(polygon(...) | line(...) | spline("..."), Width = 4m, Height = 9m, Gates = Arterial | { A, B },
-Grammar = TownWall | { A: 3, B: 1 })` is a town wall: its middle, open or closed, grown by half its width either side
+`Walls = wall(polygon(...) | line(...) | spline("..."), Width = 4m, Height = 9m, Gates = Arterial | { A, B } |
+where(Arterial), Grammar = TownWall | { A: 3, B: 1 }, Towers = every(40m .. 60m))` is a town wall: its middle, open or closed, grown by half its width either side
 and mitred where it turns (`Width` 3 m and `Height` 8 m when not given). Its two faces are closed edges of the network
 (`EDreamCityRoadKind::Wall`) that close blocks as a shore does, with no surface and no frontage; what lies between them
 is wall, not blocks, and the edges of lots along it carry the tag `wall` (`edge.wall` in a grammar, as `boundary`
@@ -202,6 +202,16 @@ a stretch, piece k along segment i a lot `H(Lot, city, "wall", wall source, i, k
 `lot.gate` 1, `lot.wall` 0 and `lot.opening` its gateway's width. Both stand in no block, draw their grammar from the
 wall's weighted set as a landmark does, take `lot.height` from the wall, start at their longest face out of the town
 (`Front`; the faces into it are `Back`, the rest `Side`) and a gatehouse's fronts face its road.
+
+`Towers = every(a .. b)` (or `every(d)`) stands towers on it: one at each corner where its middle turns by 30 degrees
+or more and at each end of an open wall, and along each run between two of them as many as the run's length takes at a
+spacing it draws between a and b, evenly spaced (a closed wall with no corner is one run round it from its first
+point). A tower is a square one and a half of the wall's widths across, on its middle, along it or along the corner's
+bisector, and a third higher than the wall; none stands where it would reach into a gatehouse, and the spacing is at
+least three of the wall's widths (`DCT2006`). Without a grammar the bake stands each up as a piece of wall of its own;
+with one, the stretches stop at the towers and each tower is a lot, tower k counted along the wall from its start
+`H(Lot, city, "tower", wall source, k)` (`DreamCity::WallTowerId`), with `lot.tower` 1, `lot.wall` and `lot.gate` 0,
+and its height. `Gates = where(Arterial)` is `Gates = Arterial`, as the syntax proposal writes it.
 
 A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
 is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,
