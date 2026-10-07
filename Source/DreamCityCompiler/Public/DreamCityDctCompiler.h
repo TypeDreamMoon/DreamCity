@@ -34,14 +34,21 @@ public:
 	}
 };
 
+/** A grammar package a .dct imports, as written, and where the import stands. */
+struct FDreamCityDctImport
+{
+	FString Path;
+	FDreamCitySourcePosition Position;
+};
+
 /** What compiling one .dct file gives: the city, and every diagnostic in source order. */
 struct DREAMCITYCOMPILER_API FDreamCityDctResult
 {
 	FDreamCityDefinition City;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
-	/** The grammar packages the file imports, as written. They are recorded, not resolved yet. */
-	TArray<FString> Imports;
+	/** The grammar packages the file imports. They are recorded, not resolved yet. */
+	TArray<FDreamCityDctImport> Imports;
 
 	bool HasErrors() const;
 };

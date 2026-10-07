@@ -134,6 +134,11 @@ namespace DreamCity::Dct
 				return File.Statements[Index];
 			}
 
+			static FDreamCitySourcePosition PositionOf(const FSourcePos& Pos)
+			{
+				return { Pos.Line, Pos.Column };
+			}
+
 			static FString Describe(const FDctStatement& Statement)
 			{
 				switch (Statement.Kind)
@@ -645,6 +650,7 @@ namespace DreamCity::Dct
 						return;
 					}
 					ReadString(Bound[0], TEXT("the actor"), City->Ground);
+					City->GroundPosition = PositionOf(Statement.Pos);
 					return;
 				}
 				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat or Project(Actor = \"Folder/Label\")"));
@@ -736,6 +742,7 @@ namespace DreamCity::Dct
 				Road.Points = Spline.Points;
 				Road.bClosed = true;
 				Road.Kind = EDreamCityRoadKind::Boundary;
+				City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
 			}
 
 			void CompileArea(const FDctStatement& Statement)
@@ -1052,6 +1059,7 @@ namespace DreamCity::Dct
 					Road.Layer = Shape.Level;
 					Road.Width = Class ? Class->Width : FDreamCityRoadClass().Width;
 					Road.Sidewalk = Class ? Class->Sidewalk : FDreamCityRoadClass().Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
 				}
 			}
 
@@ -1125,6 +1133,7 @@ namespace DreamCity::Dct
 					Water.Width = Width;
 					Water.Bank = Bank;
 					Water.Bridges = Bridges;
+					City->DrawnAt.Add(Water.Source, PositionOf(Statement.Pos));
 				}
 			}
 
@@ -1177,6 +1186,7 @@ namespace DreamCity::Dct
 					Out.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
 					Out.Points = Spline.Points;
 					Out.bClosed = Spline.bClosed;
+					City->DrawnAt.Add(Out.Source, PositionOf(Statement.Pos));
 				}
 			}
 
@@ -1573,6 +1583,7 @@ namespace DreamCity::Dct
 			{
 				FDreamCityLandmark Landmark;
 				Landmark.Name = FName(Block.Name);
+				Landmark.Position = PositionOf(Block.Pos);
 				if (Block.Call != INDEX_NONE)
 				{
 					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("landmark %s takes its values in braces"), *Block.Name));
@@ -1607,6 +1618,7 @@ namespace DreamCity::Dct
 					else if (Name == TEXT("Grammar"))
 					{
 						CompileGrammar(Statement, Landmark.Grammars);
+						Landmark.GrammarPosition = PositionOf(Statement.Pos);
 					}
 					else if (Name == TEXT("Height"))
 					{
@@ -1653,8 +1665,11 @@ namespace DreamCity::Dct
 					Rules.Grammars = From.Grammars;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
+					Rules.LotsPosition = From.LotsPosition;
+					Rules.GrammarPosition = From.GrammarPosition;
 				}
 				Rules.Name = FName(Block.Name);
+				Rules.Position = PositionOf(Block.Pos);
 				if (Block.Call != INDEX_NONE)
 				{
 					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("%s %s takes its rules in braces"), *Block.Keyword, *Block.Name));
@@ -1695,10 +1710,12 @@ namespace DreamCity::Dct
 					else if (Name == TEXT("Fill"))
 					{
 						CompileFill(Statement, Rules.Fill);
+						Rules.FillPosition = PositionOf(Statement.Pos);
 					}
 					else if (Name == TEXT("Lots"))
 					{
 						CompileLots(Statement, Rules.Lots);
+						Rules.LotsPosition = PositionOf(Statement.Pos);
 						LotsStatement = &Statement;
 					}
 					else if (Name == TEXT("Height"))
@@ -1714,6 +1731,7 @@ namespace DreamCity::Dct
 					else if (Name == TEXT("Grammar"))
 					{
 						CompileGrammar(Statement, Rules.Grammars);
+						Rules.GrammarPosition = PositionOf(Statement.Pos);
 					}
 					else if (Name == TEXT("Reserve"))
 					{
@@ -2651,7 +2669,7 @@ namespace DreamCity::Dct
 
 		for (const FDctImport& Import : File.Imports)
 		{
-			Result.Imports.Add(Import.Path);
+			Result.Imports.Add({ Import.Path, { Import.Pos.Line, Import.Pos.Column } });
 			AddDiagnostic(Result.Diagnostics, Codes::ImportNotResolved, EDreamCityDiagnosticSeverity::Warning, Import.Pos,
 				FString::Printf(TEXT("imports are recorded but not resolved yet: %s"), *Import.Path));
 		}

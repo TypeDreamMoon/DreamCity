@@ -93,6 +93,14 @@ struct FDreamCityDistrictRules
 	 *  same order; INDEX_NONE for a share). */
 	TArray<FDreamCityReservation> Reserve;
 	TArray<int32> ReserveScores;
+
+	/** Where the .dct declares the district, gives its Fill, the Lots its blocks are cut by and the Grammar its lots draw
+	 *  -- a patch that gives no Lots or Grammar of its own, its district's -- so a problem with a road its fill laid, a
+	 *  block or a lot of it, or a grammar it names, is said there. Unset in a definition made in code. */
+	FDreamCitySourcePosition Position;
+	FDreamCitySourcePosition FillPosition;
+	FDreamCitySourcePosition LotsPosition;
+	FDreamCitySourcePosition GrammarPosition;
 };
 
 /**
@@ -118,6 +126,10 @@ struct FDreamCityLandmark
 
 	/** lot.height, asked of its lot as a district's is; INDEX_NONE leaves it unset. */
 	int32 Height = INDEX_NONE;
+
+	/** Where the .dct declares the landmark and gives its Grammar. */
+	FDreamCitySourcePosition Position;
+	FDreamCitySourcePosition GrammarPosition;
 };
 
 /** A river or a lake: water() in a network. */
@@ -196,6 +208,9 @@ struct FDreamCityDefinition
 	 *  onto it when it is built. Empty for flat ground, the roads' own heights. */
 	FString Ground;
 
+	/** Where the .dct gives the Ground, for a compile that finds nothing there to stand on to say so. */
+	FDreamCitySourcePosition GroundPosition;
+
 	/** What a hand painted over the city, where it lies, for paint(Layer) to read; no layers when it names none. */
 	FDreamCityPaint Paint;
 
@@ -211,6 +226,10 @@ struct FDreamCityDefinition
 
 	/** Town walls: each closes blocks along its faces, and keeps roads out but at its gates. */
 	TArray<FDreamCityWall> Walls;
+
+	/** Where the .dct draws each road -- the boundary among them -- water and wall, by source GUID: the statement that
+	 *  does, which for splines("...") draws several. Empty in a definition made in code. */
+	TMap<FGuid, FDreamCitySourcePosition> DrawnAt;
 
 	/** Named areas the expressions measure from, cm, closed rings. */
 	TMap<FName, TArray<FVector2D>> Areas;

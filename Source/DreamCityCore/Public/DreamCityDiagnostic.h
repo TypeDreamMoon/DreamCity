@@ -6,6 +6,18 @@
 #include "DreamCityId.h"
 #include "DreamCityDiagnostic.generated.h"
 
+/** A place in a text source: its 1-based line and column, 0 where there is none. */
+struct FDreamCitySourcePosition
+{
+	int32 Line = 0;
+	int32 Column = 0;
+
+	bool IsSet() const
+	{
+		return Line > 0;
+	}
+};
+
 UENUM()
 enum class EDreamCityDiagnosticSeverity : uint8
 {

@@ -366,11 +366,11 @@ namespace DreamCity::Project
 		Out.Definition = MoveTemp(City.City);
 
 		// The grammars it imports.
-		for (const FString& Import : City.Imports)
+		for (const FDreamCityDctImport& Import : City.Imports)
 		{
 			FString GrammarFile;
 			FString GrammarText;
-			if (!ReadPackage(Sources, Files, Import, TEXT(".dcg"), File, GrammarFile, GrammarText, Out))
+			if (!ReadPackage(Sources, Files, Import.Path, TEXT(".dcg"), File, GrammarFile, GrammarText, Out))
 			{
 				continue;
 			}
