@@ -26,6 +26,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	UPROPERTY()
 	TArray<FDreamCityId> Instances;
 
+	/** The lot each piece was grown on. */
+	UPROPERTY()
+	TArray<FDreamCityId> Lots;
+
 	/** Where each piece was baked, so a hand edit can be told from the bake. */
 	UPROPERTY()
 	TArray<FTransform> Baked;
@@ -51,6 +55,32 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	FIntPoint Cell = FIntPoint::ZeroValue;
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TObjectPtr<UStaticMeshComponent> Surfaces;
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<FDreamCityCellPieces> Pieces;
+};
+
+/**
+ * A lot the city let go of (FDreamCityLotOverride::bDetached): its building as the city last grew it, a static mesh of
+ * its polygons and an instanced mesh per mesh, made once and never touched by the city again, for hands to change.
+ */
+UCLASS(NotPlaceable, ClassGroup = DreamCity)
+class DREAMCITYELEMENTS_API ADreamCityLotActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADreamCityLotActor();
+
+	/** The city it came from: its asset's path. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FString City;
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityId Lot;
 
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TObjectPtr<UStaticMeshComponent> Surfaces;

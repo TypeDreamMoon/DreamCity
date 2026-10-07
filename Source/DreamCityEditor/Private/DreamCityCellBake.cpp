@@ -7,6 +7,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
+#include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -148,13 +149,12 @@ namespace DreamCityCellBakePrivate
 	{
 		if (UPackage* Package = FindPackage(nullptr, *Path))
 		{
-			TArray<UObject*> Objects;
-			GetObjectsWithPackage(Package, Objects, false);
-			for (UObject* Object : Objects)
+			ForEachObjectWithPackage(Package, [](UObject* Object)
 			{
 				Object->ClearFlags(RF_Public | RF_Standalone);
 				Object->MarkAsGarbage();
-			}
+				return true;
+			});
 			Package->ClearDirtyFlag();
 			Package->MarkAsGarbage();
 		}
@@ -165,11 +165,11 @@ namespace DreamCityCellBakePrivate
 		}
 	}
 
-	/** Sets the cell actor's pieces to the cell's: an instanced mesh per mesh, reused when the mesh is the same. */
-	void SetPieces(ADreamCityCellActor& Actor, TConstArrayView<FDreamCityInstanceGroup> Groups)
+	/** Sets an actor's pieces to these: an instanced mesh per mesh, reused when the mesh is the same. */
+	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
 	{
-		TArray<FDreamCityCellPieces> Old = MoveTemp(Actor.Pieces);
-		Actor.Pieces.Reset();
+		TArray<FDreamCityCellPieces> Old = MoveTemp(Pieces);
+		Pieces.Reset();
 		for (const FDreamCityInstanceGroup& Group : Groups)
 		{
 			UStaticMesh* Mesh = Group.Mesh.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, BoxMesh) : LoadQuietly<UStaticMesh>(Group.Mesh);
@@ -199,11 +199,12 @@ namespace DreamCityCellBakePrivate
 				Component->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, FallbackMaterial));
 			}
 			Component->AddInstances(Group.Transforms, false, true);
-			FDreamCityCellPieces& Pieces = Actor.Pieces.AddDefaulted_GetRef();
-			Pieces.Component = Component;
-			Pieces.Mesh = Group.Mesh;
-			Pieces.Instances = Group.Instances;
-			Pieces.Baked = Group.Transforms;
+			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
+			Added.Component = Component;
+			Added.Mesh = Group.Mesh;
+			Added.Instances = Group.Instances;
+			Added.Lots = Group.Lots;
+			Added.Baked = Group.Transforms;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{
@@ -224,15 +225,25 @@ namespace DreamCityEditor
 	{
 		const FString CityPath = Data.GetOutermost()->GetName();
 
-		// In a partitioned world, the city's cell actors are loaded first, so they are found and updated.
+		// In a partitioned world, the city's cell and lot actors are loaded first, so they are found.
 		if (UWorldPartition* Partition = World.GetWorldPartition())
 		{
-			FWorldPartitionHelpers::ForEachActorDescInstance<ADreamCityCellActor>(Partition, [Partition, &Result](const FWorldPartitionActorDescInstance* Desc)
+			const auto Load = [Partition, &Result](const FWorldPartitionActorDescInstance* Desc)
 			{
 				Result.Loaded.Emplace(Partition, Desc->GetGuid());
 				return true;
-			});
+			};
+			FWorldPartitionHelpers::ForEachActorDescInstance<ADreamCityCellActor>(Partition, Load);
+			FWorldPartitionHelpers::ForEachActorDescInstance<ADreamCityLotActor>(Partition, Load);
 		}
+		// Hand edits are kept, reverted or let go of before a bake writes over them.
+		Result.HandEdits = DreamCity::HandEdits::Find(World, CityPath).Num();
+		if (Result.HandEdits > 0 && !Options.bDiscardHandEdits)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("%s has %d hand edits in its cells: adopt, revert or let go of them first; nothing is baked"), *Data.City, Result.HandEdits);
+			return;
+		}
+
 		TMap<FIntPoint, ADreamCityCellActor*> Existing;
 		for (TActorIterator<ADreamCityCellActor> It(&World); It; ++It)
 		{
@@ -268,7 +279,7 @@ namespace DreamCityEditor
 #endif
 			UStaticMesh* Surfaces = Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Cell.Cell)), Cell.Surfaces, Origin);
 			Actor->Surfaces->SetStaticMesh(Surfaces);
-			SetPieces(*Actor, Cell.Instances);
+			SetPieces(*Actor, Actor->Pieces, Cell.Instances);
 			Actor->MarkPackageDirty();
 			++Result.Cells;
 		}
@@ -279,6 +290,46 @@ namespace DreamCityEditor
 			DeleteAsset(FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Gone.Key)));
 			World.DestroyActor(Gone.Value);
 			++Result.Removed;
+		}
+
+		// Lots let go of get an actor of their own, once; one already there is the hands' and is left alone.
+		TSet<FDreamCityId> Placed;
+		for (TActorIterator<ADreamCityLotActor> It(&World); It; ++It)
+		{
+			if (It->City == CityPath)
+			{
+				Placed.Add(It->Lot);
+			}
+		}
+		for (const FDreamCityDetachedLot& Detached : Data.Detached)
+		{
+			if (Placed.Contains(Detached.Lot))
+			{
+				continue;
+			}
+			const FDreamCityLot* Lot = Data.Lots.FindByPredicate([&Detached](const FDreamCityLot& Each) { return Each.Id == Detached.Lot; });
+			FVector Origin = FVector::ZeroVector;
+			if (Lot && !Lot->Polygon.IsEmpty())
+			{
+				for (const FVector2D& Corner : Lot->Polygon)
+				{
+					Origin += FVector(Corner, 0.0);
+				}
+				Origin /= Lot->Polygon.Num();
+				Origin.Z = Lot->BaseZ;
+			}
+			ADreamCityLotActor* Actor = World.SpawnActor<ADreamCityLotActor>(Origin, FRotator::ZeroRotator);
+			Actor->City = CityPath;
+			Actor->Lot = Detached.Lot;
+			const FString Name = FString::Printf(TEXT("SM_Lot_%s"), *Detached.Lot.ToString().Replace(TEXT(":"), TEXT("_")));
+#if WITH_EDITOR
+			Actor->SetActorLabel(FString::Printf(TEXT("%s_%s"), *Data.City, *Name.RightChop(3)));
+			Actor->SetFolderPath(*FString::Printf(TEXT("%s/Lots"), *Data.City));
+#endif
+			Actor->Surfaces->SetStaticMesh(Detached.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s_Lots/%s"), *CityPath, *Name), Detached.Surfaces, Origin));
+			SetPieces(*Actor, Actor->Pieces, Detached.Instances);
+			Actor->MarkPackageDirty();
+			++Result.LetGo;
 		}
 
 		// The city actor stops drawing what the cells now hold.
@@ -292,6 +343,7 @@ namespace DreamCityEditor
 				It->MarkPackageDirty();
 			}
 		}
-		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed)"), *Data.City, Result.Cells, Result.Added, Result.Removed);
+		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed)%s"), *Data.City, Result.Cells, Result.Added, Result.Removed,
+			Result.LetGo > 0 ? *FString::Printf(TEXT("; %d lots let go of"), Result.LetGo) : TEXT(""));
 	}
 }

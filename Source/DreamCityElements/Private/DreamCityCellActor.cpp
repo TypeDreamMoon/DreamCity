@@ -11,3 +11,11 @@ ADreamCityCellActor::ADreamCityCellActor()
 	RootComponent = Surfaces;
 	PrimaryActorTick.bCanEverTick = false;
 }
+
+ADreamCityLotActor::ADreamCityLotActor()
+{
+	Surfaces = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Surfaces"));
+	Surfaces->SetMobility(EComponentMobility::Static);
+	RootComponent = Surfaces;
+	PrimaryActorTick.bCanEverTick = false;
+}
