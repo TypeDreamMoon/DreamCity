@@ -19,9 +19,12 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "FileHelpers.h"
+#include "Dom/JsonObject.h"
 #include "Logging/MessageLog.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Serialization/JsonSerializer.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityWorldCompile"
 
@@ -151,6 +154,77 @@ namespace DreamCityEditor
 		}
 	}
 
+	bool WriteReport(const FString& Path, const FString& City, const FString& File, const TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built)
+	{
+		const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+		Root->SetStringField(TEXT("city"), City);
+		Root->SetStringField(TEXT("file"), File.IsEmpty() ? FString() : FPaths::ConvertRelativePathToFull(File));
+		Root->SetBoolField(TEXT("compiled"), Built != nullptr);
+		Root->SetStringField(TEXT("time"), FDateTime::UtcNow().ToIso8601());
+		int32 Errors = 0;
+		int32 Warnings = 0;
+		TArray<TSharedPtr<FJsonValue>> Said;
+		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			const bool bError = Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error;
+			const bool bWarning = Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning;
+			Errors += bError ? 1 : 0;
+			Warnings += bWarning ? 1 : 0;
+			const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("code"), Diagnostic.Code);
+			Entry->SetStringField(TEXT("severity"), bError ? TEXT("error") : bWarning ? TEXT("warning") : TEXT("info"));
+			Entry->SetStringField(TEXT("message"), Diagnostic.Message);
+			Entry->SetStringField(TEXT("file"), Diagnostic.File.IsEmpty() ? FString() : FPaths::ConvertRelativePathToFull(Diagnostic.File));
+			Entry->SetNumberField(TEXT("line"), Diagnostic.Line);
+			Entry->SetNumberField(TEXT("column"), Diagnostic.Column);
+			Entry->SetNumberField(TEXT("count"), Diagnostic.Count);
+			TArray<TSharedPtr<FJsonValue>> Ids;
+			for (const FDreamCityId& Id : Diagnostic.Ids)
+			{
+				Ids.Add(MakeShared<FJsonValueString>(Id.ToString()));
+			}
+			Entry->SetArrayField(TEXT("ids"), Ids);
+			Said.Add(MakeShared<FJsonValueObject>(Entry));
+		}
+		Root->SetNumberField(TEXT("errors"), Errors);
+		Root->SetNumberField(TEXT("warnings"), Warnings);
+		if (Built)
+		{
+			Root->SetNumberField(TEXT("blocks"), Built->Layout.Blocks.Num());
+			Root->SetNumberField(TEXT("lots"), Built->Layout.Lots.Num());
+			int32 Pieces = 0;
+			for (const FDreamCityGrammarOutput& Building : Built->Buildings)
+			{
+				Pieces += Building.Instances.Num();
+			}
+			Root->SetNumberField(TEXT("pieces"), Pieces);
+			int32 StreetPieces = 0;
+			for (const FDreamCityDressedStreet& Street : Built->Streets)
+			{
+				StreetPieces += Street.Output.Instances.Num();
+			}
+			Root->SetNumberField(TEXT("streetPieces"), StreetPieces);
+		}
+		Root->SetArrayField(TEXT("diagnostics"), Said);
+		FString Text;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
+		FJsonSerializer::Serialize(Root, Writer);
+		const bool bWritten = FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bWritten ? TEXT("Reported to") : TEXT("Could not report to"), *Path);
+		return bWritten;
+	}
+
+	FString ReportPathOf(const FString& Source)
+	{
+		FString Name = Source;
+		Name.RemoveFromStart(TEXT("@"));
+		for (const TCHAR Separator : { TEXT('/'), TEXT('\\'), TEXT(':') })
+		{
+			Name.ReplaceCharInline(Separator, TEXT('_'));
+		}
+		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DreamCity/Diagnostics"), Name + TEXT(".json"));
+	}
+
 	bool CompileActor(ADreamCityActor& Actor)
 	{
 		FMessageLog Log(TEXT("DreamCity"));
@@ -171,6 +245,13 @@ namespace DreamCityEditor
 		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built);
 		Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
 		ToMessageLog(Log, City.Diagnostics);
+		// What tools read, a text editor's among them: every compile in the editor says what it found.
+		TArray<FDreamCityDiagnostic> Said = City.Diagnostics;
+		if (bBuilt)
+		{
+			Said.Append(Built.Diagnostics);
+		}
+		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, Said, bBuilt ? &Built : nullptr);
 		if (!bBuilt)
 		{
 			Log.Open(EMessageSeverity::Error);

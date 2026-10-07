@@ -13,11 +13,8 @@
 #include "EngineUtils.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
-#include "Dom/JsonObject.h"
-#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -36,69 +33,6 @@ namespace DreamCityCompileCommandletPrivate
 		const bool bSaved = UPackage::SavePackage(Package, &Asset, *Filename, Args);
 		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		return bSaved;
-	}
-
-	/**
-	 * What a compile said, for tools to read: the city, its counts, and every diagnostic with its file, line and column,
-	 * as JSON at Path. Built is null when the city did not compile.
-	 */
-	bool WriteReport(const FString& Path, const FString& City, const FString& File, const TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built)
-	{
-		const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-		Root->SetStringField(TEXT("city"), City);
-		Root->SetStringField(TEXT("file"), File);
-		Root->SetBoolField(TEXT("compiled"), Built != nullptr);
-		int32 Errors = 0;
-		int32 Warnings = 0;
-		TArray<TSharedPtr<FJsonValue>> Said;
-		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
-		{
-			const bool bError = Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error;
-			const bool bWarning = Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning;
-			Errors += bError ? 1 : 0;
-			Warnings += bWarning ? 1 : 0;
-			const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
-			Entry->SetStringField(TEXT("code"), Diagnostic.Code);
-			Entry->SetStringField(TEXT("severity"), bError ? TEXT("error") : bWarning ? TEXT("warning") : TEXT("info"));
-			Entry->SetStringField(TEXT("message"), Diagnostic.Message);
-			Entry->SetStringField(TEXT("file"), Diagnostic.File);
-			Entry->SetNumberField(TEXT("line"), Diagnostic.Line);
-			Entry->SetNumberField(TEXT("column"), Diagnostic.Column);
-			Entry->SetNumberField(TEXT("count"), Diagnostic.Count);
-			TArray<TSharedPtr<FJsonValue>> Ids;
-			for (const FDreamCityId& Id : Diagnostic.Ids)
-			{
-				Ids.Add(MakeShared<FJsonValueString>(Id.ToString()));
-			}
-			Entry->SetArrayField(TEXT("ids"), Ids);
-			Said.Add(MakeShared<FJsonValueObject>(Entry));
-		}
-		Root->SetNumberField(TEXT("errors"), Errors);
-		Root->SetNumberField(TEXT("warnings"), Warnings);
-		if (Built)
-		{
-			Root->SetNumberField(TEXT("blocks"), Built->Layout.Blocks.Num());
-			Root->SetNumberField(TEXT("lots"), Built->Layout.Lots.Num());
-			int32 Pieces = 0;
-			for (const FDreamCityGrammarOutput& Building : Built->Buildings)
-			{
-				Pieces += Building.Instances.Num();
-			}
-			Root->SetNumberField(TEXT("pieces"), Pieces);
-			int32 StreetPieces = 0;
-			for (const FDreamCityDressedStreet& Street : Built->Streets)
-			{
-				StreetPieces += Street.Output.Instances.Num();
-			}
-			Root->SetNumberField(TEXT("streetPieces"), StreetPieces);
-		}
-		Root->SetArrayField(TEXT("diagnostics"), Said);
-		FString Text;
-		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
-		FJsonSerializer::Serialize(Root, Writer);
-		const bool bWritten = FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bWritten ? TEXT("Reported to") : TEXT("Could not report to"), *Path);
-		return bWritten;
 	}
 
 	UWorld::InitializationValues WorldValues()
@@ -239,7 +173,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		}
 		if (!ReportPath.IsEmpty())
 		{
-			WriteReport(ReportPath, CityArgument, File, City.Diagnostics, nullptr);
+			DreamCityEditor::WriteReport(ReportPath, CityArgument, File, City.Diagnostics, nullptr);
 		}
 		return 1;
 	}
@@ -275,7 +209,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
-	if (!ReportPath.IsEmpty() && !WriteReport(ReportPath, CityArgument, File, Diagnostics, &Built))
+	if (!ReportPath.IsEmpty() && !DreamCityEditor::WriteReport(ReportPath, CityArgument, File, Diagnostics, &Built))
 	{
 		return 1;
 	}
