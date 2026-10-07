@@ -23,6 +23,8 @@ namespace DreamCity::Text
 	{
 		FString Name;
 		FSourcePos Pos;
+		/** The source offset of the name. */
+		int32 Offset = 0;
 		/** The arguments after the name, as a call named after it; INDEX_NONE without. */
 		int32 Args = INDEX_NONE;
 		int32 Value = INDEX_NONE;
@@ -64,6 +66,21 @@ namespace DreamCity::Text
 
 		/** Blocks: their statements, by index into FStatementFile::Statements. */
 		TArray<int32> Children;
+
+		// Where the statement stands in the source, as offsets, so a tool can rewrite one part of it and leave every
+		// other character alone.
+
+		/** From the statement's first token to just past its ';' or its '}'. */
+		int32 Begin = 0;
+		int32 End = 0;
+
+		/** Properties and declarations: from the value's first token to just past its last. */
+		int32 ValueBegin = 0;
+		int32 ValueEnd = 0;
+
+		/** Blocks: the offsets of their braces; CloseBrace is INDEX_NONE for a block never closed. */
+		int32 OpenBrace = INDEX_NONE;
+		int32 CloseBrace = INDEX_NONE;
 	};
 
 	struct FStatementImport

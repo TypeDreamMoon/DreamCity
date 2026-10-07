@@ -80,9 +80,11 @@ namespace DreamCity::Text
 		double Number = 0;
 		EUnit Unit = EUnit::None;
 		FSourcePos Pos;
+		/** The source offset of the token's first character. */
+		int32 Offset = 0;
 		/** Strings: the source offset of each character of Text, so a fit string's errors point into the file. */
 		TArray<int32> SourceOffsets;
-		/** Strings: the source offset just past the closing quote. */
+		/** The source offset just past the token: for a string, past the closing quote. */
 		int32 EndOffset = 0;
 	};
 
