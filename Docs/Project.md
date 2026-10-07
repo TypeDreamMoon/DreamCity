@@ -73,7 +73,7 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
 runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview]
-[-CellSize=<cm>]` headlessly. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
+[-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>]` headlessly. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
 `_Map`. A map that is already there is loaded first and the city's splines are read from it; a new one is a
 partitioned world with a movable sun, a sky light, an atmosphere and fog, and the editor opens it looking down over the
 whole city. The city actor there is set to the new asset (or one is added), the city baked into cells (only drawn by
@@ -81,6 +81,17 @@ the actor with `-Preview`) and everything saved. `dcc.ps1 compile -HLOD` then ru
 map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
 not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`,
 it refuses to run while an editor has the project open.
+
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 verify -City @dreamcity/cities/Island [-Map /Game/...]
+```
+
+compiles and builds the city, with the map's splines and ground when `-Map` names one, and writes nothing but its
+report (`-Verify -Report`): JSON with the city, whether it compiled, its errors and warnings, its blocks, lots and
+pieces, and every diagnostic -- code, severity, message, file, line, column, how many times it was said and the
+identities it is about. `dcc.ps1` prints the report as a compiler would, errors first, and leaves it at
+`Saved\DreamCity\Verify\<city>.json`; the exit code is 1 when the city has errors. `compile` writes the same report when
+given `-Report`.
 
 ## The gate
 

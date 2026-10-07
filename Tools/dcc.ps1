@@ -10,6 +10,9 @@
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
+      verify  compile and build a city (-City), with a map's splines if -Map names one, and write nothing but a
+              report: every diagnostic with its file, line and column, as JSON (-Report, by default
+              Saved\DreamCity\Verify\<city>.json)
       kitmeshes
               make the library's kit meshes and materials again, into the plugin's Content
       ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
@@ -35,6 +38,9 @@
     pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 
 .EXAMPLE
+    pwsh -NoProfile -File Tools\dcc.ps1 verify -City @dreamcity/cities/Island
+
+.EXAMPLE
     pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
 
 .EXAMPLE
@@ -43,7 +49,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile', 'kitmeshes', 'ci')]
+    [ValidateSet('build', 'test', 'compile', 'verify', 'kitmeshes', 'ci')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -64,6 +70,9 @@ param(
 
     # compile: write the asset only, no map.
     [switch] $NoMap,
+
+    # verify (and compile): where the JSON report goes.
+    [string] $Report,
 
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
@@ -181,6 +190,7 @@ switch ($Command) {
         if ($Map) { $Arguments += "-Map=$Map" }
         if ($Preview) { $Arguments += '-Preview' }
         if ($NoMap) { $Arguments += '-NoMap' }
+        if ($Report) { $Arguments += "-Report=$Report" }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
@@ -195,6 +205,35 @@ switch ($Command) {
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('HLOD actors', 'LogWorldPartitionBuilder: Error', 'Fatal', 'Assertion failed')
         Write-Output ("hlod exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityHLOD.log'))
+        exit $Code
+    }
+    'verify' {
+        if (-not $City) { throw 'verify needs -City.' }
+        if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
+        $Name = [System.IO.Path]::GetFileNameWithoutExtension(($City -split '[\\/]')[-1])
+        $ReportPath = if ($Report) { $Report } else { Join-Path $ProjectDirectory "Saved\DreamCity\Verify\$Name.json" }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ReportPath) | Out-Null
+        if (Test-Path -LiteralPath $ReportPath) { Remove-Item -LiteralPath $ReportPath }
+        $Arguments = @($UProject, '-run=DreamCityCompile', "-City=$City", '-Verify', "-Report=$ReportPath", '-log=DreamCityVerify.log',
+            '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        if ($Map) { $Arguments += "-Map=$Map" } else { $Arguments += '-NoMap' }
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        if ($Raw) { $Output | ForEach-Object { "$_" } | Write-Output }
+        if (-not (Test-Path -LiteralPath $ReportPath)) {
+            Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
+            Write-Output ("verify exit {0}, no report; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityVerify.log'))
+            exit ([Math]::Max($Code, 1))
+        }
+        # The report, as a compiler prints it: errors, then warnings by how often they are said.
+        $Said = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json
+        foreach ($Diagnostic in @($Said.diagnostics | Where-Object { $_.severity -ne 'info' } | Sort-Object { $_.severity -ne 'error' }, { -$_.count })) {
+            $Where = if ($Diagnostic.file) { '{0}:{1}:{2}: ' -f $Diagnostic.file, $Diagnostic.line, $Diagnostic.column } else { '' }
+            $Times = if ($Diagnostic.count -gt 1) { " (x$($Diagnostic.count))" } else { '' }
+            Write-Output ("{0}{1} {2}: {3}{4}" -f $Where, $Diagnostic.severity, $Diagnostic.code, $Diagnostic.message, $Times)
+        }
+        $Counts = if ($Said.compiled) { ", {0} blocks, {1} lots, {2} pieces" -f $Said.blocks, $Said.lots, $Said.pieces } else { ', does not compile' }
+        Write-Output ("verify exit {0}: {1} errors, {2} warnings{3}; report: {4}" -f $Code, $Said.errors, $Said.warnings, $Counts, $ReportPath)
         exit $Code
     }
     'kitmeshes' {

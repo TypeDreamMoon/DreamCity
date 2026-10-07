@@ -13,8 +13,11 @@
 #include "EngineUtils.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -33,6 +36,63 @@ namespace DreamCityCompileCommandletPrivate
 		const bool bSaved = UPackage::SavePackage(Package, &Asset, *Filename, Args);
 		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		return bSaved;
+	}
+
+	/**
+	 * What a compile said, for tools to read: the city, its counts, and every diagnostic with its file, line and column,
+	 * as JSON at Path. Built is null when the city did not compile.
+	 */
+	bool WriteReport(const FString& Path, const FString& City, const FString& File, const TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built)
+	{
+		const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+		Root->SetStringField(TEXT("city"), City);
+		Root->SetStringField(TEXT("file"), File);
+		Root->SetBoolField(TEXT("compiled"), Built != nullptr);
+		int32 Errors = 0;
+		int32 Warnings = 0;
+		TArray<TSharedPtr<FJsonValue>> Said;
+		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			const bool bError = Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error;
+			const bool bWarning = Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning;
+			Errors += bError ? 1 : 0;
+			Warnings += bWarning ? 1 : 0;
+			const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("code"), Diagnostic.Code);
+			Entry->SetStringField(TEXT("severity"), bError ? TEXT("error") : bWarning ? TEXT("warning") : TEXT("info"));
+			Entry->SetStringField(TEXT("message"), Diagnostic.Message);
+			Entry->SetStringField(TEXT("file"), Diagnostic.File);
+			Entry->SetNumberField(TEXT("line"), Diagnostic.Line);
+			Entry->SetNumberField(TEXT("column"), Diagnostic.Column);
+			Entry->SetNumberField(TEXT("count"), Diagnostic.Count);
+			TArray<TSharedPtr<FJsonValue>> Ids;
+			for (const FDreamCityId& Id : Diagnostic.Ids)
+			{
+				Ids.Add(MakeShared<FJsonValueString>(Id.ToString()));
+			}
+			Entry->SetArrayField(TEXT("ids"), Ids);
+			Said.Add(MakeShared<FJsonValueObject>(Entry));
+		}
+		Root->SetNumberField(TEXT("errors"), Errors);
+		Root->SetNumberField(TEXT("warnings"), Warnings);
+		if (Built)
+		{
+			Root->SetNumberField(TEXT("blocks"), Built->Layout.Blocks.Num());
+			Root->SetNumberField(TEXT("lots"), Built->Layout.Lots.Num());
+			int32 Pieces = 0;
+			for (const FDreamCityGrammarOutput& Building : Built->Buildings)
+			{
+				Pieces += Building.Instances.Num();
+			}
+			Root->SetNumberField(TEXT("pieces"), Pieces);
+		}
+		Root->SetArrayField(TEXT("diagnostics"), Said);
+		FString Text;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
+		FJsonSerializer::Serialize(Root, Writer);
+		const bool bWritten = FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bWritten ? TEXT("Reported to") : TEXT("Could not report to"), *Path);
+		return bWritten;
 	}
 
 	UWorld::InitializationValues WorldValues()
@@ -86,9 +146,13 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>]"));
 		return 1;
 	}
+	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
+	const bool bVerify = FParse::Param(*Params, TEXT("Verify"));
+	FString ReportPath;
+	FParse::Value(*Params, TEXT("Report="), ReportPath);
 	const FString File = DreamCity::Project::ResolveCity(CityArgument);
 	const FString Name = FPaths::GetBaseFilename(File);
 	FString AssetPath = FString::Printf(TEXT("/Game/DreamCity/%s"), *Name);
@@ -144,12 +208,26 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		{
 			UE_LOG(LogDreamCity, Error, TEXT("%s"), *Diagnostic.ToString());
 		}
+		if (!ReportPath.IsEmpty())
+		{
+			WriteReport(ReportPath, CityArgument, File, City.Diagnostics, nullptr);
+		}
 		return 1;
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s"), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started);
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
+	if (!ReportPath.IsEmpty() && !WriteReport(ReportPath, CityArgument, File, Diagnostics, &Built))
+	{
+		return 1;
+	}
+	if (bVerify)
+	{
+		const bool bErrors = Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; });
+		UE_LOG(LogDreamCity, Display, TEXT("Verified %s: %s"), *File, bErrors ? TEXT("it has errors") : TEXT("it builds"));
+		return bErrors ? 1 : 0;
+	}
 
 	// Bake into the asset, and draw it in the map.
 	UDreamCityData* Data = DreamCity::Project::LoadOrCreateData(AssetPath);
