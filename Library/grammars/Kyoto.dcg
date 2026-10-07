@@ -19,8 +19,10 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
 
     RoofBase when lot.frontage < 6m -> roof(Type = Flat) RoofFlat
     RoofBase                        -> roof(Type = Gable, Pitch = 30deg, Overhang = 60cm) Roof
-    Roof     -> comp(Faces) { Top: RoofTiles  Side: GableWall }
+    Roof     -> comp(Faces) { Top: RoofTiles  Side: GableWall  Ridge: RidgeCap }
     RoofFlat -> mesh(Kit.RoofTile, Fit = Tile)
     RoofTiles -> mesh(Kit.RoofTile, Fit = Tile)
     GableWall -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    // Ridge tiles end to end, sunk into the courses below them.
+    RidgeCap -> translate(0, -10cm, 0) mesh(Kit.RidgeTile, Fit = Tile)
 }

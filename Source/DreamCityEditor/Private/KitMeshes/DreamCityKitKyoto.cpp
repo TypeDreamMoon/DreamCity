@@ -165,6 +165,18 @@ namespace DreamCity::KitMeshes
 			B.Polygon({ FVector(0, 0, 0), FVector(W, 0, 0), FVector(W, W, 0), FVector(0, W, 0) }, -FVector::ZAxisVector, ESurface::RoofTile);
 		}
 
+		/**
+		 * A ridge tile, standing on the ridge with X along it and Z across it: a rounded cap swept along the ridge and a
+		 * bead on its crown. Laid end to end along a ridge, the line runs through the middle of its depth.
+		 */
+		void RidgeTile(FPieceBuilder& B)
+		{
+			constexpr double W = 91.0;
+			const TArray<FVector2D> Cap = { FVector2D(0, 0), FVector2D(36, 0), FVector2D(31, 13), FVector2D(23, 26), FVector2D(13, 26), FVector2D(5, 13) };
+			B.Prism(Cap, FVector::ZAxisVector, FVector::YAxisVector, FVector::XAxisVector, 0.0, W, ESurface::RoofTile);
+			B.Box(FVector(0, 26, 15), FVector(W, 30, 21), ESurface::RoofTile, Faces::Bottom);
+		}
+
 		FKitPiece KyotoPiece(const TCHAR* Slot, const FVector& Size, void (*Build)(FPieceBuilder&))
 		{
 			FKitPiece Out;
@@ -188,6 +200,7 @@ namespace DreamCity::KitMeshes
 		FKitPiece Tile = KyotoPiece(TEXT("RoofTile"), FVector(91, 91, 6), &RoofTile);
 		Tile.Up = FVector::YAxisVector;
 		Pieces.Add(MoveTemp(Tile));
+		Pieces.Add(KyotoPiece(TEXT("RidgeTile"), FVector(91, 30, 36), &RidgeTile));
 		return Pieces;
 	}
 }
