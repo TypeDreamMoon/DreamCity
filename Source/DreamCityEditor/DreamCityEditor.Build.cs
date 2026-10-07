@@ -28,6 +28,8 @@ public class DreamCityEditor : ModuleRules
 			"AssetRegistry",
 			"MeshDescription",
 			"StaticMeshDescription",
+			"WorkspaceMenuStructure",
+			"InputCore",
 			"DreamCityGrammar",
 			"DreamCityElements",
 			"DreamCityCompiler",

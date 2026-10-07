@@ -10,6 +10,7 @@
 #include "DreamCityCellBake.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -167,7 +168,7 @@ namespace DreamCityEditor
 		FDreamCityCompiledCity City;
 		FDreamCityBuiltCity Built;
 		const double Started = FPlatformTime::Seconds();
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), City, Built);
+		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built);
 		Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
 		ToMessageLog(Log, City.Diagnostics);
 		if (!bBuilt)
@@ -185,7 +186,7 @@ namespace DreamCityEditor
 			Data = DreamCity::Project::LoadOrCreateData(FString::Printf(TEXT("/Game/DreamCity/%s"), *Name));
 			FAssetRegistryModule::AssetCreated(Data);
 		}
-		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); });
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Actor.Overrides);
 		Data->MarkPackageDirty();
 		Actor.Modify();
 		Actor.City = Data;
@@ -208,6 +209,15 @@ namespace DreamCityEditor
 		}
 		LastBake = FDreamCityBakeResult();
 		BakeCells(*World, *Actor.City, FDreamCityBakeOptions(), LastBake);
+		if (LastBake.HandEdits > 0)
+		{
+			FMessageLog Log(TEXT("DreamCity"));
+			Log.Error(FText::Format(LOCTEXT("HandEdits", "{0}'s cells hold {1} hand edits: adopt, revert or let go of them in Dream City Hand Edits, then bake again"),
+				FText::FromString(Actor.City->City), LastBake.HandEdits));
+			Log.Open(EMessageSeverity::Error);
+			OpenHandEdits();
+			return;
+		}
 		FMessageLog(TEXT("DreamCity")).Info(FText::Format(LOCTEXT("Baked", "{0} baked into {1} cells ({2} new, {3} removed): save the level to keep them"),
 			FText::FromString(Actor.City->City), LastBake.Cells, LastBake.Added, LastBake.Removed));
 	}

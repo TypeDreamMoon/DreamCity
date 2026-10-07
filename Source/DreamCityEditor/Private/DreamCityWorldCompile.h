@@ -33,6 +33,9 @@ namespace DreamCityEditor
 	 *  loaded until the next bake, so a partitioned world keeps them for the save. */
 	void BakeActor(ADreamCityActor& Actor);
 
+	/** Brings up the Dream City Hand Edits tab. */
+	void OpenHandEdits();
+
 	/** Every error, and the first WarningsShown warnings, to the log; the rest counted. */
 	void LogDiagnostics(TConstArrayView<FDreamCityDiagnostic> Diagnostics, int32 WarningsShown);
 }

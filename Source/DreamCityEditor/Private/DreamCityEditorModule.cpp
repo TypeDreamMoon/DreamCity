@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityActor.h"
+#include "DreamCityHandEditsTab.h"
 #include "DreamCityWorldCompile.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
@@ -19,12 +20,14 @@ public:
 		MessageLog.RegisterLogListing(TEXT("DreamCity"), LOCTEXT("Log", "Dream City"), Options);
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
+		DreamCityEditor::RegisterHandEditsTab();
 	}
 
 	virtual void ShutdownModule() override
 	{
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
+		DreamCityEditor::UnregisterHandEditsTab();
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
 			MessageLog->UnregisterLogListing(TEXT("DreamCity"));

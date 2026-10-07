@@ -6,9 +6,11 @@
 #include "DreamCityCellBake.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
+#include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -74,7 +76,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits]"));
 		return 1;
 	}
 	const FString File = DreamCity::Project::ResolveCity(CityArgument);
@@ -104,12 +106,29 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UWorld* World = Existing ? Existing->GetWorld() : nullptr;
 
+	// What hands changed: the city actor's overrides in the map, else the ones beside the asset.
+	UDreamCityOverrides* Overrides = nullptr;
+	if (World)
+	{
+		for (TActorIterator<ADreamCityActor> It(World); It && !Overrides; ++It)
+		{
+			if (It->Source == CityArgument && It->Overrides)
+			{
+				Overrides = It->Overrides;
+			}
+		}
+	}
+	if (!Overrides && FPackageName::DoesPackageExist(AssetPath + TEXT("_Overrides")))
+	{
+		Overrides = LoadObject<UDreamCityOverrides>(nullptr, *(AssetPath + TEXT("_Overrides.") + FPackageName::GetShortName(AssetPath) + TEXT("_Overrides")));
+	}
+
 	// Compile and build.
 	UE_LOG(LogDreamCity, Display, TEXT("Compiling %s%s"), *File, World ? *FString::Printf(TEXT(" with the splines of %s"), *MapPath) : TEXT(""));
 	const double Started = FPlatformTime::Seconds();
 	FDreamCityCompiledCity City;
 	FDreamCityBuiltCity Built;
-	if (!DreamCity::Project::CompileAndBuild(File, World, City, Built))
+	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -124,7 +143,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 
 	// Bake into the asset, and draw it in the map.
 	UDreamCityData* Data = DreamCity::Project::LoadOrCreateData(AssetPath);
-	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); });
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Overrides);
 	int32 Triangles = 0;
 	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
 	{
@@ -155,7 +174,18 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		FDreamCityBakeOptions Options;
 		FParse::Value(*Params, TEXT("CellSize="), Options.CellSize);
+		Options.bDiscardHandEdits = FParse::Param(*Params, TEXT("DiscardHandEdits"));
 		DreamCityEditor::BakeCells(Target, *Data, Options, Baked);
+		if (Baked.HandEdits > 0 && !Options.bDiscardHandEdits)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("The cells of %s hold %d hand edits: adopt, revert or let go of them in the editor (Dream City Hand Edits), or pass -DiscardHandEdits"),
+				*MapPath, Baked.HandEdits);
+			if (NewWorld)
+			{
+				NewWorld->DestroyWorld(false);
+			}
+			return 1;
+		}
 	}
 	// A map never saved has no file to save to yet: written first, by hand, then everything else.
 	bool bSaved = true;
