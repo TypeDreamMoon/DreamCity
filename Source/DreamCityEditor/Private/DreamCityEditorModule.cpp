@@ -18,11 +18,13 @@ public:
 		Options.bAllowClear = true;
 		MessageLog.RegisterLogListing(TEXT("DreamCity"), LOCTEXT("Log", "Dream City"), Options);
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
+		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
 	}
 
 	virtual void ShutdownModule() override
 	{
 		ADreamCityActor::CompileHandler = nullptr;
+		ADreamCityActor::BakeHandler = nullptr;
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
 			MessageLog->UnregisterLogListing(TEXT("DreamCity"));

@@ -47,8 +47,14 @@ public:
 	UFUNCTION(CallInEditor, Category = "Dream City")
 	void Compile();
 
-	/** What Compile does; the editor module sets it. */
+	/** Compiles the city as Compile does, then bakes it into cell actors in this level for good and turns the preview
+	 *  off; save the level to keep them. */
+	UFUNCTION(CallInEditor, Category = "Dream City")
+	void BakeIntoCells();
+
+	/** What Compile and BakeIntoCells do; the editor module sets them. */
 	static TFunction<void(ADreamCityActor&)> CompileHandler;
+	static TFunction<void(ADreamCityActor&)> BakeHandler;
 #endif
 
 	virtual void PostRegisterAllComponents() override;

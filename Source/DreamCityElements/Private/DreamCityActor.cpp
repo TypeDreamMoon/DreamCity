@@ -75,12 +75,21 @@ void ADreamCityActor::PostRegisterAllComponents()
 
 #if WITH_EDITOR
 TFunction<void(ADreamCityActor&)> ADreamCityActor::CompileHandler;
+TFunction<void(ADreamCityActor&)> ADreamCityActor::BakeHandler;
 
 void ADreamCityActor::Compile()
 {
 	if (CompileHandler)
 	{
 		CompileHandler(*this);
+	}
+}
+
+void ADreamCityActor::BakeIntoCells()
+{
+	if (BakeHandler)
+	{
+		BakeHandler(*this);
 	}
 }
 

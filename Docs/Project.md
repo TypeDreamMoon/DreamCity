@@ -60,7 +60,8 @@ Draw roads, a coast or an area as Dream City splines (Place Actors: Dream City S
 and name them in the `.dct` by folder and label (`City.md`). Add a Dream City actor, set its `Source` to the `.dct`
 (a file relative to the project, or a package) and press **Compile**: it compiles with the level's splines and the
 meshes' real bounds, builds, bakes into the actor's asset -- a new one under `/Game/DreamCity` when it has none -- and
-draws it. Diagnostics go to the Dream City message log, each with its file, line and column.
+draws it. Diagnostics go to the Dream City message log, each with its file, line and column. **Bake Into Cells**
+compiles the same way and bakes the city into cell actors in the level (below); save the level to keep them.
 
 ## The commandlet
 

@@ -7,6 +7,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityCellBake.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "DreamCityProject.h"
@@ -149,14 +150,14 @@ namespace DreamCityEditor
 		}
 	}
 
-	void CompileActor(ADreamCityActor& Actor)
+	bool CompileActor(ADreamCityActor& Actor)
 	{
 		FMessageLog Log(TEXT("DreamCity"));
 		if (Actor.Source.IsEmpty())
 		{
 			Log.Error(FText::Format(LOCTEXT("NoSource", "{0} has no Source: name the .dct it is compiled from"), FText::FromString(Actor.GetActorNameOrLabel())));
 			Log.Open(EMessageSeverity::Error);
-			return;
+			return false;
 		}
 		FScopedSlowTask Task(2, FText::Format(LOCTEXT("Compiling", "Compiling {0}"), FText::FromString(Actor.Source)));
 		Task.MakeDialog();
@@ -172,7 +173,7 @@ namespace DreamCityEditor
 		if (!bBuilt)
 		{
 			Log.Open(EMessageSeverity::Error);
-			return;
+			return false;
 		}
 		ToMessageLog(Log, Built.Diagnostics);
 
@@ -194,6 +195,21 @@ namespace DreamCityEditor
 			FText::FromString(Data->City), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), Data->InstanceCount(),
 			FText::AsNumber(FMath::RoundToInt((FPlatformTime::Seconds() - Started) * 10.0) / 10.0), Data->Errors, Data->Warnings));
 		Log.Notify(FText::Format(LOCTEXT("Compiled", "Compiled {0}"), FText::FromString(Data->City)), Data->Errors > 0 ? EMessageSeverity::Warning : EMessageSeverity::Info, true);
+		return true;
+	}
+
+	void BakeActor(ADreamCityActor& Actor)
+	{
+		static FDreamCityBakeResult LastBake;
+		UWorld* World = Actor.GetWorld();
+		if (!World || !CompileActor(Actor) || !Actor.City)
+		{
+			return;
+		}
+		LastBake = FDreamCityBakeResult();
+		BakeCells(*World, *Actor.City, FDreamCityBakeOptions(), LastBake);
+		FMessageLog(TEXT("DreamCity")).Info(FText::Format(LOCTEXT("Baked", "{0} baked into {1} cells ({2} new, {3} removed): save the level to keep them"),
+			FText::FromString(Actor.City->City), LastBake.Cells, LastBake.Added, LastBake.Removed));
 	}
 }
 

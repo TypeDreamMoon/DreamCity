@@ -25,8 +25,13 @@ namespace DreamCityEditor
 	bool SaveAll();
 
 	/** Compiles the actor's Source with its level's splines, bakes it into the actor's asset (a new one under
-	 *  /Game/DreamCity when it has none) and draws it; what is said goes to the Dream City message log. */
-	void CompileActor(ADreamCityActor& Actor);
+	 *  /Game/DreamCity when it has none) and draws it; what is said goes to the Dream City message log. False when it
+	 *  does not compile. */
+	bool CompileActor(ADreamCityActor& Actor);
+
+	/** Compiles as CompileActor does, then bakes the city into cell actors in the actor's level. The cell actors stay
+	 *  loaded until the next bake, so a partitioned world keeps them for the save. */
+	void BakeActor(ADreamCityActor& Actor);
 
 	/** Every error, and the first WarningsShown warnings, to the log; the rest counted. */
 	void LogDiagnostics(TConstArrayView<FDreamCityDiagnostic> Diagnostics, int32 WarningsShown);
