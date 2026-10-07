@@ -158,7 +158,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Instance) ? 0 : 1;
 	}
 
-	for (const FKitPiece& Piece : TowerPieces())
+	TArray<FKitPiece> Pieces = TowerPieces();
+	Pieces.Append(KyotoPieces());
+	for (const FKitPiece& Piece : Pieces)
 	{
 		int32 Triangles = 0;
 		UStaticMesh* Mesh = CreateMesh(Piece, Materials, Triangles);

@@ -28,4 +28,7 @@ namespace DreamCity::KitMeshes
 
 	/** @dreamcity/kits/Tower: a stone tower with a glazed ground floor, window bays, corners, a cornice and a parapet. */
 	TArray<FKitPiece> TowerPieces();
+
+	/** @dreamcity/kits/Kyoto_A: a machiya's posts, noren doorway, shoji, koshi lattice and roof tiles. */
+	TArray<FKitPiece> KyotoPieces();
 }
