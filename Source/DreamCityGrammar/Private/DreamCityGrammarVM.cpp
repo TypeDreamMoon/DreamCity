@@ -14,7 +14,8 @@
 //   - a face: a planar polygon in local XY with Z its outward normal; side faces have X along the footprint edge
 //     and Y up the wall, so split(X) runs left to right as seen from outside and split(Y) climbs;
 //   - a roof: a set of faces, from the roof operator.
-// Every planar scope has its normal on local Z, so extrude always pushes along Z.
+// Every planar scope has its normal on local Z, so extrude always pushes along Z. A street profile's piece of road is a
+// footprint too: a rectangle, X across the road and Y along it.
 
 namespace DreamCityGrammarVMPrivate
 {
@@ -258,6 +259,19 @@ namespace DreamCityGrammarVMPrivate
 		{
 		}
 
+		/** A piece of road for a profile: Lot is its section as a rectangle, and its scopes hang off the road. */
+		FExpander(const FDreamCityLot& InLot, const FDreamCityRoadSection& InSection, const FDreamCityGrammarIR& InGrammar, const FDreamCityKit& InKit,
+			const FDreamCityExpandOptions& InOptions)
+			: Lot(InLot)
+			, Grammar(InGrammar)
+			, Kit(InKit)
+			, Options(InOptions)
+			, Building(InSection.Id)
+			, Section(&InSection)
+			, Fallback(InLot.Seed)
+		{
+		}
+
 		FDreamCityGrammarOutput Run()
 		{
 			SymbolNames.Reserve(Grammar.Symbols.Num());
@@ -266,9 +280,11 @@ namespace DreamCityGrammarVMPrivate
 				SymbolNames.Add(Symbol.Name.ToString());
 			}
 
-			if (Grammar.bProfile)
+			if (Grammar.bProfile != (Section != nullptr))
 			{
-				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Error, 0, 0, FString::Printf(TEXT("%s is a street profile: it dresses roads, not lots"), *Grammar.Name.ToString()));
+				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Error, 0, 0, Grammar.bProfile
+					? FString::Printf(TEXT("%s is a street profile: it dresses roads, not lots"), *Grammar.Name.ToString())
+					: FString::Printf(TEXT("%s is a grammar: it builds on lots, not roads"), *Grammar.Name.ToString()));
 				return MoveTemp(Output);
 			}
 			int32 Start = Grammar.Start;
@@ -287,12 +303,19 @@ namespace DreamCityGrammarVMPrivate
 			FString Problem;
 			if (!MakeRoot(Root.Geo, Problem))
 			{
-				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Error, 0, 0, FString::Printf(TEXT("lot %s: %s"), *Lot.Id.ToString(), *Problem));
+				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Error, 0, 0, FString::Printf(TEXT("%s %s: %s"), Section ? TEXT("road") : TEXT("lot"), *Lot.Id.ToString(), *Problem));
 				return MoveTemp(Output);
 			}
 			MeasureLot();
 
-			if (Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
+			if (Section && Grammar.MinWidth > 0 && Section->Width < Grammar.MinWidth)
+			{
+				const FDreamCityGrammarSymbol& Symbol = Grammar.Symbols[Start];
+				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Warning, Symbol.Line, Symbol.Column, FString::Printf(TEXT("road %s is %.1f cm wide, narrower than profile %s's MinWidth (%.1f cm): skipped"),
+					*Section->Id.ToString(), Section->Width, *Grammar.Name.ToString(), Grammar.MinWidth));
+				return MoveTemp(Output);
+			}
+			if (!Section && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
 			{
 				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Warning, 0, 0, FString::Printf(TEXT("lot %s is narrower at the front than the grammar's MinFrontage (%.1f cm): skipped"),
 					*Lot.Id.ToString(), Grammar.MinFrontage));
@@ -325,7 +348,10 @@ namespace DreamCityGrammarVMPrivate
 		const FDreamCityGrammarIR& Grammar;
 		const FDreamCityKit& Kit;
 		const FDreamCityExpandOptions& Options;
+		/** What every scope's identity hangs off: the building, or the road a profile dresses. */
 		const FDreamCityId Building;
+		/** The piece of road a profile dresses; null for a lot. */
+		const FDreamCityRoadSection* Section = nullptr;
 
 		FDreamCityGrammarOutput Output;
 		TArray<FString> SymbolNames;
@@ -557,6 +583,18 @@ namespace DreamCityGrammarVMPrivate
 			return 0;
 		}
 
+		/** road.<Name>: what the piece of road says of itself. */
+		double RoadNumber(const FName Name, const int32 Line, const int32 Column)
+		{
+			if (const double* Found = Section ? Section->Values.Find(Name) : nullptr)
+			{
+				return *Found;
+			}
+			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column,
+				FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
+			return 0;
+		}
+
 		EDreamCityFaceCategory CategoryOfLotEdge(const int32 LotEdge) const
 		{
 			return Lot.Edges.IsValidIndex(LotEdge) ? FromLotCategory(Lot.Edges[LotEdge].Category) : EDreamCityFaceCategory::Side;
@@ -623,6 +661,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.ConstValues.IsValidIndex(Node.Index) ? Self.ConstValues[Node.Index] : 0.0;
 					case EDreamCityExprOp::LotValue:
 						return Self.LotNumber(Node.Name, Line, Column);
+					case EDreamCityExprOp::RoadValue:
+						return Self.RoadNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::ScopeSize:
 						return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
 					case EDreamCityExprOp::ScopeIndex:
@@ -1697,9 +1737,15 @@ namespace DreamCityGrammarVMPrivate
 			}
 
 			const double Length = Geo.Size[Axis];
-			// Unless told otherwise, storeys stand on the ground: a split whose axis points up runs from the bottom.
+			// Unless told otherwise, storeys stand on the ground: a split whose axis points up runs from the bottom. Across a
+			// road, a profile's strips stand where its Align says; the section's X starts on a driver's right.
 			EDreamCityFitMode Mode = Split.Fit;
-			if (!Split.bFitGiven)
+			if (!Split.bFitGiven && Grammar.bProfile && Axis == 0)
+			{
+				Mode = Grammar.Align == EDreamCityProfileAlign::Right ? EDreamCityFitMode::Start
+					: Grammar.Align == EDreamCityProfileAlign::Left ? EDreamCityFitMode::End : EDreamCityFitMode::Center;
+			}
+			else if (!Split.bFitGiven)
 			{
 				const FVector Along = Axis == 0 ? Geo.Frame.X : (Axis == 1 ? Geo.Frame.Y : Geo.Frame.Z);
 				Mode = Along.GetSafeNormal().Z > UE_DOUBLE_HALF_SQRT_2 ? EDreamCityFitMode::Start : EDreamCityFitMode::Center;
@@ -2016,6 +2062,18 @@ namespace DreamCity::Grammar
 	FDreamCityGrammarOutput Expand(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
 	{
 		DreamCityGrammarVMPrivate::FExpander Expander(Lot, Grammar, Kit, Options);
+		return Expander.Run();
+	}
+
+	FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
+	{
+		// The section as a footprint: X along its first edge, across the road; Y, inward of it, along the road.
+		FDreamCityLot Piece;
+		Piece.Id = Section.Id;
+		Piece.Seed = Section.Seed;
+		Piece.Polygon = { FVector2D(0, 0), FVector2D(Section.Width, 0), FVector2D(Section.Width, Section.Length), FVector2D(0, Section.Length) };
+		Piece.Edges.SetNum(Piece.Polygon.Num());
+		DreamCityGrammarVMPrivate::FExpander Expander(Piece, Section, Profile, Kit, Options);
 		return Expander.Run();
 	}
 

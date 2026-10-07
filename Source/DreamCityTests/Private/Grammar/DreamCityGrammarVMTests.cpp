@@ -2,7 +2,7 @@
 
 // The interpreter's operators on small grammars whose results can be worked out by hand: setbacks per edge category,
 // kit pieces placed on a facade and across their cells, conditions, recursion and its depth guard, tapered masses split
-// into floors, rotation, and kit categories.
+// into floors, rotation, kit categories, and a street profile over a straight piece of road.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityPolygon.h"
@@ -108,7 +108,34 @@ grammar Placed
     Cell(Size = 4m) when scope.first -> mesh(Kit.Cap, Place = 0.25, Offset = (0, 50cm, 10cm))
     Cell -> mesh(Kit.Cap, Fit = Center, Place = scope.index, Mirror = true)
 }
+
+profile Lamps(MinWidth = 10m)
+{
+    Section -> split(X) "[Walk][Road][Walk]"
+    Road(Size = road.width, Scalable) -> nil
+    Walk(Size = road.sidewalk) -> split(Y) "[Gap, Post]*[Gap]"
+    Gap(Size = 9m, Scalable) -> nil
+    Post(Size = auto) -> mesh(Kit.Cap, Fit = Center, Place = 0.25)
+}
+
+profile Kerbs(Align = Right)
+{
+    Section -> split(X) "[Kerb][Kerb]"
+    Kerb(Size = 1m) -> mesh(Kit.Cap, Fit = None)
+}
 )DCG");
+
+	/** A straight piece of road 30 m long: a 12 m carriageway between two 4 m sidewalks. */
+	FDreamCityRoadSection TestSection(const double Width = 2000.0)
+	{
+		FDreamCityRoadSection Section;
+		Section.Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(TEXT("Road")).Build();
+		Section.Seed = 7;
+		Section.Width = Width;
+		Section.Length = 3000.0;
+		Section.Values = { { DreamCity::RoadValues::Width, Width - 800.0 }, { DreamCity::RoadValues::Sidewalk, 400.0 }, { DreamCity::RoadValues::Length, 3000.0 } };
+		return Section;
+	}
 
 	FDreamCityKit TestKit()
 	{
@@ -511,6 +538,72 @@ bool FDreamCityVMPlaceTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarOutput Wide = ExpandForTest(MakeRectLot(TEXT("Placed3"), FVector2D(0, 0), 0, 1200, 600, 300), Placed, TestKit());
 	TestTrue(TEXT("Place = 2 is clamped to 1, with DCG5060"), HasDiagnostic(Wide.Diagnostics, DreamCity::GrammarCodes::BadValue)
 		&& Wide.Instances.Num() == 3 && Wide.Instances[2].Transform.GetTranslation().Equals(FVector(1200, 250, 0), 1e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMProfileTest, "DreamCity.Grammar.VM.AProfileDressesARoadSectionAcrossAndAlong",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMProfileTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Lamps;
+	FDreamCityGrammarIR Kerbs;
+	FDreamCityGrammarIR Placed;
+	if (!CompileOperators(*this, TEXT("Lamps"), Lamps) || !CompileOperators(*this, TEXT("Kerbs"), Kerbs) || !CompileOperators(*this, TEXT("Placed"), Placed))
+	{
+		return false;
+	}
+	const FDreamCityKit Kit = TestKit();
+	FDreamCityExpandOptions Options;
+	Options.bRecordPaths = true;
+
+	// Across, the sidewalks and the carriageway from road.*; along each sidewalk, a post every 10 m or so.
+	const FDreamCityRoadSection Section = TestSection();
+	const FDreamCityGrammarOutput Output = DreamCity::Grammar::ExpandProfile(Section, Lamps, Kit, Options);
+	TestEqual(TEXT("no diagnostics"), DescribeDiagnostics(Output.Diagnostics), FString(TEXT("(no diagnostics)")));
+	if (!TestEqual(TEXT("two posts on each sidewalk"), Output.Instances.Num(), 4))
+	{
+		return false;
+	}
+	TArray<FString> Where;
+	for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+	{
+		Where.Add(FString::Printf(TEXT("%.1f,%.1f"), Instance.Transform.GetTranslation().X, Instance.Transform.GetTranslation().Y));
+		TestEqual(FString::Printf(TEXT("%s hangs off the road"), *Instance.Path), Instance.Scope, DreamCity::Grammar::ScopeId(Section.Id, Instance.Path));
+	}
+	TestEqual(TEXT("a quarter of the way across each sidewalk, the gaps sharing what is left along it"), FString::Join(Where, TEXT(" ")),
+		FString(TEXT("75.0,933.3 75.0,1966.7 1675.0,933.3 1675.0,1966.7")));
+	TestEqual(TEXT("paths start at Section"), Output.Instances[1].Path, FString(TEXT("Section/Walk[0]/Post[3]/mesh[0]")));
+
+	// The same section again is the same to the bit; another seed draws nothing here, so it is too.
+	FString Difference;
+	TestTrue(TEXT("a pure function of the section"), AreBitIdentical(Output, DreamCity::Grammar::ExpandProfile(Section, Lamps, Kit, Options), Difference));
+
+	// Narrower than MinWidth, skipped and said at Section.
+	const FDreamCityGrammarOutput Narrow = DreamCity::Grammar::ExpandProfile(TestSection(900.0), Lamps, Kit, Options);
+	TestTrue(TEXT("a road narrower than MinWidth is skipped, with DCG5001 at Section"), Narrow.Instances.IsEmpty()
+		&& HasDiagnostic(Narrow.Diagnostics, DreamCity::GrammarCodes::BadLot, Lamps.Symbols[Lamps.Start].Line, Lamps.Symbols[Lamps.Start].Column));
+
+	// Strips that do not fill the road stand where Align says: from the right, against the left, or centred.
+	const auto KerbsAt = [&](const EDreamCityProfileAlign Align)
+	{
+		FDreamCityGrammarIR Aligned = Kerbs;
+		Aligned.Align = Align;
+		TArray<FString> Xs;
+		for (const FDreamCityGrammarInstance& Instance : DreamCity::Grammar::ExpandProfile(Section, Aligned, Kit).Instances)
+		{
+			Xs.Add(FString::Printf(TEXT("%.0f"), Instance.Transform.GetTranslation().X));
+		}
+		return FString::Join(Xs, TEXT(" "));
+	};
+	TestEqual(TEXT("Align = Right starts at the right street line"), KerbsAt(EDreamCityProfileAlign::Right), FString(TEXT("0 100")));
+	TestEqual(TEXT("Align = Left ends at the left one"), KerbsAt(EDreamCityProfileAlign::Left), FString(TEXT("1800 1900")));
+	TestEqual(TEXT("Align = Center between them"), KerbsAt(EDreamCityProfileAlign::Center), FString(TEXT("900 1000")));
+
+	// A profile dresses roads and a grammar builds on lots, each only its own.
+	TestTrue(TEXT("a grammar does not dress a road"), HasDiagnostic(DreamCity::Grammar::ExpandProfile(Section, Placed, Kit).Diagnostics, DreamCity::GrammarCodes::BadLot));
+	TestTrue(TEXT("nor a profile build on a lot"), HasDiagnostic(ExpandForTest(MakeRectLot(TEXT("Road"), FVector2D(0, 0), 0, 1000, 1000, 300), Lamps, Kit).Diagnostics,
+		DreamCity::GrammarCodes::BadLot));
 	return true;
 }
 

@@ -192,6 +192,15 @@ a grammar's read the lot:
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class.
 
+`DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure
+function of its inputs. The section (`FDreamCityRoadSection`) is the piece straightened: a rectangle footprint, X
+across the road from the street line on a driver's right to the one on the left -- so the sidewalks and the
+carriageway are all reached by `split(X)`, the first cell at the right -- Y along it from where the piece starts, and Z
+up. What the profile places comes out in that frame; whoever lays it along the road bends it back on (`City.md`). A
+section narrower than `MinWidth` is skipped with DCG5001, said at `Section`. Its scopes hang off the road where a
+building's hang off its lot: scope id = H(Scope, sub-edge, path), its paths starting `Section/...`, instance id =
+H(Instance, scope), scope seed = H(seed, piece's seed, path); each palette is drawn once per piece.
+
 ## Diagnostics
 
 Each has a code, a severity, a message, and the line and column of the source it concerns (expansion reports the
@@ -209,7 +218,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
 | DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`, `Fit = Deform`) |
 | DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |
-| DCG2002 | name defined twice or differing only in case | DCG5001 | lot unusable, or narrower than MinFrontage |
+| DCG2002 | name defined twice or differing only in case | DCG5001 | lot unusable, or narrower than MinFrontage; road narrower than MinWidth |
 | DCG2003 | unknown name or member | DCG5002 | operator does not apply to this scope |
 | DCG2004 | unknown argument | DCG5010 | setback or offset leaves nothing |
 | DCG2005 | missing argument | DCG5011 | a shared edge is set back (warning) |

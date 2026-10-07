@@ -49,6 +49,27 @@ namespace DreamCity::RoadValues
 	inline const FName Layer = TEXT("layer");
 }
 
+/**
+ * A piece of road as a street profile sees it, straightened: a footprint scope with X across the road, from the street
+ * line on a driver's right to the one on the left, Y along it from where the piece starts, and Z up; its origin where X
+ * and Y start. Whoever lays the profile along the road bends what it places back onto the road's centreline.
+ */
+struct FDreamCityRoadSection
+{
+	/** Every scope's identity hangs off it, H(Scope, Id, path): the sub-edge the piece lies on. */
+	FDreamCityId Id;
+
+	/** Every scope's stream is seeded from it, H(seed, Seed, path), and each palette is drawn once per piece from it. */
+	uint64 Seed = 0;
+
+	/** Street line to street line, and along the centreline, cm. */
+	double Width = 0;
+	double Length = 0;
+
+	/** road.<name>, by the names DreamCity::RoadValues gives. */
+	TMap<FName, double> Values;
+};
+
 namespace DreamCity::Grammar
 {
 	/**
@@ -61,7 +82,15 @@ namespace DreamCity::Grammar
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput Expand(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 
-	/** The identity of a scope: H(Scope, root, path), root being the building or a shared wall. */
+	/**
+	 * Expands one piece of road with one street profile and its kit, as Expand does a lot: the same interpreter, a pure
+	 * function of its inputs. What it places is in the section's straightened frame. A section narrower than the
+	 * profile's MinWidth is skipped with a warning; a split(X) that gives no Fit takes the profile's Align.
+	 */
+	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
+		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */
 	DREAMCITYGRAMMAR_API FDreamCityId ScopeId(const FDreamCityId& Root, FStringView Path);
 
 	/** The identity of the instance a terminal scope emits: H(Instance, scope). */
