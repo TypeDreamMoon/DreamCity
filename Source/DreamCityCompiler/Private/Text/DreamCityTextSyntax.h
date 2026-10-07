@@ -127,6 +127,8 @@ namespace DreamCity::Text
 		FString Text;
 		TArray<int32> Children;
 		int32 Call = INDEX_NONE;
+		/** Member: the source offset of the member's name, so a tool can rewrite the name where it stands. */
+		int32 MemberOffset = INDEX_NONE;
 	};
 
 	/** One entry of a braced argument: a name alone ({ Side, Back }) or a name and a value ({ Sym: 45cm }). */

@@ -378,6 +378,7 @@ namespace DreamCity::Text
 			Advance();
 			FAstExpr Expr;
 			Expr.Kind = EAstExpr::Member;
+			Expr.MemberOffset = Peek().Offset;
 			FSourcePos Pos;
 			if (!ExpectIdentifier(TEXT("a member name after '.'"), Expr.Text, Pos))
 			{

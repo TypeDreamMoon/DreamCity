@@ -786,6 +786,43 @@ namespace DreamCity::Dck
 		return Finish(Edit, Apply(Source, Splices));
 	}
 
+	TArray<FDreamCityTextSpan> FindSlotNames(const FStringView Source, const FStringView Kit, const FStringView Slot)
+	{
+		TArray<FDreamCityTextSpan> Out;
+		FParsed Parsed;
+		const FStatement* KitStatement = nullptr;
+		const FStatement* SlotStatement = nullptr;
+		FDreamCityDckEdit Ignored;
+		if (!OpenSlot(Source, FString(Kit), FString(Slot), Parsed, KitStatement, SlotStatement, Ignored))
+		{
+			return Out;
+		}
+		const FLineTable Lines(Source);
+		const auto Add = [&Out, &Lines](const int32 Offset, const int32 Length)
+		{
+			const FSourcePos Pos = Lines.At(Offset);
+			Out.Add(FDreamCityTextSpan{ Offset, Length, Pos.Line, Pos.Column });
+		};
+		const FString& Name = SlotStatement->Keyword;
+		Add(SlotStatement->Begin, Name.Len());
+		for (const int32 Index : KitStatement->Children)
+		{
+			const FStatement& Category = Parsed.File.Statements[Index];
+			if (Category.Kind != EStatement::Declaration || Category.Keyword != TEXT("category") || !Category.bSet)
+			{
+				continue;
+			}
+			for (const FSetItem& Item : Category.Items)
+			{
+				if (SameName(Item.Name, Name))
+				{
+					Add(Item.Offset, Item.Name.Len());
+				}
+			}
+		}
+		return Out;
+	}
+
 	FString Quote(const FStringView Text)
 	{
 		FString Out(TEXT("\""));

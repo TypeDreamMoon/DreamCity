@@ -86,6 +86,15 @@ struct FDreamCityDckProperty
 	FString Value;
 };
 
+/** Where a name is written in a source text: its offset and length, and its line and column, both 1-based. */
+struct FDreamCityTextSpan
+{
+	int32 Offset = 0;
+	int32 Length = 0;
+	int32 Line = 0;
+	int32 Column = 0;
+};
+
 namespace DreamCity::Dck
 {
 	/** Reads the kits, slots and properties of .dck source text as written. */
@@ -111,8 +120,17 @@ namespace DreamCity::Dck
 	/** Removes a slot, with its /// doc comment. Categories that name it are left as they are, and report it. */
 	DREAMCITYCOMPILER_API FDreamCityDckEdit RemoveSlot(FStringView Source, FStringView Kit, FStringView Slot);
 
-	/** Renames a slot, and the entries of the kit's categories that name it. Grammars that name it are not touched. */
+	/**
+	 * Renames a slot, and the entries of the kit's categories that name it. Grammars that name it are not touched;
+	 * RenameSlotEverywhere (DreamCitySlotRename.h) renames them too.
+	 */
 	DREAMCITYCOMPILER_API FDreamCityDckEdit RenameSlot(FStringView Source, FStringView Kit, FStringView Slot, FStringView NewName);
+
+	/**
+	 * Where a slot's name is written in its kit: the slot itself, then each entry of the kit's categories that names it,
+	 * in source order. Empty when the file does not lex and parse, or has no such kit or slot.
+	 */
+	DREAMCITYCOMPILER_API TArray<FDreamCityTextSpan> FindSlotNames(FStringView Source, FStringView Kit, FStringView Slot);
 
 	/** Text as a .dck string literal, quoted and escaped: a mesh's path for SetProperty. */
 	DREAMCITYCOMPILER_API FString Quote(FStringView Text);
