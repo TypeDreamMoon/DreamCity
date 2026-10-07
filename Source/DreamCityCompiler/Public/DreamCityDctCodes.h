@@ -39,6 +39,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const FileNotFound = TEXT("DCT8003");
 	inline const TCHAR* const SplineIdShared = TEXT("DCT8004");
 	inline const TCHAR* const GroundNotFound = TEXT("DCT8005");
+	inline const TCHAR* const PaintNotFound = TEXT("DCT8006");
 
 	// Hand edits.
 	inline const TCHAR* const OverriddenLotGone = TEXT("DCT6001");

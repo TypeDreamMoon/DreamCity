@@ -43,6 +43,16 @@ namespace DreamCityTests
 		Spline.bClosed = bClosed;
 	}
 
+	bool FDctSplineTable::ReadPaint(const FString& Path, FDreamCityPaint& OutPaint) const
+	{
+		const FDreamCityPaint* Found = Paints.Find(Path);
+		if (Found)
+		{
+			OutPaint = *Found;
+		}
+		return Found != nullptr;
+	}
+
 	bool FDctSplineTable::Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const
 	{
 		const TArray<FDreamCityDctSpline>* Found = Paths.Find(Path);

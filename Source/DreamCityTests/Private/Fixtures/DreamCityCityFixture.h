@@ -34,9 +34,11 @@ namespace DreamCityTests
 	{
 	public:
 		TMap<FString, TArray<FDreamCityDctSpline>> Paths;
+		TMap<FString, FDreamCityPaint> Paints;
 
 		void Add(const FString& Path, const FGuid& Guid, const TArray<FVector>& Points, bool bClosed = false);
 		virtual bool Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const override;
+		virtual bool ReadPaint(const FString& Path, FDreamCityPaint& OutPaint) const override;
 	};
 
 	/** The splines Island.dct reads, as the level holds them: Island/Coast, a closed wobbly ring 300 m across, and the

@@ -26,6 +26,12 @@ public:
 
 	/** Every spline at Path, in an order that does not change between reads; false if there is nothing there. */
 	virtual bool Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const = 0;
+
+	/** The paint at Path, where it lies; false if there is none there. */
+	virtual bool ReadPaint(const FString& Path, FDreamCityPaint& OutPaint) const
+	{
+		return false;
+	}
 };
 
 /** What compiling one .dct file gives: the city, and every diagnostic in source order. */

@@ -22,6 +22,9 @@ public:
 
 	virtual bool Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const override;
 
+	/** The Dream City Paint actor at Path, its grid where the actor stands. */
+	virtual bool ReadPaint(const FString& Path, FDreamCityPaint& OutPaint) const override;
+
 	/** "Folder/Label", as a .dct names the actor. */
 	static FString PathOf(const AActor& Actor);
 
@@ -48,6 +51,7 @@ private:
 	};
 
 	TArray<FEntry> Entries;
+	TArray<TPair<FString, FDreamCityPaint>> Paints;
 	mutable TSet<FString> ReadPaths;
 };
 

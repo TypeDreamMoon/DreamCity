@@ -95,6 +95,10 @@ namespace DreamCity::Dct
 			TMap<FGuid, FString> SourceOfId;
 			FDreamCityDefinition* City = nullptr;
 
+			/** Whether the city names its paint, and where, for paint() to read. */
+			bool bPainted = false;
+			FString PaintName;
+
 			TMap<FString, FSourcePos> ClassNames;
 			TMap<FString, FSourcePos> AreaNames;
 			TMap<FString, FSourcePos> DistrictNames;
@@ -487,11 +491,26 @@ namespace DreamCity::Dct
 				if (Block.Call != INDEX_NONE)
 				{
 					TArray<const FAstArg*> Bound;
-					Bind(Tree.Calls[Block.Call], { TEXT("Seed") }, Bound);
+					Bind(Tree.Calls[Block.Call], { TEXT("Seed"), TEXT("Paint") }, Bound);
+					Bound.SetNumZeroed(2);
 					int64 Seed = 0;
 					if (Bound[0] && ReadWhole(ArgExpr(*Bound[0], TEXT("Seed")), TEXT("Seed"), TNumericLimits<int64>::Min(), Seed))
 					{
 						City->Seed = Seed;
+					}
+					FString PaintPath;
+					if (Bound[1] && ReadString(Bound[1], TEXT("Paint"), PaintPath))
+					{
+						bPainted = true;
+						if (!Splines)
+						{
+							Error(Codes::PaintNotFound, Bound[1]->Pos, FString::Printf(TEXT("there is nothing to read the paint %s from: compile in the level that holds it"), *PaintPath));
+						}
+						else if (!Splines->ReadPaint(PaintPath, City->Paint))
+						{
+							Error(Codes::PaintNotFound, Bound[1]->Pos, FString::Printf(TEXT("no Dream City Paint at %s"), *PaintPath));
+						}
+						PaintName = PaintPath;
 					}
 				}
 
@@ -2517,6 +2536,39 @@ namespace DreamCity::Dct
 				return Node;
 			}
 
+			/** paint(Layer): how much of the city's paint layer lies where it is evaluated, 0 to 1. */
+			int32 CompilePaint(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim)
+			{
+				if (!Allow(Allowed.bPlace, Call.Pos, TEXT("paint()"), Allowed))
+				{
+					return INDEX_NONE;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Layer") }, Bound))
+				{
+					return INDEX_NONE;
+				}
+				const FAstExpr* Layer = Bound[0] && !Bound[0]->bBraced ? &ExprAt(Bound[0]->Expr) : nullptr;
+				if (!Layer || Layer->Kind != EAstExpr::Name)
+				{
+					Error(Codes::WrongArgument, Layer ? Layer->Pos : Call.Pos, TEXT("paint() takes a layer of the city's paint by name, as in paint(Shops)"));
+					return INDEX_NONE;
+				}
+				if (!bPainted)
+				{
+					Error(Codes::NotHere, Call.Pos, TEXT("paint() reads the city's paint: name it, as in city Town(Paint = \"Town/Zoning\")"));
+					return INDEX_NONE;
+				}
+				if (City->Paint.FindLayer(FName(Layer->Text)) == INDEX_NONE && !Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Said) { return Said.Code == Codes::PaintNotFound; }))
+				{
+					Warning(Codes::UnknownName, Layer->Pos, FString::Printf(TEXT("the paint at %s has no layer %s yet: it reads 0 everywhere"), *PaintName, *Layer->Text));
+				}
+				const int32 Node = Emit(EDreamCityExprOp::Paint);
+				(*ExprOut)[Node].Name = FName(Layer->Text);
+				Dim = EDim::Scalar;
+				return Node;
+			}
+
 			virtual int32 CompileOtherCall(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim) override
 			{
 				const FString& Name = Call.Name;
@@ -2553,6 +2605,10 @@ namespace DreamCity::Dct
 				if (Name == TEXT("follow"))
 				{
 					return CompileFollow(Call, Allowed, Dim);
+				}
+				if (Name == TEXT("paint"))
+				{
+					return CompilePaint(Call, Allowed, Dim);
 				}
 				if (Name == TEXT("highest") || Name == TEXT("center"))
 				{

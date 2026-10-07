@@ -4,6 +4,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "Components/SplineComponent.h"
+#include "DreamCityPaint.h"
 #include "DreamCitySplineActor.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -92,6 +93,11 @@ FDreamCityLevelSplines::FDreamCityLevelSplines(const UWorld& World, const double
 		}
 		for (const AActor* Actor : Level->Actors)
 		{
+			if (const ADreamCityPaintActor* Painted = Cast<ADreamCityPaintActor>(Actor); Painted && IsValid(Painted))
+			{
+				Paints.Emplace(PathOf(*Painted), Painted->InWorld());
+				continue;
+			}
 			const ADreamCitySplineActor* Drawn = Cast<ADreamCitySplineActor>(Actor);
 			if (!Drawn || !IsValid(Drawn) || !Drawn->Spline)
 			{
@@ -137,6 +143,19 @@ bool FDreamCityLevelSplines::Read(const FString& Path, TArray<FDreamCityDctSplin
 		}
 	}
 	return !OutSplines.IsEmpty();
+}
+
+bool FDreamCityLevelSplines::ReadPaint(const FString& Path, FDreamCityPaint& OutPaint) const
+{
+	const FString Wanted = DreamCityLevelSplinesPrivate::NormalizePath(Path);
+	ReadPaths.Add(Wanted);
+	const TPair<FString, FDreamCityPaint>* Found = Paints.FindByPredicate([&Wanted](const TPair<FString, FDreamCityPaint>& Paint) { return Paint.Key == Wanted; });
+	if (!Found)
+	{
+		return false;
+	}
+	OutPaint = Found->Value;
+	return true;
 }
 
 FDreamCityLevelGround::FDreamCityLevelGround(const UWorld& World, const FString& Path)

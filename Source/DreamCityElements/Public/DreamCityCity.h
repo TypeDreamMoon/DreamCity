@@ -6,6 +6,7 @@
 #include "DreamCityExpr.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
+#include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
 
 class FDreamCityPCGRunner;
@@ -194,6 +195,9 @@ struct FDreamCityDefinition
 	/** The level actor the city stands on, by outliner folder and label: its roads, landmarks and lots are projected
 	 *  onto it when it is built. Empty for flat ground, the roads' own heights. */
 	FString Ground;
+
+	/** What a hand painted over the city, where it lies, for paint(Layer) to read; no layers when it names none. */
+	FDreamCityPaint Paint;
 
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */

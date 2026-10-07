@@ -74,6 +74,7 @@ city's names, measured at the block's or patch's centroid, or the lot's:
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
 | `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground; 0 everywhere on level ground |
 | `center` | how near the city's centre it is, from 0 at the boundary's farthest corner to 1 at its centroid (without a boundary, the middle of its streets) |
+| `paint(Layer)` | how much of the city's paint layer lies there, from 0 to 1 (below) |
 | `follow(Name)` | in a fill's `Turn` or `Orient` only: the turn, degrees, that brings the fill's axis along the nearest road of that class, or the named line or area, at the block's centre -- the smaller of the two, as a street runs both ways |
 
 The named lines are what the network names: a road drawn by hand (its centreline, every spline of a `splines()`),
@@ -146,7 +147,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
@@ -296,7 +297,18 @@ What an expression may read depends on where it stands:
 | a fill's `Turn` or `Orient`, which may also read `follow()` | yes | | yes |
 | widths, other fill and lot parameters, points | | | |
 
-`highest` and `center` stand with `block.*` and `noise()`: wherever a place is asked about.
+`highest`, `center` and `paint()` stand with `block.*` and `noise()`: wherever a place is asked about.
+
+**Paint.** `city Town(Seed = 7, Paint = "Town/Zoning")` names a Dream City Paint actor in the level, by outliner folder
+and label as splines are: layers of weights a hand painted over the city, each a name and a square grid of cells
+(`CellSize`, 5 m by default) starting where the actor stands, so it moves with the actor. `paint(Shops)` reads the
+layer Shops where the expression is evaluated -- the four nearest cells blended by how near their centres are, 0 to 1
+-- so `Where = paint(Shops) > 0.5` puts a district where it is painted, `Height = lerp(10m, 60m, paint(Tall))` raises
+lots under the brush, and `Market: 1(Where = paint(Market))` reserves the block painted most. A layer the paint does not
+have yet reads 0, with a warning (`DCT2003`); `paint()` with no `Paint` is an error (`DCT2040`), and so is a `Paint`
+with nothing there or no level to read it from (`DCT8006`). What the city read of the paint is part of what it read of
+the level, so painting compiles it again as moving a spline does (`Project.md`, Following the level); the Dream City
+Paint editor mode paints it (`DreamCity.City.Paint.*`).
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
@@ -322,6 +334,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
 | | | DCT8005 | no ground to stand on (project compile) |
+| | | DCT8006 | no paint where the city names it, or no level to read it from |
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |

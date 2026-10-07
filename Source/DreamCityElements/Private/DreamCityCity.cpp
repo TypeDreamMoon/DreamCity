@@ -106,6 +106,7 @@ namespace DreamCityCityPrivate
 		TMap<FName, TArray<TArray<FVector2D>>> RoadsByClass;
 		const TMap<FName, TArray<FVector2D>>* Areas = nullptr;
 		const TMap<FName, TArray<TArray<FVector2D>>>* Lines = nullptr;
+		const FDreamCityPaint* Paint = nullptr;
 
 		/** The streets on the ground as points at most HeightStep apart, by HeightCell square, with their heights: what
 		 *  highest asks. */
@@ -381,6 +382,8 @@ namespace DreamCityCityPrivate
 			case EDreamCityExprOp::East:
 			case EDreamCityExprOp::West:
 				return City.Beside(Node.Name, Position, Node.Op == EDreamCityExprOp::East) ? 1.0 : 0.0;
+			case EDreamCityExprOp::Paint:
+				return City.Paint ? City.Paint->Weight(Node.Name, Position) : 0.0;
 			case EDreamCityExprOp::Highest:
 				return City.HighestAt(Position);
 			case EDreamCityExprOp::Center:
@@ -1629,6 +1632,7 @@ namespace DreamCity
 		Measures.NoiseSeed = SeedFor(Root, TEXT("noise"));
 		Measures.Areas = &Definition.Areas;
 		Measures.Lines = &Definition.Lines;
+		Measures.Paint = &Definition.Paint;
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 

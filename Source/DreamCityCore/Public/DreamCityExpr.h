@@ -91,6 +91,8 @@ enum class EDreamCityExprOp : uint8
 	Center,
 	/** Name: road.<Name>, in a street profile -- width, sidewalk, lanes, forward, backward, median, length, layer. */
 	RoadValue,
+	/** Name: how much of the city's paint layer of that name lies where it is evaluated, from 0 to 1. */
+	Paint,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */
