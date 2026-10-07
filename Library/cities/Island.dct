@@ -39,6 +39,9 @@ city Island(Seed = 7)
     area Centre = circle(Radius = 130m, Segments = 24);
 
     network {
+        // A river from the north shore to the north-east, bridged by the arterials alone.
+        River = water(line((-120m, 300m), (-40m, 165m), (60m, 100m), (180m, 90m), (340m, 140m)), Width = 36m, Bank = 8m, Bridges = Arterial);
+
         A = line(
             (-400m, 5.7m), (-376.5m, -0.1m), (-352.9m, -6m), (-329.4m, -11.6m),
             (-305.9m, -16.8m), (-282.4m, -21.3m), (-258.8m, -25m), (-235.3m, -27.7m),

@@ -125,7 +125,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; `class Name { ... }`; one `pipeline { Fuse(Tolerance = 50cm); }` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { Fuse(Tolerance = 50cm); }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
@@ -137,6 +137,14 @@ closed. Every road and every fill names its class. A road drawn by hand on the g
 what lies past it is cut away, and a road that leaves and comes back is several roads, the first piece keeping the
 road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
 bridge out to the mainland -- are left whole.
+
+`River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
+river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
+both sides is a shore, a closed edge of the network that closes blocks as the boundary does, with no surface and no
+frontage: what lies inside it is not a block, and no lot reaches into the water or onto a bank. Roads drawn by hand of
+the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
+below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
+road's.
 
 A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
 is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,
