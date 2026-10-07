@@ -19,7 +19,7 @@ A lot's own overrides (another grammar, lot.* values) are already in the asset's
 (`Overrides.md`) grows nothing: it has an actor of its own.
 
 The expansion is written in bulk, as the asset's surfaces and pieces are: the structs' properties in binary, each name
-once, behind a fingerprint of the structs' layout -- 23 KB for the library's island, two grammars and two kits. An
+once, behind a fingerprint of the structs' layout -- 26 KB for the library's island, two grammars and two kits. An
 asset whose fingerprint does not match the build reading it reads as empty and says so (`LogDreamCity`); baking it
 again brings it back.
 
@@ -68,11 +68,11 @@ again (`-run=DreamCityGraphs`); what it writes under `Content` is committed.
 Not by itself. PCG's executor gives graphs a budget per frame (`pcg.FrameTime`, 5 ms in a game), but it looks at the
 clock only between calls to an element's Execute: a call runs to its end, however long. And an element that may run on
 a worker can still be picked to run on the game thread, inside the frame. An Expand Building that grew all its lots in
-one call would cost a whole cell's growth in one step: on the library's island, the busiest 128 m cell's 28 lots take
-5.3 ms on one thread.
+one call would cost a whole cell's growth in one step: on the library's island, the busiest 128 m cell's 27 lots take
+6 ms on one thread.
 
 So the node grows one lot per step and hands control back once `ShouldStop()` says the time is up; PCG's budget then
-reaches between lots, and its smallest step is one lot: 0.5 ms for the island's dearest. Pinned by
+reaches between lots, and its smallest step is one lot: 0.6 ms for the island's dearest. Pinned by
 `DreamCity.Runtime.Expand.TheExpandBuildingNodeGrowsLotsAsTheBakeDid`, which runs it with no time to spare and counts a
 step per lot.
 
@@ -110,17 +110,17 @@ profiles placed in the cell of its origin, drawn where the bake put it with the 
 
 ### What a cell costs the game thread
 
-`DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame` streams in the island's busiest cell -- 28 lots,
-8297 pieces -- at 4 lots an update, the city prepared and its meshes loaded first, and prints what the updates cost. On
+`DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame` streams in the island's busiest cell -- 27 lots,
+7922 pieces -- at 4 lots an update, the city prepared and its meshes loaded first, and prints what the updates cost. On
 an Intel Core Ultra 7 270K Plus (24 threads), editor build, `-nullrhi`:
 
 | | |
 | --- | --- |
-| The dearest update | **0.86 ms**: the one that drew the cell's streets; none placing 4 lots cost more |
-| Updates the cell is felt in | 9 |
-| All of them together | 4.9 ms |
-| Growing the 28 lots at once on one thread, for comparison | 5.3 ms |
-| The dearest lot | 0.49 ms |
+| The dearest update | **0.94 ms**: the one that drew the cell's streets and what stands along them; none placing 4 lots cost more |
+| Updates the cell is felt in | 10 |
+| All of them together | 4.5 ms |
+| Growing the 27 lots at once on one thread, for comparison | 5.9 ms |
+| The dearest lot | 0.58 ms |
 
 `-nullrhi` leaves the render thread's share out. The numbers move from run to run -- the dearest update by a few
 hundredths of a millisecond, the total by up to one -- and are printed every run (`LogDreamCity`), so they can be read
