@@ -349,10 +349,12 @@ city Forms(Seed = 2)
     district Round { Where = block.y < 0m;   Fill = tensor(Field = Park, Class = Lane); }
     district Coast { Where = block.x > 100m; Fill = tensor(Field = Boundary, Class = Lane); }
     district Bank  { Where = block.y > 100m; Fill = tensor(Field = spline("/Game/River"), Class = Lane); }
+    district Shore { Where = block.y < -100m; Fill = tensor(Field = Canal, Class = Lane); }
     district Own   { Fill = tensor(Class = Lane); }
 
     network {
         Avenue = line((-200m, 0m), (200m, 0m), Class = Lane);
+        Canal  = water(line((-200m, -120m), (200m, -140m)), Width = 20m);
         class Lane { Width = 8m; }
         pipeline {
             Fuse(Tolerance = 40cm, MinAngle = 12deg);
@@ -370,7 +372,7 @@ city Forms(Seed = 2)
 	LogDiagnostics(*this, Result);
 	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
 	const FDreamCityDefinition& City = Result.City;
-	if (!TestEqual(TEXT("five districts"), City.Districts.Num(), 5))
+	if (!TestEqual(TEXT("six districts"), City.Districts.Num(), 6))
 	{
 		return false;
 	}
@@ -388,7 +390,8 @@ city Forms(Seed = 2)
 		&& City.Districts[1].Fill.Tensor.Field[0][0] == City.Districts[1].Fill.Tensor.Field[0].Last());
 	TestTrue(TEXT("a field along the boundary, closed"), City.Districts[2].Fill.Tensor.Field.Num() == 1 && City.Districts[2].Fill.Tensor.Field[0].Num() == 5);
 	TestTrue(TEXT("a field along the river's spline"), City.Districts[3].Fill.Tensor.Field == TArray<TArray<FVector2D>>{ { FVector2D(-20000, 9000), FVector2D(0, 11000), FVector2D(20000, 9000) } });
-	TestTrue(TEXT("no field named: the block's own roads"), City.Districts[4].Fill.Tensor.Field.IsEmpty());
+	TestTrue(TEXT("a field along the canal's middle"), City.Districts[4].Fill.Tensor.Field == TArray<TArray<FVector2D>>{ { FVector2D(-20000, -12000), FVector2D(20000, -14000) } });
+	TestTrue(TEXT("no field named: the block's own roads"), City.Districts[5].Fill.Tensor.Field.IsEmpty());
 
 	TestEqual(TEXT("fuse tolerance"), City.FuseTolerance, 40.0);
 	const TArray<FDreamCityPipelineStep>& Steps = City.Pipeline.Steps;

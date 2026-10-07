@@ -162,8 +162,9 @@ declaration is.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
   `tensor(Field, Spacing, Class)` or `none`. A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
-  road the network declares, an area, `Boundary`, or `spline("path")` and `splines("path")`; with none, the block's own
-  roads. A name is read once the whole city is, so the road or the area may be declared after the district.
+  road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
+  `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
+  declared after the district.
 - **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea)`, or `whole`: each block one lot.
 - **Height** is a length asked of each lot.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.

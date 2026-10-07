@@ -100,7 +100,8 @@ namespace DreamCity::Dct
 			/** Every district's statement, by index into City->Districts. */
 			TArray<const FDctStatement*> DistrictBlocks;
 
-			/** Every road the network declares, as the lines a tensor fill's field may follow. */
+			/** Every road and water the network declares, as the lines a tensor fill's field may follow: a road's
+			 *  centreline, a river's middle, a lake's shore. */
 			TMap<FString, TArray<TArray<FVector2D>>> RoadLines;
 
 			/** A tensor fill's Field that names a road, an area or the boundary, read once the whole city is: the district
@@ -981,8 +982,10 @@ namespace DreamCity::Dct
 						Bridges.Add(Class);
 					}
 				}
+				TArray<TArray<FVector2D>>& Lines = RoadLines.FindOrAdd(Statement.Name);
 				for (const FDreamCityDctSpline& Spline : Shape.Splines)
 				{
+					Lines.Add(LineOf(Spline.Points, Spline.bClosed));
 					FDreamCityWater& Water = City->Waters.AddDefaulted_GetRef();
 					Water.Name = FName(Statement.Name);
 					Water.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
@@ -1592,8 +1595,9 @@ namespace DreamCity::Dct
 			}
 
 			/**
-			 * A tensor fill's Field: spline("path") or splines("path"), read now, or the name of a road the network
-			 * declares, of an area, or Boundary, read once the whole city is, since it may be declared after the district.
+			 * A tensor fill's Field: spline("path") or splines("path"), read now, or the name of a road or water the
+			 * network declares, of an area, or Boundary, read once the whole city is, since it may be declared after the
+			 * district.
 			 */
 			bool ReadField(const FAstArg& Arg, TArray<TArray<FVector2D>>& OutLines)
 			{
@@ -1607,7 +1611,7 @@ namespace DreamCity::Dct
 				{
 					if (!RoadNames.Contains(Expr.Text) && !AreaNames.Contains(Expr.Text) && Expr.Text != TEXT("Boundary"))
 					{
-						Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("no road or area %s for the field to follow: Field is a road the network declares, an area, Boundary, or spline(\"...\")"), *Expr.Text));
+						Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("no road, water or area %s for the field to follow: Field is a road or water the network declares, an area, Boundary, or spline(\"...\")"), *Expr.Text));
 						return false;
 					}
 					PendingField = FNamedField{ INDEX_NONE, Expr.Text, Expr.Pos };
@@ -1616,7 +1620,7 @@ namespace DreamCity::Dct
 				const FAstCall* Call = Expr.Kind == EAstExpr::Call ? &Tree.Calls[Expr.Call] : nullptr;
 				if (!Call || (Call->Name != TEXT("spline") && Call->Name != TEXT("splines")))
 				{
-					Error(Codes::WrongArgument, Expr.Pos, TEXT("Field is a road the network declares, an area, Boundary, or spline(\"...\")"));
+					Error(Codes::WrongArgument, Expr.Pos, TEXT("Field is a road or water the network declares, an area, Boundary, or spline(\"...\")"));
 					return false;
 				}
 				TArray<const FAstArg*> Bound;
@@ -1657,7 +1661,8 @@ namespace DreamCity::Dct
 				return true;
 			}
 
-			/** Each tensor fill's Field that names a road, an area or the boundary, now that every one has been read. */
+			/** Each tensor fill's Field that names a road, water, an area or the boundary, now that every one has been
+			 *  read. */
 			void ResolveFields()
 			{
 				for (const FNamedField& Named : NamedFields)

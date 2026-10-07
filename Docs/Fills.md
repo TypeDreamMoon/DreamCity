@@ -51,7 +51,7 @@ blocks. Short lanes are kept: junction merging turns their two ends into one cro
 Streets that follow a field: curved where the roads round the block curve, straight where they run straight.
 
 - The field is a cross at every point, two directions at right angles, from the lines it is given: the lines `Field`
-  names -- a road of the network, an area, the boundary or splines -- or, with none named, the block's own outline.
+  names -- a road or water of the network, an area, the boundary or splines -- or, with none named, the block's own outline.
   Where the lines allow it, the cross's angle is followed along them without its 90-degree jumps and interpolated as a
   number, each segment weighing in by its length over its squared distance: one open line, or an outline whose cross
   comes back to where it started, as round any block with square corners. A block between two concentric arcs and two
