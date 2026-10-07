@@ -1,0 +1,208 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityStreetProfiles.h"
+
+#include "Algo/Reverse.h"
+#include "Async/ParallelFor.h"
+#include "DreamCityCity.h"
+#include "DreamCityLayout.h"
+#include "DreamCityRandom.h"
+
+namespace DreamCityStreetProfilesPrivate
+{
+	/** Two stations closer than this are one point, cm. */
+	constexpr double SameStation = 1e-3;
+
+	/** The road's centreline as its carriageway lies: at each row of the strip, the point where V, right of the
+	 *  centreline, is 0. */
+	void CentrelineOf(const FDreamCityRoadStrip& Carriageway, TArray<FVector>& OutPoints, TArray<double>& OutStations)
+	{
+		const int32 Rows = FMath::Min(FMath::Min(Carriageway.Left.Num(), Carriageway.Right.Num()), FMath::Min(Carriageway.LeftUV.Num(), Carriageway.RightUV.Num()));
+		for (int32 Row = 0; Row < Rows; ++Row)
+		{
+			const double Left = Carriageway.LeftUV[Row].Y;
+			const double Right = Carriageway.RightUV[Row].Y;
+			const double Across = Right - Left > UE_SMALL_NUMBER ? -Left / (Right - Left) : 0.5;
+			const double Station = Carriageway.LeftUV[Row].X;
+			if (!OutStations.IsEmpty() && Station - OutStations.Last() <= SameStation)
+			{
+				continue;
+			}
+			OutPoints.Add(FMath::Lerp(Carriageway.Left[Row], Carriageway.Right[Row], Across));
+			OutStations.Add(Station);
+		}
+	}
+
+	/** The point at a station between the first and the last, along the polyline. */
+	FVector PointAt(const TArray<FVector>& Points, const TArray<double>& Stations, const double Station)
+	{
+		int32 Segment = 0;
+		while (Segment + 2 < Points.Num() && Stations[Segment + 1] <= Station)
+		{
+			++Segment;
+		}
+		const double Span = Stations[Segment + 1] - Stations[Segment];
+		const double T = Span > 0 ? FMath::Clamp((Station - Stations[Segment]) / Span, 0.0, 1.0) : 0.0;
+		return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
+	}
+}
+
+FTransform FDreamCityStreetPiece::Bend(const FTransform& Straight) const
+{
+	const FVector Local = Straight.GetTranslation();
+	if (Points.Num() < 2)
+	{
+		return Straight;
+	}
+	// The stretch the station falls in; before the first or past the last, the end stretch carried on.
+	int32 Segment = 0;
+	while (Segment + 2 < Points.Num() && Stations[Segment + 1] <= Local.Y)
+	{
+		++Segment;
+	}
+	const FVector& A = Points[Segment];
+	const FVector& B = Points[Segment + 1];
+	const double Span = Stations[Segment + 1] - Stations[Segment];
+	const FVector Point = A + (B - A) * (Span > 0 ? (Local.Y - Stations[Segment]) / Span : 0.0);
+	const FVector2D Along = FVector2D(B - A).GetSafeNormal();
+	const FVector Ahead(Along, 0.0);
+	// A driver's right, in Unreal's world: along +X, +Y is on the right. The section's X runs the other way, towards
+	// the left, so that with Y along the road and Z up its frame is a rotation.
+	const FVector ToRight(-Along.Y, Along.X, 0.0);
+	const FQuat Turn = FMatrix(-ToRight, Ahead, FVector::UpVector, FVector::ZeroVector).ToQuat();
+	return FTransform(Turn * Straight.GetRotation(), Point + ToRight * (Right - Local.X) + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
+}
+
+namespace DreamCity
+{
+	using namespace DreamCityStreetProfilesPrivate;
+
+	bool StreetPiece(const FDreamCityLayout& Layout, const int32 SubEdge, const FDreamCityRoadClass& Class, const bool bReverse, FDreamCityStreetPiece& OutPiece)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		if (!Network.SubEdges.IsValidIndex(SubEdge) || !Layout.Streets.Roads.IsValidIndex(SubEdge))
+		{
+			return false;
+		}
+		const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+		const FDreamCityRoadSurface& Road = Layout.Streets.Roads[SubEdge];
+		const FDreamCityRoadStrip& Carriageway = Road.Carriageway;
+		TArray<FVector> Line;
+		TArray<double> Along;
+		CentrelineOf(Carriageway, Line, Along);
+		if (Line.Num() < 2)
+		{
+			return false;
+		}
+
+		// After the crossings, whose strips carry their stations: what is left between them is the road's own.
+		const double From = Road.StartCrossing.LeftUV.IsEmpty() ? Along[0] : Road.StartCrossing.LeftUV.Last().X;
+		const double To = Road.EndCrossing.LeftUV.IsEmpty() ? Along.Last() : Road.EndCrossing.LeftUV[0].X;
+		if (To - From <= SameStation)
+		{
+			return false;
+		}
+		FDreamCityStreetPiece Piece;
+		Piece.SubEdge = SubEdge;
+		Piece.Points.Add(PointAt(Line, Along, From));
+		Piece.Stations.Add(0.0);
+		for (int32 Index = 0; Index < Line.Num(); ++Index)
+		{
+			if (Along[Index] - From > SameStation && To - Along[Index] > SameStation)
+			{
+				Piece.Points.Add(Line[Index]);
+				Piece.Stations.Add(Along[Index] - From);
+			}
+		}
+		Piece.Points.Add(PointAt(Line, Along, To));
+		Piece.Stations.Add(To - From);
+		const double Length = To - From;
+
+		// From street line to street line: the sidewalks' outer edges, or the kerbs where there are none.
+		const double LeftLine = Road.LeftSidewalk.LeftUV.IsEmpty() ? Carriageway.LeftUV[0].Y : Road.LeftSidewalk.LeftUV[0].Y;
+		const double RightLine = Road.RightSidewalk.RightUV.IsEmpty() ? Carriageway.RightUV[0].Y : Road.RightSidewalk.RightUV[0].Y;
+		Piece.Right = RightLine;
+		int32 Forward = Class.Street.ForwardLanes;
+		int32 Backward = Class.Street.BackwardLanes;
+		if (bReverse)
+		{
+			Algo::Reverse(Piece.Points);
+			Algo::Reverse(Piece.Stations);
+			for (double& Station : Piece.Stations)
+			{
+				Station = Length - Station;
+			}
+			Piece.Right = -LeftLine;
+			Swap(Forward, Backward);
+		}
+
+		FDreamCityRoadSection& Section = Piece.Section;
+		Section.Id = Edge.Id;
+		Section.Seed = SeedFor(Layout.SeedRoot, Edge.Id);
+		Section.Width = RightLine - LeftLine;
+		Section.Length = Length;
+		Section.Values.Add(RoadValues::Width, Carriageway.RightUV[0].Y - Carriageway.LeftUV[0].Y);
+		Section.Values.Add(RoadValues::Sidewalk, Edge.Sidewalk);
+		Section.Values.Add(RoadValues::Lanes, Forward + Backward);
+		Section.Values.Add(RoadValues::Forward, Forward);
+		Section.Values.Add(RoadValues::Backward, Backward);
+		Section.Values.Add(RoadValues::Median, Class.Street.Median);
+		Section.Values.Add(RoadValues::Length, Length);
+		Section.Values.Add(RoadValues::Layer, Edge.Layer);
+		OutPiece = MoveTemp(Piece);
+		return true;
+	}
+
+	FDreamCityGrammarOutput DressStreet(const FDreamCityStreetPiece& Piece, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
+	{
+		FDreamCityGrammarOutput Output = Grammar::ExpandProfile(Piece.Section, Profile, Kit, Options);
+		for (FDreamCityGrammarInstance& Instance : Output.Instances)
+		{
+			Instance.Transform = Piece.Bend(Instance.Transform);
+		}
+		return Output;
+	}
+
+	TArray<FDreamCityDressedStreet> DressStreets(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
+	{
+		static const FDreamCityKit NoKit;
+
+		// What dresses each road, found here, so the roads can be dressed on any thread.
+		struct FWork
+		{
+			int32 SubEdge = INDEX_NONE;
+			const FDreamCityRoadClass* Class = nullptr;
+			const FDreamCityGrammarIR* Profile = nullptr;
+			const FDreamCityKit* Kit = nullptr;
+		};
+		TArray<FWork> Work;
+		for (int32 SubEdge = 0; SubEdge < Layout.Network.SubEdges.Num(); ++SubEdge)
+		{
+			const FName ClassName = Layout.Network.SubEdges[SubEdge].Class;
+			const FDreamCityRoadClass* Class = Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Each) { return Each.Name == ClassName; });
+			const FDreamCityGrammarIR* Profile = Class && !Class->Profile.IsNone() ? ProfileOf(Class->Profile) : nullptr;
+			if (Profile && Profile->bProfile)
+			{
+				const FDreamCityKit* Kit = KitOf(Profile->Kit);
+				Work.Add({ SubEdge, Class, Profile, Kit ? Kit : &NoKit });
+			}
+		}
+
+		TArray<FDreamCityDressedStreet> Dressed;
+		Dressed.SetNum(Work.Num());
+		ParallelFor(Work.Num(), [&Layout, &Work, &Dressed, &Options](const int32 Index)
+		{
+			const FWork& Each = Work[Index];
+			FDreamCityStreetPiece Piece;
+			if (StreetPiece(Layout, Each.SubEdge, *Each.Class, Each.Profile->bReverse, Piece))
+			{
+				Dressed[Index].SubEdge = Each.SubEdge;
+				Dressed[Index].Profile = Each.Profile->Name;
+				Dressed[Index].Output = DressStreet(Piece, *Each.Profile, *Each.Kit, Options);
+			}
+		});
+		Dressed.RemoveAll([](const FDreamCityDressedStreet& Street) { return Street.SubEdge == INDEX_NONE; });
+		return Dressed;
+	}
+}
