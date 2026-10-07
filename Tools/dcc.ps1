@@ -13,6 +13,9 @@
       verify  compile and build a city (-City), with a map's splines if -Map names one, and write nothing but a
               report: every diagnostic with its file, line and column, as JSON (-Report, by default
               Saved\DreamCity\Verify\<city>.json)
+      shot    run a map in -game off screen, the camera at -Camera "X Y Z Pitch Yaw Roll" (cm, degrees), and save a
+              screenshot to -Out; -Warm <seconds> only runs it that long first, so shaders compile and meshes stream
+              before the shot is taken
       kitmeshes
               make the library's kit meshes and materials again, into the plugin's Content
       ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
@@ -49,7 +52,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile', 'verify', 'kitmeshes', 'ci')]
+    [ValidateSet('build', 'test', 'compile', 'verify', 'shot', 'kitmeshes', 'ci')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -77,6 +80,11 @@ param(
     # compile and verify: grow every lot a grammar builds with this one (the city must import it): the same lots
     # in another style.
     [string] $Grammar,
+
+    # shot: where the camera stands, "X Y Z Pitch Yaw Roll"; the PNG to write; how long to run first, seconds.
+    [string] $Camera,
+    [string] $Out,
+    [int] $Warm = 0,
 
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
@@ -241,6 +249,46 @@ switch ($Command) {
         $Counts = if ($Said.compiled) { ", {0} blocks, {1} lots, {2} pieces" -f $Said.blocks, $Said.lots, $Said.pieces } else { ', does not compile' }
         Write-Output ("verify exit {0}: {1} errors, {2} warnings{3}; report: {4}" -f $Code, $Said.errors, $Said.warnings, $Counts, $ReportPath)
         exit $Code
+    }
+    'shot' {
+        if (-not $Map -or -not $Camera) { throw 'shot needs -Map and -Camera.' }
+        if ($Warm -le 0 -and -not $Out) { throw 'shot needs -Out, or -Warm to run without one.' }
+        $Game = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
+        $Shots = Join-Path $ProjectDirectory 'Saved\Screenshots'
+        New-Item -ItemType Directory -Force -Path $Shots | Out-Null
+        $Before = @(Get-ChildItem -LiteralPath $Shots -Recurse -Filter *.png | ForEach-Object FullName)
+        $Commands = "EnableCheats,BugItGo $Camera"
+        if ($Warm -le 0) { $Commands += ',HighResShot 1' }
+        # Far off to the right of any screen, so the window never shows on anyone's desktop.
+        $Arguments = @("`"$UProject`"", $Map, '-game', '-windowed', '-ResX=1600', '-ResY=900', '-WinX=8000', '-WinY=100',
+            '-unattended', '-nosplash', '-NoLiveCoding', "`"-ExecCmds=$Commands`"")
+        $Process = Start-Process -FilePath $Game -ArgumentList $Arguments -PassThru
+        try {
+            if ($Warm -gt 0) {
+                Start-Sleep -Seconds $Warm
+                Write-Output "shot: ran $Map for $Warm s"
+                exit 0
+            }
+            $Deadline = (Get-Date).AddSeconds(240)
+            while ((Get-Date) -lt $Deadline) {
+                Start-Sleep -Seconds 2
+                $New = @(Get-ChildItem -LiteralPath $Shots -Recurse -Filter *.png | Where-Object { $Before -notcontains $_.FullName })
+                if ($New.Count -gt 0) {
+                    Start-Sleep -Seconds 2
+                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
+                    Copy-Item -LiteralPath $New[0].FullName -Destination $Out -Force
+                    Write-Output "shot: $Out"
+                    exit 0
+                }
+                if ($Process.HasExited) { Write-Output "shot: the game left before a screenshot (exit $($Process.ExitCode))"; exit 1 }
+            }
+            Write-Output 'shot: no screenshot within 240 s'
+            exit 1
+        }
+        finally {
+            # Only the process this command started.
+            if (-not $Process.HasExited) { Stop-Process -Id $Process.Id -Force }
+        }
     }
     'kitmeshes' {
         if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }

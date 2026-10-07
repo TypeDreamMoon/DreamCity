@@ -100,6 +100,15 @@ identities it is about. `dcc.ps1` prints the report as a compiler would, errors 
 `Saved\DreamCity\Verify\<city>.json`; the exit code is 1 when the city has errors. `compile` writes the same report when
 given `-Report`.
 
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 shot -Map /Game/DreamCity/Island_Map -Camera "-19000 -19000 4500 -40 55 0" -Warm 120
+pwsh -NoProfile -File Tools\dcc.ps1 shot -Map /Game/DreamCity/Island_Map -Camera "-19000 -19000 4500 -40 55 0" -Out Saved\Island.png
+```
+
+runs a map in `-game`, its window far off every screen, the camera where `-Camera` puts it (`X Y Z Pitch Yaw Roll`,
+cm and degrees), and saves a 1600 x 900 screenshot to `-Out`. A first run on a machine compiles shaders while it draws:
+`-Warm` runs the map that long and takes nothing, so the shot after it is not white.
+
 ## The gate
 
 ```powershell
