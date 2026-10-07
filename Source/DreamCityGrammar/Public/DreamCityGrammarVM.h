@@ -25,6 +25,30 @@ struct FDreamCityExpandOptions
 	int32 MaxInstances = 1 << 18;
 };
 
+/** What a street profile reads of the road it dresses, as road.<name>: centimetres for lengths. */
+namespace DreamCity::RoadValues
+{
+	/** The carriageway, kerb to kerb. */
+	inline const FName Width = TEXT("width");
+
+	/** Kerb to street line on each side. */
+	inline const FName Sidewalk = TEXT("sidewalk");
+
+	/** Lanes in all, and those travelling towards the road's end node and towards its start. */
+	inline const FName Lanes = TEXT("lanes");
+	inline const FName Forward = TEXT("forward");
+	inline const FName Backward = TEXT("backward");
+
+	/** The raised strip between the two directions; 0 for a painted line. */
+	inline const FName Median = TEXT("median");
+
+	/** The piece of road dressed, along its centreline. */
+	inline const FName Length = TEXT("length");
+
+	/** 0 on the ground, above it for raised roads, below for sunken ones. */
+	inline const FName Layer = TEXT("layer");
+}
+
 namespace DreamCity::Grammar
 {
 	/**

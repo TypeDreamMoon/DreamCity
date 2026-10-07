@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// The .dcg front end: the two example grammars and a corpus of valid sources compile cleanly, and each invalid source
-// reports the code and the position it must. Positions are 1-based line and column.
+// The .dcg front end: the two example grammars, a corpus of valid sources and a street profile compile cleanly, and each
+// invalid source reports the code and the position it must. Positions are 1-based line and column.
 
 #include "DreamCityDcgCompiler.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
@@ -105,7 +105,33 @@ grammar Second { Lot -> extrude(lognormal(Median = 10m, Spread = 0.3, Clamp = (5
 		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Offset = 10cm) }"), Codes::WrongArgument, 1, 36, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Place = 2m) }"), Codes::Dimension, 1, 44, false },
 		{ TEXT("import \"@x/y.dcg\";\ngrammar G { Lot -> nil }"), Codes::ImportNotResolved, 1, 1, false },
+
+		// Street profiles.
+		{ TEXT("profile P {\n  Lot -> nil\n}"), Codes::NoStartSymbol, 1, 1, false },
+		{ TEXT("profile P {\n  Section -> extrude(lot.height) M\n  M -> nil\n}"), Codes::NotConstant, 2, 22, false },
+		{ TEXT("grammar G {\n  Lot -> extrude(road.width) M\n  M -> nil\n}"), Codes::NotConstant, 2, 18, false },
+		{ TEXT("profile P {\n  Section -> extrude(road.wide) M\n  M -> nil\n}"), Codes::UnknownName, 2, 22, false },
+		{ TEXT("profile P {\n  Section -> roof(Type = Flat) nil\n}"), Codes::NotInProfile, 2, 14, false },
+		{ TEXT("profile P {\n  Section -> poly(Material = \"x\")\n}"), Codes::NotInProfile, 2, 14, false },
+		{ TEXT("profile P(Align = Middle) { Section -> nil }"), Codes::WrongArgument, 1, 11, false },
+		{ TEXT("profile P(MinFrontage = 3m) { Section -> nil }"), Codes::UnknownArgument, 1, 11, false },
+		{ TEXT("profile P(MinWidth = 30deg) { Section -> nil }"), Codes::Dimension, 1, 22, false },
+		{ TEXT("grammar P { Lot -> nil }\nprofile P { Section -> nil }"), Codes::DuplicateName, 2, 1, false },
 	};
+
+	/** A street profile with every part of its header, reading the road. */
+	const TCHAR* const Profile = TEXT(R"DCG(profile Road_City(Kit = "@test/kits/Street", Align = Left, MinWidth = 8.41m, Reverse = true)
+{
+    Section -> split(X) "[Walk][Road][Walk]"
+    Walk(Size = road.sidewalk) -> split(Y) "[Gap][Lamp]*"
+    Road(Size = road.width, Scalable) -> nil
+    Gap(Size = road.length / max(road.lanes, 1) / 10, Scalable) -> nil
+    Lamp(Size = 1m) when road.layer == 0 && road.median > 0 && road.forward + road.backward > 1 -> mesh(Kit.Lamp, Place = 0.2, Offset = (0, 0, 1cm))
+    Lamp -> nil
+}
+
+grammar Plain { Lot -> nil }
+)DCG");
 }
 
 using namespace DreamCityDcgParserTests;
@@ -211,6 +237,38 @@ bool FDreamCityDcgValidCorpusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bay is overridden"), Floor.Split.Overrides.IsValidIndex(1) && Floor.Split.Overrides[1] != INDEX_NONE);
 	const FDreamCityGrammarRule& Tile = Grammar->Rules[Grammar->Symbols[Grammar->FindSymbol(TEXT("Tile"))].Rules[0]];
 	TestTrue(TEXT("Tile is placed halfway across and moved up"), Tile.Terminal.Place != INDEX_NONE && Tile.Terminal.Offset.Num() == 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDcgProfileTest, "DreamCity.Grammar.Parser.AProfileCompilesAsAGrammarDoesAndReadsTheRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDcgProfileTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDcgResult Result = DreamCity::Dcg::Compile(Profile, TEXT("Profile.dcg"));
+	TestEqual(TEXT("no diagnostics"), DescribeDiagnostics(Result.Diagnostics), FString(TEXT("(no diagnostics)")));
+	TestEqual(TEXT("a profile and a grammar in one file"), Result.Grammars.Num(), 2);
+	const FDreamCityGrammarIR* Road = Result.Find(TEXT("Road_City"));
+	const FDreamCityGrammarIR* Plain = Result.Find(TEXT("Plain"));
+	if (!TestNotNull(TEXT("Road_City"), Road) || !TestNotNull(TEXT("Plain"), Plain))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Road_City is a profile, Plain a grammar"), Road->bProfile && !Plain->bProfile);
+	TestEqual(TEXT("its kit"), Road->Kit, FString(TEXT("@test/kits/Street")));
+	TestEqual(TEXT("Align = Left"), Road->Align, EDreamCityProfileAlign::Left);
+	TestEqual(TEXT("MinWidth = 8.41m"), Road->MinWidth, 841.0, 1e-9);
+	TestTrue(TEXT("Reverse = true"), Road->bReverse);
+	TestEqual(TEXT("it starts from Section"), Road->Start, Road->FindSymbol(TEXT("Section")));
+	TArray<FString> Read;
+	for (const FDreamCityExprNode& Node : Road->Expressions)
+	{
+		if (Node.Op == EDreamCityExprOp::RoadValue)
+		{
+			Read.Add(Node.Name.ToString());
+		}
+	}
+	TestEqual(TEXT("it reads the road"), FString::Join(Read, TEXT(" ")), FString(TEXT("sidewalk width length lanes layer median forward backward")));
 	return true;
 }
 

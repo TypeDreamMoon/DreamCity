@@ -39,6 +39,7 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const BadComp = TEXT("DCG2060");
 	inline const TCHAR* const UnknownKitSlot = TEXT("DCG2070");
 	inline const TCHAR* const Reserved = TEXT("DCG2080");
+	inline const TCHAR* const NotInProfile = TEXT("DCG2081");
 	inline const TCHAR* const ImportNotResolved = TEXT("DCG2090");
 
 	// Expanding a lot.

@@ -76,10 +76,12 @@ namespace DreamCity::Dcg
 		int32 Value = INDEX_NONE;
 	};
 
+	/** A grammar, or a street profile: profile blocks are written as grammar blocks are. */
 	struct FAstGrammar
 	{
 		FString Name;
 		FSourcePos Pos;
+		bool bProfile = false;
 		/** The header's named arguments, as a call named after the grammar. */
 		int32 Header = INDEX_NONE;
 		TArray<FAstConst> Consts;

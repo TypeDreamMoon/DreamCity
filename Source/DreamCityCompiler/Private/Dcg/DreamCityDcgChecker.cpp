@@ -2,13 +2,15 @@
 
 // The .dcg front end's last pass: resolves names, checks dimensions (a length is not an angle), binds operator
 // arguments and symbol sizes, and emits the grammar IR. Names are case-sensitive; two symbols that differ only in
-// case are an error, since the IR names them with FNames, which do not tell them apart.
+// case are an error, since the IR names them with FNames, which do not tell them apart. A street profile is checked as
+// a grammar is, but starts from Section, reads road.* instead of lot.* and edge.*, and builds no roofs or polygons.
 
 #include "DreamCityDcgCompiler.h"
 
 #include "Dcg/DreamCityDcgSyntax.h"
 #include "Text/DreamCityTextExpr.h"
 #include "DreamCityFit.h"
+#include "DreamCityGrammarVM.h"
 #include "DreamCityKit.h"
 
 namespace DreamCity::Dcg
@@ -52,6 +54,7 @@ namespace DreamCity::Dcg
 				IR = &Out;
 				ExprOut = &Out.Expressions;
 				Out.Name = FName(GrammarAst.Name);
+				Out.bProfile = GrammarAst.bProfile;
 				Header();
 
 				for (const FAstConst& Const : GrammarAst.Consts)
@@ -86,10 +89,12 @@ namespace DreamCity::Dcg
 				ResolveAutoSizes();
 				CheckSplitSizes();
 
-				Out.Start = FindSymbol(TEXT("Lot"));
+				Out.Start = FindSymbol(Out.bProfile ? TEXT("Section") : TEXT("Lot"));
 				if (Out.Start == INDEX_NONE)
 				{
-					Error(Codes::NoStartSymbol, GrammarAst.Pos, FString::Printf(TEXT("grammar %s has no rule for Lot, the symbol every lot starts as"), *GrammarAst.Name));
+					Error(Codes::NoStartSymbol, GrammarAst.Pos, Out.bProfile
+						? FString::Printf(TEXT("profile %s has no rule for Section, the symbol every piece of road starts as"), *GrammarAst.Name)
+						: FString::Printf(TEXT("grammar %s has no rule for Lot, the symbol every lot starts as"), *GrammarAst.Name));
 				}
 			}
 
@@ -191,9 +196,9 @@ namespace DreamCity::Dcg
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
-				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit"))
+				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -204,7 +209,7 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return TEXT("lot, scope, edge and Kit");
+				return IR && IR->bProfile ? TEXT("road, scope and Kit") : TEXT("lot, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -227,6 +232,30 @@ namespace DreamCity::Dcg
 					Dim = LotValueDim(Name);
 					const int32 Node = Emit(EDreamCityExprOp::LotValue);
 					IR->Expressions[Node].Name = FName(Name);
+					return Node;
+				}
+
+				if (Root.Equals(TEXT("road"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bRoad, Pos, TEXT("road.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::RoadValues;
+					const FName Lengths[] = { Width, Sidewalk, Median, Length };
+					const FName Counts[] = { Lanes, Forward, Backward, Layer };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length and layer"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
 					return Node;
 				}
 
@@ -337,7 +366,7 @@ namespace DreamCity::Dcg
 					return INDEX_NONE;
 				}
 
-				Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: only lot, scope, edge and Kit have members"), *Joined));
+				Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: only %s have members"), *Joined, MemberRoots()));
 				return INDEX_NONE;
 			}
 
@@ -409,6 +438,11 @@ namespace DreamCity::Dcg
 				{
 					return;
 				}
+				if (IR->bProfile)
+				{
+					ProfileHeader();
+					return;
+				}
 				const FAstCall& Call = File.Calls[GrammarAst.Header];
 				TArray<const FAstArg*> Bound;
 				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage") }, Bound);
@@ -438,16 +472,58 @@ namespace DreamCity::Dcg
 				}
 			}
 
+			/** profile Name(Kit = "...", Align = Center | Left | Right, MinWidth = <length>, Reverse = <bool>). */
+			void ProfileHeader()
+			{
+				const FAstCall& Call = File.Calls[GrammarAst.Header];
+				TArray<const FAstArg*> Bound;
+				Bind(Call, { TEXT("Kit"), TEXT("Align"), TEXT("MinWidth"), TEXT("Reverse") }, Bound);
+				if (Bound[0])
+				{
+					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
+				}
+				if (Bound[1])
+				{
+					const int32 Align = ReadWord(Bound[1], { TEXT("Center"), TEXT("Left"), TEXT("Right") }, TEXT("a profile's Align"));
+					IR->Align = static_cast<EDreamCityProfileAlign>(FMath::Max(Align, 0));
+				}
+				FAllowed Plain;
+				Plain.Where = TEXT("in the profile's header, which takes plain values");
+				for (const int32 Slot : { 2, 3 })
+				{
+					if (!Bound[Slot])
+					{
+						continue;
+					}
+					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 2 ? EDim::Length : EDim::Bool, Slot == 2 ? TEXT("MinWidth") : TEXT("Reverse"));
+					double Value = 0;
+					if (Node != INDEX_NONE && !FoldConstant(Node, Value))
+					{
+						Error(Codes::NotConstant, Bound[Slot]->Pos, TEXT("the profile's header takes plain values"));
+					}
+					if (Slot == 2)
+					{
+						IR->MinWidth = Value;
+					}
+					else
+					{
+						IR->bReverse = Value != 0;
+					}
+				}
+			}
+
 			// -------------------------------------------------------------- rules
 
-			static FAllowed InRule()
+			FAllowed InRule() const
 			{
 				FAllowed Allowed;
 				Allowed.bScope = true;
-				Allowed.bLot = true;
+				Allowed.bLot = !IR->bProfile;
+				Allowed.bRoad = IR->bProfile;
 				Allowed.bRandom = true;
 				Allowed.bKit = true;
 				Allowed.Consts = MAX_int32;
+				Allowed.Where = IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead") : TEXT("in a grammar: road.* is a street profile's");
 				return Allowed;
 			}
 
@@ -641,6 +717,11 @@ namespace DreamCity::Dcg
 				}
 				if (Name == TEXT("roof"))
 				{
+					if (IR->bProfile)
+					{
+						Error(Codes::NotInProfile, Call.Pos, TEXT("a profile builds no roofs: roof is for grammars"));
+						return false;
+					}
 					return CompileRoof(Call, Op);
 				}
 				Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown operator %s"), *Name));
@@ -939,6 +1020,12 @@ namespace DreamCity::Dcg
 					Rule.Tail = EDreamCityRuleTail::Nil;
 					return;
 				}
+				if (Call.Name == TEXT("poly") && IR->bProfile)
+				{
+					Error(Codes::NotInProfile, Call.Pos, TEXT("a profile places kit pieces, the road's surfaces are its class's: poly is for grammars"));
+					Rule.Tail = EDreamCityRuleTail::Nil;
+					return;
+				}
 				if (Call.Name == TEXT("poly"))
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Poly;
@@ -1205,11 +1292,12 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Grammar.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Grammar.Pos,
-					FString::Printf(TEXT("grammar %s is defined twice"), *Grammar.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars and profiles share one set of names"), *Grammar.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
 			IR.Name = FName(Grammar.Name);
+			IR.bProfile = Grammar.bProfile;
 			IR.SourceFile = FileName;
 			if (bParsed)
 			{

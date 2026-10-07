@@ -46,6 +46,8 @@ namespace DreamCity::Text
 		bool bRandom = false;
 		/** lot.*, and edge.* in a grammar. */
 		bool bLot = false;
+		/** Street profiles: road.*. */
+		bool bRoad = false;
 		/** Grammars: scope.*. */
 		bool bScope = false;
 		/** Grammars: Kit.*. */

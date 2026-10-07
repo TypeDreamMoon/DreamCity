@@ -266,6 +266,11 @@ namespace DreamCityGrammarVMPrivate
 				SymbolNames.Add(Symbol.Name.ToString());
 			}
 
+			if (Grammar.bProfile)
+			{
+				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Error, 0, 0, FString::Printf(TEXT("%s is a street profile: it dresses roads, not lots"), *Grammar.Name.ToString()));
+				return MoveTemp(Output);
+			}
 			int32 Start = Grammar.Start;
 			if (!Options.Start.IsNone())
 			{

@@ -4,7 +4,8 @@
 
 // Rules have no terminator: a rule's body runs until the next thing that can only start a rule -- a symbol
 // followed by "->", by "when" or by its attribute list -- or a const, or the grammar's closing brace. Inside a body a
-// lower-case keyword starts an operator, a tail or a terminal, and any other name is a successor.
+// lower-case keyword starts an operator, a tail or a terminal, and any other name is a successor. A street profile is
+// written as a grammar is, under the word profile.
 
 namespace DreamCity::Dcg
 {
@@ -44,15 +45,15 @@ namespace DreamCity::Dcg
 					{
 						ParseImport();
 					}
-					else if (IsWord(Peek(), TEXT("grammar")))
+					else if (AtBlock())
 					{
 						ParseGrammar();
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile' or 'import', found %s"), *Describe(Peek())));
 						Advance();
-						while (!AtEnd() && !IsWord(Peek(), TEXT("grammar")) && !IsWord(Peek(), TEXT("import")))
+						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
 							Advance();
 						}
@@ -62,6 +63,12 @@ namespace DreamCity::Dcg
 
 		private:
 			FAstFile& File;
+
+			/** At the word that starts a grammar or a profile. */
+			bool AtBlock() const
+			{
+				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile"));
+			}
 
 			bool IsRuleStart(const int32 Index) const
 			{
@@ -105,11 +112,12 @@ namespace DreamCity::Dcg
 			void ParseGrammar()
 			{
 				FAstGrammar Grammar;
+				Grammar.bProfile = IsWord(Peek(), TEXT("profile"));
 				Grammar.Pos = Advance().Pos;
 				FSourcePos NamePos;
-				if (!ExpectIdentifier(TEXT("the grammar's name"), Grammar.Name, NamePos))
+				if (!ExpectIdentifier(Grammar.bProfile ? TEXT("the profile's name") : TEXT("the grammar's name"), Grammar.Name, NamePos))
 				{
-					while (!AtEnd() && !IsWord(Peek(), TEXT("grammar")))
+					while (!AtEnd() && !AtBlock())
 					{
 						Advance();
 					}
@@ -119,9 +127,9 @@ namespace DreamCity::Dcg
 				{
 					Grammar.Header = ParseCall(Grammar.Name, NamePos);
 				}
-				if (!Expect(TEXT("{"), TEXT("to open the grammar")))
+				if (!Expect(TEXT("{"), Grammar.bProfile ? TEXT("to open the profile") : TEXT("to open the grammar")))
 				{
-					while (!AtEnd() && !IsWord(Peek(), TEXT("grammar")))
+					while (!AtEnd() && !AtBlock())
 					{
 						Advance();
 					}
@@ -150,7 +158,7 @@ namespace DreamCity::Dcg
 						Synchronize();
 					}
 				}
-				Expect(TEXT("}"), TEXT("to close the grammar"));
+				Expect(TEXT("}"), Grammar.bProfile ? TEXT("to close the profile") : TEXT("to close the grammar"));
 				File.Grammars.Add(MoveTemp(Grammar));
 			}
 

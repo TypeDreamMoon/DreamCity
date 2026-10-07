@@ -328,7 +328,18 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarConst
 	int32 Value = INDEX_NONE;
 };
 
-/** One compiled grammar. */
+/** Where a profile's strips stand across a road they do not fill: the Fit of every split(X) that gives none. */
+UENUM()
+enum class EDreamCityProfileAlign : uint8
+{
+	Center,
+	/** Against the street line on a driver's left, where the section's X ends. */
+	Left,
+	/** Against the street line on a driver's right, where the section's X starts. */
+	Right,
+};
+
+/** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 {
@@ -339,6 +350,22 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 
 	UPROPERTY()
 	FName Name;
+
+	/** A profile: it dresses pieces of road, starting from Section, and reads road.* where a grammar reads lot.*. */
+	UPROPERTY()
+	bool bProfile = false;
+
+	/** Profiles: the Fit of a split(X) that gives none. */
+	UPROPERTY()
+	EDreamCityProfileAlign Align = EDreamCityProfileAlign::Center;
+
+	/** Profiles: a road narrower than this from street line to street line is skipped (0: no limit). */
+	UPROPERTY()
+	double MinWidth = 0;
+
+	/** Profiles: run from the road's end node towards its start, so the section's right is a driver's left. */
+	UPROPERTY()
+	bool bReverse = false;
 
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()
@@ -357,7 +384,7 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	UPROPERTY()
 	FString SourceFile;
 
-	/** The symbol a lot starts as: Lot. */
+	/** The symbol a lot starts as, Lot; a profile's piece of road, Section. */
 	UPROPERTY()
 	int32 Start = INDEX_NONE;
 

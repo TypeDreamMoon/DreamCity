@@ -89,6 +89,8 @@ enum class EDreamCityExprOp : uint8
 	Highest,
 	/** How near the city's centre it is, from 0 at its farthest to 1 at the centre. */
 	Center,
+	/** Name: road.<Name>, in a street profile -- width, sidewalk, lanes, forward, backward, median, length, layer. */
+	RoadValue,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

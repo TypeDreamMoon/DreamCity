@@ -3,7 +3,8 @@
 A `.dcg` grammar grows a building on a lot. The front end (`DreamCityCompiler`, `DreamCity::Dcg::Compile`) turns
 source text into a compiled grammar; the interpreter (`DreamCityGrammar`, `DreamCity::Grammar::Expand`) expands one
 lot with one compiled grammar and one kit into mesh instances, polygons and roof lines. Expansion is a pure function
-of those three inputs: no shared state, any thread, the same output to the bit.
+of those three inputs: no shared state, any thread, the same output to the bit. A `.dcg` file also holds street
+profiles, which dress roads with the same rules and the same interpreter ([below](#street-profiles)).
 
 ## The compiled grammar
 
@@ -17,7 +18,8 @@ serialized by tagged properties; nothing in it is a pointer. It holds:
   successors (one or more, all from the same scope), a weighted pick, `comp`, `split` (with its fit string already
   parsed), a terminal (`mesh`/`poly`), `nil`, or nothing.
 - `Expressions`: every expression of the grammar as nodes in one array, referring to each other by index.
-- `Consts`, the header's `Kit`, `Modulus`, `Palette`, `MinFrontage`, and `Start` (the `Lot` symbol).
+- `Consts`, the header's `Kit`, `Modulus`, `Palette`, `MinFrontage`, and `Start` (the `Lot` symbol); a profile's
+  `bProfile`, `Align`, `MinWidth` and `bReverse`, its `Start` the `Section` symbol.
 
 Units are folded at compile time: lengths in cm, areas in cm2, angles in degrees, `10%` is 0.1. Kit references stay
 names until expansion, so one compiled grammar works with any kit that has its slots; pass a kit to `Compile` to have
@@ -154,6 +156,42 @@ the lot alone.
 Changing a rule moves only identities below it; changing the city's seed changes draws, and so paths below a
 weighted pick, but no identity above one.
 
+## Street profiles
+
+A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled
+into the same `FDreamCityGrammarIR` (with `bProfile`) and run by the same interpreter. A road class names one with
+`Profile = Name` (`City.md`), and the city imports the `.dcg` that holds it as it imports its grammars; grammars and
+profiles share one set of names.
+
+```text
+profile Road_City(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 8m)
+{
+    Section -> split(X) "[Walk][Road][Walk]"
+    Road(Size = road.width, Scalable) -> nil
+    Walk(Size = road.sidewalk) -> split(Y) "[Gap][Post][Gap]*"
+    Gap(Size = 12m, Scalable) -> nil
+    Post(Size = auto) -> mesh(Kit.LampPost, Fit = Center, Place = 0.2)
+}
+```
+
+The header takes `Kit`; `Align`, `Center`, `Left` or `Right`, the `Fit` of a `split(X)` that gives none -- where a row
+of strips that does not fill the road stands across it, `Right` from the street line on a driver's right, where X
+starts, `Left` against the other; `MinWidth`, below which a road is skipped; and `Reverse`, which runs the profile from
+the road's end node towards its start. Every piece of road starts as `Section`, and its expressions read the road where
+a grammar's read the lot:
+
+| | |
+| --- | --- |
+| `road.width` | the carriageway, kerb to kerb, cm |
+| `road.sidewalk` | kerb to street line on each side, cm |
+| `road.lanes`, `road.forward`, `road.backward` | lanes in all, towards the road's end node and towards its start |
+| `road.median` | the raised strip between the two directions, cm; 0 for a painted line |
+| `road.length` | the piece of road dressed, along its centreline, cm |
+| `road.layer` | 0 on the ground, above it for raised roads, below for sunken ones |
+
+`lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
+nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class.
+
 ## Diagnostics
 
 Each has a code, a severity, a message, and the line and column of the source it concerns (expansion reports the
@@ -165,8 +203,8 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1002 | string not closed | DCG2031 | `Size = auto` on a symbol that is not a mesh terminal |
 | DCG1003 | comment not closed | DCG2032 | a symbol's size given twice |
 | DCG1004 | malformed number or unknown unit | DCG2033 | Override for a symbol not in the string (warning) |
-| DCG1005 | unknown escape | DCG2040 | not constant where it must be |
-| DCG1010 | expected a token | DCG2050 | no `Lot` rule |
+| DCG1005 | unknown escape | DCG2040 | not constant where it must be, or not read where it stands |
+| DCG1010 | expected a token | DCG2050 | no `Lot` rule (`Section` in a profile) |
 | DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
 | DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`, `Fit = Deform`) |
@@ -180,4 +218,4 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
 | DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: concave / no pitched edge (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
-| | | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
+| DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
