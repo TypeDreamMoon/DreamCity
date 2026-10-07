@@ -43,6 +43,8 @@ namespace DreamCityDctTests
 			return A.Patchwork.Spacing == B.Patchwork.Spacing && A.Patchwork.Jitter == B.Patchwork.Jitter && A.Patchwork.MinRoad == B.Patchwork.MinRoad && A.Patchwork.Class == B.Patchwork.Class;
 		case EDreamCityFillKind::Organic:
 			return A.Organic.Spacing == B.Organic.Spacing && A.Organic.Jitter == B.Organic.Jitter && A.Organic.Drop == B.Organic.Drop && A.Organic.MinRoad == B.Organic.MinRoad && A.Organic.Class == B.Organic.Class;
+		case EDreamCityFillKind::Tensor:
+			return A.Tensor.Spacing == B.Tensor.Spacing && A.Tensor.Field == B.Tensor.Field && A.Tensor.MinGap == B.Tensor.MinGap && A.Tensor.MinRoad == B.Tensor.MinRoad && A.Tensor.Class == B.Tensor.Class;
 		default:
 			return true;
 		}
@@ -421,7 +423,8 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  landmark T { Grammar = X; }\n}"), MissingArgument, 2, 3, Error },
 		{ TEXT("city A {\n  landmark T { Footprint = rect(Size = (10m, 10m)); Color = Red; }\n}"), UnknownArgument, 2, 53, Error },
 		{ TEXT("city A {\n  landmark T { Footprint = line((0m, 0m), (9m, 0m)); }\n}"), BadShape, 2, 28, Error },
-		{ TEXT("city A {\n  district D { Fill = tensor(Spacing = 60m); }\n}"), NotSupported, 2, 23, Warning },
+		{ TEXT("city A {\n  district D { Fill = tensor(Spacing = 60m); }\n}"), MissingArgument, 2, 23, Error },
+		{ TEXT("city A {\n  district D { Fill = fields(Size = 40m); }\n}"), NotSupported, 2, 23, Warning },
 	};
 	for (const FProblem& Problem : Problems)
 	{
