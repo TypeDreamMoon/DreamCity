@@ -15,6 +15,8 @@
 #include "Engine/World.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -350,6 +352,68 @@ bool FDreamCityProjectGroundTest::RunTest(const FString& Parameters)
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	TestFalse(TEXT("the ground is the blocks' land"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; }));
 	TestTrue(TEXT("and the streets are there"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Carriageway; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectBulkTest, "DreamCity.City.Project.ABakedCityIsWrittenInBulkAndReadBack",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectBulkTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files = SmallFiles();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
+	if (!TestTrue(TEXT("something to write"), !Data->Surfaces.IsEmpty() && !Data->Instances.IsEmpty()))
+	{
+		return false;
+	}
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	TArray<FDreamCitySurfaceMesh> Surfaces = Data->Surfaces;
+	TArray<FDreamCityInstanceGroup> Groups = Data->Instances;
+	for (FDreamCitySurfaceMesh& Surface : Surfaces)
+	{
+		TestTrue(TEXT("a surface is written in bulk"), Surface.Serialize(Writer));
+	}
+	for (FDreamCityInstanceGroup& Group : Groups)
+	{
+		TestTrue(TEXT("a group is written in bulk"), Group.Serialize(Writer));
+	}
+
+	FMemoryReader Reader(Bytes);
+	Reader.SetCustomVersions(Writer.GetCustomVersions());
+	for (const FDreamCitySurfaceMesh& Want : Data->Surfaces)
+	{
+		FDreamCitySurfaceMesh Got;
+		Got.Serialize(Reader);
+		TestTrue(TEXT("a surface reads back as it was"), Got.Kind == Want.Kind && Got.Material == Want.Material && Got.Positions == Want.Positions
+			&& Got.UVs == Want.UVs && Got.Indices == Want.Indices);
+	}
+	for (const FDreamCityInstanceGroup& Want : Data->Instances)
+	{
+		FDreamCityInstanceGroup Got;
+		Got.Serialize(Reader);
+		bool bSame = Got.Mesh == Want.Mesh && Got.Instances == Want.Instances && Got.Lots == Want.Lots && Got.Transforms.Num() == Want.Transforms.Num();
+		for (int32 Index = 0; bSame && Index < Want.Transforms.Num(); ++Index)
+		{
+			bSame = Got.Transforms[Index].Equals(Want.Transforms[Index], 0.0);
+		}
+		TestTrue(TEXT("a group reads back as it was"), bSame);
+	}
+	TestTrue(TEXT("and nothing is left over"), Reader.AtEnd());
+
+	// An archive written before bulk -- one whose versions do not name it -- reads as tagged properties.
+	TArray<uint8> Old;
+	FMemoryReader Before(Old);
+	Before.SetCustomVersions(FCustomVersionContainer());
+	FDreamCityInstanceGroup Unread;
+	TestFalse(TEXT("an older archive is left to the tagged properties"), Unread.Serialize(Before));
 	return true;
 }
 

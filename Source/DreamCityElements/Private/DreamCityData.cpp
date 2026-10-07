@@ -6,6 +6,7 @@
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
+#include "Serialization/CustomVersion.h"
 
 namespace DreamCityDataPrivate
 {
@@ -153,6 +154,74 @@ void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, co
 	{
 		AddTriangle(*this, First + Triangle.A, First + Triangle.B, First + Triangle.C, Normal);
 	}
+}
+
+namespace DreamCityDataVersion
+{
+	enum Type : int32
+	{
+		/** Surfaces and instance groups as tagged properties, element by element. */
+		Tagged = 0,
+		/** Surfaces and instance groups in bulk. */
+		Bulk = 1,
+
+		Latest = Bulk,
+	};
+
+	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
+	const FCustomVersionRegistration Registration(Guid, Latest, TEXT("DreamCityData"));
+
+	/** True when Ar reads or writes in bulk; false sends an older asset to the tagged properties it was saved as. */
+	bool InBulk(FArchive& Ar)
+	{
+		Ar.UsingCustomVersion(Guid);
+		return Ar.CustomVer(Guid) >= Type::Bulk;
+	}
+
+	void SerializeIds(FArchive& Ar, TArray<FDreamCityId>& Ids)
+	{
+		int32 Count = Ids.Num();
+		Ar << Count;
+		if (Ar.IsLoading())
+		{
+			Ids.SetNum(Count);
+		}
+		for (FDreamCityId& Id : Ids)
+		{
+			uint8 Kind = static_cast<uint8>(Id.Kind);
+			Ar << Id.Value << Kind;
+			Id.Kind = static_cast<EDreamCityIdKind>(Kind);
+		}
+	}
+}
+
+bool FDreamCitySurfaceMesh::Serialize(FArchive& Ar)
+{
+	if (!DreamCityDataVersion::InBulk(Ar))
+	{
+		return false;
+	}
+	uint8 KindByte = static_cast<uint8>(Kind);
+	Ar << KindByte;
+	Kind = static_cast<EDreamCitySurfaceKind>(KindByte);
+	Ar << Material;
+	Positions.BulkSerialize(Ar);
+	UVs.BulkSerialize(Ar);
+	Indices.BulkSerialize(Ar);
+	return true;
+}
+
+bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
+{
+	if (!DreamCityDataVersion::InBulk(Ar))
+	{
+		return false;
+	}
+	Ar << Mesh;
+	Ar << Transforms;
+	DreamCityDataVersion::SerializeIds(Ar, Instances);
+	DreamCityDataVersion::SerializeIds(Ar, Lots);
+	return true;
 }
 
 int32 UDreamCityData::InstanceCount() const

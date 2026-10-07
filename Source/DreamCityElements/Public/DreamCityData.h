@@ -55,6 +55,18 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 
 	/** Adds a flat polygon facing Normal, triangulated; its texture coordinates run along its plane, cm. */
 	void AddPolygon(TConstArrayView<FVector> Points, const FVector& Normal);
+
+	/** Its arrays in bulk, not element by element; assets saved before read as they were written. */
+	bool Serialize(FArchive& Ar);
+};
+
+template <>
+struct TStructOpsTypeTraits<FDreamCitySurfaceMesh> : TStructOpsTypeTraitsBase2<FDreamCitySurfaceMesh>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
 };
 
 /** Every instance of one mesh. */
@@ -77,6 +89,18 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	/** The lot each instance was grown on. */
 	UPROPERTY()
 	TArray<FDreamCityId> Lots;
+
+	/** Its arrays in bulk, not element by element; assets saved before read as they were written. */
+	bool Serialize(FArchive& Ar);
+};
+
+template <>
+struct TStructOpsTypeTraits<FDreamCityInstanceGroup> : TStructOpsTypeTraitsBase2<FDreamCityInstanceGroup>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
 };
 
 /** A lot the city let go of (FDreamCityLotOverride::bDetached), as it was last grown: its building's polygons and
