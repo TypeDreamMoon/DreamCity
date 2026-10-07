@@ -1,0 +1,74 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityOverrides.generated.h"
+
+// What hands changed in a city, kept by identity so it survives the city being compiled again: a lot's grammar, its
+// lot.* values, or the lot let go of altogether; a piece moved in its own frame, given another mesh, or hidden. The
+// layout itself is never overridden. An override whose identity a compile no longer makes is reported, not dropped.
+
+USTRUCT(BlueprintType)
+struct DREAMCITYELEMENTS_API FDreamCityLotOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityId Lot;
+
+	/** The grammar to grow it with instead of the one its district draws; none keeps that. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	FName Grammar;
+
+	/** lot.* values set by hand over the ones zoning gives, cm and plain numbers: "height". */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	TMap<FName, double> Values;
+
+	/** Let go of: the city grows it once more into a lot actor of its own, for hands to change, and never again. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bDetached = false;
+};
+
+USTRUCT(BlueprintType)
+struct DREAMCITYELEMENTS_API FDreamCityInstanceOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityId Instance;
+
+	/** Applied first, in the piece's own frame: wherever the grammar puts it, it is moved by this. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	FTransform Offset = FTransform::Identity;
+
+	/** A mesh instead of the kit's; empty keeps the kit's. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	FString Mesh;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bHidden = false;
+};
+
+UCLASS(BlueprintType)
+class DREAMCITYELEMENTS_API UDreamCityOverrides : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	TArray<FDreamCityLotOverride> Lots;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	TArray<FDreamCityInstanceOverride> Instances;
+
+	const FDreamCityLotOverride* FindLot(const FDreamCityId& Lot) const;
+	const FDreamCityInstanceOverride* FindInstance(const FDreamCityId& Instance) const;
+	FDreamCityLotOverride& FindOrAddLot(const FDreamCityId& Lot);
+	FDreamCityInstanceOverride& FindOrAddInstance(const FDreamCityId& Instance);
+
+	/** By identity, for applying them to a whole city at once. */
+	TMap<FDreamCityId, const FDreamCityLotOverride*> LotsById() const;
+	TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstancesById() const;
+};

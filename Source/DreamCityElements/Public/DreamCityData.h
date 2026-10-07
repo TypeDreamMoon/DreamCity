@@ -73,6 +73,27 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	/** Each instance's identity, H(Instance, scope): what an instance-level hand edit is kept under. */
 	UPROPERTY()
 	TArray<FDreamCityId> Instances;
+
+	/** The lot each instance was grown on. */
+	UPROPERTY()
+	TArray<FDreamCityId> Lots;
+};
+
+/** A lot the city let go of (FDreamCityLotOverride::bDetached), as it was last grown: its building's polygons and
+ *  pieces, for a lot actor of its own. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityDetachedLot
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	UPROPERTY()
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+
+	UPROPERTY()
+	TArray<FDreamCityInstanceGroup> Instances;
 };
 
 /** What of a city lies in one square cell of the ground: triangles by their centroid, pieces by their origin. */
@@ -107,6 +128,10 @@ public:
 
 	UPROPERTY()
 	TArray<FDreamCityInstanceGroup> Instances;
+
+	/** The lots let go of, apart from the rest: never in Surfaces or Instances. */
+	UPROPERTY()
+	TArray<FDreamCityDetachedLot> Detached;
 
 	/** Every source file read, with the fingerprint of its text when it was compiled. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")

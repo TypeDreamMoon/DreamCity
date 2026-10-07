@@ -7,6 +7,7 @@
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityOverrides;
 class UDynamicMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -32,6 +33,10 @@ public:
 	/** The .dct the city is compiled from: a file relative to the project, or a package, "@dreamcity/cities/Island". */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	FString Source;
+
+	/** What hands changed, kept by identity across compiles; made when a hand edit is first adopted. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	TObjectPtr<UDreamCityOverrides> Overrides;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")

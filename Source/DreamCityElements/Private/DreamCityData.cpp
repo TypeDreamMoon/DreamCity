@@ -239,6 +239,10 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			{
 				Cell.Instances[*Found].Instances.Add(Group.Instances[Index]);
 			}
+			if (Group.Lots.IsValidIndex(Index))
+			{
+				Cell.Instances[*Found].Lots.Add(Group.Lots[Index]);
+			}
 			Cell.Bounds += Origin;
 		}
 	}
