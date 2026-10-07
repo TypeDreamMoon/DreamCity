@@ -1,0 +1,75 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PCGSettings.h"
+#include "UObject/SoftObjectPtr.h"
+#include "DreamCityExpandBuilding.generated.h"
+
+class UDreamCityData;
+
+// Expand Building: lots in, as the polygons DreamCityLotData.h makes of them, and each lot's kit pieces out, as points,
+// grown from the grammars and kits a city's asset keeps (UDreamCityData::Expansion) exactly as the bake grew them. It is
+// runtime code, so a packaged game can run it in a graph.
+
+namespace DreamCity::PieceAttributes
+{
+	/** The mesh as a loader takes it, a static mesh spawner's mesh by attribute: a piece with no mesh names the engine's
+	 *  unit cube (DreamCity::BoxMesh), stretched to its slot's box as the bake draws it. */
+	inline const FName Mesh = TEXT("DC/Mesh");
+
+	/** H(Instance, scope): what hands change the piece by. */
+	inline const FName InstanceId = TEXT("DC/InstanceId");
+
+	inline const FName LotId = TEXT("DC/LotId");
+}
+
+/**
+ * Grows each lot it is given into its kit pieces: one point data per lot, in the order the lots come, each with the
+ * lot's tags, a point per piece placed where the bake placed it -- turned into its scope's axes, a box where its slot
+ * has no mesh, hidden, moved or given another mesh by hand. A lot let go of grows nothing: it has an actor of its own.
+ *
+ * Lots are grown one at a time and the element hands control back whenever its time is up, so PCG's frame budget
+ * reaches between them; one lot is the smallest step.
+ */
+UCLASS(BlueprintType, ClassGroup = (Procedural))
+class DREAMCITYELEMENTS_API UDreamCityExpandBuildingSettings : public UPCGSettings
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UPCGSettings interface
+#if WITH_EDITOR
+	virtual FName GetDefaultNodeName() const override
+	{
+		return FName(TEXT("DreamCityExpandBuilding"));
+	}
+
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
+
+	virtual EPCGSettingsType GetType() const override
+	{
+		return EPCGSettingsType::Spatial;
+	}
+#endif
+
+protected:
+	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	virtual FPCGElementPtr CreateElement() const override;
+	//~End UPCGSettings interface
+
+public:
+	/** The city's asset: its grammars, kits and overrides, as baked. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	TSoftObjectPtr<UDreamCityData> City;
+
+	/** Load the city's asset on the spot rather than wait for it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay)
+	bool bSynchronousLoad = false;
+
+	static const FName LotsPin;
+	static const FName PiecesPin;
+};
