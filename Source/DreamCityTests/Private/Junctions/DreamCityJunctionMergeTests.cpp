@@ -12,7 +12,7 @@
 namespace DreamCityJunctionMergeTests
 {
 	constexpr int32 Arterial = 3;
-	constexpr int32 Collector = 2;
+	constexpr int32 CollectorRank = 2;
 
 	struct FSiteBuilder
 	{
@@ -119,7 +119,7 @@ bool FDreamCityMergeDegreeTwoTest::RunTest(const FString& Parameters)
 	const TArray<FDreamCityJunctionSite> Sites = {
 		FSiteBuilder(1, FVector2D(0, 0), Arterial).Road(180, 1800).Road(0, 1800, 0).Road(45, 800).Site,
 		FSiteBuilder(2, FVector2D(700, 0), Arterial).Road(180, 1800, 0).Road(0, 1200, 1).Site,
-		FSiteBuilder(3, FVector2D(1400, 0), Collector).Road(180, 1200, 1).Road(0, 1200).Road(225, 800).Site,
+		FSiteBuilder(3, FVector2D(1400, 0), CollectorRank).Road(180, 1200, 1).Road(0, 1200).Road(225, 800).Site,
 	};
 	const FDreamCityJunctionMergePlan Plan = PlanJunctionMerges(Sites, Links, FDreamCityJunctionMergeSettings());
 
