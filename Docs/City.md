@@ -54,7 +54,7 @@ Roads drawn by hand are the author's: a landmark on one, or within its setback o
 | `DCT5301` | Warning | a landmark stands on a road drawn by hand, or within its setback of one |
 | `DCT5302` | Warning | two landmarks overlap |
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
-| `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary and is left out |
+| `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
 
 ## Expressions
 
@@ -72,9 +72,10 @@ names, measured at the block's or patch's centroid, or the lot's:
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
 
-The named lines are what the network names: a road drawn by hand (its centreline, every spline of a `splines()`) and
-water (a river's middle, a lake's shore). A road may not share its name with a class or an area (`DCT2002`), since
-`dist()` could then mean either; `inside()` and `outside()` of a line that does not close are an error (`DCT2006`).
+The named lines are what the network names: a road drawn by hand (its centreline, every spline of a `splines()`),
+water (a river's middle, a lake's shore) and a wall (its middle), so `inside(Walls)` is the town a wall closes round. A
+road may not share its name with a class or an area (`DCT2002`), since `dist()` could then mean either; `inside()` and
+`outside()` of a line that does not close are an error (`DCT2006`).
 
 East is +X and west -X. A place is east of a line when a line through it parallel to X meets the named line to the
 west of it and not to the east, and west of it the other way round; an open line is taken on past its ends, straight
@@ -136,7 +137,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
@@ -160,6 +161,31 @@ frontage: what lies inside it is not a block, and no lot reaches into the water 
 the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
 below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
 road's.
+
+`Walls = wall(polygon(...) | line(...) | spline("..."), Width = 4m, Height = 9m, Gates = Arterial | { A, B },
+Grammar = TownWall | { A: 3, B: 1 })` is a town wall: its middle, open or closed, grown by half its width either side
+and mitred where it turns (`Width` 3 m and `Height` 8 m when not given). Its two faces are closed edges of the network
+(`EDreamCityRoadKind::Wall`) that close blocks as a shore does, with no surface and no frontage; what lies between them
+is wall, not blocks, and the edges of lots along it carry the tag `wall` (`edge.wall` in a grammar, as `boundary`
+marks the city's edge). Every road drawn by hand on the ground layer that crosses it ends at its faces, cut as at a
+bank, except roads of the classes in `Gates`, which pass through it at a gate; a fill's roads never cross it. A wall's
+identity is its source, as a road's; its outer face keeps it and the faces after it are drawn as a road's pieces are.
+
+Each run of a gate road between the wall's faces is a gate (`FDreamCityLayout::Gates`): gate k of that road through
+that wall, counted along the road, `H(Lot, city, "gate", wall source, road's parent edge, k)` (`DreamCity::GateId`).
+It records where the road crosses the wall's middle, which way is out of the town (away from what a closed wall
+encloses; to a driver's right along an open one), the opening -- the road's width and sidewalks -- and a gatehouse's
+footprint: the wall's width deep, the opening and a tower of half again the wall's width either side long, starting at
+its outer face.
+
+What of the wall stands inside the boundary, less the openings the gate roads pass through, is baked as a surface of
+its own (`EDreamCitySurfaceKind::Wall`): a top at its height and faces down every side of it. A wall with a `Grammar`
+is built by it instead, and the bake lays only the ground under it: each segment of its middle less the gatehouses is
+a stretch, piece k along segment i a lot `H(Lot, city, "wall", wall source, i, k)` (`DreamCity::WallStretchId`) with
+`lot.wall` 1, and each gate's footprint is a gatehouse's lot under the gate's identity, with `lot.gate` 1 and
+`lot.opening` its gateway's width. Both stand in no block, draw their grammar from the wall's weighted set as a
+landmark does, take `lot.height` from the wall, start at their longest face out of the town (`Front`; the faces into
+it are `Back`, the rest `Side`) and a gatehouse's fronts face its road.
 
 A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
 is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,

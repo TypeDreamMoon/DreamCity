@@ -168,4 +168,13 @@ namespace DreamCity::LotValues
 
 	/** How wide the hedge round a field is, cm, for its grammar to plant. Written by zoning. */
 	inline const FName Hedge = TEXT("hedge");
+
+	/** 1 for a stretch of a town wall built by its grammar. Written by zoning. */
+	inline const FName Wall = TEXT("wall");
+
+	/** 1 for a gatehouse's lot on a town wall. Written by zoning. */
+	inline const FName Gate = TEXT("gate");
+
+	/** How wide a gatehouse's gateway is, cm: the road's width and sidewalks. Written by zoning. */
+	inline const FName Opening = TEXT("opening");
 }

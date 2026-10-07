@@ -161,8 +161,8 @@ namespace DreamCityProjectPrivate
 
 	/**
 	 * A layout set on the ground: the ground layer's nodes and roads at its height (their points only moved, since a
-	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each lot at
-	 * the lowest ground under its corners. Raised and sunken layers keep their own heights.
+	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each lot and
+	 * piece of town wall at the lowest ground under its corners. Raised and sunken layers keep their own heights.
 	 */
 	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground)
 	{
@@ -216,6 +216,14 @@ namespace DreamCityProjectPrivate
 		for (FDreamCityLot& Lot : Layout.Lots)
 		{
 			Lot.BaseZ = LowestGround(Lot.Polygon, Ground, Lot.BaseZ);
+		}
+		for (FDreamCityWallPiece& Wall : Layout.Walls)
+		{
+			Wall.BaseZ = LowestGround(Wall.Area.Outer.Points, Ground, Wall.BaseZ);
+		}
+		for (FDreamCityGate& Gate : Layout.Gates)
+		{
+			SetOnGround(Gate.Position, Ground);
 		}
 	}
 }
@@ -367,6 +375,13 @@ namespace DreamCity::Project
 		for (const FDreamCityLandmark& Landmark : Out.Definition.Landmarks)
 		{
 			for (const TPair<FName, double>& Grammar : Landmark.Grammars)
+			{
+				Named.AddUnique(Grammar.Key);
+			}
+		}
+		for (const FDreamCityWall& Wall : Out.Definition.Walls)
+		{
+			for (const TPair<FName, double>& Grammar : Wall.Grammars)
 			{
 				Named.AddUnique(Grammar.Key);
 			}

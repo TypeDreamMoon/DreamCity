@@ -32,9 +32,9 @@ any dimension. Readable values:
 
 | | |
 | --- | --- |
-| `lot.<name>` | the lot's `Values`; `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given |
+| `lot.<name>` | the lot's `Values`; `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given. Zoning adds `height`, `reserved`, `landmark`, a field's `field` and `hedge`, and a town wall's lots' `wall`, `gate` and `opening` (`City.md`) |
 | `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level` | the current scope; `level` is the index of the last vertical split |
-| `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on) |
+| `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore and `wall` along a town wall |
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
 
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are

@@ -147,8 +147,8 @@ namespace DreamCity::Project
 
 	/**
 	 * Compiles the .dct at File and everything it names: each import as a .dcg, each grammar's Kit as a .dck. Every
-	 * diagnostic carries the file it is about. A grammar a district or a landmark names but no import holds is reported;
-	 * its lots stay open.
+	 * diagnostic carries the file it is about. A grammar a district, a landmark or a wall names but no import holds is
+	 * reported; its lots stay open.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityCompiledCity CompileCity(const FString& File, const FDreamCityProjectSources& Sources = FDreamCityProjectSources());
 

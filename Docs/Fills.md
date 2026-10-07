@@ -17,6 +17,10 @@ roads go back into the layout as `FDreamCityRoad`s carrying the identity the fil
 `ParentRecipe` when recipes are recorded) instead of a source GUID; the network keeps that identity for their
 parent edges and cuts them into sub-edges like any other road.
 
+A fill lays its roads across the holes of its block, so a loop of road lying loose in it is joined to the rest; but
+zoning cuts them where they would enter water or a town wall lying loose in the block, and what it encloses: the first
+piece keeps the road's identity, piece k after it is `H(Edge, road, "hole", k)`.
+
 ## Grid -- `FillGrid`
 
 Two families of straight streets at right angles, `Cell` apart, turned `Turn` from the axis.
