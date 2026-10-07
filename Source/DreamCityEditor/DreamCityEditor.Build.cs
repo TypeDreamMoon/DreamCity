@@ -30,6 +30,8 @@ public class DreamCityEditor : ModuleRules
 			"StaticMeshDescription",
 			"DreamCityGrammar",
 			"DreamCityElements",
+			"InputCore",
+			"WorkspaceMenuStructure",
 			"DreamCityCompiler",
 		});
 	}
