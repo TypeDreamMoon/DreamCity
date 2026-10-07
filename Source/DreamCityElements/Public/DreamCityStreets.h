@@ -7,6 +7,7 @@
 #include "DreamCityJunction.h"
 #include "DreamCityRoadSurface.h"
 
+struct FDreamCityIdentityRecord;
 struct FDreamCityNetwork;
 
 // The streets of a network: every node's junction shaped from the roads that meet there, and every road's surface
