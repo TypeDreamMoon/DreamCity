@@ -3,6 +3,7 @@
 #include "DreamCityCompileCommandlet.h"
 
 #include "DreamCityActor.h"
+#include "DreamCityCellBake.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "DreamCityProject.h"
@@ -44,23 +45,17 @@ namespace DreamCityCompileCommandletPrivate
 		return Values;
 	}
 
-	/** A new map with a sun, a sky and the city drawn in it. */
-	bool CreateMap(const FString& Path, UDreamCityData& Data, const FString& City)
+	/** A new partitioned map, with a sun and a sky. */
+	UWorld* CreateMap(const FString& Path, const UDreamCityData& Data)
 	{
 		UPackage* Package = CreatePackage(*Path);
-		UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, FName(FPackageName::GetShortName(Path)), Package);
+		UWorld::InitializationValues Values = WorldValues();
+		Values.CreateWorldPartition(true);
+		Values.EnableWorldPartitionStreaming(true);
+		UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, FName(FPackageName::GetShortName(Path)), Package, true, ERHIFeatureLevel::Num, &Values);
 		World->SetFlags(RF_Public | RF_Standalone);
 		DreamCityEditor::FurnishNewMap(*World, Data);
-		DreamCityEditor::PlaceCity(*World, Data, City);
-
-		FSavePackageArgs Args;
-		Args.TopLevelFlags = RF_Public | RF_Standalone;
-		Args.SaveFlags = SAVE_NoError;
-		const FString Filename = FPackageName::LongPackageNameToFilename(Path, FPackageName::GetMapPackageExtension());
-		const bool bSaved = UPackage::SavePackage(Package, World, *Filename, Args);
-		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
-		World->DestroyWorld(false);
-		return bSaved;
+		return World;
 	}
 }
 
@@ -79,7 +74,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>]"));
 		return 1;
 	}
 	const FString File = DreamCity::Project::ResolveCity(CityArgument);
@@ -146,10 +141,38 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		return 0;
 	}
-	if (World)
+
+	// Into the map: baked into cells, or, with -Preview, only drawn by the city actor.
+	UWorld* NewWorld = World ? nullptr : CreateMap(MapPath, *Data);
+	UWorld& Target = World ? *World : *NewWorld;
+	ADreamCityActor& Actor = DreamCityEditor::PlaceCity(Target, *Data, CityArgument);
+	FDreamCityBakeResult Baked;
+	if (FParse::Param(*Params, TEXT("Preview")))
 	{
-		DreamCityEditor::PlaceCity(*World, *Data, CityArgument);
-		return DreamCityEditor::SaveWorld(*World) ? 0 : 1;
+		Actor.bPreview = true;
 	}
-	return CreateMap(MapPath, *Data, CityArgument) ? 0 : 1;
+	else
+	{
+		FDreamCityBakeOptions Options;
+		FParse::Value(*Params, TEXT("CellSize="), Options.CellSize);
+		DreamCityEditor::BakeCells(Target, *Data, Options, Baked);
+	}
+	// A map never saved has no file to save to yet: written first, by hand, then everything else.
+	bool bSaved = true;
+	if (NewWorld)
+	{
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		Args.SaveFlags = SAVE_NoError;
+		const FString Filename = FPackageName::LongPackageNameToFilename(MapPath, FPackageName::GetMapPackageExtension());
+		bSaved = UPackage::SavePackage(NewWorld->GetPackage(), NewWorld, *Filename, Args);
+		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
+	}
+	bSaved = DreamCityEditor::SaveAll() && bSaved;
+	Baked.Loaded.Empty();
+	if (NewWorld)
+	{
+		NewWorld->DestroyWorld(false);
+	}
+	return bSaved ? 0 : 1;
 }

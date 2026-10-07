@@ -26,6 +26,8 @@ public class DreamCityEditor : ModuleRules
 			"SlateCore",
 			"MessageLog",
 			"AssetRegistry",
+			"MeshDescription",
+			"StaticMeshDescription",
 			"DreamCityGrammar",
 			"DreamCityElements",
 			"DreamCityCompiler",

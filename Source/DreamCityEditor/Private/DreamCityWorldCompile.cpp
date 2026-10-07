@@ -96,8 +96,15 @@ namespace DreamCityEditor
 		ASkyLight* Sky = World.SpawnActor<ASkyLight>(FVector(0, 0, 10000), FRotator::ZeroRotator);
 		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 		Sky->GetLightComponent()->bRealTimeCapture = true;
-		World.SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
-		World.SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator);
+		AActor* Atmosphere = World.SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
+		AActor* Fog = World.SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator);
+#if WITH_EDITOR
+		// Sky and sun belong to the whole world, not a cell of it.
+		for (AActor* Actor : TArray<AActor*>{ Sun, Sky, Atmosphere, Fog })
+		{
+			Actor->SetIsSpatiallyLoaded(false);
+		}
+#endif
 
 #if WITH_EDITORONLY_DATA
 		// The editor opens the map looking down over the whole city from its south-west.
@@ -112,26 +119,13 @@ namespace DreamCityEditor
 #endif
 	}
 
-	bool SaveWorld(UWorld& World)
+	bool SaveAll()
 	{
-		TArray<UPackage*> Packages = { World.GetPackage() };
-		for (const ULevel* Level : World.GetLevels())
-		{
-			if (!Level)
-			{
-				continue;
-			}
-			for (const AActor* Actor : Level->Actors)
-			{
-				UPackage* Package = Actor ? Actor->GetExternalPackage() : nullptr;
-				if (Package && Package->IsDirty())
-				{
-					Packages.AddUnique(Package);
-				}
-			}
-		}
-		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, false);
-		UE_LOG(LogDreamCity, Display, TEXT("%s %s (%d packages)"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *World.GetPackage()->GetName(), Packages.Num());
+		TArray<UPackage*> Dirty;
+		FEditorFileUtils::GetDirtyWorldPackages(Dirty);
+		FEditorFileUtils::GetDirtyContentPackages(Dirty);
+		const bool bSaved = UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+		UE_LOG(LogDreamCity, Display, TEXT("%s %d packages"), bSaved ? TEXT("Saved") : TEXT("Could not save all of"), Dirty.Num());
 		return bSaved;
 	}
 
