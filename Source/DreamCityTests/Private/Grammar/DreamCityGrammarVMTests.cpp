@@ -1,8 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The interpreter's operators on small grammars whose results can be worked out by hand: setbacks per edge category,
-// kit pieces placed on a facade, conditions, recursion and its depth guard, tapered masses split into floors,
-// rotation, and kit categories.
+// kit pieces placed on a facade and across their cells, conditions, recursion and its depth guard, tapered masses split
+// into floors, rotation, and kit categories.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityPolygon.h"
@@ -100,6 +100,13 @@ grammar Parallel
     Outline -> offset(-50cm) poly(Material = "outline")
     Marker  -> { Flag: 0, nil: 1 }
     Flag    -> poly(Material = "flag")
+}
+
+grammar Placed
+{
+    Lot -> split(X) "[Cell]*"
+    Cell(Size = 4m) when scope.first -> mesh(Kit.Cap, Place = 0.25, Offset = (0, 50cm, 10cm))
+    Cell -> mesh(Kit.Cap, Fit = Center, Place = scope.index, Mirror = true)
 }
 )DCG");
 
@@ -467,6 +474,43 @@ bool FDreamCityVMParallelTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the first sees the lot as it is"), Output.Polygons[0].Points[1].X, 1000.0, 1e-9);
 		TestEqual(TEXT("the second's offset does not reach the first"), Output.Polygons[1].Points[1].X, 950.0, 1e-9);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMPlaceTest, "DreamCity.Grammar.VM.PlaceAndOffsetPutAPieceAcrossItsCell",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMPlaceTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Placed;
+	if (!CompileOperators(*this, TEXT("Placed"), Placed))
+	{
+		return false;
+	}
+	// Two 4 m cells across an 8 m by 6 m lot, a 1 m cap in each.
+	const FDreamCityGrammarOutput Output = ExpandForTest(MakeRectLot(TEXT("Placed"), FVector2D(0, 0), 0, 800, 600, 300), Placed, TestKit());
+	TestEqual(TEXT("no diagnostics"), DescribeDiagnostics(Output.Diagnostics), FString(TEXT("(no diagnostics)")));
+	if (!TestEqual(TEXT("a cap in each cell"), Output.Instances.Num(), 2))
+	{
+		return false;
+	}
+
+	// A quarter of the way across what the cell leaves it, at its own width, stretched along Y as the fit says, then moved.
+	const FTransform& First = Output.Instances[0].Transform;
+	TestTrue(FString::Printf(TEXT("the first stands 75 cm in, moved 50 cm along Y and 10 cm up (%s)"), *First.GetTranslation().ToString()),
+		First.GetTranslation().Equals(FVector(75, 50, 10), 1e-9));
+	TestTrue(FString::Printf(TEXT("its own width, the lot's depth (%s)"), *First.GetScale3D().ToString()), First.GetScale3D().Equals(FVector(1, 6, 1), 1e-9));
+
+	// Flush with the far end, centred along Y, and mirrored within the same box.
+	const FTransform& Second = Output.Instances[1].Transform;
+	TestTrue(FString::Printf(TEXT("the second is flush with the lot's far side, its origin there as it is mirrored (%s)"), *Second.GetTranslation().ToString()),
+		Second.GetTranslation().Equals(FVector(800, 250, 0), 1e-9));
+	TestTrue(TEXT("and flipped along X"), Second.GetScale3D().Equals(FVector(-1, 1, 1), 1e-9));
+
+	// Past the end is clamped, and said.
+	const FDreamCityGrammarOutput Wide = ExpandForTest(MakeRectLot(TEXT("Placed3"), FVector2D(0, 0), 0, 1200, 600, 300), Placed, TestKit());
+	TestTrue(TEXT("Place = 2 is clamped to 1, with DCG5060"), HasDiagnostic(Wide.Diagnostics, DreamCity::GrammarCodes::BadValue)
+		&& Wide.Instances.Num() == 3 && Wide.Instances[2].Transform.GetTranslation().Equals(FVector(1200, 250, 0), 1e-9));
 	return true;
 }
 

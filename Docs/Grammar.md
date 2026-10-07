@@ -65,7 +65,7 @@ local Z:
 | `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
 | `comp(Faces) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
-| `mesh(Kit.Slot \| "path", Fit, Mirror, Material)` | any | places a kit piece in the scope's box (each face of a roof) |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
@@ -84,13 +84,17 @@ laid. A line cannot be split.
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
 places it at its own size (`None`) or centred (`Center`), or divides the box into `round(length / piece)` equal cells
 along X and Y (`Tile`; on a polygon that is not its own box, cells whose centre falls outside are left out). The
-slot's pivot is honoured; `Mirror` flips the piece along X within the same box. A kit category draws one of its slots
-by weight. `Material` is a material's path or one of the kit's palettes, and goes over the piece's first material slot;
-the others are as the kit's slot says (`Kits.md`, Materials and palettes). `Tint` tints the pieces with the kit's
-colours: one, `Tint = Rust`; any of several, `Tint = palette(Rust, Slate, Moss)`; or by weight, `Tint = { Rust: 3,
-Slate }`. Each piece draws one from `H(H(lot seed, instance), "tint")`, its own stream, so the same piece is always the
-same colour and adding or changing colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an
-error when the kit is known (`DCG2070`) and leaves the piece untinted when it is not.
+slot's pivot is honoured; `Mirror` flips the piece along X within the same box. `Place = p` stands the piece at its own
+width across the scope, `p` of the way along what the scope leaves it -- 0 at its start, 0.5 centred, 1 flush with its
+end; out of that range it is clamped, with DCG5060 -- the fit still deciding Y and Z; it does not go with `Tile`.
+`Offset = (x, y, z)` moves the placed piece, or each tile, along the scope's axes. `Fit = Deform`, a piece bent along a
+curved road, is reserved (DCG2080). A kit category draws one of its slots by weight. `Material` is a material's path
+or one of the kit's palettes, and goes over the piece's first material slot; the others are as the kit's slot says
+(`Kits.md`, Materials and palettes). `Tint` tints the pieces with the kit's colours: one, `Tint = Rust`; any of several,
+`Tint = palette(Rust, Slate, Moss)`; or by weight, `Tint = { Rust: 3, Slate }`. Each piece draws one from
+`H(H(lot seed, instance), "tint")`, its own stream, so the same piece is always the same colour and adding or changing
+colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an error when the kit is known
+(`DCG2070`) and leaves the piece untinted when it is not.
 
 ## The fitter
 
@@ -165,7 +169,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1010 | expected a token | DCG2050 | no `Lot` rule |
 | DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
-| DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |
+| DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`, `Fit = Deform`) |
 | DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |
 | DCG2002 | name defined twice or differing only in case | DCG5001 | lot unusable, or narrower than MinFrontage |
 | DCG2003 | unknown name or member | DCG5002 | operator does not apply to this scope |

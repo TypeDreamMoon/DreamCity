@@ -954,7 +954,7 @@ namespace DreamCity::Dcg
 				}
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
-				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint") }, Bound))
+				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset") }, Bound))
 				{
 					return;
 				}
@@ -981,8 +981,13 @@ namespace DreamCity::Dcg
 				}
 				if (Bound[1])
 				{
-					const int32 Fit = ReadWord(Bound[1], { TEXT("Stretch"), TEXT("None"), TEXT("Center"), TEXT("Tile") }, TEXT("mesh's Fit"));
-					Terminal.Fit = static_cast<EDreamCityMeshFit>(FMath::Max(Fit, 0));
+					constexpr int32 Deform = 4;
+					const int32 Fit = ReadWord(Bound[1], { TEXT("Stretch"), TEXT("None"), TEXT("Center"), TEXT("Tile"), TEXT("Deform") }, TEXT("mesh's Fit"));
+					if (Fit == Deform)
+					{
+						Error(Codes::Reserved, Bound[1]->Pos, TEXT("Fit = Deform, a piece bent along a curved road, is reserved for a later version; split the strip along Y into short pieces instead"));
+					}
+					Terminal.Fit = Fit == Deform ? EDreamCityMeshFit::Stretch : static_cast<EDreamCityMeshFit>(FMath::Max(Fit, 0));
 				}
 				if (Bound[2])
 				{
@@ -999,6 +1004,27 @@ namespace DreamCity::Dcg
 				if (Bound[4])
 				{
 					ReadTint(*Bound[4], Terminal);
+				}
+				if (Bound[5])
+				{
+					if (Terminal.Fit == EDreamCityMeshFit::Tile)
+					{
+						Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a tiled piece fills its scope; Place puts one piece across it, so give one or the other"));
+					}
+					Terminal.Place = ReadValue(Bound[5], Allowed, EDim::Scalar, TEXT("Place"));
+				}
+				if (Bound[6])
+				{
+					const FAstExpr* Tuple = !Bound[6]->bBraced && File.Exprs.IsValidIndex(Bound[6]->Expr) ? &ExprAt(Bound[6]->Expr) : nullptr;
+					if (!Tuple || Tuple->Kind != EAstExpr::Tuple || Tuple->Children.Num() != 3)
+					{
+						Error(Codes::WrongArgument, Bound[6]->Pos, TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"));
+						return;
+					}
+					for (const int32 Child : Tuple->Children)
+					{
+						Terminal.Offset.Add(CompileAs(Child, Allowed, EDim::Length, TEXT("an Offset")));
+					}
 				}
 			}
 

@@ -189,6 +189,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	/** Per colour; missing entries weigh 1. */
 	UPROPERTY()
 	TArray<double> TintWeights;
+
+	/** Mesh: where the piece stands across the scope, an expression from 0, at its start, to 1, flush with its end; the
+	 *  piece keeps its own size along X. INDEX_NONE where the source gives none. */
+	UPROPERTY()
+	int32 Place = INDEX_NONE;
+
+	/** Mesh: three expressions, X, Y and Z, moving the placed piece along the scope's axes; empty where the source gives
+	 *  none. */
+	UPROPERTY()
+	TArray<int32> Offset;
 };
 
 UENUM()

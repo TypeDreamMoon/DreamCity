@@ -42,7 +42,7 @@ grammar Everything(Kit = "@test/kits/T", Modulus = 60cm, MinFrontage = 3m)
     Roof -> { Tiles: 3, Slate: clamp(scope.size.x / 1m, 0, 2), nil: 1 }
     Tiles -> comp(Faces) { Top: Tile  Side: Gable }
     Slate -> mesh(Kit.Roofing, Fit = Tile)
-    Tile -> translate(X = 1cm) mesh("/Game/SM_Tile", Fit = None)
+    Tile -> translate(X = 1cm) mesh("/Game/SM_Tile", Fit = None, Place = 0.5, Offset = (0, 0, 1cm))
     Gable -> poly(Material = "/Game/M_Gable")
 }
 
@@ -100,6 +100,10 @@ grammar Second { Lot -> extrude(lognormal(Median = 10m, Spread = 0.3, Clamp = (5
 		{ TEXT("grammar G {\n  Lot -> extrude(3m) Mass\n  Mass -> comp(Edges) { Front: nil }\n}"), Codes::BadComp, 3, 11, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Nope) }"), Codes::UnknownKitSlot, 1, 25, true },
 		{ TEXT("grammar G {\n  Lot -> geoscript(\"x\")\n}"), Codes::Reserved, 2, 10, false },
+		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Fit = Deform) }"), Codes::Reserved, 1, 36, false },
+		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Fit = Tile, Place = 0.5) }"), Codes::WrongArgument, 1, 48, false },
+		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Offset = 10cm) }"), Codes::WrongArgument, 1, 36, false },
+		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Place = 2m) }"), Codes::Dimension, 1, 44, false },
 		{ TEXT("import \"@x/y.dcg\";\ngrammar G { Lot -> nil }"), Codes::ImportNotResolved, 1, 1, false },
 	};
 }
@@ -205,6 +209,8 @@ bool FDreamCityDcgValidCorpusTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarRule& Floor = Grammar->Rules[Grammar->Symbols[Grammar->FindSymbol(TEXT("Floor"))].Rules[0]];
 	TestEqual(TEXT("Floor's string names Edge, Bay and Gap"), Floor.Split.Pattern.Symbols.Num(), 3);
 	TestTrue(TEXT("Bay is overridden"), Floor.Split.Overrides.IsValidIndex(1) && Floor.Split.Overrides[1] != INDEX_NONE);
+	const FDreamCityGrammarRule& Tile = Grammar->Rules[Grammar->Symbols[Grammar->FindSymbol(TEXT("Tile"))].Rules[0]];
+	TestTrue(TEXT("Tile is placed halfway across and moved up"), Tile.Terminal.Place != INDEX_NONE && Tile.Terminal.Offset.Num() == 3);
 	return true;
 }
 

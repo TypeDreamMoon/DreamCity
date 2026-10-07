@@ -1811,7 +1811,16 @@ namespace DreamCityGrammarVMPrivate
 			return Targets;
 		}
 
-		static FTransform Place(const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, const EDreamCityMeshFit Fit, const bool bMirror)
+		/** Where a terminal puts a piece across its scope and how it moves it: mesh(..., Place, Offset). */
+		struct FPlacing
+		{
+			/** From 0 to 1 across the scope, the piece at its own size along X; unset leaves X to the fit. */
+			TOptional<double> Across;
+			FVector Offset = FVector::ZeroVector;
+		};
+
+		static FTransform Place(const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, const EDreamCityMeshFit Fit, const bool bMirror,
+			const FPlacing& Placing = FPlacing())
 		{
 			const FVector Piece = Slot ? Slot->Size : FVector::ZeroVector;
 			const FVector Pivot = Slot ? Slot->Pivot : FVector::ZeroVector;
@@ -1819,6 +1828,11 @@ namespace DreamCityGrammarVMPrivate
 			FVector Corner = BoxOrigin;
 			for (int32 Axis = 0; Axis < 3; ++Axis)
 			{
+				if (Axis == 0 && Placing.Across.IsSet())
+				{
+					Corner.X += (BoxSize.X - Piece.X) * Placing.Across.GetValue();
+					continue;
+				}
 				if ((Fit == EDreamCityMeshFit::Stretch || Fit == EDreamCityMeshFit::Tile) && BoxSize[Axis] > Tiny && Piece[Axis] > Tiny)
 				{
 					Scale[Axis] = BoxSize[Axis] / Piece[Axis];
@@ -1828,6 +1842,7 @@ namespace DreamCityGrammarVMPrivate
 					Corner[Axis] += (BoxSize[Axis] - Piece[Axis]) * 0.5;
 				}
 			}
+			Corner += Placing.Offset;
 			FVector Local = Corner + Scale * Pivot;
 			FVector Scale3D = Scale;
 			if (bMirror)
@@ -1900,6 +1915,24 @@ namespace DreamCityGrammarVMPrivate
 			}
 			const FDreamCityKitSlot* Slot = SlotIndex == INDEX_NONE ? nullptr : &Kit.Slots[SlotIndex];
 			const bool bMirror = Terminal.Mirror != INDEX_NONE && Eval(Terminal.Mirror, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn) != 0;
+			FPlacing Placing;
+			if (Terminal.Place != INDEX_NONE)
+			{
+				const double Across = Eval(Terminal.Place, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Across >= 0.0 && Across <= 1.0))
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Place runs from 0 to 1, got %g (first at %s): it is clamped"), Across, *Scope.Path));
+				}
+				Placing.Across = FMath::Clamp(FMath::IsFinite(Across) ? Across : 0.0, 0.0, 1.0);
+			}
+			for (int32 Axis = 0; Axis < 3 && Axis < Terminal.Offset.Num(); ++Axis)
+			{
+				if (Terminal.Offset[Axis] != INDEX_NONE)
+				{
+					Placing.Offset[Axis] = Eval(Terminal.Offset[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+			}
 
 			int32 Ordinal = 0;
 			const auto Emit = [&](const FTransform& Transform)
@@ -1941,7 +1974,7 @@ namespace DreamCityGrammarVMPrivate
 			{
 				if (Terminal.Fit != EDreamCityMeshFit::Tile || !Slot)
 				{
-					Emit(Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror));
+					Emit(Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror, Placing));
 					continue;
 				}
 				// Equal division along X and Y; on a polygon that is not its own box, cells whose centre falls
@@ -1963,7 +1996,9 @@ namespace DreamCityGrammarVMPrivate
 						{
 							continue;
 						}
-						Emit(Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror));
+						FPlacing Moved;
+						Moved.Offset = Placing.Offset;
+						Emit(Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror, Moved));
 					}
 				}
 			}
