@@ -31,6 +31,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ImportNotResolved = TEXT("DCT2090");
 	inline const TCHAR* const NotSupported = TEXT("DCT2091");
 	inline const TCHAR* const GrammarNotFound = TEXT("DCT2092");
+	inline const TCHAR* const ProfileNotFound = TEXT("DCT2093");
 
 	// Assets.
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");

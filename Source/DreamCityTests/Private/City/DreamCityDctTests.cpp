@@ -568,7 +568,7 @@ city Profiled
 	TestTrue(TEXT("and its widths"), Result.City.Classes[0].Width == 2000.0 && Result.City.Classes[0].Sidewalk == 300.0);
 	TestTrue(TEXT("the lane names none"), Result.City.Classes[1].Profile.IsNone());
 
-	// The roads are drawn from the widths as before: a profile changes nothing in the layout yet.
+	// The roads are drawn from the widths as before: a profile dresses them, and changes nothing in the layout.
 	FDreamCityDefinition Bare = Result.City;
 	Bare.Classes[0].Profile = NAME_None;
 	const FString With = LayoutToJson(DreamCity::BuildCity(Result.City), 0);

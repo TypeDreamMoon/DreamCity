@@ -265,7 +265,7 @@ switch ($Command) {
             $Times = if ($Diagnostic.count -gt 1) { " (x$($Diagnostic.count))" } else { '' }
             Write-Output ("{0}{1} {2}: {3}{4}" -f $Where, $Diagnostic.severity, $Diagnostic.code, $Diagnostic.message, $Times)
         }
-        $Counts = if ($Said.compiled) { ", {0} blocks, {1} lots, {2} pieces" -f $Said.blocks, $Said.lots, $Said.pieces } else { ', does not compile' }
+        $Counts = if ($Said.compiled) { ", {0} blocks, {1} lots, {2} pieces, {3} along the streets" -f $Said.blocks, $Said.lots, $Said.pieces, $Said.streetPieces } else { ', does not compile' }
         Write-Output ("verify exit {0}: {1} errors, {2} warnings{3}; report: {4}" -f $Code, $Said.errors, $Said.warnings, $Counts, $ReportPath)
         exit $Code
     }

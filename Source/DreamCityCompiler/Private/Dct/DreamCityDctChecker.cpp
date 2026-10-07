@@ -1306,6 +1306,8 @@ namespace DreamCity::Dct
 						else
 						{
 							Class.Profile = FName(Word);
+							Class.ProfileLine = Statement.ValuePos.Line;
+							Class.ProfileColumn = Statement.ValuePos.Column;
 						}
 					}
 					else

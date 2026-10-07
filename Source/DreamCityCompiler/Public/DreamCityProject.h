@@ -9,6 +9,7 @@
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityKit.h"
+#include "DreamCityStreetProfiles.h"
 
 class FDreamCityPCGRunner;
 class UDreamCityData;
@@ -92,8 +93,11 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** One per lot, in the layout's order; empty for a lot with no grammar to expand. */
 	TArray<FDreamCityGrammarOutput> Buildings;
 
-	/** The layout's and the expansions'. An expansion's are said once per place in a grammar, however many lots met
-	 *  it: Count counts every time, Ids names every lot. */
+	/** Every road whose class's profile the city holds, dressed with it, in the network's order. */
+	TArray<FDreamCityDressedStreet> Streets;
+
+	/** The layout's and the expansions'. An expansion's are said once per place in a grammar or a profile, however many
+	 *  lots or roads met it: Count counts every time, Ids names every lot and road. */
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
@@ -170,17 +174,18 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API TArray<FDreamCitySourceChange> ChangedSources(const TMap<FString, FString>& Compiled, const FDreamCityProjectSources& Sources = FDreamCityProjectSources());
 
 	/**
-	 * Compiles the .dct at File and everything it names: each import as a .dcg, each grammar's Kit as a .dck. Every
-	 * diagnostic carries the file it is about. A grammar a district, a landmark or a wall names but no import holds is
-	 * reported; its lots stay open.
+	 * Compiles the .dct at File and everything it names: each import as a .dcg, each grammar's and profile's Kit as a
+	 * .dck. Every diagnostic carries the file it is about. A grammar a district, a landmark or a wall names but no import
+	 * holds is reported; its lots stay open. A profile a road class names that no import holds, a profile named as a
+	 * grammar or a grammar named as a profile is an error (DCT2093), at the class where it can say where.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityCompiledCity CompileCity(const FString& File, const FDreamCityProjectSources& Sources = FDreamCityProjectSources());
 
 	/**
-	 * Lays the compiled city out and expands every lot whose grammar it holds. A city that stands on ground of its own
-	 * is set on Ground once laid out (see Docs/City.md). A lot overridden by hand is grown with the grammar and lot.*
-	 * values its override gives; an override whose lot or piece the city no longer makes is reported (DCT6001,
-	 * DCT6002), and kept.
+	 * Lays the compiled city out, expands every lot whose grammar it holds, and dresses every road whose class's profile
+	 * it holds. A city that stands on ground of its own is set on Ground once laid out (see Docs/City.md), and its roads
+	 * are dressed as their surfaces lie on it. A lot overridden by hand is grown with the grammar and lot.* values its
+	 * override gives; an override whose lot or piece the city no longer makes is reported (DCT6001, DCT6002), and kept.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
 		const UDreamCityOverrides* Overrides = nullptr);

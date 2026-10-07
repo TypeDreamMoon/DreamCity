@@ -85,6 +85,12 @@ namespace DreamCityCompileCommandletPrivate
 				Pieces += Building.Instances.Num();
 			}
 			Root->SetNumberField(TEXT("pieces"), Pieces);
+			int32 StreetPieces = 0;
+			for (const FDreamCityDressedStreet& Street : Built->Streets)
+			{
+				StreetPieces += Street.Output.Instances.Num();
+			}
+			Root->SetNumberField(TEXT("streetPieces"), StreetPieces);
 		}
 		Root->SetArrayField(TEXT("diagnostics"), Said);
 		FString Text;
@@ -244,7 +250,8 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	if (FParse::Value(*Params, TEXT("Grammar="), Style))
 	{
 		const FName StyleName(*Style);
-		if (!City.Grammars.Contains(StyleName))
+		const FDreamCityGrammarIR* StyleGrammar = City.Grammars.Find(StyleName);
+		if (!StyleGrammar || StyleGrammar->bProfile)
 		{
 			UE_LOG(LogDreamCity, Error, TEXT("%s imports no grammar %s: import it to grow the city in it"), *File, *Style);
 			return 1;

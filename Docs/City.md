@@ -166,9 +166,29 @@ those kinds with the city's own materials; the others keep the plugin's, `/Dream
 street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,
 so a material made for the pack's own floors, one texture repeat per tile, lies as it does on them.
 
-A class's `Profile = Road_City` names the street profile its roads are to be dressed with. It is kept on the class
-(`FDreamCityRoadClass::Profile`) for the bake to use; nothing draws profiles yet, so today it changes nothing: the
-roads are drawn from the class's widths, lanes and median.
+A class's `Profile = Road_City` names the street profile its roads are dressed with: lamps, trees, bollards and the
+like, placed along them by a `profile` block of a `.dcg` the city imports (`Grammar.md`, Street profiles). It changes
+nothing of the layout -- the roads are still drawn from the class's widths, lanes and median -- and a profile no import
+holds, or a grammar named in its place, is an error where the class names it (`DCT2093`), as is a profile named where a
+district, landmark or wall names a grammar.
+
+`DreamCity::DressStreets` (`DreamCityStreetProfiles.h`) lays each class's profile along its roads once the streets are
+shaped, and the project build does so for every road whose class names one it holds (`FDreamCityBuiltCity::Streets`):
+
+- A profile runs on each road between its junctions, from the end of the crossing at its start -- or the junction's cut,
+  where there is no crossing -- to the start of the crossing at its end: nothing it places stands in a junction's face
+  or on a crossing. A road the junctions and crossings take all of is not dressed.
+- The road is straightened for it into a section from street line to street line, X across from the street line on a
+  driver's right, Y along its centreline from where the piece starts; with `Reverse = true` the piece runs from the
+  road's end node instead, and its right is a driver's left. A road narrower than the profile's `MinWidth` is skipped.
+- What the profile places is bent back onto the road by its distance along the centreline -- one U for the whole road,
+  so pieces neither overlap at a bend nor leave a gap there: the outside of a bend spreads them a little and the inside
+  draws them together. A piece stands where its origin falls, upright, turned with the road there, at the height the
+  carriageway has there (on the ground, for a city that stands on one); a piece is not itself bent, so a long one -- a
+  kerb stretched along a whole curved road -- should be split along Y into short ones. `Fit = Deform` is reserved.
+- A piece's identity hangs off the road's sub-edge and its path, H(Instance, H(Scope, sub-edge, path)), and its draws
+  come from H(seed, city seed root, sub-edge): what stands along one road keeps its identities, its draws and its place
+  when another road changes, as long as its own road and its junctions do not.
 
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
@@ -281,6 +301,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT1010 | expected a token | DCT2090 | import not resolved (warning) |
 | DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
+| | | DCT2093 | a profile no import holds, or a grammar and a profile named one for the other (project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

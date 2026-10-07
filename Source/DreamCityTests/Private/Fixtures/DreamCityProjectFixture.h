@@ -25,6 +25,18 @@ namespace DreamCityTests
 	/** Cities/Small.dct, Lib/grammars/Box.dcg and Lib/kits/Box.dck. */
 	FFileTable SmallFiles();
 
+	/** A profile for the town's roads, Walks: a post every 8 m or so along each sidewalk, painted with a colour each road
+	 *  draws from its kit's palette. */
+	extern const TCHAR* const StreetsGrammar;
+	extern const TCHAR* const StreetKit;
+
+	/** The post's mesh in the street kit. */
+	extern const TCHAR* const PostMesh;
+
+	/** SmallFiles with the town's roads dressed by Walks: the city imports Lib/grammars/Streets.dcg, whose kit is
+	 *  Lib/kits/Street.dck. */
+	FFileTable DressedFiles();
+
 	/** Files read from the table, "dreamcity" rooted at Lib. */
 	FDreamCityProjectSources SmallSources(const FFileTable& Files);
 }

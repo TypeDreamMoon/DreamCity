@@ -49,6 +49,37 @@ city Small(Seed = 3)
 }
 )DCK");
 
+	const TCHAR* const StreetsGrammar = TEXT(R"DCG(profile Walks(Kit = "@dreamcity/kits/Street")
+{
+    Section -> split(X) "[Walk][Road][Walk]"
+    Road(Size = road.width, Scalable) -> nil
+    Walk(Size = road.sidewalk) -> split(Y) "[Gap, Post]*[Gap]"
+    Gap(Size = 8m, Scalable) -> nil
+    Post(Size = auto) -> mesh(Kit.Post, Fit = Center, Place = 0.5)
+}
+)DCG");
+
+	const TCHAR* const StreetKit = TEXT(R"DCK(kit "@dreamcity/kits/Street"
+{
+    palette Paint = { "/Game/Street/MI_Green", "/Game/Street/MI_Black" };
+
+    Post { Mesh = "/Game/Street/SM_Post"; Size = (30cm, 30cm, 100cm); Materials = (Paint, "/Game/Street/MI_Cap"); }
+}
+)DCK");
+
+	const TCHAR* const PostMesh = TEXT("/Game/Street/SM_Post");
+
+	FFileTable DressedFiles()
+	{
+		FFileTable Files = SmallFiles();
+		FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+		City = City.Replace(TEXT("import \"@dreamcity/grammars/Box.dcg\";"), TEXT("import \"@dreamcity/grammars/Box.dcg\";\nimport \"@dreamcity/grammars/Streets.dcg\";"));
+		City = City.Replace(TEXT("class Road { Width = 10m; Sidewalk = 2m; }"), TEXT("class Road { Width = 10m; Sidewalk = 2m; Profile = Walks; }"));
+		Files.Texts.Add(TEXT("Lib/grammars/Streets.dcg"), StreetsGrammar);
+		Files.Texts.Add(TEXT("Lib/kits/Street.dck"), StreetKit);
+		return Files;
+	}
+
 	FFileTable SmallFiles()
 	{
 		FFileTable Files;

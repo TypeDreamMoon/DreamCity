@@ -31,9 +31,13 @@ struct FDreamCityRoadClass
 
 	FDreamCityStreetClass Street;
 
-	/** The street profile the class's roads are to be dressed with, by name. Kept for the bake; nothing draws profiles
-	 *  yet, and the roads are drawn from the widths above. */
+	/** The street profile the class's roads are dressed with, by name: a profile the city imports, laid along each road
+	 *  between its junctions (DreamCityStreetProfiles.h). The road's surfaces are drawn from the widths above either way. */
 	FName Profile;
+
+	/** Where the .dct names the profile, for a compile that finds no such profile to say so. */
+	int32 ProfileLine = 0;
+	int32 ProfileColumn = 0;
 };
 
 enum class EDreamCityFillKind : uint8

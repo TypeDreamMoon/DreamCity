@@ -443,11 +443,36 @@ namespace DreamCity::Project
 		}
 		for (const FName Name : Named)
 		{
-			if (!Out.Grammars.Contains(Name))
+			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(Name);
+			if (!Grammar)
 			{
 				Report(Out.Diagnostics, GrammarNotFound, EDreamCityDiagnosticSeverity::Warning, File,
 					FString::Printf(TEXT("no import holds grammar %s: its lots are left open"), *Name.ToString()));
 			}
+			else if (Grammar->bProfile)
+			{
+				Report(Out.Diagnostics, ProfileNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a street profile, which a road class names as its Profile; a district, a landmark or a wall names a grammar"), *Name.ToString()));
+			}
+		}
+
+		// The profiles the road classes name, said where each class names it.
+		for (const FDreamCityRoadClass& Class : Out.Definition.Classes)
+		{
+			const FDreamCityGrammarIR* Profile = Class.Profile.IsNone() ? nullptr : Out.Grammars.Find(Class.Profile);
+			if (Class.Profile.IsNone() || (Profile && Profile->bProfile))
+			{
+				continue;
+			}
+			FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
+			Diagnostic.Code = ProfileNotFound;
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+			Diagnostic.File = File;
+			Diagnostic.Line = Class.ProfileLine;
+			Diagnostic.Column = Class.ProfileColumn;
+			Diagnostic.Message = Profile
+				? FString::Printf(TEXT("%s is a grammar, not a street profile: class %s cannot be dressed with it"), *Class.Profile.ToString(), *Class.Name.ToString())
+				: FString::Printf(TEXT("no import holds street profile %s, which class %s names"), *Class.Profile.ToString(), *Class.Name.ToString());
 		}
 		return Out;
 	}
@@ -498,40 +523,60 @@ namespace DreamCity::Project
 				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit);
 			}
 		});
-		// The expansions' diagnostics, one per place in a grammar: a rule that meets the same problem on many lots is
-		// said once, counting them all and naming every lot.
+		// Every road whose class's profile the city holds, each a pure function of its piece of street, the profile and
+		// the kit.
+		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes,
+			[&City](const FName Profile) { return City.Grammars.Find(Profile); },
+			[&City](const FString& Kit) { return City.Kits.Find(Kit); });
+
+		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on
+		// many lots or roads is said once, counting them all and naming every one.
 		TMap<FString, int32> Said;
-		TArray<int32> LotsOf;
+		TArray<int32> HowMany;
+		TArray<const TCHAR*> What;
 		const int32 First = Out.Diagnostics.Num();
+		const auto Say = [&Said, &HowMany, &What, &Out, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things)
+		{
+			Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
+			const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity));
+			if (const int32* Found = Said.Find(Key))
+			{
+				FDreamCityDiagnostic& Earlier = Out.Diagnostics[*Found];
+				Earlier.Count += Diagnostic.Count;
+				if (!Earlier.Ids.Contains(About))
+				{
+					Earlier.Ids.Add(About);
+					++HowMany[*Found - First];
+				}
+				return;
+			}
+			Diagnostic.Ids.AddUnique(About);
+			Said.Add(Key, Out.Diagnostics.Num());
+			HowMany.Add(1);
+			What.Add(Things);
+			Out.Diagnostics.Add(MoveTemp(Diagnostic));
+		};
 		for (int32 Index = 0; Index < Lots.Num(); ++Index)
 		{
 			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
-			for (FDreamCityDiagnostic Diagnostic : Out.Buildings[Index].Diagnostics)
+			for (const FDreamCityDiagnostic& Diagnostic : Out.Buildings[Index].Diagnostics)
 			{
-				Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
-				const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity));
-				if (const int32* Found = Said.Find(Key))
-				{
-					FDreamCityDiagnostic& Earlier = Out.Diagnostics[*Found];
-					Earlier.Count += Diagnostic.Count;
-					if (!Earlier.Ids.Contains(Lots[Index].Id))
-					{
-						Earlier.Ids.Add(Lots[Index].Id);
-						++LotsOf[*Found - First];
-					}
-					continue;
-				}
-				Diagnostic.Ids.AddUnique(Lots[Index].Id);
-				Said.Add(Key, Out.Diagnostics.Num());
-				LotsOf.Add(1);
-				Out.Diagnostics.Add(MoveTemp(Diagnostic));
+				Say(Diagnostic, Grammar, Lots[Index].Id, TEXT("lots"));
+			}
+		}
+		for (const FDreamCityDressedStreet& Street : Out.Streets)
+		{
+			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
+			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
+			{
+				Say(Diagnostic, Profile, Out.Layout.Network.SubEdges[Street.SubEdge].Id, TEXT("roads"));
 			}
 		}
 		for (int32 Index = First; Index < Out.Diagnostics.Num(); ++Index)
 		{
-			if (LotsOf[Index - First] > 1)
+			if (HowMany[Index - First] > 1)
 			{
-				Out.Diagnostics[Index].Message += FString::Printf(TEXT(" (and on %d more lots)"), LotsOf[Index - First] - 1);
+				Out.Diagnostics[Index].Message += FString::Printf(TEXT(" (and on %d more %s)"), HowMany[Index - First] - 1, What[Index - First]);
 			}
 		}
 
