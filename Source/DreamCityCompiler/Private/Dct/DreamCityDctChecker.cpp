@@ -1231,30 +1231,45 @@ namespace DreamCity::Dct
 				}
 			}
 
-			/** A road class's name, or several in parentheses. */
+			/** A road class's name, or several in braces, as water's Bridges are. */
 			bool ReadClasses(const FAstArg& Arg, TArray<FName>& OutClasses)
 			{
-				const int32 AstIndex = ArgExpr(Arg, TEXT("Keep"));
-				if (AstIndex == INDEX_NONE)
+				const TCHAR* Expected = TEXT("Keep is a road class, or several in braces, as in Keep = { Arterial, Collector }");
+				TArray<TPair<FString, FSourcePos>> Names;
+				if (Arg.bBraced)
 				{
-					return false;
+					for (const FAstItem& Item : Arg.Items)
+					{
+						if (Item.Value != INDEX_NONE || Item.bNil)
+						{
+							Error(Codes::WrongArgument, Item.Pos, Expected);
+							return false;
+						}
+						Names.Emplace(Item.Name, Item.Pos);
+					}
 				}
-				const FAstExpr& Expr = ExprAt(AstIndex);
-				const TArray<int32> Names = Expr.Kind == EAstExpr::Tuple ? Expr.Children : TArray<int32>{ AstIndex };
-				for (const int32 Name : Names)
+				else
 				{
-					const FAstExpr& Item = ExprAt(Name);
-					if (Item.Kind != EAstExpr::Name)
+					const int32 AstIndex = ArgExpr(Arg, TEXT("Keep"));
+					if (AstIndex == INDEX_NONE)
 					{
-						Error(Codes::WrongArgument, Item.Pos, TEXT("Keep is a road class, or several in parentheses, as in Keep = (Arterial, Collector)"));
 						return false;
 					}
-					if (!ClassNames.Contains(Item.Text))
+					if (ExprAt(AstIndex).Kind != EAstExpr::Name)
 					{
-						Error(Codes::UnknownName, Item.Pos, FString::Printf(TEXT("no road class %s; the network declares %s"), *Item.Text, *KnownClasses()));
+						Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, Expected);
 						return false;
 					}
-					OutClasses.AddUnique(FName(Item.Text));
+					Names.Emplace(ExprAt(AstIndex).Text, ExprAt(AstIndex).Pos);
+				}
+				for (const TPair<FString, FSourcePos>& Name : Names)
+				{
+					if (!ClassNames.Contains(Name.Key))
+					{
+						Error(Codes::UnknownName, Name.Value, FString::Printf(TEXT("no road class %s; the network declares %s"), *Name.Key, *KnownClasses()));
+						return false;
+					}
+					OutClasses.AddUnique(FName(Name.Key));
 				}
 				return true;
 			}

@@ -357,7 +357,7 @@ city Forms(Seed = 2)
         pipeline {
             Fuse(Tolerance = 40cm, MinAngle = 12deg);
             RemoveLeaves(MinLength = 30m, Recursive = true);
-            Spanning(Keep = (Lane));
+            Spanning(Keep = { Lane });
             Thin(Method = Gabriel);
             Straighten(MaxTurn = 8deg, Damping = 0.25);
             Smooth(Iterations = 3, Strength = 0.4);
@@ -573,6 +573,8 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  network { pipeline { Thin(Method = Delaunay); } }\n}"), WrongArgument, 2, 29, Error },
 		{ TEXT("city A {\n  network { pipeline { JunctionSpacing(); } }\n}"), MissingArgument, 2, 24, Error },
 		{ TEXT("city A {\n  network { class L { } pipeline { Spanning(Keep = Street); } }\n}"), UnknownName, 2, 52, Error },
+		{ TEXT("city A {\n  network { class L { } pipeline { Spanning(Keep = { L: 2 }); } }\n}"), WrongArgument, 2, 54, Error },
+		{ TEXT("city A {\n  network { class L { } pipeline { Spanning(Keep = 3m); } }\n}"), WrongArgument, 2, 52, Error },
 		{ TEXT("city A {\n  network { pipeline { Smooth(Iterations = 0); } }\n}"), WrongArgument, 2, 44, Error },
 		{ TEXT("city A {\n  network { pipeline { Straighten(MaxTurn = 60deg); } }\n}"), WrongArgument, 2, 35, Error },
 		{ TEXT("city A {\n  network { pipeline { Fuse(MinAngle = 3m); } }\n}"), Dimension, 2, 40, Error },
