@@ -81,9 +81,9 @@ bool FDreamCityStreetMaterialsTest::RunTest(const FString& Parameters)
 	bool bScaled = true;
 	for (int32 Index = 0; Index < Road->UVs.Num(); ++Index)
 	{
-		bScaled &= (Road->UVs[Index] * 400.0f).Equals(PlainRoad->UVs[Index], 0.05f);
+		bScaled &= (Road->UVs[Index] * 4.0f).Equals(PlainRoad->UVs[Index], 0.05f);
 	}
-	TestTrue(TEXT("its texture coordinates are in repeats of 4 m"), bScaled);
+	TestTrue(TEXT("its texture coordinates, drawn in metres, are in repeats of 4 m"), bScaled);
 	TestTrue(TEXT("its triangles are the same"), Road->Positions == PlainRoad->Positions && Road->Indices == PlainRoad->Indices);
 	return true;
 }

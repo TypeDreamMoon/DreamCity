@@ -171,7 +171,8 @@ struct FDreamCityStreetMaterial
 	/** The material's path. */
 	FString Material;
 
-	/** How far one repeat of its texture spans, cm: the surface's texture coordinates are its position over this. */
+	/** How far one repeat of its texture spans, cm: the surface's texture coordinates, which are drawn in metres, are
+	 *  its position over this. */
 	double Tile = 100.0;
 };
 
