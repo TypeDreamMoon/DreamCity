@@ -1,0 +1,172 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityExpandBuilding.h"
+
+#include "Async/PCGAsyncLoadingContext.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGPolygon2DData.h"
+#include "DreamCityBuildings.h"
+#include "DreamCityData.h"
+#include "DreamCityLotData.h"
+#include "DreamCityPCGAttributes.h"
+#include "Metadata/PCGMetadata.h"
+#include "PCGContext.h"
+#include "PCGElement.h"
+#include "PCGModule.h"
+#include "PCGPin.h"
+
+#define LOCTEXT_NAMESPACE "DreamCityExpandBuilding"
+
+const FName UDreamCityExpandBuildingSettings::LotsPin = TEXT("Lots");
+const FName UDreamCityExpandBuildingSettings::PiecesPin = TEXT("Pieces");
+
+namespace DreamCityExpandBuildingPrivate
+{
+	struct FContext : public FPCGContext, public IPCGAsyncLoadingContext
+	{
+		/** The input grown next. */
+		int32 Next = 0;
+	};
+
+	class FElement : public IPCGElementWithCustomContext<FContext>
+	{
+	protected:
+		virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
+		virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+
+		/** Loading the city's asset happens on the game thread; growing lots on any. */
+		virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override
+		{
+			return !Context || Context->CurrentPhase == EPCGExecutionPhase::PrepareData;
+		}
+
+		/** What it makes depends on the city's asset, which a bake changes under the same path. */
+		virtual bool IsCacheable(const UPCGSettings* InSettings) const override
+		{
+			return false;
+		}
+	};
+
+	/** One point per piece, at the piece's transform. */
+	void WritePieces(UPCGBasePointData& Points, const FDreamCityBuilding& Building)
+	{
+		using namespace DreamCityPCGAttributes;
+		using namespace DreamCity::PieceAttributes;
+		Points.SetNumPoints(Building.Pieces.Num());
+		TPCGValueRange<FTransform> Transforms = Points.GetTransformValueRange();
+		TPCGValueRange<int64> Entries = Points.GetMetadataEntryValueRange();
+		UPCGMetadata* Metadata = Points.MutableMetadata();
+		FPCGMetadataDomain& Domain = *Metadata->GetMetadataDomain(PCGMetadataDomainID::Elements);
+		FPCGMetadataAttribute<FSoftObjectPath>* Meshes = Domain.CreateAttribute<FSoftObjectPath>(Mesh, FSoftObjectPath(), false, false);
+		FPCGMetadataAttribute<int64>* Instances = Domain.CreateAttribute<int64>(InstanceId, 0, false, false);
+		FPCGMetadataAttribute<int64>* Lots = Domain.CreateAttribute<int64>(LotId, 0, false, false);
+		TMap<FString, FSoftObjectPath> PathOf;
+		for (int32 Index = 0; Index < Building.Pieces.Num(); ++Index)
+		{
+			const FDreamCityPlacedPiece& Piece = Building.Pieces[Index];
+			Transforms[Index] = Piece.Transform;
+			Entries[Index] = Metadata->AddEntry();
+			FSoftObjectPath* Path = PathOf.Find(Piece.Mesh);
+			if (!Path)
+			{
+				Path = &PathOf.Add(Piece.Mesh, FSoftObjectPath(DreamCity::MeshObjectPath(Piece.Mesh)));
+			}
+			Meshes->SetValue(Entries[Index], *Path);
+			Instances->SetValue(Entries[Index], Bits(Piece.Instance));
+			Lots->SetValue(Entries[Index], Bits(Building.Lot));
+		}
+	}
+
+	bool FElement::PrepareDataInternal(FPCGContext* InContext) const
+	{
+		FContext* Context = static_cast<FContext*>(InContext);
+		const UDreamCityExpandBuildingSettings* Settings = Context->GetInputSettings<UDreamCityExpandBuildingSettings>();
+		check(Settings);
+		if (!Context->WasLoadRequested() && !Settings->City.IsNull())
+		{
+			return Context->RequestResourceLoad(Context, { Settings->City.ToSoftObjectPath() }, !Settings->bSynchronousLoad);
+		}
+		return true;
+	}
+
+	bool FElement::ExecuteInternal(FPCGContext* InContext) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FDreamCityExpandBuildingElement::Execute);
+		FContext* Context = static_cast<FContext*>(InContext);
+		const UDreamCityExpandBuildingSettings* Settings = Context->GetInputSettings<UDreamCityExpandBuildingSettings>();
+		check(Settings);
+		const UDreamCityData* City = Settings->City.Get();
+		if (!City)
+		{
+			PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoCity", "No city's asset to grow the lots from."));
+			return true;
+		}
+		if (City->Expansion.IsEmpty())
+		{
+			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("NoGrammars", "The city's asset keeps no grammars: bake it again."));
+		}
+
+		// A lot at a time, handing control back when the time is up.
+		const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(UDreamCityExpandBuildingSettings::LotsPin);
+		while (Context->Next < Inputs.Num())
+		{
+			const FPCGTaggedData& Input = Inputs[Context->Next++];
+			UPCGBasePointData* Points = FPCGContext::NewPointData_AnyThread(Context);
+			const UPCGPolygon2DData* Polygon = Cast<UPCGPolygon2DData>(Input.Data);
+			FDreamCityLot Lot;
+			FString Error;
+			if (Polygon && DreamCity::PolygonToLot(*Polygon, Lot, &Error))
+			{
+				if (!City->IsDetached(Lot.Id))
+				{
+					WritePieces(*Points, DreamCity::GrowBuilding(Lot, City->Expansion));
+				}
+			}
+			else
+			{
+				PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("NotALot", "An input is not a lot: {0}"), FText::FromString(Polygon ? Error : TEXT("it is not a polygon."))));
+			}
+			FPCGTaggedData& Output = Context->OutputData.TaggedData.Add_GetRef(Input);
+			Output.Data = Points;
+			Output.Pin = UDreamCityExpandBuildingSettings::PiecesPin;
+			if (Context->Next < Inputs.Num() && Context->ShouldStop())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+#if WITH_EDITOR
+FText UDreamCityExpandBuildingSettings::GetDefaultNodeTitle() const
+{
+	return LOCTEXT("NodeTitle", "Expand Building");
+}
+
+FText UDreamCityExpandBuildingSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip", "Grows Dream City lots into their kit pieces, from the grammars and kits a city's asset keeps, exactly as the bake grew them.");
+}
+#endif
+
+TArray<FPCGPinProperties> UDreamCityExpandBuildingSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> Pins;
+	Pins.Emplace_GetRef(LotsPin, EPCGDataType::Polygon2D).SetRequiredPin();
+	return Pins;
+}
+
+TArray<FPCGPinProperties> UDreamCityExpandBuildingSettings::OutputPinProperties() const
+{
+	TArray<FPCGPinProperties> Pins;
+	Pins.Emplace(PiecesPin, EPCGDataType::Point);
+	return Pins;
+}
+
+FPCGElementPtr UDreamCityExpandBuildingSettings::CreateElement() const
+{
+	return MakeShared<DreamCityExpandBuildingPrivate::FElement>();
+}
+
+#undef LOCTEXT_NAMESPACE

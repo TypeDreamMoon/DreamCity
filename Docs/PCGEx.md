@@ -71,6 +71,24 @@ cluster reads positions from the new vertex data. What the count check cannot se
 vertices with the count unchanged; DreamCity never edits cluster topology outside PCGEx elements, and code
 that does must write new edge data rather than initialise it from the old.
 
+## A network as a cluster
+
+`DreamCity::NetworkToCluster` (DreamCityElements, `DreamCityNetworkData.h`) hands a road network to PCGEx as one of its
+own clusters, and `ClusterToNetwork` reads it back, field for field and in the same order (pinned by
+`DreamCity.Roads.Cluster.*`). What makes point data a cluster, as PCGEx 0.78 reads it:
+
+- the vertices carry `PCGEx/VData`, H64(point index, edge count), and the edges `PCGEx/EData`, H64(start, end) in
+  terms of those point indices;
+- the vertices are tagged `PCGEx/Vtx`, the edges `PCGEx/Edges`, both `PCGEx/Cluster:<id>` with one id, which pairs
+  them; one vertex set serves any number of edge sets, one per connected part as Path : To Clusters makes them;
+- the data are PCGEx's own classes (`UPCGExClusterNodesData`, `UPCGExClusterEdgesData`), so a graph's pins take them.
+
+The vertices are the nodes, then the bends of each sub-edge; the edges are the straight pieces of the sub-edges. A
+node's fields ride on its vertex, a sub-edge's on every one of its pieces -- its ends' own heights and its places among
+its nodes' links included -- and each road goes along as a path with its parent edge's fields on the data domain, as a
+lot's go on its polygon (`DC/*`, identities as int64 bits). Find All Cells finds the blocks of such a cluster as it
+finds those Path : To Clusters makes.
+
 ## Determinism
 
 `DreamCity.Baseline.*.TenRunsAgreeToTheBit*` run the baseline chain ten times and compare every vertex of

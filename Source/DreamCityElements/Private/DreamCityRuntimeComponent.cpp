@@ -1,0 +1,595 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityRuntimeComponent.h"
+
+#include "Components/DynamicMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityActor.h"
+#include "DreamCityData.h"
+#include "DreamCityDrawing.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
+#include "WorldPartition/WorldPartition.h"
+
+struct UDreamCityRuntimeComponent::FStreets
+{
+	struct FCell
+	{
+		UE::Geometry::FDynamicMesh3 Mesh;
+
+		/** Per section of the mesh: its surface's kind and the material it asks for. */
+		TArray<TPair<uint8, FString>> Sections;
+
+		/** As the asset has them. */
+		int32 Triangles = 0;
+	};
+
+	UE::Tasks::TTask<TMap<FIntPoint, FCell>> Task;
+};
+
+namespace DreamCityRuntimePrivate
+{
+	/** A cell's square on the ground. */
+	FBox2D CellBox(const FIntPoint& Cell, const double CellSize)
+	{
+		return FBox2D(FVector2D(Cell.X * CellSize, Cell.Y * CellSize), FVector2D((Cell.X + 1) * CellSize, (Cell.Y + 1) * CellSize));
+	}
+
+	double Distance(const FIntPoint& Cell, const double CellSize, const FVector& Point)
+	{
+		return FMath::Sqrt(CellBox(Cell, CellSize).ComputeSquaredDistanceToPoint(FVector2D(Point)));
+	}
+
+	/** Packages that are there: a missing one is not asked for, so loading says nothing about it. */
+	void AddIfThere(TArray<FSoftObjectPath>& Paths, const FString& Path)
+	{
+		const FString Object = DreamCity::MeshObjectPath(Path);
+		if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Object)))
+		{
+			Paths.AddUnique(FSoftObjectPath(Object));
+		}
+	}
+}
+
+UDreamCityRuntimeComponent::UDreamCityRuntimeComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+	bTickInEditor = false;
+}
+
+FIntPoint UDreamCityRuntimeComponent::CellOfLot(const FDreamCityLot& Lot, const double InCellSize)
+{
+	FVector2D Centre = FVector2D::ZeroVector;
+	for (const FVector2D& Corner : Lot.Polygon)
+	{
+		Centre += Corner;
+	}
+	Centre /= FMath::Max(1, Lot.Polygon.Num());
+	return UDreamCityData::CellOf(FVector(Centre, 0.0), InCellSize);
+}
+
+void UDreamCityRuntimeComponent::SetSources(TArray<FVector> Points)
+{
+	GivenSources = MoveTemp(Points);
+}
+
+void UDreamCityRuntimeComponent::ClearSources()
+{
+	GivenSources.Reset();
+}
+
+TArray<FVector> UDreamCityRuntimeComponent::Sources() const
+{
+	if (GivenSources)
+	{
+		return *GivenSources;
+	}
+	TArray<FVector> Points;
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return Points;
+	}
+	if (const UWorldPartition* Partition = World->GetWorldPartition())
+	{
+		for (const FWorldPartitionStreamingSource& Source : Partition->GetStreamingSources())
+		{
+			Points.Add(Source.Location);
+		}
+	}
+	if (Points.IsEmpty())
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (const APlayerController* Controller = It->Get())
+			{
+				FVector Location;
+				FRotator Rotation;
+				Controller->GetPlayerViewPoint(Location, Rotation);
+				Points.Add(Location);
+			}
+		}
+	}
+	return Points;
+}
+
+bool UDreamCityRuntimeComponent::Prepare()
+{
+	using namespace DreamCityRuntimePrivate;
+	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
+	UDreamCityData* Data = City ? City.Get() : Owner ? Owner->City.Get() : nullptr;
+	if (Data == Prepared)
+	{
+		return Prepared != nullptr;
+	}
+	Release();
+	Prepared = Data;
+	if (!Data)
+	{
+		return false;
+	}
+
+	// The lots that grow something, by cell.
+	for (int32 Index = 0; Index < Data->Lots.Num(); ++Index)
+	{
+		const FDreamCityLot& Lot = Data->Lots[Index];
+		if (!Lot.Polygon.IsEmpty() && Data->Expansion.FindGrammar(Lot.Grammar) && !Data->IsDetached(Lot.Id))
+		{
+			LotsByCell.FindOrAdd(CellOfLot(Lot, CellSize)).Add(Index);
+		}
+	}
+
+	// The streets and ground, split into cells as the bake splits them and made ready to draw, away from the game thread.
+	if (bStreets)
+	{
+		Streets = MakeShared<FStreets>();
+		const double Size = CellSize;
+		Streets->Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Data, Size]()
+		{
+			TMap<FIntPoint, FStreets::FCell> Out;
+			for (const FDreamCityCell& Cell : Data->SplitIntoCells(Size))
+			{
+				const TArray<FDreamCitySurfaceMesh> Kept = Cell.Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind != EDreamCitySurfaceKind::Building; });
+				if (Kept.IsEmpty())
+				{
+					continue;
+				}
+				FStreets::FCell& Each = Out.Add(Cell.Cell);
+				Each.Mesh = DreamCityDrawing::MeshOf(Kept);
+				for (const FDreamCitySurfaceMesh& Surface : Kept)
+				{
+					Each.Sections.Emplace(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface));
+					Each.Triangles += Surface.Indices.Num() / 3;
+				}
+			}
+			return Out;
+		});
+	}
+
+	// Every mesh and material the city may draw, on its way in.
+	TArray<FSoftObjectPath> Paths;
+	AddIfThere(Paths, FString());
+	const auto AddMesh = [&Paths, Data](const FString& Mesh)
+	{
+		if (!Mesh.IsEmpty() && Data->Expansion.MeshExists(Mesh))
+		{
+			Paths.AddUnique(FSoftObjectPath(DreamCity::MeshObjectPath(Mesh)));
+		}
+	};
+	for (const FDreamCityKit& Kit : Data->Expansion.Kits)
+	{
+		for (const FDreamCityKitSlot& Slot : Kit.Slots)
+		{
+			AddMesh(Slot.Mesh);
+		}
+	}
+	for (const FDreamCityInstanceOverride& Piece : Data->Expansion.Pieces)
+	{
+		AddMesh(Piece.Mesh);
+	}
+	for (const FDreamCityGrammarIR& Grammar : Data->Expansion.Grammars)
+	{
+		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+		{
+			if (Rule.Tail == EDreamCityRuleTail::Terminal)
+			{
+				AddMesh(Rule.Terminal.Asset);
+				if (!Rule.Terminal.Material.IsNone())
+				{
+					AddIfThere(Paths, Rule.Terminal.Material.ToString());
+				}
+			}
+		}
+	}
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		if (Surface.Kind != EDreamCitySurfaceKind::Building)
+		{
+			AddIfThere(Paths, DreamCity::SurfaceMaterialPath(Surface));
+		}
+	}
+	if (UAssetManager::IsInitialized())
+	{
+		Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
+	}
+	return true;
+}
+
+void UDreamCityRuntimeComponent::Release()
+{
+	TArray<FIntPoint> Grown;
+	Cells.GetKeys(Grown);
+	for (const FIntPoint& Cell : Grown)
+	{
+		DropCell(Cell);
+	}
+	for (const FQueued& Each : Queue)
+	{
+		if (Each.Task.IsValid())
+		{
+			Abandoned.Add(Each.Task);
+		}
+	}
+	Queue.Reset();
+	Queued.Reset();
+	for (const UE::Tasks::TTask<FDreamCityBuilding>& Task : Abandoned)
+	{
+		Task.Wait();
+	}
+	Abandoned.Reset();
+	if (Streets)
+	{
+		Streets->Task.Wait();
+		Streets.Reset();
+	}
+	if (Loading)
+	{
+		Loading->CancelHandle();
+		Loading.Reset();
+	}
+	LotsByCell.Reset();
+	Meshes.Reset();
+	Materials.Reset();
+	Prepared = nullptr;
+}
+
+void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
+{
+	FDreamCityRuntimeCell Cell;
+	if (!Cells.RemoveAndCopyValue(Key, Cell))
+	{
+		return;
+	}
+	for (const FDreamCityCellPieces& Pieces : Cell.Pieces)
+	{
+		if (Pieces.Component)
+		{
+			Pieces.Component->DestroyComponent();
+		}
+	}
+	for (UDynamicMeshComponent* Surface : Cell.Surfaces)
+	{
+		if (Surface)
+		{
+			Surface->DestroyComponent();
+		}
+	}
+	// What of it is still queued goes; what is growing finishes on its own and is not placed.
+	for (int32 Index = Queue.Num() - 1; Index >= 0; --Index)
+	{
+		if (Queue[Index].Cell == Key)
+		{
+			if (Queue[Index].Task.IsValid())
+			{
+				Abandoned.Add(Queue[Index].Task);
+			}
+			Queued.Remove(Prepared->Lots[Queue[Index].Lot].Id);
+			Queue.RemoveAt(Index);
+		}
+	}
+}
+
+UStaticMesh* UDreamCityRuntimeComponent::MeshFor(const FString& Mesh)
+{
+	if (const TObjectPtr<UStaticMesh>* Found = Meshes.Find(Mesh))
+	{
+		return *Found;
+	}
+	UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	Meshes.Add(Mesh, Loaded);
+	return Loaded;
+}
+
+UMaterialInterface* UDreamCityRuntimeComponent::MaterialFor(const uint8 Kind, const FString& Material)
+{
+	const FString Key = FString::Printf(TEXT("%d:%s"), Kind, *Material);
+	if (const TObjectPtr<UMaterialInterface>* Found = Materials.Find(Key))
+	{
+		return *Found;
+	}
+	UMaterialInterface* Chosen = DreamCityDrawing::MaterialFor(this, Kind, Material);
+	Materials.Add(Key, Chosen);
+	return Chosen;
+}
+
+namespace DreamCityRuntimePrivate
+{
+	/** A mesh of surfaces under Parent, walked on and built against: collision is the mesh itself, cooked off the game
+	 *  thread. */
+	UDynamicMeshComponent* NewSurfaces(USceneComponent& Parent, UE::Geometry::FDynamicMesh3&& Mesh, const TArray<UMaterialInterface*>& Materials)
+	{
+		UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(Parent.GetOwner(), NAME_None, RF_Transient);
+		Component->bUseAsyncCooking = true;
+		Component->bEnableComplexCollision = true;
+		Component->bDisableMeshUVHitResults = true;
+		Component->CollisionType = CTF_UseComplexAsSimple;
+		Component->SetupAttachment(&Parent);
+		Component->SetMesh(MoveTemp(Mesh));
+		Component->ConfigureMaterialSet(Materials);
+		Component->SetTwoSided(true);
+		Component->RegisterComponent();
+		return Component;
+	}
+}
+
+bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
+{
+	using namespace DreamCityRuntimePrivate;
+	Cell.bStreets = true;
+	const FStreets::FCell* Found = Streets->Task.GetResult().Find(Cell.Cell);
+	if (!Found)
+	{
+		return false;
+	}
+	TArray<UMaterialInterface*> Sections;
+	for (const TPair<uint8, FString>& Section : Found->Sections)
+	{
+		Sections.Add(MaterialFor(Section.Key, Section.Value));
+	}
+	Cell.Surfaces.Add(NewSurfaces(*this, UE::Geometry::FDynamicMesh3(Found->Mesh), Sections));
+	Cell.Triangles += Found->Triangles;
+	return true;
+}
+
+void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished)
+{
+	using namespace DreamCityRuntimePrivate;
+
+	// Each cell's lots of this update gathered as the bake gathers them, then drawn at once: an instanced mesh per mesh,
+	// a mesh of their polygons.
+	struct FBatch
+	{
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Groups;
+		FDreamCityBuildingTarget Target;
+	};
+	TArray<TPair<FIntPoint, TUniquePtr<FBatch>>> Batches;
+	for (TPair<FIntPoint, FDreamCityBuilding>& Each : Finished)
+	{
+		FDreamCityRuntimeCell* Cell = Cells.Find(Each.Key);
+		if (!Cell)
+		{
+			continue;
+		}
+		TPair<FIntPoint, TUniquePtr<FBatch>>* Batch = Batches.FindByPredicate([&Each](const TPair<FIntPoint, TUniquePtr<FBatch>>& Made) { return Made.Key == Each.Key; });
+		if (!Batch)
+		{
+			Batch = &Batches.Emplace_GetRef(Each.Key, MakeUnique<FBatch>());
+			Batch->Value->Target = FDreamCityBuildingTarget(Batch->Value->Surfaces, Batch->Value->Groups);
+		}
+		Batch->Value->Target.Add(Each.Value);
+		++Cell->Placed;
+	}
+
+	for (const TPair<FIntPoint, TUniquePtr<FBatch>>& Batch : Batches)
+	{
+		FDreamCityRuntimeCell& Cell = Cells.FindChecked(Batch.Key);
+		for (FDreamCityInstanceGroup& Group : Batch.Value->Groups)
+		{
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each) { return Each.Mesh == Group.Mesh; });
+			if (!Pieces)
+			{
+				Pieces = &Cell.Pieces.AddDefaulted_GetRef();
+				Pieces->Mesh = Group.Mesh;
+				if (UStaticMesh* Mesh = MeshFor(Group.Mesh))
+				{
+					UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+					Component->SetupAttachment(this);
+					Component->SetStaticMesh(Mesh);
+					if (Group.Mesh.IsEmpty())
+					{
+						Component->SetMaterial(0, MaterialFor(DreamCityDrawing::BoxKind, FString()));
+					}
+					Component->RegisterComponent();
+					Pieces->Component = Component;
+				}
+			}
+			if (Pieces->Component)
+			{
+				Pieces->Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+			}
+			Pieces->Instances.Append(Group.Instances);
+			Pieces->Lots.Append(Group.Lots);
+			Pieces->Baked.Append(Group.Transforms);
+		}
+		if (!Batch.Value->Surfaces.IsEmpty())
+		{
+			TArray<UMaterialInterface*> Sections;
+			for (const FDreamCitySurfaceMesh& Surface : Batch.Value->Surfaces)
+			{
+				Sections.Add(MaterialFor(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
+				Cell.Triangles += Surface.Indices.Num() / 3;
+			}
+			Cell.Surfaces.Add(NewSurfaces(*this, DreamCityDrawing::MeshOf(Batch.Value->Surfaces), Sections));
+		}
+	}
+}
+
+void UDreamCityRuntimeComponent::Update()
+{
+	using namespace DreamCityRuntimePrivate;
+	const double Started = FPlatformTime::Seconds();
+	int32 PlacedNow = 0;
+	bool bStreetsNow = false;
+	if (Prepare())
+	{
+		// Cells out of range go, with what of them is queued.
+		const TArray<FVector> Points = Sources();
+		TArray<FIntPoint> Gone;
+		for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Cells)
+		{
+			const bool bNear = Points.ContainsByPredicate([this, &Cell](const FVector& Point) { return Distance(Cell.Key, CellSize, Point) <= LoadingRange + CellSize * 0.5; });
+			if (!bNear)
+			{
+				Gone.Add(Cell.Key);
+			}
+		}
+		for (const FIntPoint& Cell : Gone)
+		{
+			DropCell(Cell);
+		}
+
+		// Cells coming into range, nearest first: their lots queued, each once.
+		const TMap<FIntPoint, FStreets::FCell>* Split = Streets && Streets->Task.IsCompleted() ? &Streets->Task.GetResult() : nullptr;
+		TMap<FIntPoint, double> Coming;
+		for (const FVector& Point : Points)
+		{
+			const FIntPoint Min = UDreamCityData::CellOf(Point - FVector(LoadingRange), CellSize);
+			const FIntPoint Max = UDreamCityData::CellOf(Point + FVector(LoadingRange), CellSize);
+			for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+			{
+				for (int32 X = Min.X; X <= Max.X; ++X)
+				{
+					const FIntPoint Cell(X, Y);
+					const double Away = Distance(Cell, CellSize, Point);
+					if (Away > LoadingRange || Cells.Contains(Cell) || !(LotsByCell.Contains(Cell) || (Split && Split->Contains(Cell))))
+					{
+						continue;
+					}
+					double& Closest = Coming.FindOrAdd(Cell, Away);
+					Closest = FMath::Min(Closest, Away);
+				}
+			}
+		}
+		TArray<TPair<FIntPoint, double>> Nearest = Coming.Array();
+		Nearest.Sort([](const TPair<FIntPoint, double>& A, const TPair<FIntPoint, double>& B)
+		{
+			return A.Value != B.Value ? A.Value < B.Value : (A.Key.Y != B.Key.Y ? A.Key.Y < B.Key.Y : A.Key.X < B.Key.X);
+		});
+		for (const TPair<FIntPoint, double>& Cell : Nearest)
+		{
+			FDreamCityRuntimeCell& Added = Cells.Add(Cell.Key);
+			Added.Cell = Cell.Key;
+			Added.Lots = LotsByCell.FindRef(Cell.Key);
+			for (const int32 Lot : Added.Lots)
+			{
+				bool bAlready = false;
+				Queued.Add(Prepared->Lots[Lot].Id, &bAlready);
+				if (!bAlready)
+				{
+					Queue.Add({ Lot, Cell.Key, {} });
+				}
+			}
+		}
+
+		// One cell's streets per update, once they are split.
+		if (Split)
+		{
+			for (TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Cells)
+			{
+				if (!Cell.Value.bStreets && DrawStreets(Cell.Value))
+				{
+					bStreetsNow = true;
+					break;
+				}
+			}
+		}
+
+		// The lots at the front of the queue grow on worker threads, twice as many as are placed per update.
+		const FDreamCityExpansion* Expansion = &Prepared->Expansion;
+		const int32 Growing = FMath::Min(Queue.Num(), LotsPerFrame * 2);
+		for (int32 Index = 0; Index < Growing; ++Index)
+		{
+			if (!Queue[Index].Task.IsValid())
+			{
+				const FDreamCityLot* Lot = &Prepared->Lots[Queue[Index].Lot];
+				Queue[Index].Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Lot, Expansion]() { return DreamCity::GrowBuilding(*Lot, *Expansion); });
+			}
+		}
+
+		// At most LotsPerFrame finished lots placed, in the order they were queued, once the city's assets are in.
+		if (!Loading || Loading->HasLoadCompleted())
+		{
+			TArray<TPair<FIntPoint, FDreamCityBuilding>> Finished;
+			while (Finished.Num() < LotsPerFrame && !Queue.IsEmpty() && Queue[0].Task.IsValid() && Queue[0].Task.IsCompleted())
+			{
+				Queued.Remove(Prepared->Lots[Queue[0].Lot].Id);
+				Finished.Emplace(Queue[0].Cell, MoveTemp(Queue[0].Task.GetResult()));
+				Queue.RemoveAt(0, EAllowShrinking::No);
+			}
+			Place(Finished);
+			PlacedNow = Finished.Num();
+		}
+		Abandoned.RemoveAll([](const UE::Tasks::TTask<FDreamCityBuilding>& Task) { return Task.IsCompleted(); });
+	}
+
+	const double Seconds = FPlatformTime::Seconds() - Started;
+	++Stats.Updates;
+	Stats.LotsPlaced += PlacedNow;
+	Stats.MostLots = FMath::Max(Stats.MostLots, PlacedNow);
+	Stats.Busy += PlacedNow > 0 || bStreetsNow ? 1 : 0;
+	Stats.TotalSeconds += Seconds;
+	if (Seconds > Stats.PeakSeconds)
+	{
+		Stats.PeakSeconds = Seconds;
+		Stats.PeakLots = PlacedNow;
+		Stats.bPeakStreets = bStreetsNow;
+	}
+}
+
+bool UDreamCityRuntimeComponent::IsSettled() const
+{
+	if (!Queue.IsEmpty())
+	{
+		return false;
+	}
+	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Cells)
+	{
+		if (!Cell.Value.IsGrown() || (Streets && !Cell.Value.bStreets))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UDreamCityRuntimeComponent::WaitForAssets()
+{
+	if (Loading)
+	{
+		Loading->WaitUntilComplete();
+	}
+	if (Streets)
+	{
+		Streets->Task.Wait();
+	}
+}
+
+void UDreamCityRuntimeComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	Update();
+}
+
+void UDreamCityRuntimeComponent::OnUnregister()
+{
+	Release();
+	Super::OnUnregister();
+}

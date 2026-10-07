@@ -1,0 +1,145 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityBuildings.h"
+
+#include "DreamCityGrammarVM.h"
+
+namespace DreamCityBuildingsPrivate
+{
+	/**
+	 * A mesh placed as its instance says: turned into the scope's axes, then scaled, rotated and moved by the instance.
+	 * The instance's scale runs along the scope's axes, so each is carried to the mesh axis turned onto it; composing the
+	 * two transforms would scale the mesh along its own axes, and a mesh modelled standing on Z would be stretched out
+	 * of its face where the scope stretches it up.
+	 */
+	FTransform MeshTransform(const FQuat& Turn, const FTransform& Instance)
+	{
+		const FVector Scale = Instance.GetScale3D();
+		FVector MeshScale;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			const FVector Onto = Turn.RotateVector(FVector(Axis == 0, Axis == 1, Axis == 2)).GetAbs();
+			MeshScale[Axis] = Scale[Onto.X >= Onto.Y && Onto.X >= Onto.Z ? 0 : (Onto.Y >= Onto.Z ? 1 : 2)];
+		}
+		return FTransform(Instance.GetRotation() * Turn, Instance.GetTranslation(), MeshScale);
+	}
+}
+
+void FDreamCityBuildingTarget::Add(const FDreamCityBuilding& Building)
+{
+	for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
+	{
+		AddPolygon(Polygon);
+	}
+	for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
+	{
+		AddPiece(Piece, Building.Lot);
+	}
+}
+
+void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygon)
+{
+	const FString Material = Polygon.Material.IsNone() ? FString() : Polygon.Material.ToString();
+	int32* Found = SurfaceOf.Find(Material);
+	if (!Found)
+	{
+		FDreamCitySurfaceMesh& Surface = Surfaces->AddDefaulted_GetRef();
+		Surface.Kind = EDreamCitySurfaceKind::Building;
+		Surface.Material = Material;
+		Found = &SurfaceOf.Add(Material, Surfaces->Num() - 1);
+	}
+	(*Surfaces)[*Found].AddPolygon(Polygon.Points, Polygon.Normal);
+}
+
+void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
+{
+	int32* Found = GroupOf.Find(Piece.Mesh);
+	if (!Found)
+	{
+		Instances->AddDefaulted_GetRef().Mesh = Piece.Mesh;
+		Found = &GroupOf.Add(Piece.Mesh, Instances->Num() - 1);
+	}
+	FDreamCityInstanceGroup& Group = (*Instances)[*Found];
+	Group.Transforms.Add(Piece.Transform);
+	Group.Instances.Add(Piece.Instance);
+	Group.Lots.Add(Lot);
+}
+
+namespace DreamCity
+{
+	using namespace DreamCityBuildingsPrivate;
+
+	bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override, TFunctionRef<bool(const FString&)> MeshExists,
+		FString& OutMesh, FTransform& OutTransform)
+	{
+		if (Override && Override->bHidden)
+		{
+			return false;
+		}
+		const int32 SlotIndex = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+		const FDreamCityKitSlot* Slot = SlotIndex != INDEX_NONE ? &Kit->Slots[SlotIndex] : nullptr;
+		// A mesh given by hand, else the kit's mesh for a slot as the kit says now, else a path the rule named.
+		FString Mesh = Override && !Override->Mesh.IsEmpty() ? Override->Mesh : Slot ? Slot->Mesh : Instance.Asset;
+		if (!Mesh.IsEmpty() && !MeshExists(Mesh))
+		{
+			Mesh.Reset();
+		}
+		FTransform Transform;
+		if (Mesh.IsEmpty())
+		{
+			if (!Slot)
+			{
+				return false;
+			}
+			const FVector Size = Slot->Size.ComponentMax(FVector(1.0));
+			Transform = FTransform(FQuat::Identity, Size * 0.5 - Slot->Pivot, Size / 100.0) * Instance.Transform;
+		}
+		else
+		{
+			Transform = MeshTransform(Slot ? Slot->MeshRotation : FQuat::Identity, Instance.Transform);
+		}
+		if (Override)
+		{
+			Transform = Override->Offset * Transform;
+		}
+		OutMesh = MoveTemp(Mesh);
+		OutTransform = Transform;
+		return true;
+	}
+
+	TArray<FDreamCityPlacedPiece> PlacePieces(const TConstArrayView<FDreamCityGrammarInstance> Instances, const FDreamCityKit* Kit,
+		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists)
+	{
+		TArray<FDreamCityPlacedPiece> Pieces;
+		Pieces.Reserve(Instances.Num());
+		for (const FDreamCityGrammarInstance& Instance : Instances)
+		{
+			FDreamCityPlacedPiece Piece;
+			if (PlacePiece(Instance, Kit, OverrideOf(Instance.Instance), MeshExists, Piece.Mesh, Piece.Transform))
+			{
+				Piece.Instance = Instance.Instance;
+				Pieces.Add(MoveTemp(Piece));
+			}
+		}
+		return Pieces;
+	}
+
+	FDreamCityBuilding GrowBuilding(const FDreamCityLot& Lot, const FDreamCityExpansion& Expansion)
+	{
+		static const FDreamCityKit NoKit;
+		FDreamCityBuilding Building;
+		Building.Lot = Lot.Id;
+		const FDreamCityGrammarIR* Grammar = Expansion.FindGrammar(Lot.Grammar);
+		if (!Grammar)
+		{
+			return Building;
+		}
+		const FDreamCityKit* Kit = Expansion.FindKit(Grammar->Kit);
+		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
+		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
+			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
+		Building.Polygons = MoveTemp(Expanded.Polygons);
+		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
+		return Building;
+	}
+}

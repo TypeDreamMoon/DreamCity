@@ -131,6 +131,26 @@ join the two sub-edges either side of a junction that lost a road into one, unde
 road that lost a middle stretch into pieces needing parent edges of their own. On the network, what stays is untouched,
 and a node that loses roads keeps the name it had.
 
+### A city's asset keeps what its lots were grown with
+
+The bake writes the compiled grammars and kits, the overrides of pieces and the meshes it did not find into
+`UDreamCityData::Expansion`, and places every piece through `DreamCity::PlacePiece`, which whatever grows the lots again
+calls too. The expansion is written as properties in binary, names once each, behind a fingerprint of the structs'
+layout; an asset whose fingerprint does not match reads as empty and asks to be baked again.
+
+Why: the compiler is UncookedOnly, so a game has only the asset; and "the same buildings to the bit" holds only if the
+grammars, the kits and the placing are the bake's own, not copies of them. Tagged properties would spend a name and a
+size on every field of every expression node; binary without the fingerprint would misread an asset after a field
+was added.
+
+### Growing at run time paces itself
+
+The Expand Building node grows one lot per step and yields when its time is up; the run-time component queues lots by
+identity, grows them on worker threads and places a few per frame.
+
+Why: PCG's executor checks its frame budget only between an element's Execute calls, and may run an element that
+could go to a worker on the game thread. Its time slicing covers an element only as finely as the element yields.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

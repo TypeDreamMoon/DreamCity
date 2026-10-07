@@ -2,11 +2,17 @@
 
 #include "DreamCityData.h"
 
+#include "Algo/BinarySearch.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLog.h"
+#include "Hash/xxhash.h"
+#include "Misc/PackageName.h"
 #include "Serialization/CustomVersion.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace DreamCityDataPrivate
 {
@@ -165,8 +171,10 @@ namespace DreamCityDataVersion
 		Tagged = 0,
 		/** Surfaces and instance groups in bulk. */
 		Bulk = 1,
+		/** What lots are grown with at run time. */
+		Expansion = 2,
 
-		Latest = Bulk,
+		Latest = Expansion,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -196,6 +204,108 @@ namespace DreamCityDataVersion
 	}
 }
 
+namespace DreamCityExpansionPrivate
+{
+	/** Every property of a struct and of the structs it holds, by name and type: what binary serialization depends on. */
+	void Describe(const UStruct* Struct, FString& Out, TSet<const UStruct*>& Seen)
+	{
+		bool bSeen = false;
+		Seen.Add(Struct, &bSeen);
+		Out += Struct->GetName();
+		if (bSeen)
+		{
+			return;
+		}
+		Out += TEXT("{");
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			FString Extended;
+			const FString Type = It->GetCPPType(&Extended);
+			Out += FString::Printf(TEXT("%s:%s%s;"), *It->GetName(), *Type, *Extended);
+			const FProperty* Held = *It;
+			if (const FArrayProperty* Array = CastField<FArrayProperty>(Held))
+			{
+				Held = Array->Inner;
+			}
+			if (const FStructProperty* Inner = CastField<FStructProperty>(Held))
+			{
+				Describe(Inner->Struct, Out, Seen);
+			}
+		}
+		Out += TEXT("}");
+	}
+
+	uint64 Layout()
+	{
+		static const uint64 Fingerprint = []()
+		{
+			FString Text;
+			TSet<const UStruct*> Seen;
+			Describe(FDreamCityExpansion::StaticStruct(), Text, Seen);
+			const FTCHARToUTF8 Utf8(*Text, Text.Len());
+			return FXxHash64::HashBuffer(Utf8.Get(), Utf8.Length()).Hash;
+		}();
+		return Fingerprint;
+	}
+
+	/** Properties in binary, each name an index into a table kept beside them. */
+	class FWriter final : public FMemoryWriter
+	{
+	public:
+		TArray<FString> Names;
+
+		explicit FWriter(TArray<uint8>& Bytes)
+			: FMemoryWriter(Bytes)
+		{
+			SetWantBinaryPropertySerialization(true);
+		}
+
+		virtual FArchive& operator<<(FName& Name) override
+		{
+			// By the name as written, its case and number included.
+			const uint64 Key = static_cast<uint64>(Name.GetDisplayIndex().ToUnstableInt()) << 32 | static_cast<uint32>(Name.GetNumber());
+			int32* Found = IndexOf.Find(Key);
+			if (!Found)
+			{
+				Found = &IndexOf.Add(Key, Names.Add(Name.ToString()));
+			}
+			*this << *Found;
+			return *this;
+		}
+
+	private:
+		TMap<uint64, int32> IndexOf;
+	};
+
+	class FReader final : public FMemoryReader
+	{
+	public:
+		FReader(const TArray<uint8>& Bytes, const TArray<FName>& InNames)
+			: FMemoryReader(Bytes)
+			, Names(InNames)
+		{
+			SetWantBinaryPropertySerialization(true);
+		}
+
+		virtual FArchive& operator<<(FName& Name) override
+		{
+			int32 Index = INDEX_NONE;
+			*this << Index;
+			if (!Names.IsValidIndex(Index))
+			{
+				SetError();
+				Name = NAME_None;
+				return *this;
+			}
+			Name = Names[Index];
+			return *this;
+		}
+
+	private:
+		const TArray<FName>& Names;
+	};
+}
+
 bool FDreamCitySurfaceMesh::Serialize(FArchive& Ar)
 {
 	if (!DreamCityDataVersion::InBulk(Ar))
@@ -223,6 +333,93 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	DreamCityDataVersion::SerializeIds(Ar, Instances);
 	DreamCityDataVersion::SerializeIds(Ar, Lots);
 	return true;
+}
+
+bool FDreamCityExpansion::Serialize(FArchive& Ar)
+{
+	using namespace DreamCityExpansionPrivate;
+	Ar.UsingCustomVersion(DreamCityDataVersion::Guid);
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) < DreamCityDataVersion::Expansion)
+	{
+		return false;
+	}
+	uint64 Fingerprint = Layout();
+	TArray<FString> Names;
+	TArray<uint8> Bytes;
+	if (Ar.IsSaving())
+	{
+		FWriter Writer(Bytes);
+		StaticStruct()->SerializeBin(Writer, this);
+		Names = MoveTemp(Writer.Names);
+	}
+	Ar << Fingerprint;
+	Ar << Names;
+	Bytes.BulkSerialize(Ar);
+	if (Ar.IsLoading())
+	{
+		*this = FDreamCityExpansion();
+		if (Fingerprint != Layout())
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars were baked in a form this build no longer reads; bake the city again to grow its lots at run time."));
+			return true;
+		}
+		TArray<FName> NameTable;
+		for (const FString& Name : Names)
+		{
+			NameTable.Add(FName(*Name));
+		}
+		FReader Reader(Bytes, NameTable);
+		StaticStruct()->SerializeBin(Reader, this);
+		if (Reader.IsError() || !Reader.AtEnd())
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars did not read back; bake the city again to grow its lots at run time."));
+			*this = FDreamCityExpansion();
+		}
+	}
+	return true;
+}
+
+const FDreamCityGrammarIR* FDreamCityExpansion::FindGrammar(const FName Name) const
+{
+	const int32 Index = Algo::LowerBound(Grammars, Name, [](const FDreamCityGrammarIR& Grammar, const FName Value) { return Grammar.Name.LexicalLess(Value); });
+	return Grammars.IsValidIndex(Index) && Grammars[Index].Name == Name ? &Grammars[Index] : nullptr;
+}
+
+const FDreamCityKit* FDreamCityExpansion::FindKit(const FStringView Name) const
+{
+	const int32 Index = Algo::LowerBound(Kits, Name, [](const FDreamCityKit& Kit, const FStringView Value) { return FStringView(Kit.Name).Compare(Value, ESearchCase::IgnoreCase) < 0; });
+	return Kits.IsValidIndex(Index) && FStringView(Kits[Index].Name).Equals(Name, ESearchCase::IgnoreCase) ? &Kits[Index] : nullptr;
+}
+
+const FDreamCityInstanceOverride* FDreamCityExpansion::FindPiece(const FDreamCityId& Instance) const
+{
+	const int32 Index = Algo::LowerBound(Pieces, Instance, [](const FDreamCityInstanceOverride& Piece, const FDreamCityId& Value) { return Piece.Instance < Value; });
+	return Pieces.IsValidIndex(Index) && Pieces[Index].Instance == Instance ? &Pieces[Index] : nullptr;
+}
+
+bool FDreamCityExpansion::MeshExists(const FString& Mesh) const
+{
+	const int32 Index = Algo::LowerBound(MissingMeshes, Mesh, [](const FString& Missing, const FString& Value) { return Missing.Compare(Value, ESearchCase::IgnoreCase) < 0; });
+	return !(MissingMeshes.IsValidIndex(Index) && MissingMeshes[Index].Equals(Mesh, ESearchCase::IgnoreCase));
+}
+
+void FDreamCityExpansion::Sort()
+{
+	Grammars.StableSort([](const FDreamCityGrammarIR& A, const FDreamCityGrammarIR& B) { return A.Name.LexicalLess(B.Name); });
+	Kits.StableSort([](const FDreamCityKit& A, const FDreamCityKit& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
+	Pieces.StableSort([](const FDreamCityInstanceOverride& A, const FDreamCityInstanceOverride& B) { return A.Instance < B.Instance; });
+	MissingMeshes.StableSort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
+}
+
+int32 UDreamCityData::FindLot(const FDreamCityId& Lot) const
+{
+	const int32 Index = Algo::LowerBound(Lots, Lot, [](const FDreamCityLot& Each, const FDreamCityId& Value) { return Each.Id < Value; });
+	return Lots.IsValidIndex(Index) && Lots[Index].Id == Lot ? Index : INDEX_NONE;
+}
+
+bool UDreamCityData::IsDetached(const FDreamCityId& Lot) const
+{
+	return Detached.ContainsByPredicate([&Lot](const FDreamCityDetachedLot& Each) { return Each.Lot == Lot; });
 }
 
 int32 UDreamCityData::InstanceCount() const
@@ -325,6 +522,15 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 
 namespace DreamCity
 {
+	FString MeshObjectPath(const FString& Mesh)
+	{
+		if (Mesh.IsEmpty())
+		{
+			return BoxMesh;
+		}
+		return Mesh.Contains(TEXT(".")) ? Mesh : Mesh + TEXT(".") + FPackageName::GetShortName(Mesh);
+	}
+
 	FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface)
 	{
 		if (Surface.Kind == EDreamCitySurfaceKind::Building)

@@ -10,14 +10,14 @@ class UDreamCityData;
 class UDreamCityOverrides;
 class UDynamicMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
-class UMaterialInterface;
 
 /**
  * A compiled city in a level: the .dct it comes from, its asset, and -- until it is baked into cells -- a preview of
  * it: the ground, streets and the grammars' polygons as one dynamic mesh, a material per kind, the kit pieces as an
  * instanced mesh per mesh, boxes where a slot has none. The preview is made from the asset when the actor is registered
  * and whenever the asset is baked again; none of it is saved with the level. Baked into cells (ADreamCityCellActor),
- * the city is in the level for good and the preview is turned off.
+ * the city is in the level for good and the preview is turned off. Given a UDreamCityRuntimeComponent, the city grows
+ * at run time instead, cell by cell, and a game draws no preview.
  */
 UCLASS()
 class DREAMCITYELEMENTS_API ADreamCityActor : public AActor
@@ -82,5 +82,4 @@ private:
 	int32 DrawnRevision = INDEX_NONE;
 
 	void Clear();
-	UMaterialInterface* MaterialFor(uint8 Kind, const FString& Material) const;
 };
