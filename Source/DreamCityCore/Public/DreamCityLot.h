@@ -162,4 +162,10 @@ namespace DreamCity::LotValues
 
 	/** 1 for a landmark's lot: a footprint placed by hand. Written by zoning. */
 	inline const FName Landmark = TEXT("landmark");
+
+	/** 1 for a field: a lot of farmland a fields() fill made. Written by zoning. */
+	inline const FName Field = TEXT("field");
+
+	/** How wide the hedge round a field is, cm, for its grammar to plant. Written by zoning. */
+	inline const FName Hedge = TEXT("hedge");
 }

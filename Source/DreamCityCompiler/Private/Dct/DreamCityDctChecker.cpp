@@ -1411,6 +1411,7 @@ namespace DreamCity::Dct
 				TSet<FString> Given;
 				TArray<const FDctStatement*> Patches;
 				TOptional<bool> Party;
+				const FDctStatement* LotsStatement = nullptr;
 				for (const int32 Child : Block.Children)
 				{
 					const FDctStatement& Statement = StatementAt(Child);
@@ -1446,6 +1447,7 @@ namespace DreamCity::Dct
 					else if (Name == TEXT("Lots"))
 					{
 						CompileLots(Statement, Rules.Lots);
+						LotsStatement = &Statement;
 					}
 					else if (Name == TEXT("Height"))
 					{
@@ -1503,6 +1505,10 @@ namespace DreamCity::Dct
 				{
 					Rules.Lots.bPartyWalls = Party.GetValue();
 				}
+				if (LotsStatement && Rules.Fill.Kind == EDreamCityFillKind::Fields)
+				{
+					Warning(Codes::NotHere, LotsStatement->NamePos, FString::Printf(TEXT("%s %s's fields are each one lot, and its Lots are left out"), *Block.Keyword, *Block.Name));
+				}
 
 				const int32 Index = City->Districts.Add(MoveTemp(Rules));
 				DistrictBlocks.Add(&Block);
@@ -1545,7 +1551,7 @@ namespace DreamCity::Dct
 
 			void CompileFill(const FDctStatement& Statement, FDreamCityFillRules& Fill)
 			{
-				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...) or none");
+				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...), fields(...) or none");
 				Fill = FDreamCityFillRules();
 				if (WordOf(Statement) == TEXT("none"))
 				{
@@ -1634,7 +1640,23 @@ namespace DreamCity::Dct
 				}
 				else if (Call->Name == TEXT("fields"))
 				{
-					NotSupported(Call->Pos, TEXT("Fill = fields(...)"));
+					if (!Bind(*Call, { TEXT("Size"), TEXT("Hedge"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityFieldSettings& Fields = Fill.Fields;
+					if ((Bound[0] && !ReadSpan(Bound[0], EDim::Length, TEXT("Size"), Fields.SizeMin, Fields.SizeMax, nullptr))
+						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Hedge"), 0.0, TNumericLimits<double>::Max(), Fields.Hedge))
+						|| !ReadFillClass(*Call, Bound[2], Fields.Class))
+					{
+						return;
+					}
+					if (Fields.SizeMin < 1000.0)
+					{
+						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a field is at least 10 m long"));
+						return;
+					}
+					Fill.Kind = EDreamCityFillKind::Fields;
 				}
 				else
 				{
@@ -2237,7 +2259,7 @@ namespace DreamCity::Dct
 					}
 				}
 				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),
-					TEXT("patchwork"), TEXT("tensor"), TEXT("subdivide") };
+					TEXT("patchwork"), TEXT("tensor"), TEXT("fields"), TEXT("subdivide") };
 				for (const TCHAR* Word : NotValues)
 				{
 					if (Name.Equals(Word, ESearchCase::CaseSensitive))

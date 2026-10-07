@@ -1047,6 +1047,9 @@ namespace DreamCity
 			case EDreamCityFillKind::Tensor:
 				Result = FillTensor(Frame, Rules.Tensor);
 				break;
+			case EDreamCityFillKind::Fields:
+				Result = FillFields(Frame, Rules.Fields);
+				break;
 			case EDreamCityFillKind::None:
 				break;
 			}
@@ -1216,7 +1219,8 @@ namespace DreamCity
 					const int32 District = DistrictOfBlock[Index];
 					FDreamCityLotRules& BlockRules = Rules.Add_GetRef(District != INDEX_NONE ? Definition.Districts[District].Lots : FDreamCityLotRules());
 					BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
-					BlockRules.bWhole |= !ReservedFor[Index].IsNone();
+					// A field is one lot, and so is a block reserved whole.
+					BlockRules.bWhole |= !ReservedFor[Index].IsNone() || (District != INDEX_NONE && Definition.Districts[District].Fill.Kind == EDreamCityFillKind::Fields);
 					FBox2D BlockBounds(ForceInit);
 					for (const FDreamCityArea& Area : Partial.Blocks[Index].Shape)
 					{
@@ -1297,6 +1301,11 @@ namespace DreamCity
 				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zoning/grammar")));
 				const int32 Pick = Random.Weighted(Weights);
 				Lot.Grammar = Pick != INDEX_NONE ? Rules.Grammars[Pick].Key : NAME_None;
+			}
+			if (Rules.Fill.Kind == EDreamCityFillKind::Fields && ReservedFor[Block].IsNone())
+			{
+				Lot.Values.Add(LotValues::Field, 1.0);
+				Lot.Values.Add(LotValues::Hedge, Rules.Fill.Fields.Hedge);
 			}
 			if (Rules.Height != INDEX_NONE)
 			{

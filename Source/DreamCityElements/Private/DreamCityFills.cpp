@@ -2,6 +2,7 @@
 
 #include "DreamCityFills.h"
 
+#include "Algo/Reverse.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityRandom.h"
@@ -1162,6 +1163,173 @@ FDreamCityFillResult FillTensor(const FDreamCityFillFrame& Frame, const FDreamCi
 			}
 		}
 		Road.Points.Add(Street.To < Street.Arcs.Last() ? Street.At(Street.To) : Street.Points.Last());
+	}
+	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
+	return Result;
+}
+
+namespace DreamCityFillsPrivate
+{
+	/** A polygon's smallest bounding rectangle among those with a side along one of its edges: its longer side's
+	 *  direction, and the polygon's extent along it and across it. The first edge wins a tie. */
+	struct FFieldBox
+	{
+		FVector2D Long = FVector2D(1, 0);
+		FVector2D Short = FVector2D(0, 1);
+		double MinLong = 0;
+		double MaxLong = 0;
+		double MinShort = 0;
+		double MaxShort = 0;
+	};
+
+	FFieldBox SmallestBox(const TArray<FVector2D>& Polygon)
+	{
+		FFieldBox Best;
+		double BestArea = TNumericLimits<double>::Max();
+		for (int32 Edge = 0; Edge < Polygon.Num(); ++Edge)
+		{
+			const FVector2D Along = (Polygon[(Edge + 1) % Polygon.Num()] - Polygon[Edge]).GetSafeNormal();
+			if (Along.IsNearlyZero())
+			{
+				continue;
+			}
+			const FVector2D Across(-Along.Y, Along.X);
+			FFieldBox Box;
+			Box.MinLong = Box.MinShort = TNumericLimits<double>::Max();
+			Box.MaxLong = Box.MaxShort = TNumericLimits<double>::Lowest();
+			for (const FVector2D& Point : Polygon)
+			{
+				const double A = FVector2D::DotProduct(Point, Along);
+				const double B = FVector2D::DotProduct(Point, Across);
+				Box.MinLong = FMath::Min(Box.MinLong, A);
+				Box.MaxLong = FMath::Max(Box.MaxLong, A);
+				Box.MinShort = FMath::Min(Box.MinShort, B);
+				Box.MaxShort = FMath::Max(Box.MaxShort, B);
+			}
+			const double Area = (Box.MaxLong - Box.MinLong) * (Box.MaxShort - Box.MinShort);
+			if (Area < BestArea - UE_KINDA_SMALL_NUMBER)
+			{
+				BestArea = Area;
+				Box.Long = Along;
+				Box.Short = Across;
+				if (Box.MaxShort - Box.MinShort > Box.MaxLong - Box.MinLong)
+				{
+					Swap(Box.Long, Box.Short);
+					Swap(Box.MinLong, Box.MinShort);
+					Swap(Box.MaxLong, Box.MaxShort);
+				}
+				Best = Box;
+			}
+		}
+		return Best;
+	}
+
+	/** The parts of a polygon on one side of the line where Point . Normal is Value: below it, or above it. */
+	TArray<TArray<FVector2D>> SideOf(const TArray<FVector2D>& Polygon, const FVector2D& Normal, const double Value, const bool bAbove)
+	{
+		// The half-plane as a rectangle well round the polygon, so the boolean's grid stays as fine as the polygon's.
+		const FVector2D Along(-Normal.Y, Normal.X);
+		const FBox2D Bounds(Polygon);
+		const double Reach = Bounds.GetSize().Size() + 100.0;
+		const FVector2D Centre = Bounds.GetCenter();
+		const FVector2D Base = Centre - Normal * (FVector2D::DotProduct(Centre, Normal) - Value);
+		const FVector2D Far = Normal * (bAbove ? Reach : -Reach);
+		const TArray<FVector2D> Half = { Base - Along * Reach, Base + Along * Reach, Base + Far + Along * Reach, Base + Far - Along * Reach };
+		TArray<TArray<FVector2D>> Parts;
+		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Polygon) }, { DreamCityGeometry::RingPolygon(Half) }))
+		{
+			TArray<FVector2D> Ring = Piece.GetOuter().GetVertices();
+			if (Ring.Num() >= 3 && FMath::Abs(SignedArea(Ring)) > 1.0)
+			{
+				if (SignedArea(Ring) < 0)
+				{
+					Algo::Reverse(Ring);
+				}
+				Parts.Add(MoveTemp(Ring));
+			}
+		}
+		return Parts;
+	}
+}
+
+FDreamCityFillResult FillFields(const FDreamCityFillFrame& Frame, const FDreamCityFieldSettings& Settings)
+{
+	using namespace DreamCityFillsPrivate;
+
+	FDreamCityFillResult Result;
+	if (Frame.Polygon.Num() < 3 || Settings.SizeMin <= 0 || Settings.SizeMax < Settings.SizeMin)
+	{
+		return Result;
+	}
+	// Twenty cuts deep is a field a million times smaller than the block: a guard, never reached at sensible sizes.
+	constexpr int32 MaxDepth = 20;
+	struct FPiece
+	{
+		TArray<FVector2D> Polygon;
+		FString Path;
+		int32 Depth = 0;
+	};
+	TArray<FVector2D> Whole = Frame.Polygon;
+	if (SignedArea(Whole) < 0)
+	{
+		Algo::Reverse(Whole);
+	}
+	TArray<FPiece> Pending = { { MoveTemp(Whole), FString(), 0 } };
+	while (!Pending.IsEmpty())
+	{
+		FPiece Piece = Pending.Pop(EAllowShrinking::No);
+		const FDreamCityId PieceId = FDreamCityIdBuilder(EDreamCityIdKind::Edge, Frame.District).Text(TEXT("fields")).Id(Frame.Face).Text(Piece.Path).Build();
+		FDreamCityRandom Random(FDreamCityIdBuilder(EDreamCityIdKind::Seed).Id(PieceId).Text(TEXT("fields")).Build().Value);
+		const double Size = FMath::Lerp(Settings.SizeMin, Settings.SizeMax, Random.Fraction());
+		const double Cut = 0.35 + 0.3 * Random.Fraction();
+		const FFieldBox Box = SmallestBox(Piece.Polygon);
+		const double Length = Box.MaxLong - Box.MinLong;
+		if (Length <= Size || Piece.Depth >= MaxDepth)
+		{
+			continue;
+		}
+
+		// The cut across the longer side, and a track along each run of it inside the piece.
+		const double Value = Box.MinLong + Cut * Length;
+		const FVector2D Origin = Box.Long * Value;
+		const TArray<TPair<double, double>> Spans = InsideSpans(Piece.Polygon, Origin, Box.Short);
+		for (int32 Span = 0; Span < Spans.Num(); ++Span)
+		{
+			const FVector2D Start = Origin + Box.Short * Spans[Span].Key;
+			const FVector2D End = Origin + Box.Short * Spans[Span].Value;
+			if (FVector2D::Distance(Start, End) < Settings.MinRoad * Settings.SizeMin)
+			{
+				continue;
+			}
+			FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
+			FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+			Builder.Text(TEXT("fields")).Id(Frame.Face).Text(Piece.Path).Int(Span);
+			Road.ParentEdge = Builder.Build();
+			Road.Recipe = Builder.Recipe();
+			Road.Class = Settings.Class;
+			Road.Points = { Start, End };
+		}
+
+		// The two sides, each part named after its side and, where there are several, counted along the cut.
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			TArray<TArray<FVector2D>> Parts = SideOf(Piece.Polygon, Box.Long, Value, Side == 1);
+			const auto Along = [&Box](const TArray<FVector2D>& Part)
+			{
+				FVector2D Sum = FVector2D::ZeroVector;
+				for (const FVector2D& Point : Part)
+				{
+					Sum += Point / Part.Num();
+				}
+				return FVector2D::DotProduct(Sum, Box.Short);
+			};
+			Parts.Sort([&Along](const TArray<FVector2D>& A, const TArray<FVector2D>& B) { return Along(A) < Along(B); });
+			for (int32 Part = 0; Part < Parts.Num(); ++Part)
+			{
+				const FString Path = Piece.Path + (Side == 0 ? TEXT("/0") : TEXT("/1")) + (Part > 0 ? FString::Printf(TEXT(".%d"), Part) : FString());
+				Pending.Add({ MoveTemp(Parts[Part]), Path, Piece.Depth + 1 });
+			}
+		}
 	}
 	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
 	return Result;

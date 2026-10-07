@@ -180,7 +180,9 @@ declaration is.
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
-  `tensor(Field, Spacing, Class)` or `none`. A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
+  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class)` or `none`. A fields fill's blocks are its
+  fields, each one lot with `lot.field` 1 and `lot.hedge` its hedge's width, whatever `Lots` says (a warning if it
+  says anything, `DCT2040`). A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
   `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
   declared after the district.
@@ -207,19 +209,18 @@ the highest hit), their surfaces and paint cut every 5 m so they follow it, and 
 under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
-The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built:
-`fields` fills.
-In expressions, `follow()`, `highest()`, `center()` and the like are errors for now.
+In expressions, the syntax proposal's `follow()`, `highest()`, `center()` and the like are not built yet, and are
+errors (`DCT2091`).
 
 | Code | | Code | |
 | --- | --- | --- | --- |
 | DCT1001 | unknown character | DCT2007 | property or argument given twice |
 | DCT1002 | string not closed | DCT2010 | dimensions do not match |
 | DCT1003 | comment not closed | DCT2020 | district or patch never chosen (warning) |
-| DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value |
+| DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value; left out where it is (warning) |
 | DCT1005 | unknown escape | DCT2060 | bad shape: too few points, open where closed |
 | DCT1010 | expected a token | DCT2090 | import not resolved (warning) |
-| DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning), or an error in an expression |
+| DCT1011 | unexpected token | DCT2091 | not supported yet (an error in an expression) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |

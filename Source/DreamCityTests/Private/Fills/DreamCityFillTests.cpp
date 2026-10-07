@@ -273,6 +273,93 @@ bool FDreamCityGridAlleyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityFillTests
+{
+	/** How far a point is from the nearest segment of the polylines, or of the closed outline. */
+	double FromLines(const FVector2D& Point, const TArray<FVector2D>& Outline, const TArray<FDreamCityFillRoad>& Roads, const FDreamCityFillRoad* Except)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Outline.Num(); ++Index)
+		{
+			Best = FMath::Min(Best, FMath::PointDistToSegment(FVector(Point, 0), FVector(Outline[Index], 0), FVector(Outline[(Index + 1) % Outline.Num()], 0)));
+		}
+		for (const FDreamCityFillRoad& Road : Roads)
+		{
+			for (int32 Index = 0; &Road != Except && Index + 1 < Road.Points.Num(); ++Index)
+			{
+				Best = FMath::Min(Best, FMath::PointDistToSegment(FVector(Point, 0), FVector(Road.Points[Index], 0), FVector(Road.Points[Index + 1], 0)));
+			}
+		}
+		return Best;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFieldsTest, "DreamCity.Fills.FieldsCutTheBlockUntilEveryFieldIsItsSize",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFieldsTest::RunTest(const FString& Parameters)
+{
+	const TArray<FVector2D> Farm = { FVector2D(0, 0), FVector2D(32000, 0), FVector2D(36000, 18000), FVector2D(8000, 24000), FVector2D(-2000, 12000) };
+	FDreamCityFieldSettings Fields;
+	Fields.SizeMin = 6000;
+	Fields.SizeMax = 14000;
+	FDreamCityFillFrame Plot = Frame(Farm);
+	Plot.bRecordRecipes = true;
+	const FDreamCityFillResult Result = FillFields(Plot, Fields);
+	TestTrue(FString::Printf(TEXT("tracks between the fields (%d)"), Result.Roads.Num()), Result.Roads.Num() >= 8);
+	bool bNamed = true;
+	bool bEnds = true;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		bNamed &= Road.Recipe.Contains(TEXT("fields")) && Road.Points.Num() == 2;
+		// Every track runs from the outline or a track cut before it to another.
+		for (const FVector2D& End : { Road.Points[0], Road.Points.Last() })
+		{
+			bEnds &= FromLines(End, Farm, Result.Roads, &Road) < 1.0;
+		}
+	}
+	TestTrue(TEXT("each a straight track named by its cuts"), bNamed);
+	TestTrue(TEXT("each ending on the outline or on another track"), bEnds);
+
+	// Drawn from the pieces' own identities: the same tracks whatever the seed, and every time.
+	FDreamCityFillFrame Reseeded = Plot;
+	Reseeded.Seed = 99991;
+	const FDreamCityFillResult Again = FillFields(Reseeded, Fields);
+	bool bSame = Again.Roads.Num() == Result.Roads.Num();
+	for (int32 Index = 0; bSame && Index < Again.Roads.Num(); ++Index)
+	{
+		bSame = Again.Roads[Index].ParentEdge == Result.Roads[Index].ParentEdge && Again.Roads[Index].Points == Result.Roads[Index].Points;
+	}
+	TestTrue(TEXT("the same tracks whatever the city's seed"), bSame);
+
+	// A corner dragged half a metre: the same tracks, moved.
+	TArray<FVector2D> Dragged = Farm;
+	Dragged[2] += FVector2D(50, -30);
+	TestEqual(TEXT("the corner dragged: the same tracks"), Ids(FillFields(Frame(Dragged), Fields)), Ids(Result));
+
+	// Larger fields, fewer tracks; no track where the block is already its size.
+	Fields.SizeMin = 20000;
+	Fields.SizeMax = 30000;
+	TestTrue(TEXT("larger fields, fewer tracks"), FillFields(Plot, Fields).Roads.Num() < Result.Roads.Num());
+	Fields.SizeMin = 40000;
+	Fields.SizeMax = 50000;
+	TestEqual(TEXT("a block already its size is one field"), FillFields(Plot, Fields).Roads.Num(), 0);
+
+	FSvgLayer Outline;
+	Outline.Fill = TEXT("#c9c39a");
+	Outline.Stroke = TEXT("#7f8f72");
+	Outline.Polygons.Add(Farm);
+	FSvgLayer Tracks;
+	Tracks.Stroke = TEXT("#6b5a44");
+	Tracks.StrokeWidth = 2.0;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		Tracks.Lines.Add(Road.Points);
+	}
+	WriteSvg(DrawingPath(TEXT("Fill_Fields")), { Outline, Tracks });
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkTest, "DreamCity.Fills.APatchworkTilesItsBlockWithBordersBetweenNearestSites",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

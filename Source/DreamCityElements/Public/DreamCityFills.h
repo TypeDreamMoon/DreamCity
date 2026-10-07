@@ -153,6 +153,27 @@ struct FDreamCityTensorSettings
 	FName Class;
 };
 
+/**
+ * Farmland: the block split, and its pieces split again, across the longer side of each one's smallest bounding
+ * rectangle until every piece is no longer than the size it drew, with a track along every cut. Each field is a block
+ * the tracks close, and a lot of its own.
+ */
+struct FDreamCityFieldSettings
+{
+	/** How long a field's longer side may be, cm: each piece draws its own between the two. */
+	double SizeMin = 6000;
+	double SizeMax = 14000;
+
+	/** The hedge round each field, cm: its lot carries it as lot.hedge, for the grammar. */
+	double Hedge = 200;
+
+	/** A track shorter than this fraction of the smallest size is left out, joining the two fields it would part. */
+	double MinRoad = 0.15;
+
+	/** Class of the tracks. */
+	FName Class;
+};
+
 /** One patch: a district of its own, H(District, district, "patch", face, i, j) from its lattice position. */
 struct FDreamCityPatch
 {
@@ -211,6 +232,16 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillOrganic(const FDreamCityFillFrame
  * Nothing is random: the same block and settings give the same streets to the bit.
  */
 DREAMCITYELEMENTS_API FDreamCityFillResult FillTensor(const FDreamCityFillFrame& Frame, const FDreamCityTensorSettings& Settings);
+
+/**
+ * Fields. A piece of the block is named by the path of cuts that made it, "" the block itself, then for each cut "/0"
+ * for the part behind it along the piece's longer side and "/1" for the part beyond, ".k" added when the cut leaves
+ * several parts on one side, counted along the cut. A piece draws its size and where across it the cut falls from a
+ * stream seeded by H(Edge, district, "fields", face, path) alone; a piece longer than its size is cut, and the cut is a
+ * track per run of it inside the piece, H(Edge, district, "fields", face, path, run). Neither the city's seed nor any
+ * other piece moves a cut.
+ */
+DREAMCITYELEMENTS_API FDreamCityFillResult FillFields(const FDreamCityFillFrame& Frame, const FDreamCityFieldSettings& Settings);
 
 struct FDreamCityNetwork;
 struct FDreamCityBlock;

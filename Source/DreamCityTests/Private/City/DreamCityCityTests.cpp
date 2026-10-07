@@ -580,6 +580,82 @@ bool FDreamCityAlleyLotsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityCityTests
+{
+	const TCHAR* const FarmsSource = TEXT(R"DCT(city Farms(Seed = 8)
+{
+    Boundary = rect(Size = (600m, 400m));
+
+    network {
+        Road = line((-320m, 10m), (320m, -10m), Class = Lane);
+        class Lane  { Width = 6m; Sidewalk = 1m; }
+        class Track { Width = 3m; Sidewalk = 0m; Corner = 1m; }
+    }
+
+    district Farms { Fill = fields(Size = 60m .. 140m, Hedge = 2m, Class = Track); }
+}
+)DCT");
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFieldLotsTest, "DreamCity.City.EachFieldIsALotOfFarmland",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFieldLotsTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(FarmsSource);
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("nothing to say: fields are read, not left out"), Compiled.Diagnostics.Num(), 0);
+	if (Compiled.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityFieldSettings& Settings = Compiled.City.Districts[0].Fill.Fields;
+	TestTrue(TEXT("fields 60 to 140 m long, hedged 2 m, along tracks"), Compiled.City.Districts[0].Fill.Kind == EDreamCityFillKind::Fields && Settings.SizeMin == 6000.0
+		&& Settings.SizeMax == 14000.0 && Settings.Hedge == 200.0 && Settings.Class == TEXT("Track"));
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	TMap<FDreamCityId, int32> LotsPerBlock;
+	int32 Unmarked = 0;
+	double Longest = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		++LotsPerBlock.FindOrAdd(Lot.Face);
+		Unmarked += Lot.Values.FindRef(DreamCity::LotValues::Field) == 1.0 && Lot.Values.FindRef(DreamCity::LotValues::Hedge) == 200.0 ? 0 : 1;
+		for (const FVector2D& A : Lot.Polygon)
+		{
+			for (const FVector2D& B : Lot.Polygon)
+			{
+				Longest = FMath::Max(Longest, FVector2D::Distance(A, B));
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("many fields (%d)"), City.Lots.Num()), City.Lots.Num() >= 12);
+	TestEqual(TEXT("each marked a field, with its hedge"), Unmarked, 0);
+	TArray<int32> Counts;
+	LotsPerBlock.GenerateValueArray(Counts);
+	// A block is not cut into lots along its tracks: each is one field, or a few where its land comes in parts.
+	const int32 Single = Counts.FilterByPredicate([](const int32 Count) { return Count == 1; }).Num();
+	TestTrue(FString::Printf(TEXT("nearly every block one field (%d of %d)"), Single, Counts.Num()), Single * 5 >= Counts.Num() * 4 && !Counts.ContainsByPredicate([](const int32 Count) { return Count > 3; }));
+	TestTrue(FString::Printf(TEXT("none much longer than 140 m across (%.0f m)"), Longest / 100.0), Longest <= 14000.0 * 1.5);
+
+	// Drawn from the fields' identities, not the city's seed: another seed, the same fields.
+	FDreamCityDefinition Reseeded = Compiled.City;
+	Reseeded.Seed = 9;
+	const FDreamCityLayout Other = DreamCity::BuildCity(Reseeded);
+	bool bSame = Other.Lots.Num() == City.Lots.Num();
+	for (int32 Index = 0; bSame && Index < City.Lots.Num(); ++Index)
+	{
+		bSame = Other.Lots[Index].Id == City.Lots[Index].Id && Other.Lots[Index].Polygon == City.Lots[Index].Polygon;
+	}
+	TestTrue(TEXT("the same fields whatever the seed"), bSame);
+	DrawLayout(*this, TEXT("City_Fields"), City);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHoleZoningTest, "DreamCity.City.ABlockInAnothersHoleIsZonedByItsOwn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

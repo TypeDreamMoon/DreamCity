@@ -112,7 +112,7 @@ namespace DreamCity::Text
 		{
 			return EDim::Area;
 		}
-		if (Is({ TEXT("frontage"), TEXT("depth"), TEXT("height"), TEXT("clearance") }))
+		if (Is({ TEXT("frontage"), TEXT("depth"), TEXT("height"), TEXT("clearance"), TEXT("hedge") }))
 		{
 			return EDim::Length;
 		}
@@ -120,7 +120,7 @@ namespace DreamCity::Text
 		{
 			return EDim::Scalar;
 		}
-		if (Is({ TEXT("corner"), TEXT("inner"), TEXT("reserved") }))
+		if (Is({ TEXT("corner"), TEXT("inner"), TEXT("reserved"), TEXT("field") }))
 		{
 			return EDim::Bool;
 		}

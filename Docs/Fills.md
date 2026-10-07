@@ -52,6 +52,26 @@ odd angles. Each border is `H(Edge, district, "organic", face, i, j, i', j', pie
 lattice positions, earlier row first. `Drop` is the chance a border carries no lane, joining plots into larger
 blocks. Short lanes are kept: junction merging turns their two ends into one crossing.
 
+## Fields -- `FillFields`
+
+Farmland: irregular fields with a track between every two. The block is cut, and its pieces cut again, until every
+piece is no longer than the size it drew; each field is then a block the tracks close, and a lot of its own.
+
+- A piece is named by the cuts that made it: the block is `""`, and each cut adds `/0` for the part behind it and `/1`
+  for the part beyond, `.k` after it where the cut leaves several parts on one side, counted along the cut.
+- Each piece draws its size, between `Size`'s two ends, and where across its length the cut falls, between 35% and
+  65%, from a stream seeded by `H(Edge, district, "fields", face, path)` alone: neither the city's seed nor any other
+  piece moves a cut. A piece whose smallest bounding rectangle (among those with a side along one of its edges) is
+  longer than its size is cut across that longer side.
+- Each run of the cut inside the piece is a track, `H(Edge, district, "fields", face, path, run)`; a run shorter than
+  0.15 of the smallest size is left out, joining the two fields either side of it.
+- As for organic lanes, identities are promised only while the parameters and the block stay as they are: a new size
+  range draws other cuts, and a block dragged far enough to make a piece longer or shorter than its size cuts it, or
+  not, anew. Short of that, the cuts move with the block and keep their names.
+
+Zoning makes each block of a fields district one lot, `lot.field` 1 and `lot.hedge` the hedge's width, for a grammar
+to plant crops and hedges.
+
 ## Tensor -- `FillTensor`
 
 Streets that follow a field: curved where the roads round the block curve, straight where they run straight.

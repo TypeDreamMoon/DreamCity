@@ -43,6 +43,7 @@ enum class EDreamCityFillKind : uint8
 	Patchwork,
 	Organic,
 	Tensor,
+	Fields,
 };
 
 struct FDreamCityFillRules
@@ -54,6 +55,7 @@ struct FDreamCityFillRules
 	FDreamCityPatchworkSettings Patchwork;
 	FDreamCityOrganicSettings Organic;
 	FDreamCityTensorSettings Tensor;
+	FDreamCityFieldSettings Fields;
 };
 
 struct FDreamCityDistrictRules
