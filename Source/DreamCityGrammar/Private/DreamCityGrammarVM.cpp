@@ -286,6 +286,12 @@ namespace DreamCityGrammarVMPrivate
 			Root.Root = Building;
 			Root.RootSeed = Lot.Seed;
 			ExpandScope(Root);
+			if (bAborted)
+			{
+				Output.Instances.Reset();
+				Output.Polygons.Reset();
+				Output.RoofLines.Reset();
+			}
 			return MoveTemp(Output);
 		}
 
@@ -603,7 +609,7 @@ namespace DreamCityGrammarVMPrivate
 			if (++Output.ScopeCount > Options.MaxScopes)
 			{
 				Report(Codes::BudgetExceeded, EDreamCityDiagnosticSeverity::Error, Symbol.Line, Symbol.Column,
-					FString::Printf(TEXT("the lot expands to more than %d scopes: expansion stopped"), Options.MaxScopes));
+					FString::Printf(TEXT("the lot expands to more than %d scopes: expansion stopped, nothing is built"), Options.MaxScopes));
 				bAborted = true;
 				return;
 			}
@@ -1661,6 +1667,17 @@ namespace DreamCityGrammarVMPrivate
 			int32 Ordinal = 0;
 			const auto Emit = [&](const FTransform& Transform)
 			{
+				if (bAborted)
+				{
+					return;
+				}
+				if (Output.Instances.Num() >= Options.MaxInstances)
+				{
+					Report(Codes::BudgetExceeded, EDreamCityDiagnosticSeverity::Error, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("the lot expands to more than %d kit pieces (at %s): expansion stopped, nothing is built"), Options.MaxInstances, *Scope.Path));
+					bAborted = true;
+					return;
+				}
 				FDreamCityGrammarInstance& Instance = Output.Instances.AddDefaulted_GetRef();
 				Instance.Slot = Slot ? Slot->Name : NAME_None;
 				Instance.Asset = Slot ? Slot->Mesh : Terminal.Asset;
@@ -1692,9 +1709,9 @@ namespace DreamCityGrammarVMPrivate
 					Up.Count = 1;
 					Up.Spacing = Target.Size.Y;
 				}
-				for (int32 Row = 0; Row < Up.Count; ++Row)
+				for (int32 Row = 0; Row < Up.Count && !bAborted; ++Row)
 				{
-					for (int32 Column = 0; Column < Across.Count; ++Column)
+					for (int32 Column = 0; Column < Across.Count && !bAborted; ++Column)
 					{
 						const FVector Corner(Column * Across.Spacing, Row * Up.Spacing, 0.0);
 						const FVector Cell(Across.Spacing, Up.Spacing, Target.Size.Z);

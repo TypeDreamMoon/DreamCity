@@ -19,8 +19,10 @@ struct FDreamCityExpandOptions
 	/** Fill FDreamCityGrammarOutput::Scopes. */
 	bool bRecordScopes = false;
 
-	/** Expansion stops with an error after this many scopes. */
+	/** Past this many scopes, or this many kit pieces, expansion stops with an error and the lot is left empty: a
+	 *  grammar that runs away on a lot it was not written for builds nothing rather than millions of pieces. */
 	int32 MaxScopes = 1 << 20;
+	int32 MaxInstances = 1 << 18;
 };
 
 namespace DreamCity::Grammar
