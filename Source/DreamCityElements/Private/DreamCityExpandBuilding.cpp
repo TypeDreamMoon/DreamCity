@@ -61,12 +61,14 @@ namespace DreamCityExpandBuildingPrivate
 		FPCGMetadataAttribute<int64>* Instances = Domain.CreateAttribute<int64>(InstanceId, 0, false, false);
 		FPCGMetadataAttribute<int64>* Lots = Domain.CreateAttribute<int64>(LotId, 0, false, false);
 		TArray<FPCGMetadataAttribute<FSoftObjectPath>*> Materials;
+		int32 Slots = MinimumMaterialAttributes;
 		for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
 		{
-			while (Materials.Num() < Piece.Materials.Num())
-			{
-				Materials.Add(Domain.CreateAttribute<FSoftObjectPath>(MaterialAttribute(Materials.Num()), FSoftObjectPath(), false, false));
-			}
+			Slots = FMath::Max(Slots, Piece.Materials.Num());
+		}
+		while (Materials.Num() < Slots)
+		{
+			Materials.Add(Domain.CreateAttribute<FSoftObjectPath>(MaterialAttribute(Materials.Num()), FSoftObjectPath(), false, false));
 		}
 		TMap<FString, FSoftObjectPath> PathOf;
 		const auto Find = [&PathOf](const FString& Object) -> const FSoftObjectPath&

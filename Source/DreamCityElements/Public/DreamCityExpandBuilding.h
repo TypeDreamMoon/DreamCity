@@ -25,11 +25,15 @@ namespace DreamCity::PieceAttributes
 	inline const FName LotId = TEXT("DC/LotId");
 
 	/** A material slot's material as a loader takes it, for a static mesh spawner's material overrides by attribute:
-	 *  DC/Material0, DC/Material1 and on, as many as a lot's pieces have; none keeps the mesh's own. */
+	 *  DC/Material0, DC/Material1 and on, at least MinimumMaterialAttributes of them and as many as a lot's pieces have;
+	 *  none keeps the mesh's own. */
 	inline FName MaterialAttribute(const int32 Slot)
 	{
 		return FName(*FString::Printf(TEXT("DC/Material%d"), Slot));
 	}
+
+	/** Expand Building always writes this many material attributes, so a spawner set to them finds every one. */
+	inline constexpr int32 MinimumMaterialAttributes = 4;
 }
 
 /**
