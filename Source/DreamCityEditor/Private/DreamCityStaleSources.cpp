@@ -6,6 +6,7 @@
 #include "DirectoryWatcherModule.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityReevaluation.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -75,22 +76,26 @@ namespace DreamCityStaleSourcesPrivate
 		/** For each city told of, by its asset: the bake and the changes it was told of. */
 		TMap<FString, FString> Told;
 
+		/** Whether what is pending follows a write, which a city drawn as a preview follows by compiling again. */
+		bool bWritten = false;
+
 		void OnMapOpened(const FString& Filename, bool bAsTemplate)
 		{
-			Schedule();
+			Schedule(false);
 		}
 
 		void OnDirectoryChanged(const TArray<FFileChangeData>& Changes)
 		{
 			if (Changes.ContainsByPredicate([](const FFileChangeData& Change) { return IsSource(Change.Filename); }))
 			{
-				Schedule();
+				Schedule(true);
 			}
 		}
 
 		/** A burst of writes, an editor saving a file in several steps, is looked at once, a moment later. */
-		void Schedule()
+		void Schedule(const bool bAfterWrite)
 		{
+			bWritten |= bAfterWrite;
 			if (Pending.IsValid())
 			{
 				return;
@@ -98,17 +103,32 @@ namespace DreamCityStaleSourcesPrivate
 			Pending = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
 			{
 				Pending.Reset();
-				Check();
+				const bool bFollow = bWritten;
+				bWritten = false;
+				Check(bFollow);
 				return false;
 			}), 0.5f);
 		}
 
-		void Check()
+		void Check(const bool bFollow)
 		{
 			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 			if (!World)
 			{
 				return;
+			}
+			// A city whose last compile failed kept its asset, and a source written back as it was matches that asset
+			// again: it is tried again on every write, so what is fixed shows.
+			if (bFollow)
+			{
+				for (TActorIterator<ADreamCityActor> It(World); It; ++It)
+				{
+					const FDreamCityCompileRecord* Record = LastCompile(**It);
+					if (Record && !Record->bBuilt && It->bPreview && It->bRemakeWhenSourcesChange)
+					{
+						DreamCity::Reevaluation::MarkDirty(**It);
+					}
+				}
 			}
 			for (const FDreamCityStaleCity& Stale : StaleCities(*World))
 			{
@@ -121,6 +141,12 @@ namespace DreamCityStaleSourcesPrivate
 				for (const FDreamCitySourceChange& Change : Stale.Changes)
 				{
 					Names.Add(Change.bMissing ? FString::Printf(TEXT("%s (gone)"), *Change.Source) : Change.Source);
+				}
+				// Live: a city drawn as a preview compiles again on the write, quietly; what it found is in Dream City.
+				if (bFollow && Actor->bPreview && Actor->bRemakeWhenSourcesChange)
+				{
+					DreamCity::Reevaluation::MarkDirty(*Actor);
+					continue;
 				}
 				const FString Key = FString::Printf(TEXT("%d:%s"), Actor->City->Revision, *FString::Join(Names, TEXT(",")));
 				const FString City = Actor->City->GetPathName();

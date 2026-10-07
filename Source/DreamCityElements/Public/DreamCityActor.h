@@ -54,6 +54,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bRemakeWhenLevelChanges = true;
 
+	/** Compiles the city again as soon as one of its sources -- its .dct, a grammar, a kit -- is written, while it is
+	 *  drawn as a preview: what is saved in a text editor shows in the level. A city baked into cells is only said to
+	 *  be out of date. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bRemakeWhenSourcesChange = true;
+
 	/** Draws the city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")
 	void Rebuild();
