@@ -189,5 +189,6 @@ In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the li
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
 | | | DCT8005 | no ground to stand on (project compile) |
+| | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |

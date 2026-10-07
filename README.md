@@ -32,6 +32,8 @@ map. What is missing: splines read from the level, real kit meshes in the librar
 - [Docs/Kits.md](Docs/Kits.md): the `.dck` language -- slots, their axes and bounds, categories.
 - [Docs/Project.md](Docs/Project.md): packages, compiling a city with what it names, baking, the actor and the
   commandlet.
+- [Docs/Overrides.md](Docs/Overrides.md): what hands change -- overrides by identity, hand edits in baked cells,
+  lots let go of.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules

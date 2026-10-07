@@ -52,7 +52,7 @@ instanced mesh per mesh, each piece's identity and baked transform kept in order
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
 their HLOD setup from the grid they stream in. A bake updates the cell actors an earlier bake of the same asset made,
 in place, so their packages keep their names; cells now empty are deleted with their meshes. The city actor's preview
-is turned off.
+is turned off. What hands change -- overrides, hand edits in the cells, lots let go of -- is `Overrides.md`.
 
 ## In the editor
 
