@@ -91,7 +91,17 @@ meshes' real bounds, builds, bakes into the actor's asset -- a new one under `/G
 draws it. Diagnostics go to the Dream City message log, each with its file, line and column. **Bake Into Cells**
 compiles the same way and bakes the city into cell actors in the level (below); save the level to keep them. Every
 compile in the editor also writes what it found to `Saved/DreamCity/Diagnostics/<source>.json`, the commandlet's
-report (below), for a text editor to read.
+report (below) with the fingerprints of the sources it read, for a text editor to read.
+
+**Tools > Dream City** lists the cities of the level: each one's source, whether it is up to date or what changed
+since, how many errors and warnings it has, and when it last compiled and how long that took. Below, what the chosen
+city's last compile found -- this session's, or the report on disk when it is of the sources the asset was baked
+from -- filtered by severity or text; double-click one to open its line in VS Code (`DreamCityEditor::OpenSource`:
+VS Code's command line on the PATH or where its installer puts it, else what the system opens the file with).
+**Compile**, **Bake Into Cells**, **Open Source** and **Select** act on the chosen city. **Live**
+(`bRemakeWhenSourcesChange`) compiles a city drawn as a preview again, quietly, as soon as one of its sources is
+written -- what is saved in a text editor shows in the level -- and tries again on every write while it does not
+compile; a city baked into cells is only said to be out of date. **Level** is `bRemakeWhenLevelChanges` (below).
 
 ### Following the level
 
@@ -128,11 +138,12 @@ pwsh -NoProfile -File Tools\dcc.ps1 verify -City @dreamcity/cities/Island [-Map 
 ```
 
 compiles and builds the city, with the map's splines and ground when `-Map` names one, and writes nothing but its
-report (`-Verify -Report`): JSON with the city, whether it compiled, its errors and warnings, its blocks, lots and
-pieces, and every diagnostic -- code, severity, message, file, line, column, how many times it was said and the
-identities it is about. `dcc.ps1` prints the report as a compiler would, errors first, and leaves it at
-`Saved\DreamCity\Verify\<city>.json`; the exit code is 1 when the city has errors. `compile` writes the same report when
-given `-Report`.
+report (`-Verify -Report`): JSON with the city, when, whether it compiled, the sources it read with the fingerprints
+of their text, its errors and warnings, its blocks, lots and pieces, and every diagnostic -- code, severity, message,
+file, line, column, how many times it was said and the identities it is about. `dcc.ps1` prints the report as a
+compiler would, errors first, and leaves it at `Saved\DreamCity\Verify\<city>.json`; the exit code is 1 when the city
+has errors. `compile` writes the same report where it is told with `-Report`, and otherwise where a compile in the
+editor would, `Saved/DreamCity/Diagnostics/<source>.json`.
 
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 shot -Map /Game/DreamCity/Island_Map -Camera "-19000 -19000 4500 -40 55 0" -Warm 120
