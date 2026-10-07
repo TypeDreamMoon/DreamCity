@@ -139,7 +139,8 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
+| `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
@@ -152,6 +153,11 @@ closed. Every road and every fill names its class. A road drawn by hand on the g
 what lies past it is cut away, and a road that leaves and comes back is several roads, the first piece keeping the
 road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
 bridge out to the mainland -- are left whole.
+
+`surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
+those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
+street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,
+so a material made for the pack's own floors, one texture repeat per tile, lies as it does on them.
 
 A class's `Profile = Road_City` names the street profile its roads are to be dressed with. It is kept on the class
 (`FDreamCityRoadClass::Profile`) for the bake to use; nothing draws profiles yet, so today it changes nothing: the

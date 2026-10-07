@@ -8,6 +8,7 @@
 #include "DreamCityDctCompiler.h"
 
 #include "Dct/DreamCityDctSyntax.h"
+#include "DreamCityData.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 #include "Text/DreamCityTextExpr.h"
@@ -497,6 +498,7 @@ namespace DreamCity::Dct
 
 				TSet<FString> Given;
 				bool bNetwork = false;
+				bool bSurfaces = false;
 				for (const int32 Child : Block.Children)
 				{
 					const FDctStatement& Statement = StatementAt(Child);
@@ -555,9 +557,19 @@ namespace DreamCity::Dct
 						{
 							CompileLandmark(Statement);
 						}
+						else if (Statement.Keyword == TEXT("surfaces") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
+						{
+							if (bSurfaces)
+							{
+								Error(Codes::DuplicateName, Statement.Pos, TEXT("a city has one surfaces block"));
+								break;
+							}
+							bSurfaces = true;
+							CompileSurfaces(Statement);
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas and landmarks, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks and its surfaces, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -616,6 +628,68 @@ namespace DreamCity::Dct
 					return;
 				}
 				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat or Project(Actor = \"Folder/Label\")"));
+			}
+
+			/** A material per kind of street surface: a path, or material(path, Tile) to say how far its texture repeats. */
+			void CompileSurfaces(const FDctStatement& Block)
+			{
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("surfaces holds a material per kind of street surface, as in Sidewalk = material(\"/Game/City/MI_Paving\", Tile = 4m);"));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const int64 Kind = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Statement.Name, EGetByNameFlags::CaseSensitive);
+					if (Kind == INDEX_NONE || Kind == static_cast<int64>(EDreamCitySurfaceKind::Building))
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: Ground, Carriageway, Sidewalk, Crossing, Median, Marking, Water or Wall"), *Statement.Name));
+						continue;
+					}
+					FDreamCityStreetMaterial Street;
+					FSourcePos PathPos = Statement.ValuePos;
+					const FAstCall* Call = CallOf(Statement);
+					if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String)
+					{
+						Street.Material = ExprAt(Statement.Value).Text;
+					}
+					else if (Call && Call->Name == TEXT("material"))
+					{
+						TArray<const FAstArg*> Bound;
+						if (!Bind(*Call, { TEXT("Path"), TEXT("Tile") }, Bound))
+						{
+							continue;
+						}
+						if (!Bound[0])
+						{
+							Error(Codes::MissingArgument, Call->Pos, TEXT("material() needs the material's path, as in material(\"/Game/City/MI_Paving\", Tile = 4m)"));
+							continue;
+						}
+						PathPos = Bound[0]->Pos;
+						if (!ReadString(Bound[0], TEXT("the path"), Street.Material)
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Tile"), 1.0, TNumericLimits<double>::Max(), Street.Tile)))
+						{
+							continue;
+						}
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a material's path, or material(\"/Game/City/MI_Paving\", Tile = 4m)"), *Statement.Name));
+						continue;
+					}
+					if (!Street.Material.StartsWith(TEXT("/")))
+					{
+						Error(Codes::WrongArgument, PathPos, TEXT("a material is its path, as in \"/Game/City/MI_Paving\""));
+						continue;
+					}
+					City->StreetMaterials.Add(FName(Statement.Name), Street);
+				}
 			}
 
 			void CompileDrive(const FDctStatement& Statement)

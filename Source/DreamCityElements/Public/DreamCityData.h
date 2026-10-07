@@ -47,7 +47,8 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	UPROPERTY()
 	EDreamCitySurfaceKind Kind = EDreamCitySurfaceKind::Ground;
 
-	/** Building surfaces: the material the grammar named. */
+	/** Building surfaces: the material the grammar named; street surfaces: the city's own for their kind, if it gives
+	 *  one. */
 	UPROPERTY()
 	FString Material;
 
@@ -262,8 +263,9 @@ public:
 
 namespace DreamCity
 {
-	/** The material a surface asks for: a building surface the one its grammar named, a street surface the plugin's for
-	 *  its kind, /DreamCity/Materials/Streets/MI_<Kind>. Whoever draws it falls back when the path does not load. */
+	/** The material a surface asks for: a building surface the one its grammar named, a street surface the city's for its
+	 *  kind or else the plugin's, /DreamCity/Materials/Streets/MI_<Kind>. Whoever draws it falls back when the path does
+	 *  not load. */
 	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
 
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */

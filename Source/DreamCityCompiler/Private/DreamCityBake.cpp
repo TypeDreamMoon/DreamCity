@@ -23,6 +23,19 @@ namespace DreamCity::Project
 		Out.Instances.Reset();
 		Out.Detached.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces);
+		// A kind the city gives a material of its own: its texture coordinates in repeats of the material's tile.
+		for (FDreamCitySurfaceMesh& Surface : Out.Surfaces)
+		{
+			const FName Kind(StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Surface.Kind)));
+			if (const FDreamCityStreetMaterial* Street = City.Definition.StreetMaterials.Find(Kind))
+			{
+				Surface.Material = Street->Material;
+				for (FVector2f& UV : Surface.UVs)
+				{
+					UV /= static_cast<float>(Street->Tile);
+				}
+			}
+		}
 		if (Built.bOnGround)
 		{
 			// The ground the city stands on is its blocks' land.

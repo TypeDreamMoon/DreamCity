@@ -165,6 +165,16 @@ struct FDreamCityWall
 	TArray<TPair<FName, double>> Grammars;
 };
 
+/** A kind of street surface drawn with a material of the city's own. */
+struct FDreamCityStreetMaterial
+{
+	/** The material's path. */
+	FString Material;
+
+	/** How far one repeat of its texture spans, cm: the surface's texture coordinates are its position over this. */
+	double Tile = 100.0;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -197,6 +207,10 @@ struct FDreamCityDefinition
 
 	/** Every expression the districts refer to. */
 	TArray<FDreamCityExprNode> Expressions;
+
+	/** The materials kinds of street surface are drawn with, by the kind's name (EDreamCitySurfaceKind: Ground,
+	 *  Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall); a kind not named is drawn with the plugin's own. */
+	TMap<FName, FDreamCityStreetMaterial> StreetMaterials;
 
 	/** In declaration order: the first district whose Where holds takes a block. */
 	TArray<FDreamCityDistrictRules> Districts;
