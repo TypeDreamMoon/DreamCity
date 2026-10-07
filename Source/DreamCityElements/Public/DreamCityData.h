@@ -247,6 +247,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TMap<FString, FString> Sources;
 
+	/** What of its level it read when it was compiled, as its .dct names it -- "Folder/Label" of a spline, a folder of
+	 *  them, its ground: what an editor follows to compile it again when the level changes. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<FString> LevelPaths;
+
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	int32 Errors = 0;
 
@@ -261,6 +266,9 @@ public:
 	int32 Revision = 0;
 
 	int32 InstanceCount() const;
+
+	/** Whether an actor at ActorPath ("Folder/Label") is something it read: one of LevelPaths, or in a folder that is. */
+	bool Reads(const FString& ActorPath) const;
 
 	/** How many pieces the street profiles placed. */
 	int32 StreetPieceCount() const;

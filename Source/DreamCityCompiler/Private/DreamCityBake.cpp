@@ -15,6 +15,7 @@ namespace DreamCity::Project
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
 		Out.Sources = City.Sources;
+		Out.LevelPaths = City.LevelPaths;
 		const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
 		const TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstanceOverrides = Overrides ? Overrides->InstancesById() : TMap<FDreamCityId, const FDreamCityInstanceOverride*>();
 

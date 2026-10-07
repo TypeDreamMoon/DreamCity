@@ -441,6 +441,14 @@ bool UDreamCityData::IsDetached(const FDreamCityId& Lot) const
 	return Detached.ContainsByPredicate([&Lot](const FDreamCityDetachedLot& Each) { return Each.Lot == Lot; });
 }
 
+bool UDreamCityData::Reads(const FString& ActorPath) const
+{
+	return !ActorPath.IsEmpty() && LevelPaths.ContainsByPredicate([&ActorPath](const FString& Path)
+	{
+		return ActorPath == Path || (ActorPath.Len() > Path.Len() && ActorPath.StartsWith(Path) && ActorPath[Path.Len()] == TEXT('/'));
+	});
+}
+
 int32 UDreamCityData::InstanceCount() const
 {
 	int32 Count = 0;

@@ -80,6 +80,9 @@ struct DREAMCITYCOMPILER_API FDreamCityCompiledCity
 	/** Every file read, with a fingerprint of its text: what a compiled city is checked against to know it is stale. */
 	TMap<FString, FString> Sources;
 
+	/** What of the level it read, as its .dct names it: the splines and folders of them, and its ground. */
+	TArray<FString> LevelPaths;
+
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	bool HasErrors() const;

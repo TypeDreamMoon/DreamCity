@@ -48,7 +48,7 @@ namespace DreamCityLevelSplinesPrivate
 		return Points;
 	}
 
-	FString Normalize(FString Path)
+	FString NormalizePath(FString Path)
 	{
 		Path.ReplaceInline(TEXT("\\"), TEXT("/"));
 		while (Path.StartsWith(TEXT("/")))
@@ -63,11 +63,16 @@ namespace DreamCityLevelSplinesPrivate
 	}
 }
 
+FString FDreamCityLevelSplines::Normalize(const FString& Path)
+{
+	return DreamCityLevelSplinesPrivate::NormalizePath(Path);
+}
+
 FString FDreamCityLevelSplines::PathOf(const AActor& Actor)
 {
 	using namespace DreamCityLevelSplinesPrivate;
 #if WITH_EDITOR
-	const FString Folder = Normalize(Actor.GetFolderPath().ToString());
+	const FString Folder = NormalizePath(Actor.GetFolderPath().ToString());
 	const FString Label = Actor.GetActorLabel();
 #else
 	const FString Folder;
@@ -111,7 +116,8 @@ FDreamCityLevelSplines::FDreamCityLevelSplines(const UWorld& World, const double
 bool FDreamCityLevelSplines::Read(const FString& Path, TArray<FDreamCityDctSpline>& OutSplines) const
 {
 	using namespace DreamCityLevelSplinesPrivate;
-	const FString Wanted = Normalize(Path);
+	const FString Wanted = NormalizePath(Path);
+	ReadPaths.Add(Wanted);
 	OutSplines.Reset();
 	for (const FEntry& Entry : Entries)
 	{
@@ -136,7 +142,7 @@ bool FDreamCityLevelSplines::Read(const FString& Path, TArray<FDreamCityDctSplin
 FDreamCityLevelGround::FDreamCityLevelGround(const UWorld& World, const FString& Path)
 {
 	using namespace DreamCityLevelSplinesPrivate;
-	const FString Wanted = Normalize(Path);
+	const FString Wanted = NormalizePath(Path);
 	for (const ULevel* Level : World.GetLevels())
 	{
 		if (!Level)

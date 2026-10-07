@@ -73,6 +73,15 @@ namespace DreamCity::Project
 			Sources.Splines = Splines.Get();
 		}
 		OutCity = CompileCity(File, Sources);
+		if (Splines)
+		{
+			OutCity.LevelPaths = Splines->PathsRead().Array();
+		}
+		if (!OutCity.Definition.Ground.IsEmpty())
+		{
+			OutCity.LevelPaths.AddUnique(FDreamCityLevelSplines::Normalize(OutCity.Definition.Ground));
+		}
+		OutCity.LevelPaths.Sort();
 		if (OutCity.HasErrors())
 		{
 			return false;

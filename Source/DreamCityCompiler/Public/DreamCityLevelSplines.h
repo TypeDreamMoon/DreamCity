@@ -25,9 +25,18 @@ public:
 	/** "Folder/Label", as a .dct names the actor. */
 	static FString PathOf(const AActor& Actor);
 
+	/** A path as a .dct names one: slashes forward, none leading or trailing. */
+	static FString Normalize(const FString& Path);
+
 	int32 Num() const
 	{
 		return Entries.Num();
+	}
+
+	/** Every path read, whether or not anything was there: what of the level the city follows. */
+	const TSet<FString>& PathsRead() const
+	{
+		return ReadPaths;
 	}
 
 private:
@@ -39,6 +48,7 @@ private:
 	};
 
 	TArray<FEntry> Entries;
+	mutable TSet<FString> ReadPaths;
 };
 
 /** The ground a city stands on in a level: the actors at a path as splines are named, every collision of theirs
