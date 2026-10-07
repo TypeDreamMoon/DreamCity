@@ -48,6 +48,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bRemakeWhenOverridesChange = true;
 
+	/** Compiles the city again when what it reads of its level changes -- a spline moved, reshaped, renamed, added or
+	 *  deleted where it reads them, its ground moved -- at most once a frame while it is dragged. A city baked into
+	 *  cells is baked again once the drag ends. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bRemakeWhenLevelChanges = true;
+
 	/** Draws the city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")
 	void Rebuild();

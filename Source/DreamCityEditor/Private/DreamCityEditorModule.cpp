@@ -2,6 +2,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityHandEditsTab.h"
+#include "DreamCityLevelWatch.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityWorldCompile.h"
@@ -42,11 +43,13 @@ public:
 		if (!IsRunningCommandlet())
 		{
 			DreamCityEditor::RegisterStaleSourceWatch();
+			DreamCityEditor::RegisterLevelWatch();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();
 		DreamCity::KitEditor::UnregisterTab();
 		ADreamCityActor::CompileHandler = nullptr;

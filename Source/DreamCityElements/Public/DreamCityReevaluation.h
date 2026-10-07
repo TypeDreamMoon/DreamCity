@@ -6,6 +6,7 @@
 
 class ADreamCityActor;
 class UDreamCityOverrides;
+class UWorld;
 
 // What follows a change to what hands keep -- an override edited, adopted, undone or redone -- is made at most once per
 // city per frame. A change only marks the cities it touches; the end of the frame makes each city marked again once,
@@ -22,6 +23,13 @@ namespace DreamCity::Reevaluation
 	DREAMCITYELEMENTS_API void MarkDirty(const UDreamCityOverrides& Overrides);
 
 	DREAMCITYELEMENTS_API void MarkDirty(ADreamCityActor& City);
+
+	/**
+	 * Marks each city of World, an editor world, that read an actor at one of ActorPaths ("Folder/Label": where it is
+	 * now, and where it was if it moved) and is made again when its level changes. A change still being dragged marks
+	 * only the cities drawn as previews: one baked into cells waits for the drag's end. Returns how many it marked.
+	 */
+	DREAMCITYELEMENTS_API int32 MarkReaders(const UWorld& World, TConstArrayView<FString> ActorPaths, bool bInteractive);
 
 	/** The cities marked and not yet made again. */
 	DREAMCITYELEMENTS_API int32 NumDirty();

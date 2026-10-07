@@ -34,7 +34,8 @@ parallel; each expansion's diagnostics carry the lot and the grammar's file.
 `DreamCity::Project::ChangedSources(Data->Sources)` lists the sources a baked city was compiled from whose text is
 not what was compiled any more, or that are gone: a package looked for where the roots put it now, anything else at
 its file. Any edit counts, a comment too, since only compiling again can tell whether it changes the city. Splines
-drawn in the level are not sources and are not checked; compiling with them is what reads them. The editor tells of a
+drawn in the level are not sources and are not checked; compiling with them is what reads them, and a city follows
+them in the editor instead (below). The editor tells of a
 city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` or `.dck` under the roots is written:
 a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
 `dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
@@ -88,7 +89,21 @@ and name them in the `.dct` by folder and label (`City.md`). Add a Dream City ac
 (a file relative to the project, or a package) and press **Compile**: it compiles with the level's splines and the
 meshes' real bounds, builds, bakes into the actor's asset -- a new one under `/Game/DreamCity` when it has none -- and
 draws it. Diagnostics go to the Dream City message log, each with its file, line and column. **Bake Into Cells**
-compiles the same way and bakes the city into cell actors in the level (below); save the level to keep them.
+compiles the same way and bakes the city into cell actors in the level (below); save the level to keep them. Every
+compile in the editor also writes what it found to `Saved/DreamCity/Diagnostics/<source>.json`, the commandlet's
+report (below), for a text editor to read.
+
+### Following the level
+
+A compile remembers what of the level it read, as the `.dct` names it (`UDreamCityData::LevelPaths`): each spline's
+folder and label, each folder `splines()` read -- whether or not anything was there -- and the city's ground. In the
+editor, a change to an actor at one of those paths, or anywhere in a folder of them -- moved, reshaped, a property
+edited, renamed or moved to another folder (by where it was as well as where it is), added or deleted -- marks the
+cities that read it, and the end of the frame compiles each marked city again once (`DreamCityReevaluation.h`). While
+a spline or a point of it is dragged, a city drawn as a preview follows it every frame; a city baked into cells is
+baked again when the drag ends. Made again this way, a city shows no progress and writes nothing to the message log;
+its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
+(`DreamCity.City.LevelEdits.*`).
 
 ## The commandlet
 

@@ -5,7 +5,9 @@
 #if WITH_EDITOR
 
 #include "DreamCityActor.h"
+#include "DreamCityData.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/UObjectIterator.h"
 
@@ -59,6 +61,29 @@ namespace DreamCity::Reevaluation
 	{
 		Dirty.AddUnique(&City);
 		Listen();
+	}
+
+	int32 MarkReaders(const UWorld& World, const TConstArrayView<FString> ActorPaths, const bool bInteractive)
+	{
+		if (World.WorldType != EWorldType::Editor)
+		{
+			return 0;
+		}
+		int32 Marked = 0;
+		for (TActorIterator<ADreamCityActor> It(const_cast<UWorld*>(&World)); It; ++It)
+		{
+			ADreamCityActor* City = *It;
+			if (!City->bRemakeWhenLevelChanges || !City->City || (bInteractive && !City->bPreview))
+			{
+				continue;
+			}
+			if (ActorPaths.ContainsByPredicate([City](const FString& Path) { return City->City->Reads(Path); }))
+			{
+				MarkDirty(*City);
+				++Marked;
+			}
+		}
+		return Marked;
 	}
 
 	int32 NumDirty()
