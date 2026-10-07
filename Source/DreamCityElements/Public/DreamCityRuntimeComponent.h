@@ -1,0 +1,196 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "DreamCityBuildings.h"
+#include "DreamCityCellActor.h"
+#include "Tasks/Task.h"
+#include "DreamCityRuntimeComponent.generated.h"
+
+class UDreamCityData;
+class UDynamicMeshComponent;
+class UMaterialInterface;
+class UStaticMesh;
+struct FStreamableHandle;
+
+/** One cell a city grown at run time has in range: its streets, and its lots' buildings as they are placed. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FIntPoint Cell = FIntPoint::ZeroValue;
+
+	/** Its lots' pieces, an instanced mesh per mesh, every piece's identity, lot and transform kept in order as a baked
+	 *  cell keeps them. */
+	UPROPERTY()
+	TArray<FDreamCityCellPieces> Pieces;
+
+	/** Its streets and ground once drawn, then a mesh for each update's worth of its lots' polygons. */
+	UPROPERTY()
+	TArray<TObjectPtr<UDynamicMeshComponent>> Surfaces;
+
+	/** Its lots, as indices into the city's, and how many of them are placed. */
+	TArray<int32> Lots;
+	int32 Placed = 0;
+
+	bool bStreets = false;
+
+	/** The triangles of its surfaces drawn so far, as the asset has them. */
+	int32 Triangles = 0;
+
+	bool IsGrown() const
+	{
+		return Placed == Lots.Num();
+	}
+};
+
+/** What growing has cost the game thread, update by update. */
+struct FDreamCityRuntimeStats
+{
+	int32 Updates = 0;
+	int32 LotsPlaced = 0;
+	double TotalSeconds = 0;
+
+	/** Updates that placed lots or drew a cell's streets: the frames a cell streaming in is felt in. */
+	int32 Busy = 0;
+
+	/** The dearest update: what it cost, how many lots it placed, whether it drew a cell's streets. */
+	double PeakSeconds = 0;
+	int32 PeakLots = 0;
+	bool bPeakStreets = false;
+
+	/** The most lots one update placed. */
+	int32 MostLots = 0;
+};
+
+/**
+ * A baked city grown at run time, cell by cell, from its asset alone: the second way a compiled city is consumed, beside
+ * baking it into the level's cells.
+ *
+ * The ground is cut into square cells of CellSize, the bake's; a lot belongs to the cell its corners' centre lies in. A
+ * cell within LoadingRange of a streaming source is wanted -- the world partition's sources, the players' views without
+ * one, or points given by SetSources -- and dropped once it is further than LoadingRange and half a cell. A wanted cell
+ * has its streets and ground drawn from the asset, and its lots queued by identity, each once. Queued lots grow on
+ * worker threads with DreamCity::GrowBuilding, the baked buildings to the bit; each update places at most LotsPerFrame
+ * of those finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in costs
+ * the game thread a bounded amount per frame. A lot let go of grows nothing. The meshes and materials the city names
+ * are loaded ahead, asynchronously, and nothing is placed until they are in.
+ */
+UCLASS(ClassGroup = DreamCity, meta = (BlueprintSpawnableComponent))
+class DREAMCITYELEMENTS_API UDreamCityRuntimeComponent : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityRuntimeComponent();
+
+	/** The city to grow; none takes the owning city actor's. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityData> City;
+
+	/** The cells' side, cm: the bake's by default, the default runtime grid's cell. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 100))
+	double CellSize = 12800.0;
+
+	/** How near a streaming source a cell must come to be grown, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
+	double LoadingRange = 25600.0;
+
+	/** At most this many lots are placed per update; the rest wait their turn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 1))
+	int32 LotsPerFrame = 4;
+
+	/** Draw each cell's streets and ground from the asset too, not only its buildings. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	bool bStreets = true;
+
+	/** Grow around these points instead of the world's streaming sources; ClearSources goes back to them. */
+	void SetSources(TArray<FVector> Points);
+	void ClearSources();
+
+	/** What a tick does: brings the cells in range up to date, starts queued lots growing and places those finished. */
+	void Update();
+
+	/** Nothing queued, growing or waiting to be drawn. */
+	bool IsSettled() const;
+
+	/** Blocks until what the city names is loaded; a game never needs to, a test does. */
+	void WaitForAssets();
+
+	const TMap<FIntPoint, FDreamCityRuntimeCell>& GetCells() const
+	{
+		return Cells;
+	}
+
+	const FDreamCityRuntimeStats& GetStats() const
+	{
+		return Stats;
+	}
+
+	void ResetStats()
+	{
+		Stats = FDreamCityRuntimeStats();
+	}
+
+	/** Lots queued, growing or waiting to be placed. */
+	int32 NumQueued() const
+	{
+		return Queue.Num();
+	}
+
+	/** The cell a lot belongs to: the one its corners' centre lies in. */
+	static FIntPoint CellOfLot(const FDreamCityLot& Lot, double CellSize);
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+protected:
+	virtual void OnUnregister() override;
+
+private:
+	/** A lot waiting its turn, or growing. */
+	struct FQueued
+	{
+		int32 Lot = INDEX_NONE;
+		FIntPoint Cell = FIntPoint::ZeroValue;
+		UE::Tasks::TTask<FDreamCityBuilding> Task;
+	};
+
+	/** The city's lots by cell and its streets split into cells, and its assets on their way in. */
+	bool Prepare();
+	void Release();
+	TArray<FVector> Sources() const;
+	void DropCell(const FIntPoint& Cell);
+	/** False when the cell has no streets to draw. */
+	bool DrawStreets(FDreamCityRuntimeCell& Cell);
+	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished);
+	UStaticMesh* MeshFor(const FString& Mesh);
+	UMaterialInterface* MaterialFor(uint8 Kind, const FString& Material);
+
+	UPROPERTY(Transient)
+	TMap<FIntPoint, FDreamCityRuntimeCell> Cells;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamCityData> Prepared;
+
+	UPROPERTY(Transient)
+	TMap<FString, TObjectPtr<UStaticMesh>> Meshes;
+
+	UPROPERTY(Transient)
+	TMap<FString, TObjectPtr<UMaterialInterface>> Materials;
+
+	/** The city's streets and ground split into cells, each a mesh ready to draw, made on a worker thread. */
+	struct FStreets;
+
+	TOptional<TArray<FVector>> GivenSources;
+	TMap<FIntPoint, TArray<int32>> LotsByCell;
+	TArray<FQueued> Queue;
+	TSet<FDreamCityId> Queued;
+	TArray<UE::Tasks::TTask<FDreamCityBuilding>> Abandoned;
+	TSharedPtr<FStreets> Streets;
+	TSharedPtr<FStreamableHandle> Loading;
+	FDreamCityRuntimeStats Stats;
+};

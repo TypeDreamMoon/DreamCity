@@ -1,0 +1,262 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A city grown at run time, cell by cell around its streaming sources: what its cells hold is what the bake made, piece
+// for piece and to the bit; cells out of range go; no update places more lots than it may. And what the island's busiest
+// cell costs the game thread as it streams in, update by update -- the number Docs/Runtime.md quotes.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityBuildings.h"
+#include "DreamCityLog.h"
+#include "DreamCityRuntimeComponent.h"
+#include "Engine/World.h"
+#include "Fixtures/DreamCityBakedTown.h"
+#include "GameFramework/Actor.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/MemoryWriter.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityRuntimeComponentTests
+{
+	using namespace DreamCityTests;
+
+	/** A game world holding one actor whose root grows the city. */
+	struct FGrowingWorld
+	{
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		UDreamCityRuntimeComponent* Runtime = nullptr;
+
+		explicit FGrowingWorld(UDreamCityData& City, const double CellSize, const double LoadingRange, const int32 LotsPerFrame)
+		{
+			AActor* Holder = World->SpawnActor<AActor>();
+			Runtime = NewObject<UDreamCityRuntimeComponent>(Holder);
+			Runtime->City = &City;
+			Runtime->CellSize = CellSize;
+			Runtime->LoadingRange = LoadingRange;
+			Runtime->LotsPerFrame = LotsPerFrame;
+			Holder->SetRootComponent(Runtime);
+			Runtime->RegisterComponent();
+		}
+
+		~FGrowingWorld()
+		{
+			World->DestroyWorld(false);
+		}
+
+		/** Updates until everything in range is grown, as frames would; false if it never is. */
+		bool Settle(const double TimeoutSeconds = 60.0)
+		{
+			const double Started = FPlatformTime::Seconds();
+			Runtime->Update();
+			while (!Runtime->IsSettled())
+			{
+				if (FPlatformTime::Seconds() - Started > TimeoutSeconds)
+				{
+					return false;
+				}
+				FPlatformProcess::Sleep(0.0005f);
+				Runtime->Update();
+			}
+			return true;
+		}
+	};
+
+	int32 Triangles(TConstArrayView<FDreamCitySurfaceMesh> Surfaces)
+	{
+		int32 Count = 0;
+		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+		{
+			Count += Surface.Indices.Num() / 3;
+		}
+		return Count;
+	}
+}
+
+using namespace DreamCityRuntimeComponentTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeCellsTest, "DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeCellsTest::RunTest(const FString& Parameters)
+{
+	FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	const UDreamCityData& Data = *Town.Data;
+
+	// 50 m cells over the 200 m by 150 m town, every one of them in range of its middle; three lots an update.
+	constexpr double CellSize = 5000.0;
+	constexpr int32 LotsPerFrame = 3;
+	FGrowingWorld Growing(*Town.Data, CellSize, 20000.0, LotsPerFrame);
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->WaitForAssets();
+	if (!TestTrue(TEXT("the town grows and settles"), Growing.Settle()))
+	{
+		return false;
+	}
+	const FDreamCityRuntimeStats& Stats = Growing.Runtime->GetStats();
+	TestTrue(FString::Printf(TEXT("no update placed more than %d lots (at most %d)"), LotsPerFrame, Stats.MostLots), Stats.MostLots <= LotsPerFrame);
+	TestTrue(FString::Printf(TEXT("so it took updates (%d)"), Stats.Updates), Stats.Updates * LotsPerFrame >= Stats.LotsPlaced);
+
+	// Every piece the bake made, where it made it, with its mesh and lot, in the cell of its lot; none of the lot let go of.
+	struct FBakedPiece
+	{
+		FString Mesh;
+		FTransform Transform;
+		FDreamCityId Lot;
+	};
+	TMap<FDreamCityId, FBakedPiece> Baked;
+	for (const FDreamCityInstanceGroup& Group : Data.Instances)
+	{
+		for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+		{
+			Baked.Add(Group.Instances[Index], { Group.Mesh, Group.Transforms[Index], Group.Lots[Index] });
+		}
+	}
+	int32 Pieces = 0;
+	int32 Wrong = 0;
+	int32 Drawn = 0;
+	int32 DrawnTriangles = 0;
+	TSet<FDreamCityId> Seen;
+	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
+	{
+		DrawnTriangles += Cell.Value.Triangles;
+		for (const FDreamCityCellPieces& Group : Cell.Value.Pieces)
+		{
+			Drawn += Group.Component ? Group.Component->GetInstanceCount() : 0;
+			for (int32 Index = 0; Index < Group.Instances.Num(); ++Index, ++Pieces)
+			{
+				const FBakedPiece* Piece = Baked.Find(Group.Instances[Index]);
+				const int32 Lot = Data.FindLot(Group.Lots[Index]);
+				bool bAlready = false;
+				Seen.Add(Group.Instances[Index], &bAlready);
+				const bool bRight = Piece && !bAlready && Piece->Mesh == Group.Mesh && Piece->Lot == Group.Lots[Index] && SameBits(Piece->Transform, Group.Baked[Index])
+					&& Lot != INDEX_NONE && UDreamCityRuntimeComponent::CellOfLot(Data.Lots[Lot], CellSize) == Cell.Key;
+				Wrong += bRight ? 0 : 1;
+			}
+		}
+	}
+	TestEqual(TEXT("every piece the bake made"), Pieces, Data.InstanceCount());
+	TestEqual(TEXT("each once, where the bake put it, with its mesh and lot, in its lot's cell"), Wrong, 0);
+	TestTrue(FString::Printf(TEXT("the pieces whose meshes load are drawn (%d)"), Drawn), Drawn > 0 && Drawn <= Pieces);
+	TestEqual(TEXT("the streets, the ground and the buildings' polygons, triangle for triangle"), DrawnTriangles, Triangles(Data.Surfaces));
+
+	// Out of range, everything goes; back in range, each lot is queued once however often it is asked for.
+	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });
+	Growing.Runtime->Update();
+	TestEqual(TEXT("no cells far from the town"), Growing.Runtime->GetCells().Num(), 0);
+	TestTrue(TEXT("and nothing queued"), Growing.Runtime->IsSettled() && Growing.Runtime->NumQueued() == 0);
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0), FVector(10100.0, 7500.0, 0.0) });
+	Growing.Runtime->ResetStats();
+	Growing.Runtime->Update();
+	Growing.Runtime->Update();
+	int32 Lots = 0;
+	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
+	{
+		Lots += Cell.Value.Lots.Num();
+	}
+	TestEqual(TEXT("each lot queued once, by two sources, over two updates"), Growing.Runtime->NumQueued() + Growing.Runtime->GetStats().LotsPlaced, Lots);
+	TestTrue(TEXT("and grown again"), Growing.Settle());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeBudgetTest, "DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
+{
+	// The library's island, with its real meshes.
+	FDreamCityProjectSources Sources;
+	Sources.Meshes = &DreamCity::Project::AssetMeshes();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Island")), Sources);
+	if (!TestFalse(TEXT("the island compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(City, Built, *Data, &DreamCity::Project::MeshExists);
+
+	// Its busiest cell, of the bake's size.
+	constexpr double CellSize = 12800.0;
+	TMap<FIntPoint, TArray<int32>> LotsByCell;
+	for (int32 Index = 0; Index < Data->Lots.Num(); ++Index)
+	{
+		if (Data->Expansion.FindGrammar(Data->Lots[Index].Grammar))
+		{
+			LotsByCell.FindOrAdd(UDreamCityRuntimeComponent::CellOfLot(Data->Lots[Index], CellSize)).Add(Index);
+		}
+	}
+	FIntPoint Busiest = FIntPoint::ZeroValue;
+	for (const TPair<FIntPoint, TArray<int32>>& Cell : LotsByCell)
+	{
+		if (!LotsByCell.Contains(Busiest) || Cell.Value.Num() > LotsByCell[Busiest].Num())
+		{
+			Busiest = Cell.Key;
+		}
+	}
+	const TArray<int32>& Lots = LotsByCell.FindRef(Busiest);
+	if (!TestTrue(TEXT("a cell with lots"), Lots.Num() > 0))
+	{
+		return false;
+	}
+
+	// What growing its lots costs, all of them at once on one thread, and the dearest one alone.
+	double All = 0;
+	double Dearest = 0;
+	int32 Pieces = 0;
+	for (const int32 Lot : Lots)
+	{
+		const double Started = FPlatformTime::Seconds();
+		const FDreamCityBuilding Building = DreamCity::GrowBuilding(Data->Lots[Lot], Data->Expansion);
+		const double Seconds = FPlatformTime::Seconds() - Started;
+		All += Seconds;
+		Dearest = FMath::Max(Dearest, Seconds);
+		Pieces += Building.Pieces.Num();
+	}
+
+	// The cell streaming in, from a source at its middle with nothing else in range: the city prepared and its assets
+	// loaded first, as a level load would, then update by update until it is grown.
+	constexpr int32 LotsPerFrame = 4;
+	FGrowingWorld Growing(*Data, CellSize, 0.0, LotsPerFrame);
+	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->WaitForAssets();
+	Growing.Runtime->ResetStats();
+	Growing.Runtime->SetSources({ FVector((Busiest.X + 0.5) * CellSize, (Busiest.Y + 0.5) * CellSize, 0.0) });
+	if (!TestTrue(TEXT("the cell grows and settles"), Growing.Settle()))
+	{
+		return false;
+	}
+	const FDreamCityRuntimeStats& Stats = Growing.Runtime->GetStats();
+	const FDreamCityRuntimeCell* Cell = Growing.Runtime->GetCells().Find(Busiest);
+	int32 Placed = 0;
+	for (const FDreamCityCellPieces& Group : Cell ? Cell->Pieces : TArray<FDreamCityCellPieces>())
+	{
+		Placed += Group.Instances.Num();
+	}
+	TestEqual(TEXT("the cell holds every piece of its lots"), Placed, Pieces);
+	TestTrue(FString::Printf(TEXT("no update placed more than %d lots (at most %d)"), LotsPerFrame, Stats.MostLots), Stats.MostLots <= LotsPerFrame);
+
+	// And what its asset keeps for growing them, in bulk.
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	FDreamCityExpansion Expansion = Data->Expansion;
+	Expansion.Serialize(Writer);
+
+	const FString Report = FString::Printf(TEXT("The island's grammars and kits: %d bytes. Its busiest %.0f m cell, (%d, %d): %d lots, %d pieces. Growing them all at once on one thread: %.2f ms; ")
+		TEXT("the dearest lot: %.2f ms. Streamed in at %d lots an update: felt in %d updates, the dearest %.2f ms on the game thread (%d lots placed%s), %.2f ms in all."),
+		Bytes.Num(), CellSize / 100.0, Busiest.X, Busiest.Y, Lots.Num(), Pieces, All * 1000.0, Dearest * 1000.0, LotsPerFrame, Stats.Busy, Stats.PeakSeconds * 1000.0, Stats.PeakLots,
+		Stats.bPeakStreets ? TEXT(", its streets drawn") : TEXT(""), Stats.TotalSeconds * 1000.0);
+	AddInfo(Report);
+	UE_LOG(LogDreamCity, Display, TEXT("%s"), *Report);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

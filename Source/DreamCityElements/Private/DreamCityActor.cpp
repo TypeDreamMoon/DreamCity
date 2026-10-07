@@ -6,7 +6,9 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityRuntimeComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 
 ADreamCityActor::ADreamCityActor()
@@ -81,6 +83,11 @@ void ADreamCityActor::Rebuild()
 	Drawn = City;
 	DrawnRevision = City ? City->Revision : INDEX_NONE;
 	if (!City || !bPreview || IsTemplate())
+	{
+		return;
+	}
+	// In a game a city grown at run time draws itself, cell by cell.
+	if (GetWorld() && GetWorld()->IsGameWorld() && FindComponentByClass<UDreamCityRuntimeComponent>())
 	{
 		return;
 	}

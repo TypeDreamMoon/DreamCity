@@ -16,7 +16,8 @@ class UHierarchicalInstancedStaticMeshComponent;
  * it: the ground, streets and the grammars' polygons as one dynamic mesh, a material per kind, the kit pieces as an
  * instanced mesh per mesh, boxes where a slot has none. The preview is made from the asset when the actor is registered
  * and whenever the asset is baked again; none of it is saved with the level. Baked into cells (ADreamCityCellActor),
- * the city is in the level for good and the preview is turned off.
+ * the city is in the level for good and the preview is turned off. Given a UDreamCityRuntimeComponent, the city grows
+ * at run time instead, cell by cell, and a game draws no preview.
  */
 UCLASS()
 class DREAMCITYELEMENTS_API ADreamCityActor : public AActor
