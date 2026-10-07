@@ -200,4 +200,13 @@ namespace DreamCity::Sgd
 	 * for, a fit string that does not parse, a module with no length or modelled along Z.
 	 */
 	DREAMCITYCOMPILER_API FDreamCitySgdImport Write(const FDreamCitySgdDefinition& Definition, FStringView Kit, FStringView Grammar, FStringView LineBreak = TEXT("\r\n"));
+
+	/**
+	 * Reads a shape grammar definition -- an object path, "/CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A" -- and
+	 * the rules its slots name, by reflection: their classes are Blueprints of the PCG Primitives plugin, and their
+	 * fields are found by the names they are given there. Each rule is read again from its file into a copy of its own,
+	 * a mesh it names that is not in the project held by a stand-in, so its module keeps the mesh's path. False, with
+	 * OutError, when there is no asset at Definition, it does not load, or it is not a definition.
+	 */
+	DREAMCITYCOMPILER_API bool Read(FStringView Definition, FDreamCitySgdDefinition& Out, FString& OutError);
 }

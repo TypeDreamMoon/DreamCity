@@ -1,16 +1,18 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Importing UE's shape grammars: fit strings read as UE's parser reads them, slot names from City Sample's mesh names,
-// and a kit and a grammar written from definitions built in code, which compile and grow a building whose levels fill
-// its walls.
+// a kit and a grammar written from definitions built in code, which compile and grow a building whose levels fill its
+// walls, and City Sample's own definition read and imported where the project has it.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDckCodes.h"
 #include "DreamCityDckCompiler.h"
 #include "DreamCityFit.h"
+#include "DreamCityProject.h"
 #include "DreamCitySgdImport.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -404,6 +406,108 @@ bool FDreamCitySgdWriteShapesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a corner modelled along Z, in no string, is no error"), Import.IsValid());
 	TestFalse(TEXT("and is not in the kit"), Import.Kit.Contains(TEXT("CornerEx")));
 	TestTrue(TEXT("which is said"), FString::Join(Import.LeftOut, TEXT("\n")).Contains(TEXT("C_E is modelled along Z")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySgdReadTest, "DreamCity.Grammar.Sgd.ReadsAndImportsACitySampleBuilding",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySgdReadTest::RunTest(const FString& Parameters)
+{
+	// City Sample's content is never part of DreamCity: a project that has its PCG plugin reads the real definition,
+	// any other has nothing to read.
+	const FString Path = TEXT("/CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A");
+	if (!FPackageName::MountPointExists(TEXT("/CitySamplePCG/")) || !FPackageName::DoesPackageExist(Path))
+	{
+		AddInfo(TEXT("City Sample's PCG plugin is not in this project, so there is no shape grammar to read: skipped"));
+		return true;
+	}
+
+	FDreamCitySgdDefinition Definition;
+	FString Error;
+	if (!TestTrue(FString::Printf(TEXT("%s reads: %s"), *Path, *Error), DreamCity::Sgd::Read(Path, Definition, Error)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("its path, as an object path"), Definition.Path, Path + TEXT(".SGD_CHA_A"));
+	TestTrue(TEXT("a building's: vertical"), Definition.Orientation == EDreamCitySgdOrientation::Vertical);
+	TestTrue(TEXT("with a description"), !Definition.Description.IsEmpty());
+	if (!TestTrue(TEXT("slots and the rules they name"), !Definition.Slots.IsEmpty() && !Definition.Rules.IsEmpty()))
+	{
+		return false;
+	}
+
+	// Each slot a level: a height and rules, each read once.
+	for (const FDreamCitySgdSlot& Slot : Definition.Slots)
+	{
+		TestTrue(FString::Printf(TEXT("slot %s has a height"), *Slot.Symbol), Slot.Size > 0.0);
+		TestTrue(FString::Printf(TEXT("slot %s names its rules"), *Slot.Symbol), !Slot.Rules.IsEmpty()
+			&& !Slot.Rules.ContainsByPredicate([&Definition](const int32 Rule) { return !Definition.Rules.IsValidIndex(Rule); }));
+	}
+	DreamCity::Sgd::FFitString Main;
+	TestTrue(FString::Printf(TEXT("the main grammar reads: %s"), *Error), DreamCity::Sgd::TranslateFitString(Definition.MainGrammar, [](const FString& Symbol) { return Symbol; }, Main, Error));
+
+	// Each rule: its string, read as UE reads it, kept as written but for its symbols' prefix; its modules, a mesh
+	// keeping its path whether or not it is in the project.
+	int32 Meshes = 0;
+	for (const FDreamCitySgdRule& Rule : Definition.Rules)
+	{
+		TestTrue(FString::Printf(TEXT("%s is CHA's"), *Rule.Path), Rule.Path.StartsWith(TEXT("/CitySamplePCG/PCG/DataAssets/Buildings/CHA/RULE_CHA_")));
+		DreamCity::Sgd::FFitString Row;
+		if (TestTrue(FString::Printf(TEXT("%s's string reads: %s"), *Rule.Path, *Error), DreamCity::Sgd::TranslateFitString(Rule.Grammar, [](const FString& Symbol) { return TEXT("X_") + Symbol; }, Row, Error)))
+		{
+			TestEqual(FString::Printf(TEXT("%s's string is kept as written"), *Rule.Path), Row.Text.Replace(TEXT("X_"), TEXT("")), Rule.Grammar.TrimStartAndEnd());
+		}
+		TestFalse(FString::Printf(TEXT("%s has modules"), *Rule.Path), Rule.Modules.IsEmpty());
+		for (const FDreamCitySgdModule& Module : Rule.Modules)
+		{
+			TestFalse(FString::Printf(TEXT("%s: every module has a symbol"), *Rule.Path), Module.Symbol.IsEmpty());
+			TestTrue(FString::Printf(TEXT("%s's %s has a length"), *Rule.Path, *Module.Symbol), Module.Size > 0.0 || Module.bGuessSize);
+			if (!Module.Mesh.IsEmpty())
+			{
+				++Meshes;
+				TestTrue(FString::Printf(TEXT("%s's %s names its mesh by package"), *Rule.Path, *Module.Symbol), Module.Mesh.StartsWith(TEXT("/")) && !Module.Mesh.Contains(TEXT(".")));
+				TestTrue(FString::Printf(TEXT("%s's %s: a mesh in the project is measured"), *Rule.Path, *Module.Symbol), !Module.bMeshFound || Module.Bounds.IsValid);
+			}
+		}
+	}
+	TestTrue(TEXT("modules place meshes"), Meshes > 0);
+
+	// Written as a kit and a grammar, which compile with the project's meshes, a mesh not in it their only complaint.
+	const FDreamCitySgdImport Import = DreamCity::Sgd::Write(Definition, TEXT("@game/kits/CHA_A"), TEXT("CHA_A"));
+	for (const FString& Each : Import.Errors)
+	{
+		AddError(Each);
+	}
+	if (!Import.IsValid())
+	{
+		return false;
+	}
+	TestEqual(TEXT("a level per slot the main grammar stacks"), Import.Levels, Main.Symbols.Num());
+	TestTrue(TEXT("kit slots"), Import.Slots > 0);
+	const FDreamCityDckResult Kit = DreamCity::Dck::Compile(Import.Kit, &DreamCity::Project::AssetMeshes());
+	for (const FDreamCityDiagnostic& Diagnostic : Kit.Diagnostics)
+	{
+		if (Diagnostic.Code != DreamCity::DckCodes::MeshNotFound || Import.MissingMeshes.IsEmpty())
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	const FDreamCityKit* Compiled = Kit.Find(TEXT("@game/kits/CHA_A"));
+	if (!TestNotNull(TEXT("the kit"), Compiled))
+	{
+		return false;
+	}
+	TestEqual(TEXT("as many slots as written"), Compiled->Slots.Num(), Import.Slots);
+	const FDreamCityDcgResult Grammar = DreamCity::Dcg::Compile(Import.Grammar, TEXT("CHA_A.dcg"), Compiled);
+	for (const FDreamCityDiagnostic& Diagnostic : Grammar.Diagnostics)
+	{
+		if (Diagnostic.Severity != EDreamCityDiagnosticSeverity::Info)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	TestNotNull(TEXT("the grammar"), Grammar.Find(TEXT("CHA_A")));
 	return true;
 }
 
