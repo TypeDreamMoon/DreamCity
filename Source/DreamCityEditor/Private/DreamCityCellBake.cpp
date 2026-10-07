@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
 #include "Misc/PackageName.h"
@@ -165,6 +166,29 @@ namespace DreamCityCellBakePrivate
 		}
 	}
 
+	/**
+	 * Marks the materials an instanced mesh is drawn with for instanced meshes, as the editor does when it first draws
+	 * one, so the mark is saved with the bake. A material made for meshes placed one by one -- a pack's, say -- may not
+	 * carry it, and a game draws an instanced mesh of one with the engine's default material.
+	 */
+	void MarkForInstancing(UInstancedStaticMeshComponent& Component)
+	{
+		for (int32 Slot = 0; Slot < Component.GetNumMaterials(); ++Slot)
+		{
+			const UMaterialInterface* Material = Component.GetMaterial(Slot);
+			UMaterial* Base = Material ? const_cast<UMaterialInterface*>(Material)->GetMaterial() : nullptr;
+			if (Base && !Base->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes))
+			{
+				Base->SetMaterialUsage(MATUSAGE_InstancedStaticMeshes);
+				if (!Base->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes))
+				{
+					UE_LOG(LogDreamCity, Warning, TEXT("%s is not marked for instanced meshes and could not be: a game draws %s with the default material"),
+						*Base->GetPathName(), *Component.GetStaticMesh()->GetPathName());
+				}
+			}
+		}
+	}
+
 	/** Sets an actor's pieces to these: an instanced mesh per mesh and materials, reused when both are the same. */
 	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
 	{
@@ -199,6 +223,7 @@ namespace DreamCityCellBakePrivate
 				Component->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, FallbackMaterial));
 			}
 			DreamCity::ApplyMaterials(*Component, Group.Materials);
+			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
