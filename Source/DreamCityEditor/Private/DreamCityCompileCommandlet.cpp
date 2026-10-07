@@ -11,6 +11,7 @@
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -57,6 +58,15 @@ namespace DreamCityCompileCommandletPrivate
 		UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, FName(FPackageName::GetShortName(Path)), Package, true, ERHIFeatureLevel::Num, &Values);
 		World->SetFlags(RF_Public | RF_Standalone);
 		DreamCityEditor::FurnishNewMap(*World, Data);
+		// What a partitioned world makes for itself -- its data layers, its minimap -- lives in packages of its own that
+		// nothing marks dirty; unsaved, a game would have to make them again on load, which only the editor can.
+		for (AActor* Actor : World->PersistentLevel->Actors)
+		{
+			if (Actor && Actor->IsPackageExternal())
+			{
+				Actor->MarkPackageDirty();
+			}
+		}
 		return World;
 	}
 }
