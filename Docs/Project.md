@@ -115,6 +115,19 @@ baked again when the drag ends. Made again this way, a city shows no progress an
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
 (`DreamCity.City.LevelEdits.*`).
 
+### Painting a city
+
+The **Dream City Paint** editor mode paints a Dream City Paint actor (`City.md`, Paint): the one chosen in the mode,
+else the one selected, else the first in the level. **Add Paint to the Level** makes one at the origin, labelled
+Zoning, with a layer called Zone. The mode's panel lists the paint's layers -- choose the one the brush lays, rename
+one (what `paint()` reads changes with it), remove one, add another; a layer's colour is in the actor's details -- and
+sets the brush: its radius in metres, how much a dab adds, 0 to 1, and how much of the radius it paints whole. The left
+mouse button paints where the cursor is, on what it points at -- a roof, a street -- else on the paint's plane; Shift
+rubs out, and with Alt the button is the camera's. A stroke is one edit to undo. While the mode is on, the paint is
+drawn over the level in its layers' colours, seen through what stands on it, the chosen layer the strongest. A city
+drawn as a preview whose `.dct` reads the paint follows each dab as the stroke is made; a city baked into cells is
+baked again when the stroke ends.
+
 ## The commandlet
 
 ```powershell

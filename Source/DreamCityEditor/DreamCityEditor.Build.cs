@@ -33,6 +33,7 @@ public class DreamCityEditor : ModuleRules
 			"WorkspaceMenuStructure",
 			"ToolMenus",
 			"InputCore",
+			"RenderCore",
 			"MaterialEditor",
 			"DreamCityGrammar",
 			"DreamCityElements",

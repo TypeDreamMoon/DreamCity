@@ -8,9 +8,12 @@
 #include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityWorldCompile.h"
+#include "EditorModeRegistry.h"
 #include "KitEditor/DreamCityKitEditorTab.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
+#include "Paint/DreamCityPaintMode.h"
+#include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityEditor"
 
@@ -43,6 +46,8 @@ public:
 		DreamCityEditor::RegisterPanel();
 		DreamCityEditor::RegisterIdentityTools();
 		DreamCity::KitEditor::RegisterTab();
+		FEditorModeRegistry::Get().RegisterMode<FDreamCityPaintMode>(FDreamCityPaintMode::Id, LOCTEXT("PaintMode", "Dream City Paint"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"), true, 6000);
 		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
 		if (!IsRunningCommandlet())
 		{
@@ -56,6 +61,7 @@ public:
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();
 		DreamCity::KitEditor::UnregisterTab();
+		FEditorModeRegistry::Get().UnregisterMode(FDreamCityPaintMode::Id);
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);

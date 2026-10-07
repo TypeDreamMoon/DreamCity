@@ -17,7 +17,7 @@ struct DREAMCITYELEMENTS_API FDreamCityPaintLayer
 	FName Name;
 
 	UPROPERTY(EditAnywhere, Category = "Dream City")
-	FLinearColor Colour = FLinearColor(0.62f, 0.45f, 0.30f);
+	FLinearColor Colour = FLinearColor(0.43f, 0.15f, 0.07f);
 
 	UPROPERTY()
 	TMap<FIntPoint, uint8> Cells;
