@@ -2,11 +2,13 @@
 // point so the city compiles without a level; C runs straight across the north-west. Every block the arterials close
 // is a patchwork of quarters, and each quarter is the harbour along the coast, the business district round the centre,
 // a dense quarter where the noise field is high, or homes, each with a grid of its own. A tower stands in the business
-// district.
+// district. The arterials are boulevards, their sidewalks lined with lamps and trees, and the collectors have lamps and
+// benches (Streets.dcg).
 //
 // Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Island
 import "@dreamcity/grammars/Kyoto.dcg";
 import "@dreamcity/grammars/NY_Tower.dcg";
+import "@dreamcity/grammars/Streets.dcg";
 
 city Island(Seed = 7)
 {
@@ -66,8 +68,8 @@ city Island(Seed = 7)
             Class = Arterial);
         C = line((-340m, -60m), (200m, 330m), Class = Arterial);
 
-        class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; }
-        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; }
+        class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; Profile = Boulevard; }
+        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; Profile = Street; }
         class Local     { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
 
         // Where a quarter's streets run nearly along the road beside them, the lesser one goes; where one leaves a

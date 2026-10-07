@@ -3,7 +3,7 @@
 // The library's kits against the meshes made for them (-run=DreamCityKitMeshes, in the plugin's content): every slot
 // names a mesh that is there, each mesh fills exactly the box its slot gives, every material a slot or a palette names
 // is there, and the island compiles with them read from the assets, its polygons' materials and every street surface's
-// there too.
+// there too; its arterials and collectors are dressed by the library's street profiles.
 
 #include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
@@ -15,6 +15,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -137,7 +138,7 @@ bool FDreamCityLibraryIslandMeshesTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestFalse(TEXT("the island compiles"), City.HasErrors());
-	TestEqual(TEXT("with both kits"), City.Kits.Num(), 2);
+	TestEqual(TEXT("with its three kits"), City.Kits.Num(), 3);
 
 	// Every slot has its mesh, and every material the grammars' polygons name is there.
 	for (const TPair<FString, FDreamCityKit>& Kit : City.Kits)
@@ -171,6 +172,72 @@ bool FDreamCityLibraryIslandMeshesTest::RunTest(const FString& Parameters)
 		const FString Material = FString::Printf(TEXT("/DreamCity/Materials/Streets/MI_%s"), *Kinds->GetNameStringByIndex(Index));
 		TestNotNull(*FString::Printf(TEXT("%s is there"), *Material), LoadObject<UMaterialInterface>(nullptr, *ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryIslandStreetsTest, "DreamCity.Library.TheIslandsArterialsAndCollectorsAreDressed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
+{
+	const FAssetMeshes Meshes;
+	FDreamCityProjectSources Sources;
+	Sources.Meshes = &Meshes;
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(LibraryFile(TEXT("@dreamcity/cities/Island"), TEXT(".dct")), Sources);
+	if (!TestFalse(TEXT("the island compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+
+	// Every arterial a boulevard and every collector a street, the locals left bare; and nothing the profiles say.
+	TMap<FName, FName> ProfileOf;
+	ProfileOf.Add(TEXT("Arterial"), TEXT("Boulevard"));
+	ProfileOf.Add(TEXT("Collector"), TEXT("Street"));
+	TMap<FName, int32> Roads;
+	TMap<FName, int32> Dressed;
+	TMap<FName, int32> Slots;
+	int32 Wrong = 0;
+	// The roads with a piece of street left between their junctions' crossings.
+	for (int32 SubEdge = 0; SubEdge < Built.Layout.Network.SubEdges.Num(); ++SubEdge)
+	{
+		const FName Class = Built.Layout.Network.SubEdges[SubEdge].Class;
+		const FDreamCityRoadClass* RoadClass = City.Definition.Classes.FindByPredicate([Class](const FDreamCityRoadClass& Each) { return Each.Name == Class; });
+		FDreamCityStreetPiece Piece;
+		Roads.FindOrAdd(Class) += RoadClass && DreamCity::StreetPiece(Built.Layout, SubEdge, *RoadClass, false, Piece) ? 1 : 0;
+	}
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		const FName Class = Built.Layout.Network.SubEdges[Street.SubEdge].Class;
+		const FName* Expected = ProfileOf.Find(Class);
+		Wrong += Expected && *Expected == Street.Profile ? 0 : 1;
+		++Dressed.FindOrAdd(Class);
+		for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+		{
+			++Slots.FindOrAdd(Instance.Slot);
+		}
+	}
+	TestEqual(TEXT("each road dressed by its class's profile"), Wrong, 0);
+	for (const TPair<FName, FName>& Class : ProfileOf)
+	{
+		TestTrue(FString::Printf(TEXT("every %s with a piece of street is dressed (%d of %d)"), *Class.Key.ToString(), Dressed.FindRef(Class.Key), Roads.FindRef(Class.Key)),
+			Roads.FindRef(Class.Key) > 0 && Dressed.FindRef(Class.Key) == Roads.FindRef(Class.Key));
+	}
+	TestEqual(TEXT("no local is"), Dressed.FindRef(TEXT("Local")), 0);
+	for (const TCHAR* Slot : { TEXT("Lamp"), TEXT("Tree"), TEXT("Bollard"), TEXT("Bench"), TEXT("Kerb") })
+	{
+		TestTrue(FString::Printf(TEXT("%ss stand along them (%d)"), Slot, Slots.FindRef(Slot)), Slots.FindRef(Slot) > 0);
+	}
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		if (FPaths::GetCleanFilename(Diagnostic.File) == TEXT("Streets.dcg"))
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d arterials and %d collectors dressed: %d lamps, %d trees, %d bollards, %d benches, %d kerb stones"), Dressed.FindRef(TEXT("Arterial")),
+		Dressed.FindRef(TEXT("Collector")), Slots.FindRef(TEXT("Lamp")), Slots.FindRef(TEXT("Tree")), Slots.FindRef(TEXT("Bollard")), Slots.FindRef(TEXT("Bench")),
+		Slots.FindRef(TEXT("Kerb"))));
 	return true;
 }
 

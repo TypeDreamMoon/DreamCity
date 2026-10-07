@@ -1,0 +1,66 @@
+// The library's street profiles, dressing roads with the street kit. A profile's section runs across the road from the
+// street line on a driver's right to the one on the left, so each sidewalk is written from its own side: the right one
+// from the street line to the kerb, the left one from the kerb to the street line, its lamps and benches mirrored to
+// face the road. A lamp's box is flush with the kerb's side of its verge and moved 1.4 m out, the arm's reach past the
+// post, so the post stands 20 cm from the verge's edge and the arm leans over the carriageway.
+
+// An arterial's: on each sidewalk a footpath, a verge of lamps and trees in turn with three bollards by the crossing at
+// either end, and a kerb.
+profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m)
+{
+    Section -> split(X) "[RightWalk][Road][LeftWalk]"
+    Road(Size = road.width, Scalable) -> nil
+    RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Kerb]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftVerge][Path]"
+    Path(Size = 1m, Scalable) -> nil
+
+    RightVerge(Size = 1.2m) when road.length > 18m -> split(Y) "[RightGuard][RightRow][RightGuard]"
+    RightVerge -> nil
+    LeftVerge(Size = 1.2m) when road.length > 18m -> split(Y) "[LeftGuard][LeftRow][LeftGuard]"
+    LeftVerge -> nil
+
+    RightGuard(Size = 3m) -> split(Y) "[Space, RightBollard]3[Space]"
+    LeftGuard(Size = 3m)  -> split(Y) "[Space, LeftBollard]3[Space]"
+    Space(Size = 50cm, Scalable) -> nil
+    RightBollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
+    LeftBollard(Size = auto)  -> mesh(Kit.Bollard, Fit = None, Place = 0.15)
+
+    RightRow(Size = 1m, Scalable) -> split(Y) "[Gap, RightLamp, Gap, Tree]*[Gap, RightLamp, Gap]"
+    LeftRow(Size = 1m, Scalable)  -> split(Y) "[Gap, LeftLamp, Gap, Tree]*[Gap, LeftLamp, Gap]"
+    Gap(Size = 5m, Scalable) -> nil
+    RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
+    LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    Tree(Size = auto) -> mesh(Kit.Tree, Fit = None, Place = 0.5)
+
+    // Kerb stones 2 m long or so, short enough to follow a bend.
+    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
+    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb)
+}
+
+// A collector's: on each sidewalk a footpath with a bench every 30 m or so, a verge of lamps, and a kerb.
+profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
+{
+    Section -> split(X) "[RightWalk][Road][LeftWalk]"
+    Road(Size = road.width, Scalable) -> nil
+    RightWalk(Size = road.sidewalk) -> split(X) "[RightPath][RightVerge][Kerb]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftVerge][LeftPath]"
+
+    RightPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[Rest, RightBench]*[Rest]"
+    RightPath -> nil
+    LeftPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[Rest, LeftBench]*[Rest]"
+    LeftPath -> nil
+    Rest(Size = 14m, Scalable) -> nil
+    RightBench(Size = auto) -> mesh(Kit.Bench, Fit = None, Place = 1)
+    LeftBench(Size = auto)  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
+
+    RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
+    RightVerge -> nil
+    LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
+    LeftVerge -> nil
+    Gap(Size = 10m, Scalable) -> nil
+    RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
+    LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+
+    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
+    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb)
+}
