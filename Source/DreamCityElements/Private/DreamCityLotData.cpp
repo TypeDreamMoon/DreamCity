@@ -2,49 +2,18 @@
 
 #include "DreamCityLotData.h"
 
+#include "DreamCityPCGAttributes.h"
 #include "PCGContext.h"
 #include "Data/PCGPolygon2DData.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
 
-namespace DreamCityLotDataPrivate
-{
-	int64 Bits(const FDreamCityId& Id)
-	{
-		return Id.IsValid() ? static_cast<int64>(Id.Value) : 0;
-	}
-
-	FDreamCityId FromBits(const int64 Value, const EDreamCityIdKind Kind)
-	{
-		return Value == 0 ? FDreamCityId() : FDreamCityId(Kind, static_cast<uint64>(Value));
-	}
-
-	template <typename T>
-	void SetData(FPCGMetadataDomain& Domain, const FName Name, const T& Value)
-	{
-		Domain.CreateAttribute<T>(Name, Value, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false)->SetValue(PCGFirstEntryKey, Value);
-	}
-
-	template <typename T>
-	T GetData(const FPCGMetadataDomain& Domain, const FName Name, const T& Default = T{})
-	{
-		const FPCGMetadataAttribute<T>* Attribute = Domain.GetConstTypedAttribute<T>(Name);
-		return Attribute ? Attribute->GetValueFromItemKey(PCGFirstEntryKey) : Default;
-	}
-
-	template <typename T>
-	T GetVertex(const FPCGMetadataAttribute<T>* Attribute, const TConstArrayView<PCGMetadataEntryKey> Keys, const int32 Vertex, const T& Default = T{})
-	{
-		return Attribute && Keys.IsValidIndex(Vertex) ? Attribute->GetValueFromItemKey(Keys[Vertex]) : Default;
-	}
-}
-
 namespace DreamCity
 {
 	UPCGPolygon2DData* LotToPolygon(const FDreamCityLot& Lot, FPCGContext* Context)
 	{
-		using namespace DreamCityLotDataPrivate;
+		using namespace DreamCityPCGAttributes;
 		using namespace DreamCity::LotAttributes;
 
 		UPCGPolygon2DData* Data = FPCGContext::NewObject_AnyThread<UPCGPolygon2DData>(Context);
@@ -58,10 +27,6 @@ namespace DreamCity
 
 		UPCGMetadata* Metadata = Data->MutableMetadata();
 		FPCGMetadataDomain& Lots = *Metadata->GetMetadataDomain(PCGMetadataDomainID::Data);
-		if (Lots.GetItemCountForChild() == 0)
-		{
-			Lots.AddEntry();
-		}
 		SetData<int64>(Lots, LotId, Bits(Lot.Id));
 		SetData<int64>(Lots, FaceId, Bits(Lot.Face));
 		SetData<int64>(Lots, LotAttributes::DistrictId, Bits(Lot.District));
@@ -116,7 +81,7 @@ namespace DreamCity
 
 	bool PolygonToLot(const UPCGPolygon2DData& Data, FDreamCityLot& OutLot, FString* OutError)
 	{
-		using namespace DreamCityLotDataPrivate;
+		using namespace DreamCityPCGAttributes;
 		using namespace DreamCity::LotAttributes;
 
 		const auto Fail = [OutError](const TCHAR* Reason)
@@ -189,15 +154,15 @@ namespace DreamCity
 		for (int32 Vertex = 0; Vertex < Outer.Num(); ++Vertex)
 		{
 			FDreamCityLotEdge& Edge = Lot.Edges.AddDefaulted_GetRef();
-			const int64 Category = CategoryEnum->GetValueByNameString(GetVertex<FName>(Categories, Keys, Vertex).ToString());
+			const int64 Category = CategoryEnum->GetValueByNameString(GetItem<FName>(Categories, Keys, Vertex).ToString());
 			Edge.Category = Category == INDEX_NONE ? EDreamCityEdgeCategory::Side : static_cast<EDreamCityEdgeCategory>(Category);
-			Edge.Neighbor = FromBits(GetVertex<int64>(Neighbors, Keys, Vertex), Edge.Category == EDreamCityEdgeCategory::Front ? EDreamCityIdKind::Edge : EDreamCityIdKind::Lot);
-			Edge.Party = FromBits(GetVertex<int64>(Parties, Keys, Vertex), EDreamCityIdKind::Party);
-			Edge.PartySeed = static_cast<uint64>(GetVertex<int64>(PartySeeds, Keys, Vertex));
-			Edge.bOwnsParty = GetVertex<bool>(Owners, Keys, Vertex);
-			Edge.PartyTop = GetVertex<double>(Tops, Keys, Vertex);
+			Edge.Neighbor = FromBits(GetItem<int64>(Neighbors, Keys, Vertex), Edge.Category == EDreamCityEdgeCategory::Front ? EDreamCityIdKind::Edge : EDreamCityIdKind::Lot);
+			Edge.Party = FromBits(GetItem<int64>(Parties, Keys, Vertex), EDreamCityIdKind::Party);
+			Edge.PartySeed = static_cast<uint64>(GetItem<int64>(PartySeeds, Keys, Vertex));
+			Edge.bOwnsParty = GetItem<bool>(Owners, Keys, Vertex);
+			Edge.PartyTop = GetItem<double>(Tops, Keys, Vertex);
 			TArray<FString> TagNames;
-			GetVertex<FString>(Tags, Keys, Vertex).ParseIntoArray(TagNames, TEXT(","), /*InCullEmpty=*/true);
+			GetItem<FString>(Tags, Keys, Vertex).ParseIntoArray(TagNames, TEXT(","), /*InCullEmpty=*/true);
 			for (const FString& Tag : TagNames)
 			{
 				Edge.Tags.Add(FName(*Tag));
