@@ -48,8 +48,9 @@ local Z:
 
 - a **footprint**: the lot's polygon, X along its front anchor edge (`Polygon[0]` to `Polygon[1]`), Z up;
 - a **mass**: a footprint extruded along Z, its top optionally scaled about its centroid by `taper`;
-- a **face**: a planar polygon; a side face has X along its footprint edge, Y up the wall and Z out of it, so
-  `split(X)` runs left to right as seen from outside and `split(Y)` climbs;
+- a **face**: a planar polygon; a side face has X along its footprint edge, Y up the wall and Z out of it. The
+  engine's frame is left-handed, so `split(X)` runs right to left as seen from outside -- the first cell of
+  `"[A][B]*[C]"` is at the right -- and `split(Y)` climbs;
 - a **roof**: the faces the roof operator made.
 
 | Operator | Applies to | Does |
