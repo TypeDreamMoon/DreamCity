@@ -60,9 +60,11 @@ shorter, then the larger identity.
 | `Straighten(MaxTurn = 10deg, Damping = 0.5)` | a node only laid roads reach, where one road or two run through turning less than `MaxTurn`, moves towards where they would be straight: onto the line between its neighbours along the one road, or where the lines of the two cross. `Damping` holds back that share of the move; no node moves more than a quarter of its shortest road |
 | `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |
 | `JunctionSpacing(Min)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near |
+| `Realign(MinAngle = 30deg, Reach = 30m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once |
 
-`Straighten` and `Smooth` never make a road cross another: a node or a run whose move would is left where it was, and
-said. Where the design says little, these are the readings chosen, each the one that changes least:
+`Straighten`, `Smooth` and `Realign` never make a road cross another: a node, a run or a bend whose move would is left
+where it was (a bend is tried at half its turn first), and said. Merging near junctions gathers roads that met apart,
+so when it merges any, `MinAngle` and `Realign` run once more on what it made. Where the design says little, these are the readings chosen, each the one that changes least:
 
 - `MinAngle` leaves a road out rather than merging the two: merging would make one road of two identities.
 - `MinLength` is the length below which a dead end goes, as the design's example `RemoveLeaves(MinLength = 40m)` keeps
@@ -179,5 +181,6 @@ another share their edges exactly; rings are cleaned of the zero-width cracks a 
 | `DCT5105` | Info | blocks share their parent edges and are told apart by position |
 | `DCT5401` | Warning | roads drawn by hand leave a node closer together than `Fuse`'s `MinAngle`, and are left as drawn |
 | `DCT5402` | Warning | junctions are nearer each other than `JunctionSpacing`'s `Min`, and no side street a fill laid is there to leave out |
-| `DCT5403` | Warning | `Straighten` or `Smooth` left a node or a run where it was: moving it would have made a road cross another |
+| `DCT5403` | Warning | `Straighten`, `Smooth` or `Realign` left a node, a run or a road where it was: moving it would have made a road cross another |
+| `DCT5404` | Warning | roads drawn by hand leave a node closer together than `Realign`'s `MinAngle`, and are left as drawn |
 | `DCT5901` | Error | Path : To Clusters did not finish or gave back something unreadable |

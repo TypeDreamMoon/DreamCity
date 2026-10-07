@@ -43,14 +43,21 @@ enum class EDreamCityPipelineOp : uint8
 
 	/** Two junctions nearer each other along a road than MinSpacing are parted by leaving out a side street. */
 	JunctionSpacing,
+
+	/** A road a fill laid that leaves a node less than MinAngle from its neighbour is bent, over its first Reach, to
+	 *  leave it at MinAngle: a Y-fork made a junction a junction can be built at. */
+	Realign,
 };
 
 struct FDreamCityPipelineStep
 {
 	EDreamCityPipelineOp Op = EDreamCityPipelineOp::RemoveLeaves;
 
-	/** MinAngle: the least angle two roads may leave a node at, radians. */
+	/** MinAngle and Realign: the least angle two roads may leave a node at, radians. */
 	double MinAngle = 0;
+
+	/** Realign: how much of a road, from the node, is bent, cm; never more than 45% of the road. */
+	double Reach = 3000.0;
 
 	/** RemoveLeaves: a dead end at least this long stays, cm; 0 takes every one. */
 	double MinLength = 0;

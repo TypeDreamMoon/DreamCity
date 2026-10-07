@@ -497,6 +497,58 @@ bool FDreamCityPipelineMinAngleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineRealignTest, "DreamCity.Layout.Pipeline.RealignBendsALaidRoadOffAnAcuteJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineRealignTest::RunTest(const FString& Parameters)
+{
+	// Off the south road, a laid road at 15 degrees running on to the east road; off the north road, a road drawn by
+	// hand at 10 degrees.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	const auto At = [](const FVector2D& From, const double Degrees, const double Length)
+	{
+		return From + FVector2D(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees))) * Length;
+	};
+	Roads.Add(LaidRoad(TEXT("Shallow"), { FVector2D(100, 0), At(FVector2D(100, 0), 15.0, 100.0 / FMath::Cos(FMath::DegreesToRadians(15.0))) }));
+	Roads.Add(MakeRoad(TEXT("Sharp"), { FVector2D(40, 200), At(FVector2D(40, 200), -10.0, 80.0) }, 8.0, 2.0));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::Realign;
+	Step.MinAngle = FMath::DegreesToRadians(30.0);
+	Step.Reach = 3000.0;
+	FDreamCityNetwork After = Before;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("one road bent"), Result.Moved, 1);
+	TestTrue(TEXT("roads drawn by hand at 10 degrees are reported"), Warns(Result, TEXT("DCT5404")));
+	TestTrue(TEXT("nothing is removed"), LaidGone(After, Roads).IsEmpty() && After.SubEdges.Num() == Before.SubEdges.Num());
+	CheckKept(*this, Before, After);
+
+	const FDreamCityId Parent = LaidRoadId(TEXT("Shallow"));
+	const FDreamCitySubEdge* Bent = After.SubEdges.FindByPredicate([&Parent](const FDreamCitySubEdge& Edge) { return Edge.Parent == Parent; });
+	const FDreamCitySubEdge* Was = Before.SubEdges.FindByPredicate([&Parent](const FDreamCitySubEdge& Edge) { return Edge.Parent == Parent; });
+	if (!TestNotNull(TEXT("the laid road"), Bent) || !TestNotNull(TEXT("as it was"), Was))
+	{
+		return false;
+	}
+	const FVector2D First = (FVector2D(Bent->Points[1]) - FVector2D(Bent->Points[0])).GetSafeNormal();
+	const double Leaves = FMath::RadiansToDegrees(FMath::Atan2(First.Y, First.X));
+	TestEqual(TEXT("it leaves the south road at 30 degrees"), Leaves, 30.0, 0.01);
+	TestTrue(TEXT("from where it did, to where it went"), Bent->Points[0] == Was->Points[0] && Bent->Points.Last() == Was->Points.Last());
+	TestEqual(TEXT("its nodes stay where they were"), After.Nodes[Bent->StartNode].Position, Before.Nodes[Was->StartNode].Position);
+	// Beyond its first 30 m it runs where it ran.
+	bool bRejoins = true;
+	for (const FVector& Point : Bent->Points)
+	{
+		const double Along = FVector2D::DotProduct(FVector2D(Point) - FVector2D(Was->Points[0]), (FVector2D(Was->Points.Last()) - FVector2D(Was->Points[0])).GetSafeNormal());
+		if (Along > 3000.0 + 1.0)
+		{
+			bRejoins &= FMath::Abs(FVector2D::CrossProduct(FVector2D(Point) - FVector2D(Was->Points[0]), (FVector2D(Was->Points.Last()) - FVector2D(Was->Points[0])).GetSafeNormal())) < 1.0;
+		}
+	}
+	TestTrue(TEXT("and past its reach it runs where it ran"), bRejoins);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineDeterminismTest, "DreamCity.Layout.Pipeline.EveryOperatorInARowGivesTheSameLayoutToTheBit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -541,6 +593,7 @@ bool FDreamCityPipelineDeterminismTest::RunTest(const FString& Parameters)
 	Add(EDreamCityPipelineOp::Smooth, [](FDreamCityPipelineStep& Step) { Step.Iterations = 2; });
 	Add(EDreamCityPipelineOp::Thin, [](FDreamCityPipelineStep&) {});
 	Add(EDreamCityPipelineOp::RemoveLeaves, [](FDreamCityPipelineStep& Step) { Step.MinLength = 2000; Step.bRecursive = true; });
+	Add(EDreamCityPipelineOp::Realign, [](FDreamCityPipelineStep& Step) { Step.MinAngle = FMath::DegreesToRadians(35.0); });
 
 	const FDreamCityLayout First = RunLayout(*this, Input);
 	const FDreamCityLayout Second = RunLayout(*this, Input);

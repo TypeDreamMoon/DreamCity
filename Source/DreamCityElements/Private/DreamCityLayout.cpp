@@ -120,6 +120,32 @@ namespace DreamCity
 				}
 				DreamCityLayoutPrivate::ForgetGone(Layout, Remade);
 				Layout.Identities.Append(MoveTemp(Made));
+
+				// A merged junction gathers roads that met apart: some may now leave it too close together, so the
+				// pipeline's angle steps run again. What they say again is not said twice.
+				FDreamCityPipeline Angles;
+				for (const FDreamCityPipelineStep& Step : Input.Pipeline.Steps)
+				{
+					if (Step.Op == EDreamCityPipelineOp::MinAngle || Step.Op == EDreamCityPipelineOp::Realign)
+					{
+						Angles.Steps.Add(Step);
+					}
+				}
+				if (!Angles.Steps.IsEmpty())
+				{
+					const FDreamCityPipelineResult Again = RefineNetwork(Layout.Network, Angles, Input.Streets);
+					for (const FDreamCityDiagnostic& Diagnostic : Again.Diagnostics)
+					{
+						if (!Layout.Diagnostics.ContainsByPredicate([&Diagnostic](const FDreamCityDiagnostic& Said) { return Said.Code == Diagnostic.Code && Said.Message == Diagnostic.Message; }))
+						{
+							Layout.Diagnostics.Add(Diagnostic);
+						}
+					}
+					if (Again.Removed > 0)
+					{
+						DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
+					}
+				}
 			}
 		}
 

@@ -1227,9 +1227,22 @@ namespace DreamCity::Dct
 						Step.Op = EDreamCityPipelineOp::JunctionSpacing;
 						City->Pipeline.Steps.Add(Step);
 					}
+					else if (Call.Name == TEXT("Realign"))
+					{
+						double MinAngle = 30.0;
+						if (!Bind(Call, { TEXT("MinAngle"), TEXT("Reach") }, Bound)
+							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Reach"), 1.0, TNumericLimits<double>::Max(), Step.Reach)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Realign;
+						Step.MinAngle = FMath::DegreesToRadians(MinAngle);
+						City->Pipeline.Steps.Add(Step);
+					}
 					else
 					{
-						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth and JunctionSpacing"), *Call.Name));
+						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth, JunctionSpacing and Realign"), *Call.Name));
 					}
 				}
 			}
