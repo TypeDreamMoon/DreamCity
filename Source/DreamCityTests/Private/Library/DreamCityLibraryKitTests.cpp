@@ -5,9 +5,11 @@
 // from the assets, its polygons' materials and every street surface's there too.
 
 #include "DreamCityData.h"
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityDckCompiler.h"
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -59,7 +61,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryKitMeshesTest, "DreamCity.Libr
 bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 {
 	const FAssetMeshes Meshes;
-	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A") })
+	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval") })
 	{
 		FString Source;
 		if (!TestTrue(FString::Printf(TEXT("%s is in the library"), Package), FFileHelper::LoadFileToString(Source, *LibraryFile(Package, TEXT(".dck")))))
@@ -159,6 +161,74 @@ bool FDreamCityLibraryIslandMeshesTest::RunTest(const FString& Parameters)
 		}
 		const FString Material = FString::Printf(TEXT("/DreamCity/Materials/Streets/MI_%s"), *Kinds->GetNameStringByIndex(Index));
 		TestNotNull(*FString::Printf(TEXT("%s is there"), *Material), LoadObject<UMaterialInterface>(nullptr, *ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryMedievalGrammarsTest, "DreamCity.Library.TheMedievalGrammarsBuildOnTheirKit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryMedievalGrammarsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	FString KitSource;
+	FString GrammarSource;
+	if (!TestTrue(TEXT("the kit and the grammars are in the library"), FFileHelper::LoadFileToString(KitSource, *LibraryFile(TEXT("@dreamcity/kits/Medieval"), TEXT(".dck")))
+		&& FFileHelper::LoadFileToString(GrammarSource, *LibraryFile(TEXT("@dreamcity/grammars/Medieval"), TEXT(".dcg")))))
+	{
+		return false;
+	}
+	const FAssetMeshes Meshes;
+	const FDreamCityDckResult Kits = DreamCity::Dck::Compile(KitSource, &Meshes);
+	const FDreamCityKit* Kit = Kits.Find(TEXT("@dreamcity/kits/Medieval"));
+	if (!TestNotNull(TEXT("the kit compiles"), Kit))
+	{
+		return false;
+	}
+	const FDreamCityDcgResult Grammars = DreamCity::Dcg::Compile(GrammarSource, TEXT("Medieval.dcg"), Kit);
+	for (const FDreamCityDiagnostic& Diagnostic : Grammars.Diagnostics)
+	{
+		AddError(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("six grammars"), Grammars.Grammars.Num(), 6);
+
+	// Each grammar on a lot of the kind it is written for, built without a word to say and with kit pieces.
+	struct FCase
+	{
+		const TCHAR* Grammar;
+		FDreamCityLot Lot;
+		int32 Pieces = 10;
+	};
+	TArray<FCase> Cases;
+	Cases.Add({ TEXT("Medieval"), MakeRectLot(TEXT("House"), FVector2D(0, 0), 10.0, 700, 1400, 1050) });
+	FDreamCityLot Stretch = MakeRectLot(TEXT("Stretch"), FVector2D(0, 0), 0.0, 3000, 400, 900, { EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Side,
+		EDreamCityEdgeCategory::Back, EDreamCityEdgeCategory::Side });
+	Stretch.Values.Add(DreamCity::LotValues::Wall, 1.0);
+	Stretch.Values.Add(DreamCity::LotValues::Gate, 0.0);
+	Cases.Add({ TEXT("TownWall"), Stretch });
+	FDreamCityLot Gatehouse = MakeRectLot(TEXT("Gatehouse"), FVector2D(0, 0), 0.0, 2200, 400, 900);
+	Gatehouse.Values.Add(DreamCity::LotValues::Wall, 0.0);
+	Gatehouse.Values.Add(DreamCity::LotValues::Gate, 1.0);
+	Gatehouse.Values.Add(DreamCity::LotValues::Opening, 1000.0);
+	Cases.Add({ TEXT("TownWall"), Gatehouse });
+	Cases.Add({ TEXT("Castle"), MakeRectLot(TEXT("Castle"), FVector2D(0, 0), 0.0, 6000, 5000, 1000) });
+	Cases.Add({ TEXT("Cathedral"), MakeRectLot(TEXT("Cathedral"), FVector2D(0, 0), 0.0, 4000, 7000, 1800) });
+	// The market is paving and its one cross.
+	Cases.Add({ TEXT("Market"), MakeRectLot(TEXT("Market"), FVector2D(0, 0), 0.0, 3000, 2500, 0), 1 });
+	FDreamCityLot Field = MakeRectLot(TEXT("Field"), FVector2D(0, 0), 0.0, 9000, 6000, 0);
+	Field.Values.Add(DreamCity::LotValues::Field, 1.0);
+	Field.Values.Add(DreamCity::LotValues::Hedge, 200.0);
+	Cases.Add({ TEXT("Field"), Field });
+	for (const FCase& Case : Cases)
+	{
+		const FDreamCityGrammarIR* Grammar = Grammars.Find(Case.Grammar);
+		if (!TestNotNull(FString::Printf(TEXT("grammar %s"), Case.Grammar), Grammar))
+		{
+			continue;
+		}
+		const FDreamCityGrammarOutput Output = ExpandForTest(Case.Lot, *Grammar, *Kit);
+		TestTrue(FString::Printf(TEXT("%s builds its lot with pieces (%d) (%s)"), Case.Grammar, Output.Instances.Num(), *DescribeDiagnostics(Output.Diagnostics)),
+			Output.Instances.Num() >= Case.Pieces && Output.Diagnostics.IsEmpty());
 	}
 	return true;
 }

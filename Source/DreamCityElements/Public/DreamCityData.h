@@ -33,6 +33,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Building,
 	/** A river's or a lake's surface, a little below the ground. */
 	Water,
+	/** A town wall: its top and faces, or the ground under it where its grammar builds it. */
+	Wall,
 };
 
 /** Triangles of one kind and material, world space, cm; texture coordinates in cm. */
@@ -267,9 +269,10 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FString MeshObjectPath(const FString& Mesh);
 
 	/**
-	 * The layout's ground and streets as triangles: each block's land a little below the streets; carriageways,
-	 * sidewalks, crossings, medians and junction faces from the shaped streets, each road's strips keeping their
-	 * texture coordinates; paint as thin strips a little above.
+	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys
+	 * paved just above it; carriageways, sidewalks, crossings, medians and junction faces from the shaped streets, each
+	 * road's strips keeping their texture coordinates; paint as thin strips a little above; and town walls, standing
+	 * their height from below the ground, or laid on it where their grammars build them.
 	 */
 	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces);
 }

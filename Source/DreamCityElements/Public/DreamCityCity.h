@@ -30,6 +30,10 @@ struct FDreamCityRoadClass
 	double Sidewalk = 200;
 
 	FDreamCityStreetClass Street;
+
+	/** The street profile the class's roads are to be dressed with, by name. Kept for the bake; nothing draws profiles
+	 *  yet, and the roads are drawn from the widths above. */
+	FName Profile;
 };
 
 enum class EDreamCityFillKind : uint8
@@ -39,6 +43,7 @@ enum class EDreamCityFillKind : uint8
 	Patchwork,
 	Organic,
 	Tensor,
+	Fields,
 };
 
 struct FDreamCityFillRules
@@ -50,6 +55,7 @@ struct FDreamCityFillRules
 	FDreamCityPatchworkSettings Patchwork;
 	FDreamCityOrganicSettings Organic;
 	FDreamCityTensorSettings Tensor;
+	FDreamCityFieldSettings Fields;
 };
 
 struct FDreamCityDistrictRules
@@ -60,6 +66,9 @@ struct FDreamCityDistrictRules
 	/** Asked of a block (or a patch): block.area, block.x, block.y, noise, dist(), inside(). INDEX_NONE answers yes:
 	 *  the `else` district. */
 	int32 Where = INDEX_NONE;
+
+	/** A patch's chance of being chosen where its Where holds, drawn from the patch's own stream: 1 always. */
+	double Weight = 1.0;
 
 	FDreamCityFillRules Fill;
 
@@ -128,6 +137,34 @@ struct FDreamCityWater
 	TArray<FName> Bridges;
 };
 
+/**
+ * A town wall: wall() in a network. Its middle grown by half its width either side, mitred where it turns, is wall:
+ * its faces close blocks as a shore does, and every road drawn by hand that crosses it ends at it, except those of the
+ * classes it has gates for, which pass through a gate.
+ */
+struct FDreamCityWall
+{
+	FName Name;
+
+	/** The spline it was drawn with, or the 128-bit XXH3 of its name when drawn in the text. */
+	FGuid Source;
+
+	/** Its middle, open or closed, cm. */
+	TArray<FVector> Points;
+	bool bClosed = false;
+
+	/** How thick it is, and how high it stands, cm. */
+	double Width = 300;
+	double Height = 800;
+
+	/** The road classes that pass through it at gates. */
+	TArray<FName> Gates;
+
+	/** The grammars its stretches and gatehouses are built with, by weight; none leaves the bake to stand it up as a
+	 *  plain wall of its height. */
+	TArray<TPair<FName, double>> Grammars;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -148,8 +185,15 @@ struct FDreamCityDefinition
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 
-	/** Named lines and areas the expressions measure from, cm, closed rings for areas. */
+	/** Town walls: each closes blocks along its faces, and keeps roads out but at its gates. */
+	TArray<FDreamCityWall> Walls;
+
+	/** Named areas the expressions measure from, cm, closed rings. */
 	TMap<FName, TArray<FVector2D>> Areas;
+
+	/** Named lines the expressions measure from: each road, water and wall the network names, as its lines, cm. A line
+	 *  that closes on itself repeats its first point at its end. */
+	TMap<FName, TArray<TArray<FVector2D>>> Lines;
 
 	/** Every expression the districts refer to. */
 	TArray<FDreamCityExprNode> Expressions;
@@ -174,6 +218,16 @@ namespace DreamCity
 
 	/** A landmark's lot: H(Lot, city, "landmark", name). */
 	DREAMCITYELEMENTS_API FDreamCityId LandmarkId(const FDreamCityId& City, FName Name, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
+
+	/** Gate k of a wall on a road drawn by hand, counted along the road: H(Lot, city, "gate", wall source, road's
+	 *  parent edge, k). Its gatehouse's lot, when the wall has a grammar, takes it. */
+	DREAMCITYELEMENTS_API FDreamCityId GateId(const FDreamCityId& City, const FGuid& Wall, const FDreamCityId& Road, int32 Ordinal, bool bRecordRecipe = false,
+		FString* OutRecipe = nullptr);
+
+	/** A stretch of a wall with a grammar: the piece k of the wall along segment i of its middle that its gates leave,
+	 *  counted along the segment, H(Lot, city, "wall", wall source, i, k). */
+	DREAMCITYELEMENTS_API FDreamCityId WallStretchId(const FDreamCityId& City, const FGuid& Wall, int32 Segment, int32 Piece, bool bRecordRecipe = false,
+		FString* OutRecipe = nullptr);
 
 	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. */
 	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr);

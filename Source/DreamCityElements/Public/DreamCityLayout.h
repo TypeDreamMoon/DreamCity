@@ -59,6 +59,66 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	bool bRecordRecipes = false;
 };
 
+/** What of a town wall stands inside the boundary, less the openings at its gates. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityWallPiece
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Wall;
+
+	UPROPERTY()
+	FDreamCityArea Area;
+
+	/** The ground at its foot, cm. */
+	UPROPERTY()
+	double BaseZ = 0;
+
+	/** How high the bake stands it, cm: the wall's height, or 0 where its grammar builds it and the bake lays only the
+	 *  ground under it. */
+	UPROPERTY()
+	double Height = 0;
+};
+
+/** Where a road drawn by hand passes through a town wall. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityGate
+{
+	GENERATED_BODY()
+
+	/** H(Lot, city, "gate", wall source, road's parent edge, k): see DreamCity::GateId. */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FName Wall;
+
+	/** The road's parent edge, and which of its passages through this wall the gate is, counted along it. */
+	UPROPERTY()
+	FDreamCityId Road;
+
+	UPROPERTY()
+	int32 Ordinal = 0;
+
+	/** Where the road crosses the wall's middle, cm, its height the road's. */
+	UPROPERTY()
+	FVector Position = FVector::ZeroVector;
+
+	/** Out of the town, across the wall: away from what a closed wall encloses, to a driver's right along an open one. */
+	UPROPERTY()
+	FVector2D Outward = FVector2D(1, 0);
+
+	/** The road's width and sidewalks: how wide the gateway is, cm. */
+	UPROPERTY()
+	double Opening = 0;
+
+	/** Where a gatehouse stands: the wall's width deep, the opening and a tower of half again the wall's width either
+	 *  side of it long, counter-clockwise from the start of its outer face. */
+	UPROPERTY()
+	TArray<FVector2D> Footprint;
+};
+
 /** Roads in, identified blocks and lots out. Every array is sorted by identity. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityLayout
@@ -93,6 +153,17 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	UPROPERTY()
 	TArray<FDreamCityArea> Banks;
+
+	/** The back alleys grids leave through their cells: paving between the rows of lots, which no lot takes. */
+	UPROPERTY()
+	TArray<FDreamCityArea> Alleys;
+
+	/** Town walls inside the boundary, and the gates roads pass through them at, by identity. */
+	UPROPERTY()
+	TArray<FDreamCityWallPiece> Walls;
+
+	UPROPERTY()
+	TArray<FDreamCityGate> Gates;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

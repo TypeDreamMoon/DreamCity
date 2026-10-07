@@ -131,8 +131,8 @@ before it is written; a file already there is replaced only with `-Force`.
 
 ## The library's meshes
 
-The library's kits, `@dreamcity/kits/Tower` and `@dreamcity/kits/Kyoto_A`, name meshes in the plugin's own content,
-`/DreamCity/Kits/Tower/SM_<slot>` and `/DreamCity/Kits/Kyoto/SM_<slot>`. They are original and modelled in code
+The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A` and `@dreamcity/kits/Medieval`, name meshes in
+the plugin's own content, `/DreamCity/Kits/<Tower|Kyoto|Medieval>/SM_<slot>`. They are original and modelled in code
 (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their materials, by
 
 ```powershell
@@ -145,15 +145,17 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   turned back into the mesh's own axes through the slot's `Forward` and `Up`, its origin at the slot's pivot. It fills
   exactly the box its slot gives, so the sizes written in the `.dck` and the meshes' bounds agree; the test
   `DreamCity.Library.KitsCompileAgainstTheirMeshes` holds them to it. Facade pieces keep the default axes, the mesh
-  standing on Z and facing -Y; the roof deck and the roof tile are modelled lying down, with `Up = Y`.
+  standing on Z and facing -Y; the roof deck, the roof tiles and slates, and what stands on the ground -- the market
+  cross, a field's grain and trees -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or up.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
   and varies brightness per instance, over the world and as a fine grain. It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
-  for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, and Shadow, the dark
-  behind an opening -- and `/DreamCity/Materials/Streets/MI_<kind>` for each kind of street surface. Texture
+  for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
+  behind an opening), Ashlar, ClayTile, Slate, Hedge and Crop -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  kind of street surface, a town wall's among them. Texture
   coordinates are positions projected along a face's main axis, in metres.
 
 ## Codes

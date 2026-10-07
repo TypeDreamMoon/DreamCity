@@ -160,6 +160,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 
 	TArray<FKitPiece> Pieces = TowerPieces();
 	Pieces.Append(KyotoPieces());
+	Pieces.Append(MedievalPieces());
 	for (const FKitPiece& Piece : Pieces)
 	{
 		int32 Triangles = 0;

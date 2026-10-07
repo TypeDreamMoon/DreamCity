@@ -31,4 +31,9 @@ namespace DreamCity::KitMeshes
 
 	/** @dreamcity/kits/Kyoto_A: a machiya's posts, noren doorway, shoji, koshi lattice and roof tiles. */
 	TArray<FKitPiece> KyotoPieces();
+
+	/** @dreamcity/kits/Medieval: a half-timbered town house's ground floor, upper panels and clay tiles; a town wall's
+	 *  ashlar, merlons, slits and gate arch; a church's lancets, buttresses and slates; a market cross; a field's hedge,
+	 *  grain and trees. */
+	TArray<FKitPiece> MedievalPieces();
 }

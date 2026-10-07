@@ -45,7 +45,8 @@ namespace DreamCity::KitMeshes
 
 	FSurfaceLook LookOf(const ESurface Surface)
 	{
-		// Muted and a little warm; glass dark and glossy, metal a dark bronze.
+		// Muted and a little warm; glass dark and glossy, metal a dark bronze; the medieval kit's sandstone, clay and slate
+		// roofs, hedges and grain as worn and dusty as the rest.
 		switch (Surface)
 		{
 		case ESurface::Wall:
@@ -76,6 +77,16 @@ namespace DreamCity::KitMeshes
 			return Look(FColor(60, 62, 66), 0.62f, 0.1f, 0.0f, 0.12f, 0.05f);
 		case ESurface::Shadow:
 			return Look(FColor(28, 25, 22), 0.9f);
+		case ESurface::Ashlar:
+			return Look(FColor(164, 154, 136), 0.85f, 0.0f, 0.04f, 0.12f, 0.15f);
+		case ESurface::ClayTile:
+			return Look(FColor(128, 88, 70), 0.75f, 0.0f, 0.12f, 0.12f, 0.08f);
+		case ESurface::Slate:
+			return Look(FColor(72, 76, 82), 0.55f, 0.0f, 0.06f, 0.1f, 0.06f);
+		case ESurface::Hedge:
+			return Look(FColor(70, 84, 56), 0.95f, 0.0f, 0.1f, 0.15f, 0.2f);
+		case ESurface::Crop:
+			return Look(FColor(170, 158, 108), 0.95f, 0.0f, 0.08f, 0.2f, 0.15f);
 		default:
 			return FSurfaceLook();
 		}
@@ -84,7 +95,8 @@ namespace DreamCity::KitMeshes
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks()
 	{
 		// One per EDreamCitySurfaceKind but Building: dark asphalt, warm grey paving, off-white paint, grey-green ground,
-		// and water a dark blue-grey, smooth and a little more specular, so it reads as water from above.
+		// water a dark blue-grey, smooth and a little more specular, so it reads as water from above, and a town wall's
+		// weathered sandstone.
 		FSurfaceLook Water = Look(FColor(46, 56, 64), 0.08f, 0.0f, 0.0f, 0.12f);
 		Water.Specular = 0.65f;
 		return {
@@ -95,6 +107,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Median"), Look(FColor(86, 98, 74), 0.95f, 0.0f, 0.0f, 0.25f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Look(FColor(205, 203, 192), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
 		};
 	}
 

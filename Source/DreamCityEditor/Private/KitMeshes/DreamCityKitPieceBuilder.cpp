@@ -34,6 +34,16 @@ namespace DreamCity::KitMeshes
 			return TEXT("RoofTile");
 		case ESurface::Shadow:
 			return TEXT("Shadow");
+		case ESurface::Ashlar:
+			return TEXT("Ashlar");
+		case ESurface::ClayTile:
+			return TEXT("ClayTile");
+		case ESurface::Slate:
+			return TEXT("Slate");
+		case ESurface::Hedge:
+			return TEXT("Hedge");
+		case ESurface::Crop:
+			return TEXT("Crop");
 		default:
 			return TEXT("Surface");
 		}

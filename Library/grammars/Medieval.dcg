@@ -1,0 +1,157 @@
+// Medieval: a hand-written style pack for a walled market town. Half-timbered houses stand in terraces on the street
+// line, their upper storeys jettied out over the ground floor, under steep tiled roofs whose ridges run along the
+// street. A town wall's stretches carry a parapet of merlons over a wall walk; its gatehouses are two towers either side
+// of an arched gateway. A castle keeps a curtain wall round a tall keep; a cathedral is a buttressed nave with a tower
+// and spire at its west end; the market is paved round its cross; and fields are hedged round their grain, pasture or
+// orchard. Every grammar is built from @dreamcity/kits/Medieval.
+
+// The town houses. With Party = Shared in their district the houses of a terrace build against each other and share
+// their side walls; a house backing onto the town wall builds right up to it.
+grammar Medieval(Kit = "@dreamcity/kits/Medieval")
+{
+    const Ground = Kit.Door.Size.y;
+    const Storey = Kit.Panel.Size.y;
+
+    Lot  -> setback(Street = 0m, Sides = 0m, Rear = edge.wall ? 0m : 2m) extrude(lot.height) Mass
+    Mass -> comp(Faces) { Front: Facade  Party: PartyWall  Side: Flank  Back: Flank  Top: RoofBase }
+
+    // A doorway and shop fronts or walls on the ground floor; storeys of framed panels above it, each jettied out. A
+    // front too narrow for a doorway and a wall beside it is built as a side is.
+    Facade when scope.size.x < 2.4m -> Flank
+    Facade -> split(Y) "[GroundFloor][Upper]*"
+    GroundFloor(Size = Ground, Scalable) -> split(X) "[Door]{GroundWall: 3, Shop: 1}+"
+    Upper(Size = Storey, Scalable) -> translate(0, 0, 25cm) split(X) "{PanelWindow: 2, Panel: 1}+"
+
+    Door(Size = auto)                  -> mesh(Kit.Door)
+    GroundWall(Size = auto, Scalable)  -> mesh(Kit.GroundWall)
+    Shop(Size = auto, Scalable)        -> mesh(Kit.Shop)
+    Panel(Size = auto, Scalable)       -> mesh(Kit.Panel)
+    PanelWindow(Size = auto, Scalable) -> mesh(Kit.PanelWindow)
+
+    // The sides and backs: a footed ground floor, framed storeys above; what of a side rises above a lower neighbour's
+    // shared wall is framed panels, and a sliver of it daub.
+    Flank when scope.size.y < 1m     -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    Flank when scope.size.y < Ground -> mesh(Kit.Panel, Fit = Tile)
+    Flank -> split(Y) "[FlankGround][FlankUpper]*"
+    FlankGround(Size = Ground, Scalable) -> mesh(Kit.GroundWall, Fit = Tile)
+    FlankUpper(Size = Storey, Scalable)  -> mesh(Kit.Panel, Fit = Tile)
+    PartyWall -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+
+    RoofBase -> roof(Type = Gable, Pitch = 52deg, Overhang = 40cm) Roof
+    Roof     -> comp(Faces) { Top: Tiles  Side: GableEnd }
+    Tiles    -> mesh(Kit.RoofTile, Fit = Tile)
+    GableEnd -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+}
+
+// A town wall: its stretches (lot.wall) and its gatehouses (lot.gate), each a lot the layout makes for it.
+grammar TownWall(Kit = "@dreamcity/kits/Medieval")
+{
+    const Parapet = Kit.Merlon.Size.y;
+
+    Lot when lot.gate -> split(X) "[GateTower][Gateway][GateTower]"
+    Lot               -> extrude(lot.height) comp(Faces) { Front: Curtain  Back: Inner  Top: Walk }
+
+    // The face out of the town ends in merlons set into the wall's top; the face in rises plain past the walk.
+    Curtain -> split(Y) "[Masonry][Battlement]"
+    Inner   -> mesh(Kit.Ashlar, Fit = Tile)
+    Masonry(Size = 2m, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    Battlement(Size = Parapet) -> split(X, Fit = Pitch) "[Merlon]+"
+    Merlon(Size = auto) -> translate(0, 0, -Kit.Merlon.Size.z) mesh(Kit.Merlon)
+    Walk -> translate(0, 0, -Parapet) poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
+
+    // A gatehouse: a tower either side, slit and roofed, and an arch over the road between them.
+    GateTower(Size = (lot.frontage - lot.opening) * 0.5) -> extrude(lot.height + 5m) comp(Faces) { Front: TowerFace  Side: TowerFace  Back: TowerFace  Top: TowerRoof }
+    Gateway(Size = lot.opening) -> extrude(lot.height) comp(Faces) { Front: Arch  Back: Arch  Top: Walk }
+    Arch -> mesh(Kit.GateArch)
+
+    TowerFace -> split(Y) "[Plain][SlitRow]+"
+    Plain(Size = 2m, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    SlitRow(Size = Kit.Slit.Size.y) -> split(X) "[Pier][Slit][Pier]"
+    Pier(Size = 50cm, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    Slit(Size = auto) -> mesh(Kit.Slit)
+
+    TowerRoof -> roof(Type = Hip, Pitch = 60deg, Overhang = 30cm) comp(Faces) { Top: Slates }
+    Slates    -> mesh(Kit.SlateTile, Fit = Tile)
+}
+
+// A castle: a curtain wall with merlons round its block, and a square keep in its middle.
+grammar Castle(Kit = "@dreamcity/kits/Medieval")
+{
+    const Parapet = Kit.Merlon.Size.y;
+
+    Lot -> Curtain Keep
+
+    Curtain -> offset(-3m) extrude(lot.height) comp(Faces) { Front: Rampart  Side: Rampart  Back: Rampart  Party: Rampart }
+    Rampart -> split(Y) "[Masonry][Battlement]"
+    Masonry(Size = 2m, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    Battlement(Size = Parapet) -> split(X, Fit = Pitch) "[Merlon]+"
+    Merlon(Size = auto) -> translate(0, 0, -Kit.Merlon.Size.z) mesh(Kit.Merlon)
+
+    // The keep: 16 m square across the middle of the block, three times as tall as the curtain.
+    Keep   -> split(X) "[Ward][Donjon][Ward]"
+    Ward(Size = 1m, Scalable) -> nil
+    Donjon(Size = 16m) -> split(Y) "[Ward][Tower][Ward]"
+    Tower(Size = 16m) -> extrude(lot.height * 3) comp(Faces) { Front: KeepFace  Side: KeepFace  Back: KeepFace  Top: KeepTop }
+    KeepFace when scope.size.x < 3m -> mesh(Kit.Ashlar, Fit = Tile)
+    KeepFace -> split(Y) "[Plain][SlitRow]+[Battlement]"
+    Plain(Size = 3m, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    SlitRow(Size = Kit.Slit.Size.y) -> split(X) "[Pier][Slit][Pier]"
+    Pier(Size = 50cm, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    Slit(Size = auto) -> mesh(Kit.Slit)
+    KeepTop -> translate(0, 0, -Parapet) poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
+}
+
+// A cathedral: a nave 24 m wide down the middle of its block, buttressed and lit by lancets under a steep slate roof,
+// and at its front a square tower with a spire.
+grammar Cathedral(Kit = "@dreamcity/kits/Medieval")
+{
+    Lot -> split(X) "[Close][Church][Close]"
+    Close(Size = 1m, Scalable) -> nil
+    Church(Size = 24m) -> split(Y) "[Porch][Westwork][Nave][Apse]"
+    Porch(Size = 6m) -> nil
+    Apse(Size = 4m) -> nil
+
+    Nave(Size = 30m, Scalable) -> extrude(lot.height) comp(Faces) { Front: Wall  Side: Bays  Back: Wall  Top: NaveRoof }
+    Bays when scope.size.x < 6m -> Wall
+    Bays  -> split(X) "[Buttress][Lancet, Buttress]*"
+    Wall  -> mesh(Kit.Ashlar, Fit = Tile)
+    Buttress(Size = auto)         -> mesh(Kit.Buttress)
+    Lancet(Size = auto, Scalable) -> mesh(Kit.Lancet)
+    NaveRoof -> roof(Pitch = 55deg, Overhang = 50cm, Gable = { Front, Back }) comp(Faces) { Top: Slates  Side: GableEnd }
+    Slates   -> mesh(Kit.SlateTile, Fit = Tile)
+    GableEnd -> poly(Material = "/DreamCity/Kits/Materials/MI_Ashlar")
+
+    // The west front: a tower 12 m square in its middle, twice the nave's height, under a spire, where the block is wide
+    // enough there for it.
+    Westwork(Size = 12m) -> split(X) "<[Close, Belfry, Close], [Close]>"
+    Belfry(Size = 12m) -> extrude(lot.height * 2) comp(Faces) { Front: TowerFace  Side: TowerFace  Back: TowerFace  Top: Spire }
+    TowerFace -> split(Y) "[Plain][SlitRow]+"
+    Plain(Size = 4m, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    SlitRow(Size = Kit.Slit.Size.y) -> split(X) "[Pier][Slit][Pier]"
+    Pier(Size = 50cm, Scalable) -> mesh(Kit.Ashlar, Fit = Tile)
+    Slit(Size = auto) -> mesh(Kit.Slit)
+    Spire -> roof(Type = Hip, Pitch = 78deg) comp(Faces) { Top: Slates }
+}
+
+// The market: its square paved, and its cross in the middle.
+grammar Market(Kit = "@dreamcity/kits/Medieval")
+{
+    Lot    -> Paving Cross
+    Paving -> poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
+    Cross  -> mesh(Kit.MarketCross, Fit = Center)
+}
+
+// A field (lot.field): a hedge round its edge, lot.hedge deep, and grain, pasture or an orchard inside it.
+grammar Field(Kit = "@dreamcity/kits/Medieval")
+{
+    Lot -> Hedges Inside
+
+    Hedges -> extrude(Kit.Hedge.Size.y) comp(Faces) { Front: Hedge  Side: Hedge  Back: Hedge  Party: Hedge }
+    Hedge  -> translate(0, 0, -lot.hedge) mesh(Kit.Hedge, Fit = Tile)
+
+    Inside -> setback(Street = lot.hedge, Sides = lot.hedge, Rear = lot.hedge) Crop
+    Crop   -> { Grain: 4, Pasture: 2, Orchard: 1 }
+    Grain   -> mesh(Kit.Crop, Fit = Tile)
+    Pasture -> poly(Material = "/DreamCity/Kits/Materials/MI_Hedge")
+    Orchard -> mesh(Kit.Tree, Fit = Tile)
+}

@@ -16,8 +16,9 @@ every identity with its recipe, kind, position-anchored mark and parent.
 ## Input
 
 `FDreamCityRoad`: a source GUID, a polyline in centimetres with heights, closed or open, a class, a width, a
-sidewalk width, a layer (0 the ground, positive elevated, negative underground) and a kind (`Road`, or
-`Boundary` for the city boundary, which has no surface and gives no frontage). The lot rules are a
+sidewalk width, a layer (0 the ground, positive elevated, negative underground) and a kind (`Road`; `Boundary` for
+the city boundary, `Water` for a shore and `Wall` for a face of a town wall, which have no surface and give no
+frontage). The lot rules are a
 `FDreamCityLotRules` until `.dct` is parsed.
 
 ## The network
@@ -80,8 +81,10 @@ so when it merges any, `MinAngle` and `Realign` run once more on what it made. W
 
 The faces of the ground layer's graph, from PCGEx's cluster-free planar face enumerator, the outsides left out
 (blocks wind one way, outsides the other; see `PCGEx.md`). A sub-edge with the block on both sides -- a dead end,
-a road lying loose inside -- is a spike, not boundary. A component lying loose inside a block is merged into it:
-its outline becomes a hole whose roads are boundary. Faces outside every `Boundary` road are not blocks.
+a road lying loose inside -- is a spike, not boundary. A component lying loose inside a face is merged into the
+innermost that holds it: its outline becomes a hole whose roads are boundary. Faces outside every `Boundary` road are
+not blocks, and neither is a face that is mostly water or wall, its holes left out: the land inside a shore, or
+between a wall's outer faces (wound counter-clockwise) and the inner faces they hold (clockwise).
 
 ## Identities as implemented
 
@@ -162,7 +165,7 @@ stays open ground otherwise; the lot keeps its identity.
 
 Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
 parent edge as neighbour), `Party` or `Side` / `Back` towards another lot (the neighbour), or `Side` / `Back` with
-nothing across (`#boundary` along the city boundary). Values: `area`, `frontage` (along the frontage edge),
+nothing across (tagged `boundary` along the city boundary or a shore, `wall` along a town wall). Values: `area`, `frontage` (along the frontage edge),
 `depth` (from the anchor edge's line), `corner` (two or more streets), and `clearance` under an elevated road: the
 height of its centreline above the lot's base, where lowest. `ResolvePartyTops` sets each shared wall's top to the
 lower of the two lots' `height` values once zoning has written them.

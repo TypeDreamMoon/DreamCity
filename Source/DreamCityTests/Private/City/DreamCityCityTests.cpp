@@ -471,4 +471,338 @@ bool FDreamCityRiverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWholeLotsTest, "DreamCity.City.ADistrictsWholeBlocksAreNotCut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWholeLotsTest::RunTest(const FString& Parameters)
+{
+	// Four blocks a cross of avenues closes, the two west of it whole, the two east of it cut into lots.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Whole(Seed = 3)
+{
+    Boundary = rect(Size = (200m, 160m));
+
+    network {
+        NorthSouth = line((0m, -100m), (0m, 100m), Class = Avenue);
+        WestEast   = line((-120m, 0m), (120m, 0m), Class = Avenue);
+        class Avenue { Width = 10m; Sidewalk = 2m; }
+    }
+
+    district West { Where = block.x < 0m; Fill = none; Lots = whole; }
+    district East { Where = else; Fill = none; Lots = subdivide(Frontage = 12m .. 16m, MaxDepth = 20m, MinArea = 60m2); }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	const FDreamCityId West = DreamCity::DistrictId(DreamCity::CityId(TEXT("Whole")), TEXT("West"));
+	const int32 Whole = City.Lots.FilterByPredicate([&West](const FDreamCityLot& Lot) { return Lot.District == West; }).Num();
+	TestEqual(TEXT("a lot for each of the western blocks"), Whole, 2);
+	TestTrue(FString::Printf(TEXT("and many in the eastern ones (%d)"), City.Lots.Num() - Whole), City.Lots.Num() - Whole > 10);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAlleyLotsTest, "DreamCity.City.BackAlleysKeepTheRowsOfLotsApart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAlleyLotsTest::RunTest(const FString& Parameters)
+{
+	const FString Source = TEXT(R"DCT(city Alleys(Seed = 6)
+{
+    Boundary = rect(Size = (240m, 180m));
+
+    network {
+        NorthSouth = line((0m, -100m), (0m, 100m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 3m; }
+        class Lane   { Width = 7m; Sidewalk = 1.5m; }
+    }
+
+    district Rows {
+        Fill = grid(Cell = (70m, 44m), Alley = 100%, Class = Lane);
+        Lots = subdivide(Frontage = 8m .. 12m, MaxDepth = 30m, MinArea = 50m2);
+    }
+}
+)DCT");
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("nothing to say: the alley is read, not left out"), Compiled.Diagnostics.Num(), 0);
+	if (Compiled.HasErrors())
+	{
+		return false;
+	}
+	TestEqual(TEXT("every cell has its alley"), Compiled.City.Districts[0].Fill.Grid.Alley, 1.0);
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	TestTrue(FString::Printf(TEXT("alleys to be paved (%d) and lots (%d)"), City.Alleys.Num(), City.Lots.Num()), City.Alleys.Num() >= 6 && City.Lots.Num() > 60);
+
+	// No lot reaches into an alley: no corner of a lot, taken a little into the lot, inside one, and no alley's middle in
+	// a lot.
+	int32 Into = 0;
+	for (const FDreamCityArea& Alley : City.Alleys)
+	{
+		FVector2D Middle = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Alley.Outer.Points)
+		{
+			Middle += Point / Alley.Outer.Points.Num();
+		}
+		for (const FDreamCityLot& Lot : City.Lots)
+		{
+			const FVector2D LotMiddle = CentroidOf(Lot);
+			Into += InLotRing(Lot.Polygon, Middle) ? 1 : 0;
+			for (const FVector2D& Corner : Lot.Polygon)
+			{
+				if (InLotRing(Alley.Outer.Points, Corner + (LotMiddle - Corner).GetSafeNormal() * 5.0))
+				{
+					++Into;
+					AddInfo(FString::Printf(TEXT("lot %s [%s] corner %s in the alley %s"), *Lot.Id.ToString(), *FString::JoinBy(Lot.Polygon, TEXT(" "), [](const FVector2D& P) { return FString::Printf(TEXT("(%.0f,%.0f)"), P.X, P.Y); }), *Corner.ToString(), *FString::JoinBy(Alley.Outer.Points, TEXT(" "), [](const FVector2D& P) { return P.ToString(); })));
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("no lot reaches into an alley"), Into, 0);
+
+	// An alley is not a road: the same network, the same blocks, without one.
+	FDreamCityDefinition Without = Compiled.City;
+	Without.Districts[0].Fill.Grid.Alley = 0;
+	const FDreamCityLayout Plain = DreamCity::BuildCity(Without);
+	TestTrue(TEXT("no alley without the chance of one"), Plain.Alleys.IsEmpty());
+	bool bSameNetwork = Plain.Network.SubEdges.Num() == City.Network.SubEdges.Num() && Plain.Blocks.Num() == City.Blocks.Num();
+	for (int32 Index = 0; bSameNetwork && Index < City.Network.SubEdges.Num(); ++Index)
+	{
+		bSameNetwork = Plain.Network.SubEdges[Index].Id == City.Network.SubEdges[Index].Id;
+	}
+	TestTrue(TEXT("the same network and blocks with or without alleys"), bSameNetwork);
+	DrawLayout(*this, TEXT("City_Alleys"), City);
+	return true;
+}
+
+namespace DreamCityCityTests
+{
+	const TCHAR* const FarmsSource = TEXT(R"DCT(city Farms(Seed = 8)
+{
+    Boundary = rect(Size = (600m, 400m));
+
+    network {
+        Road = line((-320m, 10m), (320m, -10m), Class = Lane);
+        class Lane  { Width = 6m; Sidewalk = 1m; }
+        class Track { Width = 3m; Sidewalk = 0m; Corner = 1m; }
+    }
+
+    district Farms { Fill = fields(Size = 60m .. 140m, Hedge = 2m, Class = Track); }
+}
+)DCT");
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFieldLotsTest, "DreamCity.City.EachFieldIsALotOfFarmland",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFieldLotsTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(FarmsSource);
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("nothing to say: fields are read, not left out"), Compiled.Diagnostics.Num(), 0);
+	if (Compiled.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityFieldSettings& Settings = Compiled.City.Districts[0].Fill.Fields;
+	TestTrue(TEXT("fields 60 to 140 m long, hedged 2 m, along tracks"), Compiled.City.Districts[0].Fill.Kind == EDreamCityFillKind::Fields && Settings.SizeMin == 6000.0
+		&& Settings.SizeMax == 14000.0 && Settings.Hedge == 200.0 && Settings.Class == TEXT("Track"));
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	TMap<FDreamCityId, int32> LotsPerBlock;
+	int32 Unmarked = 0;
+	double Longest = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		++LotsPerBlock.FindOrAdd(Lot.Face);
+		Unmarked += Lot.Values.FindRef(DreamCity::LotValues::Field) == 1.0 && Lot.Values.FindRef(DreamCity::LotValues::Hedge) == 200.0 ? 0 : 1;
+		for (const FVector2D& A : Lot.Polygon)
+		{
+			for (const FVector2D& B : Lot.Polygon)
+			{
+				Longest = FMath::Max(Longest, FVector2D::Distance(A, B));
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("many fields (%d)"), City.Lots.Num()), City.Lots.Num() >= 12);
+	TestEqual(TEXT("each marked a field, with its hedge"), Unmarked, 0);
+	TArray<int32> Counts;
+	LotsPerBlock.GenerateValueArray(Counts);
+	// A block is not cut into lots along its tracks: each is one field, or a few where its land comes in parts.
+	const int32 Single = Counts.FilterByPredicate([](const int32 Count) { return Count == 1; }).Num();
+	TestTrue(FString::Printf(TEXT("nearly every block one field (%d of %d)"), Single, Counts.Num()), Single * 5 >= Counts.Num() * 4 && !Counts.ContainsByPredicate([](const int32 Count) { return Count > 3; }));
+	TestTrue(FString::Printf(TEXT("none much longer than 140 m across (%.0f m)"), Longest / 100.0), Longest <= 14000.0 * 1.5);
+
+	// Drawn from the fields' identities, not the city's seed: another seed, the same fields.
+	FDreamCityDefinition Reseeded = Compiled.City;
+	Reseeded.Seed = 9;
+	const FDreamCityLayout Other = DreamCity::BuildCity(Reseeded);
+	bool bSame = Other.Lots.Num() == City.Lots.Num();
+	for (int32 Index = 0; bSame && Index < City.Lots.Num(); ++Index)
+	{
+		bSame = Other.Lots[Index].Id == City.Lots[Index].Id && Other.Lots[Index].Polygon == City.Lots[Index].Polygon;
+	}
+	TestTrue(TEXT("the same fields whatever the seed"), bSame);
+	DrawLayout(*this, TEXT("City_Fields"), City);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHoleZoningTest, "DreamCity.City.ABlockInAnothersHoleIsZonedByItsOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHoleZoningTest::RunTest(const FString& Parameters)
+{
+	// A ring road lying loose in the town: the land round it has the ring as a hole, and the land in it is a block of
+	// its own, zoned by its own district.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Holed(Seed = 2)
+{
+    Boundary = rect(Size = (200m, 200m));
+    area Yard = rect(Size = (60m, 60m), Center = (50m, 50m));
+
+    network {
+        Ring = polygon((20m, 20m), (80m, 20m), (80m, 80m), (20m, 80m), Class = Lane);
+        class Lane { Width = 6m; Sidewalk = 1m; }
+    }
+
+    district Inner { Where = inside(Yard); Fill = none; Lots = whole; }
+    district Outer { Where = else; Fill = none; Lots = subdivide(Frontage = 12m .. 16m, MaxDepth = 20m, MinArea = 60m2); }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	const FDreamCityId Id = DreamCity::CityId(TEXT("Holed"));
+	const FBox2D Yard(FVector2D(2000, 2000), FVector2D(8000, 8000));
+	int32 Inner = 0;
+	int32 Outer = 0;
+	int32 Misplaced = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		const bool bInYard = !Lot.Polygon.ContainsByPredicate([&Yard](const FVector2D& Point) { return !Yard.IsInside(Point); });
+		if (Lot.District == DreamCity::DistrictId(Id, TEXT("Inner")))
+		{
+			++Inner;
+			Misplaced += bInYard ? 0 : 1;
+		}
+		else
+		{
+			++Outer;
+			Misplaced += bInYard ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the yard is of its own district, the land round it of the other (%d, %d)"), Inner, Outer), Inner >= 1 && Outer > 10);
+	TestEqual(TEXT("each lot in its own district"), Misplaced, 0);
+	return true;
+}
+
+namespace DreamCityCityTests
+{
+	/** A patchwork whose patches are parks by a weight of WeightText, and homes otherwise. */
+	FString WeightedPatches(const TCHAR* WeightText)
+	{
+		return FString::Printf(TEXT(R"DCT(city Weighted(Seed = 5)
+{
+    Boundary = rect(Size = (600m, 500m));
+
+    network {
+        class Collector { Width = 10m; Sidewalk = 2m; }
+        class Lane      { Width = 6m;  Sidewalk = 1.5m; }
+    }
+
+    district Town {
+        Fill = patchwork(Size = 90m, Jitter = 0.4, Class = Collector);
+        Lots = subdivide(Frontage = 10m .. 16m, MaxDepth = 20m, MinArea = 60m2);
+
+        patch Park {
+            Weight = %s;
+            Fill   = none;
+            Lots   = whole;
+        }
+
+        patch Homes {
+            Fill = grid(Cell = (45m, 35m), Class = Lane);
+        }
+    }
+}
+)DCT"), WeightText);
+	}
+
+	/** How many of the city's patches each of its patch districts took, by the lots they hold: every patch has some. */
+	TMap<FName, TSet<FDreamCityId>> PatchesByDistrict(const FDreamCityDefinition& Definition, const FDreamCityLayout& City)
+	{
+		const FDreamCityId Id = DreamCity::CityId(Definition.City);
+		TMap<FName, TSet<FDreamCityId>> Blocks;
+		for (const FDreamCityLot& Lot : City.Lots)
+		{
+			for (const FDreamCityDistrictRules& Rules : Definition.Districts)
+			{
+				if (Lot.District == DreamCity::DistrictId(Id, Rules.Name))
+				{
+					Blocks.FindOrAdd(Rules.Name).Add(Lot.Face);
+				}
+			}
+		}
+		return Blocks;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchWeightTest, "DreamCity.City.APatchIsChosenByItsWeight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPatchWeightTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(WeightedPatches(TEXT("30%")));
+	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	TestEqual(TEXT("nothing to say: the weight is read, and the homes after the parks are reached"), Compiled.Diagnostics.Num(), 0);
+	if (Compiled.HasErrors() || !TestEqual(TEXT("a district and two patches"), Compiled.City.Districts.Num(), 3))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the parks' weight"), Compiled.City.Districts[1].Weight, 0.3);
+	TestEqual(TEXT("the homes are always chosen"), Compiled.City.Districts[2].Weight, 1.0);
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	const TMap<FName, TSet<FDreamCityId>> Blocks = PatchesByDistrict(Compiled.City, City);
+	const int32 Parks = Blocks.Contains(TEXT("Park")) ? Blocks[TEXT("Park")].Num() : 0;
+	const int32 Homes = Blocks.Contains(TEXT("Homes")) ? Blocks[TEXT("Homes")].Num() : 0;
+	AddInfo(FString::Printf(TEXT("%d park blocks, %d blocks of homes"), Parks, Homes));
+	TestTrue(FString::Printf(TEXT("some patches are parks, and many more are homes (%d, %d)"), Parks, Homes), Parks >= 2 && Homes > Parks);
+
+	// Drawn from each patch's own stream: the same parks every time, and none when the weight is all but nothing.
+	const TMap<FName, TSet<FDreamCityId>> Again = PatchesByDistrict(Compiled.City, DreamCity::BuildCity(Compiled.City));
+	TestTrue(TEXT("the same parks every time"), Again.Contains(TEXT("Park")) && Blocks.Contains(TEXT("Park"))
+		&& Again[TEXT("Park")].Num() == Blocks[TEXT("Park")].Num() && Again[TEXT("Park")].Includes(Blocks[TEXT("Park")]));
+	const FDreamCityDctResult Rare = DreamCity::Dct::Compile(WeightedPatches(TEXT("0.001%")));
+	const TMap<FName, TSet<FDreamCityId>> Few = PatchesByDistrict(Rare.City, DreamCity::BuildCity(Rare.City));
+	TestFalse(TEXT("no park at a weight of next to nothing"), Few.Contains(TEXT("Park")));
+
+	// Out of range, or on a district.
+	const FDreamCityDctResult Over = DreamCity::Dct::Compile(WeightedPatches(TEXT("150%")));
+	TestTrue(TEXT("a weight is at most 100%"), Over.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == DreamCity::DctCodes::WrongArgument && Diagnostic.Line == 15;
+	}));
+	const FDreamCityDctResult OnDistrict = DreamCity::Dct::Compile(TEXT("city A {\n  district D { Weight = 50%; }\n}"));
+	TestTrue(TEXT("a district has no weight"), OnDistrict.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == DreamCity::DctCodes::UnknownArgument && Diagnostic.Line == 2;
+	}));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

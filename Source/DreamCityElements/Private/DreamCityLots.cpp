@@ -58,6 +58,9 @@ namespace DreamCityLotsPrivate
 
 		/** A street a lot can face; the city boundary is not one. */
 		bool bFrontage = false;
+
+		/** A face of a town wall: what lies along it is tagged "wall". */
+		bool bWall = false;
 		TArray<FVector2D> Points;
 		FBox2D Bounds = FBox2D(ForceInit);
 
@@ -110,6 +113,7 @@ namespace DreamCityLotsPrivate
 		Street.ParentId = SubEdge.Parent;
 		Street.SubEdgeId = SubEdge.Id;
 		Street.bFrontage = Parent.Kind == EDreamCityRoadKind::Road;
+		Street.bWall = Parent.Kind == EDreamCityRoadKind::Wall;
 		Street.Radius = Street.bFrontage ? SubEdge.Width * 0.5 + SubEdge.Sidewalk : 0.0;
 		Street.Tolerance = LabelSlack + Street.Radius * LabelArcShare;
 		for (const FVector& Point : SubEdge.Points)
@@ -1775,7 +1779,7 @@ namespace DreamCityLotsPrivate
 					Out.Category = bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side;
 					if (Work.Street[Edge] != INDEX_NONE)
 					{
-						Out.Tags.Add(TEXT("boundary"));
+						Out.Tags.Add(Faced[Work.Street[Edge]].bWall ? TEXT("wall") : TEXT("boundary"));
 					}
 				}
 			}
@@ -1887,6 +1891,11 @@ namespace DreamCityLotsPrivate
 			{
 				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
 				{
+					// Hairlines the booleans leave between the streets are not land.
+					if (DreamCityGeometry::PolygonArea(Part) < ScrapMinArea)
+					{
+						continue;
+					}
 					FWorkLot& Lot = Lots.AddDefaulted_GetRef();
 					Lot.Ring = OuterRing(Part);
 					for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)

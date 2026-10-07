@@ -50,7 +50,8 @@ namespace DreamCity::Text
 		bool bScope = false;
 		/** Grammars: Kit.*. */
 		bool bKit = false;
-		/** Cities: block.*, noise(), dist() and inside(). */
+		/** Cities: block.*, noise(), and what a place is asked about lines and areas: dist(), near(), inside(),
+		 *  outside(), east() and west(). */
 		bool bPlace = false;
 		/** Grammars: consts [0, Consts) are visible. */
 		int32 Consts = 0;

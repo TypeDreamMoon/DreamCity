@@ -20,8 +20,9 @@ laid by a fill, takes its widths from it.
    lays the patch's streets.
 3. Every block of the finished layout belongs to the district of the primary block, or the patch, it lies in.
 4. The district's **reservations** take whole blocks (by share, or by the score an expression gives each block for a
-   count); a reserved block is one lot whose grammar is the reservation's name and whose `lot.reserved` is 1. Its
-   **lot rules** cut the other blocks.
+   count); a reserved block is one lot whose grammar is the reservation's name and whose `lot.reserved` is 1 -- where
+   the dead ends in it leave its land in several parts, the largest, the others left open. Its **lot rules** cut the
+   other blocks.
 5. Each lot draws its **grammar** from the district's weighted set and evaluates the district's **height**
    expression, each from a stream of the lot's own (`H(seed, lot seed, "zoning/grammar")`, `".../height"`): changing
    a height expression moves heights, never lots.
@@ -54,7 +55,7 @@ Roads drawn by hand are the author's: a landmark on one, or within its setback o
 | `DCT5301` | Warning | a landmark stands on a road drawn by hand, or within its setback of one |
 | `DCT5302` | Warning | two landmarks overlap |
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
-| `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary and is left out |
+| `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
 
 ## Expressions
 
@@ -68,7 +69,19 @@ names, measured at the block's or patch's centroid, or the lot's:
 | `lot.<name>` | the lot's values: area, frontage, depth, corner, ... |
 | `noise(Scale, Octaves, Seed)` | the city's noise field there, in [0, 1] |
 | `dist(Name)` | cm to the nearest road of that class, or to the named line or area |
-| `inside(Name)` | 1 inside the named area |
+| `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
+| `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
+| `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
+
+The named lines are what the network names: a road drawn by hand (its centreline, every spline of a `splines()`),
+water (a river's middle, a lake's shore) and a wall (its middle), so `inside(Walls)` is the town a wall closes round. A
+road may not share its name with a class or an area (`DCT2002`), since `dist()` could then mean either; `inside()` and
+`outside()` of a line that does not close are an error (`DCT2006`).
+
+East is +X and west -X. A place is east of a line when a line through it parallel to X meets the named line to the
+west of it and not to the east, and west of it the other way round; an open line is taken on past its ends, straight
+along its first and last segments, so a river running roughly north and south parts the whole city. A place in a
+bend that the line comes back round, or inside a closed line or an area, is neither east nor west of it.
 
 A district's `Where` draws, if it draws at all, from a stream of the block's own.
 
@@ -80,8 +93,10 @@ and `splines("...")`: the level's Dream City splines in the editor (`FDreamCityL
 errors, for tools to show; do not build one from a result with errors.
 
 `Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
-`Library/cities/Island.dct` is the same city with its splines drawn point by point. `Project.md` compiles a city
-together with the grammars and kits it names.
+`Library/cities/Island.dct` is the same city with its splines drawn point by point. `Library/cities/Medieval.dct` is
+a walled market town: four roads enter it through the gates of its wall, an organic old town inside holds a market, a
+castle and a cathedral reserved by place, and fields lie outside. `Project.md` compiles a city together with the
+grammars and kits it names.
 
 ```text
 import "@dreamcity/grammars/Kyoto.dcg";
@@ -125,10 +140,10 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n)` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
-| `patch Name` | the same but patches; it starts from its district's lots, height, grammars and reservations |
+| `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
@@ -138,6 +153,10 @@ what lies past it is cut away, and a road that leaves and comes back is several 
 road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
 bridge out to the mainland -- are left whole.
 
+A class's `Profile = Road_City` names the street profile its roads are to be dressed with. It is kept on the class
+(`FDreamCityRoadClass::Profile`) for the bake to use; nothing draws profiles yet, so today it changes nothing: the
+roads are drawn from the class's widths, lanes and median.
+
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
 both sides is a shore, a closed edge of the network that closes blocks as the boundary does, with no surface and no
@@ -145,6 +164,31 @@ frontage: what lies inside it is not a block, and no lot reaches into the water 
 the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
 below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
 road's.
+
+`Walls = wall(polygon(...) | line(...) | spline("..."), Width = 4m, Height = 9m, Gates = Arterial | { A, B },
+Grammar = TownWall | { A: 3, B: 1 })` is a town wall: its middle, open or closed, grown by half its width either side
+and mitred where it turns (`Width` 3 m and `Height` 8 m when not given). Its two faces are closed edges of the network
+(`EDreamCityRoadKind::Wall`) that close blocks as a shore does, with no surface and no frontage; what lies between them
+is wall, not blocks, and the edges of lots along it carry the tag `wall` (`edge.wall` in a grammar, as `boundary`
+marks the city's edge). Every road drawn by hand on the ground layer that crosses it ends at its faces, cut as at a
+bank, except roads of the classes in `Gates`, which pass through it at a gate; a fill's roads never cross it. A wall's
+identity is its source, as a road's; its outer face keeps it and the faces after it are drawn as a road's pieces are.
+
+Each run of a gate road between the wall's faces is a gate (`FDreamCityLayout::Gates`): gate k of that road through
+that wall, counted along the road, `H(Lot, city, "gate", wall source, road's parent edge, k)` (`DreamCity::GateId`).
+It records where the road crosses the wall's middle, which way is out of the town (away from what a closed wall
+encloses; to a driver's right along an open one), the opening -- the road's width and sidewalks -- and a gatehouse's
+footprint: the wall's width deep, the opening and a tower of half again the wall's width either side long, starting at
+its outer face.
+
+What of the wall stands inside the boundary, less the openings the gate roads pass through, is baked as a surface of
+its own (`EDreamCitySurfaceKind::Wall`): a top at its height and faces down every side of it. A wall with a `Grammar`
+is built by it instead, and the bake lays only the ground under it: each segment of its middle less the gatehouses is
+a stretch, piece k along segment i a lot `H(Lot, city, "wall", wall source, i, k)` (`DreamCity::WallStretchId`) with
+`lot.wall` 1 and `lot.gate` 0, and each gate's footprint is a gatehouse's lot under the gate's identity, with
+`lot.gate` 1, `lot.wall` 0 and `lot.opening` its gateway's width. Both stand in no block, draw their grammar from the
+wall's weighted set as a landmark does, take `lot.height` from the wall, start at their longest face out of the town
+(`Front`; the faces into it are `Back`, the rest `Side`) and a gatehouse's fronts face its road.
 
 A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
 is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,
@@ -159,9 +203,15 @@ declaration is.
 
 - **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
   `else` is never chosen (a warning), and likewise a patch.
-- **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Class)`,
+- **Weight**, a patch's alone, is a share: where the patch's `Where` holds, it takes the patch with that chance, drawn
+  from a stream of the patch's own (`H(seed, patch seed, "weight/<name>")`), and otherwise the next patch is asked. A
+  patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
+  one patch in sixteen a park, the same ones every time.
+- **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
-  `tensor(Field, Spacing, Class)` or `none`. A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
+  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class)` or `none`. A fields fill's blocks are its
+  fields, each one lot with `lot.field` 1 and `lot.hedge` its hedge's width, whatever `Lots` says (a warning if it
+  says anything, `DCT2040`). A tensor fill's `Field` is the lines its streets follow (`Fills.md`): a
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
   `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
   declared after the district.
@@ -176,7 +226,7 @@ declaration is.
 
 What an expression may read depends on where it stands:
 
-| | block.\*, noise(), dist(), inside() | lot.\* | draws |
+| | block.\*, noise(), dist(), near(), inside(), outside(), east(), west() | lot.\* | draws |
 | --- | --- | --- | --- |
 | `Where`, a reservation's `Where` | yes | | yes |
 | `Height` | yes | yes | yes |
@@ -188,19 +238,18 @@ the highest hit), their surfaces and paint cut every 5 m so they follow it, and 
 under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
-The syntax proposal's other words are accepted and left out with a warning (`DCT2091`) until they are built: a
-class's `Profile`, `grid`'s `Alley`, `fields` fills, and a patch's `Weight`.
-In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the like are errors for now.
+In expressions, the syntax proposal's `follow()`, `highest()`, `center()` and the like are not built yet, and are
+errors (`DCT2091`).
 
 | Code | | Code | |
 | --- | --- | --- | --- |
 | DCT1001 | unknown character | DCT2007 | property or argument given twice |
 | DCT1002 | string not closed | DCT2010 | dimensions do not match |
 | DCT1003 | comment not closed | DCT2020 | district or patch never chosen (warning) |
-| DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value |
+| DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value; left out where it is (warning) |
 | DCT1005 | unknown escape | DCT2060 | bad shape: too few points, open where closed |
 | DCT1010 | expected a token | DCT2090 | import not resolved (warning) |
-| DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning), or an error in an expression |
+| DCT1011 | unexpected token | DCT2091 | not supported yet (an error in an expression) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |

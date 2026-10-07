@@ -1,0 +1,24 @@
+// The medieval kit: a half-timbered town house's ground floor, timber-framed upper panels and clay tiles; a town wall's
+// ashlar, merlons, arrow slits and gate arch; a church's lancets, buttresses and slates; a market cross; and a field's
+// hedge, grain and orchard trees. Its meshes (/DreamCity/Kits/Medieval) fill exactly the sizes given here. The tiles,
+// the cross, the grain and the trees are modelled lying down, their own Z out of the roof or up from the ground.
+kit "@dreamcity/kits/Medieval"
+{
+    Door        { Mesh = "/DreamCity/Kits/Medieval/SM_Door";        Size = (120cm, 300cm, 15cm); }
+    GroundWall  { Mesh = "/DreamCity/Kits/Medieval/SM_GroundWall";  Size = (120cm, 300cm, 15cm); }
+    Shop        { Mesh = "/DreamCity/Kits/Medieval/SM_Shop";        Size = (200cm, 300cm, 15cm); }
+    Panel       { Mesh = "/DreamCity/Kits/Medieval/SM_Panel";       Size = (120cm, 280cm, 12cm); }
+    PanelWindow { Mesh = "/DreamCity/Kits/Medieval/SM_PanelWindow"; Size = (120cm, 280cm, 12cm); }
+    RoofTile    { Mesh = "/DreamCity/Kits/Medieval/SM_RoofTile";    Size = (100cm, 100cm, 6cm); Up = Y; }
+    Ashlar      { Mesh = "/DreamCity/Kits/Medieval/SM_Ashlar";      Size = (300cm, 100cm, 20cm); }
+    Merlon      { Mesh = "/DreamCity/Kits/Medieval/SM_Merlon";      Size = (200cm, 160cm, 60cm); }
+    Slit        { Mesh = "/DreamCity/Kits/Medieval/SM_Slit";        Size = (100cm, 200cm, 20cm); }
+    GateArch    { Mesh = "/DreamCity/Kits/Medieval/SM_GateArch";    Size = (600cm, 600cm, 60cm); }
+    Lancet      { Mesh = "/DreamCity/Kits/Medieval/SM_Lancet";      Size = (300cm, 900cm, 30cm); }
+    Buttress    { Mesh = "/DreamCity/Kits/Medieval/SM_Buttress";    Size = (120cm, 900cm, 150cm); }
+    SlateTile   { Mesh = "/DreamCity/Kits/Medieval/SM_SlateTile";   Size = (100cm, 100cm, 4cm); Up = Y; }
+    MarketCross { Mesh = "/DreamCity/Kits/Medieval/SM_MarketCross"; Size = (400cm, 400cm, 650cm); Up = Y; }
+    Hedge       { Mesh = "/DreamCity/Kits/Medieval/SM_Hedge";       Size = (200cm, 160cm, 150cm); }
+    Crop        { Mesh = "/DreamCity/Kits/Medieval/SM_Crop";        Size = (400cm, 400cm, 50cm); Up = Y; }
+    Tree        { Mesh = "/DreamCity/Kits/Medieval/SM_Tree";        Size = (600cm, 600cm, 650cm); Up = Y; }
+}

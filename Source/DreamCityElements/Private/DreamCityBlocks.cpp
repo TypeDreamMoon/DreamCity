@@ -118,30 +118,65 @@ namespace DreamCityBlocksPrivate
 		return Points;
 	}
 
-	/** A point just inside a face, which lies to the right of each of its edges as the enumerator walks them. */
 	/**
-	 * Whether a face is water: most of it inside a shore. A shore can run beside a road for a long way and the two
-	 * cross where they meet the coast, so a face's outline weaves between them and one point near an edge cannot
-	 * tell; its area can.
+	 * Whether a face is water or wall: most of it inside a shore or between a wall's faces. A shore can run beside a
+	 * road for a long way and the two cross where they meet the coast, so a face's outline weaves between them and one
+	 * point near an edge cannot tell; its area can.
 	 */
-	bool InWater(const TArray<FVector2D>& Face, TConstArrayView<TArray<FVector2D>> Shores)
+	bool InWater(const DreamCityGeometry::FPolygon& Face, TConstArrayView<DreamCityGeometry::FPolygon> Water)
 	{
-		const double Area = FMath::Abs(DreamCityGeometry::SignedArea(Face));
+		const double Area = DreamCityGeometry::PolygonArea(Face);
 		if (Area <= 0)
 		{
 			return false;
 		}
-		TArray<DreamCityGeometry::FPolygon> Water;
-		for (const TArray<FVector2D>& Shore : Shores)
-		{
-			Water.Add(DreamCityGeometry::RingPolygon(Shore));
-		}
 		double Wet = 0;
-		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Face) }, Water))
+		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Intersection({ Face }, Water))
 		{
 			Wet += FMath::Abs(Piece.SignedArea());
 		}
 		return Wet > Area * 0.5;
+	}
+
+	/** A wall's faces as the land between them: each outer face, wound counter-clockwise, with the inner faces, wound
+	 *  clockwise, that lie in it as its holes; an inner face goes to the smallest outer face it lies in. */
+	TArray<DreamCityGeometry::FPolygon> WallLand(TConstArrayView<TArray<FVector2D>> Faces)
+	{
+		TArray<int32> Outer;
+		for (int32 Index = 0; Index < Faces.Num(); ++Index)
+		{
+			if (DreamCityGeometry::SignedArea(Faces[Index]) > 0)
+			{
+				Outer.Add(Index);
+			}
+		}
+		TArray<DreamCityGeometry::FPolygon> Land;
+		for (const int32 Index : Outer)
+		{
+			Land.Add(DreamCityGeometry::RingPolygon(Faces[Index]));
+		}
+		for (int32 Index = 0; Index < Faces.Num(); ++Index)
+		{
+			if (DreamCityGeometry::SignedArea(Faces[Index]) >= 0 || Faces[Index].IsEmpty())
+			{
+				continue;
+			}
+			int32 Holder = INDEX_NONE;
+			for (int32 Candidate = 0; Candidate < Outer.Num(); ++Candidate)
+			{
+				const TArray<FVector2D>& Ring = Faces[Outer[Candidate]];
+				if (DreamCityGeometry::PointInRing(Faces[Index][0], Ring)
+					&& (Holder == INDEX_NONE || DreamCityGeometry::SignedArea(Ring) < DreamCityGeometry::SignedArea(Faces[Outer[Holder]])))
+				{
+					Holder = Candidate;
+				}
+			}
+			if (Holder != INDEX_NONE)
+			{
+				Land[Holder].AddHole(UE::Geometry::FPolygon2d(Faces[Index]), /*bCheckContainment=*/false, /*bCheckOrientation=*/false);
+			}
+		}
+		return Land;
 	}
 
 	FVector2D PointInside(const FFineGraph& Graph, const TArray<int32>& Loop)
@@ -198,22 +233,29 @@ namespace DreamCity
 			}
 		}
 
-		// The boundary: a face outside every boundary ring is not a block, and neither is one inside a shore.
+		// The boundary: a face outside every boundary ring is not a block, and neither is one inside a shore or between a
+		// wall's faces.
 		TArray<TArray<FVector2D>> BoundaryRings;
 		TArray<TArray<FVector2D>> ShoreRings;
+		TArray<TArray<FVector2D>> WallFaces;
 		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
 		{
 			if (Parent.Kind != EDreamCityRoadKind::Road && Parent.bClosed)
 			{
-				TArray<FVector2D>& Ring = (Parent.Kind == EDreamCityRoadKind::Water ? ShoreRings : BoundaryRings).AddDefaulted_GetRef();
+				TArray<FVector2D>& Ring = (Parent.Kind == EDreamCityRoadKind::Water ? ShoreRings : Parent.Kind == EDreamCityRoadKind::Wall ? WallFaces : BoundaryRings).AddDefaulted_GetRef();
 				for (const FVector& Point : Parent.Points)
 				{
 					Ring.Emplace(Point.X, Point.Y);
 				}
 			}
 		}
+		TArray<DreamCityGeometry::FPolygon> Water = WallLand(WallFaces);
+		for (const TArray<FVector2D>& Shore : ShoreRings)
+		{
+			Water.Add(DreamCityGeometry::RingPolygon(Shore));
+		}
 
-		TArray<int32> BlockFaces;
+		TArray<int32> Bounded;
 		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); ++FaceIndex)
 		{
 			if (Faces[FaceIndex].SignedArea >= OutsideAreaFloor)
@@ -228,14 +270,11 @@ namespace DreamCity
 					continue;
 				}
 			}
-			if (!ShoreRings.IsEmpty() && InWater(LoopPositions(Graph, Faces[FaceIndex].Loop), ShoreRings))
-			{
-				continue;
-			}
-			BlockFaces.Add(FaceIndex);
+			Bounded.Add(FaceIndex);
 		}
 
-		// A component lying loose inside a block of another one: its outside is part of that block.
+		// A component lying loose inside a face of another one: its outside is part of that face, the innermost that
+		// holds it.
 		TArray<TArray<int32>> MergedInto;
 		MergedInto.SetNum(Faces.Num());
 		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); ++FaceIndex)
@@ -247,7 +286,7 @@ namespace DreamCity
 			}
 			const FVector2D Probe = Graph.Positions[Outside.Loop[0]];
 			int32 Container = INDEX_NONE;
-			for (const int32 BlockFace : BlockFaces)
+			for (const int32 BlockFace : Bounded)
 			{
 				const FRawBlockFace& Candidate = Faces[BlockFace];
 				if (Candidate.Component == Outside.Component || !Candidate.Bounds.IsInside(Probe))
@@ -258,7 +297,6 @@ namespace DreamCity
 				{
 					continue;
 				}
-				// Nested blocks: the innermost holds it.
 				if (Container == INDEX_NONE || FMath::Abs(Candidate.SignedArea) < FMath::Abs(Faces[Container].SignedArea))
 				{
 					Container = BlockFace;
@@ -268,6 +306,31 @@ namespace DreamCity
 			{
 				MergedInto[Container].Add(FaceIndex);
 			}
+		}
+
+		// A face that is mostly water or wall, its holes left out, is not a block: a lake's shore lying loose, or the land
+		// between a wall's two faces when no road joins them.
+		TArray<int32> BlockFaces;
+		for (const int32 FaceIndex : Bounded)
+		{
+			if (!Water.IsEmpty())
+			{
+				DreamCityGeometry::FPolygon Region = DreamCityGeometry::RingPolygon(LoopPositions(Graph, Faces[FaceIndex].Loop));
+				for (const int32 Hole : MergedInto[FaceIndex])
+				{
+					TArray<FVector2D> Ring = LoopPositions(Graph, Faces[Hole].Loop);
+					if (DreamCityGeometry::SignedArea(Ring) > 0)
+					{
+						Algo::Reverse(Ring);
+					}
+					Region.AddHole(UE::Geometry::FPolygon2d(Ring), /*bCheckContainment=*/false, /*bCheckOrientation=*/false);
+				}
+				if (InWater(Region, Water))
+				{
+					continue;
+				}
+			}
+			BlockFaces.Add(FaceIndex);
 		}
 
 		const auto SubEdgeOf = [&Graph](const int32 From, const int32 To) -> const TPair<int32, bool>*

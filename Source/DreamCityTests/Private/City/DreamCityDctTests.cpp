@@ -541,6 +541,42 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctProfileTest, "DreamCity.City.Dct.AClassKeepsTheProfileItNames",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctProfileTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(TEXT(R"DCT(
+city Profiled
+{
+    Boundary = rect(Size = (200m, 200m));
+    network {
+        Main = line((-120m, 0m), (120m, 0m), Class = Avenue);
+        class Avenue { Width = 20m; Sidewalk = 3m; Profile = Road_City; }
+        class Lane   { Width = 6m; }
+    }
+    district All { Fill = grid(Cell = (50m, 40m), Class = Lane); }
+}
+)DCT"));
+	LogDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say: the profile is read, not left out"), Result.Diagnostics.Num(), 0);
+	if (!TestEqual(TEXT("two classes"), Result.City.Classes.Num(), 2))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the avenue keeps the profile it names"), Result.City.Classes[0].Profile, FName(TEXT("Road_City")));
+	TestTrue(TEXT("and its widths"), Result.City.Classes[0].Width == 2000.0 && Result.City.Classes[0].Sidewalk == 300.0);
+	TestTrue(TEXT("the lane names none"), Result.City.Classes[1].Profile.IsNone());
+
+	// The roads are drawn from the widths as before: a profile changes nothing in the layout yet.
+	FDreamCityDefinition Bare = Result.City;
+	Bare.Classes[0].Profile = NAME_None;
+	const FString With = LayoutToJson(DreamCity::BuildCity(Result.City), 0);
+	const FString Without = LayoutToJson(DreamCity::BuildCity(Bare), 0);
+	TestTrue(FString::Printf(TEXT("the same layout with or without it (%s)"), *FirstDifference(With, Without)), With == Without);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctProblemsTest, "DreamCity.City.Dct.ProblemsAreReportedWhereTheyAre",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -576,7 +612,10 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  landmark T { Footprint = rect(Size = (10m, 10m)); Color = Red; }\n}"), UnknownArgument, 2, 53, Error },
 		{ TEXT("city A {\n  landmark T { Footprint = line((0m, 0m), (9m, 0m)); }\n}"), BadShape, 2, 28, Error },
 		{ TEXT("city A {\n  district D { Fill = tensor(Spacing = 60m); }\n}"), MissingArgument, 2, 23, Error },
-		{ TEXT("city A {\n  district D { Fill = fields(Size = 40m); }\n}"), NotSupported, 2, 23, Warning },
+		{ TEXT("city A {\n  district D { Fill = fields(Size = 40m); }\n}"), MissingArgument, 2, 23, Error },
+		{ TEXT("city A {\n  network { class T { } }\n  district D { Fill = fields(Size = 5m, Class = T); }\n}"), WrongArgument, 3, 30, Error },
+		{ TEXT("city A {\n  network { class T { } }\n  district D { Fill = fields(Class = T); Lots = whole; }\n}"), NotHere, 3, 42, Warning },
+		{ TEXT("city A {\n  district D { Where = follow(X) > 0deg; }\n}"), NotSupported, 2, 24, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = Canal, Class = L); }\n}"), UnknownName, 3, 38, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = 3m, Class = L); }\n}"), WrongArgument, 3, 38, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = Boundary, Class = L); }\n}"), UnknownName, 3, 38, Error },
@@ -590,6 +629,7 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  network { pipeline { Smooth(Iterations = 0); } }\n}"), WrongArgument, 2, 44, Error },
 		{ TEXT("city A {\n  network { pipeline { Straighten(MaxTurn = 60deg); } }\n}"), WrongArgument, 2, 35, Error },
 		{ TEXT("city A {\n  network { pipeline { Fuse(MinAngle = 3m); } }\n}"), Dimension, 2, 40, Error },
+		{ TEXT("city A {\n  network { class L { Profile = 3m; } }\n}"), WrongArgument, 2, 33, Error },
 	};
 	for (const FProblem& Problem : Problems)
 	{

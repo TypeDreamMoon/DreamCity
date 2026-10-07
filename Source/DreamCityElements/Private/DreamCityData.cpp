@@ -24,6 +24,8 @@ namespace DreamCityDataPrivate
 	constexpr float OnCarriagewayLift = 2.0f;
 	constexpr float MarkingLift = 3.0f;
 	constexpr float WaterDrop = 60.0f;
+	/** How far a wall's faces reach below the ground, so it stands in the ground where the ground dips. */
+	constexpr float WallFoot = 50.0f;
 	constexpr double MarkingHalfWidth = 7.5;
 
 	/** Appends a triangle, wound so it faces Normal. */
@@ -552,6 +554,7 @@ namespace DreamCity
 		const int32 MedianAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Median);
 		const int32 MarkingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Marking);
 		const int32 WaterAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Water);
+		const int32 WallAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Wall);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -559,8 +562,10 @@ namespace DreamCity
 		FDreamCitySurfaceMesh& Median = OutSurfaces[MedianAt];
 		FDreamCitySurfaceMesh& Marking = OutSurfaces[MarkingAt];
 		FDreamCitySurfaceMesh& Water = OutSurfaces[WaterAt];
+		FDreamCitySurfaceMesh& Wall = OutSurfaces[WallAt];
 
 		// The blocks' land, at the mean height of the roads round each.
+		TArray<double> LandZ;
 		for (const FDreamCityBlock& Block : Layout.Blocks)
 		{
 			double Sum = 0;
@@ -577,10 +582,28 @@ namespace DreamCity
 				}
 			}
 			const double Z = (Samples > 0 ? Sum / Samples : 0.0) - GroundDrop;
+			LandZ.Add(Z);
 			for (const FDreamCityArea& Area : Block.Shape)
 			{
 				AddFlat(Ground, DreamCityGeometry::ToPolygon(Area), Z);
 			}
+		}
+
+		// Back alleys, paved a little above the land of the block they run through.
+		for (const FDreamCityArea& Area : Layout.Alleys)
+		{
+			const FPolygon Alley = DreamCityGeometry::ToPolygon(Area);
+			const FVector2D Middle = DreamCityGeometry::Centroid(Area.Outer.Points);
+			double Z = -GroundDrop;
+			for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
+			{
+				if (Layout.Blocks[Block].Shape.ContainsByPredicate([&Middle](const FDreamCityArea& Part) { return DreamCityGeometry::PointInPolygon(Middle, DreamCityGeometry::ToPolygon(Part)); }))
+				{
+					Z = LandZ[Block];
+					break;
+				}
+			}
+			AddFlat(Sidewalk, Alley, Z + SidewalkLift);
 		}
 
 		// Rivers and lakes, below the ground; their banks a promenade, at the height of the shore.
@@ -603,6 +626,41 @@ namespace DreamCity
 		for (const FDreamCityArea& Area : Layout.Banks)
 		{
 			AddFlat(Sidewalk, DreamCityGeometry::ToPolygon(Area), Shore + SidewalkLift);
+		}
+
+		// Town walls: a top at their height and a face down every side of them to below the ground; or, where a grammar
+		// builds a wall, the ground under it.
+		for (const FDreamCityWallPiece& Piece : Layout.Walls)
+		{
+			const FPolygon Polygon = DreamCityGeometry::ToPolygon(Piece.Area);
+			if (Piece.Height <= 0)
+			{
+				AddFlat(Wall, Polygon, Piece.BaseZ + SidewalkLift);
+				continue;
+			}
+			AddFlat(Wall, Polygon, Piece.BaseZ + Piece.Height);
+			TArray<const TArray<FVector2D>*> Rings = { &Piece.Area.Outer.Points };
+			for (const FDreamCityRing& Hole : Piece.Area.Holes)
+			{
+				Rings.Add(&Hole.Points);
+			}
+			const double Bottom = Piece.BaseZ - GroundDrop - WallFoot;
+			const double Top = Piece.BaseZ + Piece.Height;
+			for (const TArray<FVector2D>* Ring : Rings)
+			{
+				// The wall lies to the left of each edge of its outline and of its holes, so out is to the right.
+				for (int32 Index = 0; Index < Ring->Num(); ++Index)
+				{
+					const FVector2D& A = (*Ring)[Index];
+					const FVector2D& B = (*Ring)[(Index + 1) % Ring->Num()];
+					const FVector2D Along = (B - A).GetSafeNormal();
+					if (Along.IsNearlyZero())
+					{
+						continue;
+					}
+					Wall.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, FVector(Along.Y, -Along.X, 0.0));
+				}
+			}
 		}
 
 		// The roads between their junctions.

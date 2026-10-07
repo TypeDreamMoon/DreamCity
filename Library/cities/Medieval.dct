@@ -1,0 +1,58 @@
+// A walled market town. Four roads meet at its middle and leave it through gates in its wall; inside, an old town of
+// crooked lanes is built up in terraces of half-timbered houses round a market square, with the castle on the rise to
+// the north-west and the cathedral near the market. Outside the wall there is nothing but fields along their tracks.
+//
+// Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Medieval
+import "@dreamcity/grammars/Medieval.dcg";
+
+city Medieval(Seed = 1214)
+{
+    Boundary = rect(Size = (1100m, 900m));
+    area Centre = circle(Radius = 30m, Segments = 12);
+    area Rise   = circle(Radius = 60m, Center = (-130m, 110m), Segments = 12);
+
+    network {
+        // The wall round the town, with gates where the roads pass through it.
+        Walls = wall(polygon((-255m, -140m), (-175m, -230m), (35m, -255m), (210m, -195m), (275m, -45m),
+                             (255m, 135m), (135m, 230m), (-85m, 250m), (-235m, 170m), (-285m, 25m)),
+                     Width = 4m, Height = 9m, Gates = Road, Grammar = TownWall);
+
+        North = line((-30m, 460m), (-10m, 140m), (0m, 0m), Class = Road);
+        South = line((0m, 0m), (15m, -190m), (40m, -460m), Class = Road);
+        East  = line((0m, 0m), (190m, -25m), (570m, -70m), Class = Road);
+        West  = line((-570m, 50m), (-210m, 15m), (0m, 0m), Class = Road);
+
+        class Road  { Width = 8m;   Sidewalk = 1.5m; Lanes = 2; Priority = 3; Corner = 4m; Crossing = 2m; }
+        class Lane  { Width = 4.5m; Sidewalk = 0.8m; Lanes = 1; Priority = 1; Corner = 2m; Crossing = 0m; }
+        class Track { Width = 3m;   Sidewalk = 0m;   Lanes = 1; Priority = 0; Corner = 1m; Crossing = 0m; }
+
+        // Lanes whose junctions crowd each other are thinned, and the stubs that leaves are taken away.
+        pipeline {
+            JunctionSpacing(Min = 12m);
+            RemoveLeaves(MinLength = 20m, Recursive = true);
+        }
+    }
+
+    // Inside the wall: crooked lanes, narrow deep plots built against each other, and the town's one market, castle
+    // and cathedral, each the block that suits it best.
+    district OldTown {
+        Where   = inside(Walls);
+        Fill    = organic(Spacing = 46m, Jitter = 0.8, Drop = 12%, Class = Lane);
+        Lots    = subdivide(Frontage = 5m .. 9m ~ skew(1.4), MaxDepth = 16m, Angle = 3deg, MinArea = 35m2, Inner = Courtyard);
+        Party   = Shared;
+        Height  = 8m .. 12m;
+        Grammar = Medieval;
+        Reserve = {
+            Market(Area = 600m2 .. 5000m2): 1(Where = -dist(Centre)),
+            Castle(Area = 1500m2 .. 12000m2): 1(Where = -dist(Rise)),
+            Cathedral(Area = 2500m2 .. 15000m2): 1(Where = -dist(Centre))
+        };
+    }
+
+    // Outside it: fields, hedged, along tracks.
+    district Farms {
+        Where   = outside(Walls);
+        Fill    = fields(Size = 70m .. 150m, Hedge = 2m, Class = Track);
+        Grammar = Field;
+    }
+}
