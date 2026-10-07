@@ -98,7 +98,10 @@ center`.
 `DreamCity::Dct::Compile(Source, Splines)` (`DreamCityCompiler`) compiles one file to an `FDreamCityDefinition`, with
 its diagnostics and the grammar packages it imports (recorded, not resolved yet). `Splines` answers `spline("...")`
 and `splines("...")`: the level's Dream City splines in the editor (`FDreamCityLevelSplines`), a table in tests. A city is returned even when it has
-errors, for tools to show; do not build one from a result with errors.
+errors, for tools to show; do not build one from a result with errors. The definition keeps where the file says what
+a problem found later may be about: the statement drawing each road, water and wall, by source GUID (`DrawnAt`; one
+`splines("...")` draws several), each district's block, `Fill`, `Lots` and `Grammar` (a patch's `Lots` and `Grammar`
+are its district's when it gives none), each landmark and its `Grammar`, the `Ground`, and each import.
 
 `Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
 `Library/cities/Island.dct` is the same city with its splines drawn point by point. `Library/cities/Medieval.dct` is
@@ -338,3 +341,9 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
+
+Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
+at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;
+`DCT8005` at `Ground`; and what the layout finds -- `DCT5304` and the landmarks' codes above, `Layout.md`'s and
+`Roads.md`'s -- at the statement making what it is about: a road at the line drawing it, a street a fill laid at its
+district's `Fill`, a block or a lot at its district's `Lots` (`Project.md`, Compiling).

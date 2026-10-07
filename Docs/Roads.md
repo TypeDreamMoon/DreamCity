@@ -75,6 +75,9 @@ covers what it should.
 | `DCT5206` | Warning | a junction cut a road off its centreline: the road bends inside the junction |
 | `DCT5207` | Warning | two junctions overlap but may not be merged: too many roads, two leaving together, or too far apart |
 
+A project compile says each at the `.dct` statement making the road, or the first road through the junction, it is
+about (`Project.md`, Compiling).
+
 ## A road's surface -- `BuildRoadSurface`
 
 A road's centreline from its start node to its end node, its profile, and the two junctions' cuts go in.

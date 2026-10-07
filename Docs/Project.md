@@ -21,13 +21,32 @@ plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
 grammar's `Kit` as a `.dck`. Text is read through `IDreamCityTextFiles` (the disk unless a table is given), splines
 through `IDreamCityDctSplines`, mesh bounds through `IDreamCityDckMeshes`. Every file read is kept with the 64-bit
 XXH3 of its text -- by its package, `@scope/rest.ext`, when a root holds it, so it is found again wherever the roots
-are -- so a compiled city can tell when it is stale (below), and every diagnostic names the file it is about
-(`file:line:col: severity code: message`). A grammar a district or a landmark names but no import holds is a warning
-(`DCT2092`) and its lots stay open; a package outside every root (`DCT8002`) or a file that is not there (`DCT8003`)
-is an error against the file that names it.
+are -- so a compiled city can tell when it is stale (below), and every diagnostic names the file it is about and,
+where it can, the line and column (`file:line:col: severity code: message`). A grammar a district, a landmark or
+a wall names but no import holds is a warning (`DCT2092`), said where the city first names it, and its lots stay open;
+a package outside every root (`DCT8002`) or a file that is not there (`DCT8003`) is an error against the file that
+names it, at the `import` or at the grammar's `Kit`; a grammar two imports hold (`DCT2002`) is said at its
+declaration in the second.
 
 `DreamCity::Project::BuildCity(City)` lays the city out and expands every lot whose grammar it holds, the lots in
-parallel; each expansion's diagnostics carry the lot and the grammar's file.
+parallel; each expansion's diagnostics carry the lot and the grammar's file. What the layout finds -- overlapping
+roads and junctions, roads left out, landmarks in the way (`Layout.md`, `Roads.md`, `City.md`) -- is said against the
+`.dct`, at the statement making the first of the things it is about that the file makes; its identities stay as they
+are. `DreamCity::BuildCity` notes what of the definition each road and block came from (`FDreamCityOrigins`), and the
+`.dct` compile where it says each (`FDreamCityDefinition::DrawnAt`, the districts' and landmarks' positions):
+
+| What a diagnostic is about | Where it is said |
+| --- | --- |
+| a road drawn in the text (`line(...)`, `polygon(...)`, `circle(...)`, `rect(...)`), read from `spline("...")` or `splines("...")`, the boundary, water or a wall -- or a piece of one the boundary, the water or the wall cut | the statement drawing it |
+| a street a district's fill laid, or a piece of one | the district's `Fill` |
+| a block, or a lot | the `Lots` it is cut by (a patch that gives none, its district's), else its `district` |
+| a landmark's lot | its `landmark` |
+| a sub-edge | its road, as above |
+| a node | the first road through it, in identity order, that has a place |
+
+A diagnostic about nothing the file makes -- `DCT5102`, `DCT5901`, or a `DCT5207` whose junctions were merged into
+others before it was said -- has the `.dct` as its file and no line. `DCT8005`, no ground to stand on, is said at
+`Ground`.
 
 ### Stale cities
 

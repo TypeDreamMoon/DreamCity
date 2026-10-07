@@ -175,6 +175,9 @@ another share their edges exactly; rings are cleaned of the zero-width cracks a 
 
 ## Diagnostics
 
+Each names the identities it is about; a project compile says it at the `.dct` statement making the first of them
+that the file makes (`Project.md`, Compiling).
+
 | Code | Severity | |
 | --- | --- | --- |
 | `DCT5101` | Warning | roads overlap; the smaller parent edge keeps the stretch |
