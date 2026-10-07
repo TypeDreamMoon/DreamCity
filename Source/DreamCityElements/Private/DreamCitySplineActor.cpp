@@ -3,7 +3,13 @@
 #include "DreamCitySplineActor.h"
 
 #include "Components/SplineComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+
+#define LOCTEXT_NAMESPACE "DreamCitySplineActor"
+
+FOnDreamCitySourceIssued UDreamCitySourceRegistry::OnIssued;
 
 ADreamCitySplineActor::ADreamCitySplineActor()
 {
@@ -29,6 +35,86 @@ void ADreamCitySplineActor::PostRegisterAllComponents()
 	}
 }
 
+#if WITH_EDITOR
+void ADreamCitySplineActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	if (UDreamCitySourceRegistry* Registry = GetWorld() && !IsTemplate() ? GetWorld()->GetSubsystem<UDreamCitySourceRegistry>() : nullptr)
+	{
+		Registry->Reindex();
+	}
+}
+
+void ADreamCitySplineActor::PostEditImport()
+{
+	Super::PostEditImport();
+	// Pasted -- which is how the editor duplicates too -- the road came without the original's id, which copying never
+	// takes along, and was given its own when it registered, before its properties were in: held again under what they
+	// say now, and said, as for any copy. Issuing it another, Register says so itself.
+	if (UDreamCitySourceRegistry* Registry = GetWorld() && !IsTemplate() ? GetWorld()->GetSubsystem<UDreamCitySourceRegistry>() : nullptr)
+	{
+		const FGuid Held = SourceId;
+		Registry->Unregister(*this);
+		Registry->Register(*this);
+		if (SourceId == Held)
+		{
+			UDreamCitySourceRegistry::OnIssued.Broadcast(*this, FGuid());
+		}
+	}
+}
+
+void ADreamCitySplineActor::IdentityChanged()
+{
+	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCitySplineActor, SourceId)), EPropertyChangeType::ValueSet);
+	PostEditChangeProperty(Event);
+}
+
+void ADreamCitySplineActor::IssueNewIdentity()
+{
+	UDreamCitySourceRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<UDreamCitySourceRegistry>() : nullptr;
+	if (!Registry || IsTemplate())
+	{
+		return;
+	}
+	const int32 Transaction = GEngine ? GEngine->BeginTransaction(TEXT("DreamCity"), LOCTEXT("IssueNewIdentity", "Give a Road a New Identity"), this) : INDEX_NONE;
+	Registry->Reissue(*this);
+	IdentityChanged();
+	if (Transaction != INDEX_NONE)
+	{
+		GEngine->EndTransaction();
+	}
+}
+
+void ADreamCitySplineActor::TakeIdentityFrom(ADreamCitySplineActor& From)
+{
+	UDreamCitySourceRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<UDreamCitySourceRegistry>() : nullptr;
+	if (!Registry || &From == this || From.GetWorld() != GetWorld() || !From.SourceId.IsValid())
+	{
+		return;
+	}
+	const int32 Transaction = GEngine ? GEngine->BeginTransaction(TEXT("DreamCity"), LOCTEXT("TakeIdentity", "Give a Road Another Road's Identity"), this) : INDEX_NONE;
+	const FGuid Taken = From.SourceId;
+	// From gives the id up first, so it is free when this road takes it.
+	Registry->Reissue(From);
+	Registry->Unregister(*this);
+	Modify();
+	SourceId = Taken;
+	Registry->Register(*this);
+	From.IdentityChanged();
+	IdentityChanged();
+	if (Transaction != INDEX_NONE)
+	{
+		GEngine->EndTransaction();
+	}
+}
+#endif
+
+void ADreamCitySplineActor::PostDuplicate(const EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+	bCopied = DuplicateMode == EDuplicateMode::Normal;
+}
+
 void ADreamCitySplineActor::UnregisterAllComponents(const bool bForReregister)
 {
 	if (!bForReregister && !IsTemplate())
@@ -45,6 +131,18 @@ void ADreamCitySplineActor::UnregisterAllComponents(const bool bForReregister)
 }
 
 void UDreamCitySourceRegistry::Issue(ADreamCitySplineActor& Actor)
+{
+	const FGuid Before = Actor.SourceId;
+	const bool bCopy = Before.IsValid() || Actor.bCopied;
+	Actor.bCopied = false;
+	Reissue(Actor);
+	if (bCopy)
+	{
+		OnIssued.Broadcast(Actor, Before);
+	}
+}
+
+void UDreamCitySourceRegistry::Reissue(ADreamCitySplineActor& Actor)
 {
 	Unregister(Actor);
 	Actor.Modify();
@@ -103,6 +201,18 @@ void UDreamCitySourceRegistry::Unregister(const ADreamCitySplineActor& Actor)
 	}
 }
 
+void UDreamCitySourceRegistry::Reindex()
+{
+	Actors.Reset();
+	for (TActorIterator<ADreamCitySplineActor> It(GetWorld()); It; ++It)
+	{
+		if (It->SourceId.IsValid())
+		{
+			Actors.FindOrAdd(It->SourceId).Add(*It);
+		}
+	}
+}
+
 TArray<ADreamCitySplineActor*> UDreamCitySourceRegistry::Find(const FGuid& Id) const
 {
 	TArray<ADreamCitySplineActor*> Found;
@@ -118,3 +228,5 @@ TArray<ADreamCitySplineActor*> UDreamCitySourceRegistry::Find(const FGuid& Id) c
 	}
 	return Found;
 }
+
+#undef LOCTEXT_NAMESPACE

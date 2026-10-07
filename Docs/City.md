@@ -251,6 +251,15 @@ made in this session gives way to the one loaded from disk). Two loaded from dis
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 
+What hands do with an identity, in the editor, each undoable. A spline duplicated or pasted -- the editor duplicates
+by pasting, and copying never takes the id along -- is a new road, and the editor says so once, by the name it gave
+the copy. **Give It a New Identity** (the actors' context menu, or Issue New Identity in a spline's details) makes a
+road a new one: for two that share one (`DCT8004`). With two splines chosen, **Give A's Identity to B** has B stand
+for A from now on -- what a city hung off A hangs off B, and A is a new road: a road drawn again to replace an old one
+keeps the old one's blocks and lots (`ADreamCitySplineActor::TakeIdentityFrom`). Either way the cities that read the
+splines are compiled again, as for any change to them (`Project.md`, Following the level), and an undo puts the ids
+back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
+
 - **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
   `else` is never chosen (a warning), and likewise a patch.
 - **Weight**, a patch's alone, is a share: where the patch's `Where` holds, it takes the patch with that chance, drawn

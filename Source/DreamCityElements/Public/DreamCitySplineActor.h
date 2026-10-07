@@ -14,9 +14,10 @@ class USplineComponent;
  * spline("Island/Coast"); splines("Island/Arterials") reads every one in a folder. Its identity is SourceId, not its
  * name or its points: renaming, moving or reshaping it keeps every block and lot that hangs off it.
  *
- * A copy is a new road. The id is not copied (NonPIEDuplicateTransient), and a copy that arrives with one anyway --
- * pasted, or duplicated some other way -- is issued a new one when it registers. Play-in-editor keeps the id: the
- * copy there stands for the same road.
+ * A copy is a new road. The id is not copied (NonPIEDuplicateTransient): duplicated or pasted -- the editor duplicates
+ * by pasting -- a road comes without one and is issued its own, and a copy that arrives with one anyway, made some other
+ * way, is issued a new one when it registers. Either way the editor says so. Play-in-editor keeps the id: the copy
+ * there stands for the same road.
  */
 UCLASS(ClassGroup = DreamCity, meta = (DisplayName = "Dream City Spline"))
 class DREAMCITYELEMENTS_API ADreamCitySplineActor : public AActor
@@ -32,9 +33,38 @@ public:
 	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
 	FGuid SourceId;
 
+#if WITH_EDITOR
+	/** Gives the road an identity of its own, as a new road: what hangs off it -- its blocks, lots and buildings -- is
+	 *  new. For two roads that share one, which a compile reports (DCT8004). Undoable. */
+	UFUNCTION(CallInEditor, Category = "Dream City")
+	void IssueNewIdentity();
+
+	/** Takes From's identity, and gives From a new one: this road stands for From from now on, and what hung off From
+	 *  hangs off it -- a road drawn again to replace an old one keeps the old one's blocks and lots. Undoable. */
+	void TakeIdentityFrom(ADreamCitySplineActor& From);
+#endif
+
 	virtual void PostRegisterAllComponents() override;
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+	virtual void PostEditImport() override;
+#endif
+
+private:
+	friend class UDreamCitySourceRegistry;
+
+	/** Made as a copy of another road in this session and not yet given an identity: what it is given is said. */
+	bool bCopied = false;
+
+#if WITH_EDITOR
+	/** Says that SourceId changed, so what follows the road -- a city that reads it -- follows. */
+	void IdentityChanged();
+#endif
 };
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDreamCitySourceIssued, ADreamCitySplineActor& /*Actor*/, const FGuid& /*Before*/);
 
 /**
  * Every Dream City spline in a world, by id. An actor that registers without an id, or with one another actor
@@ -53,6 +83,18 @@ public:
 
 	/** The actors holding Id. */
 	TArray<ADreamCitySplineActor*> Find(const FGuid& Id) const;
+
+	/** Gives Actor a new id; what it held is gone from it. */
+	void Reissue(ADreamCitySplineActor& Actor);
+
+	/** Holds every Dream City spline of the world under the id it has now, issuing none: after an undo or a redo put
+	 *  ids back, as they were when they were held. */
+	void Reindex();
+
+	/** Broadcast when a copy of a road is given an identity of its own: one duplicated or pasted, which comes with none,
+	 *  or one that came with the original's, with the id it held then. Not for a road placed new, nor one given a new id
+	 *  by hand. */
+	static FOnDreamCitySourceIssued OnIssued;
 
 private:
 	TMap<FGuid, TArray<TWeakObjectPtr<ADreamCitySplineActor>>> Actors;

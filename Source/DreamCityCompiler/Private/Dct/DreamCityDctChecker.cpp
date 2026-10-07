@@ -922,7 +922,7 @@ namespace DreamCity::Dct
 						const FString* Other = SourceOfId.Find(Spline.Guid);
 						if (Other && *Other != Spline.Source)
 						{
-							Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one"),
+							Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one (Issue New Identity on the spline, or its context menu)"),
 								**Other, *Spline.Source, *Spline.Guid.ToString()));
 							return false;
 						}

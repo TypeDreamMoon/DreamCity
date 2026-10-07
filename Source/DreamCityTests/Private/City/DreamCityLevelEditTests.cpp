@@ -11,6 +11,7 @@
 #include "DreamCityProject.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCitySplineActor.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityCityFixture.h"
 #include "Interfaces/IPluginManager.h"
@@ -143,6 +144,71 @@ bool FDreamCityLevelReadersTest::RunTest(const FString& Parameters)
 		MarkReaders(*World, { TEXT("Park/Main"), TEXT("Town/Roads/Main") }, false), 2);
 	TestEqual(TEXT("the coast, read by its own path"), MarkReaders(*World, { TEXT("Town/Coast") }, false), 2);
 	Flush();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityIdentityToolsTest, "DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityIdentityToolsTest::RunTest(const FString& Parameters)
+{
+	if (!GIsEditor || !GEngine)
+	{
+		AddInfo(TEXT("undoing needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UDreamCitySourceRegistry* Registry = World->GetSubsystem<UDreamCitySourceRegistry>();
+	FDreamCityDctSpline Line;
+	Line.Points = { FVector(0, 0, 0), FVector(10000, 0, 0) };
+	Line.Guid = FGuid::NewGuid();
+	ADreamCitySplineActor* Old = DreamCityLevelEditTests::DrawSpline(*World, TEXT("Town/Old"), Line);
+	Line.Guid = FGuid::NewGuid();
+	ADreamCitySplineActor* Again = DreamCityLevelEditTests::DrawSpline(*World, TEXT("Town/Again"), Line);
+	Registry->Reindex();
+	const FGuid OldId = Old->SourceId;
+	const FGuid AgainId = Again->SourceId;
+
+	// The road drawn again takes the old one's identity; the old one is a new road.
+	GEngine->BeginTransaction(TEXT("DreamCityTests"), FText::FromString(TEXT("Take an identity")), nullptr);
+	Again->TakeIdentityFrom(*Old);
+	GEngine->EndTransaction();
+	TestEqual(TEXT("the road drawn again stands for the old one"), Again->SourceId, OldId);
+	TestTrue(TEXT("the old one is a new road"), Old->SourceId.IsValid() && Old->SourceId != OldId && Old->SourceId != AgainId);
+	TestTrue(TEXT("each held by its own"), Registry->Find(OldId) == TArray<ADreamCitySplineActor*>{ Again } && Registry->Find(Old->SourceId) == TArray<ADreamCitySplineActor*>{ Old });
+
+	// One undo puts both back, and the registry with them.
+	GEngine->Exec(World, TEXT("TRANSACTION UNDO"));
+	TestTrue(TEXT("the undo gives each its own back"), Old->SourceId == OldId && Again->SourceId == AgainId);
+	TestTrue(TEXT("and holds them so"), Registry->Find(OldId) == TArray<ADreamCitySplineActor*>{ Old } && Registry->Find(AgainId) == TArray<ADreamCitySplineActor*>{ Again });
+
+	// A road given a new identity by hand gives up the one it had.
+	Again->IssueNewIdentity();
+	TestTrue(TEXT("a new identity, and the one it had free"), Again->SourceId.IsValid() && Again->SourceId != AgainId && Registry->Find(AgainId).IsEmpty());
+
+	// A copy that comes with the original's identity, made some other way than the editor copies -- which never
+	// takes it along -- is given one of its own once its properties are in, and that is said.
+	TArray<FGuid> Said;
+	const FDelegateHandle Listening = UDreamCitySourceRegistry::OnIssued.AddLambda([&Said](ADreamCitySplineActor&, const FGuid& Before) { Said.Add(Before); });
+	ON_SCOPE_EXIT { UDreamCitySourceRegistry::OnIssued.Remove(Listening); };
+	ADreamCitySplineActor* Copy = DreamCityLevelEditTests::DrawSpline(*World, TEXT("Town/Copy"), Line);
+	Copy->SourceId = OldId;
+	Copy->PostEditImport();
+	TestTrue(TEXT("the copy is a new road, the original keeps its own"), Copy->SourceId.IsValid() && Copy->SourceId != OldId && Old->SourceId == OldId);
+	TestTrue(TEXT("each held by its own"), Registry->Find(OldId) == TArray<ADreamCitySplineActor*>{ Old } && Registry->Find(Copy->SourceId) == TArray<ADreamCitySplineActor*>{ Copy });
+	TestTrue(TEXT("and it is said, with the identity the copy came with"), Said == TArray<FGuid>{ OldId });
+
+	// A road duplicated or pasted in the editor comes without one and was given its own when it registered: it keeps
+	// that, and that it is a new road is said.
+	Said.Reset();
+	ADreamCitySplineActor* Pasted = DreamCityLevelEditTests::DrawSpline(*World, TEXT("Town/Pasted"), Line);
+	Pasted->SourceId = FGuid::NewGuid();
+	Registry->Reindex();
+	const FGuid Given = Pasted->SourceId;
+	Pasted->PostEditImport();
+	TestTrue(TEXT("a road pasted keeps the identity it was given"), Pasted->SourceId == Given && Registry->Find(Given) == TArray<ADreamCitySplineActor*>{ Pasted });
+	TestTrue(TEXT("and that it is a new road is said"), Said.Num() == 1 && !Said[0].IsValid());
 	return true;
 }
 
