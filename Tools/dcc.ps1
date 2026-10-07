@@ -20,6 +20,7 @@
               before the shot is taken; -Exec "cmd,cmd" runs console commands first, as r.EyeAdaptation.MethodOverride 3
       kitmeshes
               make the library's kit meshes and materials again, into the plugin's Content
+      graphs  make the library's PCG graphs again (/DreamCity/PCG/PCG_DreamCityBuildings), into the plugin's Content
       ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
               fail if any step fails or a golden comparison left a .actual file behind
 
@@ -54,7 +55,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile', 'status', 'verify', 'shot', 'kitmeshes', 'ci')]
+    [ValidateSet('build', 'test', 'compile', 'status', 'verify', 'shot', 'kitmeshes', 'graphs', 'ci')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -317,6 +318,16 @@ switch ($Command) {
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
         Write-Output ("kitmeshes exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityKitMeshes.log'))
+        exit $Code
+    }
+    'graphs' {
+        if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
+        $Arguments = @($UProject, '-run=DreamCityGraphs', '-log=DreamCityGraphs.log',
+            '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
+        Write-Output ("graphs exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityGraphs.log'))
         exit $Code
     }
     'ci' {

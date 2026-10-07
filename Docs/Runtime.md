@@ -41,9 +41,24 @@ transform to the bit and every triangle.
 **Expand Building** (`UDreamCityExpandBuildingSettings`, a runtime module, so a packaged game can run it) takes lots on
 its Lots pin and the city's asset (`City`, overridable) and gives, per lot and in their order, a point data with the
 lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh as a soft object path -- a box names
-`/Engine/BasicShapes/Cube.Cube`, stretched to its slot as the bake draws it), `DC/InstanceId` and `DC/LotId`. A Static
-Mesh Spawner set to take its mesh from `DC/Mesh` draws them. The asset is loaded on the game thread; lots grow on any.
-The node is not cached: a bake changes the asset under the same path.
+`/Engine/BasicShapes/Cube.Cube`, stretched to its slot as the bake draws it), `DC/InstanceId`, `DC/LotId`, and
+`DC/Material0`, `DC/Material1` and on -- each material slot's material as its kit slot and palettes make it, none for
+the mesh's own; always at least four of them, so a spawner set to four finds every one. A Static Mesh Spawner set to
+take its mesh from `DC/Mesh` and its material overrides from those draws them. The asset is loaded on the game thread;
+lots grow on any. The node is not cached: a bake changes the asset under the same path.
+
+**City Lots** (`UDreamCityCityLotsSettings`) gives the lots Expand Building takes: those of the city's asset whose
+corners' centre lies in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y and
+half-open, as a city grown by the component below counts it -- one Polygon2D per lot in the asset's order, the lots let
+go of left out; with `bInBounds` off, or no bounds, every lot (`DreamCity::LotsInBounds`).
+
+The plugin's content holds the two wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
+feeding City Lots and Expand Building, and a Static Mesh Spawner taking `DC/Mesh` and `DC/Material0` to `DC/Material3`.
+Put it on a PCG component, set its `City`, and make the component partitioned with Generate at Runtime: each cell of
+the partition grid grows its own lots as the world partition streams it in, and the spawner's instances go with the
+cell. Materials made for meshes placed one by one need Used with Instanced Static Meshes before a game can draw them
+on the spawner's instances (the cell bake sets it; here it is the project's to set). `dcc.ps1 graphs` makes the graph
+again (`-run=DreamCityGraphs`); what it writes under `Content` is committed.
 
 ### Does PCG's time slicing cover it?
 

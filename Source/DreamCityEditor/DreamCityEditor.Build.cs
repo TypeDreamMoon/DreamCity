@@ -37,6 +37,7 @@ public class DreamCityEditor : ModuleRules
 			"DirectoryWatcher",
 			"ContentBrowser",
 			"Json",
+			"PCG",
 		});
 	}
 }
