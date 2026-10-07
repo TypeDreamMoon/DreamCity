@@ -34,6 +34,10 @@ namespace DreamCity::PieceAttributes
 
 	/** Expand Building always writes this many material attributes, so a spawner set to them finds every one. */
 	inline constexpr int32 MinimumMaterialAttributes = 4;
+
+	/** The piece's tint, linear RGB, white when its rule gives none: what a spawner's instance data packer by attribute
+	 *  hands a material as the instance's custom data 0 to 2. */
+	inline const FName Tint = TEXT("DC/Tint");
 }
 
 /**

@@ -60,6 +60,7 @@ namespace DreamCityExpandBuildingPrivate
 		FPCGMetadataAttribute<FSoftObjectPath>* Meshes = Domain.CreateAttribute<FSoftObjectPath>(Mesh, FSoftObjectPath(), false, false);
 		FPCGMetadataAttribute<int64>* Instances = Domain.CreateAttribute<int64>(InstanceId, 0, false, false);
 		FPCGMetadataAttribute<int64>* Lots = Domain.CreateAttribute<int64>(LotId, 0, false, false);
+		FPCGMetadataAttribute<FVector>* Tints = Domain.CreateAttribute<FVector>(Tint, FVector::OneVector, false, false);
 		TArray<FPCGMetadataAttribute<FSoftObjectPath>*> Materials;
 		int32 Slots = MinimumMaterialAttributes;
 		for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
@@ -91,6 +92,10 @@ namespace DreamCityExpandBuildingPrivate
 			}
 			Instances->SetValue(Entries[Index], Bits(Piece.Instance));
 			Lots->SetValue(Entries[Index], Bits(Building.Lot));
+			if (Piece.bTinted)
+			{
+				Tints->SetValue(Entries[Index], FVector(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B));
+			}
 		}
 	}
 

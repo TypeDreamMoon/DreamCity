@@ -8,6 +8,7 @@
 #include "DreamCityLog.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGUserParameterGet.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
 #include "MeshSelectors/PCGMeshSelectorByAttribute.h"
 #include "Misc/PackageName.h"
 #include "PCGGraph.h"
@@ -35,7 +36,8 @@ namespace DreamCityGraphsCommandletPrivate
 
 	/**
 	 * The city's buildings as a graph: City, a graph parameter, feeds City Lots and Expand Building; the lots in the
-	 * bounds the graph runs in grow into points, and a spawner draws each with the mesh and materials it names.
+	 * bounds the graph runs in grow into points, and a spawner draws each with the mesh and materials it names, its tint
+	 * the instance's custom data.
 	 */
 	UPCGGraph* MakeBuildingsGraph(UPackage& Package)
 	{
@@ -68,6 +70,9 @@ namespace DreamCityGraphsCommandletPrivate
 		{
 			Selector->MaterialOverrideAttributes.Add(DreamCity::PieceAttributes::MaterialAttribute(Slot));
 		}
+		Spawner->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
+		UPCGInstanceDataPackerByAttribute* Packer = CastChecked<UPCGInstanceDataPackerByAttribute>(Spawner->InstanceDataPackerParameters);
+		Packer->AttributeSelectors.AddDefaulted_GetRef().SetAttributeName(DreamCity::PieceAttributes::Tint);
 
 		Graph->AddEdge(CityNode, City->Name, LotsNode, TEXT("City"));
 		Graph->AddEdge(CityNode, City->Name, ExpandNode, TEXT("City"));

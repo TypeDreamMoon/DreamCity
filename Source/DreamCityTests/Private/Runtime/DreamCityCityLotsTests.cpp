@@ -12,6 +12,7 @@
 #include "Elements/PCGUserParameterGet.h"
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityPCGElementRunner.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
 #include "MeshSelectors/PCGMeshSelectorByAttribute.h"
 #include "Misc/AutomationTest.h"
 #include "PCGEdge.h"
@@ -105,9 +106,10 @@ bool FDreamCityCityLotsNodeTest::RunTest(const FString& Parameters)
 		{
 			bMaterials &= Pieces->ConstMetadata()->HasAttribute(DreamCity::PieceAttributes::MaterialAttribute(Slot));
 		}
+		bMaterials &= Pieces->ConstMetadata()->HasAttribute(DreamCity::PieceAttributes::Tint);
 	}
 	TestEqual(TEXT("every piece the bake made"), Points, Data.InstanceCount());
-	TestTrue(TEXT("each point data with the material attributes a spawner is set to"), bMaterials);
+	TestTrue(TEXT("each point data with the material and tint attributes a spawner is set to"), bMaterials);
 	return true;
 }
 
@@ -162,6 +164,9 @@ bool FDreamCityBuildingsGraphTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("each piece drawn with the mesh and the materials it names"), Selector && Selector->AttributeName == DreamCity::PieceAttributes::Mesh
 		&& Selector->bUseAttributeMaterialOverrides && Selector->MaterialOverrideAttributes == Materials);
+	const UPCGInstanceDataPackerByAttribute* Packer = Spawner ? Cast<UPCGInstanceDataPackerByAttribute>(Spawner->InstanceDataPackerParameters) : nullptr;
+	TestTrue(TEXT("and its tint handed to the material"), Packer && Packer->AttributeSelectors.Num() == 1
+		&& Packer->AttributeSelectors[0].GetAttributeName() == DreamCity::PieceAttributes::Tint);
 	return true;
 }
 

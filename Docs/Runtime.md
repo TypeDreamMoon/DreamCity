@@ -43,8 +43,10 @@ its Lots pin and the city's asset (`City`, overridable) and gives, per lot and i
 lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh as a soft object path -- a box names
 `/Engine/BasicShapes/Cube.Cube`, stretched to its slot as the bake draws it), `DC/InstanceId`, `DC/LotId`, and
 `DC/Material0`, `DC/Material1` and on -- each material slot's material as its kit slot and palettes make it, none for
-the mesh's own; always at least four of them, so a spawner set to four finds every one. A Static Mesh Spawner set to
-take its mesh from `DC/Mesh` and its material overrides from those draws them. The asset is loaded on the game thread;
+the mesh's own; always at least four of them, so a spawner set to four finds every one -- and `DC/Tint`, the piece's
+tint as a linear colour, white when its rule gives none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
+material overrides from those and its instance data from `DC/Tint` (the instance data packer by attribute) draws
+them. The asset is loaded on the game thread;
 lots grow on any. The node is not cached: a bake changes the asset under the same path.
 
 **City Lots** (`UDreamCityCityLotsSettings`) gives the lots Expand Building takes: those of the city's asset whose
@@ -53,7 +55,8 @@ half-open, as a city grown by the component below counts it -- one Polygon2D per
 go of left out; with `bInBounds` off, or no bounds, every lot (`DreamCity::LotsInBounds`).
 
 The plugin's content holds the two wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
-feeding City Lots and Expand Building, and a Static Mesh Spawner taking `DC/Mesh` and `DC/Material0` to `DC/Material3`.
+feeding City Lots and Expand Building, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to `DC/Material3`,
+and `DC/Tint` as the instances' custom data.
 Put it on a PCG component, set its `City`, and make the component partitioned with Generate at Runtime: each cell of
 the partition grid grows its own lots as the world partition streams it in, and the spawner's instances go with the
 cell. Materials made for meshes placed one by one need Used with Instanced Static Meshes before a game can draw them
