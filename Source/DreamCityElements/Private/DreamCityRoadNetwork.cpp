@@ -777,6 +777,44 @@ namespace DreamCity
 		return DreamCityIds::ParentEdge(Source, false).Id;
 	}
 
+	void LinkNodes(FDreamCityNetwork& Network)
+	{
+		for (FDreamCityNode& Node : Network.Nodes)
+		{
+			Node.Links.Reset();
+		}
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& SubEdge = Network.SubEdges[Index];
+			const TArray<FVector>& Points = SubEdge.Points;
+			const FVector2D Leave = FVector2D(Points[1] - Points[0]);
+			const FVector2D Arrive = FVector2D(Points[Points.Num() - 2] - Points.Last());
+			FDreamCityNodeLink& Leaving = Network.Nodes[SubEdge.StartNode].Links.AddDefaulted_GetRef();
+			Leaving.SubEdge = Index;
+			Leaving.bLeaves = true;
+			Leaving.Angle = FMath::Atan2(Leave.Y, Leave.X);
+			FDreamCityNodeLink& Arriving = Network.Nodes[SubEdge.EndNode].Links.AddDefaulted_GetRef();
+			Arriving.SubEdge = Index;
+			Arriving.bLeaves = false;
+			Arriving.Angle = FMath::Atan2(Arrive.Y, Arrive.X);
+		}
+		for (FDreamCityNode& Node : Network.Nodes)
+		{
+			Node.Links.Sort([&Network](const FDreamCityNodeLink& A, const FDreamCityNodeLink& B)
+			{
+				if (A.Angle != B.Angle)
+				{
+					return A.Angle < B.Angle;
+				}
+				if (A.SubEdge != B.SubEdge)
+				{
+					return Network.SubEdges[A.SubEdge].Id < Network.SubEdges[B.SubEdge].Id;
+				}
+				return A.bLeaves && !B.bLeaves;
+			});
+		}
+	}
+
 	FDreamCityNetworkResult BuildRoadNetwork(const TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings, FDreamCityPCGRunner* Runner)
 	{
 		using namespace DreamCityNetworkPrivate;
@@ -935,36 +973,7 @@ namespace DreamCity
 		});
 
 		// What junction shaping reads: every node's sub-edges, counter-clockwise by the way they leave it.
-		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
-		{
-			const FDreamCitySubEdge& SubEdge = Network.SubEdges[Index];
-			const TArray<FVector>& Points = SubEdge.Points;
-			const FVector2D Leave = FVector2D(Points[1] - Points[0]);
-			const FVector2D Arrive = FVector2D(Points[Points.Num() - 2] - Points.Last());
-			FDreamCityNodeLink& Leaving = Network.Nodes[SubEdge.StartNode].Links.AddDefaulted_GetRef();
-			Leaving.SubEdge = Index;
-			Leaving.bLeaves = true;
-			Leaving.Angle = FMath::Atan2(Leave.Y, Leave.X);
-			FDreamCityNodeLink& Arriving = Network.Nodes[SubEdge.EndNode].Links.AddDefaulted_GetRef();
-			Arriving.SubEdge = Index;
-			Arriving.bLeaves = false;
-			Arriving.Angle = FMath::Atan2(Arrive.Y, Arrive.X);
-		}
-		for (FDreamCityNode& Node : Network.Nodes)
-		{
-			Node.Links.Sort([&Network](const FDreamCityNodeLink& A, const FDreamCityNodeLink& B)
-			{
-				if (A.Angle != B.Angle)
-				{
-					return A.Angle < B.Angle;
-				}
-				if (A.SubEdge != B.SubEdge)
-				{
-					return Network.SubEdges[A.SubEdge].Id < Network.SubEdges[B.SubEdge].Id;
-				}
-				return A.bLeaves && !B.bLeaves;
-			});
-		}
+		LinkNodes(Network);
 
 		Result.bCompleted = true;
 		return Result;

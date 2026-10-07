@@ -121,6 +121,16 @@ lots keep their identities and lose the dead end's road surface.
 
 Why: a dead end does not change a block's identity, and cutting the block again would rename every lot in it.
 
+### The pipeline refines the network, not the roads
+
+The network's pipeline works on the fused network -- it removes sub-edges and moves nodes and points -- rather than
+editing the roads and fusing them again.
+
+Why: every sub-edge and node that stays must keep its identity. Taking a stretch out of a road and fusing again would
+join the two sub-edges either side of a junction that lost a road into one, under a new identity, and would split a
+road that lost a middle stretch into pieces needing parent edges of their own. On the network, what stays is untouched,
+and a node that loses roads keeps the name it had.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

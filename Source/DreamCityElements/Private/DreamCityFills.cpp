@@ -3,6 +3,7 @@
 #include "DreamCityFills.h"
 
 #include "DreamCityBlocks.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 
@@ -487,6 +488,619 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 		Road.Class = Settings.Class;
 		Road.Points = { Start, End };
 	});
+	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
+	return Result;
+}
+
+namespace DreamCityFillsPrivate
+{
+	/** An angle brought into [-45, 45) degrees: how far a cross turns, the short way. */
+	double QuarterTurn(const double Angle)
+	{
+		return Angle - UE_DOUBLE_HALF_PI * FMath::FloorToDouble((Angle + UE_DOUBLE_PI * 0.25) / UE_DOUBLE_HALF_PI);
+	}
+
+	/**
+	 * A cross field: at every point, the two directions at right angles that streets there run in, from the lines
+	 * given. A line and a line at right angles to it ask for the same cross, so a cross is an angle modulo 90 degrees.
+	 *
+	 * Where the lines allow it -- one open line, or one closed ring whose cross comes back to where it started, as round
+	 * any block with square corners -- the cross's angle is followed along the line without its 90-degree jumps and
+	 * interpolated as a number: each segment weighs in with its length over its squared distance. A block between two
+	 * concentric arcs then gets streets along the rings and out from the centre, everywhere. Otherwise -- several lines,
+	 * or a ring the cross turns round, as a round block -- the crosses are blended as vectors (cos 4a, sin 4a), each
+	 * segment by its length over the square of its squared distance, so the nearest lines rule. Both are softened so a
+	 * point on a line is not infinitely sure.
+	 */
+	class FCrossField
+	{
+	public:
+		FCrossField(const TArray<TArray<FVector2D>>& Lines, const double InSoft)
+			: Soft(InSoft)
+		{
+			for (const TArray<FVector2D>& Line : Lines)
+			{
+				bool bFirst = true;
+				double Previous = 0;
+				for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+				{
+					const FVector2D Along = Line[Index + 1] - Line[Index];
+					const double Length = Along.Size();
+					if (Length < UE_KINDA_SMALL_NUMBER)
+					{
+						continue;
+					}
+					const double Angle = FMath::Atan2(Along.Y, Along.X);
+					FSegment& Segment = Segments.AddDefaulted_GetRef();
+					Segment.A = Line[Index];
+					Segment.B = Line[Index + 1];
+					Segment.Length = Length;
+					Segment.Cross = FVector2D(FMath::Cos(4.0 * Angle), FMath::Sin(4.0 * Angle));
+					Segment.Unwrapped = bFirst ? Angle - UE_DOUBLE_HALF_PI * FMath::FloorToDouble(Angle / UE_DOUBLE_HALF_PI) : Segments.Last(1).Unwrapped + QuarterTurn(Angle - Previous);
+					Previous = Angle;
+					bFirst = false;
+				}
+			}
+			bScalar = Lines.Num() == 1 && !Segments.IsEmpty();
+			if (bScalar && Lines[0].Num() > 2 && Lines[0][0].Equals(Lines[0].Last(), UE_KINDA_SMALL_NUMBER))
+			{
+				// A ring: the cross must come back to its first angle once round, turning at the closing corner too.
+				const FSegment& First = Segments[0];
+				const FSegment& Last = Segments.Last();
+				const double FirstAngle = FMath::Atan2(First.B.Y - First.A.Y, First.B.X - First.A.X);
+				const double LastAngle = FMath::Atan2(Last.B.Y - Last.A.Y, Last.B.X - Last.A.X);
+				bScalar = FMath::Abs(Last.Unwrapped + QuarterTurn(FirstAngle - LastAngle) - First.Unwrapped) < UE_DOUBLE_PI * 0.25;
+			}
+		}
+
+		/** Of the cross at Point, the direction nearest Along; Along itself where the lines pull every way at once. */
+		FVector2D Toward(const FVector2D& Point, const FVector2D& Along) const
+		{
+			double Angle = 0;
+			if (bScalar)
+			{
+				double Sum = 0;
+				double Total = 0;
+				for (const FSegment& Segment : Segments)
+				{
+					double T = 0;
+					const double Distance = DreamCityGeometry::DistanceToSegment(Point, Segment.A, Segment.B, T);
+					const double Weight = Segment.Length / (Distance * Distance + Soft);
+					Sum += Segment.Unwrapped * Weight;
+					Total += Weight;
+				}
+				Angle = Sum / Total;
+			}
+			else
+			{
+				FVector2D Sum = FVector2D::ZeroVector;
+				double Total = 0;
+				for (const FSegment& Segment : Segments)
+				{
+					double T = 0;
+					const double Distance = DreamCityGeometry::DistanceToSegment(Point, Segment.A, Segment.B, T);
+					const double Weight = Segment.Length / FMath::Square(Distance * Distance + Soft);
+					Sum += Segment.Cross * Weight;
+					Total += Weight;
+				}
+				if (Total <= 0 || Sum.Size() < 1e-3 * Total)
+				{
+					return Along;
+				}
+				Angle = FMath::Atan2(Sum.Y, Sum.X) * 0.25;
+			}
+			const FVector2D First(FMath::Cos(Angle), FMath::Sin(Angle));
+			const FVector2D Choices[] = { First, FVector2D(-First.Y, First.X), -First, FVector2D(First.Y, -First.X) };
+			FVector2D Best = Choices[0];
+			for (const FVector2D& Choice : Choices)
+			{
+				if (FVector2D::DotProduct(Choice, Along) > FVector2D::DotProduct(Best, Along))
+				{
+					Best = Choice;
+				}
+			}
+			return Best;
+		}
+
+	private:
+		struct FSegment
+		{
+			FVector2D A;
+			FVector2D B;
+			double Length = 0;
+
+			/** The cross as (cos 4a, sin 4a), and its angle followed along the line, radians. */
+			FVector2D Cross;
+			double Unwrapped = 0;
+		};
+
+		TArray<FSegment> Segments;
+		double Soft = 1.0;
+		bool bScalar = false;
+	};
+
+	/** Points of the streets traced so far and of the block's edge, each with the way its line runs there. */
+	class FRunningPoints
+	{
+	public:
+		explicit FRunningPoints(const double InCell)
+			: Cell(InCell)
+		{
+		}
+
+		void Add(const FVector2D& Point, const FVector2D& Direction)
+		{
+			Cells.FindOrAdd(CellOf(Point)).Add({ Point, Direction });
+		}
+
+		/** Whether a point within Radius runs within 45 degrees of Direction, either way. */
+		bool Near(const FVector2D& Point, const FVector2D& Direction, const double Radius) const
+		{
+			const FIntPoint Min = CellOf(Point - FVector2D(Radius, Radius));
+			const FIntPoint Max = CellOf(Point + FVector2D(Radius, Radius));
+			for (int32 X = Min.X; X <= Max.X; ++X)
+			{
+				for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+				{
+					const TArray<FEntry>* Entries = Cells.Find(FIntPoint(X, Y));
+					if (!Entries)
+					{
+						continue;
+					}
+					for (const FEntry& Entry : *Entries)
+					{
+						if (FVector2D::DistSquared(Entry.Point, Point) < Radius * Radius && FMath::Abs(FVector2D::DotProduct(Entry.Direction, Direction)) >= UE_DOUBLE_HALF_SQRT_2)
+						{
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
+
+	private:
+		struct FEntry
+		{
+			FVector2D Point;
+			FVector2D Direction;
+		};
+
+		FIntPoint CellOf(const FVector2D& Point) const
+		{
+			return FIntPoint(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell));
+		}
+
+		double Cell = 1.0;
+		TMap<FIntPoint, TArray<FEntry>> Cells;
+	};
+
+	/** Where a step from A, inside the outline, to B leaves it: the fraction along the step; false if it does not. */
+	bool StepLeaves(const TArray<FVector2D>& Outline, const FVector2D& A, const FVector2D& B, double& OutT)
+	{
+		const FVector2D R = B - A;
+		bool bFound = false;
+		OutT = 1.0;
+		for (int32 Index = 0; Index < Outline.Num(); ++Index)
+		{
+			const FVector2D& C = Outline[Index];
+			const FVector2D S = Outline[(Index + 1) % Outline.Num()] - C;
+			const double Denominator = Cross(R, S);
+			if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const double T = Cross(C - A, S) / Denominator;
+			const double U = Cross(C - A, R) / Denominator;
+			if (T > 0 && T <= 1 && U >= 0 && U <= 1 && T <= OutT)
+			{
+				OutT = T;
+				bFound = true;
+			}
+		}
+		// A step ending a hair outside without crossing an edge has grazed a vertex: it leaves where it ends.
+		return bFound || !DreamCityGeometry::PointInRing(B, Outline);
+	}
+
+	enum class EStreetEnd : uint8
+	{
+		/** It left the block: it ends on one of the block's roads. */
+		Outline,
+		/** It came alongside another street, or ran out of steps: it ends inside the block. */
+		Loose,
+		/** It came round to where it started. */
+		Closed,
+	};
+
+	/** What a street traced so far has: its points and how far along it each lies, from its seed (negative behind). */
+	struct FTracedPoints
+	{
+		TArray<FVector2D> Points;
+		TArray<FVector2D> Directions;
+		TArray<double> Arcs;
+	};
+
+	struct FTraceRules
+	{
+		const TArray<FVector2D>* Outline = nullptr;
+		const FCrossField* Field = nullptr;
+		const FRunningPoints* Others = nullptr;
+		double Step = 0;
+		double Stop = 0;
+		int32 MaxSteps = 0;
+	};
+
+	/**
+	 * One half of a street, from its seed along Direction, by fourth-order Runge-Kutta over the field, each step
+	 * keeping to the direction of the last. Own holds the street's points so far; the half's are added to it.
+	 */
+	EStreetEnd TraceHalf(const FTraceRules& Rules, const FVector2D& Seed, FVector2D Direction, const bool bForward, FTracedPoints& Own, TArray<FVector2D>& OutPoints)
+	{
+		const FCrossField& Field = *Rules.Field;
+		const double Step = Rules.Step;
+		FVector2D Point = Seed;
+		double Arc = 0;
+		for (int32 Count = 0; Count < Rules.MaxSteps; ++Count)
+		{
+			const FVector2D K1 = Field.Toward(Point, Direction);
+			const FVector2D K2 = Field.Toward(Point + K1 * (Step * 0.5), K1);
+			const FVector2D K3 = Field.Toward(Point + K2 * (Step * 0.5), K2);
+			const FVector2D K4 = Field.Toward(Point + K3 * Step, K3);
+			FVector2D Heading = (K1 + K2 * 2.0 + K3 * 2.0 + K4).GetSafeNormal();
+			if (Heading.IsNearlyZero())
+			{
+				Heading = K1;
+			}
+			const FVector2D Next = Point + Heading * Step;
+			const double NextArc = Arc + Step;
+
+			double T = 1.0;
+			if (StepLeaves(*Rules.Outline, Point, Next, T))
+			{
+				OutPoints.Add(FMath::Lerp(Point, Next, T));
+				return EStreetEnd::Outline;
+			}
+			if (bForward && NextArc > 4.0 * Rules.Stop && FVector2D::Distance(Next, Seed) < 1.5 * Step)
+			{
+				OutPoints.Add(Seed);
+				return EStreetEnd::Closed;
+			}
+			if (Rules.Others->Near(Next, Heading, Rules.Stop))
+			{
+				return EStreetEnd::Loose;
+			}
+			// Its own earlier points count too, but not those just behind it, nor, going forward, those round its seed,
+			// so that a street coming round to its start can close.
+			const double SignedArc = bForward ? NextArc : -NextArc;
+			for (int32 Index = 0; Index < Own.Points.Num(); ++Index)
+			{
+				const double Apart = FMath::Abs(Own.Arcs[Index] - SignedArc);
+				if (Apart > 3.0 * Rules.Stop && !(bForward && Own.Arcs[Index] >= 0 && Own.Arcs[Index] < 2.0 * Rules.Stop)
+					&& FVector2D::DistSquared(Own.Points[Index], Next) < Rules.Stop * Rules.Stop
+					&& FMath::Abs(FVector2D::DotProduct(Own.Directions[Index], Heading)) >= UE_DOUBLE_HALF_SQRT_2)
+				{
+					return EStreetEnd::Loose;
+				}
+			}
+			OutPoints.Add(Next);
+			Own.Points.Add(Next);
+			Own.Directions.Add(Heading);
+			Own.Arcs.Add(SignedArc);
+			Point = Next;
+			Direction = Heading;
+			Arc = NextArc;
+		}
+		return EStreetEnd::Loose;
+	}
+
+	/** Douglas-Peucker: the points of a polyline that keep every one dropped within Tolerance of what is left. */
+	TArray<FVector2D> Simplified(const TArray<FVector2D>& Points, const double Tolerance)
+	{
+		if (Points.Num() <= 2)
+		{
+			return Points;
+		}
+		TArray<bool> Keep;
+		Keep.Init(false, Points.Num());
+		Keep[0] = true;
+		Keep.Last() = true;
+		TArray<TPair<int32, int32>> Spans = { TPair<int32, int32>(0, Points.Num() - 1) };
+		while (!Spans.IsEmpty())
+		{
+			const TPair<int32, int32> Span = Spans.Pop();
+			int32 Farthest = INDEX_NONE;
+			double Worst = Tolerance;
+			for (int32 Index = Span.Key + 1; Index < Span.Value; ++Index)
+			{
+				double T = 0;
+				const double Distance = DreamCityGeometry::DistanceToSegment(Points[Index], Points[Span.Key], Points[Span.Value], T);
+				if (Distance > Worst)
+				{
+					Worst = Distance;
+					Farthest = Index;
+				}
+			}
+			if (Farthest != INDEX_NONE)
+			{
+				Keep[Farthest] = true;
+				Spans.Emplace(Span.Key, Farthest);
+				Spans.Emplace(Farthest, Span.Value);
+			}
+		}
+		TArray<FVector2D> Out;
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			if (Keep[Index])
+			{
+				Out.Add(Points[Index]);
+			}
+		}
+		return Out;
+	}
+
+	struct FTensorStreet
+	{
+		int32 Family = 0;
+		int32 Across = 0;
+		int32 Ordinal = 0;
+		TArray<FVector2D> Points;
+		TArray<double> Arcs;
+		bool bLooseStart = false;
+		bool bLooseEnd = false;
+
+		/** What is kept of it, as distances along it. */
+		double From = 0;
+		double To = 0;
+		bool bKept = true;
+
+		FVector2D At(const double Distance) const
+		{
+			for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+			{
+				if (Distance <= Arcs[Index + 1])
+				{
+					const double Span = Arcs[Index + 1] - Arcs[Index];
+					return Span > 0 ? FMath::Lerp(Points[Index], Points[Index + 1], FMath::Clamp((Distance - Arcs[Index]) / Span, 0.0, 1.0)) : Points[Index];
+				}
+			}
+			return Points.Last();
+		}
+	};
+
+	struct FTensorCrossing
+	{
+		int32 A = INDEX_NONE;
+		int32 B = INDEX_NONE;
+		double AlongA = 0;
+		double AlongB = 0;
+	};
+}
+
+FDreamCityFillResult FillTensor(const FDreamCityFillFrame& Frame, const FDreamCityTensorSettings& Settings)
+{
+	using namespace DreamCityFillsPrivate;
+
+	FDreamCityFillResult Result;
+	if (Frame.Polygon.Num() < 3 || Settings.Spacing <= 0)
+	{
+		return Result;
+	}
+	const TArray<FVector2D>& Outline = Frame.Polygon;
+	const double Spacing = Settings.Spacing;
+	const FVector2D U = Frame.Axis.GetSafeNormal();
+	const FVector2D V(-U.Y, U.X);
+
+	FTraceRules Rules;
+	Rules.Outline = &Outline;
+	Rules.Step = FMath::Clamp(Spacing / 8.0, 50.0, 1000.0);
+	// A street stops when it comes this near another running its way; a seed this near one starts none that way.
+	Rules.Stop = 0.45 * Spacing;
+	const double Separation = 0.65 * Spacing;
+	double Perimeter = 0;
+	for (int32 Index = 0; Index < Outline.Num(); ++Index)
+	{
+		Perimeter += FVector2D::Distance(Outline[Index], Outline[(Index + 1) % Outline.Num()]);
+	}
+	Rules.MaxSteps = FMath::Min(FMath::CeilToInt32(2.0 * Perimeter / Rules.Step) + 16, 20000);
+
+	// The field: the lines named, or the block's own roads.
+	TArray<TArray<FVector2D>> Lines = Settings.Field;
+	if (Lines.IsEmpty())
+	{
+		TArray<FVector2D>& Ring = Lines.Add_GetRef(Outline);
+		Ring.Add(Outline[0]);
+	}
+	const FCrossField Field(Lines, FMath::Square(0.05 * Spacing));
+	Rules.Field = &Field;
+
+	// The block's edge runs its own way: a street coming alongside it stops, as at another street.
+	FRunningPoints Running(Rules.Stop);
+	Rules.Others = &Running;
+	for (int32 Index = 0; Index < Outline.Num(); ++Index)
+	{
+		const FVector2D& A = Outline[Index];
+		const FVector2D& B = Outline[(Index + 1) % Outline.Num()];
+		const double Length = FVector2D::Distance(A, B);
+		const int32 Samples = FMath::Max(1, FMath::CeilToInt32(Length / (Rules.Step * 0.5)));
+		for (int32 Sample = 0; Sample < Samples; ++Sample)
+		{
+			Running.Add(FMath::Lerp(A, B, static_cast<double>(Sample) / Samples), (B - A).GetSafeNormal());
+		}
+	}
+
+	// Seeds on the lattice, in order of their place along the axis, then across it.
+	double MinU = TNumericLimits<double>::Max();
+	double MaxU = TNumericLimits<double>::Lowest();
+	double MinV = MinU;
+	double MaxV = MaxU;
+	for (const FVector2D& Point : Outline)
+	{
+		const FVector2D Local = Point - Frame.Anchor;
+		MinU = FMath::Min(MinU, FVector2D::DotProduct(Local, U));
+		MaxU = FMath::Max(MaxU, FVector2D::DotProduct(Local, U));
+		MinV = FMath::Min(MinV, FVector2D::DotProduct(Local, V));
+		MaxV = FMath::Max(MaxV, FVector2D::DotProduct(Local, V));
+	}
+	TArray<FTensorStreet> Streets;
+	TMap<FIntPoint, int32> Started;
+	for (int32 I = FMath::FloorToInt32(MinU / Spacing); I <= FMath::CeilToInt32(MaxU / Spacing); ++I)
+	{
+		for (int32 J = FMath::FloorToInt32(MinV / Spacing); J <= FMath::CeilToInt32(MaxV / Spacing); ++J)
+		{
+			const FVector2D Seed = Frame.Anchor + U * (I * Spacing) + V * (J * Spacing);
+			if (!DreamCityGeometry::PointInRing(Seed, Outline) || DistanceToOutline(Outline, Seed) < Settings.MinGap * Spacing)
+			{
+				continue;
+			}
+			for (int32 Family = 0; Family < 2; ++Family)
+			{
+				const FVector2D Direction = Field.Toward(Seed, Family == 0 ? U : V);
+				if (Running.Near(Seed, Direction, Separation))
+				{
+					continue;
+				}
+				FTracedPoints Own;
+				Own.Points.Add(Seed);
+				Own.Directions.Add(Direction);
+				Own.Arcs.Add(0.0);
+				TArray<FVector2D> Ahead;
+				TArray<FVector2D> Behind;
+				const EStreetEnd AheadEnd = TraceHalf(Rules, Seed, Direction, true, Own, Ahead);
+				const EStreetEnd BehindEnd = AheadEnd == EStreetEnd::Closed ? EStreetEnd::Closed : TraceHalf(Rules, Seed, -Direction, false, Own, Behind);
+
+				FTensorStreet& Street = Streets.AddDefaulted_GetRef();
+				Street.Family = Family;
+				Street.Across = Family == 0 ? J : I;
+				Street.Ordinal = Started.FindOrAdd(FIntPoint(Family, Street.Across))++;
+				Street.bLooseStart = BehindEnd == EStreetEnd::Loose;
+				Street.bLooseEnd = AheadEnd == EStreetEnd::Loose;
+				TArray<FVector2D> Traced;
+				for (int32 Index = Behind.Num() - 1; Index >= 0; --Index)
+				{
+					Traced.Add(Behind[Index]);
+				}
+				Traced.Add(Seed);
+				Traced.Append(Ahead);
+				Street.Points = Simplified(Traced, 10.0);
+				for (int32 Index = 0; Index < Own.Points.Num(); ++Index)
+				{
+					Running.Add(Own.Points[Index], Own.Directions[Index]);
+				}
+			}
+		}
+	}
+	for (FTensorStreet& Street : Streets)
+	{
+		Street.Arcs.Add(0.0);
+		for (int32 Index = 1; Index < Street.Points.Num(); ++Index)
+		{
+			Street.Arcs.Add(Street.Arcs.Last() + FVector2D::Distance(Street.Points[Index - 1], Street.Points[Index]));
+		}
+		Street.To = Street.Arcs.Last();
+	}
+
+	// Where streets cross.
+	TArray<FBox2D> Bounds;
+	for (const FTensorStreet& Street : Streets)
+	{
+		Bounds.Add(FBox2D(Street.Points));
+	}
+	TArray<FTensorCrossing> Crossings;
+	for (int32 A = 0; A < Streets.Num(); ++A)
+	{
+		for (int32 B = A + 1; B < Streets.Num(); ++B)
+		{
+			if (!Bounds[A].Intersect(Bounds[B]))
+			{
+				continue;
+			}
+			const FTensorStreet& First = Streets[A];
+			const FTensorStreet& Second = Streets[B];
+			for (int32 SegmentA = 0; SegmentA + 1 < First.Points.Num(); ++SegmentA)
+			{
+				for (int32 SegmentB = 0; SegmentB + 1 < Second.Points.Num(); ++SegmentB)
+				{
+					double T = 0;
+					double S = 0;
+					if (SegmentCross(First.Points[SegmentA], First.Points[SegmentA + 1], Second.Points[SegmentB], Second.Points[SegmentB + 1], T, S))
+					{
+						Crossings.Add({ A, B, FMath::Lerp(First.Arcs[SegmentA], First.Arcs[SegmentA + 1], T), FMath::Lerp(Second.Arcs[SegmentB], Second.Arcs[SegmentB + 1], S) });
+					}
+				}
+			}
+		}
+	}
+
+	// A loose end is cut back to the last street it crosses, and a street too short is left out, until nothing more
+	// changes: leaving one out may leave another's end loose.
+	constexpr double Slack = 1e-6;
+	for (bool bChanged = true; bChanged;)
+	{
+		bChanged = false;
+		for (int32 Index = 0; Index < Streets.Num(); ++Index)
+		{
+			FTensorStreet& Street = Streets[Index];
+			if (!Street.bKept)
+			{
+				continue;
+			}
+			double First = TNumericLimits<double>::Max();
+			double Last = TNumericLimits<double>::Lowest();
+			for (const FTensorCrossing& Crossing : Crossings)
+			{
+				if (Crossing.A != Index && Crossing.B != Index)
+				{
+					continue;
+				}
+				const bool bMineA = Crossing.A == Index;
+				const FTensorStreet& Other = Streets[bMineA ? Crossing.B : Crossing.A];
+				const double Theirs = bMineA ? Crossing.AlongB : Crossing.AlongA;
+				if (Other.bKept && Theirs >= Other.From - Slack && Theirs <= Other.To + Slack)
+				{
+					const double Mine = bMineA ? Crossing.AlongA : Crossing.AlongB;
+					First = FMath::Min(First, Mine);
+					Last = FMath::Max(Last, Mine);
+				}
+			}
+			const bool bCrossed = First <= Last;
+			const double From = Street.bLooseStart ? First : 0.0;
+			const double To = Street.bLooseEnd ? Last : Street.Arcs.Last();
+			if (((Street.bLooseStart || Street.bLooseEnd) && !bCrossed) || To - From < Settings.MinRoad * Spacing)
+			{
+				Street.bKept = false;
+				bChanged = true;
+			}
+			else if (From != Street.From || To != Street.To)
+			{
+				Street.From = From;
+				Street.To = To;
+				bChanged = true;
+			}
+		}
+	}
+
+	for (const FTensorStreet& Street : Streets)
+	{
+		if (!Street.bKept)
+		{
+			continue;
+		}
+		FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+		Builder.Text(TEXT("tensor")).Id(Frame.Face).Int(Street.Family).Int(Street.Across).Int(Street.Ordinal);
+		Road.ParentEdge = Builder.Build();
+		Road.Recipe = Builder.Recipe();
+		Road.Class = Settings.Class;
+		Road.Points.Add(Street.From > 0 ? Street.At(Street.From) : Street.Points[0]);
+		for (int32 Index = 1; Index + 1 < Street.Points.Num(); ++Index)
+		{
+			if (Street.Arcs[Index] > Street.From && Street.Arcs[Index] < Street.To)
+			{
+				Road.Points.Add(Street.Points[Index]);
+			}
+		}
+		Road.Points.Add(Street.To < Street.Arcs.Last() ? Street.At(Street.To) : Street.Points.Last());
+	}
 	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
 	return Result;
 }

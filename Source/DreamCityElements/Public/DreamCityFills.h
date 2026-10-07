@@ -113,6 +113,29 @@ struct FDreamCityOrganicSettings
 	FName Class;
 };
 
+/**
+ * Streets that follow a field: at every point of the block, the two directions at right angles that the lines of
+ * the field nearest it run in, blended by nearness. Streets are traced along those directions from a lattice of
+ * seeds a spacing apart, so they bend with curved roads and stay about a spacing from their neighbours.
+ */
+struct FDreamCityTensorSettings
+{
+	/** Distance between neighbouring streets, cm. */
+	double Spacing = 6000;
+
+	/** The lines the field follows, cm; none follows the block's own roads, its outline. */
+	TArray<TArray<FVector2D>> Field;
+
+	/** No street starts closer than this fraction of the spacing to the block's edge: it would run along one of the
+	 *  block's own roads. */
+	double MinGap = 0.35;
+
+	/** A street shorter than this fraction of the spacing is left out. */
+	double MinRoad = 0.25;
+
+	FName Class;
+};
+
 /** One patch: a district of its own, H(District, district, "patch", face, i, j) from its lattice position. */
 struct FDreamCityPatch
 {
@@ -154,6 +177,18 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillPatchwork(const FDreamCityFillFra
  * positions of its two cells, the earlier row first; whether it is dropped is drawn from that identity.
  */
 DREAMCITYELEMENTS_API FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamCityOrganicSettings& Settings);
+
+/**
+ * Streets along a field. Seeds lie on a lattice a spacing apart, counted from the block's anchor along its axis (i)
+ * and across it (j). From each seed, in order of i then j, a street is traced each way along the field's direction
+ * nearest the axis (family 0) and the one nearest across it (family 1), unless a street running that way already
+ * passes near. A street ends where it leaves the block, or where it comes alongside another; an end of the second
+ * kind is cut back to the last street it crossed, so nothing is left hanging inside the block. A street that comes
+ * round to where it started ends there. Each is H(Edge, district, "tensor", face, family, k, n): k is its seed's
+ * place across it (j for family 0, i for family 1), n counts the streets that started at the same k before it.
+ * Nothing is random: the same block and settings give the same streets to the bit.
+ */
+DREAMCITYELEMENTS_API FDreamCityFillResult FillTensor(const FDreamCityFillFrame& Frame, const FDreamCityTensorSettings& Settings);
 
 struct FDreamCityNetwork;
 struct FDreamCityBlock;

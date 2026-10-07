@@ -9,6 +9,7 @@
 
 #include "Dct/DreamCityDctSyntax.h"
 #include "Hash/xxhash.h"
+#include "Misc/Optional.h"
 #include "Text/DreamCityTextExpr.h"
 
 namespace DreamCity::Dct
@@ -98,6 +99,21 @@ namespace DreamCity::Dct
 
 			/** Every district's statement, by index into City->Districts. */
 			TArray<const FDctStatement*> DistrictBlocks;
+
+			/** Every road and water the network declares, as the lines a tensor fill's field may follow: a road's
+			 *  centreline, a river's middle, a lake's shore. */
+			TMap<FString, TArray<TArray<FVector2D>>> RoadLines;
+
+			/** A tensor fill's Field that names a road, an area or the boundary, read once the whole city is: the district
+			 *  being compiled leaves it in PendingField, and it is kept against the district's index. */
+			struct FNamedField
+			{
+				int32 District = INDEX_NONE;
+				FString Name;
+				FSourcePos Pos;
+			};
+			TOptional<FNamedField> PendingField;
+			TArray<FNamedField> NamedFields;
 
 			// -------------------------------------------------------------- helpers
 
@@ -324,6 +340,23 @@ namespace DreamCity::Dct
 			}
 
 			/** A road class's name. */
+			/** true or false. */
+			bool ReadBool(const FAstArg* Arg, const TCHAR* What, bool& OutValue)
+			{
+				const int32 AstIndex = Arg ? ArgExpr(*Arg, What) : INDEX_NONE;
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				if (ExprAt(AstIndex).Kind != EAstExpr::Bool)
+				{
+					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is true or false"), What));
+					return false;
+				}
+				OutValue = ExprAt(AstIndex).bBool;
+				return true;
+			}
+
 			bool ReadClass(const FAstArg* Arg, FName& OutClass)
 			{
 				const int32 AstIndex = Arg ? ArgExpr(*Arg, TEXT("Class")) : INDEX_NONE;
@@ -524,6 +557,7 @@ namespace DreamCity::Dct
 				{
 					Warning(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("city %s has no district, so no block is zoned and no lot is made"), *Block.Name));
 				}
+				ResolveFields();
 				CheckReachable();
 			}
 
@@ -875,8 +909,10 @@ namespace DreamCity::Dct
 					return;
 				}
 				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([&Shape](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Shape.Class; });
+				TArray<TArray<FVector2D>>& Lines = RoadLines.FindOrAdd(Statement.Name);
 				for (const FDreamCityDctSpline& Spline : Shape.Splines)
 				{
+					Lines.Add(LineOf(Spline.Points, Spline.bClosed));
 					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
 					Road.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
 					Road.Points = Spline.Points;
@@ -946,8 +982,10 @@ namespace DreamCity::Dct
 						Bridges.Add(Class);
 					}
 				}
+				TArray<TArray<FVector2D>>& Lines = RoadLines.FindOrAdd(Statement.Name);
 				for (const FDreamCityDctSpline& Spline : Shape.Splines)
 				{
+					Lines.Add(LineOf(Spline.Points, Spline.bClosed));
 					FDreamCityWater& Water = City->Waters.AddDefaulted_GetRef();
 					Water.Name = FName(Statement.Name);
 					Water.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
@@ -1075,6 +1113,10 @@ namespace DreamCity::Dct
 				}
 			}
 
+			/**
+			 * The network's refinements, in the order written. Fuse's Tolerance applies when the roads are fused, before
+			 * any of them; its MinAngle runs where Fuse stands.
+			 */
 			void CompilePipeline(const FDctStatement& Block)
 			{
 				for (const int32 Child : Block.Children)
@@ -1086,9 +1128,10 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FAstCall& Call = Tree.Calls[Statement.Call];
+					TArray<const FAstArg*> Bound;
+					FDreamCityPipelineStep Step;
 					if (Call.Name == TEXT("Fuse"))
 					{
-						TArray<const FAstArg*> Bound;
 						if (!Bind(Call, { TEXT("Tolerance"), TEXT("MinAngle") }, Bound))
 						{
 							continue;
@@ -1098,21 +1141,140 @@ namespace DreamCity::Dct
 						{
 							City->FuseTolerance = Tolerance;
 						}
-						if (Bound[1])
+						double MinAngle = 0;
+						if (Bound[1] && ReadBetween(Bound[1], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))
 						{
-							NotSupported(Bound[1]->Pos, TEXT("Fuse's MinAngle"));
+							Step.Op = EDreamCityPipelineOp::MinAngle;
+							Step.MinAngle = FMath::DegreesToRadians(MinAngle);
+							City->Pipeline.Steps.Add(Step);
 						}
 					}
-					else if (Call.Name == TEXT("RemoveLeaves") || Call.Name == TEXT("Spanning") || Call.Name == TEXT("Thin") || Call.Name == TEXT("Straighten")
-						|| Call.Name == TEXT("Smooth") || Call.Name == TEXT("JunctionSpacing"))
+					else if (Call.Name == TEXT("RemoveLeaves"))
 					{
-						NotSupported(Call.Pos, FString::Printf(TEXT("%s()"), *Call.Name));
+						if (!Bind(Call, { TEXT("MinLength"), TEXT("Recursive") }, Bound)
+							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("MinLength"), 0.0, TNumericLimits<double>::Max(), Step.MinLength))
+							|| (Bound[1] && !ReadBool(Bound[1], TEXT("Recursive"), Step.bRecursive)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::RemoveLeaves;
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Spanning"))
+					{
+						if (!Bind(Call, { TEXT("Keep") }, Bound) || (Bound[0] && !ReadClasses(*Bound[0], Step.Keep)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Spanning;
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Thin"))
+					{
+						if (!Bind(Call, { TEXT("Method") }, Bound) || (Bound[0] && ReadWord(Bound[0], { TEXT("Gabriel") }, TEXT("Method")) == INDEX_NONE))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Thin;
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Straighten"))
+					{
+						double MaxTurn = FMath::RadiansToDegrees(Step.MaxTurn);
+						if (!Bind(Call, { TEXT("MaxTurn"), TEXT("Damping") }, Bound)
+							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MaxTurn"), 0.0, 45.0, MaxTurn))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Damping"), 0.0, 1.0, Step.Damping)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Straighten;
+						Step.MaxTurn = FMath::DegreesToRadians(MaxTurn);
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("Smooth"))
+					{
+						int64 Iterations = Step.Iterations;
+						if (!Bind(Call, { TEXT("Iterations"), TEXT("Strength") }, Bound)
+							|| (Bound[0] && !ReadWhole(ArgExpr(*Bound[0], TEXT("Iterations")), TEXT("Iterations"), 1, Iterations))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Strength"), 0.0, 1.0, Step.Strength)))
+						{
+							continue;
+						}
+						if (Iterations > 100)
+						{
+							Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("Iterations is at most 100"));
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Smooth;
+						Step.Iterations = static_cast<int32>(Iterations);
+						City->Pipeline.Steps.Add(Step);
+					}
+					else if (Call.Name == TEXT("JunctionSpacing"))
+					{
+						if (!Bind(Call, { TEXT("Min") }, Bound))
+						{
+							continue;
+						}
+						if (!Bound[0])
+						{
+							Error(Codes::MissingArgument, Call.Pos, TEXT("JunctionSpacing() needs the least distance between two junctions, as in JunctionSpacing(Min = 25m)"));
+							continue;
+						}
+						if (!ReadBetween(Bound[0], EDim::Length, TEXT("Min"), 0.0, TNumericLimits<double>::Max(), Step.MinSpacing))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::JunctionSpacing;
+						City->Pipeline.Steps.Add(Step);
 					}
 					else
 					{
 						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth and JunctionSpacing"), *Call.Name));
 					}
 				}
+			}
+
+			/** A road class's name, or several in braces, as water's Bridges are. */
+			bool ReadClasses(const FAstArg& Arg, TArray<FName>& OutClasses)
+			{
+				const TCHAR* Expected = TEXT("Keep is a road class, or several in braces, as in Keep = { Arterial, Collector }");
+				TArray<TPair<FString, FSourcePos>> Names;
+				if (Arg.bBraced)
+				{
+					for (const FAstItem& Item : Arg.Items)
+					{
+						if (Item.Value != INDEX_NONE || Item.bNil)
+						{
+							Error(Codes::WrongArgument, Item.Pos, Expected);
+							return false;
+						}
+						Names.Emplace(Item.Name, Item.Pos);
+					}
+				}
+				else
+				{
+					const int32 AstIndex = ArgExpr(Arg, TEXT("Keep"));
+					if (AstIndex == INDEX_NONE)
+					{
+						return false;
+					}
+					if (ExprAt(AstIndex).Kind != EAstExpr::Name)
+					{
+						Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, Expected);
+						return false;
+					}
+					Names.Emplace(ExprAt(AstIndex).Text, ExprAt(AstIndex).Pos);
+				}
+				for (const TPair<FString, FSourcePos>& Name : Names)
+				{
+					if (!ClassNames.Contains(Name.Key))
+					{
+						Error(Codes::UnknownName, Name.Value, FString::Printf(TEXT("no road class %s; the network declares %s"), *Name.Key, *KnownClasses()));
+						return false;
+					}
+					OutClasses.AddUnique(FName(Name.Key));
+				}
+				return true;
 			}
 
 			// -------------------------------------------------------------- landmarks
@@ -1293,6 +1455,12 @@ namespace DreamCity::Dct
 
 				const int32 Index = City->Districts.Add(MoveTemp(Rules));
 				DistrictBlocks.Add(&Block);
+				if (PendingField.IsSet())
+				{
+					PendingField->District = Index;
+					NamedFields.Add(PendingField.GetValue());
+					PendingField.Reset();
+				}
 				TArray<int32> PatchDistricts;
 				for (const FDctStatement* Patch : Patches)
 				{
@@ -1326,7 +1494,7 @@ namespace DreamCity::Dct
 
 			void CompileFill(const FDctStatement& Statement, FDreamCityFillRules& Fill)
 			{
-				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...) or none");
+				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...) or none");
 				Fill = FDreamCityFillRules();
 				if (WordOf(Statement) == TEXT("none"))
 				{
@@ -1401,14 +1569,152 @@ namespace DreamCity::Dct
 					}
 					Fill.Kind = EDreamCityFillKind::Patchwork;
 				}
-				else if (Call->Name == TEXT("tensor") || Call->Name == TEXT("fields"))
+				else if (Call->Name == TEXT("tensor"))
 				{
-					NotSupported(Call->Pos, FString::Printf(TEXT("Fill = %s(...)"), *Call->Name));
+					if (!Bind(*Call, { TEXT("Field"), TEXT("Spacing"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityTensorSettings& Tensor = Fill.Tensor;
+					if ((Bound[0] && !ReadField(*Bound[0], Tensor.Field))
+						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Spacing"), 500.0, TNumericLimits<double>::Max(), Tensor.Spacing))
+						|| !ReadFillClass(*Call, Bound[2], Tensor.Class))
+					{
+						return;
+					}
+					Fill.Kind = EDreamCityFillKind::Tensor;
+				}
+				else if (Call->Name == TEXT("fields"))
+				{
+					NotSupported(Call->Pos, TEXT("Fill = fields(...)"));
 				}
 				else
 				{
 					Error(Codes::UnknownName, Call->Pos, FString::Printf(TEXT("unknown fill %s(): Fill is %s"), *Call->Name, Expected));
 				}
+			}
+
+			/**
+			 * A tensor fill's Field: spline("path") or splines("path"), read now, or the name of a road or water the
+			 * network declares, of an area, or Boundary, read once the whole city is, since it may be declared after the
+			 * district.
+			 */
+			bool ReadField(const FAstArg& Arg, TArray<TArray<FVector2D>>& OutLines)
+			{
+				const int32 AstIndex = ArgExpr(Arg, TEXT("Field"));
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Expr = ExprAt(AstIndex);
+				if (Expr.Kind == EAstExpr::Name)
+				{
+					if (!RoadNames.Contains(Expr.Text) && !AreaNames.Contains(Expr.Text) && Expr.Text != TEXT("Boundary"))
+					{
+						Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("no road, water or area %s for the field to follow: Field is a road or water the network declares, an area, Boundary, or spline(\"...\")"), *Expr.Text));
+						return false;
+					}
+					PendingField = FNamedField{ INDEX_NONE, Expr.Text, Expr.Pos };
+					return true;
+				}
+				const FAstCall* Call = Expr.Kind == EAstExpr::Call ? &Tree.Calls[Expr.Call] : nullptr;
+				if (!Call || (Call->Name != TEXT("spline") && Call->Name != TEXT("splines")))
+				{
+					Error(Codes::WrongArgument, Expr.Pos, TEXT("Field is a road or water the network declares, an area, Boundary, or spline(\"...\")"));
+					return false;
+				}
+				TArray<const FAstArg*> Bound;
+				FString Path;
+				if (!Bind(*Call, { TEXT("Path") }, Bound))
+				{
+					return false;
+				}
+				if (!Bound[0])
+				{
+					Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("%s() needs a path, as in %s(\"/Game/City/River\")"), *Call->Name, *Call->Name));
+					return false;
+				}
+				if (!ReadString(Bound[0], TEXT("the path"), Path))
+				{
+					return false;
+				}
+				TArray<FDreamCityDctSpline> Read;
+				if (!Splines)
+				{
+					Error(Codes::SplineNotFound, Bound[0]->Pos, FString::Printf(TEXT("there is nothing to read %s from: compile with a spline source"), *Path));
+					return false;
+				}
+				if (!Splines->Read(Path, Read) || Read.IsEmpty())
+				{
+					Error(Codes::SplineNotFound, Bound[0]->Pos, FString::Printf(TEXT("no spline at %s"), *Path));
+					return false;
+				}
+				if (Call->Name == TEXT("spline") && Read.Num() != 1)
+				{
+					Error(Codes::WrongArgument, Call->Pos, FString::Printf(TEXT("spline() reads one spline, and %s holds %d; read them with splines()"), *Path, Read.Num()));
+					return false;
+				}
+				for (const FDreamCityDctSpline& Spline : Read)
+				{
+					OutLines.Add(LineOf(Spline.Points, Spline.bClosed));
+				}
+				return true;
+			}
+
+			/** Each tensor fill's Field that names a road, water, an area or the boundary, now that every one has been
+			 *  read. */
+			void ResolveFields()
+			{
+				for (const FNamedField& Named : NamedFields)
+				{
+					FDreamCityFillRules& Fill = City->Districts[Named.District].Fill;
+					if (Fill.Kind != EDreamCityFillKind::Tensor)
+					{
+						continue;
+					}
+					if (const TArray<TArray<FVector2D>>* Lines = RoadLines.Find(Named.Name))
+					{
+						Fill.Tensor.Field = *Lines;
+					}
+					else if (AreaNames.Contains(Named.Name))
+					{
+						if (const TArray<FVector2D>* Area = City->Areas.Find(FName(Named.Name)))
+						{
+							Fill.Tensor.Field = { LineOf2D(*Area, true) };
+						}
+					}
+					else if (Named.Name == TEXT("Boundary"))
+					{
+						const FDreamCityRoad* Boundary = City->Roads.FindByPredicate([](const FDreamCityRoad& Road) { return Road.Kind == EDreamCityRoadKind::Boundary; });
+						if (!Boundary)
+						{
+							Error(Codes::UnknownName, Named.Pos, TEXT("Field = Boundary, and the city has no Boundary"));
+							continue;
+						}
+						Fill.Tensor.Field = { LineOf(Boundary->Points, Boundary->bClosed) };
+					}
+				}
+			}
+
+			/** A line in the plane, closed by repeating its first point. */
+			static TArray<FVector2D> LineOf2D(const TArray<FVector2D>& Points, const bool bClosed)
+			{
+				TArray<FVector2D> Line = Points;
+				if (bClosed && !Points.IsEmpty())
+				{
+					Line.Add(Points[0]);
+				}
+				return Line;
+			}
+
+			static TArray<FVector2D> LineOf(const TArray<FVector>& Points, const bool bClosed)
+			{
+				TArray<FVector2D> Line;
+				for (const FVector& Point : Points)
+				{
+					Line.Add(FVector2D(Point));
+				}
+				return LineOf2D(Line, bClosed);
 			}
 
 			bool ReadFillClass(const FAstCall& Call, const FAstArg* Arg, FName& OutClass)
@@ -1802,7 +2108,7 @@ namespace DreamCity::Dct
 					}
 				}
 				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),
-					TEXT("patchwork"), TEXT("subdivide") };
+					TEXT("patchwork"), TEXT("tensor"), TEXT("subdivide") };
 				for (const TCHAR* Word : NotValues)
 				{
 					if (Name.Equals(Word, ESearchCase::CaseSensitive))

@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The .dct front end: the twin towns written as text compile to the city the fixture builds by hand, to the bit;
-// shapes, classes and splines become what they say; the circular city of the syntax proposal compiles and builds; and
-// every problem is reported where it is, under its code.
+// shapes, classes and splines become what they say; tensor fills and the network's pipeline become what they say,
+// and a city of tensor fills builds; the circular city of the syntax proposal compiles and builds; and every problem
+// is reported where it is, under its code.
 
 #include "DreamCityDctCompiler.h"
 #include "Fixtures/DreamCityCityFixture.h"
@@ -43,6 +44,8 @@ namespace DreamCityDctTests
 			return A.Patchwork.Spacing == B.Patchwork.Spacing && A.Patchwork.Jitter == B.Patchwork.Jitter && A.Patchwork.MinRoad == B.Patchwork.MinRoad && A.Patchwork.Class == B.Patchwork.Class;
 		case EDreamCityFillKind::Organic:
 			return A.Organic.Spacing == B.Organic.Spacing && A.Organic.Jitter == B.Organic.Jitter && A.Organic.Drop == B.Organic.Drop && A.Organic.MinRoad == B.Organic.MinRoad && A.Organic.Class == B.Organic.Class;
+		case EDreamCityFillKind::Tensor:
+			return A.Tensor.Spacing == B.Tensor.Spacing && A.Tensor.Field == B.Tensor.Field && A.Tensor.MinGap == B.Tensor.MinGap && A.Tensor.MinRoad == B.Tensor.MinRoad && A.Tensor.Class == B.Tensor.Class;
 		default:
 			return true;
 		}
@@ -328,6 +331,147 @@ city Ring(Seed = -3)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTensorFormsTest, "DreamCity.City.Dct.TensorFillsAndThePipelineBecomeWhatTheySay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctTensorFormsTest::RunTest(const FString& Parameters)
+{
+	FDctSplineTable Table;
+	Table.Add(TEXT("/Game/River"), FGuid(3, 1, 4, 1), { FVector(-20000, 9000, 0), FVector(0, 11000, 0), FVector(20000, 9000, 0) });
+	// The districts come first: a field may name a road the network declares after them.
+	const TCHAR* Source = TEXT(R"DCT(
+city Forms(Seed = 2)
+{
+    Boundary = rect(Size = (400m, 300m));
+    area Park = polygon((10m, 10m), (60m, 10m), (60m, 60m));
+
+    district Along { Where = block.x < 0m;   Fill = tensor(Field = Avenue, Spacing = 50m, Class = Lane); }
+    district Round { Where = block.y < 0m;   Fill = tensor(Field = Park, Class = Lane); }
+    district Coast { Where = block.x > 100m; Fill = tensor(Field = Boundary, Class = Lane); }
+    district Bank  { Where = block.y > 100m; Fill = tensor(Field = spline("/Game/River"), Class = Lane); }
+    district Shore { Where = block.y < -100m; Fill = tensor(Field = Canal, Class = Lane); }
+    district Own   { Fill = tensor(Class = Lane); }
+
+    network {
+        Avenue = line((-200m, 0m), (200m, 0m), Class = Lane);
+        Canal  = water(line((-200m, -120m), (200m, -140m)), Width = 20m);
+        class Lane { Width = 8m; }
+        pipeline {
+            Fuse(Tolerance = 40cm, MinAngle = 12deg);
+            RemoveLeaves(MinLength = 30m, Recursive = true);
+            Spanning(Keep = { Lane });
+            Thin(Method = Gabriel);
+            Straighten(MaxTurn = 8deg, Damping = 0.25);
+            Smooth(Iterations = 3, Strength = 0.4);
+            JunctionSpacing(Min = 20m);
+        }
+    }
+}
+)DCT");
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(Source, &Table);
+	LogDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	const FDreamCityDefinition& City = Result.City;
+	if (!TestEqual(TEXT("six districts"), City.Districts.Num(), 6))
+	{
+		return false;
+	}
+	bool bTensors = true;
+	for (const FDreamCityDistrictRules& District : City.Districts)
+	{
+		bTensors &= District.Fill.Kind == EDreamCityFillKind::Tensor && District.Fill.Tensor.Class == TEXT("Lane");
+	}
+	TestTrue(TEXT("every district lays a tensor fill of lanes"), bTensors);
+	const FDreamCityTensorSettings& Along = City.Districts[0].Fill.Tensor;
+	TestEqual(TEXT("its spacing"), Along.Spacing, 5000.0);
+	TestTrue(TEXT("a field along the avenue, declared after it"), Along.Field == TArray<TArray<FVector2D>>{ { FVector2D(-20000, 0), FVector2D(20000, 0) } });
+	TestEqual(TEXT("the spacing it is given unless one is named"), City.Districts[1].Fill.Tensor.Spacing, FDreamCityTensorSettings().Spacing);
+	TestTrue(TEXT("a field round the park, closed"), City.Districts[1].Fill.Tensor.Field.Num() == 1 && City.Districts[1].Fill.Tensor.Field[0].Num() == 4
+		&& City.Districts[1].Fill.Tensor.Field[0][0] == City.Districts[1].Fill.Tensor.Field[0].Last());
+	TestTrue(TEXT("a field along the boundary, closed"), City.Districts[2].Fill.Tensor.Field.Num() == 1 && City.Districts[2].Fill.Tensor.Field[0].Num() == 5);
+	TestTrue(TEXT("a field along the river's spline"), City.Districts[3].Fill.Tensor.Field == TArray<TArray<FVector2D>>{ { FVector2D(-20000, 9000), FVector2D(0, 11000), FVector2D(20000, 9000) } });
+	TestTrue(TEXT("a field along the canal's middle"), City.Districts[4].Fill.Tensor.Field == TArray<TArray<FVector2D>>{ { FVector2D(-20000, -12000), FVector2D(20000, -14000) } });
+	TestTrue(TEXT("no field named: the block's own roads"), City.Districts[5].Fill.Tensor.Field.IsEmpty());
+
+	TestEqual(TEXT("fuse tolerance"), City.FuseTolerance, 40.0);
+	const TArray<FDreamCityPipelineStep>& Steps = City.Pipeline.Steps;
+	if (!TestEqual(TEXT("seven operators"), Steps.Num(), 7))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Fuse's MinAngle, where Fuse stands"), Steps[0].Op == EDreamCityPipelineOp::MinAngle && FMath::IsNearlyEqual(Steps[0].MinAngle, FMath::DegreesToRadians(12.0)));
+	TestTrue(TEXT("RemoveLeaves"), Steps[1].Op == EDreamCityPipelineOp::RemoveLeaves && Steps[1].MinLength == 3000.0 && Steps[1].bRecursive);
+	TestTrue(TEXT("Spanning, keeping lanes"), Steps[2].Op == EDreamCityPipelineOp::Spanning && Steps[2].Keep == TArray<FName>{ TEXT("Lane") });
+	TestTrue(TEXT("Thin"), Steps[3].Op == EDreamCityPipelineOp::Thin);
+	TestTrue(TEXT("Straighten"), Steps[4].Op == EDreamCityPipelineOp::Straighten && FMath::IsNearlyEqual(Steps[4].MaxTurn, FMath::DegreesToRadians(8.0)) && Steps[4].Damping == 0.25);
+	TestTrue(TEXT("Smooth"), Steps[5].Op == EDreamCityPipelineOp::Smooth && Steps[5].Iterations == 3 && Steps[5].Strength == 0.4);
+	TestTrue(TEXT("JunctionSpacing"), Steps[6].Op == EDreamCityPipelineOp::JunctionSpacing && Steps[6].MinSpacing == 2000.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTensorCityTest, "DreamCity.City.Dct.ACityOfTensorFillsBuildsTheSameEveryTime",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctTensorCityTest::RunTest(const FString& Parameters)
+{
+	// A ring avenue joined to the boundary east and west; every block laid out along the ring, then refined.
+	const TCHAR* Source = TEXT(R"DCT(
+city Bend(Seed = 5)
+{
+    Boundary = polygon((-250m, -250m), (250m, -250m), (250m, 250m), (-250m, 250m));
+
+    network {
+        Ring = circle(Radius = 120m, Segments = 48, Class = Avenue);
+        East = line((120m, 0m), (260m, 0m), Class = Avenue);
+        West = line((-260m, 0m), (-120m, 0m), Class = Avenue);
+        class Avenue { Width = 16m; Sidewalk = 3m; Priority = 3; }
+        class Lane   { Width = 7m;  Sidewalk = 2m; Priority = 1; }
+        pipeline {
+            Fuse(MinAngle = 15deg);
+            JunctionSpacing(Min = 12m);
+            RemoveLeaves(MinLength = 30m, Recursive = true);
+            Straighten(MaxTurn = 10deg, Damping = 0.5);
+        }
+    }
+
+    district Town {
+        Fill    = tensor(Field = Ring, Spacing = 45m, Class = Lane);
+        Lots    = subdivide(Frontage = 10m .. 16m, MaxDepth = 25m);
+        Height  = 10m;
+        Grammar = House;
+    }
+}
+)DCT");
+	FDreamCityDctResult Result = DreamCity::Dct::Compile(Source);
+	LogDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	if (Result.HasErrors())
+	{
+		return false;
+	}
+	Result.City.bRecordRecipes = true;
+	const FDreamCityLayout City = DreamCity::BuildCity(Result.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	int32 Streets = 0;
+	for (const FDreamCityParentEdge& Parent : City.Network.ParentEdges)
+	{
+		const FDreamCityIdentityRecord* Record = City.Identities.FindByPredicate([&Parent](const FDreamCityIdentityRecord& Each) { return Each.Id == Parent.Id; });
+		Streets += Record && Record->Recipe.Contains(TEXT("tensor")) ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("%d tensor streets, %d blocks, %d lots"), Streets, City.Blocks.Num(), City.Lots.Num()));
+	TestTrue(FString::Printf(TEXT("the tensor fill lays streets (%d)"), Streets), Streets >= 10);
+	TestTrue(FString::Printf(TEXT("and the blocks they close are cut into lots (%d)"), City.Lots.Num()), City.Lots.Num() >= 40);
+	const FString First = LayoutToJson(City, 0);
+	const FString Again = LayoutToJson(DreamCity::BuildCity(Result.City), 0);
+	TestTrue(FString::Printf(TEXT("the same to the bit every time (%s)"), *FirstDifference(First, Again)), First == Again);
+	DrawLayout(*this, TEXT("City_Tensor"), City);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctDemoTest, "DreamCity.City.Dct.TheProposalsCircularCityCompilesAndBuilds",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -338,10 +482,11 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	LogDiagnostics(*this, Result);
 	TestFalse(TEXT("no errors"), Result.HasErrors());
 	TestEqual(TEXT("two imports recorded"), Result.Imports.Num(), 2);
-	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 11 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	TestTrue(TEXT("what it says that is not built yet is left out, with a warning each"), Result.Diagnostics.Num() == 7 && !Result.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
 	{
 		return Diagnostic.Code != DreamCity::DctCodes::NotSupported && Diagnostic.Code != DreamCity::DctCodes::ImportNotResolved;
 	}));
+	TestEqual(TEXT("its pipeline: MinAngle, RemoveLeaves, Straighten, JunctionSpacing"), Result.City.Pipeline.Steps.Num(), 4);
 	if (Result.HasErrors())
 	{
 		return false;
@@ -421,7 +566,21 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  landmark T { Grammar = X; }\n}"), MissingArgument, 2, 3, Error },
 		{ TEXT("city A {\n  landmark T { Footprint = rect(Size = (10m, 10m)); Color = Red; }\n}"), UnknownArgument, 2, 53, Error },
 		{ TEXT("city A {\n  landmark T { Footprint = line((0m, 0m), (9m, 0m)); }\n}"), BadShape, 2, 28, Error },
-		{ TEXT("city A {\n  district D { Fill = tensor(Spacing = 60m); }\n}"), NotSupported, 2, 23, Warning },
+		{ TEXT("city A {\n  district D { Fill = tensor(Spacing = 60m); }\n}"), MissingArgument, 2, 23, Error },
+		{ TEXT("city A {\n  district D { Fill = fields(Size = 40m); }\n}"), NotSupported, 2, 23, Warning },
+		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = Canal, Class = L); }\n}"), UnknownName, 3, 38, Error },
+		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = 3m, Class = L); }\n}"), WrongArgument, 3, 38, Error },
+		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = Boundary, Class = L); }\n}"), UnknownName, 3, 38, Error },
+		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Spacing = 2m, Class = L); }\n}"), WrongArgument, 3, 30, Error },
+		{ TEXT("city A {\n  network { pipeline { RemoveLeaves(Recursive = 3); } }\n}"), WrongArgument, 2, 49, Error },
+		{ TEXT("city A {\n  network { pipeline { Thin(Method = Delaunay); } }\n}"), WrongArgument, 2, 29, Error },
+		{ TEXT("city A {\n  network { pipeline { JunctionSpacing(); } }\n}"), MissingArgument, 2, 24, Error },
+		{ TEXT("city A {\n  network { class L { } pipeline { Spanning(Keep = Street); } }\n}"), UnknownName, 2, 52, Error },
+		{ TEXT("city A {\n  network { class L { } pipeline { Spanning(Keep = { L: 2 }); } }\n}"), WrongArgument, 2, 54, Error },
+		{ TEXT("city A {\n  network { class L { } pipeline { Spanning(Keep = 3m); } }\n}"), WrongArgument, 2, 52, Error },
+		{ TEXT("city A {\n  network { pipeline { Smooth(Iterations = 0); } }\n}"), WrongArgument, 2, 44, Error },
+		{ TEXT("city A {\n  network { pipeline { Straighten(MaxTurn = 60deg); } }\n}"), WrongArgument, 2, 35, Error },
+		{ TEXT("city A {\n  network { pipeline { Fuse(MinAngle = 3m); } }\n}"), Dimension, 2, 40, Error },
 	};
 	for (const FProblem& Problem : Problems)
 	{

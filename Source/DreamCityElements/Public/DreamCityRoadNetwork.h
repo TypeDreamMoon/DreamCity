@@ -208,6 +208,10 @@ namespace DreamCity
 	/** H(Edge, source): a parent edge. */
 	DREAMCITYELEMENTS_API FDreamCityId ParentEdgeId(const FDreamCityId& Source);
 
+	/** Every node's links made again from the sub-edges: counter-clockwise by the direction each sub-edge leaves the
+	 *  node in, ties by identity. For code that rewrites a network's sub-edges. */
+	DREAMCITYELEMENTS_API void LinkNodes(FDreamCityNetwork& Network);
+
 	/**
 	 * Planarizes the roads, layer by layer, with PCGEx's Path : To Clusters -- roads on different layers never
 	 * meet -- and reads the result back as nodes and sub-edges with the identities the stable identity rules

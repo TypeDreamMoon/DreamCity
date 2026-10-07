@@ -1,0 +1,98 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+
+struct FDreamCityNetwork;
+struct FDreamCityStreetSettings;
+
+// The network's pipeline: what a .dct's pipeline { ... } asks of the roads once they are fused and before their
+// blocks are found, one operator after another in the order written. Every operator is an aesthetic refinement of the
+// roads fills laid. A road drawn by hand -- read from a spline or drawn in the text -- and the city's boundary are never
+// removed, moved or reshaped, and a node any of them reaches stays where it is; where an operator could only do its
+// work by changing one of them, it says so instead.
+//
+// Operators remove sub-edges and move points, and nothing else. A sub-edge that stays keeps its identity, as does every
+// node it reaches, wherever they moved to: moved geometry is a value. A removed sub-edge is simply gone, with any node
+// left with no road and any parent edge left with no sub-edge. A parent edge keeps the polyline it was laid with, and
+// a sub-edge's StartParam and EndParam still say where along that polyline it lies. The same network and pipeline give
+// the same result to the bit.
+
+enum class EDreamCityPipelineOp : uint8
+{
+	/** Fuse's MinAngle: of two roads leaving a node closer together than MinAngle, one a fill laid goes. */
+	MinAngle,
+
+	/** Dead ends a fill laid, shorter than MinLength, go; with bRecursive, again until none is left. */
+	RemoveLeaves,
+
+	/** Of the roads fills laid, only a minimum spanning tree stays; the classes in Keep are kept whole. */
+	Spanning,
+
+	/** A road a fill laid goes when another node lies inside the circle its two ends are a diameter of: the Gabriel
+	 *  graph. */
+	Thin,
+
+	/** A node where a road runs nearly straight through moves towards the line that would make it straight. */
+	Straighten,
+
+	/** Runs of road through nodes where nothing else meets are smoothed, their ends held. */
+	Smooth,
+
+	/** Two junctions nearer each other along a road than MinSpacing are parted by leaving out a side street. */
+	JunctionSpacing,
+};
+
+struct FDreamCityPipelineStep
+{
+	EDreamCityPipelineOp Op = EDreamCityPipelineOp::RemoveLeaves;
+
+	/** MinAngle: the least angle two roads may leave a node at, radians. */
+	double MinAngle = 0;
+
+	/** RemoveLeaves: a dead end at least this long stays, cm; 0 takes every one. */
+	double MinLength = 0;
+	bool bRecursive = false;
+
+	/** Spanning: the classes it keeps whole. */
+	TArray<FName> Keep;
+
+	/** Straighten: the most a road may turn at a node and still run straight through it, radians; and how much of the
+	 *  way to straight the node is held back, from 0 (all the way) to 1 (not at all). */
+	double MaxTurn = FMath::DegreesToRadians(10.0);
+	double Damping = 0.5;
+
+	/** Smooth: passes, and how far each point moves towards the middle of its neighbours in a pass, 0 to 1. */
+	int32 Iterations = 1;
+	double Strength = 0.5;
+
+	/** JunctionSpacing: the least distance between two junctions along a road, cm. */
+	double MinSpacing = 0;
+};
+
+struct FDreamCityPipeline
+{
+	TArray<FDreamCityPipelineStep> Steps;
+};
+
+struct FDreamCityPipelineResult
+{
+	/** Sub-edges removed. */
+	int32 Removed = 0;
+
+	/** Nodes moved, and runs of road reshaped. */
+	int32 Moved = 0;
+
+	TArray<FDreamCityDiagnostic> Diagnostics;
+};
+
+namespace DreamCity
+{
+	/**
+	 * Runs the pipeline's operators on the network in order; the network stays sorted by identity and its nodes
+	 * linked. Road classes rank the roads an operator chooses between: the lower class goes first.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets);
+}

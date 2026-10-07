@@ -45,3 +45,33 @@ Lanes along the borders of a heavily jittered lattice's cells, as in an old town
 odd angles. Each border is `H(Edge, district, "organic", face, i, j, i', j', piece)` from its two cells'
 lattice positions, earlier row first. `Drop` is the chance a border carries no lane, joining plots into larger
 blocks. Short lanes are kept: junction merging turns their two ends into one crossing.
+
+## Tensor -- `FillTensor`
+
+Streets that follow a field: curved where the roads round the block curve, straight where they run straight.
+
+- The field is a cross at every point, two directions at right angles, from the lines it is given: the lines `Field`
+  names -- a road or water of the network, an area, the boundary or splines -- or, with none named, the block's own outline.
+  Where the lines allow it, the cross's angle is followed along them without its 90-degree jumps and interpolated as a
+  number, each segment weighing in by its length over its squared distance: one open line, or an outline whose cross
+  comes back to where it started, as round any block with square corners. A block between two concentric arcs and two
+  roads out from their centre then gets streets along the rings and out from the centre, within a few degrees
+  everywhere. Otherwise -- several lines, or a round block, whose cross turns all the way round -- the crosses are
+  blended as vectors (cos 4a, sin 4a), each segment by its length over the fourth power of its distance, so the nearest
+  lines rule; a round block gets rings and spokes that meet in its middle.
+- Seeds lie on a lattice `Spacing` apart, counted from the anchor along the axis (i) and across it (j); a seed within
+  `MinGap` spacings of the outline is not used. In order of i, then j, each seed starts a street along the field's
+  direction nearest the axis (family 0) and one along the direction nearest across it (family 1), traced both ways by
+  fourth-order Runge-Kutta in steps of an eighth of the spacing -- unless a street running that way, within 45 degrees,
+  already passes within 0.65 spacings of the seed.
+- A street ends where it leaves the block, on its outline; where it comes within 0.45 spacings of another street
+  running its way, or of the block's edge running alongside; or where it comes back round to its seed, where it closes
+  on itself, a ring. An end inside the block is cut back to the last street it crosses, so nothing is left hanging, and a
+  street shorter than `MinRoad` spacings is left out; cutting and leaving out go on until nothing changes.
+- Street n started on k is `H(Edge, district, "tensor", face, family, k, n)`: k is its seed's place across it, j for
+  family 0 and i for family 1, and n counts the streets started on that k before it. The design's k, the order of the
+  seed points by their projection on the axis and then across it, is kept as the lattice place, so a street keeps its
+  number when a seed elsewhere is used or not; a street left out keeps its number too.
+- Nothing is drawn at random: the same block, field and settings give the same streets to the bit, whatever the seed
+  or the class. As for organic lanes, identities are only promised while the fill's parameters and the block stay as
+  they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew.
