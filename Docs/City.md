@@ -54,6 +54,7 @@ Roads drawn by hand are the author's: a landmark on one, or within its setback o
 | `DCT5301` | Warning | a landmark stands on a road drawn by hand, or within its setback of one |
 | `DCT5302` | Warning | two landmarks overlap |
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
+| `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary and is left out |
 
 ## Expressions
 
@@ -132,7 +133,10 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
-closed. Every road and every fill names its class.
+closed. Every road and every fill names its class. A road drawn by hand on the ground layer ends at the boundary:
+what lies past it is cut away, and a road that leaves and comes back is several roads, the first piece keeping the
+road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
+bridge out to the mainland -- are left whole.
 
 A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
 is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,

@@ -1,10 +1,12 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Zoning, on the twin towns (DreamCityCityFixture.h): lots take their district, height, grammar and reservation from
-// it; the same definition gives the same city to the bit; changing a height expression changes no identity; and a
-// landmark stands on its own lot, with no road or other lot on its ground.
+// it; the same definition gives the same city to the bit; changing a height expression changes no identity; a
+// landmark stands on its own lot, with no road or other lot on its ground; and roads drawn by hand end at the city's
+// boundary.
 
 #include "DreamCityCity.h"
+#include "DreamCityDctCompiler.h"
 #include "Fixtures/DreamCityCityFixture.h"
 #include "Fixtures/DreamCityLayoutFixture.h"
 #include "Fixtures/DreamCitySvg.h"
@@ -301,6 +303,64 @@ bool FDreamCityLandmarkPlacementTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("all of them warnings"), City.HasErrors());
 	TestTrue(TEXT("each still has its lot"), City.FindLot(DreamCity::LandmarkId(Id, TEXT("Bridge"))) != INDEX_NONE
 		&& City.FindLot(DreamCity::LandmarkId(Id, TEXT("Offshore"))) != INDEX_NONE && City.FindLot(DreamCity::LandmarkId(Id, TEXT("Annex"))) != INDEX_NONE);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBoundaryCutTest, "DreamCity.City.RoadsDrawnByHandEndAtTheBoundary",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBoundaryCutTest::RunTest(const FString& Parameters)
+{
+	// Through runs out at both ends; Bay leaves and comes back; Sea is never inside; Bridge is raised.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Cut(Seed = 5)
+{
+    Boundary = rect(Size = (300m, 200m), Center = (0m, 0m));
+
+    network {
+        Through = line((-250m, 0m), (250m, 0m), Class = Road);
+        Bay     = line((-100m, -50m), (-100m, -150m), (100m, -150m), (100m, -50m), Class = Road);
+        Sea     = line((-250m, 150m), (250m, 150m), Class = Road);
+        Bridge  = line((0m, 0m), (0m, 250m), Class = Road, Level = 1);
+        class Road { Width = 10m; Sidewalk = 2m; }
+    }
+
+    district All {
+        Fill = none;
+        Lots = whole;
+    }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	const FBox2D Inside(FVector2D(-15000.5, -10000.5), FVector2D(15000.5, 10000.5));
+	int32 Ground = 0;
+	int32 Outside = 0;
+	TSet<FDreamCityId> Sources;
+	for (const FDreamCityParentEdge& Parent : City.Network.ParentEdges)
+	{
+		if (Parent.Kind != EDreamCityRoadKind::Road)
+		{
+			continue;
+		}
+		if (Parent.Layer != 0)
+		{
+			TestTrue(TEXT("the bridge is left whole"), Parent.Points.ContainsByPredicate([](const FVector& Point) { return Point.Y > 24000.0; }));
+			continue;
+		}
+		++Ground;
+		Sources.Add(Parent.Source);
+		for (const FVector& Point : Parent.Points)
+		{
+			Outside += Inside.IsInside(FVector2D(Point)) ? 0 : 1;
+		}
+	}
+	TestEqual(TEXT("Through, and Bay in two pieces"), Ground, 3);
+	TestEqual(TEXT("each from a source of its own, all drawn by hand"), Sources.Num(), 3);
+	TestEqual(TEXT("nothing on the ground past the boundary"), Outside, 0);
+	TestTrue(TEXT("the road never inside is said (DCT5304)"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5304"); }));
 	return true;
 }
 

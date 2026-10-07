@@ -7,10 +7,12 @@
 #include "Algo/Reverse.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityLayoutIds.h"
 #include "DreamCityNoise.h"
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 
 namespace DreamCityCityPrivate
@@ -377,6 +379,89 @@ namespace DreamCityCityPrivate
 		return Pieces;
 	}
 
+	/** The source of piece k of a road drawn by hand and cut at the boundary: 128-bit XXH3 of "<source>/edge/<k>". */
+	FGuid PieceSource(const FGuid& Source, const int32 Piece)
+	{
+		const FTCHARToUTF8 Text(*FString::Printf(TEXT("%s/edge/%d"), *Source.ToString(EGuidFormats::Digits), Piece));
+		const FXxHash128 Hash = FXxHash128::HashBuffer(Text.Get(), Text.Length());
+		return FGuid(static_cast<uint32>(Hash.HashHigh >> 32), static_cast<uint32>(Hash.HashHigh), static_cast<uint32>(Hash.HashLow >> 32), static_cast<uint32>(Hash.HashLow));
+	}
+
+	/**
+	 * Roads drawn by hand end at the city's boundary: on the ground layer, what lies past it is cut away. A road that
+	 * leaves and comes back is several roads: the first piece inside keeps the road's source, piece k after it is
+	 * drawn from PieceSource(source, k), so all stay roads drawn by hand. Raised and sunken roads -- a bridge out to
+	 * the mainland -- are left whole. A road with nothing inside is left out, and said (DCT5304).
+	 */
+	void CutAtBoundary(TArray<FDreamCityRoad>& Roads, TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	{
+		TArray<FPolygon> Inside;
+		FBox2D Frame(ForceInit);
+		for (const FDreamCityRoad& Road : Roads)
+		{
+			for (const FVector& Point : Road.Points)
+			{
+				Frame += FVector2D(Point);
+			}
+			if (Road.Kind == EDreamCityRoadKind::Boundary && Road.bClosed && Road.Points.Num() >= 3)
+			{
+				TArray<FVector2D> Ring;
+				for (const FVector& Point : Road.Points)
+				{
+					Ring.Add(FVector2D(Point));
+				}
+				Inside.Add(DreamCityGeometry::RingPolygon(Ring));
+			}
+		}
+		if (Inside.IsEmpty() || !Frame.bIsValid)
+		{
+			return;
+		}
+		Frame = Frame.ExpandBy(1000.0);
+		const TArray<FPolygon> Outside = DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) }) }, Inside);
+
+		TArray<FDreamCityRoad> Cut;
+		for (FDreamCityRoad& Road : Roads)
+		{
+			if (Road.Kind != EDreamCityRoadKind::Road || Road.Layer != 0 || Road.ParentEdge.IsValid() || Road.bClosed)
+			{
+				Cut.Add(MoveTemp(Road));
+				continue;
+			}
+			bool bTouched = false;
+			const TArray<TArray<FVector>> Runs = RunsOutside(Road.Points, Outside, bTouched);
+			if (!bTouched)
+			{
+				Cut.Add(MoveTemp(Road));
+				continue;
+			}
+			int32 Kept = 0;
+			for (const TArray<FVector>& Run : Runs)
+			{
+				if (Run.Num() < 2 || PolylineLength(Run) < 100.0)
+				{
+					continue;
+				}
+				FDreamCityRoad& Piece = Cut.Add_GetRef(Road);
+				Piece.Points = Run;
+				if (Kept > 0)
+				{
+					Piece.Source = PieceSource(Road.Source, Kept);
+				}
+				++Kept;
+			}
+			if (Kept == 0)
+			{
+				FDreamCityDiagnostic& Diagnostic = OutDiagnostics.AddDefaulted_GetRef();
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Diagnostic.Code = TEXT("DCT5304");
+				Diagnostic.Message = FString::Printf(TEXT("a road of class %s lies wholly outside the city's boundary and was left out"), *Road.Class.ToString());
+				Diagnostic.Ids = { DreamCityIds::ParentEdge(DreamCityIds::Source(Road.Source, false).Id, false).Id };
+			}
+		}
+		Roads = MoveTemp(Cut);
+	}
+
 	/**
 	 * A road a fill laid, less the stretches given (as parameters along it, see FDreamCityParentEdge::Points). The
 	 * first piece left keeps the road's identity; piece k after it is H(Edge, road, "merge", k).
@@ -726,6 +811,8 @@ namespace DreamCity
 		{
 			Dress(Road);
 		}
+		TArray<FDreamCityDiagnostic> Early;
+		CutAtBoundary(Roads, Early);
 		// Landmarks keep their ground: fills lay no road across them, and lots keep off.
 		TArray<FKeepClear> Clears;
 		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
@@ -1115,6 +1202,7 @@ namespace DreamCity
 		}
 
 		ResolvePartyTops(Layout.Lots);
+		Layout.Diagnostics.Append(Early);
 		return Layout;
 	}
 }
