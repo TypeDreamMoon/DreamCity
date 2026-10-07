@@ -12,6 +12,8 @@
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
       kitmeshes
               make the library's kit meshes and materials again, into the plugin's Content
+      ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
+              fail if any step fails or a golden comparison left a .actual file behind
 
     The project is found by walking up from -Project or from this script (which lives in
     <Host>\Plugins\DreamCity\Tools); the engine comes from the .uproject's EngineAssociation.
@@ -34,11 +36,14 @@
 
 .EXAMPLE
     pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
+
+.EXAMPLE
+    pwsh -NoProfile -File Tools\dcc.ps1 ci
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile', 'kitmeshes')]
+    [ValidateSet('build', 'test', 'compile', 'kitmeshes', 'ci')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -56,6 +61,9 @@ param(
 
     # compile: build the map's HLODs once the city is baked into it.
     [switch] $HLOD,
+
+    # compile: write the asset only, no map.
+    [switch] $NoMap,
 
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
@@ -172,6 +180,7 @@ switch ($Command) {
         if ($Asset) { $Arguments += "-Asset=$Asset" }
         if ($Map) { $Arguments += "-Map=$Map" }
         if ($Preview) { $Arguments += '-Preview' }
+        if ($NoMap) { $Arguments += '-NoMap' }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
@@ -197,5 +206,35 @@ switch ($Command) {
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
         Write-Output ("kitmeshes exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityKitMeshes.log'))
         exit $Code
+    }
+    'ci' {
+        # Each step is this script again, so it prints and fails as it would alone; a failed build stops the rest.
+        $Started = Get-Date
+        $PluginDirectory = Split-Path -Parent $PSScriptRoot
+        $Steps = @(@{ Name = 'build'; Arguments = @('build') }, @{ Name = 'test'; Arguments = @('test') })
+        foreach ($Dct in Get-ChildItem -LiteralPath (Join-Path $PluginDirectory 'Library\cities') -Filter '*.dct' -File) {
+            $Steps += @{ Name = "compile $($Dct.BaseName)"; Arguments = @('compile', '-City', "@dreamcity/cities/$($Dct.BaseName)", '-Asset', "/Game/DreamCityCI/$($Dct.BaseName)", '-NoMap') }
+        }
+        $Failures = [System.Collections.Generic.List[string]]::new()
+        foreach ($Step in $Steps) {
+            Write-Output "== $($Step.Name)"
+            & pwsh -NoProfile -File $PSCommandPath @($Step.Arguments) -Project $UProject
+            if ($LASTEXITCODE -ne 0) {
+                $Failures.Add("$($Step.Name) (exit $LASTEXITCODE)")
+                if ($Step.Name -eq 'build') { break }
+            }
+        }
+        # A golden that differs writes <name>.actual next to it; one left behind is a comparison nobody settled.
+        foreach ($Leftover in Get-ChildItem -LiteralPath (Join-Path $PluginDirectory 'Tests') -Filter '*.actual' -File -Recurse) {
+            $Failures.Add("golden differs: $($Leftover.FullName)")
+        }
+        $Elapsed = ((Get-Date) - $Started).TotalSeconds
+        if ($Failures.Count -gt 0) {
+            Write-Output ("ci failed in {0:n0} s:" -f $Elapsed)
+            $Failures | ForEach-Object { Write-Output "  $_" }
+            exit 1
+        }
+        Write-Output ("ci passed in {0:n0} s" -f $Elapsed)
+        exit 0
     }
 }

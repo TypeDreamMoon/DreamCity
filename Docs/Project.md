@@ -81,3 +81,15 @@ the actor with `-Preview`) and everything saved. `dcc.ps1 compile -HLOD` then ru
 map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
 not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`,
 it refuses to run while an editor has the project open.
+
+## The gate
+
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 ci
+```
+
+builds the host, runs every DreamCity test, and compiles every city in the library into an asset of its own under
+`/Game/DreamCityCI` (`compile -NoMap`); it fails if any of them fails, or if a golden comparison left a `.actual` file
+under `Tests` that nobody reviewed. The grammar goldens (`Tests/Grammar`) include `Operators.dcg`, which uses every
+operator, rule tail, terminal, mesh fit and fit-string element the language has; the test that expands it fails when
+one is added that it does not use.
