@@ -75,7 +75,7 @@ A district's `Where` draws, if it draws at all, from a stream of the block's own
 
 `DreamCity::Dct::Compile(Source, Splines)` (`DreamCityCompiler`) compiles one file to an `FDreamCityDefinition`, with
 its diagnostics and the grammar packages it imports (recorded, not resolved yet). `Splines` answers `spline("...")`
-and `splines("...")`: the level's spline assets in the editor, a table in tests. A city is returned even when it has
+and `splines("...")`: the level's Dream City splines in the editor (`FDreamCityLevelSplines`), a table in tests. A city is returned even when it has
 errors, for tools to show; do not build one from a result with errors.
 
 `Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
@@ -132,9 +132,18 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
-closed. A road read from a spline keeps the spline's GUID; a road drawn in the text has none, so its source GUID is
-the 128-bit XXH3 of its name (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new
-identity, as renaming any named declaration is. Every road and every fill names its class.
+closed. Every road and every fill names its class.
+
+A spline is an `ADreamCitySplineActor` in the level, named by its outliner folder and label: `spline("Island/Coast")`
+is the actor labelled Coast in the folder Island, and `splines("Island/Arterials")` every one in that folder or below,
+ordered by path and then identity; slashes round a path do not count. A curve is read as a polyline within 10 cm of
+it, straight segments as their two points, heights kept. A road read from a spline keeps the actor's `SourceId`, so
+renaming, moving or reshaping it keeps every block and lot that hangs off it; a copy of the actor is a new road (the id
+is not copied, and a copy that arrives with one is given its own when it registers -- of two that share one, the one
+made in this session gives way to the one loaded from disk). Two loaded from disk that share an id are an error
+(`DCT8004`) naming both. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
+(`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
+declaration is.
 
 - **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
   `else` is never chosen (a warning), and likewise a patch.
@@ -172,6 +181,6 @@ In expressions, `follow()`, `east()`, `west()`, `near()`, `outside()` and the li
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
-| DCT2004 | unknown property, declaration or argument | | |
+| DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |

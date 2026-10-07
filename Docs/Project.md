@@ -40,15 +40,24 @@ parallel; each expansion's diagnostics carry the lot and the grammar's file.
 when it loads, a muted colour otherwise), the pieces as an instanced mesh per mesh. What it draws is transient: it is
 made when the actor is registered and again whenever the asset's `Revision` changes, and never saved with the level.
 
+## In the editor
+
+Draw roads, a coast or an area as Dream City splines (Place Actors: Dream City Spline), put them in an outliner folder
+and name them in the `.dct` by folder and label (`City.md`). Add a Dream City actor, set its `Source` to the `.dct`
+(a file relative to the project, or a package) and press **Compile**: it compiles with the level's splines and the
+meshes' real bounds, builds, bakes into the actor's asset -- a new one under `/Game/DreamCity` when it has none -- and
+draws it. Diagnostics go to the Dream City message log, each with its file, line and column.
+
 ## The commandlet
 
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
-runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap]` headlessly. It
-compiles with the meshes' real bounds, builds, bakes into `/Game/DreamCity/<city>` and, unless the map is already
-there, saves `/Game/DreamCity/<city>_Map` with a movable sun, a sky light, an atmosphere, fog and an actor drawing the
-city; the editor opens it looking down over the whole city. It fails when the city does not compile or nothing can be
-saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`, it refuses to run while an
-editor has the project open.
+runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap]` headlessly. The
+asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and `_Map`. A map that is already there
+is loaded first and the city's splines are read from it; the actor drawing the city there is set to the new asset (or
+one is added) and the map saved, with every actor package that changed. A new map gets a movable sun, a sky light, an
+atmosphere, fog and the actor, and the editor opens it looking down over the whole city. It fails when the city does
+not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`,
+it refuses to run while an editor has the project open.
