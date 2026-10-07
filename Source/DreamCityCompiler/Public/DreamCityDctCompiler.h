@@ -13,6 +13,9 @@ struct FDreamCityDctSpline
 	FGuid Guid;
 	TArray<FVector> Points;
 	bool bClosed = false;
+
+	/** What it was read from, for messages: the actor's path in the level; empty in a table. */
+	FString Source;
 };
 
 /** Where spline("...") and splines("...") read from: the level's spline assets in the editor, a table in tests. */

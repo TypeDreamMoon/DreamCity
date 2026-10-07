@@ -36,4 +36,5 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");
 	inline const TCHAR* const PackageNotFound = TEXT("DCT8002");
 	inline const TCHAR* const FileNotFound = TEXT("DCT8003");
+	inline const TCHAR* const SplineIdShared = TEXT("DCT8004");
 }

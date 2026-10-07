@@ -83,6 +83,9 @@ namespace DreamCity::Dct
 		private:
 			const FDctFile& File;
 			const IDreamCityDctSplines* Splines;
+
+			/** Every spline read so far by its id, and where it was read from: two sources sharing one id are an error. */
+			TMap<FGuid, FString> SourceOfId;
 			FDreamCityDefinition* City = nullptr;
 
 			TMap<FString, FSourcePos> ClassNames;
@@ -758,6 +761,17 @@ namespace DreamCity::Dct
 								: FString::Printf(TEXT("a spline at %s has too few points"), *Path));
 							return false;
 						}
+					}
+					for (const FDreamCityDctSpline& Spline : Read)
+					{
+						const FString* Other = SourceOfId.Find(Spline.Guid);
+						if (Other && *Other != Spline.Source)
+						{
+							Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one"),
+								**Other, *Spline.Source, *Spline.Guid.ToString()));
+							return false;
+						}
+						SourceOfId.Add(Spline.Guid, Spline.Source);
 					}
 					Out.Splines = MoveTemp(Read);
 					ClassArg = Bound[1];
