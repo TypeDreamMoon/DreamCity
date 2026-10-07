@@ -8,7 +8,8 @@
     Commands
       build   build the host's editor target (the host module, DreamCity, the PCGEx fork)
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
-      compile compile a city (-City), bake it into an asset under the project's /Game and give it a map
+      compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
+              -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
 
     The project is found by walking up from -Project or from this script (which lives in
     <Host>\Plugins\DreamCity\Tools); the engine comes from the .uproject's EngineAssociation.
@@ -44,6 +45,12 @@ param(
     # compile: the asset and the map to write, /Game/... (default /Game/DreamCity/<city> and <asset>_Map).
     [string] $Asset,
     [string] $Map,
+
+    # compile: draw the city with the city actor only, instead of baking it into cells.
+    [switch] $Preview,
+
+    # compile: build the map's HLODs once the city is baked into it.
+    [switch] $HLOD,
 
     # Path to the .uproject. Omitted = the host this script sits in.
     [string] $Project,
@@ -159,10 +166,21 @@ switch ($Command) {
             '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
         if ($Asset) { $Arguments += "-Asset=$Asset" }
         if ($Map) { $Arguments += "-Map=$Map" }
+        if ($Preview) { $Arguments += '-Preview' }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
         Write-Output ("compile exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityCompile.log'))
+        if ($Code -ne 0 -or -not $HLOD) { exit $Code }
+
+        # The map the commandlet wrote to, as it works it out, and the engine's HLOD builder on it.
+        $MapPath = if ($Map) { $Map } elseif ($Asset) { "${Asset}_Map" } else { '/Game/DreamCity/{0}_Map' -f [System.IO.Path]::GetFileNameWithoutExtension(($City -split '[\\/]')[-1]) }
+        $Arguments = @($UProject, $MapPath, '-run=WorldPartitionBuilderCommandlet', '-Builder=WorldPartitionHLODsBuilder',
+            '-AllowCommandletRendering', '-log=DreamCityHLOD.log', '-unattended', '-nopause', '-nosplash', '-NoLiveCoding')
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        Write-Filtered @($Output | ForEach-Object { "$_" }) @('HLOD actors', 'LogWorldPartitionBuilder: Error', 'Fatal', 'Assertion failed')
+        Write-Output ("hlod exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityHLOD.log'))
         exit $Code
     }
 }
