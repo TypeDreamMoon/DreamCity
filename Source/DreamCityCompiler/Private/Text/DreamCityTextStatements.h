@@ -18,10 +18,13 @@
 
 namespace DreamCity::Text
 {
-	/** One entry of a braced set: Name, Name: value, or with arguments after either, as in Market: 1(Where = ...). */
+	/** One entry of a braced set: Name, Name: value, or with arguments after either, as in Market: 1(Where = ...); or
+	 *  "a string" in place of the name, with no arguments after it. */
 	struct FSetItem
 	{
 		FString Name;
+		/** The name was a string. */
+		bool bQuoted = false;
 		FSourcePos Pos;
 		/** The source offset of the name. */
 		int32 Offset = 0;

@@ -239,11 +239,17 @@ namespace DreamCity::Text
 				{
 					FSetItem Item;
 					Item.Offset = Peek().Offset;
-					if (!ExpectIdentifier(TEXT("a name"), Item.Name, Item.Pos))
+					if (Peek().Kind == ETokenKind::String)
+					{
+						Item.bQuoted = true;
+						Item.Pos = Peek().Pos;
+						Item.Name = Advance().Text;
+					}
+					else if (!ExpectIdentifier(TEXT("a name"), Item.Name, Item.Pos))
 					{
 						return false;
 					}
-					if (IsPunct(Peek(), TEXT("(")))
+					if (!Item.bQuoted && IsPunct(Peek(), TEXT("(")))
 					{
 						Item.Args = ParseCall(Item.Name, Item.Pos);
 						if (Item.Args == INDEX_NONE)
