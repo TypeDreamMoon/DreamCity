@@ -219,7 +219,7 @@ namespace DreamCity::HandEdits
 			{
 				continue;
 			}
-			FDreamCityInstanceOverride& Override = Overrides.FindOrAddInstance(Edit.Instance);
+			FDreamCityInstanceOverride& Override = Overrides.FindOrAddInstance(Edit.Instance, Edit.Lot);
 			switch (Edit.Kind)
 			{
 			case EDreamCityHandEdit::Moved:

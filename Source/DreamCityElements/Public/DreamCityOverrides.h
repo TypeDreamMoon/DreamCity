@@ -39,6 +39,10 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceOverride
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	FDreamCityId Instance;
 
+	/** The lot the piece stood on when it was overridden: once the piece is gone, whether its lot went with it. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityId Lot;
+
 	/** Applied first, in the piece's own frame: wherever the grammar puts it, it is moved by this. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	FTransform Offset = FTransform::Identity;
@@ -66,7 +70,8 @@ public:
 	const FDreamCityLotOverride* FindLot(const FDreamCityId& Lot) const;
 	const FDreamCityInstanceOverride* FindInstance(const FDreamCityId& Instance) const;
 	FDreamCityLotOverride& FindOrAddLot(const FDreamCityId& Lot);
-	FDreamCityInstanceOverride& FindOrAddInstance(const FDreamCityId& Instance);
+	/** Lot, when given, is kept as the lot the piece stands on. */
+	FDreamCityInstanceOverride& FindOrAddInstance(const FDreamCityId& Instance, const FDreamCityId& Lot = FDreamCityId());
 
 	/** By identity, for applying them to a whole city at once. */
 	TMap<FDreamCityId, const FDreamCityLotOverride*> LotsById() const;

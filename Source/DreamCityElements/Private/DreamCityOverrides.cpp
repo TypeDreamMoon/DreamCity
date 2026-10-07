@@ -23,15 +23,19 @@ FDreamCityLotOverride& UDreamCityOverrides::FindOrAddLot(const FDreamCityId& Lot
 	return Added;
 }
 
-FDreamCityInstanceOverride& UDreamCityOverrides::FindOrAddInstance(const FDreamCityId& Instance)
+FDreamCityInstanceOverride& UDreamCityOverrides::FindOrAddInstance(const FDreamCityId& Instance, const FDreamCityId& Lot)
 {
-	if (FDreamCityInstanceOverride* Found = Instances.FindByPredicate([&Instance](const FDreamCityInstanceOverride& Override) { return Override.Instance == Instance; }))
+	FDreamCityInstanceOverride* Found = Instances.FindByPredicate([&Instance](const FDreamCityInstanceOverride& Override) { return Override.Instance == Instance; });
+	if (!Found)
 	{
-		return *Found;
+		Found = &Instances.AddDefaulted_GetRef();
+		Found->Instance = Instance;
 	}
-	FDreamCityInstanceOverride& Added = Instances.AddDefaulted_GetRef();
-	Added.Instance = Instance;
-	return Added;
+	if (Lot.IsValid())
+	{
+		Found->Lot = Lot;
+	}
+	return *Found;
 }
 
 TMap<FDreamCityId, const FDreamCityLotOverride*> UDreamCityOverrides::LotsById() const

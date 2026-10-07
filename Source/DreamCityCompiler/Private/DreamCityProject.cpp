@@ -489,8 +489,11 @@ namespace DreamCity::Project
 			{
 				if (!PiecesMade.Contains(Override.Instance))
 				{
+					const FString Why = !Override.Lot.IsValid() ? FString()
+						: LotsMade.Contains(Override.Lot) ? FString::Printf(TEXT(": its lot %s is grown without it"), *Override.Lot.ToString())
+						: FString::Printf(TEXT(", nor its lot %s"), *Override.Lot.ToString());
 					Report(Out.Diagnostics, OverriddenPieceGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
-						FString::Printf(TEXT("piece %s was overridden by hand, and the city no longer makes it"), *Override.Instance.ToString()));
+						FString::Printf(TEXT("piece %s was overridden by hand, and the city no longer makes it%s"), *Override.Instance.ToString(), *Why));
 					Out.Diagnostics.Last().Ids.Add(Override.Instance);
 				}
 			}
