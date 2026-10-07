@@ -91,8 +91,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
 	const bool bVerify = FParse::Param(*Params, TEXT("Verify"));
+	// A compile reports where one in the editor would, for the editor and a text editor to read, unless told where.
 	FString ReportPath;
-	FParse::Value(*Params, TEXT("Report="), ReportPath);
+	if (!FParse::Value(*Params, TEXT("Report="), ReportPath) && !bVerify)
+	{
+		ReportPath = DreamCityEditor::ReportPathOf(CityArgument);
+	}
 	const FString File = DreamCity::Project::ResolveCity(CityArgument);
 	const FString Name = FPaths::GetBaseFilename(File);
 	FString AssetPath = FString::Printf(TEXT("/Game/DreamCity/%s"), *Name);
@@ -173,7 +177,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		}
 		if (!ReportPath.IsEmpty())
 		{
-			DreamCityEditor::WriteReport(ReportPath, CityArgument, File, City.Diagnostics, nullptr);
+			DreamCityEditor::WriteReport(ReportPath, CityArgument, File, City.Sources, City.Diagnostics, nullptr);
 		}
 		return 1;
 	}
@@ -209,7 +213,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
-	if (!ReportPath.IsEmpty() && !DreamCityEditor::WriteReport(ReportPath, CityArgument, File, Diagnostics, &Built))
+	if (!ReportPath.IsEmpty() && !DreamCityEditor::WriteReport(ReportPath, CityArgument, File, City.Sources, Diagnostics, &Built))
 	{
 		return 1;
 	}

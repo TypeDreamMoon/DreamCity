@@ -159,13 +159,20 @@ namespace DreamCityEditor
 		}
 	}
 
-	bool WriteReport(const FString& Path, const FString& City, const FString& File, const TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built)
+	bool WriteReport(const FString& Path, const FString& City, const FString& File, const TMap<FString, FString>& Sources,
+		const TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built)
 	{
 		const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 		Root->SetStringField(TEXT("city"), City);
 		Root->SetStringField(TEXT("file"), File.IsEmpty() ? FString() : FPaths::ConvertRelativePathToFull(File));
 		Root->SetBoolField(TEXT("compiled"), Built != nullptr);
 		Root->SetStringField(TEXT("time"), FDateTime::UtcNow().ToIso8601());
+		const TSharedRef<FJsonObject> Read = MakeShared<FJsonObject>();
+		for (const TPair<FString, FString>& Source : Sources)
+		{
+			Read->SetStringField(Source.Key, Source.Value);
+		}
+		Root->SetObjectField(TEXT("sources"), Read);
 		int32 Errors = 0;
 		int32 Warnings = 0;
 		TArray<TSharedPtr<FJsonValue>> Said;
@@ -281,7 +288,7 @@ namespace DreamCityEditor
 		{
 			Record.Diagnostics.Append(Built.Diagnostics);
 		}
-		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, Record.Diagnostics, bBuilt ? &Built : nullptr);
+		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, City.Sources, Record.Diagnostics, bBuilt ? &Built : nullptr);
 		if (!bBuilt)
 		{
 			Record.Seconds = FPlatformTime::Seconds() - Started;

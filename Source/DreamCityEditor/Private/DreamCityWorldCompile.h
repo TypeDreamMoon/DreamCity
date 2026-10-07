@@ -59,10 +59,12 @@ namespace DreamCityEditor
 	void OpenHandEdits();
 
 	/**
-	 * What a compile said, for tools to read: the city, when, its counts, and every diagnostic with its file (full
-	 * path), line and column, as JSON at Path. Built is null when the city did not compile.
+	 * What a compile said, for tools to read: the city, when, the sources it read with the fingerprints of their text,
+	 * its counts, and every diagnostic with its file (full path), line and column, as JSON at Path. Built is null when
+	 * the city did not compile.
 	 */
-	bool WriteReport(const FString& Path, const FString& City, const FString& File, TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built);
+	bool WriteReport(const FString& Path, const FString& City, const FString& File, const TMap<FString, FString>& Sources,
+		TConstArrayView<FDreamCityDiagnostic> Diagnostics, const FDreamCityBuiltCity* Built);
 
 	/** Where a compile in the editor reports a city's source to: Saved/DreamCity/Diagnostics/<source>.json, the source
 	 *  -- "@game/cities/Tokyo" -- made a file name, game_cities_Tokyo. */
