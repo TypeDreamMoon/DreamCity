@@ -28,6 +28,9 @@ struct UDreamCityRuntimeComponent::FStreets
 
 		/** As the asset has them. */
 		int32 Triangles = 0;
+
+		/** What the street profiles placed in it, grouped as the asset groups them. */
+		TArray<FDreamCityInstanceGroup> Pieces;
 	};
 
 	UE::Tasks::TTask<TMap<FIntPoint, FCell>> Task;
@@ -146,7 +149,8 @@ bool UDreamCityRuntimeComponent::Prepare()
 		}
 	}
 
-	// The streets and ground, split into cells as the bake splits them and made ready to draw, away from the game thread.
+	// The streets and ground, and what the street profiles placed along them, split into cells as the bake splits them
+	// and made ready to draw, away from the game thread.
 	if (bStreets)
 	{
 		Streets = MakeShared<FStreets>();
@@ -154,20 +158,24 @@ bool UDreamCityRuntimeComponent::Prepare()
 		Streets->Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Data, Size]()
 		{
 			TMap<FIntPoint, FStreets::FCell> Out;
-			for (const FDreamCityCell& Cell : Data->SplitIntoCells(Size))
+			for (FDreamCityCell& Cell : Data->SplitIntoCells(Size))
 			{
 				const TArray<FDreamCitySurfaceMesh> Kept = Cell.Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind != EDreamCitySurfaceKind::Building; });
-				if (Kept.IsEmpty())
+				if (Kept.IsEmpty() && Cell.StreetPieces.IsEmpty())
 				{
 					continue;
 				}
 				FStreets::FCell& Each = Out.Add(Cell.Cell);
-				Each.Mesh = DreamCityDrawing::MeshOf(Kept);
+				if (!Kept.IsEmpty())
+				{
+					Each.Mesh = DreamCityDrawing::MeshOf(Kept);
+				}
 				for (const FDreamCitySurfaceMesh& Surface : Kept)
 				{
 					Each.Sections.Emplace(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface));
 					Each.Triangles += Surface.Indices.Num() / 3;
 				}
+				Each.Pieces = MoveTemp(Cell.StreetPieces);
 			}
 			return Out;
 		});
@@ -230,6 +238,20 @@ bool UDreamCityRuntimeComponent::Prepare()
 			AddIfThere(Paths, DreamCity::SurfaceMaterialPath(Surface));
 		}
 	}
+	if (bStreets)
+	{
+		for (const FDreamCityInstanceGroup& Group : Data->StreetPieces)
+		{
+			AddMesh(Group.Mesh);
+			for (const FString& Material : Group.Materials)
+			{
+				if (!Material.IsEmpty())
+				{
+					AddIfThere(Paths, Material);
+				}
+			}
+		}
+	}
 	if (UAssetManager::IsInitialized())
 	{
 		Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
@@ -283,11 +305,14 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 	{
 		return;
 	}
-	for (const FDreamCityCellPieces& Pieces : Cell.Pieces)
+	for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Pieces, &Cell.StreetPieces })
 	{
-		if (Pieces.Component)
+		for (const FDreamCityCellPieces& Pieces : *Groups)
 		{
-			Pieces.Component->DestroyComponent();
+			if (Pieces.Component)
+			{
+				Pieces.Component->DestroyComponent();
+			}
 		}
 	}
 	for (UDynamicMeshComponent* Surface : Cell.Surfaces)
@@ -416,6 +441,25 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 	return Component;
 }
 
+UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group)
+{
+	UStaticMesh* Mesh = MeshFor(Group.Mesh);
+	if (!Mesh)
+	{
+		return nullptr;
+	}
+	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+	Component->SetupAttachment(this);
+	Component->SetStaticMesh(Mesh);
+	if (Group.Mesh.IsEmpty())
+	{
+		Component->SetMaterial(0, MaterialFor(DreamCityDrawing::BoxKind, FString()));
+	}
+	DreamCity::ApplyMaterials(*Component, Group.Materials);
+	Component->RegisterComponent();
+	return Component;
+}
+
 bool UDreamCityRuntimeComponent::UpdateProxies(const TArray<FVector>& Points)
 {
 	using namespace DreamCityRuntimePrivate;
@@ -493,13 +537,34 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 	{
 		return false;
 	}
-	TArray<UMaterialInterface*> Sections;
-	for (const TPair<uint8, FString>& Section : Found->Sections)
+	if (!Found->Sections.IsEmpty())
 	{
-		Sections.Add(MaterialFor(Section.Key, Section.Value));
+		TArray<UMaterialInterface*> Sections;
+		for (const TPair<uint8, FString>& Section : Found->Sections)
+		{
+			Sections.Add(MaterialFor(Section.Key, Section.Value));
+		}
+		Cell.Surfaces.Add(NewSurfaces(*this, UE::Geometry::FDynamicMesh3(Found->Mesh), Sections));
+		Cell.Triangles += Found->Triangles;
 	}
-	Cell.Surfaces.Add(NewSurfaces(*this, UE::Geometry::FDynamicMesh3(Found->Mesh), Sections));
-	Cell.Triangles += Found->Triangles;
+
+	// What the street profiles placed, an instanced mesh per mesh and materials, every piece kept as the asset has it.
+	for (const FDreamCityInstanceGroup& Group : Found->Pieces)
+	{
+		FDreamCityCellPieces& Pieces = Cell.StreetPieces.AddDefaulted_GetRef();
+		Pieces.Mesh = Group.Mesh;
+		Pieces.Materials = Group.Materials;
+		Pieces.Component = NewPieces(Group);
+		if (Pieces.Component)
+		{
+			Pieces.Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+			DreamCity::ApplyTints(*Pieces.Component, 0, Group.Tints);
+		}
+		Pieces.Instances = Group.Instances;
+		Pieces.Lots = Group.Lots;
+		Pieces.Tints = Group.Tints;
+		Pieces.Baked = Group.Transforms;
+	}
 	return true;
 }
 
@@ -544,19 +609,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces = &Cell.Pieces.AddDefaulted_GetRef();
 				Pieces->Mesh = Group.Mesh;
 				Pieces->Materials = Group.Materials;
-				if (UStaticMesh* Mesh = MeshFor(Group.Mesh))
-				{
-					UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
-					Component->SetupAttachment(this);
-					Component->SetStaticMesh(Mesh);
-					if (Group.Mesh.IsEmpty())
-					{
-						Component->SetMaterial(0, MaterialFor(DreamCityDrawing::BoxKind, FString()));
-					}
-					DreamCity::ApplyMaterials(*Component, Group.Materials);
-					Component->RegisterComponent();
-					Pieces->Component = Component;
-				}
+				Pieces->Component = NewPieces(Group);
 			}
 			if (Pieces->Component)
 			{
@@ -661,8 +714,9 @@ void UDreamCityRuntimeComponent::Update()
 			}
 		}
 
-		// One cell's streets per update, once they are split.
-		if (Split)
+		// One cell's streets per update, once they are split and the city's assets are in.
+		const bool bAssetsIn = !Loading || Loading->HasLoadCompleted();
+		if (Split && bAssetsIn)
 		{
 			for (TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Cells)
 			{
@@ -690,7 +744,7 @@ void UDreamCityRuntimeComponent::Update()
 		}
 
 		// At most LotsPerFrame finished lots placed, in the order they were queued, once the city's assets are in.
-		if (!Loading || Loading->HasLoadCompleted())
+		if (bAssetsIn)
 		{
 			TArray<TPair<FIntPoint, FDreamCityBuilding>> Finished;
 			while (Finished.Num() < LotsPerFrame && !Queue.IsEmpty() && Queue[0].Task.IsValid() && Queue[0].Task.IsCompleted())

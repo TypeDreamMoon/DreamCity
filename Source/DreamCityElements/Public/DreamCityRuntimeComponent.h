@@ -11,11 +11,13 @@
 
 class UDreamCityData;
 class UDynamicMeshComponent;
+class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
 struct FStreamableHandle;
 
-/** One cell a city grown at run time has in range: its streets, and its lots' buildings as they are placed. */
+/** One cell a city grown at run time has in range: its streets and what stands along them, and its lots' buildings as
+ *  they are placed. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 {
@@ -28,6 +30,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	 *  cell keeps them. */
 	UPROPERTY()
 	TArray<FDreamCityCellPieces> Pieces;
+
+	/** What the street profiles placed in it, drawn with its streets from the asset and kept as Pieces are; each
+	 *  piece's lot is its road's sub-edge. */
+	UPROPERTY()
+	TArray<FDreamCityCellPieces> StreetPieces;
 
 	/** Its streets and ground once drawn, then a mesh for each update's worth of its lots' polygons. */
 	UPROPERTY()
@@ -55,8 +62,8 @@ struct FDreamCityRuntimeStats
 	int32 LotsPlaced = 0;
 	double TotalSeconds = 0;
 
-	/** Updates that placed lots, drew a cell's streets or made a cell's proxy: the frames a cell streaming in is felt
-	 *  in. */
+	/** Updates that placed lots, drew a cell's streets and what stands along them, or made a cell's proxy: the frames a
+	 *  cell streaming in is felt in. */
 	int32 Busy = 0;
 
 	/** Cells' proxies made. */
@@ -78,11 +85,12 @@ struct FDreamCityRuntimeStats
  * The ground is cut into square cells of CellSize, the bake's; a lot belongs to the cell its corners' centre lies in. A
  * cell within LoadingRange of a streaming source is wanted -- the world partition's sources, the players' views without
  * one, or points given by SetSources -- and dropped once it is further than LoadingRange and half a cell. A wanted cell
- * has its streets and ground drawn from the asset, and its lots queued by identity, each once. Queued lots grow on
+ * has its streets and ground, and what the street profiles placed along them, drawn from the asset, and its lots queued
+ * by identity, each once. Queued lots grow on
  * worker threads with DreamCity::GrowBuilding, the baked buildings to the bit; each update places at most LotsPerFrame
  * of those finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in costs
  * the game thread a bounded amount per frame. A lot let go of grows nothing. The meshes and materials the city names
- * are loaded ahead, asynchronously, and nothing is placed until they are in.
+ * are loaded ahead, asynchronously, and nothing is drawn or placed until they are in.
  */
 UCLASS(ClassGroup = DreamCity, meta = (BlueprintSpawnableComponent))
 class DREAMCITYELEMENTS_API UDreamCityRuntimeComponent : public USceneComponent
@@ -115,7 +123,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 1))
 	int32 LotsPerFrame = 4;
 
-	/** Draw each cell's streets and ground from the asset too, not only its buildings. */
+	/** Draw each cell's streets and ground, and what the street profiles placed along them, from the asset too, not
+	 *  only its buildings. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
 	bool bStreets = true;
 
@@ -183,6 +192,9 @@ private:
 	void DropCell(const FIntPoint& Cell);
 	/** False when the cell has no streets to draw. */
 	bool DrawStreets(FDreamCityRuntimeCell& Cell);
+	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box; null when its
+	 *  mesh does not load. */
+	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group);
 	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished);
 	/** Drops the proxies of cells grown or out of FarRange and makes the nearest one missing; true when it made one. */
 	bool UpdateProxies(const TArray<FVector>& Points);

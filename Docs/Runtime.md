@@ -86,14 +86,15 @@ or to any actor with `City` set; in a game, a city actor with one draws no previ
 - A cell within `LoadingRange` of a streaming source is wanted: the world partition's streaming sources, the players'
   views in a world without one, or points given by `SetSources`. It is dropped once it is further than `LoadingRange`
   and half a cell, with whatever of it is still queued.
-- A wanted cell gets its streets and ground from the asset's surfaces, split as the bake splits them, and its lots
-  queued by identity, each once however many sources or updates ask for it.
+- A wanted cell gets its streets and ground from the asset's surfaces, split as the bake splits them, with what the
+  street profiles placed along them (`UDreamCityData::StreetPieces`, baked, never grown again), and its lots queued by
+  identity, each once however many sources or updates ask for it.
 - Queued lots grow on worker threads (`GrowBuilding`). Each update places at most `LotsPerFrame` (4) of those
   finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in is spread over
   frames instead of landing in one. The pieces go into an instanced mesh per mesh; the polygons placed in one update
   into one dynamic mesh, collision cooked off the game thread.
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
-  placed until they are in.
+  drawn or placed until they are in.
 - Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy: each lot's footprint
   raised to its height, one dynamic mesh a cell, of the boxes' muted material, with no collision and no shadow -- the
   city's skyline before its buildings. One cell's proxy is made per update, nearest first; it stays while its cell grows
@@ -103,7 +104,9 @@ or to any actor with `City` set; in a game, a city actor with one draws no previ
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
-small town and finds every baked piece in it, in its lot's cell, to the bit, and every triangle of the bake's surfaces.
+small town and finds every baked piece in it, in its lot's cell, to the bit, and every triangle of the bake's surfaces;
+`DreamCity.Runtime.Stream.StreetPiecesAreDrawnWithTheirStreetsAsTheBakePlacedThem` finds every piece the street
+profiles placed in the cell of its origin, drawn where the bake put it with the materials its road drew.
 
 ### What a cell costs the game thread
 
