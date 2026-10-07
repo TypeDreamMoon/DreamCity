@@ -1810,14 +1810,10 @@ namespace DreamCity::Dct
 				}
 				if (Bound[7])
 				{
-					const FString Word = WordArg(Bound[7]);
-					if (Word == TEXT("Lots") || Word == TEXT("Courtyard") || Word == TEXT("Merge"))
+					const int32 Inner = ReadWord(Bound[7], { TEXT("Lots"), TEXT("Courtyard"), TEXT("Merge") }, TEXT("Inner"));
+					if (Inner != INDEX_NONE)
 					{
-						Lots.Inner = Word == TEXT("Lots") ? EDreamCityInnerLand::Lots : Word == TEXT("Courtyard") ? EDreamCityInnerLand::Courtyard : EDreamCityInnerLand::Merge;
-					}
-					else
-					{
-						Error(Codes::WrongArgument, Bound[7]->Pos, TEXT("Inner is Lots, Courtyard or Merge"));
+						Lots.Inner = static_cast<EDreamCityInnerLand>(Inner);
 					}
 				}
 			}
