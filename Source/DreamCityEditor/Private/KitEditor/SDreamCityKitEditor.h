@@ -9,6 +9,7 @@
 #include "Widgets/Views/STreeView.h"
 
 class FDreamCityKitFiles;
+class SDreamCityKitFitPreview;
 struct FDreamCityDckEdit;
 struct FDreamCityKitFile;
 
@@ -81,6 +82,7 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FSlotRow>>> SlotList;
 	TArray<TSharedPtr<FDreamCityDiagnostic>> Diagnostics;
 	TSharedPtr<SListView<TSharedPtr<FDreamCityDiagnostic>>> DiagnosticList;
+	TSharedPtr<SDreamCityKitFitPreview> FitPreview;
 
 	TSharedPtr<FDreamCityKitFile> SelectedKitFile() const;
 

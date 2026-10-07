@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
 #include "KitEditor/DreamCityKitFiles.h"
+#include "KitEditor/SDreamCityKitFitPreview.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "SourceCodeNavigation.h"
@@ -17,6 +18,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -446,7 +448,7 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 					SNew(SSplitter)
 					.Orientation(Orient_Vertical)
 					+ SSplitter::Slot()
-					.Value(0.7f)
+					.Value(0.5f)
 					[
 						SAssignNew(SlotList, SListView<TSharedPtr<FSlotRow>>)
 						.ListItemsSource(&Rows)
@@ -455,7 +457,7 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 						.HeaderRow(SlotHeader)
 					]
 					+ SSplitter::Slot()
-					.Value(0.3f)
+					.Value(0.2f)
 					[
 						SAssignNew(DiagnosticList, SListView<TSharedPtr<FDreamCityDiagnostic>>)
 						.ListItemsSource(&Diagnostics)
@@ -463,6 +465,16 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 						.OnGenerateRow(this, &SDreamCityKitEditor::MakeDiagnosticRow)
 						.OnMouseButtonDoubleClick(this, &SDreamCityKitEditor::OnDiagnosticOpened)
 						.HeaderRow(DiagnosticHeader)
+					]
+					+ SSplitter::Slot()
+					.Value(0.3f)
+					[
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						.Padding(0.0f, 4.0f)
+						[
+							SAssignNew(FitPreview, SDreamCityKitFitPreview)
+						]
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -616,6 +628,7 @@ void SDreamCityKitEditor::RefreshKit()
 	}
 	Rows = MoveTemp(Next);
 	SlotList->RequestListRefresh();
+	FitPreview->SetKit(Compiled);
 
 	Diagnostics.Reset();
 	if (File && !File->ReadError.IsEmpty())
