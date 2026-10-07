@@ -22,5 +22,10 @@ public class DreamCityCompiler : ModuleRules
 			"DreamCityGrammar",
 			"DreamCityElements",
 		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"Projects",
+		});
 	}
 }
