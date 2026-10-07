@@ -21,6 +21,11 @@
       kitmeshes
               make the library's kit meshes and materials again, into the plugin's Content
       graphs  make the library's PCG graphs again (/DreamCity/PCG/PCG_DreamCityBuildings), into the plugin's Content
+      import-sgd
+              import a shape grammar definition (-Sgd, an object path such as
+              /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A) as a kit (-Kit, a package such as
+              @game/kits/CHA_A) and a building grammar (-Grammar, a package such as @game/grammars/CHA_A); both are
+              compiled before they are written, and a file already there is replaced only with -Force
       ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
               fail if any step fails or a golden comparison left a .actual file behind
 
@@ -50,12 +55,15 @@
     pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
 
 .EXAMPLE
+    pwsh -NoProfile -File Tools\dcc.ps1 import-sgd -Sgd /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A -Kit @game/kits/CHA_A -Grammar @game/grammars/CHA_A
+
+.EXAMPLE
     pwsh -NoProfile -File Tools\dcc.ps1 ci
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('build', 'test', 'compile', 'status', 'verify', 'shot', 'kitmeshes', 'graphs', 'ci')]
+    [ValidateSet('build', 'test', 'compile', 'status', 'verify', 'shot', 'kitmeshes', 'graphs', 'import-sgd', 'ci')]
     [string] $Command,
 
     # test: automation test filter (default: every DreamCity test).
@@ -81,8 +89,13 @@ param(
     [string] $Report,
 
     # compile and verify: grow every lot a grammar builds with this one (the city must import it): the same lots
-    # in another style.
+    # in another style. import-sgd: the grammar's package, which names its file and the grammar in it.
     [string] $Grammar,
+
+    # import-sgd: the shape grammar definition, an object path; the kit's package; replace files already there.
+    [string] $Sgd,
+    [string] $Kit,
+    [switch] $Force,
 
     # shot: where the camera stands, "X Y Z Pitch Yaw Roll"; the PNG to write; how long to run first, seconds.
     [string] $Camera,
@@ -328,6 +341,18 @@ switch ($Command) {
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
         Write-Output ("graphs exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityGraphs.log'))
+        exit $Code
+    }
+    'import-sgd' {
+        if (-not $Sgd -or -not $Kit -or -not $Grammar) { throw 'import-sgd needs -Sgd, -Kit and -Grammar.' }
+        if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
+        $Arguments = @($UProject, '-run=DreamCityImportSgd', "-Sgd=$Sgd", "-Kit=$Kit", "-Grammar=$Grammar", '-log=DreamCityImportSgd.log',
+            '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        if ($Force) { $Arguments += '-Force' }
+        $Output = & $EditorCommand @Arguments 2>&1
+        $Code = $LASTEXITCODE
+        Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
+        Write-Output ("import-sgd exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityImportSgd.log'))
         exit $Code
     }
     'ci' {
