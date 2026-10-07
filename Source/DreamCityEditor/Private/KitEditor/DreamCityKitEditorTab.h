@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-/** The "Dream City Kits" tab: a nomad tab in the Window menu's Tools section. */
+/** The "Dream City Kits" tab: a nomad tab in the Window menu's Tools section, and DreamCity.Kits in the console. */
 namespace DreamCity::KitEditor
 {
 	extern const FName TabName;

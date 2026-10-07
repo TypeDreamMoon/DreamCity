@@ -4,6 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
 #include "KitEditor/SDreamCityKitEditor.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -26,6 +27,12 @@ namespace DreamCity::KitEditor
 					SNew(SDreamCityKitEditor)
 				];
 		}
+
+		/** The same from the console, or from -ExecCmds. */
+		FAutoConsoleCommand OpenTabCommand(
+			TEXT("DreamCity.Kits"),
+			TEXT("Opens the Dream City Kits tab: the kits of the .dck files under the package roots."),
+			FConsoleCommandDelegate::CreateLambda([] { FGlobalTabmanager::Get()->TryInvokeTab(FTabId(TabName)); }));
 	}
 
 	void RegisterTab()
