@@ -46,6 +46,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	TArray<FName> Materials;
 
+	/** Whether its rule tints it, and with what, linear: what a material reads as the instance's custom data 0 to 2. */
+	UPROPERTY()
+	bool bTinted = false;
+
+	UPROPERTY()
+	FLinearColor Tint = FLinearColor::White;
+
 	/** The scope path; filled only when the expansion was asked to record paths. */
 	UPROPERTY()
 	FString Path;

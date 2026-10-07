@@ -2565,7 +2565,7 @@ namespace DreamCity::Dct
 				}
 				if (Name == TEXT("palette"))
 				{
-					Error(Codes::NotSupported, Call.Pos, TEXT("palette() is not supported yet"));
+					Error(Codes::WrongArgument, Call.Pos, TEXT("palette() is a mesh's Tint in a grammar, as in mesh(Kit.Wall, Tint = palette(Rust, Slate)), with the colours in its kit"));
 					return INDEX_NONE;
 				}
 				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),

@@ -1,11 +1,12 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The .dck front end: a kit's slots -- each a mesh, the box it fills and where its origin sits in it, in the axes of the
-// scope it is placed in, and the materials it is made of -- its categories and its palettes, from statements read by the
-// shared parser.
+// scope it is placed in, and the materials it is made of -- its categories, its palettes and its colours, from statements
+// read by the shared parser.
 
 #include "DreamCityDckCompiler.h"
 
+#include "Algo/AllOf.h"
 #include "Dck/DreamCityDckText.h"
 #include "Text/DreamCityTextExpr.h"
 #include "Text/DreamCityTextStatements.h"
@@ -168,13 +169,17 @@ namespace DreamCity::Dck
 						NotSupported(Arg.Pos, FString::Printf(TEXT("the kit's %s"), Arg.Name.IsEmpty() ? TEXT("argument") : *Arg.Name));
 					}
 				}
-				// Palettes first, then slots: slots name palettes, categories name slots.
+				// Palettes and colours first, then slots: slots name palettes, categories name slots.
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
 					if (Statement.Kind == EStatement::Declaration && Statement.Keyword == TEXT("palette"))
 					{
 						CompilePalette(Statement, Kit);
+					}
+					else if (Statement.Kind == EStatement::Declaration && Statement.Keyword == TEXT("color"))
+					{
+						CompileColor(Statement, Kit);
 					}
 				}
 				for (const int32 Child : Block.Children)
@@ -203,9 +208,9 @@ namespace DreamCity::Dck
 					{
 						CompileCategory(Statement, Kit);
 					}
-					else if (Statement.Kind != EStatement::Block && !(Statement.Kind == EStatement::Declaration && Statement.Keyword == TEXT("palette")))
+					else if (Statement.Kind != EStatement::Block && !(Statement.Kind == EStatement::Declaration && (Statement.Keyword == TEXT("palette") || Statement.Keyword == TEXT("color"))))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, categories, as in category Window = { A, B };, and palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };"));
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, categories, as in category Window = { A, B };, palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };, and colours, as in color Rust = \"#B7552A\";"));
 					}
 				}
 			}
@@ -469,6 +474,28 @@ namespace DreamCity::Dck
 					Palette.Materials.Add(Item.Name);
 					Palette.Weights.Add(Weight);
 				}
+			}
+
+			/** color Name = "#RRGGBB";, sRGB as a colour picker writes it, kept linear. */
+			void CompileColor(const FStatement& Statement, FDreamCityKit& Kit)
+			{
+				if (Kit.FindColor(FName(Statement.Name)) != INDEX_NONE)
+				{
+					Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("color %s is declared twice"), *Statement.Name));
+					return;
+				}
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				const FString Hex = Value && Value->Kind == EAstExpr::String ? Value->Text : FString();
+				const bool bHex = Hex.Len() == 7 && Hex[0] == TEXT('#')
+					&& Algo::AllOf(FStringView(Hex).RightChop(1), [](const TCHAR Digit) { return FChar::IsHexDigit(Digit); });
+				if (!bHex)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("a colour is written \"#RRGGBB\", as in color %s = \"#B7552A\";"), *Statement.Name));
+					return;
+				}
+				FDreamCityKitColor& Color = Kit.Colors.AddDefaulted_GetRef();
+				Color.Name = FName(Statement.Name);
+				Color.Color = FLinearColor(FColor::FromHex(Hex));
 			}
 
 			void CompileCategory(const FStatement& Statement, FDreamCityKit& Kit)

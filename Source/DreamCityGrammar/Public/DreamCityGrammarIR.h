@@ -180,6 +180,15 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 
 	UPROPERTY()
 	FName Material;
+
+	/** Mesh: the kit's colours its pieces are tinted with, each piece drawing one by weight from a stream of its own
+	 *  identity; none leaves them untinted. */
+	UPROPERTY()
+	TArray<FName> Tints;
+
+	/** Per colour; missing entries weigh 1. */
+	UPROPERTY()
+	TArray<double> TintWeights;
 };
 
 UENUM()

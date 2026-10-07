@@ -954,7 +954,7 @@ namespace DreamCity::Dcg
 				}
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
-				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material") }, Bound))
+				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint") }, Bound))
 				{
 					return;
 				}
@@ -995,6 +995,90 @@ namespace DreamCity::Dcg
 					{
 						Terminal.Material = FName(Material);
 					}
+				}
+				if (Bound[4])
+				{
+					ReadTint(*Bound[4], Terminal);
+				}
+			}
+
+			/** Tint = Rust, palette(Rust, Slate) or { Rust: 3, Slate }: the kit's colours each piece draws one of. */
+			void ReadTint(const FAstArg& Arg, FDreamCityGrammarTerminal& Terminal)
+			{
+				struct FEntry
+				{
+					FString Name;
+					FSourcePos Pos;
+					int32 Weight = INDEX_NONE;
+				};
+				TArray<FEntry> Entries;
+				bool bWritten = false;
+				if (Arg.bBraced)
+				{
+					bWritten = true;
+					for (const FAstItem& Item : Arg.Items)
+					{
+						Entries.Add({ Item.Name, Item.Pos, Item.Value });
+					}
+				}
+				else if (File.Exprs.IsValidIndex(Arg.Expr))
+				{
+					const FAstExpr& Value = ExprAt(Arg.Expr);
+					if (Value.Kind == EAstExpr::Name)
+					{
+						bWritten = true;
+						Entries.Add({ Value.Text, Value.Pos });
+					}
+					else if (Value.Kind == EAstExpr::Call && File.Calls[Value.Call].Name == TEXT("palette"))
+					{
+						bWritten = true;
+						for (const FAstArg& Each : File.Calls[Value.Call].Args)
+						{
+							const FAstExpr* Word = !Each.bBraced && Each.Name.IsEmpty() && File.Exprs.IsValidIndex(Each.Expr) ? &ExprAt(Each.Expr) : nullptr;
+							if (!Word || Word->Kind != EAstExpr::Name)
+							{
+								Error(Codes::WrongArgument, Each.Pos, TEXT("palette() takes the kit's colours by name, as in palette(Rust, Slate)"));
+								continue;
+							}
+							Entries.Add({ Word->Text, Word->Pos });
+						}
+					}
+				}
+				if (!bWritten || Entries.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Arg.Pos, TEXT("Tint is one of the kit's colours, palette(Rust, Slate), or a weighted set, as in { Rust: 3, Slate }"));
+					return;
+				}
+				FAllowed Plain;
+				Plain.Where = TEXT("in a weight, which is a plain number");
+				for (const FEntry& Entry : Entries)
+				{
+					if (Kit && Kit->FindColor(FName(Entry.Name)) == INDEX_NONE)
+					{
+						Error(Codes::UnknownKitSlot, Entry.Pos, FString::Printf(TEXT("kit %s has no colour %s"), *Kit->Name, *Entry.Name));
+						continue;
+					}
+					double Weight = 1.0;
+					if (Entry.Weight != INDEX_NONE)
+					{
+						const int32 Node = CompileAs(Entry.Weight, Plain, EDim::Scalar, TEXT("a weight"));
+						if (Node == INDEX_NONE)
+						{
+							continue;
+						}
+						if (!FoldConstant(Node, Weight))
+						{
+							Error(Codes::NotConstant, ExprAt(Entry.Weight).Pos, TEXT("a weight is a plain number"));
+							continue;
+						}
+						if (Weight <= 0)
+						{
+							Error(Codes::WrongArgument, ExprAt(Entry.Weight).Pos, TEXT("a weight is more than 0"));
+							continue;
+						}
+					}
+					Terminal.Tints.Add(FName(Entry.Name));
+					Terminal.TintWeights.Add(Weight);
 				}
 			}
 

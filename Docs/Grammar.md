@@ -86,7 +86,11 @@ places it at its own size (`None`) or centred (`Center`), or divides the box int
 along X and Y (`Tile`; on a polygon that is not its own box, cells whose centre falls outside are left out). The
 slot's pivot is honoured; `Mirror` flips the piece along X within the same box. A kit category draws one of its slots
 by weight. `Material` is a material's path or one of the kit's palettes, and goes over the piece's first material slot;
-the others are as the kit's slot says (`Kits.md`, Materials and palettes).
+the others are as the kit's slot says (`Kits.md`, Materials and palettes). `Tint` tints the pieces with the kit's
+colours: one, `Tint = Rust`; any of several, `Tint = palette(Rust, Slate, Moss)`; or by weight, `Tint = { Rust: 3,
+Slate }`. Each piece draws one from `H(H(lot seed, instance), "tint")`, its own stream, so the same piece is always the
+same colour and adding or changing colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an
+error when the kit is known (`DCG2070`) and leaves the piece untinted when it is not.
 
 ## The fitter
 
@@ -160,7 +164,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1005 | unknown escape | DCG2040 | not constant where it must be |
 | DCG1010 | expected a token | DCG2050 | no `Lot` rule |
 | DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
-| DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot (with a kit given) |
+| DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
 | DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |
 | DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |
 | DCG2002 | name defined twice or differing only in case | DCG5001 | lot unusable, or narrower than MinFrontage |

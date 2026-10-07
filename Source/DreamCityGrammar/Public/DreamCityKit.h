@@ -62,6 +62,20 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitPalette
 	TArray<double> Weights;
 };
 
+/** A colour a grammar tints pieces with, by name: mesh(..., Tint = Name). */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitColor
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** Linear; a .dck writes it as sRGB, "#RRGGBB". */
+	UPROPERTY()
+	FLinearColor Color = FLinearColor::White;
+};
+
 /** A named group of slots that `mesh(Kit.<Category>)` draws one of, by weight, from the scope's random stream. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityKitCategory
@@ -101,9 +115,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityKit
 	UPROPERTY()
 	TArray<FDreamCityKitPalette> Palettes;
 
+	UPROPERTY()
+	TArray<FDreamCityKitColor> Colors;
+
 	int32 FindSlot(FName SlotName) const;
 	int32 FindCategory(FName CategoryName) const;
 	int32 FindPalette(FName PaletteName) const;
+	int32 FindColor(FName ColorName) const;
 
 	/** Adds a slot and returns it, for kits built in code. */
 	FDreamCityKitSlot& AddSlot(FName SlotName, const FVector& Size, const FVector& Pivot = FVector::ZeroVector);

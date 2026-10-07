@@ -37,6 +37,17 @@ int32 FDreamCityKit::FindPalette(const FName PaletteName) const
 	}
 	return INDEX_NONE;
 }
+int32 FDreamCityKit::FindColor(const FName ColorName) const
+{
+	for (int32 Index = 0; Index < Colors.Num(); ++Index)
+	{
+		if (Colors[Index].Name == ColorName)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
 
 FDreamCityKitSlot& FDreamCityKit::AddSlot(const FName SlotName, const FVector& Size, const FVector& Pivot)
 {

@@ -356,6 +356,27 @@ namespace DreamCityGrammarVMPrivate
 			return Choice;
 		}
 
+		/** A piece's tint: one of its rule's colours, by weight, drawn from a stream of the piece's own identity, so no
+		 *  other draw of the building moves it and changing the colours moves no piece. False when the kit has none of
+		 *  them. */
+		bool TintOf(const FDreamCityId& Piece, const FDreamCityGrammarTerminal& Terminal, FLinearColor& OutTint) const
+		{
+			TArray<double, TInlineAllocator<8>> Weights;
+			for (int32 Entry = 0; Entry < Terminal.Tints.Num(); ++Entry)
+			{
+				const bool bKnown = Kit.FindColor(Terminal.Tints[Entry]) != INDEX_NONE;
+				Weights.Add(bKnown ? (Terminal.TintWeights.IsValidIndex(Entry) ? Terminal.TintWeights[Entry] : 1.0) : 0.0);
+			}
+			FDreamCityRandom Random(DreamCity::SeedFor(DreamCity::SeedFor(Lot.Seed, Piece), TEXT("tint")));
+			const int32 Pick = Random.Weighted(Weights);
+			if (Pick == INDEX_NONE)
+			{
+				return false;
+			}
+			OutTint = Kit.Colors[Kit.FindColor(Terminal.Tints[Pick])].Color;
+			return true;
+		}
+
 		/** A piece's materials, per material slot of its mesh: its kit slot's, each palette drawn for the building, the
 		 *  rule's Material -- a path, or one of the kit's palettes -- over the first. Empty when none of them changes the
 		 *  mesh's own. */
@@ -1904,6 +1925,10 @@ namespace DreamCityGrammarVMPrivate
 				const FString Path = FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++);
 				Instance.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Instance.Instance = DreamCity::Grammar::InstanceId(Instance.Scope);
+				if (!Terminal.Tints.IsEmpty())
+				{
+					Instance.bTinted = TintOf(Instance.Instance, Terminal, Instance.Tint);
+				}
 				if (Options.bRecordPaths)
 				{
 					Instance.Path = Path;

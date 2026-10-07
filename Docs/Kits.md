@@ -73,6 +73,29 @@ Building node writes each piece's materials as `DC/Material0`, `DC/Material1` an
 material overrides by attribute. A material that is not there is an error with something to look it up in
 (`DCK8003`); without, it is drawn with the mesh's own.
 
+## Colours
+
+A palette changes what a building is made of; a **colour** tints its pieces one by one, so a row of the same shutters
+or awnings is not one shade. The kit names its colours, as sRGB the way a colour picker writes them:
+
+```text
+kit "@game/kits/Tokyo"
+{
+    color Rust  = "#B7552A";
+    color Slate = "#5A6470";
+    color Moss  = "#6B7452";
+    ...
+}
+```
+
+A grammar tints with them (`Grammar.md`, Terminals): `mesh(Kit.Shutter, Tint = palette(Rust, Slate, Moss))`. Each
+piece draws its colour from a stream of its own identity, so the colours never move a piece or change what else is
+drawn. The colour reaches the material as the instance's custom data 0 to 2, linear -- a Per Instance Custom Data 3
+Vector node with index 0 and a white default reads it -- on every path that draws pieces: the preview, the cell bake,
+a city grown at run time, and the PCG graph's spawner. The plugin's own surfaces (`M_Surface`) multiply their colour by
+it; a pack's materials show it only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
+one declared twice too (`DCK2002`).
+
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
@@ -200,6 +223,6 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK1010 | expected a token | DCK2090 | import not resolved (warning) |
 | DCK1011 | unexpected token | DCK2091 | not supported yet: left out (warning) |
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
-| DCK2002 | slot, category or palette declared twice | DCK8002 | no mesh at the path |
+| DCK2002 | slot, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
 | DCK2004 | unknown property or statement | | |

@@ -268,8 +268,8 @@ the highest hit), their surfaces and paint cut every 5 m so they follow it, and 
 under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
 heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
-In expressions, the syntax proposal's `palette()` is not built yet, and is an error (`DCT2091`); `highest()` and
-`center()` are written without brackets, and `every()` and `where()` belong to a wall.
+In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and is an error in a city (`DCT2006`);
+`highest()` and `center()` are written without brackets, and `every()` and `where()` belong to a wall.
 
 | Code | | Code | |
 | --- | --- | --- | --- |
@@ -279,7 +279,7 @@ In expressions, the syntax proposal's `palette()` is not built yet, and is an er
 | DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value; left out where it is (warning) |
 | DCT1005 | unknown escape | DCT2060 | bad shape: too few points, open where closed |
 | DCT1010 | expected a token | DCT2090 | import not resolved (warning) |
-| DCT1011 | unexpected token | DCT2091 | not supported yet (an error in an expression) |
+| DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |

@@ -619,7 +619,7 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  district D { Where = highest() > 0.5; }\n}"), WrongArgument, 2, 24, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = grid(Turn = follow(Nowhere), Class = L); }\n}"), UnknownName, 3, 42, Error },
 		{ TEXT("city A {\n  district D { Height = every(3m); }\n}"), WrongArgument, 2, 25, Error },
-		{ TEXT("city A {\n  district D { Height = palette(A); }\n}"), NotSupported, 2, 25, Error },
+		{ TEXT("city A {\n  district D { Height = palette(A); }\n}"), WrongArgument, 2, 25, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = Canal, Class = L); }\n}"), UnknownName, 3, 38, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = 3m, Class = L); }\n}"), WrongArgument, 3, 38, Error },
 		{ TEXT("city A {\n  network { class L { } }\n  district D { Fill = tensor(Field = Boundary, Class = L); }\n}"), UnknownName, 3, 38, Error },
