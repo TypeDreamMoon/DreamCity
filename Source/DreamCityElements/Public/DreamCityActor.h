@@ -12,9 +12,11 @@ class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialInterface;
 
 /**
- * Draws a compiled city: its ground, streets and the grammars' polygons as one dynamic mesh, a material per kind; its
- * kit pieces as an instanced mesh per mesh, boxes where a slot has none. What it draws is made from the asset when the
- * actor is registered and whenever the asset is baked again; none of it is saved with the level.
+ * A compiled city in a level: the .dct it comes from, its asset, and -- until it is baked into cells -- a preview of
+ * it: the ground, streets and the grammars' polygons as one dynamic mesh, a material per kind, the kit pieces as an
+ * instanced mesh per mesh, boxes where a slot has none. The preview is made from the asset when the actor is registered
+ * and whenever the asset is baked again; none of it is saved with the level. Baked into cells (ADreamCityCellActor),
+ * the city is in the level for good and the preview is turned off.
  */
 UCLASS()
 class DREAMCITYELEMENTS_API ADreamCityActor : public AActor
@@ -30,6 +32,10 @@ public:
 	/** The .dct the city is compiled from: a file relative to the project, or a package, "@dreamcity/cities/Island". */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	FString Source;
+
+	/** Draws the city from its asset; turned off when the city is baked into cells. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bPreview = true;
 
 	/** Draws the city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")

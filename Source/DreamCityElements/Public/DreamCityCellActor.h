@@ -1,0 +1,60 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "GameFramework/Actor.h"
+#include "DreamCityCellActor.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+
+/** The identities of one instanced mesh's pieces, in the order of its instances. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityCellPieces
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> Component;
+
+	/** The mesh as the city names it; empty for slots drawn as boxes. */
+	UPROPERTY()
+	FString Mesh;
+
+	UPROPERTY()
+	TArray<FDreamCityId> Instances;
+
+	/** Where each piece was baked, so a hand edit can be told from the bake. */
+	UPROPERTY()
+	TArray<FTransform> Baked;
+};
+
+/**
+ * One cell of a baked city: its streets, ground and the grammars' polygons as a static mesh of their own, its kit
+ * pieces as an instanced mesh per mesh. Everything is saved with the level, so a partitioned world streams the city
+ * cell by cell and HLODs are built from it like any other actor's. A bake updates the cell actors it made before, in
+ * place, by city and cell.
+ */
+UCLASS(NotPlaceable, ClassGroup = DreamCity)
+class DREAMCITYELEMENTS_API ADreamCityCellActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADreamCityCellActor();
+
+	/** The city this cell belongs to: its asset's path. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FString City;
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FIntPoint Cell = FIntPoint::ZeroValue;
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TObjectPtr<UStaticMeshComponent> Surfaces;
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<FDreamCityCellPieces> Pieces;
+};

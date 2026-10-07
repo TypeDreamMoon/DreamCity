@@ -58,6 +58,10 @@ ADreamCityActor::ADreamCityActor()
 {
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	PrimaryActorTick.bCanEverTick = false;
+#if WITH_EDITORONLY_DATA
+	// The city as a whole, not a place in it: always loaded in a partitioned world.
+	bIsSpatiallyLoaded = false;
+#endif
 }
 
 void ADreamCityActor::PostRegisterAllComponents()
@@ -83,7 +87,7 @@ void ADreamCityActor::Compile()
 void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
-	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, City))
+	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, City) || Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, bPreview))
 	{
 		Rebuild();
 	}
@@ -134,7 +138,7 @@ void ADreamCityActor::Rebuild()
 	Clear();
 	Drawn = City;
 	DrawnRevision = City ? City->Revision : INDEX_NONE;
-	if (!City || IsTemplate())
+	if (!City || !bPreview || IsTemplate())
 	{
 		return;
 	}
@@ -169,7 +173,7 @@ void ADreamCityActor::Rebuild()
 				MaterialIds->SetValue(Triangle, Section);
 			}
 		}
-		Materials.Add(MaterialFor(static_cast<uint8>(Surface.Kind), Surface.Material));
+		Materials.Add(MaterialFor(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
 	}
 	UE::Geometry::FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), false);
 	Surfaces = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
