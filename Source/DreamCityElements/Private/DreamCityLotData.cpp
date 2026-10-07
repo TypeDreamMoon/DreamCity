@@ -35,7 +35,7 @@ namespace DreamCity
 		SetData<bool>(Lots, Inner, Lot.bInner);
 		SetData<bool>(Lots, PositionAnchored, Lot.bPositionAnchored);
 		SetData<int64>(Lots, Seed, static_cast<int64>(Lot.Seed));
-		SetData<FName>(Lots, Grammar, Lot.Grammar);
+		SetData<FName>(Lots, LotAttributes::Grammar, Lot.Grammar);
 
 		// In name order, so the same lot always makes the same attribute list.
 		TArray<TPair<FName, double>> Values;
@@ -119,7 +119,7 @@ namespace DreamCity
 		Lot.bInner = GetData<bool>(*Lots, Inner);
 		Lot.bPositionAnchored = GetData<bool>(*Lots, PositionAnchored);
 		Lot.Seed = static_cast<uint64>(GetData<int64>(*Lots, Seed));
-		Lot.Grammar = GetData<FName>(*Lots, Grammar);
+		Lot.Grammar = GetData<FName>(*Lots, LotAttributes::Grammar);
 
 		TArray<FName> Names;
 		TArray<EPCGMetadataTypes> Types;

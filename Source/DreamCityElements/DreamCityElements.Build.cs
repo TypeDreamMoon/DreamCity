@@ -10,7 +10,9 @@ public class DreamCityElements : ModuleRules
 
 		// The city elements: identity derivation, junction shaping, lot subdivision, zoning, building
 		// expansion. Each one runs as a PCG element inside a graph and is also called directly by the
-		// compiler, and both callers must get bit-identical results.
+		// compiler, and both callers must get bit-identical results. A compiled city's asset keeps the
+		// grammars and kits its lots are grown with, so buildings grow again at run time without the
+		// compiler.
 		//
 		// Geometry comes from PCGEx: roads are fused and split by Path : To Clusters (PCGExElementsClusters,
 		// whose settings carry PCGExBlending's intersection details), and blocks are the faces of PCGExGraphs'
@@ -23,6 +25,7 @@ public class DreamCityElements : ModuleRules
 			"Engine",
 			"PCG",
 			"DreamCityCore",
+			"DreamCityGrammar",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -4,7 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityGrammarIR.h"
+#include "DreamCityKit.h"
 #include "DreamCityLot.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityData.generated.h"
 
@@ -122,6 +125,60 @@ struct DREAMCITYELEMENTS_API FDreamCityDetachedLot
 	TArray<FDreamCityInstanceGroup> Instances;
 };
 
+/**
+ * What growing a lot needs once the compiler is gone, as the bake kept it: the grammars the city compiled and the kits
+ * they are built from, the pieces hands changed, and the meshes the bake asked for and did not find. A lot grown from
+ * these (DreamCity::GrowBuilding, DreamCityBuildings.h) is the building the bake made of it, to the bit.
+ *
+ * Written in bulk: the structs' properties in binary, names once each, behind a fingerprint of the structs' layout. An
+ * asset whose fingerprint no longer matches reads as empty, and says so; baking it again brings it back.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityExpansion
+{
+	GENERATED_BODY()
+
+	/** By name. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarIR> Grammars;
+
+	/** By name: the package grammars name them by. */
+	UPROPERTY()
+	TArray<FDreamCityKit> Kits;
+
+	/** The pieces hands changed, by identity. */
+	UPROPERTY()
+	TArray<FDreamCityInstanceOverride> Pieces;
+
+	/** Every mesh the bake asked for and did not find, sorted: a piece of one is a box, as it was baked. */
+	UPROPERTY()
+	TArray<FString> MissingMeshes;
+
+	bool IsEmpty() const
+	{
+		return Grammars.IsEmpty();
+	}
+
+	const FDreamCityGrammarIR* FindGrammar(FName Name) const;
+	const FDreamCityKit* FindKit(FStringView Name) const;
+	const FDreamCityInstanceOverride* FindPiece(const FDreamCityId& Instance) const;
+	bool MeshExists(const FString& Mesh) const;
+
+	/** Puts every array in the order the finds above search: grammars, kits and meshes by name, pieces by identity. */
+	void Sort();
+
+	bool Serialize(FArchive& Ar);
+};
+
+template <>
+struct TStructOpsTypeTraits<FDreamCityExpansion> : TStructOpsTypeTraitsBase2<FDreamCityExpansion>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
+};
+
 /** What of a city lies in one square cell of the ground: triangles by their centroid, pieces by their origin. */
 struct FDreamCityCell
 {
@@ -159,6 +216,10 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityDetachedLot> Detached;
 
+	/** What its lots are grown with at run time. */
+	UPROPERTY()
+	FDreamCityExpansion Expansion;
+
 	/** Every source file read, with the fingerprint of its text when it was compiled. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TMap<FString, FString> Sources;
@@ -178,6 +239,12 @@ public:
 
 	int32 InstanceCount() const;
 
+	/** A lot by identity; INDEX_NONE when the city has none. */
+	int32 FindLot(const FDreamCityId& Lot) const;
+
+	/** Whether a lot was let go of: it has an actor of its own, and nothing grows it again. */
+	bool IsDetached(const FDreamCityId& Lot) const;
+
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
 	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use. */
 	TArray<FDreamCityCell> SplitIntoCells(double CellSize) const;
@@ -191,6 +258,13 @@ namespace DreamCity
 	/** The material a surface asks for: a building surface the one its grammar named, a street surface the plugin's for
 	 *  its kind, /DreamCity/Materials/Streets/MI_<Kind>. Whoever draws it falls back when the path does not load. */
 	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
+
+	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
+	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
+
+	/** The object a piece's mesh names, as a loader takes it: "/Game/Kit/SM_Wall" is "/Game/Kit/SM_Wall.SM_Wall", and no
+	 *  mesh is BoxMesh. */
+	DREAMCITYELEMENTS_API FString MeshObjectPath(const FString& Mesh);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets; carriageways,

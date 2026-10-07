@@ -37,7 +37,11 @@ parallel; each expansion's diagnostics carry the lot and the grammar's file.
 - kit pieces as transforms grouped by mesh. A slot's mesh is the kit's, turned into the scope's axes and stretched
   along them as the grammar fit the slot's box, whichever of its own axes the mesh was modelled along. A slot with no
   mesh, or a mesh `MeshExists` does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts
-  it.
+  it;
+- what growing the lots again needs once the compiler is gone (`UDreamCityData::Expansion`): the compiled grammars and
+  kits, the pieces hands changed, and the meshes `MeshExists` did not know, written in bulk. Placing a piece is
+  `DreamCity::PlacePiece` (`DreamCityBuildings.h`), the one function the bake and everything after it share, so a lot
+  grown again with `DreamCity::GrowBuilding` is the baked building to the bit (`Runtime.md`).
 
 `ADreamCityActor` is the city in a level: its `Source`, its asset, and a preview of the asset -- the surfaces as one
 dynamic mesh with a material slot per kind, the pieces as an instanced mesh per mesh. A street surface asks for the
