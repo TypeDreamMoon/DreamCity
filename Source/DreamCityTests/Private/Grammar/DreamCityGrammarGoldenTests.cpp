@@ -35,6 +35,55 @@ namespace DreamCityGrammarGoldenTests
 		}
 		return bAllMatch;
 	}
+
+	/** The kit Operators.dcg is written against: a wall, a door, a window, glazing drawn by weight, roofing. */
+	FDreamCityKit OperatorsKit()
+	{
+		FDreamCityKit Kit;
+		Kit.Name = TEXT("@test/kits/Operators");
+		Kit.AddSlot(TEXT("Wall"), FVector(60, 300, 20));
+		Kit.AddSlot(TEXT("Door"), FVector(100, 220, 10));
+		Kit.AddSlot(TEXT("Window"), FVector(120, 180, 10));
+		Kit.AddSlot(TEXT("ShopWindow"), FVector(240, 260, 10));
+		Kit.AddSlot(TEXT("ShopFront"), FVector(240, 260, 15));
+		Kit.AddSlot(TEXT("Roofing"), FVector(100, 100, 5));
+		FDreamCityKitCategory& Glazing = Kit.Categories.AddDefaulted_GetRef();
+		Glazing.Name = TEXT("Glazing");
+		Glazing.Slots = { TEXT("ShopWindow"), TEXT("ShopFront") };
+		Glazing.Weights = { 2.0, 1.0 };
+		return Kit;
+	}
+
+	/** A block on the street, and a corner lot with two fronts. */
+	TArray<FNamedLot> OperatorsLots()
+	{
+		using ECategory = EDreamCityEdgeCategory;
+		TArray<FNamedLot> Lots;
+		Lots.Add({ TEXT("Block"), MakeRectLot(TEXT("Block"), FVector2D(3000, -2000), 20, 2400, 1800, 1500) });
+		TArray<FVector2D> Corner = { FVector2D(0, 0), FVector2D(1800, 0), FVector2D(1700, 1500), FVector2D(0, 1600) };
+		for (FVector2D& Point : Corner)
+		{
+			Point += FVector2D(-6000, 4000);
+		}
+		Lots.Add({ TEXT("Corner"), MakeLot(TEXT("Corner"), Corner, { ECategory::Front, ECategory::Front, ECategory::Back, ECategory::Side }, 2400) });
+		return Lots;
+	}
+
+	/** The values of Enum, but its _MAX, that Used does not hold, by name. */
+	template <typename EnumType>
+	TArray<FString> Unused(const TSet<EnumType>& Used)
+	{
+		const UEnum* Enum = StaticEnum<EnumType>();
+		TArray<FString> Names;
+		for (int32 Index = 0; Index < Enum->NumEnums() - 1; ++Index)
+		{
+			if (!Used.Contains(static_cast<EnumType>(Enum->GetValueByIndex(Index))))
+			{
+				Names.Add(Enum->GetNameStringByIndex(Index));
+			}
+		}
+		return Names;
+	}
 }
 
 using namespace DreamCityGrammarGoldenTests;
@@ -53,6 +102,68 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTowerGoldenTest, "DreamCity.Grammar.G
 bool FDreamCityTowerGoldenTest::RunTest(const FString& Parameters)
 {
 	return CheckAll(*this, TEXT("NY_Tower.dcg"), TEXT("NY_Tower"), NyKit(), NyLots());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOperatorsGoldenTest, "DreamCity.Grammar.Golden.EveryOperatorMatchesItsGolden",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOperatorsGoldenTest::RunTest(const FString& Parameters)
+{
+	// The grammar the golden pins down uses every operator, tail, terminal, mesh fit and fit-string element there is:
+	// one added to the language fails here until Operators.dcg uses it too.
+	FString Source;
+	FDreamCityGrammarIR Grammar;
+	const FDreamCityKit Kit = OperatorsKit();
+	if (!LoadSource(*this, TEXT("Operators.dcg"), Source) || !CompileGrammar(*this, Source, TEXT("Operators"), Grammar, &Kit))
+	{
+		return false;
+	}
+	TSet<EDreamCityOpKind> Ops;
+	TSet<EDreamCityRuleTail> Tails = { EDreamCityRuleTail::None };
+	TSet<EDreamCityTerminalKind> Terminals;
+	TSet<EDreamCityMeshFit> MeshFits;
+	TSet<EDreamCityFitNodeKind> Nodes;
+	TSet<EDreamCityFitRepeat> Repeats;
+	bool bFitGiven = false;
+	for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+	{
+		for (const FDreamCityGrammarOp& Op : Rule.Ops)
+		{
+			Ops.Add(Op.Kind);
+		}
+		Tails.Add(Rule.Tail);
+		if (Rule.Tail == EDreamCityRuleTail::Terminal)
+		{
+			Terminals.Add(Rule.Terminal.Kind);
+			if (Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh)
+			{
+				MeshFits.Add(Rule.Terminal.Fit);
+			}
+		}
+		if (Rule.Tail == EDreamCityRuleTail::Split)
+		{
+			bFitGiven |= Rule.Split.bFitGiven;
+			for (const FDreamCityFitNode& Node : Rule.Split.Pattern.Nodes)
+			{
+				Nodes.Add(Node.Kind);
+				Repeats.Add(Node.Repeat);
+			}
+		}
+	}
+	const auto Expect = [this](const TCHAR* What, const TArray<FString>& Missing)
+	{
+		TestTrue(FString::Printf(TEXT("every %s is used (not: %s)"), What, *FString::Join(Missing, TEXT(", "))), Missing.IsEmpty());
+	};
+	Expect(TEXT("operator"), Unused(Ops));
+	Expect(TEXT("rule tail"), Unused(Tails));
+	Expect(TEXT("terminal"), Unused(Terminals));
+	Expect(TEXT("mesh fit"), Unused(MeshFits));
+	Expect(TEXT("fit-string element"), Unused(Nodes));
+	Expect(TEXT("repetition"), Unused(Repeats));
+	TestTrue(TEXT("a split's Fit is given"), bFitGiven);
+	TestTrue(TEXT("a kit category is drawn from"), !Kit.Categories.IsEmpty());
+
+	return CheckAll(*this, TEXT("Operators.dcg"), TEXT("Operators"), Kit, OperatorsLots());
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

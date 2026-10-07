@@ -1,0 +1,39 @@
+// Every operator, terminal, fit and draw of the grammar on two buildings, so a golden pins each of them down: a
+// corner tower tapered under a turned, gabled cap, and a block with a hipped roof drawn by weight.
+grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
+{
+    const Storey = Kit.Wall.Size.y;
+
+    Lot when lot.corner -> setback(Street = 1m, Sides = 50cm, Rear = 2m) extrude(lot.height) Tower
+    Lot                 -> offset(-1m) extrude(lot.height) Mass
+
+    Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: nil }
+    Mass  -> comp(Faces) { Front: Facade  Side: Plain  Back: Back  Top: Hipped }
+
+    Facade -> split(Y, Fit = Start) "[Ground][Floor]*[Attic]"
+    Ground(Size = Storey) -> split(X) "[Edge][Door][Shop]*[Edge]"
+    Floor(Size = Storey)  -> split(X, Override = { Bay: 1.4m }) "[Edge] <[Bay, Bay], [Bay]>* {Bay: 2, Gap: 1} [Edge]"
+    Attic(Size = 1.2m)    -> split(X, Fit = Pitch) "[Crest]+"
+
+    Edge(Size = auto)           -> mesh(Kit.Wall, Mirror = scope.last)
+    Door(Size = auto)           -> mesh(Kit.Door, Fit = None)
+    Shop(Size = auto, Scalable) -> mesh(Kit.Glazing)
+    Bay(Size = auto, Scalable)  -> translate(0, 0, 5cm) mesh(Kit.Window, Fit = Center, Material = "/Game/M_Glass")
+    Gap(Size = 40cm)            -> nil
+    Crest(Size = 1m)            -> size(X = 100%, Y = 50%) poly(Material = "/Game/M_Crest")
+
+    Plain -> split(X) "[Panel]3"
+    Panel(Size = 2m, Scalable) -> mesh(Kit.Wall)
+    Back  -> offset(-10cm) poly(Material = "/Game/M_Back")
+
+    Cap      -> size(X = 80%, Y = 80%) rotate(Z, 15deg) roof(Pitch = 30deg, Overhang = 30cm, Gable = { Side }) Gabled
+    Gabled   -> comp(Faces) { Top: Tiles  Side: GableEnd }
+    Tiles    -> mesh(Kit.Roofing, Fit = Tile)
+    GableEnd -> poly(Material = "/Game/M_Gable")
+
+    Hipped -> roof(Type = Hip, Pitch = 25deg .. 35deg, Overhang = 20cm) Covered
+    Covered -> { Slated: 3, Sheet: 1 }
+    Slated -> comp(Faces) { Top: Tiles }
+    Sheet  -> comp(Faces) { Top: Metal }
+    Metal  -> poly(Material = "/Game/M_Metal")
+}
