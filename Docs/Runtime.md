@@ -23,6 +23,11 @@ once, behind a fingerprint of the structs' layout -- 26 KB for the library's isl
 asset whose fingerprint does not match the build reading it reads as empty and says so (`LogDreamCity`); baking it
 again brings it back.
 
+The asset also keeps the meshes and materials drawing may load as soft references in `RuntimeAssets`, outside the
+bulk data. Cooking follows those references even when the level has no baked cell actors: kit alternatives, palettes,
+overrides, street pieces, polygon materials and the fallback box and material are included. A bake refreshes the list;
+loading or saving an older city rebuilds it from the data it already holds.
+
 `DreamCity::GrowBuilding(Lot, Expansion)` (`DreamCityBuildings.h`) expands one lot with the grammar it names and that
 grammar's kit and places its pieces with `DreamCity::PlacePiece`: the mesh given by hand, else the slot's, else the
 rule's; turned into the scope's axes and stretched along them; the engine's unit cube made the slot's box where there is
@@ -80,6 +85,8 @@ step per lot.
 
 `UDreamCityRuntimeComponent` grows a baked city cell by cell. Add it to the city actor (its `City` is then the actor's)
 or to any actor with `City` set; in a game, a city actor with one draws no preview.
+The asset and streaming sources use world coordinates. Generated components keep those coordinates even when their
+owning actor or the runtime component is translated, rotated or scaled; moving the holder does not relocate the city.
 
 - The ground is cut into square cells of `CellSize`, the bake's 128 m by default. A lot belongs to the cell its corners'
   centre lies in, so each lot is grown once, whole, by one cell.

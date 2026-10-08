@@ -97,7 +97,8 @@ instanced mesh per mesh, each piece's identity and baked transform kept in order
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
 their HLOD setup from the grid they stream in. A bake updates the cell actors an earlier bake of the same asset made,
-in place, so their packages keep their names; cells now empty are deleted with their meshes. The city actor's preview
+in place, so their packages keep their names; cells now empty are removed in memory, with their actor and mesh packages
+left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. The city actor's preview
 is turned off. What hands change -- overrides, hand edits in the cells, lots let go of -- is `Overrides.md`. A city can
 also be grown at run time instead, cell by cell around the player, from its asset alone (`Runtime.md`).
 
@@ -160,7 +161,10 @@ through overrides that last only the run; the city must import it, and reserved 
 `_Map`. A map that is already there is loaded first and the city's splines are read from it; a new one is a
 partitioned world with a movable sun, a sky light, an atmosphere and fog, and the editor opens it looking down over the
 whole city. The city actor there is set to the new asset (or one is added), the city baked into cells (only drawn by
-the actor with `-Preview`) and everything saved. `dcc.ps1 compile -HLOD` then runs the engine's HLOD builder on the
+the actor with `-Preview`) and everything saved. `-Preview` is rejected before compilation or saving when that city
+already has baked cells in the target map, including unloaded partition cells; use a fresh map for preview or compile
+the existing map without `-Preview`. Other cities' cells do not block a preview, and `-Verify` remains read-only.
+`dcc.ps1 compile -HLOD` then runs the engine's HLOD builder on the
 map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
 not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`,
 it refuses to run while an editor has the project open.
@@ -192,8 +196,9 @@ cm and degrees), and saves a 1600 x 900 screenshot to `-Out`. A first run on a m
 pwsh -NoProfile -File Tools\dcc.ps1 ci
 ```
 
-builds the host, runs every DreamCity test, and compiles every city in the library into an asset of its own under
-`/Game/DreamCityCI` (`compile -NoMap`); it fails if any of them fails, or if a golden comparison left a `.actual` file
+runs the dependency-free PowerShell tool checks, builds the host, runs every DreamCity test, and compiles every city
+in the library into an asset of its own under `/Game/DreamCityCI` (`compile -NoMap`); it fails if any step fails,
+including an incomplete automation run or a nonzero editor exit, or if a golden comparison left a `.actual` file
 under `Tests` that nobody reviewed. The grammar goldens (`Tests/Grammar`) include `Operators.dcg`, which uses every
 operator, rule tail, terminal, mesh fit and fit-string element the language has; the test that expands it fails when
 one is added that it does not use.
