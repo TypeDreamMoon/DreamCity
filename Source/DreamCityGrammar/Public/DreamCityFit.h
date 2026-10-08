@@ -82,7 +82,7 @@ struct DREAMCITYGRAMMAR_API FDreamCityFitString
 {
 	GENERATED_BODY()
 
-	/** The distinct symbols, in order of first appearance. */
+	/** The distinct case-sensitive spellings, in order of first appearance. FNames may compare equal; use indices. */
 	UPROPERTY()
 	TArray<FName> Symbols;
 

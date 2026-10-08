@@ -116,11 +116,16 @@ namespace DreamCityFitPrivate
 			{
 				++Position;
 			}
-			const FName Name(Text.Mid(Start, Position - Start));
-			int32 Index = Out.Symbols.IndexOfByKey(Name);
+			const FString Written(Text.Mid(Start, Position - Start));
+			// FName compares without case, but each spelling must reach the compiler's symbol check.
+			int32 Index = WrittenSymbols.IndexOfByPredicate([&Written](const FString& Symbol)
+			{
+				return Symbol.Equals(Written, ESearchCase::CaseSensitive);
+			});
 			if (Index == INDEX_NONE)
 			{
-				Index = Out.Symbols.Add(Name);
+				Index = Out.Symbols.Add(FName(Written));
+				WrittenSymbols.Add(Written);
 				Out.SymbolOffsets.Add(Start);
 			}
 			Node.Kind = EDreamCityFitNodeKind::Symbol;
@@ -265,6 +270,7 @@ namespace DreamCityFitPrivate
 
 		FStringView Text;
 		FDreamCityFitString& Out;
+		TArray<FString> WrittenSymbols;
 		int32 Position = 0;
 	};
 
