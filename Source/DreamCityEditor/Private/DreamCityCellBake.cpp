@@ -13,14 +13,15 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "HAL/FileManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
 #include "Misc/PackageName.h"
+#include "PackageTools.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
-#include "UObject/Linker.h"
+#include "UObject/GCObject.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/WorldPartition.h"
@@ -85,6 +86,12 @@ namespace DreamCityCellBakePrivate
 		{
 			Mesh = NewObject<UStaticMesh>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
 		}
+		else if (!Mesh->IsAsset())
+		{
+			// The cell may return before an unsaved retirement is saved or collected.
+			Mesh->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
+			FAssetRegistryModule::AssetCreated(Mesh);
+		}
 		Mesh->PreEditChange(nullptr);
 
 		FMeshDescription Description;
@@ -147,28 +154,77 @@ namespace DreamCityCellBakePrivate
 		return Mesh;
 	}
 
-	/** Deletes an asset's package, or an actor's of a partitioned world: unloaded, and its file removed. */
-	void DeleteAsset(const FString& Path)
+	/** Keep empty dirty mesh packages available to Save All, just as world partition keeps deleted actors available.
+	 *  These references must not be reported to the editor's deletion checks, which would prevent their saving. */
+	class FPendingMeshPackages : public FGCObject
 	{
-		if (UPackage* Package = FindPackage(nullptr, *Path))
+	public:
+		void Keep(UWorld& World, UPackage& Package)
 		{
-			FAssetRegistryModule::PackageDeleted(Package);
-			// A package read from disk holds its file open until its loader lets go; the file cannot go before then.
-			ResetLoaders(Package);
-			ForEachObjectWithPackage(Package, [](UObject* Object)
+			if (!Pending.ContainsByPredicate([&Package](const FEntry& Entry) { return Entry.Package == &Package; }))
 			{
-				Object->ClearFlags(RF_Public | RF_Standalone);
-				Object->MarkAsGarbage();
-				return true;
-			});
-			Package->ClearDirtyFlag();
-			Package->MarkAsGarbage();
+				Pending.Add({ &World, &Package });
+			}
 		}
-		FString Filename;
-		if (FPackageName::DoesPackageExist(Path, &Filename))
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 		{
-			IFileManager::Get().Delete(*Filename, false, true);
+			if (!IsGarbageCollecting())
+			{
+				return;
+			}
+			Pending.RemoveAll([](const FEntry& Entry)
+			{
+				return !Entry.World.IsValid() || !Entry.World->bIsWorldInitialized || !Entry.Package.IsValid() || !Entry.Package->IsDirty();
+			});
+			for (const FEntry& Entry : Pending)
+			{
+				TObjectPtr<UPackage> Package = Entry.Package.Get();
+				Collector.AddReferencedObject(Package);
+			}
 		}
+
+		virtual FString GetReferencerName() const override
+		{
+			return TEXT("DreamCityPendingMeshPackages");
+		}
+
+	private:
+		struct FEntry
+		{
+			TWeakObjectPtr<UWorld> World;
+			TWeakObjectPtr<UPackage> Package;
+		};
+		TArray<FEntry> Pending;
+	};
+
+	/** Retires an owned mesh in memory. Its empty dirty package is deleted by the normal editor save path, never by
+	 *  a bake: closing the editor without saving keeps the previous map and its dependencies on disk. */
+	void RetireAsset(UWorld& World, const FString& Path)
+	{
+		UPackage* Package = FindPackage(nullptr, *Path);
+		if (!Package && FPackageName::DoesPackageExist(Path))
+		{
+			Package = LoadPackage(nullptr, *Path, LOAD_None);
+		}
+		if (!Package)
+		{
+			return;
+		}
+		Package->FullyLoad();
+		// A mesh just loaded with its cell can still be compiling or pinned as a loader import. Finish its work
+		// before retirement so the normal save path does not mistake those temporary pins for live references.
+		UPackageTools::FlushAsyncCompilation({ Package });
+		FlushAsyncLoading();
+		ForEachObjectWithPackage(Package, [](UObject* Object)
+		{
+			Object->Modify();
+			Object->ClearFlags(RF_Public | RF_Standalone);
+			return true;
+		});
+		Package->MarkPackageDirty();
+		static FPendingMeshPackages Pending;
+		Pending.Keep(World, *Package);
 	}
 
 	/**
@@ -319,19 +375,15 @@ namespace DreamCityEditor
 			++Result.Cells;
 		}
 
-		// Cells now empty go, with their meshes. In a partitioned world each keeps a package of its own, which no save
-		// collects once the actor has left its level: it goes too, or the cell is back the next time the world loads.
+		// Cells now empty go in memory. EditorDestroyActor keeps the external actor package dirty and tracked by its
+		// world; the retired mesh's empty package is also left dirty. Only saving removes their files.
 		for (const TPair<FIntPoint, ADreamCityCellActor*>& Gone : Existing)
 		{
-			DeleteAsset(FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Gone.Key)));
-			const UPackage* External = Gone.Value->GetExternalPackage();
-			const FString ExternalPath = External ? External->GetName() : FString();
-			World.EditorDestroyActor(Gone.Value, true);
-			if (!ExternalPath.IsEmpty())
+			if (World.EditorDestroyActor(Gone.Value, true))
 			{
-				DeleteAsset(ExternalPath);
+				RetireAsset(World, FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Gone.Key)));
+				++Result.Removed;
 			}
-			++Result.Removed;
 		}
 
 		// Lots let go of get an actor of their own, once; one already there is the hands' and is left alone.
@@ -387,5 +439,45 @@ namespace DreamCityEditor
 		}
 		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed)%s"), *Data.City, Result.Cells, Result.Added, Result.Removed,
 			Result.LetGo > 0 ? *FString::Printf(TEXT("; %d lots let go of"), Result.LetGo) : TEXT(""));
+	}
+}
+
+namespace DreamCityEditor
+{
+	bool CanPreviewCity(UWorld& World, const FString& CityPath, FString& OutError)
+	{
+		OutError.Reset();
+		const auto Check = [&CityPath, &OutError](const ADreamCityCellActor& Cell)
+		{
+			if (Cell.City != CityPath)
+			{
+				return true;
+			}
+			OutError = FString::Printf(TEXT("%s already has baked cells in this map; -Preview would draw the city twice."), *CityPath);
+			return false;
+		};
+		for (TActorIterator<ADreamCityCellActor> It(&World); It; ++It)
+		{
+			if (!Check(**It))
+			{
+				return false;
+			}
+		}
+		if (UWorldPartition* Partition = World.GetWorldPartition())
+		{
+			FWorldPartitionHelpers::ForEachActorDescInstance<ADreamCityCellActor>(Partition,
+				[Partition, &OutError, &Check](const FWorldPartitionActorDescInstance* Desc)
+				{
+					const FWorldPartitionReference Loaded(Partition, Desc->GetGuid());
+					const ADreamCityCellActor* Cell = Cast<ADreamCityCellActor>(Loaded.GetActor());
+					if (!Cell)
+					{
+						OutError = FString::Printf(TEXT("Could not inspect baked cell %s; the map cannot safely switch to -Preview."), *Desc->GetGuid().ToString());
+						return false;
+					}
+					return Check(*Cell);
+				});
+		}
+		return OutError.IsEmpty();
 	}
 }

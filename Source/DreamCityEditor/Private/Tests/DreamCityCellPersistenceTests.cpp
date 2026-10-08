@@ -1,0 +1,233 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityCellBake.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Components/StaticMeshComponent.h"
+#include "DreamCityCellActor.h"
+#include "DreamCityData.h"
+#include "EditorWorldUtils.h"
+#include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "PackageTools.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCellPersistenceTest, "DreamCity.Editor.Cells.RemovalWaitsForSave",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
+{
+	// A private mount writes only to this test's unique Saved directory, never to project content.
+	const FString Token = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString Mount = TEXT("/DreamCityPersistence_") + Token + TEXT("/");
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/CellPersistence") / Token) + TEXT("/");
+	IFileManager::Get().MakeDirectory(*Directory, true);
+	FPackageName::RegisterMountPoint(Mount, Directory);
+	const FString CityPath = Mount + TEXT("City");
+	const FString MapPath = Mount + TEXT("Map");
+	const FString MeshPath = CityPath + TEXT("_Cells/SM_Cell_0_0");
+	const FString MeshFile = FPackageName::LongPackageNameToFilename(MeshPath, FPackageName::GetAssetPackageExtension());
+	TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(CreatePackage(*CityPath), TEXT("City"), RF_Public | RF_Standalone));
+	TUniquePtr<FScopedEditorWorld> EditorWorld;
+	const auto OwnedPackages = [&Mount](UPackage* Except = nullptr)
+	{
+		TArray<UPackage*> Packages;
+		for (TObjectIterator<UPackage> It; It; ++It)
+		{
+			if (*It != Except && It->GetName().StartsWith(Mount))
+			{
+				Packages.Add(*It);
+			}
+		}
+		return Packages;
+	};
+	const auto Unload = [&OwnedPackages](UPackage* Except = nullptr)
+	{
+		const TArray<UPackage*> Packages = OwnedPackages(Except);
+		for (UPackage* Package : Packages)
+		{
+			Package->SetDirtyFlag(false);
+		}
+		UPackageTools::FUnloadPackageParams Params(Packages);
+		Params.bUnloadDirtyPackages = true;
+		Params.bResetTransBuffer = false;
+		return UPackageTools::UnloadPackages(Params);
+	};
+	ON_SCOPE_EXIT
+	{
+		EditorWorld.Reset();
+		Data.Reset();
+		Unload();
+		FPackageName::UnRegisterMountPoint(Mount, Directory);
+		// The exact GUID directory was created above and owns every file underneath it.
+		TestTrue(TEXT("removed the private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+	};
+	const auto Save = [this, &OwnedPackages]()
+	{
+		// Use the editor's ordinary save/delete route, narrowed to the fixture's packages.
+		return TestTrue(TEXT("saved only the fixture's dirty packages"), UEditorLoadingAndSavingUtils::SavePackages(OwnedPackages(), true));
+	};
+	const auto FindCell = [&CityPath](UWorld& World) -> ADreamCityCellActor*
+	{
+		for (TActorIterator<ADreamCityCellActor> It(&World); It; ++It)
+		{
+			if (It->City == CityPath)
+			{
+				return *It;
+			}
+		}
+		return nullptr;
+	};
+	FDreamCitySurfaceMesh Surface;
+	Surface.Positions = { FVector3f(100, 100, 0), FVector3f(400, 100, 0), FVector3f(100, 400, 0) };
+	Surface.Indices = { 0, 1, 2 };
+	Data->City = TEXT("Persistence");
+	Data->Surfaces.Add(Surface);
+	Data->MarkPackageDirty();
+	UWorld::InitializationValues Values;
+	Values.RequiresHitProxies(false).ShouldSimulatePhysics(false).EnableTraceCollision(true)
+		.CreateNavigation(false).CreateAISystem(false).AllowAudioPlayback(false).CreatePhysicsScene(true)
+		.CreateWorldPartition(true).EnableWorldPartitionStreaming(true);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, TEXT("Map"), CreatePackage(*MapPath), false,
+		ERHIFeatureLevel::Num, &Values, true);
+	if (!TestNotNull(TEXT("created a partitioned fixture world"), World))
+	{
+		return false;
+	}
+	World->SetFlags(RF_Public | RF_Standalone);
+	EditorWorld = MakeUnique<FScopedEditorWorld>(World, Values);
+	FDreamCityBakeOptions Options;
+	Options.CellSize = 1000.0;
+	{
+		FDreamCityBakeResult Result;
+		DreamCityEditor::BakeCells(*World, *Data, Options, Result);
+		TestEqual(TEXT("created one cell"), Result.Added, 1);
+	}
+	ADreamCityCellActor* Cell = FindCell(*World);
+	if (!TestNotNull(TEXT("the baked cell"), Cell) || !TestNotNull(TEXT("the cell's external package"), Cell->GetExternalPackage()))
+	{
+		return false;
+	}
+	FString ActorPackage = Cell->GetExternalPackage()->GetName();
+	FString ActorFile = FPackageName::LongPackageNameToFilename(ActorPackage, FPackageName::GetAssetPackageExtension());
+	for (AActor* Actor : World->PersistentLevel->Actors)
+	{
+		if (Actor && Actor->IsPackageExternal())
+		{
+			Actor->MarkPackageDirty();
+		}
+	}
+	World->MarkPackageDirty();
+	if (!Save())
+	{
+		return false;
+	}
+	TArray<uint8> MeshBytes;
+	TArray<uint8> ActorBytes;
+	if (!TestTrue(TEXT("saved the mesh file"), FFileHelper::LoadFileToArray(MeshBytes, *MeshFile))
+		|| !TestTrue(TEXT("saved the external actor file"), FFileHelper::LoadFileToArray(ActorBytes, *ActorFile)))
+	{
+		return false;
+	}
+	const auto CheckUnchanged = [this, &MeshFile, &ActorFile, &MeshBytes, &ActorBytes]()
+	{
+		TArray<uint8> Actual;
+		TestTrue(TEXT("unsaved bake preserves mesh bytes"), FFileHelper::LoadFileToArray(Actual, *MeshFile) && Actual == MeshBytes);
+		TestTrue(TEXT("unsaved bake preserves external actor bytes"), FFileHelper::LoadFileToArray(Actual, *ActorFile) && Actual == ActorBytes);
+	};
+	const auto RemoveCell = [this, &Data, &Options](UWorld& InWorld)
+	{
+		Data->Surfaces.Reset();
+		FDreamCityBakeResult Result;
+		DreamCityEditor::BakeCells(InWorld, *Data, Options, Result);
+		TestEqual(TEXT("removed the old cell in memory"), Result.Removed, 1);
+	};
+	RemoveCell(*World);
+	CheckUnchanged();
+	UPackage* PendingMesh = FindPackage(nullptr, *MeshPath);
+	TestTrue(TEXT("retired mesh is an empty dirty package"), PendingMesh && PendingMesh->IsDirty() && UPackage::IsEmptyPackage(PendingMesh));
+	TestTrue(TEXT("the world tracks the dirty removed actor package"), World->PersistentLevel->GetLoadedExternalObjectPackages().Contains(FindPackage(nullptr, *ActorPackage)));
+	// Restore without collecting garbage: WriteSurfaces must revive the existing, now-private export.
+	Data->Surfaces.Add(Surface);
+	{
+		FDreamCityBakeResult Result;
+		DreamCityEditor::BakeCells(*World, *Data, Options, Result);
+		TestEqual(TEXT("rebake restores the removed cell"), Result.Added, 1);
+	}
+	Cell = FindCell(*World);
+	if (!TestNotNull(TEXT("restored cell"), Cell) || !TestTrue(TEXT("restored mesh"), Cell->Surfaces->GetStaticMesh() != nullptr))
+	{
+		return false;
+	}
+	TestTrue(TEXT("restored mesh is a public standalone asset"), Cell->Surfaces->GetStaticMesh()->HasAllFlags(RF_Public | RF_Standalone));
+	const FString PreviousActorFile = ActorFile;
+	ActorPackage = Cell->GetExternalPackage()->GetName();
+	ActorFile = FPackageName::LongPackageNameToFilename(ActorPackage, FPackageName::GetAssetPackageExtension());
+	const FGuid SavedCellGuid = Cell->GetActorGuid();
+	if (!Save())
+	{
+		return false;
+	}
+	TestFalse(TEXT("saving deletes the retired external actor package"), IFileManager::Get().FileExists(*PreviousActorFile));
+	TestTrue(TEXT("saving keeps the restored mesh"), FFileHelper::LoadFileToArray(MeshBytes, *MeshFile));
+	TestTrue(TEXT("saving writes the replacement actor"), FFileHelper::LoadFileToArray(ActorBytes, *ActorFile));
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	Registry.ScanPathsSynchronous({ Mount }, true);
+	const FSoftObjectPath MeshObjectPath(MeshPath + TEXT(".SM_Cell_0_0"));
+	TestTrue(TEXT("the saved mesh is registered on disk"), Registry.GetAssetByObjectPath(MeshObjectPath, true).IsValid());
+	RemoveCell(*World);
+	TWeakObjectPtr<UPackage> RetiredMesh(FindPackage(nullptr, *MeshPath));
+	Cell = nullptr;
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestTrue(TEXT("empty dirty mesh remains available to Save All after GC"), RetiredMesh.IsValid() && RetiredMesh->IsDirty());
+	CheckUnchanged();
+	// Discard by closing this world and unloading its dirty packages without saving them.
+	EditorWorld.Reset();
+	World = nullptr;
+	TestTrue(TEXT("unloaded discarded fixture packages"), Unload(Data->GetPackage()));
+	CheckUnchanged();
+	// Do not rescan here: an early AssetDeleted notification would hide the saved asset in this session.
+	TestTrue(TEXT("discard keeps the saved mesh visible to disk-only registry queries"), Registry.GetAssetByObjectPath(MeshObjectPath, true).IsValid());
+	EditorWorld = MakeUnique<FScopedEditorWorld>(FStringView(MapPath), Values);
+	World = EditorWorld->GetWorld();
+	if (!TestNotNull(TEXT("reopened the saved world"), World) || !TestNotNull(TEXT("the reopened world's partition"), World->GetWorldPartition()))
+	{
+		return false;
+	}
+	const FWorldPartitionActorDescInstance* SavedCell = World->GetWorldPartition()->GetActorDescInstance(SavedCellGuid);
+	if (!TestNotNull(TEXT("discard restores the saved cell descriptor"), SavedCell))
+	{
+		return false;
+	}
+	TestFalse(TEXT("the persisted cell starts unloaded before preview inspection"), SavedCell->IsLoaded());
+	FString PreviewError;
+	TestFalse(TEXT("preview rejects cells from the reopened saved map"), DreamCityEditor::CanPreviewCity(*World, CityPath, PreviewError));
+	TestTrue(TEXT("preview permits a city absent from the reopened map"), DreamCityEditor::CanPreviewCity(*World, Mount + TEXT("AbsentCity"), PreviewError));
+	RemoveCell(*World);
+	CheckUnchanged();
+	if (!Save())
+	{
+		return false;
+	}
+	TestFalse(TEXT("explicit normal save deletes the retired mesh file"), IFileManager::Get().FileExists(*MeshFile));
+	TestFalse(TEXT("explicit normal save deletes the retired external actor file"), IFileManager::Get().FileExists(*ActorFile));
+	return !HasAnyErrors();
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

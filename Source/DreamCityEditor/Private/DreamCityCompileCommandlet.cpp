@@ -104,6 +104,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString MapPath = AssetPath + TEXT("_Map");
 	FParse::Value(*Params, TEXT("Map="), MapPath);
 	const bool bMap = !FParse::Param(*Params, TEXT("NoMap"));
+	const bool bPreview = FParse::Param(*Params, TEXT("Preview"));
 	FText Reason;
 	if (!FPackageName::IsValidLongPackageName(AssetPath, false, &Reason) || !FPackageName::IsValidLongPackageName(MapPath, false, &Reason))
 	{
@@ -146,6 +147,17 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		}
 	}
 	UWorld* World = Existing ? Existing->GetWorld() : nullptr;
+	// Reject this transition before compiling or saving the shared asset: old cells would otherwise remain beside
+	// the new preview. Verification does not change the map and needs no transition.
+	if (World && bPreview && !bVerify)
+	{
+		FString Error;
+		if (!DreamCityEditor::CanPreviewCity(*World, AssetPath, Error))
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("%s Use a fresh map for -Preview or compile this map without -Preview."), *Error);
+			return 1;
+		}
+	}
 
 	// What hands changed: the city actor's overrides in the map, else the ones beside the asset.
 	UDreamCityOverrides* Overrides = nullptr;
@@ -253,7 +265,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	UWorld& Target = World ? *World : *NewWorld;
 	ADreamCityActor& Actor = DreamCityEditor::PlaceCity(Target, *Data, CityArgument);
 	FDreamCityBakeResult Baked;
-	if (FParse::Param(*Params, TEXT("Preview")))
+	if (bPreview)
 	{
 		Actor.bPreview = true;
 	}

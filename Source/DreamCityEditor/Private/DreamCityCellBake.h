@@ -40,12 +40,17 @@ struct FDreamCityBakeResult
 
 namespace DreamCityEditor
 {
+	/** A preview cannot coexist with this city's baked cells. Checks unloaded partition cells too, without
+	 *  changing the city, its cells or their hand edits; a cell that cannot be inspected prevents the transition. */
+	bool CanPreviewCity(UWorld& World, const FString& CityPath, FString& OutError);
+
 	/**
 	 * Bakes Data into World as one ADreamCityCellActor per cell: each cell's surfaces into a static mesh asset of its
 	 * own beside Data (<asset>_Cells/SM_Cell_<x>_<y>), its pieces into an instanced mesh per mesh -- the lots' and what
 	 * the street profiles placed apart -- every piece's identity kept in order. The cell actors an earlier bake of the
-	 * same asset made are updated in place, so their packages keep their names; those of cells now empty are deleted,
-	 * with their meshes. A lot let go of gets an ADreamCityLotActor of its own (<asset>_Lots/SM_Lot_<id>) the first
+	 * same asset made are updated in place, so their packages keep their names; those of cells now empty are removed
+	 * in memory, their actor and mesh packages left dirty for the normal editor save path to delete on disk. A lot let
+	 * go of gets an ADreamCityLotActor of its own (<asset>_Lots/SM_Lot_<id>) the first
 	 * time, and is left alone after. In a partitioned world the city's cell and lot actors are loaded first, and stay
 	 * loaded while Result lives.
 	 */
