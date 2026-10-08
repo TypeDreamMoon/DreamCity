@@ -435,6 +435,47 @@ bool FDreamCityPipelineSmoothTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineBendCrossingTest, "DreamCity.Layout.Pipeline.SmoothRejectsCrossingsAtPolylineVertices",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineBendCrossingTest::RunTest(const FString& Parameters)
+{
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::Smooth;
+	Step.Iterations = 1;
+	Step.Strength = 1.0;
+	for (const bool bEndpoint : { false, true })
+	{
+		// Smoothing moves the middle of A to (50, 0): a new meeting at a polyline vertex, not an existing node.
+		const TArray<FDreamCityRoad> Roads = {
+			LaidRoad(TEXT("Through"), { FVector2D(0, 0), FVector2D(50, 10), FVector2D(100, 0) }),
+			MakeRoad(TEXT("Obstacle"), { FVector2D(50, -10), FVector2D(50, bEndpoint ? 0 : 5) }) };
+		const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+		FDreamCityNetwork After = Before;
+		const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+		TestTrue(TEXT("the new crossing is reported"), Warns(Result, TEXT("DCT5403")));
+		TestEqual(TEXT("the run keeps its original geometry"), DumpNetwork(After), DumpNetwork(Before));
+		TestEqual(TEXT("no run moved"), Result.Moved, 0);
+	}
+	// A road already ending at a shared node may still be smoothed.
+	const TArray<FDreamCityRoad> JoinedRoads = {
+		LaidRoad(TEXT("Through"), { FVector2D(0, 0), FVector2D(50, 10), FVector2D(100, 0) }),
+		MakeRoad(TEXT("Joined"), { FVector2D(0, -10), FVector2D(0, 10) }) };
+	FDreamCityNetwork Joined = NetworkOfRoads(*this, JoinedRoads);
+	const FDreamCityPipelineResult JoinedResult = DreamCity::RefineNetwork(Joined, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("a shared network node allows smoothing"), JoinedResult.Moved, 1);
+	TestFalse(TEXT("the existing junction is not a new crossing"), Warns(JoinedResult, TEXT("DCT5403")));
+	// The crossing is also permitted when the other road is on another layer.
+	const TArray<FDreamCityRoad> LayeredRoads = {
+		LaidRoad(TEXT("Through"), { FVector2D(0, 0), FVector2D(50, 10), FVector2D(100, 0) }),
+		MakeRoad(TEXT("Bridge"), { FVector2D(50, -10), FVector2D(50, 5) }, 10.0, 2.0, false, 1) };
+	FDreamCityNetwork Layered = NetworkOfRoads(*this, LayeredRoads);
+	const FDreamCityPipelineResult LayeredResult = DreamCity::RefineNetwork(Layered, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("another layer does not block smoothing"), LayeredResult.Moved, 1);
+	TestFalse(TEXT("another layer is not a crossing"), Warns(LayeredResult, TEXT("DCT5403")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineSpacingTest, "DreamCity.Layout.Pipeline.JunctionSpacingPartsNearJunctionsByASideStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

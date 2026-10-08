@@ -170,6 +170,18 @@ namespace DreamCityPipelinePrivate
 	bool Crosses(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
 	{
 		constexpr double Margin = 1e-9;
+		const auto NodeAt = [](const FDreamCitySubEdge& Edge, const int32 Segment, const double Param) -> int32
+		{
+			if (Segment == 0 && Param <= Margin)
+			{
+				return Edge.StartNode;
+			}
+			if (Segment + 2 == Edge.Points.Num() && Param >= 1.0 - Margin)
+			{
+				return Edge.EndNode;
+			}
+			return INDEX_NONE;
+		};
 		for (int32 First = 0; First + 1 < A.Points.Num(); ++First)
 		{
 			const FVector2D P(A.Points[First]);
@@ -185,9 +197,15 @@ namespace DreamCityPipelinePrivate
 				}
 				const double T = Cross(Q - P, S) / Denominator;
 				const double U = Cross(Q - P, R) / Denominator;
-				if (T > Margin && T < 1 - Margin && U > Margin && U < 1 - Margin)
+				if (T >= -Margin && T <= 1 + Margin && U >= -Margin && U <= 1 + Margin)
 				{
-					return true;
+					// A bend is a segment endpoint too, but only an actual shared network node permits this meeting.
+					const int32 NodeA = NodeAt(A, First, T);
+					const int32 NodeB = NodeAt(B, Second, U);
+					if (NodeA == INDEX_NONE || NodeA != NodeB)
+					{
+						return true;
+					}
 				}
 			}
 		}
