@@ -167,8 +167,10 @@ Every lot is wound counter-clockwise from the start of its front anchor edge; ed
 parent edge as neighbour), `Party` or `Side` / `Back` towards another lot (the neighbour), or `Side` / `Back` with
 nothing across (tagged `boundary` along the city boundary or a shore, `wall` along a town wall). Values: `area`, `frontage` (along the frontage edge),
 `depth` (from the anchor edge's line), `corner` (two or more streets), and `clearance` under an elevated road: the
-height of its centreline above the lot's base, where lowest. `ResolvePartyTops` sets each shared wall's top to the
-lower of the two lots' `height` values once zoning has written them.
+height of its centreline above the lot's base, where lowest. `ResolvePartyTops` sets each shared wall's vertical
+overlap after heights and ground elevations are written: from the higher lot base to the lower roof, with
+`PartyBottom` and `PartyTop` measured above each lot's own base. Buildings whose height ranges do not overlap share
+no wall. Both sides carry the wall's seed, `SeedFor(SeedRoot, party)`, independently of its owner.
 
 Every boolean of one block snaps to one fixed grid (see `DreamCityGeometry::Difference`), so lots cut from one
 another share their edges exactly; rings are cleaned of the zero-width cracks a boolean can still leave.

@@ -131,8 +131,8 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
 		TConstArrayView<FDreamCityLotRules> RulesPerBlock, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr);
 
-	/** Sets every shared wall's top to the lower of its two lots' Height values; zero where either has none.
-	 *  Zoning calls it once it has written heights. */
+	/** Sets each shared wall's overlap in world height, stored above each lot's own base. Both bounds are zero
+	 *  where either lot has no Height or the buildings do not overlap. Call after writing heights or bases. */
 	DREAMCITYELEMENTS_API void ResolvePartyTops(TArray<FDreamCityLot>& Lots);
 
 	/** Writes Clearance on every lot an elevated road (layer above 0) passes over: the height of the road's

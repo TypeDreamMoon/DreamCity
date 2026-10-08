@@ -6,6 +6,7 @@
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadSurface.h"
 #include "Hash/xxhash.h"
@@ -673,6 +674,9 @@ namespace DreamCity::Project
 				Lot.Values.Append((*Found)->Values);
 			}
 		}
+
+		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
+		ResolvePartyTops(Out.Layout.Lots);
 
 		// Every lot whose grammar the city holds, each a pure function of the lot, the grammar and the kit.
 		static const FDreamCityKit NoKit;

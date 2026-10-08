@@ -51,12 +51,17 @@ struct DREAMCITYCORE_API FDreamCityLotEdge
 	uint64 PartySeed = 0;
 
 	/** Party edges only: whether this lot builds the shared wall. The owner is the lot with the smaller
-	 *  identity; the other lot builds nothing on this edge below PartyTop. */
+	 *  identity; the other lot builds nothing between PartyBottom and PartyTop. */
 	UPROPERTY()
 	bool bOwnsParty = false;
 
-	/** Party edges only: the shared wall runs from the ground to here (cm above the lot's base), the lower of
-	 *  the two buildings. Whatever either building has above it is that building's own Side face. */
+	/** Party edges only: the shared wall starts at the higher building base (cm above this lot's base).
+	 *  What stands below it is this building's own Side face. Zero keeps older flat lots compatible. */
+	UPROPERTY()
+	double PartyBottom = 0;
+
+	/** Party edges only: the shared wall stops at the lower roof (cm above this lot's base).
+	 *  What stands above it is this building's own Side face. No overlap has both bounds zero. */
 	UPROPERTY()
 	double PartyTop = 0;
 

@@ -1844,10 +1844,12 @@ namespace DreamCityLotsPrivate
 
 					FDreamCityLotEdge& Mine = Lot.Edges[Step];
 					Mine.Party = Made.Id;
+					Mine.PartySeed = DreamCity::SeedFor(SeedRoot, Made.Id);
 					Mine.bOwnsParty = true;
 					FDreamCityLot& Theirs = Result.Lots[FirstOut + Other];
 					const int32 TheirStep = (Lots[Index].NeighborEdge[Edge] - Rotation[Other] + Theirs.Edges.Num()) % Theirs.Edges.Num();
 					Theirs.Edges[TheirStep].Party = Made.Id;
+					Theirs.Edges[TheirStep].PartySeed = Mine.PartySeed;
 					Theirs.Edges[TheirStep].bOwnsParty = false;
 				}
 			}
@@ -1989,20 +1991,10 @@ namespace DreamCity
 
 	void ResolvePartyTops(TArray<FDreamCityLot>& Lots)
 	{
-		const auto HeightOf = [&Lots](const FDreamCityId& Id, double& OutHeight)
+		const auto LotOf = [&Lots](const FDreamCityId& Id) -> const FDreamCityLot*
 		{
 			const int32 Index = Algo::LowerBound(Lots, Id, [](const FDreamCityLot& Lot, const FDreamCityId& Value) { return Lot.Id < Value; });
-			if (!Lots.IsValidIndex(Index) || Lots[Index].Id != Id)
-			{
-				return false;
-			}
-			const double* Height = Lots[Index].Values.Find(LotValues::Height);
-			if (!Height)
-			{
-				return false;
-			}
-			OutHeight = *Height;
-			return true;
+			return Lots.IsValidIndex(Index) && Lots[Index].Id == Id ? &Lots[Index] : nullptr;
 		};
 		for (FDreamCityLot& Lot : Lots)
 		{
@@ -2012,9 +2004,21 @@ namespace DreamCity
 				{
 					continue;
 				}
-				double Mine = 0;
-				double Theirs = 0;
-				Edge.PartyTop = HeightOf(Lot.Id, Mine) && HeightOf(Edge.Neighbor, Theirs) ? FMath::Min(Mine, Theirs) : 0.0;
+				Edge.PartyBottom = 0;
+				Edge.PartyTop = 0;
+				const FDreamCityLot* Other = LotOf(Edge.Neighbor);
+				const double* Mine = Lot.Values.Find(LotValues::Height);
+				const double* Theirs = Other ? Other->Values.Find(LotValues::Height) : nullptr;
+				if (Mine && Theirs)
+				{
+					const double Bottom = FMath::Max(Lot.BaseZ, Other->BaseZ);
+					const double Top = FMath::Min(Lot.BaseZ + *Mine, Other->BaseZ + *Theirs);
+					if (Top > Bottom)
+					{
+						Edge.PartyBottom = Bottom - Lot.BaseZ;
+						Edge.PartyTop = Top - Lot.BaseZ;
+					}
+				}
 			}
 		}
 	}

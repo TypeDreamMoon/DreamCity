@@ -2,11 +2,13 @@
 
 // comp(Faces) on footprints that are not rectangles: each side face takes its footprint edge's category and an
 // ordinal counted counter-clockwise from the lot's anchor within that category; a corner lot has two fronts. Shared
-// walls follow the ownership rules: the owner builds the wall up to PartyTop, the neighbour builds nothing below it,
-// and whatever stands above it is the taller building's own Side face. The wall's identity and randomness hang off
+// walls follow the ownership rules: the owner builds between PartyBottom and PartyTop, the neighbour leaves that
+// interval out, and exposed parts above and below are each building's own Side faces. Identity and randomness hang off
 // the party edge, so it is the same wall whichever lot builds it.
 
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityLots.h"
+#include "DreamCityRandom.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
@@ -315,6 +317,98 @@ bool FDreamCityCompPartyTopTest::RunTest(const FString& Parameters)
 		else
 		{
 			TestEqual(Case + TEXT(": the neighbour builds nothing on the line"), OtherPieces.Num(), 0);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompPartyElevationTest, "DreamCity.Grammar.Comp.PartyWallsKeepEveryExposedFaceAtDifferentBaseHeights",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCompPartyElevationTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Grammar;
+	if (!CompileFaces(*this, TEXT("Faces"), Grammar))
+	{
+		return false;
+	}
+	struct FCase
+	{
+		const TCHAR* Name;
+		double OwnerBase;
+		double OwnerHeight;
+		double OtherBase;
+		double OtherHeight;
+	};
+	for (const FCase& Case : TArray<FCase>{
+		{ TEXT("owner lower"), 0, 1000, 300, 1000 },
+		{ TEXT("owner higher"), 300, 1000, 0, 1000 },
+		{ TEXT("owner surrounds neighbour"), 0, 1500, 300, 600 },
+		{ TEXT("neighbour surrounds owner"), 300, 600, 0, 1500 },
+		{ TEXT("separate heights"), 1200, 1000, 0, 1000 },
+		{ TEXT("touching heights"), 1000, 1000, 0, 1000 } })
+	{
+		FRow Row = MakeRow(1000, 1000);
+		FDreamCityLot& Owner = Row.bWestOwns ? Row.West : Row.East;
+		FDreamCityLot& Other = Row.bWestOwns ? Row.East : Row.West;
+		Owner.BaseZ = Case.OwnerBase;
+		Owner.Values.Add(DreamCity::LotValues::Height, Case.OwnerHeight);
+		Other.BaseZ = Case.OtherBase;
+		Other.Values.Add(DreamCity::LotValues::Height, Case.OtherHeight);
+		TArray<FDreamCityLot> Lots = { Owner, Other };
+		Lots.Sort([](const FDreamCityLot& A, const FDreamCityLot& B) { return A.Id < B.Id; });
+		DreamCity::ResolvePartyTops(Lots);
+		const double SharedBottom = FMath::Max(Case.OwnerBase, Case.OtherBase);
+		const double SharedTop = FMath::Min(Case.OwnerBase + Case.OwnerHeight, Case.OtherBase + Case.OtherHeight);
+		const bool bOverlap = SharedTop > SharedBottom;
+		for (const FDreamCityLot& Lot : Lots)
+		{
+			const bool bOwner = Lot.Id == Owner.Id;
+			const FString Label = FString(Case.Name) + (bOwner ? TEXT(" owner") : TEXT(" neighbour"));
+			const double Roof = Lot.BaseZ + Lot.Values.FindChecked(DreamCity::LotValues::Height);
+			const FDreamCityLotEdge* Edge = Lot.Edges.FindByPredicate([](const FDreamCityLotEdge& Each) { return Each.Category == EDreamCityEdgeCategory::Party; });
+			TestEqual(Label + TEXT(" lower bound"), Edge->PartyBottom, bOverlap ? SharedBottom - Lot.BaseZ : 0.0);
+			TestEqual(Label + TEXT(" upper bound"), Edge->PartyTop, bOverlap ? SharedTop - Lot.BaseZ : 0.0);
+			const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+			TestFalse(Label + TEXT(" expands without errors"), Output.HasErrors());
+			const TArray<FWallPiece> Pieces = PiecesOnLine(Output, 800);
+			TSet<FDreamCityId> Instances;
+			for (const FWallPiece& Piece : Pieces)
+			{
+				Instances.Add(Piece.Instance);
+			}
+			TestEqual(Label + TEXT(" fragments have distinct identities"), Instances.Num(), Pieces.Num());
+			int32 Expected = 0;
+			const auto Expect = [&](const double Bottom, const double Top, const bool bParty)
+			{
+				++Expected;
+				TestTrue(Label + FString::Printf(TEXT(" covers %.0f to %.0f as %s"), Bottom, Top, bParty ? TEXT("Party") : TEXT("Side")),
+					Pieces.ContainsByPredicate([&](const FWallPiece& Piece)
+					{
+						return FMath::IsNearlyEqual(Piece.Bottom, Bottom, 1e-6) && FMath::IsNearlyEqual(Piece.Top, Top, 1e-6)
+							&& (bParty ? Piece.Material.StartsWith(TEXT("party")) : Piece.Material == TEXT("side"));
+					}));
+			};
+			if (!bOverlap)
+			{
+				Expect(Lot.BaseZ, Roof, false);
+			}
+			else
+			{
+				if (SharedBottom > Lot.BaseZ)
+				{
+					Expect(Lot.BaseZ, SharedBottom, false);
+				}
+				if (bOwner)
+				{
+					Expect(SharedBottom, SharedTop, true);
+				}
+				if (Roof > SharedTop)
+				{
+					Expect(SharedTop, Roof, false);
+				}
+			}
+			TestEqual(Label + TEXT(" draws only the expected fragments"), Pieces.Num(), Expected);
 		}
 	}
 	return true;

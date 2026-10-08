@@ -286,6 +286,8 @@ bool FDreamCityLayoutPartyWallsTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			TestEqual(TEXT("facing back"), Back->Neighbor, Lot.Id);
+			TestEqual(TEXT("the wall draws from the city seed and its own identity"), Edge.PartySeed, DreamCity::SeedFor(Layout.SeedRoot, Edge.Party));
+			TestEqual(TEXT("both sides carry the same wall seed"), Back->PartySeed, Edge.PartySeed);
 			TestTrue(TEXT("exactly one of the two builds it"), Edge.bOwnsParty != Back->bOwnsParty);
 			TestEqual(TEXT("the smaller lot builds it"), Edge.bOwnsParty, Lot.Id < Edge.Neighbor);
 			if (Lot.Id < Edge.Neighbor)
@@ -299,6 +301,22 @@ bool FDreamCityLayoutPartyWallsTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("the town's lots share walls"), Walls > 100);
+	const uint64 OtherRoot = DreamCity::SeedRoot(Layout.City, Input.Seed + 1);
+	const FDreamCityLotsResult Reseeded = DreamCity::SubdivideBlocks(Layout.Network, Layout.Blocks, Input.Lots, OtherRoot, false, &Layout.Streets);
+	int32 ReseededWalls = 0;
+	for (const FDreamCityLot& Lot : Reseeded.Lots)
+	{
+		for (const FDreamCityLotEdge& Edge : Lot.Edges)
+		{
+			if (Edge.Category == EDreamCityEdgeCategory::Party)
+			{
+				++ReseededWalls;
+				TestEqual(TEXT("regeneration writes the new wall seed"), Edge.PartySeed, DreamCity::SeedFor(OtherRoot, Edge.Party));
+				TestNotEqual(TEXT("changing the city seed changes wall randomness"), Edge.PartySeed, DreamCity::SeedFor(Layout.SeedRoot, Edge.Party));
+			}
+		}
+	}
+	TestEqual(TEXT("changing the seed keeps all shared walls"), ReseededWalls, Walls);
 
 	// Zoning writes heights; the walls then run up to the lower building.
 	for (FDreamCityLot& Lot : Layout.Lots)

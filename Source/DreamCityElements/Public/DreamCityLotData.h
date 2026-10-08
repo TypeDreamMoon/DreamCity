@@ -39,6 +39,7 @@ namespace DreamCity::LotAttributes
 	inline const FName PartyId = TEXT("DC/PartyId");
 	inline const FName PartySeed = TEXT("DC/PartySeed");
 	inline const FName OwnsParty = TEXT("DC/OwnsParty");
+	inline const FName PartyBottom = TEXT("DC/PartyBottom");
 	inline const FName PartyTop = TEXT("DC/PartyTop");
 	inline const FName EdgeTags = TEXT("DC/EdgeTags");
 }

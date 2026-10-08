@@ -1411,6 +1411,8 @@ namespace DreamCityGrammarVMPrivate
 			int32 Ordinal = 0;
 			/** A shared wall built by its owner: hangs off the party identity. */
 			bool bParty = false;
+			/** The additional exposed face below a raised neighbour; the upper face keeps its existing path. */
+			bool bBelowParty = false;
 			int32 LotEdge = INDEX_NONE;
 		};
 
@@ -1424,7 +1426,8 @@ namespace DreamCityGrammarVMPrivate
 
 			TArray<FCompFace> Faces;
 			int32 Counters[6] = { 0, 0, 0, 0, 0, 0 };
-			const auto Add = [&](const int32 Edge, const double From, const double To, const EDreamCityFaceCategory Category, const int32 Ordinal, const bool bParty)
+			const auto Add = [&](const int32 Edge, const double From, const double To, const EDreamCityFaceCategory Category, const int32 Ordinal, const bool bParty,
+				const bool bBelowParty = false)
 			{
 				FCompFace Face;
 				if (!MakeSideFace(Mass, Edge, From, To, Face.Geo))
@@ -1434,6 +1437,7 @@ namespace DreamCityGrammarVMPrivate
 				Face.Category = Category;
 				Face.Ordinal = Ordinal;
 				Face.bParty = bParty;
+				Face.bBelowParty = bBelowParty;
 				Face.LotEdge = Mass.Edges[Edge];
 				Face.Geo.FaceCategory = Category;
 				Face.Geo.bHasFaceCategory = true;
@@ -1466,12 +1470,22 @@ namespace DreamCityGrammarVMPrivate
 					continue;
 				}
 
-				// The owner builds the shared wall up to PartyTop; above it each building builds its own Side face.
+				// The owner builds the common vertical interval; exposed faces below and above it belong to each building.
 				const FDreamCityLotEdge& Shared = Lot.Edges[LotEdge];
+				const double Bottom = FMath::Clamp(Lot.BaseZ + Shared.PartyBottom - Mass.Frame.Origin.Z, 0.0, Height);
 				const double Top = FMath::Clamp(Lot.BaseZ + Shared.PartyTop - Mass.Frame.Origin.Z, 0.0, Height);
-				if (Shared.bOwnsParty && Top > Tiny)
+				if (Top - Bottom <= Tiny)
 				{
-					Add(Edge, 0, Top, EDreamCityFaceCategory::Party, PartyOrdinal, true);
+					Add(Edge, 0, Height, EDreamCityFaceCategory::Side, SideOrdinal, false);
+					continue;
+				}
+				if (Bottom > Tiny)
+				{
+					Add(Edge, 0, Bottom, EDreamCityFaceCategory::Side, SideOrdinal, false, true);
+				}
+				if (Shared.bOwnsParty)
+				{
+					Add(Edge, Bottom, Top, EDreamCityFaceCategory::Party, PartyOrdinal, true);
 				}
 				if (Height - Top > Tiny)
 				{
@@ -1514,7 +1528,12 @@ namespace DreamCityGrammarVMPrivate
 				}
 				else
 				{
-					Selector << TEXT('[') << CategoryName(Face.Category) << TEXT('.') << Face.Ordinal << TEXT(']');
+					Selector << TEXT('[') << CategoryName(Face.Category) << TEXT('.') << Face.Ordinal;
+					if (Face.bBelowParty)
+					{
+						Selector << TEXT(".below");
+					}
+					Selector << TEXT(']');
 				}
 				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Face.Geo));
 				Child.Index = Face.Ordinal;

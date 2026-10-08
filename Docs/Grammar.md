@@ -75,9 +75,11 @@ setbacks and splits. Edges a split cuts count as Side.
 
 **comp(Faces)** gives one side face per footprint edge in its edge's category, then Top and Bottom. Ordinals count
 counter-clockwise from the polygon's first edge within each category. A category not named builds nothing. Shared
-walls (Party edges): with a `Party` entry, the owning lot builds the wall from the ground to `PartyTop`, the other lot
-builds nothing below it, and whatever either building has above it is its own Side face; a Party edge always takes a
-Side ordinal, so a neighbour's height never renumbers the other side faces. Without a `Party` entry the shared edge is
+walls (Party edges): with a `Party` entry, the owning lot builds the common height range, `PartyBottom` to `PartyTop`
+above its base; the other lot builds nothing in that interval. Exposed parts below and above it are each building's
+own Side faces, or one full Side face when the buildings' height ranges do not overlap. A Party edge always takes a
+Side ordinal, so a neighbour's height never renumbers other side faces. The upper face keeps `side.n`; an additional
+lower face uses `side.n.below`, with the same category ordinal, to keep its instances distinct. Without a `Party` entry the shared edge is
 built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end, and `Ridge`
 and `Hip` each ridge and hip: a line, X along it and Y up across it, with no extent but its length. A mesh stands on
 a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as ridge tiles are

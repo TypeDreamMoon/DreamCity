@@ -47,6 +47,7 @@ namespace DreamCityLotDataTests
 		Lot.Edges[2].Party = FDreamCityId(EDreamCityIdKind::Party, 0xABC);
 		Lot.Edges[2].PartySeed = 0xF00DF00DF00DF00Dull;
 		Lot.Edges[2].bOwnsParty = true;
+		Lot.Edges[2].PartyBottom = 150;
 		Lot.Edges[2].PartyTop = 900;
 		Lot.Edges[3].Tags = { TEXT("wall"), TEXT("gate") };
 		Lot.BaseZ = 250;
@@ -105,9 +106,14 @@ bool FDreamCityLotDataRoundTripTest::RunTest(const FString& Parameters)
 			const FDreamCityLotEdge& A = Lot.Edges[Index];
 			const FDreamCityLotEdge& B = Back.Edges[Index];
 			TestTrue(FString::Printf(TEXT("edge %d"), Index), A.Category == B.Category && A.Neighbor == B.Neighbor && A.Party == B.Party && A.PartySeed == B.PartySeed
-				&& A.bOwnsParty == B.bOwnsParty && A.PartyTop == B.PartyTop && A.Tags == B.Tags);
+				&& A.bOwnsParty == B.bOwnsParty && A.PartyBottom == B.PartyBottom && A.PartyTop == B.PartyTop && A.Tags == B.Tags);
 		}
 	}
+
+	// Older PCG lots have no lower bound; their shared walls still start at their own base.
+	Data->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements)->DeleteAttribute(DreamCity::LotAttributes::PartyBottom);
+	TestTrue(TEXT("an older polygon still reads"), DreamCity::PolygonToLot(*Data, Back, &Error));
+	TestEqual(TEXT("an absent lower bound defaults to the lot base"), Back.Edges[2].PartyBottom, 0.0);
 
 	// A polygon that is not a lot says so.
 	const TStrongObjectPtr<UPCGPolygon2DData> Plain(NewObject<UPCGPolygon2DData>());
