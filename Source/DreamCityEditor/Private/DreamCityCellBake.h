@@ -46,13 +46,16 @@ namespace DreamCityEditor
 
 	/**
 	 * Bakes Data into World as one ADreamCityCellActor per cell: each cell's surfaces into a static mesh asset of its
-	 * own beside Data (<asset>_Cells/SM_Cell_<x>_<y>), its pieces into an instanced mesh per mesh -- the lots' and what
-	 * the street profiles placed apart -- every piece's identity kept in order. The cell actors an earlier bake of the
-	 * same asset made are updated in place, so their packages keep their names; those of cells now empty are removed
+	 * own under <asset>_Worlds/<full map package>/<map package GUID>/Cells/SM_Cell_<x>_<y>, its pieces into an instanced
+	 * mesh per mesh -- the lots' and what the street profiles placed apart -- every piece's identity kept in order.
+	 * The cell actors an earlier bake of the same asset made are updated in place, so their packages keep their names;
+	 * those of cells now empty are removed
 	 * in memory, their actor and mesh packages left dirty for the normal editor save path to delete on disk. A lot let
-	 * go of gets an ADreamCityLotActor of its own (<asset>_Lots/SM_Lot_<id>) the first
+	 * go of gets an ADreamCityLotActor of its own (Lots/SM_Lot_<id> under the same root) the first
 	 * time, and is left alone after. In a partitioned world the city's cell and lot actors are loaded first, and stay
-	 * loaded while Result lives.
+	 * loaded while Result lives. Legacy <asset>_Cells and <asset>_Lots meshes are never retired or overwritten: another
+	 * map may still use them. Rebaking updates existing cells to the new paths; existing detached lot actors stay untouched.
+	 * Saving a map under a new path also leaves its previous mesh namespace intact for maps that still reference it.
 	 */
 	void BakeCells(UWorld& World, UDreamCityData& Data, const FDreamCityBakeOptions& Options, FDreamCityBakeResult& Result);
 

@@ -92,7 +92,8 @@ whenever the asset's `Revision` changes, never saved with the level.
 `DreamCityEditor::BakeCells` splits the asset into square cells (`UDreamCityData::SplitIntoCells`: triangles by
 their centroid, pieces by their origin; 128 m, the default runtime grid's cell) and gives each an
 `ADreamCityCellActor`: the cell's surfaces as a static mesh asset of its own beside the city's asset
-(`<asset>_Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can be walked on) and its pieces as an
+(`<asset>_Worlds/<full map package>/<map package GUID>/Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can
+be walked on) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
@@ -101,6 +102,14 @@ in place, so their packages keep their names; cells now empty are removed in mem
 left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. The city actor's preview
 is turned off. What hands change -- overrides, hand edits in the cells, lots let go of -- is `Overrides.md`. A city can
 also be grown at run time instead, cell by cell around the player, from its asset alone (`Runtime.md`).
+
+Each map owns separate cell meshes and detached-lot meshes (`Lots/SM_Lot_<id>` under that same root), so two maps can
+bake the same city with different cell sizes without changing each other's geometry. The map package GUID survives
+reloads and distinguishes unsaved maps that reuse an untitled name; meshes remain under the city's content mount even
+before the map is saved. Rebaking an older map moves its cells off the shared `<asset>_Cells` meshes. Those legacy
+meshes, legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are retained because another map may still
+reference them. Existing detached lot actors remain untouched. Unreferenced old meshes can be removed separately
+after checking their referencers.
 
 ## In the editor
 

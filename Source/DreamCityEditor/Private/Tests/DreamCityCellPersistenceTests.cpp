@@ -41,8 +41,6 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 	FPackageName::RegisterMountPoint(Mount, Directory);
 	const FString CityPath = Mount + TEXT("City");
 	const FString MapPath = Mount + TEXT("Map");
-	const FString MeshPath = CityPath + TEXT("_Cells/SM_Cell_0_0");
-	const FString MeshFile = FPackageName::LongPackageNameToFilename(MeshPath, FPackageName::GetAssetPackageExtension());
 	TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(CreatePackage(*CityPath), TEXT("City"), RF_Public | RF_Standalone));
 	TUniquePtr<FScopedEditorWorld> EditorWorld;
 	const auto OwnedPackages = [&Mount](UPackage* Except = nullptr)
@@ -111,6 +109,7 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	World->SetFlags(RF_Public | RF_Standalone);
+	const FGuid SavedWorldGuid = World->GetOutermost()->GetPersistentGuid();
 	EditorWorld = MakeUnique<FScopedEditorWorld>(World, Values);
 	FDreamCityBakeOptions Options;
 	Options.CellSize = 1000.0;
@@ -124,6 +123,8 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	const FString MeshPath = Cell->Surfaces->GetStaticMesh()->GetOutermost()->GetName();
+	const FString MeshFile = FPackageName::LongPackageNameToFilename(MeshPath, FPackageName::GetAssetPackageExtension());
 	FString ActorPackage = Cell->GetExternalPackage()->GetName();
 	FString ActorFile = FPackageName::LongPackageNameToFilename(ActorPackage, FPackageName::GetAssetPackageExtension());
 	for (AActor* Actor : World->PersistentLevel->Actors)
@@ -210,6 +211,7 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	TestEqual(TEXT("reloading keeps the map's mesh ownership GUID"), World->GetOutermost()->GetPersistentGuid(), SavedWorldGuid);
 	const FWorldPartitionActorDescInstance* SavedCell = World->GetWorldPartition()->GetActorDescInstance(SavedCellGuid);
 	if (!TestNotNull(TEXT("discard restores the saved cell descriptor"), SavedCell))
 	{

@@ -314,6 +314,12 @@ namespace DreamCityEditor
 	void BakeCells(UWorld& World, UDreamCityData& Data, const FDreamCityBakeOptions& Options, FDreamCityBakeResult& Result)
 	{
 		const FString CityPath = Data.GetOutermost()->GetName();
+		// A city can be baked into several maps with different local mesh origins. Keep exports in the city's mounted
+		// content even for an unsaved /Temp map. Its persistent package GUID also distinguishes reused untitled names;
+		// the full world path distinguishes copied maps that retain a package GUID. Both survive an ordinary reload.
+		const UPackage* WorldPackage = World.GetOutermost();
+		const FString MeshRoot = CityPath + TEXT("_Worlds") + WorldPackage->GetName() + TEXT("/")
+			+ WorldPackage->GetPersistentGuid().ToString(EGuidFormats::Digits);
 
 		// In a partitioned world, the city's cell and lot actors are loaded first, so they are found.
 		if (UWorldPartition* Partition = World.GetWorldPartition())
@@ -367,7 +373,7 @@ namespace DreamCityEditor
 			Actor->SetFolderPath(*FString::Printf(TEXT("%s/Cells"), *Data.City));
 			Actor->SetHLODLayer(Options.HLODLayer);
 #endif
-			UStaticMesh* Surfaces = Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Cell.Cell)), Cell.Surfaces, Origin);
+			UStaticMesh* Surfaces = Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell)), Cell.Surfaces, Origin);
 			Actor->Surfaces->SetStaticMesh(Surfaces);
 			SetPieces(*Actor, Actor->Pieces, Cell.Instances);
 			SetPieces(*Actor, Actor->StreetPieces, Cell.StreetPieces);
@@ -381,7 +387,8 @@ namespace DreamCityEditor
 		{
 			if (World.EditorDestroyActor(Gone.Value, true))
 			{
-				RetireAsset(World, FString::Printf(TEXT("%s_Cells/%s"), *CityPath, *CellName(Gone.Key)));
+				// Legacy <city>_Cells meshes may still serve another map. Only this map's new exports are retired.
+				RetireAsset(World, FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Gone.Key)));
 				++Result.Removed;
 			}
 		}
@@ -420,7 +427,7 @@ namespace DreamCityEditor
 			Actor->SetActorLabel(FString::Printf(TEXT("%s_%s"), *Data.City, *Name.RightChop(3)));
 			Actor->SetFolderPath(*FString::Printf(TEXT("%s/Lots"), *Data.City));
 #endif
-			Actor->Surfaces->SetStaticMesh(Detached.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s_Lots/%s"), *CityPath, *Name), Detached.Surfaces, Origin));
+			Actor->Surfaces->SetStaticMesh(Detached.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s/Lots/%s"), *MeshRoot, *Name), Detached.Surfaces, Origin));
 			SetPieces(*Actor, Actor->Pieces, Detached.Instances);
 			Actor->MarkPackageDirty();
 			++Result.LetGo;
