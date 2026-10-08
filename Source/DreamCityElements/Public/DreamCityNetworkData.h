@@ -31,6 +31,8 @@ namespace DreamCity::NetworkAttributes
 	inline const FName NodeIndex = TEXT("DC/NodeIndex");
 	inline const FName NodeKind = TEXT("DC/NodeKind");
 	inline const FName Parents = TEXT("DC/Parents");
+	/** Exported vertex position; moving a node also moves each road end by the same amount, keeping its own height. */
+	inline const FName OriginalPosition = TEXT("DC/OriginalPosition");
 
 	// An edge: one straight piece of a sub-edge, with its sub-edge's fields.
 	inline const FName SubEdgeId = TEXT("DC/SubEdgeId");

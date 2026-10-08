@@ -89,6 +89,15 @@ its nodes' links included -- and each road goes along as a path with its parent 
 lot's go on its polygon (`DC/*`, identities as int64 bits). Find All Cells finds the blocks of such a cluster as it
 finds those Path : To Clusters makes.
 
+Vertices also carry `DC/OriginalPosition`. When PCG moves them, reading back moves every sub-edge endpoint by its
+node's displacement, retaining that road's height above or below the node; bends use their new vertex positions.
+The node links are then re-ordered from the new geometry. An untouched cluster still returns every field exactly.
+Older clusters without this attribute keep their authored endpoint Z while taking endpoint X/Y from the nodes;
+re-export them with `NetworkToCluster` before editing heights to retain relative elevations.
+The `Vtx` pin edits the fused network geometry; the separate `Roads` pin keeps the authored paths used for parent
+parameters, frontage and lot base heights. Transform `Roads` as well when translating or rotating the whole source
+layout. Reading back never reconstructs those authored paths from the edited sub-edges.
+
 ## Determinism
 
 `DreamCity.Baseline.*.TenRunsAgreeToTheBit*` run the baseline chain ten times and compare every vertex of

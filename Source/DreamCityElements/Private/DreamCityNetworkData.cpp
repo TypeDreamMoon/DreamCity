@@ -234,6 +234,7 @@ namespace DreamCity
 			FPCGMetadataAttribute<FName>* Kinds = Create<FName>(Domain, NodeKind);
 			FPCGMetadataAttribute<FString>* ParentLists = Create<FString>(Domain, Parents);
 			FPCGMetadataAttribute<int32>* Layers = Create<int32>(Domain, Layer);
+			FPCGMetadataAttribute<FVector>* OriginalPositions = Create<FVector>(Domain, OriginalPosition);
 			for (int32 Vertex = 0; Vertex < Numbering.NumVertices; ++Vertex)
 			{
 				Keys->SetValue(Entries[Vertex], static_cast<int64>(PCGEx::H64(static_cast<uint32>(Vertex), static_cast<uint32>(Degree[Vertex]))));
@@ -242,6 +243,7 @@ namespace DreamCity
 			{
 				const FDreamCityNode& Each = Network.Nodes[Node];
 				Transforms[Node] = FTransform(Each.Position);
+				OriginalPositions->SetValue(Entries[Node], Each.Position);
 				Ids->SetValue(Entries[Node], Bits(Each.Id));
 				Indices->SetValue(Entries[Node], Node);
 				Kinds->SetValue(Entries[Node], EnumName(Each.Kind));
@@ -255,6 +257,7 @@ namespace DreamCity
 				{
 					const int32 Vertex = Numbering.VertexAt(Network, SubEdge, Point);
 					Transforms[Vertex] = FTransform(Each.Points[Point]);
+					OriginalPositions->SetValue(Entries[Vertex], Each.Points[Point]);
 					Layers->SetValue(Entries[Vertex], Each.Layer);
 				}
 			}
@@ -427,12 +430,16 @@ namespace DreamCity
 		const FPCGMetadataAttribute<FName>* NodeKinds = Find<FName>(VtxDomain, NodeKind);
 		const FPCGMetadataAttribute<FString>* ParentLists = Find<FString>(VtxDomain, Parents);
 		const FPCGMetadataAttribute<int32>* VertexLayers = Find<int32>(VtxDomain, Layer);
+		const FPCGMetadataAttribute<FVector>* OriginalPositions = Find<FVector>(VtxDomain, OriginalPosition);
 		const TConstPCGValueRange<int64> VertexEntries = Vtx.GetConstMetadataEntryValueRange();
 		const TConstPCGValueRange<FTransform> VertexTransforms = Vtx.GetConstTransformValueRange();
 		TMap<uint32, int32> VertexOfKey;
 		TArray<int32> NodeVertex;
+		// Older clusters have no original positions. Their endpoint Z stays authored, and links are rebuilt.
+		bool bGeometryChanged = !OriginalPositions;
 		for (int32 Vertex = 0; Vertex < VertexEntries.Num(); ++Vertex)
 		{
+			bGeometryChanged |= OriginalPositions && VertexTransforms[Vertex].GetLocation() != GetItem<FVector>(OriginalPositions, VertexEntries, Vertex);
 			VertexOfKey.Add(PCGEx::H64A(static_cast<uint64>(GetItem<int64>(Keys, VertexEntries, Vertex))), Vertex);
 			const int32 Node = GetItem<int32>(NodeIndices, VertexEntries, Vertex, INDEX_NONE);
 			if (Node != INDEX_NONE)
@@ -553,8 +560,19 @@ namespace DreamCity
 				return Fail(OutError, FString::Printf(TEXT("Sub-edge %d's road is not there."), SubEdge));
 			}
 
+			const auto MovedEnd = [&](const int32 Node, const FVector& Point)
+			{
+				const FVector& Position = Network.Nodes[Node].Position;
+				if (!OriginalPositions)
+				{
+					return FVector(Position.X, Position.Y, Point.Z);
+				}
+				const FVector Before = GetItem<FVector>(OriginalPositions, VertexEntries, NodeVertex[Node] - 1);
+				// Keep an unchanged endpoint bit for bit, including a road's own height at a shared node.
+				return Position == Before ? Point : Point + (Position - Before);
+			};
 			int32 At = NodeVertex[Out.StartNode] - 1;
-			Out.Points.Add(Read(StartPoint, FVector::ZeroVector));
+			Out.Points.Add(MovedEnd(Out.StartNode, Read(StartPoint, FVector::ZeroVector)));
 			for (int32 Index = 0; Index < Pieces.Num(); ++Index)
 			{
 				const FPieceAt& Each = Pieces[Index];
@@ -572,7 +590,7 @@ namespace DreamCity
 			{
 				return Fail(OutError, FString::Printf(TEXT("Sub-edge %d does not end at its end node."), SubEdge));
 			}
-			Out.Points.Add(Read(EndPoint, FVector::ZeroVector));
+			Out.Points.Add(MovedEnd(Out.EndNode, Read(EndPoint, FVector::ZeroVector)));
 
 			// Its two links, at their places among its nodes'.
 			const int32 Ends[2] = { Out.StartNode, Out.EndNode };
@@ -613,6 +631,10 @@ namespace DreamCity
 			return Fail(OutError, TEXT("A parent edge has no road."));
 		}
 
+		if (bGeometryChanged)
+		{
+			LinkNodes(Network);
+		}
 		OutNetwork = MoveTemp(Network);
 		return true;
 	}
