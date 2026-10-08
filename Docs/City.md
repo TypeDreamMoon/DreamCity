@@ -160,7 +160,8 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
-closed. Every road and every fill names its class. A road drawn by hand on the ground layer ends at the boundary:
+closed. A circle's `Segments` is a whole number from 3 through 4096, checked before its points are allocated.
+Every road and every fill names its class. A road drawn by hand on the ground layer ends at the boundary:
 what lies past it is cut away, and a road that leaves and comes back is several roads, the first piece keeping the
 road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
 bridge out to the mainland -- are left whole.

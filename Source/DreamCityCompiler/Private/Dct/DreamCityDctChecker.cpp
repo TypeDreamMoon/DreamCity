@@ -21,6 +21,9 @@ namespace DreamCity::Dct
 	{
 		using namespace DreamCity::Text;
 
+		/** A text circle cannot allocate an unbounded number of points before layout budgets apply. */
+		constexpr int64 MaxCircleSegments = 4096;
+
 		/** What a shape is read for: the boundary and areas are closed and have no class; roads have one. */
 		enum class EShapeUse : uint8
 		{
@@ -236,17 +239,29 @@ namespace DreamCity::Dct
 				return Arg && ReadFixed(ArgExpr(*Arg, What), Want, What, OutValue);
 			}
 
-			/** A whole number of at least Min. */
-			bool ReadWhole(const int32 AstIndex, const TCHAR* What, const int64 Min, int64& OutValue)
+			/** A whole number in [Min, Max], checked before any narrowing conversion. */
+			bool ReadWhole(const int32 AstIndex, const TCHAR* What, const int64 Min, int64& OutValue, const int64 Max = TNumericLimits<int64>::Max())
 			{
 				double Value = 0;
 				if (!ReadFixed(AstIndex, EDim::Scalar, What, Value))
 				{
 					return false;
 				}
+				// INT64_MAX rounds up to 2^63 as a double, so the upper bound is exclusive.
+				if (!FMath::IsFinite(Value) || Value < static_cast<double>(TNumericLimits<int64>::Min())
+					|| Value >= -static_cast<double>(TNumericLimits<int64>::Min()))
+				{
+					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s must fit in a signed 64-bit integer"), What));
+					return false;
+				}
 				if (Value != FMath::RoundToDouble(Value) || Value < static_cast<double>(Min))
 				{
 					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is a whole number of at least %lld"), What, Min));
+					return false;
+				}
+				if (Value > static_cast<double>(Max))
+				{
+					Error(Codes::WrongArgument, ExprAt(AstIndex).Pos, FString::Printf(TEXT("%s is at most %lld"), What, Max));
 					return false;
 				}
 				OutValue = static_cast<int64>(Value);
@@ -848,6 +863,11 @@ namespace DreamCity::Dct
 					{
 						return false;
 					}
+					if (Segments > MaxCircleSegments)
+					{
+						Error(Codes::WrongArgument, Bound[2]->Pos, FString::Printf(TEXT("Segments is at most %lld"), MaxCircleSegments));
+						return false;
+					}
 					FDreamCityDctSpline Drawn;
 					Drawn.bClosed = true;
 					for (int64 Step = 0; Step < Segments; ++Step)
@@ -974,7 +994,7 @@ namespace DreamCity::Dct
 					return false;
 				}
 				int64 Level = 0;
-				if (!ReadClass(ClassArg, Out.Class) || (LevelArg && !ReadWhole(ArgExpr(*LevelArg, TEXT("Level")), TEXT("Level"), -16, Level)))
+				if (!ReadClass(ClassArg, Out.Class) || (LevelArg && !ReadWhole(ArgExpr(*LevelArg, TEXT("Level")), TEXT("Level"), -16, Level, TNumericLimits<int32>::Max())))
 				{
 					return false;
 				}
@@ -1320,7 +1340,7 @@ namespace DreamCity::Dct
 					else if (Name == TEXT("Priority"))
 					{
 						int64 Rank = 0;
-						if (ReadWhole(Value, TEXT("Priority"), 0, Rank))
+						if (ReadWhole(Value, TEXT("Priority"), 0, Rank, TNumericLimits<int32>::Max()))
 						{
 							Class.Street.Rank = static_cast<int32>(Rank);
 						}
@@ -1380,11 +1400,17 @@ namespace DreamCity::Dct
 						Error(Codes::WrongArgument, Expr.Pos, TEXT("Lanes is a count, or (forward, backward)"));
 						return;
 					}
-					if (ReadWhole(Expr.Children[0], TEXT("Lanes"), 0, Forward) && ReadWhole(Expr.Children[1], TEXT("Lanes"), 0, Backward))
+					if (ReadWhole(Expr.Children[0], TEXT("Lanes"), 0, Forward, TNumericLimits<int32>::Max())
+						&& ReadWhole(Expr.Children[1], TEXT("Lanes"), 0, Backward, TNumericLimits<int32>::Max()))
 					{
 						if (Forward + Backward == 0)
 						{
 							Error(Codes::WrongArgument, Expr.Pos, TEXT("a road has at least one lane"));
+							return;
+						}
+						if (Forward + Backward > TNumericLimits<int32>::Max())
+						{
+							Error(Codes::WrongArgument, Expr.Pos, TEXT("the total number of lanes is at most 2147483647"));
 							return;
 						}
 						Street.ForwardLanes = static_cast<int32>(Forward);
@@ -1393,7 +1419,7 @@ namespace DreamCity::Dct
 					return;
 				}
 				int64 Count = 0;
-				if (ReadWhole(AstIndex, TEXT("Lanes"), 1, Count))
+				if (ReadWhole(AstIndex, TEXT("Lanes"), 1, Count, TNumericLimits<int32>::Max()))
 				{
 					Street.ForwardLanes = static_cast<int32>((Count + 1) / 2);
 					Street.BackwardLanes = static_cast<int32>(Count / 2);
@@ -2266,7 +2292,7 @@ namespace DreamCity::Dct
 						}
 						Reservation.Share = Amount;
 					}
-					else if (Amount >= 1 && Amount == FMath::RoundToDouble(Amount))
+					else if (FMath::IsFinite(Amount) && Amount >= 1 && Amount <= TNumericLimits<int32>::Max() && Amount == FMath::RoundToDouble(Amount))
 					{
 						Reservation.Count = static_cast<int32>(Amount);
 						if (Item.ValueArgs != INDEX_NONE)
@@ -2292,7 +2318,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::WrongArgument, Written.Pos, TEXT("write a share as a percentage, as in 10%, or a count as a whole number"));
+						Error(Codes::WrongArgument, Written.Pos, TEXT("write a share as a percentage, as in 10%, or a count as a whole number from 1 through 2147483647"));
 						continue;
 					}
 					Reserve.Add(Reservation);
