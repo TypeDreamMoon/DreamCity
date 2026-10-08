@@ -65,10 +65,12 @@ instanced mesh keeps its order as instances come and go). A changed mesh is an e
 | Action | |
 | --- | --- |
 | Adopt | a moved piece gets the offset that takes where the city grows it to where it is; a removed one is hidden; a changed mesh is kept. Added pieces have no identity and stay edits |
-| Revert | the cells go back to what they last baked |
+| Revert | only selected edits go back to what was last baked; unselected edits stay pending |
 | Let Go | adopts, and lets the lots of the edited pieces go: the next compile grows each into a lot actor of its own |
 
 **Window > Tools > Dream City Hand Edits** lists every edit in the level's cells, by city, cell, kind, piece and lot,
-and applies the three to the selected rows, or all of them; each is one undoable transaction, and the overrides asset is
+and applies the three to the selected rows, or all of them. Adopting updates only those rows' baked baseline. A partial
+mesh selection splits its instance group so other rows retain their pending mesh edits. Each action is one undoable
+transaction, and the overrides asset is
 made the first time it is needed. A bake never writes over hand edits: the city actor's Bake Into Cells opens the tab
 instead, and the commandlet fails unless told `-DiscardHandEdits`.

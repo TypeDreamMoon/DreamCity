@@ -4,6 +4,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityCellActor.h"
+#include "DreamCityData.h"
 #include "DreamCityOverrides.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -130,6 +131,228 @@ namespace DreamCityHandEditsPrivate
 		}
 		return NowOf;
 	}
+
+	struct FSelectionGroup
+	{
+		FDreamCityCellPieces Pieces;
+		TArray<FTransform> Now;
+		TArray<FVector3f> Tints;
+		TArray<int32> NowOf;
+		bool bResetMesh = false;
+	};
+
+	/** Removing an alignment anchor must not give an unselected edit another piece's identity. */
+	void AppendStableGroups(TArray<FSelectionGroup>& Groups, FSelectionGroup&& Group)
+	{
+		if (Match(Group.Now, Group.Pieces.Baked, 0.1) == Group.NowOf)
+		{
+			Groups.Add(MoveTemp(Group));
+			return;
+		}
+		// Only ambiguous groups need one component per identity. The next bake groups them together again.
+		TBitArray<> Matched(false, Group.Now.Num());
+		for (int32 Piece = 0; Piece < Group.Pieces.Baked.Num(); ++Piece)
+		{
+			FSelectionGroup& Single = Groups.AddDefaulted_GetRef();
+			Single.Pieces.Mesh = Group.Pieces.Mesh;
+			Single.Pieces.Materials = Group.Pieces.Materials;
+			Single.Pieces.Baked.Add(Group.Pieces.Baked[Piece]);
+			Single.Pieces.Instances.Add(Group.Pieces.Instances[Piece]);
+			Single.Pieces.Lots.Add(Group.Pieces.Lots[Piece]);
+			Single.bResetMesh = Group.bResetMesh;
+			if (!Group.Pieces.Tints.IsEmpty())
+			{
+				Single.Pieces.Tints.Add(Group.Pieces.Tints[Piece]);
+			}
+			const int32 Current = Group.NowOf[Piece];
+			if (Current != INDEX_NONE)
+			{
+				Matched[Current] = true;
+				Single.Now.Add(Group.Now[Current]);
+				if (!Group.Tints.IsEmpty())
+				{
+					Single.Tints.Add(Group.Tints[Current]);
+				}
+			}
+		}
+		FSelectionGroup Extras;
+		Extras.Pieces.Mesh = Group.Pieces.Mesh;
+		Extras.Pieces.Materials = Group.Pieces.Materials;
+		Extras.bResetMesh = Group.bResetMesh;
+		for (int32 Current = 0; Current < Group.Now.Num(); ++Current)
+		{
+			if (!Matched[Current])
+			{
+				Extras.Now.Add(Group.Now[Current]);
+				if (!Group.Tints.IsEmpty())
+				{
+					Extras.Tints.Add(Group.Tints[Current]);
+				}
+			}
+		}
+		if (!Extras.Now.IsEmpty())
+		{
+			Groups.Add(MoveTemp(Extras));
+		}
+	}
+
+	/** Apply selected edits against one snapshot. Mesh selections get a separate group when necessary. */
+	void ApplySelection(const TConstArrayView<FDreamCityHandEdit> Edits, const bool bAdopt)
+	{
+		TSet<ADreamCityCellActor*> Cells;
+		for (const FDreamCityHandEdit& Edit : Edits)
+		{
+			if (Edit.Cell.IsValid() && (!bAdopt || Edit.Kind != EDreamCityHandEdit::Added))
+			{
+				Cells.Add(Edit.Cell.Get());
+			}
+		}
+		for (ADreamCityCellActor* Cell : Cells)
+		{
+			Cell->Modify();
+			const int32 GroupCount = Cell->Pieces.Num();
+			for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+			{
+				const FDreamCityCellPieces Old = Cell->Pieces[GroupIndex];
+				if (!Old.Component)
+				{
+					continue;
+				}
+				TArray<const FDreamCityHandEdit*> Selected;
+				for (const FDreamCityHandEdit& Edit : Edits)
+				{
+					if (Edit.Cell.Get() == Cell && Edit.Pieces == GroupIndex && (!bAdopt || Edit.Kind != EDreamCityHandEdit::Added))
+					{
+						Selected.Add(&Edit);
+					}
+				}
+				if (Selected.IsEmpty())
+				{
+					continue;
+				}
+				const auto Has = [&Selected](const EDreamCityHandEdit Kind, const int32 Piece)
+				{
+					return Selected.ContainsByPredicate([Kind, Piece](const FDreamCityHandEdit* Edit) { return Edit->Kind == Kind && Edit->Piece == Piece; });
+				};
+				const TArray<FTransform> Now = InstancesOf(*Old.Component);
+				const TArray<int32> NowOf = Match(Now, Old.Baked, 0.1);
+				const bool bMeshChanged = MeshOf(*Old.Component) != PackageOf(BakedMesh(Old));
+				TBitArray<> Matched(false, Now.Num());
+				FSelectionGroup Kept, Split;
+				Kept.Pieces.Mesh = Old.Mesh;
+				Kept.Pieces.Materials = Old.Materials;
+				Split.Pieces.Mesh = bAdopt ? MeshOf(*Old.Component) : Old.Mesh;
+				Split.Pieces.Materials = bAdopt ? TArray<FString>() : Old.Materials;
+				Split.bResetMesh = true;
+				for (int32 Piece = 0; Piece < Old.Baked.Num(); ++Piece)
+				{
+					const int32 Current = NowOf[Piece];
+					if (Current != INDEX_NONE)
+					{
+						Matched[Current] = true;
+					}
+					if (bAdopt && Has(EDreamCityHandEdit::Removed, Piece))
+					{
+						continue;
+					}
+					const bool bRestoreRemoved = !bAdopt && Current == INDEX_NONE && Has(EDreamCityHandEdit::Removed, Piece);
+					// A removed piece has no MeshChanged row, but must return with its own baked mesh.
+					const bool bSplit = (Current != INDEX_NONE && Has(EDreamCityHandEdit::MeshChanged, Piece))
+						|| (bRestoreRemoved && bMeshChanged);
+					FSelectionGroup& Target = bSplit ? Split : Kept;
+					const bool bMoved = Has(EDreamCityHandEdit::Moved, Piece);
+					Target.Pieces.Baked.Add(bAdopt && bMoved && Current != INDEX_NONE ? Now[Current] : Old.Baked[Piece]);
+					Target.Pieces.Instances.Add(Old.Instances.IsValidIndex(Piece) ? Old.Instances[Piece] : FDreamCityId());
+					Target.Pieces.Lots.Add(Old.Lots.IsValidIndex(Piece) ? Old.Lots[Piece] : FDreamCityId());
+					const FVector3f Tint = Old.Tints.IsValidIndex(Piece) ? Old.Tints[Piece] : FVector3f::OneVector;
+					if (!Old.Tints.IsEmpty())
+					{
+						Target.Pieces.Tints.Add(Tint);
+					}
+					const bool bPresent = Current != INDEX_NONE || bRestoreRemoved;
+					Target.NowOf.Add(bPresent ? Target.Now.Num() : INDEX_NONE);
+					if (bPresent)
+					{
+						Target.Now.Add(!bAdopt && (bMoved || Current == INDEX_NONE) ? Old.Baked[Piece] : Now[Current]);
+						if (!Old.Tints.IsEmpty())
+						{
+							Target.Tints.Add(Tint);
+						}
+					}
+				}
+				for (int32 Extra = 0; Extra < Now.Num(); ++Extra)
+				{
+					const bool bRemove = !bAdopt && Selected.ContainsByPredicate([Extra](const FDreamCityHandEdit* Edit)
+					{
+						return Edit->Kind == EDreamCityHandEdit::Added && Edit->NowIndex == Extra;
+					});
+					if (!Matched[Extra] && !bRemove)
+					{
+						Kept.Now.Add(Now[Extra]);
+						if (!Old.Tints.IsEmpty())
+						{
+							Kept.Tints.Add(FVector3f::OneVector);
+						}
+					}
+				}
+				TArray<FSelectionGroup> Groups;
+				if (!Kept.Pieces.Baked.IsEmpty() || !Kept.Now.IsEmpty() || Split.Pieces.Baked.IsEmpty())
+				{
+					AppendStableGroups(Groups, MoveTemp(Kept));
+				}
+				if (!Split.Pieces.Baked.IsEmpty())
+				{
+					AppendStableGroups(Groups, MoveTemp(Split));
+				}
+				// Clone every new component before changing the source's mesh, materials or instances.
+				for (int32 Index = 0; Index < Groups.Num(); ++Index)
+				{
+					FDreamCityCellPieces& Pieces = Groups[Index].Pieces;
+					if (Index == 0)
+					{
+						Pieces.Component = Old.Component;
+					}
+					else
+					{
+						Pieces.Component = NewObject<UInstancedStaticMeshComponent>(Cell, Old.Component->GetClass(),
+							MakeUniqueObjectName(Cell, Old.Component->GetClass(), TEXT("Pieces")), RF_Transactional, Old.Component);
+						Pieces.Component->SetupAttachment(Cell->GetRootComponent());
+						Cell->AddInstanceComponent(Pieces.Component);
+						Pieces.Component->RegisterComponent();
+						Pieces.Component->SetWorldTransform(Old.Component->GetComponentTransform());
+					}
+				}
+				for (int32 Index = 0; Index < Groups.Num(); ++Index)
+				{
+					FSelectionGroup& Group = Groups[Index];
+					UInstancedStaticMeshComponent& Component = *Group.Pieces.Component;
+					Component.Modify();
+					if (Group.bResetMesh)
+					{
+						if (!bAdopt)
+						{
+							const FString Path = PackageOf(BakedMesh(Group.Pieces));
+							Component.SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path))));
+						}
+						Component.EmptyOverrideMaterials();
+						DreamCity::ApplyMaterials(Component, Group.Pieces.Materials);
+					}
+					Component.ClearInstances();
+					Component.AddInstances(Group.Now, false, true);
+					DreamCity::ApplyTints(Component, 0, Group.Tints);
+					if (Index == 0)
+					{
+						Cell->Pieces[GroupIndex] = MoveTemp(Group.Pieces);
+					}
+					else
+					{
+						Cell->Pieces.Add(MoveTemp(Group.Pieces));
+					}
+				}
+			}
+			Cell->MarkPackageDirty();
+		}
+	}
 }
 
 namespace DreamCity::HandEdits
@@ -153,12 +376,13 @@ namespace DreamCity::HandEdits
 				{
 					continue;
 				}
-				const auto Edit = [&](const EDreamCityHandEdit Kind, const int32 Piece, const FTransform& Now)
+				const auto Edit = [&](const EDreamCityHandEdit Kind, const int32 Piece, const FTransform& Now, const int32 NowIndex = INDEX_NONE)
 				{
 					FDreamCityHandEdit& Added = Edits.AddDefaulted_GetRef();
 					Added.Cell = Cell;
 					Added.Pieces = PiecesIndex;
 					Added.Piece = Piece;
+					Added.NowIndex = NowIndex;
 					Added.Kind = Kind;
 					Added.Now = Now;
 					if (Pieces.Baked.IsValidIndex(Piece))
@@ -185,18 +409,18 @@ namespace DreamCity::HandEdits
 					Matched[NowOf[Piece]] = true;
 					if (!Now[NowOf[Piece]].Equals(Pieces.Baked[Piece], Tolerance))
 					{
-						Edit(EDreamCityHandEdit::Moved, Piece, Now[NowOf[Piece]]);
+						Edit(EDreamCityHandEdit::Moved, Piece, Now[NowOf[Piece]], NowOf[Piece]);
 					}
 					if (bMeshChanged)
 					{
-						Edit(EDreamCityHandEdit::MeshChanged, Piece, Now[NowOf[Piece]])->Mesh = Mesh;
+						Edit(EDreamCityHandEdit::MeshChanged, Piece, Now[NowOf[Piece]], NowOf[Piece])->Mesh = Mesh;
 					}
 				}
 				for (int32 Extra = 0; Extra < Now.Num(); ++Extra)
 				{
 					if (!Matched[Extra])
 					{
-						Edit(EDreamCityHandEdit::Added, INDEX_NONE, Now[Extra]);
+						Edit(EDreamCityHandEdit::Added, INDEX_NONE, Now[Extra], Extra);
 					}
 				}
 			}
@@ -208,13 +432,8 @@ namespace DreamCity::HandEdits
 	{
 		Overrides.Modify();
 		int32 Kept = 0;
-		TSet<ADreamCityCellActor*> Cells;
 		for (const FDreamCityHandEdit& Edit : Edits)
 		{
-			if (Edit.Cell.IsValid())
-			{
-				Cells.Add(Edit.Cell.Get());
-			}
 			if (!Edit.Instance.IsValid() || Edit.Kind == EDreamCityHandEdit::Added)
 			{
 				continue;
@@ -238,84 +457,13 @@ namespace DreamCity::HandEdits
 			++Kept;
 		}
 
-		// What the cells hold now is what a bake with these overrides would put there: each instance that is a baked
-		// piece is baked where it stands now, under its identity. An added one stays out, still an edit.
-		for (ADreamCityCellActor* Cell : Cells)
-		{
-			Cell->Modify();
-			for (FDreamCityCellPieces& Pieces : Cell->Pieces)
-			{
-				if (!Pieces.Component)
-				{
-					continue;
-				}
-				const TArray<FTransform> Now = InstancesOf(*Pieces.Component);
-				const TArray<int32> NowOf = Match(Now, Pieces.Baked, 0.1);
-				TArray<FDreamCityId> Instances;
-				TArray<FDreamCityId> Lots;
-				TArray<FTransform> Baked;
-				TArray<FVector3f> Tints;
-				for (int32 Piece = 0; Piece < NowOf.Num(); ++Piece)
-				{
-					if (NowOf[Piece] != INDEX_NONE)
-					{
-						Instances.Add(Pieces.Instances.IsValidIndex(Piece) ? Pieces.Instances[Piece] : FDreamCityId());
-						Lots.Add(Pieces.Lots.IsValidIndex(Piece) ? Pieces.Lots[Piece] : FDreamCityId());
-						Baked.Add(Now[NowOf[Piece]]);
-						if (!Pieces.Tints.IsEmpty())
-						{
-							Tints.Add(Pieces.Tints.IsValidIndex(Piece) ? Pieces.Tints[Piece] : FVector3f::OneVector);
-						}
-					}
-				}
-				Pieces.Instances = MoveTemp(Instances);
-				Pieces.Lots = MoveTemp(Lots);
-				Pieces.Baked = MoveTemp(Baked);
-				Pieces.Tints = MoveTemp(Tints);
-				const FString Mesh = MeshOf(*Pieces.Component);
-				if (Mesh != PackageOf(BakedMesh(Pieces)))
-				{
-					// A mesh given by hand is drawn with its own materials.
-					Pieces.Mesh = Mesh;
-					Pieces.Materials.Reset();
-				}
-			}
-			Cell->MarkPackageDirty();
-		}
+		ApplySelection(Edits, true);
 		return Kept;
 	}
 
 	void Revert(const TConstArrayView<FDreamCityHandEdit> Edits)
 	{
-		TSet<ADreamCityCellActor*> Cells;
-		for (const FDreamCityHandEdit& Edit : Edits)
-		{
-			if (Edit.Cell.IsValid())
-			{
-				Cells.Add(Edit.Cell.Get());
-			}
-		}
-		for (ADreamCityCellActor* Cell : Cells)
-		{
-			Cell->Modify();
-			for (FDreamCityCellPieces& Pieces : Cell->Pieces)
-			{
-				if (!Pieces.Component)
-				{
-					continue;
-				}
-				Pieces.Component->Modify();
-				if (MeshOf(*Pieces.Component) != PackageOf(BakedMesh(Pieces)))
-				{
-					const FString Path = BakedMesh(Pieces);
-					Pieces.Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path))));
-				}
-				Pieces.Component->ClearInstances();
-				Pieces.Component->AddInstances(Pieces.Baked, false, true);
-				DreamCity::ApplyTints(*Pieces.Component, 0, Pieces.Tints);
-			}
-			Cell->MarkPackageDirty();
-		}
+		ApplySelection(Edits, false);
 	}
 
 	void LetGo(const TConstArrayView<FDreamCityHandEdit> Edits, UDreamCityOverrides& Overrides)

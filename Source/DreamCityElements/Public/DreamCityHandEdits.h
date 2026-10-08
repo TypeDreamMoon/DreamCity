@@ -29,6 +29,8 @@ struct FDreamCityHandEdit
 	/** Which of the cell's instanced meshes, and which of its baked pieces; INDEX_NONE for a piece that was added. */
 	int32 Pieces = INDEX_NONE;
 	int32 Piece = INDEX_NONE;
+	/** Current component index; distinguishes added pieces even when their transforms are identical. */
+	int32 NowIndex = INDEX_NONE;
 
 	EDreamCityHandEdit Kind = EDreamCityHandEdit::Moved;
 
@@ -56,12 +58,12 @@ namespace DreamCity::HandEdits
 	/**
 	 * Keeps edits as overrides, so the next compile makes them again: a moved piece gets the offset that takes where
 	 * the city grows it to where it is now, a removed one is hidden, one whose mesh changed gets that mesh. Added pieces
-	 * cannot be kept this way: they stay edits, to revert or to let their lot go. The cells then count the pieces they
-	 * hold as baked where they stand. Returns how many were kept.
+	 * cannot be kept this way: they stay edits, to revert or to let their lot go. Only selected edits update the baked
+	 * baseline; unselected edits remain pending. Returns how many were kept.
 	 */
 	DREAMCITYELEMENTS_API int32 Adopt(TConstArrayView<FDreamCityHandEdit> Edits, UDreamCityOverrides& Overrides);
 
-	/** Puts the cells the edits are in back as the bake left them. */
+	/** Puts only the selected edits back as the bake left them, preserving other edits in the same cells. */
 	DREAMCITYELEMENTS_API void Revert(TConstArrayView<FDreamCityHandEdit> Edits);
 
 	/** Adopts the edits, and lets the lots they are on go: the next compile grows each into a lot actor of its own. */
