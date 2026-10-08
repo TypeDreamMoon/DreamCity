@@ -52,20 +52,27 @@ namespace DreamCityDataPrivate
 		return Mesh.Positions.Num() - 1;
 	}
 
-	/** Land with holes at one height: constrained Delaunay, which also copes with a ring that touches itself. */
-	void AddFlat(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
+	/** Constrained Delaunay, which also copes with a ring that touches itself. Evaluate height before positions are
+	 *  stored as floats: reprojecting rounded X/Y can move a sloping cut away from its road's original Z. */
+	void AddHeightField(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, TFunctionRef<double(const FVector2D&)> HeightAt)
 	{
 		TArray<UE::Geometry::TVector2<double>> Vertices;
 		const TArray<UE::Geometry::FIndex3i> Triangles = UE::Geometry::ConstrainedDelaunayTriangulateWithVertices<double>(Polygon, Vertices);
 		const int32 First = Mesh.Positions.Num();
 		for (const UE::Geometry::TVector2<double>& Vertex : Vertices)
 		{
-			AddVertex(Mesh, FVector(Vertex.X, Vertex.Y, Z), FVector2D(Vertex.X, Vertex.Y));
+			const FVector2D Point(Vertex.X, Vertex.Y);
+			AddVertex(Mesh, FVector(Point, HeightAt(Point)), Point);
 		}
 		for (const UE::Geometry::FIndex3i& Triangle : Triangles)
 		{
 			AddTriangle(Mesh, First + Triangle.A, First + Triangle.B, First + Triangle.C, FVector::UpVector);
 		}
+	}
+
+	void AddFlat(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
+	{
+		AddHeightField(Mesh, Polygon, [Z](const FVector2D&) { return Z; });
 	}
 
 	/** A ring at one height, made simple first: junction faces and corners can cross themselves where cut short. */
@@ -78,6 +85,75 @@ namespace DreamCityDataPrivate
 		for (const FPolygon& Piece : DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Ring) }))
 		{
 			AddFlat(Mesh, Piece, Z);
+		}
+	}
+
+	/** A junction boundary meets its road strips at their own heights. Between cuts, grade each corner along
+	 *  its boundary; use that same boundary to lift vertices introduced when a crossing ring is made simple. */
+	void AddGradedRing(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector2D> Ring, TConstArrayView<FVector> Cuts, const double DefaultZ, const double Lift)
+	{
+		if (Ring.Num() < 3)
+		{
+			return;
+		}
+		TArray<double> Heights;
+		Heights.Init(DefaultZ, Ring.Num());
+		TArray<int32> Anchors;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			for (const FVector& Cut : Cuts)
+			{
+				if (Ring[Index].Equals(FVector2D(Cut), 1e-3))
+				{
+					Heights[Index] = Cut.Z;
+					Anchors.Add(Index);
+					break;
+				}
+			}
+		}
+		for (int32 Anchor = 0; Anchor < Anchors.Num(); ++Anchor)
+		{
+			const int32 Start = Anchors[Anchor];
+			const int32 End = Anchors[(Anchor + 1) % Anchors.Num()];
+			const int32 Steps = End > Start ? End - Start : Ring.Num() + End - Start;
+			double Length = 0;
+			for (int32 Step = 1; Step <= Steps; ++Step)
+			{
+				Length += FVector2D::Distance(Ring[(Start + Step - 1) % Ring.Num()], Ring[(Start + Step) % Ring.Num()]);
+			}
+			double Along = 0;
+			for (int32 Step = 1; Step < Steps; ++Step)
+			{
+				const int32 Index = (Start + Step) % Ring.Num();
+				Along += FVector2D::Distance(Ring[(Start + Step - 1) % Ring.Num()], Ring[Index]);
+				Heights[Index] = FMath::Lerp(Heights[Start], Heights[End], Length > 0 ? Along / Length : 0.0);
+			}
+		}
+		if (!Heights.ContainsByPredicate([DefaultZ](const double Height) { return Height != DefaultZ; }))
+		{
+			AddRing(Mesh, Ring, DefaultZ + Lift);
+			return; // Keep flat streets' geometry and vertex order unchanged.
+		}
+		const auto HeightAt = [Ring, &Heights, DefaultZ, Lift](const FVector2D& Point)
+		{
+			double Closest = TNumericLimits<double>::Max();
+			double Height = DefaultZ;
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				const int32 Next = (Index + 1) % Ring.Num();
+				double T = 0;
+				const double Distance = DreamCityGeometry::DistanceToSegment(Point, Ring[Index], Ring[Next], T);
+				if (Distance < Closest)
+				{
+					Closest = Distance;
+					Height = FMath::Lerp(Heights[Index], Heights[Next], T);
+				}
+			}
+			return Height + Lift;
+		};
+		for (const FPolygon& Piece : DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Ring) }))
+		{
+			AddHeightField(Mesh, Piece, HeightAt);
 		}
 	}
 
@@ -870,12 +946,29 @@ namespace DreamCity
 			}
 		}
 
-		// The junction faces and the sidewalks round their corners, at their nodes' heights.
+		// Junctions meet the actual cuts of their roads, including slopes and terrain crossfalls.
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
 		{
 			const FDreamCityJunction& Junction = Streets.Junctions[Node];
 			const double Z = Network.Nodes[Node].Position.Z;
-			AddRing(Carriageway, Junction.Polygon, Z);
+			TArray<FVector> Cuts;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				if (!Streets.Roads.IsValidIndex(Link.SubEdge))
+				{
+					continue;
+				}
+				const FDreamCityRoadSurface& Road = Streets.Roads[Link.SubEdge];
+				for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk })
+				{
+					if (!Strip->Left.IsEmpty() && !Strip->Right.IsEmpty())
+					{
+						Cuts.Add(Link.bLeaves ? Strip->Left[0] : Strip->Left.Last());
+						Cuts.Add(Link.bLeaves ? Strip->Right[0] : Strip->Right.Last());
+					}
+				}
+			}
+			AddGradedRing(Carriageway, Junction.Polygon, Cuts, Z, 0.0);
 			for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
 			{
 				TArray<FVector2D> Ring = Junction.Kerbs[Corner];
@@ -883,7 +976,7 @@ namespace DreamCity
 				{
 					Ring.Add(Junction.StreetLines[Corner][Index]);
 				}
-				AddRing(Sidewalk, Ring, Z + SidewalkLift);
+				AddGradedRing(Sidewalk, Ring, Cuts, Z, SidewalkLift);
 			}
 		}
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });

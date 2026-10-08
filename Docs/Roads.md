@@ -55,6 +55,10 @@ the road runs before the next junction's share) go in.
 
 The face takes its X and Y as texture coordinates.
 
+When baked, a junction takes each cut's heights from the adjoining road strips, including sloping approaches and
+terrain crossfalls. Corner heights interpolate along their boundaries between cuts; carriageways and sidewalk
+corners meet the roads in three dimensions. A junction with no surviving road strip uses its node's height.
+
 ## The streets of a network -- `ShapeStreets`
 
 Every node's junction and every road's surface, from the network's widths and sidewalks and what each road class
