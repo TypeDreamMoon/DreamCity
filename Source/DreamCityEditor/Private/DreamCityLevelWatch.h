@@ -10,7 +10,8 @@ class AActor;
 // added or deleted marks each city that read it, and the end of the frame compiles each marked city again once.
 namespace DreamCityEditor
 {
-	void RegisterLevelWatch();
+	/** Starts watching, returning true only when this call installed the watch. */
+	bool RegisterLevelWatch();
 	void UnregisterLevelWatch();
 
 	/** What every change to an actor of an editor world comes to: the cities that read it, where it is now or where it
