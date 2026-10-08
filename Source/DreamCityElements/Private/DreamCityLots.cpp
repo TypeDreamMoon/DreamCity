@@ -2039,7 +2039,8 @@ namespace DreamCity
 				Centreline.Emplace(Point.X, Point.Y);
 				Bounds += FVector2D(Point.X, Point.Y);
 			}
-			const double HalfWidth = SubEdge.Width * 0.5;
+			// Elevated sidewalks are part of the deck too; their lots need the same conservative height limit.
+			const double HalfWidth = FMath::Max(SubEdge.Width, 0.0) * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0);
 			Bounds = Bounds.ExpandBy(HalfWidth);
 			const TArray<FPolygon> Deck = DreamCityGeometry::Buffer(Centreline, false, HalfWidth);
 			for (FDreamCityLot& Lot : Lots)

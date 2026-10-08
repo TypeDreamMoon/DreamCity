@@ -97,3 +97,6 @@ A road's centreline from its start node to its end node, its profile, and the tw
   otherwise.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
   puts it -- the road bends inside the junction -- is not joined but reported.
+
+For an elevated road, the lots' `clearance` covers its sidewalks as well as its carriageway, using the centreline's
+lowest height above each lot's base as a conservative limit.
