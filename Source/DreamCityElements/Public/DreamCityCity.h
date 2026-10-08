@@ -298,6 +298,9 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FDreamCityId WallTowerId(const FDreamCityId& City, const FGuid& Wall, int32 Tower, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
 
 	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. What
-	 *  its roads and blocks come from goes into OutOrigins, when given; it changes nothing that is built. */
-	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr, FDreamCityOrigins* OutOrigins = nullptr);
+	 *  its roads and blocks come from goes into OutOrigins, when given; it changes nothing that is built.
+	 *  LotBaseZ optionally supplies each lot's ground height in cm, before clearance and Height expressions are read.
+	 *  Return the lot's current BaseZ where no ground is available. It applies to ordinary, landmark and wall lots. */
+	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr, FDreamCityOrigins* OutOrigins = nullptr,
+		TFunction<double(const FDreamCityLot&)> LotBaseZ = nullptr);
 }

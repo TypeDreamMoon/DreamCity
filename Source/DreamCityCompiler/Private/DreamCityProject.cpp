@@ -325,8 +325,9 @@ namespace DreamCityProjectPrivate
 
 	/**
 	 * A layout set on the ground: the ground layer's nodes and roads at its height (their points only moved, since a
-	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each lot and
-	 * piece of town wall at the lowest ground under its corners. Raised and sunken layers keep their own heights.
+	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each piece of
+	 * town wall at the lowest ground under its corners. Lots were projected before zoning drew their heights.
+	 * Raised and sunken layers keep their own heights.
 	 */
 	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground)
 	{
@@ -376,10 +377,6 @@ namespace DreamCityProjectPrivate
 			{
 				SetOnGround(Marking.Points, Ground);
 			}
-		}
-		for (FDreamCityLot& Lot : Layout.Lots)
-		{
-			Lot.BaseZ = LowestGround(Lot.Polygon, Ground, Lot.BaseZ);
 		}
 		for (FDreamCityWallPiece& Wall : Layout.Walls)
 		{
@@ -645,10 +642,15 @@ namespace DreamCity::Project
 		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
 		FDreamCityOrigins Origins;
-		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins);
-		if (Ground && !City.Definition.Ground.IsEmpty())
+		Out.bOnGround = Ground && !City.Definition.Ground.IsEmpty();
+		TFunction<double(const FDreamCityLot&)> LotBaseZ;
+		if (Out.bOnGround)
 		{
-			Out.bOnGround = true;
+			LotBaseZ = [Ground](const FDreamCityLot& Lot) { return LowestGround(Lot.Polygon, *Ground, Lot.BaseZ); };
+		}
+		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ));
+		if (Out.bOnGround)
+		{
 			SetOnGround(Out.Layout, *Ground);
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;

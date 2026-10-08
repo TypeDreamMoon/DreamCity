@@ -1546,7 +1546,8 @@ namespace DreamCity
 		return Builder.Build();
 	}
 
-	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins)
+	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins,
+		TFunction<double(const FDreamCityLot&)> LotBaseZ)
 	{
 		using namespace DreamCityCityPrivate;
 
@@ -2001,6 +2002,20 @@ namespace DreamCity
 			}
 		}
 
+		// Project bases before zoning reads clearance. Raised roads retain their absolute heights.
+		const auto SetLotBase = [&LotBaseZ](FDreamCityLot& Lot)
+		{
+			if (LotBaseZ)
+			{
+				const double BaseZ = LotBaseZ(Lot);
+				if (double* Clearance = Lot.Values.Find(LotValues::Clearance))
+				{
+					*Clearance += Lot.BaseZ - BaseZ;
+				}
+				Lot.BaseZ = BaseZ;
+			}
+		};
+
 		// Every lot's height and grammar; lots of no district are left open.
 		Measures.TakeRoads(Layout.Network);
 		Layout.Lots.RemoveAll([&Layout, &DistrictOfBlock](const FDreamCityLot& Lot)
@@ -2032,6 +2047,7 @@ namespace DreamCity
 		}
 		for (FDreamCityLot& Lot : Layout.Lots)
 		{
+			SetLotBase(Lot);
 			const int32 Block = Layout.FindBlock(Lot.Face);
 			const FDreamCityDistrictRules& Rules = Definition.Districts[DistrictOfBlock[Block]];
 			FVector2D Centroid = FVector2D::ZeroVector;
@@ -2071,6 +2087,7 @@ namespace DreamCity
 		}
 		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.
 		TArray<FDreamCityLot> Landmarks;
+		TArray<int32> LandmarkHeights;
 		for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
 		{
 			const FDreamCityLandmark& Landmark = Definition.Landmarks[Index];
@@ -2081,6 +2098,8 @@ namespace DreamCity
 			FString Recipe;
 			const FDreamCityId Id = LandmarkId(City, Landmark.Name, Definition.bRecordRecipes, &Recipe);
 			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id));
+			LandmarkHeights.Add(Landmark.Height);
+			SetLotBase(Lot);
 			if (!Lot.Face.IsValid())
 			{
 				Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5303"), FString::Printf(TEXT("landmark %s stands in no block: outside the city, or on a road"), *Landmark.Name.ToString()), { Id }));
@@ -2095,12 +2114,6 @@ namespace DreamCity
 				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zoning/grammar")));
 				const int32 Pick = Random.Weighted(Weights);
 				Lot.Grammar = Pick != INDEX_NONE ? Landmark.Grammars[Pick].Key : NAME_None;
-			}
-			if (Landmark.Height != INDEX_NONE)
-			{
-				const int32 Block = Layout.FindBlock(Lot.Face);
-				FHost Host(Measures, DreamCityGeometry::Centroid(Lot.Polygon), Block != INDEX_NONE ? Layout.Blocks[Block].Area : 0.0, &Lot, SeedFor(Lot.Seed, TEXT("zoning/height")));
-				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, Landmark.Height, Host));
 			}
 
 			// What it stands on: an authored road through it, another landmark under it.
@@ -2143,8 +2156,15 @@ namespace DreamCity
 			Layout.Identities.Insert(MoveTemp(Record), Algo::LowerBound(Layout.Identities, Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
 		}
 		WriteClearances(Layout.Network, Landmarks);
-		for (FDreamCityLot& Lot : Landmarks)
+		for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 		{
+			FDreamCityLot& Lot = Landmarks[Index];
+			if (LandmarkHeights[Index] != INDEX_NONE)
+			{
+				const int32 Block = Layout.FindBlock(Lot.Face);
+				FHost Host(Measures, DreamCityGeometry::Centroid(Lot.Polygon), Block != INDEX_NONE ? Layout.Blocks[Block].Area : 0.0, &Lot, SeedFor(Lot.Seed, TEXT("zoning/height")));
+				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, LandmarkHeights[Index], Host));
+			}
 			const int32 At = Algo::LowerBound(Layout.Lots, Lot.Id, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; });
 			Layout.Lots.Insert(MoveTemp(Lot), At);
 		}
@@ -2195,8 +2215,9 @@ namespace DreamCity
 			Record.Recipe = Recipe;
 			Layout.Identities.Insert(MoveTemp(Record), Algo::LowerBound(Layout.Identities, Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
 		};
-		const auto AddWallLot = [&Layout](FDreamCityLot&& Lot, const FDreamCityWall& Wall, const double Height)
+		const auto AddWallLot = [&Layout, &SetLotBase](FDreamCityLot&& Lot, const FDreamCityWall& Wall, const double Height)
 		{
+			SetLotBase(Lot);
 			TArray<double> Weights;
 			for (const TPair<FName, double>& Grammar : Wall.Grammars)
 			{

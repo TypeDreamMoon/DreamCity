@@ -317,8 +317,9 @@ Paint editor mode paints it (`DreamCity.City.Paint.*`).
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
 the highest hit), their surfaces and paint cut every 5 m so they follow it, and every lot stands at the lowest ground
-under its corners; the bake leaves the blocks' land to the ground itself. Raised and sunken roads keep their own
-heights. It compiles only in the level that holds the actor (`DCT8005` otherwise).
+under its corners; lot bases and clearance are set before district and landmark `Height` expressions run. The bake
+leaves the blocks' land to the ground itself. Raised and sunken roads keep their own heights. It compiles only in the
+level that holds the actor (`DCT8005` otherwise).
 
 In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and is an error in a city (`DCT2006`);
 `highest()` and `center()` are written without brackets, and `every()` and `where()` belong to a wall.
