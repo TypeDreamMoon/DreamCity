@@ -101,11 +101,14 @@ bool FDreamCityRuntimeStreetPiecesTest::RunTest(const FString& Parameters)
 	Runtime->LoadingRange = 20000.0;
 	Holder->SetRootComponent(Runtime);
 	Runtime->RegisterComponent();
+	Holder->SetActorTransform(FTransform(FRotator(10, 35, -5), FVector(90000, -40000, 3000), FVector(1.5, 0.75, 2.0)));
 	Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
 	Runtime->Update();
 	Runtime->WaitForAssets();
 	const bool bSettled = StreetPiecesTests::Settle(*Runtime);
 	TestTrue(TEXT("the town grows and settles"), bSettled);
+	// Moving the holder after the components were made must not move its posts away from their baked world positions.
+	Holder->SetActorTransform(FTransform(FRotator(-15, -55, 20), FVector(-60000, 70000, -1000), FVector(0.5, 2.0, 1.25)));
 
 	// Every piece the bake placed, once, with its mesh, materials and road, where the bake put it, in the cell its origin
 	// lies in, drawn there by an instanced mesh painted as its group is; none among the lots' pieces.

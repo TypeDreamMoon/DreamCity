@@ -38,6 +38,14 @@ struct UDreamCityRuntimeComponent::FStreets
 
 namespace DreamCityRuntimePrivate
 {
+	/** Baked positions and streaming sources are world coordinates, independently of the owning actor's transform. */
+	void AttachInWorldSpace(USceneComponent& Component, USceneComponent& Parent)
+	{
+		Component.SetupAttachment(&Parent);
+		Component.SetAbsolute(true, true, true);
+		Component.SetWorldTransform(FTransform::Identity);
+	}
+
 	/** A cell's square on the ground. */
 	FBox2D CellBox(const FIntPoint& Cell, const double CellSize)
 	{
@@ -371,7 +379,7 @@ namespace DreamCityRuntimePrivate
 		Component->bEnableComplexCollision = true;
 		Component->bDisableMeshUVHitResults = true;
 		Component->CollisionType = CTF_UseComplexAsSimple;
-		Component->SetupAttachment(&Parent);
+		AttachInWorldSpace(*Component, Parent);
 		Component->SetMesh(MoveTemp(Mesh));
 		Component->ConfigureMaterialSet(Materials);
 		Component->SetTwoSided(true);
@@ -432,7 +440,7 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 		return nullptr;
 	}
 	UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(GetOwner(), NAME_None, RF_Transient);
-	Component->SetupAttachment(this);
+	DreamCityRuntimePrivate::AttachInWorldSpace(*Component, *this);
 	Component->SetMesh(DreamCityDrawing::MeshOf({ Masses }));
 	Component->ConfigureMaterialSet({ MaterialFor(DreamCityDrawing::BoxKind, FString()) });
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -449,7 +457,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 		return nullptr;
 	}
 	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
-	Component->SetupAttachment(this);
+	DreamCityRuntimePrivate::AttachInWorldSpace(*Component, *this);
 	Component->SetStaticMesh(Mesh);
 	if (Group.Mesh.IsEmpty())
 	{

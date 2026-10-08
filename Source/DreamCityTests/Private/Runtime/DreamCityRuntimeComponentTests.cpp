@@ -329,4 +329,117 @@ bool FDreamCityRuntimeProxiesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeWorldSpaceTest, "DreamCity.Runtime.Stream.OwnerTransformsDoNotMoveTheCityAwayFromItsWorldCoordinates",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeWorldSpaceTest::RunTest(const FString& Parameters)
+{
+	FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	FGrowingWorld Growing(*Town.Data, 5000.0, 20000.0, 3);
+	AActor* Holder = Growing.Runtime->GetOwner();
+	Holder->SetActorTransform(FTransform(FRotator(15, 37, -8), FVector(120000, -80000, 6000), FVector(1.5, 0.75, 2.0)));
+	Growing.Runtime->FarRange = 30000.0;
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->WaitForAssets();
+
+	// A proxy is made before the lots are placed. Its world vertices must still be the lot's footprint and height.
+	const auto CheckProxies = [this, &Growing, &Town]()
+	{
+		int32 Vertices = 0;
+		int32 Wrong = 0;
+		for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Each : Growing.Runtime->GetProxies())
+		{
+			TSet<FVector> Expected;
+			for (const FDreamCityLot& Lot : Town.Data->Lots)
+			{
+				if (UDreamCityRuntimeComponent::CellOfLot(Lot, Growing.Runtime->CellSize) == Each.Key)
+				{
+					for (const FVector2D& Corner : Lot.Polygon)
+					{
+						Expected.Add(FVector(FVector3f(FVector(Corner, Lot.BaseZ))));
+						Expected.Add(FVector(FVector3f(FVector(Corner, Lot.BaseZ + Lot.Values.FindRef(DreamCity::LotValues::Height)))));
+					}
+				}
+			}
+			if (const UDynamicMeshComponent* Proxy = Each.Value)
+			{
+				for (const int32 Vertex : Proxy->GetMesh()->VertexIndicesItr())
+				{
+					++Vertices;
+					Wrong += Expected.Contains(Proxy->GetComponentTransform().TransformPosition(Proxy->GetMesh()->GetVertex(Vertex))) ? 0 : 1;
+				}
+			}
+		}
+		TestTrue(TEXT("proxies have vertices to check"), Vertices > 0);
+		TestEqual(TEXT("proxy vertices stay on the lots in world space"), Wrong, 0);
+	};
+	CheckProxies();
+	Holder->SetActorTransform(FTransform(FRotator(-12, -60, 19), FVector(-70000, 45000, -2000), FVector(0.5, 2.0, 1.25)));
+	CheckProxies();
+
+	TSet<FVector> ExpectedSurfaces;
+	for (const FDreamCitySurfaceMesh& Surface : Town.Data->Surfaces)
+	{
+		for (const FVector3f& Position : Surface.Positions)
+		{
+			ExpectedSurfaces.Add(FVector(Position));
+		}
+	}
+	const auto CheckGrown = [this, &Growing, &ExpectedSurfaces]()
+	{
+		int32 Vertices = 0;
+		int32 Pieces = 0;
+		int32 WrongVertices = 0;
+		int32 WrongPieces = 0;
+		for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
+		{
+			for (const UDynamicMeshComponent* Surface : Cell.Value.Surfaces)
+			{
+				for (const int32 Vertex : Surface->GetMesh()->VertexIndicesItr())
+				{
+					++Vertices;
+					WrongVertices += ExpectedSurfaces.Contains(Surface->GetComponentTransform().TransformPosition(Surface->GetMesh()->GetVertex(Vertex))) ? 0 : 1;
+				}
+			}
+			for (const FDreamCityCellPieces& Group : Cell.Value.Pieces)
+			{
+				if (Group.Component)
+				{
+					for (int32 Index = 0; Index < Group.Baked.Num(); ++Index)
+					{
+						++Pieces;
+						FTransform World;
+						WrongPieces += Group.Component->GetInstanceTransform(Index, World, true) && World.Equals(Group.Baked[Index], 0.01) ? 0 : 1;
+					}
+				}
+			}
+		}
+		TestTrue(TEXT("surfaces and loaded instances were drawn"), Vertices > 0 && Pieces > 0);
+		TestEqual(TEXT("surface world vertices are the bake's vertices"), WrongVertices, 0);
+		TestEqual(TEXT("instance world transforms are the bake's transforms"), WrongPieces, 0);
+	};
+	if (!TestTrue(TEXT("the transformed holder's city settles"), Growing.Settle()))
+	{
+		return false;
+	}
+	CheckGrown();
+	Holder->SetActorTransform(FTransform(FRotator(20, 80, -30), FVector(30000, 60000, 9000), FVector(2.0, 1.5, 0.5)));
+	CheckGrown();
+
+	// Newly streamed components use the same coordinates as those already drawn when the holder moved.
+	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+	if (TestTrue(TEXT("the city grows again under the moved holder"), Growing.Settle()))
+	{
+		CheckGrown();
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
