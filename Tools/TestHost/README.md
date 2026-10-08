@@ -64,9 +64,19 @@ the first host build found `PCGGeometryScriptInterop` (which PCGEx's topology mo
 engine's shared PCH. `build -AllowEngineChanges` rebuilds such a module once; it rewrote the engine's
 module manifests but kept their BuildId, so no other project on the engine had to rebuild.
 
-`test` runs the editor headlessly (`-nullrhi`) and counts one `Result=` line per test; the full log is
-`Saved/Logs/DreamCityTest.log` and the report goes to `Saved/DreamCity/TestReport`. Both commands refuse to
-run while an editor has the host project open.
+`test` runs the editor headlessly (`-nullrhi`). It succeeds only when the editor exits with code 0, at least one
+controller result is `Success`, every result succeeds, and the automation runner's final queue-completion summary
+accounts for every result. A crash after a passing test, an incomplete run, or a filter matching no tests fails.
+The startup echo of `-TestExit` does not count as completion. The full log is `Saved/Logs/DreamCityTest.log` and the
+report goes to `Saved/DreamCity/TestReport`. Both commands refuse to run while an editor has the host project open.
+
+The verdict parser has regression checks that need only PowerShell 7, with no host project or engine:
+
+```powershell
+pwsh -NoProfile -File Tools\Tests\Test-DccTestVerdict.ps1
+```
+
+`dcc.ps1 ci` runs these checks before building the host.
 
 Never build the game target (`DreamCityTestHost`) casually: a game target against a source engine is
 monolithic, which compiles the whole engine into this project.

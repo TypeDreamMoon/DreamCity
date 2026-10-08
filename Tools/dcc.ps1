@@ -26,7 +26,7 @@
               /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A) as a kit (-Kit, a package such as
               @game/kits/CHA_A) and a building grammar (-Grammar, a package such as @game/grammars/CHA_A); both are
               compiled before they are written, and a file already there is replaced only with -Force
-      ci      the gate: build, run every test, compile every city in the library into an asset (no map), and
+      ci      the gate: check the tools, build, run every test, compile each library city into an asset (no map), and
               fail if any step fails or a golden comparison left a .actual file behind
 
     The project is found by walking up from -Project or from this script (which lives in
@@ -188,9 +188,9 @@ switch ($Command) {
     }
     'test' {
         if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
-        # No Quit in ExecCmds: it would fire the moment the tests are queued. -TestExit is what makes the
-        # process leave once the queue drains. The controller writes one Result={Success|Fail} line per
-        # test; those counts are the verdict, the process exit code only says whether it survived.
+        # No Quit in ExecCmds: it would fire the moment the tests are queued. Require the editor to survive,
+        # the controller's tests to pass, and the command-line runner to confirm the whole queue completed.
+        . (Join-Path $PSScriptRoot 'TestVerdict.ps1')
         $Report = Join-Path $ProjectDirectory 'Saved\DreamCity\TestReport'
         $Arguments = @($UProject, "-ExecCmds=Automation RunTests $Filter", '-TestExit=Automation Test Queue Empty',
             "-ReportExportPath=$Report", '-log=DreamCityTest.log',
@@ -200,17 +200,15 @@ switch ($Command) {
         $Lines = @($Output | ForEach-Object { "$_" })
         if ($Raw) { $Lines | Write-Output }
 
-        $Passed = @($Lines | Where-Object { $_.Contains('Result={Success}') }).Count
-        $Failed = @($Lines | Where-Object { $_.Contains('Result={Fail}') }).Count
+        $Verdict = Get-DreamCityTestVerdict -EditorExit $EditorExit -Lines $Lines
+        $Passed = $Verdict.Passed
+        $Failed = $Verdict.Failed
         if (-not $Raw) {
             Write-Filtered $Lines @('Result=\{Fail\}', 'LogAutomationController: Error', 'Fatal', 'Assertion failed', 'LogDreamCity: (Error|Warning)')
         }
         Write-Output ("{0} passed, {1} failed (editor exit {2}); log: {3}" -f $Passed, $Failed, $EditorExit, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityTest.log'))
-        if ($Passed -eq 0 -and $Failed -eq 0) {
-            Write-Warning "No test ran (editor exit $EditorExit). Check the filter, or run with -Raw to see why the editor stopped."
-            exit 1
-        }
-        exit $Failed
+        foreach ($Reason in $Verdict.Reasons) { Write-Warning $Reason }
+        exit $Verdict.ExitCode
     }
     'compile' {
         if (-not $City) { throw 'compile needs -City.' }
@@ -358,6 +356,12 @@ switch ($Command) {
     'ci' {
         # Each step is this script again, so it prints and fails as it would alone; a failed build stops the rest.
         $Started = Get-Date
+        Write-Output '== tool tests'
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Tests/Test-DccTestVerdict.ps1')
+        if ($LASTEXITCODE -ne 0) {
+            Write-Output "ci failed: tool tests (exit $LASTEXITCODE)"
+            exit 1
+        }
         $PluginDirectory = Split-Path -Parent $PSScriptRoot
         $Steps = @(@{ Name = 'build'; Arguments = @('build') }, @{ Name = 'test'; Arguments = @('test') })
         foreach ($Dct in Get-ChildItem -LiteralPath (Join-Path $PluginDirectory 'Library\cities') -Filter '*.dct' -File) {
