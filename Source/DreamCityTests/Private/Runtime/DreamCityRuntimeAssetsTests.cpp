@@ -1,0 +1,176 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Runtime resources must be visible to a package-reference archive even without baked actors or loaded meshes.
+
+#include "DreamCityData.h"
+#include "Fixtures/DreamCityBakedTown.h"
+#include "Misc/AutomationTest.h"
+#include "Serialization/ArchiveUObject.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "UObject/ObjectSaveContext.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityRuntimeAssetsTests
+{
+	/** The soft-reference part of a cooker's package harvest, filtering out editor-only and uncollectable paths. */
+	class FResourceCollector : public FArchiveUObject
+	{
+	public:
+		TSet<FSoftObjectPath> Paths;
+
+		FResourceCollector()
+		{
+			ArIsObjectReferenceCollector = true;
+			ArIsModifyingWeakAndStrongReferences = true;
+			SetIsSaving(true);
+			SetIsPersistent(true);
+			SetFilterEditorOnly(true);
+		}
+
+		virtual FArchive& operator<<(UObject*& Object) override
+		{
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FSoftObjectPath& Path) override
+		{
+			FName Package;
+			FName Property;
+			ESoftObjectPathCollectType Collect;
+			ESoftObjectPathSerializeType Serialize;
+			FSoftObjectPathThreadContext::Get().GetSerializationOptions(Package, Property, Collect, Serialize, this);
+			if (!Path.IsNull() && Collect == ESoftObjectPathCollectType::AlwaysCollect)
+			{
+				Paths.Add(Path);
+			}
+			return *this;
+		}
+	};
+
+	TSet<FSoftObjectPath> ResourcesOf(UDreamCityData& Data)
+	{
+		FResourceCollector Collector;
+		Data.Serialize(Collector);
+		return MoveTemp(Collector.Paths);
+	}
+
+	bool Has(const TSet<FSoftObjectPath>& Paths, const TCHAR* Path)
+	{
+		return Paths.Contains(FSoftObjectPath(DreamCity::ObjectPathOf(Path)));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeAssetReferencesTest, "DreamCity.Runtime.Assets.TheCookerCanSeeEveryResourceWithoutBakedActors",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeAssetReferencesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityRuntimeAssetsTests;
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	FDreamCityInstanceGroup& Baked = Data->Instances.AddDefaulted_GetRef();
+	Baked.Mesh = TEXT("/Game/RuntimeRefs/SM_Baked");
+	Baked.Materials = { TEXT("/Game/RuntimeRefs/M_Baked") };
+	FDreamCityInstanceGroup& Street = Data->StreetPieces.AddDefaulted_GetRef();
+	Street.Mesh = TEXT("/Game/RuntimeRefs/SM_Post");
+	Street.Materials = { TEXT("/Game/RuntimeRefs/M_Post") };
+	Data->Surfaces.AddDefaulted_GetRef().Kind = EDreamCitySurfaceKind::Carriageway;
+	Data->Surfaces.AddDefaulted_GetRef().Material = TEXT("/Game/RuntimeRefs/M_Ground");
+	FDreamCityDetachedLot& Detached = Data->Detached.AddDefaulted_GetRef();
+	Detached.Instances.AddDefaulted_GetRef().Mesh = TEXT("/Game/RuntimeRefs/SM_Detached");
+	Detached.Surfaces.AddDefaulted_GetRef().Material = TEXT("/Game/RuntimeRefs/M_Detached");
+
+	FDreamCityKit& Kit = Data->Expansion.Kits.AddDefaulted_GetRef();
+	FDreamCityKitSlot& Slot = Kit.Slots.AddDefaulted_GetRef();
+	Slot.Mesh = TEXT("/Game/RuntimeRefs/SM_Alternative");
+	Slot.Materials = { TEXT("Paint"), TEXT("/Game/RuntimeRefs/M_Slot"), TEXT("") };
+	Kit.Palettes.AddDefaulted_GetRef().Materials = { TEXT("/Game/RuntimeRefs/M_PaintA"), TEXT("/Game/RuntimeRefs/M_PaintB") };
+	Kit.Slots.AddDefaulted_GetRef().Mesh = TEXT("/Game/RuntimeRefs/SM_Missing");
+	Data->Expansion.MissingMeshes = { TEXT("/Game/RuntimeRefs/SM_Missing") };
+	FDreamCityGrammarIR& Grammar = Data->Expansion.Grammars.AddDefaulted_GetRef();
+	FDreamCityGrammarRule& Terminal = Grammar.Rules.AddDefaulted_GetRef();
+	Terminal.Tail = EDreamCityRuleTail::Terminal;
+	Terminal.Terminal.Asset = TEXT("/Game/RuntimeRefs/SM_Direct");
+	Terminal.Terminal.Material = TEXT("/Game/RuntimeRefs/M_Terminal");
+	FDreamCityGrammarRule& Polygon = Grammar.Rules.AddDefaulted_GetRef();
+	Polygon.Tail = EDreamCityRuleTail::Terminal;
+	Polygon.Terminal.Kind = EDreamCityTerminalKind::Poly;
+	Polygon.Terminal.Material = TEXT("/Game/RuntimeRefs/M_Polygon");
+	Data->Expansion.Pieces.AddDefaulted_GetRef().Mesh = TEXT("/Game/RuntimeRefs/SM_Override");
+	Data->RebuildRuntimeAssets();
+
+	// Inspect the object's serialization, not the helper's array: strings hidden in bulk data are not dependencies.
+	const TSet<FSoftObjectPath> Resources = ResourcesOf(*Data);
+	const TCHAR* Expected[] = {
+		TEXT("/Game/RuntimeRefs/SM_Baked"), TEXT("/Game/RuntimeRefs/M_Baked"),
+		TEXT("/Game/RuntimeRefs/SM_Post"), TEXT("/Game/RuntimeRefs/M_Post"),
+		TEXT("/Game/RuntimeRefs/M_Ground"), TEXT("/Game/RuntimeRefs/SM_Detached"), TEXT("/Game/RuntimeRefs/M_Detached"),
+		TEXT("/Game/RuntimeRefs/SM_Alternative"), TEXT("/Game/RuntimeRefs/M_Slot"),
+		TEXT("/Game/RuntimeRefs/M_PaintA"), TEXT("/Game/RuntimeRefs/M_PaintB"),
+		TEXT("/Game/RuntimeRefs/SM_Direct"), TEXT("/Game/RuntimeRefs/M_Terminal"), TEXT("/Game/RuntimeRefs/M_Polygon"),
+		TEXT("/Game/RuntimeRefs/SM_Override"), TEXT("/DreamCity/Materials/Streets/MI_Carriageway"),
+		DreamCity::BoxMesh, TEXT("/Engine/BasicShapes/BasicShapeMaterial")
+	};
+	for (const TCHAR* Path : Expected)
+	{
+		TestTrue(FString::Printf(TEXT("the cooker sees %s"), Path), Has(Resources, Path));
+	}
+	TestEqual(TEXT("only resource paths, no palette names or missing meshes"), Resources.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+	TestFalse(TEXT("a mesh baked as a box is not requested for cooking"), Has(Resources, TEXT("/Game/RuntimeRefs/SM_Missing")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeAssetUpgradeTest, "DreamCity.Runtime.Assets.BakesAndOlderAssetsExposeTheirResources",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeAssetUpgradeTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityRuntimeAssetsTests;
+	DreamCityTests::FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	const TSet<FSoftObjectPath> Baked = ResourcesOf(*Town.Data);
+	TestTrue(TEXT("a bake publishes the kit mesh"), Has(Baked, DreamCityTests::PanelMesh));
+	TestTrue(TEXT("and the mesh given by hand"), Has(Baked, DreamCityTests::OtherMesh));
+	TestFalse(TEXT("but not a missing mesh"), Has(Baked, DreamCityTests::GoneMesh));
+
+	// An older city has all its bulk data, but no resource list. Read that state through the asset's serializer.
+	Town.Data->RuntimeAssets.Reset();
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes, true);
+	FObjectAndNameAsStringProxyArchive Save(Writer, false);
+	Town.Data->Serialize(Save);
+	const TStrongObjectPtr<UDreamCityData> Read(NewObject<UDreamCityData>());
+	FMemoryReader Reader(Bytes, true);
+	FObjectAndNameAsStringProxyArchive Load(Reader, false);
+	Load.SetCustomVersions(Save.GetCustomVersions());
+	Read->Serialize(Load);
+	if (!TestFalse(TEXT("the city reads back"), Load.IsError()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the saved city had no resource list"), Read->RuntimeAssets.IsEmpty());
+	Read->PostLoad();
+	const TSet<FSoftObjectPath> Upgraded = ResourcesOf(*Read);
+	TestEqual(TEXT("loading the older asset restores every dependency"), Upgraded.Num(), Baked.Num());
+	for (const FSoftObjectPath& Path : Baked)
+	{
+		TestTrue(FString::Printf(TEXT("the older asset exposes %s"), *Path.ToString()), Upgraded.Contains(Path));
+	}
+
+	// Saving a city changed in memory replaces stale dependencies, rather than growing the list forever.
+	Read->Expansion.Pieces.AddDefaulted_GetRef().Mesh = TEXT("/Game/RuntimeRefs/SM_NewOverride");
+	Read->RuntimeAssets.Add(FSoftObjectPath(TEXT("/Game/RuntimeRefs/SM_Stale.SM_Stale")));
+	FObjectSaveContextData SaveData;
+	Read->PreSave(FObjectPreSaveContext(SaveData));
+	const TSet<FSoftObjectPath> Saved = ResourcesOf(*Read);
+	TestTrue(TEXT("saving collects new runtime choices"), Has(Saved, TEXT("/Game/RuntimeRefs/SM_NewOverride")));
+	TestFalse(TEXT("saving removes stale dependencies"), Has(Saved, TEXT("/Game/RuntimeRefs/SM_Stale")));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

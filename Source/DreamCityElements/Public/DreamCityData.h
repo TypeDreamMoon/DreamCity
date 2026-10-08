@@ -9,8 +9,10 @@
 #include "DreamCityLot.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
+#include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
+class FObjectPreSaveContext;
 class UInstancedStaticMeshComponent;
 class UMeshComponent;
 struct FDreamCityLayout;
@@ -243,6 +245,11 @@ public:
 	UPROPERTY()
 	FDreamCityExpansion Expansion;
 
+	/** Resources runtime drawing may load. Kept as real soft references outside the bulk data so the cooker follows
+	 *  them even when no baked cell actor references their meshes or materials. */
+	UPROPERTY()
+	TArray<FSoftObjectPath> RuntimeAssets;
+
 	/** Every source file read, with the fingerprint of its text when it was compiled. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TMap<FString, FString> Sources;
@@ -286,6 +293,13 @@ public:
 
 	/** The cell a point lies in. */
 	static FIntPoint CellOf(const FVector& Point, double CellSize);
+
+	/** Rebuilds the cooker-visible resource list from the city and its expansion, without loading any resources. */
+	void RebuildRuntimeAssets();
+
+	virtual void PostLoad() override;
+
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 };
 
 namespace DreamCity

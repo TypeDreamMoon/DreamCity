@@ -16,6 +16,7 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/ObjectSaveContext.h"
 
 namespace DreamCityDataPrivate
 {
@@ -428,6 +429,105 @@ void FDreamCityExpansion::Sort()
 	Kits.StableSort([](const FDreamCityKit& A, const FDreamCityKit& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
 	Pieces.StableSort([](const FDreamCityInstanceOverride& A, const FDreamCityInstanceOverride& B) { return A.Instance < B.Instance; });
 	MissingMeshes.StableSort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
+}
+
+void UDreamCityData::RebuildRuntimeAssets()
+{
+	TSet<FSoftObjectPath> Assets;
+	const auto Add = [&Assets](const FString& Path)
+	{
+		// Palette names and the grammar's symbolic polygon materials are not asset paths.
+		if (Path.StartsWith(TEXT("/")))
+		{
+			Assets.Add(FSoftObjectPath(DreamCity::ObjectPathOf(Path)));
+		}
+	};
+	const auto AddMesh = [this, &Add](const FString& Mesh)
+	{
+		if (!Mesh.IsEmpty() && Expansion.MeshExists(Mesh))
+		{
+			Add(Mesh);
+		}
+	};
+	const auto AddGroups = [&Add, &AddMesh](const TConstArrayView<FDreamCityInstanceGroup> Groups)
+	{
+		for (const FDreamCityInstanceGroup& Group : Groups)
+		{
+			AddMesh(Group.Mesh);
+			for (const FString& Material : Group.Materials)
+			{
+				Add(Material);
+			}
+		}
+	};
+	const auto AddSurfaces = [&Add](const TConstArrayView<FDreamCitySurfaceMesh> Meshes)
+	{
+		for (const FDreamCitySurfaceMesh& Surface : Meshes)
+		{
+			Add(DreamCity::SurfaceMaterialPath(Surface));
+		}
+	};
+
+	// The fallback box and muted materials are requested by code, never by a kit.
+	Add(DreamCity::BoxMesh);
+	Add(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	AddGroups(Instances);
+	AddGroups(StreetPieces);
+	AddSurfaces(Surfaces);
+	for (const FDreamCityDetachedLot& Lot : Detached)
+	{
+		AddGroups(Lot.Instances);
+		AddSurfaces(Lot.Surfaces);
+	}
+	// Keep alternatives too: PCG can grow lots with values different from the baked lots'.
+	for (const FDreamCityKit& Kit : Expansion.Kits)
+	{
+		for (const FDreamCityKitSlot& Slot : Kit.Slots)
+		{
+			AddMesh(Slot.Mesh);
+			for (const FString& Material : Slot.Materials)
+			{
+				Add(Material);
+			}
+		}
+		for (const FDreamCityKitPalette& Palette : Kit.Palettes)
+		{
+			for (const FString& Material : Palette.Materials)
+			{
+				Add(Material);
+			}
+		}
+	}
+	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
+	{
+		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+		{
+			if (Rule.Tail == EDreamCityRuleTail::Terminal)
+			{
+				AddMesh(Rule.Terminal.Asset);
+				Add(Rule.Terminal.Material.ToString());
+			}
+		}
+	}
+	for (const FDreamCityInstanceOverride& Piece : Expansion.Pieces)
+	{
+		AddMesh(Piece.Mesh);
+	}
+	RuntimeAssets = Assets.Array();
+	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
+}
+
+void UDreamCityData::PostLoad()
+{
+	Super::PostLoad();
+	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
+	RebuildRuntimeAssets();
+}
+
+void UDreamCityData::PreSave(FObjectPreSaveContext SaveContext)
+{
+	RebuildRuntimeAssets();
+	Super::PreSave(SaveContext);
 }
 
 int32 UDreamCityData::FindLot(const FDreamCityId& Lot) const

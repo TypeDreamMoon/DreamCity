@@ -141,6 +141,7 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Expansion.Sort();
+		Out.RebuildRuntimeAssets();
 
 		// What was said, and how far it reaches.
 		Out.Errors = 0;
