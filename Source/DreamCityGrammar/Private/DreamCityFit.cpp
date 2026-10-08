@@ -385,6 +385,13 @@ namespace DreamCityFitPrivate
 				double Used = 0;
 				for (int32 Occurrence = 0; Occurrence < Node.Count; ++Occurrence)
 				{
+					// Nested counts share the same budget as optional repetitions; limiting each count alone
+					// still permits their product to allocate an unbounded row before TooShort is checked.
+					if (bTooManyRepeats || ++Iterations > DreamCity::Fit::MaxIterations)
+					{
+						bTooManyRepeats = true;
+						break;
+					}
 					Used += ExpandOnce(Index, Budget - Used - Each * (Node.Count - Occurrence - 1), Out);
 				}
 				return Used;

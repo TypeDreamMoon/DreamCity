@@ -378,6 +378,52 @@ bool FDreamCityFitPitchTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFitRepeatBudgetTest, "DreamCity.Grammar.Fit.NestedCountsShareTheRepetitionBudget",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFitRepeatBudgetTest::RunTest(const FString& Parameters)
+{
+	const int32 Limit = DreamCity::Fit::MaxIterations;
+	FFitCase Case;
+	const FString Boundary = FString::Printf(TEXT("[A]%d"), Limit);
+	if (PrepareCase(*this, *Boundary, Case))
+	{
+		const FDreamCityFitResult Result = SolveCase(Case, Limit * 100.0);
+		TestFalse(TEXT("a single count at the limit is allowed"), Result.bTooManyRepeats);
+		TestEqual(TEXT("every required piece at the limit is placed"), Result.Pieces.Num(), Limit);
+		TestEqual(TEXT("the boundary row fills its length"), Result.Status, EDreamCityFitStatus::Filled);
+	}
+
+	// Each count is legal, but their product exceeds the shared budget. Keep the uncapped row modest so a
+	// regression fails assertions instead of exhausting the test process's memory.
+	for (const TCHAR* Pattern : { TEXT("[[A]65]65"), TEXT("[[A]64]*") })
+	{
+		if (!PrepareCase(*this, Pattern, Case))
+		{
+			continue;
+		}
+		for (const EDreamCityFitMode Mode : { EDreamCityFitMode::Start, EDreamCityFitMode::Pitch })
+		{
+			const FString Label = FString::Printf(TEXT("%s, %s"), Pattern, Mode == EDreamCityFitMode::Pitch ? TEXT("Pitch") : TEXT("Start"));
+			const FDreamCityFitResult Result = SolveCase(Case, 1000000.0, Mode);
+			TestTrue(Label + TEXT(": nested iterations stop at the cap"), Result.bTooManyRepeats);
+			TestTrue(Label + TEXT(": the row is nonempty and bounded"), Result.Pieces.Num() > 0 && Result.Pieces.Num() <= Limit);
+			const FDreamCityFitResult Again = SolveCase(Case, 1000000.0, Mode);
+			TestEqual(Label + TEXT(": deterministic row"), RowOf(Case, Again), RowOf(Case, Result));
+			TestEqual(Label + TEXT(": deterministic scale"), Again.Scale, Result.Scale);
+		}
+	}
+
+	if (PrepareCase(*this, TEXT("[[A]65]65"), Case))
+	{
+		const FDreamCityFitResult Short = SolveCase(Case, 100.0);
+		TestTrue(TEXT("a too-short length also bounds required-count expansion"), Short.bTooManyRepeats);
+		TestEqual(TEXT("a too-short required row places nothing"), Short.Status, EDreamCityFitStatus::TooShort);
+		TestTrue(TEXT("no partial row escapes TooShort"), Short.Pieces.IsEmpty());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFitParseTest, "DreamCity.Grammar.Fit.FitStringsThatDoNotParseSayWhere",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
