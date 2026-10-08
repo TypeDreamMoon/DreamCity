@@ -136,16 +136,31 @@ bool UDreamCityRuntimeComponent::Prepare()
 	using namespace DreamCityRuntimePrivate;
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
 	UDreamCityData* Data = City ? City.Get() : Owner ? Owner->City.Get() : nullptr;
-	if (Data == Prepared)
+	if (Data == PreparedSource && (!Data || Data->Revision == PreparedRevision))
 	{
 		return Prepared != nullptr;
 	}
 	Release();
-	Prepared = Data;
 	if (!Data)
 	{
 		return false;
 	}
+	// A source write in the editor can rebake this same asset while PIE workers read the previous city. Copy only
+	// what growing and street splitting use, on the game thread; no task or cached index may refer to the source.
+	PreparedSource = Data;
+	PreparedRevision = Data->Revision;
+	Prepared = NewObject<UDreamCityData>(this, NAME_None, RF_Transient);
+	Prepared->Lots = Data->Lots;
+	Prepared->Expansion = Data->Expansion;
+	Prepared->Surfaces = Data->Surfaces;
+	Prepared->StreetPieces = Data->StreetPieces;
+	for (const FDreamCityDetachedLot& Lot : Data->Detached)
+	{
+		Prepared->Detached.AddDefaulted_GetRef().Lot = Lot.Lot;
+	}
+	// SplitIntoCells also accepts baked building instances, but the runtime only consumes its surfaces and street
+	// pieces. Buildings grow from Lots and Expansion, so copying their baked instances would only duplicate memory.
+	Data = Prepared;
 
 	// The lots that grow something, by cell.
 	for (int32 Index = 0; Index < Data->Lots.Num(); ++Index)
@@ -304,6 +319,8 @@ void UDreamCityRuntimeComponent::Release()
 	Meshes.Reset();
 	Materials.Reset();
 	Prepared = nullptr;
+	PreparedSource = nullptr;
+	PreparedRevision = INDEX_NONE;
 }
 
 void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)

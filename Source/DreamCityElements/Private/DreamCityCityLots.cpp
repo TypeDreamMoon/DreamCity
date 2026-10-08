@@ -20,6 +20,8 @@ namespace DreamCityCityLotsPrivate
 {
 	struct FContext : public FPCGContext, public IPCGAsyncLoadingContext
 	{
+		bool bHasCity = false;
+		TArray<FDreamCityLot> Lots;
 	};
 
 	class FElement : public IPCGElementWithCustomContext<FContext>
@@ -32,7 +34,25 @@ namespace DreamCityCityLotsPrivate
 			check(Settings);
 			if (!Context->WasLoadRequested() && !Settings->City.IsNull())
 			{
-				return Context->RequestResourceLoad(Context, { Settings->City.ToSoftObjectPath() }, !Settings->bSynchronousLoad);
+				if (!Context->RequestResourceLoad(Context, { Settings->City.ToSoftObjectPath() }, !Settings->bSynchronousLoad))
+				{
+					return false;
+				}
+			}
+			// The editor can rebake the shared asset while Execute runs on a worker. Freeze the selected lots here,
+			// on the game thread; the context holds values only, with no pointers into the mutable asset.
+			if (const UDreamCityData* City = Settings->City.Get())
+			{
+				Context->bHasCity = true;
+				FBox Bounds(ForceInit);
+				if (Settings->bInBounds && Context->ExecutionSource.IsValid())
+				{
+					Bounds = Context->ExecutionSource->GetExecutionState().GetBounds();
+				}
+				for (const int32 Index : DreamCity::LotsInBounds(*City, Bounds))
+				{
+					Context->Lots.Add(City->Lots[Index]);
+				}
 			}
 			return true;
 		}
@@ -56,24 +76,16 @@ namespace DreamCityCityLotsPrivate
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FDreamCityCityLotsElement::Execute);
 		FContext* Context = static_cast<FContext*>(InContext);
-		const UDreamCityCityLotsSettings* Settings = Context->GetInputSettings<UDreamCityCityLotsSettings>();
-		check(Settings);
-		const UDreamCityData* City = Settings->City.Get();
-		if (!City)
+		if (!Context->bHasCity)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoCity", "No city's asset to take the lots from."));
 			return true;
 		}
 
-		FBox Bounds(ForceInit);
-		if (Settings->bInBounds && Context->ExecutionSource.IsValid())
-		{
-			Bounds = Context->ExecutionSource->GetExecutionState().GetBounds();
-		}
-		for (const int32 Index : DreamCity::LotsInBounds(*City, Bounds))
+		for (const FDreamCityLot& Lot : Context->Lots)
 		{
 			FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
-			Output.Data = DreamCity::LotToPolygon(City->Lots[Index], Context);
+			Output.Data = DreamCity::LotToPolygon(Lot, Context);
 			Output.Pin = UDreamCityCityLotsSettings::LotsPin;
 		}
 		return true;

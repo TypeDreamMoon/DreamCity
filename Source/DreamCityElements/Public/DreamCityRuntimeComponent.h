@@ -209,6 +209,13 @@ private:
 	UPROPERTY(Transient)
 	TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>> Proxies;
 
+	/** The mutable asset, and the revision copied before any workers were started. */
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamCityData> PreparedSource;
+
+	int32 PreparedRevision = INDEX_NONE;
+
+	/** An immutable value snapshot, held until every task using it has finished. Editor and PIE share the source asset. */
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamCityData> Prepared;
 

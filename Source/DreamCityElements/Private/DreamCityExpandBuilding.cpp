@@ -24,6 +24,10 @@ namespace DreamCityExpandBuildingPrivate
 {
 	struct FContext : public FPCGContext, public IPCGAsyncLoadingContext
 	{
+		bool bHasCity = false;
+		FDreamCityExpansion Expansion;
+		TSet<FDreamCityId> Detached;
+
 		/** The input grown next. */
 		int32 Next = 0;
 	};
@@ -106,7 +110,21 @@ namespace DreamCityExpandBuildingPrivate
 		check(Settings);
 		if (!Context->WasLoadRequested() && !Settings->City.IsNull())
 		{
-			return Context->RequestResourceLoad(Context, { Settings->City.ToSoftObjectPath() }, !Settings->bSynchronousLoad);
+			if (!Context->RequestResourceLoad(Context, { Settings->City.ToSoftObjectPath() }, !Settings->bSynchronousLoad))
+			{
+				return false;
+			}
+		}
+		// A whole execution, including later time slices, grows from one revision. These values contain no UObject
+		// references and stay owned by the context while a source write replaces the shared asset's arrays.
+		if (const UDreamCityData* City = Settings->City.Get())
+		{
+			Context->bHasCity = true;
+			Context->Expansion = City->Expansion;
+			for (const FDreamCityDetachedLot& Lot : City->Detached)
+			{
+				Context->Detached.Add(Lot.Lot);
+			}
 		}
 		return true;
 	}
@@ -115,15 +133,12 @@ namespace DreamCityExpandBuildingPrivate
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FDreamCityExpandBuildingElement::Execute);
 		FContext* Context = static_cast<FContext*>(InContext);
-		const UDreamCityExpandBuildingSettings* Settings = Context->GetInputSettings<UDreamCityExpandBuildingSettings>();
-		check(Settings);
-		const UDreamCityData* City = Settings->City.Get();
-		if (!City)
+		if (!Context->bHasCity)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoCity", "No city's asset to grow the lots from."));
 			return true;
 		}
-		if (City->Expansion.IsEmpty())
+		if (Context->Expansion.IsEmpty())
 		{
 			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("NoGrammars", "The city's asset keeps no grammars: bake it again."));
 		}
@@ -139,9 +154,9 @@ namespace DreamCityExpandBuildingPrivate
 			FString Error;
 			if (Polygon && DreamCity::PolygonToLot(*Polygon, Lot, &Error))
 			{
-				if (!City->IsDetached(Lot.Id))
+				if (!Context->Detached.Contains(Lot.Id))
 				{
-					WritePieces(*Points, DreamCity::GrowBuilding(Lot, City->Expansion));
+					WritePieces(*Points, DreamCity::GrowBuilding(Lot, Context->Expansion));
 				}
 			}
 			else

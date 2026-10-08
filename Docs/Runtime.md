@@ -52,12 +52,15 @@ the mesh's own; always at least four of them, so a spawner set to four finds eve
 tint as a linear colour, white when its rule gives none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
 material overrides from those and its instance data from `DC/Tint` (the instance data packer by attribute) draws
 them. The asset is loaded on the game thread;
-lots grow on any. The node is not cached: a bake changes the asset under the same path.
+lots grow on any. Preparation snapshots the expansion and detached lot identities on the game thread, so every time
+slice uses the same revision even if the editor rebakes the asset during generation. The node is not cached: a bake
+changes the asset under the same path.
 
 **City Lots** (`UDreamCityCityLotsSettings`) gives the lots Expand Building takes: those of the city's asset whose
 corners' centre lies in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y and
 half-open, as a city grown by the component below counts it -- one Polygon2D per lot in the asset's order, the lots let
-go of left out; with `bInBounds` off, or no bounds, every lot (`DreamCity::LotsInBounds`).
+go of left out; with `bInBounds` off, or no bounds, every lot (`DreamCity::LotsInBounds`). Preparation copies the selected
+lots before worker execution, so replacing the source arrays cannot invalidate a running node.
 
 The plugin's content holds the two wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots and Expand Building, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to `DC/Material3`,
@@ -87,6 +90,10 @@ step per lot.
 or to any actor with `City` set; in a game, a city actor with one draws no preview.
 The asset and streaming sources use world coordinates. Generated components keep those coordinates even when their
 owning actor or the runtime component is translated, rotated or scaled; moving the holder does not relocate the city.
+
+Each preparation copies the lots, expansion and street data into a private snapshot. Worker tasks keep reading that
+snapshot while the editor rebakes the shared source asset, including during PIE. On the next update after its revision
+changes, the component waits for the old tasks, removes the old cells and proxies, and prepares the new revision.
 
 - The ground is cut into square cells of `CellSize`, the bake's 128 m by default. A lot belongs to the cell its corners'
   centre lies in, so each lot is grown once, whole, by one cell.
@@ -138,5 +145,4 @@ again on other hardware.
 - Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself.
 - Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
   city's cells have those.
-- Changing `CellSize`, or baking the asset again, while a city grows is not followed until the component is registered
-  again.
+- Changing `CellSize` while a city grows is not followed until the component is registered again.
