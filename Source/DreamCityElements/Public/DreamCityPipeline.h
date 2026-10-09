@@ -7,6 +7,7 @@
 
 struct FDreamCityNetwork;
 struct FDreamCityStreetSettings;
+struct FDreamCitySubEdge;
 
 // The network's pipeline: what a .dct's pipeline { ... } asks of the roads once they are fused and before their
 // blocks are found, one operator after another in the order written. Every operator is an aesthetic refinement of the
@@ -102,4 +103,10 @@ namespace DreamCity
 	 * linked. Road classes rank the roads an operator chooses between: the lower class goes first.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets);
+
+	/**
+	 * Whether two sub-edges cross anywhere but at a node both end at, a polyline's bends and either one's other ends
+	 * included. A meeting within a hundredth of a centimetre of both sub-edges' ends at their shared node is that node.
+	 */
+	DREAMCITYELEMENTS_API bool SubEdgesCross(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B);
 }

@@ -476,6 +476,37 @@ bool FDreamCityPipelineBendCrossingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineSharedNodeToleranceTest, "DreamCity.Layout.Pipeline.NearlyParallelRoadsMeetAtTheirSharedNode",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineSharedNodeToleranceTest::RunTest(const FString& Parameters)
+{
+	const auto Edge = [](const int32 Start, const int32 End, const TArray<FVector>& Points)
+	{
+		FDreamCitySubEdge Out;
+		Out.StartNode = Start;
+		Out.EndNode = End;
+		Out.Points = Points;
+		return Out;
+	};
+	// Two 10 m roads leave node 0 less than a degree apart. B's end is 20 micrometres off A's, as rounding leaves it:
+	// their segments then meet 1.5e-6 along A, a parameter well past any margin a segment parameter could allow.
+	const FDreamCitySubEdge A = Edge(0, 1, { FVector(0, 0, 0), FVector(1000, 10, 0) });
+	const FDreamCitySubEdge B = Edge(0, 2, { FVector(0.001, 0.00002, 0), FVector(1000, -10, 0) });
+	TestFalse(TEXT("meeting at their shared node is not a crossing"), DreamCity::SubEdgesCross(A, B));
+	TestFalse(TEXT("in either order"), DreamCity::SubEdgesCross(B, A));
+	const FDreamCitySubEdge Reversed = Edge(2, 0, { FVector(1000, -10, 0), FVector(0.001, 0.00002, 0) });
+	TestFalse(TEXT("whichever end the node is at"), DreamCity::SubEdgesCross(A, Reversed));
+
+	// The same geometry is a crossing when the ends are different nodes, and so is any meeting away from the node.
+	TestTrue(TEXT("ends at different nodes cross"), DreamCity::SubEdgesCross(A, Edge(3, 2, B.Points)));
+	const FDreamCitySubEdge Across = Edge(0, 4, { FVector(0, 0, 0), FVector(500, 5, 0), FVector(500, -20, 0) });
+	TestTrue(TEXT("a later bend that touches the other road crosses it"), DreamCity::SubEdgesCross(A, Across));
+	const FDreamCitySubEdge Through = Edge(0, 5, { FVector(0, 0, 0), FVector(400, -10, 0), FVector(600, 30, 0) });
+	TestTrue(TEXT("sharing a node does not excuse crossing elsewhere"), DreamCity::SubEdgesCross(A, Through));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineSpacingTest, "DreamCity.Layout.Pipeline.JunctionSpacingPartsNearJunctionsByASideStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

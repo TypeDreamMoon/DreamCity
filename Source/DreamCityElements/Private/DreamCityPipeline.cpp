@@ -11,6 +11,9 @@ namespace DreamCityPipelinePrivate
 	/** A move shorter than this is no move, cm. */
 	constexpr double LeastMove = 1.0;
 
+	/** Two sub-edges meeting this close to the node both end at meet at that node, cm. */
+	constexpr double SharedNodeTolerance = 0.01;
+
 	double Cross(const FVector2D& A, const FVector2D& B)
 	{
 		return A.X * B.Y - A.Y * B.X;
@@ -165,22 +168,35 @@ namespace DreamCityPipelinePrivate
 		Network.ParentEdges = MoveTemp(Parents);
 		DreamCity::LinkNodes(Network);
 	}
+}
 
-	/** Whether two sub-edges cross anywhere but where they meet at a node. */
-	bool Crosses(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
+namespace DreamCity
+{
+	bool SubEdgesCross(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
 	{
+		using namespace DreamCityPipelinePrivate;
 		constexpr double Margin = 1e-9;
-		const auto NodeAt = [](const FDreamCitySubEdge& Edge, const int32 Segment, const double Param) -> int32
+		// Whether a meeting is the node both sub-edges end at is decided by distance, not by segment parameter: near
+		// parallel segments magnify the rounding of their ends' coordinates in T and U far beyond any fixed margin.
+		const auto AtSharedNode = [&A, &B](const FVector2D& Point)
 		{
-			if (Segment == 0 && Param <= Margin)
+			const auto Near = [&Point](const FVector& End) { return FVector2D::DistSquared(FVector2D(End), Point) <= FMath::Square(SharedNodeTolerance); };
+			for (const bool bAStart : { true, false })
 			{
-				return Edge.StartNode;
+				const int32 Node = bAStart ? A.StartNode : A.EndNode;
+				if (Node == INDEX_NONE || A.Points.IsEmpty() || !Near(bAStart ? A.Points[0] : A.Points.Last()))
+				{
+					continue;
+				}
+				for (const bool bBStart : { true, false })
+				{
+					if ((bBStart ? B.StartNode : B.EndNode) == Node && !B.Points.IsEmpty() && Near(bBStart ? B.Points[0] : B.Points.Last()))
+					{
+						return true;
+					}
+				}
 			}
-			if (Segment + 2 == Edge.Points.Num() && Param >= 1.0 - Margin)
-			{
-				return Edge.EndNode;
-			}
-			return INDEX_NONE;
+			return false;
 		};
 		for (int32 First = 0; First + 1 < A.Points.Num(); ++First)
 		{
@@ -200,9 +216,7 @@ namespace DreamCityPipelinePrivate
 				if (T >= -Margin && T <= 1 + Margin && U >= -Margin && U <= 1 + Margin)
 				{
 					// A bend is a segment endpoint too, but only an actual shared network node permits this meeting.
-					const int32 NodeA = NodeAt(A, First, T);
-					const int32 NodeB = NodeAt(B, Second, U);
-					if (NodeA == INDEX_NONE || NodeA != NodeB)
+					if (!AtSharedNode(P + R * T))
 					{
 						return true;
 					}
@@ -210,6 +224,14 @@ namespace DreamCityPipelinePrivate
 			}
 		}
 		return false;
+	}
+}
+
+namespace DreamCityPipelinePrivate
+{
+	bool Crosses(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B)
+	{
+		return DreamCity::SubEdgesCross(A, B);
 	}
 
 	/** The sub-edges among Changed that now cross another sub-edge of their layer, and those they cross. */
