@@ -92,7 +92,7 @@ whenever the asset's `Revision` changes, never saved with the level.
 `DreamCityEditor::BakeCells` splits the asset into square cells (`UDreamCityData::SplitIntoCells`: triangles by
 their centroid, pieces by their origin; 128 m, the default runtime grid's cell) and gives each an
 `ADreamCityCellActor`: the cell's surfaces as a static mesh asset of its own beside the city's asset
-(`<asset>_Worlds/<full map package>/<map package GUID>/Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can
+(`<asset>_Worlds/<map>_<hash>/Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can
 be walked on) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
@@ -104,9 +104,11 @@ is turned off. What hands change -- overrides, hand edits in the cells, lots let
 also be grown at run time instead, cell by cell around the player, from its asset alone (`Runtime.md`).
 
 Each map owns separate cell meshes and detached-lot meshes (`Lots/SM_Lot_<id>` under that same root), so two maps can
-bake the same city with different cell sizes without changing each other's geometry. The map package GUID survives
-reloads and distinguishes unsaved maps that reuse an untitled name; meshes remain under the city's content mount even
-before the map is saved. In a partitioned world a bake loads only its own city's cell and lot actors, whose
+bake the same city with different cell sizes without changing each other's geometry. `<map>` is the map's name, cut
+to 32 characters, and `<hash>` 16 hexadecimal digits of the XXH64 of its full package name and persistent package
+GUID: the GUID survives reloads and distinguishes unsaved maps that reuse an untitled name, the full name copied maps
+that keep their GUID, and however deep the map lies, the paths stay short enough to cook. Meshes remain under the
+city's content mount even before the map is saved. In a partitioned world a bake loads only its own city's cell and lot actors, whose
 descriptors name their city (`DreamCityCity`); actors saved before descriptors did are loaded to be read until they
 are saved again. Rebaking an older map moves its cells off the shared `<asset>_Cells` meshes. Those legacy meshes,
 legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are retained because another map may still

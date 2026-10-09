@@ -47,8 +47,9 @@ namespace DreamCityEditor
 
 	/**
 	 * Bakes Data into World as one ADreamCityCellActor per cell: each cell's surfaces into a static mesh asset of its
-	 * own under <asset>_Worlds/<full map package>/<map package GUID>/Cells/SM_Cell_<x>_<y>, its pieces into an instanced
-	 * mesh per mesh -- the lots' and what the street profiles placed apart -- every piece's identity kept in order.
+	 * own under <asset>_Worlds/<map>_<hash of the map package and its GUID>/Cells/SM_Cell_<x>_<y>, its pieces into an
+	 * instanced mesh per mesh -- the lots' and what the street profiles placed apart -- every piece's identity kept in
+	 * order.
 	 * The cell actors an earlier bake of the same asset made are updated in place, so their packages keep their names;
 	 * those of cells now empty are removed
 	 * in memory, their actor and mesh packages left dirty for the normal editor save path to delete on disk. A lot let

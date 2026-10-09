@@ -2,6 +2,7 @@
 
 #include "DreamCityCellBake.h"
 
+#include "Algo/AllOf.h"
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
@@ -75,9 +76,10 @@ bool FDreamCityCellOwnershipTest::RunTest(const FString& Parameters)
 	UWorld* WorldB = CreateWorld(TEXT("MapB"), CreatePackage(*(Mount + TEXT("MapB"))));
 	UWorld* MigrationWorld = nullptr;
 	UWorld* UnsavedWorld = nullptr;
+	UWorld* DeepWorld = nullptr;
 	ON_SCOPE_EXIT
 	{
-		for (UWorld* World : { UnsavedWorld, MigrationWorld, WorldB, WorldA })
+		for (UWorld* World : { DeepWorld, UnsavedWorld, MigrationWorld, WorldB, WorldA })
 		{
 			if (World)
 			{
@@ -135,6 +137,20 @@ bool FDreamCityCellOwnershipTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UStaticMesh* MeshA = CellA->Surfaces->GetStaticMesh();
+	const auto IsMeshRoot = [&Mount](const UStaticMesh* Mesh, const FString& MapName, const FString& Leaf)
+	{
+		// <city>_Worlds/<map>_<16 hex digits>/<leaf>
+		const FString Prefix = Mount + TEXT("City_Worlds/") + MapName + TEXT("_");
+		const FString Path = Mesh ? Mesh->GetOutermost()->GetName() : FString();
+		if (!Path.StartsWith(Prefix) || !Path.EndsWith(Leaf) || Path.Len() != Prefix.Len() + 16 + Leaf.Len())
+		{
+			return false;
+		}
+		const FString Hash = Path.Mid(Prefix.Len(), 16);
+		return Algo::AllOf(Hash, [](const TCHAR Char) { return FChar::IsHexDigit(Char); });
+	};
+	TestTrue(TEXT("the map's meshes live under its short name and a hash"), IsMeshRoot(MeshA, TEXT("MapA"), TEXT("/Cells/SM_Cell_0_0")));
+	TestTrue(TEXT("its detached lot's too"), IsMeshRoot(LotA->Surfaces->GetStaticMesh(), TEXT("MapA"), TEXT("/Lots/SM_Lot_") + Detached.Lot.ToString().Replace(TEXT(":"), TEXT("_"))));
 	const TArray<FVector> Original = Vertices(*CellA->Surfaces);
 	TestEqual(TEXT("the surface has three world-space vertices"), Original.Num(), 3);
 	const FString FileA = SaveMesh(*MeshA);
@@ -233,6 +249,19 @@ bool FDreamCityCellOwnershipTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("another untitled package cannot reuse the first map's mesh"), UnsavedCell->Surfaces->GetStaticMesh() != FirstUnsavedMesh);
 	TestTrue(TEXT("reusing an untitled name preserves the previous mesh"), FirstUnsavedMesh->IsAsset() && IFileManager::Get().FileExists(*UnsavedFile));
+
+	// However deep a map lies, the directory its meshes go to keeps only its short name, cut short, and the hash.
+	const FString DeepName = TEXT("ANightVariantOfTheHarbourDistrictWithItsLongDescriptiveName");
+	DeepWorld = CreateWorld(*DeepName, CreatePackage(*(Mount + TEXT("Regions/Coast/Harbour/Districts/Variants/Night/") + DeepName)));
+	{
+		FDreamCityBakeResult Result;
+		DreamCityEditor::BakeCells(*DeepWorld, *Data, OptionsA, Result);
+	}
+	ADreamCityCellActor* DeepCell = FindActor<ADreamCityCellActor>(*DeepWorld);
+	if (TestNotNull(TEXT("a deep map bakes a cell"), DeepCell))
+	{
+		TestTrue(TEXT("a deep map's mesh path is bounded"), IsMeshRoot(DeepCell->Surfaces->GetStaticMesh(), DeepName.Left(32), TEXT("/Cells/SM_Cell_0_0")));
+	}
 	return !HasAnyErrors();
 }
 

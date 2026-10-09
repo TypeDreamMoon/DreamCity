@@ -13,6 +13,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Hash/xxhash.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
@@ -32,6 +33,9 @@ namespace DreamCityCellBakePrivate
 {
 	const TCHAR* const FallbackMaterial = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 	const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
+
+	/** How much of a map's name its mesh directory keeps. */
+	constexpr int32 MaxMapNameInMeshRoot = 32;
 
 	/** "/Game/Kit/SM_Wall" names the asset "/Game/Kit/SM_Wall.SM_Wall". */
 	FString ObjectPathOf(const FString& Path)
@@ -56,6 +60,20 @@ namespace DreamCityCellBakePrivate
 	{
 		FName City;
 		return !Desc.GetProperty(DreamCity::CityActorDescProperty(), &City) || City == FName(*CityPath);
+	}
+
+	/**
+	 * Where a world keeps the meshes it bakes of a city: <city>_Worlds/<map>_<hash>, in the city's mounted content even
+	 * for an unsaved /Temp map. The hash is of the map's full package name and persistent GUID: copied maps keep the
+	 * GUID but not the name, a reused untitled name gets a new GUID, and both survive an ordinary reload. The map's
+	 * short name is only for people, and cut short: however deep the map lies, the paths stay short enough to cook.
+	 */
+	FString MeshRootOf(const FString& CityPath, const UPackage& WorldPackage)
+	{
+		const FString Identity = WorldPackage.GetName().ToLower() + TEXT("|") + WorldPackage.GetPersistentGuid().ToString(EGuidFormats::Digits);
+		const FTCHARToUTF8 Bytes(*Identity);
+		const uint64 Hash = FXxHash64::HashBuffer(Bytes.Get(), Bytes.Length()).Hash;
+		return FString::Printf(TEXT("%s_Worlds/%s_%016llx"), *CityPath, *FPackageName::GetShortName(WorldPackage.GetName()).Left(MaxMapNameInMeshRoot), Hash);
 	}
 
 	/** "SM_Cell_m3_5" for the cell (-3, 5): package names keep to letters, digits and underscores. */
@@ -322,12 +340,8 @@ namespace DreamCityEditor
 	void BakeCells(UWorld& World, UDreamCityData& Data, const FDreamCityBakeOptions& Options, FDreamCityBakeResult& Result)
 	{
 		const FString CityPath = Data.GetOutermost()->GetName();
-		// A city can be baked into several maps with different local mesh origins. Keep exports in the city's mounted
-		// content even for an unsaved /Temp map. Its persistent package GUID also distinguishes reused untitled names;
-		// the full world path distinguishes copied maps that retain a package GUID. Both survive an ordinary reload.
-		const UPackage* WorldPackage = World.GetOutermost();
-		const FString MeshRoot = CityPath + TEXT("_Worlds") + WorldPackage->GetName() + TEXT("/")
-			+ WorldPackage->GetPersistentGuid().ToString(EGuidFormats::Digits);
+		// A city can be baked into several maps with different local mesh origins: each map writes its own meshes.
+		const FString MeshRoot = MeshRootOf(CityPath, *World.GetOutermost());
 
 		// In a partitioned world, the city's cell and lot actors are loaded first, so they are found. Other cities'
 		// stay unloaded: their descriptors name their city.
