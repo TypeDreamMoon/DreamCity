@@ -10,6 +10,15 @@
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 
+#if WITH_EDITOR
+namespace DreamCity
+{
+	/** The actor descriptor property a cell or lot actor names its city's path in, so a partitioned world finds one
+	 *  city's actors without loading every other city's. Descriptors saved before it existed lack it. */
+	DREAMCITYELEMENTS_API FName CityActorDescProperty();
+}
+#endif
+
 /** The identities of one instanced mesh's pieces, in the order of its instances. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityCellPieces
@@ -58,6 +67,10 @@ class DREAMCITYELEMENTS_API ADreamCityCellActor : public AActor
 public:
 	ADreamCityCellActor();
 
+#if WITH_EDITOR
+	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+#endif
+
 	/** The city this cell belongs to: its asset's path. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	FString City;
@@ -88,6 +101,10 @@ class DREAMCITYELEMENTS_API ADreamCityLotActor : public AActor
 
 public:
 	ADreamCityLotActor();
+
+#if WITH_EDITOR
+	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+#endif
 
 	/** The city it came from: its asset's path. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")

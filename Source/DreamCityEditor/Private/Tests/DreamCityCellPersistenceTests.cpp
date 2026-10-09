@@ -218,9 +218,25 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestFalse(TEXT("the persisted cell starts unloaded before preview inspection"), SavedCell->IsLoaded());
+	FName DescribedCity;
+	TestTrue(TEXT("the saved descriptor names the cell's city"), SavedCell->GetProperty(DreamCity::CityActorDescProperty(), &DescribedCity)
+		&& DescribedCity.ToString() == CityPath);
+	// A loaded actor's package stays in memory until garbage is collected, so its absence shows nothing loaded it.
+	const FString SavedCellPackage = SavedCell->GetActorPackage().ToString();
+	TestNull(TEXT("the persisted cell's package starts unloaded"), FindPackage(nullptr, *SavedCellPackage));
 	FString PreviewError;
-	TestFalse(TEXT("preview rejects cells from the reopened saved map"), DreamCityEditor::CanPreviewCity(*World, CityPath, PreviewError));
 	TestTrue(TEXT("preview permits a city absent from the reopened map"), DreamCityEditor::CanPreviewCity(*World, Mount + TEXT("AbsentCity"), PreviewError));
+	TestFalse(TEXT("preview rejects cells from the reopened saved map"), DreamCityEditor::CanPreviewCity(*World, CityPath, PreviewError));
+	TestNull(TEXT("preview inspection reads descriptors without loading the cell"), FindPackage(nullptr, *SavedCellPackage));
+	{
+		// A bake of another city leaves this city's cell unloaded too.
+		FDreamCityBakeResult Result;
+		TStrongObjectPtr<UDreamCityData> Other(NewObject<UDreamCityData>(CreatePackage(*(Mount + TEXT("OtherCity"))), TEXT("OtherCity"), RF_Public | RF_Standalone));
+		Other->City = TEXT("OtherCity");
+		DreamCityEditor::BakeCells(*World, *Other, Options, Result);
+		TestEqual(TEXT("another city's bake loads none of this city's actors"), Result.Loaded.Num(), 0);
+		TestNull(TEXT("another city's bake leaves the cell's package unloaded"), FindPackage(nullptr, *SavedCellPackage));
+	}
 	RemoveCell(*World);
 	CheckUnchanged();
 	if (!Save())

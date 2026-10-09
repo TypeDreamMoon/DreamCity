@@ -39,6 +39,21 @@ bool FDreamCityPreviewGuardTest::RunTest(const FString& Parameters)
 	}
 	Existing->City = CityPath;
 	Existing->Cell = FIntPoint(3, 5);
+	{
+		// A partitioned world reads the city from the descriptor, without loading the cell.
+		FPropertyPairsMap Properties;
+		Existing->GetActorDescProperties(Properties);
+		FName Named;
+		TestTrue(TEXT("the cell's descriptor names its city"), Properties.GetProperty(DreamCity::CityActorDescProperty(), &Named) && Named.ToString() == CityPath);
+		ADreamCityLotActor* Lot = World->SpawnActor<ADreamCityLotActor>();
+		if (TestNotNull(TEXT("a detached lot"), Lot))
+		{
+			Lot->City = CityPath;
+			FPropertyPairsMap LotProperties;
+			Lot->GetActorDescProperties(LotProperties);
+			TestTrue(TEXT("a lot's descriptor names its city too"), LotProperties.GetProperty(DreamCity::CityActorDescProperty(), &Named) && Named.ToString() == CityPath);
+		}
+	}
 	FDreamCityCellPieces& Pieces = Existing->Pieces.AddDefaulted_GetRef();
 	Pieces.Instances.Add(FDreamCityId(EDreamCityIdKind::Instance, 7));
 	Pieces.Baked.Add(FTransform(FVector(10, 20, 30)));

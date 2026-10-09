@@ -106,8 +106,10 @@ also be grown at run time instead, cell by cell around the player, from its asse
 Each map owns separate cell meshes and detached-lot meshes (`Lots/SM_Lot_<id>` under that same root), so two maps can
 bake the same city with different cell sizes without changing each other's geometry. The map package GUID survives
 reloads and distinguishes unsaved maps that reuse an untitled name; meshes remain under the city's content mount even
-before the map is saved. Rebaking an older map moves its cells off the shared `<asset>_Cells` meshes. Those legacy
-meshes, legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are retained because another map may still
+before the map is saved. In a partitioned world a bake loads only its own city's cell and lot actors, whose
+descriptors name their city (`DreamCityCity`); actors saved before descriptors did are loaded to be read until they
+are saved again. Rebaking an older map moves its cells off the shared `<asset>_Cells` meshes. Those legacy meshes,
+legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are retained because another map may still
 reference them. Existing detached lot actors remain untouched. Unreferenced old meshes can be removed separately
 after checking their referencers.
 

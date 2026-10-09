@@ -41,7 +41,8 @@ struct FDreamCityBakeResult
 namespace DreamCityEditor
 {
 	/** A preview cannot coexist with this city's baked cells. Checks unloaded partition cells too, without
-	 *  changing the city, its cells or their hand edits; a cell that cannot be inspected prevents the transition. */
+	 *  changing the city, its cells or their hand edits; a cell that cannot be inspected prevents the transition. A
+	 *  cell's descriptor names its city, so only cells saved before descriptors did are loaded to be read. */
 	bool CanPreviewCity(UWorld& World, const FString& CityPath, FString& OutError);
 
 	/**
@@ -53,8 +54,9 @@ namespace DreamCityEditor
 	 * in memory, their actor and mesh packages left dirty for the normal editor save path to delete on disk. A lot let
 	 * go of gets an ADreamCityLotActor of its own (Lots/SM_Lot_<id> under the same root) the first
 	 * time, and is left alone after. In a partitioned world the city's cell and lot actors are loaded first, and stay
-	 * loaded while Result lives. Legacy <asset>_Cells and <asset>_Lots meshes are never retired or overwritten: another
-	 * map may still use them. Rebaking updates existing cells to the new paths; existing detached lot actors stay untouched.
+	 * loaded while Result lives; other cities' stay unloaded unless their descriptors predate naming their city.
+	 * Legacy <asset>_Cells and <asset>_Lots meshes are never retired or overwritten: another map may still use them.
+	 * Rebaking updates existing cells to the new paths; existing detached lot actors stay untouched.
 	 * Saving a map under a new path also leaves its previous mesh namespace intact for maps that still reference it.
 	 */
 	void BakeCells(UWorld& World, UDreamCityData& Data, const FDreamCityBakeOptions& Options, FDreamCityBakeResult& Result);

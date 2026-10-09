@@ -25,6 +25,7 @@
 #include "UObject/Package.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 
 namespace DreamCityCellBakePrivate
@@ -48,6 +49,13 @@ namespace DreamCityCellBakePrivate
 	{
 		UMaterialInterface* Material = LoadQuietly<UMaterialInterface>(DreamCity::SurfaceMaterialPath(Surface));
 		return Material ? Material : LoadObject<UMaterialInterface>(nullptr, FallbackMaterial);
+	}
+
+	/** Whether a partitioned world's actor may be the city's: its descriptor names the city, or predates naming one. */
+	bool MayBelongTo(const FWorldPartitionActorDescInstance& Desc, const FString& CityPath)
+	{
+		FName City;
+		return !Desc.GetProperty(DreamCity::CityActorDescProperty(), &City) || City == FName(*CityPath);
 	}
 
 	/** "SM_Cell_m3_5" for the cell (-3, 5): package names keep to letters, digits and underscores. */
@@ -321,12 +329,16 @@ namespace DreamCityEditor
 		const FString MeshRoot = CityPath + TEXT("_Worlds") + WorldPackage->GetName() + TEXT("/")
 			+ WorldPackage->GetPersistentGuid().ToString(EGuidFormats::Digits);
 
-		// In a partitioned world, the city's cell and lot actors are loaded first, so they are found.
+		// In a partitioned world, the city's cell and lot actors are loaded first, so they are found. Other cities'
+		// stay unloaded: their descriptors name their city.
 		if (UWorldPartition* Partition = World.GetWorldPartition())
 		{
-			const auto Load = [Partition, &Result](const FWorldPartitionActorDescInstance* Desc)
+			const auto Load = [Partition, &Result, &CityPath](const FWorldPartitionActorDescInstance* Desc)
 			{
-				Result.Loaded.Emplace(Partition, Desc->GetGuid());
+				if (MayBelongTo(*Desc, CityPath))
+				{
+					Result.Loaded.Emplace(Partition, Desc->GetGuid());
+				}
 				return true;
 			};
 			FWorldPartitionHelpers::ForEachActorDescInstance<ADreamCityCellActor>(Partition, Load);
@@ -454,9 +466,9 @@ namespace DreamCityEditor
 	bool CanPreviewCity(UWorld& World, const FString& CityPath, FString& OutError)
 	{
 		OutError.Reset();
-		const auto Check = [&CityPath, &OutError](const ADreamCityCellActor& Cell)
+		const auto Check = [&CityPath, &OutError](const FString& City)
 		{
-			if (Cell.City != CityPath)
+			if (City != CityPath)
 			{
 				return true;
 			}
@@ -465,7 +477,7 @@ namespace DreamCityEditor
 		};
 		for (TActorIterator<ADreamCityCellActor> It(&World); It; ++It)
 		{
-			if (!Check(**It))
+			if (!Check(It->City))
 			{
 				return false;
 			}
@@ -475,6 +487,12 @@ namespace DreamCityEditor
 			FWorldPartitionHelpers::ForEachActorDescInstance<ADreamCityCellActor>(Partition,
 				[Partition, &OutError, &Check](const FWorldPartitionActorDescInstance* Desc)
 				{
+					// A descriptor naming its city answers without loading the cell; only older ones are loaded.
+					FName City;
+					if (Desc->GetProperty(DreamCity::CityActorDescProperty(), &City))
+					{
+						return Check(City.IsNone() ? FString() : City.ToString());
+					}
 					const FWorldPartitionReference Loaded(Partition, Desc->GetGuid());
 					const ADreamCityCellActor* Cell = Cast<ADreamCityCellActor>(Loaded.GetActor());
 					if (!Cell)
@@ -482,7 +500,7 @@ namespace DreamCityEditor
 						OutError = FString::Printf(TEXT("Could not inspect baked cell %s; the map cannot safely switch to -Preview."), *Desc->GetGuid().ToString());
 						return false;
 					}
-					return Check(*Cell);
+					return Check(Cell->City);
 				});
 		}
 		return OutError.IsEmpty();
