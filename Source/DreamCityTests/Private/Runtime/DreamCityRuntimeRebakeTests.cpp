@@ -155,4 +155,42 @@ bool FDreamCityRuntimeRebakeTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityExpansionSnapshotTest, "DreamCity.Runtime.Stream.EveryReaderOfARevisionSharesOneExpansion",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityExpansionSnapshotTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	UDreamCityData& Data = *Town.Data;
+	const TSharedRef<const FDreamCityExpansion> First = Data.GetExpansionSnapshot();
+	TestTrue(TEXT("readers of one revision share one copy"), &*Data.GetExpansionSnapshot() == &*First);
+	TestTrue(TEXT("a copy, not the asset's own"), &*First != &Data.Expansion);
+	const int32 Grammars = First->Grammars.Num();
+	if (!TestTrue(TEXT("the town has grammars"), Grammars > 0))
+	{
+		return false;
+	}
+
+	// A bake replaces the asset's expansion and moves the revision on; whoever holds the old copy keeps it whole.
+	Data.Expansion = FDreamCityExpansion();
+	++Data.Revision;
+	const TSharedRef<const FDreamCityExpansion> Second = Data.GetExpansionSnapshot();
+	TestTrue(TEXT("a new revision makes a new copy"), &*Second != &*First);
+	TestTrue(TEXT("of the new expansion"), Second->Grammars.IsEmpty());
+	TestEqual(TEXT("the old copy is unchanged"), First->Grammars.Num(), Grammars);
+
+	// An undo can bring back an older expansion under a revision already copied.
+	Data.Expansion = *First;
+#if WITH_EDITOR
+	Data.PostEditUndo();
+	TestEqual(TEXT("an undo makes a new copy at the same revision"), Data.GetExpansionSnapshot()->Grammars.Num(), Grammars);
+#endif
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

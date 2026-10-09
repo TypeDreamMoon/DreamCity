@@ -151,7 +151,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	PreparedRevision = Data->Revision;
 	Prepared = NewObject<UDreamCityData>(this, NAME_None, RF_Transient);
 	Prepared->Lots = Data->Lots;
-	Prepared->Expansion = Data->Expansion;
+	PreparedExpansion = Data->GetExpansionSnapshot();
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
 	for (const FDreamCityDetachedLot& Lot : Data->Detached)
@@ -161,12 +161,13 @@ bool UDreamCityRuntimeComponent::Prepare()
 	// SplitIntoCells also accepts baked building instances, but the runtime only consumes its surfaces and street
 	// pieces. Buildings grow from Lots and Expansion, so copying their baked instances would only duplicate memory.
 	Data = Prepared;
+	const FDreamCityExpansion& Expansion = *PreparedExpansion;
 
 	// The lots that grow something, by cell.
 	for (int32 Index = 0; Index < Data->Lots.Num(); ++Index)
 	{
 		const FDreamCityLot& Lot = Data->Lots[Index];
-		if (!Lot.Polygon.IsEmpty() && Data->Expansion.FindGrammar(Lot.Grammar) && !Data->IsDetached(Lot.Id))
+		if (!Lot.Polygon.IsEmpty() && Expansion.FindGrammar(Lot.Grammar) && !Data->IsDetached(Lot.Id))
 		{
 			LotsByCell.FindOrAdd(CellOfLot(Lot, CellSize)).Add(Index);
 		}
@@ -207,14 +208,14 @@ bool UDreamCityRuntimeComponent::Prepare()
 	// Every mesh and material the city may draw, on its way in.
 	TArray<FSoftObjectPath> Paths;
 	AddIfThere(Paths, FString());
-	const auto AddMesh = [&Paths, Data](const FString& Mesh)
+	const auto AddMesh = [&Paths, &Expansion](const FString& Mesh)
 	{
-		if (!Mesh.IsEmpty() && Data->Expansion.MeshExists(Mesh))
+		if (!Mesh.IsEmpty() && Expansion.MeshExists(Mesh))
 		{
 			Paths.AddUnique(FSoftObjectPath(DreamCity::MeshObjectPath(Mesh)));
 		}
 	};
-	for (const FDreamCityKit& Kit : Data->Expansion.Kits)
+	for (const FDreamCityKit& Kit : Expansion.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Slots)
 		{
@@ -235,11 +236,11 @@ bool UDreamCityRuntimeComponent::Prepare()
 			}
 		}
 	}
-	for (const FDreamCityInstanceOverride& Piece : Data->Expansion.Pieces)
+	for (const FDreamCityInstanceOverride& Piece : Expansion.Pieces)
 	{
 		AddMesh(Piece.Mesh);
 	}
-	for (const FDreamCityGrammarIR& Grammar : Data->Expansion.Grammars)
+	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
 	{
 		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
 		{
@@ -319,6 +320,7 @@ void UDreamCityRuntimeComponent::Release()
 	Meshes.Reset();
 	Materials.Reset();
 	Prepared = nullptr;
+	PreparedExpansion.Reset();
 	PreparedSource = nullptr;
 	PreparedRevision = INDEX_NONE;
 }
@@ -757,7 +759,7 @@ void UDreamCityRuntimeComponent::Update()
 		bProxyNow = UpdateProxies(Points);
 
 		// The lots at the front of the queue grow on worker threads, twice as many as are placed per update.
-		const FDreamCityExpansion* Expansion = &Prepared->Expansion;
+		const TSharedRef<const FDreamCityExpansion> Expansion = PreparedExpansion.ToSharedRef();
 		const int32 Growing = FMath::Min(Queue.Num(), LotsPerFrame * 2);
 		for (int32 Index = 0; Index < Growing; ++Index)
 		{

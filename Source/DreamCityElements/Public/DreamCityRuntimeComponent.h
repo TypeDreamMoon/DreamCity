@@ -219,6 +219,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamCityData> Prepared;
 
+	/** What Prepared's lots grow with: the source's expansion at PreparedRevision, shared with whatever else grows
+	 *  from that revision. Prepared keeps none of its own. */
+	TSharedPtr<const struct FDreamCityExpansion> PreparedExpansion;
+
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UStaticMesh>> Meshes;
 

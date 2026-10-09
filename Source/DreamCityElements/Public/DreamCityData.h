@@ -297,9 +297,24 @@ public:
 	/** Rebuilds the cooker-visible resource list from the city and its expansion, without loading any resources. */
 	void RebuildRuntimeAssets();
 
+	/**
+	 * Expansion as it is at this revision: one immutable copy shared by every PCG execution and runtime component that
+	 * grows from it, which read it on worker threads while a bake replaces the asset's own. Game thread only. A new
+	 * revision, a load or an undo makes a new copy; one still held stays as it was.
+	 */
+	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
+
 	virtual void PostLoad() override;
 
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
+
+private:
+	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
+	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
 };
 
 namespace DreamCity

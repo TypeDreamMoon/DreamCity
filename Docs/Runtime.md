@@ -53,8 +53,10 @@ tint as a linear colour, white when its rule gives none. A Static Mesh Spawner s
 material overrides from those and its instance data from `DC/Tint` (the instance data packer by attribute) draws
 them. The asset is loaded on the game thread;
 lots grow on any. Preparation snapshots the expansion and detached lot identities on the game thread, so every time
-slice uses the same revision even if the editor rebakes the asset during generation. The node is not cached: a bake
-changes the asset under the same path.
+slice uses the same revision even if the editor rebakes the asset during generation. The expansion is not copied per
+execution: every execution and runtime component of one revision shares one immutable copy
+(`UDreamCityData::GetExpansionSnapshot`), made again when the revision changes or the asset is loaded or undone. The
+node is not cached: a bake changes the asset under the same path.
 
 **City Lots** (`UDreamCityCityLotsSettings`) gives the lots Expand Building takes: those of the city's asset whose
 corners' centre lies in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y and
@@ -91,9 +93,10 @@ or to any actor with `City` set; in a game, a city actor with one draws no previ
 The asset and streaming sources use world coordinates. Generated components keep those coordinates even when their
 owning actor or the runtime component is translated, rotated or scaled; moving the holder does not relocate the city.
 
-Each preparation copies the lots, expansion and street data into a private snapshot. Worker tasks keep reading that
-snapshot while the editor rebakes the shared source asset, including during PIE. On the next update after its revision
-changes, the component waits for the old tasks, removes the old cells and proxies, and prepares the new revision.
+Each preparation copies the lots and street data into a private snapshot and takes the revision's shared expansion
+(above). Worker tasks keep reading that snapshot while the editor rebakes the shared source asset, including during
+PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells and
+proxies, and prepares the new revision.
 
 - The ground is cut into square cells of `CellSize`, the bake's 128 m by default. A lot belongs to the cell its corners'
   centre lies in, so each lot is grown once, whole, by one cell.

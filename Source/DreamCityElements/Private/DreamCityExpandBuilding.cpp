@@ -25,7 +25,7 @@ namespace DreamCityExpandBuildingPrivate
 	struct FContext : public FPCGContext, public IPCGAsyncLoadingContext
 	{
 		bool bHasCity = false;
-		FDreamCityExpansion Expansion;
+		TSharedPtr<const FDreamCityExpansion> Expansion;
 		TSet<FDreamCityId> Detached;
 
 		/** The input grown next. */
@@ -116,11 +116,12 @@ namespace DreamCityExpandBuildingPrivate
 			}
 		}
 		// A whole execution, including later time slices, grows from one revision. These values contain no UObject
-		// references and stay owned by the context while a source write replaces the shared asset's arrays.
+		// references and stay owned by the context while a source write replaces the shared asset's arrays. Every
+		// execution of the same revision shares one copy of the expansion.
 		if (const UDreamCityData* City = Settings->City.Get())
 		{
 			Context->bHasCity = true;
-			Context->Expansion = City->Expansion;
+			Context->Expansion = City->GetExpansionSnapshot();
 			for (const FDreamCityDetachedLot& Lot : City->Detached)
 			{
 				Context->Detached.Add(Lot.Lot);
@@ -138,7 +139,7 @@ namespace DreamCityExpandBuildingPrivate
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoCity", "No city's asset to grow the lots from."));
 			return true;
 		}
-		if (Context->Expansion.IsEmpty())
+		if (Context->Expansion->IsEmpty())
 		{
 			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("NoGrammars", "The city's asset keeps no grammars: bake it again."));
 		}
@@ -156,7 +157,7 @@ namespace DreamCityExpandBuildingPrivate
 			{
 				if (!Context->Detached.Contains(Lot.Id))
 				{
-					WritePieces(*Points, DreamCity::GrowBuilding(Lot, Context->Expansion));
+					WritePieces(*Points, DreamCity::GrowBuilding(Lot, *Context->Expansion));
 				}
 			}
 			else

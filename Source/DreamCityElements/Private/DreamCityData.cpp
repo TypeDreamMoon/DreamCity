@@ -593,9 +593,30 @@ void UDreamCityData::RebuildRuntimeAssets()
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 }
 
+TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionSnapshot() const
+{
+	check(IsInGameThread());
+	if (!ExpansionSnapshot || ExpansionSnapshotRevision != Revision)
+	{
+		ExpansionSnapshot = MakeShared<const FDreamCityExpansion>(Expansion);
+		ExpansionSnapshotRevision = Revision;
+	}
+	return ExpansionSnapshot.ToSharedRef();
+}
+
+#if WITH_EDITOR
+void UDreamCityData::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// An undo can restore an earlier expansion with a revision a later copy was made at.
+	ExpansionSnapshot.Reset();
+}
+#endif
+
 void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();
+	ExpansionSnapshot.Reset();
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
 	RebuildRuntimeAssets();
 }
