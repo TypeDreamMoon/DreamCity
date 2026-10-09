@@ -99,9 +99,11 @@ street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
 their HLOD setup from the grid they stream in. A bake updates the cell actors an earlier bake of the same asset made,
 in place, so their packages keep their names; cells now empty are removed in memory, with their actor and mesh packages
-left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. The city actor's preview
-is turned off. What hands change -- overrides, hand edits in the cells, lots let go of -- is `Overrides.md`. A city can
-also be grown at run time instead, cell by cell around the player, from its asset alone (`Runtime.md`).
+left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. Undoing a bake that removed
+cells -- **Bake Into Cells** in the Details panel is one transaction -- brings them back with their meshes, which are
+assets again; redoing it retires them again. The city actor's preview is turned off. What hands change --
+overrides, hand edits in the cells, lots let go of -- is `Overrides.md`. A city can also be grown at run time
+instead, cell by cell around the player, from its asset alone (`Runtime.md`).
 
 Each map owns separate cell meshes and detached-lot meshes (`Lots/SM_Lot_<id>` under that same root), so two maps can
 bake the same city with different cell sizes without changing each other's geometry. `<map>` is the map's name, cut

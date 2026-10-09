@@ -10,6 +10,7 @@
 #include "DreamCityData.h"
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
+#include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -98,6 +99,199 @@ namespace DreamCityCellBakePrivate
 		return Package;
 	}
 
+	/** Keep empty dirty mesh packages available to Save All, just as world partition keeps deleted actors available.
+	 *  These references must not be reported to the editor's deletion checks, which would prevent their saving.
+	 *
+	 *  A bake made inside a transaction -- a Details panel button makes one -- removes cells undoably, but no transaction
+	 *  records object flags: undoing it brings a cell back whose mesh is still private, an empty package the next save
+	 *  would delete under it, or refuse to save the cell over. After every undo and redo, each retired mesh is made an
+	 *  asset again while a cell of its world draws it. It is retired again only when the cell it was retired with is
+	 *  removed again, its removal unsaved: a cell merely unloaded since may still draw it from disk. */
+	class FPendingMeshPackages : public FGCObject
+	{
+	public:
+		static FPendingMeshPackages& Get()
+		{
+			static FPendingMeshPackages Pending;
+			return Pending;
+		}
+
+		/** Retires the package's objects, remembering their flags so an undo can give them back. Cell is the removed
+		 *  cell that drew the mesh, CellPackage its external package if it had one. */
+		void Retire(UWorld& World, UPackage& Package, AActor* Cell, UPackage* CellPackage)
+		{
+			FEntry* Entry = Pending.FindByPredicate([&Package](const FEntry& Each) { return Each.Package == &Package; });
+			if (!Entry)
+			{
+				Entry = &Pending.AddDefaulted_GetRef();
+				Entry->Package = &Package;
+			}
+			Entry->World = &World;
+			Entry->Cell = Cell;
+			Entry->CellPackage = CellPackage;
+			if (!Entry->bRetired)
+			{
+				Entry->Flags.Reset();
+				ForEachObjectWithPackage(&Package, [Entry](UObject* Object)
+				{
+					Object->Modify();
+					Entry->Flags.Emplace(Object, Object->GetFlags() & (RF_Public | RF_Standalone));
+					Object->ClearFlags(RF_Public | RF_Standalone);
+					return true;
+				});
+				Entry->bRetired = true;
+			}
+			Package.MarkPackageDirty();
+			if (GIsEditor && !bListening)
+			{
+				// Never removed: this object lives as long as the process, and so does the delegate.
+				FEditorDelegates::PostUndoRedo.AddLambda([]() { Get().Reconcile(); });
+				bListening = true;
+			}
+		}
+
+		/** Gives a retired package's objects back the flags they had; false when it holds none retired here. */
+		bool Restore(const UPackage& Package)
+		{
+			FEntry* Entry = Pending.FindByPredicate([&Package](const FEntry& Each) { return Each.Package == &Package; });
+			if (!Entry || !Entry->bRetired)
+			{
+				return false;
+			}
+			SetRetired(*Entry, false);
+			return true;
+		}
+
+		void Reconcile()
+		{
+			Prune();
+			for (FEntry& Entry : Pending)
+			{
+				UPackage& Package = *Entry.Package.Get();
+				bool bDrawn = false;
+				for (TActorIterator<ADreamCityCellActor> It(Entry.World.Get()); It && !bDrawn; ++It)
+				{
+					const UStaticMesh* Mesh = It->Surfaces ? It->Surfaces->GetStaticMesh() : nullptr;
+					bDrawn = Mesh && Mesh->GetPackage() == &Package;
+				}
+				if (bDrawn && Entry.bRetired)
+				{
+					// An undo also gives the package back the clean state it had: nothing to save while its file is
+					// still on disk. One a save deleted meanwhile is saved again.
+					SetRetired(Entry, false);
+					if (!FPackageName::DoesPackageExist(Package.GetName()))
+					{
+						Package.MarkPackageDirty();
+					}
+				}
+				else if (!bDrawn && !Entry.bRetired && IsRemovedUnsaved(Entry))
+				{
+					SetRetired(Entry, true);
+					Package.MarkPackageDirty();
+				}
+			}
+			Prune();
+		}
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			if (!IsGarbageCollecting())
+			{
+				return;
+			}
+			Prune();
+			for (const FEntry& Entry : Pending)
+			{
+				// A clean retired package -- saved, so deleted, or made clean by an undo -- may go: the transactions
+				// that could bring its cell back hold its objects.
+				if (Entry.Package->IsDirty())
+				{
+					TObjectPtr<UPackage> Package = Entry.Package.Get();
+					Collector.AddReferencedObject(Package);
+				}
+			}
+		}
+
+		virtual FString GetReferencerName() const override
+		{
+			return TEXT("DreamCityPendingMeshPackages");
+		}
+
+	private:
+		struct FEntry
+		{
+			TWeakObjectPtr<UWorld> World;
+			TWeakObjectPtr<UPackage> Package;
+
+			/** RF_Public and RF_Standalone as each object of the package had them before it was retired. */
+			TArray<TPair<TWeakObjectPtr<UObject>, EObjectFlags>> Flags;
+
+			/** The cell removed with it, kept by the transactions that can bring it back, and its own package. */
+			TWeakObjectPtr<AActor> Cell;
+			TWeakObjectPtr<UPackage> CellPackage;
+
+			bool bRetired = false;
+		};
+
+		/** Whether the cell the mesh was retired with is gone again, and saving would delete it, not keep it on disk. */
+		static bool IsRemovedUnsaved(const FEntry& Entry)
+		{
+			const AActor* Cell = Entry.Cell.Get(true);
+			if (!Cell || IsValid(Cell))
+			{
+				return false;
+			}
+			// A cell of a level's own package goes with that package's save; an external one with its own.
+			const UPackage* Package = Entry.CellPackage.Get();
+			return Entry.CellPackage.IsExplicitlyNull() || (Package && Package->IsDirty());
+		}
+
+		/** Forgets what has gone, and meshes that are assets again with nothing left to save once no transaction can
+		 *  remove their cell again. A clean retired package is kept in mind: an undo makes it clean, and its cell may
+		 *  come back. Only dirty packages are held. */
+		void Prune()
+		{
+			Pending.RemoveAll([](const FEntry& Entry)
+			{
+				return !Entry.World.IsValid() || !Entry.World->bIsWorldInitialized || !Entry.Package.IsValid()
+					|| (!Entry.bRetired && !Entry.Package->IsDirty() && !Entry.Cell.Get(true));
+			});
+		}
+
+		static void SetRetired(FEntry& Entry, const bool bRetired)
+		{
+			for (const TPair<TWeakObjectPtr<UObject>, EObjectFlags>& Kept : Entry.Flags)
+			{
+				if (UObject* Object = Kept.Key.Get())
+				{
+					if (bRetired)
+					{
+						Object->ClearFlags(RF_Public | RF_Standalone);
+					}
+					else
+					{
+						Object->SetFlags(Kept.Value);
+					}
+				}
+			}
+			if (!bRetired)
+			{
+				ForEachObjectWithPackage(Entry.Package.Get(), [](UObject* Object)
+				{
+					if (Object->IsAsset())
+					{
+						FAssetRegistryModule::AssetCreated(Object);
+					}
+					return true;
+				});
+			}
+			Entry.bRetired = bRetired;
+		}
+
+		TArray<FEntry> Pending;
+		bool bListening = false;
+	};
+
 	/**
 	 * Writes a cell's surfaces into a static mesh asset, relative to Origin: a section per surface, its material the
 	 * one the surface asks for. Normals are left to the build; collision is the mesh itself, so the streets can be
@@ -115,8 +309,13 @@ namespace DreamCityCellBakePrivate
 		else if (!Mesh->IsAsset())
 		{
 			// The cell may return before an unsaved retirement is saved or collected.
-			Mesh->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
-			FAssetRegistryModule::AssetCreated(Mesh);
+			FPendingMeshPackages::Get().Restore(*Package);
+			if (!Mesh->IsAsset())
+			{
+				Mesh->SetFlags(RF_Public | RF_Standalone);
+				FAssetRegistryModule::AssetCreated(Mesh);
+			}
+			Mesh->SetFlags(RF_Transactional);
 		}
 		Mesh->PreEditChange(nullptr);
 
@@ -180,53 +379,9 @@ namespace DreamCityCellBakePrivate
 		return Mesh;
 	}
 
-	/** Keep empty dirty mesh packages available to Save All, just as world partition keeps deleted actors available.
-	 *  These references must not be reported to the editor's deletion checks, which would prevent their saving. */
-	class FPendingMeshPackages : public FGCObject
-	{
-	public:
-		void Keep(UWorld& World, UPackage& Package)
-		{
-			if (!Pending.ContainsByPredicate([&Package](const FEntry& Entry) { return Entry.Package == &Package; }))
-			{
-				Pending.Add({ &World, &Package });
-			}
-		}
-
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
-		{
-			if (!IsGarbageCollecting())
-			{
-				return;
-			}
-			Pending.RemoveAll([](const FEntry& Entry)
-			{
-				return !Entry.World.IsValid() || !Entry.World->bIsWorldInitialized || !Entry.Package.IsValid() || !Entry.Package->IsDirty();
-			});
-			for (const FEntry& Entry : Pending)
-			{
-				TObjectPtr<UPackage> Package = Entry.Package.Get();
-				Collector.AddReferencedObject(Package);
-			}
-		}
-
-		virtual FString GetReferencerName() const override
-		{
-			return TEXT("DreamCityPendingMeshPackages");
-		}
-
-	private:
-		struct FEntry
-		{
-			TWeakObjectPtr<UWorld> World;
-			TWeakObjectPtr<UPackage> Package;
-		};
-		TArray<FEntry> Pending;
-	};
-
 	/** Retires an owned mesh in memory. Its empty dirty package is deleted by the normal editor save path, never by
 	 *  a bake: closing the editor without saving keeps the previous map and its dependencies on disk. */
-	void RetireAsset(UWorld& World, const FString& Path)
+	void RetireAsset(UWorld& World, const FString& Path, AActor& Cell, UPackage* CellPackage)
 	{
 		UPackage* Package = FindPackage(nullptr, *Path);
 		if (!Package && FPackageName::DoesPackageExist(Path))
@@ -242,15 +397,7 @@ namespace DreamCityCellBakePrivate
 		// before retirement so the normal save path does not mistake those temporary pins for live references.
 		UPackageTools::FlushAsyncCompilation({ Package });
 		FlushAsyncLoading();
-		ForEachObjectWithPackage(Package, [](UObject* Object)
-		{
-			Object->Modify();
-			Object->ClearFlags(RF_Public | RF_Standalone);
-			return true;
-		});
-		Package->MarkPackageDirty();
-		static FPendingMeshPackages Pending;
-		Pending.Keep(World, *Package);
+		FPendingMeshPackages::Get().Retire(World, *Package, &Cell, CellPackage);
 	}
 
 	/**
@@ -411,10 +558,11 @@ namespace DreamCityEditor
 		// world; the retired mesh's empty package is also left dirty. Only saving removes their files.
 		for (const TPair<FIntPoint, ADreamCityCellActor*>& Gone : Existing)
 		{
+			UPackage* CellPackage = Gone.Value->GetExternalPackage();
 			if (World.EditorDestroyActor(Gone.Value, true))
 			{
 				// Legacy <city>_Cells meshes may still serve another map. Only this map's new exports are retired.
-				RetireAsset(World, FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Gone.Key)));
+				RetireAsset(World, FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Gone.Key)), *Gone.Value, CellPackage);
 				++Result.Removed;
 			}
 		}

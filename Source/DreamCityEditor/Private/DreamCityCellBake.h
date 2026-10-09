@@ -52,7 +52,8 @@ namespace DreamCityEditor
 	 * order.
 	 * The cell actors an earlier bake of the same asset made are updated in place, so their packages keep their names;
 	 * those of cells now empty are removed
-	 * in memory, their actor and mesh packages left dirty for the normal editor save path to delete on disk. A lot let
+	 * in memory, their actor and mesh packages left dirty for the normal editor save path to delete on disk; undoing a
+	 * bake that removed one makes its mesh an asset again. A lot let
 	 * go of gets an ADreamCityLotActor of its own (Lots/SM_Lot_<id> under the same root) the first
 	 * time, and is left alone after. In a partitioned world the city's cell and lot actors are loaded first, and stay
 	 * loaded while Result lives; other cities' stay unloaded unless their descriptors predate naming their city.
