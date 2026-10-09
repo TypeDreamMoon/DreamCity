@@ -68,15 +68,20 @@ module manifests but kept their BuildId, so no other project on the engine had t
 controller result is `Success`, every result succeeds, and the automation runner's final queue-completion summary
 accounts for every result. A crash after a passing test, an incomplete run, or a filter matching no tests fails.
 The startup echo of `-TestExit` does not count as completion. The full log is `Saved/Logs/DreamCityTest.log` and the
-report goes to `Saved/DreamCity/TestReport`. Both commands refuse to run while an editor has the host project open.
+report goes to `Saved/DreamCity/TestReport`. Every command refuses to run while an editor has the host project open:
+one whose command line names the `.uproject`, found through CIM (`Win32_Process`). Where CIM cannot be loaded -- a
+shell without access to WMI's native client makes `Get-CimInstance` throw -- one that has loaded a DLL from inside
+the host's directory counts instead; an editor whose modules cannot be read is warned about, not taken for either.
 
-The verdict parser has regression checks that need only PowerShell 7, with no host project or engine:
+The verdict parser and the editor check have regression checks that need only PowerShell 7, with no host project or
+engine:
 
 ```powershell
 pwsh -NoProfile -File Tools\Tests\Test-DccTestVerdict.ps1
+pwsh -NoProfile -File Tools\Tests\Test-DccEditorHolders.ps1
 ```
 
-`dcc.ps1 ci` runs these checks before building the host.
+`dcc.ps1 ci` runs every `Tools\Tests\Test-*.ps1` before building the host.
 
 Never build the game target (`DreamCityTestHost`) casually: a game target against a source engine is
 monolithic, which compiles the whole engine into this project.

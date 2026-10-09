@@ -148,11 +148,15 @@ if (-not $EngineRoot) { throw "EngineAssociation '$Association' is not registere
 $BuildBatch = Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
 $EditorCommand = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 
-# An editor with this very project open holds the plugin DLLs; any other editor is none of our business.
-$Holders = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'UnrealEditor%'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($UProject, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
-if ($Holders.Count -gt 0) {
-    throw "An editor has $ProjectName open (process $($Holders[0].ProcessId)). Close it first."
+# An editor with this very project open holds the plugin DLLs; any other editor is none of our business. Where CIM
+# cannot be loaded, an editor that has loaded a DLL from the project counts instead (EditorHolders.ps1).
+. (Join-Path $PSScriptRoot 'EditorHolders.ps1')
+$Editors = Get-DreamCityEditorHolders -UProject $UProject
+foreach ($Unchecked in $Editors.Unchecked) {
+    Write-Warning "Could not read the modules of editor process $Unchecked to tell whether it has $ProjectName open."
+}
+if ($Editors.Holders.Count -gt 0) {
+    throw "An editor has $ProjectName open (process $($Editors.Holders[0])). Close it first."
 }
 
 function Write-Filtered([string[]] $Lines, [string[]] $KeepPatterns) {
@@ -357,10 +361,12 @@ switch ($Command) {
         # Each step is this script again, so it prints and fails as it would alone; a failed build stops the rest.
         $Started = Get-Date
         Write-Output '== tool tests'
-        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Tests/Test-DccTestVerdict.ps1')
-        if ($LASTEXITCODE -ne 0) {
-            Write-Output "ci failed: tool tests (exit $LASTEXITCODE)"
-            exit 1
+        foreach ($ToolTest in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Tests') -Filter 'Test-*.ps1' -File | Sort-Object Name) {
+            & pwsh -NoProfile -File $ToolTest.FullName
+            if ($LASTEXITCODE -ne 0) {
+                Write-Output "ci failed: tool tests, $($ToolTest.Name) (exit $LASTEXITCODE)"
+                exit 1
+            }
         }
         $PluginDirectory = Split-Path -Parent $PSScriptRoot
         $Steps = @(@{ Name = 'build'; Arguments = @('build') }, @{ Name = 'test'; Arguments = @('test') })
