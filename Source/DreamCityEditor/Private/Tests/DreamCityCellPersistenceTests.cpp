@@ -39,6 +39,10 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/CellPersistence") / Token) + TEXT("/");
 	IFileManager::Get().MakeDirectory(*Directory, true);
 	FPackageName::RegisterMountPoint(Mount, Directory);
+	// Reopening the saved map below finds its actors through the asset registry, which gathers a new mount in the
+	// background. Still gathering it when the map reopens, the partition can miss the cell saved moments before. A
+	// project's mounts have long been gathered when anyone rebakes a map: let this one be gathered too.
+	IAssetRegistry::GetChecked().WaitForCompletion();
 	const FString CityPath = Mount + TEXT("City");
 	const FString MapPath = Mount + TEXT("Map");
 	TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(CreatePackage(*CityPath), TEXT("City"), RF_Public | RF_Standalone));
