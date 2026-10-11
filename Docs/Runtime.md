@@ -98,7 +98,8 @@ Each preparation copies the lots and street data into a private snapshot and tak
 PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells and
 proxies, and prepares the new revision.
 
-- The ground is cut into square cells of `CellSize`, the bake's 128 m by default. A lot belongs to the cell its corners'
+- The ground is cut into square cells of `CellSize`, the bake's 128 m by default; changed while the city grows, the
+  city is prepared and cut again, as for a new revision. A lot belongs to the cell its corners'
   centre lies in, so each lot is grown once, whole, by one cell.
 - A cell within `LoadingRange` of a streaming source is wanted: the world partition's streaming sources, the players'
   views in a world without one, or points given by `SetSources`. It is dropped once it is further than `LoadingRange`
@@ -148,4 +149,3 @@ again on other hardware.
 - Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself.
 - Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
   city's cells have those.
-- Changing `CellSize` while a city grows is not followed until the component is registered again.

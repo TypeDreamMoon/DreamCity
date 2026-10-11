@@ -215,6 +215,9 @@ private:
 
 	int32 PreparedRevision = INDEX_NONE;
 
+	/** The CellSize the prepared city is cut by: another is a city to prepare again. */
+	double PreparedCellSize = 0.0;
+
 	/** An immutable value snapshot, held until every task using it has finished. Editor and PIE share the source asset. */
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamCityData> Prepared;

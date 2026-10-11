@@ -136,7 +136,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	using namespace DreamCityRuntimePrivate;
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
 	UDreamCityData* Data = City ? City.Get() : Owner ? Owner->City.Get() : nullptr;
-	if (Data == PreparedSource && (!Data || Data->Revision == PreparedRevision))
+	if (Data == PreparedSource && (!Data || (Data->Revision == PreparedRevision && CellSize == PreparedCellSize)))
 	{
 		return Prepared != nullptr;
 	}
@@ -149,6 +149,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	// what growing and street splitting use, on the game thread; no task or cached index may refer to the source.
 	PreparedSource = Data;
 	PreparedRevision = Data->Revision;
+	PreparedCellSize = CellSize;
 	Prepared = NewObject<UDreamCityData>(this, NAME_None, RF_Transient);
 	Prepared->Lots = Data->Lots;
 	PreparedExpansion = Data->GetExpansionSnapshot();
@@ -323,6 +324,7 @@ void UDreamCityRuntimeComponent::Release()
 	PreparedExpansion.Reset();
 	PreparedSource = nullptr;
 	PreparedRevision = INDEX_NONE;
+	PreparedCellSize = 0.0;
 }
 
 void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
