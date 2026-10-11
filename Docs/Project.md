@@ -28,8 +28,10 @@ a package outside every root (`DCT8002`) or a file that is not there (`DCT8003`)
 names it, at the `import` or at the grammar's `Kit`; a grammar two imports hold (`DCT2002`) is said at its
 declaration in the second.
 
-`DreamCity::Project::BuildCity(City)` lays the city out and expands every lot whose grammar it holds, the lots in
-parallel; each expansion's diagnostics carry the lot and the grammar's file. What the layout finds -- overlapping
+`DreamCity::Project::BuildCity(City)` lays the city out -- its blocks cut into lots side by side -- and expands every
+lot whose grammar it holds, the lots in parallel; each expansion's diagnostics carry the lot and the grammar's file. The
+built city says how long its layout, its buildings and its streets took (`LayoutSeconds`, `BuildingsSeconds`,
+`StreetsSeconds`): the layout is most of it, the lots most of the layout. What the layout finds -- overlapping
 roads and junctions, roads left out, landmarks in the way (`Layout.md`, `Roads.md`, `City.md`) -- is said against the
 `.dct`, at the statement making the first of the things it is about that the file makes; its identities stay as they
 are. `DreamCity::BuildCity` notes what of the definition each road and block came from (`FDreamCityOrigins`), and the
@@ -181,8 +183,8 @@ already has baked cells in the target map, including unloaded partition cells; u
 the existing map without `-Preview`. Other cities' cells do not block a preview, and `-Verify` remains read-only.
 `dcc.ps1 compile -HLOD` then runs the engine's HLOD builder on the
 map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
-not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. Like `build` and `test`,
-it refuses to run while an editor has the project open.
+not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. It logs how long the build
+took, part by part, and the bake. Like `build` and `test`, it refuses to run while an editor has the project open.
 
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 verify -City @dreamcity/cities/Island [-Map /Game/...]

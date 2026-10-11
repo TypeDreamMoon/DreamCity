@@ -68,3 +68,15 @@ pwsh -NoProfile -File Tools\dcc.ps1 build
 pwsh -NoProfile -File Tools\dcc.ps1 test
 pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
+
+## What it has been run on
+
+| Engine | Target | How far |
+| --- | --- | --- |
+| UE 5.8.2 built from source | Win64 editor, Development | built, every test, the library cities compiled and baked into maps; a Win64 cook of those maps; the game run with a real GPU for screenshots (`dcc.ps1 shot`) |
+| UE 5.8.2 as the launcher installs it | Win64 editor, Development | built without warnings, every test, the library cities compiled (`dcc.ps1 ci`) |
+
+Both against the PCGEx fork commit [Tools/TestHost/pcgex.json](Tools/TestHost/pcgex.json) pins. The runtime modules also
+allow Mac, Linux, iOS, Android, PS5 and Xbox Series: none of those has been built or run, and neither has a Shipping
+build, a packaged game, or a measure of frame times on a real GPU. A new engine or PCGEx is taken up in a host of its
+own first, the whole gate run there, and the pin moved only with it green.

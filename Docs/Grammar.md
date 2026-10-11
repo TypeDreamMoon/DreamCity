@@ -251,3 +251,10 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: concave / no pitched edge (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
+
+Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
+that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a flat roof on a concave
+footprint (DCG5030), a lot set back to nothing (DCG5010). The library's cities show them -- the island's office
+levels on narrow side faces, flat roofs on concave lots, one medieval lot too small for its setback -- and are built
+as meant; each warning names its first place and counts the rest. A layout's warnings about roads and junctions are
+another matter (`Roads.md`).

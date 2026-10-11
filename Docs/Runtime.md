@@ -98,7 +98,8 @@ Each preparation copies the lots and street data into a private snapshot and tak
 PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells and
 proxies, and prepares the new revision.
 
-- The ground is cut into square cells of `CellSize`, the bake's 128 m by default. A lot belongs to the cell its corners'
+- The ground is cut into square cells of `CellSize`, the bake's 128 m by default; changed while the city grows, the
+  city is prepared and cut again, as for a new revision. A lot belongs to the cell its corners'
   centre lies in, so each lot is grown once, whole, by one cell.
 - A cell within `LoadingRange` of a streaming source is wanted: the world partition's streaming sources, the players'
   views in a world without one, or points given by `SetSources`. It is dropped once it is further than `LoadingRange`
@@ -107,8 +108,9 @@ proxies, and prepares the new revision.
   street profiles placed along them (`UDreamCityData::StreetPieces`, baked, never grown again), and its lots queued by
   identity, each once however many sources or updates ask for it.
 - Queued lots grow on worker threads (`GrowBuilding`). Each update places at most `LotsPerFrame` (4) of those
-  finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in is spread over
-  frames instead of landing in one. The pieces go into an instanced mesh per mesh; the polygons placed in one update
+  finished, in the order they were queued, and no more pieces than `PiecesPerFrame` (4000) but for its first lot, which
+  is placed whole however many it has; and it draws at most one cell's streets. So a cell streaming in is spread over
+  frames instead of landing in one, and a few heavy buildings are spread as many light ones are. The pieces go into an instanced mesh per mesh; the polygons placed in one update
   into one dynamic mesh, collision cooked off the game thread.
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
@@ -145,7 +147,7 @@ again on other hardware.
 
 ## Not yet
 
-- Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself.
+- Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself. In the
+  graph editor the node says how many polygons the lots it grew made and left out.
 - Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
   city's cells have those.
-- Changing `CellSize` while a city grows is not followed until the component is registered again.

@@ -109,6 +109,12 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 
 	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
 	bool bOnGround = false;
+
+	/** How long building it took, seconds: laying it out (zoning, overrides and shared walls among it), growing its
+	 *  buildings, dressing its streets. */
+	double LayoutSeconds = 0;
+	double BuildingsSeconds = 0;
+	double StreetsSeconds = 0;
 };
 
 /** Of what one bake made, how much a later compile makes again. */

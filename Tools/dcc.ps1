@@ -30,7 +30,8 @@
               fail if any step fails or a golden comparison left a .actual file behind
 
     The project is found by walking up from -Project or from this script (which lives in
-    <Host>\Plugins\DreamCity\Tools); the engine comes from the .uproject's EngineAssociation.
+    <Host>\Plugins\DreamCity\Tools); the engine comes from the .uproject's EngineAssociation: a source build's GUID
+    as registered, or an installed engine's version ("5.8") as the launcher installed it.
 
     build passes -NoEngineChanges: the host shares the engine's build products, and a build that would
     have to rebuild an engine module stops before its first action and lists what it would have
@@ -141,9 +142,28 @@ $UProject = if ($Project) { Find-Project $Project } else { Find-Project $PSScrip
 $ProjectDirectory = Split-Path -Parent $UProject
 $ProjectName = [System.IO.Path]::GetFileNameWithoutExtension($UProject)
 
+# A source build is registered under its GUID; an installed engine ("5.8") is where the launcher put it, or else where
+# its installer recorded it.
+function Find-Engine([string] $Association) {
+    try {
+        $Root = (Get-ItemProperty -LiteralPath 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds' -Name $Association -ErrorAction Stop).$Association
+        if ($Root) { return $Root }
+    } catch { }
+    $Launcher = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
+    if (Test-Path -LiteralPath $Launcher) {
+        $Installed = (Get-Content -LiteralPath $Launcher -Raw | ConvertFrom-Json).InstallationList |
+            Where-Object { $_.AppName -eq "UE_$Association" -and (Test-Path -LiteralPath $_.InstallLocation) } | Select-Object -First 1
+        if ($Installed) { return $Installed.InstallLocation }
+    }
+    try {
+        $Root = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\EpicGames\Unreal Engine\$Association" -Name InstalledDirectory -ErrorAction Stop).InstalledDirectory
+        if ($Root) { return $Root }
+    } catch { }
+    return $null
+}
+
 $Association = (Get-Content -LiteralPath $UProject -Raw | ConvertFrom-Json).EngineAssociation
-$EngineRoot = $null
-try { $EngineRoot = (Get-ItemProperty -LiteralPath 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds' -Name $Association -ErrorAction Stop).$Association } catch { }
+$EngineRoot = Find-Engine $Association
 if (-not $EngineRoot) { throw "EngineAssociation '$Association' is not registered on this machine." }
 $BuildBatch = Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
 $EditorCommand = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'

@@ -306,6 +306,45 @@ bool FDreamCityLandmarkPlacementTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkReachTest, "DreamCity.City.ALandmarkIsOnARoadOnlyWithinItsReach",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkReachTest::RunTest(const FString& Parameters)
+{
+	// A road turning a corner at the origin, 10 m wide with 2 m sidewalks; landmarks keep 5 m from it: 12 m in all.
+	FDreamCityDefinition Definition;
+	Definition.City = TEXT("Corner");
+	Definition.Seed = 3;
+	FDreamCityRoad& Road = Definition.Roads.AddDefaulted_GetRef();
+	Road.Source = FGuid(1, 2, 3, 4);
+	Road.Points = { FVector(-20000, 0, 0), FVector(0, 0, 0), FVector(0, 20000, 0) };
+	Road.Width = 1000;
+	Road.Sidewalk = 200;
+	const auto Square = [](const FName Name, const FVector2D& Min)
+	{
+		FDreamCityLandmark Landmark;
+		Landmark.Name = Name;
+		Landmark.Setback = 500;
+		Landmark.Footprint = { Min, Min + FVector2D(2000, 0), Min + FVector2D(2000, 2000), Min + FVector2D(0, 2000) };
+		return Landmark;
+	};
+	// Off the corner's outer side, its nearest corner 14 m from the road's: further than 12 m, though its footprint
+	// grown 12 m with square corners would take the road in.
+	Definition.Landmarks.Add(Square(TEXT("Diagonal"), FVector2D(1000, -3000)));
+	// Beside the road, 10 m from its centreline.
+	Definition.Landmarks.Add(Square(TEXT("Beside"), FVector2D(-5000, -3000)));
+	const FDreamCityLayout City = DreamCity::BuildCity(Definition);
+
+	const FDreamCityId Id = DreamCity::CityId(TEXT("Corner"));
+	const auto Says = [&City](const FDreamCityId& About)
+	{
+		return City.Diagnostics.ContainsByPredicate([&About](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5301") && Diagnostic.Ids.Contains(About); });
+	};
+	TestFalse(TEXT("a landmark diagonally off a corner, beyond its reach, is not on the road"), Says(DreamCity::LandmarkId(Id, TEXT("Diagonal"))));
+	TestTrue(TEXT("one within its reach is"), Says(DreamCity::LandmarkId(Id, TEXT("Beside"))));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBoundaryCutTest, "DreamCity.City.RoadsDrawnByHandEndAtTheBoundary",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

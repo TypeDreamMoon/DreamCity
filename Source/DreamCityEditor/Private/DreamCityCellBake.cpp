@@ -129,7 +129,15 @@ namespace DreamCityCellBakePrivate
 			Entry->World = &World;
 			Entry->Cell = Cell;
 			Entry->CellPackage = CellPackage;
-			if (!Entry->bRetired)
+			// Retired before, the package may hold its objects again as any asset does: garbage collection took the
+			// retired ones, and a later bake reloaded the mesh from disk or made it anew. Those are retired now.
+			bool bRevived = false;
+			ForEachObjectWithPackage(&Package, [&bRevived](UObject* Object)
+			{
+				bRevived = Object->HasAnyFlags(RF_Public | RF_Standalone);
+				return !bRevived;
+			});
+			if (!Entry->bRetired || bRevived)
 			{
 				Entry->Flags.Reset();
 				ForEachObjectWithPackage(&Package, [Entry](UObject* Object)
