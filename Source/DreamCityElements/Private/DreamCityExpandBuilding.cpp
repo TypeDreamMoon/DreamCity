@@ -30,6 +30,9 @@ namespace DreamCityExpandBuildingPrivate
 
 		/** The input grown next. */
 		int32 Next = 0;
+
+		/** The polygons the lots grown so far made, which this node does not give out. */
+		int32 PolygonsLeftOut = 0;
 	};
 
 	class FElement : public IPCGElementWithCustomContext<FContext>
@@ -157,7 +160,9 @@ namespace DreamCityExpandBuildingPrivate
 			{
 				if (!Context->Detached.Contains(Lot.Id))
 				{
-					WritePieces(*Points, DreamCity::GrowBuilding(Lot, *Context->Expansion));
+					const FDreamCityBuilding Building = DreamCity::GrowBuilding(Lot, *Context->Expansion);
+					WritePieces(*Points, Building);
+					Context->PolygonsLeftOut += Building.Polygons.Num();
 				}
 			}
 			else
@@ -172,6 +177,15 @@ namespace DreamCityExpandBuildingPrivate
 				return false;
 			}
 		}
+		// The grammars' polygons -- a poly(), a roof -- are drawn by the runtime component and the bake, not given here:
+		// said on the node in the graph editor, not in the log, which a game streaming many cells would fill.
+#if WITH_EDITOR
+		if (Context->PolygonsLeftOut > 0)
+		{
+			Context->LogVisual(ELogVerbosity::Warning, FText::Format(LOCTEXT("PolygonsLeftOut", "The lots' grammars made {0} polygons (poly(), roofs), which Expand Building does not give out: it gives the pieces only. Grow the city with a Dream City Runtime component, or bake it, to have them drawn."),
+				FText::AsNumber(Context->PolygonsLeftOut)));
+		}
+#endif
 		return true;
 	}
 }
