@@ -65,7 +65,8 @@ struct FDreamCityJunctionInput
 	double AcuteAngle = FMath::DegreesToRadians(30.0);
 
 	/** The kerb between two roads at an acute approach -- the nose of a Y -- is rounded at no more than this, cm: the
-	 *  roads' own corner radius there would push the junction far down both of them. */
+	 *  roads' own corner radius there would push the junction far down both of them. Between AcuteAngle and twice it,
+	 *  the radius grows evenly from this to the roads' own. */
 	double NoseRadius = 50.0;
 
 	/** Width changes at a degree-two node smaller than this need no face, cm. */
