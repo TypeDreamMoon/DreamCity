@@ -637,10 +637,11 @@ namespace DreamCity::Project
 		return Out;
 	}
 
-	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground, const UDreamCityOverrides* Overrides)
+	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground, const UDreamCityOverrides* Overrides, const bool bOffline)
 	{
 		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
+		Out.bOffline = bOffline;
 		double Started = FPlatformTime::Seconds();
 		FDreamCityOrigins Origins;
 		Out.bOnGround = Ground && !City.Definition.Ground.IsEmpty();
@@ -687,13 +688,15 @@ namespace DreamCity::Project
 		static const FDreamCityKit NoKit;
 		const TArray<FDreamCityLot>& Lots = Out.Layout.Lots;
 		Out.Buildings.SetNum(Lots.Num());
-		ParallelFor(Lots.Num(), [&City, &Lots, &Out](const int32 Index)
+		FDreamCityExpandOptions Options;
+		Options.bOffline = bOffline;
+		ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options](const int32 Index)
 		{
 			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 			if (Grammar)
 			{
 				const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
-				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit);
+				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
 			}
 		});
 		Out.BuildingsSeconds = FPlatformTime::Seconds() - Started;

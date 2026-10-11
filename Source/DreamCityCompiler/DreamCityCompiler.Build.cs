@@ -27,6 +27,9 @@ public class DreamCityCompiler : ModuleRules
 		{
 			"Projects",
 			"AssetRegistry",
+			"GeometryCore",
+			"MeshDescription",
+			"StaticMeshDescription",
 		});
 	}
 }

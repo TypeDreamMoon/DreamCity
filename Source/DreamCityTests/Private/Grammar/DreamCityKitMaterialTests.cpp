@@ -6,6 +6,7 @@
 
 #include "DreamCityBuildings.h"
 #include "DreamCityDckCompiler.h"
+#include "DreamCityProject.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
@@ -270,6 +271,61 @@ bool FDreamCityKitMaterialGroupsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("both white walls together"), Count(TEXT("/Game/Kit/SM_Wall"), { TEXT("/Game/Kit/MI_White") }), 2);
 	TestEqual(TEXT("the cream one apart"), Count(TEXT("/Game/Kit/SM_Wall"), { TEXT("/Game/Kit/MI_Cream") }), 1);
 	TestEqual(TEXT("the one of the mesh's own apart"), Count(TEXT("/Game/Kit/SM_Wall"), {}), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCutPieceTest, "DreamCity.Grammar.KitMaterials.APieceCutOfflineKeepsWhatLiesOverItsClip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCutPieceTest::RunTest(const FString& Parameters)
+{
+	// The Kyoto roof tile, 91 cm square and modelled lying down, cut to the half of it below its diagonal.
+	FDreamCityPlacedPiece Piece;
+	Piece.Mesh = TEXT("/DreamCity/Kits/Kyoto/SM_RoofTile");
+	Piece.Transform = FTransform(FVector(1000, 2000, 300));
+	const FVector Origin = Piece.Transform.GetLocation();
+	Piece.Clip = { Origin, Origin + FVector(91, 0, 0), Origin + FVector(0, 91, 0) };
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Groups;
+	FDreamCityBuildingTarget Target(Surfaces, Groups);
+	if (!TestTrue(TEXT("the tile's mesh has a source to cut"), DreamCity::Project::CutPiece(Piece, Target)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("no piece is laid"), Groups.Num(), 0);
+	if (!TestEqual(TEXT("one surface, the tile's own material"), Surfaces.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("drawn in it"), Surfaces[0].Material, FString(TEXT("/DreamCity/Kits/Materials/MI_RoofTile")));
+	double Up = 0;
+	double Down = 0;
+	const FDreamCitySurfaceMesh& Surface = Surfaces[0];
+	for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+	{
+		const FVector A(Surface.Positions[Surface.Indices[Index]]);
+		const FVector B(Surface.Positions[Surface.Indices[Index + 1]]);
+		const FVector C(Surface.Positions[Surface.Indices[Index + 2]]);
+		for (const FVector& Corner : { A, B, C })
+		{
+			const FVector Local = Corner - Origin;
+			if (Local.X < -1e-3 || Local.Y < -1e-3 || Local.X + Local.Y > 91.0 + 1e-3)
+			{
+				AddError(FString::Printf(TEXT("a corner at %s lies outside the clip"), *Local.ToString()));
+				return false;
+			}
+		}
+		// Wound out: what faces up is the tile's top, what faces down its bed.
+		const FVector Out = FVector::CrossProduct(B - A, C - A) * 0.5;
+		(Out.Z > 0 ? Up : Down) += FMath::Abs(Out.Z);
+	}
+	const double Half = 91.0 * 91.0 * 0.5;
+	TestEqual(TEXT("its top covers the clip once"), Up, Half, Half * 1e-3);
+	TestEqual(TEXT("and so does its bed"), Down, Half, Half * 1e-3);
+
+	// A piece with no clip, or a mesh with no source, is not cut.
+	Piece.Clip.Reset();
+	TestFalse(TEXT("no clip, no cut"), DreamCity::Project::CutPiece(Piece, Target));
 	return true;
 }
 

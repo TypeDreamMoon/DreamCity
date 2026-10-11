@@ -146,6 +146,15 @@ VS Code's command line on the PATH or where its installer puts it, else what the
 written -- what is saved in a text editor shows in the level -- and tries again on every write while it does not
 compile; a city baked into cells is only said to be out of date. **Level** is `bRemakeWhenLevelChanges` (below).
 
+### Offline
+
+`bOffline` on the city's actor -- `-Offline` for the commandlet and `dcc.ps1 compile` -- builds and bakes a city for an
+offline render rather than a game. A tiled surface whose piece names a `Flat` material lays its pieces instead of one
+polygon, and a piece at a tiling's edge is cut out of its mesh: the triangles of the mesh's source, placed, cut by
+walls along the edge of what the polygon holds of its cell, go into the city's surfaces in the materials the piece is
+made of (`DreamCity::Project::CutPiece`). A mesh with no source to read is laid whole. A city grown at run time is a
+game's whatever it was baked as.
+
 ### Following the level
 
 A compile remembers what of the level it read, as the `.dct` names it (`UDreamCityData::LevelPaths`): each spline's

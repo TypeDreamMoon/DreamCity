@@ -290,7 +290,7 @@ namespace DreamCityEditor
 		FDreamCityCompiledCity City;
 		FDreamCityBuiltCity Built;
 		const double Started = FPlatformTime::Seconds();
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built);
+		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline);
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));

@@ -127,7 +127,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>], or -Status -All"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>], or -Status -All"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -220,7 +220,8 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	const double Started = FPlatformTime::Seconds();
 	FDreamCityCompiledCity City;
 	FDreamCityBuiltCity Built;
-	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built))
+	const bool bOffline = FParse::Param(*Params, TEXT("Offline"));
+	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -253,7 +254,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 				Styled->FindOrAddLot(Lot.Id).Grammar = StyleName;
 			}
 		}
-		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built))
+		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline))
 		{
 			return 1;
 		}
@@ -306,6 +307,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	UWorld* NewWorld = World ? nullptr : CreateMap(MapPath, *Data);
 	UWorld& Target = World ? *World : *NewWorld;
 	ADreamCityActor& Actor = DreamCityEditor::PlaceCity(Target, *Data, CityArgument);
+	Actor.bOffline = bOffline;
 	FDreamCityBakeResult Baked;
 	if (bPreview)
 	{

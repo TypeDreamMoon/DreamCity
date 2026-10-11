@@ -9,7 +9,8 @@
       build   build the host's editor target (the host module, DreamCity, the PCGEx fork)
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
-              -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
+              -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards; -Offline builds and
+              bakes it for an offline render: tiled roofs laid tile by tile, those at an edge cut out of their meshes
       status  say whether a city's asset (-City, -Asset) is still what its sources compile to: exit 0 when it is, 2
               when a .dct, .dcg or .dck it was compiled from changed or went since the bake, its grammars were baked in
               a form this build no longer reads, or an older DreamCity saved it; with no -City, the same for every city
@@ -81,6 +82,9 @@ param(
 
     # compile: draw the city with the city actor only, instead of baking it into cells.
     [switch] $Preview,
+
+    # compile: build and bake the city for an offline render rather than a game.
+    [switch] $Offline,
 
     # compile: build the map's HLODs once the city is baked into it.
     [switch] $HLOD,
@@ -244,6 +248,7 @@ switch ($Command) {
         if ($Asset) { $Arguments += "-Asset=$Asset" }
         if ($Map) { $Arguments += "-Map=$Map" }
         if ($Preview) { $Arguments += '-Preview' }
+        if ($Offline) { $Arguments += '-Offline' }
         if ($NoMap) { $Arguments += '-NoMap' }
         if ($Report) { $Arguments += "-Report=$Report" }
         if ($Grammar) { $Arguments += "-Grammar=$Grammar" }
