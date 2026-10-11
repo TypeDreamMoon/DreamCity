@@ -2133,8 +2133,13 @@ namespace DreamCity
 				{
 					Line.Add(Line[0]);
 				}
+				// Within Reach of the road as it is, round its corners: the footprint grown by a mitred offset reaches
+				// further at its own corners, and would say a road beside a corner was on it.
 				const double Reach = Landmark.Setback + Parent.Width * 0.5 + Parent.Sidewalk - 1.0;
-				if (!DreamCityGeometry::ClipPolylines({ Line }, Reach > 0 ? DreamCityGeometry::Offset({ Footprint }, Reach) : TArray<FPolygon>{ Footprint }).IsEmpty())
+				const bool bOn = Reach > 0
+					? DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, DreamCityGeometry::Buffer(Line, false, Reach))) > 1.0
+					: !DreamCityGeometry::ClipPolylines({ Line }, { Footprint }).IsEmpty();
+				if (bOn)
 				{
 					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5301"), FString::Printf(TEXT("landmark %s stands on a road drawn by hand, or within its setback of one"), *Landmark.Name.ToString()), { Id, Parent.Id }));
 				}
