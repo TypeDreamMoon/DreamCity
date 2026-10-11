@@ -62,7 +62,7 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 			MaterialOfMesh.Add(Polygon.Mesh, Material);
 		}
 	}
-	SurfaceFor(Material).AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin);
+	SurfaceFor(Material).AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin, Polygon.UVOffset);
 }
 
 void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)

@@ -53,11 +53,12 @@ namespace DreamCity::KitMeshes
 		const FName JointShadeName(TEXT("JointShade"));
 		const FName TileVariationName(TEXT("TileVariation"));
 
-		// Where on a roof a point lies, its texture coordinate a metre to a unit: x along the eaves, shifted half a tile
-		// on every other course when staggered, t up its course, 0 at its lower edge. Each pattern fades as it grows
-		// finer than a few pixels -- the waves, the courses, the tiles -- so a roof far off is its colour, not moire.
+		// Where on a roof a point lies, from its texture coordinate as a kit piece's top has it -- a metre to a unit, u
+		// along the eaves and v down the slope: x along the eaves, shifted half a tile on every other course when
+		// staggered, t up its course, 0 at its lower edge. Each pattern fades as it grows finer than a few pixels -- the
+		// waves, the courses, the tiles -- so a roof far off is its colour, not moire.
 		const TCHAR* const RoofPlace = TEXT(
-			"float2 p = UV * 100.0;\n"
+			"float2 p = UV * float2(100.0, -100.0);\n"
 			"float2 w = fwidth(p);\n"
 			"float waveFade = Waves > 0.0 ? saturate(1.5 - 4.0 * w.x * Waves / TileWidth) : 0.0;\n"
 			"float courseFade = saturate(1.5 - 4.0 * w.y / Course);\n"
@@ -77,12 +78,12 @@ namespace DreamCity::KitMeshes
 			"float h = frac(sin(dot(float2(floor(x / TileWidth), row), float2(12.9898, 78.233))) * 43758.5453);\n"
 			"return shade * (1.0 + tileFade * TileVariation * (h * 2.0 - 1.0));\n");
 
-		// The normal of the tiles' surface, in tangent space, X along the eaves and Y down the texture -- down the
-		// slope: each wave's slope across it, and each course falling from its lower edge to the next.
+		// The normal of the tiles' surface, in tangent space, X along the eaves and Y up the texture -- up the slope:
+		// each wave's slope across it, and each course falling from its lower edge to the next, so leaning up the slope.
 		const TCHAR* const RoofNormal = TEXT(
 			"float dx = 0.0;\n"
 			"if (Waves > 0.0) { float k = 6.2831853 * Waves / TileWidth; dx = -waveFade * WaveDepth * k * sin(k * x); }\n"
-			"float dy = -courseFade * CourseLift / Course;\n"
+			"float dy = courseFade * CourseLift / Course;\n"
 			"return normalize(float3(-dx, dy, 1.0));\n");
 	}
 

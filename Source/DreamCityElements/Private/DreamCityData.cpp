@@ -216,7 +216,8 @@ namespace DreamCityDataPrivate
 	}
 }
 
-void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, const FVector& Normal, const FVector& UAxis, const FVector& VAxis, const FVector& UVOrigin)
+void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, const FVector& Normal, const FVector& UAxis, const FVector& VAxis, const FVector& UVOrigin,
+	const FVector2D& UVOffset)
 {
 	using namespace DreamCityDataPrivate;
 	if (Points.Num() < 3)
@@ -239,7 +240,7 @@ void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, co
 	const int32 First = Positions.Num();
 	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
-		const FVector2D UV = bAxes ? FVector2D(FVector::DotProduct(Points[Index] - UVOrigin, UAxis), FVector::DotProduct(Points[Index] - UVOrigin, VAxis))
+		const FVector2D UV = bAxes ? FVector2D(FVector::DotProduct(Points[Index] - UVOrigin, UAxis), FVector::DotProduct(Points[Index] - UVOrigin, VAxis)) + UVOffset
 			: FVector2D(Flat[Index].X, Flat[Index].Y);
 		AddVertex(*this, Points[Index], UV);
 	}

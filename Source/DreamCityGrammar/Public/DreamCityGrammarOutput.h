@@ -83,8 +83,9 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
 	UPROPERTY()
 	FString Mesh;
 
-	/** World space: the directions its texture coordinates run in, from UVOrigin, cm -- its scope's X and Y, so a
-	 *  pattern runs along a roof's eaves and up its slope. Zero leaves them to the plane. */
+	/** World space: its texture coordinate at a point P is (UAxis . (P - UVOrigin), VAxis . (P - UVOrigin)) + UVOffset,
+	 *  cm (drawn a metre to a unit) -- along its scope's X and Y, so a pattern runs along a roof's eaves and up its
+	 *  slope, or as its kit piece's texture lies across the piece's top. Zero axes leave them to the plane. */
 	UPROPERTY()
 	FVector UAxis = FVector::ZeroVector;
 
@@ -93,6 +94,9 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
 
 	UPROPERTY()
 	FVector UVOrigin = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector2D UVOffset = FVector2D::ZeroVector;
 
 	UPROPERTY()
 	FDreamCityId Scope;

@@ -22,6 +22,13 @@ public:
 	{
 		return true;
 	}
+
+	/** How the mesh's texture lies across what of it faces up in a slot's axes -- the mesh turned by Turn, its origin
+	 *  at Pivot -- as FDreamCityKitSlot::TopU, TopV and TopOrigin say; false where it cannot be read or is no plane. */
+	virtual bool TopTexture(const FString& Path, const FQuat& Turn, const FVector& Pivot, FVector2D& OutU, FVector2D& OutV, FVector2D& OutOrigin) const
+	{
+		return false;
+	}
 };
 
 /** What compiling one .dck file gives: its kits, and every diagnostic in source order. */

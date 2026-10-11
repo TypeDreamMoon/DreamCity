@@ -42,10 +42,26 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	UPROPERTY()
 	TArray<FString> Materials;
 
-	/** A material's path, or empty: what a surface tiled with the piece is drawn in instead, as one polygon at the
-	 *  piece's depth, unless the city is built for an offline render, which lays the pieces themselves. */
+	/** A material's path, one of the kit's palettes, or empty: what a surface tiled with the piece is drawn in instead,
+	 *  as one polygon at the piece's depth, unless the city is built for an offline render, which lays the pieces
+	 *  themselves. */
 	UPROPERTY()
 	FString Flat;
+
+	/** How the mesh's texture lies across its top, where it could be read: at (x, y) in the slot's axes from the box's
+	 *  minimum corner, cm, the texture coordinate is (TopU . (x, y), TopV . (x, y)) + TopOrigin. A part of the piece
+	 *  drawn flat -- a tiling's cut edge, the surface a Flat slot draws -- is textured so, as the piece would be. */
+	UPROPERTY()
+	bool bTopTexture = false;
+
+	UPROPERTY()
+	FVector2D TopU = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	FVector2D TopV = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	FVector2D TopOrigin = FVector2D::ZeroVector;
 };
 
 /** A weighted set of materials a building draws one of, once: every piece of it whose slot names the palette is made of

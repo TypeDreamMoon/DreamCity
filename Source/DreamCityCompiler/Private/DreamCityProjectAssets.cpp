@@ -6,8 +6,10 @@
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
 
 namespace DreamCityProjectAssetsPrivate
@@ -34,6 +36,36 @@ namespace DreamCityProjectAssetsPrivate
 		{
 			return LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet) != nullptr;
 		}
+
+		virtual bool TopTexture(const FString& Path, const FQuat& Turn, const FVector& Pivot, FVector2D& OutU, FVector2D& OutV, FVector2D& OutOrigin) const override
+		{
+			UStaticMesh* Mesh = LoadMesh(Path);
+			const FMeshDescription* Source = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
+			if (!Source)
+			{
+				return false;
+			}
+			const FStaticMeshConstAttributes Attributes(*Source);
+			const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+			const TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+			const TVertexInstanceAttributesConstRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+			if (!UVs.IsValid() || !Normals.IsValid() || UVs.GetNumChannels() < 1)
+			{
+				return false;
+			}
+			// Every corner of what faces up in the slot's axes, where it lies and its texture coordinate.
+			TArray<TPair<FVector2D, FVector2D>> Samples;
+			for (const FVertexInstanceID Instance : Source->VertexInstances().GetElementIDs())
+			{
+				if (Turn.RotateVector(FVector(Normals[Instance])).Z < 0.7)
+				{
+					continue;
+				}
+				const FVector At = Turn.RotateVector(FVector(Positions[Source->GetVertexInstanceVertex(Instance)])) + Pivot;
+				Samples.Emplace(FVector2D(At.X, At.Y), FVector2D(UVs.Get(Instance, 0)));
+			}
+			return DreamCity::Project::FitTexture(Samples, OutU, OutV, OutOrigin);
+		}
 	};
 }
 
@@ -49,6 +81,53 @@ namespace DreamCity::Project
 			return File;
 		}
 		return FPaths::IsRelative(City) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), City) : City;
+	}
+
+	bool FitTexture(const TConstArrayView<TPair<FVector2D, FVector2D>> Samples, FVector2D& OutU, FVector2D& OutV, FVector2D& OutOrigin)
+	{
+		// Least squares, u = a x + b y + c and v likewise, through the normal equations about the samples' mean.
+		if (Samples.Num() < 3)
+		{
+			return false;
+		}
+		FVector2D Mean = FVector2D::ZeroVector;
+		FVector2D MeanUV = FVector2D::ZeroVector;
+		for (const TPair<FVector2D, FVector2D>& Sample : Samples)
+		{
+			Mean += Sample.Key;
+			MeanUV += Sample.Value;
+		}
+		Mean /= Samples.Num();
+		MeanUV /= Samples.Num();
+		double XX = 0, XY = 0, YY = 0, XU = 0, YU = 0, XV = 0, YV = 0;
+		for (const TPair<FVector2D, FVector2D>& Sample : Samples)
+		{
+			const FVector2D D = Sample.Key - Mean;
+			const FVector2D T = Sample.Value - MeanUV;
+			XX += D.X * D.X;
+			XY += D.X * D.Y;
+			YY += D.Y * D.Y;
+			XU += D.X * T.X;
+			YU += D.Y * T.X;
+			XV += D.X * T.Y;
+			YV += D.Y * T.Y;
+		}
+		const double Determinant = XX * YY - XY * XY;
+		if (Determinant <= 1e-6 * FMath::Max(XX * YY, 1.0))
+		{
+			return false;
+		}
+		OutU = FVector2D((YY * XU - XY * YU) / Determinant, (XX * YU - XY * XU) / Determinant);
+		OutV = FVector2D((YY * XV - XY * YV) / Determinant, (XX * YV - XY * XV) / Determinant);
+		OutOrigin = MeanUV - FVector2D(FVector2D::DotProduct(OutU, Mean), FVector2D::DotProduct(OutV, Mean));
+		// A texture that is no plane over the top -- islands, a wrapped atlas -- says nothing a flat polygon can follow.
+		double Worst = 0;
+		for (const TPair<FVector2D, FVector2D>& Sample : Samples)
+		{
+			const FVector2D Fitted(FVector2D::DotProduct(OutU, Sample.Key), FVector2D::DotProduct(OutV, Sample.Key));
+			Worst = FMath::Max(Worst, (Fitted + OutOrigin - Sample.Value).Size());
+		}
+		return Worst <= 1e-3;
 	}
 
 	const IDreamCityDckMeshes& AssetMeshes()
