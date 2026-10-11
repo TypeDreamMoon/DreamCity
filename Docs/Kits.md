@@ -34,10 +34,19 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Forward`, `Up` | the mesh's axes that run along the face and up it: `X`, `Y`, `Z`, `-X`, `-Y` or `-Z` (default `X` and `Z`); out of the face is Forward x Up |
 | `Materials` | one per material slot of the mesh, in order: a material's path, one of the kit's palettes, or `""` to keep the mesh's own; slots after the last keep theirs |
 | `Material` | the first of `Materials`, alone |
+| `Flat` | a material's path: what a game draws a surface tiled with the piece in, as one polygon (below) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is
 an error (`DCK8001`); with meshes to read, a mesh that is not there is one too (`DCK8002`).
+
+A piece a grammar tiles a surface with -- a roof tile, a slate -- can name a `Flat` material: a city built for a game
+draws a surface tiled with it (`mesh(Kit.RoofTile, Fit = Tile)`) as one polygon in that material, at the piece's depth,
+its texture running along the scope -- along a roof's eaves and up its slope -- so the material draws the tiles into
+it: no tile is laid, nothing steps round a hip or a verge, and a roof is one polygon instead of hundreds of pieces. A
+city built for an offline render lays the pieces themselves and cuts those at the surface's edge out of their meshes
+(`Grammar.md`, Terminals; `Project.md`, Offline). A `Flat` that is not there is an error with something to look it up
+in (`DCK8003`).
 
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
 of its slots, drawn per scope.
@@ -372,6 +381,12 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   modelled in it), Leaves and Lens -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's among them. Texture
   coordinates are positions projected along a face's main axis, in metres.
+- A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
+  coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
+  next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a
+  little brighter or darker than the next -- as normals and as shade over the colour. Its instances are the library's
+  `Flat` materials, each drawn as its kit's piece is modelled: `MI_KawaraRoof` (Kyoto's tiles), `MI_ClayRoof` and
+  `MI_SlateRoof` (the medieval town's), under `/DreamCity/Kits/Materials`.
 
 ## Codes
 
