@@ -65,7 +65,13 @@ corners meet the roads in three dimensions. A junction with no surviving road st
 
 Every node's junction and every road's surface, from the network's widths and sidewalks and what each road class
 adds (`FDreamCityStreetClass`: lanes, median, corner radius, crossing depth). A road leaves a node along its first
-stretch. Crossings go where three roads or more meet. Each road's length is shared between its ends: each first
+stretch -- unless it bends before its junction's cut: a drawn road's gentle turns, a road the pipeline bent where it
+leaves, one whose node a merge moved. Such a road is aimed instead at where it is a run-out past its cut and its
+crossing, the run-out as wide as its half width and sidewalk and no more than half of what is left of the road
+between its two ends' asks, and its surface runs straight there from the node and on as it was drawn: the junction
+is shaped for the way the road goes, and the road meets the junction where it was cut. Aiming a road changes what its
+junction asks, so the aims are taken again until none moves, four rounds at most; a road once aimed stays aimed.
+The network keeps the road's points; only its surface runs straight. Crossings go where three roads or more meet. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
 shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
@@ -98,7 +104,8 @@ A road's centreline from its start node to its end node, its profile, and the tw
   lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
   otherwise.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
-  puts it -- the road bends inside the junction -- is not joined but reported.
+  puts it -- the road bends inside the junction -- is not joined but reported. `ShapeStreets` aims such roads (above),
+  so it reports one only where aiming could not settle or the road has no room left for it.
 
 For an elevated road, the lots' `clearance` covers its sidewalks as well as its carriageway, using the centreline's
 lowest height above each lot's base as a conservative limit.
