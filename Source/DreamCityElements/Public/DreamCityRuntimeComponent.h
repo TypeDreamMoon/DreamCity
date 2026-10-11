@@ -55,6 +55,31 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	}
 };
 
+/** What one update spent where, seconds: dropping the cells out of range, queueing those coming in, drawing a cell's
+ *  streets, making or dropping proxies, setting lots growing, and placing the grown ones. */
+struct FDreamCityRuntimePhases
+{
+	double Drop = 0;
+	double Queue = 0;
+	double Streets = 0;
+	double Proxies = 0;
+	double Grow = 0;
+	double Place = 0;
+	double Add = 0;
+	double Remove = 0;
+
+	/** Of Place: gathering the lots' pieces and polygons, queueing the pieces for their instanced meshes (made for meshes
+	 *  a cell had none of), and making the meshes of their polygons; how many instanced meshes the update made. Add is
+	 *  adding queued pieces to the instanced meshes, Remove taking dropped cells' pieces out of theirs, and how many
+	 *  each did. */
+	double Gather = 0;
+	double Pieces = 0;
+	double Surfaces = 0;
+	int32 NewComponents = 0;
+	int32 Added = 0;
+	int32 Removed = 0;
+};
+
 /** What growing has cost the game thread, update by update. */
 struct FDreamCityRuntimeStats
 {
@@ -62,20 +87,23 @@ struct FDreamCityRuntimeStats
 	int32 LotsPlaced = 0;
 	double TotalSeconds = 0;
 
-	/** Updates that placed lots, drew a cell's streets and what stands along them, or made a cell's proxy: the frames a
-	 *  cell streaming in is felt in. */
+	/** Updates that placed lots, added pieces to instanced meshes or took them out, drew a cell's streets and what stands
+	 *  along them, or made a cell's proxy: the frames a cell streaming in or out is felt in. */
 	int32 Busy = 0;
 
 	/** Cells' proxies made. */
 	int32 Proxies = 0;
 
-	/** The dearest update: what it cost, how many lots it placed, whether it drew a cell's streets. */
+	/** The dearest update: what it cost, how many lots it placed, whether it drew a cell's streets, and where the time
+	 *  went. */
 	double PeakSeconds = 0;
 	int32 PeakLots = 0;
 	bool bPeakStreets = false;
+	FDreamCityRuntimePhases PeakPhases;
 
-	/** The most lots one update placed. */
+	/** The most lots one update placed, and the most pieces one added to instanced meshes or took out of them. */
 	int32 MostLots = 0;
+	int32 MostPieces = 0;
 };
 
 /**
@@ -89,7 +117,10 @@ struct FDreamCityRuntimeStats
  * by identity, each once. Queued lots grow on
  * worker threads with DreamCity::GrowBuilding, the baked buildings to the bit; each update places at most LotsPerFrame
  * of those finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in costs
- * the game thread a bounded amount per frame. A lot let go of grows nothing. The meshes and materials the city names
+ * the game thread a bounded amount per frame. A placed lot's pieces are added to their instanced meshes at most
+ * PiecesPerFrame an update, in order -- each piece is a body in the physics scene as well, and adding them is what
+ * placing lots costs -- so a heavy building appears over a few frames rather than stalling one. A dropped cell is hidden
+ * at once, and its pieces taken out of their instanced meshes on the same budget, last first, before the meshes go. A lot let go of grows nothing. The meshes and materials the city names
  * are loaded ahead, asynchronously, and nothing is drawn or placed until they are in.
  */
 UCLASS(ClassGroup = DreamCity, meta = (BlueprintSpawnableComponent))
@@ -123,11 +154,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 1))
 	int32 LotsPerFrame = 4;
 
-	/** And at most this many pieces: a lot that would take the update past it waits for the next, unless it is the
-	 *  update's first, which is placed whole however many it has -- so a few heavy buildings are spread over frames as
-	 *  many light ones are. 0 counts lots alone. */
+	/** And at most this many pieces added to the instanced meshes an update, or taken out of a dropped cell's, in the
+	 *  order the lots were placed: a lot is placed once the pieces still waiting and its own fit in one update's, or
+	 *  alone when none wait, its pieces then added over as many updates as they need -- so a heavy building is spread
+	 *  over frames as many light ones are. Adding a piece makes its body in the physics scene too, and taking it out
+	 *  destroys it: a thousand cost a few milliseconds. 0 adds and removes everything at once. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
-	int32 PiecesPerFrame = 4000;
+	int32 PiecesPerFrame = 1000;
 
 	/** Draw each cell's streets and ground, and what the street profiles placed along them, from the asset too, not
 	 *  only its buildings. */
@@ -201,7 +234,26 @@ private:
 	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box; null when its
 	 *  mesh does not load. */
 	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group);
-	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished);
+	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished, FDreamCityRuntimePhases& Phases);
+
+	/** Adds up to Budget of the queued pieces to their instanced meshes, in order; how many it added. */
+	int32 AddPending(int32 Budget);
+
+	/** Pieces placed and not yet added to their instanced mesh, in the order they were placed. */
+	struct FPendingPieces
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
+		TArray<FTransform> Transforms;
+		TArray<FVector3f> Tints;
+		int32 Next = 0;
+	};
+	TArray<FPendingPieces> Pending;
+	int32 PendingCount = 0;
+
+	/** Instanced meshes of dropped cells, hidden, their pieces still to take out; and taking up to Budget of them out,
+	 *  last first, each mesh destroyed once empty; how many it took out. */
+	TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Doomed;
+	int32 RemoveDoomed(int32 Budget);
 	/** Drops the proxies of cells grown or out of FarRange and makes the nearest one missing; true when it made one. */
 	bool UpdateProxies(const TArray<FVector>& Points);
 	UDynamicMeshComponent* NewProxy(const FIntPoint& Cell);
