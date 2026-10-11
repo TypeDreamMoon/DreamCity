@@ -221,7 +221,8 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		Overrides = Styled;
 		UE_LOG(LogDreamCity, Display, TEXT("Grown in %s: %d lots"), *Style, Styled->Lots.Num());
 	}
-	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s"), Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started);
+	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s: laid out in %.1f s, buildings grown in %.1f s, streets dressed in %.1f s"),
+		Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started, Built.LayoutSeconds, Built.BuildingsSeconds, Built.StreetsSeconds);
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
@@ -242,14 +243,16 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		UE_LOG(LogDreamCity, Display, TEXT("Since the last bake: %s"), *DreamCity::Project::Survival(*Data, Built, Overrides).ToString());
 	}
+	const double BakeStarted = FPlatformTime::Seconds();
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Overrides);
+	const double BakeSeconds = FPlatformTime::Seconds() - BakeStarted;
 	int32 Triangles = 0;
 	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
 	{
 		Triangles += Surface.Indices.Num() / 3;
 	}
-	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes, %d pieces along the streets; %d errors, %d warnings"),
-		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->StreetPieceCount(), Data->Errors, Data->Warnings);
+	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes, %d pieces along the streets in %.1f s; %d errors, %d warnings"),
+		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->StreetPieceCount(), BakeSeconds, Data->Errors, Data->Warnings);
 	Data->MarkPackageDirty();
 	if (!SaveAsset(*Data))
 	{

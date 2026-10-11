@@ -641,6 +641,7 @@ namespace DreamCity::Project
 	{
 		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
+		double Started = FPlatformTime::Seconds();
 		FDreamCityOrigins Origins;
 		Out.bOnGround = Ground && !City.Definition.Ground.IsEmpty();
 		TFunction<double(const FDreamCityLot&)> LotBaseZ;
@@ -679,6 +680,8 @@ namespace DreamCity::Project
 
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
 		ResolvePartyTops(Out.Layout.Lots);
+		Out.LayoutSeconds = FPlatformTime::Seconds() - Started;
+		Started = FPlatformTime::Seconds();
 
 		// Every lot whose grammar the city holds, each a pure function of the lot, the grammar and the kit.
 		static const FDreamCityKit NoKit;
@@ -693,11 +696,15 @@ namespace DreamCity::Project
 				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit);
 			}
 		});
+		Out.BuildingsSeconds = FPlatformTime::Seconds() - Started;
+		Started = FPlatformTime::Seconds();
+
 		// Every road whose class's profile the city holds, each a pure function of its piece of street, the profile and
 		// the kit.
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes,
 			[&City](const FName Profile) { return City.Grammars.Find(Profile); },
 			[&City](const FString& Kit) { return City.Kits.Find(Kit); });
+		Out.StreetsSeconds = FPlatformTime::Seconds() - Started;
 
 		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on
 		// many lots or roads is said once, counting them all and naming every one.
