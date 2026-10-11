@@ -61,9 +61,6 @@ struct FDreamCityJunctionMergeSettings
 
 	/** Shaping parameters for the needs, and for re-shaping merged junctions. */
 	FDreamCityJunctionInput Shaping;
-
-	/** Rounds of merging before giving up. */
-	int32 MaxRounds = 32;
 };
 
 enum class EDreamCityJunctionMergeRefusal : uint8

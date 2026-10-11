@@ -97,6 +97,30 @@ namespace DreamCityZoningWordsTests
 		}
 		return OutLength > 0 ? Along / OutLength : 0.0;
 	}
+
+	/** As ShareAlong, of a class's roads as their fill laid them: the polylines their parent edges keep, before junctions
+	 *  near each other were merged and turned the ends of the roads meeting there. */
+	double ShareLaidAlong(const FDreamCityLayout& City, const FName Class, const double Want, const double Within, double& OutLength)
+	{
+		double Along = 0;
+		OutLength = 0;
+		for (const FDreamCityParentEdge& Parent : City.Network.ParentEdges)
+		{
+			if (Parent.Class != Class)
+			{
+				continue;
+			}
+			for (int32 Index = 0; Index + 1 < Parent.Points.Num(); ++Index)
+			{
+				const FVector Segment = Parent.Points[Index + 1] - Parent.Points[Index];
+				const double Length = Segment.Size2D();
+				OutLength += Length;
+				const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Segment.Y, Segment.X)) + 360.0;
+				Along += QuarterOff(Angle, Want) <= Within ? Length : 0.0;
+			}
+		}
+		return OutLength > 0 ? Along / OutLength : 0.0;
+	}
 }
 
 using namespace DreamCityZoningWordsTests;
@@ -143,7 +167,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFollowFieldsTest, "DreamCity.City.Zon
 
 bool FDreamCityFollowFieldsTest::RunTest(const FString& Parameters)
 {
-	// Short tracks meet at junctions the network pulls together, which turns their ends a little.
+	// Fields part their land with short tracks, and tracks either side of one often meet it a few metres apart: those
+	// junctions are merged, which turns the ends of the tracks meeting there. The fill's orientation is what is asked, so
+	// the tracks are measured as it laid them.
 	const struct
 	{
 		const TCHAR* Orient;
@@ -162,8 +188,8 @@ bool FDreamCityFollowFieldsTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		double Length = 0;
-		const double Share = ShareAlong(City, TEXT("Lane"), Case.Want, 3.0, Length);
-		TestTrue(FString::Printf(TEXT("Orient = %s: %.0f m of tracks, %.1f%% of it within 3 degrees of %g"), Case.Orient, Length / 100.0, Share * 100.0, Case.Want),
+		const double Share = ShareLaidAlong(City, TEXT("Lane"), Case.Want, 3.0, Length);
+		TestTrue(FString::Printf(TEXT("Orient = %s: %.0f m of tracks, %.1f%% of it laid within 3 degrees of %g"), Case.Orient, Length / 100.0, Share * 100.0, Case.Want),
 			Length > 100000.0 && Share >= 0.85);
 	}
 	return true;

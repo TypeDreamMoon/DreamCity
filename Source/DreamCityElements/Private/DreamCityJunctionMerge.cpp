@@ -235,10 +235,14 @@ namespace DreamCityJunctionMergePrivate
 		FDreamCityJunctionMergePlan Run()
 		{
 			TArray<FCandidate> Refused;
-			for (int32 Round = 0; Round < Settings.MaxRounds; ++Round)
+			// What each group's face needs along its links, kept from round to round until a merge changes the group or
+			// moves a group its roads lead to.
+			TMap<int32, TMap<int32, double>> Needs;
+			// Every round merges two groups or ends the plan, so there are never more rounds than sites: a city with
+			// hundreds of near junctions has every one of them merged or reported.
+			for (int32 Round = 0; Round < Sites.Num(); ++Round)
 			{
 				// Every overlap between two groups, at their current centres and shapes.
-				TMap<int32, TMap<int32, double>> Needs;
 				TArray<FCandidate> Candidates;
 				for (int32 Link = 0; Link < Links.Num(); ++Link)
 				{
@@ -311,7 +315,29 @@ namespace DreamCityJunctionMergePrivate
 				// The group holding the smaller identity absorbs the other, so group numbering follows identity.
 				const FCandidate& Best = Candidates[0];
 				const bool bAFirst = Groups[Best.GroupA].MinNode < Groups[Best.GroupB].MinNode;
-				Merge(bAFirst ? Best.GroupA : Best.GroupB, bAFirst ? Best.GroupB : Best.GroupA);
+				const int32 Into = bAFirst ? Best.GroupA : Best.GroupB;
+				const int32 From = bAFirst ? Best.GroupB : Best.GroupA;
+				Merge(Into, From);
+
+				// The merged group is shaped again, and so is every group with a road to it: a moved group aims its
+				// roads at where they lead, which is now the merged group's centre.
+				Needs.Remove(Into);
+				Needs.Remove(From);
+				for (const FDreamCityJunctionLink& Road : Links)
+				{
+					if (!Sites.IsValidIndex(Road.SiteA) || !Sites.IsValidIndex(Road.SiteB))
+					{
+						continue;
+					}
+					if (GroupOf[Road.SiteA] == Into)
+					{
+						Needs.Remove(GroupOf[Road.SiteB]);
+					}
+					if (GroupOf[Road.SiteB] == Into)
+					{
+						Needs.Remove(GroupOf[Road.SiteA]);
+					}
+				}
 			}
 
 			FDreamCityJunctionMergePlan Plan;
