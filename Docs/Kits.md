@@ -350,9 +350,11 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   turned back into the mesh's own axes through the slot's `Forward` and `Up`, its origin at the slot's pivot. It fills
   exactly the box its slot gives, so the sizes written in the `.dck` and the meshes' bounds agree; the test
   `DreamCity.Library.KitsCompileAgainstTheirMeshes` holds them to it. Facade pieces keep the default axes, the mesh
-  standing on Z and facing -Y; the roof deck, the roof tiles and slates, and what stands on the ground -- the market
-  cross, a field's grain and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z
-  is out of the roof or up.
+  standing on Z and facing -Y; the roof deck, the roof tiles and slates, what stands on a roof -- the tower's stair
+  and lift housing, air handler and water tank -- and what stands on the ground -- the market cross, a field's grain
+  and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
+  up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
+  coping, and stands the housing, the air handlers and, on most towers, the tank on it.
 - The street kit -- a lamp post, a street tree, a bollard, a bench and a kerb stone -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
   onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The lamp's arm reaches

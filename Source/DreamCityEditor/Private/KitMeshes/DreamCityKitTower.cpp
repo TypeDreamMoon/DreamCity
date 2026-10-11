@@ -208,13 +208,15 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(0, 284, 0), FVector(W, 300, 56), ESurface::Metal);
 		}
 
+		/** The parapet: a wall with a sunk panel under a coping. The roof lies below its top, so its back is seen from the
+		 *  roof and is modelled; its foot stands on the cornice. */
 		void Parapet(FPieceBuilder& B)
 		{
 			constexpr double W = 200.0;
-			B.Box(FVector(0, 0, 0), FVector(W, 96, WallZ), ESurface::Wall);
+			B.Box(FVector(0, 0, 0), FVector(W, 96, WallZ), ESurface::Wall, Faces::Bottom);
 			B.Box(FVector(14, 22, WallZ), FVector(W - 14, 78, 22), ESurface::Trim);
-			B.Box(FVector(0, 96, 0), FVector(W, 108, 23), ESurface::Trim);
-			B.Box(FVector(0, 108, 0), FVector(W, 120, 25), ESurface::Metal);
+			B.Box(FVector(0, 96, 0), FVector(W, 108, 23), ESurface::Trim, Faces::Bottom);
+			B.Box(FVector(0, 108, 0), FVector(W, 120, 25), ESurface::Metal, Faces::Bottom);
 		}
 
 		/** A flat roof's tile, modelled lying down: sixteen pavers on a bed, with open joints. */
@@ -230,6 +232,92 @@ namespace DreamCity::KitMeshes
 				{
 					B.Box(FVector(Column * Paver + 1.5, Row * Paver + 1.5, 3), FVector((Column + 1) * Paver - 1.5, (Row + 1) * Paver - 1.5, 10), ESurface::Roof);
 				}
+			}
+		}
+
+		/** Corners of a circle round (X, Y) of Radius in the roof's plane, Sides of them, counter-clockwise. */
+		TArray<FVector2D> Circle(const double X, const double Y, const double Radius, const int32 Sides)
+		{
+			TArray<FVector2D> Out;
+			for (int32 Index = 0; Index < Sides; ++Index)
+			{
+				const double Angle = UE_DOUBLE_TWO_PI * Index / Sides;
+				Out.Emplace(X + Radius * FMath::Cos(Angle), Y + Radius * FMath::Sin(Angle));
+			}
+			return Out;
+		}
+
+		// What stands on a flat roof, modelled standing on it: X and Y across the roof, Z up from the deck.
+
+		/** The housing over the stair and the lift: a rendered box under an overhanging slab, a steel door, a louvre. */
+		void RoofHousing(FPieceBuilder& B)
+		{
+			constexpr double W = 420.0;
+			constexpr double D = 320.0;
+			B.Box(FVector(10, 10, 0), FVector(W - 10, D - 10, 340), ESurface::Wall);
+			B.Box(FVector(0, 0, 340), FVector(W, D, 362), ESurface::Trim, 0);
+			B.Box(FVector(20, 20, 362), FVector(W - 20, D - 20, 380), ESurface::Metal);
+			// The door, in the face along X at Y = 10, and its frame; Bottom and Top are the faces across Y, Back the one
+			// on the deck.
+			B.Box(FVector(150, 4, 0), FVector(250, 10, 225), ESurface::Metal, Faces::Top | Faces::Back);
+			B.Box(FVector(142, 2, 225), FVector(258, 10, 236), ESurface::Trim, Faces::Top);
+			// The louvre, in the end face at X = W - 10.
+			for (int32 Slat = 0; Slat < 6; ++Slat)
+			{
+				const double Z = 200 + Slat * 18;
+				B.Box(FVector(W - 10, 110, Z), FVector(W - 4, D - 110, Z + 8), ESurface::Shadow, Faces::Left);
+			}
+		}
+
+		/** A New York water tank: a timber barrel bound with steel hoops under a conical lid, on a steel stand. */
+		void WaterTank(FPieceBuilder& B)
+		{
+			constexpr double C = 160.0;
+			constexpr double Radius = 140.0;
+			constexpr double Stand = 240.0;
+			constexpr double Rim = Stand + 380.0;
+			constexpr int32 Sides = 16;
+			const FVector X = FVector::XAxisVector;
+			const FVector Y = FVector::YAxisVector;
+			const FVector Z = FVector::ZAxisVector;
+			// Four legs braced at the top, and the deck the barrel stands on.
+			for (const FVector2D& Leg : { FVector2D(C - 110, C - 110), FVector2D(C + 110, C - 110), FVector2D(C + 110, C + 110), FVector2D(C - 110, C + 110) })
+			{
+				B.Box(FVector(Leg.X - 8, Leg.Y - 8, 0), FVector(Leg.X + 8, Leg.Y + 8, Stand), ESurface::Metal, 0);
+			}
+			B.Box(FVector(C - 118, C - 118, Stand - 30), FVector(C + 118, C + 118, Stand), ESurface::Metal, 0);
+			B.Prism(Circle(C, C, Radius, Sides), X, Y, Z, Stand, Rim, ESurface::Wood);
+			for (const double Hoop : { Stand + 50.0, Stand + 150.0, Stand + 250.0, Stand + 350.0 })
+			{
+				B.Prism(Circle(C, C, Radius + 3, Sides), X, Y, Z, Hoop, Hoop + 6, ESurface::Metal);
+			}
+			// The lid: a shallow cone over the rim, its eave out to the box's edge, rising to a finial.
+			const TArray<FVector2D> Eave = Circle(C, C, C, Sides);
+			const FVector Apex(C, C, Rim + 110);
+			for (int32 Index = 0; Index < Sides; ++Index)
+			{
+				const FVector A(Eave[Index], Rim - 6);
+				const FVector D(Eave[(Index + 1) % Sides], Rim - 6);
+				const FVector Out = FVector::CrossProduct(D - A, Apex - A);
+				B.Polygon({ A, D, Apex }, Out.Z >= 0 ? Out : -Out, ESurface::Wood);
+			}
+			B.Box(FVector(C - 6, C - 6, Rim + 105), FVector(C + 6, C + 6, Rim + 140), ESurface::Metal, 0);
+		}
+
+		/** A rooftop air handler: a steel cabinet with grilles down its long sides and two fans on top. */
+		void RoofUnit(FPieceBuilder& B)
+		{
+			constexpr double W = 240.0;
+			constexpr double D = 140.0;
+			constexpr double H = 130.0;
+			B.Box(FVector(0, 6, 0), FVector(W, D - 6, H), ESurface::Metal);
+			B.Box(FVector(20, 0, 20), FVector(W - 20, 6, H - 20), ESurface::Shadow, Faces::Top);
+			B.Box(FVector(20, D - 6, 20), FVector(W - 20, D, H - 20), ESurface::Shadow, Faces::Bottom);
+			for (const double X : { 65.0, 175.0 })
+			{
+				B.Prism(Circle(X, D * 0.5, 48, 12), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, H, H + 12, ESurface::Metal);
+				B.Prism(Circle(X, D * 0.5, 40, 12), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, H + 12, H + 14, ESurface::Shadow);
+				B.Box(FVector(X - 44, D * 0.5 - 2, H + 14), FVector(X + 44, D * 0.5 + 2, H + 20), ESurface::Metal, 0);
 			}
 		}
 
@@ -372,6 +460,15 @@ namespace DreamCity::KitMeshes
 		FKitPiece Deck = TowerPiece(TEXT("RoofDeck"), FVector(400, 400, 10), &RoofDeck);
 		Deck.Up = FVector::YAxisVector;
 		Pieces.Add(MoveTemp(Deck));
+
+		// Standing on the roof, modelled standing: Z up from the deck, as the deck is laid.
+		for (FKitPiece Plant : { TowerPiece(TEXT("RoofHousing"), FVector(420, 320, 380), &RoofHousing),
+			TowerPiece(TEXT("WaterTank"), FVector(320, 320, 760), &WaterTank),
+			TowerPiece(TEXT("RoofUnit"), FVector(240, 140, 150), &RoofUnit) })
+		{
+			Plant.Up = FVector::YAxisVector;
+			Pieces.Add(MoveTemp(Plant));
+		}
 		return Pieces;
 	}
 }
