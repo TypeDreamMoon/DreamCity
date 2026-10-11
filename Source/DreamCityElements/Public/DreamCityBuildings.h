@@ -60,12 +60,16 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	/** Its polygons, then its pieces. */
 	void Add(const FDreamCityBuilding& Building);
 
+	/** A polygon into the surface of its material; one drawn in a mesh's material loads the mesh to find it. */
 	void AddPolygon(const FDreamCityGrammarPolygon& Polygon);
 	void AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot);
 
 private:
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;
+
+	/** The first material of each mesh a polygon was drawn in, as it was found. */
+	TMap<FString, FString> MaterialOfMesh;
 };
 
 namespace DreamCity

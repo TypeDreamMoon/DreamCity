@@ -607,4 +607,74 @@ bool FDreamCityVMProfileTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMTileCutTest, "DreamCity.Grammar.VM.ATilingEndsWhereItsPolygonDoes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
+{
+	using ECategory = EDreamCityEdgeCategory;
+	FDreamCityKit Kit;
+	Kit.Name = TEXT("Tiles");
+	Kit.AddSlot(TEXT("Tile"), FVector(100, 100, 6)).Mesh = TEXT("/Game/Tiles/SM_Tile");
+	FDreamCityKitSlot& Painted = Kit.AddSlot(TEXT("Painted"), FVector(100, 100, 6));
+	Painted.Mesh = TEXT("/Game/Tiles/SM_Painted");
+	Painted.Materials = { TEXT("/Game/Tiles/MI_Painted") };
+	const TCHAR* Source = TEXT("grammar Tiled { Lot -> mesh(Kit.Tile, Fit = Tile) } grammar Painted { Lot -> mesh(Kit.Painted, Fit = Tile) }");
+	FDreamCityGrammarIR Tiled;
+	FDreamCityGrammarIR PaintedTiles;
+	if (!CompileGrammar(*this, Source, TEXT("Tiled"), Tiled, &Kit) || !CompileGrammar(*this, Source, TEXT("Painted"), PaintedTiles, &Kit))
+	{
+		return false;
+	}
+
+	// A trapezoid whose sides lean in a metre over its 6 m depth: ten cells along it, six up, and the first and last
+	// cell of every row crossed by a side.
+	const TArray<FVector2D> Trapezoid = { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(900, 600), FVector2D(100, 600) };
+	const FDreamCityLot Lot = MakeLot(TEXT("Trapezoid"), Trapezoid, { ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side }, 900);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Tiled, Kit);
+	TestEqual(TEXT("the cells wholly inside are pieces"), Output.Instances.Num(), 48);
+	TestEqual(TEXT("the cells a side crosses are cut"), Output.Polygons.Num(), 12);
+	double Covered = 0;
+	for (const FDreamCityGrammarInstance& Piece : Output.Instances)
+	{
+		const FVector Extent = Piece.Transform.GetRotation().RotateVector(Piece.Transform.GetScale3D() * FVector(100, 100, 6));
+		const FVector2D Min(Piece.Transform.GetTranslation());
+		const FVector2D Max = Min + FVector2D(Extent);
+		const FVector2D Middle = (Min + Max) * 0.5;
+		for (const FVector2D& Corner : { Min, Max, FVector2D(Min.X, Max.Y), FVector2D(Max.X, Min.Y) })
+		{
+			if (!DreamCity::Polygon::Contains(Trapezoid, Corner + (Middle - Corner) * 1e-6))
+			{
+				AddError(FString::Printf(TEXT("%s reaches past the polygon at %s"), *Piece.Path, *Corner.ToString()));
+			}
+		}
+		Covered += FMath::Abs(Extent.X * Extent.Y);
+	}
+	for (const FDreamCityGrammarPolygon& Cut : Output.Polygons)
+	{
+		TArray<FVector2D> Plan;
+		for (const FVector& Point : Cut.Points)
+		{
+			Plan.Emplace(Point.X, Point.Y);
+			TestEqual(FString::Printf(TEXT("%s lies flat at the pieces' depth"), *Cut.Path), Point.Z, 6.0, 1e-6);
+		}
+		Covered += DreamCity::Polygon::SignedArea(Plan);
+		TestTrue(FString::Printf(TEXT("%s is drawn in its mesh's material"), *Cut.Path), Cut.Material.IsNone() && Cut.Mesh == TEXT("/Game/Tiles/SM_Tile"));
+		TestTrue(FString::Printf(TEXT("%s faces up"), *Cut.Path), Cut.Normal.Equals(FVector::UpVector, 1e-9));
+	}
+	TestEqual(TEXT("pieces and cuts cover the polygon once"), Covered, DreamCity::Polygon::SignedArea(Trapezoid), 1e-3);
+
+	// A rule's or slot's material draws the cuts instead of the mesh's own.
+	for (const FDreamCityGrammarPolygon& Cut : ExpandForTest(Lot, PaintedTiles, Kit).Polygons)
+	{
+		TestTrue(FString::Printf(TEXT("%s is drawn in the slot's material"), *Cut.Path), Cut.Material == FName(TEXT("/Game/Tiles/MI_Painted")) && Cut.Mesh.IsEmpty());
+	}
+
+	// A rectangle is its own box: every cell a piece, nothing cut.
+	const FDreamCityGrammarOutput Box = ExpandForTest(MakeRectLot(TEXT("Box"), FVector2D(0, 0), 0, 1000, 600, 900), Tiled, Kit);
+	TestEqual(TEXT("a rectangle is all pieces"), Box.Instances.Num(), 60);
+	TestEqual(TEXT("and nothing cut"), Box.Polygons.Num(), 0);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

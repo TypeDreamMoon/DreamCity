@@ -74,6 +74,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
 	UPROPERTY()
 	FName Material;
 
+	/** With no Material: the mesh whose first material draws it -- the cut edge of a tiling, drawn as its pieces are. */
+	UPROPERTY()
+	FString Mesh;
+
 	UPROPERTY()
 	FDreamCityId Scope;
 

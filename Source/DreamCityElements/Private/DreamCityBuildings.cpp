@@ -3,6 +3,9 @@
 #include "DreamCityBuildings.h"
 
 #include "DreamCityGrammarVM.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 
 namespace DreamCityBuildingsPrivate
 {
@@ -39,7 +42,26 @@ void FDreamCityBuildingTarget::Add(const FDreamCityBuilding& Building)
 
 void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygon)
 {
-	const FString Material = Polygon.Material.IsNone() ? FString() : Polygon.Material.ToString();
+	FString Material = Polygon.Material.IsNone() ? FString() : Polygon.Material.ToString();
+	if (Material.IsEmpty() && !Polygon.Mesh.IsEmpty())
+	{
+		// The cut edge of a tiling, drawn in what its pieces are drawn in.
+		if (const FString* Known = MaterialOfMesh.Find(Polygon.Mesh))
+		{
+			Material = *Known;
+		}
+		else
+		{
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Polygon.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			const UMaterialInterface* First = Mesh ? Mesh->GetMaterial(0) : nullptr;
+			if (First)
+			{
+				const FString Package = First->GetPackage()->GetName();
+				Material = First->GetName() == FPackageName::GetShortName(Package) ? Package : First->GetPathName();
+			}
+			MaterialOfMesh.Add(Polygon.Mesh, Material);
+		}
+	}
 	int32* Found = SurfaceOf.Find(Material);
 	if (!Found)
 	{

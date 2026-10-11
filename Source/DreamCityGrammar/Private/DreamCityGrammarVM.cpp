@@ -192,6 +192,22 @@ namespace DreamCityGrammarVMPrivate
 		TArray<FVector2D> Polygon;
 	};
 
+	/** Less of a tiled cell than this, cm², is not cut off it, and a cut piece smaller is not drawn. */
+	constexpr double CutArea = 1.0;
+
+	/** Whether a polygon whose box starts at the origin fills that box, Size across. */
+	bool FillsItsBox(const TArray<FVector2D>& Polygon, const FVector& Size)
+	{
+		return FMath::Abs(DreamCity::Polygon::SignedArea(Polygon) - Size.X * Size.Y) <= CutArea;
+	}
+
+	/** Whether a polygon holds a box's four corners. */
+	bool HoldsCorners(const TArray<FVector2D>& Polygon, const FBox2D& Box)
+	{
+		return DreamCity::Polygon::Contains(Polygon, Box.Min) && DreamCity::Polygon::Contains(Polygon, Box.Max)
+			&& DreamCity::Polygon::Contains(Polygon, FVector2D(Box.Max.X, Box.Min.Y)) && DreamCity::Polygon::Contains(Polygon, FVector2D(Box.Min.X, Box.Max.Y));
+	}
+
 	/** Shifts the frame so the polygon's bounding box starts at the local origin and sets Size from it. An axis being
 	 *  split keeps its origin and size, which the caller sets. */
 	void NormalizeBounds(FGeometry& Geo, const bool bKeepX = false, const bool bKeepY = false)
@@ -2010,6 +2026,36 @@ namespace DreamCityGrammarVMPrivate
 				}
 			};
 
+			// What a tiling's edge cuts off a piece: the part of its cell inside the polygon, lifted by Lift in the
+			// scope's axes, drawn in the piece's first material -- its rule's or its slot's, else its mesh's own.
+			int32 Cuts = 0;
+			const auto EmitCut = [&](const FFrame& Frame, const TArray<FVector2D>& Part, const FVector& Lift)
+			{
+				FDreamCityGrammarPolygon& Polygon = Output.Polygons.AddDefaulted_GetRef();
+				for (const FVector2D& Point : Part)
+				{
+					Polygon.Points.Add(Frame.ToWorld(FVector(Point.X, Point.Y, 0.0) + Lift));
+				}
+				Polygon.Normal = Frame.Z;
+				const TArray<FName> Materials = MaterialsOf(Slot, Terminal.Material);
+				if (!Materials.IsEmpty() && !Materials[0].IsNone())
+				{
+					Polygon.Material = Materials[0];
+				}
+				else if (Slot)
+				{
+					Polygon.Mesh = Slot->Mesh;
+				}
+				Polygon.Rule = RuleName;
+				const FString Path = FString::Printf(TEXT("%s/cut[%d]"), *Scope.Path, Cuts++);
+				Polygon.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+				Polygon.Instance = DreamCity::Grammar::InstanceId(Polygon.Scope);
+				if (Options.bRecordPaths)
+				{
+					Polygon.Path = Path;
+				}
+			};
+
 			// On a ridge or a hip a piece stands on the line, the line running through the middle of its depth.
 			const FVector Start(0.0, 0.0, Scope.Geo.Shape == EShape::Line && Slot ? -Slot->Size.Z * 0.5 : 0.0);
 			for (const FTarget& Target : TargetsOf(Scope, false))
@@ -2019,8 +2065,9 @@ namespace DreamCityGrammarVMPrivate
 					Emit(Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror, Placing));
 					continue;
 				}
-				// Equal division along X and Y; on a polygon that is not its own box, cells whose centre falls
-				// outside are left out.
+				// Equal division along X and Y. On a polygon that is not its own box, a cell wholly inside it is a piece,
+				// and a cell its edge crosses is cut to it and drawn flat at the pieces' depth, as they are drawn: the
+				// tiling ends where the polygon does instead of stepping round it.
 				const FDreamCityTileResult Across = DreamCity::Fit::Tile(Target.Size.X, Slot->Size.X);
 				FDreamCityTileResult Up = DreamCity::Fit::Tile(Target.Size.Y, Slot->Size.Y);
 				if (Up.Count == 0)
@@ -2028,15 +2075,39 @@ namespace DreamCityGrammarVMPrivate
 					Up.Count = 1;
 					Up.Spacing = Target.Size.Y;
 				}
+				const bool bCut = Target.Polygon.Num() >= 3 && !FillsItsBox(Target.Polygon, Target.Size);
+				const bool bConvex = bCut && DreamCity::Polygon::IsConvex(Target.Polygon);
+				const double Depth = Target.Size.Z > Tiny && Slot->Size.Z > Tiny ? Target.Size.Z : Slot->Size.Z;
 				for (int32 Row = 0; Row < Up.Count && !bAborted; ++Row)
 				{
 					for (int32 Column = 0; Column < Across.Count && !bAborted; ++Column)
 					{
 						const FVector Corner = Start + FVector(Column * Across.Spacing, Row * Up.Spacing, 0.0);
 						const FVector Cell(Across.Spacing, Up.Spacing, Target.Size.Z);
-						if (Target.Polygon.Num() >= 3 && !DreamCity::Polygon::Contains(Target.Polygon, FVector2D(Corner.X + Cell.X * 0.5, Corner.Y + Cell.Y * 0.5)))
+						if (bCut)
 						{
-							continue;
+							const FBox2D Box(FVector2D(Corner.X, Corner.Y), FVector2D(Corner.X + Cell.X, Corner.Y + Cell.Y));
+							// A convex polygon holds the whole cell when it holds its corners; else the cut says.
+							if (!bConvex || !HoldsCorners(Target.Polygon, Box))
+							{
+								const TArray<TArray<FVector2D>> Parts = DreamCity::Polygon::InsideBox(Target.Polygon, Box);
+								double Inside = 0;
+								for (const TArray<FVector2D>& Part : Parts)
+								{
+									Inside += DreamCity::Polygon::SignedArea(Part);
+								}
+								if (Inside < Box.GetArea() - CutArea)
+								{
+									for (const TArray<FVector2D>& Part : Parts)
+									{
+										if (DreamCity::Polygon::SignedArea(Part) > CutArea)
+										{
+											EmitCut(Target.Frame, Part, FVector(Placing.Offset.X, Placing.Offset.Y, Placing.Offset.Z + Depth));
+										}
+									}
+									continue;
+								}
+							}
 						}
 						FPlacing Moved;
 						Moved.Offset = Placing.Offset;
