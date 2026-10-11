@@ -293,6 +293,10 @@ void UDreamCityRuntimeComponent::Release()
 	{
 		DropCell(Cell);
 	}
+	// Released, nothing is left to take out a little at a time.
+	RemoveDoomed(MAX_int32);
+	Pending.Reset();
+	PendingCount = 0;
 	for (const FQueued& Each : Queue)
 	{
 		if (Each.Task.IsValid())
@@ -334,13 +338,25 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 	{
 		return;
 	}
+	// Its instanced meshes hidden at once and their pieces taken out a budget an update (RemoveDoomed): destroying
+	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not.
 	for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Pieces, &Cell.StreetPieces })
 	{
 		for (const FDreamCityCellPieces& Pieces : *Groups)
 		{
 			if (Pieces.Component)
 			{
-				Pieces.Component->DestroyComponent();
+				Pieces.Component->SetVisibility(false);
+				Doomed.Add(Pieces.Component);
+				Pending.RemoveAll([this, Component = Pieces.Component.Get()](const FPendingPieces& Each)
+				{
+					if (Each.Component.Get() != Component)
+					{
+						return false;
+					}
+					PendingCount -= Each.Transforms.Num() - Each.Next;
+					return true;
+				});
 			}
 		}
 	}
@@ -559,6 +575,73 @@ bool UDreamCityRuntimeComponent::UpdateProxies(const TArray<FVector>& Points)
 	return true;
 }
 
+int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
+{
+	int32 Added = 0;
+	while (!Pending.IsEmpty() && Added < Budget)
+	{
+		FPendingPieces& Front = Pending[0];
+		const int32 Left = Front.Transforms.Num() - Front.Next;
+		UInstancedStaticMeshComponent* Component = Front.Component.Get();
+		// A cell dropped since: its pieces go with it.
+		if (!Component || Left <= 0)
+		{
+			PendingCount -= FMath::Max(Left, 0);
+			Pending.RemoveAt(0, EAllowShrinking::No);
+			continue;
+		}
+		const int32 Count = FMath::Min(Left, Budget - Added);
+		const int32 First = Component->GetInstanceCount();
+		Component->AddInstances(TArray<FTransform>(Front.Transforms.GetData() + Front.Next, Count), /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+		if (Front.Tints.Num() >= Front.Next + Count)
+		{
+			DreamCity::ApplyTints(*Component, First, MakeArrayView(Front.Tints.GetData() + Front.Next, Count));
+		}
+		Front.Next += Count;
+		Added += Count;
+		PendingCount -= Count;
+		if (Front.Next >= Front.Transforms.Num())
+		{
+			Pending.RemoveAt(0, EAllowShrinking::No);
+		}
+	}
+	return Added;
+}
+
+int32 UDreamCityRuntimeComponent::RemoveDoomed(const int32 Budget)
+{
+	int32 Removed = 0;
+	while (!Doomed.IsEmpty() && Removed < Budget)
+	{
+		UInstancedStaticMeshComponent* Component = Doomed[0].Get();
+		if (!Component)
+		{
+			Doomed.RemoveAt(0, EAllowShrinking::No);
+			continue;
+		}
+		const int32 Count = Component->GetInstanceCount();
+		const int32 Take = FMath::Min(Count, Budget - Removed);
+		if (Take > 0)
+		{
+			// The last ones, highest first: nothing after them moves down.
+			TArray<int32> Last;
+			Last.Reserve(Take);
+			for (int32 Index = Count - 1; Index >= Count - Take; --Index)
+			{
+				Last.Add(Index);
+			}
+			Component->RemoveInstances(Last, /*bInstanceArrayAlreadySortedInReverseOrder=*/true);
+			Removed += Take;
+		}
+		if (Component->GetInstanceCount() == 0)
+		{
+			Component->DestroyComponent();
+			Doomed.RemoveAt(0, EAllowShrinking::No);
+		}
+	}
+	return Removed;
+}
+
 bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 {
 	using namespace DreamCityRuntimePrivate;
@@ -599,8 +682,15 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 	return true;
 }
 
-void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished)
+void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished, FDreamCityRuntimePhases& Phases)
 {
+	double Mark = FPlatformTime::Seconds();
+	const auto Lap = [&Mark](double& Phase)
+	{
+		const double Now = FPlatformTime::Seconds();
+		Phase += Now - Mark;
+		Mark = Now;
+	};
 	using namespace DreamCityRuntimePrivate;
 
 	// Each cell's lots of this update gathered as the bake gathers them, then drawn at once: an instanced mesh per mesh,
@@ -628,6 +718,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		Batch->Value->Target.Add(Each.Value);
 		++Cell->Placed;
 	}
+	Lap(Phases.Gather);
 
 	for (const TPair<FIntPoint, TUniquePtr<FBatch>>& Batch : Batches)
 	{
@@ -641,12 +732,16 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->Mesh = Group.Mesh;
 				Pieces->Materials = Group.Materials;
 				Pieces->Component = NewPieces(Group);
+				++Phases.NewComponents;
 			}
 			if (Pieces->Component)
 			{
-				const int32 First = Pieces->Component->GetInstanceCount();
-				Pieces->Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
-				DreamCity::ApplyTints(*Pieces->Component, First, Group.Tints);
+				// Added to the instanced mesh in turn, as many an update as PiecesPerFrame allows.
+				FPendingPieces& Add = Pending.AddDefaulted_GetRef();
+				Add.Component = Pieces->Component;
+				Add.Transforms = Group.Transforms;
+				Add.Tints = Group.Tints;
+				PendingCount += Group.Transforms.Num();
 			}
 			// Tints run beside the pieces once one is tinted, the others white.
 			if (!Group.Tints.IsEmpty() || !Pieces->Tints.IsEmpty())
@@ -664,6 +759,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			Pieces->Lots.Append(Group.Lots);
 			Pieces->Baked.Append(Group.Transforms);
 		}
+		Lap(Phases.Pieces);
 		if (!Batch.Value->Surfaces.IsEmpty())
 		{
 			TArray<UMaterialInterface*> Sections;
@@ -674,6 +770,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			}
 			Cell.Surfaces.Add(NewSurfaces(*this, DreamCityDrawing::MeshOf(Batch.Value->Surfaces), Sections));
 		}
+		Lap(Phases.Surfaces);
 	}
 }
 
@@ -684,8 +781,18 @@ void UDreamCityRuntimeComponent::Update()
 	int32 PlacedNow = 0;
 	bool bStreetsNow = false;
 	bool bProxyNow = false;
+	FDreamCityRuntimePhases Phases;
+	double Mark = Started;
+	// The time since the last mark, into a phase.
+	const auto Lap = [&Mark](double& Phase)
+	{
+		const double Now = FPlatformTime::Seconds();
+		Phase += Now - Mark;
+		Mark = Now;
+	};
 	if (Prepare())
 	{
+		Mark = FPlatformTime::Seconds();
 		// Cells out of range go, with what of them is queued.
 		const TArray<FVector> Points = Sources();
 		TArray<FIntPoint> Gone;
@@ -701,6 +808,7 @@ void UDreamCityRuntimeComponent::Update()
 		{
 			DropCell(Cell);
 		}
+		Lap(Phases.Drop);
 
 		// Cells coming into range, nearest first: their lots queued, each once.
 		const TMap<FIntPoint, FStreets::FCell>* Split = Streets && Streets->Task.IsCompleted() ? &Streets->Task.GetResult() : nullptr;
@@ -745,6 +853,8 @@ void UDreamCityRuntimeComponent::Update()
 			}
 		}
 
+		Lap(Phases.Queue);
+
 		// One cell's streets per update, once they are split and the city's assets are in.
 		const bool bAssetsIn = !Loading || Loading->HasLoadCompleted();
 		if (Split && bAssetsIn)
@@ -759,8 +869,11 @@ void UDreamCityRuntimeComponent::Update()
 			}
 		}
 
+		Lap(Phases.Streets);
+
 		// Cells too far to grow, or not grown yet, drawn as proxies.
 		bProxyNow = UpdateProxies(Points);
+		Lap(Phases.Proxies);
 
 		// The lots at the front of the queue grow on worker threads, twice as many as are placed per update.
 		const TSharedRef<const FDreamCityExpansion> Expansion = PreparedExpansion.ToSharedRef();
@@ -774,16 +887,18 @@ void UDreamCityRuntimeComponent::Update()
 			}
 		}
 
-		// At most LotsPerFrame finished lots placed, and PiecesPerFrame pieces but for the first lot, in the order they
-		// were queued, once the city's assets are in.
+		Lap(Phases.Grow);
+
+		// At most LotsPerFrame finished lots placed, in the order they were queued, once the city's assets are in: a lot
+		// once the pieces still waiting to be added and its own fit in one update's, or alone when none wait.
 		if (bAssetsIn)
 		{
 			TArray<TPair<FIntPoint, FDreamCityBuilding>> Finished;
-			int32 Pieces = 0;
+			int32 Pieces = PendingCount;
 			while (Finished.Num() < LotsPerFrame && !Queue.IsEmpty() && Queue[0].Task.IsValid() && Queue[0].Task.IsCompleted())
 			{
 				const int32 More = Queue[0].Task.GetResult().Pieces.Num();
-				if (!Finished.IsEmpty() && PiecesPerFrame > 0 && Pieces + More > PiecesPerFrame)
+				if (Pieces > 0 && PiecesPerFrame > 0 && Pieces + More > PiecesPerFrame)
 				{
 					break;
 				}
@@ -792,17 +907,27 @@ void UDreamCityRuntimeComponent::Update()
 				Finished.Emplace(Queue[0].Cell, MoveTemp(Queue[0].Task.GetResult()));
 				Queue.RemoveAt(0, EAllowShrinking::No);
 			}
-			Place(Finished);
+			Place(Finished, Phases);
 			PlacedNow = Finished.Num();
 		}
 		Abandoned.RemoveAll([](const UE::Tasks::TTask<FDreamCityBuilding>& Task) { return Task.IsCompleted(); });
+		Lap(Phases.Place);
+
+		// The placed pieces into their instanced meshes, and dropped cells' out of theirs, PiecesPerFrame between them:
+		// adding first, but while cells wait to be emptied, taking out keeps half.
+		const int32 Budget = PiecesPerFrame > 0 ? PiecesPerFrame : MAX_int32;
+		Phases.Added = AddPending(PiecesPerFrame > 0 && !Doomed.IsEmpty() ? Budget - Budget / 2 : Budget);
+		Lap(Phases.Add);
+		Phases.Removed = RemoveDoomed(PiecesPerFrame > 0 ? Budget - Phases.Added : MAX_int32);
+		Lap(Phases.Remove);
 	}
 
 	const double Seconds = FPlatformTime::Seconds() - Started;
 	++Stats.Updates;
 	Stats.LotsPlaced += PlacedNow;
 	Stats.MostLots = FMath::Max(Stats.MostLots, PlacedNow);
-	Stats.Busy += PlacedNow > 0 || bStreetsNow || bProxyNow ? 1 : 0;
+	Stats.MostPieces = FMath::Max(Stats.MostPieces, Phases.Added + Phases.Removed);
+	Stats.Busy += PlacedNow > 0 || bStreetsNow || bProxyNow || Phases.Added > 0 || Phases.Removed > 0 ? 1 : 0;
 	Stats.Proxies += bProxyNow ? 1 : 0;
 	Stats.TotalSeconds += Seconds;
 	if (Seconds > Stats.PeakSeconds)
@@ -810,12 +935,13 @@ void UDreamCityRuntimeComponent::Update()
 		Stats.PeakSeconds = Seconds;
 		Stats.PeakLots = PlacedNow;
 		Stats.bPeakStreets = bStreetsNow;
+		Stats.PeakPhases = Phases;
 	}
 }
 
 bool UDreamCityRuntimeComponent::IsSettled() const
 {
-	if (!Queue.IsEmpty())
+	if (!Queue.IsEmpty() || !Pending.IsEmpty() || !Doomed.IsEmpty())
 	{
 		return false;
 	}

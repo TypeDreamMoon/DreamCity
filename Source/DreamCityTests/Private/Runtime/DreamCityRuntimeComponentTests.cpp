@@ -4,6 +4,8 @@
 // for piece and to the bit; cells out of range go; no update places more lots than it may. And what the island's busiest
 // cell costs the game thread as it streams in, update by update -- the number Docs/Runtime.md quotes.
 
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityBuildings.h"
@@ -251,6 +253,47 @@ bool FDreamCityRuntimePiecesBudgetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeAddBudgetTest, "DreamCity.Runtime.Stream.PlacedPiecesAreAddedAFewAnUpdate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeAddBudgetTest::RunTest(const FString& Parameters)
+{
+	FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	// Fifty pieces added an update: a building heavier than that is added over several, each piece in its turn.
+	FGrowingWorld Growing(*Town.Data, 5000.0, 20000.0, 8);
+	Growing.Runtime->PiecesPerFrame = 50;
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->WaitForAssets();
+	if (!TestTrue(TEXT("the town grows and settles"), Growing.Settle()))
+	{
+		return false;
+	}
+	const FDreamCityRuntimeStats& Stats = Growing.Runtime->GetStats();
+	TestTrue(FString::Printf(TEXT("no update added more than fifty pieces (at most %d)"), Stats.MostPieces), Stats.MostPieces > 0 && Stats.MostPieces <= 50);
+	// The town's meshes are made up and do not load, but for the boxes slots without one are drawn as: every piece of a
+	// mesh that loads is drawn once all are added.
+	int32 Placed = 0;
+	int32 Drawable = 0;
+	int32 Drawn = 0;
+	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
+	{
+		for (const FDreamCityCellPieces& Group : Cell.Value.Pieces)
+		{
+			Placed += Group.Instances.Num();
+			Drawable += Group.Component ? Group.Instances.Num() : 0;
+			Drawn += Group.Component ? Group.Component->GetInstanceCount() : 0;
+		}
+	}
+	TestEqual(TEXT("every piece is placed"), Placed, Town.Data->InstanceCount());
+	TestEqual(TEXT("and, settled, every piece of a mesh that loads drawn"), Drawn, Drawable);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeBudgetTest, "DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -328,6 +371,38 @@ bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("the cell holds every piece of its lots"), Placed, Pieces);
 	TestTrue(FString::Printf(TEXT("no update placed more than %d lots (at most %d)"), LotsPerFrame, Stats.MostLots), Stats.MostLots <= LotsPerFrame);
+	int32 Drawn = 0;
+	for (const FDreamCityCellPieces& Group : Cell ? Cell->Pieces : TArray<FDreamCityCellPieces>())
+	{
+		Drawn += Group.Component ? Group.Component->GetInstanceCount() : 0;
+	}
+	TestEqual(TEXT("and draws every one of them, its meshes being real"), Drawn, Pieces);
+	const int32 Budget = Growing.Runtime->PiecesPerFrame;
+	TestTrue(FString::Printf(TEXT("no update added more than %d pieces (at most %d)"), Budget, Stats.MostPieces), Stats.MostPieces > 0 && Stats.MostPieces <= Budget);
+	const FDreamCityRuntimeStats Grown = Stats;
+
+	// The cell dropped: its instanced meshes hidden at once, their pieces taken out a budget an update, then gone.
+	TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Meshes;
+	for (const FDreamCityCellPieces& Group : Cell ? Cell->Pieces : TArray<FDreamCityCellPieces>())
+	{
+		if (Group.Component)
+		{
+			Meshes.Add(Group.Component.Get());
+		}
+	}
+	Growing.Runtime->ResetStats();
+	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });
+	Growing.Runtime->Update();
+	TestFalse(TEXT("the cell is dropped"), Growing.Runtime->GetCells().Contains(Busiest));
+	// Small ones empty within the first update's budget and go in it; the rest wait, hidden.
+	const auto Gone = [](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return !Mesh.IsValid() || Mesh->IsBeingDestroyed(); };
+	TestTrue(TEXT("and its instanced meshes hidden at once, or gone"), Algo::AllOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return Gone(Mesh) || !Mesh->IsVisible(); }));
+	TestTrue(TEXT("some still waiting to be emptied"), Algo::AnyOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return !Gone(Mesh); }));
+	if (TestTrue(TEXT("their pieces are taken out and they go"), Growing.Settle()))
+	{
+		TestTrue(TEXT("every one destroyed"), Algo::AllOf(Meshes, Gone));
+		TestTrue(FString::Printf(TEXT("no update took out more than %d pieces (at most %d)"), Budget, Stats.MostPieces), Stats.MostPieces <= Budget);
+	}
 
 	// And what its asset keeps for growing them, in bulk.
 	TArray<uint8> Bytes;
@@ -336,9 +411,10 @@ bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
 	Expansion.Serialize(Writer);
 
 	const FString Report = FString::Printf(TEXT("The island's grammars and kits: %d bytes. Its busiest %.0f m cell, (%d, %d): %d lots, %d pieces. Growing them all at once on one thread: %.2f ms; ")
-		TEXT("the dearest lot: %.2f ms. Streamed in at %d lots an update: felt in %d updates, the dearest %.2f ms on the game thread (%d lots placed%s), %.2f ms in all."),
-		Bytes.Num(), CellSize / 100.0, Busiest.X, Busiest.Y, Lots.Num(), Pieces, All * 1000.0, Dearest * 1000.0, LotsPerFrame, Stats.Busy, Stats.PeakSeconds * 1000.0, Stats.PeakLots,
-		Stats.bPeakStreets ? TEXT(", its streets drawn") : TEXT(""), Stats.TotalSeconds * 1000.0);
+		TEXT("the dearest lot: %.2f ms. Streamed in at %d lots and %d pieces an update: felt in %d updates, the dearest %.2f ms on the game thread (%d lots placed%s), %.2f ms in all. ")
+		TEXT("Dropped: felt in %d updates, the dearest %.2f ms, %.2f ms in all."),
+		Bytes.Num(), CellSize / 100.0, Busiest.X, Busiest.Y, Lots.Num(), Pieces, All * 1000.0, Dearest * 1000.0, LotsPerFrame, Budget, Grown.Busy, Grown.PeakSeconds * 1000.0, Grown.PeakLots,
+		Grown.bPeakStreets ? TEXT(", its streets drawn") : TEXT(""), Grown.TotalSeconds * 1000.0, Stats.Busy, Stats.PeakSeconds * 1000.0, Stats.TotalSeconds * 1000.0);
 	AddInfo(Report);
 	UE_LOG(LogDreamCity, Display, TEXT("%s"), *Report);
 	return true;

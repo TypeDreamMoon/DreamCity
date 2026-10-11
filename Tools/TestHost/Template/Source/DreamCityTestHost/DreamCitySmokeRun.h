@@ -19,6 +19,12 @@ class UDreamCityRuntimeComponent;
  *
  * -DreamCitySmokeMap=/Game/... opens that map first, from whatever map the game started in: a shipping game logs
  * nothing, so a map that cannot be opened is said in Saved/DreamCitySmoke/travel_failure.txt before the game quits.
+ *
+ * The frames a screenshot is read back in are left out of what is measured, and counted.
+ *
+ * Every frame over 50 ms once warm is written down with what came between it and the frame before: garbage
+ * collections and how long they took, levels added to and removed from the world -- a partitioned world's cells
+ * streaming -- the runtime component's own time, how many objects there were, and where the view was.
  */
 UCLASS()
 class UDreamCitySmokeRun final : public UTickableWorldSubsystem
@@ -28,6 +34,7 @@ class UDreamCitySmokeRun final : public UTickableWorldSubsystem
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
@@ -39,6 +46,10 @@ private:
 	double Elapsed = 0.0;
 	double NextMemorySample = 0.0;
 	int32 Screenshots = 0;
+
+	/** Frames still to leave out after a screenshot was asked for, and how many were. */
+	int32 ScreenshotFrames = 0;
+	int32 FramesLeftOut = 0;
 	bool bWarm = false;
 	bool bDone = false;
 
@@ -56,6 +67,22 @@ private:
 	TArray<float> GameMs;
 	TArray<float> RenderMs;
 	TArray<double> MemoryMB;
+
+	/** Since the last tick: garbage collections and the time they took, levels added and removed, the runtime's time. */
+	int32 Collections = 0;
+	double CollectingSeconds = 0.0;
+	double CollectStarted = 0.0;
+	int32 LevelsAdded = 0;
+	int32 LevelsRemoved = 0;
+	double RuntimeSecondsBefore = 0.0;
+
+	/** Each frame over 50 ms once warm. */
+	TArray<TSharedPtr<class FJsonValue>> Hitches;
+
+	FDelegateHandle PreCollectHandle;
+	FDelegateHandle PostCollectHandle;
+	FDelegateHandle LevelAddedHandle;
+	FDelegateHandle LevelRemovedHandle;
 
 	/** Opening the map asked for failed: says why and quits. */
 	void TravelFailed(UWorld* InWorld, ETravelFailure::Type Failure, const FString& Error);

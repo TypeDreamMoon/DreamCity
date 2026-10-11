@@ -108,10 +108,15 @@ proxies, and prepares the new revision.
   street profiles placed along them (`UDreamCityData::StreetPieces`, baked, never grown again), and its lots queued by
   identity, each once however many sources or updates ask for it.
 - Queued lots grow on worker threads (`GrowBuilding`). Each update places at most `LotsPerFrame` (4) of those
-  finished, in the order they were queued, and no more pieces than `PiecesPerFrame` (4000) but for its first lot, which
-  is placed whole however many it has; and it draws at most one cell's streets. So a cell streaming in is spread over
-  frames instead of landing in one, and a few heavy buildings are spread as many light ones are. The pieces go into an instanced mesh per mesh; the polygons placed in one update
-  into one dynamic mesh, collision cooked off the game thread.
+  finished, in the order they were queued; and it draws at most one cell's streets. So a cell streaming in is spread over
+  frames instead of landing in one, and a few heavy buildings are spread as many light ones are. The pieces go into an
+  instanced mesh per mesh and set of materials; the polygons placed in one update into one dynamic mesh, collision
+  cooked off the game thread.
+- A placed lot's pieces are added to their instanced meshes at most `PiecesPerFrame` (1000) an update, in the order
+  the lots were placed; a lot is placed once the pieces still waiting and its own fit in one update's, or alone when
+  none wait. Adding a piece makes its body in the physics scene too, and that is what placing costs: a thousand pieces
+  a few milliseconds. Before, a lot was placed whole, and the island's dearest update added three lots' pieces in one
+  go, 26.6 of its 28.4 ms (`DreamCity.Runtime.Stream.PlacedPiecesAreAddedAFewAnUpdate`).
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
 - Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy: each lot's footprint
@@ -129,17 +134,23 @@ profiles placed in the cell of its origin, drawn where the bake put it with the 
 
 ### What a cell costs the game thread
 
-`DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame` streams in the island's busiest cell -- 27 lots,
-7922 pieces -- at 4 lots an update, the city prepared and its meshes loaded first, and prints what the updates cost. On
-an Intel Core Ultra 7 270K Plus (24 threads), editor build, `-nullrhi`:
+`DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame` streams in the island's busiest cell -- 26 lots,
+2723 pieces -- at 4 lots and 1000 pieces an update, the city prepared and its meshes loaded first, then drops it, and
+prints what the updates cost. On an Intel Core Ultra 7 270K Plus (24 threads), editor build, `-nullrhi`, the test
+world's physics scene making and destroying every piece's body:
 
 | | |
 | --- | --- |
-| The dearest update | **0.94 ms**: the one that drew the cell's streets and what stands along them; none placing 4 lots cost more |
-| Updates the cell is felt in | 10 |
-| All of them together | 4.5 ms |
-| Growing the 27 lots at once on one thread, for comparison | 5.9 ms |
-| The dearest lot | 0.58 ms |
+| The dearest update streaming it in | **3.1 ms**: placing 4 lots and adding their pieces |
+| Updates the cell is felt in | 8 |
+| All of them together | 15.5 ms |
+| The dearest update dropping it | **5.5 ms**: taking 1000 pieces out of their instanced meshes; 3 updates, 14.7 ms in all |
+| Growing the 26 lots at once on one thread, for comparison | 3.6 ms |
+| The dearest lot | 0.43 ms |
+
+Before pieces were added and taken out a budget an update, a lot was placed whole and a dropped cell destroyed at
+once: in the game, the dearest update placed three lots in one go, 28.4 ms, 26.6 of them adding their pieces, and one
+dropping a cell took 22.2 ms.
 
 `-nullrhi` leaves the render thread's share out. The numbers move from run to run -- the dearest update by a few
 hundredths of a millisecond, the total by up to one -- and are printed every run (`LogDreamCity`), so they can be read
