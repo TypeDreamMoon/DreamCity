@@ -29,6 +29,9 @@ struct FDreamCityPlacedPiece
 	/** Its tint, linear, when its rule tints it. */
 	bool bTinted = false;
 	FLinearColor Tint = FLinearColor::White;
+
+	/** World space: of a piece laid offline where its tiling's edge cuts it, what of it to draw (FDreamCityGrammarInstance::Clip). */
+	TArray<FVector> Clip;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -64,7 +67,12 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	void AddPolygon(const FDreamCityGrammarPolygon& Polygon);
 	void AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot);
 
+	/** Triangles into the surface of a material, three corners each, wound out (FDreamCitySurfaceMesh::AddTriangles). */
+	void AddTriangles(const FString& Material, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
+
 private:
+	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material);
+
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;
 

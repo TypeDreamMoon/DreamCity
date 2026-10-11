@@ -230,7 +230,7 @@ namespace DreamCity::Dck
 					const FStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Up and Materials"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Up, Materials and Flat"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -277,13 +277,27 @@ namespace DreamCity::Dck
 						}
 						MaterialsOf = &Statement;
 					}
+					else if (Name == TEXT("Flat"))
+					{
+						// What a surface tiled with the piece is drawn in, for a game: a material's path.
+						if (Statement.bSet || !Tree.Exprs.IsValidIndex(Statement.Value) || ExprAt(Statement.Value).Kind != EAstExpr::String || !ExprAt(Statement.Value).Text.StartsWith(TEXT("/")))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the path of the material a surface tiled with the piece is drawn in, as in \"/Game/Kit/MI_RoofTiles\""));
+							continue;
+						}
+						Slot.Flat = ExprAt(Statement.Value).Text;
+						if (Meshes && !Meshes->MaterialExists(Slot.Flat))
+						{
+							Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *Slot.Name.ToString(), *Slot.Flat));
+						}
+					}
 					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Tags"))
 					{
 						NotSupported(Statement.NamePos, FString::Printf(TEXT("slot %s's %s"), *Block.Keyword, *Name));
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Up and Materials"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Up, Materials and Flat"), *Name));
 					}
 				}
 				if (MaterialsOf)

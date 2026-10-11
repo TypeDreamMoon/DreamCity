@@ -19,6 +19,13 @@ struct FDreamCityExpandOptions
 	/** Fill FDreamCityGrammarOutput::Scopes. */
 	bool bRecordScopes = false;
 
+	/**
+	 * For an offline render rather than a game: a tiling lays its pieces even where its slot names a Flat material, and
+	 * a cell its polygon's edge crosses is a piece cut to the polygon (FDreamCityGrammarInstance::Clip) rather than a
+	 * flat polygon.
+	 */
+	bool bOffline = false;
+
 	/** Past this many scopes, or this many kit pieces, expansion stops with an error and the lot is left empty: a
 	 *  grammar that runs away on a lot it was not written for builds nothing rather than millions of pieces. */
 	int32 MaxScopes = 1 << 20;

@@ -61,7 +61,7 @@ kit "@dreamcity/kits/Kyoto_A"
     NorenDoor   { Mesh = "/Game/Kyoto/SM_Noren";    Size = (182cm, 220cm, 6cm); }
     ShojiPanel  { Mesh = "/Game/Kyoto/SM_Shoji";    Size = (91cm, 220cm, 4cm); }
     KoshiWindow { Mesh = "/Game/Kyoto/SM_Koshi";    Size = (91cm, 280cm, 8cm); }
-    RoofTile    { Mesh = "/Game/Kyoto/SM_RoofTile"; Size = (91cm, 91cm, 6cm); }
+    RoofTile    { Mesh = "/Game/Kyoto/SM_RoofTile"; Size = (91cm, 91cm, 6cm); Flat = "/Game/Kyoto/MI_Roof"; }
 
     category Window = { KoshiWindow: 3, ShojiPanel };
 }
@@ -85,6 +85,7 @@ kit "@dreamcity/kits/Kyoto_A"
 		}
 	}
 	TestTrue(TEXT("a mesh path is kept"), Kit->Slots[0].Mesh == TEXT("/Game/Kyoto/SM_Post"));
+	TestTrue(TEXT("so is the material a roof tiled with a piece is drawn flat in"), Kit->Slots[4].Flat == TEXT("/Game/Kyoto/MI_Roof") && Kit->Slots[0].Flat.IsEmpty());
 	if (TestEqual(TEXT("one category"), Kit->Categories.Num(), 1))
 	{
 		const FDreamCityKitCategory& Window = Kit->Categories[0];
@@ -150,6 +151,7 @@ bool FDreamCityDckProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("kit \"@a/k\" {\n  Wall { Forward = W; }\n}"), WrongArgument, 2, 20 },
 		{ TEXT("kit \"@a/k\" {\n  Wall { Forward = Z; Up = Z; }\n}"), WrongArgument, 2, 28 },
 		{ TEXT("kit \"@a/k\" {\n  Wall { Size = 3deg; }\n}"), Dimension, 2, 17 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Flat = Glass; }\n}"), WrongArgument, 2, 17 },
 		{ TEXT("kit Brick {\n}"), WrongArgument, 1, 5 },
 	};
 	for (const FKitProblem& Problem : Problems)

@@ -66,8 +66,13 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	UPROPERTY()
 	TArray<int32> Indices;
 
-	/** Adds a flat polygon facing Normal, triangulated; its texture coordinates run along its plane, cm. */
-	void AddPolygon(TConstArrayView<FVector> Points, const FVector& Normal);
+	/** Adds a flat polygon facing Normal, triangulated; its texture coordinates run along its plane, cm -- along UAxis
+	 *  and VAxis from UVOrigin when they are given. */
+	void AddPolygon(TConstArrayView<FVector> Points, const FVector& Normal, const FVector& UAxis = FVector::ZeroVector, const FVector& VAxis = FVector::ZeroVector,
+		const FVector& UVOrigin = FVector::ZeroVector);
+
+	/** Adds triangles as they are, three corners each wound out, with their texture coordinates, cm. */
+	void AddTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
 	/** Its arrays in bulk, not element by element; assets saved before read as they were written. */
 	bool Serialize(FArchive& Ar);

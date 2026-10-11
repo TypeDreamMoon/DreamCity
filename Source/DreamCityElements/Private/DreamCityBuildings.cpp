@@ -62,6 +62,16 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 			MaterialOfMesh.Add(Polygon.Mesh, Material);
 		}
 	}
+	SurfaceFor(Material).AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin);
+}
+
+void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
+{
+	SurfaceFor(Material).AddTriangles(Corners, CornerUVs);
+}
+
+FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material)
+{
 	int32* Found = SurfaceOf.Find(Material);
 	if (!Found)
 	{
@@ -70,7 +80,7 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 		Surface.Material = Material;
 		Found = &SurfaceOf.Add(Material, Surfaces->Num() - 1);
 	}
-	(*Surfaces)[*Found].AddPolygon(Polygon.Points, Polygon.Normal);
+	return (*Surfaces)[*Found];
 }
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
@@ -161,6 +171,7 @@ namespace DreamCity
 				Piece.Instance = Instance.Instance;
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
+				Piece.Clip = Instance.Clip;
 				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
 				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))
 				{

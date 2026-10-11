@@ -1932,6 +1932,9 @@ namespace DreamCityGrammarVMPrivate
 						Polygon.Points.Add(Target.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0)));
 					}
 					Polygon.Normal = Target.Frame.Z;
+					Polygon.UAxis = Target.Frame.X;
+					Polygon.VAxis = Target.Frame.Y;
+					Polygon.UVOrigin = Target.Frame.Origin;
 					Polygon.Material = Terminal.Material;
 					Polygon.Rule = RuleName;
 					const FString Path = FString::Printf(TEXT("%s/poly[%d]"), *Scope.Path, Ordinal++);
@@ -1993,7 +1996,9 @@ namespace DreamCityGrammarVMPrivate
 			}
 
 			int32 Ordinal = 0;
-			const auto Emit = [&](const FTransform& Transform)
+			int32 Cuts = 0;
+			// A piece; one given a Clip is a piece laid offline in a cell its tiling's edge cuts, counted with the cuts.
+			const auto Emit = [&](const FTransform& Transform, TArray<FVector> Clip = {})
 			{
 				if (bAborted)
 				{
@@ -2013,7 +2018,8 @@ namespace DreamCityGrammarVMPrivate
 				Instance.Rule = RuleName;
 				Instance.Material = Terminal.Material;
 				Instance.Materials = MaterialsOf(Slot, Terminal.Material);
-				const FString Path = FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++);
+				Instance.Clip = MoveTemp(Clip);
+				const FString Path = Instance.Clip.IsEmpty() ? FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++) : FString::Printf(TEXT("%s/cut[%d]"), *Scope.Path, Cuts++);
 				Instance.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Instance.Instance = DreamCity::Grammar::InstanceId(Instance.Scope);
 				if (!Terminal.Tints.IsEmpty())
@@ -2026,17 +2032,28 @@ namespace DreamCityGrammarVMPrivate
 				}
 			};
 
-			// What a tiling's edge cuts off a piece: the part of its cell inside the polygon, lifted by Lift in the
-			// scope's axes, drawn in the piece's first material -- its rule's or its slot's, else its mesh's own.
-			int32 Cuts = 0;
-			const auto EmitCut = [&](const FFrame& Frame, const TArray<FVector2D>& Part, const FVector& Lift)
+			// A polygon in the scope's plane, lifted by Lift in its axes, its texture running along them from the lifted
+			// origin.
+			const auto AddPolygon = [&](const FFrame& Frame, const TArray<FVector2D>& Outline, const FVector& Lift) -> FDreamCityGrammarPolygon&
 			{
 				FDreamCityGrammarPolygon& Polygon = Output.Polygons.AddDefaulted_GetRef();
-				for (const FVector2D& Point : Part)
+				for (const FVector2D& Point : Outline)
 				{
 					Polygon.Points.Add(Frame.ToWorld(FVector(Point.X, Point.Y, 0.0) + Lift));
 				}
 				Polygon.Normal = Frame.Z;
+				Polygon.UAxis = Frame.X;
+				Polygon.VAxis = Frame.Y;
+				Polygon.UVOrigin = Frame.ToWorld(Lift);
+				Polygon.Rule = RuleName;
+				return Polygon;
+			};
+
+			// What a tiling's edge cuts off a piece, for a game: the part of its cell inside the polygon, drawn flat in
+			// the piece's first material -- its rule's or its slot's, else its mesh's own.
+			const auto EmitCut = [&](const FFrame& Frame, const TArray<FVector2D>& Part, const FVector& Lift)
+			{
+				FDreamCityGrammarPolygon& Polygon = AddPolygon(Frame, Part, Lift);
 				const TArray<FName> Materials = MaterialsOf(Slot, Terminal.Material);
 				if (!Materials.IsEmpty() && !Materials[0].IsNone())
 				{
@@ -2046,7 +2063,6 @@ namespace DreamCityGrammarVMPrivate
 				{
 					Polygon.Mesh = Slot->Mesh;
 				}
-				Polygon.Rule = RuleName;
 				const FString Path = FString::Printf(TEXT("%s/cut[%d]"), *Scope.Path, Cuts++);
 				Polygon.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Polygon.Instance = DreamCity::Grammar::InstanceId(Polygon.Scope);
@@ -2075,9 +2091,28 @@ namespace DreamCityGrammarVMPrivate
 					Up.Count = 1;
 					Up.Spacing = Target.Size.Y;
 				}
+				const double Depth = Target.Size.Z > Tiny && Slot->Size.Z > Tiny ? Target.Size.Z : Slot->Size.Z;
+				const FVector Lift(Placing.Offset.X, Placing.Offset.Y, Placing.Offset.Z + Depth);
+
+				// A slot with a Flat material is drawn as the surface it tiles, for a game: one polygon in it.
+				if (!Slot->Flat.IsEmpty() && !Options.bOffline)
+				{
+					const TArray<FVector2D> Outline = Target.Polygon.Num() >= 3 ? Target.Polygon
+						: TArray<FVector2D>{ FVector2D::ZeroVector, FVector2D(Target.Size.X, 0.0), FVector2D(Target.Size.X, Target.Size.Y), FVector2D(0.0, Target.Size.Y) };
+					FDreamCityGrammarPolygon& Polygon = AddPolygon(Target.Frame, Outline, Lift);
+					Polygon.Material = FName(*Slot->Flat);
+					const FString Path = FString::Printf(TEXT("%s/flat[%d]"), *Scope.Path, Ordinal++);
+					Polygon.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+					Polygon.Instance = DreamCity::Grammar::InstanceId(Polygon.Scope);
+					if (Options.bRecordPaths)
+					{
+						Polygon.Path = Path;
+					}
+					continue;
+				}
+
 				const bool bCut = Target.Polygon.Num() >= 3 && !FillsItsBox(Target.Polygon, Target.Size);
 				const bool bConvex = bCut && DreamCity::Polygon::IsConvex(Target.Polygon);
-				const double Depth = Target.Size.Z > Tiny && Slot->Size.Z > Tiny ? Target.Size.Z : Slot->Size.Z;
 				for (int32 Row = 0; Row < Up.Count && !bAborted; ++Row)
 				{
 					for (int32 Column = 0; Column < Across.Count && !bAborted; ++Column)
@@ -2100,10 +2135,24 @@ namespace DreamCityGrammarVMPrivate
 								{
 									for (const TArray<FVector2D>& Part : Parts)
 									{
-										if (DreamCity::Polygon::SignedArea(Part) > CutArea)
+										if (DreamCity::Polygon::SignedArea(Part) <= CutArea)
 										{
-											EmitCut(Target.Frame, Part, FVector(Placing.Offset.X, Placing.Offset.Y, Placing.Offset.Z + Depth));
+											continue;
 										}
+										if (!Options.bOffline)
+										{
+											EmitCut(Target.Frame, Part, Lift);
+											continue;
+										}
+										// Offline, the whole piece, and the part of its cell it is cut to.
+										TArray<FVector> Clip;
+										for (const FVector2D& Point : Part)
+										{
+											Clip.Add(Target.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0)));
+										}
+										FPlacing Moved;
+										Moved.Offset = Placing.Offset;
+										Emit(Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror, Moved), MoveTemp(Clip));
 									}
 									continue;
 								}

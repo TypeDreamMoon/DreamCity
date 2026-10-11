@@ -619,10 +619,15 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 	FDreamCityKitSlot& Painted = Kit.AddSlot(TEXT("Painted"), FVector(100, 100, 6));
 	Painted.Mesh = TEXT("/Game/Tiles/SM_Painted");
 	Painted.Materials = { TEXT("/Game/Tiles/MI_Painted") };
-	const TCHAR* Source = TEXT("grammar Tiled { Lot -> mesh(Kit.Tile, Fit = Tile) } grammar Painted { Lot -> mesh(Kit.Painted, Fit = Tile) }");
+	FDreamCityKitSlot& Flat = Kit.AddSlot(TEXT("Flat"), FVector(100, 100, 6));
+	Flat.Mesh = TEXT("/Game/Tiles/SM_Flat");
+	Flat.Flat = TEXT("/Game/Tiles/MI_FlatTiles");
+	const TCHAR* Source = TEXT("grammar Tiled { Lot -> mesh(Kit.Tile, Fit = Tile) } grammar Painted { Lot -> mesh(Kit.Painted, Fit = Tile) } grammar Flat { Lot -> mesh(Kit.Flat, Fit = Tile) }");
 	FDreamCityGrammarIR Tiled;
 	FDreamCityGrammarIR PaintedTiles;
-	if (!CompileGrammar(*this, Source, TEXT("Tiled"), Tiled, &Kit) || !CompileGrammar(*this, Source, TEXT("Painted"), PaintedTiles, &Kit))
+	FDreamCityGrammarIR FlatTiles;
+	if (!CompileGrammar(*this, Source, TEXT("Tiled"), Tiled, &Kit) || !CompileGrammar(*this, Source, TEXT("Painted"), PaintedTiles, &Kit)
+		|| !CompileGrammar(*this, Source, TEXT("Flat"), FlatTiles, &Kit))
 	{
 		return false;
 	}
@@ -661,6 +666,7 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 		Covered += DreamCity::Polygon::SignedArea(Plan);
 		TestTrue(FString::Printf(TEXT("%s is drawn in its mesh's material"), *Cut.Path), Cut.Material.IsNone() && Cut.Mesh == TEXT("/Game/Tiles/SM_Tile"));
 		TestTrue(FString::Printf(TEXT("%s faces up"), *Cut.Path), Cut.Normal.Equals(FVector::UpVector, 1e-9));
+		TestTrue(FString::Printf(TEXT("%s's texture runs along the tiling"), *Cut.Path), Cut.UAxis.Equals(FVector::XAxisVector, 1e-9) && Cut.VAxis.Equals(FVector::YAxisVector, 1e-9));
 	}
 	TestEqual(TEXT("pieces and cuts cover the polygon once"), Covered, DreamCity::Polygon::SignedArea(Trapezoid), 1e-3);
 
@@ -668,6 +674,55 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 	for (const FDreamCityGrammarPolygon& Cut : ExpandForTest(Lot, PaintedTiles, Kit).Polygons)
 	{
 		TestTrue(FString::Printf(TEXT("%s is drawn in the slot's material"), *Cut.Path), Cut.Material == FName(TEXT("/Game/Tiles/MI_Painted")) && Cut.Mesh.IsEmpty());
+	}
+
+	// A slot with a Flat material is drawn as the surface it tiles: one polygon over the whole of it, at the pieces'
+	// depth, its texture running along the scope from where the tiling starts.
+	const FDreamCityGrammarOutput Flattened = ExpandForTest(Lot, FlatTiles, Kit);
+	TestEqual(TEXT("a flat tiling lays no piece"), Flattened.Instances.Num(), 0);
+	if (TestEqual(TEXT("and draws one polygon"), Flattened.Polygons.Num(), 1))
+	{
+		const FDreamCityGrammarPolygon& Surface = Flattened.Polygons[0];
+		TArray<FVector2D> Plan;
+		for (const FVector& Point : Surface.Points)
+		{
+			Plan.Emplace(Point.X, Point.Y);
+		}
+		TestEqual(TEXT("the whole polygon"), DreamCity::Polygon::SignedArea(Plan), DreamCity::Polygon::SignedArea(Trapezoid), 1e-3);
+		TestTrue(TEXT("in the Flat material"), Surface.Material == FName(TEXT("/Game/Tiles/MI_FlatTiles")) && Surface.Mesh.IsEmpty());
+		TestTrue(TEXT("at the pieces' depth"), Surface.Points.Num() == 4 && FMath::IsNearlyEqual(Surface.Points[0].Z, 6.0, 1e-6));
+		TestTrue(TEXT("its texture along the scope"), Surface.UAxis.Equals(FVector::XAxisVector, 1e-9) && Surface.VAxis.Equals(FVector::YAxisVector, 1e-9)
+			&& Surface.UVOrigin.Equals(FVector(0, 0, 6), 1e-6));
+	}
+
+	// Offline the pieces are laid, a flat slot's too, and those the edge crosses are clipped to the polygon.
+	FDreamCityExpandOptions Offline;
+	Offline.bOffline = true;
+	Offline.bRecordPaths = true;
+	for (const FDreamCityGrammarIR* Grammar : { &Tiled, &FlatTiles })
+	{
+		const FDreamCityGrammarOutput Laid = DreamCity::Grammar::Expand(Lot, *Grammar, Kit, Offline);
+		TestEqual(TEXT("offline, every cell is a piece"), Laid.Instances.Num(), 60);
+		TestEqual(TEXT("and nothing is drawn flat"), Laid.Polygons.Num(), 0);
+		double Clipped = 0;
+		int32 Clips = 0;
+		for (const FDreamCityGrammarInstance& Piece : Laid.Instances)
+		{
+			if (Piece.Clip.IsEmpty())
+			{
+				continue;
+			}
+			++Clips;
+			TArray<FVector2D> Plan;
+			for (const FVector& Point : Piece.Clip)
+			{
+				Plan.Emplace(Point.X, Point.Y);
+			}
+			Clipped += DreamCity::Polygon::SignedArea(Plan);
+			TestTrue(FString::Printf(TEXT("%s is a cut"), *Piece.Path), Piece.Path.Contains(TEXT("/cut[")));
+		}
+		TestEqual(TEXT("the pieces the sides cross are clipped"), Clips, 12);
+		TestEqual(TEXT("to what of their cells the polygon holds"), Clipped, 60000.0, 1e-3);
 	}
 
 	// A rectangle is its own box: every cell a piece, nothing cut.
