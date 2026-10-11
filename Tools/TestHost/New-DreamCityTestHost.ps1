@@ -60,7 +60,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 # Bump whenever anything under Template\ changes, so a host records which template it was made from.
-$TemplateVersion = 3
+$TemplateVersion = 4
 $ProjectFileName = 'DreamCityTestHost.uproject'
 $MetadataFileName = '.dreamcity-testhost.json'
 $FallbackEngineRoot = 'F:\UnrealEngine\UE_Moon'

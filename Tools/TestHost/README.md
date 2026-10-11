@@ -124,8 +124,11 @@ of warm-up (`-DreamCitySmokeWarmup`) and then the seconds given; `-DreamCityGrow
 city's actor. The game quits by itself and leaves `<map>_<mode>.json` and three screenshots in
 `%LOCALAPPDATA%\DreamCityTestHost\Saved\DreamCitySmoke\`: frame, GPU, game- and render-thread times (mean, p50, p95,
 p99, max), how many frames took longer than 33, 50 and 100 ms, memory in use and its trend over the second half, and
-for a grown city how many lots the runtime placed and its dearest update. A map that cannot be opened leaves
-`travel_failure.txt` instead.
+for a grown city how many lots the runtime placed and its dearest update, phase by phase. The frames a screenshot is
+read back in are the run's own doing and are left out, and counted. Every other frame over 50 ms is written down
+(`hitches`) with what came between it and the frame before: garbage collections and their time, levels added to and
+removed from the world -- a partitioned world's cells streaming -- the runtime component's own time, how many objects
+there were, and where the view was. A map that cannot be opened leaves `travel_failure.txt` instead.
 
 **First measurements.** UE 5.8.2 installed, Shipping, D3D12, RTX 4070 Ti SUPER, 1600×900, 300 s after the warm-up:
 
@@ -134,10 +137,12 @@ for a grown city how many lots the runtime placed and its dearest update. A map 
 | baked | 4.8 / 10.0 / 201 ms | 4.0 / 5.6 ms | 98 / 27 / 5 | 2567 / 2830 MB | −103 MB/min |
 | grown | 5.6 / 8.3 / 182 ms | 5.0 / 7.1 ms | 24 / 5 / 3 | 3874 / 4269 MB | −151 MB/min |
 
-Memory does not grow. The frames over 100 ms are game-thread stalls (its max is 150–160 ms while the GPU's stays
-under 11 ms) and come in both modes, so they are not the runtime component's alone: where they come from is still to
-be found. In the grown city the runtime placed 1088 lots while flying, and its dearest update took 27.6 ms -- more than
-a frame and a half at 60 Hz, which a budget of pieces per frame alone does not bound.
+Memory does not grow. Three of the frames over 100 ms in each run were the run's own screenshots, read back a
+quarter, half and three quarters of the way: the run now leaves them out, and an editor build's run of the grown city
+without them had no frame over 50 ms. The baked run's other two came before the run wrote down what came with each; the
+next run will say. In the grown city the runtime's dearest update took 27.6 ms: adding three lots' pieces to their
+instanced meshes at once, each piece a body in the physics scene, and dropping a cell took 22 ms the same way. Pieces
+are now added and taken out at most `PiecesPerFrame` (1000) an update ([Docs/Runtime.md](../../Docs/Runtime.md)).
 
 ## The derived data cache
 

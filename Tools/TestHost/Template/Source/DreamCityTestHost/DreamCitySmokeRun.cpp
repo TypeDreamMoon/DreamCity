@@ -22,6 +22,8 @@
 #include "RenderTimer.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "UObject/UObjectArray.h"
+#include "UObject/UObjectGlobals.h"
 #include "UnrealClient.h"
 
 namespace DreamCitySmokeRunPrivate
@@ -113,6 +115,26 @@ void UDreamCitySmokeRun::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	UE_LOG(LogTemp, Display, TEXT("DreamCity smoke run: %s, %.0f s after %.0f s of warm-up, circling %.0f m round (%.0f, %.0f)"),
 		*Mode, Duration, Warmup, Radius / 100.0, Centre.X / 100.0, Centre.Y / 100.0);
+
+	// What happens between frames, for the frames that stall.
+	PreCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddWeakLambda(this, [this]() { CollectStarted = FPlatformTime::Seconds(); });
+	PostCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this, [this]()
+	{
+		++Collections;
+		CollectingSeconds += CollectStarted > 0.0 ? FPlatformTime::Seconds() - CollectStarted : 0.0;
+		CollectStarted = 0.0;
+	});
+	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddWeakLambda(this, [this](ULevel*, UWorld*) { ++LevelsAdded; });
+	LevelRemovedHandle = FWorldDelegates::LevelRemovedFromWorld.AddWeakLambda(this, [this](ULevel*, UWorld*) { ++LevelsRemoved; });
+}
+
+void UDreamCitySmokeRun::Deinitialize()
+{
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreCollectHandle);
+	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostCollectHandle);
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+	FWorldDelegates::LevelRemovedFromWorld.Remove(LevelRemovedHandle);
+	Super::Deinitialize();
 }
 
 void UDreamCitySmokeRun::Tick(const float DeltaTime)
@@ -141,6 +163,20 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 		Player->SetControlRotation(Facing);
 	}
 
+	// What came since the last tick, and the runtime's time so far.
+	const int32 CollectionsNow = Collections;
+	const double CollectingNow = CollectingSeconds;
+	const int32 AddedNow = LevelsAdded;
+	const int32 RemovedNow = LevelsRemoved;
+	Collections = 0;
+	CollectingSeconds = 0.0;
+	LevelsAdded = 0;
+	LevelsRemoved = 0;
+	const UDreamCityRuntimeComponent* Growing = Runtime.Get();
+	const double RuntimeSeconds = Growing ? Growing->GetStats().TotalSeconds : 0.0;
+	const double RuntimeNow = RuntimeSeconds - RuntimeSecondsBefore;
+	RuntimeSecondsBefore = RuntimeSeconds;
+
 	if (Elapsed < Warmup)
 	{
 		return;
@@ -153,11 +189,42 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 		{
 			Grower->ResetStats();
 		}
+		RuntimeSecondsBefore = 0.0;
+		return;
 	}
-	FrameMs.Add(DeltaTime * 1000.0f);
-	GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles())));
-	GameMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadTime)));
-	RenderMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(GRenderThreadTime)));
+	// The frames a screenshot is read back in are the run's own doing, not the game's: left out.
+	if (ScreenshotFrames > 0)
+	{
+		--ScreenshotFrames;
+		++FramesLeftOut;
+		return;
+	}
+	const float Frame = DeltaTime * 1000.0f;
+	const float Gpu = static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+	const float Game = static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadTime));
+	const float Render = static_cast<float>(FPlatformTime::ToMilliseconds(GRenderThreadTime));
+	FrameMs.Add(Frame);
+	GpuMs.Add(Gpu);
+	GameMs.Add(Game);
+	RenderMs.Add(Render);
+	if (Frame > 50.0f)
+	{
+		TSharedRef<FJsonObject> Hitch = MakeShared<FJsonObject>();
+		Hitch->SetNumberField(TEXT("atSeconds"), Elapsed - Warmup);
+		Hitch->SetNumberField(TEXT("frameMs"), Frame);
+		Hitch->SetNumberField(TEXT("gameThreadMs"), Game);
+		Hitch->SetNumberField(TEXT("renderThreadMs"), Render);
+		Hitch->SetNumberField(TEXT("gpuMs"), Gpu);
+		Hitch->SetNumberField(TEXT("runtimeMs"), RuntimeNow * 1000.0);
+		Hitch->SetNumberField(TEXT("collections"), CollectionsNow);
+		Hitch->SetNumberField(TEXT("collectingMs"), CollectingNow * 1000.0);
+		Hitch->SetNumberField(TEXT("levelsAdded"), AddedNow);
+		Hitch->SetNumberField(TEXT("levelsRemoved"), RemovedNow);
+		Hitch->SetNumberField(TEXT("objects"), GUObjectArray.GetObjectArrayNumMinusAvailable());
+		Hitch->SetNumberField(TEXT("x"), Where.X);
+		Hitch->SetNumberField(TEXT("y"), Where.Y);
+		Hitches.Add(MakeShared<FJsonValueObject>(Hitch));
+	}
 	if (Elapsed >= NextMemorySample)
 	{
 		MemoryMB.Add(UsedMB());
@@ -167,6 +234,7 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 	if (Screenshots < 3 && Elapsed >= Warmup + Duration * (Screenshots + 1) / 4.0)
 	{
 		++Screenshots;
+		ScreenshotFrames = 3;
 		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("DreamCitySmoke") / FString::Printf(TEXT("%s_%s_%d.png"), *World->GetMapName(), *Mode, Screenshots), false, false);
 	}
 	if (Elapsed >= Warmup + Duration)
@@ -203,6 +271,7 @@ void UDreamCitySmokeRun::Finish()
 	Report->SetNumberField(TEXT("seconds"), Duration);
 	Report->SetNumberField(TEXT("warmupSeconds"), Warmup);
 	Report->SetNumberField(TEXT("frames"), FrameMs.Num());
+	Report->SetNumberField(TEXT("framesLeftOutForScreenshots"), FramesLeftOut);
 	Report->SetObjectField(TEXT("frameMs"), Summary(FrameMs));
 	Report->SetObjectField(TEXT("gpuMs"), Summary(GpuMs));
 	Report->SetObjectField(TEXT("gameThreadMs"), Summary(GameMs));
@@ -238,6 +307,7 @@ void UDreamCitySmokeRun::Finish()
 		Memory->SetNumberField(TEXT("secondHalfMBPerMinute"), Trend);
 	}
 	Report->SetObjectField(TEXT("memory"), Memory);
+	Report->SetArrayField(TEXT("hitches"), Hitches);
 
 	if (const UDreamCityRuntimeComponent* Grower = Runtime.Get())
 	{
@@ -246,6 +316,26 @@ void UDreamCitySmokeRun::Finish()
 		Grown->SetNumberField(TEXT("updates"), Stats.Updates);
 		Grown->SetNumberField(TEXT("lotsPlaced"), Stats.LotsPlaced);
 		Grown->SetNumberField(TEXT("dearestUpdateMs"), Stats.PeakSeconds * 1000.0);
+		Grown->SetNumberField(TEXT("dearestUpdateLots"), Stats.PeakLots);
+		Grown->SetBoolField(TEXT("dearestUpdateDrewStreets"), Stats.bPeakStreets);
+		TSharedRef<FJsonObject> Phases = MakeShared<FJsonObject>();
+		Phases->SetNumberField(TEXT("drop"), Stats.PeakPhases.Drop * 1000.0);
+		Phases->SetNumberField(TEXT("queue"), Stats.PeakPhases.Queue * 1000.0);
+		Phases->SetNumberField(TEXT("streets"), Stats.PeakPhases.Streets * 1000.0);
+		Phases->SetNumberField(TEXT("proxies"), Stats.PeakPhases.Proxies * 1000.0);
+		Phases->SetNumberField(TEXT("grow"), Stats.PeakPhases.Grow * 1000.0);
+		Phases->SetNumberField(TEXT("place"), Stats.PeakPhases.Place * 1000.0);
+		Phases->SetNumberField(TEXT("placeGather"), Stats.PeakPhases.Gather * 1000.0);
+		Phases->SetNumberField(TEXT("placePieces"), Stats.PeakPhases.Pieces * 1000.0);
+		Phases->SetNumberField(TEXT("placeSurfaces"), Stats.PeakPhases.Surfaces * 1000.0);
+		Phases->SetNumberField(TEXT("newComponents"), Stats.PeakPhases.NewComponents);
+		Phases->SetNumberField(TEXT("add"), Stats.PeakPhases.Add * 1000.0);
+		Phases->SetNumberField(TEXT("piecesAdded"), Stats.PeakPhases.Added);
+		Phases->SetNumberField(TEXT("remove"), Stats.PeakPhases.Remove * 1000.0);
+		Phases->SetNumberField(TEXT("piecesRemoved"), Stats.PeakPhases.Removed);
+		Grown->SetObjectField(TEXT("dearestUpdatePhasesMs"), Phases);
+		Grown->SetNumberField(TEXT("busyUpdates"), Stats.Busy);
+		Grown->SetNumberField(TEXT("mostPiecesInAnUpdate"), Stats.MostPieces);
 		Grown->SetNumberField(TEXT("cells"), Grower->GetCells().Num());
 		Report->SetObjectField(TEXT("runtime"), Grown);
 	}
