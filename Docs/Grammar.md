@@ -87,7 +87,14 @@ laid. A line cannot be split.
 
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
 places it at its own size (`None`) or centred (`Center`), or divides the box into `round(length / piece)` equal cells
-along X and Y (`Tile`; on a polygon that is not its own box, cells whose centre falls outside are left out). The
+along X and Y (`Tile`). On a polygon that is not its own box -- a roof facet over a lot that is not a rectangle, a
+hipped end -- a cell wholly inside is a piece, and a cell its edge crosses is cut to the polygon and drawn flat at the
+piece's depth, in the piece's first material (the rule's or the slot's, else the mesh's own): the tiling ends where
+the polygon does instead of stepping round it. A slot that names a `Flat` material (`Kits.md`) is drawn as the surface
+it tiles, one polygon in that material over the whole scope, and lays no piece. Expanded for an offline render
+(`FDreamCityExpandOptions::bOffline`) a tiling lays its pieces, a `Flat` slot's too, and a cell its polygon's edge
+crosses is the whole piece with a `Clip` -- the part of its cell inside the polygon -- that the bake cuts its mesh to.
+A polygon's texture runs along its scope's X and Y from its origin, cm. The
 slot's pivot is honoured; `Mirror` flips the piece along X within the same box. `Place = p` stands the piece at its own
 width across the scope, `p` of the way along what the scope leaves it -- 0 at its start, 0.5 centred, 1 flush with its
 end; out of that range it is clamped, with DCG5060 -- the fit still deciding Y and Z; it does not go with `Tile`.

@@ -60,6 +60,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bRemakeWhenSourcesChange = true;
 
+	/** Compiles and bakes the city for an offline render rather than a game: a surface tiled with a kit piece that names
+	 *  a Flat material lays the pieces themselves, and those at its edge are cut out of their meshes. Grown at run time,
+	 *  the city is a game's still. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bOffline = false;
+
 	/** Draws the city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")
 	void Rebuild();

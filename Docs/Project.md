@@ -60,7 +60,13 @@ them in the editor instead (below). The editor tells of a
 city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` or `.dck` under the roots is written:
 a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
 `dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
-it is not, 1 when there is no asset.
+it is not, 1 when there is no asset. It also counts as out of date an asset whose grammars were baked in a form this
+build no longer reads (`FDreamCityExpansion::bUnreadable`: the struct layout changed, so the asset cannot grow its lots
+at run time) and one saved at an older data version, which lacks what later versions add. `dcc.ps1 status` with no
+`-City` checks every city asset in the project (`-run=DreamCityCompile -Status -All`), one line each with its reasons,
+and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. There is no
+migration beyond that: the sources are the city, and baking again is the migration
+(`DreamCityEditor::WhyToBakeAgain`, `DreamCity.Editor.Status.*`).
 
 ## Baking
 
@@ -139,6 +145,15 @@ VS Code's command line on the PATH or where its installer puts it, else what the
 (`bRemakeWhenSourcesChange`) compiles a city drawn as a preview again, quietly, as soon as one of its sources is
 written -- what is saved in a text editor shows in the level -- and tries again on every write while it does not
 compile; a city baked into cells is only said to be out of date. **Level** is `bRemakeWhenLevelChanges` (below).
+
+### Offline
+
+`bOffline` on the city's actor -- `-Offline` for the commandlet and `dcc.ps1 compile` -- builds and bakes a city for an
+offline render rather than a game. A tiled surface whose piece names a `Flat` material lays its pieces instead of one
+polygon, and a piece at a tiling's edge is cut out of its mesh: the triangles of the mesh's source, placed, cut by
+walls along the edge of what the polygon holds of its cell, go into the city's surfaces in the materials the piece is
+made of (`DreamCity::Project::CutPiece`). A mesh with no source to read is laid whole. A city grown at run time is a
+game's whatever it was baked as.
 
 ### Following the level
 

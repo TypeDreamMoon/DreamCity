@@ -12,6 +12,8 @@
 #include "DreamCityStreetProfiles.h"
 
 class FDreamCityPCGRunner;
+struct FDreamCityBuildingTarget;
+struct FDreamCityPlacedPiece;
 class UDreamCityData;
 class UDreamCityOverrides;
 class UWorld;
@@ -110,6 +112,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
 	bool bOnGround = false;
 
+	/** Built for an offline render (FDreamCityExpandOptions::bOffline): the bake cuts the pieces at a tiling's edge out
+	 *  of their meshes. */
+	bool bOffline = false;
+
 	/** How long building it took, seconds: laying it out (zoning, overrides and shared walls among it), growing its
 	 *  buildings, dressing its streets. */
 	double LayoutSeconds = 0;
@@ -202,7 +208,7 @@ namespace DreamCity::Project
 	 * override gives; an override whose lot or piece the city no longer makes is reported (DCT6001, DCT6002), and kept.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
-		const UDreamCityOverrides* Overrides = nullptr);
+		const UDreamCityOverrides* Overrides = nullptr, bool bOffline = false);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
@@ -216,6 +222,14 @@ namespace DreamCity::Project
 	 */
 	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists,
 		const UDreamCityOverrides* Overrides = nullptr);
+
+	/**
+	 * A piece laid offline where its tiling's edge cuts it (FDreamCityPlacedPiece::Clip), drawn as the part of its mesh
+	 * over the clip: each triangle of the mesh's source, placed, is cut by the walls the clip's edges raise along its
+	 * normal and goes into the target's surfaces in the material the piece is made of there, its texture coordinates
+	 * carried along each cut. False, and nothing drawn, when the piece has no clip or its mesh no source to read.
+	 */
+	DREAMCITYCOMPILER_API bool CutPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target);
 
 	/**
 	 * How much of the city as Before baked it After makes again -- nodes, sub-edges, blocks, lots and pieces, by identity
@@ -236,7 +250,8 @@ namespace DreamCity::Project
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
 	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). False, with
 	 *  the diagnostics in City, when it does not. */
-	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt);
+	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
+		bool bOffline = false);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);

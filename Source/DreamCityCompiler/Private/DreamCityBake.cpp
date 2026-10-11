@@ -89,6 +89,12 @@ namespace DreamCity::Project
 			const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Built.Buildings[Index].Instances, Kit, OverrideOf, Exists))
 			{
+				// Built offline, a piece at a tiling's edge is cut out of its mesh; one whose mesh has no source to cut
+				// is laid whole.
+				if (!Piece.Clip.IsEmpty() && CutPiece(Piece, Target))
+				{
+					continue;
+				}
 				Target.AddPiece(Piece, Lot.Id);
 			}
 		}

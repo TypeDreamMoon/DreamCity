@@ -5,12 +5,14 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceConstant.h"
 
@@ -37,6 +39,51 @@ namespace DreamCity::KitMeshes
 		const FName InstanceVariationName(TEXT("InstanceVariation"));
 		const FName WorldVariationName(TEXT("WorldVariation"));
 		const FName GrainName(TEXT("Grain"));
+
+		// A roof's tiles, as FRoofLook says them.
+		const FName TileWidthName(TEXT("TileWidth"));
+		const FName CourseName(TEXT("Course"));
+		const FName WavesName(TEXT("Waves"));
+		const FName WaveDepthName(TEXT("WaveDepth"));
+		const FName CourseLiftName(TEXT("CourseLift"));
+		const FName JointName(TEXT("Joint"));
+		const FName StaggerName(TEXT("Stagger"));
+		const FName TroughShadeName(TEXT("TroughShade"));
+		const FName LapShadeName(TEXT("LapShade"));
+		const FName JointShadeName(TEXT("JointShade"));
+		const FName TileVariationName(TEXT("TileVariation"));
+
+		// Where on a roof a point lies, its texture coordinate a metre to a unit: x along the eaves, shifted half a tile
+		// on every other course when staggered, t up its course, 0 at its lower edge. Each pattern fades as it grows
+		// finer than a few pixels -- the waves, the courses, the tiles -- so a roof far off is its colour, not moire.
+		const TCHAR* const RoofPlace = TEXT(
+			"float2 p = UV * 100.0;\n"
+			"float2 w = fwidth(p);\n"
+			"float waveFade = Waves > 0.0 ? saturate(1.5 - 4.0 * w.x * Waves / TileWidth) : 0.0;\n"
+			"float courseFade = saturate(1.5 - 4.0 * w.y / Course);\n"
+			"float tileFade = saturate(1.5 - 4.0 * w.x / TileWidth);\n"
+			"float row = floor(p.y / Course);\n"
+			"float x = p.x + Stagger * fmod(abs(row), 2.0) * 0.5 * TileWidth;\n"
+			"float t = frac(p.y / Course);\n");
+
+		// How bright the tiles leave a point: lighter on a wave's crest and darker in its trough, darker in the lap under
+		// the next course and in a joint, each tile a little brighter or darker than the next -- the waves and the laps
+		// about their mean, so a roof as it fades keeps its brightness.
+		const TCHAR* const RoofShade = TEXT(
+			"float shade = 1.0;\n"
+			"if (Waves > 0.0) { shade *= 1.0 + waveFade * TroughShade * 0.5 * cos(6.2831853 * Waves * x / TileWidth); }\n"
+			"shade *= 1.0 - courseFade * LapShade * (smoothstep(0.7, 1.0, t) - 0.15);\n"
+			"if (Joint > 0.0) { float j = abs(frac(x / TileWidth + 0.5) - 0.5) * TileWidth; shade *= 1.0 - tileFade * JointShade * (1.0 - smoothstep(0.0, Joint, j)); }\n"
+			"float h = frac(sin(dot(float2(floor(x / TileWidth), row), float2(12.9898, 78.233))) * 43758.5453);\n"
+			"return shade * (1.0 + tileFade * TileVariation * (h * 2.0 - 1.0));\n");
+
+		// The normal of the tiles' surface, in tangent space, X along the eaves and Y down the texture -- down the
+		// slope: each wave's slope across it, and each course falling from its lower edge to the next.
+		const TCHAR* const RoofNormal = TEXT(
+			"float dx = 0.0;\n"
+			"if (Waves > 0.0) { float k = 6.2831853 * Waves / TileWidth; dx = -waveFade * WaveDepth * k * sin(k * x); }\n"
+			"float dy = -courseFade * CourseLift / Course;\n"
+			"return normalize(float3(-dx, dy, 1.0));\n");
 	}
 
 	FString SurfaceMaterialPath(const ESurface Surface)
@@ -121,7 +168,52 @@ namespace DreamCity::KitMeshes
 		};
 	}
 
-	UMaterial* CreateMaster(UObject* Outer, const FName Name)
+	TArray<TPair<FString, FRoofLook>> RoofLooks()
+	{
+		// Kyoto's grey kawara, three waves to a 91 cm tile in four courses; the medieval town's clay tiles, 25 cm wedges
+		// in 20 cm courses, staggered; its slates, 33.4 cm across in 25 cm courses, staggered -- each the colour of its
+		// kit's tile piece.
+		FRoofLook Kawara;
+		Kawara.Surface = LookOf(ESurface::RoofTile);
+		Kawara.TileWidth = 91.0f;
+		Kawara.Course = 22.75f;
+		Kawara.Waves = 3.0f;
+		Kawara.WaveDepth = 1.25f;
+		Kawara.CourseLift = 2.25f;
+		Kawara.TroughShade = 0.25f;
+		Kawara.LapShade = 0.35f;
+		Kawara.TileVariation = 0.05f;
+
+		FRoofLook Clay;
+		Clay.Surface = LookOf(ESurface::ClayTile);
+		Clay.TileWidth = 25.0f;
+		Clay.Course = 20.0f;
+		Clay.CourseLift = 4.0f;
+		Clay.Joint = 1.2f;
+		Clay.bStaggered = true;
+		Clay.LapShade = 0.4f;
+		Clay.JointShade = 0.5f;
+		Clay.TileVariation = 0.12f;
+
+		FRoofLook Slate;
+		Slate.Surface = LookOf(ESurface::Slate);
+		Slate.TileWidth = 33.4f;
+		Slate.Course = 25.0f;
+		Slate.CourseLift = 2.5f;
+		Slate.Joint = 1.0f;
+		Slate.bStaggered = true;
+		Slate.LapShade = 0.35f;
+		Slate.JointShade = 0.45f;
+		Slate.TileVariation = 0.1f;
+
+		return {
+			{ TEXT("/DreamCity/Kits/Materials/MI_KawaraRoof"), Kawara },
+			{ TEXT("/DreamCity/Kits/Materials/MI_ClayRoof"), Clay },
+			{ TEXT("/DreamCity/Kits/Materials/MI_SlateRoof"), Slate },
+		};
+	}
+
+	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -185,7 +277,44 @@ namespace DreamCity::KitMeshes
 		Tint->DataIndex = 0;
 		Tint->ConstDefaultValue = FLinearColor::White;
 
-		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Product(Colour, Brightness), Tint), FString(), MP_BaseColor);
+		UMaterialExpression* BaseColour = Product(Product(Colour, Brightness), Tint);
+		if (bRoofTiles)
+		{
+			// The tiles, from the texture coordinate: their shade over the colour, their normal.
+			UMaterialExpression* UV = Make(UMaterialExpressionTextureCoordinate::StaticClass());
+			const TArray<TPair<FName, UMaterialExpression*>> Tiles = {
+				{ TEXT("UV"), UV },
+				{ TileWidthName, Scalar(TileWidthName, 100.0f) },
+				{ CourseName, Scalar(CourseName, 25.0f) },
+				{ WavesName, Scalar(WavesName, 0.0f) },
+				{ WaveDepthName, Scalar(WaveDepthName, 0.0f) },
+				{ CourseLiftName, Scalar(CourseLiftName, 2.0f) },
+				{ JointName, Scalar(JointName, 0.0f) },
+				{ StaggerName, Scalar(StaggerName, 0.0f) },
+				{ TroughShadeName, Scalar(TroughShadeName, 0.0f) },
+				{ LapShadeName, Scalar(LapShadeName, 0.3f) },
+				{ JointShadeName, Scalar(JointShadeName, 0.0f) },
+				{ TileVariationName, Scalar(TileVariationName, 0.0f) },
+			};
+			const auto Custom = [&Make, &Tiles](const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description)
+			{
+				UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+				Expression->Code = Code;
+				Expression->OutputType = Output;
+				Expression->Description = Description;
+				Expression->Inputs.Reset();
+				for (const TPair<FName, UMaterialExpression*>& Input : Tiles)
+				{
+					FCustomInput& Added = Expression->Inputs.AddDefaulted_GetRef();
+					Added.InputName = Input.Key;
+					Added.Input.Connect(0, Input.Value);
+				}
+				return Expression;
+			};
+			BaseColour = Product(BaseColour, Custom(FString(RoofPlace) + RoofShade, CMOT_Float1, TEXT("Tile shade")));
+			UMaterialEditingLibrary::ConnectMaterialProperty(Custom(FString(RoofPlace) + RoofNormal, CMOT_Float3, TEXT("Tile normal")), FString(), MP_Normal);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(BaseColour, FString(), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
@@ -198,6 +327,32 @@ namespace DreamCity::KitMeshes
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;
+	}
+
+	UMaterial* CreateMaster(UObject* Outer, const FName Name)
+	{
+		return MakeMaster(Outer, Name, false);
+	}
+
+	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name)
+	{
+		return MakeMaster(Outer, Name, true);
+	}
+
+	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)
+	{
+		UMaterialInstanceConstant* Instance = CreateInstance(Outer, Name, Master, Look.Surface);
+		const TPair<FName, float> Values[] = {
+			{ TileWidthName, Look.TileWidth }, { CourseName, Look.Course }, { WavesName, Look.Waves }, { WaveDepthName, Look.WaveDepth },
+			{ CourseLiftName, Look.CourseLift }, { JointName, Look.Joint }, { StaggerName, Look.bStaggered ? 1.0f : 0.0f },
+			{ TroughShadeName, Look.TroughShade }, { LapShadeName, Look.LapShade }, { JointShadeName, Look.JointShade }, { TileVariationName, Look.TileVariation },
+		};
+		for (const TPair<FName, float>& Value : Values)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(Value.Key), Value.Value);
+		}
+		Instance->PostEditChange();
+		return Instance;
 	}
 
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FSurfaceLook& Look)

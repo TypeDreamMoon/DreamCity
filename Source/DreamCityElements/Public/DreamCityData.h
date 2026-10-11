@@ -66,8 +66,13 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	UPROPERTY()
 	TArray<int32> Indices;
 
-	/** Adds a flat polygon facing Normal, triangulated; its texture coordinates run along its plane, cm. */
-	void AddPolygon(TConstArrayView<FVector> Points, const FVector& Normal);
+	/** Adds a flat polygon facing Normal, triangulated; its texture coordinates run along its plane, cm -- along UAxis
+	 *  and VAxis from UVOrigin when they are given. */
+	void AddPolygon(TConstArrayView<FVector> Points, const FVector& Normal, const FVector& UAxis = FVector::ZeroVector, const FVector& VAxis = FVector::ZeroVector,
+		const FVector& UVOrigin = FVector::ZeroVector);
+
+	/** Adds triangles as they are, three corners each wound out, with their texture coordinates, cm. */
+	void AddTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
 	/** Its arrays in bulk, not element by element; assets saved before read as they were written. */
 	bool Serialize(FArchive& Ar);
@@ -169,6 +174,10 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	/** Every mesh the bake asked for and did not find, sorted: a piece of one is a box, as it was baked. */
 	UPROPERTY()
 	TArray<FString> MissingMeshes;
+
+	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
+	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
+	bool bUnreadable = false;
 
 	bool IsEmpty() const
 	{
@@ -303,6 +312,11 @@ public:
 	 * revision, a load or an undo makes a new copy; one still held stays as it was.
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
+
+	/** The data version the asset was saved at, INDEX_NONE when it was not loaded from a package; and the one this build
+	 *  writes. An asset saved at an older one lacks what later versions added, and a bake brings it up to date. */
+	int32 SavedVersion() const;
+	static int32 LatestVersion();
 
 	virtual void PostLoad() override;
 

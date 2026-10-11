@@ -40,7 +40,9 @@ the road runs before the next junction's share) go in.
   of their radii; where they turn away from each other by more than a straight line, the kerb wraps round
   the node; where they carry straight on, it runs straight. Two roads closer than `AcuteAngle` (30 degrees) are an
   acute approach, a Y: the nose between them is rounded at `NoseRadius` (50 cm) at most, since a fillet's tangents
-  run out as 1 / tan(half the angle) and the roads' own radius would push the junction far down both.
+  run out as 1 / tan(half the angle) and the roads' own radius would push the junction far down both. From there to
+  twice the acute angle the radius grows evenly to the roads' own, so no junction leaps down its roads as two of them
+  part a degree wider: at 31 degrees two arterials' 9 m fillets would add 30 m to each.
 - Each road is cut as far out as both its corners' kerbs need: the fillet's tangent point. A cut that needs
   more road than there is, less the crossing, is clamped and reported.
 - Behind each kerb runs the street line, where the lots begin: the roads' kerbs pushed out by their sidewalks,
@@ -63,7 +65,13 @@ corners meet the roads in three dimensions. A junction with no surviving road st
 
 Every node's junction and every road's surface, from the network's widths and sidewalks and what each road class
 adds (`FDreamCityStreetClass`: lanes, median, corner radius, crossing depth). A road leaves a node along its first
-stretch. Crossings go where three roads or more meet. Each road's length is shared between its ends: each first
+stretch -- unless it bends before its junction's cut: a drawn road's gentle turns, a road the pipeline bent where it
+leaves, one whose node a merge moved. Such a road is aimed instead at where it is a run-out past its cut and its
+crossing, the run-out as wide as its half width and sidewalk and no more than half of what is left of the road
+between its two ends' asks, and its surface runs straight there from the node and on as it was drawn: the junction
+is shaped for the way the road goes, and the road meets the junction where it was cut. Aiming a road changes what its
+junction asks, so the aims are taken again until none moves, four rounds at most; a road once aimed stays aimed.
+The network keeps the road's points; only its surface runs straight. Crossings go where three roads or more meet. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
 shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
@@ -82,6 +90,32 @@ covers what it should.
 A project compile says each at the `.dct` statement making the road, or the first road through the junction, it is
 about (`Project.md`, Compiling).
 
+### What the library's cities still say
+
+`DreamCity.Library.TheCitiesJunctionWarningsOnlyGoDown` holds the library's cities to what they say today: the island
+10 `DCT5201` and 9 `DCT5207`, the medieval town one `DCT5201`, neither any `DCT5206`. The island's nine `DCT5207` are
+nine of its ten overlaps said a second time, as the merge refused. They are junctions the rules keep apart on purpose:
+
+- Six pairs, 12 to 33 m apart, would merge into a junction of six or seven roads, more than `MaxDegree`: two beside the
+  crossing of the arterials A and B, four where the patchwork's collectors and the quarters' grids cross each other.
+  Merged they would make a star; moved apart, the junctions on an arterial would move a node a road drawn by hand
+  reaches, which nothing in the layout does.
+- Three pairs stand 35 to 55 m apart, further than `MaxMergeDistance`, yet need a little more than the road between
+  them (from 18 cm to 14 m): a collector meeting an arterial at 50 or 60 degrees, or two roads leaving a junction 40
+  degrees apart, take 20 to 30 m of each road they meet.
+- One of each kind comes from a patchwork border running 12 m inside arterial A for 160 m: the cell of a lattice point
+  beyond the arterial reaches into the block only along its edge, and the grid of that strip crosses it with streets
+  12 m long. Leaving such a patch out was tried; it moves every quarter of the island, and more junctions crowd
+  elsewhere than are spared here.
+- On B a harbour street meets the arterial 9 m short of where B ends at the coast; their junction needs 15 m. B is
+  drawn by hand, and the street runs on along the shore.
+- In the medieval town a lane leaves the West road 13 degrees from it: the Y's kerbs part 37 m out, and the lane is
+  36 m long. The town's pipeline has no `MinAngle` or `Realign` to take such a lane away or bend it.
+
+What would take more of them away lies in the fills and the pipeline: fills that keep their streets a junction's reach
+from the junctions already on the roads they meet, or a pipeline step that slides a laid street's end along the road
+drawn by hand it meets -- the node where they meet is the drawn road's, and nothing moves it today.
+
 ## A road's surface -- `BuildRoadSurface`
 
 A road's centreline from its start node to its end node, its profile, and the two junctions' cuts go in.
@@ -96,7 +130,8 @@ A road's centreline from its start node to its end node, its profile, and the tw
   lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
   otherwise.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
-  puts it -- the road bends inside the junction -- is not joined but reported.
+  puts it -- the road bends inside the junction -- is not joined but reported. `ShapeStreets` aims such roads (above),
+  so it reports one only where aiming could not settle or the road has no room left for it.
 
 For an elevated road, the lots' `clearance` covers its sidewalks as well as its carriageway, using the centreline's
 lowest height above each lot's base as a conservative limit.

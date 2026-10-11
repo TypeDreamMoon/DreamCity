@@ -226,4 +226,35 @@ bool FDreamCityMergeOrderTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeManyTest, "DreamCity.Junctions.Merging.EveryOverlapIsMergedHoweverManyThereAre",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMergeManyTest::RunTest(const FString& Parameters)
+{
+	// A town's worth of streets: forty places along as many roads where a side street leaves to the north and another,
+	// 5 m on, to the south. Each pair belongs merged into a cross, and a town of hundreds of junctions has more such
+	// pairs than a few dozen.
+	constexpr int32 Pairs = 40;
+	TArray<FDreamCityJunctionSite> Sites;
+	TArray<FDreamCityJunctionLink> Links;
+	for (int32 Pair = 0; Pair < Pairs; ++Pair)
+	{
+		const FVector2D At(Pair * 10000.0, 0.0);
+		Links.Add(Link(2 * Pair, 2 * Pair + 1, 500));
+		Sites.Add(FSiteBuilder(2 * Pair + 1, At, CollectorRank).Road(180, 800).Road(0, 800, Pair).Road(90, 800).Site);
+		Sites.Add(FSiteBuilder(2 * Pair + 2, At + FVector2D(500, 0), CollectorRank).Road(180, 800, Pair).Road(0, 800).Road(270, 800).Site);
+	}
+	const FDreamCityJunctionMergePlan Plan = PlanJunctionMerges(Sites, Links, FDreamCityJunctionMergeSettings());
+
+	TestEqual(TEXT("one cross for each pair"), Plan.Groups.Num(), Pairs);
+	int32 Crosses = 0;
+	for (const TArray<int32>& Group : Plan.Groups)
+	{
+		Crosses += Group.Num() == 2 && Group[1] == Group[0] + 1 ? 1 : 0;
+	}
+	TestEqual(TEXT("each of the pair's two junctions"), Crosses, Pairs);
+	TestTrue(TEXT("and no overlap left standing unsaid"), Plan.Conflicts.IsEmpty());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

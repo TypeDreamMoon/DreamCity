@@ -317,7 +317,7 @@ namespace DreamCityTests::Grammar
 		{
 			const FDreamCityGrammarPolygon& Left = A.Polygons[Index];
 			const FDreamCityGrammarPolygon& Right = B.Polygons[Index];
-			if (Left.Points != Right.Points || Left.Instance != Right.Instance || Left.Material != Right.Material)
+			if (Left.Points != Right.Points || Left.Instance != Right.Instance || Left.Material != Right.Material || Left.Mesh != Right.Mesh)
 			{
 				OutDifference = FString::Printf(TEXT("polygon %d (%s) differs"), Index, *Left.Path);
 				return false;
@@ -396,8 +396,12 @@ namespace DreamCityTests::Grammar
 			const FDreamCityGrammarPolygon& Polygon = Output.Polygons[Index];
 			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
 				<< TEXT("{\"path\": ") << Quoted(Polygon.Path)
-				<< TEXT(", \"material\": ") << Quoted(Polygon.Material.ToString())
-				<< TEXT(", \"instance\": ") << Quoted(Polygon.Instance.ToString())
+				<< TEXT(", \"material\": ") << Quoted(Polygon.Material.ToString());
+			if (!Polygon.Mesh.IsEmpty())
+			{
+				Json << TEXT(", \"mesh\": ") << Quoted(Polygon.Mesh);
+			}
+			Json << TEXT(", \"instance\": ") << Quoted(Polygon.Instance.ToString())
 				<< TEXT(", \"points\": [");
 			for (int32 Point = 0; Point < Polygon.Points.Num(); ++Point)
 			{

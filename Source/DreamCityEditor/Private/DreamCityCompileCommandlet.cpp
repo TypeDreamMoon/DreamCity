@@ -13,6 +13,8 @@
 #include "EngineUtils.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
@@ -69,6 +71,38 @@ namespace DreamCityCompileCommandletPrivate
 		}
 		return World;
 	}
+
+	/** Every city asset in the project and why each should be baked again, if it should: exit 0 when none should, 2
+	 *  when one should. Writes nothing. */
+	int32 StatusOfAll()
+	{
+		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		Registry.SearchAllAssets(true);
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByClass(UDreamCityData::StaticClass()->GetClassPathName(), Assets);
+		Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
+		int32 Stale = 0;
+		for (const FAssetData& Asset : Assets)
+		{
+			const UDreamCityData* Data = Cast<UDreamCityData>(Asset.GetAsset());
+			if (!Data)
+			{
+				UE_LOG(LogDreamCity, Error, TEXT("%s: could not be loaded"), *Asset.PackageName.ToString());
+				++Stale;
+				continue;
+			}
+			const TArray<FString> Why = DreamCityEditor::WhyToBakeAgain(*Data);
+			if (Why.IsEmpty())
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("%s: up to date"), *Asset.PackageName.ToString());
+				continue;
+			}
+			++Stale;
+			UE_LOG(LogDreamCity, Display, TEXT("%s: bake it again: %s"), *Asset.PackageName.ToString(), *FString::Join(Why, TEXT("; ")));
+		}
+		UE_LOG(LogDreamCity, Display, TEXT("%d of %d city assets should be baked again"), Stale, Assets.Num());
+		return Stale > 0 ? 2 : 0;
+	}
 }
 
 UDreamCityCompileCommandlet::UDreamCityCompileCommandlet()
@@ -83,10 +117,17 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 {
 	using namespace DreamCityCompileCommandletPrivate;
 
+	// -Status -All says, of every city asset in the project, whether it should be baked again: after an upgrade of
+	// DreamCity, or of the sources, the one place to find them all.
+	if (FParse::Param(*Params, TEXT("Status")) && FParse::Param(*Params, TEXT("All")))
+	{
+		return StatusOfAll();
+	}
+
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>], or -Status -All"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -124,15 +165,13 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			UE_LOG(LogDreamCity, Error, TEXT("%s has not been baked into %s"), *CityArgument, *AssetPath);
 			return 1;
 		}
-		const TArray<FDreamCitySourceChange> Changes = DreamCity::Project::ChangedSources(Data->Sources);
-		for (const FDreamCitySourceChange& Change : Changes)
+		const TArray<FString> Why = DreamCityEditor::WhyToBakeAgain(*Data);
+		for (const FString& Each : Why)
 		{
-			UE_LOG(LogDreamCity, Display, TEXT("%s: %s since the bake"), *Change.Source, Change.bMissing ? TEXT("gone") : TEXT("changed"));
+			UE_LOG(LogDreamCity, Display, TEXT("%s"), *Each);
 		}
-		UE_LOG(LogDreamCity, Display, TEXT("%s is %s"), *AssetPath, Changes.IsEmpty()
-			? TEXT("up to date with its sources")
-			: *FString::Printf(TEXT("out of date: %d of its %d sources changed since the bake"), Changes.Num(), Data->Sources.Num()));
-		return Changes.IsEmpty() ? 0 : 2;
+		UE_LOG(LogDreamCity, Display, TEXT("%s is %s"), *AssetPath, Why.IsEmpty() ? TEXT("up to date with its sources") : TEXT("out of date: bake it again"));
+		return Why.IsEmpty() ? 0 : 2;
 	}
 
 	// A map that is already there is read from -- its splines -- and drawn into.
@@ -181,7 +220,8 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	const double Started = FPlatformTime::Seconds();
 	FDreamCityCompiledCity City;
 	FDreamCityBuiltCity Built;
-	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built))
+	const bool bOffline = FParse::Param(*Params, TEXT("Offline"));
+	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -214,7 +254,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 				Styled->FindOrAddLot(Lot.Id).Grammar = StyleName;
 			}
 		}
-		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built))
+		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline))
 		{
 			return 1;
 		}
@@ -267,6 +307,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	UWorld* NewWorld = World ? nullptr : CreateMap(MapPath, *Data);
 	UWorld& Target = World ? *World : *NewWorld;
 	ADreamCityActor& Actor = DreamCityEditor::PlaceCity(Target, *Data, CityArgument);
+	Actor.bOffline = bOffline;
 	FDreamCityBakeResult Baked;
 	if (bPreview)
 	{

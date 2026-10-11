@@ -46,6 +46,73 @@ namespace DreamCityStreetsPrivate
 		return FVector2D::ZeroVector;
 	}
 
+	/** How far from the node the sub-edge's first stretch runs: to the first of its points a centimetre or more away. */
+	double FirstStretch(const FDreamCitySubEdge& Edge, const bool bLeaves)
+	{
+		const TArray<FVector>& Points = Edge.Points;
+		const int32 Num = Points.Num();
+		double Walked = 0;
+		const FVector2D From(bLeaves ? Points[0] : Points[Num - 1]);
+		for (int32 Step = 1; Step < Num; ++Step)
+		{
+			const FVector2D Previous(bLeaves ? Points[Step - 1] : Points[Num - Step]);
+			const FVector2D To(bLeaves ? Points[Step] : Points[Num - 1 - Step]);
+			Walked += FVector2D::Distance(Previous, To);
+			if (!To.Equals(From, 1.0))
+			{
+				return Walked;
+			}
+		}
+		return Walked;
+	}
+
+	/** The point Distance along a polyline from its start, heights kept. */
+	FVector PointAlong(const TArray<FVector>& Points, const double Distance)
+	{
+		double Walked = 0;
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			const double Span = FVector2D::Distance(FVector2D(Points[Index - 1]), FVector2D(Points[Index]));
+			if (Span > 0 && Walked + Span >= Distance)
+			{
+				return FMath::Lerp(Points[Index - 1], Points[Index], FMath::Clamp((Distance - Walked) / Span, 0.0, 1.0));
+			}
+			Walked += Span;
+		}
+		return Points.Last();
+	}
+
+	/**
+	 * A road's centreline with each end aimed somewhere -- a distance along it from its node, 0 for not -- run straight
+	 * from the node to the point it is aimed at, and on from there as it was.
+	 */
+	TArray<FVector> AimedCentreline(const TArray<FVector>& Points, const double AimStart, const double AimEnd)
+	{
+		const double Length = Length2D(Points);
+		const double From = FMath::Max(AimStart, 0.0);
+		const double To = Length - FMath::Max(AimEnd, 0.0);
+		TArray<FVector> Out = { Points[0] };
+		if (AimStart > 0)
+		{
+			Out.Add(PointAlong(Points, From));
+		}
+		double Walked = 0;
+		for (int32 Index = 1; Index + 1 < Points.Num(); ++Index)
+		{
+			Walked += FVector2D::Distance(FVector2D(Points[Index - 1]), FVector2D(Points[Index]));
+			if (Walked > From + 1.0 && Walked < To - 1.0)
+			{
+				Out.Add(Points[Index]);
+			}
+		}
+		if (AimEnd > 0 && To > From)
+		{
+			Out.Add(PointAlong(Points, To));
+		}
+		Out.Add(Points.Last());
+		return Out;
+	}
+
 	double Area(const TArray<FVector2D>& Ring)
 	{
 		double Sum = 0;
@@ -220,14 +287,81 @@ namespace DreamCity
 		TArray<double> AskEnd;
 		AskStart.Init(0.0, NumEdges);
 		AskEnd.Init(0.0, NumEdges);
-		for (int32 Node = 0; Node < NumNodes; ++Node)
+		const auto Ask = [&]()
 		{
-			const FDreamCityJunction Free = ShapeJunction(Inputs[Node]);
-			for (int32 Leg = 0; Leg < Inputs[Node].Legs.Num(); ++Leg)
+			for (int32 Node = 0; Node < NumNodes; ++Node)
 			{
-				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Out.LegLinks[Node][Leg]];
-				(Link.bLeaves ? AskStart : AskEnd)[Link.SubEdge] = Free.Cuts[Leg].Needed + Inputs[Node].Legs[Leg].CrossingDepth;
+				const FDreamCityJunction Free = ShapeJunction(Inputs[Node]);
+				for (int32 Leg = 0; Leg < Inputs[Node].Legs.Num(); ++Leg)
+				{
+					const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Out.LegLinks[Node][Leg]];
+					(Link.bLeaves ? AskStart : AskEnd)[Link.SubEdge] = Free.Cuts[Leg].Needed + Inputs[Node].Legs[Leg].CrossingDepth;
+				}
 			}
+		};
+		Ask();
+
+		// A road that bends before its junction's cut -- a drawn road's gentle turns, a road bent where it leaves, one
+		// whose node a merge moved -- is aimed instead at where it is a run-out past its cut and crossing, as wide as
+		// its side, and its surface runs straight there from the node: the junction is shaped for the way the road
+		// goes, and the road meets it where it cut it. Aiming a road anew changes what its junction asks, so again until
+		// no aim moves, a few rounds at most; a road once aimed stays aimed, so no two rounds undo each other.
+		TArray<double> Lengths;
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+		{
+			Lengths.Add(Length2D(Edge.Points));
+		}
+		TArray<double> AimStart;
+		TArray<double> AimEnd;
+		AimStart.Init(0.0, NumEdges);
+		AimEnd.Init(0.0, NumEdges);
+		for (int32 Round = 0; Round < 4; ++Round)
+		{
+			bool bAimed = false;
+			for (int32 Node = 0; Node < NumNodes; ++Node)
+			{
+				FDreamCityJunctionInput& Input = Inputs[Node];
+				for (int32 Leg = 0; Leg < Input.Legs.Num(); ++Leg)
+				{
+					const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Out.LegLinks[Node][Leg]];
+					const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+					if (Edge.StartNode == Edge.EndNode)
+					{
+						continue;
+					}
+					const double Length = Lengths[Link.SubEdge];
+					const double Here = (Link.bLeaves ? AskStart : AskEnd)[Link.SubEdge];
+					const double There = (Link.bLeaves ? AskEnd : AskStart)[Link.SubEdge];
+					double& Aimed = (Link.bLeaves ? AimStart : AimEnd)[Link.SubEdge];
+					if (Aimed == 0 && FirstStretch(Edge, Link.bLeaves) > Here - Input.Legs[Leg].CrossingDepth)
+					{
+						continue;
+					}
+					// Within its share of the road: half of what is left between the two ends' asks, or, where they
+					// overlap, its part of the road in proportion.
+					const double Free = FMath::Max(Length - Here - There, 0.0);
+					const double Share = Here + There > Length && Here + There > 0 ? Length * Here / (Here + There) : Here;
+					const double Aim = FMath::Min(Share + FMath::Min(Edge.Width * 0.5 + Edge.Sidewalk, Free * 0.5), Length);
+					TArray<FVector> FromNode = Edge.Points;
+					if (!Link.bLeaves)
+					{
+						Algo::Reverse(FromNode);
+					}
+					const FVector2D Toward = FVector2D(PointAlong(FromNode, Aim)) - Input.Center;
+					if (Toward.IsNearlyZero())
+					{
+						continue;
+					}
+					bAimed |= FMath::Abs(Aimed - Aim) > 1.0;
+					Input.Legs[Leg].Direction = Toward.GetSafeNormal();
+					Aimed = Aim;
+				}
+			}
+			if (!bAimed)
+			{
+				break;
+			}
+			Ask();
 		}
 
 		// Share each road between its ends.
@@ -317,7 +451,7 @@ namespace DreamCity
 			const FDreamCityStreetClass& Class = Settings.ClassOf(Edge.Class);
 			FDreamCityRoadSurfaceInput Input;
 			Input.SubEdge = Edge.Id;
-			Input.Centerline = Edge.Points;
+			Input.Centerline = AimStart[SubEdge] > 0 || AimEnd[SubEdge] > 0 ? AimedCentreline(Edge.Points, AimStart[SubEdge], AimEnd[SubEdge]) : Edge.Points;
 			Input.Profile.LeftHalfWidth = Edge.Width * 0.5;
 			Input.Profile.RightHalfWidth = Edge.Width * 0.5;
 			Input.Profile.LeftSidewalk = Edge.Sidewalk;

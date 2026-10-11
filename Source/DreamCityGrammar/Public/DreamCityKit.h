@@ -41,6 +41,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	 *  mesh's own. */
 	UPROPERTY()
 	TArray<FString> Materials;
+
+	/** A material's path, or empty: what a surface tiled with the piece is drawn in instead, as one polygon at the
+	 *  piece's depth, unless the city is built for an offline render, which lays the pieces themselves. */
+	UPROPERTY()
+	FString Flat;
 };
 
 /** A weighted set of materials a building draws one of, once: every piece of it whose slot names the palette is made of

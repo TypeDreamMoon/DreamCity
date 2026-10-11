@@ -328,10 +328,14 @@ FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
 		FLeg& J = Legs[(K + 1) % NumLegs];
 		FCorner& Corner = Kerbs[K];
 		Corner = MakeCorner(Input.Center, I, J, I.Hr, J.Hl, FMath::Min(I.Radius, J.Radius), Input.StraightTolerance);
-		if (Corner.Kind == ECorner::Convex && Corner.Theta < Input.AcuteAngle && Corner.Radius > Input.NoseRadius)
+		const double Nose = FMath::Max(Input.NoseRadius, 0.0);
+		if (Corner.Kind == ECorner::Convex && Corner.Theta < 2.0 * Input.AcuteAngle && Corner.Radius > Nose)
 		{
-			// The fillet's tangents run out as 1 / tan(theta / 2): a Y's nose is rounded tight instead.
-			Corner = MakeCorner(Input.Center, I, J, I.Hr, J.Hl, FMath::Max(Input.NoseRadius, 0.0), Input.StraightTolerance);
+			// The fillet's tangents run out as 1 / tan(theta / 2): a Y's nose is rounded tight instead, and from there to
+			// twice the acute angle the radius grows evenly to the roads' own, so that two roads parting a degree wider
+			// do not push the junction a dozen metres further down both.
+			const double Opening = Input.AcuteAngle > 0 ? FMath::Clamp((Corner.Theta - Input.AcuteAngle) / Input.AcuteAngle, 0.0, 1.0) : 1.0;
+			Corner = MakeCorner(Input.Center, I, J, I.Hr, J.Hl, FMath::Lerp(Nose, Corner.Radius, Opening), Input.StraightTolerance);
 		}
 		// A square street corner must stay behind the kerb. Where the kerb's fillet bulges past it -- a round kerb
 		// and a narrow sidewalk -- the street line follows the fillet instead, a sidewalk's width out.

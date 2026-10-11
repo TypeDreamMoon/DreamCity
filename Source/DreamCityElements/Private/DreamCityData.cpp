@@ -216,14 +216,15 @@ namespace DreamCityDataPrivate
 	}
 }
 
-void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, const FVector& Normal)
+void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, const FVector& Normal, const FVector& UAxis, const FVector& VAxis, const FVector& UVOrigin)
 {
 	using namespace DreamCityDataPrivate;
 	if (Points.Num() < 3)
 	{
 		return;
 	}
-	// Into the polygon's plane, triangulated there; texture coordinates are the plane's, in cm.
+	// Into the polygon's plane, triangulated there; texture coordinates are the plane's, in cm, or run along the axes
+	// given.
 	FVector AxisU;
 	FVector AxisV;
 	Normal.GetSafeNormal().FindBestAxisVectors(AxisU, AxisV);
@@ -232,16 +233,33 @@ void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, co
 	{
 		Flat.Emplace(FVector::DotProduct(Point, AxisU), FVector::DotProduct(Point, AxisV));
 	}
+	const bool bAxes = !UAxis.IsNearlyZero() && !VAxis.IsNearlyZero();
 	TArray<UE::Geometry::FIndex3i> Triangles;
 	PolygonTriangulation::TriangulateSimplePolygon<double>(Flat, Triangles, false);
 	const int32 First = Positions.Num();
 	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
-		AddVertex(*this, Points[Index], FVector2D(Flat[Index].X, Flat[Index].Y));
+		const FVector2D UV = bAxes ? FVector2D(FVector::DotProduct(Points[Index] - UVOrigin, UAxis), FVector::DotProduct(Points[Index] - UVOrigin, VAxis))
+			: FVector2D(Flat[Index].X, Flat[Index].Y);
+		AddVertex(*this, Points[Index], UV);
 	}
 	for (const UE::Geometry::FIndex3i& Triangle : Triangles)
 	{
 		AddTriangle(*this, First + Triangle.A, First + Triangle.B, First + Triangle.C, Normal);
+	}
+}
+
+void FDreamCitySurfaceMesh::AddTriangles(const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
+{
+	using namespace DreamCityDataPrivate;
+	for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+	{
+		const int32 First = Positions.Num();
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			AddVertex(*this, Corners[Index + Corner], CornerUVs.IsValidIndex(Index + Corner) ? CornerUVs[Index + Corner] : FVector2D::ZeroVector);
+		}
+		Indices.Append({ First, First + 1, First + 2 });
 	}
 }
 
@@ -290,6 +308,16 @@ namespace DreamCityDataVersion
 			Id.Kind = static_cast<EDreamCityIdKind>(Kind);
 		}
 	}
+}
+
+int32 UDreamCityData::SavedVersion() const
+{
+	return GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : INDEX_NONE;
+}
+
+int32 UDreamCityData::LatestVersion()
+{
+	return DreamCityDataVersion::Latest;
 }
 
 namespace DreamCityExpansionPrivate
@@ -457,6 +485,7 @@ bool FDreamCityExpansion::Serialize(FArchive& Ar)
 		if (Fingerprint != Layout())
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars were baked in a form this build no longer reads; bake the city again to grow its lots at run time."));
+			bUnreadable = true;
 			return true;
 		}
 		TArray<FName> NameTable;
@@ -470,6 +499,7 @@ bool FDreamCityExpansion::Serialize(FArchive& Ar)
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars did not read back; bake the city again to grow its lots at run time."));
 			*this = FDreamCityExpansion();
+			bUnreadable = true;
 		}
 	}
 	return true;

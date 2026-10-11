@@ -72,4 +72,9 @@ namespace DreamCityEditor
 
 	/** Every error, and the first WarningsShown warnings, to the log; the rest counted. */
 	void LogDiagnostics(TConstArrayView<FDreamCityDiagnostic> Diagnostics, int32 WarningsShown);
+
+	/** Why a city's asset should be baked again, one line a reason; none when it is what its sources make with this
+	 *  build: a source changed or gone since the bake, grammars baked in a form this build no longer reads, or an asset
+	 *  saved by an older DreamCity, which lacks what later versions add. */
+	TArray<FString> WhyToBakeAgain(const UDreamCityData& Data);
 }

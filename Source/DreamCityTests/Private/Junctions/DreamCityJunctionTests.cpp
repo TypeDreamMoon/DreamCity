@@ -251,6 +251,45 @@ bool FDreamCityJunctionAcuteTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionNoseOpensTest, "DreamCity.Junctions.TheNoseOfAYOpensEvenlyToTheRoadsOwnRadius",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionNoseOpensTest::RunTest(const FString& Parameters)
+{
+	// Two 12 m roads with 6 m corners leaving Degrees apart, and a third straight back. Their facing kerbs meet
+	// 6 m / tan(half the angle) along each; a fillet of radius r takes r / tan(half the angle) more.
+	const auto Cut = [](const double Degrees)
+	{
+		FDreamCityJunctionInput Input;
+		Input.Legs = { Leg(1, 0, 1200), Leg(2, Degrees, 1200), Leg(3, 180, 1200) };
+		return ShapeJunction(Input).Cuts[0].Setback;
+	};
+	const auto Expected = [](const double Degrees, const double Radius)
+	{
+		return (600.0 + Radius) / FMath::Tan(FMath::DegreesToRadians(Degrees * 0.5));
+	};
+	// Below 30 degrees, the nose's half metre; from 60 degrees, the roads' own 6 m; in between, evenly from one to the
+	// other: at 45 degrees halfway, 3.25 m.
+	TestEqual(TEXT("at 29 degrees, the nose"), Cut(29.0), Expected(29.0, 50.0), 0.1);
+	TestEqual(TEXT("at 45 degrees, halfway"), Cut(45.0), Expected(45.0, 325.0), 0.1);
+	TestEqual(TEXT("at 60 degrees, the roads' own"), Cut(60.0), Expected(60.0, 600.0), 0.1);
+	TestEqual(TEXT("at 90 degrees, the roads' own"), Cut(90.0), Expected(90.0, 600.0), 0.1);
+
+	// So a road parting a degree wider never pushes the junction further down it: across the acute angle the cut
+	// moves a few centimetres, not the 20 m a 6 m fillet's tangent adds at 30 degrees.
+	double Previous = Cut(20.0);
+	bool bNeverFurther = true;
+	for (double Degrees = 20.5; Degrees <= 90.0; Degrees += 0.5)
+	{
+		const double Setback = Cut(Degrees);
+		bNeverFurther &= Setback <= Previous + 0.01;
+		Previous = Setback;
+	}
+	TestTrue(TEXT("from 20 to 90 degrees, every half degree wider cuts the road no further out"), bNeverFurther);
+	TestTrue(FString::Printf(TEXT("across 30 degrees the cut moves %.0f cm"), Cut(29.9) - Cut(30.1)), FMath::Abs(Cut(29.9) - Cut(30.1)) < 50.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionCrossingTest, "DreamCity.Junctions.ACrossingNeedsRoomBeyondTheCut",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

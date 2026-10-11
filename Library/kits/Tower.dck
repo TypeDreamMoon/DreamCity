@@ -30,4 +30,9 @@ kit "@dreamcity/kits/Tower"
     L10_Cornice         { Mesh = "/DreamCity/Kits/Tower/SM_L10_Cornice"; Size = (250cm, 300cm, 60cm); }
     L20_Parapet         { Mesh = "/DreamCity/Kits/Tower/SM_L20_Parapet"; Size = (200cm, 120cm, 25cm); }
     RoofDeck            { Mesh = "/DreamCity/Kits/Tower/SM_RoofDeck"; Size = (400cm, 400cm, 10cm); Up = Y; }
+
+    // What stands on the roof, modelled standing on it, as the deck is laid.
+    RoofHousing         { Mesh = "/DreamCity/Kits/Tower/SM_RoofHousing"; Size = (420cm, 320cm, 380cm); Up = Y; }
+    WaterTank           { Mesh = "/DreamCity/Kits/Tower/SM_WaterTank"; Size = (320cm, 320cm, 760cm); Up = Y; }
+    RoofUnit            { Mesh = "/DreamCity/Kits/Tower/SM_RoofUnit"; Size = (240cm, 140cm, 150cm); Up = Y; }
 }

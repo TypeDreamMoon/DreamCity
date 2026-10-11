@@ -53,12 +53,17 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	FLinearColor Tint = FLinearColor::White;
 
+	/** World space, empty for a whole piece: of a piece laid offline in a cell its tiling's polygon cuts, the part of
+	 *  the cell inside the polygon, in the scope's plane. Only what of the piece lies over it is drawn. */
+	UPROPERTY()
+	TArray<FVector> Clip;
+
 	/** The scope path; filled only when the expansion was asked to record paths. */
 	UPROPERTY()
 	FString Path;
 };
 
-/** One procedural polygon, from poly(...). */
+/** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
 {
@@ -73,6 +78,21 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
 
 	UPROPERTY()
 	FName Material;
+
+	/** With no Material: the mesh whose first material draws it -- the cut edge of a tiling, drawn as its pieces are. */
+	UPROPERTY()
+	FString Mesh;
+
+	/** World space: the directions its texture coordinates run in, from UVOrigin, cm -- its scope's X and Y, so a
+	 *  pattern runs along a roof's eaves and up its slope. Zero leaves them to the plane. */
+	UPROPERTY()
+	FVector UAxis = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector VAxis = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector UVOrigin = FVector::ZeroVector;
 
 	UPROPERTY()
 	FDreamCityId Scope;

@@ -30,6 +30,36 @@ namespace DreamCity::KitMeshes
 	/** The master every library material instance is made from. */
 	constexpr const TCHAR* MasterPath = TEXT("/DreamCity/Materials/M_Surface");
 
+	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
+	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
+
+	/**
+	 * How a roof's tiles are drawn into a flat surface whose texture runs along its eaves (U) and up its slope (V), in
+	 * cm: courses Course high, each falling CourseLift from its lower edge to the next, and lapped by it; tiles
+	 * TileWidth across, each Waves times rounded WaveDepth up and down, or flat, with a Joint between them, every other
+	 * course half a tile along when Staggered. The shades darken the troughs, the lap under each course and the joints;
+	 * TileVariation is how much one tile's brightness differs from the next.
+	 */
+	struct FRoofLook
+	{
+		FSurfaceLook Surface;
+		float TileWidth = 100.0f;
+		float Course = 25.0f;
+		float Waves = 0.0f;
+		float WaveDepth = 0.0f;
+		float CourseLift = 2.0f;
+		float Joint = 0.0f;
+		bool bStaggered = false;
+		float TroughShade = 0.0f;
+		float LapShade = 0.3f;
+		float JointShade = 0.0f;
+		float TileVariation = 0.0f;
+	};
+
+	/** The library's tiled roofs, drawn flat, by their paths under /DreamCity/Kits/Materials: each as its kit's tile
+	 *  piece is modelled. */
+	TArray<TPair<FString, FRoofLook>> RoofLooks();
+
 	/** /DreamCity/Kits/Materials/MI_<surface> */
 	FString SurfaceMaterialPath(ESurface Surface);
 
@@ -44,5 +74,10 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateMaster(UObject* Outer, FName Name);
 
+	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
+	 *  shaded by them. */
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name);
+
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
+	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);
 }

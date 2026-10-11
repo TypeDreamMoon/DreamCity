@@ -483,6 +483,33 @@ namespace DreamCity::Polygon
 		return bInside;
 	}
 
+	TArray<TArray<FVector2D>> InsideBox(const TArrayView<const FVector2D> Points, const FBox2D& Box)
+	{
+		TArray<TArray<FVector2D>> Out;
+		if (Points.Num() < 3 || !Box.bIsValid)
+		{
+			return Out;
+		}
+		const UE::Geometry::FGeneralPolygon2d Subject = DreamCityPolygonPrivate::Piece(TArray<FVector2D>(Points.GetData(), Points.Num()));
+		const UE::Geometry::FGeneralPolygon2d Clip = DreamCityPolygonPrivate::Piece({ Box.Min, FVector2D(Box.Max.X, Box.Min.Y), Box.Max, FVector2D(Box.Min.X, Box.Max.Y) });
+		TArray<UE::Geometry::FGeneralPolygon2d> Pieces;
+		UE::Geometry::PolygonsIntersection(MakeArrayView(&Subject, 1), MakeArrayView(&Clip, 1), Pieces);
+		for (const UE::Geometry::FGeneralPolygon2d& Each : Pieces)
+		{
+			// A simple polygon and a box leave no holes between them.
+			TArray<FVector2D>& Part = Out.AddDefaulted_GetRef();
+			for (const FVector2D& Point : Each.GetOuter().GetVertices())
+			{
+				Part.Emplace(Point.X, Point.Y);
+			}
+			if (SignedArea(Part) < 0)
+			{
+				Algo::Reverse(Part);
+			}
+		}
+		return Out;
+	}
+
 	void ClipHalfPlane(FDreamCityTrackedPolygon& Polygon, const FVector2D& Normal, const double Offset, const int32 CutTag)
 	{
 		const int32 Count = Polygon.Num();

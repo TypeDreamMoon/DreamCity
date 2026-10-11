@@ -158,6 +158,15 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Instance) ? 0 : 1;
 	}
 
+	// The tiled roofs a game draws flat (the kits' Flat materials).
+	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)));
+	Failed += Save(RoofMaster) ? 0 : 1;
+	for (const TPair<FString, FRoofLook>& Roof : RoofLooks())
+	{
+		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Roof.Key), FName(FPackageName::GetShortName(Roof.Key)), RoofMaster, Roof.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
+
 	TArray<FKitPiece> Pieces = TowerPieces();
 	Pieces.Append(KyotoPieces());
 	Pieces.Append(MedievalPieces());

@@ -44,6 +44,9 @@ namespace DreamCity::Polygon
 	/** Even-odd containment. */
 	DREAMCITYGRAMMAR_API bool Contains(TArrayView<const FVector2D> Points, const FVector2D& Point);
 
+	/** What of a polygon lies inside an axis-aligned box: each piece counter-clockwise, none where the two do not meet. */
+	DREAMCITYGRAMMAR_API TArray<TArray<FVector2D>> InsideBox(TArrayView<const FVector2D> Points, const FBox2D& Box);
+
 	/**
 	 * Keeps the part with Normal . p >= Offset. The edges that run along the cut are tagged CutTag; every other
 	 * edge keeps its tag. Works on concave polygons too, but a cut that leaves several pieces joins them by
