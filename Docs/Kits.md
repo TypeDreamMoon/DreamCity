@@ -34,19 +34,25 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Forward`, `Up` | the mesh's axes that run along the face and up it: `X`, `Y`, `Z`, `-X`, `-Y` or `-Z` (default `X` and `Z`); out of the face is Forward x Up |
 | `Materials` | one per material slot of the mesh, in order: a material's path, one of the kit's palettes, or `""` to keep the mesh's own; slots after the last keep theirs |
 | `Material` | the first of `Materials`, alone |
-| `Flat` | a material's path: what a game draws a surface tiled with the piece in, as one polygon (below) |
+| `Flat` | a material's path or one of the kit's palettes: what a game draws a surface tiled with the piece in, as one polygon (below) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is
 an error (`DCK8001`); with meshes to read, a mesh that is not there is one too (`DCK8002`).
 
-A piece a grammar tiles a surface with -- a roof tile, a slate -- can name a `Flat` material: a city built for a game
-draws a surface tiled with it (`mesh(Kit.RoofTile, Fit = Tile)`) as one polygon in that material, at the piece's depth,
-its texture running along the scope -- along a roof's eaves and up its slope -- so the material draws the tiles into
-it: no tile is laid, nothing steps round a hip or a verge, and a roof is one polygon instead of hundreds of pieces. A
-city built for an offline render lays the pieces themselves and cuts those at the surface's edge out of their meshes
-(`Grammar.md`, Terminals; `Project.md`, Offline). A `Flat` that is not there is an error with something to look it up
-in (`DCK8003`).
+A piece a grammar tiles a surface with -- a roof tile, a slate, a roof's floor -- can name a `Flat` material, or a
+palette drawn once per building as `Materials` are: a city built for a game draws a surface tiled with it
+(`mesh(Kit.RoofTile, Fit = Tile)`) as one polygon in that material, at the piece's depth, so the material draws the
+tiles into it: no tile is laid, nothing steps round a hip or a verge, and a roof is one polygon instead of hundreds of
+pieces. A city built for an offline render lays the pieces themselves and cuts those at the surface's edge out of
+their meshes (`Grammar.md`, Terminals; `Project.md`, Offline). A `Flat` that is not there is an error with something to
+look it up in (`DCK8003`), and so is a palette the kit does not have (`DCK2003`).
+
+Where meshes can be read, a slot also keeps how its mesh's texture lies across its top -- what of it faces up out of the
+face, a plane through its texture coordinates (`FDreamCityKitSlot::TopU`, `TopV`, `TopOrigin`; none where they stray
+from one, as islands of an atlas do). What a game draws flat of a piece -- the surface of a `Flat` slot, the cut edge of
+a tiling -- is textured so, one piece's texture after the next from where the tiling starts, and a cut part as the piece
+it is cut from would be in its cell: a flat roof's floor and its cut edges read as the tiles they stand for.
 
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
 of its slots, drawn per scope.

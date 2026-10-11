@@ -151,7 +151,8 @@ bool FDreamCityDckProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("kit \"@a/k\" {\n  Wall { Forward = W; }\n}"), WrongArgument, 2, 20 },
 		{ TEXT("kit \"@a/k\" {\n  Wall { Forward = Z; Up = Z; }\n}"), WrongArgument, 2, 28 },
 		{ TEXT("kit \"@a/k\" {\n  Wall { Size = 3deg; }\n}"), Dimension, 2, 17 },
-		{ TEXT("kit \"@a/k\" {\n  Wall { Flat = Glass; }\n}"), WrongArgument, 2, 17 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Flat = Glass; }\n}"), UnknownName, 2, 17 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Flat = 3m; }\n}"), WrongArgument, 2, 17 },
 		{ TEXT("kit Brick {\n}"), WrongArgument, 1, 5 },
 	};
 	for (const FKitProblem& Problem : Problems)

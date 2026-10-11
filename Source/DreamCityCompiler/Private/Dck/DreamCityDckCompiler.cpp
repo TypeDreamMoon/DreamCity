@@ -279,16 +279,27 @@ namespace DreamCity::Dck
 					}
 					else if (Name == TEXT("Flat"))
 					{
-						// What a surface tiled with the piece is drawn in, for a game: a material's path.
-						if (Statement.bSet || !Tree.Exprs.IsValidIndex(Statement.Value) || ExprAt(Statement.Value).Kind != EAstExpr::String || !ExprAt(Statement.Value).Text.StartsWith(TEXT("/")))
+						// What a surface tiled with the piece is drawn in, for a game: a material's path or a palette.
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						if (Value && Value->Kind == EAstExpr::String && Value->Text.StartsWith(TEXT("/")))
 						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the path of the material a surface tiled with the piece is drawn in, as in \"/Game/Kit/MI_RoofTiles\""));
-							continue;
+							Slot.Flat = Value->Text;
+							if (Meshes && !Meshes->MaterialExists(Slot.Flat))
+							{
+								Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *Slot.Name.ToString(), *Slot.Flat));
+							}
 						}
-						Slot.Flat = ExprAt(Statement.Value).Text;
-						if (Meshes && !Meshes->MaterialExists(Slot.Flat))
+						else if (Value && Value->Kind == EAstExpr::Name)
 						{
-							Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *Slot.Name.ToString(), *Slot.Flat));
+							Slot.Flat = Value->Text;
+							if (Kit.FindPalette(FName(Slot.Flat)) == INDEX_NONE)
+							{
+								Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the kit has no palette %s"), *Slot.Flat));
+							}
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
 						}
 					}
 					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Tags"))
@@ -404,6 +415,12 @@ namespace DreamCity::Dck
 							}
 						}
 					}
+				}
+
+				// How the mesh's texture lies across its top, for what of it a game draws flat.
+				if (bBounds)
+				{
+					Slot.bTopTexture = Meshes->TopTexture(Slot.Mesh, Slot.MeshRotation, Slot.Pivot, Slot.TopU, Slot.TopV, Slot.TopOrigin);
 				}
 			}
 

@@ -274,6 +274,36 @@ bool FDreamCityKitMaterialGroupsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTopTextureTest, "DreamCity.Grammar.KitMaterials.APieceTopTextureIsReadFromItsMesh",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTopTextureTest::RunTest(const FString& Parameters)
+{
+	// A plane through samples, and none where they are on a line or stray from it.
+	FVector2D U;
+	FVector2D V;
+	FVector2D Origin;
+	const TArray<TPair<FVector2D, FVector2D>> Plane = {
+		{ FVector2D(0, 0), FVector2D(0.5, 1.0) }, { FVector2D(400, 0), FVector2D(1.5, 1.0) }, { FVector2D(0, 400), FVector2D(0.5, 0.0) }, { FVector2D(400, 400), FVector2D(1.5, 0.0) } };
+	if (TestTrue(TEXT("a texture laid flat across the top is a plane"), DreamCity::Project::FitTexture(Plane, U, V, Origin)))
+	{
+		TestTrue(TEXT("a unit a piece along it, down it the other way"), U.Equals(FVector2D(1.0 / 400.0, 0), 1e-12) && V.Equals(FVector2D(0, -1.0 / 400.0), 1e-12)
+			&& Origin.Equals(FVector2D(0.5, 1.0), 1e-9));
+	}
+	TestFalse(TEXT("samples on a line are no plane"), DreamCity::Project::FitTexture({ { FVector2D(0, 0), FVector2D(0, 0) }, { FVector2D(1, 1), FVector2D(1, 1) }, { FVector2D(2, 2), FVector2D(2, 2) } }, U, V, Origin));
+	TArray<TPair<FVector2D, FVector2D>> Islands = Plane;
+	Islands.Add({ FVector2D(200, 200), FVector2D(0.9, 0.9) });
+	TestFalse(TEXT("islands are no plane"), DreamCity::Project::FitTexture(Islands, U, V, Origin));
+
+	// The Kyoto kit's tile, modelled lying down: its top textured a metre to a unit, along X and down Y.
+	if (TestTrue(TEXT("the tile's top is read"), DreamCity::Project::AssetMeshes().TopTexture(TEXT("/DreamCity/Kits/Kyoto/SM_RoofTile"), FQuat::Identity, FVector::ZeroVector, U, V, Origin)))
+	{
+		TestTrue(FString::Printf(TEXT("as the kit lays its texture (u %s, v %s, from %s)"), *U.ToString(), *V.ToString(), *Origin.ToString()),
+			U.Equals(FVector2D(0.01, 0), 1e-6) && V.Equals(FVector2D(0, -0.01), 1e-6) && Origin.Equals(FVector2D::ZeroVector, 1e-6));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCutPieceTest, "DreamCity.Grammar.KitMaterials.APieceCutOfflineKeepsWhatLiesOverItsClip",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

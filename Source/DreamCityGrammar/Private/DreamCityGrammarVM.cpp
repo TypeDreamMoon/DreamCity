@@ -2049,9 +2049,32 @@ namespace DreamCityGrammarVMPrivate
 				return Polygon;
 			};
 
+			// A flat part of the piece textured as the piece's top would be there: the cell the piece fills starts at Corner
+			// and is Cell across, the piece stretched to it and mirrored in it as it would be laid. A slot whose top
+			// could not be read leaves the texture along the scope, cm.
+			const auto TexturePiece = [&](FDreamCityGrammarPolygon& Polygon, const FFrame& Frame, const FVector& Corner, const FVector2D& Cell, const bool bMirrored)
+			{
+				if (!Slot || !Slot->bTopTexture || Slot->Size.X <= Tiny || Slot->Size.Y <= Tiny)
+				{
+					return;
+				}
+				// The slot's own x and y per cm along the scope, and its texture per cm along the world, a metre to a unit.
+				const FVector AlongX = Frame.X * ((bMirrored ? -1.0 : 1.0) * Slot->Size.X / Cell.X);
+				const FVector AlongY = Frame.Y * (Slot->Size.Y / Cell.Y);
+				Polygon.UAxis = (AlongX * Slot->TopU.X + AlongY * Slot->TopU.Y) * 100.0;
+				Polygon.VAxis = (AlongX * Slot->TopV.X + AlongY * Slot->TopV.Y) * 100.0;
+				Polygon.UVOrigin = Frame.ToWorld(Corner);
+				FVector2D Offset = Slot->TopOrigin;
+				if (bMirrored)
+				{
+					Offset += FVector2D(Slot->TopU.X, Slot->TopV.X) * Slot->Size.X;
+				}
+				Polygon.UVOffset = Offset * 100.0;
+			};
+
 			// What a tiling's edge cuts off a piece, for a game: the part of its cell inside the polygon, drawn flat in
 			// the piece's first material -- its rule's or its slot's, else its mesh's own.
-			const auto EmitCut = [&](const FFrame& Frame, const TArray<FVector2D>& Part, const FVector& Lift)
+			const auto EmitCut = [&](const FFrame& Frame, const TArray<FVector2D>& Part, const FVector& Lift) -> FDreamCityGrammarPolygon&
 			{
 				FDreamCityGrammarPolygon& Polygon = AddPolygon(Frame, Part, Lift);
 				const TArray<FName> Materials = MaterialsOf(Slot, Terminal.Material);
@@ -2070,6 +2093,7 @@ namespace DreamCityGrammarVMPrivate
 				{
 					Polygon.Path = Path;
 				}
+				return Polygon;
 			};
 
 			// On a ridge or a hip a piece stands on the line, the line running through the middle of its depth.
@@ -2100,7 +2124,10 @@ namespace DreamCityGrammarVMPrivate
 					const TArray<FVector2D> Outline = Target.Polygon.Num() >= 3 ? Target.Polygon
 						: TArray<FVector2D>{ FVector2D::ZeroVector, FVector2D(Target.Size.X, 0.0), FVector2D(Target.Size.X, Target.Size.Y), FVector2D(0.0, Target.Size.Y) };
 					FDreamCityGrammarPolygon& Polygon = AddPolygon(Target.Frame, Outline, Lift);
-					Polygon.Material = FName(*Slot->Flat);
+					const FName FlatMaterial(*Slot->Flat);
+					Polygon.Material = Kit.FindPalette(FlatMaterial) != INDEX_NONE ? PaletteChoice(FlatMaterial) : FlatMaterial;
+					// One piece's texture after the next from where the tiling starts, at the piece's own size.
+					TexturePiece(Polygon, Target.Frame, Lift, FVector2D(Slot->Size), false);
 					const FString Path = FString::Printf(TEXT("%s/flat[%d]"), *Scope.Path, Ordinal++);
 					Polygon.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 					Polygon.Instance = DreamCity::Grammar::InstanceId(Polygon.Scope);
@@ -2141,7 +2168,7 @@ namespace DreamCityGrammarVMPrivate
 										}
 										if (!Options.bOffline)
 										{
-											EmitCut(Target.Frame, Part, Lift);
+											TexturePiece(EmitCut(Target.Frame, Part, Lift), Target.Frame, Corner + Lift, FVector2D(Cell), bMirror);
 											continue;
 										}
 										// Offline, the whole piece, and the part of its cell it is cut to.

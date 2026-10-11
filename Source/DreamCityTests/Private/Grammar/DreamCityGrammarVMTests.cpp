@@ -619,9 +619,18 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 	FDreamCityKitSlot& Painted = Kit.AddSlot(TEXT("Painted"), FVector(100, 100, 6));
 	Painted.Mesh = TEXT("/Game/Tiles/SM_Painted");
 	Painted.Materials = { TEXT("/Game/Tiles/MI_Painted") };
+	// Its texture across its top as read from its mesh: two repeats a metre, both ways.
+	Painted.bTopTexture = true;
+	Painted.TopU = FVector2D(0.02, 0.0);
+	Painted.TopV = FVector2D(0.0, 0.02);
 	FDreamCityKitSlot& Flat = Kit.AddSlot(TEXT("Flat"), FVector(100, 100, 6));
 	Flat.Mesh = TEXT("/Game/Tiles/SM_Flat");
 	Flat.Flat = TEXT("/Game/Tiles/MI_FlatTiles");
+	// As a kit piece's top is: a metre to a unit along X, down Y, starting half a unit along.
+	Flat.bTopTexture = true;
+	Flat.TopU = FVector2D(0.01, 0.0);
+	Flat.TopV = FVector2D(0.0, -0.01);
+	Flat.TopOrigin = FVector2D(0.5, 0.0);
 	const TCHAR* Source = TEXT("grammar Tiled { Lot -> mesh(Kit.Tile, Fit = Tile) } grammar Painted { Lot -> mesh(Kit.Painted, Fit = Tile) } grammar Flat { Lot -> mesh(Kit.Flat, Fit = Tile) }");
 	FDreamCityGrammarIR Tiled;
 	FDreamCityGrammarIR PaintedTiles;
@@ -670,10 +679,13 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("pieces and cuts cover the polygon once"), Covered, DreamCity::Polygon::SignedArea(Trapezoid), 1e-3);
 
-	// A rule's or slot's material draws the cuts instead of the mesh's own.
+	// A rule's or slot's material draws the cuts instead of the mesh's own, textured as the piece's top would be in its
+	// cell: twice a metre's units a metre, from the cell's corner.
 	for (const FDreamCityGrammarPolygon& Cut : ExpandForTest(Lot, PaintedTiles, Kit).Polygons)
 	{
 		TestTrue(FString::Printf(TEXT("%s is drawn in the slot's material"), *Cut.Path), Cut.Material == FName(TEXT("/Game/Tiles/MI_Painted")) && Cut.Mesh.IsEmpty());
+		TestTrue(FString::Printf(TEXT("%s is textured as its piece"), *Cut.Path), Cut.UAxis.Equals(FVector(2, 0, 0), 1e-9) && Cut.VAxis.Equals(FVector(0, 2, 0), 1e-9)
+			&& FMath::IsNearlyEqual(FMath::Fmod(Cut.UVOrigin.X, 100.0), 0.0, 1e-6) && FMath::IsNearlyEqual(FMath::Fmod(Cut.UVOrigin.Y, 100.0), 0.0, 1e-6));
 	}
 
 	// A slot with a Flat material is drawn as the surface it tiles: one polygon over the whole of it, at the pieces'
@@ -691,8 +703,8 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the whole polygon"), DreamCity::Polygon::SignedArea(Plan), DreamCity::Polygon::SignedArea(Trapezoid), 1e-3);
 		TestTrue(TEXT("in the Flat material"), Surface.Material == FName(TEXT("/Game/Tiles/MI_FlatTiles")) && Surface.Mesh.IsEmpty());
 		TestTrue(TEXT("at the pieces' depth"), Surface.Points.Num() == 4 && FMath::IsNearlyEqual(Surface.Points[0].Z, 6.0, 1e-6));
-		TestTrue(TEXT("its texture along the scope"), Surface.UAxis.Equals(FVector::XAxisVector, 1e-9) && Surface.VAxis.Equals(FVector::YAxisVector, 1e-9)
-			&& Surface.UVOrigin.Equals(FVector(0, 0, 6), 1e-6));
+		TestTrue(TEXT("its texture the pieces' top, one after the next from where the tiling starts"), Surface.UAxis.Equals(FVector::XAxisVector, 1e-9)
+			&& Surface.VAxis.Equals(-FVector::YAxisVector, 1e-9) && Surface.UVOrigin.Equals(FVector(0, 0, 6), 1e-6) && Surface.UVOffset.Equals(FVector2D(50, 0), 1e-9));
 	}
 
 	// Offline the pieces are laid, a flat slot's too, and those the edge crosses are clipped to the polygon.

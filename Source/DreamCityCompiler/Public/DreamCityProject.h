@@ -242,6 +242,11 @@ namespace DreamCity::Project
 	 *  file relative to the project. */
 	DREAMCITYCOMPILER_API FString ResolveCity(const FString& City, const FDreamCityPackages& Packages = FDreamCityPackages::Default());
 
+	/** The plane through samples of a texture across a mesh's top -- where each lies, cm, and its texture coordinate --
+	 *  as FDreamCityKitSlot::TopU, TopV and TopOrigin say it; false for fewer than three, all on a line, or a texture
+	 *  that strays from the plane by more than a thousandth anywhere. */
+	DREAMCITYCOMPILER_API bool FitTexture(TConstArrayView<TPair<FVector2D, FVector2D>> Samples, FVector2D& OutU, FVector2D& OutV, FVector2D& OutOrigin);
+
 	/** Mesh bounds from the assets themselves, and whether a mesh is there: what the editor and the commandlet compile
 	 *  and bake with. */
 	DREAMCITYCOMPILER_API const IDreamCityDckMeshes& AssetMeshes();
