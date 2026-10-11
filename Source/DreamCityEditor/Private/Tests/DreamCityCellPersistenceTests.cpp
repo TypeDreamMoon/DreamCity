@@ -202,6 +202,22 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	TestTrue(TEXT("empty dirty mesh remains available to Save All after GC"), RetiredMesh.IsValid() && RetiredMesh->IsDirty());
 	CheckUnchanged();
+	// The retired mesh collected, a rebake makes the cell's mesh again, a public asset; removed once more, that mesh is
+	// retired too, so a save deletes its file rather than writing it.
+	Data->Surfaces.Add(Surface);
+	{
+		FDreamCityBakeResult Result;
+		DreamCityEditor::BakeCells(*World, *Data, Options, Result);
+		TestEqual(TEXT("a rebake after garbage collection restores the cell"), Result.Added, 1);
+	}
+	RemoveCell(*World);
+	{
+		UPackage* Again = FindPackage(nullptr, *MeshPath);
+		TestNotNull(TEXT("the mesh made again"), Again);
+		TestTrue(TEXT("a mesh made again after garbage collection is dirty"), Again && Again->IsDirty());
+		TestTrue(TEXT("a mesh made again after garbage collection is retired again"), Again && UPackage::IsEmptyPackage(Again));
+	}
+	CheckUnchanged();
 	// Discard by closing this world and unloading its dirty packages without saving them.
 	EditorWorld.Reset();
 	World = nullptr;
