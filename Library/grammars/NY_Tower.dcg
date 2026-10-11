@@ -75,5 +75,27 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L10_Cornice(Size = auto)       -> mesh(Kit.L10_Cornice)
     L20_Parapet(Size = auto)       -> mesh(Kit.L20_Parapet)
 
-    RoofFlat -> roof(Type = Flat) mesh(Kit.RoofDeck, Fit = Tile)
+    // The roof lies inside the parapet, under its coping, and carries what a New York roof carries: the housing over
+    // the stair and the lifts, air handlers, and on most towers a timber water tank on its stand.
+    RoofFlat -> offset(-30cm) translate(0, 0, -90cm) Deck Plant
+    Deck     -> roof(Type = Flat) mesh(Kit.RoofDeck, Fit = Tile)
+
+    // Plant keeps 1.5 m from the parapet, the housing at one end and the tank at the other; a roof too small or too far
+    // from its box's shape for them is bare.
+    Plant when scope.size.x < 11m || scope.size.y < 7m -> nil
+    Plant when lot.area < 0.8 * lot.frontage * lot.depth -> nil
+    Plant    -> offset(-150cm) Housing Units Tank
+    Housing  -> mesh(Kit.RoofHousing, Fit = Center, Place = 0)
+
+    Units when scope.size.x < 12m -> nil
+    Units    -> { TwoUnits: 2, OneUnit: 1 }
+    TwoUnits -> UnitA UnitB
+    UnitA    -> mesh(Kit.RoofUnit, Fit = Center, Place = 0.5, Offset = (0, -110cm, 0))
+    UnitB    -> mesh(Kit.RoofUnit, Fit = Center, Place = 0.5, Offset = (0, 110cm, 0))
+    OneUnit  -> mesh(Kit.RoofUnit, Fit = Center, Place = 0.5)
+
+    Tank when lot.height < 30m -> nil
+    Tank     -> { WaterTank: 3, NoTank: 2 }
+    WaterTank -> mesh(Kit.WaterTank, Fit = Center, Place = 1)
+    NoTank   -> nil
 }
