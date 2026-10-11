@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Reverse.h"
+#include "Async/ParallelFor.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
@@ -1978,12 +1979,21 @@ namespace DreamCity
 		{
 			return Result;
 		}
-		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		// A block's cutter reads the network and the streets and writes only that block's lots, so the blocks are cut side by
+		// side and gathered in their order: what one after another would have made.
+		TArray<FDreamCityLotsResult> Cut;
+		Cut.SetNum(Blocks.Num());
+		ParallelFor(Blocks.Num(), [&Network, &Blocks, &RulesPerBlock, SeedRoot, bRecordRecipes, Streets, &Cut](const int32 Index)
 		{
-			const FDreamCityBlock& Block = Blocks[Index];
 			const FDreamCityLotRules& Rules = RulesPerBlock[FMath::Min(Index, RulesPerBlock.Num() - 1)];
-			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Block, Rules, SeedRoot, bRecordRecipes, Streets);
-			Cutter.Cut(Result);
+			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Blocks[Index], Rules, SeedRoot, bRecordRecipes, Streets);
+			Cutter.Cut(Cut[Index]);
+		});
+		for (FDreamCityLotsResult& Block : Cut)
+		{
+			Result.Lots.Append(MoveTemp(Block.Lots));
+			Result.Diagnostics.Append(MoveTemp(Block.Diagnostics));
+			Result.Identities.Append(MoveTemp(Block.Identities));
 		}
 		Result.Lots.Sort([](const FDreamCityLot& A, const FDreamCityLot& B) { return A.Id < B.Id; });
 		return Result;
