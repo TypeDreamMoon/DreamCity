@@ -90,6 +90,32 @@ covers what it should.
 A project compile says each at the `.dct` statement making the road, or the first road through the junction, it is
 about (`Project.md`, Compiling).
 
+### What the library's cities still say
+
+`DreamCity.Library.TheCitiesJunctionWarningsOnlyGoDown` holds the library's cities to what they say today: the island
+10 `DCT5201` and 9 `DCT5207`, the medieval town one `DCT5201`, neither any `DCT5206`. The island's nine `DCT5207` are
+nine of its ten overlaps said a second time, as the merge refused. They are junctions the rules keep apart on purpose:
+
+- Six pairs, 12 to 33 m apart, would merge into a junction of six or seven roads, more than `MaxDegree`: two beside the
+  crossing of the arterials A and B, four where the patchwork's collectors and the quarters' grids cross each other.
+  Merged they would make a star; moved apart, the junctions on an arterial would move a node a road drawn by hand
+  reaches, which nothing in the layout does.
+- Three pairs stand 35 to 55 m apart, further than `MaxMergeDistance`, yet need a little more than the road between
+  them (from 18 cm to 14 m): a collector meeting an arterial at 50 or 60 degrees, or two roads leaving a junction 40
+  degrees apart, take 20 to 30 m of each road they meet.
+- One of each kind comes from a patchwork border running 12 m inside arterial A for 160 m: the cell of a lattice point
+  beyond the arterial reaches into the block only along its edge, and the grid of that strip crosses it with streets
+  12 m long. Leaving such a patch out was tried; it moves every quarter of the island, and more junctions crowd
+  elsewhere than are spared here.
+- On B a harbour street meets the arterial 9 m short of where B ends at the coast; their junction needs 15 m. B is
+  drawn by hand, and the street runs on along the shore.
+- In the medieval town a lane leaves the West road 13 degrees from it: the Y's kerbs part 37 m out, and the lane is
+  36 m long. The town's pipeline has no `MinAngle` or `Realign` to take such a lane away or bend it.
+
+What would take more of them away lies in the fills and the pipeline: fills that keep their streets a junction's reach
+from the junctions already on the roads they meet, or a pipeline step that slides a laid street's end along the road
+drawn by hand it meets -- the node where they meet is the drawn road's, and nothing moves it today.
+
 ## A road's surface -- `BuildRoadSurface`
 
 A road's centreline from its start node to its end node, its profile, and the two junctions' cuts go in.
