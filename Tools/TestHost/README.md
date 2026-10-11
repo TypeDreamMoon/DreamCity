@@ -21,7 +21,7 @@ DreamCityTestHost/                        (I:\UnrealProject_Moon\DEV_58\DreamCit
   Config/DefaultEngine.ini                from Template/
   Config/DefaultGame.ini                  from Template/
   Source/DreamCityTestHost*.Target.cs     from Template/
-  Source/DreamCityTestHost/               from Template/ -- an empty primary game module
+  Source/DreamCityTestHost/               from Template/ -- the primary game module: a packaged game's smoke run
   Plugins/DreamCity/                      this repository
   Plugins/PCGExtendedToolkit/             a clone of the fork, at the commit pcgex.json pins
   .dreamcity-testhost.json                what the host was made from
@@ -83,8 +83,61 @@ pwsh -NoProfile -File Tools\Tests\Test-DccEditorHolders.ps1
 
 `dcc.ps1 ci` runs every `Tools\Tests\Test-*.ps1` before building the host.
 
-Never build the game target (`DreamCityTestHost`) casually: a game target against a source engine is
-monolithic, which compiles the whole engine into this project.
+## A packaged game
+
+`build` and `test` use the editor target only. The game target (`DreamCityTestHost`) is built to package a Shipping
+game for a smoke run, and for nothing else: against a source engine a game target is monolithic, which compiles the
+whole engine into this project. Against an installed engine it links the engine's prebuilt libraries, and refuses
+target settings that would change their build environment (`bUseLoggingInShipping` among them) -- so a shipping game
+logs nothing, and the smoke run writes what it found to files of its own.
+
+**The cities.** Compile the island twice, once baked and once for the runtime component to grow:
+
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 compile -City '@dreamcity/cities/Island' -Asset /Game/DreamCitySmoke/Island -Map /Game/DreamCitySmoke/Island_Map
+pwsh -NoProfile -File Tools\dcc.ps1 compile -City '@dreamcity/cities/Island' -Asset /Game/DreamCitySmoke/IslandGrown -Map /Game/DreamCitySmoke/IslandGrown_Map -Preview
+```
+
+**The package.** From the engine, with both maps cooked:
+
+```powershell
+& <engine>\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<host>\DreamCityTestHost.uproject -noP4 `
+    -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=G:\DreamCitySmoke\Package `
+    -map=/Game/DreamCitySmoke/Island_Map+/Game/DreamCitySmoke/IslandGrown_Map -nocompileeditor -unattended -utf8output
+```
+
+The cook writes to the machine-wide Zen store. A shell that may not write under `%LOCALAPPDATA%` -- a sandboxed one --
+fails the cook as it writes the store's oplog; for such a shell, add `bUseZenStore=False` under
+`[/Script/UnrealEd.ProjectPackagingSettings]` in the host's `Config/DefaultGame.ini` for the cook, and take it out
+again after. The template leaves it out.
+
+**The run.**
+
+```powershell
+G:\DreamCitySmoke\Package\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/Island_Map -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
+G:\DreamCitySmoke\Package\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/IslandGrown_Map -DreamCityGrow -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
+```
+
+A packaged game opens its default map whatever map its command line names, so `-DreamCitySmokeMap` opens the city's
+map from there. The view then flies circles over the city, in towards its middle and out past its edge, for 20 seconds
+of warm-up (`-DreamCitySmokeWarmup`) and then the seconds given; `-DreamCityGrow` puts a runtime component on the
+city's actor. The game quits by itself and leaves `<map>_<mode>.json` and three screenshots in
+`%LOCALAPPDATA%\DreamCityTestHost\Saved\DreamCitySmoke\`: frame, GPU, game- and render-thread times (mean, p50, p95,
+p99, max), how many frames took longer than 33, 50 and 100 ms, memory in use and its trend over the second half, and
+for a grown city how many lots the runtime placed and its dearest update. A map that cannot be opened leaves
+`travel_failure.txt` instead.
+
+**First measurements.** UE 5.8.2 installed, Shipping, D3D12, RTX 4070 Ti SUPER, 1600×900, 300 s after the warm-up:
+
+| | frame mean / p99 / max | GPU mean / p99 | frames > 33 / 50 / 100 ms | memory end / peak | second-half trend |
+|---|---|---|---|---|---|
+| baked | 4.8 / 10.0 / 201 ms | 4.0 / 5.6 ms | 98 / 27 / 5 | 2567 / 2830 MB | −103 MB/min |
+| grown | 5.6 / 8.3 / 182 ms | 5.0 / 7.1 ms | 24 / 5 / 3 | 3874 / 4269 MB | −151 MB/min |
+
+Memory does not grow. The frames over 100 ms are game-thread stalls (its max is 150–160 ms while the GPU's stays
+under 11 ms) and come in both modes, so they are not the runtime component's alone: where they come from is still to
+be found. In the grown city the runtime placed 1088 lots while flying, and its dearest update took 27.6 ms -- more than
+a frame and a half at 60 Hz, which a budget of pieces per frame alone does not bound.
 
 ## The derived data cache
 
