@@ -29,7 +29,11 @@ laid by a fill, takes its widths from it.
 6. A block of a district that comes out with no lot -- its streets and junctions paved it over, or it is too small to
    cut -- gives up one side a fill laid, the side of the lowest class and the longest of those, and joins the block
    across it; the layout is made again, three rounds at most. The road keeps its identity up to the stretch it gave
-   up, and piece k after it is `H(Edge, road, "merge", k)`. A block a landmark stands in keeps its sides.
+   up, and piece k after it is `H(Edge, road, "merge", k)`. A block a landmark stands in keeps its sides. In the same
+   rounds, a dead end a fill laid that its junction would pave over -- the stretch from where other roads meet it to
+   where a landmark, a wall, a shore or the boundary stops it, or to its loose end, shorter than the junction's face
+   and crossing need of it -- is left out the same way: it is no street, only an overlap (`DCT5201`), and the road it
+   met runs on there without a junction.
 
 Differences between lots of one district belong to the grammar, through `lot.*` in its conditions.
 

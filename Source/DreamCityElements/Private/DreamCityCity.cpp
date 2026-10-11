@@ -1252,14 +1252,16 @@ namespace DreamCityCityPrivate
 		return Pieces;
 	}
 
+	/** Stretches of the roads fills laid that are to go: by the road's index, each as parameters along it. */
+	using FRoadDrops = TMap<int32, TArray<TPair<double, double>>>;
+
 	/**
 	 * Blocks of a district that came out with no lot -- paved over by their streets, or too small to cut -- each give
 	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those. Blocks a
-	 * landmark stands in keep theirs. False when no block could. The pieces left of a road go into Laid, when given,
-	 * as laid by the district the road was.
+	 * landmark stands in keep theirs. The sides given up go into Drops.
 	 */
-	bool MergeUnbuiltBlocks(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
-		TConstArrayView<FKeepClear> Clears, const bool bRecordRecipes, TArray<FDreamCityRoad>& OutRoads, TMap<FDreamCityId, int32>* Laid)
+	void UnbuiltBlockDrops(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
+		TConstArrayView<FKeepClear> Clears, FRoadDrops& Drops)
 	{
 		const FDreamCityNetwork& Network = Layout.Network;
 		TArray<int32> LotsPerBlock;
@@ -1272,7 +1274,6 @@ namespace DreamCityCityPrivate
 				++LotsPerBlock[Block];
 			}
 		}
-		TMap<int32, TArray<TPair<double, double>>> Drops;
 		for (int32 Index = 0; Index < Layout.Blocks.Num(); ++Index)
 		{
 			const FDreamCityBlock& Block = Layout.Blocks[Index];
@@ -1319,30 +1320,96 @@ namespace DreamCityCityPrivate
 				Drops.FindOrAdd(Network.ParentEdges[SubEdge.ParentIndex].Road).AddUnique(TPair<double, double>(SubEdge.StartParam, SubEdge.EndParam));
 			}
 		}
-		if (Drops.IsEmpty())
+	}
+
+	/**
+	 * Dead ends a fill laid that their junction would pave over: the last stretch of a laid road, from a node where
+	 * other roads meet it to where none does -- its loose end, or where a landmark, a wall, a shore or the edge of the
+	 * land stopped it -- shorter than the junction there needs of it, face and crossing. The junction's face takes all of
+	 * it and wants more, so it is no street, only an overlap; it goes into Drops.
+	 */
+	void SwallowedStubDrops(const FDreamCityLayout& Layout, const TArray<FDreamCityRoad>& Roads, const FDreamCityStreetSettings& Streets, FRoadDrops& Drops)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		const auto IsRoad = [&Network](const int32 SubEdge)
 		{
-			return false;
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
+		};
+		TArray<int32> Degree;
+		Degree.Init(0, Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				Degree[Node] += IsRoad(Link.SubEdge) ? 1 : 0;
+			}
 		}
-		OutRoads.Reset();
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& SubEdge = Network.SubEdges[Index];
+			if (!IsRoad(Index) || SubEdge.StartNode == SubEdge.EndNode)
+			{
+				continue;
+			}
+			const FDreamCityParentEdge& Parent = Network.ParentEdges[SubEdge.ParentIndex];
+			if (!Roads.IsValidIndex(Parent.Road) || !Roads[Parent.Road].ParentEdge.IsValid())
+			{
+				continue;
+			}
+			// One end loose, the other where roads meet.
+			const bool bLooseEnd = Degree[SubEdge.EndNode] == 1;
+			if (bLooseEnd == (Degree[SubEdge.StartNode] == 1))
+			{
+				continue;
+			}
+			const int32 Node = bLooseEnd ? SubEdge.StartNode : SubEdge.EndNode;
+			if (!Layout.Streets.LegLinks.IsValidIndex(Node) || !Layout.Streets.Junctions.IsValidIndex(Node))
+			{
+				continue;
+			}
+			const TArray<int32>& Legs = Layout.Streets.LegLinks[Node];
+			for (int32 Leg = 0; Leg < Legs.Num() && Leg < Layout.Streets.Junctions[Node].Cuts.Num(); ++Leg)
+			{
+				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
+				if (Link.SubEdge != Index || Link.bLeaves != bLooseEnd)
+				{
+					continue;
+				}
+				// As the streets ask it: the face's cut, and a crossing where three roads or more meet.
+				const double Crossing = Degree[Node] >= 3 ? Streets.ClassOf(SubEdge.Class).CrossingDepth : 0.0;
+				if (PolylineLength(SubEdge.Points) < Layout.Streets.Junctions[Node].Cuts[Leg].Needed + Crossing)
+				{
+					Drops.FindOrAdd(Parent.Road).AddUnique(TPair<double, double>(SubEdge.StartParam, SubEdge.EndParam));
+				}
+			}
+		}
+	}
+
+	/** The roads less the stretches to go. The pieces left of a road go into Laid, when given, as laid by the district
+	 *  the road was. */
+	TArray<FDreamCityRoad> DropFromRoads(const TArray<FDreamCityRoad>& Roads, const FRoadDrops& Drops, const bool bRecordRecipes, TMap<FDreamCityId, int32>* Laid)
+	{
+		TArray<FDreamCityRoad> Out;
 		for (int32 Index = 0; Index < Roads.Num(); ++Index)
 		{
 			if (const TArray<TPair<double, double>>* Stretches = Drops.Find(Index))
 			{
-				const int32 First = OutRoads.Num();
-				OutRoads.Append(DropStretches(Roads[Index], *Stretches, bRecordRecipes));
+				const int32 First = Out.Num();
+				Out.Append(DropStretches(Roads[Index], *Stretches, bRecordRecipes));
 				const int32* LaidBy = Laid ? Laid->Find(Roads[Index].ParentEdge) : nullptr;
 				const int32 District = LaidBy ? *LaidBy : INDEX_NONE;
-				for (int32 Piece = First; District != INDEX_NONE && Piece < OutRoads.Num(); ++Piece)
+				for (int32 Piece = First; District != INDEX_NONE && Piece < Out.Num(); ++Piece)
 				{
-					Laid->Add(OutRoads[Piece].ParentEdge, District);
+					Laid->Add(Out[Piece].ParentEdge, District);
 				}
 			}
 			else
 			{
-				OutRoads.Add(Roads[Index]);
+				Out.Add(Roads[Index]);
 			}
 		}
-		return true;
+		return Out;
 	}
 
 	/** The ring wound counter-clockwise. */
@@ -1976,8 +2043,9 @@ namespace DreamCity
 		};
 		FDreamCityLayout Layout = MakeLayout();
 
-		// Blocks left with no lot give up a road a fill laid and join a neighbour, and the layout is made again: three
-		// rounds at most, as each can leave a merged block still too small.
+		// Dead ends a fill laid that their junctions pave over are left out, and blocks left with no lot give up a road a
+		// fill laid and join a neighbour; the layout is made again: three rounds at most, as each can leave a merged block
+		// still too small.
 		const auto RankOf = [&ClassOf](const FName Class)
 		{
 			const FDreamCityRoadClass* Found = ClassOf(Class);
@@ -1985,12 +2053,14 @@ namespace DreamCity
 		};
 		for (int32 Round = 0; Round < 3; ++Round)
 		{
-			TArray<FDreamCityRoad> Merged;
-			if (!MergeUnbuiltBlocks(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Definition.bRecordRecipes, Merged, OutOrigins ? &OutOrigins->Laid : nullptr))
+			FRoadDrops Drops;
+			SwallowedStubDrops(Layout, Input.Roads, Streets, Drops);
+			UnbuiltBlockDrops(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Drops);
+			if (Drops.IsEmpty())
 			{
 				break;
 			}
-			Input.Roads = MoveTemp(Merged);
+			Input.Roads = DropFromRoads(Input.Roads, Drops, Definition.bRecordRecipes, OutOrigins ? &OutOrigins->Laid : nullptr);
 			Layout = MakeLayout();
 		}
 		// The district each block is zoned, as the roads a fill laid were noted with theirs.
