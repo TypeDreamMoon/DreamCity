@@ -60,7 +60,13 @@ them in the editor instead (below). The editor tells of a
 city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` or `.dck` under the roots is written:
 a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
 `dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
-it is not, 1 when there is no asset.
+it is not, 1 when there is no asset. It also counts as out of date an asset whose grammars were baked in a form this
+build no longer reads (`FDreamCityExpansion::bUnreadable`: the struct layout changed, so the asset cannot grow its lots
+at run time) and one saved at an older data version, which lacks what later versions add. `dcc.ps1 status` with no
+`-City` checks every city asset in the project (`-run=DreamCityCompile -Status -All`), one line each with its reasons,
+and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. There is no
+migration beyond that: the sources are the city, and baking again is the migration
+(`DreamCityEditor::WhyToBakeAgain`, `DreamCity.Editor.Status.*`).
 
 ## Baking
 

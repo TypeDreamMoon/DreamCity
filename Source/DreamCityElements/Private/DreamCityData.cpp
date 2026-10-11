@@ -292,6 +292,16 @@ namespace DreamCityDataVersion
 	}
 }
 
+int32 UDreamCityData::SavedVersion() const
+{
+	return GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : INDEX_NONE;
+}
+
+int32 UDreamCityData::LatestVersion()
+{
+	return DreamCityDataVersion::Latest;
+}
+
 namespace DreamCityExpansionPrivate
 {
 	/** Every property of a struct and of the structs it holds, by name and type: what binary serialization depends on. */
@@ -457,6 +467,7 @@ bool FDreamCityExpansion::Serialize(FArchive& Ar)
 		if (Fingerprint != Layout())
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars were baked in a form this build no longer reads; bake the city again to grow its lots at run time."));
+			bUnreadable = true;
 			return true;
 		}
 		TArray<FName> NameTable;
@@ -470,6 +481,7 @@ bool FDreamCityExpansion::Serialize(FArchive& Ar)
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars did not read back; bake the city again to grow its lots at run time."));
 			*this = FDreamCityExpansion();
+			bUnreadable = true;
 		}
 	}
 	return true;

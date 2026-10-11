@@ -237,6 +237,25 @@ namespace DreamCityEditor
 		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DreamCity/Diagnostics"), Name + TEXT(".json"));
 	}
 
+	TArray<FString> WhyToBakeAgain(const UDreamCityData& Data)
+	{
+		TArray<FString> Why;
+		for (const FDreamCitySourceChange& Change : DreamCity::Project::ChangedSources(Data.Sources))
+		{
+			Why.Add(FString::Printf(TEXT("%s %s since the bake"), *Change.Source, Change.bMissing ? TEXT("gone") : TEXT("changed")));
+		}
+		if (Data.Expansion.bUnreadable)
+		{
+			Why.Add(TEXT("its grammars were baked in a form this build no longer reads"));
+		}
+		const int32 Saved = Data.SavedVersion();
+		if (Saved != INDEX_NONE && Saved < UDreamCityData::LatestVersion())
+		{
+			Why.Add(FString::Printf(TEXT("saved by an older DreamCity (data version %d, now %d)"), Saved, UDreamCityData::LatestVersion()));
+		}
+		return Why;
+	}
+
 	const FDreamCityCompileRecord* LastCompile(const ADreamCityActor& Actor)
 	{
 		return Records.Find(&Actor);

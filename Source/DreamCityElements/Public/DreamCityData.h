@@ -170,6 +170,10 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FString> MissingMeshes;
 
+	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
+	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
+	bool bUnreadable = false;
+
 	bool IsEmpty() const
 	{
 		return Grammars.IsEmpty();
@@ -303,6 +307,11 @@ public:
 	 * revision, a load or an undo makes a new copy; one still held stays as it was.
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
+
+	/** The data version the asset was saved at, INDEX_NONE when it was not loaded from a package; and the one this build
+	 *  writes. An asset saved at an older one lacks what later versions added, and a bake brings it up to date. */
+	int32 SavedVersion() const;
+	static int32 LatestVersion();
 
 	virtual void PostLoad() override;
 

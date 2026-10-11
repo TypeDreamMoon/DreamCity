@@ -11,7 +11,9 @@
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards
       status  say whether a city's asset (-City, -Asset) is still what its sources compile to: exit 0 when it is, 2
-              when a .dct, .dcg or .dck it was compiled from changed or went since the bake
+              when a .dct, .dcg or .dck it was compiled from changed or went since the bake, its grammars were baked in
+              a form this build no longer reads, or an older DreamCity saved it; with no -City, the same for every city
+              asset in the project, one line each, exit 2 when any should be baked again
       verify  compile and build a city (-City), with a map's splines if -Map names one, and write nothing but a
               report: every diagnostic with its file, line and column, as JSON (-Report, by default
               Saved\DreamCity\Verify\<city>.json)
@@ -262,10 +264,10 @@ switch ($Command) {
         exit $Code
     }
     'status' {
-        if (-not $City) { throw 'status needs -City.' }
         if (-not (Test-Path -LiteralPath $EditorCommand)) { throw "UnrealEditor-Cmd.exe not found at '$EditorCommand'." }
-        $Arguments = @($UProject, '-run=DreamCityCompile', "-City=$City", '-Status', '-log=DreamCityStatus.log',
+        $Arguments = @($UProject, '-run=DreamCityCompile', '-Status', '-log=DreamCityStatus.log',
             '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+        if ($City) { $Arguments += "-City=$City" } else { $Arguments += '-All' }
         if ($Asset) { $Arguments += "-Asset=$Asset" }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
