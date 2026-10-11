@@ -698,6 +698,9 @@ namespace DreamCityNetworkPrivate
 			Out.Class = Parent.Class;
 			Out.Width = Parent.Width;
 			Out.Sidewalk = Parent.Sidewalk;
+			Out.ForwardLanes = Parent.ForwardLanes;
+			Out.BackwardLanes = Parent.BackwardLanes;
+			Out.Median = Parent.Median;
 			Out.Points.Reserve(Chain.Vertices.Num());
 			for (int32 Step = 0; Step < Chain.Vertices.Num(); ++Step)
 			{
@@ -854,6 +857,9 @@ namespace DreamCity
 			const bool bEdge = Road.Kind != EDreamCityRoadKind::Road;
 			Parent.Width = bEdge ? 0.0 : Road.Width;
 			Parent.Sidewalk = bEdge ? 0.0 : Road.Sidewalk;
+			Parent.ForwardLanes = bEdge ? -1 : Road.ForwardLanes;
+			Parent.BackwardLanes = bEdge ? -1 : Road.BackwardLanes;
+			Parent.Median = bEdge ? -1.0 : Road.Median;
 			Parent.Layer = bEdge ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
 			Parent.Points = Road.Points;

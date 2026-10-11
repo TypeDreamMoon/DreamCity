@@ -1066,7 +1066,7 @@ namespace DreamCity::Dct
 				{
 					return;
 				}
-				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([&Shape](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Shape.Class; });
+				const auto ClassNamed = [this](const FName Name) { return City->Classes.FindByPredicate([Name](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Name; }); };
 				TArray<TArray<FVector2D>>& Lines = RoadLines.FindOrAdd(Statement.Name);
 				for (const FDreamCityDctSpline& Spline : Shape.Splines)
 				{
@@ -1077,8 +1077,30 @@ namespace DreamCity::Dct
 					Road.bClosed = Spline.bClosed;
 					Road.Class = Shape.Class;
 					Road.Layer = Shape.Level;
-					Road.Width = Class ? Class->Width : FDreamCityRoadClass().Width;
-					Road.Sidewalk = Class ? Class->Sidewalk : FDreamCityRoadClass().Sidewalk;
+
+					// What the spline says of itself, over the statement and the class.
+					const FDreamCityRoadOverrides& Own = Spline.Road;
+					if (Own.bClass)
+					{
+						if (ClassNamed(Own.Class))
+						{
+							Road.Class = Own.Class;
+						}
+						else
+						{
+							Error(Codes::UnknownName, Statement.Pos, FString::Printf(TEXT("the spline %s names the class %s, which the city does not declare"),
+								*(Spline.Source.IsEmpty() ? Statement.Name : Spline.Source), *Own.Class.ToString()));
+						}
+					}
+					const FDreamCityRoadClass* Class = ClassNamed(Road.Class);
+					Road.Width = Own.bWidth ? Own.Width : Class ? Class->Width : FDreamCityRoadClass().Width;
+					Road.Sidewalk = Own.bSidewalk ? Own.Sidewalk : Class ? Class->Sidewalk : FDreamCityRoadClass().Sidewalk;
+					Road.bOwnWidth = Own.bWidth;
+					Road.bOwnSidewalk = Own.bSidewalk;
+					Road.ForwardLanes = Own.bLanes ? FMath::Max(Own.ForwardLanes, 0) : -1;
+					Road.BackwardLanes = Own.bLanes ? FMath::Max(Own.BackwardLanes, 0) : -1;
+					Road.Median = Own.bMedian ? FMath::Max(Own.Median, 0.0) : -1.0;
+					Road.Layer = Own.bLevel ? Own.Level : Road.Layer;
 					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
 				}
 			}

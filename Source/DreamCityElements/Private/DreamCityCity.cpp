@@ -1634,8 +1634,9 @@ namespace DreamCity
 		{
 			if (const FDreamCityRoadClass* Class = Road.Kind == EDreamCityRoadKind::Road ? ClassOf(Road.Class) : nullptr)
 			{
-				Road.Width = Class->Width;
-				Road.Sidewalk = Class->Sidewalk;
+				// Widths given by hand on the road's spline stay.
+				Road.Width = Road.bOwnWidth ? Road.Width : Class->Width;
+				Road.Sidewalk = Road.bOwnSidewalk ? Road.Sidewalk : Class->Sidewalk;
 			}
 		};
 		const auto Laid = [&Dress](const FDreamCityFillRoad& Fill)

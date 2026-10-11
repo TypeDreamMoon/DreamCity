@@ -456,9 +456,10 @@ namespace DreamCity
 			Input.Profile.RightHalfWidth = Edge.Width * 0.5;
 			Input.Profile.LeftSidewalk = Edge.Sidewalk;
 			Input.Profile.RightSidewalk = Edge.Sidewalk;
-			Input.Profile.ForwardLanes = Class.ForwardLanes;
-			Input.Profile.BackwardLanes = Class.BackwardLanes;
-			Input.Profile.Median = Class.Median;
+			// A road's own lanes and median, given by hand, over its class's.
+			Input.Profile.ForwardLanes = Edge.ForwardLanes >= 0 ? Edge.ForwardLanes : Class.ForwardLanes;
+			Input.Profile.BackwardLanes = Edge.BackwardLanes >= 0 ? Edge.BackwardLanes : Class.BackwardLanes;
+			Input.Profile.Median = Edge.Median >= 0 ? Edge.Median : Class.Median;
 			Input.Profile.bKeepRight = Settings.bKeepRight;
 			double StartCrossing = 0;
 			double EndCrossing = 0;

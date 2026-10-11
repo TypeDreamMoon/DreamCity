@@ -28,6 +28,69 @@ enum class EDreamCityRoadKind : uint8
 };
 
 /**
+ * What a road drawn as a spline says of itself over what its .dct statement and its class give it, each value only
+ * where its box is ticked: set on the spline (ADreamCitySplineActor::Road), read where the city reads the spline as a
+ * road -- spline("...") or splines("...") in its network -- and nowhere else. Values, never identity: changing one
+ * compiles the city again and keeps every block and lot that hangs off the road.
+ */
+USTRUCT(BlueprintType)
+struct DREAMCITYELEMENTS_API FDreamCityRoadOverrides
+{
+	GENERATED_BODY()
+
+	/** Another class the city declares, for everything a class gives: its widths, lanes, median, corners, crossings,
+	 *  rank and profile, and what it passes as at a river or a wall. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (InlineEditConditionToggle))
+	bool bClass = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bClass"))
+	FName Class;
+
+	/** The carriageway, kerb to kerb. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (InlineEditConditionToggle))
+	bool bWidth = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bWidth", Units = "cm", ClampMin = "0"))
+	double Width = 1000;
+
+	/** The sidewalk on each side; the lots start beyond it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (InlineEditConditionToggle))
+	bool bSidewalk = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bSidewalk", Units = "cm", ClampMin = "0"))
+	double Sidewalk = 200;
+
+	/** The lanes painted towards the road's end, and towards its start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road")
+	bool bLanes = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bLanes", ClampMin = "0", ClampMax = "16"))
+	int32 ForwardLanes = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bLanes", ClampMin = "0", ClampMax = "16"))
+	int32 BackwardLanes = 1;
+
+	/** The raised strip between the two ways; 0 for a painted line. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (InlineEditConditionToggle))
+	bool bMedian = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bMedian", Units = "cm", ClampMin = "0"))
+	double Median = 0;
+
+	/** The layer it runs on: 0 the ground, above it a raised road, below it a sunken one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (InlineEditConditionToggle))
+	bool bLevel = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Road", meta = (EditCondition = "bLevel"))
+	int32 Level = 0;
+
+	bool IsEmpty() const
+	{
+		return !bClass && !bWidth && !bSidewalk && !bLanes && !bMedian && !bLevel;
+	}
+};
+
+/**
  * One authored road: the source of a parent edge. The polyline is in centimetres, world space, heights kept;
  * fusing and splitting happen later and never change it.
  */
@@ -64,6 +127,23 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 	/** Width of the sidewalk on each side, cm. Lots start beyond it. */
 	UPROPERTY()
 	double Sidewalk = 0;
+
+	/** The widths above given by hand (FDreamCityRoadOverrides), kept over the class's when the city is laid out. */
+	UPROPERTY()
+	bool bOwnWidth = false;
+
+	UPROPERTY()
+	bool bOwnSidewalk = false;
+
+	/** Lanes each way and the median given by hand; negative takes the class's. */
+	UPROPERTY()
+	int32 ForwardLanes = -1;
+
+	UPROPERTY()
+	int32 BackwardLanes = -1;
+
+	UPROPERTY()
+	double Median = -1;
 
 	/** 0 for the ground, positive for elevated levels, negative for underground. A value, never part of an
 	 *  identity: roads on different layers never meet, and only the ground layer closes blocks. */

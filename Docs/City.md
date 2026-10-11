@@ -260,6 +260,16 @@ made in this session gives way to the one loaded from disk). Two loaded from dis
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 
+A road read from a spline can say what it is over what its statement and its class give it, on the spline itself
+(the actor's **Road** values, `FDreamCityRoadOverrides`), each only where its box is ticked: another `Class` the city
+declares -- for everything a class gives, its corners, crossings, rank and profile, and what it passes as at a river
+or a wall -- and its own `Width`, `Sidewalk`, `Lanes` (forward and backward), `Median` and `Level`. One road of a
+`splines("...")` folder can so be a wide one, a one-way one or a raised one without a statement of its own; a class
+the city does not declare is an error at the statement reading the spline (`DCT2003`). They are values, not identity:
+changing one compiles the city again, as for any change to the spline (`Project.md`, Following the level), and keeps
+every block and lot that hangs off the road. Read as water, a wall, an area or a tensor field, a spline's Road values
+are not used.
+
 What hands do with an identity, in the editor, each undoable. A spline duplicated or pasted -- the editor duplicates
 by pasting, and copying never takes the id along -- is a new road, and the editor says so once, by the name it gave
 the copy. **Give It a New Identity** (the actors' context menu, or Issue New Identity in a spline's details) makes a

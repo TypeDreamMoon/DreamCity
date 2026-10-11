@@ -61,6 +61,11 @@ namespace DreamCity::NetworkAttributes
 	inline const FName Width = TEXT("DC/Width");
 	inline const FName Sidewalk = TEXT("DC/Sidewalk");
 
+	// A road's own lanes and median, negative for its class's: on edges and paths both.
+	inline const FName ForwardLanes = TEXT("DC/ForwardLanes");
+	inline const FName BackwardLanes = TEXT("DC/BackwardLanes");
+	inline const FName Median = TEXT("DC/Median");
+
 	// On vertices, edges and paths.
 	inline const FName Layer = TEXT("DC/Layer");
 
