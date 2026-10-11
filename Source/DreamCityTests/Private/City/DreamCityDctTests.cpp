@@ -331,6 +331,96 @@ city Ring(Seed = -3)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctRoadOverridesTest, "DreamCity.City.Dct.ASplineSaysWhatItIsOverItsClass",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctRoadOverridesTest::RunTest(const FString& Parameters)
+{
+	// Four streets read from one folder: the first gives itself everything, the second only another class, the third
+	// nothing, the fourth only a level.
+	FDctSplineTable Table;
+	Table.Add(TEXT("Town/Streets"), FGuid(1, 1, 1, 1), { FVector(-10000, 0, 0), FVector(10000, 0, 0) });
+	Table.Add(TEXT("Town/Streets"), FGuid(2, 2, 2, 2), { FVector(0, -10000, 0), FVector(0, 10000, 0) });
+	Table.Add(TEXT("Town/Streets"), FGuid(3, 3, 3, 3), { FVector(-10000, 5000, 0), FVector(10000, 5000, 0) });
+	Table.Add(TEXT("Town/Streets"), FGuid(4, 4, 4, 4), { FVector(-10000, -6000, 900), FVector(10000, -6000, 900) });
+	TArray<FDreamCityDctSpline>& Streets = Table.Paths[TEXT("Town/Streets")];
+	FDreamCityRoadOverrides& All = Streets[0].Road;
+	All.bClass = true;
+	All.Class = TEXT("Avenue");
+	All.bWidth = true;
+	All.Width = 1600;
+	All.bSidewalk = true;
+	All.Sidewalk = 450;
+	All.bLanes = true;
+	All.ForwardLanes = 2;
+	All.BackwardLanes = 1;
+	All.bMedian = true;
+	All.Median = 120;
+	Streets[1].Road.bClass = true;
+	Streets[1].Road.Class = TEXT("Avenue");
+	Streets[3].Road.bLevel = true;
+	Streets[3].Road.Level = 1;
+	const TCHAR* Source = TEXT(R"DCT(
+city Town
+{
+    Boundary = rect(Size = (180m, 180m));
+
+    network {
+        Streets = splines("Town/Streets", Class = Street);
+
+        class Street { Width = 7m;  Sidewalk = 2m; Lanes = 2; }
+        class Avenue { Width = 14m; Sidewalk = 4m; Lanes = 4; Median = 2m; }
+    }
+
+    district All { Fill = none; Lots = whole; }
+}
+)DCT");
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(Source, &Table);
+	LogDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	const FDreamCityDefinition& City = Result.City;
+	if (!TestEqual(TEXT("the boundary and four streets"), City.Roads.Num(), 5))
+	{
+		return false;
+	}
+	const FDreamCityRoad& Own = City.Roads[1];
+	TestEqual(TEXT("a spline's class over its statement's"), Own.Class, FName(TEXT("Avenue")));
+	TestTrue(TEXT("and its own widths over the class's"), Own.Width == 1600.0 && Own.Sidewalk == 450.0 && Own.bOwnWidth && Own.bOwnSidewalk);
+	TestTrue(TEXT("its own lanes and median"), Own.ForwardLanes == 2 && Own.BackwardLanes == 1 && Own.Median == 120.0);
+	const FDreamCityRoad& Swapped = City.Roads[2];
+	TestTrue(TEXT("another class brings its widths"), Swapped.Class == FName(TEXT("Avenue")) && Swapped.Width == 1400.0 && Swapped.Sidewalk == 400.0 && !Swapped.bOwnWidth);
+	TestTrue(TEXT("and leaves lanes and median to it"), Swapped.ForwardLanes < 0 && Swapped.BackwardLanes < 0 && Swapped.Median < 0);
+	const FDreamCityRoad& Plain = City.Roads[3];
+	TestTrue(TEXT("a spline that says nothing is its statement's"), Plain.Class == FName(TEXT("Street")) && Plain.Width == 700.0 && Plain.Layer == 0 && Plain.ForwardLanes < 0);
+	TestEqual(TEXT("a level of its own"), City.Roads[4].Layer, 1);
+
+	// Laid out, the roads keep what they said: their widths over their class's, their lanes and median on every piece.
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City);
+	int32 Pieces = 0;
+	for (const FDreamCitySubEdge& SubEdge : Layout.Network.SubEdges)
+	{
+		// The first street is the only road 16 m wide, and the only one with lanes of its own.
+		if (SubEdge.Width != 1600.0)
+		{
+			TestTrue(TEXT("no other road takes the first street's lanes"), SubEdge.ForwardLanes < 0 && SubEdge.Median < 0);
+			continue;
+		}
+		++Pieces;
+		TestTrue(TEXT("a piece of the first street keeps its sidewalk and class"), SubEdge.Sidewalk == 450.0 && SubEdge.Class == FName(TEXT("Avenue")));
+		TestTrue(TEXT("and its lanes and median"), SubEdge.ForwardLanes == 2 && SubEdge.BackwardLanes == 1 && SubEdge.Median == 120.0);
+	}
+	TestTrue(TEXT("the first street is laid, in pieces"), Pieces >= 2);
+
+	// A class the city does not declare is said where the spline is read.
+	Streets[1].Road.Class = TEXT("Tram");
+	const FDreamCityDctResult Unknown = DreamCity::Dct::Compile(Source, &Table);
+	TestTrue(TEXT("an unknown class is an error at the statement reading the spline"), Unknown.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == DreamCity::DctCodes::UnknownName && Diagnostic.Line == 7 && Diagnostic.Message.Contains(TEXT("Tram"));
+	}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTensorFormsTest, "DreamCity.City.Dct.TensorFillsAndThePipelineBecomeWhatTheySay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

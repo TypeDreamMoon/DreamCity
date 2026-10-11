@@ -113,6 +113,7 @@ FDreamCityLevelSplines::FDreamCityLevelSplines(const UWorld& World, const double
 			Entry.Spline.Source = Drawn->GetPathName();
 			Entry.Spline.bClosed = Drawn->Spline->IsClosedLoop();
 			Entry.Spline.Points = Polyline(*Drawn->Spline, Tolerance);
+			Entry.Spline.Road = Drawn->Road;
 		}
 	}
 	Entries.Sort([](const FEntry& A, const FEntry& B)

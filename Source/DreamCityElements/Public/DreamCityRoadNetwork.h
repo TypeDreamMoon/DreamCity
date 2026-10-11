@@ -37,6 +37,16 @@ struct DREAMCITYELEMENTS_API FDreamCityParentEdge
 	UPROPERTY()
 	double Sidewalk = 0;
 
+	/** Lanes each way and the median its road gives itself; negative takes the class's. */
+	UPROPERTY()
+	int32 ForwardLanes = -1;
+
+	UPROPERTY()
+	int32 BackwardLanes = -1;
+
+	UPROPERTY()
+	double Median = -1;
+
 	UPROPERTY()
 	int32 Layer = 0;
 
@@ -161,6 +171,16 @@ struct DREAMCITYELEMENTS_API FDreamCitySubEdge
 
 	UPROPERTY()
 	double Sidewalk = 0;
+
+	/** Its parent edge's: negative takes the class's. */
+	UPROPERTY()
+	int32 ForwardLanes = -1;
+
+	UPROPERTY()
+	int32 BackwardLanes = -1;
+
+	UPROPERTY()
+	double Median = -1;
 };
 
 /** The planarized road network: every array sorted by identity. */

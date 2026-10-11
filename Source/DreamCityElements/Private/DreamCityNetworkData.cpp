@@ -299,6 +299,9 @@ namespace DreamCity
 			FPCGMetadataAttribute<FName>* Classes = Create<FName>(Domain, Class);
 			FPCGMetadataAttribute<double>* Widths = Create<double>(Domain, Width);
 			FPCGMetadataAttribute<double>* Sidewalks = Create<double>(Domain, Sidewalk);
+			FPCGMetadataAttribute<int32>* Forwards = Create<int32>(Domain, ForwardLanes, -1);
+			FPCGMetadataAttribute<int32>* Backwards = Create<int32>(Domain, BackwardLanes, -1);
+			FPCGMetadataAttribute<double>* Medians = Create<double>(Domain, Median, -1.0);
 
 			int32 Item = 0;
 			for (const int32 SubEdge : Part)
@@ -343,6 +346,9 @@ namespace DreamCity
 					Classes->SetValue(Entry, Each.Class);
 					Widths->SetValue(Entry, Each.Width);
 					Sidewalks->SetValue(Entry, Each.Sidewalk);
+					Forwards->SetValue(Entry, Each.ForwardLanes);
+					Backwards->SetValue(Entry, Each.BackwardLanes);
+					Medians->SetValue(Entry, Each.Median);
 				}
 			}
 			Out.Edges.Add(Set);
@@ -369,6 +375,9 @@ namespace DreamCity
 			SetData<FName>(Domain, Class, Parent.Class);
 			SetData<double>(Domain, Width, Parent.Width);
 			SetData<double>(Domain, Sidewalk, Parent.Sidewalk);
+			SetData<int32>(Domain, ForwardLanes, Parent.ForwardLanes);
+			SetData<int32>(Domain, BackwardLanes, Parent.BackwardLanes);
+			SetData<double>(Domain, Median, Parent.Median);
 			SetData<int32>(Domain, Layer, Parent.Layer);
 			Out.Roads.Add(Path);
 		}
@@ -406,6 +415,9 @@ namespace DreamCity
 			Parent.Class = GetData<FName>(*Domain, Class);
 			Parent.Width = GetData<double>(*Domain, Width);
 			Parent.Sidewalk = GetData<double>(*Domain, Sidewalk);
+			Parent.ForwardLanes = Domain->GetConstTypedAttribute<int32>(ForwardLanes) ? GetData<int32>(*Domain, ForwardLanes) : -1;
+			Parent.BackwardLanes = Domain->GetConstTypedAttribute<int32>(BackwardLanes) ? GetData<int32>(*Domain, BackwardLanes) : -1;
+			Parent.Median = Domain->GetConstTypedAttribute<double>(Median) ? GetData<double>(*Domain, Median) : -1.0;
 			Parent.Layer = GetData<int32>(*Domain, Layer);
 			Parent.bClosed = PCGExPaths::Helpers::GetClosedLoop(Path);
 			for (const FTransform& Transform : Path->GetConstTransformValueRange())
@@ -551,6 +563,9 @@ namespace DreamCity
 			Out.Class = Read(Class, FName());
 			Out.Width = Read(Width, 0.0);
 			Out.Sidewalk = Read(Sidewalk, 0.0);
+			Out.ForwardLanes = Read(ForwardLanes, int32(-1));
+			Out.BackwardLanes = Read(BackwardLanes, int32(-1));
+			Out.Median = Read(Median, -1.0);
 			if (!Network.Nodes.IsValidIndex(Out.StartNode) || !Network.Nodes.IsValidIndex(Out.EndNode))
 			{
 				return Fail(OutError, FString::Printf(TEXT("Sub-edge %d runs between nodes that are not there."), SubEdge));

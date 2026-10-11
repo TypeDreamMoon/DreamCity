@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityLayoutTypes.h"
 #include "GameFramework/Actor.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCitySplineActor.generated.h"
@@ -18,6 +19,9 @@ class USplineComponent;
  * by pasting -- a road comes without one and is issued its own, and a copy that arrives with one anyway, made some other
  * way, is issued a new one when it registers. Either way the editor says so. Play-in-editor keeps the id: the copy
  * there stands for the same road.
+ *
+ * Read as a road, it can say what it is over what the .dct gives every road it reads (Road): another class, its own
+ * widths, lanes, median or level, each only where its box is ticked.
  */
 UCLASS(ClassGroup = DreamCity, meta = (DisplayName = "Dream City Spline"))
 class DREAMCITYELEMENTS_API ADreamCitySplineActor : public AActor
@@ -32,6 +36,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
 	FGuid SourceId;
+
+	/** What this road says of itself over its .dct statement and its class, where a city reads it as a road. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ShowOnlyInnerProperties))
+	FDreamCityRoadOverrides Road;
 
 #if WITH_EDITOR
 	/** Gives the road an identity of its own, as a new road: what hangs off it -- its blocks, lots and buildings -- is

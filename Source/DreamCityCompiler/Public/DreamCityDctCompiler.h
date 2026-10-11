@@ -16,6 +16,9 @@ struct FDreamCityDctSpline
 
 	/** What it was read from, for messages: the actor's path in the level; empty in a table. */
 	FString Source;
+
+	/** What it says of itself where it is read as a road. */
+	FDreamCityRoadOverrides Road;
 };
 
 /** Where spline("...") and splines("...") read from: the level's spline assets in the editor, a table in tests. */
