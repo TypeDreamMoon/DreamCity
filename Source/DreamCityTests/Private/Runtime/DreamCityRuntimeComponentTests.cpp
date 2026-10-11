@@ -217,6 +217,40 @@ bool FDreamCityRuntimeCellSizeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimePiecesBudgetTest, "DreamCity.Runtime.Stream.AnUpdatePlacesFewHeavyLotsAsManyLightOnes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimePiecesBudgetTest::RunTest(const FString& Parameters)
+{
+	FBakedTown Town;
+	if (!Town.Make(*this))
+	{
+		return false;
+	}
+	// Eight lots an update by count, but a piece's worth by weight: each update places one lot, whole.
+	FGrowingWorld Growing(*Town.Data, 5000.0, 20000.0, 8);
+	Growing.Runtime->PiecesPerFrame = 1;
+	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+	Growing.Runtime->Update();
+	Growing.Runtime->WaitForAssets();
+	if (!TestTrue(TEXT("the town grows and settles"), Growing.Settle()))
+	{
+		return false;
+	}
+	const FDreamCityRuntimeStats& Stats = Growing.Runtime->GetStats();
+	TestEqual(TEXT("no update placed more than one lot"), Stats.MostLots, 1);
+	int32 Pieces = 0;
+	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
+	{
+		for (const FDreamCityCellPieces& Group : Cell.Value.Pieces)
+		{
+			Pieces += Group.Instances.Num();
+		}
+	}
+	TestEqual(TEXT("and every piece is placed, each lot whole"), Pieces, Town.Data->InstanceCount());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeBudgetTest, "DreamCity.Runtime.Stream.TheIslandsBusiestCellStreamsInAFewLotsAFrame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

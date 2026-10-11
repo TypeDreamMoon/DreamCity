@@ -123,6 +123,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 1))
 	int32 LotsPerFrame = 4;
 
+	/** And at most this many pieces: a lot that would take the update past it waits for the next, unless it is the
+	 *  update's first, which is placed whole however many it has -- so a few heavy buildings are spread over frames as
+	 *  many light ones are. 0 counts lots alone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
+	int32 PiecesPerFrame = 4000;
+
 	/** Draw each cell's streets and ground, and what the street profiles placed along them, from the asset too, not
 	 *  only its buildings. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")

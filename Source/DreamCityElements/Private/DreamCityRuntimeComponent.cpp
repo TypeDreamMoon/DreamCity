@@ -772,12 +772,20 @@ void UDreamCityRuntimeComponent::Update()
 			}
 		}
 
-		// At most LotsPerFrame finished lots placed, in the order they were queued, once the city's assets are in.
+		// At most LotsPerFrame finished lots placed, and PiecesPerFrame pieces but for the first lot, in the order they
+		// were queued, once the city's assets are in.
 		if (bAssetsIn)
 		{
 			TArray<TPair<FIntPoint, FDreamCityBuilding>> Finished;
+			int32 Pieces = 0;
 			while (Finished.Num() < LotsPerFrame && !Queue.IsEmpty() && Queue[0].Task.IsValid() && Queue[0].Task.IsCompleted())
 			{
+				const int32 More = Queue[0].Task.GetResult().Pieces.Num();
+				if (!Finished.IsEmpty() && PiecesPerFrame > 0 && Pieces + More > PiecesPerFrame)
+				{
+					break;
+				}
+				Pieces += More;
 				Queued.Remove(Prepared->Lots[Queue[0].Lot].Id);
 				Finished.Emplace(Queue[0].Cell, MoveTemp(Queue[0].Task.GetResult()));
 				Queue.RemoveAt(0, EAllowShrinking::No);

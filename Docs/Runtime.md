@@ -108,8 +108,9 @@ proxies, and prepares the new revision.
   street profiles placed along them (`UDreamCityData::StreetPieces`, baked, never grown again), and its lots queued by
   identity, each once however many sources or updates ask for it.
 - Queued lots grow on worker threads (`GrowBuilding`). Each update places at most `LotsPerFrame` (4) of those
-  finished, in the order they were queued, and draws at most one cell's streets, so a cell streaming in is spread over
-  frames instead of landing in one. The pieces go into an instanced mesh per mesh; the polygons placed in one update
+  finished, in the order they were queued, and no more pieces than `PiecesPerFrame` (4000) but for its first lot, which
+  is placed whole however many it has; and it draws at most one cell's streets. So a cell streaming in is spread over
+  frames instead of landing in one, and a few heavy buildings are spread as many light ones are. The pieces go into an instanced mesh per mesh; the polygons placed in one update
   into one dynamic mesh, collision cooked off the game thread.
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
