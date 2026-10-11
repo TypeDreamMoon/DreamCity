@@ -6,11 +6,13 @@ using System.Collections.Generic;
 /*
  * The game target of the DreamCity test host.
  *
- * Nothing builds this one: dcc.ps1 only ever builds DreamCityTestHostEditor, and a runtime check runs
- * that editor binary with -game. It is here so the host is an ordinary, complete project.
+ * dcc.ps1 builds DreamCityTestHostEditor, and a runtime check runs that editor binary with -game. This
+ * one is built only to package the host for the smoke run of a shipping game (Tools/TestHost/README.md,
+ * "A packaged game"), with BuildCookRun.
  *
- * Building it is expensive: a game target against a source engine is monolithic and defaults to a
- * unique build environment, which compiles the whole engine again into this project.
+ * Building it is expensive against a source engine: a game target there is monolithic and defaults to
+ * a unique build environment, which compiles the whole engine again into this project. Against an
+ * installed engine it links the engine's own prebuilt libraries.
  */
 public class DreamCityTestHostTarget : TargetRules
 {
