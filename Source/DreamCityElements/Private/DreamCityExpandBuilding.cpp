@@ -6,6 +6,7 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPolygon2DData.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityCityLots.h"
 #include "DreamCityData.h"
 #include "DreamCityLotData.h"
 #include "DreamCityPCGAttributes.h"
@@ -125,6 +126,19 @@ namespace DreamCityExpandBuildingPrivate
 		{
 			Context->bHasCity = true;
 			Context->Expansion = City->GetExpansionSnapshot();
+			// City Lots took its lots from the asset as it was then; the grammars grown from now are of the asset as it is
+			// now. A bake between the two makes new grammars of old lots, which a new execution corrects.
+			for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(UDreamCityExpandBuildingSettings::LotsPin))
+			{
+				int32 Revision = INDEX_NONE;
+				FString Path;
+				if (DreamCity::RevisionOfTags(Input.Tags, Revision, Path) && Revision != City->Revision && Path == City->GetPathName())
+				{
+					PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("BakedAgain", "The city was baked again while the graph ran: the lots are of bake {0}, the grammars of bake {1}. Generate again to grow the lots with the grammars they were baked with."),
+						FText::AsNumber(Revision), FText::AsNumber(City->Revision)));
+					break;
+				}
+			}
 			for (const FDreamCityDetachedLot& Lot : City->Detached)
 			{
 				Context->Detached.Add(Lot.Lot);

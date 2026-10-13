@@ -22,6 +22,9 @@ namespace DreamCityCityLotsPrivate
 	{
 		bool bHasCity = false;
 		TArray<FDreamCityLot> Lots;
+
+		/** The tag the lots are handed on with: the asset's bake they were taken from. */
+		FString Revision;
 	};
 
 	class FElement : public IPCGElementWithCustomContext<FContext>
@@ -44,6 +47,7 @@ namespace DreamCityCityLotsPrivate
 			if (const UDreamCityData* City = Settings->City.Get())
 			{
 				Context->bHasCity = true;
+				Context->Revision = DreamCity::RevisionTag(*City);
 				FBox Bounds(ForceInit);
 				if (Settings->bInBounds && Context->ExecutionSource.IsValid())
 				{
@@ -87,6 +91,7 @@ namespace DreamCityCityLotsPrivate
 			FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 			Output.Data = DreamCity::LotToPolygon(Lot, Context);
 			Output.Pin = UDreamCityCityLotsSettings::LotsPin;
+			Output.Tags.Add(Context->Revision);
 		}
 		return true;
 	}
@@ -94,6 +99,34 @@ namespace DreamCityCityLotsPrivate
 
 namespace DreamCity
 {
+	namespace
+	{
+		const TCHAR* const RevisionPrefix = TEXT("DC/Revision=");
+	}
+
+	FString RevisionTag(const UDreamCityData& City)
+	{
+		return FString::Printf(TEXT("%s%d %s"), RevisionPrefix, City.Revision, *City.GetPathName());
+	}
+
+	bool RevisionOfTags(const TSet<FString>& Tags, int32& OutRevision, FString& OutCity)
+	{
+		for (const FString& Tag : Tags)
+		{
+			if (!Tag.StartsWith(RevisionPrefix, ESearchCase::CaseSensitive))
+			{
+				continue;
+			}
+			FString Number;
+			if (Tag.RightChop(FCString::Strlen(RevisionPrefix)).Split(TEXT(" "), &Number, &OutCity) && Number.IsNumeric())
+			{
+				OutRevision = FCString::Atoi(*Number);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	TArray<int32> LotsInBounds(const UDreamCityData& City, const FBox& Bounds)
 	{
 		const bool bEverywhere = !Bounds.IsValid || Bounds.GetSize().X <= 0 || Bounds.GetSize().Y <= 0;

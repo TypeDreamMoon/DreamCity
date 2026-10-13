@@ -62,7 +62,11 @@ node is not cached: a bake changes the asset under the same path.
 corners' centre lies in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y and
 half-open, as a city grown by the component below counts it -- one Polygon2D per lot in the asset's order, the lots let
 go of left out; with `bInBounds` off, or no bounds, every lot (`DreamCity::LotsInBounds`). Preparation copies the selected
-lots before worker execution, so replacing the source arrays cannot invalidate a running node.
+lots before worker execution, so replacing the source arrays cannot invalidate a running node. Each lot is tagged with
+the bake it was taken from (`DC/Revision=<n> <asset>`, `DreamCity::RevisionTag`). The two nodes prepare at their own
+times, so an asset baked in between would grow lots of one bake with grammars of the next: Expand Building says so in
+the log and on the node, once an execution, and the next execution grows the lots with the grammars they were baked
+with.
 
 The plugin's content holds the two wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots and Expand Building, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to `DC/Material3`,

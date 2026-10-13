@@ -65,6 +65,13 @@ public:
 
 namespace DreamCity
 {
+	/** The tag City Lots puts on each lot it hands on: which bake of which city's asset the lot is of, so a node that grows
+	 *  the lots with the same asset (Expand Building) can tell when the asset was baked again in between. */
+	DREAMCITYELEMENTS_API FString RevisionTag(const UDreamCityData& City);
+
+	/** The revision a lot's tags say it is of, and the asset's path; false when they say none. */
+	DREAMCITYELEMENTS_API bool RevisionOfTags(const TSet<FString>& Tags, int32& OutRevision, FString& OutCity);
+
 	/** The indices of a city's lots whose corners' centre lies in Bounds -- by X and Y, half-open, so a lot on the line
 	 *  between two cells is in one of them, as a city grown at run time counts it -- in the asset's order, the lots let
 	 *  go of left out; every such lot when Bounds has no area. */

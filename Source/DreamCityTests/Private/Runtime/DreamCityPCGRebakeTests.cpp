@@ -167,4 +167,50 @@ bool FDreamCityPCGExpansionRebakeTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPCGSkewedBakeTest, "DreamCity.Runtime.Expand.ABakeBetweenCityLotsAndExpandBuildingIsSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPCGSkewedBakeTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	FBakedTown Town;
+	if (!Town.Make(*this)) { return false; }
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	const TStrongObjectPtr<UPCGComponent> Source(NewObject<UPCGComponent>(World->SpawnActor<AActor>()));
+	Source->SetIsPartitioned(false);
+
+	// City Lots takes the lots of the asset as it is at its bake.
+	const TStrongObjectPtr<UDreamCityCityLotsSettings> LotsSettings(NewObject<UDreamCityCityLotsSettings>());
+	LotsSettings->City = Town.Data.Get();
+	LotsSettings->bInBounds = false;
+	LotsSettings->bSynchronousLoad = true;
+	DreamCityPCGRebakeTests::FSteppedElement Lots(*LotsSettings, {}, *Source);
+	if (!TestTrue(TEXT("City Lots ran"), Lots.Prepare() && Lots.Finish(8))) { return false; }
+	const TArray<FPCGTaggedData> Handed = Lots.Context->OutputData.GetInputsByPin(UDreamCityCityLotsSettings::LotsPin);
+	if (!TestTrue(TEXT("and handed lots on"), Handed.Num() > 0)) { return false; }
+	FPCGDataCollection Inputs;
+	for (const FPCGTaggedData& Lot : Handed)
+	{
+		int32 Revision = INDEX_NONE;
+		FString Path;
+		TestTrue(TEXT("each lot says which bake it is of"), DreamCity::RevisionOfTags(Lot.Tags, Revision, Path) && Revision == Town.Data->Revision && Path == Town.Data->GetPathName());
+		FPCGTaggedData& Tagged = Inputs.TaggedData.Emplace_GetRef();
+		Tagged.Data = Lot.Data;
+		Tagged.Pin = UDreamCityExpandBuildingSettings::LotsPin;
+		Tagged.Tags = Lot.Tags;
+	}
+
+	// The asset is baked again before Expand Building takes it: said once, whatever the number of lots.
+	++Town.Data->Revision;
+	AddExpectedMessage(TEXT("baked again while the graph ran"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	const TStrongObjectPtr<UDreamCityExpandBuildingSettings> ExpandSettings(NewObject<UDreamCityExpandBuildingSettings>());
+	ExpandSettings->City = Town.Data.Get();
+	ExpandSettings->bSynchronousLoad = true;
+	DreamCityPCGRebakeTests::FSteppedElement Expand(*ExpandSettings, Inputs, *Source);
+	TestTrue(TEXT("Expand Building still grows the lots"), Expand.Prepare() && Expand.Finish(Handed.Num() + 8));
+	TestEqual(TEXT("one output for every lot"), Expand.Context->OutputData.GetInputsByPin(UDreamCityExpandBuildingSettings::PiecesPin).Num(), Handed.Num());
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
