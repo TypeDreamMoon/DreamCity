@@ -342,7 +342,8 @@ namespace DreamCityEditor
 		Data->MarkPackageDirty();
 		Actor.Modify();
 		Actor.City = Data;
-		Actor.Rebuild();
+		// Only what changed is drawn again: a spline dragged redraws the squares round it.
+		Actor.Redraw();
 		Record.Seconds = FPlatformTime::Seconds() - Started;
 		Compiled.Broadcast(Actor);
 

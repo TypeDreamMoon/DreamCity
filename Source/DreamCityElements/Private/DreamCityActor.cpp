@@ -3,13 +3,14 @@
 #include "DreamCityActor.h"
 
 #include "Components/DynamicMeshComponent.h"
-#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityRuntimeComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
 
 ADreamCityActor::ADreamCityActor()
@@ -27,7 +28,7 @@ void ADreamCityActor::PostRegisterAllComponents()
 	Super::PostRegisterAllComponents();
 	if (!IsTemplate() && City && (City != Drawn || City->Revision != DrawnRevision))
 	{
-		Rebuild();
+		Redraw();
 	}
 }
 
@@ -54,9 +55,10 @@ void ADreamCityActor::BakeIntoCells()
 void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
-	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, City) || Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, bPreview))
+	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, City) || Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, bPreview)
+		|| (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, PreviewCellSize) && Event.ChangeType != EPropertyChangeType::Interactive))
 	{
-		Rebuild();
+		Redraw();
 	}
 	// Other overrides are other hands: the city is made with them.
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, Overrides) && bRemakeWhenOverridesChange && Event.ChangeType != EPropertyChangeType::Interactive)
@@ -66,83 +68,431 @@ void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 }
 #endif
 
+namespace DreamCityActorPrivate
+{
+	/** Changes to an instanced mesh it keeps its collision through. */
+	constexpr int32 SmallChange = 64;
+
+	/** How long the city must have stopped changing before its pieces get their collision, seconds, and about how many
+	 *  get it a frame then. */
+	constexpr double SettleAfter = 0.3;
+	constexpr int32 SettlePerFrame = 4000;
+
+	void HashText(FXxHash64Builder& Hash, const FString& Value)
+	{
+		const int32 Length = Value.Len();
+		Hash.Update(&Length, sizeof(Length));
+		Hash.Update(*Value, Length * sizeof(TCHAR));
+	}
+
+	/** A fingerprint of everything a square's surfaces are drawn from. */
+	uint64 SurfacesFingerprintOf(const FDreamCityCell& Cell)
+	{
+		FXxHash64Builder Hash;
+		const int32 SurfaceCount = Cell.Surfaces.Num();
+		Hash.Update(&SurfaceCount, sizeof(SurfaceCount));
+		for (const FDreamCitySurfaceMesh& Surface : Cell.Surfaces)
+		{
+			Hash.Update(&Surface.Kind, sizeof(Surface.Kind));
+			HashText(Hash, Surface.Material);
+			const int32 Counts[] = { Surface.Positions.Num(), Surface.UVs.Num(), Surface.Indices.Num() };
+			Hash.Update(Counts, sizeof(Counts));
+			Hash.Update(Surface.Positions.GetData(), Surface.Positions.Num() * sizeof(FVector3f));
+			Hash.Update(Surface.UVs.GetData(), Surface.UVs.Num() * sizeof(FVector2f));
+			Hash.Update(Surface.Indices.GetData(), Surface.Indices.Num() * sizeof(int32));
+		}
+		return Hash.Finalize().Hash;
+	}
+
+	/** A fingerprint of how a piece is drawn: where it stands, and its tint. Component by component: a transform's own
+	 *  memory holds lanes nothing reads. */
+	uint64 PieceFingerprintOf(const FTransform& Transform, const FVector3f* Tint)
+	{
+		const FVector Location = Transform.GetLocation();
+		const FQuat Rotation = Transform.GetRotation();
+		const FVector Scale = Transform.GetScale3D();
+		const double Values[] = { Location.X, Location.Y, Location.Z, Rotation.X, Rotation.Y, Rotation.Z, Rotation.W, Scale.X, Scale.Y, Scale.Z,
+			Tint ? Tint->X : -1.0, Tint ? Tint->Y : -1.0, Tint ? Tint->Z : -1.0 };
+		return FXxHash64::HashBuffer(Values, sizeof(Values)).Hash;
+	}
+
+	/** A group's key in its square: the lots' or the streets', its mesh, its materials. */
+	FString GroupKey(const TCHAR* Whose, const FDreamCityInstanceGroup& Group)
+	{
+		FString Key = Whose;
+		Key += TEXT('|');
+		Key += Group.Mesh;
+		for (const FString& Material : Group.Materials)
+		{
+			Key += TEXT('|');
+			Key += Material;
+		}
+		return Key;
+	}
+
+	void DestroyPieces(FDreamCityPreviewPieces& Pieces)
+	{
+		if (Pieces.Component)
+		{
+			Pieces.Component->DestroyComponent();
+			Pieces.Component = nullptr;
+		}
+		Pieces.Drawn.Reset();
+	}
+
+	void DestroyDrawing(FDreamCityPreviewCell& Cell)
+	{
+		if (Cell.Surfaces)
+		{
+			Cell.Surfaces->DestroyComponent();
+			Cell.Surfaces = nullptr;
+		}
+		for (TPair<FString, FDreamCityPreviewPieces>& Pieces : Cell.Pieces)
+		{
+			DestroyPieces(Pieces.Value);
+		}
+		Cell.Pieces.Reset();
+		Cell.SurfacesFingerprint = 0;
+	}
+}
+
 void ADreamCityActor::Clear()
 {
-	if (Surfaces)
+	for (TPair<FIntPoint, FDreamCityPreviewCell>& Cell : PreviewCells)
 	{
-		Surfaces->DestroyComponent();
-		Surfaces = nullptr;
+		DreamCityActorPrivate::DestroyDrawing(Cell.Value);
 	}
-	for (UHierarchicalInstancedStaticMeshComponent* Piece : Pieces)
-	{
-		if (Piece)
-		{
-			Piece->DestroyComponent();
-		}
-	}
-	Pieces.Reset();
+	PreviewCells.Reset();
 }
 
 void ADreamCityActor::Rebuild()
 {
 	Clear();
+	Redraw();
+}
+
+void ADreamCityActor::Redraw()
+{
+	using namespace DreamCityActorPrivate;
+	LastDraw = FDreamCityPreviewDraw();
+	if (City != Drawn || PreviewCellSize != DrawnCellSize)
+	{
+		Clear();
+	}
 	Drawn = City;
 	DrawnRevision = City ? City->Revision : INDEX_NONE;
-	if (!City || !bPreview || IsTemplate())
-	{
-		return;
-	}
+	DrawnCellSize = PreviewCellSize;
 	// In a game a city grown at run time draws itself, cell by cell.
-	if (GetWorld() && GetWorld()->IsGameWorld() && FindComponentByClass<UDreamCityRuntimeComponent>())
+	const bool bGrown = GetWorld() && GetWorld()->IsGameWorld() && FindComponentByClass<UDreamCityRuntimeComponent>();
+	if (!City || !bPreview || IsTemplate() || bGrown)
 	{
+		LastDraw.SquaresRemoved = PreviewCells.Num();
+		Clear();
 		return;
 	}
 
-	// The surfaces: one mesh, a material slot per kind and material.
-	TArray<UMaterialInterface*> Materials;
-	for (const FDreamCitySurfaceMesh& Surface : City->Surfaces)
+	// In each square, its surfaces drawn again where they differ, and its pieces brought to what the square now holds;
+	// squares nothing is in any more taken away.
+	TSet<FIntPoint> Seen;
+	for (const FDreamCityCell& Cell : City->SplitIntoCells(FMath::Max(PreviewCellSize, 1000.0)))
 	{
-		Materials.Add(DreamCityDrawing::MaterialFor(this, static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
+		Seen.Add(Cell.Cell);
+		++LastDraw.Squares;
+		FDreamCityPreviewCell& Drawing = PreviewCells.FindOrAdd(Cell.Cell);
+		DrawSurfaces(Cell, Drawing);
+		TSet<FString> Groups;
+		const auto DrawAll = [this, &Groups, &Drawing](const TCHAR* Whose, const TArray<FDreamCityInstanceGroup>& All)
+		{
+			for (const FDreamCityInstanceGroup& Group : All)
+			{
+				const FString Key = GroupKey(Whose, Group);
+				Groups.Add(Key);
+				DrawPieces(Group, Drawing.Pieces.FindOrAdd(Key));
+			}
+		};
+		DrawAll(TEXT("lots"), Cell.Instances);
+		DrawAll(TEXT("streets"), Cell.StreetPieces);
+		for (auto It = Drawing.Pieces.CreateIterator(); It; ++It)
+		{
+			if (!Groups.Contains(It.Key()))
+			{
+				LastDraw.Removed += It.Value().Drawn.Num();
+				DestroyPieces(It.Value());
+				It.RemoveCurrent();
+			}
+		}
 	}
-	Surfaces = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
+	for (auto It = PreviewCells.CreateIterator(); It; ++It)
+	{
+		if (!Seen.Contains(It.Key()))
+		{
+			for (const TPair<FString, FDreamCityPreviewPieces>& Pieces : It.Value().Pieces)
+			{
+				LastDraw.Removed += Pieces.Value.Drawn.Num();
+			}
+			DestroyDrawing(It.Value());
+			It.RemoveCurrent();
+			++LastDraw.SquaresRemoved;
+		}
+	}
+
+	// Collision for what was drawn without it: in a game at once, in the editor once the city stops changing.
+	LastDrawn = FPlatformTime::Seconds();
+	if (!Unsettled.IsEmpty())
+	{
+		if (GetWorld() && GetWorld()->IsGameWorld())
+		{
+			SettleCollision(MAX_int32);
+		}
+		else
+		{
+			ScheduleSettling();
+		}
+	}
+}
+
+int32 ADreamCityActor::SettleCollision(const int32 Budget)
+{
+	int32 Given = 0;
+	while (!Unsettled.IsEmpty() && Given < Budget)
+	{
+		UInstancedStaticMeshComponent* Piece = Unsettled[0].Get();
+		Unsettled.RemoveAt(0, EAllowShrinking::No);
+		if (IsValid(Piece) && Piece->IsRegistered())
+		{
+			Piece->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Given += Piece->GetInstanceCount();
+		}
+	}
+	return Given;
+}
+
+void ADreamCityActor::ScheduleSettling()
+{
+	using namespace DreamCityActorPrivate;
+	if (Settling.IsValid())
+	{
+		return;
+	}
+	Settling = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		if (FPlatformTime::Seconds() - LastDrawn < SettleAfter)
+		{
+			return true;
+		}
+		SettleCollision(SettlePerFrame);
+		if (Unsettled.IsEmpty())
+		{
+			Settling.Reset();
+			return false;
+		}
+		return true;
+	}));
+}
+
+void ADreamCityActor::BeginDestroy()
+{
+	if (Settling.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(Settling);
+		Settling.Reset();
+	}
+	Super::BeginDestroy();
+}
+
+UMaterialInterface* ADreamCityActor::PreviewMaterial(const uint8 Kind, const FString& Material)
+{
+	const FString Key = FString::Printf(TEXT("%d|%s"), Kind, *Material);
+	if (const TObjectPtr<UMaterialInterface>* Found = PreviewMaterials.Find(Key); Found && *Found)
+	{
+		return *Found;
+	}
+	UMaterialInterface* Made = DreamCityDrawing::MaterialFor(this, Kind, Material);
+	PreviewMaterials.Add(Key, Made);
+	return Made;
+}
+
+void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out)
+{
+	const uint64 Fingerprint = DreamCityActorPrivate::SurfacesFingerprintOf(Cell);
+	if (Fingerprint == Out.SurfacesFingerprint && (Out.Surfaces || Cell.Surfaces.IsEmpty()))
+	{
+		return;
+	}
+	if (Out.Surfaces)
+	{
+		Out.Surfaces->DestroyComponent();
+		Out.Surfaces = nullptr;
+	}
+	Out.SurfacesFingerprint = Fingerprint;
+	++LastDraw.Surfaces;
+	if (Cell.Surfaces.IsEmpty())
+	{
+		return;
+	}
+	// One mesh, a material slot per kind and material.
+	TArray<UMaterialInterface*> Materials;
+	for (const FDreamCitySurfaceMesh& Surface : Cell.Surfaces)
+	{
+		Materials.Add(PreviewMaterial(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
+	}
+	UDynamicMeshComponent* Surfaces = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
 	Surfaces->SetupAttachment(RootComponent);
-	Surfaces->SetMesh(DreamCityDrawing::MeshOf(City->Surfaces));
+	Surfaces->SetMesh(DreamCityDrawing::MeshOf(Cell.Surfaces));
 	// Along the texture, so a material's normals -- a roof's tiles drawn flat -- lie the way it runs.
 	Surfaces->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	Surfaces->ConfigureMaterialSet(Materials);
 	Surfaces->SetTwoSided(true);
 	Surfaces->RegisterComponent();
+	Out.Surfaces = Surfaces;
+}
 
-	// The kit pieces, the lots' and then what the street profiles placed: an instanced mesh per mesh, boxes for slots
-	// without one.
-	UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, DreamCity::BoxMesh);
-	TArray<const FDreamCityInstanceGroup*> Groups;
-	for (const TArray<FDreamCityInstanceGroup>* Each : { &City->Instances, &City->StreetPieces })
+void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out)
+{
+	using namespace DreamCityActorPrivate;
+	const bool bTinted = !Group.Tints.IsEmpty();
+	TArray<uint64> Wanted;
+	Wanted.Reserve(Group.Transforms.Num());
+	for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
 	{
-		for (const FDreamCityInstanceGroup& Group : *Each)
-		{
-			Groups.Add(&Group);
-		}
+		Wanted.Add(PieceFingerprintOf(Group.Transforms[Index], bTinted && Group.Tints.IsValidIndex(Index) ? &Group.Tints[Index] : nullptr));
 	}
-	for (const FDreamCityInstanceGroup* Each : Groups)
+
+	// What is drawn already and still wanted stays; what is not wanted any more goes; what is new is added. A group whose
+	// pieces came to be tinted, or no longer are, is drawn again whole.
+	if (Out.Component && Out.bTinted != bTinted)
 	{
-		const FDreamCityInstanceGroup& Group = *Each;
-		UStaticMesh* StaticMesh = Group.Mesh.IsEmpty() ? Box : LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Group.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		if (!StaticMesh || Group.Transforms.IsEmpty())
+		LastDraw.Removed += Out.Drawn.Num();
+		DestroyPieces(Out);
+	}
+	TMap<uint64, TArray<int32, TInlineAllocator<1>>> DrawnAt;
+	for (int32 Index = 0; Index < Out.Drawn.Num(); ++Index)
+	{
+		DrawnAt.FindOrAdd(Out.Drawn[Index]).Add(Index);
+	}
+	TBitArray<> Kept(false, Out.Drawn.Num());
+	TArray<int32> Fresh;
+	for (int32 Index = 0; Index < Wanted.Num(); ++Index)
+	{
+		TArray<int32, TInlineAllocator<1>>* At = DrawnAt.Find(Wanted[Index]);
+		if (At && !At->IsEmpty())
 		{
+			Kept[At->Pop(EAllowShrinking::No)] = true;
 			continue;
 		}
-		UHierarchicalInstancedStaticMeshComponent* Piece = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Fresh.Add(Index);
+	}
+	TArray<int32> Gone;
+	for (int32 Index = Out.Drawn.Num() - 1; Index >= 0; --Index)
+	{
+		if (!Kept[Index])
+		{
+			Gone.Add(Index);
+		}
+	}
+	LastDraw.Kept += Out.Drawn.Num() - Gone.Num();
+	LastDraw.Removed += Gone.Num();
+	if (Fresh.IsEmpty() && Gone.IsEmpty())
+	{
+		return;
+	}
+
+	// A mesh changed by more than a few pieces gives its collision up until the city stops changing: every piece's body
+	// would be made again with it, at twenty times the cost of drawing it.
+	if (Out.Component && Gone.Num() + Fresh.Num() > SmallChange && Out.Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+	{
+		Out.Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Unsettled.AddUnique(Out.Component);
+	}
+
+	// A piece gone and a piece new make one move: the instance that drew the one is moved to where the other stands,
+	// keeping its body in the physics scene, rather than one taken out and another added. The lowest go first, so what
+	// is left to take out is the last of the mesh's instances.
+	int32 Moved = 0;
+	if (Out.Component)
+	{
+		Moved = FMath::Min(Gone.Num(), Fresh.Num());
+		for (int32 Move = 0; Move < Moved; ++Move)
+		{
+			const int32 Slot = Gone[Gone.Num() - 1 - Move];
+			const int32 Index = Fresh[Move];
+			Out.Component->UpdateInstanceTransform(Slot, Group.Transforms[Index], /*bWorldSpace=*/false, /*bMarkRenderStateDirty=*/false, /*bTeleport=*/true);
+			if (bTinted)
+			{
+				const FVector3f Tint = Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector;
+				const float Floats[3] = { Tint.X, Tint.Y, Tint.Z };
+				Out.Component->SetCustomData(Slot, MakeArrayView(Floats), false);
+			}
+			Out.Drawn[Slot] = Wanted[Index];
+		}
+		Gone.SetNum(Gone.Num() - Moved);
+		Fresh.RemoveAt(0, Moved);
+		if (Moved > 0)
+		{
+			Out.Component->MarkRenderStateDirty();
+		}
+	}
+	LastDraw.Added += Moved;
+
+	if (Out.Component && !Gone.IsEmpty())
+	{
+		// Last first, as the mesh takes them out, its order mirrored.
+		Out.Component->RemoveInstances(Gone, /*bInstanceArrayAlreadySortedInReverseOrder=*/true);
+		const bool bSwap = Out.Component->SupportsRemoveSwap();
+		for (const int32 Index : Gone)
+		{
+			if (bSwap)
+			{
+				Out.Drawn.RemoveAtSwap(Index, EAllowShrinking::No);
+			}
+			else
+			{
+				Out.Drawn.RemoveAt(Index, EAllowShrinking::No);
+			}
+		}
+	}
+	if (Fresh.IsEmpty())
+	{
+		return;
+	}
+	if (!Out.Component)
+	{
+		// An instanced mesh for the group, a box for a slot without a mesh.
+		UStaticMesh* StaticMesh = Group.Mesh.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, DreamCity::BoxMesh)
+			: LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Group.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!StaticMesh)
+		{
+			return;
+		}
+		UInstancedStaticMeshComponent* Piece = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
 		Piece->SetupAttachment(RootComponent);
 		Piece->SetStaticMesh(StaticMesh);
 		if (Group.Mesh.IsEmpty())
 		{
-			Piece->SetMaterial(0, DreamCityDrawing::MaterialFor(this, DreamCityDrawing::BoxKind, FString()));
+			Piece->SetMaterial(0, PreviewMaterial(DreamCityDrawing::BoxKind, FString()));
 		}
 		DreamCity::ApplyMaterials(*Piece, Group.Materials);
+		// Its collision comes once the city stops changing.
+		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Piece->RegisterComponent();
-		Piece->AddInstances(Group.Transforms, false);
-		DreamCity::ApplyTints(*Piece, 0, Group.Tints);
-		Pieces.Add(Piece);
+		Unsettled.Add(Piece);
+		Out.Component = Piece;
+		Out.bTinted = bTinted;
 	}
+	TArray<FTransform> Transforms;
+	TArray<FVector3f> Tints;
+	Transforms.Reserve(Fresh.Num());
+	for (const int32 Index : Fresh)
+	{
+		Transforms.Add(Group.Transforms[Index]);
+		Out.Drawn.Add(Wanted[Index]);
+		if (bTinted)
+		{
+			Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+		}
+	}
+	const int32 First = Out.Component->GetInstanceCount();
+	Out.Component->AddInstances(Transforms, false);
+	DreamCity::ApplyTints(*Out.Component, First, Tints);
+	LastDraw.Added += Fresh.Num();
 }

@@ -3,22 +3,69 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "GameFramework/Actor.h"
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
 class UDreamCityOverrides;
 class UDynamicMeshComponent;
-class UHierarchicalInstancedStaticMeshComponent;
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+struct FDreamCityCell;
+struct FDreamCityInstanceGroup;
+
+/** The pieces of one mesh made of the same materials in a square of a city's preview: the instanced mesh drawing them,
+ *  and per instance, in the mesh's order, a fingerprint of where it stands and how it is tinted. */
+USTRUCT()
+struct FDreamCityPreviewPieces
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Component;
+
+	TArray<uint64> Drawn;
+	bool bTinted = false;
+};
+
+/** One square of a city's preview: its surfaces as one mesh, with a fingerprint of what they were drawn from, and its
+ *  pieces by mesh and materials, the lots' apart from the streets'. */
+USTRUCT()
+struct FDreamCityPreviewCell
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDynamicMeshComponent> Surfaces;
+
+	UPROPERTY(Transient)
+	TMap<FString, FDreamCityPreviewPieces> Pieces;
+
+	uint64 SurfacesFingerprint = 0;
+};
+
+/** What drawing a city's preview did: the squares it holds, those whose surfaces it drew again, the pieces it added,
+ *  took away and kept as they were, and the squares it took away. */
+struct FDreamCityPreviewDraw
+{
+	int32 Squares = 0;
+	int32 Surfaces = 0;
+	int32 Added = 0;
+	int32 Removed = 0;
+	int32 Kept = 0;
+	int32 SquaresRemoved = 0;
+};
 
 /**
  * A compiled city in a level: the .dct it comes from, its asset, and -- until it is baked into cells -- a preview of
- * it: the ground, streets and the grammars' polygons as one dynamic mesh, a material per kind, the kit pieces -- the
- * lots' and what the street profiles placed along the roads -- as an instanced mesh per mesh, boxes where a slot has
- * none. The preview is made from the asset when the actor is registered
- * and whenever the asset is baked again; none of it is saved with the level. Baked into cells (ADreamCityCellActor),
- * the city is in the level for good and the preview is turned off. Given a UDreamCityRuntimeComponent, the city grows
- * at run time instead, cell by cell, and a game draws no preview.
+ * it, in squares of PreviewCellSize: in each, the ground, streets and the grammars' polygons as one dynamic mesh, a
+ * material per kind, and the kit pieces -- the lots' and what the street profiles placed along the roads -- as an
+ * instanced mesh per mesh, boxes where a slot has none. The preview is made from the asset when the actor is
+ * registered, and whenever the asset is baked again only the squares whose contents changed are drawn again; none of
+ * it is saved with the level. Baked into cells (ADreamCityCellActor), the city is in the level for good and the preview
+ * is turned off. Given a UDreamCityRuntimeComponent, the city grows at run time instead, cell by cell, and a game draws
+ * no preview.
  */
 UCLASS()
 class DREAMCITYELEMENTS_API ADreamCityActor : public AActor
@@ -66,7 +113,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bOffline = false;
 
-	/** Draws the city again from its asset. */
+	/** How wide the squares are that the preview is drawn in: compiled again, the city draws again only the squares
+	 *  whose contents changed. Smaller squares redraw less round a change, larger ones make fewer meshes. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = 1000, Units = "cm"))
+	double PreviewCellSize = 10000.0;
+
+	/** Draws the whole city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")
 	void Rebuild();
 
@@ -92,18 +144,66 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 #endif
 
-private:
-	UPROPERTY(Transient)
-	TObjectPtr<UDynamicMeshComponent> Surfaces;
+	virtual void BeginDestroy() override;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Pieces;
+	/**
+	 * Draws again what of the city changed since it was last drawn: in each square of the preview its surfaces where
+	 * they differ, and of its pieces only those no longer there and those new -- so a city compiled again while a spline
+	 * is dragged redraws what moved, not the whole city. Another asset than the one drawn last is drawn whole.
+	 *
+	 * Pieces are drawn without collision at first: making a piece's body in the physics scene costs twenty times drawing
+	 * it. Once the city has stopped changing for a moment, the pieces get theirs a few thousand a frame
+	 * (SettleCollision); in a game they get it at once.
+	 */
+	void Redraw();
+
+	/** What the last draw did. */
+	const FDreamCityPreviewDraw& GetLastDraw() const
+	{
+		return LastDraw;
+	}
+
+	/** The preview's squares as drawn. */
+	const TMap<FIntPoint, FDreamCityPreviewCell>& GetPreviewCells() const
+	{
+		return PreviewCells;
+	}
+
+	/** Gives collision to the instanced meshes drawn without it, until about Budget pieces have theirs; how many
+	 *  pieces it gave it. */
+	int32 SettleCollision(int32 Budget);
+
+	/** Whether every piece drawn has its collision. */
+	bool HasCollision() const
+	{
+		return Unsettled.IsEmpty();
+	}
+
+private:
+	UPROPERTY(Transient, NonTransactional)
+	TMap<FIntPoint, FDreamCityPreviewCell> PreviewCells;
+
+	/** The materials the preview draws its surfaces and boxes with, by kind and path, made once. */
+	UPROPERTY(Transient, NonTransactional)
+	TMap<FString, TObjectPtr<UMaterialInterface>> PreviewMaterials;
 
 	/** What was drawn last: the asset and its revision. */
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamCityData> Drawn;
 
 	int32 DrawnRevision = INDEX_NONE;
+	double DrawnCellSize = 0;
+	FDreamCityPreviewDraw LastDraw;
+
+	/** The instanced meshes drawn or changed without collision, and when the city was last drawn; what gives them their
+	 *  collision a little at a time. */
+	TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Unsettled;
+	double LastDrawn = 0;
+	FTSTicker::FDelegateHandle Settling;
+	void ScheduleSettling();
 
 	void Clear();
+	void DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out);
+	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out);
+	UMaterialInterface* PreviewMaterial(uint8 Kind, const FString& Material);
 };

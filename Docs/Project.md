@@ -88,12 +88,17 @@ migration beyond that: the sources are the city, and baking again is the migrati
   `DreamCity::PlacePiece` (`DreamCityBuildings.h`), the one function the bake and everything after it share, so a lot
   grown again with `DreamCity::GrowBuilding` is the baked building to the bit (`Runtime.md`).
 
-`ADreamCityActor` is the city in a level: its `Source`, its asset, and a preview of the asset -- the surfaces as one
-dynamic mesh with a material slot per kind, the pieces, the lots' and the street profiles', as an instanced mesh per
-mesh. A street surface asks for the
-plugin's `/DreamCity/Materials/Streets/MI_<Kind>`, a building surface for the material its grammar named; whatever
-does not load is drawn in a muted colour. The preview is transient: made when the actor is registered and again
-whenever the asset's `Revision` changes, never saved with the level.
+`ADreamCityActor` is the city in a level: its `Source`, its asset, and a preview of the asset, drawn in squares
+`PreviewCellSize` wide (100 m; `UDreamCityData::SplitIntoCells`, below) -- in each, the surfaces as one dynamic mesh with
+a material slot per kind, the pieces, the lots' and the street profiles', as an instanced mesh per mesh. A street
+surface asks for the plugin's `/DreamCity/Materials/Streets/MI_<Kind>`, a building surface for the material its grammar
+named; whatever does not load is drawn in a muted colour. The preview is transient: made when the actor is registered
+and again whenever the asset is baked again, never saved with the level. Drawn again (`Redraw`), a square's surfaces are
+made anew only where their fingerprint changed, and of its pieces only those no longer there go and those new come --
+a gone piece's instance moved to where a new one stands -- so a city compiled again while a spline is dragged redraws
+what moved rather than the city; **Rebuild** draws it all again. Pieces are drawn without collision: making a piece's
+body in the physics scene costs twenty times drawing it. Once the city has not changed for 0.3 s they get it, a few
+thousand a frame (`SettleCollision`), and in a game at once (`DreamCity.Editor.Preview.*`).
 
 ## Into the level for good: cells
 
