@@ -642,7 +642,7 @@ namespace DreamCityEditor
 			{
 				return true;
 			}
-			OutError = FString::Printf(TEXT("%s already has baked cells in this map; -Preview would draw the city twice."), *CityPath);
+			OutError = FString::Printf(TEXT("%s already has baked cells in this map; a preview would draw the city twice."), *CityPath);
 			return false;
 		};
 		for (TActorIterator<ADreamCityCellActor> It(&World); It; ++It)
@@ -667,7 +667,7 @@ namespace DreamCityEditor
 					const ADreamCityCellActor* Cell = Cast<ADreamCityCellActor>(Loaded.GetActor());
 					if (!Cell)
 					{
-						OutError = FString::Printf(TEXT("Could not inspect baked cell %s; the map cannot safely switch to -Preview."), *Desc->GetGuid().ToString());
+						OutError = FString::Printf(TEXT("Could not inspect baked cell %s; the map cannot safely switch to a preview."), *Desc->GetGuid().ToString());
 						return false;
 					}
 					return Check(Cell->City);

@@ -114,7 +114,10 @@ their HLOD setup from the grid they stream in. A bake updates the cell actors an
 in place, so their packages keep their names; cells now empty are removed in memory, with their actor and mesh packages
 left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. Undoing a bake that removed
 cells -- **Bake Into Cells** in the Details panel is one transaction -- brings them back with their meshes, which are
-assets again; redoing it retires them again. The city actor's preview is turned off. What hands change --
+assets again; redoing it retires them again. The city actor's preview is turned off, and stays off: ticking `bPreview` in
+the Details panel -- or giving a previewing actor a city -- for a city that has baked cells in the level is undone at
+once, with the reason in the Dream City message log and a notification, as `-Preview` refuses such a map (below).
+What hands change --
 overrides, hand edits in the cells, lots let go of -- is `Overrides.md`. A city can also be grown at run time
 instead, cell by cell around the player, from its asset alone (`Runtime.md`).
 
@@ -209,7 +212,8 @@ partitioned world with a movable sun, a sky light, an atmosphere and fog, and th
 whole city. The city actor there is set to the new asset (or one is added), the city baked into cells (only drawn by
 the actor with `-Preview`) and everything saved. `-Preview` is rejected before compilation or saving when that city
 already has baked cells in the target map, including unloaded partition cells; use a fresh map for preview or compile
-the existing map without `-Preview`. Other cities' cells do not block a preview, and `-Verify` remains read-only.
+the existing map without `-Preview`. Other cities' cells do not block a preview, and `-Verify` remains read-only. The
+editor asks the same question (`DreamCityEditor::CanPreviewCity`) of the Details panel (`DreamCityPreviewGuard.h`).
 `dcc.ps1 compile -HLOD` then runs the engine's HLOD builder on the
 map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
 not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. It logs how long the build

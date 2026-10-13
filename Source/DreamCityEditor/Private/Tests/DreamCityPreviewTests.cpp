@@ -1,10 +1,18 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "Components/PrimitiveComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityCellBake.h"
+#include "DreamCityData.h"
+#include "DreamCityPreviewGuard.h"
 #include "Engine/World.h"
+#include "IMessageLogListing.h"
+#include "MessageLogModule.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -71,6 +79,94 @@ bool FDreamCityPreviewGuardTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the other city is unchanged"), Other->City, CityPath + TEXT("Other"));
 	TestTrue(TEXT("a different target still accepts preview"), DreamCityEditor::CanPreviewCity(*World, TEXT("/Game/DreamCity/Fresh"), Error));
 	TestTrue(TEXT("success clears an earlier error"), Error.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPreviewDetailsTest, "DreamCity.Editor.Preview.TickingPreviewInTheDetailsPanelIsRefusedForABakedCity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPreviewDetailsTest::RunTest(const FString& Parameters)
+{
+	const bool bInstalledGuard = DreamCityEditor::RegisterPreviewGuard();
+	ON_SCOPE_EXIT { if (bInstalledGuard) { DreamCityEditor::UnregisterPreviewGuard(); } };
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("a test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	const TStrongObjectPtr<UDreamCityData> Baked(NewObject<UDreamCityData>(CreatePackage(TEXT("/Temp/DreamCity/PreviewGuard/Baked")), TEXT("Baked"), RF_Transient));
+	const TStrongObjectPtr<UDreamCityData> Fresh(NewObject<UDreamCityData>(CreatePackage(TEXT("/Temp/DreamCity/PreviewGuard/Fresh")), TEXT("Fresh"), RF_Transient));
+	ADreamCityCellActor* Cell = World->SpawnActor<ADreamCityCellActor>();
+	if (!TestNotNull(TEXT("the baked city's cell"), Cell))
+	{
+		return false;
+	}
+	Cell->City = Baked->GetOutermost()->GetName();
+
+	ADreamCityActor* Actor = World->SpawnActor<ADreamCityActor>();
+	if (!TestNotNull(TEXT("a city actor"), Actor))
+	{
+		return false;
+	}
+	Actor->bPreview = false;
+	IMessageLogListing& Log = *FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog")).GetLogListing(TEXT("DreamCity"));
+	FProperty* const Preview = FindFProperty<FProperty>(ADreamCityActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityActor, bPreview));
+	FProperty* const CityProperty = FindFProperty<FProperty>(ADreamCityActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityActor, City));
+	if (!TestTrue(TEXT("the properties"), Preview && CityProperty))
+	{
+		return false;
+	}
+
+	// What the Details panel does to a checkbox: PreEditChange, the new value, PostEditChangeProperty.
+	const auto Tick = [Actor, Preview]()
+	{
+		Actor->PreEditChange(Preview);
+		Actor->bPreview = true;
+		FPropertyChangedEvent Event(Preview);
+		Actor->PostEditChangeProperty(Event);
+	};
+	const auto Assign = [Actor, CityProperty](UDreamCityData* Data)
+	{
+		Actor->PreEditChange(CityProperty);
+		Actor->City = Data;
+		FPropertyChangedEvent Event(CityProperty);
+		Actor->PostEditChangeProperty(Event);
+	};
+
+	// A city with baked cells in the level is not drawn on top of them.
+	Log.ClearMessages();
+	Actor->City = Baked.Get();
+	Tick();
+	TestFalse(TEXT("the preview is turned off again"), Actor->bPreview);
+	TInlineComponentArray<UPrimitiveComponent*> Drawn;
+	Actor->GetComponents(Drawn);
+	TestEqual(TEXT("and nothing is drawn"), Drawn.Num(), 0);
+	const FString Said = Log.GetAllMessagesAsString();
+	TestTrue(TEXT("the Dream City log says why"), Said.Contains(TEXT("baked cells")) && Said.Contains(Cell->City));
+	TestTrue(TEXT("the cell is as it was"), IsValid(Cell) && Cell->City == Baked->GetOutermost()->GetName());
+
+	// Another city's cells do not block it, and it is not told off.
+	Log.ClearMessages();
+	Actor->City = Fresh.Get();
+	Tick();
+	TestTrue(TEXT("a city without cells is previewed"), Actor->bPreview);
+	Actor->GetComponents(Drawn);
+	TestTrue(TEXT("and drawn"), Drawn.Num() > 0);
+	TestTrue(TEXT("with nothing said"), Log.GetAllMessagesAsString().IsEmpty());
+
+	// Giving a previewing actor a baked city turns the preview off the same way.
+	Assign(Baked.Get());
+	TestFalse(TEXT("a baked city assigned to a previewing actor is not drawn"), Actor->bPreview);
+	TestTrue(TEXT("and the log says why"), Log.GetAllMessagesAsString().Contains(TEXT("baked cells")));
+
+	// An edit of something else leaves the preview as it was.
+	Actor->City = Fresh.Get();
+	Tick();
+	FPropertyChangedEvent Other(FindFProperty<FProperty>(ADreamCityActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityActor, bRemakeWhenSourcesChange)));
+	Actor->PostEditChangeProperty(Other);
+	TestTrue(TEXT("other properties are not looked at"), Actor->bPreview);
 	return true;
 }
 

@@ -40,7 +40,8 @@ struct FDreamCityBakeResult
 
 namespace DreamCityEditor
 {
-	/** A preview cannot coexist with this city's baked cells. Checks unloaded partition cells too, without
+	/** A preview cannot coexist with this city's baked cells: the commandlet's -Preview and the Details panel's bPreview
+	 *  are refused for it (DreamCityPreviewGuard.h). Checks unloaded partition cells too, without
 	 *  changing the city, its cells or their hand edits; a cell that cannot be inspected prevents the transition. A
 	 *  cell's descriptor names its city, so only cells saved before descriptors did are loaded to be read. */
 	bool CanPreviewCity(UWorld& World, const FString& CityPath, FString& OutError);

@@ -5,6 +5,7 @@
 #include "DreamCityIdentityTools.h"
 #include "DreamCityLevelWatch.h"
 #include "DreamCityPanel.h"
+#include "DreamCityPreviewGuard.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityWorldCompile.h"
@@ -42,6 +43,7 @@ public:
 				DreamCityEditor::BakeActor(Actor, true);
 			}
 		});
+		DreamCityEditor::RegisterPreviewGuard();
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCityEditor::RegisterPanel();
 		DreamCityEditor::RegisterIdentityTools();
@@ -65,6 +67,7 @@ public:
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
+		DreamCityEditor::UnregisterPreviewGuard();
 		DreamCityEditor::UnregisterHandEditsTab();
 		DreamCityEditor::UnregisterPanel();
 		DreamCityEditor::UnregisterIdentityTools();
