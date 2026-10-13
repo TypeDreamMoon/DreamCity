@@ -1411,8 +1411,9 @@ namespace DreamCityGrammarVMPrivate
 
 		// ------------------------------------------------------------------ comp
 
-		/** The side face over polygon edge Edge of a mass, between local heights From and To. */
-		static bool MakeSideFace(const FGeometry& Mass, const int32 Edge, const double From, const double To, FGeometry& Out)
+		/** The side face over polygon edge Edge of a mass, between local heights From and To; carried on past the edge's
+		 *  end by Past along it. */
+		static bool MakeSideFace(const FGeometry& Mass, const int32 Edge, const double From, const double To, FGeometry& Out, const double Past = 0.0)
 		{
 			const int32 Count = Mass.Polygon.Num();
 			const auto At = [&Mass](const FVector2D& Point, const double Height)
@@ -1422,7 +1423,7 @@ namespace DreamCityGrammarVMPrivate
 				return FVector(Scaled.X, Scaled.Y, Height);
 			};
 			const FVector2D& Start = Mass.Polygon[Edge];
-			const FVector2D& End = Mass.Polygon[(Edge + 1) % Count];
+			const FVector2D End = Mass.Polygon[(Edge + 1) % Count] + (Mass.Polygon[(Edge + 1) % Count] - Start).GetSafeNormal() * Past;
 			const FVector BottomStart = At(Start, From);
 			const FVector BottomEnd = At(End, From);
 			const FVector TopEnd = At(End, To);
@@ -1470,7 +1471,7 @@ namespace DreamCityGrammarVMPrivate
 
 		/** The side face over Edges polygon edges of an upright, untapered mass from edge First on, between local heights
 		 *  From and To: one face round their bend, straightened. */
-		static bool MakeBentFace(const FGeometry& Mass, const int32 First, const int32 Edges, const double From, const double To, FGeometry& Out)
+		static bool MakeBentFace(const FGeometry& Mass, const int32 First, const int32 Edges, const double From, const double To, FGeometry& Out, const double Past = 0.0)
 		{
 			const int32 Count = Mass.Polygon.Num();
 			const TSharedRef<FBend> Bend = MakeShared<FBend>();
@@ -1497,6 +1498,10 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return false;
 			}
+			// Carried on past the last edge's end along it, and the straightened face with it.
+			Bend->Points.Last() += Bend->Directions.Last() * Past;
+			Bend->Along.Last() += Past;
+			Along += Past;
 			FFrame& Base = Bend->Base;
 			Base.Origin = Bend->Points[0];
 			Base.X = Bend->Directions[0];
@@ -1659,10 +1664,10 @@ namespace DreamCityGrammarVMPrivate
 			TArray<FCompFace> Faces;
 			int32 Counters[6] = { 0, 0, 0, 0, 0, 0 };
 			const auto Add = [&](const int32 Edge, const double From, const double To, const EDreamCityFaceCategory Category, const int32 Ordinal, const bool bParty,
-				const bool bBelowParty = false)
+				const bool bBelowParty = false, const double Past = 0.0)
 			{
 				FCompFace Face;
-				if (!MakeSideFace(Mass, Edge, From, To, Face.Geo))
+				if (!MakeSideFace(Mass, Edge, From, To, Face.Geo, Past))
 				{
 					return;
 				}
@@ -1675,10 +1680,10 @@ namespace DreamCityGrammarVMPrivate
 				Face.Geo.bHasFaceCategory = true;
 				Faces.Add(MoveTemp(Face));
 			};
-			const auto AddBent = [&](const int32 First, const int32 Edges, const EDreamCityFaceCategory Category, const int32 Ordinal)
+			const auto AddBent = [&](const int32 First, const int32 Edges, const EDreamCityFaceCategory Category, const int32 Ordinal, const double Past)
 			{
 				FCompFace Face;
-				if (!MakeBentFace(Mass, First, Edges, 0, Height, Face.Geo))
+				if (!MakeBentFace(Mass, First, Edges, 0, Height, Face.Geo, Past))
 				{
 					return;
 				}
@@ -1694,20 +1699,41 @@ namespace DreamCityGrammarVMPrivate
 			// a bend is one face, counted where it starts, the run holding the first edge first. A shared edge always
 			// takes a Side ordinal too, whether or not anything of it is built as Side, so how tall the neighbour is
 			// never renumbers this building's other side faces.
-			for (const TPair<int32, int32>& Run : RunsRoundBends(Rule, Scope))
+			// A face turning a convex corner onto another built side face is carried on past it by Wrap, closing the
+			// notch that pieces standing out of both faces would leave there.
+			const TArray<TPair<int32, int32>> Runs = RunsRoundBends(Rule, Scope);
+			const double Wrap = Comp.Wrap == INDEX_NONE || !bUpright || Mass.Taper != 1.0 ? 0.0 : FMath::Max(Eval(Comp.Wrap, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn), 0.0);
+			const auto Built = [&Comp, this](const int32 LotEdge)
+			{
+				const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
+				return Category != EDreamCityFaceCategory::Party && Grammar.Symbols.IsValidIndex(Comp.Successors.IsValidIndex(static_cast<int32>(Category)) ? Comp.Successors[static_cast<int32>(Category)] : INDEX_NONE);
+			};
+			const auto PastOf = [&](const TPair<int32, int32>& Run)
+			{
+				const int32 Last = (Run.Key + Run.Value - 1) % Count;
+				const int32 Next = (Last + 1) % Count;
+				if (Wrap <= 0.0 || !Built(Mass.Edges[Last]) || !Built(Mass.Edges[Next]))
+				{
+					return 0.0;
+				}
+				const FVector2D In = (Mass.Polygon[Next] - Mass.Polygon[Last]).GetSafeNormal();
+				const FVector2D Out = (Mass.Polygon[(Next + 1) % Count] - Mass.Polygon[Next]).GetSafeNormal();
+				return FVector2D::CrossProduct(In, Out) > 1e-3 ? Wrap : 0.0;
+			};
+			for (const TPair<int32, int32>& Run : Runs)
 			{
 				const int32 Edge = Run.Key;
 				const int32 LotEdge = Mass.Edges[Edge];
 				if (Run.Value > 1)
 				{
 					const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
-					AddBent(Edge, Run.Value, Category, Counters[static_cast<int32>(Category)]++);
+					AddBent(Edge, Run.Value, Category, Counters[static_cast<int32>(Category)]++, PastOf(Run));
 					continue;
 				}
 				const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
 				if (Category != EDreamCityFaceCategory::Party)
 				{
-					Add(Edge, 0, Height, Category, Counters[static_cast<int32>(Category)]++, false);
+					Add(Edge, 0, Height, Category, Counters[static_cast<int32>(Category)]++, false, false, PastOf(Run));
 					continue;
 				}
 

@@ -690,4 +690,79 @@ bool FDreamCityCompBendTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityCompTests
+{
+	/** Every side face a polygon; Wrapped carries each on 20 cm past a convex corner. */
+	const TCHAR* const WrapSource = TEXT(R"DCG(grammar Plain
+{
+    Lot  -> extrude(10m) Mass
+    Mass -> comp(Faces) { Front: F  Side: F  Back: F  Party: P }
+    F -> poly(Material = "face")
+    P -> poly(Material = "party")
+}
+
+grammar Wrapped
+{
+    Lot  -> extrude(10m) Mass
+    Mass -> comp(Faces, Wrap = 20cm) { Front: F  Side: F  Back: F  Party: P }
+    F -> poly(Material = "face")
+    P -> poly(Material = "party")
+}
+)DCG");
+
+	/** The widths of the polygons in a material, as their areas over their 10 m height, rounded to a millimetre. */
+	TArray<double> WidthsOf(const FDreamCityGrammarOutput& Output, const TCHAR* Material)
+	{
+		TArray<double> Widths;
+		for (const FDreamCityGrammarPolygon& Polygon : Output.Polygons)
+		{
+			if (Polygon.Material != Material)
+			{
+				continue;
+			}
+			FVector Twice = FVector::ZeroVector;
+			for (int32 Index = 1; Index + 1 < Polygon.Points.Num(); ++Index)
+			{
+				Twice += FVector::CrossProduct(Polygon.Points[Index] - Polygon.Points[0], Polygon.Points[Index + 1] - Polygon.Points[0]);
+			}
+			Widths.Add(FMath::RoundToDouble(Twice.Size() * 0.5 / 1000.0 * 10.0) / 10.0);
+		}
+		Widths.Sort();
+		return Widths;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompWrapTest, "DreamCity.Grammar.Comp.WrapCarriesAFacePastAConvexCorner",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCompWrapTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Plain;
+	FDreamCityGrammarIR Wrapped;
+	if (!CompileGrammar(*this, WrapSource, TEXT("Plain"), Plain) || !CompileGrammar(*this, WrapSource, TEXT("Wrapped"), Wrapped))
+	{
+		return false;
+	}
+	// A 10 m by 8 m lot: four convex corners, each face carried on 20 cm past its end.
+	const FDreamCityLot Lot = MakeRectLot(TEXT("Wrap"), FVector2D::ZeroVector, 0.0, 1000.0, 800.0, 1000.0);
+	TestEqual(TEXT("without Wrap the faces are the edges"), WidthsOf(ExpandForTest(Lot, Plain, FDreamCityKit()), TEXT("face")), TArray<double>{ 800.0, 800.0, 1000.0, 1000.0 });
+	TestEqual(TEXT("with Wrap each runs on past its corner"), WidthsOf(ExpandForTest(Lot, Wrapped, FDreamCityKit()), TEXT("face")), TArray<double>{ 820.0, 820.0, 1020.0, 1020.0 });
+
+	// An L: its inner corner is concave, and the faces meeting there are not carried on.
+	const FDreamCityLot Ell = MakeLot(TEXT("Ell"), { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 400), FVector2D(500, 400), FVector2D(500, 800), FVector2D(0, 800) },
+		{ EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Back, EDreamCityEdgeCategory::Side }, 1000.0);
+	TestEqual(TEXT("an L's concave corner is left as it is"), WidthsOf(ExpandForTest(Ell, Wrapped, FDreamCityKit()), TEXT("face")),
+		TArray<double>{ 420.0, 420.0, 500.0, 520.0, 820.0, 1020.0 });
+
+	// A face whose corner turns onto a shared wall is not carried on: the neighbour's front goes on there.
+	FDreamCityLot Row = Lot;
+	Row.Edges[1].Category = EDreamCityEdgeCategory::Party;
+	Row.Edges[1].bOwnsParty = true;
+	Row.Edges[1].Party = FDreamCityIdBuilder(EDreamCityIdKind::Party).Text(TEXT("wrap party")).Build();
+	Row.Edges[1].PartyTop = 1000.0;
+	TestEqual(TEXT("not onto a shared wall, nor a shared wall itself"), WidthsOf(ExpandForTest(Row, Wrapped, FDreamCityKit()), TEXT("face")),
+		TArray<double>{ 820.0, 1000.0, 1020.0 });
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

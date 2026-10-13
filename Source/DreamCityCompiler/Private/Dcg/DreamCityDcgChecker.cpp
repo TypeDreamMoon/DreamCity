@@ -865,11 +865,12 @@ namespace DreamCity::Dcg
 				Rule.Comp.Successors.Init(INDEX_NONE, NumCategories);
 
 				TArray<const FAstArg*> Bound;
-				if (!Bind(Call, { TEXT("Selector"), TEXT("Bend") }, Bound))
+				if (!Bind(Call, { TEXT("Selector"), TEXT("Bend"), TEXT("Wrap") }, Bound))
 				{
 					return;
 				}
 				Rule.Comp.Bend = ReadValue(Bound[1], InRule(), EDim::Angle, TEXT("Bend"));
+				Rule.Comp.Wrap = ReadValue(Bound[2], InRule(), EDim::Length, TEXT("Wrap"));
 				const FString Selector = Bound[0] && !Bound[0]->bBraced && File.Exprs.IsValidIndex(Bound[0]->Expr) && ExprAt(Bound[0]->Expr).Kind == EAstExpr::Name
 					? ExprAt(Bound[0]->Expr).Text : FString();
 				if (Selector.Equals(TEXT("Edges"), ESearchCase::CaseSensitive))

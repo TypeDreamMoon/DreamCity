@@ -65,7 +65,7 @@ local Z:
 | `taper(Top)` | mass | the top shrinks by the factor about the centroid |
 | `rotate(Axis, Angle)` | any | turns the scope about its own axis through its centre |
 | `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
-| `comp(Faces, Bend) { ... }` | mass, roof | see below; a roof's ridges and hips too |
+| `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
@@ -86,6 +86,12 @@ placed straight, then bent back onto the edges: a kit piece on the chord between
 of its box, turned along it -- a 5 m module on a 25 m curve stands 12 cm off it at its middle -- and a polygon cut where
 the edges meet, each part on its own edge, its texture running on across the cut. A mass under such a face (one
 extruded from it) is bent with it, and its own comp gives a face per edge.
+
+Wall modules usually stand out of the face they are laid on, and two that meet at a convex corner then leave a notch
+there as deep as they stand out. `comp(Faces, Wrap = 20cm)` carries every side face on past its end by that much where
+it turns a convex corner onto another side face that is built -- not a shared wall, not a category left out -- so its
+last module closes the corner. Concave corners and faces of a leaning or tapered mass are left as they are; the face
+is longer by Wrap, and its split fits its modules to that.
 
 Shared walls (Party edges): with a `Party` entry, the owning lot builds the common height range, `PartyBottom` to `PartyTop`
 walls (Party edges): with a `Party` entry, the owning lot builds the common height range, `PartyBottom` to `PartyTop`

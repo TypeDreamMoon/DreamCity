@@ -138,6 +138,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
 	 *  face round the bend; 0 makes a face of every edge. */
 	UPROPERTY()
 	int32 Bend = INDEX_NONE;
+
+	/** comp(Faces, Wrap = d): an expression, cm, or INDEX_NONE for none. Where a side face turns a convex corner onto
+	 *  another side face that is built, it is carried on past the corner by d, so pieces standing that far out of the
+	 *  face close the corner instead of leaving a notch in it. */
+	UPROPERTY()
+	int32 Wrap = INDEX_NONE;
 };
 
 UENUM()
