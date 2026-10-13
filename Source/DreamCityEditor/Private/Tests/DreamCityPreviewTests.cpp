@@ -98,6 +98,11 @@ bool FDreamCityPreviewDetailsTest::RunTest(const FString& Parameters)
 
 	const TStrongObjectPtr<UDreamCityData> Baked(NewObject<UDreamCityData>(CreatePackage(TEXT("/Temp/DreamCity/PreviewGuard/Baked")), TEXT("Baked"), RF_Transient));
 	const TStrongObjectPtr<UDreamCityData> Fresh(NewObject<UDreamCityData>(CreatePackage(TEXT("/Temp/DreamCity/PreviewGuard/Fresh")), TEXT("Fresh"), RF_Transient));
+	// Something to draw: a preview draws squares of what the city holds, and an empty city holds none.
+	FDreamCitySurfaceMesh& Ground = Fresh->Surfaces.AddDefaulted_GetRef();
+	Ground.Positions = { FVector3f(0, 0, 0), FVector3f(1000, 0, 0), FVector3f(0, 1000, 0) };
+	Ground.UVs = { FVector2f::ZeroVector, FVector2f(1000, 0), FVector2f(0, 1000) };
+	Ground.Indices = { 0, 1, 2 };
 	ADreamCityCellActor* Cell = World->SpawnActor<ADreamCityCellActor>();
 	if (!TestNotNull(TEXT("the baked city's cell"), Cell))
 	{
