@@ -141,58 +141,103 @@ namespace DreamCityHandEditsPrivate
 		bool bResetMesh = false;
 	};
 
-	/** Removing an alignment anchor must not give an unselected edit another piece's identity. */
-	void AppendStableGroups(TArray<FSelectionGroup>& Groups, FSelectionGroup&& Group)
+	/** The part of a group made of these pieces and the instances they stand for, laid out as ApplySelection lays a group
+	 *  out: the pieces' instances in the pieces' order. With bExtras, the instances no piece of the group stands for follow. */
+	FSelectionGroup PartOf(const FSelectionGroup& Group, const TConstArrayView<int32> Pieces, const bool bExtras)
 	{
-		if (Match(Group.Now, Group.Pieces.Baked, 0.1) == Group.NowOf)
+		FSelectionGroup Part;
+		Part.Pieces.Mesh = Group.Pieces.Mesh;
+		Part.Pieces.Materials = Group.Pieces.Materials;
+		Part.bResetMesh = Group.bResetMesh;
+		const auto AddNow = [&Group, &Part](const int32 Current)
 		{
-			Groups.Add(MoveTemp(Group));
-			return;
-		}
-		// Only ambiguous groups need one component per identity. The next bake groups them together again.
-		TBitArray<> Matched(false, Group.Now.Num());
-		for (int32 Piece = 0; Piece < Group.Pieces.Baked.Num(); ++Piece)
+			Part.Now.Add(Group.Now[Current]);
+			if (!Group.Tints.IsEmpty())
+			{
+				Part.Tints.Add(Group.Tints[Current]);
+			}
+		};
+		for (const int32 Piece : Pieces)
 		{
-			FSelectionGroup& Single = Groups.AddDefaulted_GetRef();
-			Single.Pieces.Mesh = Group.Pieces.Mesh;
-			Single.Pieces.Materials = Group.Pieces.Materials;
-			Single.Pieces.Baked.Add(Group.Pieces.Baked[Piece]);
-			Single.Pieces.Instances.Add(Group.Pieces.Instances[Piece]);
-			Single.Pieces.Lots.Add(Group.Pieces.Lots[Piece]);
-			Single.bResetMesh = Group.bResetMesh;
+			Part.Pieces.Baked.Add(Group.Pieces.Baked[Piece]);
+			Part.Pieces.Instances.Add(Group.Pieces.Instances[Piece]);
+			Part.Pieces.Lots.Add(Group.Pieces.Lots[Piece]);
 			if (!Group.Pieces.Tints.IsEmpty())
 			{
-				Single.Pieces.Tints.Add(Group.Pieces.Tints[Piece]);
+				Part.Pieces.Tints.Add(Group.Pieces.Tints[Piece]);
 			}
 			const int32 Current = Group.NowOf[Piece];
+			Part.NowOf.Add(Current == INDEX_NONE ? INDEX_NONE : Part.Now.Num());
 			if (Current != INDEX_NONE)
 			{
-				Matched[Current] = true;
-				Single.Now.Add(Group.Now[Current]);
-				if (!Group.Tints.IsEmpty())
-				{
-					Single.Tints.Add(Group.Tints[Current]);
-				}
+				AddNow(Current);
 			}
 		}
-		FSelectionGroup Extras;
-		Extras.Pieces.Mesh = Group.Pieces.Mesh;
-		Extras.Pieces.Materials = Group.Pieces.Materials;
-		Extras.bResetMesh = Group.bResetMesh;
-		for (int32 Current = 0; Current < Group.Now.Num(); ++Current)
+		if (bExtras)
 		{
-			if (!Matched[Current])
+			TBitArray<> Owned(false, Group.Now.Num());
+			for (const int32 Current : Group.NowOf)
 			{
-				Extras.Now.Add(Group.Now[Current]);
-				if (!Group.Tints.IsEmpty())
+				if (Current != INDEX_NONE)
 				{
-					Extras.Tints.Add(Group.Tints[Current]);
+					Owned[Current] = true;
+				}
+			}
+			for (int32 Current = 0; Current < Group.Now.Num(); ++Current)
+			{
+				if (!Owned[Current])
+				{
+					AddNow(Current);
 				}
 			}
 		}
-		if (!Extras.Now.IsEmpty())
+		return Part;
+	}
+
+	/** How many times a group is looked at again after pieces were taken out of it, before the rest go alone too. */
+	constexpr int32 MaxIsolationRounds = 8;
+
+	/**
+	 * Adds a group to Groups as the component or components it must be: removing an alignment anchor must not give an
+	 * unselected edit another piece's identity. The pieces whose instances the matching would read differently from
+	 * the group's own pairing -- two pieces swapped, one moved onto where another was baked -- stand alone, a component
+	 * each, with their instances; the rest stay one component for as long as the matching reads them back as they are,
+	 * and the instances no piece stands for stay with them. The next bake groups the pieces together again.
+	 */
+	void AppendStableGroups(TArray<FSelectionGroup>& Groups, FSelectionGroup&& Group)
+	{
+		TArray<int32> Shared;
+		Shared.Reserve(Group.Pieces.Baked.Num());
+		for (int32 Piece = 0; Piece < Group.Pieces.Baked.Num(); ++Piece)
 		{
-			Groups.Add(MoveTemp(Extras));
+			Shared.Add(Piece);
+		}
+		TArray<int32> Alone;
+		for (int32 Round = 0;; ++Round)
+		{
+			const FSelectionGroup Part = PartOf(Group, Shared, true);
+			const TArray<int32> Read = Match(Part.Now, Part.Pieces.Baked, 0.1);
+			if (Read == Part.NowOf)
+			{
+				break;
+			}
+			TArray<int32> Stays;
+			for (int32 Index = 0; Index < Shared.Num(); ++Index)
+			{
+				(Read[Index] == Part.NowOf[Index] && Round < MaxIsolationRounds ? Stays : Alone).Add(Shared[Index]);
+			}
+			Shared = MoveTemp(Stays);
+		}
+
+		FSelectionGroup Rest = PartOf(Group, Shared, true);
+		if (!Rest.Pieces.Baked.IsEmpty() || !Rest.Now.IsEmpty() || Alone.IsEmpty())
+		{
+			Groups.Add(MoveTemp(Rest));
+		}
+		Alone.Sort();
+		for (const int32 Piece : Alone)
+		{
+			Groups.Add(PartOf(Group, MakeArrayView(&Piece, 1), false));
 		}
 	}
 

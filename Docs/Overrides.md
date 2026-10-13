@@ -70,7 +70,9 @@ instanced mesh keeps its order as instances come and go). A changed mesh is an e
 
 **Window > Tools > Dream City Hand Edits** lists every edit in the level's cells, by city, cell, kind, piece and lot,
 and applies the three to the selected rows, or all of them. Adopting updates only those rows' baked baseline. A partial
-mesh selection splits its instance group so other rows retain their pending mesh edits. Each action is one undoable
-transaction, and the overrides asset is
+mesh selection splits its instance group so other rows retain their pending mesh edits. Pieces are told apart by their
+order, so when what an action leaves would be matched differently -- two pieces swapped, one moved onto where another
+was baked -- just those pieces are split off, an instanced mesh each, and the rest stay one instanced mesh however
+large the group; the next bake groups them again. Each action is one undoable transaction, and the overrides asset is
 made the first time it is needed. A bake never writes over hand edits: the city actor's Bake Into Cells opens the tab
 instead, and the commandlet fails unless told `-DiscardHandEdits`.

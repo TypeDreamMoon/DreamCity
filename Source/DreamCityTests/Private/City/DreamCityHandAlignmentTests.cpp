@@ -20,7 +20,7 @@ namespace DreamCityHandAlignmentTests
 		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Cell);
 		FString City = TEXT("/Game/Test/HandAlignment");
 
-		FWorldFixture()
+		explicit FWorldFixture(const int32 PieceCount = 3)
 		{
 			Cell->City = City;
 			Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
@@ -32,7 +32,7 @@ namespace DreamCityHandAlignmentTests
 			Component->SetVisibility(false);
 			FDreamCityCellPieces& Pieces = Cell->Pieces.AddDefaulted_GetRef();
 			Pieces.Component = Component;
-			for (int32 Index = 0; Index < 3; ++Index)
+			for (int32 Index = 0; Index < PieceCount; ++Index)
 			{
 				Pieces.Baked.Add(FTransform(FVector(Index * 200, 0, 0)));
 				Pieces.Instances.Add(FDreamCityId(EDreamCityIdKind::Instance, 100 + Index));
@@ -218,6 +218,81 @@ bool FDreamCityHandRemovedMeshTest::RunTest(const FString& Parameters)
 		}
 		DreamCity::HandEdits::Revert(After);
 		TestEqual(TEXT("all remaining mesh changes can be reverted"), Fixture.Edits().Num(), 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHandLargeGroupTest, "DreamCity.City.Overrides.AdoptingOneRowOfALargeAmbiguousGroupSplitsOnlyThePiecesInvolved",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHandLargeGroupTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityHandAlignmentTests;
+	constexpr int32 Count = 300;
+	constexpr int32 First = 100;
+	for (const bool bAdopt : { false, true })
+	{
+		FWorldFixture Fixture(Count);
+		const FString Context = bAdopt ? TEXT("adopt") : TEXT("revert");
+
+		// Two pieces cross, the first moved a little and the third onto where the first was baked, with the piece the
+		// selection takes out between them. Every piece now draws another mesh, and one is added past the end.
+		Fixture.Component->UpdateInstanceTransform(First, FTransform(FVector(First * 200 + 50, 0, 0)), true);
+		Fixture.Component->UpdateInstanceTransform(First + 2, FTransform(FVector(First * 200, 0, 0)), true);
+		Fixture.Component->AddInstance(FTransform(FVector(Count * 200 + 5000, 0, 0)), true);
+		Fixture.Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		const TArray<FDreamCityHandEdit> Before = Fixture.Edits();
+		TestEqual(Context + TEXT(": a mesh change for every piece, two moves and the added piece"), Before.Num(), Count + 3);
+
+		const FDreamCityId Anchor(EDreamCityIdKind::Instance, 100 + First + 1);
+		const TArray<FDreamCityHandEdit> Selected = Before.FilterByPredicate([Anchor](const FDreamCityHandEdit& Edit)
+		{
+			return Edit.Kind == EDreamCityHandEdit::MeshChanged && Edit.Instance == Anchor;
+		});
+		if (!TestEqual(Context + TEXT(": one anchor selected"), Selected.Num(), 1))
+		{
+			return false;
+		}
+		if (bAdopt)
+		{
+			UDreamCityOverrides* Overrides = NewObject<UDreamCityOverrides>();
+			TestEqual(Context + TEXT(": one override adopted"), DreamCity::HandEdits::Adopt(Selected, *Overrides), 1);
+		}
+		else
+		{
+			DreamCity::HandEdits::Revert(Selected);
+		}
+
+		// Nothing else changed its identity or its transform.
+		const TArray<FDreamCityHandEdit> After = Fixture.Edits();
+		TestEqual(Context + TEXT(": only the selected row disappears"), After.Num(), Before.Num() - 1);
+		int32 Lost = 0;
+		for (const FDreamCityHandEdit& Pending : Before)
+		{
+			if (Pending.Kind == EDreamCityHandEdit::MeshChanged && Pending.Instance == Anchor)
+			{
+				continue;
+			}
+			Lost += After.ContainsByPredicate([&Pending](const FDreamCityHandEdit& Edit)
+			{
+				return Edit.Kind == Pending.Kind && Edit.Instance == Pending.Instance && Edit.Lot == Pending.Lot
+					&& Edit.Now.Equals(Pending.Now, 0.1) && Edit.Baked.Equals(Pending.Baked, 0.1) && Edit.Mesh == Pending.Mesh;
+			}) ? 0 : 1;
+		}
+		TestEqual(Context + TEXT(": every unselected row keeps its identity and transforms"), Lost, 0);
+
+		// The pieces that cross, and the one taken out, stand alone; the rest are still one instanced component.
+		int32 Largest = 0;
+		for (const FDreamCityCellPieces& Pieces : Fixture.Cell->Pieces)
+		{
+			Largest = FMath::Max(Largest, Pieces.Component->GetInstanceCount());
+			TestTrue(Context + TEXT(": a component is registered and owned"), Pieces.Component->IsRegistered() && Pieces.Component->GetOwner() == Fixture.Cell);
+		}
+		TestTrue(FString::Printf(TEXT("%s: a few components, not one a piece (%d)"), *Context, Fixture.Cell->Pieces.Num()), Fixture.Cell->Pieces.Num() <= 5);
+		TestTrue(FString::Printf(TEXT("%s: the rest of the pieces stay together (%d of %d)"), *Context, Largest, Count), Largest >= Count - 5);
+
+		DreamCity::HandEdits::Revert(After);
+		TestEqual(Context + TEXT(": the remaining rows can be reverted"), Fixture.Edits().Num(), 0);
 	}
 	return true;
 }
