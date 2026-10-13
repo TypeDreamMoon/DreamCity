@@ -35,6 +35,10 @@ namespace DreamCityWorldCompilePrivate
 	TMap<TObjectKey<ADreamCityActor>, FDreamCityCompileRecord> Records;
 	FOnDreamCityCompiled Compiled;
 
+	/** What each city's builds keep for the next: compiled again as its level or sources change, it does again only
+	 *  what changed. A compile asked for by hand starts afresh. */
+	TMap<TObjectKey<ADreamCityActor>, TUniquePtr<FDreamCityBuildCache>> Caches;
+
 	/** How many warnings the message log lists before it only counts them. */
 	constexpr int32 WarningsListed = 500;
 
@@ -290,7 +294,19 @@ namespace DreamCityEditor
 		FDreamCityCompiledCity City;
 		FDreamCityBuiltCity Built;
 		const double Started = FPlatformTime::Seconds();
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline);
+		for (auto It = Caches.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		TUniquePtr<FDreamCityBuildCache>& Cache = Caches.FindOrAdd(&Actor);
+		if (!Cache || !bQuiet)
+		{
+			Cache = MakeUnique<FDreamCityBuildCache>();
+		}
+		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get());
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));

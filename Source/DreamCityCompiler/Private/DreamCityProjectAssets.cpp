@@ -142,7 +142,7 @@ namespace DreamCity::Project
 	}
 
 	bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		const bool bOffline)
+		const bool bOffline, FDreamCityBuildCache* Cache)
 	{
 		TUniquePtr<FDreamCityLevelSplines> Splines;
 		FDreamCityProjectSources Sources;
@@ -169,7 +169,7 @@ namespace DreamCity::Project
 		const FString& Path = OutCity.Definition.Ground;
 		if (Path.IsEmpty())
 		{
-			OutBuilt = BuildCity(OutCity, nullptr, nullptr, Overrides, bOffline);
+			OutBuilt = BuildCity(OutCity, nullptr, nullptr, Overrides, bOffline, Cache);
 			return true;
 		}
 		const TUniquePtr<FDreamCityLevelGround> Ground = World ? MakeUnique<FDreamCityLevelGround>(*World, Path) : nullptr;
@@ -186,7 +186,7 @@ namespace DreamCity::Project
 				: FString::Printf(TEXT("the city stands on %s: compile it in the level that holds it"), *Path);
 			return false;
 		}
-		OutBuilt = BuildCity(OutCity, nullptr, Ground.Get(), Overrides, bOffline);
+		OutBuilt = BuildCity(OutCity, nullptr, Ground.Get(), Overrides, bOffline, Cache);
 		return true;
 	}
 

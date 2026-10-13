@@ -57,6 +57,9 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	/** Record readable recipes for the identity sidecar. */
 	UPROPERTY()
 	bool bRecordRecipes = false;
+
+	/** Blocks cut before, taken again where they are the same; none cuts every block. */
+	FDreamCityLotCache* LotCache = nullptr;
 };
 
 /** What of a town wall stands inside the boundary, less the openings at its gates. */

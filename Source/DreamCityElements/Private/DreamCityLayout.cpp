@@ -162,7 +162,7 @@ namespace DreamCity
 
 		const TArray<FDreamCityLotRules> Rules = RulesFor(Layout);
 		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Rules, Layout.SeedRoot, Input.bRecordRecipes,
-			Input.bShapeStreets ? &Layout.Streets : nullptr);
+			Input.bShapeStreets ? &Layout.Streets : nullptr, Input.LotCache);
 		Layout.Lots = MoveTemp(Lots.Lots);
 		Layout.Diagnostics.Append(MoveTemp(Lots.Diagnostics));
 		Layout.Identities.Append(MoveTemp(Lots.Identities));

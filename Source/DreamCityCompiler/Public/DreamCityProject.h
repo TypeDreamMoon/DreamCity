@@ -123,6 +123,16 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	double StreetsSeconds = 0;
 };
 
+/**
+ * What building a city again can take from the builds before, so a city compiled again and again -- while a spline is
+ * dragged -- does again only what changed: the blocks cut into lots (FDreamCityLotCache). What it takes is what building
+ * it again would make, to the bit. One for each city built again and again; a build given none makes everything.
+ */
+struct FDreamCityBuildCache
+{
+	FDreamCityLotCache Lots;
+};
+
 /** Of what one bake made, how much a later compile makes again. */
 struct FDreamCityKept
 {
@@ -208,7 +218,7 @@ namespace DreamCity::Project
 	 * override gives; an override whose lot or piece the city no longer makes is reported (DCT6001, DCT6002), and kept.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
-		const UDreamCityOverrides* Overrides = nullptr, bool bOffline = false);
+		const UDreamCityOverrides* Overrides = nullptr, bool bOffline = false, FDreamCityBuildCache* Cache = nullptr);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
@@ -256,7 +266,7 @@ namespace DreamCity::Project
 	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). False, with
 	 *  the diagnostics in City, when it does not. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		bool bOffline = false);
+		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);

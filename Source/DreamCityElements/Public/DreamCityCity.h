@@ -300,7 +300,8 @@ namespace DreamCity
 	/** The city: its layout with every lot's district, height, grammar and reservation. Deterministic to the bit. What
 	 *  its roads and blocks come from goes into OutOrigins, when given; it changes nothing that is built.
 	 *  LotBaseZ optionally supplies each lot's ground height in cm, before clearance and Height expressions are read.
-	 *  Return the lot's current BaseZ where no ground is available. It applies to ordinary, landmark and wall lots. */
+	 *  Return the lot's current BaseZ where no ground is available. It applies to ordinary, landmark and wall lots.
+	 *  Given a lot cache, a block cut as it was before is taken from it (FDreamCityLotCache), to the same bit. */
 	DREAMCITYELEMENTS_API FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner = nullptr, FDreamCityOrigins* OutOrigins = nullptr,
-		TFunction<double(const FDreamCityLot&)> LotBaseZ = nullptr);
+		TFunction<double(const FDreamCityLot&)> LotBaseZ = nullptr, FDreamCityLotCache* LotCache = nullptr);
 }

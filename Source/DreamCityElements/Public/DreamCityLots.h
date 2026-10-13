@@ -104,6 +104,35 @@ struct DREAMCITYELEMENTS_API FDreamCityLotsResult
 	TArray<FDreamCityIdentityRecord> Identities;
 };
 
+/**
+ * What cutting blocks into lots again can take from the times before. Each block's lots are kept under a fingerprint
+ * of everything cutting it reads -- the block, its rules, the seed root, and every street it is cut back from: its
+ * sub-edge, its parent edge and, with shaped streets, its street lines and the surfaces of it and its junctions -- so a
+ * block as it was comes out as it did, to the bit, without being cut again. Positions in the network's arrays are not
+ * part of it: a road added elsewhere does not cut a block again. Blocks are cut on many threads; the cache is read
+ * there and written after.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityLotCache
+{
+	/** Begins a build: EndBuild then forgets every block it did not use, and counts from here. */
+	void BeginBuild();
+	void EndBuild();
+
+	/** Of the blocks the build since BeginBuild cut, how many it took from the cache, and how many it cut. */
+	int32 Kept = 0;
+	int32 Cut = 0;
+
+	struct FEntry
+	{
+		FDreamCityLotsResult Result;
+		uint32 Build = 0;
+	};
+
+	/** By fingerprint. */
+	TMap<uint64, FEntry> Blocks;
+	uint32 Build = 0;
+};
+
 namespace DreamCity
 {
 	/**
@@ -127,9 +156,11 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
 		const FDreamCityLotRules& Rules, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr);
 
-	/** The same with rules of each block's own -- its district's -- in the blocks' order. */
+	/** The same with rules of each block's own -- its district's -- in the blocks' order; a block the cache holds is
+	 *  taken from it, and one it cuts goes into it. */
 	DREAMCITYELEMENTS_API FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityBlock> Blocks,
-		TConstArrayView<FDreamCityLotRules> RulesPerBlock, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr);
+		TConstArrayView<FDreamCityLotRules> RulesPerBlock, uint64 SeedRoot, bool bRecordRecipes = false, const FDreamCityStreets* Streets = nullptr,
+		FDreamCityLotCache* Cache = nullptr);
 
 	/** Sets each shared wall's overlap in world height, stored above each lot's own base. Both bounds are zero
 	 *  where either lot has no Height or the buildings do not overlap. Call after writing heights or bases. */

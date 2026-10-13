@@ -14,6 +14,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 
 namespace DreamCityCityPrivate
 {
@@ -1614,7 +1615,7 @@ namespace DreamCity
 	}
 
 	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins,
-		TFunction<double(const FDreamCityLot&)> LotBaseZ)
+		TFunction<double(const FDreamCityLot&)> LotBaseZ, FDreamCityLotCache* LotCache)
 	{
 		using namespace DreamCityCityPrivate;
 
@@ -1945,6 +1946,20 @@ namespace DreamCity
 		Input.Pipeline = Definition.Pipeline;
 		Input.FuseTolerance = Definition.FuseTolerance;
 		Input.bRecordRecipes = Definition.bRecordRecipes;
+		// Each round of the layout below cuts again only the blocks a dropped road changed, and a build after another
+		// only those its changes reach.
+		Input.LotCache = LotCache;
+		if (LotCache)
+		{
+			LotCache->BeginBuild();
+		}
+		ON_SCOPE_EXIT
+		{
+			if (LotCache)
+			{
+				LotCache->EndBuild();
+			}
+		};
 		TArray<int32> DistrictOfBlock;
 		TArray<FName> ReservedFor;
 		const auto MakeLayout = [&]()

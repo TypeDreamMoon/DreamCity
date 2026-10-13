@@ -172,6 +172,15 @@ baked again when the drag ends. Made again this way, a city shows no progress an
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
 (`DreamCity.City.LevelEdits.*`).
 
+Made again, a city does again only what changed. Its builds keep, for the next, every block's lots under a
+fingerprint of what cutting it read (`FDreamCityBuildCache`, `FDreamCityLotCache`): a block whose streets, rules and
+seed are as they were is taken as it was, to the bit, and only the blocks a moved spline reaches are cut again -- in
+each round of the layout, too, which drops dead ends a junction swallowed and lays the city out again. The preview
+then draws again only what moved (above). A compile asked for by hand starts afresh. Moving a point of an arterial 4 m remakes the island (342 lots, 113 000 pieces) in 0.12 s where it took 0.82 s,
+the medieval town (1597 lots) in 0.23 s where it took 0.95 s, the Tokyo quarter (152 lots) in 0.03 s; what is left is
+mostly fusing the network, which is the whole city's, and baking (`DreamCity.City.LotCache.*`,
+`DreamCity.Editor.Preview.*`).
+
 ### Painting a city
 
 The **Dream City Paint** editor mode paints a Dream City Paint actor (`City.md`, Paint): the one chosen in the mode,

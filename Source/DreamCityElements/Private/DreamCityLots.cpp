@@ -11,6 +11,8 @@
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
+#include "Hash/xxhash.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace DreamCityLotsPrivate
 {
@@ -787,6 +789,12 @@ namespace DreamCityLotsPrivate
 
 		void Cut(FDreamCityLotsResult& Result);
 
+		/** Gathers the streets the block is cut back from; Cut does it first when nothing has. */
+		void GatherStreets();
+
+		/** A fingerprint of everything cutting the block reads, once its streets are gathered (FDreamCityLotCache). */
+		uint64 Fingerprint() const;
+
 	private:
 		/** Whether a point on the buildable land's edge lies along a street (not the boundary, not open ground). */
 		bool FacesStreet(const FVector2D& Point) const
@@ -922,7 +930,6 @@ namespace DreamCityLotsPrivate
 			return false;
 		}
 
-		void GatherStreets();
 		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
 		void SplitLarge();
 		void AddFlags();
@@ -943,6 +950,7 @@ namespace DreamCityLotsPrivate
 
 		/** Nodes a dead end in this block starts or ends at. */
 		TSet<int32> SpikeNodes;
+		bool bGathered = false;
 
 		/** Streets the block's land is cut back from: its boundary and every road reaching into it, its own dead
 		 *  ends and loose roads aside. */
@@ -965,6 +973,11 @@ namespace DreamCityLotsPrivate
 
 	void FBlockCutter::GatherStreets()
 	{
+		if (bGathered)
+		{
+			return;
+		}
+		bGathered = true;
 		FBox2D BlockBounds(ForceInit);
 		for (const FDreamCityArea& Area : Block.Shape)
 		{
@@ -1857,6 +1870,120 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	uint64 FBlockCutter::Fingerprint() const
+	{
+		FXxHash64Builder Hash;
+		TArray<uint8> Bytes;
+		// A struct as reflection writes it -- every field, whatever is added to it later -- with what indexes the
+		// network's arrays cleared first: those say where, not what.
+		const auto Struct = [&Hash, &Bytes](UScriptStruct* Type, void* Data)
+		{
+			Bytes.Reset();
+			FMemoryWriter Writer(Bytes);
+			Type->SerializeBin(Writer, Data);
+			const int32 Size = Bytes.Num();
+			Hash.Update(&Size, sizeof(Size));
+			Hash.Update(Bytes.GetData(), Bytes.Num());
+		};
+		const auto Value = [&Hash](const auto& Item)
+		{
+			Hash.Update(&Item, sizeof(Item));
+		};
+		// Field by field: an identity's bytes after its kind are padding.
+		const auto Id = [&Hash](const FDreamCityId& Item)
+		{
+			Hash.Update(&Item.Value, sizeof(Item.Value));
+			Hash.Update(&Item.Kind, sizeof(Item.Kind));
+		};
+		const auto Ring = [&Hash, &Value](const TArray<FVector2D>& Points)
+		{
+			Value(Points.Num());
+			Hash.Update(Points.GetData(), Points.Num() * sizeof(FVector2D));
+		};
+		const auto SubEdgeId = [this](const int32 Index)
+		{
+			return Network.SubEdges.IsValidIndex(Index) ? Network.SubEdges[Index].Id : FDreamCityId();
+		};
+		const auto NodeId = [this](const int32 Index)
+		{
+			return Network.Nodes.IsValidIndex(Index) ? Network.Nodes[Index].Id : FDreamCityId();
+		};
+
+		FDreamCityBlock Plain = Block;
+		for (FDreamCityBlockSide& Side : Plain.Sides)
+		{
+			Id(SubEdgeId(Side.SubEdge));
+			Side.SubEdge = INDEX_NONE;
+		}
+		for (const int32 Spike : Plain.Spikes)
+		{
+			Id(SubEdgeId(Spike));
+		}
+		Plain.Spikes.Reset();
+		Struct(FDreamCityBlock::StaticStruct(), &Plain);
+		FDreamCityLotRules PlainRules = Rules;
+		Struct(FDreamCityLotRules::StaticStruct(), &PlainRules);
+		Value(Rules.KeepOut.Num());
+		for (const TArray<FVector2D>& Kept : Rules.KeepOut)
+		{
+			Ring(Kept);
+		}
+		Value(SeedRoot);
+		Value(bRecord);
+		Value(Shaped != nullptr);
+
+		for (const TArray<FStreet>* Gathered : { &Streets, &Spikes })
+		{
+			Value(Gathered->Num());
+			for (const FStreet& Street : *Gathered)
+			{
+				Id(Street.ParentId);
+				Id(Street.SubEdgeId);
+				Value(Street.Radius);
+				Value(Street.Tolerance);
+				Value(Street.bFrontage);
+				Value(Street.bWall);
+				Value(Street.bCorridor);
+				Ring(Street.Points);
+				Value(Street.Lines.Num());
+				for (const TArray<FVector2D>& Line : Street.Lines)
+				{
+					Ring(Line);
+				}
+				FDreamCitySubEdge Edge = Network.SubEdges[Street.SubEdge];
+				Id(NodeId(Edge.StartNode));
+				Id(NodeId(Edge.EndNode));
+				Value(SpikeNodes.Contains(Edge.StartNode));
+				Value(SpikeNodes.Contains(Edge.EndNode));
+				if (Shaped && Shaped->Roads.IsValidIndex(Street.SubEdge))
+				{
+					for (const TArray<FVector2D>& Surface : Shaped->RoadSurface(Street.SubEdge))
+					{
+						Ring(Surface);
+					}
+					for (const int32 Node : { Edge.StartNode, Edge.EndNode })
+					{
+						for (const TArray<FVector2D>& Surface : Shaped->NodeSurface(Node))
+						{
+							Ring(Surface);
+						}
+					}
+				}
+				Edge.ParentIndex = INDEX_NONE;
+				Edge.StartNode = INDEX_NONE;
+				Edge.EndNode = INDEX_NONE;
+				Struct(FDreamCitySubEdge::StaticStruct(), &Edge);
+				if (Network.ParentEdges.IsValidIndex(Street.Parent))
+				{
+					FDreamCityParentEdge Parent = Network.ParentEdges[Street.Parent];
+					Parent.Road = INDEX_NONE;
+					Struct(FDreamCityParentEdge::StaticStruct(), &Parent);
+				}
+			}
+		}
+		return Hash.Finalize().Hash;
+	}
+
 	void FBlockCutter::Cut(FDreamCityLotsResult& Result)
 	{
 		GatherStreets();
@@ -1961,6 +2088,24 @@ namespace DreamCityLotsPrivate
 	}
 }
 
+void FDreamCityLotCache::BeginBuild()
+{
+	++Build;
+	Kept = 0;
+	Cut = 0;
+}
+
+void FDreamCityLotCache::EndBuild()
+{
+	for (auto It = Blocks.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Build != Build)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 namespace DreamCity
 {
 	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const FDreamCityLotRules& Rules,
@@ -1972,7 +2117,7 @@ namespace DreamCity
 	}
 
 	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const TConstArrayView<FDreamCityLotRules> RulesPerBlock,
-		const uint64 SeedRoot, const bool bRecordRecipes, const FDreamCityStreets* Streets)
+		const uint64 SeedRoot, const bool bRecordRecipes, const FDreamCityStreets* Streets, FDreamCityLotCache* Cache)
 	{
 		FDreamCityLotsResult Result;
 		if (RulesPerBlock.IsEmpty())
@@ -1980,15 +2125,41 @@ namespace DreamCity
 			return Result;
 		}
 		// A block's cutter reads the network and the streets and writes only that block's lots, so the blocks are cut side by
-		// side and gathered in their order: what one after another would have made.
+		// side and gathered in their order: what one after another would have made. A block the cache holds as it is now is
+		// taken from it.
 		TArray<FDreamCityLotsResult> Cut;
 		Cut.SetNum(Blocks.Num());
-		ParallelFor(Blocks.Num(), [&Network, &Blocks, &RulesPerBlock, SeedRoot, bRecordRecipes, Streets, &Cut](const int32 Index)
+		TArray<uint64> Fingerprints;
+		Fingerprints.Init(0, Blocks.Num());
+		TArray<bool> Kept;
+		Kept.Init(false, Blocks.Num());
+		ParallelFor(Blocks.Num(), [&Network, &Blocks, &RulesPerBlock, SeedRoot, bRecordRecipes, Streets, Cache, &Cut, &Fingerprints, &Kept](const int32 Index)
 		{
 			const FDreamCityLotRules& Rules = RulesPerBlock[FMath::Min(Index, RulesPerBlock.Num() - 1)];
 			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Blocks[Index], Rules, SeedRoot, bRecordRecipes, Streets);
+			if (Cache)
+			{
+				Cutter.GatherStreets();
+				Fingerprints[Index] = Cutter.Fingerprint();
+				if (const FDreamCityLotCache::FEntry* Found = Cache->Blocks.Find(Fingerprints[Index]))
+				{
+					Cut[Index] = Found->Result;
+					Kept[Index] = true;
+					return;
+				}
+			}
 			Cutter.Cut(Cut[Index]);
 		});
+		for (int32 Index = 0; Cache && Index < Cut.Num(); ++Index)
+		{
+			FDreamCityLotCache::FEntry& Entry = Cache->Blocks.FindOrAdd(Fingerprints[Index]);
+			if (!Kept[Index])
+			{
+				Entry.Result = Cut[Index];
+			}
+			Entry.Build = Cache->Build;
+			++(Kept[Index] ? Cache->Kept : Cache->Cut);
+		}
 		for (FDreamCityLotsResult& Block : Cut)
 		{
 			Result.Lots.Append(MoveTemp(Block.Lots));

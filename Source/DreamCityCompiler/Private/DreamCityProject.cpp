@@ -637,7 +637,8 @@ namespace DreamCity::Project
 		return Out;
 	}
 
-	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground, const UDreamCityOverrides* Overrides, const bool bOffline)
+	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground, const UDreamCityOverrides* Overrides, const bool bOffline,
+		FDreamCityBuildCache* Cache)
 	{
 		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
@@ -650,7 +651,7 @@ namespace DreamCity::Project
 		{
 			LotBaseZ = [Ground](const FDreamCityLot& Lot) { return LowestGround(Lot.Polygon, *Ground, Lot.BaseZ); };
 		}
-		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ));
+		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr);
 		if (Out.bOnGround)
 		{
 			SetOnGround(Out.Layout, *Ground);
