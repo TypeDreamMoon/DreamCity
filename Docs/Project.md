@@ -169,7 +169,10 @@ A compile remembers what of the level it read, as the `.dct` names it (`UDreamCi
 folder and label, each folder `splines()` read -- whether or not anything was there -- and the city's ground. In the
 editor, a change to an actor at one of those paths, or anywhere in a folder of them -- moved, reshaped, a property
 edited, renamed or moved to another folder (by where it was as well as where it is), added or deleted -- marks the
-cities that read it, and the end of the frame compiles each marked city again once (`DreamCityReevaluation.h`). While
+cities that read it, and the end of the frame compiles each marked city again once (`DreamCityReevaluation.h`). Where an
+actor was is remembered from the moment its level has it: when a map opens, a level is added, the actor is spawned or
+a world partition streams it in, so the first rename of a ground actor loaded later marks the readers of its old path
+too. While
 a spline or a point of it is dragged, a city drawn as a preview follows it every frame; a city baked into cells is
 baked again when the drag ends. Made again this way, a city shows no progress and writes nothing to the message log;
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off

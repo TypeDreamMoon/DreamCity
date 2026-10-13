@@ -202,4 +202,82 @@ bool FDreamCityRootFolderWatchTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreamedActorRenameTest, "DreamCity.Editor.LevelEdits.AnActorStreamedInAfterTheMapKeepsItsOldLabelForItsFirstRename",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreamedActorRenameTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Reevaluation;
+	const bool bWasWatching = !DreamCityEditor::RegisterLevelWatch();
+	DreamCityEditor::UnregisterLevelWatch();
+	ON_SCOPE_EXIT
+	{
+		DreamCityEditor::UnregisterLevelWatch();
+		if (bWasWatching) { DreamCityEditor::RegisterLevelWatch(); }
+	};
+	FStrProperty* Label = FindFProperty<FStrProperty>(AActor::StaticClass(), TEXT("ActorLabel"));
+	if (!TestNotNull(TEXT("the serialized actor label"), Label))
+	{
+		return false;
+	}
+
+	// A world partition loads an actor when it streams its cell in: the label is read from the actor's file, no property
+	// changes, no actor is spawned, and the level says only that it loaded the actor.
+	const auto Scenario = [this, Label](UWorld& World, const TCHAR* Context)
+	{
+		ADreamCitySplineActor* Ground = World.SpawnActor<ADreamCitySplineActor>();
+		ADreamCityActor* City = World.SpawnActor<ADreamCityActor>();
+		City->bPreview = false;
+		City->City = NewObject<UDreamCityData>();
+		City->City->LevelPaths = { TEXT("Ground") };
+		int32 Made = 0;
+		TFunction<void(ADreamCityActor&)> Previous = SetHandler([City, &Made](ADreamCityActor& Actor) { if (&Actor == City) { ++Made; } });
+		ON_SCOPE_EXIT { Flush(); SetHandler(MoveTemp(Previous)); };
+		Flush();
+		Made = 0;
+
+		Label->SetPropertyValue_InContainer(Ground, TEXT("Ground"));
+		World.PersistentLevel->OnLoadedActorAddedToLevelEvent.Broadcast(*Ground);
+		Ground->SetActorLabel(TEXT("Lawn"));
+		Flush();
+		TestEqual(FString::Printf(TEXT("%s: the first rename marks the city that read the old path"), Context), Made, 1);
+		Made = 0;
+
+		// Let go of by the level, it is not remembered, and when it is loaded again, it is.
+		const TArray<AActor*> Unloading{ Ground };
+		World.PersistentLevel->OnLoadedActorRemovedFromLevelPreEvent.Broadcast(Unloading);
+		Label->SetPropertyValue_InContainer(Ground, TEXT("Ground"));
+		World.PersistentLevel->OnLoadedActorAddedToLevelEvent.Broadcast(*Ground);
+		Ground->SetActorLabel(TEXT("Meadow"));
+		Flush();
+		TestEqual(FString::Printf(TEXT("%s: so is the first rename after it is loaded again"), Context), Made, 1);
+	};
+
+	// A world made after the watch began.
+	DreamCityEditor::RegisterLevelWatch();
+	{
+		UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+		if (!TestNotNull(TEXT("an editor world"), World))
+		{
+			return false;
+		}
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		Scenario(*World, TEXT("a world made after the watch"));
+	}
+
+	// A world that was there before it.
+	DreamCityEditor::UnregisterLevelWatch();
+	{
+		UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+		if (!TestNotNull(TEXT("an editor world"), World))
+		{
+			return false;
+		}
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		DreamCityEditor::RegisterLevelWatch();
+		Scenario(*World, TEXT("a world that was there"));
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

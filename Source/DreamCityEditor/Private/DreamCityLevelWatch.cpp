@@ -31,7 +31,17 @@ namespace DreamCityLevelWatchPrivate
 	FDelegateHandle LevelAdded;
 	FDelegateHandle WorldCleanup;
 	FDelegateHandle PostEngineInit;
+	FDelegateHandle WorldInitialized;
 	bool bWatching = false;
+
+	/** A level whose actors are watched as they load: a world partition loads its actors when it streams them in, and
+	 *  the engine sends no event for an actor added that way. */
+	struct FLevelWatch
+	{
+		FDelegateHandle Loaded;
+		FDelegateHandle Unloaded;
+	};
+	TMap<FObjectKey, FLevelWatch> LevelWatches;
 
 	/** Where an actor stood before a property of it changes: a renamed spline was read where it was. */
 	TMap<FObjectKey, FString> PathsBefore;
@@ -61,6 +71,63 @@ namespace DreamCityLevelWatchPrivate
 		KnownPaths.Add(FObjectKey(&Actor), FDreamCityLevelSplines::PathOf(Actor));
 	}
 
+	/** Remembers where an actor stands as the level loads it, and forgets it as the level lets it go, so the first
+	 *  rename of an actor streamed in after the map was opened still knows its old path. */
+	void WatchLoadedActors(ULevel& Level)
+	{
+		const FObjectKey Key(&Level);
+		if (LevelWatches.Contains(Key))
+		{
+			return;
+		}
+		FLevelWatch& Watch = LevelWatches.Add(Key);
+		Watch.Loaded = Level.OnLoadedActorAddedToLevelEvent.AddLambda([](AActor& Loaded)
+		{
+			if (const AActor* Actor = ActorOf(&Loaded))
+			{
+				Remember(*Actor);
+			}
+		});
+		Watch.Unloaded = Level.OnLoadedActorRemovedFromLevelPreEvent.AddLambda([](const TArray<AActor*>& Unloading)
+		{
+			for (const AActor* Actor : Unloading)
+			{
+				KnownPaths.Remove(FObjectKey(Actor));
+				PathsBefore.Remove(FObjectKey(Actor));
+			}
+		});
+	}
+
+	/** Stops watching the levels of World, or every level when World is null; levels that are gone are dropped. */
+	void UnwatchLevels(const UWorld* World)
+	{
+		for (auto It = LevelWatches.CreateIterator(); It; ++It)
+		{
+			ULevel* Level = Cast<ULevel>(It.Key().ResolveObjectPtr());
+			if (Level && World && Level->GetWorld() != World)
+			{
+				continue;
+			}
+			if (Level)
+			{
+				Level->OnLoadedActorAddedToLevelEvent.Remove(It.Value().Loaded);
+				Level->OnLoadedActorRemovedFromLevelPreEvent.Remove(It.Value().Unloaded);
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	void WatchLevelsOf(UWorld& World)
+	{
+		for (ULevel* Level : World.GetLevels())
+		{
+			if (Level)
+			{
+				WatchLoadedActors(*Level);
+			}
+		}
+	}
+
 	void RememberActors()
 	{
 		for (TObjectIterator<AActor> It; It; ++It)
@@ -68,6 +135,13 @@ namespace DreamCityLevelWatchPrivate
 			if (const AActor* Actor = ActorOf(*It))
 			{
 				Remember(*Actor);
+			}
+		}
+		for (TObjectIterator<UWorld> It; It; ++It)
+		{
+			if (It->WorldType == EWorldType::Editor)
+			{
+				WatchLevelsOf(**It);
 			}
 		}
 	}
@@ -152,10 +226,22 @@ namespace DreamCityEditor
 		bWatching = true;
 		RememberActors();
 		MapChanged = FEditorDelegates::MapChange.AddLambda([](uint32) { RememberActors(); });
-		LevelAdded = FWorldDelegates::LevelAddedToWorld.AddLambda([](ULevel* Level, UWorld*)
+		// A world made after the watch began, and a level streamed into one, are watched from the start.
+		WorldInitialized = FWorldDelegates::OnPostWorldInitialization.AddLambda([](UWorld* World, const UWorld::InitializationValues)
+		{
+			if (World && World->WorldType == EWorldType::Editor)
+			{
+				WatchLevelsOf(*World);
+			}
+		});
+		LevelAdded = FWorldDelegates::LevelAddedToWorld.AddLambda([](ULevel* Level, UWorld* World)
 		{
 			if (Level)
 			{
+				if (World && World->WorldType == EWorldType::Editor)
+				{
+					WatchLoadedActors(*Level);
+				}
 				for (AActor* Each : Level->Actors)
 				{
 					if (const AActor* Actor = ActorOf(Each))
@@ -167,6 +253,7 @@ namespace DreamCityEditor
 		});
 		WorldCleanup = FWorldDelegates::OnWorldCleanup.AddLambda([](UWorld* World, bool, bool)
 		{
+			UnwatchLevels(World);
 			for (TMap<FObjectKey, FString>* Paths : { &KnownPaths, &PathsBefore })
 			{
 				for (auto It = Paths->CreateIterator(); It; ++It)
@@ -231,6 +318,7 @@ namespace DreamCityEditor
 		bWatching = false;
 		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInit);
 		FEditorDelegates::MapChange.Remove(MapChanged);
+		FWorldDelegates::OnPostWorldInitialization.Remove(WorldInitialized);
 		FWorldDelegates::LevelAddedToWorld.Remove(LevelAdded);
 		FWorldDelegates::OnWorldCleanup.Remove(WorldCleanup);
 		FCoreUObjectDelegates::OnPreObjectPropertyChanged.Remove(PreChanged);
@@ -249,6 +337,7 @@ namespace DreamCityEditor
 		Added.Reset();
 		Deleted.Reset();
 		FolderChanged.Reset();
+		UnwatchLevels(nullptr);
 		PathsBefore.Reset();
 		KnownPaths.Reset();
 	}
