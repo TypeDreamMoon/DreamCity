@@ -36,7 +36,10 @@
 
 #define LOCTEXT_NAMESPACE "DreamCityKitEditor"
 
-const TCHAR* const SDreamCityKitEditor::Properties[5] = { TEXT("Mesh"), TEXT("Size"), TEXT("Pivot"), TEXT("Forward"), TEXT("Up") };
+const TCHAR* const SDreamCityKitEditor::Properties[10] =
+{
+	TEXT("Mesh"), TEXT("Size"), TEXT("Pivot"), TEXT("Forward"), TEXT("Up"), TEXT("Flip"), TEXT("Scalable"), TEXT("Tileable"), TEXT("Mirrorable"), TEXT("Tags"),
+};
 
 namespace DreamCityKitEditorPrivate
 {
@@ -104,8 +107,19 @@ namespace DreamCityKitEditorPrivate
 			return VectorText(Slot.Pivot);
 		case 3:
 			return AxisText(Slot.MeshRotation.Inverse().RotateVector(FVector::XAxisVector));
-		default:
+		case 4:
 			return AxisText(Slot.MeshRotation.Inverse().RotateVector(FVector::YAxisVector));
+		case 5:
+			// Flip is folded into Forward, which shows it.
+			return FString();
+		case 6:
+			return Slot.bScalable ? FString(TEXT("true")) : FString();
+		case 7:
+			return Slot.bTileable ? FString(TEXT("true")) : FString();
+		case 8:
+			return Slot.bMirrorable ? FString(TEXT("true")) : FString();
+		default:
+			return Slot.Tags.IsEmpty() ? FString() : FString::Printf(TEXT("(\"%s\")"), *FString::Join(Slot.Tags, TEXT("\", \"")));
 		}
 	}
 
@@ -395,6 +409,26 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 			.DefaultLabel(LOCTEXT("UpColumn", "Up"))
 			.DefaultTooltip(LOCTEXT("UpTip", "The mesh's axis up the face: X, Y, Z, -X, -Y or -Z"))
 			.FillWidth(0.08f)
+		+ SHeaderRow::Column(Properties[5])
+			.DefaultLabel(LOCTEXT("FlipColumn", "Flip"))
+			.DefaultTooltip(LOCTEXT("FlipTip", "true turns Forward the other way, as writing the opposite axis does"))
+			.FillWidth(0.05f)
+		+ SHeaderRow::Column(Properties[6])
+			.DefaultLabel(LOCTEXT("ScalableColumn", "Scalable"))
+			.DefaultTooltip(LOCTEXT("ScalableSlotTip", "true lets the piece stretch to fill what a fit leaves over: a symbol sized from the slot is Scalable unless its rule says Scalable = false"))
+			.FillWidth(0.06f)
+		+ SHeaderRow::Column(Properties[7])
+			.DefaultLabel(LOCTEXT("TileableColumn", "Tileable"))
+			.DefaultTooltip(LOCTEXT("TileableTip", "true says the piece tiles a surface; kept for tools, not read by the grammar"))
+			.FillWidth(0.06f)
+		+ SHeaderRow::Column(Properties[8])
+			.DefaultLabel(LOCTEXT("MirrorableColumn", "Mirrorable"))
+			.DefaultTooltip(LOCTEXT("MirrorableTip", "true says the piece may be placed mirrored; kept for tools, not read by the grammar"))
+			.FillWidth(0.06f)
+		+ SHeaderRow::Column(Properties[9])
+			.DefaultLabel(LOCTEXT("TagsColumn", "Tags"))
+			.DefaultTooltip(LOCTEXT("TagsTip", "A word or a list of them, as in (\"window\", \"glass\"); kept for tools, not read by the grammar"))
+			.FillWidth(0.1f)
 		+ SHeaderRow::Column(RevealColumn)
 			.DefaultLabel(FText::GetEmpty())
 			.FixedWidth(28.0f)

@@ -56,7 +56,7 @@ public:
 	};
 
 	/** The properties of the table's columns after the name, in order. */
-	static const TCHAR* const Properties[5];
+	static const TCHAR* const Properties[10];
 
 	void Construct(const FArguments& InArgs);
 

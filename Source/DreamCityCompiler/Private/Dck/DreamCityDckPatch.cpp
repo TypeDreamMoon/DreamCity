@@ -17,7 +17,10 @@ namespace DreamCity::Dck
 		using namespace DreamCity::Text;
 
 		/** The order properties are added in, so a slot reads as the documentation writes it. */
-		const TCHAR* const PropertyOrder[] = { TEXT("Mesh"), TEXT("Size"), TEXT("Pivot"), TEXT("Forward"), TEXT("Up") };
+		const TCHAR* const PropertyOrder[] =
+		{
+			TEXT("Mesh"), TEXT("Size"), TEXT("Pivot"), TEXT("Forward"), TEXT("Flip"), TEXT("Up"), TEXT("Scalable"), TEXT("Tileable"), TEXT("Mirrorable"), TEXT("Tags"),
+		};
 
 		/** A file read for editing: its statements, and every lexing and parsing problem, in source order. */
 		struct FParsed

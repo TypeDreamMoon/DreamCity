@@ -4,6 +4,7 @@
 // to the mesh come from its bounds, turned into the scope's axes; and problems are reported where they are.
 
 #include "DreamCityDckCompiler.h"
+#include "DreamCityKitFit.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
@@ -154,6 +155,10 @@ bool FDreamCityDckProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("kit \"@a/k\" {\n  Wall { Flat = Glass; }\n}"), UnknownName, 2, 17 },
 		{ TEXT("kit \"@a/k\" {\n  Wall { Flat = 3m; }\n}"), WrongArgument, 2, 17 },
 		{ TEXT("kit Brick {\n}"), WrongArgument, 1, 5 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Scalable = 3m; }\n}"), WrongArgument, 2, 21 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Flip = 1; }\n}"), WrongArgument, 2, 17 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Tags = 5; }\n}"), WrongArgument, 2, 17 },
+		{ TEXT("kit \"@a/k\" {\n  Wall { Tags = (\"a\", 5); }\n}"), WrongArgument, 2, 17 },
 	};
 	for (const FKitProblem& Problem : Problems)
 	{
@@ -169,6 +174,140 @@ bool FDreamCityDckProblemsTest::RunTest(const FString& Parameters)
 			LogKitDiagnostics(*this, Result);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDckSlotWordsTest, "DreamCity.Grammar.Dck.TheSlotWordsOfTheProposalAreRead",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDckSlotWordsTest::RunTest(const FString& Parameters)
+{
+	const TCHAR* Source = TEXT(R"DCK(
+kit "@studio/kits/Words"
+{
+    Wall    { Size = (3m, 3m, 20cm); Scalable = true; Tileable = true; Mirrorable = true; Tags = ("window", glass, "window"); }
+    Door    { Size = (1m, 2m, 10cm); Forward = Y; Flip = true; Tags = "entrance"; }
+    Flipped { Size = (1m, 2m, 10cm); Flip = true; Forward = Y; }
+    Written { Size = (1m, 2m, 10cm); Forward = -Y; }
+    Plain   { Size = 1m; Scalable = false; Tileable = false; Flip = false; }
+    Alone   { Size = 1m; }
+}
+)DCK");
+	const FDreamCityDckResult Result = DreamCity::Dck::Compile(Source);
+	LogKitDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say: the words are supported now"), Result.Diagnostics.Num(), 0);
+	const FDreamCityKit* Kit = Result.Find(TEXT("@studio/kits/Words"));
+	if (!TestNotNull(TEXT("the kit"), Kit) || !TestEqual(TEXT("six slots"), Kit->Slots.Num(), 6))
+	{
+		return false;
+	}
+	const FDreamCityKitSlot& Wall = Kit->Slots[0];
+	TestTrue(TEXT("a wall is scalable, tileable and mirrorable"), Wall.bScalable && Wall.bTileable && Wall.bMirrorable);
+	TestTrue(TEXT("its tags, strings or bare words, each once"), Wall.Tags == TArray<FString>{ TEXT("window"), TEXT("glass") });
+	TestTrue(TEXT("a single tag is a list of one"), Kit->Slots[1].Tags == TArray<FString>{ TEXT("entrance") });
+	for (const int32 Index : { 1, 2, 3, 4, 5 })
+	{
+		const FDreamCityKitSlot& Slot = Kit->Slots[Index];
+		TestTrue(FString::Printf(TEXT("slot %s keeps no flag it was not given, or was given as false"), *Slot.Name.ToString()), !Slot.bScalable && !Slot.bTileable && !Slot.bMirrorable);
+	}
+	TestTrue(TEXT("no tags where none are given"), Kit->Slots[2].Tags.IsEmpty() && Kit->Slots[5].Tags.IsEmpty());
+
+	// Flip is writing the opposite axis, whichever of the two comes first.
+	const FQuat Written = Kit->Slots[3].MeshRotation;
+	TestTrue(TEXT("Forward = Y; Flip = true is Forward = -Y"), Kit->Slots[1].MeshRotation.Equals(Written, 1e-9));
+	TestTrue(TEXT("and so is Flip = true; Forward = Y"), Kit->Slots[2].MeshRotation.Equals(Written, 1e-9));
+	TestFalse(TEXT("which is not Forward = Y"), Kit->Slots[4].MeshRotation.Equals(Written, 1e-6));
+	const FDreamCityDckResult Flipped = DreamCity::Dck::Compile(TEXT("kit \"@a/k\" { Wall { Size = 1m; Flip = true; } }"));
+	const FDreamCityDckResult Backwards = DreamCity::Dck::Compile(TEXT("kit \"@a/k\" { Wall { Size = 1m; Forward = -X; } }"));
+	if (TestTrue(TEXT("both compile"), !Flipped.HasErrors() && !Backwards.HasErrors() && Flipped.Kits.Num() == 1 && Backwards.Kits.Num() == 1))
+	{
+		TestTrue(TEXT("Flip alone turns the default X to -X"), Flipped.Kits[0].Slots[0].MeshRotation.Equals(Backwards.Kits[0].Slots[0].MeshRotation, 1e-9));
+	}
+
+	// A kit's arguments mean nothing and are left out, with a warning that says so; the kit is read all the same.
+	const FDreamCityDckResult WithArguments = DreamCity::Dck::Compile(TEXT("kit \"@a/k\"(Version = 2) { Wall { Size = 1m; } }"));
+	TestFalse(TEXT("a kit's argument is no error"), WithArguments.HasErrors());
+	TestTrue(TEXT("but is said to be left out"), WithArguments.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == DreamCity::DckCodes::NotSupported && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning;
+	}));
+	TestNotNull(TEXT("and the kit is there"), WithArguments.Find(TEXT("@a/k")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDckScalableSlotTest, "DreamCity.Grammar.Dck.ASymbolSizedFromAScalableSlotIsScalable",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDckScalableSlotTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	const auto MakeKit = [this](const bool bScalable) -> FDreamCityKit
+	{
+		const FString Source = FString::Printf(TEXT(
+			"kit \"@studio/kits/Fence\"\n"
+			"{\n"
+			"    Post  { Size = (12cm, 280cm, 12cm); }\n"
+			"    Panel { Size = (91cm, 280cm, 3cm); %s}\n"
+			"}\n"), bScalable ? TEXT("Scalable = true; ") : TEXT(""));
+		const FDreamCityDckResult Result = DreamCity::Dck::Compile(Source);
+		LogKitDiagnostics(*this, Result);
+		return Result.Kits.IsEmpty() || Result.HasErrors() ? FDreamCityKit() : Result.Kits[0];
+	};
+	const FDreamCityKit Scalable = MakeKit(true);
+	const FDreamCityKit Rigid = MakeKit(false);
+	if (!TestTrue(TEXT("both kits compile"), Scalable.Slots.Num() == 2 && Rigid.Slots.Num() == 2 && Scalable.Slots[1].bScalable && !Rigid.Slots[1].bScalable))
+	{
+		return false;
+	}
+
+	const auto Grow = [this](const FDreamCityKit& Kit, const TCHAR* PanelRule, FDreamCityGrammarOutput& Out) -> bool
+	{
+		const FString Source = FString::Printf(TEXT(
+			"grammar Fence(Kit = \"@studio/kits/Fence\")\n"
+			"{\n"
+			"    Lot   -> extrude(280cm) Mass\n"
+			"    Mass  -> comp(Faces) { Front: Face }\n"
+			"    Face  -> split(X, Fit = Start) \"[Post][Panel]+[Post]\"\n"
+			"    Post(Size = auto) -> mesh(Kit.Post, Fit = None)\n"
+			"    Panel(%s) -> mesh(Kit.Panel, Fit = Stretch)\n"
+			"}\n"), PanelRule);
+		FDreamCityGrammarIR Grammar;
+		if (!CompileGrammar(*this, Source, TEXT("Fence"), Grammar, &Kit))
+		{
+			return false;
+		}
+		Out = ExpandForTest(MakeRectLot(TEXT("Fence"), FVector2D::ZeroVector, 0, 300, 600, 280), Grammar, Kit);
+		return true;
+	};
+
+	// 12 + 3 x 91 + 12 is 297 cm of the face's 300: a rigid row leaves 3 cm; a scalable panel takes them up.
+	FDreamCityGrammarOutput Rule, Slot, Expression, Declined, RigidRow, RigidSlotRule;
+	if (!Grow(Rigid, TEXT("Size = auto, Scalable"), Rule) || !Grow(Scalable, TEXT("Size = auto"), Slot) || !Grow(Scalable, TEXT("Size = Kit.Panel.Size.x"), Expression)
+		|| !Grow(Scalable, TEXT("Size = auto, Scalable = false"), Declined) || !Grow(Rigid, TEXT("Size = auto"), RigidRow) || !Grow(Rigid, TEXT("Size = Kit.Panel.Size.x"), RigidSlotRule))
+	{
+		return false;
+	}
+	TestFalse(TEXT("the rule's Scalable fills the face"), HasDiagnostic(Rule.Diagnostics, TEXT("DCG5020")));
+	TestTrue(TEXT("a rigid row leaves the gap"), HasDiagnostic(RigidRow.Diagnostics, TEXT("DCG5020")) && HasDiagnostic(RigidSlotRule.Diagnostics, TEXT("DCG5020")));
+	TestEqual(TEXT("five pieces: a post, three panels, a post"), Rule.Instances.Num(), 5);
+	FString Difference;
+	TestTrue(FString::Printf(TEXT("a Scalable slot does what Scalable on the rule does, Size = auto: %s"), *Difference), AreBitIdentical(Rule, Slot, Difference));
+	TestTrue(FString::Printf(TEXT("and Size = Kit.Panel.Size.x: %s"), *Difference), AreBitIdentical(Rule, Expression, Difference));
+	TestTrue(TEXT("unless the rule says Scalable = false, which leaves the gap"), HasDiagnostic(Declined.Diagnostics, TEXT("DCG5020")));
+	bool bSameRow = Declined.Instances.Num() == RigidRow.Instances.Num();
+	for (int32 Index = 0; bSameRow && Index < Declined.Instances.Num(); ++Index)
+	{
+		bSameRow &= Declined.Instances[Index].Transform.Equals(RigidRow.Instances[Index].Transform, 1e-9);
+	}
+	TestTrue(TEXT("and places the row of the rigid kit, piece for piece"), bSameRow);
+
+	// The kit editor's fit preview takes the row a split makes.
+	using DreamCity::Dck::FitKit;
+	const FDreamCityKitFit PreviewRigid = FitKit(Rigid, TEXT("[Post][Panel]+[Post]"), 300, EDreamCityFitMode::Start);
+	const FDreamCityKitFit PreviewScalable = FitKit(Scalable, TEXT("[Post][Panel]+[Post]"), 300, EDreamCityFitMode::Start);
+	TestTrue(TEXT("a rigid slot leaves the gap in the preview"), PreviewRigid.Result.Status == EDreamCityFitStatus::Gap);
+	TestTrue(TEXT("a Scalable slot fills it, without being listed"), PreviewScalable.Result.Status == EDreamCityFitStatus::Filled && PreviewScalable.Result.Pieces.Num() == 5
+		&& FMath::IsNearlyEqual(PreviewScalable.Result.Pieces[1].Scale, 276.0 / 273.0, 1e-9));
 	return true;
 }
 

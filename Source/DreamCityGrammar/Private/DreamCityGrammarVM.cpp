@@ -1996,6 +1996,8 @@ namespace DreamCityGrammarVMPrivate
 				const FDreamCityGrammarSymbol& Symbol = Grammar.Symbols[SymbolIndex];
 				const int32 Override = Split.Overrides.IsValidIndex(Index) ? Split.Overrides[Index] : INDEX_NONE;
 				double Size = 0;
+				// The kit slot the size is taken from, whose Scalable the symbol follows unless its rule says otherwise.
+				const FDreamCityKitSlot* SizedBy = nullptr;
 				if (Override != INDEX_NONE)
 				{
 					Size = Eval(Override, &Scope, Edge, Rule.TailLine, Rule.TailColumn);
@@ -2003,6 +2005,9 @@ namespace DreamCityGrammarVMPrivate
 				else if (Symbol.Size != INDEX_NONE)
 				{
 					Size = Eval(Symbol.Size, &Scope, Edge, Symbol.Line, Symbol.Column);
+					const FDreamCityExprNode& Node = Grammar.Expressions[Symbol.Size];
+					const int32 SizeSlot = Node.Op == EDreamCityExprOp::KitSize ? Kit.FindSlot(Node.Name) : INDEX_NONE;
+					SizedBy = SizeSlot != INDEX_NONE ? &Kit.Slots[SizeSlot] : nullptr;
 				}
 				else if (Symbol.bSizeAuto)
 				{
@@ -2023,6 +2028,7 @@ namespace DreamCityGrammarVMPrivate
 						return;
 					}
 					Size = Kit.Slots[Slot].Size[Axis];
+					SizedBy = &Kit.Slots[Slot];
 				}
 				if (!(Size > Tiny) || !FMath::IsFinite(Size))
 				{
@@ -2032,7 +2038,7 @@ namespace DreamCityGrammarVMPrivate
 				}
 				FDreamCityFitSymbol& Fit = Sizes.AddDefaulted_GetRef();
 				Fit.Size = Size;
-				Fit.bScalable = Symbol.bScalable;
+				Fit.bScalable = Symbol.bScalable || (!Symbol.bScalableGiven && SizedBy && SizedBy->bScalable);
 			}
 
 			const double Length = Geo.Size[Axis];

@@ -126,7 +126,7 @@ void SDreamCityKitFitPreview::Construct(const FArguments& InArgs)
 				SNew(SEditableTextBox)
 				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
 				.HintText(LOCTEXT("ScalableHint", "Lattice, Panel"))
-				.ToolTipText(LOCTEXT("ScalableTip", "The symbols that stretch or shrink to take up what is left, as a grammar's symbols marked Scalable"))
+				.ToolTipText(LOCTEXT("ScalableTip", "The symbols that stretch or shrink to take up what is left, as a grammar's symbols marked Scalable; the kit's slots marked Scalable do so without being listed"))
 				.Text_Lambda([this] { return FText::FromString(Scalable); })
 				.OnTextChanged_Lambda([this](const FText& Text) { Scalable = Text.ToString(); Edited(); })
 			]

@@ -151,6 +151,41 @@ namespace DreamCity::Dck
 				return FVector::ZeroVector;
 			}
 
+			/** true or false. */
+			bool ReadFlag(const FStatement& Statement, bool& OutValue)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (Value && Value->Kind == EAstExpr::Bool)
+				{
+					OutValue = Value->bBool;
+					return true;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is true or false"), *Statement.Name));
+				return false;
+			}
+
+			/** Tags = "window" or Tags = ("window", "glass"): words, as strings or bare. */
+			void ReadTags(const FStatement& Statement, FDreamCityKitSlot& Slot)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				const TArray<int32> Parts = !Value ? TArray<int32>() : Value->Kind == EAstExpr::Tuple ? Value->Children : TArray<int32>{ Statement.Value };
+				bool bWords = !Parts.IsEmpty();
+				for (const int32 Part : Parts)
+				{
+					const FAstExpr& Each = ExprAt(Part);
+					bWords &= (Each.Kind == EAstExpr::String || Each.Kind == EAstExpr::Name) && !Each.Text.IsEmpty();
+				}
+				if (!bWords)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Tags is a word or a list of them, as in (\"window\", \"glass\")"));
+					return;
+				}
+				for (const int32 Part : Parts)
+				{
+					Slot.Tags.AddUnique(ExprAt(Part).Text);
+				}
+			}
+
 			void CompileKit(const FStatement& Block, FDreamCityKit& Kit)
 			{
 				Kit.Name = Block.Name;
@@ -223,6 +258,7 @@ namespace DreamCity::Dck
 				const FStatement* MaterialsOf = nullptr;
 				FVector Forward(1, 0, 0);
 				FVector Up(0, 0, 1);
+				bool bFlip = false;
 				FSourcePos AxesPos = Block.Pos;
 				TSet<FString> Given;
 				for (const int32 Child : Block.Children)
@@ -230,7 +266,7 @@ namespace DreamCity::Dck
 					const FStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Up, Materials and Flat"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable and Tags"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -302,14 +338,27 @@ namespace DreamCity::Dck
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
 						}
 					}
-					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Tags"))
+					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip"))
 					{
-						NotSupported(Statement.NamePos, FString::Printf(TEXT("slot %s's %s"), *Block.Keyword, *Name));
+						bool bValue = false;
+						if (ReadFlag(Statement, bValue))
+						{
+							(Name == TEXT("Scalable") ? Slot.bScalable : Name == TEXT("Tileable") ? Slot.bTileable : Name == TEXT("Mirrorable") ? Slot.bMirrorable : bFlip) = bValue;
+						}
+					}
+					else if (Name == TEXT("Tags"))
+					{
+						ReadTags(Statement, Slot);
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Up, Materials and Flat"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable and Tags"), *Name));
 					}
+				}
+				// Flip turns the mesh's Forward the other way, as writing the opposite axis does, whichever of the two comes first.
+				if (bFlip)
+				{
+					Forward = -Forward;
 				}
 				if (MaterialsOf)
 				{

@@ -35,6 +35,10 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Materials` | one per material slot of the mesh, in order: a material's path, one of the kit's palettes, or `""` to keep the mesh's own; slots after the last keep theirs |
 | `Material` | the first of `Materials`, alone |
 | `Flat` | a material's path or one of the kit's palettes: what a game draws a surface tiled with the piece in, as one polygon (below) |
+| `Flip` | `true` turns the mesh's `Forward` the other way: `Forward = Y; Flip = true;` is `Forward = -Y;`, in whichever order they are written |
+| `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
+| `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
+| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is
@@ -57,8 +61,17 @@ it is cut from would be in its cell: a flat roof's floor and its cut edges read 
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
 of its slots, drawn per scope.
 
-The syntax proposal's other slot words -- `Scalable`, `Tileable`, `Mirrorable`, `Flip`, `Tags` -- and arguments to the
-kit are accepted and left out with a warning (`DCK2091`); a kit imports nothing yet (`DCK2090`).
+`Scalable`, `Tileable`, `Mirrorable` and `Flip` are `true` or `false`, anything else is a wrong kind of value
+(`DCK2006`); so is a `Tags` that is not words. `FDreamCityKitSlot` keeps `bScalable`, `bTileable`, `bMirrorable` and
+`Tags`; `Flip` is folded into the slot's `MeshRotation`.
+
+A slot that is `Scalable` makes the symbols sized from it Scalable: in a split, a symbol whose rule says `Size = auto`
+or `Size = Kit.<Slot>.Size.x` stretches to fill the face as if its rule said `Scalable`, unless the rule says
+`Scalable = false`. The kit editor's fit preview does the same for the slots it fits, so the row it shows is the row a
+split makes.
+
+A kit's arguments -- `kit "@a/k"(...) { }` -- mean nothing: a kit is named by its package alone, and no grammar or
+tool passes it a value. They are accepted and left out with a warning (`DCK2091`), as an import is (`DCK2090`).
 
 ## Materials and palettes
 
@@ -115,10 +128,10 @@ one declared twice too (`DCK2002`).
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
 `.dck` files under the package roots (`Project.md`): the files and their kits on the left; in the middle the chosen
-kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up -- then the file's diagnostics, then the fit preview;
-on the right a 3D view of the chosen slot or of the fit preview's row. The text is the only truth: a cell shows its
-property as the file writes it (a mesh's path without its quotes), an empty cell a property not written, with what
-the slot compiles to greyed in it and in the cell's tooltip.
+kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up, Flip, Scalable, Tileable, Mirrorable, Tags -- then the
+file's diagnostics, then the fit preview; on the right a 3D view of the chosen slot or of the fit preview's row. The
+text is the only truth: a cell shows its property as the file writes it (a mesh's path without its quotes), an empty
+cell a property not written, with what the slot compiles to greyed in it and in the cell's tooltip.
 
 - Committing a cell (Enter, or moving away) edits the file: a name renames the slot (below, Renaming a slot), a value
   sets the property, an emptied cell removes it. A mesh cell takes a package path, an object path or a reference
@@ -404,7 +417,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK1004 | malformed number or unknown unit | DCK2010 | dimensions do not match |
 | DCK1005 | unknown escape | DCK2040 | not allowed where it stands |
 | DCK1010 | expected a token | DCK2090 | import not resolved (warning) |
-| DCK1011 | unexpected token | DCK2091 | not supported yet: left out (warning) |
+| DCK1011 | unexpected token | DCK2091 | a kit's argument: left out (warning) |
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
 | DCK2002 | slot, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |

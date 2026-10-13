@@ -316,6 +316,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSymbol
 	UPROPERTY()
 	bool bScalable = false;
 
+	/** A rule gave Scalable, true or false. Without one, a symbol sized from a kit slot that is Scalable is Scalable. */
+	UPROPERTY()
+	bool bScalableGiven = false;
+
 	/** Indices into FDreamCityGrammarIR::Rules, in declaration order. */
 	UPROPERTY()
 	TArray<int32> Rules;

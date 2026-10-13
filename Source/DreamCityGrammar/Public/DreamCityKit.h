@@ -48,6 +48,22 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	UPROPERTY()
 	FString Flat;
 
+	/** The piece may stretch or shrink to take up what a fit leaves over: a symbol sized from the slot -- `Size = auto`,
+	 *  or `Size = Kit.<Slot>.Size.x` -- is Scalable unless its rule says `Scalable = false`. */
+	UPROPERTY()
+	bool bScalable = false;
+
+	/** What the kit says of the piece for tools to read: it tiles a surface, it may be placed mirrored, and its tags. The
+	 *  grammar does not read them. */
+	UPROPERTY()
+	bool bTileable = false;
+
+	UPROPERTY()
+	bool bMirrorable = false;
+
+	UPROPERTY()
+	TArray<FString> Tags;
+
 	/** How the mesh's texture lies across its top, where it could be read: at (x, y) in the slot's axes from the box's
 	 *  minimum corner, cm, the texture coordinate is (TopU . (x, y), TopV . (x, y)) + TopOrigin. A part of the piece
 	 *  drawn flat -- a tiling's cut edge, the surface a Flat slot draws -- is textured so, as the piece would be. */

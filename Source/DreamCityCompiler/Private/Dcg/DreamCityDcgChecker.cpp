@@ -586,6 +586,7 @@ namespace DreamCity::Dcg
 							bScalable = Value != 0;
 						}
 						IR->Symbols[SymbolIndex].bScalable |= bScalable;
+						IR->Symbols[SymbolIndex].bScalableGiven = true;
 					}
 					else
 					{

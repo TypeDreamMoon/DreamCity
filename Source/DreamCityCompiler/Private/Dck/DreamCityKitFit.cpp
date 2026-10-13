@@ -38,7 +38,8 @@ namespace DreamCity::Dck
 			}
 			FDreamCityFitSymbol& Fitted = Symbols.AddDefaulted_GetRef();
 			Fitted.Size = Kit.Slots[Slot].Size.X;
-			Fitted.bScalable = Scalable.Contains(Symbol);
+			// A slot marked Scalable stretches in a fit as a symbol sized from it does in a split; the list adds to those.
+			Fitted.bScalable = Scalable.Contains(Symbol) || Kit.Slots[Slot].bScalable;
 			Out.Sizes.Add(Fitted.Size);
 		}
 

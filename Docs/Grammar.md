@@ -11,9 +11,9 @@ profiles, which dress roads with the same rules and the same interpreter ([below
 `FDreamCityGrammarIR` is plain USTRUCT data (UPROPERTYs throughout), meant to be held by the grammar asset and
 serialized by tagged properties; nothing in it is a pointer. It holds:
 
-- `Symbols`: each with its `Size` (an expression, or `bSizeAuto` with the kit slot it measures), `bScalable`, and its
-  rules in declaration order. Size belongs to the symbol, not a rule: a split fits a symbol before it knows which
-  rule will apply.
+- `Symbols`: each with its `Size` (an expression, or `bSizeAuto` with the kit slot it measures), `bScalable`, whether
+  a rule gave `Scalable` at all (`bScalableGiven`), and its rules in declaration order. Size belongs to the symbol,
+  not a rule: a split fits a symbol before it knows which rule will apply.
 - `Rules`: a condition, operators (`FDreamCityGrammarOp`: a kind, argument expressions, flags), and one tail --
   successors (one or more, all from the same scope), a weighted pick, `comp`, `split` (with its fit string already
   parsed), a terminal (`mesh`/`poly`), `nil`, or nothing.
@@ -154,6 +154,11 @@ top level is a row of groups.
 
 No hysteresis: the result is a function of the inputs alone. Sizes come from the symbol (`Size = expr`, evaluated in
 the scope being split), `Size = auto` (the slot's size along the split axis), or the split's `Override`.
+
+A symbol is Scalable when a rule says `Scalable`, or when it is sized from a kit slot the kit marks `Scalable` -- by
+`Size = auto`, or by `Size = Kit.<Slot>.Size.x` alone -- and no rule says `Scalable = false`. The slot is the kit's
+at expansion, so a kit of other slots changes what stretches without changing the grammar. A split's `Override`
+sizes a symbol by hand and leaves it as its rules say.
 
 ## Roofs
 

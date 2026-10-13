@@ -39,7 +39,7 @@ namespace DreamCity::Dck
 	/**
 	 * Fits a string of the kit's slots into Width with the grammar's own fitter, as a split along a face would: a symbol
 	 * is a slot, measured along the face (its Size.X), or a category, measured by its first slot. Scalable names the
-	 * symbols that absorb what is left; choices draw from Seed.
+	 * symbols that absorb what is left, as do the slots the kit marks Scalable; choices draw from Seed.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityKitFit FitKit(const FDreamCityKit& Kit, FStringView Fit, double Width, EDreamCityFitMode Mode,
 		TConstArrayView<FName> Scalable = TConstArrayView<FName>(), uint64 Seed = 0);
