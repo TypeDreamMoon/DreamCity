@@ -345,9 +345,14 @@ offset, a corner slot, a slot the main grammar does not stack, a rule's position
 ranges, offset, scale and spline meshes, and a definition that runs its spline reversed (a face's modules run as
 `split(X)` runs them, from the right as seen from outside). Two things show in the buildings:
 
-- **Corners.** City Sample places its corner modules apart from the rows, at the footprint's corners, and begins and
-  ends each row with a gap of 0.1 cm. The corner meshes are in the kit and nothing places them, so walls meet at a
-  corner without one.
+- **Corners.** City Sample begins and ends each row with a gap of 0.1 cm, `FC` and `LC`, and places its corner modules
+  apart from the rows, at the footprint's corners: `C_E` at an outside corner, `C_I` at an inside one, halves and
+  variants at other angles. The import places the outside corner where a level begins: a level whose rule has a `C_E`
+  module with a mesh, or else a `C_CE`, writes its `FC` as that piece, unscaled, starting at the face's start, its
+  origin where the module puts it (`FC(Size = 0.1cm) -> mesh(Kit.L01_CornerEx_01, Fit = None, Place = 0)`), mirrored
+  when the slot is. A footprint's corner is where one face begins, so each gets the piece once and `LC` stays a gap.
+  The inside corners, halves and variants are in the kit and nothing places them: a corner that turns the other way,
+  or by another angle, gets the outside piece too.
 - **Narrow faces.** A level whose string needs more than its face has places nothing there (`DCG5021`), and some of
   City Sample's strings need faces over 30 m wide. The grammar says, above the levels, which level needs the widest
   face and how wide, and so does the import; give such a grammar lots that wide and deep.

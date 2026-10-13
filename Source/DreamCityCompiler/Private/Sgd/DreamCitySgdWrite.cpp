@@ -405,6 +405,16 @@ namespace DreamCity::Sgd
 			return Axis == EAxis::Y ? TEXT("Y") : Axis == EAxis::Z ? TEXT("Z") : TEXT("X");
 		}
 
+		/** How far down the list of City Sample's outside corners a module's symbol is -- C_E, else C_CE -- or none. */
+		int32 OutsideCornerRank(const FString& Symbol)
+		{
+			if (Symbol.Equals(TEXT("C_E"), ESearchCase::IgnoreCase))
+			{
+				return 0;
+			}
+			return Symbol.Equals(TEXT("C_CE"), ESearchCase::IgnoreCase) ? 1 : INDEX_NONE;
+		}
+
 		/** One slot of the kit: a mesh as one or more modules place it. */
 		struct FKitSlot
 		{
@@ -845,6 +855,9 @@ namespace DreamCity::Sgd
 				TArray<FString> NotInString;
 				TArray<FString> Seen;
 				TMap<FString, FDreamCityFitSymbol> Sizes;
+				// The rule's outside corner, as the terminal that places it: the first corner of the row is that piece.
+				int32 CornerRank = INDEX_NONE;
+				FString CornerTail;
 				for (const FDreamCitySgdModule& Module : Rule.Modules)
 				{
 					if (Seen.ContainsByPredicate([&Module](const FString& Symbol) { return Symbol.Equals(Module.Symbol, ESearchCase::IgnoreCase); }))
@@ -975,10 +988,29 @@ namespace DreamCity::Sgd
 
 						Arguments = FString::Printf(TEXT("(Size = auto%s)"), Module.bScalable ? TEXT(", Scalable") : TEXT(""));
 						Tail = FString::Printf(TEXT("mesh(Kit.%s%s)"), *KitSlot.Name, Slot.bMirror ? TEXT(", Mirror = true") : TEXT(""));
+						const int32 Rank = OutsideCornerRank(Module.Symbol);
+						if (Rank != INDEX_NONE && (CornerRank == INDEX_NONE || Rank < CornerRank))
+						{
+							CornerRank = Rank;
+							CornerTail = FString::Printf(TEXT("mesh(Kit.%s, Fit = None, Place = 0%s)"), *KitSlot.Name, Slot.bMirror ? TEXT(", Mirror = true") : TEXT(""));
+						}
 					}
 					if (bInString)
 					{
 						Block.Terminals.Add({ Rename(Module.Symbol), Arguments, Tail });
+					}
+				}
+				// A level's first corner is where City Sample places the footprint's corner there: one face begins at each, so one
+				// piece each, and the last corner stays a gap. A slot's second rule grows over the same face and leaves it be.
+				if (!CornerTail.IsEmpty() && Part == 0)
+				{
+					FRuleLine* FirstCorner = Block.Terminals.FindByPredicate([&Rename](const FRuleLine& Line)
+					{
+						return Line.Symbol.Equals(Rename(TEXT("FC")), ESearchCase::IgnoreCase) && Line.Tail == TEXT("nil");
+					});
+					if (FirstCorner)
+					{
+						FirstCorner->Tail = CornerTail;
 					}
 				}
 				for (const FString& Symbol : Row.Symbols)

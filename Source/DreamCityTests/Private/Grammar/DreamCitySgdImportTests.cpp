@@ -32,6 +32,12 @@ namespace DreamCitySgdImportTests
 		return Out;
 	}
 
+	/** Whether the grammar, squashed, has a rule for Symbol that goes on as Rest: with or without the space the files align by. */
+	bool HasRule(const FString& Grammar, const TCHAR* Symbol, const TCHAR* Rest)
+	{
+		return Grammar.Contains(FString(Symbol) + Rest) || Grammar.Contains(FString(Symbol) + TEXT(" ") + Rest);
+	}
+
 	FString Prefixed(const FString& Symbol)
 	{
 		return TEXT("L01_") + Symbol;
@@ -269,6 +275,8 @@ bool FDreamCitySgdWriteTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a module with one a mesh terminal, Size = auto, Scalable as it says"), Grammar.Contains(TEXT("L00_FS(Size = auto, Scalable) -> mesh(Kit.L00_Foundation_01)")));
 	TestTrue(TEXT("two modules on one mesh, one slot"), Grammar.Contains(TEXT("L01_WS1(Size = auto, Scalable) -> mesh(Kit.L01_Wall_01)")) && Grammar.Contains(TEXT("L01_W1 (Size = auto) -> mesh(Kit.L01_Wall_01)")));
 	TestTrue(TEXT("a mirrored slot mirrors its pieces"), Grammar.Contains(TEXT("L20_P(Size = auto, Scalable) -> mesh(Kit.L20_Parapet_01, Mirror = true)")));
+	TestTrue(TEXT("a level with an outside corner begins with it, unscaled, at the face's start"), HasRule(Grammar, TEXT("L01_FC"), TEXT("(Size = 0.1cm) -> mesh(Kit.L01_CornerEx_01, Fit = None, Place = 0)")));
+	TestTrue(TEXT("its last corner is a gap, and a level with no corner module begins with one"), HasRule(Grammar, TEXT("L01_LC"), TEXT("(Size = 0.1cm) -> nil")) && HasRule(Grammar, TEXT("L00_FC"), TEXT("(Size = 0.1cm) -> nil")));
 	TestTrue(TEXT("the modules not in a string are said"), Grammar.Contains(TEXT("// RULE_Test_L01; in the kit, not in its string: C_E, WS111")));
 	TestTrue(TEXT("the widest face a level needs: the wall level's, its gaps and two walls"), FMath::IsNearlyEqual(Import.WidestFace, 650.2, 1e-6) && Import.WidestLevel == TEXT("L01"));
 	TestTrue(TEXT("which the grammar says"), Grammar.Contains(TEXT("L01's string needs the widest face, 6.502 m")));
@@ -323,6 +331,12 @@ bool FDreamCitySgdWriteTest::RunTest(const FString& Parameters)
 		Walls += Instance.Slot == TEXT("L01_Wall_01") ? 1 : 0;
 	}
 	TestTrue(TEXT("wall pieces on three levels of four faces"), Walls >= 12);
+	int32 Corners = 0;
+	for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+	{
+		Corners += Instance.Slot == TEXT("L01_CornerEx_01") ? 1 : 0;
+	}
+	TestEqual(TEXT("a corner piece where each face of each wall level begins: one a corner of the footprint"), Corners, 12);
 	TestTrue(FString::Printf(TEXT("the parapet's foot at 0.5 cm + 3 x 3 m, the highest origin: %g"), Top), FMath::IsNearlyEqual(Top, 900.5, 1e-3));
 	return true;
 }
@@ -508,6 +522,52 @@ bool FDreamCitySgdReadTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestNotNull(TEXT("the grammar"), Grammar.Find(TEXT("CHA_A")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySgdCornersTest, "DreamCity.Grammar.Sgd.ALevelBeginsWithItsOutsideCorner",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySgdCornersTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCitySgdImportTests;
+	const auto Grammar = [this](const TFunctionRef<void(FDreamCitySgdRule&)> Change, FString& OutKit)
+	{
+		FDreamCitySgdDefinition Definition = TestDefinition();
+		Change(Definition.Rules[1]);
+		const FDreamCitySgdImport Import = DreamCity::Sgd::Write(Definition, TEXT("@game/kits/Corners"), TEXT("Corners"));
+		for (const FString& Error : Import.Errors)
+		{
+			AddError(Error);
+		}
+		OutKit = Squash(Import.Kit);
+		return Squash(Import.Grammar);
+	};
+	const auto Corner = [](const TCHAR* Slot) { return FString::Printf(TEXT("(Size = 0.1cm) -> mesh(Kit.%s, Fit = None, Place = 0)"), Slot); };
+	FString Kit;
+
+	// The outside corner is C_E; C_CE, the same corner some definitions call another way, when there is no C_E; nothing
+	// else is one.
+	const FString Both = Grammar([](FDreamCitySgdRule& Rule) { Rule.Modules.Add(MeshModule(TEXT("C_CE"), TEXT("/Game/Test/SM_BLDG_T_L01_A_CornerCe_01_N1"), 160)); }, Kit);
+	TestTrue(TEXT("C_E before C_CE"), HasRule(Both, TEXT("L01_FC"), *Corner(TEXT("L01_CornerEx_01"))));
+	TestTrue(TEXT("and C_CE is in the kit all the same"), Kit.Contains(TEXT("L01_CornerCe_01 {")));
+	const FString Centre = Grammar([](FDreamCitySgdRule& Rule)
+	{
+		Rule.Modules.RemoveAll([](const FDreamCitySgdModule& Module) { return Module.Symbol == TEXT("C_E"); });
+		Rule.Modules.Add(MeshModule(TEXT("C_CE"), TEXT("/Game/Test/SM_BLDG_T_L01_A_CornerCe_01_N1"), 160));
+	}, Kit);
+	TestTrue(TEXT("C_CE when there is no C_E"), HasRule(Centre, TEXT("L01_FC"), *Corner(TEXT("L01_CornerCe_01"))));
+	const FString Inside = Grammar([](FDreamCitySgdRule& Rule) { Rule.Modules[0].Symbol = TEXT("C_I"); }, Kit);
+	TestTrue(TEXT("an inside corner is not placed"), HasRule(Inside, TEXT("L01_FC"), TEXT("(Size = 0.1cm) -> nil")));
+	const FString Gap = Grammar([](FDreamCitySgdRule& Rule) { Rule.Modules[0].Mesh.Empty(); }, Kit);
+	TestTrue(TEXT("nor is a corner that places nothing"), HasRule(Gap, TEXT("L01_FC"), TEXT("(Size = 0.1cm) -> nil")));
+	const FString Mirrored = [this]()
+	{
+		FDreamCitySgdDefinition Definition = TestDefinition();
+		Definition.Slots[1].bMirror = true;
+		return Squash(DreamCity::Sgd::Write(Definition, TEXT("@game/kits/Corners"), TEXT("Corners")).Grammar);
+	}();
+	TestTrue(TEXT("a mirrored level mirrors it, as it does its walls"), HasRule(Mirrored, TEXT("L01_FC"), *Corner(TEXT("L01_CornerEx_01")).Replace(TEXT("Place = 0)"), TEXT("Place = 0, Mirror = true)"))));
 	return true;
 }
 
