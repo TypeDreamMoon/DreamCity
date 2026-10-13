@@ -9,7 +9,7 @@
 #include "DreamCityCityLots.h"
 #include "DreamCityData.h"
 #include "DreamCityLotData.h"
-#include "DreamCityPCGAttributes.h"
+#include "DreamCityPieceData.h"
 #include "Metadata/PCGMetadata.h"
 #include "PCGContext.h"
 #include "PCGElement.h"
@@ -58,53 +58,19 @@ namespace DreamCityExpandBuildingPrivate
 	/** One point per piece, at the piece's transform. */
 	void WritePieces(UPCGBasePointData& Points, const FDreamCityBuilding& Building)
 	{
-		using namespace DreamCityPCGAttributes;
-		using namespace DreamCity::PieceAttributes;
-		Points.SetNumPoints(Building.Pieces.Num());
-		TPCGValueRange<FTransform> Transforms = Points.GetTransformValueRange();
-		TPCGValueRange<int64> Entries = Points.GetMetadataEntryValueRange();
-		UPCGMetadata* Metadata = Points.MutableMetadata();
-		FPCGMetadataDomain& Domain = *Metadata->GetMetadataDomain(PCGMetadataDomainID::Elements);
-		FPCGMetadataAttribute<FSoftObjectPath>* Meshes = Domain.CreateAttribute<FSoftObjectPath>(Mesh, FSoftObjectPath(), false, false);
-		FPCGMetadataAttribute<int64>* Instances = Domain.CreateAttribute<int64>(InstanceId, 0, false, false);
-		FPCGMetadataAttribute<int64>* Lots = Domain.CreateAttribute<int64>(LotId, 0, false, false);
-		FPCGMetadataAttribute<FVector>* Tints = Domain.CreateAttribute<FVector>(Tint, FVector::OneVector, false, false);
-		TArray<FPCGMetadataAttribute<FSoftObjectPath>*> Materials;
-		int32 Slots = MinimumMaterialAttributes;
-		for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
-		{
-			Slots = FMath::Max(Slots, Piece.Materials.Num());
-		}
-		while (Materials.Num() < Slots)
-		{
-			Materials.Add(Domain.CreateAttribute<FSoftObjectPath>(MaterialAttribute(Materials.Num()), FSoftObjectPath(), false, false));
-		}
-		TMap<FString, FSoftObjectPath> PathOf;
-		const auto Find = [&PathOf](const FString& Object) -> const FSoftObjectPath&
-		{
-			const FSoftObjectPath* Path = PathOf.Find(Object);
-			return Path ? *Path : PathOf.Add(Object, FSoftObjectPath(Object));
-		};
-		for (int32 Index = 0; Index < Building.Pieces.Num(); ++Index)
+		DreamCity::WritePieces(Points, Building.Pieces.Num(), [&Building](const int32 Index)
 		{
 			const FDreamCityPlacedPiece& Piece = Building.Pieces[Index];
-			Transforms[Index] = Piece.Transform;
-			Entries[Index] = Metadata->AddEntry();
-			Meshes->SetValue(Entries[Index], Find(DreamCity::MeshObjectPath(Piece.Mesh)));
-			for (int32 Slot = 0; Slot < Piece.Materials.Num(); ++Slot)
-			{
-				if (!Piece.Materials[Slot].IsEmpty())
-				{
-					Materials[Slot]->SetValue(Entries[Index], Find(DreamCity::ObjectPathOf(Piece.Materials[Slot])));
-				}
-			}
-			Instances->SetValue(Entries[Index], Bits(Piece.Instance));
-			Lots->SetValue(Entries[Index], Bits(Building.Lot));
-			if (Piece.bTinted)
-			{
-				Tints->SetValue(Entries[Index], FVector(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B));
-			}
-		}
+			FDreamCityPieceView View;
+			View.Mesh = &Piece.Mesh;
+			View.Transform = &Piece.Transform;
+			View.Instance = Piece.Instance;
+			View.Lot = Building.Lot;
+			View.Materials = Piece.Materials;
+			View.bTinted = Piece.bTinted;
+			View.Tint = Piece.Tint;
+			return View;
+		});
 	}
 
 	bool FElement::PrepareDataInternal(FPCGContext* InContext) const

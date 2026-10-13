@@ -6,6 +6,7 @@
 #include "DreamCityData.h"
 #include "DreamCityExpandBuilding.h"
 #include "DreamCityLog.h"
+#include "DreamCityStreetPieces.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGUserParameterGet.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
@@ -35,9 +36,9 @@ namespace DreamCityGraphsCommandletPrivate
 	}
 
 	/**
-	 * The city's buildings as a graph: City, a graph parameter, feeds City Lots and Expand Building; the lots in the
-	 * bounds the graph runs in grow into points, and a spawner draws each with the mesh and materials it names, its tint
-	 * the instance's custom data.
+	 * The city's buildings as a graph: City, a graph parameter, feeds City Lots, Expand Building and City Street Pieces;
+	 * the lots in the bounds the graph runs in grow into points, the street pieces in them come as points, and a spawner
+	 * draws each with the mesh and materials it names, its tint the instance's custom data.
 	 */
 	UPCGGraph* MakeBuildingsGraph(UPackage& Package)
 	{
@@ -59,6 +60,8 @@ namespace DreamCityGraphsCommandletPrivate
 		UPCGNode* LotsNode = Graph->AddNodeOfType(Lots);
 		UDreamCityExpandBuildingSettings* Expand = nullptr;
 		UPCGNode* ExpandNode = Graph->AddNodeOfType(Expand);
+		UDreamCityStreetPiecesSettings* Streets = nullptr;
+		UPCGNode* StreetsNode = Graph->AddNodeOfType(Streets);
 
 		UPCGStaticMeshSpawnerSettings* Spawner = nullptr;
 		UPCGNode* SpawnerNode = Graph->AddNodeOfType(Spawner);
@@ -76,14 +79,17 @@ namespace DreamCityGraphsCommandletPrivate
 
 		Graph->AddEdge(CityNode, City->Name, LotsNode, TEXT("City"));
 		Graph->AddEdge(CityNode, City->Name, ExpandNode, TEXT("City"));
+		Graph->AddEdge(CityNode, City->Name, StreetsNode, TEXT("City"));
 		Graph->AddEdge(LotsNode, UDreamCityCityLotsSettings::LotsPin, ExpandNode, UDreamCityExpandBuildingSettings::LotsPin);
 		Graph->AddEdge(ExpandNode, UDreamCityExpandBuildingSettings::PiecesPin, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+		Graph->AddEdge(StreetsNode, UDreamCityStreetPiecesSettings::PiecesPin, SpawnerNode, PCGPinConstants::DefaultInputLabel);
 
 #if WITH_EDITOR
 		// Left to right, as one reads it.
 		CityNode->SetNodePosition(-600, 0);
 		LotsNode->SetNodePosition(-300, -120);
 		ExpandNode->SetNodePosition(0, 0);
+		StreetsNode->SetNodePosition(-300, 160);
 		SpawnerNode->SetNodePosition(300, 0);
 #endif
 		return Graph;

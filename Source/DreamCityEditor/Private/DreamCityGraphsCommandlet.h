@@ -12,8 +12,8 @@
  *   UnrealEditor-Cmd <project> -run=DreamCityGraphs
  *
  * writes /DreamCity/PCG/PCG_DreamCityBuildings: a city's buildings grown in a PCG graph -- its graph parameter City, the
- * City Lots in the bounds it runs in, Expand Building, and a Static Mesh Spawner that takes each piece's mesh from
- * DC/Mesh, its materials from DC/Material0 to DC/Material3 and its tint, DC/Tint, as custom data. What is there
+ * City Lots in the bounds it runs in, Expand Building, City Street Pieces, and a Static Mesh Spawner that takes each
+ * piece's mesh from DC/Mesh, its materials from DC/Material0 to DC/Material3 and its tint, DC/Tint, as custom data. What is there
  * already is replaced. Fails when it cannot be saved.
  */
 UCLASS()

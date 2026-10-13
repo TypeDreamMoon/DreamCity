@@ -42,6 +42,7 @@ transform to the bit and every triangle.
 | A lot | a Polygon2D, its fields as `DC/*` attributes | `DreamCityLotData.h` |
 | A road network | a PCGEx cluster and its roads as paths | `DreamCityNetworkData.h`, `PCGEx.md` |
 | A building's pieces | points | Expand Building |
+| A road's street pieces | points | City Street Pieces |
 
 **Expand Building** (`UDreamCityExpandBuildingSettings`, a runtime module, so a packaged game can run it) takes lots on
 its Lots pin and the city's asset (`City`, overridable) and gives, per lot and in their order, a point data with the
@@ -68,9 +69,19 @@ times, so an asset baked in between would grow lots of one bake with grammars of
 the log and on the node, once an execution, and the next execution grows the lots with the grammars they were baked
 with.
 
-The plugin's content holds the two wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
-feeding City Lots and Expand Building, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to `DC/Material3`,
-and `DC/Tint` as the instances' custom data.
+**City Street Pieces** (`UDreamCityStreetPiecesSettings`) gives what the street profiles placed along the roads -- lamps,
+trees, bollards, kerbs, which the bake keeps apart from the lots' pieces in `UDreamCityData::StreetPieces` -- as the same
+points Expand Building gives, so one spawner draws both: a point per piece at the transform the bake gave it, with
+`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it stands on
+(`DreamCityPieceData.h` writes them for both nodes). They are not grown again, so there is nothing to feed it: it takes
+the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
+and half-open, so a cell holds the pieces the bake and the run-time component put in it (`DreamCity::StreetPiecesInBounds`)
+-- or every piece with `bInBounds` off, in one point data. Preparation copies them before worker execution, as City Lots
+does. The streets' own surfaces are not in PCG: the bake and the run-time component draw those.
+
+The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
+feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to
+`DC/Material3`, and `DC/Tint` as the instances' custom data from the last two.
 Put it on a PCG component, set its `City`, and make the component partitioned with Generate at Runtime: each cell of
 the partition grid grows its own lots as the world partition streams it in, and the spawner's instances go with the
 cell. Materials made for meshes placed one by one need Used with Instanced Static Meshes before a game can draw them

@@ -2,12 +2,13 @@
 
 // A city grown in a PCG graph, cell by cell: the City Lots node gives the lots in the bounds a graph runs in -- every
 // lot in exactly one cell of a grid -- Expand Building grows them as the bake did, and the library's graph wires the
-// two to a spawner that draws each piece with its mesh and materials.
+// two, and the street pieces of City Street Pieces, to a spawner that draws each piece with its mesh and materials.
 
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPolygon2DData.h"
 #include "DreamCityCityLots.h"
 #include "DreamCityExpandBuilding.h"
+#include "DreamCityStreetPieces.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGUserParameterGet.h"
 #include "Fixtures/DreamCityBakedTown.h"
@@ -141,8 +142,9 @@ bool FDreamCityBuildingsGraphTest::RunTest(const FString& Parameters)
 	const UPCGNode* CityNode = Find(UPCGUserParameterGetSettings::StaticClass());
 	const UPCGNode* LotsNode = Find(UDreamCityCityLotsSettings::StaticClass());
 	const UPCGNode* ExpandNode = Find(UDreamCityExpandBuildingSettings::StaticClass());
+	const UPCGNode* StreetsNode = Find(UDreamCityStreetPiecesSettings::StaticClass());
 	const UPCGNode* SpawnerNode = Find(UPCGStaticMeshSpawnerSettings::StaticClass());
-	if (!TestTrue(TEXT("City, City Lots, Expand Building and a spawner"), CityNode && LotsNode && ExpandNode && SpawnerNode))
+	if (!TestTrue(TEXT("City, City Lots, Expand Building, City Street Pieces and a spawner"), CityNode && LotsNode && ExpandNode && StreetsNode && SpawnerNode))
 	{
 		return false;
 	}
@@ -151,9 +153,11 @@ bool FDreamCityBuildingsGraphTest::RunTest(const FString& Parameters)
 		const UPCGPin* Pin = To->GetInputPin(ToPin);
 		return Pin && Pin->Edges.ContainsByPredicate([From](const UPCGEdge* Edge) { return Edge && Edge->InputPin && Edge->InputPin->Node == From; });
 	};
-	TestTrue(TEXT("City feeds the lots and the growing"), Linked(CityNode, LotsNode, TEXT("City")) && Linked(CityNode, ExpandNode, TEXT("City")));
+	TestTrue(TEXT("City feeds the lots, the growing and the street pieces"), Linked(CityNode, LotsNode, TEXT("City")) && Linked(CityNode, ExpandNode, TEXT("City"))
+		&& Linked(CityNode, StreetsNode, TEXT("City")));
 	TestTrue(TEXT("the lots are grown"), Linked(LotsNode, ExpandNode, UDreamCityExpandBuildingSettings::LotsPin));
 	TestTrue(TEXT("and drawn"), Linked(ExpandNode, SpawnerNode, PCGPinConstants::DefaultInputLabel));
+	TestTrue(TEXT("by the same spawner as the street pieces"), Linked(StreetsNode, SpawnerNode, PCGPinConstants::DefaultInputLabel));
 
 	const UPCGStaticMeshSpawnerSettings* Spawner = Cast<UPCGStaticMeshSpawnerSettings>(SpawnerNode->GetSettings());
 	const UPCGMeshSelectorByAttribute* Selector = Spawner ? Cast<UPCGMeshSelectorByAttribute>(Spawner->MeshSelectorParameters) : nullptr;
