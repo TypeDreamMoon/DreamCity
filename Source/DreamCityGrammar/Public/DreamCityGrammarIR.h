@@ -132,6 +132,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
 	/** An unmentioned Party is built as Side by both lots; a mentioned one follows the shared-wall rules. */
 	UPROPERTY()
 	bool bPartyMentioned = false;
+
+	/** comp(Faces, Bend = a): an expression, degrees, or INDEX_NONE for the default. Neighbouring edges of a footprint
+	 *  that turn by no more than it at their corner, of one category and facing the same road or neighbour, are one
+	 *  face round the bend; 0 makes a face of every edge. */
+	UPROPERTY()
+	int32 Bend = INDEX_NONE;
 };
 
 UENUM()

@@ -65,7 +65,7 @@ local Z:
 | `taper(Top)` | mass | the top shrinks by the factor about the centroid |
 | `rotate(Axis, Angle)` | any | turns the scope about its own axis through its centre |
 | `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
-| `comp(Faces) { ... }` | mass, roof | see below; a roof's ridges and hips too |
+| `comp(Faces, Bend) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
@@ -74,7 +74,20 @@ Polygon operations keep, on every edge, the footprint edge it came from, so a fa
 setbacks and splits. Edges a split cuts count as Side.
 
 **comp(Faces)** gives one side face per footprint edge in its edge's category, then Top and Bottom. Ordinals count
-counter-clockwise from the polygon's first edge within each category. A category not named builds nothing. Shared
+counter-clockwise from the polygon's first edge within each category. A category not named builds nothing.
+
+A street's curve comes to a lot as many short edges, and a face per edge would give each a few modules of its own,
+broken at every corner. So neighbouring edges of an upright, untapered mass are one face round the bend when they are
+of one category other than Party, face the same road or neighbour with the same tags, and turn by no more than `Bend`
+where they meet (20 degrees unless `comp(Faces, Bend = 30deg)` says; `Bend = 0deg` gives every edge its own face).
+The face is the bend straightened, as long as its edges together, so a split fits its modules to the whole curve; the
+run's ordinal is counted where it starts, the run holding the polygon's first edge first. What the face holds is
+placed straight, then bent back onto the edges: a kit piece on the chord between where the edges are at the two ends
+of its box, turned along it -- a 5 m module on a 25 m curve stands 12 cm off it at its middle -- and a polygon cut where
+the edges meet, each part on its own edge, its texture running on across the cut. A mass under such a face (one
+extruded from it) is bent with it, and its own comp gives a face per edge.
+
+Shared walls (Party edges): with a `Party` entry, the owning lot builds the common height range, `PartyBottom` to `PartyTop`
 walls (Party edges): with a `Party` entry, the owning lot builds the common height range, `PartyBottom` to `PartyTop`
 above its base; the other lot builds nothing in that interval. Exposed parts below and above it are each building's
 own Side faces, or one full Side face when the buildings' height ranges do not overlap. A Party edge always takes a
@@ -101,8 +114,8 @@ width across the scope, `p` of the way along what the scope leaves it -- 0 at it
 end; out of that range it is clamped, with DCG5060 -- the fit still deciding Y and Z; it does not go with `Tile`.
 `Offset = (x, y, z)` moves the placed piece, or each tile, along the scope's axes. Where a piece goes in its box is
 `DreamCity::Grammar::PlaceInBox`, in the scope's axes; the interpreter places every piece through it, and the kit
-editor's 3D view does too (`Kits.md`). `Fit = Deform`, a piece bent along a
-curved road, is reserved (DCG2080). A kit category draws one of its slots by weight. `Material` is a material's path
+editor's 3D view does too (`Kits.md`). `Fit = Deform`, a piece's mesh itself bent along a
+curve, is reserved (DCG2080); a facade round a bend lays its pieces whole, each on its own chord (comp(Faces) above). A kit category draws one of its slots by weight. `Material` is a material's path
 or one of the kit's palettes, and goes over the piece's first material slot; the others are as the kit's slot says
 (`Kits.md`, Materials and palettes). `Tint` tints the pieces with the kit's colours: one, `Tint = Rust`; any of several,
 `Tint = palette(Rust, Slate, Moss)`; or by weight, `Tint = { Rust: 3, Slate }`. Each piece draws one from

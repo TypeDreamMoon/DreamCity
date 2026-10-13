@@ -476,4 +476,218 @@ bool FDreamCityCompNoPartyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityCompTests
+{
+	/** Bays of 5 m along every front, each a wall polygon and a box laid in it; Straight makes a face of every edge. */
+	const TCHAR* const BendSource = TEXT(R"DCG(grammar Bent
+{
+    Lot  -> extrude(10m) Mass
+    Mass -> comp(Faces) { Front: F  Side: S  Back: S }
+    F -> split(X, Fit = Pitch) "[Bay]*"
+    Bay(Size = 5m) -> Wall Pane
+    Wall -> poly(Material = "bay")
+    Pane -> mesh("/Engine/BasicShapes/Cube", Fit = Stretch)
+    S -> poly(Material = "side")
+}
+
+grammar Straight
+{
+    Lot  -> extrude(10m) Mass
+    Mass -> comp(Faces, Bend = 0deg) { Front: F  Side: S  Back: S }
+    F -> split(X, Fit = Pitch) "[Bay]*"
+    Bay(Size = 5m) -> Wall Pane
+    Wall -> poly(Material = "bay")
+    Pane -> mesh("/Engine/BasicShapes/Cube", Fit = Stretch)
+    S -> poly(Material = "side")
+}
+)DCG");
+
+	/** A lot fronting a street that curves round 40 degrees of a 25 m circle, drawn as six edges, 15 m deep. */
+	FDreamCityLot CurvedLot(TArray<FVector2D>& OutFront)
+	{
+		constexpr double Radius = 2500.0;
+		constexpr double Depth = 1500.0;
+		const auto On = [](const double Distance, const double Degrees)
+		{
+			const double Radians = FMath::DegreesToRadians(Degrees);
+			return FVector2D(FMath::Cos(Radians), FMath::Sin(Radians)) * Distance;
+		};
+		TArray<FVector2D> Polygon;
+		TArray<EDreamCityEdgeCategory> Categories;
+		for (int32 Step = 0; Step <= 6; ++Step)
+		{
+			Polygon.Add(On(Radius, 250.0 + Step * 40.0 / 6.0));
+			Categories.Add(Step < 6 ? EDreamCityEdgeCategory::Front : EDreamCityEdgeCategory::Side);
+		}
+		OutFront = Polygon;
+		Polygon.Add(On(Radius - Depth, 290.0));
+		Categories.Add(EDreamCityEdgeCategory::Back);
+		Polygon.Add(On(Radius - Depth, 250.0));
+		Categories.Add(EDreamCityEdgeCategory::Side);
+		FDreamCityLot Lot = MakeLot(TEXT("Curved"), Polygon, Categories, 1000.0);
+		// One street along the whole front.
+		const FDreamCityId Street = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(TEXT("curved street")).Build();
+		for (int32 Edge = 0; Edge < 6; ++Edge)
+		{
+			Lot.Edges[Edge].Neighbor = Street;
+		}
+		return Lot;
+	}
+
+	/** How far a point is from the front, in plan. */
+	double FromFront(const TArray<FVector2D>& Front, const FVector& Point)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Front.Num(); ++Index)
+		{
+			const FVector Closest = FMath::ClosestPointOnSegment(FVector(Point.X, Point.Y, 0.0), FVector(Front[Index], 0.0), FVector(Front[Index + 1], 0.0));
+			Nearest = FMath::Min(Nearest, FVector::Dist2D(Closest, Point));
+		}
+		return Nearest;
+	}
+
+	/** The scope a piece's path ends in, without what the terminal adds: ".../Bay[2]/Wall/poly[0]" is ".../Bay[2]". */
+	FString BayOf(const FString& Path)
+	{
+		const int32 At = Path.Find(TEXT("/Bay["));
+		const int32 End = At == INDEX_NONE ? INDEX_NONE : Path.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+		return End == INDEX_NONE ? FString() : Path.Left(End + 1);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompBendTest, "DreamCity.Grammar.Comp.AFrontRoundABendIsOneFacadeLaidOnTheCurve",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCompBendTest::RunTest(const FString& Parameters)
+{
+	FDreamCityGrammarIR Bent;
+	FDreamCityGrammarIR Straight;
+	if (!CompileGrammar(*this, BendSource, TEXT("Bent"), Bent) || !CompileGrammar(*this, BendSource, TEXT("Straight"), Straight))
+	{
+		return false;
+	}
+	TArray<FVector2D> Front;
+	const FDreamCityLot Lot = CurvedLot(Front);
+	double Arc = 0;
+	for (int32 Index = 0; Index + 1 < Front.Num(); ++Index)
+	{
+		Arc += FVector2D::Distance(Front[Index], Front[Index + 1]);
+	}
+
+	const FDreamCityGrammarOutput BentOut = ExpandForTest(Lot, Bent, FDreamCityKit());
+	const FDreamCityGrammarOutput StraightOut = ExpandForTest(Lot, Straight, FDreamCityKit());
+	TestFalse(TEXT("the curved front expands"), BentOut.HasErrors());
+
+	// One facade round the bend, its bays fitted to the whole curve: 17.4 m is four bays of 4.36 m, nearer 5 m than three
+	// of 5.81 m, not six edges of one bay each.
+	TSet<FString> BentBays;
+	TSet<FString> BentFaces;
+	double BayArea = 0;
+	for (const FDreamCityGrammarPolygon& Polygon : BentOut.Polygons)
+	{
+		if (Polygon.Material != TEXT("bay"))
+		{
+			continue;
+		}
+		BentBays.Add(BayOf(Polygon.Path));
+		BentFaces.Add(Polygon.Path.Left(Polygon.Path.Find(TEXT("/Bay["))));
+		FVector Twice = FVector::ZeroVector;
+		for (int32 Index = 1; Index + 1 < Polygon.Points.Num(); ++Index)
+		{
+			Twice += FVector::CrossProduct(Polygon.Points[Index] - Polygon.Points[0], Polygon.Points[Index + 1] - Polygon.Points[0]);
+		}
+		BayArea += Twice.Size() * 0.5;
+		// Every part of a bay stands on the front itself, the curve's edges.
+		for (const FVector& Point : Polygon.Points)
+		{
+			if (!TestTrue(TEXT("a bay's wall stands on the front"), FromFront(Front, Point) < 1e-3))
+			{
+				break;
+			}
+		}
+		TestTrue(TEXT("and faces out of the lot, level"), FMath::Abs(Polygon.Normal.Z) < 1e-9 && FVector2D::DotProduct(FVector2D(Polygon.Normal), FVector2D(Polygon.Points[0]).GetSafeNormal()) > 0.9);
+	}
+	TestEqual(TEXT("one front face"), BentFaces.Num(), 1);
+	TestEqual(TEXT("four bays round the bend"), BentBays.Num(), 4);
+	TestEqual(TEXT("the walls cover the curved front exactly"), BayArea, Arc * 1000.0, 1.0);
+
+	// Where a bay's wall is cut at a corner of the curve, its texture runs on across the cut.
+	const auto UVAt = [](const FDreamCityGrammarPolygon& Polygon, const FVector& Point)
+	{
+		return FVector2D(FVector::DotProduct(Polygon.UAxis, Point - Polygon.UVOrigin), FVector::DotProduct(Polygon.VAxis, Point - Polygon.UVOrigin)) + Polygon.UVOffset;
+	};
+	int32 Shared = 0;
+	for (int32 A = 0; A < BentOut.Polygons.Num(); ++A)
+	{
+		for (int32 B = A + 1; B < BentOut.Polygons.Num(); ++B)
+		{
+			const FDreamCityGrammarPolygon& First = BentOut.Polygons[A];
+			const FDreamCityGrammarPolygon& Second = BentOut.Polygons[B];
+			if (First.Material != TEXT("bay") || First.Path != Second.Path)
+			{
+				continue;
+			}
+			for (const FVector& Point : First.Points)
+			{
+				if (Second.Points.ContainsByPredicate([&Point](const FVector& Other) { return FVector::Dist(Point, Other) < 1e-3; }))
+				{
+					++Shared;
+					TestTrue(TEXT("the texture runs on across a cut"), UVAt(First, Point).Equals(UVAt(Second, Point), 1e-3));
+				}
+			}
+		}
+	}
+	TestTrue(TEXT("the bays are cut where the curve turns"), Shared > 0);
+
+	// Each bay's box lies on the chord between where the curve is at its ends, turned along it.
+	TArray<const FDreamCityGrammarInstance*> Panes;
+	for (const FDreamCityGrammarInstance& Instance : BentOut.Instances)
+	{
+		Panes.Add(&Instance);
+	}
+	if (TestEqual(TEXT("a box in every bay"), Panes.Num(), 4))
+	{
+		TSet<int32> Headings;
+		for (const FDreamCityGrammarInstance* Pane : Panes)
+		{
+			const FVector Along = Pane->Transform.GetUnitAxis(EAxis::X);
+			TestTrue(TEXT("a box lies level"), FMath::Abs(Along.Z) < 1e-9);
+			TestTrue(TEXT("and on the curve"), FromFront(Front, Pane->Transform.GetLocation()) < 60.0);
+			Headings.Add(FMath::RoundToInt(FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X))));
+		}
+		TestEqual(TEXT("each turned its own way round the bend"), Headings.Num(), 4);
+	}
+
+	// Bend = 0 keeps a face per edge: six fronts, a bay each.
+	TSet<FString> StraightBays;
+	for (const FDreamCityGrammarPolygon& Polygon : StraightOut.Polygons)
+	{
+		if (Polygon.Material == TEXT("bay"))
+		{
+			StraightBays.Add(BayOf(Polygon.Path));
+		}
+	}
+	TestEqual(TEXT("with Bend = 0 every edge is a front of its own"), StraightBays.Num(), 6);
+
+	// Edges facing two streets are two fronts however little they turn.
+	FDreamCityLot TwoStreets = Lot;
+	TwoStreets.Edges[3].Neighbor = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(TEXT("another street")).Build();
+	TwoStreets.Edges[4].Neighbor = TwoStreets.Edges[3].Neighbor;
+	TwoStreets.Edges[5].Neighbor = TwoStreets.Edges[3].Neighbor;
+	TSet<FString> TwoFaces;
+	for (const FDreamCityGrammarPolygon& Polygon : ExpandForTest(TwoStreets, Bent, FDreamCityKit()).Polygons)
+	{
+		if (Polygon.Material == TEXT("bay"))
+		{
+			TwoFaces.Add(Polygon.Path.Left(Polygon.Path.Find(TEXT("/Bay["))));
+		}
+	}
+	TestEqual(TEXT("a front per street"), TwoFaces.Num(), 2);
+
+	// Bend takes an angle.
+	FDreamCityDcgResult Wrong = DreamCity::Dcg::Compile(TEXT("grammar G { Lot -> extrude(3m) M  M -> comp(Faces, Bend = 3m) { Front: F }  F -> poly(Material = \"f\") }"));
+	TestTrue(TEXT("Bend is an angle"), Wrong.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; }));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

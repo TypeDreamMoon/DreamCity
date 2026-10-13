@@ -139,6 +139,79 @@ namespace DreamCityGrammarVMPrivate
 		TArray<FRoofLineShape> Lines;
 	};
 
+	/**
+	 * A face that runs round a bend of its footprint -- a curved street drawn as many short edges -- is made straight,
+	 * as long as the edges it stands on, and what it holds is bent back onto them: a kit piece laid on the chord
+	 * between where the edges are at the two ends of its box, a polygon cut where the edges meet and each part laid
+	 * on its own edge. Everything under such a face is placed in its straightened space first.
+	 */
+	struct FBend
+	{
+		/** The straightened face's frame, world space: its origin where the first edge starts at the face's foot, X
+		 *  along that edge, Y up, Z out of the building. */
+		FFrame Base;
+
+		/** Where each edge starts, and where the last ends, world space at the face's foot; how far along the
+		 *  straightened face each of those lies; each edge's direction. */
+		TArray<FVector> Points;
+		TArray<double> Along;
+		TArray<FVector> Directions;
+
+		double AlongOf(const FVector& World) const
+		{
+			return FVector::DotProduct(World - Base.Origin, Base.X);
+		}
+
+		/** The edge U lies along: the first or the last past the ends. */
+		int32 EdgeAt(const double U) const
+		{
+			int32 Edge = 0;
+			while (Edge + 1 < Directions.Num() && Along[Edge + 1] <= U)
+			{
+				++Edge;
+			}
+			return Edge;
+		}
+
+		/** Where the edges are U along. */
+		FVector At(const double U) const
+		{
+			const int32 Edge = EdgeAt(U);
+			return Points[Edge] + Directions[Edge] * (U - Along[Edge]);
+		}
+
+		/** Moves the straightened space so that what of it lies U along is at To, its X turned to Direction, level:
+		 *  a turn about the face's up. */
+		FTransform Move(const double U, const FVector& To, const FVector& Direction) const
+		{
+			const double Angle = FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(Base.X, Direction), Base.Y), FVector::DotProduct(Base.X, Direction));
+			const FQuat Turn(Base.Y, Angle);
+			return FTransform(Turn, To - Turn.RotateVector(Base.Origin + Base.X * U));
+		}
+
+		/** What lies along edge Edge of the straightened face, laid on that edge. */
+		FTransform OntoEdge(const int32 Edge) const
+		{
+			return Move(Along[Edge], Points[Edge], Directions[Edge]);
+		}
+
+		/** What lies from U0 to U1 along the straightened face, laid on the chord between where the edges are there. */
+		FTransform OntoChord(const double U0, const double U1) const
+		{
+			const FVector From = At(U0);
+			FVector Chord = At(U1) - From;
+			Chord -= Base.Y * FVector::DotProduct(Chord, Base.Y);
+			const FVector Direction = Chord.SizeSquared() > 1e-6 ? Chord.GetUnsafeNormal() : Directions[EdgeAt(U0)];
+			return Move(U0, From, Direction);
+		}
+
+		/** A point of the straightened space, laid on the edge it lies along. */
+		FVector Bent(const FVector& World) const
+		{
+			return OntoEdge(EdgeAt(AlongOf(World))).TransformPosition(World);
+		}
+	};
+
 	struct FGeometry
 	{
 		EShape Shape = EShape::Footprint;
@@ -156,6 +229,9 @@ namespace DreamCityGrammarVMPrivate
 		int32 FaceEdge = INDEX_NONE;
 		EDreamCityFaceCategory FaceCategory = EDreamCityFaceCategory::Side;
 		bool bHasFaceCategory = false;
+		/** Set on a face round a bend of its footprint and on everything under it: its frame is in the bend's
+		 *  straightened space. */
+		TSharedPtr<const FBend> Bend;
 	};
 
 	struct FScope
@@ -737,6 +813,11 @@ namespace DreamCityGrammarVMPrivate
 		{
 			FScope Child;
 			Child.Geo = MoveTemp(Geo);
+			if (!Child.Geo.Bend)
+			{
+				// What a face round a bend holds is placed straight, as the face is, and bent with it.
+				Child.Geo.Bend = Parent.Geo.Bend;
+			}
 			Child.Symbol = Symbol;
 			Child.Path.Reserve(Parent.Path.Len() + SymbolNames[Symbol].Len() + Selector.Len() + 1);
 			Child.Path = Parent.Path;
@@ -1253,6 +1334,11 @@ namespace DreamCityGrammarVMPrivate
 				FDreamCityGrammarRoofLine& Out = Output.RoofLines.AddDefaulted_GetRef();
 				Out.A = Base.ToWorld(Line.A);
 				Out.B = Base.ToWorld(Line.B);
+				if (Scope.Geo.Bend)
+				{
+					Out.A = Scope.Geo.Bend->Bent(Out.A);
+					Out.B = Scope.Geo.Bend->Bent(Out.B);
+				}
 				Out.Kind = Line.Kind;
 				Out.Scope = RoofScope;
 			}
@@ -1382,6 +1468,52 @@ namespace DreamCityGrammarVMPrivate
 			return true;
 		}
 
+		/** The side face over Edges polygon edges of an upright, untapered mass from edge First on, between local heights
+		 *  From and To: one face round their bend, straightened. */
+		static bool MakeBentFace(const FGeometry& Mass, const int32 First, const int32 Edges, const double From, const double To, FGeometry& Out)
+		{
+			const int32 Count = Mass.Polygon.Num();
+			const TSharedRef<FBend> Bend = MakeShared<FBend>();
+			double Along = 0;
+			for (int32 Step = 0; Step <= Edges; ++Step)
+			{
+				const FVector2D& Point = Mass.Polygon[(First + Step) % Count];
+				const FVector World = Mass.Frame.ToWorld(FVector(Point.X, Point.Y, From));
+				if (Step > 0)
+				{
+					const FVector Run = World - Bend->Points.Last();
+					const double Length = Run.Size();
+					if (Length <= Tiny)
+					{
+						return false;
+					}
+					Bend->Directions.Add(Run / Length);
+					Along += Length;
+				}
+				Bend->Points.Add(World);
+				Bend->Along.Add(Along);
+			}
+			if (To - From <= Tiny)
+			{
+				return false;
+			}
+			FFrame& Base = Bend->Base;
+			Base.Origin = Bend->Points[0];
+			Base.X = Bend->Directions[0];
+			Base.Z = FVector::CrossProduct(Base.X, Mass.Frame.Z).GetSafeNormal();
+			Base.Y = FVector::CrossProduct(Base.Z, Base.X);
+
+			Out = FGeometry();
+			Out.Shape = EShape::Face;
+			Out.Frame = Base;
+			Out.Polygon = { FVector2D::ZeroVector, FVector2D(Along, 0.0), FVector2D(Along, To - From), FVector2D(0.0, To - From) };
+			Out.Edges.Init(INDEX_NONE, Out.Polygon.Num());
+			Out.FaceEdge = Mass.Edges.IsValidIndex(First) ? Mass.Edges[First] : INDEX_NONE;
+			Out.Bend = Bend;
+			NormalizeBounds(Out);
+			return true;
+		}
+
 		static bool MakeTopFace(const FGeometry& Mass, FGeometry& Out)
 		{
 			if (Mass.Taper <= Tiny)
@@ -1432,6 +1564,90 @@ namespace DreamCityGrammarVMPrivate
 			int32 LotEdge = INDEX_NONE;
 		};
 
+		/** How far neighbouring edges may turn and still be one face round a bend, degrees, unless comp says. */
+		static constexpr double DefaultBend = 20.0;
+
+		/**
+		 * A mass's side faces, each its first polygon edge and how many edges it stands on, in the order comp numbers
+		 * them. Neighbouring edges are one face when they are of one category other than Party, face the same road or
+		 * neighbour with the same tags, and turn by no more than comp's Bend where they meet: a street's curve, drawn as
+		 * many short edges, is one facade. A mass that leans or tapers, or stands under a bend already, has a face per
+		 * edge; so has one whose edges all turn too far, in polygon order as before.
+		 */
+		TArray<TPair<int32, int32>> RunsRoundBends(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FGeometry& Mass = Scope.Geo;
+			const int32 Count = Mass.Polygon.Num();
+			TArray<TPair<int32, int32>> Runs;
+			const bool bUpright = FVector::DotProduct(Mass.Frame.Z, FVector::UpVector) > 1.0 - 1e-6;
+			double Limit = 0.0;
+			if (!Mass.Bend && bUpright && Mass.Taper == 1.0)
+			{
+				Limit = Rule.Comp.Bend == INDEX_NONE ? DefaultBend : Eval(Rule.Comp.Bend, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+			}
+			const double CosLimit = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Limit, 0.0, 89.0)));
+			TArray<bool> Joins;
+			Joins.Init(false, Count);
+			bool bAnyJoins = false;
+			for (int32 Edge = 0; Edge < Count && Limit > 0.0; ++Edge)
+			{
+				const int32 Next = (Edge + 1) % Count;
+				const int32 A = Mass.Edges.IsValidIndex(Edge) ? Mass.Edges[Edge] : INDEX_NONE;
+				const int32 B = Mass.Edges.IsValidIndex(Next) ? Mass.Edges[Next] : INDEX_NONE;
+				const EDreamCityFaceCategory Category = CategoryOfLotEdge(A);
+				if (Category == EDreamCityFaceCategory::Party || CategoryOfLotEdge(B) != Category || Lot.Edges.IsValidIndex(A) != Lot.Edges.IsValidIndex(B))
+				{
+					continue;
+				}
+				if (Lot.Edges.IsValidIndex(A) && (!(Lot.Edges[A].Neighbor == Lot.Edges[B].Neighbor) || Lot.Edges[A].Tags != Lot.Edges[B].Tags))
+				{
+					continue;
+				}
+				const FVector2D In = (Mass.Polygon[Next] - Mass.Polygon[Edge]).GetSafeNormal();
+				const FVector2D Out = (Mass.Polygon[(Next + 1) % Count] - Mass.Polygon[Next]).GetSafeNormal();
+				Joins[Edge] = FVector2D::DotProduct(In, Out) >= CosLimit;
+				bAnyJoins |= Joins[Edge];
+			}
+			if (!bAnyJoins)
+			{
+				for (int32 Edge = 0; Edge < Count; ++Edge)
+				{
+					Runs.Emplace(Edge, 1);
+				}
+				return Runs;
+			}
+
+			// From an edge the one before does not join, so no run is cut in two; edges that all join round are one run.
+			int32 Start = INDEX_NONE;
+			for (int32 Edge = 0; Edge < Count && Start == INDEX_NONE; ++Edge)
+			{
+				Start = Joins[(Edge + Count - 1) % Count] ? INDEX_NONE : Edge;
+			}
+			if (Start == INDEX_NONE)
+			{
+				Runs.Emplace(0, Count);
+				return Runs;
+			}
+			for (int32 Step = 0; Step < Count;)
+			{
+				const int32 First = (Start + Step) % Count;
+				int32 Length = 1;
+				while (Step + Length < Count && Joins[(First + Length - 1) % Count])
+				{
+					++Length;
+				}
+				Runs.Emplace(First, Length);
+				Step += Length;
+			}
+			Runs.Sort([Count](const TPair<int32, int32>& A, const TPair<int32, int32>& B)
+			{
+				const int32 KeyA = A.Key + A.Value > Count ? -1 : A.Key;
+				const int32 KeyB = B.Key + B.Value > Count ? -1 : B.Key;
+				return KeyA < KeyB;
+			});
+			return Runs;
+		}
+
 		void CompMass(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarComp& Comp = Rule.Comp;
@@ -1459,13 +1675,35 @@ namespace DreamCityGrammarVMPrivate
 				Face.Geo.bHasFaceCategory = true;
 				Faces.Add(MoveTemp(Face));
 			};
-
-			// Ordinals count counter-clockwise from the polygon's first edge, within each category. A shared edge
-			// always takes a Side ordinal too, whether or not anything of it is built as Side, so how tall the
-			// neighbour is never renumbers this building's other side faces.
-			for (int32 Edge = 0; Edge < Count; ++Edge)
+			const auto AddBent = [&](const int32 First, const int32 Edges, const EDreamCityFaceCategory Category, const int32 Ordinal)
 			{
+				FCompFace Face;
+				if (!MakeBentFace(Mass, First, Edges, 0, Height, Face.Geo))
+				{
+					return;
+				}
+				Face.Category = Category;
+				Face.Ordinal = Ordinal;
+				Face.LotEdge = Mass.Edges[First];
+				Face.Geo.FaceCategory = Category;
+				Face.Geo.bHasFaceCategory = true;
+				Faces.Add(MoveTemp(Face));
+			};
+
+			// Ordinals count counter-clockwise from the polygon's first edge, within each category; a run of edges round
+			// a bend is one face, counted where it starts, the run holding the first edge first. A shared edge always
+			// takes a Side ordinal too, whether or not anything of it is built as Side, so how tall the neighbour is
+			// never renumbers this building's other side faces.
+			for (const TPair<int32, int32>& Run : RunsRoundBends(Rule, Scope))
+			{
+				const int32 Edge = Run.Key;
 				const int32 LotEdge = Mass.Edges[Edge];
+				if (Run.Value > 1)
+				{
+					const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
+					AddBent(Edge, Run.Value, Category, Counters[static_cast<int32>(Category)]++);
+					continue;
+				}
 				const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
 				if (Category != EDreamCityFaceCategory::Party)
 				{
@@ -1912,7 +2150,109 @@ namespace DreamCityGrammarVMPrivate
 			return FTransform(Frame.Rotation(), Frame.ToWorld(Local.GetTranslation()), Local.GetScale3D());
 		}
 
+		/** Where what is placed in a box of a scope goes: nowhere else in a straight scope; in a bent one, from its
+		 *  straightened space onto the chord between where the bend's edges are at the two ends of the box. */
+		static FTransform OntoBend(const FScope& Scope, const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize)
+		{
+			const FBend* Bend = Scope.Geo.Bend.Get();
+			if (!Bend)
+			{
+				return FTransform::Identity;
+			}
+			double From = TNumericLimits<double>::Max();
+			double To = TNumericLimits<double>::Lowest();
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector Local = BoxOrigin + FVector(Corner & 1 ? BoxSize.X : 0.0, Corner & 2 ? BoxSize.Y : 0.0, Corner & 4 ? BoxSize.Z : 0.0);
+				const double Along = Bend->AlongOf(Frame.ToWorld(Local));
+				From = FMath::Min(From, Along);
+				To = FMath::Max(To, Along);
+			}
+			return Bend->OntoChord(From, To);
+		}
+
+		/** Cuts Points to where U along the bend is at least At (Keep 1) or at most At (Keep -1). */
+		static void CutAlong(TArray<FVector>& Points, const FBend& Bend, const double At, const double Keep)
+		{
+			TArray<FVector> Kept;
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const FVector& A = Points[Index];
+				const FVector& B = Points[(Index + 1) % Points.Num()];
+				const double SideA = (Bend.AlongOf(A) - At) * Keep;
+				const double SideB = (Bend.AlongOf(B) - At) * Keep;
+				if (SideA >= 0.0)
+				{
+					Kept.Add(A);
+				}
+				if ((SideA >= 0.0) != (SideB >= 0.0) && SideA != SideB)
+				{
+					Kept.Add(A + (B - A) * (SideA / (SideA - SideB)));
+				}
+			}
+			Points = MoveTemp(Kept);
+		}
+
+		/** The polygons from First on, made in a bent scope's straightened space: cut where the bend's edges meet, and
+		 *  each part laid on its edge, its texture running on as it did. */
+		void BendPolygons(const FBend& Bend, const int32 First)
+		{
+			if (First >= Output.Polygons.Num())
+			{
+				return;
+			}
+			TArray<FDreamCityGrammarPolygon> Straight;
+			Straight.Append(Output.Polygons.GetData() + First, Output.Polygons.Num() - First);
+			Output.Polygons.SetNum(First);
+			const int32 Edges = Bend.Directions.Num();
+			for (const FDreamCityGrammarPolygon& Polygon : Straight)
+			{
+				for (int32 Edge = 0; Edge < Edges; ++Edge)
+				{
+					TArray<FVector> Part = Polygon.Points;
+					if (Edge > 0)
+					{
+						CutAlong(Part, Bend, Bend.Along[Edge], 1.0);
+					}
+					if (Edge + 1 < Edges)
+					{
+						CutAlong(Part, Bend, Bend.Along[Edge + 1], -1.0);
+					}
+					FVector Twice = FVector::ZeroVector;
+					for (int32 Index = 1; Index + 1 < Part.Num(); ++Index)
+					{
+						Twice += FVector::CrossProduct(Part[Index] - Part[0], Part[Index + 1] - Part[0]);
+					}
+					if (Part.Num() < 3 || Twice.Size() * 0.5 <= CutArea)
+					{
+						continue;
+					}
+					const FTransform Onto = Bend.OntoEdge(Edge);
+					FDreamCityGrammarPolygon& Laid = Output.Polygons.Add_GetRef(Polygon);
+					for (FVector& Point : Part)
+					{
+						Point = Onto.TransformPosition(Point);
+					}
+					Laid.Points = MoveTemp(Part);
+					Laid.Normal = Onto.TransformVectorNoScale(Polygon.Normal);
+					Laid.UAxis = Onto.TransformVectorNoScale(Polygon.UAxis);
+					Laid.VAxis = Onto.TransformVectorNoScale(Polygon.VAxis);
+					Laid.UVOrigin = Onto.TransformPosition(Polygon.UVOrigin);
+				}
+			}
+		}
+
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const int32 Polygons = Output.Polygons.Num();
+			LayTerminal(Rule, Scope);
+			if (Scope.Geo.Bend && !bAborted)
+			{
+				BendPolygons(*Scope.Geo.Bend, Polygons);
+			}
+		}
+
+		void LayTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
 			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
@@ -1997,9 +2337,16 @@ namespace DreamCityGrammarVMPrivate
 
 			int32 Ordinal = 0;
 			int32 Cuts = 0;
-			// A piece; one given a Clip is a piece laid offline in a cell its tiling's edge cuts, counted with the cuts.
-			const auto Emit = [&](const FTransform& Transform, TArray<FVector> Clip = {})
+			// A piece placed in a box of the scope; one given a Clip is a piece laid offline in a cell its tiling's edge
+			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it.
+			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, TArray<FVector> Clip = {})
 			{
+				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize);
+				const FTransform Transform = Scope.Geo.Bend ? Placed * Onto : Placed;
+				for (FVector& Point : Clip)
+				{
+					Point = Onto.TransformPosition(Point);
+				}
 				if (bAborted)
 				{
 					return;
@@ -2102,7 +2449,7 @@ namespace DreamCityGrammarVMPrivate
 			{
 				if (Terminal.Fit != EDreamCityMeshFit::Tile || !Slot)
 				{
-					Emit(Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror, Placing));
+					Emit(Target.Frame, Start, Target.Size, Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror, Placing));
 					continue;
 				}
 				// Equal division along X and Y. On a polygon that is not its own box, a cell wholly inside it is a piece,
@@ -2179,7 +2526,7 @@ namespace DreamCityGrammarVMPrivate
 										}
 										FPlacing Moved;
 										Moved.Offset = Placing.Offset;
-										Emit(Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror, Moved), MoveTemp(Clip));
+										Emit(Target.Frame, Corner, Cell, Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror, Moved), MoveTemp(Clip));
 									}
 									continue;
 								}
@@ -2187,7 +2534,7 @@ namespace DreamCityGrammarVMPrivate
 						}
 						FPlacing Moved;
 						Moved.Offset = Placing.Offset;
-						Emit(Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror, Moved));
+						Emit(Target.Frame, Corner, Cell, Place(Target.Frame, Corner, Cell, Slot, EDreamCityMeshFit::Tile, bMirror, Moved));
 					}
 				}
 			}
