@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityActor.h"
+#include "DreamCityCellBake.h"
 #include "DreamCityHandEditsTab.h"
 #include "DreamCityIdentityTools.h"
 #include "DreamCityLevelWatch.h"
@@ -68,6 +69,7 @@ public:
 		ADreamCityActor::BakeHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();
+		DreamCityEditor::ShutdownCellBake();
 		DreamCityEditor::UnregisterHandEditsTab();
 		DreamCityEditor::UnregisterPanel();
 		DreamCityEditor::UnregisterIdentityTools();

@@ -159,6 +159,11 @@ bool FDreamCityCellUndoTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s has the flags it had"), *Had.Key), !Now || *Now == Had.Value);
 	}
 	TestTrue(TEXT("the mesh is an asset"), Mesh->IsAsset());
+
+	// The listener that gave the mesh back its flags goes with the module: the editor's delegate must not outlive its code.
+	TestTrue(TEXT("a retired mesh made the bake listen for undo"), DreamCityEditor::IsListeningForUndo());
+	DreamCityEditor::ShutdownCellBake();
+	TestFalse(TEXT("and the module's shutdown stops it"), DreamCityEditor::IsListeningForUndo());
 	return !HasAnyErrors();
 }
 

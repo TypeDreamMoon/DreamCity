@@ -40,6 +40,13 @@ struct FDreamCityBakeResult
 
 namespace DreamCityEditor
 {
+	/** Stops listening for undo and redo, which a bake that retires a mesh starts: for the module's shutdown, so the
+	 *  editor does not call into code that is gone. Retiring a mesh again listens again. */
+	void ShutdownCellBake();
+
+	/** Whether a bake is listening for undo and redo, to give a retired mesh back its flags. */
+	bool IsListeningForUndo();
+
 	/** A preview cannot coexist with this city's baked cells: the commandlet's -Preview and the Details panel's bPreview
 	 *  are refused for it (DreamCityPreviewGuard.h). Checks unloaded partition cells too, without
 	 *  changing the city, its cells or their hand edits; a cell that cannot be inspected prevents the transition. A

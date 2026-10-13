@@ -150,12 +150,25 @@ namespace DreamCityCellBakePrivate
 				Entry->bRetired = true;
 			}
 			Package.MarkPackageDirty();
-			if (GIsEditor && !bListening)
+			if (GIsEditor && !UndoListener.IsValid())
 			{
-				// Never removed: this object lives as long as the process, and so does the delegate.
-				FEditorDelegates::PostUndoRedo.AddLambda([]() { Get().Reconcile(); });
-				bListening = true;
+				// Taken away again with the module (StopListening): the delegate outlives code that is unloaded.
+				UndoListener = FEditorDelegates::PostUndoRedo.AddLambda([]() { Get().Reconcile(); });
 			}
+		}
+
+		void StopListening()
+		{
+			if (UndoListener.IsValid())
+			{
+				FEditorDelegates::PostUndoRedo.Remove(UndoListener);
+				UndoListener.Reset();
+			}
+		}
+
+		bool IsListening() const
+		{
+			return UndoListener.IsValid();
 		}
 
 		/** Gives a retired package's objects back the flags they had; false when it holds none retired here. */
@@ -297,7 +310,7 @@ namespace DreamCityCellBakePrivate
 		}
 
 		TArray<FEntry> Pending;
-		bool bListening = false;
+		FDelegateHandle UndoListener;
 	};
 
 	/**
@@ -633,6 +646,16 @@ namespace DreamCityEditor
 
 namespace DreamCityEditor
 {
+	void ShutdownCellBake()
+	{
+		DreamCityCellBakePrivate::FPendingMeshPackages::Get().StopListening();
+	}
+
+	bool IsListeningForUndo()
+	{
+		return DreamCityCellBakePrivate::FPendingMeshPackages::Get().IsListening();
+	}
+
 	bool CanPreviewCity(UWorld& World, const FString& CityPath, FString& OutError)
 	{
 		OutError.Reset();
