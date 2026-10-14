@@ -282,15 +282,23 @@ namespace DreamCity
 			LegsOf(Network, Settings, Node, Input.Legs, Out.LegLinks[Node]);
 		}
 
-		// What each end of each road asks for: its junction's cut, and its crossing.
+		// What each end of each road asks for: its junction's cut, and its crossing. Shaping a junction reads nothing but its
+		// input, so a junction is asked again only when a round has aimed its roads anew since.
 		TArray<double> AskStart;
 		TArray<double> AskEnd;
 		AskStart.Init(0.0, NumEdges);
 		AskEnd.Init(0.0, NumEdges);
+		TArray<bool> bToAsk;
+		bToAsk.Init(true, NumNodes);
 		const auto Ask = [&]()
 		{
 			for (int32 Node = 0; Node < NumNodes; ++Node)
 			{
+				if (!bToAsk[Node])
+				{
+					continue;
+				}
+				bToAsk[Node] = false;
 				const FDreamCityJunction Free = ShapeJunction(Inputs[Node]);
 				for (int32 Leg = 0; Leg < Inputs[Node].Legs.Num(); ++Leg)
 				{
@@ -354,6 +362,7 @@ namespace DreamCity
 					}
 					bAimed |= FMath::Abs(Aimed - Aim) > 1.0;
 					Input.Legs[Leg].Direction = Toward.GetSafeNormal();
+					bToAsk[Node] = true;
 					Aimed = Aim;
 				}
 			}
