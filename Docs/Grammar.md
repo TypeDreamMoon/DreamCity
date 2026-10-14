@@ -83,10 +83,18 @@ where they meet (20 degrees unless `comp(Faces, Bend = 30deg)` says; `Bend = 0de
 The face is the bend straightened, as long as its edges together, so a split fits its modules to the whole curve; the
 run's ordinal is counted where it starts, the run holding the polygon's first edge first. What the face holds is
 placed straight, then bent back onto the edges: a kit piece on the chord between where the edges are at the two ends
-of its box, turned along it -- a 5 m module on a 25 m curve stands 12 cm off it at its middle -- and a polygon cut where
-the edges meet, each part on its own edge, its texture running on across the cut. A piece laid with `Fit = Deform`
-is bent along the edges instead of laid on a chord (Terminals below). A mass under such a face (one extruded from it)
-is bent with it, and its own comp gives a face per edge.
+of its box, turned along it, and a polygon cut where the edges meet, each part on its own edge, its texture running on
+across the cut. At a convex joint the edges stand out of a chord -- a 5 m module on a 25 m curve, 12 cm at its middle --
+and the polygons, and the pieces laid with `Fit = Deform` (bent along the edges instead of laid on a chord, Terminals
+below), follow the edges exactly. A piece whose fit fills its box (`Stretch`, `Tile`, and `Deform` whether or not it ends
+up bent) is the wall, and stays on its chord: stretched modules make the polyline of their chords, one surface, meeting at
+the ends of their boxes. A piece at its own size (`None` or `Center`, with or without `Place` and `Offset`) is decor in
+front of a wall, and would sink into a bent one, or into a polygon, there; it is moved out of the building, along the
+face's outward axis, by as much as the edges stand out of its chord over what it fills of its box -- the most under a
+window centred in a bay that spans a joint, and only as much as where it is for a piece narrower than its box. The edges
+lie outside every chord, so that clears a wall of chords too. Nothing moves on the inside of a turn, where the edges lie
+behind the chord, nor along a stretch that runs straight, and a scope that is not bent is what it was to the bit. A mass
+under such a face (one extruded from it) is bent with it, and its own comp gives a face per edge.
 
 Wall modules usually stand out of the face they are laid on, and two that meet at a convex corner then leave a notch
 there as deep as they stand out. `comp(Faces, Wrap = 20cm)` carries every side face on past its end by that much where
@@ -150,7 +158,9 @@ draws what it always drew, and keeps what bending needs in a table of the output
 piece's box reaches -- all of them for a piece of an asset path, whose size is not known -- and `Straight`, the piece
 placed in the space the curve measures. The instance names its entry by `Deform`; almost no piece is bent, and every other
 instance holds `INDEX_NONE`, a number in room it had already. Where the curve is straight and level at a centimetre to
-the centimetre where the piece stands, there is no entry and the piece is a stretched one. A bake draws a piece that
+the centimetre where the piece stands, there is no entry and the piece is a stretched one. Bent or not, it is the wall and
+stays on its chord, unmoved (`comp(Faces)` above): the bake bends its mesh along the edges and nothing else reads where
+it lies. A bake draws a piece that
 carries a curve as the triangles of its mesh, bent (`Project.md`, Baking), with what the mesh was built with at each
 vertex: its normals and tangents turned with the frame of the curve there, so that a wall's glass and normal maps lie as
 they do on the piece laid straight, and its vertex colours and texture coordinates kept; what a tint would do to an

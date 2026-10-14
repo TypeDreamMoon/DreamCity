@@ -23,6 +23,9 @@ namespace DreamCityGrammarVMPrivate
 
 	constexpr double Tiny = 1e-6;
 
+	/** A piece at its own size in a bend is not moved out by less than this, cm, nor by a joint this close to the end of its box. */
+	constexpr double Flush = 1e-3;
+
 	struct FFrame
 	{
 		FVector Origin = FVector::ZeroVector;
@@ -144,7 +147,9 @@ namespace DreamCityGrammarVMPrivate
 	 * as long as the edges it stands on, and what it holds is bent back onto them: a kit piece laid on the chord
 	 * between where the edges are at the two ends of its box (its mesh bent along them, where it is laid with
 	 * Fit = Deform), a polygon cut where the edges meet and each part laid on its own edge. Everything under such a
-	 * face is placed in its straightened space first.
+	 * face is placed in its straightened space first. A piece that fills its box is the wall, and stays on its chord; one
+	 * at its own size is decor in front of it, moved out of the building by as much as the edges stand out of that chord
+	 * over what it fills (Outside), so that a wall bent along them, or a polygon, does not cover it.
 	 */
 	struct FBend
 	{
@@ -209,6 +214,42 @@ namespace DreamCityGrammarVMPrivate
 			Chord -= Base.Y * FVector::DotProduct(Chord, Base.Y);
 			const FVector Direction = Chord.SizeSquared() > 1e-6 ? Chord.GetUnsafeNormal() : Directions[EdgeAt(U0)];
 			return Move(U0, From, Direction);
+		}
+
+		/**
+		 * How far the edges stand out of the building from the chord OntoChord(U0, U1) lays a piece on, over what the
+		 * piece fills of it, from A to B along (both between U0 and U1): the most of them at the ends of that stretch and
+		 * at every joint inside it. Zero on the inside of a turn, where the edges lie behind the chord, on a stretch that
+		 * runs straight, and where they stand out by less than Flush.
+		 */
+		double Outside(const double U0, const double U1, const double A, const double B) const
+		{
+			int32 Joint = EdgeAt(U0) + 1;
+			while (Joint < Directions.Num() && Along[Joint] <= U0 + Flush)
+			{
+				++Joint;
+			}
+			if (Joint >= Directions.Num() || Along[Joint] >= U1 - Flush)
+			{
+				return 0.0;
+			}
+			const FVector From = At(U0);
+			FVector Chord = At(U1) - From;
+			Chord -= Base.Y * FVector::DotProduct(Chord, Base.Y);
+			if (Chord.SizeSquared() <= Tiny)
+			{
+				return 0.0;
+			}
+			const FVector Out = FVector::CrossProduct(Chord.GetUnsafeNormal(), Base.Y);
+			double Most = FMath::Max(FVector::DotProduct(At(A) - From, Out), FVector::DotProduct(At(B) - From, Out));
+			for (; Joint < Directions.Num() && Along[Joint] < U1 - Flush; ++Joint)
+			{
+				if (Along[Joint] > A && Along[Joint] < B)
+				{
+					Most = FMath::Max(Most, FVector::DotProduct(Points[Joint] - From, Out));
+				}
+			}
+			return Most > Flush ? Most : 0.0;
 		}
 
 		/** A point of the straightened space, laid on the edge it lies along. */
@@ -2225,9 +2266,15 @@ namespace DreamCityGrammarVMPrivate
 			return Inside < Piece.GetArea() - CutArea;
 		}
 
-		/** Where what is placed in a box of a scope goes: nowhere else in a straight scope; in a bent one, from its
-		 *  straightened space onto the chord between where the bend's edges are at the two ends of the box. */
-		static FTransform OntoBend(const FScope& Scope, const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize)
+		/**
+		 * Where what is placed in a box of a scope goes: nowhere else in a straight scope; in a bent one, from its
+		 * straightened space onto the chord between where the bend's edges are at the two ends of the box. A piece at its
+		 * own size (bClears) is moved out of the building besides, by as much as the edges stand out of that chord over
+		 * what it fills (Slot is its mesh's size: none, the whole box), so that it stands clear of them and of any wall,
+		 * which fills its box and stays on its chord.
+		 */
+		static FTransform OntoBend(const FScope& Scope, const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, const FDreamCityKitSlot* Slot,
+			const bool bClears)
 		{
 			const FBend* Bend = Scope.Geo.Bend.Get();
 			if (!Bend)
@@ -2243,7 +2290,33 @@ namespace DreamCityGrammarVMPrivate
 				From = FMath::Min(From, Along);
 				To = FMath::Max(To, Along);
 			}
-			return Bend->OntoChord(From, To);
+			FTransform Onto = Bend->OntoChord(From, To);
+			if (!bClears)
+			{
+				return Onto;
+			}
+			double PieceFrom = From;
+			double PieceTo = To;
+			if (Slot)
+			{
+				double Least = TNumericLimits<double>::Max();
+				double Most = TNumericLimits<double>::Lowest();
+				for (int32 Corner = 0; Corner < 8; ++Corner)
+				{
+					const FVector Local = Slot->Size * FVector(Corner & 1, (Corner >> 1) & 1, (Corner >> 2) & 1) - Slot->Pivot;
+					const double Along = Bend->AlongOf(Placed.TransformPosition(Local));
+					Least = FMath::Min(Least, Along);
+					Most = FMath::Max(Most, Along);
+				}
+				PieceFrom = FMath::Clamp(Least, From, To);
+				PieceTo = FMath::Clamp(Most, From, To);
+			}
+			const double Out = Bend->Outside(From, To, PieceFrom, PieceTo);
+			if (Out > 0.0)
+			{
+				Onto.AddToTranslation(Onto.GetRotation().RotateVector(Bend->Base.Z) * Out);
+			}
+			return Onto;
 		}
 
 		/**
@@ -2474,11 +2547,13 @@ namespace DreamCityGrammarVMPrivate
 			int32 Ordinal = 0;
 			int32 Cuts = 0;
 			// A piece placed in a box of the scope; one given a Clip is a piece laid offline in a cell its tiling's edge
-			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it; a piece laid
-			// with Fit = Deform carries the bend's curve besides, for its mesh to be bent along.
+			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it, and a piece at its
+			// own size stands clear of the bend; a piece laid with Fit = Deform carries the bend's curve besides, for its
+			// mesh to be bent along.
+			const bool bClears = Terminal.Fit == EDreamCityMeshFit::None || Terminal.Fit == EDreamCityMeshFit::Center;
 			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, TArray<FVector> Clip = {})
 			{
-				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize);
+				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize, Placed, Slot, bClears);
 				const FTransform Transform = Scope.Geo.Bend ? Placed * Onto : Placed;
 				for (FVector& Point : Clip)
 				{
