@@ -91,12 +91,29 @@ public:
 		Put(Curve.Sides);
 	}
 
+	void Put(const TArray<FVector2D>& Points)
+	{
+		Put(Points.Num());
+		PutBytes(Points.GetData(), Points.Num() * sizeof(FVector2D));
+	}
+
 	void Put(const TArray<FName>& Names)
 	{
 		Put(Names.Num());
 		for (const FName Name : Names)
 		{
 			Put(Name);
+		}
+	}
+
+	/** In the order the map holds them. */
+	void Put(const TMap<FName, double>& Values)
+	{
+		Put(Values.Num());
+		for (const TPair<FName, double>& Value : Values)
+		{
+			Put(Value.Key);
+			Put(Value.Value);
 		}
 	}
 

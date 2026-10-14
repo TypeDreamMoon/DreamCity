@@ -9,6 +9,7 @@
 #include "DreamCityDctCompiler.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGrammarOutput.h"
+#include "DreamCityGrowCache.h"
 #include "DreamCityKit.h"
 #include "DreamCityStreetProfiles.h"
 
@@ -126,7 +127,8 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 
 /**
  * What building and baking a city again can take from the builds before, so a city compiled again and again -- while a
- * spline is dragged -- does again only what changed: the blocks cut into lots (FDreamCityLotCache), and the lots and
+ * spline is dragged -- does again only what changed: the network fused and the streets laid out (FDreamCityLayoutCache),
+ * the blocks cut into lots (FDreamCityLotCache), the buildings grown on the lots (FDreamCityGrowCache), and the lots and
  * junctions baked (FDreamCityBakeCache). What it takes is what building or baking it again would make, to the bit. One
  * for each city built again and again; a build or a bake given none makes everything.
  */
@@ -136,6 +138,7 @@ struct FDreamCityBuildCache
 	FDreamCityLayoutCache Layout;
 
 	FDreamCityLotCache Lots;
+	FDreamCityGrowCache Buildings;
 	FDreamCityBakeCache Baked;
 };
 

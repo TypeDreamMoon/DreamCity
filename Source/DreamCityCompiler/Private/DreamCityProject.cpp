@@ -4,6 +4,7 @@
 
 #include "Async/ParallelFor.h"
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLots.h"
@@ -13,6 +14,8 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace DreamCityProjectPrivate
 {
@@ -227,6 +230,69 @@ namespace DreamCityProjectPrivate
 				}
 			}
 		}
+	}
+
+	/** A struct as reflection writes it -- every field, whatever is added to it later -- boiled down into Hash. */
+	template <typename T>
+	void Absorb(FXxHash64Builder& Hash, T Item)
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		T::StaticStruct()->SerializeBin(Writer, &Item);
+		const int32 Size = Bytes.Num();
+		Hash.Update(&Size, sizeof(Size));
+		Hash.Update(Bytes.GetData(), Bytes.Num());
+	}
+
+	/** What growing a lot reads of its grammar: the grammar, whole, and the kit it names, whole. */
+	uint64 GrammarFingerprint(const FDreamCityGrammarIR& Grammar, const FDreamCityKit* Kit)
+	{
+		FXxHash64Builder Hash;
+		Absorb(Hash, Grammar);
+		const bool bKit = Kit != nullptr;
+		Hash.Update(&bKit, sizeof(bKit));
+		if (Kit)
+		{
+			Absorb(Hash, *Kit);
+		}
+		return Hash.Finalize().Hash;
+	}
+
+	/**
+	 * Everything growing a lot reads: the lot, field by field, its grammar and kit (GrammarFingerprint), and whether it is
+	 * grown for an offline render, the only option a build sets. A field added to a lot or to an edge of it has to go in
+	 * here too.
+	 */
+	uint64 LotFingerprint(const FDreamCityLot& Lot, const uint64 Grammar, const bool bOffline)
+	{
+		FDreamCityFingerprint Fingerprint;
+		Fingerprint.Put(Lot.Id);
+		Fingerprint.Put(Lot.Face);
+		Fingerprint.Put(Lot.District);
+		Fingerprint.Put(Lot.FrontageEdge);
+		Fingerprint.Put(Lot.Ordinal);
+		Fingerprint.Put(Lot.bInner);
+		Fingerprint.Put(Lot.bPositionAnchored);
+		Fingerprint.Put(Lot.Seed);
+		Fingerprint.Put(Lot.Polygon);
+		Fingerprint.Put(Lot.Edges.Num());
+		for (const FDreamCityLotEdge& Edge : Lot.Edges)
+		{
+			Fingerprint.Put(static_cast<uint8>(Edge.Category));
+			Fingerprint.Put(Edge.Neighbor);
+			Fingerprint.Put(Edge.Party);
+			Fingerprint.Put(Edge.PartySeed);
+			Fingerprint.Put(Edge.bOwnsParty);
+			Fingerprint.Put(Edge.PartyBottom);
+			Fingerprint.Put(Edge.PartyTop);
+			Fingerprint.Put(Edge.Tags);
+		}
+		Fingerprint.Put(Lot.BaseZ);
+		Fingerprint.Put(Lot.Grammar);
+		Fingerprint.Put(Lot.Values);
+		Fingerprint.Put(Grammar);
+		Fingerprint.Put(bOffline);
+		return Fingerprint.Finish();
 	}
 
 	/** How long a piece of street may be before it is cut, so that set on the ground it follows it, cm. */
@@ -691,15 +757,101 @@ namespace DreamCity::Project
 		Out.Buildings.SetNum(Lots.Num());
 		FDreamCityExpandOptions Options;
 		Options.bOffline = bOffline;
-		ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options](const int32 Index)
+		FDreamCityGrowCache* Grown = Cache ? &Cache->Buildings : nullptr;
+		if (!Grown)
 		{
-			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
-			if (Grammar)
+			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options](const int32 Index)
 			{
+				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
+				if (Grammar)
+				{
+					const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
+					Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
+				}
+			});
+		}
+		else
+		{
+			// A lot whose grammar, kit and own shape are as they were is not grown again: the building it made is taken, and
+			// the buildings of the lots a change reaches are grown and kept in their place.
+			Grown->BeginBuild();
+			ON_SCOPE_EXIT
+			{
+				Grown->EndBuild();
+			};
+			TArray<FName> Names;
+			for (const FDreamCityLot& Lot : Lots)
+			{
+				if (City.Grammars.Contains(Lot.Grammar))
+				{
+					Names.AddUnique(Lot.Grammar);
+				}
+			}
+			TArray<uint64> NameFingerprints;
+			NameFingerprints.SetNumUninitialized(Names.Num());
+			ParallelFor(Names.Num(), [&City, &Names, &NameFingerprints](const int32 Index)
+			{
+				const FDreamCityGrammarIR& Grammar = City.Grammars[Names[Index]];
+				NameFingerprints[Index] = GrammarFingerprint(Grammar, City.Kits.Find(Grammar.Kit));
+			});
+			TMap<FName, uint64> GrammarFingerprints;
+			for (int32 Index = 0; Index < Names.Num(); ++Index)
+			{
+				GrammarFingerprints.Add(Names[Index], NameFingerprints[Index]);
+			}
+
+			TArray<uint64> Fingerprints;
+			Fingerprints.Init(0, Lots.Num());
+			ParallelFor(Lots.Num(), [&Lots, &GrammarFingerprints, &Fingerprints, bOffline](const int32 Index)
+			{
+				const uint64* Grammar = GrammarFingerprints.Find(Lots[Index].Grammar);
+				if (Grammar)
+				{
+					Fingerprints[Index] = LotFingerprint(Lots[Index], *Grammar, bOffline);
+				}
+			});
+
+			TArray<FDreamCityGrowCache::FEntry> Fresh;
+			Fresh.SetNum(Lots.Num());
+			TArray<uint8> Taken;
+			Taken.Init(0, Lots.Num());
+			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, Grown, &Fingerprints, &Fresh, &Taken](const int32 Index)
+			{
+				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
+				if (!Grammar)
+				{
+					return;
+				}
+				const uint64 Fingerprint = Fingerprints[Index];
+				const FDreamCityGrowCache::FEntry* Kept = Grown->Lots.Find(Lots[Index].Id);
+				if (Kept && Kept->Fingerprint == Fingerprint)
+				{
+					Out.Buildings[Index] = Kept->Building;
+					Taken[Index] = 1;
+					return;
+				}
 				const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
 				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
+				Fresh[Index].Fingerprint = Fingerprint;
+				Fresh[Index].Building = Out.Buildings[Index];
+			});
+			for (int32 Index = 0; Index < Lots.Num(); ++Index)
+			{
+				if (!City.Grammars.Contains(Lots[Index].Grammar))
+				{
+					continue;
+				}
+				if (Taken[Index])
+				{
+					Grown->Lots[Lots[Index].Id].Build = Grown->Build;
+					++Grown->Kept;
+					continue;
+				}
+				Fresh[Index].Build = Grown->Build;
+				Grown->Lots.Add(Lots[Index].Id, MoveTemp(Fresh[Index]));
+				++Grown->Grown;
 			}
-		});
+		}
 		Out.BuildingsSeconds = FPlatformTime::Seconds() - Started;
 		Started = FPlatformTime::Seconds();
 
