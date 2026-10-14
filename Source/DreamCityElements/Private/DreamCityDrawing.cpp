@@ -33,6 +33,7 @@ namespace DreamCityDrawingPrivate
 		case EDreamCitySurfaceKind::Wall:
 			return FLinearColor(0.42f, 0.39f, 0.34f);
 		case EDreamCitySurfaceKind::Building:
+		case EDreamCitySurfaceKind::StreetPiece:
 		{
 			static const FLinearColor Palette[] = { FLinearColor(0.55f, 0.50f, 0.45f), FLinearColor(0.45f, 0.47f, 0.50f), FLinearColor(0.60f, 0.57f, 0.50f), FLinearColor(0.50f, 0.42f, 0.38f) };
 			return Palette[GetTypeHash(Material) % UE_ARRAY_COUNT(Palette)];

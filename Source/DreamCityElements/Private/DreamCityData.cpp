@@ -899,7 +899,7 @@ namespace DreamCity
 
 	FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface)
 	{
-		if (Surface.Kind == EDreamCitySurfaceKind::Building || !Surface.Material.IsEmpty())
+		if (Surface.Kind == EDreamCitySurfaceKind::Building || Surface.Kind == EDreamCitySurfaceKind::StreetPiece || !Surface.Material.IsEmpty())
 		{
 			return Surface.Material;
 		}

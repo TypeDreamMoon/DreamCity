@@ -41,6 +41,10 @@ enum class EDreamCitySurfaceKind : uint8
 	Water,
 	/** A town wall: its top and faces, or the ground under it where its grammar builds it. */
 	Wall,
+	/** What a street profile placed that is drawn as the triangles of its mesh bent along the road, of the material it
+	 *  is made of (Fit = Deform). Kept apart from Building, which a city grown at run time grows again, so that it is
+	 *  drawn with the streets. */
+	StreetPiece,
 };
 
 /** Triangles of one kind and material, world space, cm; texture coordinates in cm. */

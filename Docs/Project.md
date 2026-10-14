@@ -88,7 +88,8 @@ migration beyond that: the sources are the city, and baking again is the migrati
   cut where they cross a joint of the curve, each corner gone where the curve puts it and the texture coordinates kept
   (`DreamCity::Project::DeformPiece`), into the city's surfaces in the materials the piece is made of -- in a game's bake
   and an offline one alike, so the preview and the baked cells draw the same. A street profile's go into the city's
-  surfaces too, as building surfaces. They are flat shaded and untinted, as a cut piece is. A mesh with no source to
+  surfaces too, of a kind of their own (`StreetPiece`) that is not a building's, so that a city grown at run time draws
+  them with its streets and grows only its buildings again (`Runtime.md`). They are flat shaded and untinted, as a cut piece is. A mesh with no source to
   read, or a box standing in for a mesh, is laid on its chord as an instance;
 - what growing the lots again needs once the compiler is gone (`UDreamCityData::Expansion`): the compiled grammars and
   kits, the pieces hands changed, and the meshes `MeshExists` did not know, written in bulk. Placing a piece is

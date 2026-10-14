@@ -161,11 +161,12 @@ bool FDreamCityLibraryIslandMeshesTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// And every kind of street surface has the material the actor asks for.
+	// And every kind of street surface has the material the actor asks for: not a building's, nor a street piece's, which
+	// are drawn in the material of what made them.
 	const UEnum* Kinds = StaticEnum<EDreamCitySurfaceKind>();
 	for (int32 Index = 0; Index < Kinds->NumEnums() - 1; ++Index)
 	{
-		if (Kinds->GetValueByIndex(Index) == static_cast<int64>(EDreamCitySurfaceKind::Building))
+		if (Kinds->GetValueByIndex(Index) == static_cast<int64>(EDreamCitySurfaceKind::Building) || Kinds->GetValueByIndex(Index) == static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
 		{
 			continue;
 		}

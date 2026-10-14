@@ -688,7 +688,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int64 Kind = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Statement.Name, EGetByNameFlags::CaseSensitive);
-					if (Kind == INDEX_NONE || Kind == static_cast<int64>(EDreamCitySurfaceKind::Building))
+					if (Kind == INDEX_NONE || Kind == static_cast<int64>(EDreamCitySurfaceKind::Building) || Kind == static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
 					{
 						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: Ground, Carriageway, Sidewalk, Crossing, Median, Marking, Water or Wall"), *Statement.Name));
 						continue;

@@ -123,8 +123,9 @@ proxies, and prepares the new revision.
   views in a world without one, or points given by `SetSources`. It is dropped once it is further than `LoadingRange`
   and half a cell, with whatever of it is still queued.
 - A wanted cell gets its streets and ground from the asset's surfaces, split as the bake splits them, with what the
-  street profiles placed along them (`UDreamCityData::StreetPieces`, baked, never grown again), and its lots queued by
-  identity, each once however many sources or updates ask for it.
+  street profiles placed along them (`UDreamCityData::StreetPieces`, baked, never grown again; the ones bent along their
+  road are surfaces of the `StreetPiece` kind, drawn with the rest), and its lots queued by identity, each once however
+  many sources or updates ask for it.
 - Queued lots grow on worker threads (`GrowBuilding`). Each update places at most `LotsPerFrame` (4) of those
   finished, in the order they were queued; and it draws at most one cell's streets. So a cell streaming in is spread over
   frames instead of landing in one, and a few heavy buildings are spread as many light ones are. The pieces go into an

@@ -50,7 +50,7 @@ struct FDreamCityBuilding
 	TArray<FDreamCityDiagnostic> Diagnostics;
 };
 
-/** Where buildings are gathered as a bake gathers them: polygons into a building surface per material, pieces into a
+/** Where buildings are gathered as a bake gathers them: polygons into a surface of Kind per material, pieces into a
  *  group per mesh and materials, each surface and group made when it is first needed and filled in the order things
  *  come. */
 struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
@@ -69,11 +69,15 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	 *  that big when it is made, instead of growing a piece at a time. */
 	TMap<FString, int32> ExpectedPieces;
 
+	/** What its surfaces are: a grammar's building, or what a street profile placed. */
+	EDreamCitySurfaceKind Kind = EDreamCitySurfaceKind::Building;
+
 	FDreamCityBuildingTarget() = default;
 
-	FDreamCityBuildingTarget(TArray<FDreamCitySurfaceMesh>& InSurfaces, TArray<FDreamCityInstanceGroup>& InInstances)
+	FDreamCityBuildingTarget(TArray<FDreamCitySurfaceMesh>& InSurfaces, TArray<FDreamCityInstanceGroup>& InInstances, const EDreamCitySurfaceKind InKind = EDreamCitySurfaceKind::Building)
 		: Surfaces(&InSurfaces)
 		, Instances(&InInstances)
+		, Kind(InKind)
 	{
 	}
 

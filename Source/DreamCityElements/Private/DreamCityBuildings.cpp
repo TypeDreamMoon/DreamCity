@@ -75,7 +75,7 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 	if (!Found)
 	{
 		FDreamCitySurfaceMesh& Surface = Surfaces->AddDefaulted_GetRef();
-		Surface.Kind = EDreamCitySurfaceKind::Building;
+		Surface.Kind = Kind;
 		Surface.Material = Material;
 		Found = &SurfaceOf.Add(Material, Surfaces->Num() - 1);
 	}

@@ -327,10 +327,10 @@ namespace DreamCity::Project
 			Baked->PiecesPerGroup = Whole.PiecesPerGroup();
 		}
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
-		// each under its road; hands do not change them. A piece bent along its road is surface, which goes in with the
-		// city's.
+		// each under its road; hands do not change them. A piece bent along its road is surface of its own kind, which
+		// goes in with the city's: a city grown at run time grows its buildings again, and draws the streets as baked.
 		TArray<FDreamCitySurfaceMesh> StreetSurfaces;
-		FDreamCityBuildingTarget Streets(StreetSurfaces, Out.StreetPieces);
+		FDreamCityBuildingTarget Streets(StreetSurfaces, Out.StreetPieces, EDreamCitySurfaceKind::StreetPiece);
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);

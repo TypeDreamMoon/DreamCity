@@ -98,6 +98,7 @@ bool FDreamCityStreetMaterialProblemsTest::RunTest(const FString& Parameters)
 	{
 		{ TEXT("city A {\n  surfaces { Roof = \"/Game/M\"; }\n}"), UnknownArgument, 2, 14 },
 		{ TEXT("city A {\n  surfaces { Building = \"/Game/M\"; }\n}"), UnknownArgument, 2, 14 },
+		{ TEXT("city A {\n  surfaces { StreetPiece = \"/Game/M\"; }\n}"), UnknownArgument, 2, 14 },
 		{ TEXT("city A {\n  surfaces { Sidewalk = Brick; }\n}"), WrongArgument, 2, 25 },
 		{ TEXT("city A {\n  surfaces { Sidewalk = \"Game/M\"; }\n}"), WrongArgument, 2, 25 },
 		{ TEXT("city A {\n  surfaces { Sidewalk = material(\"/Game/M\", Tile = 0m); }\n}"), WrongArgument, 2, 45 },
