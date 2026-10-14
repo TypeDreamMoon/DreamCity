@@ -283,6 +283,18 @@ namespace DreamCityTests::Grammar
 		return Lots;
 	}
 
+	FDreamCityDeformCurve BentCurve()
+	{
+		const FVector Corner(400.0, 0.0, 0.0);
+		const FVector End = Corner + FVector(FMath::Cos(FMath::DegreesToRadians(60.0)), FMath::Sin(FMath::DegreesToRadians(60.0)), 0.0) * 400.0;
+		return FDreamCityDeformCurve::Through({ FVector::ZeroVector, Corner, End }, { 0.0, 400.0, 800.0 });
+	}
+
+	bool AreNear(const FVector& A, const FVector& B, const double Tolerance)
+	{
+		return FVector::Dist(A, B) <= Tolerance;
+	}
+
 	FDreamCityGrammarOutput ExpandForTest(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, const int64 Seed)
 	{
 		FDreamCityExpandOptions Options;

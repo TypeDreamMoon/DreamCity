@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityDeform.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityGrammarVM.h"
@@ -60,6 +61,13 @@ namespace DreamCityTests::Grammar
 
 	/** Expands with paths and scopes recorded, and the test city's seed root. */
 	FDreamCityGrammarOutput ExpandForTest(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, int64 Seed = 1337);
+
+	/** A curve that runs 4 m along X and then turns 60 degrees towards its right for 4 m more, its stations a centimetre
+	 *  to the centimetre. */
+	FDreamCityDeformCurve BentCurve();
+
+	/** Whether two points are within Tolerance of each other, cm. */
+	bool AreNear(const FVector& A, const FVector& B, double Tolerance = 1e-3);
 
 	/** Every instance, polygon, roof line and diagnostic equal to the bit, in the same order. */
 	bool AreBitIdentical(const FDreamCityGrammarOutput& A, const FDreamCityGrammarOutput& B, FString& OutDifference);
