@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A piece laid with Fit = Deform where its scope is bent, as a bake draws it: the triangles of its mesh, bent along the
-// curve, where hands that moved the piece moved it before.
+// curve, with what the mesh authored at their corners -- normals and tangents turned with the curve, colours and texture
+// coordinates kept -- where hands that moved the piece moved it before. A piece cut at a tiling's edge keeps the same.
 
 #include "DreamCityBuildings.h"
 #include "DreamCityDeform.h"
@@ -13,6 +14,41 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 using namespace DreamCityTests::Grammar;
+
+namespace DreamCityDeformBakeTests
+{
+	/** The direction of the second stretch of the bent curve. */
+	FVector SecondStretch()
+	{
+		return FVector(FMath::Cos(FMath::DegreesToRadians(60.0)), FMath::Sin(FMath::DegreesToRadians(60.0)), 0.0);
+	}
+
+	/** The box mesh's vertex, from what its corners say of it: the mesh's own X, Y and Z, from the first texture
+	 *  coordinate (cm, a metre to a unit) and the second. */
+	FVector MeshPlace(const FDreamCitySurfaceMesh& Surface, const int32 Vertex)
+	{
+		return FVector(Surface.UVs[Vertex].X, Surface.UVs[Vertex].Y * 30.0 / 100.0, Surface.ExtraUVs[Vertex].X * 20.0);
+	}
+
+	/** The triangle's face normal, out. */
+	FVector FaceOf(const FDreamCitySurfaceMesh& Surface, const int32 First)
+	{
+		const FVector A(Surface.Positions[Surface.Indices[First]]);
+		const FVector B(Surface.Positions[Surface.Indices[First + 1]]);
+		const FVector C(Surface.Positions[Surface.Indices[First + 2]]);
+		return FVector::CrossProduct(B - A, C - A).GetSafeNormal();
+	}
+
+	/** Whether a vertex colour is that of the linear colour to a step of a bit. */
+	bool IsColor(const FColor& Color, const FLinearColor& Linear)
+	{
+		const FColor Want = Linear.ToFColor(true);
+		return FMath::Abs(static_cast<int32>(Color.R) - Want.R) <= 1 && FMath::Abs(static_cast<int32>(Color.G) - Want.G) <= 1
+			&& FMath::Abs(static_cast<int32>(Color.B) - Want.B) <= 1 && Color.A == Want.A;
+	}
+}
+
+using namespace DreamCityDeformBakeTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformBakeTest, "DreamCity.Grammar.Deform.ABakedPieceIsTheTrianglesOfItsMeshBentAlongTheCurve",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -107,6 +143,170 @@ bool FDreamCityDeformBakeTest::RunTest(const FString& Parameters)
 	Straight.Curve = FDreamCityDeformCurve();
 	TestFalse(TEXT("no curve, no bending"), DreamCity::Project::DeformPiece(Straight, Target));
 	TestEqual(TEXT("and nothing more was drawn"), Surfaces[0].Indices.Num(), 28 * 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformAttributesTest, "DreamCity.Grammar.Deform.ABentPieceKeepsItsNormalsTangentsColoursAndTextureChannelsTurnedWithTheCurve",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDeformAttributesTest::RunTest(const FString& Parameters)
+{
+	const FTestBoxMesh Box;
+	if (!TestTrue(TEXT("a mesh to bend"), Box.IsValid()))
+	{
+		return false;
+	}
+	const FDreamCityDeformCurve Curve = BentCurve();
+	const FVector Along[2] = { FVector::XAxisVector, SecondStretch() };
+
+	// The box twice: as it is, and mirrored along the curve, laid from the far end. Both are bent across the joint at 4 m.
+	for (const bool bMirrored : { false, true })
+	{
+		FDreamCityPlacedPiece Piece;
+		Piece.Mesh = Box.Path();
+		Piece.Materials = { TEXT("/Game/Test/M_Box") };
+		Piece.Curve = Curve;
+		Piece.Straight = bMirrored ? FTransform(FQuat::Identity, FVector(700.0, 0.0, 0.0), FVector(-6.0, 1.0, 1.0)) : FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0));
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Groups;
+		FDreamCityBuildingTarget Target(Surfaces, Groups);
+		if (!TestTrue(TEXT("bent"), DreamCity::Project::DeformPiece(Piece, Target)) || !TestEqual(TEXT("one surface"), Surfaces.Num(), 1))
+		{
+			return false;
+		}
+		const FDreamCitySurfaceMesh& Surface = Surfaces[0];
+		const FString Which = bMirrored ? TEXT("mirrored") : TEXT("as it is");
+
+		// It keeps what the mesh authored, an entry to a vertex: the layout of the mesh, the second texture coordinate its
+		// one channel past the first.
+		const FDreamCitySurfaceLayout Layout = Surface.Layout();
+		TestTrue(FString::Printf(TEXT("%s: it keeps normals, tangents, colours and a channel more"), *Which), Layout.bNormals && Layout.bTangents && Layout.bColors && Layout.ExtraUVs == 1);
+		const int32 Count = Surface.Positions.Num();
+		if (!TestTrue(FString::Printf(TEXT("%s: one of each to a vertex"), *Which), Surface.Normals.Num() == Count && Surface.Tangents.Num() == Count && Surface.Colors.Num() == Count && Surface.ExtraUVs.Num() == Count))
+		{
+			return false;
+		}
+
+		// Each attribute stays with the vertex it was authored at: the colour and the second texture coordinate are
+		// functions of the mesh's own place, found from the first texture coordinate and the second's X; and the vertex is
+		// where the curve puts that place.
+		int32 Misplaced = 0;
+		int32 Miscoloured = 0;
+		int32 Mistextured = 0;
+		for (int32 Vertex = 0; Vertex < Count; ++Vertex)
+		{
+			const FVector Place = MeshPlace(Surface, Vertex);
+			Misplaced += AreNear(FVector(Surface.Positions[Vertex]), Curve.Map(Piece.Straight.TransformPosition(Place)), 1e-2) ? 0 : 1;
+			Miscoloured += IsColor(Surface.Colors[Vertex], FLinearColor(Place.X / 100.0, Place.Y / 30.0, Place.Z / 20.0, 1.0)) ? 0 : 1;
+			Mistextured += FMath::IsNearlyEqual(Surface.ExtraUVs[Vertex].Y, static_cast<float>(Place.X / 100.0), 1e-4f) ? 0 : 1;
+		}
+		TestEqual(FString::Printf(TEXT("%s: every vertex where the curve puts its place"), *Which), Misplaced, 0);
+		TestEqual(FString::Printf(TEXT("%s: with the colour authored there"), *Which), Miscoloured, 0);
+		TestEqual(FString::Printf(TEXT("%s: and the second texture coordinate"), *Which), Mistextured, 0);
+
+		// The normals stay square to the faces they were authored on and out of the box, wherever the curve turns and
+		// shears them; the tangents stay unit and square to their normals, and lie along the curve on the faces that run
+		// along it, the way the texture runs: with the curve on the box as it is, against it on the mirrored one.
+		int32 Leaning = 0;
+		int32 Crooked = 0;
+		int32 TopsOnStretch[2] = { 0, 0 };
+		int32 WrongSign = 0;
+		for (int32 First = 0; First + 2 < Surface.Indices.Num(); First += 3)
+		{
+			const FVector Face = FaceOf(Surface, First);
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				const int32 Vertex = Surface.Indices[First + Corner];
+				const FVector Normal(Surface.Normals[Vertex]);
+				const FVector Tangent(Surface.Tangents[Vertex].X, Surface.Tangents[Vertex].Y, Surface.Tangents[Vertex].Z);
+				Leaning += FVector::DotProduct(Normal, Face) > 1.0 - 1e-5 ? 0 : 1;
+				Crooked += FMath::IsNearlyEqual(Tangent.Size(), 1.0, 1e-5) && FMath::Abs(FVector::DotProduct(Normal, Tangent)) < 1e-5 ? 0 : 1;
+				if (Face.Z > 1.0 - 1e-5 || Face.Z < -1.0 + 1e-5)
+				{
+					const double Direction = bMirrored ? -1.0 : 1.0;
+					for (int32 Stretch = 0; Stretch < 2; ++Stretch)
+					{
+						TopsOnStretch[Stretch] += FVector::DotProduct(Tangent, Along[Stretch] * Direction) > 1.0 - 1e-5 ? 1 : 0;
+					}
+					// The top's binormal is +1 in the mesh and the bottom's -1; a mirror turns each.
+					const float Want = (Face.Z > 0.0 ? 1.0f : -1.0f) * (bMirrored ? -1.0f : 1.0f);
+					WrongSign += Surface.Tangents[Vertex].W == Want ? 0 : 1;
+				}
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: every normal square to its face and out"), *Which), Leaning, 0);
+		TestEqual(FString::Printf(TEXT("%s: every tangent unit and square to its normal"), *Which), Crooked, 0);
+		TestTrue(FString::Printf(TEXT("%s: the tangents of the top and bottom run along each stretch of the curve (%d, %d)"), *Which, TopsOnStretch[0], TopsOnStretch[1]), TopsOnStretch[0] > 0 && TopsOnStretch[1] > 0);
+		TestEqual(FString::Printf(TEXT("%s: and the binormal's sign is the mesh's, turned by a mirror"), *Which), WrongSign, 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCutAttributesTest, "DreamCity.Grammar.Deform.APieceCutAtATilingsEdgeKeepsWhatItsMeshAuthoredToo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCutAttributesTest::RunTest(const FString& Parameters)
+{
+	const FTestBoxMesh Box;
+	if (!TestTrue(TEXT("a mesh to cut"), Box.IsValid()))
+	{
+		return false;
+	}
+	// The box, turned a quarter about Z and moved, cut to a rectangle over its top: x from 30 to 70 cm and y from 0 to 40.
+	FDreamCityPlacedPiece Piece;
+	Piece.Mesh = Box.Path();
+	Piece.Materials = { TEXT("/Game/Test/M_Box") };
+	const FQuat Quarter(FVector::ZAxisVector, UE_DOUBLE_HALF_PI);
+	Piece.Transform = FTransform(Quarter, FVector(1000.0, 2000.0, 300.0));
+	const auto World = [&Piece](const FVector& Local) { return Piece.Transform.TransformPosition(Local); };
+	Piece.Clip = { World(FVector(30, -10, 0)), World(FVector(70, -10, 0)), World(FVector(70, 40, 0)), World(FVector(30, 40, 0)) };
+	// Wound counter-clockwise about +Z once turned a quarter: the corners in turn are (30,-10), (70,-10), (70,40), (30,40).
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Groups;
+	FDreamCityBuildingTarget Target(Surfaces, Groups);
+	if (!TestTrue(TEXT("cut"), DreamCity::Project::CutPiece(Piece, Target)) || !TestEqual(TEXT("one surface"), Surfaces.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCitySurfaceMesh& Surface = Surfaces[0];
+	const FDreamCitySurfaceLayout Layout = Surface.Layout();
+	TestTrue(TEXT("it keeps normals, tangents, colours and a channel more"), Layout.bNormals && Layout.bTangents && Layout.bColors && Layout.ExtraUVs == 1);
+	const int32 Count = Surface.Positions.Num();
+	if (!TestTrue(TEXT("one of each to a vertex, and some vertices"), Count > 0 && Surface.Normals.Num() == Count && Surface.Tangents.Num() == Count && Surface.Colors.Num() == Count && Surface.ExtraUVs.Num() == Count))
+	{
+		return false;
+	}
+	int32 Outside = 0;
+	int32 Misplaced = 0;
+	int32 Miscoloured = 0;
+	for (int32 Vertex = 0; Vertex < Count; ++Vertex)
+	{
+		const FVector Place = MeshPlace(Surface, Vertex);
+		Outside += Place.X > 30.0 - 1e-2 && Place.X < 70.0 + 1e-2 && Place.Y > -1e-2 && Place.Y < 30.0 + 1e-2 ? 0 : 1;
+		Misplaced += AreNear(FVector(Surface.Positions[Vertex]), World(Place), 1e-2) ? 0 : 1;
+		Miscoloured += IsColor(Surface.Colors[Vertex], FLinearColor(Place.X / 100.0, Place.Y / 30.0, Place.Z / 20.0, 1.0)) ? 0 : 1;
+	}
+	TestEqual(TEXT("only what lies over the clip"), Outside, 0);
+	TestEqual(TEXT("each vertex where the mesh has its place, placed"), Misplaced, 0);
+	TestEqual(TEXT("with the colour authored there, mixed along the cuts"), Miscoloured, 0);
+
+	// The normals are the faces', turned with the piece; the tangents too, and unit.
+	int32 Leaning = 0;
+	int32 Crooked = 0;
+	for (int32 First = 0; First + 2 < Surface.Indices.Num(); First += 3)
+	{
+		const FVector Face = FaceOf(Surface, First);
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const int32 Vertex = Surface.Indices[First + Corner];
+			const FVector Normal(Surface.Normals[Vertex]);
+			const FVector Tangent(Surface.Tangents[Vertex].X, Surface.Tangents[Vertex].Y, Surface.Tangents[Vertex].Z);
+			Leaning += FVector::DotProduct(Normal, Face) > 1.0 - 1e-5 ? 0 : 1;
+			Crooked += FMath::IsNearlyEqual(Tangent.Size(), 1.0, 1e-5) && FMath::Abs(FVector::DotProduct(Normal, Tangent)) < 1e-5 ? 0 : 1;
+		}
+	}
+	TestEqual(TEXT("every normal square to its face and out"), Leaning, 0);
+	TestEqual(TEXT("every tangent unit and square to its normal"), Crooked, 0);
 	return true;
 }
 

@@ -252,8 +252,10 @@ namespace DreamCity::Project
 	/**
 	 * A piece laid offline where its tiling's edge cuts it (FDreamCityPlacedPiece::Clip), drawn as the part of its mesh
 	 * over the clip: each triangle of the mesh's source, placed, is cut by the walls the clip's edges raise along its
-	 * normal and goes into the target's surfaces in the material the piece is made of there, its texture coordinates
-	 * carried along each cut. False, and nothing drawn, when the piece has no clip or its mesh no source to read.
+	 * normal and goes into the target's surfaces in the material the piece is made of there. The mesh is read as the
+	 * engine builds it to draw it, and what a surface keeps of each vertex comes from it -- normal, tangent, colour and
+	 * texture coordinates -- mixed along each cut. False, and nothing drawn, when the piece has no clip or its mesh no
+	 * source to read.
 	 */
 	DREAMCITYCOMPILER_API bool CutPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target);
 
@@ -261,10 +263,12 @@ namespace DreamCity::Project
 	 * A piece laid with Fit = Deform where its scope is bent (FDreamCityPlacedPiece::Curve), drawn as its mesh bent along
 	 * the curve: each triangle of the mesh's source, placed in the space the curve measures, is cut where it crosses a
 	 * joint, every corner goes where the curve puts it, its offset across the curve kept, and the triangles go into the
-	 * target's surfaces in the material the piece is made of there, their texture coordinates kept. A piece is surface
-	 * then, not an instance: it is flat shaded, untinted, and a hand cannot pick it up, though an override of its
-	 * identity still hides it, swaps its mesh or moves it in its own frame before it is bent. False, and nothing drawn,
-	 * when the piece has no curve or its mesh no source to read, as in a cooked game: it is then laid whole on its chord.
+	 * target's surfaces in the material the piece is made of there. The mesh is read as the engine builds it to draw it;
+	 * its normals and tangents are turned with the frame of the curve at each corner, its colours and texture
+	 * coordinates kept. A piece is surface then, not an instance: it is untinted, and a hand cannot pick it up, though
+	 * an override of its identity still hides it, swaps its mesh or moves it in its own frame before it is bent. False,
+	 * and nothing drawn, when the piece has no curve or its mesh no source to read, as in a cooked game: it is then laid
+	 * whole on its chord.
 	 */
 	DREAMCITYCOMPILER_API bool DeformPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target);
 

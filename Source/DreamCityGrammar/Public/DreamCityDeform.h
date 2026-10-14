@@ -27,6 +27,10 @@ struct FDreamCityMeshCorner
 	/** Texture coordinates and colours, in whatever order the caller packs them: they are mixed where a triangle is cut
 	 *  and otherwise kept. */
 	float Carried[MaxCarried] = {};
+
+	/** The corner T of the way from A to B: its position and the first Carried floats mixed, its normal and tangent mixed
+	 *  and made unit again where both have one. */
+	static DREAMCITYGRAMMAR_API FDreamCityMeshCorner Mixed(const FDreamCityMeshCorner& A, const FDreamCityMeshCorner& B, double T, int32 Carried);
 };
 
 /**

@@ -505,7 +505,11 @@ namespace DreamCityTests::Grammar
 		Attributes.Register();
 		const TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
 		const TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		const TVertexInstanceAttributesRef<FVector3f> Tangents = Attributes.GetVertexInstanceTangents();
+		const TVertexInstanceAttributesRef<float> Signs = Attributes.GetVertexInstanceBinormalSigns();
+		const TVertexInstanceAttributesRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
 		const TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+		UVs.SetNumChannels(2);
 		const TPolygonGroupAttributesRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
 		const FPolygonGroupID Group = Description.CreatePolygonGroup();
 		SlotNames[Group] = TEXT("Face");
@@ -523,11 +527,13 @@ namespace DreamCityTests::Grammar
 		{
 			int32 Corners[4];
 			FVector Normal;
+			FVector Tangent;
+			float Sign;
 		};
 		const FFace Faces[6] = {
-			{ { 0, 2, 3, 1 }, FVector(0, 0, -1) }, { { 4, 5, 7, 6 }, FVector(0, 0, 1) },
-			{ { 0, 1, 5, 4 }, FVector(0, -1, 0) }, { { 2, 6, 7, 3 }, FVector(0, 1, 0) },
-			{ { 0, 4, 6, 2 }, FVector(-1, 0, 0) }, { { 1, 3, 7, 5 }, FVector(1, 0, 0) } };
+			{ { 0, 2, 3, 1 }, FVector(0, 0, -1), FVector(1, 0, 0), -1.0f }, { { 4, 5, 7, 6 }, FVector(0, 0, 1), FVector(1, 0, 0), 1.0f },
+			{ { 0, 1, 5, 4 }, FVector(0, -1, 0), FVector(1, 0, 0), 1.0f }, { { 2, 6, 7, 3 }, FVector(0, 1, 0), FVector(1, 0, 0), 1.0f },
+			{ { 0, 4, 6, 2 }, FVector(-1, 0, 0), FVector(0, 1, 0), 1.0f }, { { 1, 3, 7, 5 }, FVector(1, 0, 0), FVector(0, 1, 0), 1.0f } };
 		for (const FFace& Face : Faces)
 		{
 			FVertexInstanceID Instances[4];
@@ -536,7 +542,11 @@ namespace DreamCityTests::Grammar
 				Instances[Index] = Description.CreateVertexInstance(Corners[Face.Corners[Index]]);
 				const FVector3f Position = Positions[Corners[Face.Corners[Index]]];
 				Normals[Instances[Index]] = FVector3f(Face.Normal);
+				Tangents[Instances[Index]] = FVector3f(Face.Tangent);
+				Signs[Instances[Index]] = Face.Sign;
+				Colors[Instances[Index]] = FVector4f(Position.X / 100.0f, Position.Y / 30.0f, Position.Z / 20.0f, 1.0f);
 				UVs.Set(Instances[Index], 0, FVector2f(Position.X / 100.0f, Position.Y / 30.0f));
+				UVs.Set(Instances[Index], 1, FVector2f(Position.Z / 20.0f, Position.X / 100.0f));
 			}
 			Description.CreateTriangle(Group, { Instances[0], Instances[2], Instances[1] });
 			Description.CreateTriangle(Group, { Instances[0], Instances[3], Instances[2] });
@@ -547,6 +557,10 @@ namespace DreamCityTests::Grammar
 		Mesh->AddToRoot();
 		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Face")));
 		Mesh->SetNumSourceModels(1);
+		FMeshBuildSettings& Settings = Mesh->GetSourceModel(0).BuildSettings;
+		Settings.bRecomputeNormals = false;
+		Settings.bRecomputeTangents = false;
+		Settings.bGenerateLightmapUVs = false;
 		Mesh->CreateMeshDescription(0, MoveTemp(Description));
 		Mesh->CommitMeshDescription(0);
 	}

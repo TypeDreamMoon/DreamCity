@@ -2,6 +2,7 @@
 
 #include "Async/ParallelFor.h"
 #include "DreamCityBakeCache.h"
+#include "DreamCityBakeSource.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityFingerprint.h"
@@ -157,6 +158,8 @@ namespace DreamCity::Project
 				Baked->EndBake();
 			}
 		};
+		// A mesh a piece is cut or bent from is read once for the bake, however many pieces name it.
+		const DreamCityBakeSource::FScope Meshes;
 		const FDreamCityLayout& Layout = Built.Layout;
 		Out.City = City.Definition.City;
 		Out.Network = Layout.Network;

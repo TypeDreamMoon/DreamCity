@@ -7,24 +7,18 @@
 
 namespace DreamCityBakeCutPrivate
 {
-	struct FCorner
-	{
-		FVector Position;
-		FVector2D UV;
-	};
-
 	/** A point this near a wall (cm) counts as on its kept side. */
 	constexpr double OnWall = 1e-6;
 
-	/** Keeps what of a convex polygon lies on the side of a plane its normal faces, the texture coordinates carried along
+	/** Keeps what of a convex polygon lies on the side of a plane its normal faces, what its corners carry mixed along
 	 *  each edge the plane cuts (Sutherland and Hodgman). */
-	TArray<FCorner> KeepInFront(const TArray<FCorner>& In, const FVector& Point, const FVector& Normal)
+	TArray<FDreamCityMeshCorner> KeepInFront(const TArray<FDreamCityMeshCorner>& In, const FVector& Point, const FVector& Normal, const int32 Carried)
 	{
-		TArray<FCorner> Out;
+		TArray<FDreamCityMeshCorner> Out;
 		for (int32 Index = 0; Index < In.Num(); ++Index)
 		{
-			const FCorner& A = In[Index];
-			const FCorner& B = In[(Index + 1) % In.Num()];
+			const FDreamCityMeshCorner& A = In[Index];
+			const FDreamCityMeshCorner& B = In[(Index + 1) % In.Num()];
 			const double DA = FVector::DotProduct(A.Position - Point, Normal);
 			const double DB = FVector::DotProduct(B.Position - Point, Normal);
 			if (DA >= -OnWall)
@@ -33,8 +27,7 @@ namespace DreamCityBakeCutPrivate
 			}
 			if ((DA >= -OnWall) != (DB >= -OnWall))
 			{
-				const double T = DA / (DA - DB);
-				Out.Add({ FMath::Lerp(A.Position, B.Position, T), FMath::Lerp(A.UV, B.UV, T) });
+				Out.Add(FDreamCityMeshCorner::Mixed(A, B, DA / (DA - DB), Carried));
 			}
 		}
 		return Out;
@@ -129,29 +122,24 @@ namespace DreamCity::Project
 			}
 		}
 
-		const bool bMirrored = DreamCityBakeSource::IsMirrored(Piece.Transform);
 		Target.bReadsAssets = true;
-		TMap<FString, TPair<TArray<FVector>, TArray<FVector2D>>> Cut;
-		const bool bRead = DreamCityBakeSource::Read(Piece, [&](const DreamCityBakeSource::FTriangle& Source)
+		struct FCut
 		{
-			TArray<FCorner> Corners;
-			for (int32 Corner = 0; Corner < 3; ++Corner)
-			{
-				Corners.Add({ Piece.Transform.TransformPosition(Source.Positions[Corner]), Source.UVs[Corner] });
-			}
-			// Outward: as its corners' normals say, else as the engine winds a mesh's triangles, (c - a) x (b - a).
-			FVector Facing = DreamCityBakeSource::FacingOf(Source, Piece.Transform);
-			if (Facing.IsNearlyZero())
-			{
-				Facing = FVector::CrossProduct(Corners[2].Position - Corners[0].Position, Corners[1].Position - Corners[0].Position) * (bMirrored ? -1.0 : 1.0);
-			}
-			TPair<TArray<FVector>, TArray<FVector2D>>& Into = Cut.FindOrAdd(*Source.Material);
+			FDreamCitySurfaceLayout Layout;
+			TArray<FDreamCityMeshCorner> Corners;
+		};
+		TMap<FString, FCut> Cut;
+		const bool bRead = DreamCityBakeSource::Read(Piece, Piece.Transform, [&](const FDreamCitySurfaceLayout& Layout, const DreamCityBakeSource::FPlacedTriangle& Source)
+		{
+			FCut& Into = Cut.FindOrAdd(*Source.Material);
+			Into.Layout = Layout;
+			const int32 Carried = Layout.Carried();
 			for (const TArray<FWall>& Walls : Prisms)
 			{
-				TArray<FCorner> Kept = Corners;
+				TArray<FDreamCityMeshCorner> Kept = { Source.Corners[0], Source.Corners[1], Source.Corners[2] };
 				for (const FWall& Wall : Walls)
 				{
-					Kept = KeepInFront(Kept, Wall.Point, Wall.Inward);
+					Kept = KeepInFront(Kept, Wall.Point, Wall.Inward, Carried);
 					if (Kept.Num() < 3)
 					{
 						break;
@@ -159,20 +147,19 @@ namespace DreamCity::Project
 				}
 				for (int32 Index = 1; Index + 1 < Kept.Num(); ++Index)
 				{
-					const FCorner* A = &Kept[0];
-					const FCorner* B = &Kept[Index];
-					const FCorner* C = &Kept[Index + 1];
+					const FDreamCityMeshCorner* A = &Kept[0];
+					const FDreamCityMeshCorner* B = &Kept[Index];
+					const FDreamCityMeshCorner* C = &Kept[Index + 1];
 					const FVector Winds = FVector::CrossProduct(B->Position - A->Position, C->Position - A->Position);
 					if (Winds.SizeSquared() <= UE_SMALL_NUMBER)
 					{
 						continue;
 					}
-					if (FVector::DotProduct(Winds, Facing) < 0)
+					if (FVector::DotProduct(Winds, Source.Facing) < 0)
 					{
 						Swap(B, C);
 					}
-					Into.Key.Append({ A->Position, B->Position, C->Position });
-					Into.Value.Append({ A->UV, B->UV, C->UV });
+					Into.Corners.Append({ *A, *B, *C });
 				}
 			}
 		});
@@ -180,9 +167,9 @@ namespace DreamCity::Project
 		{
 			return false;
 		}
-		for (const TPair<FString, TPair<TArray<FVector>, TArray<FVector2D>>>& Each : Cut)
+		for (const TPair<FString, FCut>& Each : Cut)
 		{
-			Target.AddTriangles(Each.Key, Each.Value.Key, Each.Value.Value);
+			Target.AddMeshTriangles(Each.Key, Each.Value.Layout, Each.Value.Corners);
 		}
 		return true;
 	}

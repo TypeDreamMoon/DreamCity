@@ -65,8 +65,11 @@ namespace DreamCityTests::Grammar
 
 	/**
 	 * A box of a static mesh with a source to read, made in memory and kept until this is gone: Size, its minimum corner at
-	 * the origin, one material slot, "Face", its triangles wound as the engine winds a mesh's with a normal to each
-	 * corner and a texture coordinate that is a hundredth of its position along X, a thirtieth of its position along Y.
+	 * the origin, one material slot, "Face", its triangles wound as the engine winds a mesh's. Each face has its own
+	 * corners, with the face's normal; a tangent along X (along Y for the ends), its binormal's sign -1 on the bottom and 1
+	 * elsewhere; a texture coordinate that is a hundredth of its position along X and a thirtieth of its position along Y;
+	 * a second, its height over 20 and its position along X over 100; and a vertex colour, linear, its position over Size
+	 * and opaque. The mesh keeps them as they are: it is built without computing normals or tangents.
 	 */
 	class FTestBoxMesh
 	{

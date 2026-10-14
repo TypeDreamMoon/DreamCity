@@ -38,26 +38,6 @@ namespace DreamCityDeformPrivate
 
 	using FPolygon = TArray<FDreamCityMeshCorner, TInlineAllocator<8>>;
 
-	/** The corner T of the way from A to B: its normal and tangent, which are unit, mixed and made unit again. */
-	FDreamCityMeshCorner Mix(const FDreamCityMeshCorner& A, const FDreamCityMeshCorner& B, const double T, const int32 Carried)
-	{
-		FDreamCityMeshCorner Out = A;
-		Out.Position = FMath::Lerp(A.Position, B.Position, T);
-		if (!A.Normal.IsZero() && !B.Normal.IsZero())
-		{
-			Out.Normal = FMath::Lerp(A.Normal, B.Normal, T).GetSafeNormal();
-		}
-		if (!A.Tangent.IsZero() && !B.Tangent.IsZero())
-		{
-			Out.Tangent = FMath::Lerp(A.Tangent, B.Tangent, T).GetSafeNormal();
-		}
-		for (int32 Index = 0; Index < Carried; ++Index)
-		{
-			Out.Carried[Index] = FMath::Lerp(A.Carried[Index], B.Carried[Index], static_cast<float>(T));
-		}
-		return Out;
-	}
-
 	/** What of a convex polygon lies on one side of U = At along X (Keep 1: at or past it, -1: at or before it), what
 	 *  the corners carry mixed along each edge the plane cuts (Sutherland and Hodgman). */
 	FPolygon KeepSide(const FPolygon& In, const double At, const double Keep, const int32 Carried)
@@ -75,11 +55,30 @@ namespace DreamCityDeformPrivate
 			}
 			if ((SideA >= 0.0) != (SideB >= 0.0))
 			{
-				Out.Add(Mix(A, B, SideA / (SideA - SideB), Carried));
+				Out.Add(FDreamCityMeshCorner::Mixed(A, B, SideA / (SideA - SideB), Carried));
 			}
 		}
 		return Out;
 	}
+}
+
+FDreamCityMeshCorner FDreamCityMeshCorner::Mixed(const FDreamCityMeshCorner& A, const FDreamCityMeshCorner& B, const double T, const int32 Carried)
+{
+	FDreamCityMeshCorner Out = A;
+	Out.Position = FMath::Lerp(A.Position, B.Position, T);
+	if (!A.Normal.IsZero() && !B.Normal.IsZero())
+	{
+		Out.Normal = FMath::Lerp(A.Normal, B.Normal, T).GetSafeNormal();
+	}
+	if (!A.Tangent.IsZero() && !B.Tangent.IsZero())
+	{
+		Out.Tangent = FMath::Lerp(A.Tangent, B.Tangent, T).GetSafeNormal();
+	}
+	for (int32 Index = 0; Index < Carried; ++Index)
+	{
+		Out.Carried[Index] = FMath::Lerp(A.Carried[Index], B.Carried[Index], static_cast<float>(T));
+	}
+	return Out;
 }
 
 FDreamCityDeformCurve FDreamCityDeformCurve::Through(const TConstArrayView<FVector> InPoints, const TConstArrayView<double> InStations)

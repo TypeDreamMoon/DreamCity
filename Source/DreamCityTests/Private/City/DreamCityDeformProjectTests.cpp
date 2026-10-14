@@ -100,6 +100,9 @@ bool FDreamCityDeformProjectTest::RunTest(const FString& Parameters)
 			OfItsKind += Surface.Kind == EDreamCitySurfaceKind::StreetPiece ? 1 : 0;
 			Elsewhere += Surface.Kind == EDreamCitySurfaceKind::StreetPiece ? 0 : 1;
 			TestTrue(TEXT("with triangles to draw"), Surface.Indices.Num() > 12 * 3);
+			// What the mesh authored goes with them, to be drawn as an instance of it would be.
+			const FDreamCitySurfaceLayout Layout = Surface.Layout();
+			TestTrue(TEXT("its normals, tangents, colours and second texture coordinates"), Layout.bNormals && Layout.bTangents && Layout.bColors && Layout.ExtraUVs == 1);
 		}
 		else
 		{
