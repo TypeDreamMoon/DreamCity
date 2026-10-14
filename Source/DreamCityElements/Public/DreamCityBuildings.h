@@ -101,8 +101,12 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	/** How many pieces each of its groups gathered, by the key it is found under. */
 	TMap<FString, int32> PiecesPerGroup() const;
 
+	/** Triangles drawn from a mesh into the surface of a material that keeps what Layout says of each vertex, apart from
+	 *  the polygons' and from any with another layout (FDreamCitySurfaceMesh::AddMeshTriangles). */
+	void AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, TConstArrayView<FDreamCityMeshCorner> Corners);
+
 private:
-	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material);
+	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout());
 	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials);
 
 	TMap<FString, int32> SurfaceOf;

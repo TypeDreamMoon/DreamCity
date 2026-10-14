@@ -280,6 +280,50 @@ void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, co
 	}
 }
 
+FDreamCitySurfaceLayout FDreamCitySurfaceMesh::Layout() const
+{
+	FDreamCitySurfaceLayout Layout;
+	Layout.bNormals = !Normals.IsEmpty();
+	Layout.bTangents = !Tangents.IsEmpty();
+	Layout.bColors = !Colors.IsEmpty();
+	Layout.ExtraUVs = ExtraUVs.IsEmpty() ? 0 : ExtraUVChannels;
+	return Layout;
+}
+
+void FDreamCitySurfaceMesh::AddMeshTriangles(const FDreamCitySurfaceLayout& InLayout, const TConstArrayView<FDreamCityMeshCorner> Corners)
+{
+	ExtraUVChannels = InLayout.ExtraUVs;
+	for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+	{
+		const int32 First = Positions.Num();
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const FDreamCityMeshCorner& Each = Corners[Index + Corner];
+			Positions.Add(FVector3f(Each.Position));
+			UVs.Add(FVector2f(Each.Carried[0], Each.Carried[1]));
+			if (InLayout.bNormals)
+			{
+				Normals.Add(FVector3f(Each.Normal));
+			}
+			if (InLayout.bTangents)
+			{
+				Tangents.Add(FVector4f(FVector3f(Each.Tangent), static_cast<float>(Each.BinormalSign)));
+			}
+			if (InLayout.bColors)
+			{
+				const float* Color = Each.Carried + InLayout.ColorAt();
+				Colors.Add(FLinearColor(Color[0], Color[1], Color[2], Color[3]).ToFColor(true));
+			}
+			for (int32 Channel = 0; Channel < InLayout.ExtraUVs; ++Channel)
+			{
+				const float* UV = Each.Carried + InLayout.ExtraUVAt(Channel);
+				ExtraUVs.Add(FVector2f(UV[0], UV[1]));
+			}
+		}
+		Indices.Append({ First, First + 1, First + 2 });
+	}
+}
+
 void FDreamCitySurfaceMesh::AddTriangles(const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
 {
 	using namespace DreamCityDataPrivate;
@@ -298,9 +342,15 @@ void FDreamCitySurfaceMesh::Append(const FDreamCitySurfaceMesh& Part)
 {
 	const int32 First = Positions.Num();
 	// A per-vertex array the mesh gains -- normals, tangents, more texture coordinates, colours -- is appended here beside
-	// these two, and kept by whoever keeps a part of a mesh (FDreamCityBuildingTarget::Append, the bake cache).
+	// these two, and kept by whoever keeps a part of a mesh (FDreamCityBuildingTarget::Append, the bake cache). A part
+	// keeps what the mesh does: a target gathers triangles of one layout into a surface.
 	Positions.Append(Part.Positions);
 	UVs.Append(Part.UVs);
+	Normals.Append(Part.Normals);
+	Tangents.Append(Part.Tangents);
+	Colors.Append(Part.Colors);
+	ExtraUVs.Append(Part.ExtraUVs);
+	ExtraUVChannels = Part.ExtraUVs.IsEmpty() ? ExtraUVChannels : Part.ExtraUVChannels;
 	Indices.Reserve(Indices.Num() + Part.Indices.Num());
 	for (const int32 Index : Part.Indices)
 	{
@@ -324,8 +374,10 @@ namespace DreamCityDataVersion
 		GroupTints = 4,
 		/** What the street profiles placed along the roads. */
 		StreetPieces = 5,
+		/** The normals, tangents, colours and texture coordinates a surface drawn from a mesh keeps. */
+		SurfaceAttributes = 6,
 
-		Latest = StreetPieces,
+		Latest = SurfaceAttributes,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -480,6 +532,38 @@ bool FDreamCitySurfaceMesh::Serialize(FArchive& Ar)
 	Positions.BulkSerialize(Ar);
 	UVs.BulkSerialize(Ar);
 	Indices.BulkSerialize(Ar);
+	if (Ar.IsLoading())
+	{
+		Normals.Reset();
+		Tangents.Reset();
+		Colors.Reset();
+		ExtraUVs.Reset();
+		ExtraUVChannels = 0;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::SurfaceAttributes)
+	{
+		// Which of the attributes there are, then those: a surface of a polygon or a street keeps none and pays two bytes.
+		uint8 Present = (!Normals.IsEmpty() ? 1 : 0) | (!Tangents.IsEmpty() ? 2 : 0) | (!Colors.IsEmpty() ? 4 : 0);
+		uint8 Channels = static_cast<uint8>(ExtraUVs.IsEmpty() ? 0 : FMath::Clamp(ExtraUVChannels, 0, 255));
+		Ar << Present << Channels;
+		if (Present & 1)
+		{
+			Normals.BulkSerialize(Ar);
+		}
+		if (Present & 2)
+		{
+			Tangents.BulkSerialize(Ar);
+		}
+		if (Present & 4)
+		{
+			Colors.BulkSerialize(Ar);
+		}
+		if (Channels > 0)
+		{
+			ExtraUVs.BulkSerialize(Ar);
+			ExtraUVChannels = Channels;
+		}
+	}
 	return true;
 }
 
@@ -775,6 +859,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 				FDreamCitySurfaceMesh& Piece = Cell.Surfaces.AddDefaulted_GetRef();
 				Piece.Kind = Surface.Kind;
 				Piece.Material = Surface.Material;
+				Piece.ExtraUVChannels = Surface.ExtraUVChannels;
 				Found = &Remap.Add(Key);
 				Found->Key = Cell.Surfaces.Num() - 1;
 			}
@@ -787,6 +872,23 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 				{
 					Piece.Positions.Add(Surface.Positions[Vertex]);
 					Piece.UVs.Add(Surface.UVs.IsValidIndex(Vertex) ? Surface.UVs[Vertex] : FVector2f::ZeroVector);
+					// What a mesh authored goes with the vertex it was authored at.
+					if (!Surface.Normals.IsEmpty())
+					{
+						Piece.Normals.Add(Surface.Normals[Vertex]);
+					}
+					if (!Surface.Tangents.IsEmpty())
+					{
+						Piece.Tangents.Add(Surface.Tangents[Vertex]);
+					}
+					if (!Surface.Colors.IsEmpty())
+					{
+						Piece.Colors.Add(Surface.Colors[Vertex]);
+					}
+					if (!Surface.ExtraUVs.IsEmpty())
+					{
+						Piece.ExtraUVs.Append(Surface.ExtraUVs.GetData() + Vertex * Surface.ExtraUVChannels, Surface.ExtraUVChannels);
+					}
 					Mapped = &Found->Value.Add(Vertex, Piece.Positions.Num() - 1);
 					Cell.Bounds += FVector(Surface.Positions[Vertex]);
 				}

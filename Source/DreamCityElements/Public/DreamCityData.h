@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityDeform.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
@@ -47,6 +48,54 @@ enum class EDreamCitySurfaceKind : uint8
 	StreetPiece,
 };
 
+/**
+ * What a surface keeps of each vertex besides its position and first texture coordinate. Ground, streets and a grammar's
+ * polygons keep nothing, and are as small as that; a surface drawn from the triangles of a mesh's source keeps what the
+ * mesh authored, so that it is drawn as the mesh would be.
+ */
+struct DREAMCITYELEMENTS_API FDreamCitySurfaceLayout
+{
+	bool bNormals = false;
+	bool bTangents = false;
+	bool bColors = false;
+
+	/** Texture coordinate channels past the first. */
+	int32 ExtraUVs = 0;
+
+	bool IsPlain() const
+	{
+		return !bNormals && !bTangents && !bColors && ExtraUVs == 0;
+	}
+
+	bool operator==(const FDreamCitySurfaceLayout& Other) const
+	{
+		return bNormals == Other.bNormals && bTangents == Other.bTangents && bColors == Other.bColors && ExtraUVs == Other.ExtraUVs;
+	}
+
+	/** How many of FDreamCityMeshCorner::Carried a corner of this layout fills: the first texture coordinate, in cm; the
+	 *  colour, linear RGBA, if there is one; then each channel past the first, as the mesh authored it. */
+	int32 Carried() const
+	{
+		return 2 + (bColors ? 4 : 0) + 2 * ExtraUVs;
+	}
+
+	int32 ColorAt() const
+	{
+		return 2;
+	}
+
+	int32 ExtraUVAt(const int32 Channel) const
+	{
+		return 2 + (bColors ? 4 : 0) + 2 * Channel;
+	}
+
+	/** Text that tells layouts apart. */
+	FString Key() const
+	{
+		return IsPlain() ? FString() : FString::Printf(TEXT("%d%d%d%d"), bNormals, bTangents, bColors, ExtraUVs);
+	}
+};
+
 /** Triangles of one kind and material, world space, cm; texture coordinates in cm. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
@@ -71,6 +120,32 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	UPROPERTY()
 	TArray<int32> Indices;
 
+	// What a surface drawn from the triangles of a mesh's source keeps of each vertex besides the above, as the mesh
+	// authored it, turned and placed with the triangles: each is empty, or has an entry for every vertex.
+
+	/** Unit, world space. */
+	UPROPERTY()
+	TArray<FVector3f> Normals;
+
+	/** Unit tangents, world space, with the sign of the binormal (Normal x Tangent times it) in W. */
+	UPROPERTY()
+	TArray<FVector4f> Tangents;
+
+	/** Vertex colours, as a static mesh keeps them. */
+	UPROPERTY()
+	TArray<FColor> Colors;
+
+	/** Texture coordinates past the first, as authored (not in cm): ExtraUVChannels entries to a vertex, vertex after
+	 *  vertex. */
+	UPROPERTY()
+	TArray<FVector2f> ExtraUVs;
+
+	UPROPERTY()
+	int32 ExtraUVChannels = 0;
+
+	/** What it keeps of each vertex. */
+	FDreamCitySurfaceLayout Layout() const;
+
 	/** Adds a flat polygon facing Normal, triangulated; its texture coordinates run along its plane, cm -- along UAxis
 	 *  and VAxis from UVOrigin, UVOffset added, when they are given. */
 	void AddPolygon(TConstArrayView<FVector> Points, const FVector& Normal, const FVector& UAxis = FVector::ZeroVector, const FVector& VAxis = FVector::ZeroVector,
@@ -82,6 +157,10 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	/** Adds another mesh's triangles after its own, as if they had been added one by one. Its kind and material are not
 	 *  taken. */
 	void Append(const FDreamCitySurfaceMesh& Part);
+
+	/** Adds triangles drawn from a mesh, three corners each wound out, each corner a vertex of its own with what Layout
+	 *  says of it from FDreamCityMeshCorner::Carried. The surface must keep what Layout says and no more. */
+	void AddMeshTriangles(const FDreamCitySurfaceLayout& InLayout, TConstArrayView<FDreamCityMeshCorner> Corners);
 
 	/** Its arrays in bulk, not element by element; assets saved before read as they were written. */
 	bool Serialize(FArchive& Ar);

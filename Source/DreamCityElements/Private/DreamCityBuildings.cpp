@@ -69,15 +69,23 @@ void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TCons
 	SurfaceFor(Material).AddTriangles(Corners, CornerUVs);
 }
 
-FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material)
+void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, const TConstArrayView<FDreamCityMeshCorner> Corners)
 {
-	int32* Found = SurfaceOf.Find(Material);
+	SurfaceFor(Material, Layout).AddMeshTriangles(Layout, Corners);
+}
+
+FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout)
+{
+	// A surface keeps one layout: what a mesh authored is not made up for a polygon, and a mesh without colours is not
+	// given them. The key adds the layout to the material by a character no path has.
+	const FString Key = Layout.IsPlain() ? Material : Material + TEXT('|') + Layout.Key();
+	int32* Found = SurfaceOf.Find(Key);
 	if (!Found)
 	{
 		FDreamCitySurfaceMesh& Surface = Surfaces->AddDefaulted_GetRef();
 		Surface.Kind = Kind;
 		Surface.Material = Material;
-		Found = &SurfaceOf.Add(Material, Surfaces->Num() - 1);
+		Found = &SurfaceOf.Add(Key, Surfaces->Num() - 1);
 	}
 	return (*Surfaces)[*Found];
 }
@@ -139,7 +147,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 {
 	for (const FDreamCitySurfaceMesh& Part : OtherSurfaces)
 	{
-		SurfaceFor(Part.Material).Append(Part);
+		SurfaceFor(Part.Material, Part.Layout()).Append(Part);
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{
