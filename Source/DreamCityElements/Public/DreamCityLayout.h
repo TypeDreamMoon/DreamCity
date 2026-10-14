@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityId.h"
+#include "DreamCityLayoutCache.h"
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
@@ -60,6 +61,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 
 	/** Blocks cut before, taken again where they are the same; none cuts every block. */
 	FDreamCityLotCache* LotCache = nullptr;
+
+	/** The network and the streets laid out before, taken again where the roads and the settings are the same; none lays
+	 *  them out every time. */
+	FDreamCityLayoutCache* LayoutCache = nullptr;
 };
 
 /** What of a town wall stands inside the boundary, less the openings at its gates. */

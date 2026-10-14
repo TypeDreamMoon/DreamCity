@@ -1615,7 +1615,7 @@ namespace DreamCity
 	}
 
 	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins,
-		TFunction<double(const FDreamCityLot&)> LotBaseZ, FDreamCityLotCache* LotCache)
+		TFunction<double(const FDreamCityLot&)> LotBaseZ, FDreamCityLotCache* LotCache, FDreamCityLayoutCache* LayoutCache)
 	{
 		using namespace DreamCityCityPrivate;
 
@@ -1625,6 +1625,18 @@ namespace DreamCity
 			OwnRunner.Emplace();
 			Runner = &OwnRunner.GetValue();
 		}
+		// The networks fused and the layouts made below, here and in each round of the layout, are kept for the next build.
+		if (LayoutCache)
+		{
+			LayoutCache->BeginBuild();
+		}
+		ON_SCOPE_EXIT
+		{
+			if (LayoutCache)
+			{
+				LayoutCache->EndBuild();
+			}
+		};
 		const FDreamCityId City = CityId(Definition.City);
 		const uint64 Root = SeedRoot(City, Definition.Seed);
 		const TArray<FDreamCityExprNode>& Expressions = Definition.Expressions;
@@ -1746,7 +1758,7 @@ namespace DreamCity
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 
 		// The primary blocks, and the district each one is.
-		const FDreamCityNetworkResult Primary = BuildRoadNetwork(Roads, NetworkSettings, Runner);
+		const FDreamCityNetworkResult Primary = LayoutCache ? LayoutCache->RoadNetwork(Roads, NetworkSettings, Runner) : BuildRoadNetwork(Roads, NetworkSettings, Runner);
 		const FDreamCityBlocksResult PrimaryBlocks = FindBlocks(Primary.Network);
 		Measures.TakeRoads(Primary.Network);
 		Measures.TakeCentre(Definition);
@@ -1921,7 +1933,7 @@ namespace DreamCity
 		};
 		if (!Patches.IsEmpty())
 		{
-			FDreamCityNetworkResult Middle = BuildRoadNetwork(Filled, NetworkSettings, Runner);
+			FDreamCityNetworkResult Middle = LayoutCache ? LayoutCache->RoadNetwork(Filled, NetworkSettings, Runner) : BuildRoadNetwork(Filled, NetworkSettings, Runner);
 			// Refined as the layout will be, so the patches fill the blocks the pipeline leaves.
 			RefineNetwork(Middle.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult MiddleBlocks = FindBlocks(Middle.Network);
@@ -1949,6 +1961,7 @@ namespace DreamCity
 		// Each round of the layout below cuts again only the blocks a dropped road changed, and a build after another
 		// only those its changes reach.
 		Input.LotCache = LotCache;
+		Input.LayoutCache = LayoutCache;
 		if (LotCache)
 		{
 			LotCache->BeginBuild();

@@ -32,6 +32,91 @@ namespace DreamCityLayoutPrivate
 			return (Record.Id.Kind == EDreamCityIdKind::Node || Record.Id.Kind == EDreamCityIdKind::Edge) && (!Present.Contains(Record.Id) || Remade.Contains(Record.Id));
 		});
 	}
+
+	/**
+	 * Lays Layout's network, blocks and streets out of the input's roads, up to where its lots are cut: all of it follows
+	 * from the roads and the settings of the stages alone. False when the roads could not be fused into a network, which
+	 * Layout then holds as far as it was made.
+	 */
+	bool LayStreets(const FDreamCityLayoutInput& Input, FDreamCityPCGRunner* Runner, FDreamCityLayout& Layout)
+	{
+		FDreamCityNetworkSettings NetworkSettings;
+		NetworkSettings.FuseTolerance = Input.FuseTolerance;
+		NetworkSettings.bRecordRecipes = Input.bRecordRecipes;
+		FDreamCityNetworkResult Network = DreamCity::BuildRoadNetwork(Input.Roads, NetworkSettings, Runner);
+		Layout.Network = MoveTemp(Network.Network);
+		Layout.Diagnostics.Append(MoveTemp(Network.Diagnostics));
+		Layout.Identities.Append(MoveTemp(Network.Identities));
+		if (!Network.bCompleted)
+		{
+			return false;
+		}
+
+		// The pipeline's refinements; what they leave out is no longer part of the city.
+		if (!Input.Pipeline.Steps.IsEmpty())
+		{
+			FDreamCityPipelineResult Refined = DreamCity::RefineNetwork(Layout.Network, Input.Pipeline, Input.Streets);
+			Layout.Diagnostics.Append(MoveTemp(Refined.Diagnostics));
+			if (Refined.Removed > 0)
+			{
+				DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
+			}
+		}
+
+		if (Input.bShapeStreets && Input.bMergeJunctions)
+		{
+			TArray<FDreamCityIdentityRecord> Made;
+			if (DreamCity::MergeNearJunctions(Layout.Network, Input.Streets, Input.bRecordRecipes, Layout.Diagnostics, Made) > 0)
+			{
+				// The nodes and sub-edges merged away are no longer part of the city.
+				TSet<FDreamCityId> Remade;
+				for (const FDreamCityIdentityRecord& Record : Made)
+				{
+					Remade.Add(Record.Id);
+				}
+				DreamCityLayoutPrivate::ForgetGone(Layout, Remade);
+				Layout.Identities.Append(MoveTemp(Made));
+
+				// A merged junction gathers roads that met apart: some may now leave it too close together, so the
+				// pipeline's angle steps run again. What they say again is not said twice.
+				FDreamCityPipeline Angles;
+				for (const FDreamCityPipelineStep& Step : Input.Pipeline.Steps)
+				{
+					if (Step.Op == EDreamCityPipelineOp::MinAngle || Step.Op == EDreamCityPipelineOp::Realign)
+					{
+						Angles.Steps.Add(Step);
+					}
+				}
+				if (!Angles.Steps.IsEmpty())
+				{
+					const FDreamCityPipelineResult Again = DreamCity::RefineNetwork(Layout.Network, Angles, Input.Streets);
+					for (const FDreamCityDiagnostic& Diagnostic : Again.Diagnostics)
+					{
+						if (!Layout.Diagnostics.ContainsByPredicate([&Diagnostic](const FDreamCityDiagnostic& Said) { return Said.Code == Diagnostic.Code && Said.Message == Diagnostic.Message; }))
+						{
+							Layout.Diagnostics.Add(Diagnostic);
+						}
+					}
+					if (Again.Removed > 0)
+					{
+						DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
+					}
+				}
+			}
+		}
+
+		FDreamCityBlocksResult Blocks = DreamCity::FindBlocks(Layout.Network, Input.bRecordRecipes);
+		Layout.Blocks = MoveTemp(Blocks.Blocks);
+		Layout.Diagnostics.Append(MoveTemp(Blocks.Diagnostics));
+		Layout.Identities.Append(MoveTemp(Blocks.Identities));
+
+		if (Input.bShapeStreets)
+		{
+			Layout.Streets = DreamCity::ShapeStreets(Layout.Network, Input.Streets);
+			Layout.Diagnostics.Append(Layout.Streets.Diagnostics);
+		}
+		return true;
+	}
 }
 
 int32 FDreamCityLayout::FindBlock(const FDreamCityId& Id) const
@@ -84,80 +169,41 @@ namespace DreamCity
 			Runner = &OwnRunner.GetValue();
 		}
 
-		FDreamCityNetworkSettings NetworkSettings;
-		NetworkSettings.FuseTolerance = Input.FuseTolerance;
-		NetworkSettings.bRecordRecipes = Input.bRecordRecipes;
-		FDreamCityNetworkResult Network = BuildRoadNetwork(Input.Roads, NetworkSettings, Runner);
-		Layout.Network = MoveTemp(Network.Network);
-		Layout.Diagnostics.Append(MoveTemp(Network.Diagnostics));
-		Layout.Identities.Append(MoveTemp(Network.Identities));
-		if (!Network.bCompleted)
+		// Everything up to the lots follows from the roads and the settings alone, so a layout begun from those it was begun
+		// from before has it already.
+		FDreamCityLayoutCache* Cache = Input.LayoutCache;
+		TArray<uint8> Key;
+		const FDreamCityLayoutPrefix* Kept = nullptr;
+		if (Cache)
 		{
-			return Layout;
+			Key = FDreamCityLayoutCache::LayoutKey(Input);
+			Kept = Cache->FindLayout(Key);
 		}
-
-		// The pipeline's refinements; what they leave out is no longer part of the city.
-		if (!Input.Pipeline.Steps.IsEmpty())
+		if (Kept)
 		{
-			FDreamCityPipelineResult Refined = RefineNetwork(Layout.Network, Input.Pipeline, Input.Streets);
-			Layout.Diagnostics.Append(MoveTemp(Refined.Diagnostics));
-			if (Refined.Removed > 0)
+			Layout.Network = Kept->Network;
+			Layout.Blocks = Kept->Blocks;
+			Layout.Streets = Kept->Streets;
+			Layout.Diagnostics = Kept->Diagnostics;
+			Layout.Identities.Append(Kept->Identities);
+		}
+		else
+		{
+			if (!DreamCityLayoutPrivate::LayStreets(Input, Runner, Layout))
 			{
-				DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
+				return Layout;
 			}
-		}
-
-		if (Input.bShapeStreets && Input.bMergeJunctions)
-		{
-			TArray<FDreamCityIdentityRecord> Made;
-			if (MergeNearJunctions(Layout.Network, Input.Streets, Input.bRecordRecipes, Layout.Diagnostics, Made) > 0)
+			if (Cache)
 			{
-				// The nodes and sub-edges merged away are no longer part of the city.
-				TSet<FDreamCityId> Remade;
-				for (const FDreamCityIdentityRecord& Record : Made)
-				{
-					Remade.Add(Record.Id);
-				}
-				DreamCityLayoutPrivate::ForgetGone(Layout, Remade);
-				Layout.Identities.Append(MoveTemp(Made));
-
-				// A merged junction gathers roads that met apart: some may now leave it too close together, so the
-				// pipeline's angle steps run again. What they say again is not said twice.
-				FDreamCityPipeline Angles;
-				for (const FDreamCityPipelineStep& Step : Input.Pipeline.Steps)
-				{
-					if (Step.Op == EDreamCityPipelineOp::MinAngle || Step.Op == EDreamCityPipelineOp::Realign)
-					{
-						Angles.Steps.Add(Step);
-					}
-				}
-				if (!Angles.Steps.IsEmpty())
-				{
-					const FDreamCityPipelineResult Again = RefineNetwork(Layout.Network, Angles, Input.Streets);
-					for (const FDreamCityDiagnostic& Diagnostic : Again.Diagnostics)
-					{
-						if (!Layout.Diagnostics.ContainsByPredicate([&Diagnostic](const FDreamCityDiagnostic& Said) { return Said.Code == Diagnostic.Code && Said.Message == Diagnostic.Message; }))
-						{
-							Layout.Diagnostics.Add(Diagnostic);
-						}
-					}
-					if (Again.Removed > 0)
-					{
-						DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
-					}
-				}
+				FDreamCityLayoutPrefix Made;
+				Made.Network = Layout.Network;
+				Made.Blocks = Layout.Blocks;
+				Made.Streets = Layout.Streets;
+				Made.Diagnostics = Layout.Diagnostics;
+				// Past the city's own record, which a layout makes first.
+				Made.Identities.Append(Layout.Identities.GetData() + 1, Layout.Identities.Num() - 1);
+				Cache->KeepLayout(MoveTemp(Key), MoveTemp(Made));
 			}
-		}
-
-		FDreamCityBlocksResult Blocks = FindBlocks(Layout.Network, Input.bRecordRecipes);
-		Layout.Blocks = MoveTemp(Blocks.Blocks);
-		Layout.Diagnostics.Append(MoveTemp(Blocks.Diagnostics));
-		Layout.Identities.Append(MoveTemp(Blocks.Identities));
-
-		if (Input.bShapeStreets)
-		{
-			Layout.Streets = ShapeStreets(Layout.Network, Input.Streets);
-			Layout.Diagnostics.Append(Layout.Streets.Diagnostics);
 		}
 
 		const TArray<FDreamCityLotRules> Rules = RulesFor(Layout);

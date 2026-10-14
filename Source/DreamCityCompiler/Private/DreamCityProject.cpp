@@ -651,7 +651,7 @@ namespace DreamCity::Project
 		{
 			LotBaseZ = [Ground](const FDreamCityLot& Lot) { return LowestGround(Lot.Polygon, *Ground, Lot.BaseZ); };
 		}
-		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr);
+		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
 		if (Out.bOnGround)
 		{
 			SetOnGround(Out.Layout, *Ground);

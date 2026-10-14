@@ -130,6 +130,9 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
  */
 struct FDreamCityBuildCache
 {
+	/** The road network fused and the streets laid out from the same roads and settings (FDreamCityLayoutCache). */
+	FDreamCityLayoutCache Layout;
+
 	FDreamCityLotCache Lots;
 };
 

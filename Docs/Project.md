@@ -185,13 +185,22 @@ baked again when the drag ends. Made again this way, a city shows no progress an
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
 (`DreamCity.City.LevelEdits.*`).
 
-Made again, a city does again only what changed. Its builds keep, for the next, every block's lots under a
-fingerprint of what cutting it read (`FDreamCityBuildCache`, `FDreamCityLotCache`): a block whose streets, rules and
-seed are as they were is taken as it was, to the bit, and only the blocks a moved spline reaches are cut again -- in
-each round of the layout, too, which drops dead ends a junction swallowed and lays the city out again. The preview
-then draws again only what moved (above). A compile asked for by hand starts afresh. Moving a point of an arterial 4 m remakes the island (342 lots, 113 000 pieces) in 0.12 s where it took 0.82 s,
-the medieval town (1597 lots) in 0.23 s where it took 0.95 s, the Tokyo quarter (152 lots) in 0.03 s; what is left is
-mostly fusing the network, which is the whole city's, and baking (`DreamCity.City.LotCache.*`,
+Made again, a city does again only what changed. Its builds keep, for the next, what they made under the bytes it was
+made from (`FDreamCityBuildCache`). A road network is fused, and a layout's blocks found and streets shaped, from the
+roads and the settings of those stages alone, so a network or a layout begun from the roads and settings of an earlier
+build is taken as it was, to the bit (`FDreamCityLayoutCache`: an entry holds the bytes it was made from, and is taken only
+when they are the same). Every block's lots are kept under a fingerprint of what cutting it read (`FDreamCityLotCache`): a
+block whose streets, rules and seed are as they were is taken as it was, and only the blocks a moved spline reaches are
+cut again -- in each round of the layout, too, which drops dead ends a junction swallowed and lays the city out again. The
+preview then draws again only what moved (above). A compile asked for by hand starts afresh.
+
+A rule, a height, a grammar or a dab of paint changed, with the roads left alone, fuses and shapes nothing again: the
+island is built in 16 ms where it took 41, the medieval town in 60 ms where it took 141 (the rule changes its lots, which
+are cut again). A road moved gains nothing from the layout cache -- fusing is the whole city's work, not a road's, and
+every round of the layout fuses it again -- and only the blocks it reaches are cut again: moving a point of an arterial a
+few metres builds the island in 50 ms and the medieval town in 105, and remakes them, baked and drawn, in 0.12 s and
+0.21 s (the Tokyo quarter (152 lots) in 0.03 s). What is left is mostly fusing the network, cutting the blocks the road
+reaches, growing the buildings and baking (`DreamCity.City.LotCache.*`, `DreamCity.City.LayoutCache.*`,
 `DreamCity.Editor.Preview.*`).
 
 ### Painting a city
