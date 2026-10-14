@@ -149,8 +149,12 @@ draws what it always drew, and adds to the instance what bending needs: `Curve` 
 the stretches the piece's box reaches -- all of them for a piece of an asset path, whose size is not known -- and
 `Straight`, the piece placed in the space the curve measures. Where the curve is straight and level at a centimetre to
 the centimetre where the piece stands, they are left out and the piece is a stretched one. A bake draws a piece that
-carries a curve as the triangles of its mesh, bent (`Project.md`, Baking); a mesh with no source to read, as in a cooked
-game, a box standing in for a mesh, and the Expand Building node draw it on its chord (`Runtime.md`).
+carries a curve as the triangles of its mesh, bent (`Project.md`, Baking), with what the mesh was built with at each
+vertex: its normals and tangents turned with the frame of the curve there, so that a wall's glass and normal maps lie as
+they do on the piece laid straight, and its vertex colours and texture coordinates kept; what a tint would do to an
+instance it cannot, since a surface has no custom data -- it would take the kit's materials reading the tint from a
+vertex colour or a texture coordinate, and one surface per tint. A mesh with no source to read, as in a cooked game, a box
+standing in for a mesh, and the Expand Building node draw it on its chord (`Runtime.md`).
 
 ## The fitter
 

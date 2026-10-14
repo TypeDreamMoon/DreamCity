@@ -315,8 +315,9 @@ namespace DreamCityCellBakePrivate
 
 	/**
 	 * Writes a cell's surfaces into a static mesh asset, relative to Origin: a section per surface, its material the
-	 * one the surface asks for. Normals are left to the build; collision is the mesh itself, so the streets can be
-	 * walked on.
+	 * one the surface asks for. Normals and tangents are left to the build, except where a surface kept what a mesh
+	 * authored -- its normals, tangents, vertex colours and texture coordinates past the first -- which are written as
+	 * they are; collision is the mesh itself, so the streets can be walked on.
 	 */
 	UStaticMesh* WriteSurfaces(const FString& Path, TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin)
 	{
@@ -345,13 +346,26 @@ namespace DreamCityCellBakePrivate
 		Attributes.Register();
 		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
 		TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
-		UVs.SetNumChannels(1);
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector3f> Tangents = Attributes.GetVertexInstanceTangents();
+		TVertexInstanceAttributesRef<float> BinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
+		TVertexInstanceAttributesRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
 		TPolygonGroupAttributesRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+		// A channel past the first for as many as any surface has; a surface without it has zero there.
+		int32 Channels = 1;
+		bool bKept = false;
+		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+		{
+			Channels = FMath::Max(Channels, 1 + (Surface.ExtraUVs.IsEmpty() ? 0 : Surface.ExtraUVChannels));
+			bKept |= !Surface.Normals.IsEmpty();
+		}
+		UVs.SetNumChannels(Channels);
 		TArray<FStaticMaterial> Materials;
 		const FVector3f Offset(Origin);
 		for (int32 Section = 0; Section < Surfaces.Num(); ++Section)
 		{
 			const FDreamCitySurfaceMesh& Surface = Surfaces[Section];
+			const int32 SurfaceChannels = Surface.ExtraUVs.IsEmpty() ? 0 : Surface.ExtraUVChannels;
 			const FPolygonGroupID Group = Description.CreatePolygonGroup();
 			const FName Slot(*FString::Printf(TEXT("%s_%d"), *StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Surface.Kind)), Section));
 			SlotNames[Group] = Slot;
@@ -374,6 +388,24 @@ namespace DreamCityCellBakePrivate
 					const FVertexInstanceID Instance = Description.CreateVertexInstance(Vertices[Corner]);
 					// Texture coordinates in metres.
 					UVs.Set(Instance, 0, Surface.UVs.IsValidIndex(Corner) ? Surface.UVs[Corner] * 0.01f : FVector2f::ZeroVector);
+					for (int32 Channel = 1; Channel < Channels; ++Channel)
+					{
+						UVs.Set(Instance, Channel, Channel <= SurfaceChannels ? Surface.ExtraUVs[Corner * SurfaceChannels + Channel - 1] : FVector2f::ZeroVector);
+					}
+					// What the mesh authored goes with the vertex it was authored at.
+					if (!Surface.Normals.IsEmpty())
+					{
+						Normals[Instance] = Surface.Normals[Corner];
+					}
+					if (!Surface.Tangents.IsEmpty())
+					{
+						Tangents[Instance] = FVector3f(Surface.Tangents[Corner].X, Surface.Tangents[Corner].Y, Surface.Tangents[Corner].Z);
+						BinormalSigns[Instance] = Surface.Tangents[Corner].W;
+					}
+					if (!Surface.Colors.IsEmpty())
+					{
+						Colors[Instance] = FVector4f(FLinearColor(Surface.Colors[Corner]));
+					}
 					Instances.Add(Instance);
 				}
 				Description.CreateTriangle(Group, Instances);
@@ -386,8 +418,10 @@ namespace DreamCityCellBakePrivate
 			Mesh->SetNumSourceModels(1);
 		}
 		FStaticMeshSourceModel& Source = Mesh->GetSourceModel(0);
-		Source.BuildSettings.bRecomputeNormals = true;
-		Source.BuildSettings.bRecomputeTangents = true;
+		// The build computes normals and tangents for all, unless surfaces kept their own: it then keeps what is there and
+		// computes only what is missing, the polygons' and the streets'.
+		Source.BuildSettings.bRecomputeNormals = !bKept;
+		Source.BuildSettings.bRecomputeTangents = !bKept;
 		Source.BuildSettings.bUseMikkTSpace = true;
 		Source.BuildSettings.bGenerateLightmapUVs = false;
 		Mesh->CreateMeshDescription(0, MoveTemp(Description));

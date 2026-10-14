@@ -85,12 +85,24 @@ migration beyond that: the sources are the city, and baking again is the migrati
   each under its road's sub-edge;
 - a piece laid with `Fit = Deform` where its scope is bent -- one that carries the curve to be bent along
   (`FDreamCityGrammarInstance::Curve`) -- as surface, not as an instance: the triangles of its mesh's source, placed,
-  cut where they cross a joint of the curve, each corner gone where the curve puts it and the texture coordinates kept
+  cut where they cross a joint of the curve, each corner gone where the curve puts it
   (`DreamCity::Project::DeformPiece`), into the city's surfaces in the materials the piece is made of -- in a game's bake
   and an offline one alike, so the preview and the baked cells draw the same. A street profile's go into the city's
   surfaces too, of a kind of their own (`StreetPiece`) that is not a building's, so that a city grown at run time draws
-  them with its streets and grows only its buildings again (`Runtime.md`). They are flat shaded and untinted, as a cut piece is. A mesh with no source to
-  read, or a box standing in for a mesh, is laid on its chord as an instance;
+  them with its streets and grows only its buildings again (`Runtime.md`). They are untinted: a tint is custom data of
+  an instance, and a surface has none. A mesh with no source to read, or a box standing in for a mesh, is laid on its
+  chord as an instance;
+- what a surface drawn from a mesh keeps of each vertex, so that it is drawn as the mesh would be: the mesh is read as
+  the engine builds it to draw it (its own build settings deciding what is computed and what is kept as authored, and
+  without lightmap coordinates, which pieces merged into a surface cannot share), and each vertex keeps its normal, its
+  tangent with the sign of its binormal, its colour when the mesh has one that is not white, and the texture coordinates
+  past the first (`FDreamCitySurfaceMesh::Normals`, `Tangents`, `Colors`, `ExtraUVs`; the first texture coordinate is
+  in cm, as every surface's, the others as authored). A bent piece's normals and tangents are turned with the frame of
+  the curve at the vertex -- a normal goes by the inverse transpose of it, so a wall stays square to its normal however the
+  road bends and shears it -- and a cut piece's by the transform that placed it. The ground, the streets and the
+  grammars' polygons keep none of it, are as small as they were, and cost two bytes when written; a mesh without
+  colours or tangents gives a surface without them, and the target keeps a surface per material and layout. Data saved
+  before reads as it was, and counts as saved by an older DreamCity;
 - what growing the lots again needs once the compiler is gone (`UDreamCityData::Expansion`): the compiled grammars and
   kits, the pieces hands changed, and the meshes `MeshExists` did not know, written in bulk. Placing a piece is
   `DreamCity::PlacePiece` (`DreamCityBuildings.h`), the one function the bake and everything after it share, so a lot
@@ -100,7 +112,9 @@ migration beyond that: the sources are the city, and baking again is the migrati
 `PreviewCellSize` wide (100 m; `UDreamCityData::SplitIntoCells`, below) -- in each, the surfaces as one dynamic mesh with
 a material slot per kind, the pieces, the lots' and the street profiles', as an instanced mesh per mesh. A street
 surface asks for the plugin's `/DreamCity/Materials/Streets/MI_<Kind>`, a building surface for the material its grammar
-named; whatever does not load is drawn in a muted colour. The preview is transient: made when the actor is registered
+named; whatever does not load is drawn in a muted colour. A surface that kept what a mesh authored is drawn with it --
+normals, tangents, colours and the other texture coordinates; the normals and tangents of the rest are computed along
+their texture. The preview is transient: made when the actor is registered
 and again whenever the asset is baked again, never saved with the level. Drawn again (`Redraw`), a square's surfaces are
 made anew only where their fingerprint changed, and of its pieces only those no longer there go and those new come --
 a gone piece's instance moved to where a new one stands -- so a city compiled again while a spline is dragged redraws
@@ -114,7 +128,11 @@ thousand a frame (`SettleCollision`), and in a game at once (`DreamCity.Editor.P
 their centroid, pieces by their origin; 128 m, the default runtime grid's cell) and gives each an
 `ADreamCityCellActor`: the cell's surfaces as a static mesh asset of its own beside the city's asset
 (`<asset>_Worlds/<map>_<hash>/Cells/SM_Cell_<x>_<y>`, collision from the mesh so the streets can
-be walked on) and its pieces as an
+be walked on; a section whose surface kept what a mesh authored is written with it, and a mesh holding any such section
+is built without computing normals and tangents over it, only where none were kept, which is the polygons' and the
+streets' -- those computed along the texture without MikkTSpace, as there is nothing else to blend over. The channels
+the mesh has past the first are the mesh's own, so its second is what the engine takes for lightmap coordinates, as for
+the piece itself; none are generated) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
@@ -168,7 +186,8 @@ compile; a city baked into cells is only said to be out of date. **Level** is `b
 offline render rather than a game. A tiled surface whose piece names a `Flat` material lays its pieces instead of one
 polygon, and a piece at a tiling's edge is cut out of its mesh: the triangles of the mesh's source, placed, cut by
 walls along the edge of what the polygon holds of its cell, go into the city's surfaces in the materials the piece is
-made of (`DreamCity::Project::CutPiece`). A mesh with no source to read is laid whole. A city grown at run time is a
+made of (`DreamCity::Project::CutPiece`), keeping what the mesh was built with at each vertex as above. A mesh with no
+source to read is laid whole. A city grown at run time is a
 game's whatever it was baked as.
 
 ### Following the level

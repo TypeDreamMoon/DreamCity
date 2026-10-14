@@ -348,9 +348,7 @@ void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreview
 	}
 	UDynamicMeshComponent* Surfaces = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
 	Surfaces->SetupAttachment(RootComponent);
-	Surfaces->SetMesh(DreamCityDrawing::MeshOf(Cell.Surfaces));
-	// Along the texture, so a material's normals -- a roof's tiles drawn flat -- lie the way it runs.
-	Surfaces->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
+	DreamCityDrawing::SetMesh(*Surfaces, DreamCityDrawing::MeshOf(Cell.Surfaces));
 	Surfaces->ConfigureMaterialSet(Materials);
 	Surfaces->SetTwoSided(true);
 	Surfaces->RegisterComponent();

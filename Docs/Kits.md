@@ -49,7 +49,8 @@ palette drawn once per building as `Materials` are: a city built for a game draw
 (`mesh(Kit.RoofTile, Fit = Tile)`) as one polygon in that material, at the piece's depth, so the material draws the
 tiles into it: no tile is laid, nothing steps round a hip or a verge, and a roof is one polygon instead of hundreds of
 pieces. A city built for an offline render lays the pieces themselves and cuts those at the surface's edge out of
-their meshes (`Grammar.md`, Terminals; `Project.md`, Offline). A `Flat` that is not there is an error with something to
+their meshes, with the normals, tangents, colours and texture coordinates the mesh is built with (`Grammar.md`,
+Terminals; `Project.md`, Offline). A `Flat` that is not there is an error with something to
 look it up in (`DCK8003`), and so is a palette the kit does not have (`DCK2003`).
 
 Where meshes can be read, a slot also keeps how its mesh's texture lies across its top -- what of it faces up out of the

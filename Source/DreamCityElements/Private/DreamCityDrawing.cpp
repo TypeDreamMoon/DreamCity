@@ -2,8 +2,10 @@
 
 #include "DreamCityDrawing.h"
 
+#include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "DynamicMesh/MeshTangents.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 
@@ -56,20 +58,62 @@ namespace DreamCityDrawing
 
 	UE::Geometry::FDynamicMesh3 MeshOf(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces)
 	{
-		UE::Geometry::FDynamicMesh3 Mesh;
+		using namespace UE::Geometry;
+		// What any surface keeps, every surface has an entry for in the mesh: a layer of texture coordinates is zero and a
+		// colour white where a surface has none.
+		int32 UVLayers = 1;
+		bool bColors = false;
+		bool bTangents = false;
+		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+		{
+			UVLayers = FMath::Max(UVLayers, 1 + (Surface.ExtraUVs.IsEmpty() ? 0 : Surface.ExtraUVChannels));
+			bColors |= !Surface.Colors.IsEmpty();
+			bTangents |= !Surface.Tangents.IsEmpty() && !Surface.Normals.IsEmpty();
+		}
+
+		FDynamicMesh3 Mesh;
 		Mesh.EnableAttributes();
 		Mesh.Attributes()->EnableMaterialID();
-		UE::Geometry::FDynamicMeshUVOverlay* UVs = Mesh.Attributes()->PrimaryUV();
-		UE::Geometry::FDynamicMeshMaterialAttribute* MaterialIds = Mesh.Attributes()->GetMaterialID();
+		if (UVLayers > 1)
+		{
+			Mesh.Attributes()->SetNumUVLayers(UVLayers);
+		}
+		if (bColors)
+		{
+			Mesh.Attributes()->EnablePrimaryColors();
+		}
+		FDynamicMeshColorOverlay* Colors = Mesh.Attributes()->PrimaryColors();
+		FDynamicMeshMaterialAttribute* MaterialIds = Mesh.Attributes()->GetMaterialID();
+
+		// The triangles of surfaces that keep normals, to give them theirs once the others are computed: where in the
+		// mesh, and which vertices of the surface, in the order the mesh winds them.
+		struct FAuthored
+		{
+			int32 Triangle;
+			int32 Section;
+			FIndex3i Corners;
+		};
+		TArray<FAuthored> Authored;
 		for (int32 Section = 0; Section < Surfaces.Num(); ++Section)
 		{
 			const FDreamCitySurfaceMesh& Surface = Surfaces[Section];
+			const int32 Channels = Surface.ExtraUVs.IsEmpty() ? 0 : Surface.ExtraUVChannels;
 			TArray<int32> Vertices;
-			TArray<int32> Elements;
+			TArray<TArray<int32>> Elements;
+			Elements.SetNum(UVLayers);
+			TArray<int32> ColorElements;
 			for (int32 Index = 0; Index < Surface.Positions.Num(); ++Index)
 			{
 				Vertices.Add(Mesh.AppendVertex(FVector3d(Surface.Positions[Index])));
-				Elements.Add(UVs->AppendElement(Surface.UVs.IsValidIndex(Index) ? Surface.UVs[Index] * 0.01f : FVector2f::ZeroVector));
+				Elements[0].Add(Mesh.Attributes()->GetUVLayer(0)->AppendElement(Surface.UVs.IsValidIndex(Index) ? Surface.UVs[Index] * 0.01f : FVector2f::ZeroVector));
+				for (int32 Layer = 1; Layer < UVLayers; ++Layer)
+				{
+					Elements[Layer].Add(Mesh.Attributes()->GetUVLayer(Layer)->AppendElement(Layer <= Channels ? Surface.ExtraUVs[Index * Channels + Layer - 1] : FVector2f::ZeroVector));
+				}
+				if (bColors)
+				{
+					ColorElements.Add(Colors->AppendElement(Surface.Colors.IsValidIndex(Index) ? FVector4f(FLinearColor(Surface.Colors[Index])) : FVector4f(1.0f, 1.0f, 1.0f, 1.0f)));
+				}
 			}
 			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
 			{
@@ -80,13 +124,75 @@ namespace DreamCityDrawing
 				const int32 Triangle = Mesh.AppendTriangle(Vertices[A], Vertices[B], Vertices[C]);
 				if (Triangle >= 0)
 				{
-					UVs->SetTriangle(Triangle, UE::Geometry::FIndex3i(Elements[A], Elements[B], Elements[C]));
+					for (int32 Layer = 0; Layer < UVLayers; ++Layer)
+					{
+						Mesh.Attributes()->GetUVLayer(Layer)->SetTriangle(Triangle, FIndex3i(Elements[Layer][A], Elements[Layer][B], Elements[Layer][C]));
+					}
+					if (bColors)
+					{
+						Colors->SetTriangle(Triangle, FIndex3i(ColorElements[A], ColorElements[B], ColorElements[C]));
+					}
 					MaterialIds->SetValue(Triangle, Section);
+					if (!Surface.Normals.IsEmpty())
+					{
+						Authored.Add({ Triangle, Section, FIndex3i(A, B, C) });
+					}
 				}
 			}
 		}
-		UE::Geometry::FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), false);
+
+		FDynamicMeshNormalOverlay* NormalOverlay = Mesh.Attributes()->PrimaryNormals();
+		FMeshNormals::InitializeOverlayToPerVertexNormals(NormalOverlay, false);
+		for (const FAuthored& Each : Authored)
+		{
+			const FIndex3i Elements = NormalOverlay->GetTriangle(Each.Triangle);
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				NormalOverlay->SetElement(Elements[Corner], Surfaces[Each.Section].Normals[Each.Corners[Corner]]);
+			}
+		}
+
+		if (bTangents)
+		{
+			// Computed along the texture for all, then given what the surfaces kept.
+			Mesh.Attributes()->EnableTangents();
+			FMeshTangentsf Tangents(&Mesh);
+			Tangents.ComputeTriVertexTangents(NormalOverlay, Mesh.Attributes()->PrimaryUV(), FComputeTangentsOptions());
+			Tangents.CopyToOverlays(Mesh);
+			FDynamicMeshNormalOverlay* TangentOverlay = Mesh.Attributes()->PrimaryTangents();
+			FDynamicMeshNormalOverlay* BinormalOverlay = Mesh.Attributes()->PrimaryBiTangents();
+			for (const FAuthored& Each : Authored)
+			{
+				const FDreamCitySurfaceMesh& Surface = Surfaces[Each.Section];
+				if (Surface.Tangents.IsEmpty())
+				{
+					continue;
+				}
+				const FIndex3i TangentElements = TangentOverlay->GetTriangle(Each.Triangle);
+				const FIndex3i BinormalElements = BinormalOverlay->GetTriangle(Each.Triangle);
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					const int32 Vertex = Each.Corners[Corner];
+					const FVector3f Tangent(Surface.Tangents[Vertex].X, Surface.Tangents[Vertex].Y, Surface.Tangents[Vertex].Z);
+					TangentOverlay->SetElement(TangentElements[Corner], Tangent);
+					BinormalOverlay->SetElement(BinormalElements[Corner], FVector3f::CrossProduct(Surface.Normals[Vertex], Tangent) * Surface.Tangents[Vertex].W);
+				}
+			}
+		}
 		return Mesh;
+	}
+
+	void SetMesh(UDynamicMeshComponent& Component, UE::Geometry::FDynamicMesh3&& Mesh)
+	{
+		const bool bTangents = Mesh.HasAttributes() && Mesh.Attributes()->HasTangentSpace();
+		const bool bColors = Mesh.HasAttributes() && Mesh.Attributes()->HasPrimaryColors();
+		Component.SetMesh(MoveTemp(Mesh));
+		Component.SetTangentsType(bTangents ? EDynamicMeshComponentTangentsMode::ExternallyProvided : EDynamicMeshComponentTangentsMode::AutoCalculated);
+		if (bColors)
+		{
+			// Colours are linear here and bytes in a static mesh, converted as a static mesh converts them.
+			Component.SetVertexColorSpaceTransformMode(EDynamicMeshVertexColorTransformMode::LinearToSRGB);
+		}
 	}
 
 	UMaterialInterface* MaterialFor(UObject* Outer, const uint8 Kind, const FString& Material)

@@ -417,9 +417,7 @@ namespace DreamCityRuntimePrivate
 		Component->bDisableMeshUVHitResults = true;
 		Component->CollisionType = CTF_UseComplexAsSimple;
 		AttachInWorldSpace(*Component, Parent);
-		Component->SetMesh(MoveTemp(Mesh));
-		// Along the texture, so a material's normals -- a roof's tiles drawn flat -- lie the way it runs.
-		Component->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
+		DreamCityDrawing::SetMesh(*Component, MoveTemp(Mesh));
 		Component->ConfigureMaterialSet(Materials);
 		Component->SetTwoSided(true);
 		Component->RegisterComponent();
