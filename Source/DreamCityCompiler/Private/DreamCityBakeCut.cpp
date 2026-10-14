@@ -1,14 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "CompGeom/PolygonTriangulation.h"
+#include "DreamCityBakeSource.h"
 #include "DreamCityBuildings.h"
-#include "DreamCityData.h"
 #include "DreamCityProject.h"
-#include "Engine/StaticMesh.h"
-#include "Materials/MaterialInterface.h"
-#include "MeshDescription.h"
-#include "Misc/PackageName.h"
-#include "StaticMeshAttributes.h"
 
 namespace DreamCityBakeCutPrivate
 {
@@ -96,14 +91,6 @@ namespace DreamCityBakeCutPrivate
 		}
 		return Pieces;
 	}
-
-	/** "/Game/Kit/MI_Tile" for the asset /Game/Kit/MI_Tile.MI_Tile, as the city names materials; the full path for any
-	 *  other. */
-	FString PathOf(const UMaterialInterface& Material)
-	{
-		const FString Package = Material.GetPackage()->GetName();
-		return Material.GetName() == FPackageName::GetShortName(Package) ? Package : Material.GetPathName();
-	}
 }
 
 namespace DreamCity::Project
@@ -116,10 +103,8 @@ namespace DreamCity::Project
 		{
 			return false;
 		}
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Piece.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		const FMeshDescription* Source = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
 		const FVector Normal = WindingNormal(Piece.Clip);
-		if (!Source || Normal.IsZero())
+		if (Normal.IsZero())
 		{
 			return false;
 		}
@@ -144,69 +129,22 @@ namespace DreamCity::Project
 			}
 		}
 
-		// Each material slot of the mesh as the piece is made of it: its own material where the piece keeps it.
-		const TArray<FStaticMaterial>& Materials = Mesh->GetStaticMaterials();
-		const FStaticMeshConstAttributes Attributes(*Source);
-		const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
-		const TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
-		const TVertexInstanceAttributesConstRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
-		const TPolygonGroupAttributesConstRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
-		TMap<FPolygonGroupID, FString> MaterialOfGroup;
-		const auto MaterialOf = [&](const FPolygonGroupID Group) -> const FString&
-		{
-			if (const FString* Known = MaterialOfGroup.Find(Group))
-			{
-				return *Known;
-			}
-			const FName Slot = SlotNames.IsValid() ? SlotNames[Group] : NAME_None;
-			int32 Index = Materials.IndexOfByPredicate([Slot](const FStaticMaterial& Each) { return !Slot.IsNone() && (Each.ImportedMaterialSlotName == Slot || Each.MaterialSlotName == Slot); });
-			if (Index == INDEX_NONE)
-			{
-				Index = Group.GetValue();
-			}
-			FString Material;
-			if (Piece.Materials.IsValidIndex(Index) && !Piece.Materials[Index].IsEmpty())
-			{
-				Material = Piece.Materials[Index];
-			}
-			else if (Materials.IsValidIndex(Index) && Materials[Index].MaterialInterface)
-			{
-				Material = PathOf(*Materials[Index].MaterialInterface);
-			}
-			return MaterialOfGroup.Add(Group, Material);
-		};
-
-		// Normals go by the inverse of the scale, so a mirrored piece still faces out.
-		const FVector Scale = Piece.Transform.GetScale3D();
-		const FVector InverseScale(Scale.X != 0 ? 1.0 / Scale.X : 0.0, Scale.Y != 0 ? 1.0 / Scale.Y : 0.0, Scale.Z != 0 ? 1.0 / Scale.Z : 0.0);
-		const bool bMirrored = Scale.X * Scale.Y * Scale.Z < 0;
+		const bool bMirrored = DreamCityBakeSource::IsMirrored(Piece.Transform);
 		TMap<FString, TPair<TArray<FVector>, TArray<FVector2D>>> Cut;
-		for (const FTriangleID Triangle : Source->Triangles().GetElementIDs())
+		const bool bRead = DreamCityBakeSource::Read(Piece, [&](const DreamCityBakeSource::FTriangle& Source)
 		{
-			const TArrayView<const FVertexInstanceID> Instances = Source->GetTriangleVertexInstances(Triangle);
 			TArray<FCorner> Corners;
-			FVector Facing = FVector::ZeroVector;
-			for (const FVertexInstanceID Instance : Instances)
+			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
-				const FVector Local(Positions[Source->GetVertexInstanceVertex(Instance)]);
-				// Drawn texture coordinates are in cm, a metre to a unit: the mesh's own are kept as they are.
-				Corners.Add({ Piece.Transform.TransformPosition(Local), FVector2D(UVs.IsValid() ? UVs.Get(Instance, 0) : FVector2f::ZeroVector) * 100.0 });
-				if (Normals.IsValid())
-				{
-					Facing += Piece.Transform.GetRotation().RotateVector(FVector(Normals[Instance]) * InverseScale);
-				}
-			}
-			if (Corners.Num() != 3)
-			{
-				continue;
+				Corners.Add({ Piece.Transform.TransformPosition(Source.Positions[Corner]), Source.UVs[Corner] });
 			}
 			// Outward: as its corners' normals say, else as the engine winds a mesh's triangles, (c - a) x (b - a).
+			FVector Facing = DreamCityBakeSource::FacingOf(Source, Piece.Transform);
 			if (Facing.IsNearlyZero())
 			{
 				Facing = FVector::CrossProduct(Corners[2].Position - Corners[0].Position, Corners[1].Position - Corners[0].Position) * (bMirrored ? -1.0 : 1.0);
 			}
-			const FString& Material = MaterialOf(Source->GetTrianglePolygonGroup(Triangle));
-			TPair<TArray<FVector>, TArray<FVector2D>>& Into = Cut.FindOrAdd(Material);
+			TPair<TArray<FVector>, TArray<FVector2D>>& Into = Cut.FindOrAdd(*Source.Material);
 			for (const TArray<FWall>& Walls : Prisms)
 			{
 				TArray<FCorner> Kept = Corners;
@@ -236,6 +174,10 @@ namespace DreamCity::Project
 					Into.Value.Append({ A->UV, B->UV, C->UV });
 				}
 			}
+		});
+		if (!bRead)
+		{
+			return false;
 		}
 		for (const TPair<FString, TPair<TArray<FVector>, TArray<FVector2D>>>& Each : Cut)
 		{
