@@ -854,75 +854,84 @@ namespace DreamCityPipelinePrivate
 	 * of the side streets at either end, every road there but the one between them and the one carrying it straight
 	 * on, one a fill laid goes, the lower class first, then the shorter, then the larger identity; again until no two
 	 * are that near or nothing a fill laid is left to leave out, which is said.
+	 *
+	 * Roads are scanned in the network's order, and a road left out is only marked gone: nothing is renumbered until the
+	 * scan is done. Leaving a road out takes degree and side streets away from the roads at its two nodes and gives them
+	 * none, so a road already passed over stays passed over, and the scan goes on from the road that lost a side street,
+	 * which may have another to lose.
 	 */
 	void SpaceJunctions(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, FDreamCityPipelineResult& Result)
 	{
 		TSet<FDreamCityId> Reported;
-		for (bool bAgain = true; bAgain;)
+		TArray<bool> Gone;
+		Gone.Init(false, Network.SubEdges.Num());
+		TArray<int32> Degree;
+		Degree.Init(0, Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
 		{
-			bAgain = false;
-			TArray<int32> Degree;
-			Degree.Init(0, Network.Nodes.Num());
-			for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
 			{
-				for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
-				{
-					Degree[Node] += IsRoad(Network, Link.SubEdge) ? 1 : 0;
-				}
-			}
-			for (int32 Index = 0; Index < Network.SubEdges.Num() && !bAgain; ++Index)
-			{
-				const FDreamCitySubEdge& Short = Network.SubEdges[Index];
-				if (!IsRoad(Network, Index) || Short.StartNode == Short.EndNode || Degree[Short.StartNode] < 3 || Degree[Short.EndNode] < 3
-					|| Length2D(Short.Points) >= Step.MinSpacing)
-				{
-					continue;
-				}
-				int32 Victim = INDEX_NONE;
-				for (const int32 Node : { Short.StartNode, Short.EndNode })
-				{
-					const FVector2D Back = -Leaving(Short, Node == Short.StartNode);
-					int32 Straight = INDEX_NONE;
-					double Best = UE_DOUBLE_HALF_SQRT_2;
-					for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
-					{
-						const double Dot = FVector2D::DotProduct(Leaving(Network.SubEdges[Link.SubEdge], Link.bLeaves), Back);
-						if (Link.SubEdge != Index && IsRoad(Network, Link.SubEdge) && Dot >= Best)
-						{
-							Best = Dot;
-							Straight = Link.SubEdge;
-						}
-					}
-					for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
-					{
-						if (Link.SubEdge != Index && Link.SubEdge != Straight && IsLaid(Network, Link.SubEdge)
-							&& (Victim == INDEX_NONE || GoesFirst(Network, Streets, Link.SubEdge, Victim)))
-						{
-							Victim = Link.SubEdge;
-						}
-					}
-				}
-				if (Victim == INDEX_NONE)
-				{
-					bool bAlready = false;
-					Reported.Add(Short.Id, &bAlready);
-					if (!bAlready)
-					{
-						const FDreamCityId& A = Network.Nodes[Short.StartNode].Id;
-						const FDreamCityId& B = Network.Nodes[Short.EndNode].Id;
-						Result.Diagnostics.Add(Warning(TEXT("DCT5402"), FString::Printf(TEXT("Junctions %s and %s are %.0f cm apart along %s, nearer than JunctionSpacing's %.0f cm, and no side street a fill laid is there to leave out."),
-							*A.ToString(), *B.ToString(), Length2D(Short.Points), *Short.Id.ToString(), Step.MinSpacing), { A, B, Short.Id }));
-					}
-					continue;
-				}
-				TArray<bool> Gone;
-				Gone.Init(false, Network.SubEdges.Num());
-				Gone[Victim] = true;
-				++Result.Removed;
-				Compact(Network, Gone);
-				bAgain = true;
+				Degree[Node] += IsRoad(Network, Link.SubEdge) ? 1 : 0;
 			}
 		}
+		for (int32 Index = 0; Index < Network.SubEdges.Num();)
+		{
+			const FDreamCitySubEdge& Short = Network.SubEdges[Index];
+			if (Gone[Index] || !IsRoad(Network, Index) || Short.StartNode == Short.EndNode || Degree[Short.StartNode] < 3 || Degree[Short.EndNode] < 3
+				|| Length2D(Short.Points) >= Step.MinSpacing)
+			{
+				++Index;
+				continue;
+			}
+			int32 Victim = INDEX_NONE;
+			for (const int32 Node : { Short.StartNode, Short.EndNode })
+			{
+				const FVector2D Back = -Leaving(Short, Node == Short.StartNode);
+				int32 Straight = INDEX_NONE;
+				double Best = UE_DOUBLE_HALF_SQRT_2;
+				for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+				{
+					if (Gone[Link.SubEdge])
+					{
+						continue;
+					}
+					const double Dot = FVector2D::DotProduct(Leaving(Network.SubEdges[Link.SubEdge], Link.bLeaves), Back);
+					if (Link.SubEdge != Index && IsRoad(Network, Link.SubEdge) && Dot >= Best)
+					{
+						Best = Dot;
+						Straight = Link.SubEdge;
+					}
+				}
+				for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+				{
+					if (!Gone[Link.SubEdge] && Link.SubEdge != Index && Link.SubEdge != Straight && IsLaid(Network, Link.SubEdge)
+						&& (Victim == INDEX_NONE || GoesFirst(Network, Streets, Link.SubEdge, Victim)))
+					{
+						Victim = Link.SubEdge;
+					}
+				}
+			}
+			if (Victim == INDEX_NONE)
+			{
+				bool bAlready = false;
+				Reported.Add(Short.Id, &bAlready);
+				if (!bAlready)
+				{
+					const FDreamCityId& A = Network.Nodes[Short.StartNode].Id;
+					const FDreamCityId& B = Network.Nodes[Short.EndNode].Id;
+					Result.Diagnostics.Add(Warning(TEXT("DCT5402"), FString::Printf(TEXT("Junctions %s and %s are %.0f cm apart along %s, nearer than JunctionSpacing's %.0f cm, and no side street a fill laid is there to leave out."),
+						*A.ToString(), *B.ToString(), Length2D(Short.Points), *Short.Id.ToString(), Step.MinSpacing), { A, B, Short.Id }));
+				}
+				++Index;
+				continue;
+			}
+			Gone[Victim] = true;
+			++Result.Removed;
+			// Each end of the road that went is one link less at its node; a road that began and ended at one node had two there.
+			--Degree[Network.SubEdges[Victim].StartNode];
+			--Degree[Network.SubEdges[Victim].EndNode];
+		}
+		Compact(Network, Gone);
 	}
 
 	/** A point Distance along a polyline from its start, and the way the polyline runs there; the index of the first
