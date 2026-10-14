@@ -58,6 +58,17 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	TArray<FDreamCitySurfaceMesh>* Surfaces = nullptr;
 	TArray<FDreamCityInstanceGroup>* Instances = nullptr;
 
+	/** Set once a piece was cut out of its mesh (DreamCity::Project::CutPiece): what it drew depended on the triangles of an
+	 *  asset, which nothing about the building says, and whoever keeps what it gathered must not keep it past the asset. */
+	bool bReadsAssets = false;
+
+	/** The first material of meshes a polygon may be drawn in, found already: a mesh it holds is not loaded to find it. */
+	const TMap<FString, FString>* KnownMaterials = nullptr;
+
+	/** How many pieces each group is expected to gather, by the key it is found under (PiecesPerGroup): its arrays are made
+	 *  that big when it is made, instead of growing a piece at a time. */
+	TMap<FString, int32> ExpectedPieces;
+
 	FDreamCityBuildingTarget() = default;
 
 	FDreamCityBuildingTarget(TArray<FDreamCitySurfaceMesh>& InSurfaces, TArray<FDreamCityInstanceGroup>& InInstances)
@@ -76,8 +87,19 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	/** Triangles into the surface of a material, three corners each, wound out (FDreamCitySurfaceMesh::AddTriangles). */
 	void AddTriangles(const FString& Material, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
+	/**
+	 * What another target gathered, after what this one has: each of its surfaces into the surface of its material, each
+	 * of its groups into the group of its mesh and materials, made where this one has none, in the order they were made
+	 * there. Gathering a building into a target of its own and appending that is gathering it here, to the bit.
+	 */
+	void Append(TConstArrayView<FDreamCitySurfaceMesh> OtherSurfaces, TConstArrayView<FDreamCityInstanceGroup> OtherGroups);
+
+	/** How many pieces each of its groups gathered, by the key it is found under. */
+	TMap<FString, int32> PiecesPerGroup() const;
+
 private:
 	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material);
+	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials);
 
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;
@@ -102,6 +124,10 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override,
 		TFunctionRef<bool(const FString&)> MeshExists, FString& OutMesh, FTransform& OutTransform, FTransform* OutStraight = nullptr);
+
+	/** The material a mesh is drawn in where its polygon names none: the first of its material slots, as a path the way the
+	 *  city names materials; empty when the mesh is not there or has none. */
+	DREAMCITYELEMENTS_API FString FirstMaterialOf(const FString& Mesh);
 
 	/** Every piece of one expansion placed with PlacePiece, in order, those placed nowhere left out. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityPlacedPiece> PlacePieces(TConstArrayView<FDreamCityGrammarInstance> Instances, const FDreamCityKit* Kit,

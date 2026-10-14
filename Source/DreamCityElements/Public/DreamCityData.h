@@ -74,6 +74,10 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	/** Adds triangles as they are, three corners each wound out, with their texture coordinates, cm. */
 	void AddTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
+	/** Adds another mesh's triangles after its own, as if they had been added one by one. Its kind and material are not
+	 *  taken. */
+	void Append(const FDreamCitySurfaceMesh& Part);
+
 	/** Its arrays in bulk, not element by element; assets saved before read as they were written. */
 	bool Serialize(FArchive& Ar);
 };

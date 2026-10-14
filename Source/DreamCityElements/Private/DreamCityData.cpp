@@ -264,6 +264,20 @@ void FDreamCitySurfaceMesh::AddTriangles(const TConstArrayView<FVector> Corners,
 	}
 }
 
+void FDreamCitySurfaceMesh::Append(const FDreamCitySurfaceMesh& Part)
+{
+	const int32 First = Positions.Num();
+	// A per-vertex array the mesh gains -- normals, tangents, more texture coordinates, colours -- is appended here beside
+	// these two, and kept by whoever keeps a part of a mesh (FDreamCityBuildingTarget::Append, the bake cache).
+	Positions.Append(Part.Positions);
+	UVs.Append(Part.UVs);
+	Indices.Reserve(Indices.Num() + Part.Indices.Num());
+	for (const int32 Index : Part.Indices)
+	{
+		Indices.Add(First + Index);
+	}
+}
+
 namespace DreamCityDataVersion
 {
 	enum Type : int32

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityBakeCache.h"
 #include "DreamCityCity.h"
 #include "DreamCityDckCompiler.h"
 #include "DreamCityDctCompiler.h"
@@ -124,9 +125,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 };
 
 /**
- * What building a city again can take from the builds before, so a city compiled again and again -- while a spline is
- * dragged -- does again only what changed: the blocks cut into lots (FDreamCityLotCache). What it takes is what building
- * it again would make, to the bit. One for each city built again and again; a build given none makes everything.
+ * What building and baking a city again can take from the builds before, so a city compiled again and again -- while a
+ * spline is dragged -- does again only what changed: the blocks cut into lots (FDreamCityLotCache), and the lots and
+ * junctions baked (FDreamCityBakeCache). What it takes is what building or baking it again would make, to the bit. One
+ * for each city built again and again; a build or a bake given none makes everything.
  */
 struct FDreamCityBuildCache
 {
@@ -134,6 +136,7 @@ struct FDreamCityBuildCache
 	FDreamCityLayoutCache Layout;
 
 	FDreamCityLotCache Lots;
+	FDreamCityBakeCache Baked;
 };
 
 /** Of what one bake made, how much a later compile makes again. */
@@ -233,9 +236,15 @@ namespace DreamCity::Project
 	 * and pieces. The grammars and their kits, the overrides of pieces and the meshes not found go into Out.Expansion,
 	 * so the lots can be grown again without the compiler, to the bit (DreamCityBuildings.h); the street profiles and
 	 * the kits only they name do not, their pieces being baked.
+	 *
+	 * Given a cache, a lot whose building, kit and overrides are as they were when it was last baked -- and whose meshes
+	 * are still there or still missing -- is taken from it instead of being placed and gathered again, and so is a
+	 * junction of the streets; the asset comes out the same as without, to the bit, in the same order. A lot with a
+	 * piece drawn from the triangles of its mesh, cut or bent, is always made again: no fingerprint says what the mesh
+	 * holds.
 	 */
 	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists,
-		const UDreamCityOverrides* Overrides = nullptr);
+		const UDreamCityOverrides* Overrides = nullptr, FDreamCityBuildCache* Cache = nullptr);
 
 	/**
 	 * A piece laid offline where its tiling's edge cuts it (FDreamCityPlacedPiece::Clip), drawn as the part of its mesh

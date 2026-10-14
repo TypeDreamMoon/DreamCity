@@ -354,7 +354,7 @@ namespace DreamCityEditor
 		{
 			Log.Info(FText::Format(LOCTEXT("Survival", "Since the last bake: {0}"), FText::FromString(DreamCity::Project::Survival(*Data, Built, Actor.Overrides).ToString())));
 		}
-		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Actor.Overrides);
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Actor.Overrides, Cache.Get());
 		Data->MarkPackageDirty();
 		Actor.Modify();
 		Actor.City = Data;

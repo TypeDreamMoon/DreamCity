@@ -192,7 +192,11 @@ build is taken as it was, to the bit (`FDreamCityLayoutCache`: an entry holds th
 when they are the same). Every block's lots are kept under a fingerprint of what cutting it read (`FDreamCityLotCache`): a
 block whose streets, rules and seed are as they were is taken as it was, and only the blocks a moved spline reaches are
 cut again -- in each round of the layout, too, which drops dead ends a junction swallowed and lays the city out again. The
-preview then draws again only what moved (above). A compile asked for by hand starts afresh.
+bake keeps every lot's polygons and pieces as it gathered them (`FDreamCityBakeCache`), under a fingerprint of what
+gathering them read -- the lot's building, the slots of its kit, the hands on its pieces, whether the meshes they ask for
+are there -- and gathers a lot again only when one of those changed; the asset comes out the same as one baked from
+nothing, in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve
+is gathered every time. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
 
 A rule, a height, a grammar or a dab of paint changed, with the roads left alone, fuses and shapes nothing again: the
 island is built in 16 ms where it took 41, the medieval town in 60 ms where it took 141 (the rule changes its lots, which
@@ -201,7 +205,7 @@ every round of the layout fuses it again -- and only the blocks it reaches are c
 few metres builds the island in 50 ms and the medieval town in 105, and remakes them, baked and drawn, in 0.12 s and
 0.21 s (the Tokyo quarter (152 lots) in 0.03 s). What is left is mostly fusing the network, cutting the blocks the road
 reaches, growing the buildings and baking (`DreamCity.City.LotCache.*`, `DreamCity.City.LayoutCache.*`,
-`DreamCity.Editor.Preview.*`).
+`DreamCity.City.BakeCache.*`, `DreamCity.Editor.Preview.*`).
 
 ### Painting a city
 

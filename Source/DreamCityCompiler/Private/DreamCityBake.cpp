@@ -1,14 +1,162 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "Async/ParallelFor.h"
+#include "DreamCityBakeCache.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
+#include "DreamCityFingerprint.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
+#include "Misc/ScopeExit.h"
+
+namespace DreamCityBakePrivate
+{
+	/** What placing a kit's pieces reads of it: its slots, whole. */
+	uint64 KitFingerprint(const FDreamCityKit& Kit)
+	{
+		FDreamCityFingerprint Fingerprint;
+		Fingerprint.Put(Kit.Slots.Num());
+		for (FDreamCityKitSlot Slot : Kit.Slots)
+		{
+			Fingerprint.Put(FDreamCityKitSlot::StaticStruct(), &Slot);
+		}
+		return Fingerprint.Finish();
+	}
+
+	/**
+	 * Everything baking one lot reads: its polygons and the pieces its grammar placed -- the fields the bake gathers them
+	 * by, and no others -- the slots of the kit that places them, and what hands changed in those pieces. A field the
+	 * bake starts to read has to go in here too.
+	 */
+	uint64 LotFingerprint(const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides)
+	{
+		FDreamCityFingerprint Fingerprint;
+		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
+		Fingerprint.Put(Kit);
+		Fingerprint.Put(Building.Polygons.Num());
+		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
+		{
+			Fingerprint.Put(Polygon.Points);
+			Fingerprint.Put(Polygon.Normal);
+			Fingerprint.Put(Polygon.Material);
+			Fingerprint.Put(Polygon.Mesh);
+			Fingerprint.Put(Polygon.UAxis);
+			Fingerprint.Put(Polygon.VAxis);
+			Fingerprint.Put(Polygon.UVOrigin);
+			Fingerprint.Put(Polygon.UVOffset);
+		}
+		Fingerprint.Put(Building.Instances.Num());
+		TArray<int32> Handled;
+		for (int32 Index = 0; Index < Building.Instances.Num(); ++Index)
+		{
+			const FDreamCityGrammarInstance& Instance = Building.Instances[Index];
+			Fingerprint.Put(Instance.Slot);
+			Fingerprint.Put(Instance.Asset);
+			Fingerprint.Put(Instance.Transform);
+			Fingerprint.Put(Instance.Instance);
+			Fingerprint.Put(Instance.Materials);
+			Fingerprint.Put(Instance.bTinted);
+			Fingerprint.Put(Instance.Tint);
+			Fingerprint.Put(Instance.Clip);
+			Fingerprint.Put(Instance.Curve);
+			Fingerprint.Put(Instance.Straight);
+			if (!InstanceOverrides.IsEmpty() && InstanceOverrides.Contains(Instance.Instance))
+			{
+				Handled.Add(Index);
+			}
+		}
+		// The hands on its pieces come last, so that a lot none of them touches has the same fingerprint whatever hands the
+		// rest of the city has.
+		Fingerprint.Put(Handled.Num());
+		for (const int32 Index : Handled)
+		{
+			FDreamCityInstanceOverride Plain = *InstanceOverrides[Building.Instances[Index].Instance];
+			Fingerprint.Put(Index);
+			Fingerprint.Put(FDreamCityInstanceOverride::StaticStruct(), &Plain);
+		}
+		return Fingerprint.Finish();
+	}
+
+	/** The kit a lot's pieces are placed by: its grammar's. */
+	const FDreamCityKit* KitOf(const FDreamCityCompiledCity& City, const FDreamCityLot& Lot)
+	{
+		const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
+		return Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+	}
+
+	/** One lot's polygons, then its pieces, into Target. */
+	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target)
+	{
+		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
+		{
+			Target.AddPolygon(Polygon);
+		}
+		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists))
+		{
+			// Built offline, a piece at a tiling's edge is cut out of its mesh; one whose mesh has no source to cut
+			// is laid whole.
+			if (!Piece.Clip.IsEmpty() && DreamCity::Project::CutPiece(Piece, Target))
+			{
+				continue;
+			}
+			// One bent along a curve is made of triangles; one whose mesh has no source to bend is laid on its chord.
+			if (!Piece.Curve.IsEmpty() && DreamCity::Project::DeformPiece(Piece, Target))
+			{
+				continue;
+			}
+			Target.AddPiece(Piece, Lot.Id);
+		}
+	}
+
+	/** Whether what a lot of the cache was baked in the light of is as it was: the meshes it asked about there or missing,
+	 *  and the first materials of the meshes its polygons are drawn in. */
+	bool AsBefore(const FDreamCityBakeCache::FLot& Entry, TFunctionRef<bool(const FString&)> Exists, TFunctionRef<const FString&(const FString&)> FirstMaterial)
+	{
+		for (const TPair<FString, bool>& Mesh : Entry.Meshes)
+		{
+			if (Exists(Mesh.Key) != Mesh.Value)
+			{
+				return false;
+			}
+		}
+		for (const TPair<FString, FString>& Mesh : Entry.FirstMaterials)
+		{
+			if (FirstMaterial(Mesh.Key) != Mesh.Value)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** What the bake was told of a mesh: whether it is there, and which lot asked last. */
+	struct FMeshAnswer
+	{
+		bool bExists = false;
+		int32 AskedBy = INDEX_NONE;
+	};
+}
 
 namespace DreamCity::Project
 {
-	void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists, const UDreamCityOverrides* Overrides)
+	using namespace DreamCityBakePrivate;
+
+	void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists, const UDreamCityOverrides* Overrides,
+		FDreamCityBuildCache* Cache)
 	{
+		FDreamCityBakeCache* Baked = Cache ? &Cache->Baked : nullptr;
+		if (Baked)
+		{
+			Baked->BeginBake();
+		}
+		ON_SCOPE_EXIT
+		{
+			if (Baked)
+			{
+				Baked->EndBake();
+			}
+		};
 		const FDreamCityLayout& Layout = Built.Layout;
 		Out.City = City.Definition.City;
 		Out.Network = Layout.Network;
@@ -59,51 +207,125 @@ namespace DreamCity::Project
 			}
 		}
 		FDreamCityBuildingTarget Whole(Out.Surfaces, Out.Instances);
+		if (Baked)
+		{
+			Whole.ExpectedPieces = Baked->PiecesPerGroup;
+		}
 		TArray<FDreamCityBuildingTarget> Apart;
 		for (FDreamCityDetachedLot& Detached : Out.Detached)
 		{
 			Apart.Emplace(Detached.Surfaces, Detached.Instances);
 		}
 
-		// The kit pieces: a mesh turned into its scope's axes, or a box the size of its slot, then moved by hand.
-		TMap<FString, bool> Known;
-		const auto Exists = [&Known, &MeshExists](const FString& Mesh)
+		// The kit pieces: a mesh turned into its scope's axes, or a box the size of its slot, then moved by hand. A lot made
+		// for the cache notes the meshes it asks about, once each, to be taken again only while they are as they were.
+		TMap<FString, FMeshAnswer> Known;
+		TArray<TPair<FString, bool>>* Asking = nullptr;
+		int32 AskedBy = INDEX_NONE;
+		const auto Exists = [&Known, &MeshExists, &Asking, &AskedBy](const FString& Mesh)
 		{
-			bool* Found = Known.Find(Mesh);
-			return Found ? *Found : Known.Add(Mesh, MeshExists(Mesh));
+			FMeshAnswer* Found = Known.Find(Mesh);
+			if (!Found)
+			{
+				Found = &Known.Add(Mesh, FMeshAnswer{ MeshExists(Mesh), INDEX_NONE });
+			}
+			if (Asking && Found->AskedBy != AskedBy)
+			{
+				Found->AskedBy = AskedBy;
+				Asking->Emplace(Mesh, Found->bExists);
+			}
+			return Found->bExists;
 		};
 		const auto OverrideOf = [&InstanceOverrides](const FDreamCityId& Instance)
 		{
 			const FDreamCityInstanceOverride* const* Found = InstanceOverrides.Find(Instance);
 			return Found ? *Found : nullptr;
 		};
+		// The material a polygon without one is drawn in, found once for every lot of the bake.
+		TMap<FString, FString> FirstMaterials;
+		const auto FirstMaterial = [&FirstMaterials](const FString& Mesh) -> const FString&
+		{
+			const FString* Found = FirstMaterials.Find(Mesh);
+			return Found ? *Found : FirstMaterials.Add(Mesh, DreamCity::FirstMaterialOf(Mesh));
+		};
+
+		TArray<const FDreamCityKit*> Kits;
+		Kits.SetNum(Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Kits[Index] = KitOf(City, Layout.Lots[Index]);
+		}
+		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
+		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
+		TArray<uint64> Fingerprints;
+		if (Baked)
+		{
+			TMap<const FDreamCityKit*, uint64> KitFingerprints;
+			for (const FDreamCityKit* Kit : Kits)
+			{
+				if (Kit && !KitFingerprints.Contains(Kit))
+				{
+					KitFingerprints.Add(Kit, KitFingerprint(*Kit));
+				}
+			}
+			Fingerprints.SetNumUninitialized(Count);
+			ParallelFor(Count, [&Built, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints](const int32 Index)
+			{
+				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
+				Fingerprints[Index] = LotFingerprint(Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides);
+			});
+		}
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const FDreamCityLot& Lot = Layout.Lots[Index];
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
-			for (const FDreamCityGrammarPolygon& Polygon : Built.Buildings[Index].Polygons)
+			if (!Baked)
 			{
-				Target.AddPolygon(Polygon);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target);
+				continue;
 			}
-			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
-			const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
-			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Built.Buildings[Index].Instances, Kit, OverrideOf, Exists))
+
+			// Taken from the cache when its lot reads what it read, else made apart, into a target of its own.
+			FDreamCityBakeCache::FLot* Entry = Baked->Lots.Find(Lot.Id);
+			if (Entry && Entry->Fingerprint == Fingerprints[Index] && AsBefore(*Entry, Exists, FirstMaterial))
 			{
-				// Built offline, a piece at a tiling's edge is cut out of its mesh; one whose mesh has no source to cut
-				// is laid whole.
-				if (!Piece.Clip.IsEmpty() && CutPiece(Piece, Target))
+				++Baked->LotsKept;
+			}
+			else
+			{
+				FDreamCityBakeCache::FLot Made;
+				Made.Fingerprint = Fingerprints[Index];
+				for (const FDreamCityGrammarPolygon& Polygon : Built.Buildings[Index].Polygons)
 				{
+					if (Polygon.Material.IsNone() && !Polygon.Mesh.IsEmpty() && !Made.FirstMaterials.ContainsByPredicate([&Polygon](const TPair<FString, FString>& Each) { return Each.Key == Polygon.Mesh; }))
+					{
+						Made.FirstMaterials.Emplace(Polygon.Mesh, FirstMaterial(Polygon.Mesh));
+					}
+				}
+				FDreamCityBuildingTarget Alone(Made.Surfaces, Made.Groups);
+				Alone.KnownMaterials = &FirstMaterials;
+				Asking = &Made.Meshes;
+				AskedBy = Index;
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone);
+				Asking = nullptr;
+				++Baked->LotsMade;
+				if (Alone.bReadsAssets)
+				{
+					// What it drew depended on what an asset holds, which no fingerprint says: it is drawn and forgotten.
+					Baked->Lots.Remove(Lot.Id);
+					Target.Append(Made.Surfaces, Made.Groups);
 					continue;
 				}
-				// One bent along a curve is made of triangles; one whose mesh has no source to bend is laid on its chord.
-				if (!Piece.Curve.IsEmpty() && DeformPiece(Piece, Target))
-				{
-					continue;
-				}
-				Target.AddPiece(Piece, Lot.Id);
+				Entry = &Baked->Lots.Add(Lot.Id, MoveTemp(Made));
 			}
+			Entry->Bake = Baked->Bake;
+			Target.Append(Entry->Surfaces, Entry->Groups);
 		}
 
+		if (Baked)
+		{
+			Baked->PiecesPerGroup = Whole.PiecesPerGroup();
+		}
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
 		// each under its road; hands do not change them. A piece bent along its road is surface, which goes in with the
 		// city's.
@@ -150,9 +372,9 @@ namespace DreamCity::Project
 		{
 			Out.Expansion.Pieces.Add(*Piece.Value);
 		}
-		for (const TPair<FString, bool>& Mesh : Known)
+		for (const TPair<FString, FMeshAnswer>& Mesh : Known)
 		{
-			if (!Mesh.Value)
+			if (!Mesh.Value.bExists)
 			{
 				Out.Expansion.MissingMeshes.Add(Mesh.Key);
 			}

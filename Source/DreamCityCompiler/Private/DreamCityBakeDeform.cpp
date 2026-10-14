@@ -13,6 +13,7 @@ namespace DreamCity::Project
 			return false;
 		}
 		const bool bMirrored = DreamCityBakeSource::IsMirrored(Piece.Straight);
+		Target.bReadsAssets = true;
 		TMap<FString, TPair<TArray<FVector>, TArray<FVector2D>>> Bent;
 		const bool bRead = DreamCityBakeSource::Read(Piece, [&](const DreamCityBakeSource::FTriangle& Source)
 		{

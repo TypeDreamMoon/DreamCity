@@ -46,19 +46,18 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 	if (Material.IsEmpty() && !Polygon.Mesh.IsEmpty())
 	{
 		// The cut edge of a tiling, drawn in what its pieces are drawn in.
-		if (const FString* Known = MaterialOfMesh.Find(Polygon.Mesh))
+		const FString* Known = KnownMaterials ? KnownMaterials->Find(Polygon.Mesh) : nullptr;
+		if (!Known)
+		{
+			Known = MaterialOfMesh.Find(Polygon.Mesh);
+		}
+		if (Known)
 		{
 			Material = *Known;
 		}
 		else
 		{
-			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Polygon.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
-			const UMaterialInterface* First = Mesh ? Mesh->GetMaterial(0) : nullptr;
-			if (First)
-			{
-				const FString Package = First->GetPackage()->GetName();
-				Material = First->GetName() == FPackageName::GetShortName(Package) ? Package : First->GetPathName();
-			}
+			Material = DreamCity::FirstMaterialOf(Polygon.Mesh);
 			MaterialOfMesh.Add(Polygon.Mesh, Material);
 		}
 	}
@@ -83,11 +82,11 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 	return (*Surfaces)[*Found];
 }
 
-void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
+FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials)
 {
 	// A group is a mesh made of given materials: the key holds both, a character no path has between them.
-	FString Key = Piece.Mesh;
-	for (const FString& Material : Piece.Materials)
+	FString Key = Mesh;
+	for (const FString& Material : Materials)
 	{
 		Key += TEXT('|');
 		Key += Material;
@@ -96,11 +95,22 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 	if (!Found)
 	{
 		FDreamCityInstanceGroup& Added = Instances->AddDefaulted_GetRef();
-		Added.Mesh = Piece.Mesh;
-		Added.Materials = Piece.Materials;
+		Added.Mesh = Mesh;
+		Added.Materials = TArray<FString>(Materials.GetData(), Materials.Num());
+		if (const int32* Expected = ExpectedPieces.Find(Key))
+		{
+			Added.Transforms.Reserve(*Expected);
+			Added.Instances.Reserve(*Expected);
+			Added.Lots.Reserve(*Expected);
+		}
 		Found = &GroupOf.Add(Key, Instances->Num() - 1);
 	}
-	FDreamCityInstanceGroup& Group = (*Instances)[*Found];
+	return (*Instances)[*Found];
+}
+
+void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
+{
+	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials);
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
@@ -115,9 +125,66 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 	}
 }
 
+TMap<FString, int32> FDreamCityBuildingTarget::PiecesPerGroup() const
+{
+	TMap<FString, int32> Sizes;
+	for (const TPair<FString, int32>& Group : GroupOf)
+	{
+		Sizes.Add(Group.Key, (*Instances)[Group.Value].Transforms.Num());
+	}
+	return Sizes;
+}
+
+void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMesh> OtherSurfaces, const TConstArrayView<FDreamCityInstanceGroup> OtherGroups)
+{
+	for (const FDreamCitySurfaceMesh& Part : OtherSurfaces)
+	{
+		SurfaceFor(Part.Material).Append(Part);
+	}
+	for (const FDreamCityInstanceGroup& Part : OtherGroups)
+	{
+		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials);
+		const int32 Before = Group.Transforms.Num();
+		Group.Transforms.Append(Part.Transforms);
+		Group.Instances.Append(Part.Instances);
+		Group.Lots.Append(Part.Lots);
+		// Tints run beside the transforms once a piece of the group has one, the pieces without white.
+		if (!Part.Tints.IsEmpty() || !Group.Tints.IsEmpty())
+		{
+			while (Group.Tints.Num() < Before)
+			{
+				Group.Tints.Add(FVector3f::OneVector);
+			}
+			if (Part.Tints.IsEmpty())
+			{
+				for (int32 Index = 0; Index < Part.Transforms.Num(); ++Index)
+				{
+					Group.Tints.Add(FVector3f::OneVector);
+				}
+			}
+			else
+			{
+				Group.Tints.Append(Part.Tints);
+			}
+		}
+	}
+}
+
 namespace DreamCity
 {
 	using namespace DreamCityBuildingsPrivate;
+
+	FString FirstMaterialOf(const FString& Mesh)
+	{
+		const UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const UMaterialInterface* First = Loaded ? Loaded->GetMaterial(0) : nullptr;
+		if (!First)
+		{
+			return FString();
+		}
+		const FString Package = First->GetPackage()->GetName();
+		return First->GetName() == FPackageName::GetShortName(Package) ? Package : First->GetPathName();
+	}
 
 	bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override, TFunctionRef<bool(const FString&)> MeshExists,
 		FString& OutMesh, FTransform& OutTransform, FTransform* OutStraight)

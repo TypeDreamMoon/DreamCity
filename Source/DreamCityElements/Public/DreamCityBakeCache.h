@@ -1,0 +1,50 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityData.h"
+#include "DreamCityId.h"
+
+/**
+ * What baking a city again can take from the bakes before, so that a city baked again and again -- while a spline is
+ * dragged -- makes again only what a change reaches: the lots whose buildings, kits or overrides are not as they were.
+ * Each is kept under a fingerprint of everything making it reads, so that what is taken is what making it again would
+ * make, to the bit; and under the identity of the lot, so that a change replaces what it changes and the rest stays
+ * where it is. Whatever a bake does not use is forgotten when it ends. Read and written on the thread that bakes.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityBakeCache
+{
+	/** Begins a bake: EndBake then forgets every lot it did not use, and the counts start again. */
+	void BeginBake();
+	void EndBake();
+
+	/** Of the lots the bake since BeginBake made, how many it took from the cache, and how many it made. */
+	int32 LotsKept = 0;
+	int32 LotsMade = 0;
+
+	/** What one lot adds to a bake: its polygons and pieces gathered by a target of its own, as the bake's target gathers
+	 *  them (FDreamCityBuildingTarget::Append). */
+	struct FLot
+	{
+		uint64 Fingerprint = 0;
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Groups;
+
+		/** Every mesh placing its pieces asked about, and whether it was there; and every mesh a polygon of the lot is drawn
+		 *  in the first material of, and what that material was: the lot is taken only while they still are. */
+		TArray<TPair<FString, bool>> Meshes;
+		TArray<TPair<FString, FString>> FirstMaterials;
+
+		uint32 Bake = 0;
+	};
+
+	/** By the lot's identity. */
+	TMap<FDreamCityId, FLot> Lots;
+
+	/** How many pieces each group of the city's pieces gathered in the bake before, by the key the target finds it under
+	 *  (FDreamCityBuildingTarget::PiecesPerGroup). */
+	TMap<FString, int32> PiecesPerGroup;
+
+	uint32 Bake = 0;
+};
