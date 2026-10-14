@@ -17,7 +17,7 @@ struct FDreamCityRoadClass;
 // back on by its distance along the centreline: one U for the whole road, so pieces neither overlap at a bend nor leave
 // a gap there, the outside of a bend spreading them and the inside drawing them together. A piece keeps upright and
 // turns with the road where its origin stands; it is not itself bent, unless its rule says Fit = Deform: its mesh is
-// then bent along the road (FDreamCityGrammarInstance::Curve), where a bake can.
+// then bent along the road (FDreamCityGrammarOutput::Deforms), where a bake can.
 
 /** One piece of street a profile dresses: a road's surface between its junctions' crossings, as the layout shaped it. */
 struct DREAMCITYELEMENTS_API FDreamCityStreetPiece

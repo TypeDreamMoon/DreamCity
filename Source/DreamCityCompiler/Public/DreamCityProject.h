@@ -260,7 +260,7 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API bool CutPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target);
 
 	/**
-	 * A piece laid with Fit = Deform where its scope is bent (FDreamCityPlacedPiece::Curve), drawn as its mesh bent along
+	 * A piece laid with Fit = Deform where its scope is bent (FDreamCityPlacedPiece::Bend), drawn as its mesh bent along
 	 * the curve: each triangle of the mesh's source, placed in the space the curve measures, is cut where it crosses a
 	 * joint, every corner goes where the curve puts it, its offset across the curve kept, and the triangles go into the
 	 * target's surfaces in the material the piece is made of there. The mesh is read as the engine builds it to draw it;

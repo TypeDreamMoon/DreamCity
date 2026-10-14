@@ -17,6 +17,15 @@ using namespace DreamCityTests::Grammar;
 
 namespace DreamCityDeformBakeTests
 {
+	/** How a mesh is bent: placed in the space the curve measures, and the curve. */
+	TSharedPtr<const FDreamCityPlacedBend> BendOf(const FTransform& Straight, const FDreamCityDeformCurve& Curve)
+	{
+		const TSharedRef<FDreamCityPlacedBend> Bend = MakeShared<FDreamCityPlacedBend>();
+		Bend->Straight = Straight;
+		Bend->Curve = Curve;
+		return Bend;
+	}
+
 	/** The direction of the second stretch of the bent curve. */
 	FVector SecondStretch()
 	{
@@ -67,8 +76,7 @@ bool FDreamCityDeformBakeTest::RunTest(const FString& Parameters)
 	FDreamCityPlacedPiece Piece;
 	Piece.Mesh = Box.Path();
 	Piece.Materials = { TEXT("/Game/Test/M_Box") };
-	Piece.Curve = Curve;
-	Piece.Straight = FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0));
+	Piece.Bend = BendOf(FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0)), Curve);
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 	TArray<FDreamCityInstanceGroup> Groups;
 	FDreamCityBuildingTarget Target(Surfaces, Groups);
@@ -88,7 +96,7 @@ bool FDreamCityDeformBakeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("28 triangles"), Surface.Indices.Num(), 28 * 3);
 
 	const FVector Size = FTestBoxMesh::Size();
-	const auto Bent = [&](const FVector& Local) { return Curve.Map(Piece.Straight.TransformPosition(Local)); };
+	const auto Bent = [&](const FVector& Local) { return Curve.Map(Piece.Bend->Straight.TransformPosition(Local)); };
 	const auto HasVertex = [&Surface](const FVector& Position, FVector2D* OutUV = nullptr)
 	{
 		for (int32 Index = 0; Index < Surface.Positions.Num(); ++Index)
@@ -140,7 +148,7 @@ bool FDreamCityDeformBakeTest::RunTest(const FString& Parameters)
 	Missing.Mesh = TEXT("/Temp/DreamCityTests/SM_Nowhere");
 	TestFalse(TEXT("no mesh, no triangles"), DreamCity::Project::DeformPiece(Missing, Target));
 	FDreamCityPlacedPiece Straight = Piece;
-	Straight.Curve = FDreamCityDeformCurve();
+	Straight.Bend = nullptr;
 	TestFalse(TEXT("no curve, no bending"), DreamCity::Project::DeformPiece(Straight, Target));
 	TestEqual(TEXT("and nothing more was drawn"), Surfaces[0].Indices.Num(), 28 * 3);
 	return true;
@@ -165,8 +173,7 @@ bool FDreamCityDeformAttributesTest::RunTest(const FString& Parameters)
 		FDreamCityPlacedPiece Piece;
 		Piece.Mesh = Box.Path();
 		Piece.Materials = { TEXT("/Game/Test/M_Box") };
-		Piece.Curve = Curve;
-		Piece.Straight = bMirrored ? FTransform(FQuat::Identity, FVector(700.0, 0.0, 0.0), FVector(-6.0, 1.0, 1.0)) : FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0));
+		Piece.Bend = BendOf(bMirrored ? FTransform(FQuat::Identity, FVector(700.0, 0.0, 0.0), FVector(-6.0, 1.0, 1.0)) : FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0)), Curve);
 		TArray<FDreamCitySurfaceMesh> Surfaces;
 		TArray<FDreamCityInstanceGroup> Groups;
 		FDreamCityBuildingTarget Target(Surfaces, Groups);
@@ -196,7 +203,7 @@ bool FDreamCityDeformAttributesTest::RunTest(const FString& Parameters)
 		for (int32 Vertex = 0; Vertex < Count; ++Vertex)
 		{
 			const FVector Place = MeshPlace(Surface, Vertex);
-			Misplaced += AreNear(FVector(Surface.Positions[Vertex]), Curve.Map(Piece.Straight.TransformPosition(Place)), 1e-2) ? 0 : 1;
+			Misplaced += AreNear(FVector(Surface.Positions[Vertex]), Curve.Map(Piece.Bend->Straight.TransformPosition(Place)), 1e-2) ? 0 : 1;
 			Miscoloured += IsColor(Surface.Colors[Vertex], FLinearColor(Place.X / 100.0, Place.Y / 30.0, Place.Z / 20.0, 1.0)) ? 0 : 1;
 			Mistextured += FMath::IsNearlyEqual(Surface.ExtraUVs[Vertex].Y, static_cast<float>(Place.X / 100.0), 1e-4f) ? 0 : 1;
 		}
@@ -319,23 +326,27 @@ bool FDreamCityDeformHandsTest::RunTest(const FString& Parameters)
 	FDreamCityKit Kit;
 	Kit.AddSlot(TEXT("Pane"), FTestBoxMesh::Size()).Mesh = Box.Path();
 
-	// A pane laid where the grammar would on a bend: its chord, and the curve and the space it is bent in.
-	FDreamCityGrammarInstance Instance;
+	// A pane laid where the grammar would on a bend: its chord, and what bends it -- the curve and the space it is bent in --
+	// in the table of the output it comes from.
+	FDreamCityGrammarOutput Output;
+	FDreamCityGrammarInstance& Instance = Output.Instances.AddDefaulted_GetRef();
 	Instance.Slot = TEXT("Pane");
 	Instance.Transform = FTransform(FQuat(FVector::ZAxisVector, 0.3), FVector(10.0, 20.0, 30.0), FVector(2.0, 1.0, 1.0));
-	Instance.Curve = BentCurve();
-	Instance.Straight = FTransform(FQuat(FVector::ZAxisVector, -0.1), FVector(100.0, 5.0, 0.0), FVector(2.0, 1.0, 1.0));
 	Instance.Instance = FDreamCityIdBuilder(EDreamCityIdKind::Instance).Text(TEXT("pane")).Build();
+	Instance.Deform = 0;
+	FDreamCityGrammarDeform& Deform = Output.Deforms.AddDefaulted_GetRef();
+	Deform.Curve = BentCurve();
+	Deform.Straight = FTransform(FQuat(FVector::ZAxisVector, -0.1), FVector(100.0, 5.0, 0.0), FVector(2.0, 1.0, 1.0));
 	const auto Exists = [](const FString&) { return true; };
 
 	FString Mesh;
 	FTransform Chord;
 	FTransform Plain;
-	if (!TestTrue(TEXT("placed"), DreamCity::PlacePiece(Instance, &Kit, nullptr, Exists, Mesh, Chord, &Plain)))
+	if (!TestTrue(TEXT("placed"), DreamCity::PlacePiece(Instance, &Kit, nullptr, Exists, Mesh, Chord, &Deform, &Plain)))
 	{
 		return false;
 	}
-	TestTrue(TEXT("placed in the space of the curve as it stands"), Plain.GetTranslation().Equals(Instance.Straight.GetTranslation(), 1e-9) && Plain.GetScale3D().Equals(Instance.Straight.GetScale3D(), 1e-9));
+	TestTrue(TEXT("placed in the space of the curve as it stands"), Plain.GetTranslation().Equals(Deform.Straight.GetTranslation(), 1e-9) && Plain.GetScale3D().Equals(Deform.Straight.GetScale3D(), 1e-9));
 
 	// Moved by hand: in the piece's own frame, before the curve bends it, as the chord is moved.
 	FDreamCityInstanceOverride Hand;
@@ -343,30 +354,31 @@ bool FDreamCityDeformHandsTest::RunTest(const FString& Parameters)
 	Hand.Offset = FTransform(FVector(0.0, 0.0, 50.0));
 	FTransform MovedChord;
 	FTransform Moved;
-	TestTrue(TEXT("placed with an override"), DreamCity::PlacePiece(Instance, &Kit, &Hand, Exists, Mesh, MovedChord, &Moved));
+	TestTrue(TEXT("placed with an override"), DreamCity::PlacePiece(Instance, &Kit, &Hand, Exists, Mesh, MovedChord, &Deform, &Moved));
 	for (const FVector& Point : { FVector::ZeroVector, FVector(100.0, 30.0, 20.0) })
 	{
 		TestTrue(TEXT("the straight piece is moved in its own frame"), AreNear(Moved.TransformPosition(Point), Plain.TransformPosition(Point + FVector(0.0, 0.0, 50.0)), 1e-6));
 		TestTrue(TEXT("as the chord is"), AreNear(MovedChord.TransformPosition(Point), Chord.TransformPosition(Point + FVector(0.0, 0.0, 50.0)), 1e-6));
 	}
 
-	// A piece with no curve leaves the straight space alone; one hidden by hand is not placed.
-	FDreamCityGrammarInstance Whole = Instance;
-	Whole.Curve = FDreamCityDeformCurve();
+	// A piece bent by nothing leaves the straight space alone; one hidden by hand is not placed.
 	FTransform Untouched = FTransform(FVector(1.0, 2.0, 3.0));
-	TestTrue(TEXT("placed"), DreamCity::PlacePiece(Whole, &Kit, nullptr, Exists, Mesh, Chord, &Untouched));
-	TestTrue(TEXT("with no curve nothing is said of the straight space"), Untouched.Equals(FTransform(FVector(1.0, 2.0, 3.0)), 0.0));
+	TestTrue(TEXT("placed"), DreamCity::PlacePiece(Instance, &Kit, nullptr, Exists, Mesh, Chord, nullptr, &Untouched));
+	TestTrue(TEXT("with nothing to bend it nothing is said of the straight space"), Untouched.Equals(FTransform(FVector(1.0, 2.0, 3.0)), 0.0));
 	Hand.bHidden = true;
-	TestFalse(TEXT("hidden by hand"), DreamCity::PlacePiece(Instance, &Kit, &Hand, Exists, Mesh, Chord, &Plain));
+	TestFalse(TEXT("hidden by hand"), DreamCity::PlacePiece(Instance, &Kit, &Hand, Exists, Mesh, Chord, &Deform, &Plain));
 
-	// A piece that is placed carries its curve on, but only with a mesh to bend: a box standing in for one does not.
-	const TArray<FDreamCityGrammarInstance> Instances = { Instance };
-	const TArray<FDreamCityPlacedPiece> WithMesh = DreamCity::PlacePieces(Instances, &Kit, [](const FDreamCityId&) { return nullptr; }, Exists);
-	const TArray<FDreamCityPlacedPiece> NoMesh = DreamCity::PlacePieces(Instances, &Kit, [](const FDreamCityId&) { return nullptr; }, [](const FString&) { return false; });
-	if (TestEqual(TEXT("both placed"), WithMesh.Num() + NoMesh.Num(), 2))
+	// A piece that is placed carries how it is bent on, but only with a mesh to bend and a table to name it in: a box
+	// standing in for a mesh does not, nor does a piece placed without the table.
+	const auto None = [](const FDreamCityId&) { return nullptr; };
+	const TArray<FDreamCityPlacedPiece> WithMesh = DreamCity::PlacePieces(Output.Instances, &Kit, None, Exists, Output.Deforms);
+	const TArray<FDreamCityPlacedPiece> NoMesh = DreamCity::PlacePieces(Output.Instances, &Kit, None, [](const FString&) { return false; }, Output.Deforms);
+	const TArray<FDreamCityPlacedPiece> NoTable = DreamCity::PlacePieces(Output.Instances, &Kit, None, Exists);
+	if (TestEqual(TEXT("all placed"), WithMesh.Num() + NoMesh.Num() + NoTable.Num(), 3))
 	{
-		TestFalse(TEXT("a piece with a mesh carries the curve"), WithMesh[0].Curve.IsEmpty());
-		TestTrue(TEXT("a box carries none"), NoMesh[0].Curve.IsEmpty());
+		TestTrue(TEXT("a piece with a mesh carries how it is bent"), WithMesh[0].Bend.IsValid() && !WithMesh[0].Bend->Curve.IsEmpty());
+		TestFalse(TEXT("a box carries none"), NoMesh[0].Bend.IsValid());
+		TestFalse(TEXT("nor does one placed without the table"), NoTable[0].Bend.IsValid());
 	}
 	return true;
 }

@@ -8,7 +8,7 @@ namespace DreamCity::Project
 {
 	bool DeformPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target)
 	{
-		if (Piece.Curve.IsEmpty() || Piece.Mesh.IsEmpty())
+		if (!Piece.Bend || Piece.Bend->Curve.IsEmpty() || Piece.Mesh.IsEmpty())
 		{
 			return false;
 		}
@@ -21,7 +21,7 @@ namespace DreamCity::Project
 		TMap<FString, FBent> Bent;
 		// The triangles in the space the curve measures, each corner with its attributes; the curve keeps the way a
 		// triangle winds, so which way it faces there is which way it faces bent.
-		const bool bRead = DreamCityBakeSource::Read(Piece, Piece.Straight, [&](const FDreamCitySurfaceLayout& Layout, const DreamCityBakeSource::FPlacedTriangle& Source)
+		const bool bRead = DreamCityBakeSource::Read(Piece, Piece.Bend->Straight, [&](const FDreamCitySurfaceLayout& Layout, const DreamCityBakeSource::FPlacedTriangle& Source)
 		{
 			FDreamCityMeshCorner Corners[3] = { Source.Corners[0], Source.Corners[1], Source.Corners[2] };
 			const FVector Winds = FVector::CrossProduct(Corners[1].Position - Corners[0].Position, Corners[2].Position - Corners[0].Position);
@@ -35,7 +35,7 @@ namespace DreamCity::Project
 			}
 			FBent& Into = Bent.FindOrAdd(*Source.Material);
 			Into.Layout = Layout;
-			Piece.Curve.BendTriangles(Corners, Layout.Carried(), Into.Corners);
+			Piece.Bend->Curve.BendTriangles(Corners, Layout.Carried(), Into.Corners);
 		});
 		if (!bRead)
 		{

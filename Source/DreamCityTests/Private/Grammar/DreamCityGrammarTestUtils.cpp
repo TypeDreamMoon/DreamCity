@@ -323,12 +323,26 @@ namespace DreamCityTests::Grammar
 			const FDreamCityGrammarInstance& Right = B.Instances[Index];
 			if (Left.Slot != Right.Slot || Left.Scope != Right.Scope || Left.Instance != Right.Instance || Left.Path != Right.Path
 				|| Left.Transform.GetTranslation() != Right.Transform.GetTranslation() || Left.Transform.GetScale3D() != Right.Transform.GetScale3D()
-				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation())
-				|| Left.Curve.Stations != Right.Curve.Stations || Left.Curve.Points != Right.Curve.Points || Left.Curve.Sides != Right.Curve.Sides
+				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation()) || Left.Deform != Right.Deform)
+			{
+				OutDifference = FString::Printf(TEXT("instance %d (%s) differs"), Index, *Left.Path);
+				return false;
+			}
+		}
+		if (A.Deforms.Num() != B.Deforms.Num())
+		{
+			OutDifference = FString::Printf(TEXT("%d against %d bent pieces"), A.Deforms.Num(), B.Deforms.Num());
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Deforms.Num(); ++Index)
+		{
+			const FDreamCityGrammarDeform& Left = A.Deforms[Index];
+			const FDreamCityGrammarDeform& Right = B.Deforms[Index];
+			if (Left.Curve.Stations != Right.Curve.Stations || Left.Curve.Points != Right.Curve.Points || Left.Curve.Sides != Right.Curve.Sides
 				|| Left.Straight.GetTranslation() != Right.Straight.GetTranslation() || Left.Straight.GetScale3D() != Right.Straight.GetScale3D()
 				|| !SameQuat(Left.Straight.GetRotation(), Right.Straight.GetRotation()))
 			{
-				OutDifference = FString::Printf(TEXT("instance %d (%s) differs"), Index, *Left.Path);
+				OutDifference = FString::Printf(TEXT("what bends piece %d differs"), Index);
 				return false;
 			}
 		}

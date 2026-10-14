@@ -3,6 +3,7 @@
 // Fit = Deform in a grammar: in a straight scope a piece laid with it is a stretched one to the bit; a facade round a
 // bend carries the curve its pieces are bent along, each still laid on its chord for whatever cannot bend a mesh.
 
+#include "DreamCityBuildings.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
@@ -106,11 +107,16 @@ bool FDreamCityDeformStraightTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarOutput StretchedOut = ExpandForTest(Lot, Stretched, Kit);
 	TestFalse(TEXT("expands"), DeformedOut.HasErrors());
 	TestTrue(TEXT("the same bays, panes and all"), DeformedOut.Instances.Num() > 0);
+
+	// Almost no piece is bent, so what bends one is not in each: an instance holds a number, and a placed piece a pointer.
+	AddInfo(FString::Printf(TEXT("an instance is %d bytes, a placed piece %d"), static_cast<int32>(sizeof(FDreamCityGrammarInstance)), static_cast<int32>(sizeof(FDreamCityPlacedPiece))));
+	TestTrue(TEXT("a piece the grammar placed is not weighed down by how it might be bent"), sizeof(FDreamCityGrammarInstance) < 3 * sizeof(FTransform));
+	TestTrue(TEXT("nor is a piece placed"), sizeof(FDreamCityPlacedPiece) < 3 * sizeof(FTransform));
 	FString Difference;
 	TestTrue(FString::Printf(TEXT("a pane laid with Deform is a stretched one to the bit (%s)"), *Difference), AreBitIdentical(DeformedOut, StretchedOut, Difference));
 	for (const FDreamCityGrammarInstance& Instance : DeformedOut.Instances)
 	{
-		TestTrue(TEXT("and carries no curve"), Instance.Curve.IsEmpty());
+		TestEqual(TEXT("and is bent by nothing"), Instance.Deform, static_cast<int32>(INDEX_NONE));
 	}
 
 	// A front of two edges that run on straight is one face round a bend that does not turn: straight too.
@@ -121,7 +127,7 @@ bool FDreamCityDeformStraightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("with its panes"), Collinear.Instances.Num() > 0);
 	for (const FDreamCityGrammarInstance& Instance : Collinear.Instances)
 	{
-		TestTrue(TEXT("a bend that does not turn carries no curve"), Instance.Curve.IsEmpty());
+		TestEqual(TEXT("a bend that does not turn bends nothing"), Instance.Deform, static_cast<int32>(INDEX_NONE));
 	}
 	return true;
 }
@@ -151,39 +157,47 @@ bool FDreamCityDeformBendTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	// What bends a pane is in the output's table, one entry for each pane that is bent, in order.
+	TestEqual(TEXT("an entry for each of the four"), DeformedOut.Deforms.Num(), 4);
+	TestEqual(TEXT("and none for the stretched ones"), StretchedOut.Deforms.Num(), 0);
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		const FDreamCityGrammarInstance& Pane = DeformedOut.Instances[Index];
 		TestTrue(FString::Printf(TEXT("pane %d lies on the same chord as a stretched one"), Index), SameTransform(Pane.Transform, StretchedOut.Instances[Index].Transform));
-		TestTrue(FString::Printf(TEXT("and carries the curve it is bent along (%d joints)"), Pane.Curve.Points.Num()), !Pane.Curve.IsEmpty() && !Pane.Curve.IsRigid());
-		TestTrue(TEXT("the stretched one carries none"), StretchedOut.Instances[Index].Curve.IsEmpty());
-		TestTrue(TEXT("only the joints it stands on"), Pane.Curve.Points.Num() < 7);
+		if (!TestEqual(TEXT("it names its entry"), Pane.Deform, Index))
+		{
+			return false;
+		}
+		const FDreamCityGrammarDeform& Bend = DeformedOut.Deforms[Pane.Deform];
+		TestTrue(FString::Printf(TEXT("and carries the curve it is bent along (%d joints)"), Bend.Curve.Points.Num()), !Bend.Curve.IsEmpty() && !Bend.Curve.IsRigid());
+		TestEqual(TEXT("the stretched one is bent by nothing"), StretchedOut.Instances[Index].Deform, static_cast<int32>(INDEX_NONE));
+		TestTrue(TEXT("only the joints it stands on"), Bend.Curve.Points.Num() < 7);
 
 		// The pane's box in the world: its foot on the front, 20 cm out at the back, and a bay of 4.36 m, 10 m up.
 		const FVector Box(100.0, 100.0, 20.0);
 		for (int32 Corner = 0; Corner < 8; ++Corner)
 		{
 			const FVector Local = Box * FVector(Corner & 1, (Corner >> 1) & 1, (Corner >> 2) & 1);
-			const FVector World = Pane.Curve.Map(Pane.Straight.TransformPosition(Local));
+			const FVector World = Bend.Curve.Map(Bend.Straight.TransformPosition(Local));
 			const double Out = FromFront(Front, World);
 			TestTrue(FString::Printf(TEXT("pane %d corner %d is %g cm out of the front"), Index, Corner, Out), (Corner & 4) ? FMath::IsNearlyEqual(Out, 20.0, 0.1) : Out < 1e-3);
 			TestTrue(TEXT("at its height"), FMath::IsNearlyEqual(World.Z, (Corner & 2) ? 1000.0 : 0.0, 1e-6));
 		}
 
 		// Continuous across every joint of its curve, at the depth of the pane.
-		for (int32 Joint = 1; Joint + 1 < Pane.Curve.Points.Num(); ++Joint)
+		for (int32 Joint = 1; Joint + 1 < Bend.Curve.Points.Num(); ++Joint)
 		{
-			const double At = Pane.Curve.Stations[Joint];
-			TestTrue(TEXT("one surface across a joint"), AreNear(Pane.Curve.Map(FVector(At - 1e-7, -20.0, 300.0)), Pane.Curve.Map(FVector(At + 1e-7, -20.0, 300.0)), 1e-5));
+			const double At = Bend.Curve.Stations[Joint];
+			TestTrue(TEXT("one surface across a joint"), AreNear(Bend.Curve.Map(FVector(At - 1e-7, -20.0, 300.0)), Bend.Curve.Map(FVector(At + 1e-7, -20.0, 300.0)), 1e-5));
 		}
 
 		// The next bay starts where this one ends, at every depth: no gap, no overlap.
 		if (Index + 1 < 4)
 		{
-			const FDreamCityGrammarInstance& Next = DeformedOut.Instances[Index + 1];
+			const FDreamCityGrammarDeform& Next = DeformedOut.Deforms[DeformedOut.Instances[Index + 1].Deform];
 			for (const double Depth : { 0.0, 20.0 })
 			{
-				const FVector End = Pane.Curve.Map(Pane.Straight.TransformPosition(FVector(Box.X, 0.0, Depth)));
+				const FVector End = Bend.Curve.Map(Bend.Straight.TransformPosition(FVector(Box.X, 0.0, Depth)));
 				const FVector Start = Next.Curve.Map(Next.Straight.TransformPosition(FVector(0.0, 0.0, Depth)));
 				TestTrue(FString::Printf(TEXT("bay %d ends where the next begins, %g cm out"), Index, Depth), AreNear(End, Start, 1e-3));
 			}
@@ -196,7 +210,10 @@ bool FDreamCityDeformBendTest::RunTest(const FString& Parameters)
 	{
 		for (const FDreamCityGrammarInstance& Instance : AssetOut.Instances)
 		{
-			TestEqual(TEXT("all seven joints of the front"), Instance.Curve.Points.Num(), 7);
+			if (TestTrue(TEXT("bent"), AssetOut.Deforms.IsValidIndex(Instance.Deform)))
+			{
+				TestEqual(TEXT("all seven joints of the front"), AssetOut.Deforms[Instance.Deform].Curve.Points.Num(), 7);
+			}
 		}
 	}
 

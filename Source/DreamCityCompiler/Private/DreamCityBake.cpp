@@ -59,8 +59,14 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.bTinted);
 			Fingerprint.Put(Instance.Tint);
 			Fingerprint.Put(Instance.Clip);
-			Fingerprint.Put(Instance.Curve);
-			Fingerprint.Put(Instance.Straight);
+			// What bends its mesh, if anything: by what it is, not by where the table holds it.
+			const bool bBent = Building.Deforms.IsValidIndex(Instance.Deform);
+			Fingerprint.Put(bBent);
+			if (bBent)
+			{
+				Fingerprint.Put(Building.Deforms[Instance.Deform].Straight);
+				Fingerprint.Put(Building.Deforms[Instance.Deform].Curve);
+			}
 			if (!InstanceOverrides.IsEmpty() && InstanceOverrides.Contains(Instance.Instance))
 			{
 				Handled.Add(Index);
@@ -93,7 +99,7 @@ namespace DreamCityBakePrivate
 		{
 			Target.AddPolygon(Polygon);
 		}
-		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists))
+		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			// Built offline, a piece at a tiling's edge is cut out of its mesh; one whose mesh has no source to cut
 			// is laid whole.
@@ -102,7 +108,7 @@ namespace DreamCityBakePrivate
 				continue;
 			}
 			// One bent along a curve is made of triangles; one whose mesh has no source to bend is laid on its chord.
-			if (!Piece.Curve.IsEmpty() && DreamCity::Project::DeformPiece(Piece, Target))
+			if (Piece.Bend && DreamCity::Project::DeformPiece(Piece, Target))
 			{
 				continue;
 			}
@@ -339,9 +345,9 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			const FDreamCityKit* Kit = Profile ? City.Kits.Find(Profile->Kit) : nullptr;
 			const FDreamCityId& Road = Layout.Network.SubEdges[Street.SubEdge].Id;
-			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists))
+			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Street.Output.Deforms))
 			{
-				if (!Piece.Curve.IsEmpty() && DeformPiece(Piece, Streets))
+				if (Piece.Bend && DeformPiece(Piece, Streets))
 				{
 					continue;
 				}

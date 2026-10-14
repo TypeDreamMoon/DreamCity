@@ -195,7 +195,7 @@ namespace DreamCity
 	}
 
 	bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override, TFunctionRef<bool(const FString&)> MeshExists,
-		FString& OutMesh, FTransform& OutTransform, FTransform* OutStraight)
+		FString& OutMesh, FTransform& OutTransform, const FDreamCityGrammarDeform* Deform, FTransform* OutStraight)
 	{
 		if (Override && Override->bHidden)
 		{
@@ -223,9 +223,9 @@ namespace DreamCity
 		{
 			const FQuat Turn = Slot ? Slot->MeshRotation : FQuat::Identity;
 			Transform = MeshTransform(Turn, Instance.Transform);
-			if (OutStraight && !Instance.Curve.IsEmpty())
+			if (OutStraight && Deform)
 			{
-				*OutStraight = MeshTransform(Turn, Instance.Straight);
+				*OutStraight = MeshTransform(Turn, Deform->Straight);
 				if (Override)
 				{
 					*OutStraight = Override->Offset * *OutStraight;
@@ -242,7 +242,8 @@ namespace DreamCity
 	}
 
 	TArray<FDreamCityPlacedPiece> PlacePieces(const TConstArrayView<FDreamCityGrammarInstance> Instances, const FDreamCityKit* Kit,
-		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists)
+		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists,
+		const TConstArrayView<FDreamCityGrammarDeform> Deforms)
 	{
 		TArray<FDreamCityPlacedPiece> Pieces;
 		Pieces.Reserve(Instances.Num());
@@ -250,15 +251,20 @@ namespace DreamCity
 		{
 			FDreamCityPlacedPiece Piece;
 			const FDreamCityInstanceOverride* Override = OverrideOf(Instance.Instance);
-			if (PlacePiece(Instance, Kit, Override, MeshExists, Piece.Mesh, Piece.Transform, &Piece.Straight))
+			const FDreamCityGrammarDeform* Deform = Deforms.IsValidIndex(Instance.Deform) ? &Deforms[Instance.Deform] : nullptr;
+			FTransform Straight;
+			if (PlacePiece(Instance, Kit, Override, MeshExists, Piece.Mesh, Piece.Transform, Deform, &Straight))
 			{
 				Piece.Instance = Instance.Instance;
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
 				Piece.Clip = Instance.Clip;
-				if (!Piece.Mesh.IsEmpty())
+				if (Deform && !Piece.Mesh.IsEmpty())
 				{
-					Piece.Curve = Instance.Curve;
+					const TSharedRef<FDreamCityPlacedBend> Bend = MakeShared<FDreamCityPlacedBend>();
+					Bend->Straight = Straight;
+					Bend->Curve = Deform->Curve;
+					Piece.Bend = Bend;
 				}
 				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
 				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))

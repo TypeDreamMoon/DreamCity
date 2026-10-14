@@ -83,8 +83,8 @@ migration beyond that: the sources are the city, and baking again is the migrati
 - what the street profiles placed along the roads (`UDreamCityData::StreetPieces`): placed as the kit pieces are, with
   their slots' materials and the palettes each road drew from, grouped by mesh and materials apart from the lots' pieces,
   each under its road's sub-edge;
-- a piece laid with `Fit = Deform` where its scope is bent -- one that carries the curve to be bent along
-  (`FDreamCityGrammarInstance::Curve`) -- as surface, not as an instance: the triangles of its mesh's source, placed,
+- a piece laid with `Fit = Deform` where its scope is bent -- one that names the curve to be bent along
+  (`FDreamCityGrammarInstance::Deform`, an entry of the expansion's `Deforms`; a placed piece carries it as `Bend`) -- as surface, not as an instance: the triangles of its mesh's source, placed,
   cut where they cross a joint of the curve, each corner gone where the curve puts it
   (`DreamCity::Project::DeformPiece`), into the city's surfaces in the materials the piece is made of -- in a game's bake
   and an offline one alike, so the preview and the baked cells draw the same. A street profile's go into the city's

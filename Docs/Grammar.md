@@ -145,10 +145,12 @@ longer than the middle and the inside a little shorter, and the next piece start
 triangle that reaches across a joint is cut there; the curve's end stretches carry on past its ends.
 
 The interpreter does not touch a mesh. It lays the piece as `Stretch` does, on its chord, so whatever cannot bend a mesh
-draws what it always drew, and adds to the instance what bending needs: `Curve` (`FDreamCityDeformCurve`), the joints of
-the stretches the piece's box reaches -- all of them for a piece of an asset path, whose size is not known -- and
-`Straight`, the piece placed in the space the curve measures. Where the curve is straight and level at a centimetre to
-the centimetre where the piece stands, they are left out and the piece is a stretched one. A bake draws a piece that
+draws what it always drew, and keeps what bending needs in a table of the output (`FDreamCityGrammarOutput::Deforms`, an
+`FDreamCityGrammarDeform` for each piece that is bent): `Curve` (`FDreamCityDeformCurve`), the joints of the stretches the
+piece's box reaches -- all of them for a piece of an asset path, whose size is not known -- and `Straight`, the piece
+placed in the space the curve measures. The instance names its entry by `Deform`; almost no piece is bent, and every other
+instance holds `INDEX_NONE`, a number in room it had already. Where the curve is straight and level at a centimetre to
+the centimetre where the piece stands, there is no entry and the piece is a stretched one. A bake draws a piece that
 carries a curve as the triangles of its mesh, bent (`Project.md`, Baking), with what the mesh was built with at each
 vertex: its normals and tangents turned with the frame of the curve there, so that a wall's glass and normal maps lie as
 they do on the piece laid straight, and its vertex colours and texture coordinates kept; what a tint would do to an

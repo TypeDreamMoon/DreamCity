@@ -466,7 +466,7 @@ bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
 		for (const FDreamCityGrammarInstance& Piece : Street.Output.Instances)
 		{
 			++Pieces;
-			WithCurves += Piece.Curve.IsEmpty() ? 0 : 1;
+			WithCurves += Piece.Deform == INDEX_NONE ? 0 : 1;
 		}
 	}
 	TestTrue(FString::Printf(TEXT("straight roads are dressed (%d pieces)"), Pieces), Pieces > 0);
@@ -497,14 +497,19 @@ bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
 		// 6 m to 10 m from the centreline, whatever the road does -- where laid on its chord it leaves the road.
 		for (const FDreamCityGrammarInstance& Kerb : Street.Output.Instances)
 		{
-			TestEqual(TEXT("it carries the road's joints"), Kerb.Curve.Points.Num(), Road.Points.Num());
+			if (!TestTrue(TEXT("it names what bends it"), Street.Output.Deforms.IsValidIndex(Kerb.Deform)))
+			{
+				return false;
+			}
+			const FDreamCityGrammarDeform& Bend = Street.Output.Deforms[Kerb.Deform];
+			TestEqual(TEXT("it carries the road's joints"), Bend.Curve.Points.Num(), Road.Points.Num());
 			double Worst = 0;
 			for (const double Along : { 0.0, 0.25, 0.5, 0.75, 1.0 })
 			{
 				for (const double Across : { 0.0, 0.5, 1.0 })
 				{
 					const FVector Local = FTestBoxMesh::Size() * FVector(Across, Along, 0.0);
-					const FVector Bent = Kerb.Curve.Map(Kerb.Straight.TransformPosition(Local));
+					const FVector Bent = Bend.Curve.Map(Bend.Straight.TransformPosition(Local));
 					const double Away = DistanceTo(Road.Points, FVector2D(Bent));
 					Worst = FMath::Max(Worst, FMath::Max(600.0 - Away, Away - 1000.0));
 				}
@@ -516,7 +521,7 @@ bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
 		}
 
 		// A bake draws it as the triangles of its mesh along the road.
-		const TArray<FDreamCityPlacedPiece> Placed = DreamCity::PlacePieces(Street.Output.Instances, &Kit, [](const FDreamCityId&) { return nullptr; }, Exists);
+		const TArray<FDreamCityPlacedPiece> Placed = DreamCity::PlacePieces(Street.Output.Instances, &Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Street.Output.Deforms);
 		TArray<FDreamCitySurfaceMesh> Surfaces;
 		TArray<FDreamCityInstanceGroup> Groups;
 		FDreamCityBuildingTarget Target(Surfaces, Groups);

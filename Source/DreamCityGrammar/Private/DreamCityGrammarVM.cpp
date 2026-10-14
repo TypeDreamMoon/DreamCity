@@ -435,6 +435,7 @@ namespace DreamCityGrammarVMPrivate
 			if (bAborted)
 			{
 				Output.Instances.Reset();
+				Output.Deforms.Reset();
 				Output.Polygons.Reset();
 				Output.RoofLines.Reset();
 			}
@@ -2249,9 +2250,10 @@ namespace DreamCityGrammarVMPrivate
 		 * What a piece laid with Fit = Deform is bent along, and where it stands in the space that curve measures: the
 		 * bend of its scope, or the road of a street profile's section. Nothing, and the piece a stretched one on its
 		 * chord, where there is neither or the part of the curve it stands on runs straight and level. A piece of a
-		 * kit slot carries only the stretches its box reaches; one of an asset path, whose size is not known, all.
+		 * kit slot carries only the stretches its box reaches; one of an asset path, whose size is not known, all. What it
+		 * is bent by goes in the output's table, for the instance to name.
 		 */
-		bool DeformOf(const FScope& Scope, const FTransform& Placed, const FDreamCityKitSlot* Slot, FDreamCityGrammarInstance& Instance) const
+		bool DeformOf(const FScope& Scope, const FTransform& Placed, const FDreamCityKitSlot* Slot, FDreamCityGrammarInstance& Instance)
 		{
 			const FDreamCityDeformCurve* Whole = nullptr;
 			FTransform ToCurve;
@@ -2298,8 +2300,10 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return false;
 			}
-			Instance.Curve = MoveTemp(Part);
-			Instance.Straight = Straight;
+			Instance.Deform = Output.Deforms.Num();
+			FDreamCityGrammarDeform& Deform = Output.Deforms.AddDefaulted_GetRef();
+			Deform.Curve = MoveTemp(Part);
+			Deform.Straight = Straight;
 			return true;
 		}
 

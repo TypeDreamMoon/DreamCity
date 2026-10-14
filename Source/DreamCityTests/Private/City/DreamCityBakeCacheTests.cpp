@@ -319,14 +319,18 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const auto Bend = [&Box](FDreamCityGrammarInstance& Instance)
+	const auto Bend = [&Box](FDreamCityGrammarOutput& Output, const int32 Index)
 	{
-		// Laid as the grammar lays a piece of a mesh on a bend: its mesh, its curve, and the space the curve measures.
+		// Laid as the grammar lays a piece of a mesh on a bend: its mesh, and in the output's table its curve and the space
+		// the curve measures.
+		FDreamCityGrammarInstance& Instance = Output.Instances[Index];
 		Instance.Slot = NAME_None;
 		Instance.Asset = Box.Path();
 		Instance.Materials = { TEXT("/Game/Test/M_Bent") };
-		Instance.Curve = BentCurve();
-		Instance.Straight = FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0));
+		Instance.Deform = Output.Deforms.Num();
+		FDreamCityGrammarDeform& Deform = Output.Deforms.AddDefaulted_GetRef();
+		Deform.Curve = BentCurve();
+		Deform.Straight = FTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(6.0, 1.0, 1.0));
 	};
 	const auto Bent = [](const UDreamCityData& Data)
 	{
@@ -340,7 +344,7 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	FDreamCityBuiltCity Bending = Built;
 	for (int32 Index = 0; Index < 3 && Index < Bending.Buildings[Lots[0]].Instances.Num(); ++Index)
 	{
-		Bend(Bending.Buildings[Lots[0]].Instances[Index]);
+		Bend(Bending.Buildings[Lots[0]], Index);
 	}
 	Bakes.Bake(TEXT("a lot bent"), City, Bending, BoxThere);
 	TestTrue(TEXT("a lot bent: its pieces are surface"), Bent(*Bakes.Cached));
@@ -361,7 +365,7 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	// A piece of a street bent along its road is surface too, which goes in after the lots' and the junctions'.
 	FDreamCityBuiltCity Dressed = Built;
 	FDreamCityDressedStreet& Road = Dressed.Streets[Built.Streets.IndexOfByPredicate([](const FDreamCityDressedStreet& Each) { return !Each.Output.Instances.IsEmpty(); })];
-	Bend(Road.Output.Instances[0]);
+	Bend(Road.Output, 0);
 	Bakes.Bake(TEXT("a street bent"), City, Dressed, BoxThere);
 	TestTrue(TEXT("a street bent: its piece is surface"), Bent(*Bakes.Cached));
 	TestEqual(TEXT("a street bent: every lot is taken"), Bakes.Kept(), Count);
@@ -414,7 +418,8 @@ bool FDreamCityBakeCacheFieldsTest::RunTest(const FString& Parameters)
 		}
 		return Count;
 	};
-	TestEqual(TEXT("the fields of a piece the grammar placed"), CountFields(FDreamCityGrammarInstance::StaticStruct()), 14);
+	TestEqual(TEXT("the fields of a piece the grammar placed"), CountFields(FDreamCityGrammarInstance::StaticStruct()), 13);
+	TestEqual(TEXT("the fields of what bends a piece's mesh"), CountFields(FDreamCityGrammarDeform::StaticStruct()), 2);
 	TestEqual(TEXT("the fields of the curve a piece is bent along"), CountFields(FDreamCityDeformCurve::StaticStruct()), 3);
 	TestEqual(TEXT("the fields of a polygon the grammar made"), CountFields(FDreamCityGrammarPolygon::StaticStruct()), 12);
 	return true;

@@ -10,6 +10,25 @@
 #include "DreamCityGrammarOutput.generated.h"
 
 /**
+ * What bends the mesh of a piece laid with Fit = Deform where its scope is bent: the curve it is bent along -- the
+ * stretches of the bend's edges or of the road that the piece stands on -- and the piece placed in the space the curve
+ * measures, X along it, Y to its right, Z up, as the instance's Transform places it in the world, so that Curve.Map takes
+ * each point of the piece to where the curve puts it. Almost no piece is bent: the output keeps these in a table, and an
+ * instance that is bent holds the index of its own.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarDeform
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FTransform Straight;
+
+	UPROPERTY()
+	FDreamCityDeformCurve Curve;
+};
+
+/**
  * One placed kit piece. Its scope is the terminal's own scope (path ".../mesh[n]"), and its instance identity is
  * H(Instance, scope): the key an instance-level hand edit is stored under.
  */
@@ -21,6 +40,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	/** The kit slot placed; none when the rule named an asset path instead. */
 	UPROPERTY()
 	FName Slot;
+
+	/** Of a piece laid with Fit = Deform where its scope is bent, and not on a stretch that runs straight and level: which
+	 *  of the output's Deforms bends its mesh. INDEX_NONE for every other piece, which is nearly all of them, and costs
+	 *  this number -- held here, in the room the slot's name leaves before the asset's text. Transform stays the chord the
+	 *  piece lies on, for whatever cannot bend a mesh. */
+	UPROPERTY()
+	int32 Deform = INDEX_NONE;
 
 	UPROPERTY()
 	FString Asset;
@@ -58,17 +84,6 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	 *  the cell inside the polygon, in the scope's plane. Only what of the piece lies over it is drawn. */
 	UPROPERTY()
 	TArray<FVector> Clip;
-
-	/** Of a piece laid with Fit = Deform where its scope is bent, what its mesh is bent along: the curve of the bend
-	 *  or of the road, the stretches the piece stands on. Empty for every other piece, and for one that stands on a
-	 *  straight stretch. Transform stays the chord the piece lies on, for whatever cannot bend a mesh. */
-	UPROPERTY()
-	FDreamCityDeformCurve Curve;
-
-	/** With a Curve: the piece placed as Transform places it, but in the space the curve measures -- X along it, Y to
-	 *  its right, Z up -- so that Curve.Map takes each point of the piece to where the curve puts it. */
-	UPROPERTY()
-	FTransform Straight;
 
 	/** The scope path; filled only when the expansion was asked to record paths. */
 	UPROPERTY()
@@ -171,6 +186,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 
 	UPROPERTY()
 	TArray<FDreamCityGrammarInstance> Instances;
+
+	/** What bends the meshes of the instances that ask (FDreamCityGrammarInstance::Deform), in the order they were laid. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarDeform> Deforms;
 
 	UPROPERTY()
 	TArray<FDreamCityGrammarPolygon> Polygons;

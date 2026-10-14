@@ -11,6 +11,14 @@
 // its scope's axes, a box where it has no mesh, changed by hand -- and the polygons and pieces gathered by material and
 // by mesh. Placing and gathering live here and nowhere else, so a building made at run time is the baked one to the bit.
 
+/** How the mesh of a placed piece is bent, for the piece that is: what bends it, and the mesh placed in the space that
+ *  curve measures (FDreamCityGrammarDeform), as Transform places it in the world, hands included. */
+struct FDreamCityPlacedBend
+{
+	FTransform Straight;
+	FDreamCityDeformCurve Curve;
+};
+
 /** A kit piece where a bake puts it. */
 struct FDreamCityPlacedPiece
 {
@@ -33,11 +41,9 @@ struct FDreamCityPlacedPiece
 	/** World space: of a piece laid offline where its tiling's edge cuts it, what of it to draw (FDreamCityGrammarInstance::Clip). */
 	TArray<FVector> Clip;
 
-	/** Of a piece laid with Fit = Deform where its scope is bent, with a mesh: what the mesh is bent along, and the
-	 *  mesh placed in the space that curve measures (FDreamCityGrammarInstance::Curve), as Transform places it in the
-	 *  world, hands included. Empty for every other piece. */
-	FDreamCityDeformCurve Curve;
-	FTransform Straight;
+	/** Of a piece laid with Fit = Deform where its scope is bent, with a mesh: how the mesh is bent. Null for every other
+	 *  piece, which costs a pointer. */
+	TSharedPtr<const FDreamCityPlacedBend> Bend;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -126,20 +132,25 @@ namespace DreamCity
 	 * unit cube made the slot's box, where the slot's pivot puts it. A piece moved by hand is moved last, in its own
 	 * frame. False when nothing is placed: hidden by hand, or no mesh and no slot to make a box of.
 	 *
-	 * A piece that carries a curve to be bent along (FDreamCityGrammarInstance::Curve) and has a mesh is placed in the
-	 * space the curve measures too, the same way and moved by hand the same way: that is OutStraight, set only then.
+	 * A piece given what bends its mesh (Deform, one of the output's FDreamCityGrammarDeform) and with a mesh is placed in
+	 * the space the curve measures too, the same way and moved by hand the same way: that is OutStraight, set only then.
 	 * OutTransform is where it lies on its chord, for whatever cannot bend its mesh.
 	 */
 	DREAMCITYELEMENTS_API bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override,
-		TFunctionRef<bool(const FString&)> MeshExists, FString& OutMesh, FTransform& OutTransform, FTransform* OutStraight = nullptr);
+		TFunctionRef<bool(const FString&)> MeshExists, FString& OutMesh, FTransform& OutTransform, const FDreamCityGrammarDeform* Deform = nullptr, FTransform* OutStraight = nullptr);
 
 	/** The material a mesh is drawn in where its polygon names none: the first of its material slots, as a path the way the
 	 *  city names materials; empty when the mesh is not there or has none. */
 	DREAMCITYELEMENTS_API FString FirstMaterialOf(const FString& Mesh);
 
-	/** Every piece of one expansion placed with PlacePiece, in order, those placed nowhere left out. */
+	/**
+	 * Every piece of one expansion placed with PlacePiece, in order, those placed nowhere left out. Deforms is the
+	 * output's table (FDreamCityGrammarOutput::Deforms): the pieces that name an entry of it carry how they are bent;
+	 * given none, none does.
+	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityPlacedPiece> PlacePieces(TConstArrayView<FDreamCityGrammarInstance> Instances, const FDreamCityKit* Kit,
-		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists);
+		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists,
+		TConstArrayView<FDreamCityGrammarDeform> Deforms = TConstArrayView<FDreamCityGrammarDeform>());
 
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,
