@@ -1076,13 +1076,9 @@ namespace DreamCity::Dcg
 				}
 				if (Bound[1])
 				{
-					constexpr int32 Deform = 4;
+					// In the order EDreamCityMeshFit has them.
 					const int32 Fit = ReadWord(Bound[1], { TEXT("Stretch"), TEXT("None"), TEXT("Center"), TEXT("Tile"), TEXT("Deform") }, TEXT("mesh's Fit"));
-					if (Fit == Deform)
-					{
-						Error(Codes::Reserved, Bound[1]->Pos, TEXT("Fit = Deform, a piece bent along a curved road, is reserved for a later version; split the strip along Y into short pieces instead"));
-					}
-					Terminal.Fit = Fit == Deform ? EDreamCityMeshFit::Stretch : static_cast<EDreamCityMeshFit>(FMath::Max(Fit, 0));
+					Terminal.Fit = static_cast<EDreamCityMeshFit>(FMath::Max(Fit, 0));
 				}
 				if (Bound[2])
 				{

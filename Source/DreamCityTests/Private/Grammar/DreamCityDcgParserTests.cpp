@@ -30,7 +30,7 @@ grammar Everything(Kit = "@test/kits/T", Modulus = 60cm, MinFrontage = 3m)
     Mass -> taper(Top = 90%) comp(Faces) { Front: Facade  Side: Wall, Back: Wall; Party: Shared  Top: Cap  Bottom: nil }
     Facade -> split(Y, Fit = Start) "[Floor]+"
     Floor(Size = Storey) -> split(X, Override = { Bay: 1.2m }) "[Edge] <[Bay, Bay], [Bay]>* {Bay: 2, Gap: 1.5} [Edge]"
-    Edge(Size = auto) -> mesh(Kit.Wall, Mirror = scope.last && scope.index != 0)
+    Edge(Size = auto) -> mesh(Kit.Wall, Fit = Deform, Mirror = scope.last && scope.index != 0)
     Bay(Size = auto, Scalable) -> translate(0, 0, 5cm) mesh(Kit.Window, Fit = Center, Material = "/Game/M_Glass")
     Gap(Size = max(30cm, Half / 4, 1cm)) -> nil
     Wall when edge.Back -> offset(-10cm) poly("/Game/M_Back")
@@ -100,7 +100,7 @@ grammar Second { Lot -> extrude(lognormal(Median = 10m, Spread = 0.3, Clamp = (5
 		{ TEXT("grammar G {\n  Lot -> extrude(3m) Mass\n  Mass -> comp(Edges) { Front: nil }\n}"), Codes::BadComp, 3, 11, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Nope) }"), Codes::UnknownKitSlot, 1, 25, true },
 		{ TEXT("grammar G {\n  Lot -> geoscript(\"x\")\n}"), Codes::Reserved, 2, 10, false },
-		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Fit = Deform) }"), Codes::Reserved, 1, 36, false },
+		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Fit = Bend) }"), Codes::WrongArgument, 1, 36, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Fit = Tile, Place = 0.5) }"), Codes::WrongArgument, 1, 48, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Offset = 10cm) }"), Codes::WrongArgument, 1, 36, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Place = 2m) }"), Codes::Dimension, 1, 44, false },
@@ -237,6 +237,8 @@ bool FDreamCityDcgValidCorpusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bay is overridden"), Floor.Split.Overrides.IsValidIndex(1) && Floor.Split.Overrides[1] != INDEX_NONE);
 	const FDreamCityGrammarRule& Tile = Grammar->Rules[Grammar->Symbols[Grammar->FindSymbol(TEXT("Tile"))].Rules[0]];
 	TestTrue(TEXT("Tile is placed halfway across and moved up"), Tile.Terminal.Place != INDEX_NONE && Tile.Terminal.Offset.Num() == 3);
+	const FDreamCityGrammarRule& Edge = Grammar->Rules[Grammar->Symbols[Grammar->FindSymbol(TEXT("Edge"))].Rules[0]];
+	TestEqual(TEXT("Edge's piece is bent along a curved scope"), Edge.Terminal.Fit, EDreamCityMeshFit::Deform);
 	return true;
 }
 

@@ -18,7 +18,10 @@ The layout -- roads, blocks, lots -- is never overridden.
 
 `DreamCity::Project::BuildCity` grows each overridden lot with its grammar and values; `Bake` hides, swaps or moves
 each overridden piece, the offset applied first, in the piece's own frame, so a piece nudged out of a wall stays nudged
-out of it when its building grows taller. The asset keeps the overrides of pieces too, so a city grown at run time
+out of it when its building grows taller. A piece laid with `Fit = Deform` where its scope is bent is surface once baked
+(`Project.md`, Baking), not an instance, so a hand cannot pick it up in a cell or the preview; an override of its
+identity -- made before the grammar said `Deform`, or written in the asset -- still hides it, gives it another mesh, or
+moves it, the offset applied in the piece's own frame before the mesh is bent. The asset keeps the overrides of pieces too, so a city grown at run time
 changes its pieces as the bake did (`Runtime.md`). A lot let go of is baked apart (`UDreamCityData::Detached`) and the cell bake
 gives it an `ADreamCityLotActor` of its own the first time -- its polygons as a static mesh, its pieces as instanced
 meshes -- and never touches that actor again: it is the hands' now.

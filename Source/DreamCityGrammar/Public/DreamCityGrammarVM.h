@@ -75,6 +75,13 @@ struct FDreamCityRoadSection
 
 	/** road.<name>, by the names DreamCity::RoadValues gives. */
 	TMap<FName, double> Values;
+
+	/** The road the section is laid along, world space: its centreline from the section's start to its end, a joint to
+	 *  each point with its distance along it (so the section's Y), and from the centreline out to the street line on a
+	 *  driver's right, where the section's X starts. A piece laid with Fit = Deform is bent along it; with no road, or
+	 *  one that runs straight and level, Deform is Stretch. */
+	FDreamCityDeformCurve Road;
+	double Right = 0;
 };
 
 namespace DreamCity::Grammar
@@ -91,8 +98,10 @@ namespace DreamCity::Grammar
 
 	/**
 	 * Expands one piece of road with one street profile and its kit, as Expand does a lot: the same interpreter, a pure
-	 * function of its inputs. What it places is in the section's straightened frame. A section narrower than the
-	 * profile's MinWidth is skipped with a warning; a split(X) that gives no Fit takes the profile's Align.
+	 * function of its inputs. What it places is in the section's straightened frame, a piece laid with Fit = Deform
+	 * along the section's road carrying the curve to bend its mesh along (FDreamCityGrammarInstance::Curve). A section
+	 * narrower than the profile's MinWidth is skipped with a warning; a split(X) that gives no Fit takes the profile's
+	 * Align.
 	 */
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());

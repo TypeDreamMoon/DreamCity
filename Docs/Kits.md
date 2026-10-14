@@ -390,7 +390,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
 - The street kit -- a lamp post, a street tree, a bollard, a bench and a kerb stone -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
-  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The lamp's arm reaches
+  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
+  piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
+  mesh is cut at every joint of the road, so one with few triangles follows a curve as well as one with many. The lamp's arm reaches
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
   they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
   green, drawn once per road.

@@ -141,6 +141,8 @@ namespace DreamCity
 		Section.Seed = SeedFor(Layout.SeedRoot, Edge.Id);
 		Section.Width = RightLine - LeftLine;
 		Section.Length = Length;
+		Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
+		Section.Right = Piece.Right;
 		Section.Values.Add(RoadValues::Width, Carriageway.RightUV[0].Y - Carriageway.LeftUV[0].Y);
 		Section.Values.Add(RoadValues::Sidewalk, Edge.Sidewalk);
 		Section.Values.Add(RoadValues::Lanes, Forward + Backward);

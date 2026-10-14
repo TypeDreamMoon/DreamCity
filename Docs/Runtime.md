@@ -33,7 +33,10 @@ grammar's kit and places its pieces with `DreamCity::PlacePiece`: the mesh given
 rule's; turned into the scope's axes and stretched along them; the engine's unit cube made the slot's box where there is
 no mesh; moved by hand last. It runs on any thread. Pinned by `DreamCity.Runtime.Expand.*`: the whole small test town,
 with every kind of override, grown again from its asset and gathered as the bake gathers, is the baked town, every
-transform to the bit and every triangle.
+transform to the bit and every triangle. A piece laid with `Fit = Deform` where its scope is bent is the one exception:
+the bake draws its mesh bent along the curve, as triangles (`Project.md`, Baking), and a lot grown at run time has no
+mesh source to bend -- a cooked game keeps none -- so it lays that piece on its chord, as the Expand Building and City
+Street Pieces nodes do.
 
 ## In PCG
 

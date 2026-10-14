@@ -194,7 +194,12 @@ shaped, and the project build does so for every road whose class names one it ho
   so pieces neither overlap at a bend nor leave a gap there: the outside of a bend spreads them a little and the inside
   draws them together. A piece stands where its origin falls, upright, turned with the road there, at the height the
   carriageway has there (on the ground, for a city that stands on one); a piece is not itself bent, so a long one -- a
-  kerb stretched along a whole curved road -- should be split along Y into short ones. `Fit = Deform` is reserved.
+  kerb stretched along a whole curved road -- should be split along Y into short ones, or laid with `Fit = Deform`.
+  The section carries the road it is laid along (`FDreamCityRoadSection::Road`: the centreline's points, as the
+  carriageway lies, each with its distance along it, and `Right`), and a `Deform` piece's mesh is bent along it
+  continuously, at its offset from the centreline and its height above it (`Grammar.md`, Terminals); the piece is
+  still placed on its chord, as above, for whatever cannot bend a mesh. A road that runs straight and level is not a
+  curve: its `Deform` pieces are stretched ones.
 - A piece's identity hangs off the road's sub-edge and its path, H(Instance, H(Scope, sub-edge, path)), and its draws
   come from H(seed, city seed root, sub-edge): what stands along one road keeps its identities, its draws and its place
   when another road changes, as long as its own road and its junctions do not.

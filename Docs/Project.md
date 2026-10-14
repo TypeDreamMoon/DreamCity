@@ -83,6 +83,13 @@ migration beyond that: the sources are the city, and baking again is the migrati
 - what the street profiles placed along the roads (`UDreamCityData::StreetPieces`): placed as the kit pieces are, with
   their slots' materials and the palettes each road drew from, grouped by mesh and materials apart from the lots' pieces,
   each under its road's sub-edge;
+- a piece laid with `Fit = Deform` where its scope is bent -- one that carries the curve to be bent along
+  (`FDreamCityGrammarInstance::Curve`) -- as surface, not as an instance: the triangles of its mesh's source, placed,
+  cut where they cross a joint of the curve, each corner gone where the curve puts it and the texture coordinates kept
+  (`DreamCity::Project::DeformPiece`), into the city's surfaces in the materials the piece is made of -- in a game's bake
+  and an offline one alike, so the preview and the baked cells draw the same. A street profile's go into the city's
+  surfaces too, as building surfaces. They are flat shaded and untinted, as a cut piece is. A mesh with no source to
+  read, or a box standing in for a mesh, is laid on its chord as an instance;
 - what growing the lots again needs once the compiler is gone (`UDreamCityData::Expansion`): the compiled grammars and
   kits, the pieces hands changed, and the meshes `MeshExists` did not know, written in bulk. Placing a piece is
   `DreamCity::PlacePiece` (`DreamCityBuildings.h`), the one function the bake and everything after it share, so a lot

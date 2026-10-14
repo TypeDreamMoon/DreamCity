@@ -142,8 +142,9 @@ namespace DreamCityGrammarVMPrivate
 	/**
 	 * A face that runs round a bend of its footprint -- a curved street drawn as many short edges -- is made straight,
 	 * as long as the edges it stands on, and what it holds is bent back onto them: a kit piece laid on the chord
-	 * between where the edges are at the two ends of its box, a polygon cut where the edges meet and each part laid
-	 * on its own edge. Everything under such a face is placed in its straightened space first.
+	 * between where the edges are at the two ends of its box (its mesh bent along them, where it is laid with
+	 * Fit = Deform), a polygon cut where the edges meet and each part laid on its own edge. Everything under such a
+	 * face is placed in its straightened space first.
 	 */
 	struct FBend
 	{
@@ -156,6 +157,11 @@ namespace DreamCityGrammarVMPrivate
 		TArray<FVector> Points;
 		TArray<double> Along;
 		TArray<FVector> Directions;
+
+		/** The same joints as a curve for a mesh to be bent along (Fit = Deform), and the space it measures: the
+		 *  straightened face's, X along it, Y to the right of the way it runs, Z up. */
+		FDreamCityDeformCurve Curve;
+		FTransform ToCurve;
 
 		double AlongOf(const FVector& World) const
 		{
@@ -1508,6 +1514,16 @@ namespace DreamCityGrammarVMPrivate
 			Base.Z = FVector::CrossProduct(Base.X, Mass.Frame.Z).GetSafeNormal();
 			Base.Y = FVector::CrossProduct(Base.Z, Base.X);
 
+			// The bend as a curve, and the space it measures: the face's frame with the way the face runs turned a
+			// right angle about up for Y -- the face's outward Z points to the left of it.
+			Bend->Curve = FDreamCityDeformCurve::Through(Bend->Points, Bend->Along);
+			FFrame Measure;
+			Measure.Origin = Base.Origin;
+			Measure.X = FVector(FVector2D(Base.X).GetSafeNormal(), 0.0);
+			Measure.Z = FVector::UpVector;
+			Measure.Y = FVector::CrossProduct(Measure.Z, Measure.X);
+			Bend->ToCurve = FTransform(Measure.Rotation(), Measure.Origin).Inverse();
+
 			Out = FGeometry();
 			Out.Shape = EShape::Face;
 			Out.Frame = Base;
@@ -2229,6 +2245,64 @@ namespace DreamCityGrammarVMPrivate
 			return Bend->OntoChord(From, To);
 		}
 
+		/**
+		 * What a piece laid with Fit = Deform is bent along, and where it stands in the space that curve measures: the
+		 * bend of its scope, or the road of a street profile's section. Nothing, and the piece a stretched one on its
+		 * chord, where there is neither or the part of the curve it stands on runs straight and level. A piece of a
+		 * kit slot carries only the stretches its box reaches; one of an asset path, whose size is not known, all.
+		 */
+		bool DeformOf(const FScope& Scope, const FTransform& Placed, const FDreamCityKitSlot* Slot, FDreamCityGrammarInstance& Instance) const
+		{
+			const FDreamCityDeformCurve* Whole = nullptr;
+			FTransform ToCurve;
+			if (Section)
+			{
+				// The road's space: along it is the section's Y, to its right from where the section's X starts back
+				// towards the centreline. A bend of the section's own footprint is the profile's to place on the road.
+				if (Scope.Geo.Bend)
+				{
+					return false;
+				}
+				Whole = &Section->Road;
+				ToCurve = FTransform(FQuat(FVector::ZAxisVector, -UE_DOUBLE_HALF_PI), FVector(0.0, Section->Right, 0.0));
+			}
+			else if (Scope.Geo.Bend)
+			{
+				Whole = &Scope.Geo.Bend->Curve;
+				ToCurve = Scope.Geo.Bend->ToCurve;
+			}
+			if (!Whole || Whole->IsEmpty())
+			{
+				return false;
+			}
+			const FTransform Straight = Placed * ToCurve;
+			FDreamCityDeformCurve Part;
+			if (Slot)
+			{
+				double From = TNumericLimits<double>::Max();
+				double To = TNumericLimits<double>::Lowest();
+				for (int32 Corner = 0; Corner < 8; ++Corner)
+				{
+					const FVector Local = Slot->Size * FVector(Corner & 1, (Corner >> 1) & 1, (Corner >> 2) & 1) - Slot->Pivot;
+					const double Along = Straight.TransformPosition(Local).X;
+					From = FMath::Min(From, Along);
+					To = FMath::Max(To, Along);
+				}
+				Part = Whole->Slice(From, To);
+			}
+			else
+			{
+				Part = *Whole;
+			}
+			if (Part.IsRigid())
+			{
+				return false;
+			}
+			Instance.Curve = MoveTemp(Part);
+			Instance.Straight = Straight;
+			return true;
+		}
+
 		/** Cuts Points to where U along the bend is at least At (Keep 1) or at most At (Keep -1). */
 		static void CutAlong(TArray<FVector>& Points, const FBend& Bend, const double At, const double Keep)
 		{
@@ -2396,7 +2470,8 @@ namespace DreamCityGrammarVMPrivate
 			int32 Ordinal = 0;
 			int32 Cuts = 0;
 			// A piece placed in a box of the scope; one given a Clip is a piece laid offline in a cell its tiling's edge
-			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it.
+			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it; a piece laid
+			// with Fit = Deform carries the bend's curve besides, for its mesh to be bent along.
 			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, TArray<FVector> Clip = {})
 			{
 				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize);
@@ -2424,6 +2499,10 @@ namespace DreamCityGrammarVMPrivate
 				Instance.Material = Terminal.Material;
 				Instance.Materials = MaterialsOf(Slot, Terminal.Material);
 				Instance.Clip = MoveTemp(Clip);
+				if (Terminal.Fit == EDreamCityMeshFit::Deform)
+				{
+					DeformOf(Scope, Placed, Slot, Instance);
+				}
 				const FString Path = Instance.Clip.IsEmpty() ? FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++) : FString::Printf(TEXT("%s/cut[%d]"), *Scope.Path, Cuts++);
 				Instance.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Instance.Instance = DreamCity::Grammar::InstanceId(Instance.Scope);
@@ -2509,7 +2588,8 @@ namespace DreamCityGrammarVMPrivate
 				{
 					// A piece at its own size stands only where its cell's outline holds it: on a roof that is not its
 					// own box, plant set out in rows across the box does not stand on the roof's edge.
-					if (Slot && Terminal.Fit != EDreamCityMeshFit::Stretch && CrossesOutline(Target, Start, *Slot, Terminal.Fit, bMirror, Placing))
+					if (Slot && Terminal.Fit != EDreamCityMeshFit::Stretch && Terminal.Fit != EDreamCityMeshFit::Deform
+							&& CrossesOutline(Target, Start, *Slot, Terminal.Fit, bMirror, Placing))
 					{
 						continue;
 					}
@@ -2651,7 +2731,7 @@ namespace DreamCity::Grammar
 				Corner.X += (BoxSize.X - Piece.X) * Across.GetValue();
 				continue;
 			}
-			if ((Fit == EDreamCityMeshFit::Stretch || Fit == EDreamCityMeshFit::Tile) && BoxSize[Axis] > Tiny && Piece[Axis] > Tiny)
+			if ((Fit == EDreamCityMeshFit::Stretch || Fit == EDreamCityMeshFit::Tile || Fit == EDreamCityMeshFit::Deform) && BoxSize[Axis] > Tiny && Piece[Axis] > Tiny)
 			{
 				Scale[Axis] = BoxSize[Axis] / Piece[Axis];
 			}

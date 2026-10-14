@@ -84,8 +84,9 @@ The face is the bend straightened, as long as its edges together, so a split fit
 run's ordinal is counted where it starts, the run holding the polygon's first edge first. What the face holds is
 placed straight, then bent back onto the edges: a kit piece on the chord between where the edges are at the two ends
 of its box, turned along it -- a 5 m module on a 25 m curve stands 12 cm off it at its middle -- and a polygon cut where
-the edges meet, each part on its own edge, its texture running on across the cut. A mass under such a face (one
-extruded from it) is bent with it, and its own comp gives a face per edge.
+the edges meet, each part on its own edge, its texture running on across the cut. A piece laid with `Fit = Deform`
+is bent along the edges instead of laid on a chord (Terminals below). A mass under such a face (one extruded from it)
+is bent with it, and its own comp gives a face per edge.
 
 Wall modules usually stand out of the face they are laid on, and two that meet at a convex corner then leave a notch
 there as deep as they stand out. `comp(Faces, Wrap = 20cm)` carries every side face on past its end by that much where
@@ -105,8 +106,8 @@ a line, the line running through the middle of its depth; `Fit = Tile` repeats i
 laid. A line cannot be split.
 
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
-places it at its own size (`None`) or centred (`Center`), or divides the box into `round(length / piece)` equal cells
-along X and Y (`Tile`). On a polygon that is not its own box -- a roof facet over a lot that is not a rectangle, a
+places it at its own size (`None`) or centred (`Center`), divides the box into `round(length / piece)` equal cells
+along X and Y (`Tile`), or stretches it and bends its mesh along the curve of a bent scope (`Deform`, below). On a polygon that is not its own box -- a roof facet over a lot that is not a rectangle, a
 hipped end -- a cell wholly inside is a piece, and a cell its edge crosses is cut to the polygon and drawn flat at the
 piece's depth, in the piece's first material (the rule's or the slot's, else the mesh's own): the tiling ends where
 the polygon does instead of stepping round it. A slot that names a `Flat` material (`Kits.md`) is drawn as the surface
@@ -123,14 +124,33 @@ width across the scope, `p` of the way along what the scope leaves it -- 0 at it
 end; out of that range it is clamped, with DCG5060 -- the fit still deciding Y and Z; it does not go with `Tile`.
 `Offset = (x, y, z)` moves the placed piece, or each tile, along the scope's axes. Where a piece goes in its box is
 `DreamCity::Grammar::PlaceInBox`, in the scope's axes; the interpreter places every piece through it, and the kit
-editor's 3D view does too (`Kits.md`). `Fit = Deform`, a piece's mesh itself bent along a
-curve, is reserved (DCG2080); a facade round a bend lays its pieces whole, each on its own chord (comp(Faces) above). A kit category draws one of its slots by weight. `Material` is a material's path
+editor's 3D view does too (`Kits.md`). A kit category draws one of its slots by weight. `Material` is a material's path
 or one of the kit's palettes, and goes over the piece's first material slot; the others are as the kit's slot says
 (`Kits.md`, Materials and palettes). `Tint` tints the pieces with the kit's colours: one, `Tint = Rust`; any of several,
 `Tint = palette(Rust, Slate, Moss)`; or by weight, `Tint = { Rust: 3, Slate }`. Each piece draws one from
 `H(H(lot seed, instance), "tint")`, its own stream, so the same piece is always the same colour and adding or changing
 colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an error when the kit is known
 (`DCG2070`) and leaves the piece untinted when it is not.
+
+**Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
+mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
+a bend of its footprint (`comp(Faces)` above) or the centreline of the road a street profile dresses (Street profiles
+below); in any other scope the piece is a stretched one, to the bit. The scope is straightened, so the piece is placed
+in it as ever, and the straightened space is then measured along the curve -- how far along it, how far to its right,
+how high -- and a point of it goes where the curve is at its distance along, plus its offset to the curve's right there
+and its height. So what stands out of a face keeps standing out of it, and a piece 30 cm deep is 30 cm off the curve
+all the way round. The right is mitred at each joint, the one vector that keeps the offset square to both stretches,
+and interpolated between joints: a mesh across a joint is one surface at every offset, the outside of a bend a little
+longer than the middle and the inside a little shorter, and the next piece starts exactly where this one ends. A
+triangle that reaches across a joint is cut there; the curve's end stretches carry on past its ends.
+
+The interpreter does not touch a mesh. It lays the piece as `Stretch` does, on its chord, so whatever cannot bend a mesh
+draws what it always drew, and adds to the instance what bending needs: `Curve` (`FDreamCityDeformCurve`), the joints of
+the stretches the piece's box reaches -- all of them for a piece of an asset path, whose size is not known -- and
+`Straight`, the piece placed in the space the curve measures. Where the curve is straight and level at a centimetre to
+the centimetre where the piece stands, they are left out and the piece is a stretched one. A bake draws a piece that
+carries a curve as the triangles of its mesh, bent (`Project.md`, Baking); a mesh with no source to read, as in a cooked
+game, a box standing in for a mesh, and the Expand Building node draw it on its chord (`Runtime.md`).
 
 ## The fitter
 
@@ -246,15 +266,18 @@ a grammar's read the lot:
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
-what runs along the road -- a kerb, a hedge -- is split along Y into short pieces; `Fit = Deform`, a piece bent along
-the road, is reserved (DCG2080). The library holds two profiles over `@dreamcity/kits/Street`, `Boulevard` and
+what runs along the road -- a kerb, a hedge -- is split along Y into short pieces, or says `Fit = Deform` and has its
+mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds two profiles over `@dreamcity/kits/Street`, `Boulevard` and
 `Street` (`@dreamcity/grammars/Streets.dcg`).
 
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure
 function of its inputs. The section (`FDreamCityRoadSection`) is the piece straightened: a rectangle footprint, X
 across the road from the street line on a driver's right to the one on the left -- so the sidewalks and the
 carriageway are all reached by `split(X)`, the first cell at the right -- Y along it from where the piece starts, and Z
-up. What the profile places comes out in that frame; whoever lays it along the road bends it back on (`City.md`). A
+up. What the profile places comes out in that frame; whoever lays it along the road bends it back on (`City.md`). The
+section also holds the road it is laid along (`Road`, a curve through the centreline's points with each one's distance
+along it, and `Right`, from the centreline out to where X starts), which a piece laid with `Fit = Deform` is bent
+along; a section without one leaves `Deform` as `Stretch`. A
 section narrower than `MinWidth` is skipped with DCG5001, said at `Section`. Its scopes hang off the road where a
 building's hang off its lot: scope id = H(Scope, sub-edge, path), its paths starting `Section/...`, instance id =
 H(Instance, scope), scope seed = H(seed, piece's seed, path); each palette is drawn once per piece.
@@ -274,7 +297,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1010 | expected a token | DCG2050 | no `Lot` rule (`Section` in a profile) |
 | DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
-| DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`, `Fit = Deform`) |
+| DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |
 | DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |
 | DCG2002 | name defined twice or differing only in case | DCG5001 | lot unusable, or narrower than MinFrontage; road narrower than MinWidth |
 | DCG2003 | unknown name or member | DCG5002 | operator does not apply to this scope |

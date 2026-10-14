@@ -2,13 +2,15 @@
 
 // Street profiles laid along the shaped streets: lamps stand on the sidewalks of straight and curved roads, nowhere in a
 // junction's face, on a crossing or on a carriageway; a road narrower than the profile's MinWidth is skipped; a reversed
-// profile dresses the other side; and what stands on a road keeps its identities, its draws and its place when another
-// road changes.
+// profile dresses the other side; what stands on a road keeps its identities, its draws and its place when another
+// road changes; and a piece laid with Fit = Deform is bent along a curved road.
 
+#include "DreamCityBuildings.h"
 #include "DreamCityCity.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityLayout.h"
+#include "DreamCityProject.h"
 #include "DreamCityStreetProfiles.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
@@ -39,6 +41,13 @@ profile Drawn(Kit = "@test/kits/Street")
     Post(Size = 40cm) -> { Tall: 1, Short: 1 }
     Tall -> mesh(Kit.Lamp, Fit = Center, Place = 0.5)
     Short -> mesh(Kit.Bollard, Fit = Center, Place = 0.5)
+}
+
+profile Kerbed(Kit = "@test/kits/Street")
+{
+    Section -> split(X) "[Walk][Road][Walk]"
+    Road(Size = road.width, Scalable) -> nil
+    Walk(Size = road.sidewalk) -> mesh(Kit.Kerb, Fit = Deform)
 }
 
 profile OneSide(Kit = "@test/kits/Street", Reverse = true)
@@ -86,7 +95,7 @@ city Apart(Seed = 9)
 )DCT"), FarY, FarY, Profile);
 	}
 
-	FString CurvedRoad()
+	FString CurvedRoad(const TCHAR* Profile = TEXT("Lamps"))
 	{
 		TArray<FString> Points;
 		for (int32 Step = 0; Step <= 24; ++Step)
@@ -100,11 +109,11 @@ city Curved(Seed = 2)
     Boundary = rect(Size = (240m, 240m), Center = (0m, 0m));
     network {
         Bend = line(%s, Class = Avenue);
-        class Avenue { Width = 12m; Sidewalk = 4m; Profile = Lamps; }
+        class Avenue { Width = 12m; Sidewalk = 4m; Profile = %s; }
     }
     district All { Fill = none; }
 }
-)DCT"), *FString::Join(Points, TEXT(", ")));
+)DCT"), *FString::Join(Points, TEXT(", ")), Profile);
 	}
 
 	FDreamCityKit StreetKit()
@@ -113,6 +122,7 @@ city Curved(Seed = 2)
 		Kit.Name = TEXT("@test/kits/Street");
 		Kit.AddSlot(TEXT("Lamp"), FVector(40, 40, 600));
 		Kit.AddSlot(TEXT("Bollard"), FVector(30, 30, 90));
+		Kit.AddSlot(TEXT("Kerb"), FTestBoxMesh::Size());
 		return Kit;
 	}
 
@@ -432,6 +442,112 @@ bool FDreamCityStreetProfileIdentityTest::RunTest(const FString& Parameters)
 		bSame = Was[Index]->Instance == Is[Index]->Instance && Was[Index]->Slot == Is[Index]->Slot && StandsAsItStood(Was[Index]->Transform, Is[Index]->Transform);
 	}
 	TestTrue(TEXT("moving another road leaves Main's pieces, their draws and their places as they were"), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetProfileDeformTest, "DreamCity.Streets.Profiles.APieceLaidWithDeformIsBentAlongACurvedRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
+{
+	const FTestBoxMesh Box;
+	FDressedTown Curved;
+	FDressedTown Straight;
+	if (!TestTrue(TEXT("a mesh to bend"), Box.IsValid()) || !Dress(*this, CurvedRoad(TEXT("Kerbed")), Curved) || !Dress(*this, CrossTown(TEXT("Kerbed")), Straight))
+	{
+		return false;
+	}
+
+	// A road that runs straight is stretched as it always was: nothing to bend a mesh along.
+	int32 Pieces = 0;
+	int32 WithCurves = 0;
+	for (const FDreamCityDressedStreet& Street : Straight.Streets)
+	{
+		for (const FDreamCityGrammarInstance& Piece : Street.Output.Instances)
+		{
+			++Pieces;
+			WithCurves += Piece.Curve.IsEmpty() ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("straight roads are dressed (%d pieces)"), Pieces), Pieces > 0);
+	TestEqual(TEXT("and none of their pieces carries a curve"), WithCurves, 0);
+
+	FDreamCityKit Kit = StreetKit();
+	Kit.Slots[Kit.FindSlot(TEXT("Kerb"))].Mesh = Box.Path();
+	const auto Exists = [](const FString&) { return true; };
+	if (!TestTrue(TEXT("the curved road is dressed"), !Curved.Streets.IsEmpty()))
+	{
+		return false;
+	}
+	for (const FDreamCityDressedStreet& Street : Curved.Streets)
+	{
+		const FName ClassName = Curved.Layout.Network.SubEdges[Street.SubEdge].Class;
+		const FDreamCityRoadClass* Class = Curved.Definition.Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Each) { return Each.Name == ClassName; });
+		FDreamCityStreetPiece Road;
+		if (!TestNotNull(TEXT("the road's class"), Class) || !TestTrue(TEXT("the road's piece"), DreamCity::StreetPiece(Curved.Layout, Street.SubEdge, *Class, false, Road)))
+		{
+			return false;
+		}
+		if (!TestEqual(TEXT("a kerb along each sidewalk"), Street.Output.Instances.Num(), 2))
+		{
+			return false;
+		}
+
+		// A kerb stretched the whole length of the road is bent along it, joint by joint, and stands where a sidewalk is,
+		// 6 m to 10 m from the centreline, whatever the road does -- where laid on its chord it leaves the road.
+		for (const FDreamCityGrammarInstance& Kerb : Street.Output.Instances)
+		{
+			TestEqual(TEXT("it carries the road's joints"), Kerb.Curve.Points.Num(), Road.Points.Num());
+			double Worst = 0;
+			for (const double Along : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+			{
+				for (const double Across : { 0.0, 0.5, 1.0 })
+				{
+					const FVector Local = FTestBoxMesh::Size() * FVector(Across, Along, 0.0);
+					const FVector Bent = Kerb.Curve.Map(Kerb.Straight.TransformPosition(Local));
+					const double Away = DistanceTo(Road.Points, FVector2D(Bent));
+					Worst = FMath::Max(Worst, FMath::Max(600.0 - Away, Away - 1000.0));
+				}
+			}
+			TestTrue(FString::Printf(TEXT("every point of it on the sidewalk, %.2f cm off at worst"), Worst), Worst < 5.0);
+
+			const FVector Far = FTestBoxMesh::Size() * FVector(0.5, 1.0, 0.0);
+			TestTrue(TEXT("its chord does not follow the road"), DistanceTo(Road.Points, FVector2D(Kerb.Transform.TransformPosition(Far))) > 5000.0);
+		}
+
+		// A bake draws it as the triangles of its mesh along the road.
+		const TArray<FDreamCityPlacedPiece> Placed = DreamCity::PlacePieces(Street.Output.Instances, &Kit, [](const FDreamCityId&) { return nullptr; }, Exists);
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Groups;
+		FDreamCityBuildingTarget Target(Surfaces, Groups);
+		for (const FDreamCityPlacedPiece& Piece : Placed)
+		{
+			TestTrue(TEXT("a kerb is bent"), DreamCity::Project::DeformPiece(Piece, Target));
+		}
+		TestEqual(TEXT("no kerb is laid as an instance"), Groups.Num(), 0);
+		if (!TestEqual(TEXT("in the one material of the mesh"), Surfaces.Num(), 1))
+		{
+			return false;
+		}
+		double Lowest = TNumericLimits<double>::Max();
+		double Highest = TNumericLimits<double>::Lowest();
+		double Off = 0;
+		for (const FVector3f& Position : Surfaces[0].Positions)
+		{
+			const FVector At(Position);
+			const double Away = DistanceTo(Road.Points, FVector2D(At));
+			Off = FMath::Max(Off, FMath::Max(600.0 - Away, Away - 1000.0));
+			Lowest = FMath::Min(Lowest, FMath::RadiansToDegrees(FMath::Atan2(At.Y, At.X)));
+			Highest = FMath::Max(Highest, FMath::RadiansToDegrees(FMath::Atan2(At.Y, At.X)));
+			if (At.Z < -0.01 || At.Z > FTestBoxMesh::Size().Z + 0.01)
+			{
+				Off = TNumericLimits<double>::Max();
+			}
+		}
+		TestTrue(FString::Printf(TEXT("every triangle on the sidewalks, %.2f cm off at worst"), Off), Off < 5.0);
+		TestTrue(FString::Printf(TEXT("all along the quarter-turn road (%.0f to %.0f degrees)"), Lowest, Highest), Highest - Lowest > 80.0);
+		TestTrue(TEXT("cut at the road's joints"), Surfaces[0].Indices.Num() > 12 * 3 * Road.Points.Num());
+	}
 	return true;
 }
 

@@ -164,6 +164,9 @@ enum class EDreamCityMeshFit : uint8
 	Center,
 	/** Equal division along the scope's X and Y: n = max(1, round(length / piece)) pieces each way. */
 	Tile,
+	/** Stretch, and where the scope is bent -- a facade round a bend of its footprint, a street profile on a curved road
+	 *  -- the piece's mesh itself bent along the curve, not laid on a chord. In a straight scope it is Stretch. */
+	Deform,
 };
 
 /** mesh(...) or poly(...). */
