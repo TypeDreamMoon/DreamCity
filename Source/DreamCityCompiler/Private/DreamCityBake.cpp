@@ -95,14 +95,20 @@ namespace DreamCity::Project
 				{
 					continue;
 				}
+				// One bent along a curve is made of triangles; one whose mesh has no source to bend is laid on its chord.
+				if (!Piece.Curve.IsEmpty() && DeformPiece(Piece, Target))
+				{
+					continue;
+				}
 				Target.AddPiece(Piece, Lot.Id);
 			}
 		}
 
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
-		// each under its road; hands do not change them.
-		TArray<FDreamCitySurfaceMesh> NoSurfaces;
-		FDreamCityBuildingTarget Streets(NoSurfaces, Out.StreetPieces);
+		// each under its road; hands do not change them. A piece bent along its road is surface, which goes in with the
+		// city's.
+		TArray<FDreamCitySurfaceMesh> StreetSurfaces;
+		FDreamCityBuildingTarget Streets(StreetSurfaces, Out.StreetPieces);
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
@@ -110,9 +116,14 @@ namespace DreamCity::Project
 			const FDreamCityId& Road = Layout.Network.SubEdges[Street.SubEdge].Id;
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists))
 			{
+				if (!Piece.Curve.IsEmpty() && DeformPiece(Piece, Streets))
+				{
+					continue;
+				}
 				Streets.AddPiece(Piece, Road);
 			}
 		}
+		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
 
 		// What growing the lots again needs: the grammars and kits, the pieces hands changed, the meshes not found. The
 		// street profiles, whose pieces are baked, and the kits only they name stay out.

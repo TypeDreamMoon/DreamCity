@@ -32,6 +32,12 @@ struct FDreamCityPlacedPiece
 
 	/** World space: of a piece laid offline where its tiling's edge cuts it, what of it to draw (FDreamCityGrammarInstance::Clip). */
 	TArray<FVector> Clip;
+
+	/** Of a piece laid with Fit = Deform where its scope is bent, with a mesh: what the mesh is bent along, and the
+	 *  mesh placed in the space that curve measures (FDreamCityGrammarInstance::Curve), as Transform places it in the
+	 *  world, hands included. Empty for every other piece. */
+	FDreamCityDeformCurve Curve;
+	FTransform Straight;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -89,9 +95,13 @@ namespace DreamCity
 	 * along the scope's axes, so each is carried to the mesh axis turned onto it. With no mesh the piece is the engine's
 	 * unit cube made the slot's box, where the slot's pivot puts it. A piece moved by hand is moved last, in its own
 	 * frame. False when nothing is placed: hidden by hand, or no mesh and no slot to make a box of.
+	 *
+	 * A piece that carries a curve to be bent along (FDreamCityGrammarInstance::Curve) and has a mesh is placed in the
+	 * space the curve measures too, the same way and moved by hand the same way: that is OutStraight, set only then.
+	 * OutTransform is where it lies on its chord, for whatever cannot bend its mesh.
 	 */
 	DREAMCITYELEMENTS_API bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override,
-		TFunctionRef<bool(const FString&)> MeshExists, FString& OutMesh, FTransform& OutTransform);
+		TFunctionRef<bool(const FString&)> MeshExists, FString& OutMesh, FTransform& OutTransform, FTransform* OutStraight = nullptr);
 
 	/** Every piece of one expansion placed with PlacePiece, in order, those placed nowhere left out. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityPlacedPiece> PlacePieces(TConstArrayView<FDreamCityGrammarInstance> Instances, const FDreamCityKit* Kit,

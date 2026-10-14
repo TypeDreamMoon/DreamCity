@@ -120,7 +120,7 @@ namespace DreamCity
 	using namespace DreamCityBuildingsPrivate;
 
 	bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override, TFunctionRef<bool(const FString&)> MeshExists,
-		FString& OutMesh, FTransform& OutTransform)
+		FString& OutMesh, FTransform& OutTransform, FTransform* OutStraight)
 	{
 		if (Override && Override->bHidden)
 		{
@@ -146,7 +146,16 @@ namespace DreamCity
 		}
 		else
 		{
-			Transform = MeshTransform(Slot ? Slot->MeshRotation : FQuat::Identity, Instance.Transform);
+			const FQuat Turn = Slot ? Slot->MeshRotation : FQuat::Identity;
+			Transform = MeshTransform(Turn, Instance.Transform);
+			if (OutStraight && !Instance.Curve.IsEmpty())
+			{
+				*OutStraight = MeshTransform(Turn, Instance.Straight);
+				if (Override)
+				{
+					*OutStraight = Override->Offset * *OutStraight;
+				}
+			}
 		}
 		if (Override)
 		{
@@ -166,12 +175,16 @@ namespace DreamCity
 		{
 			FDreamCityPlacedPiece Piece;
 			const FDreamCityInstanceOverride* Override = OverrideOf(Instance.Instance);
-			if (PlacePiece(Instance, Kit, Override, MeshExists, Piece.Mesh, Piece.Transform))
+			if (PlacePiece(Instance, Kit, Override, MeshExists, Piece.Mesh, Piece.Transform, &Piece.Straight))
 			{
 				Piece.Instance = Instance.Instance;
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
 				Piece.Clip = Instance.Clip;
+				if (!Piece.Mesh.IsEmpty())
+				{
+					Piece.Curve = Instance.Curve;
+				}
 				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
 				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))
 				{

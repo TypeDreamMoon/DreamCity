@@ -11,6 +11,7 @@
 #include "DreamCityLot.h"
 
 class FAutomationTestBase;
+class UStaticMesh;
 
 // What the grammar tests share: lots and kits built in code, compiling a source and expanding it, comparing two
 // expansions to the bit, and goldens under Tests/Grammar.
@@ -61,6 +62,37 @@ namespace DreamCityTests::Grammar
 
 	/** Expands with paths and scopes recorded, and the test city's seed root. */
 	FDreamCityGrammarOutput ExpandForTest(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, int64 Seed = 1337);
+
+	/**
+	 * A box of a static mesh with a source to read, made in memory and kept until this is gone: Size, its minimum corner at
+	 * the origin, one material slot, "Face", its triangles wound as the engine winds a mesh's with a normal to each
+	 * corner and a texture coordinate that is a hundredth of its position along X, a thirtieth of its position along Y.
+	 */
+	class FTestBoxMesh
+	{
+	public:
+		FTestBoxMesh();
+		~FTestBoxMesh();
+
+		FTestBoxMesh(const FTestBoxMesh&) = delete;
+		FTestBoxMesh& operator=(const FTestBoxMesh&) = delete;
+
+		bool IsValid() const
+		{
+			return Mesh != nullptr;
+		}
+
+		/** The path a piece names the mesh by. */
+		FString Path() const;
+
+		static FVector Size()
+		{
+			return FVector(100.0, 30.0, 20.0);
+		}
+
+	private:
+		UStaticMesh* Mesh = nullptr;
+	};
 
 	/** A curve that runs 4 m along X and then turns 60 degrees towards its right for 4 m more, its stations a centimetre
 	 *  to the centimetre. */

@@ -4,13 +4,17 @@
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityRandom.h"
+#include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "StaticMeshAttributes.h"
+#include "UObject/Package.h"
 
 namespace DreamCityTests::Grammar
 {
@@ -319,7 +323,10 @@ namespace DreamCityTests::Grammar
 			const FDreamCityGrammarInstance& Right = B.Instances[Index];
 			if (Left.Slot != Right.Slot || Left.Scope != Right.Scope || Left.Instance != Right.Instance || Left.Path != Right.Path
 				|| Left.Transform.GetTranslation() != Right.Transform.GetTranslation() || Left.Transform.GetScale3D() != Right.Transform.GetScale3D()
-				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation()))
+				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation())
+				|| Left.Curve.Stations != Right.Curve.Stations || Left.Curve.Points != Right.Curve.Points || Left.Curve.Sides != Right.Curve.Sides
+				|| Left.Straight.GetTranslation() != Right.Straight.GetTranslation() || Left.Straight.GetScale3D() != Right.Straight.GetScale3D()
+				|| !SameQuat(Left.Straight.GetRotation(), Right.Straight.GetRotation()))
 			{
 				OutDifference = FString::Printf(TEXT("instance %d (%s) differs"), Index, *Left.Path);
 				return false;
@@ -489,5 +496,72 @@ namespace DreamCityTests::Grammar
 		}
 		IFileManager::Get().Delete(*ActualPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
 		return true;
+	}
+
+	FTestBoxMesh::FTestBoxMesh()
+	{
+		FMeshDescription Description;
+		FStaticMeshAttributes Attributes(Description);
+		Attributes.Register();
+		const TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		const TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		const TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+		const TPolygonGroupAttributesRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+		const FPolygonGroupID Group = Description.CreatePolygonGroup();
+		SlotNames[Group] = TEXT("Face");
+
+		const FVector Box = Size();
+		FVertexID Corners[8];
+		for (int32 Corner = 0; Corner < 8; ++Corner)
+		{
+			Corners[Corner] = Description.CreateVertex();
+			Positions[Corners[Corner]] = FVector3f(FVector(Corner & 1 ? Box.X : 0.0, Corner & 2 ? Box.Y : 0.0, Corner & 4 ? Box.Z : 0.0));
+		}
+
+		// A face is four corners counter-clockwise seen from outside; the engine winds a mesh the other way round.
+		struct FFace
+		{
+			int32 Corners[4];
+			FVector Normal;
+		};
+		const FFace Faces[6] = {
+			{ { 0, 2, 3, 1 }, FVector(0, 0, -1) }, { { 4, 5, 7, 6 }, FVector(0, 0, 1) },
+			{ { 0, 1, 5, 4 }, FVector(0, -1, 0) }, { { 2, 6, 7, 3 }, FVector(0, 1, 0) },
+			{ { 0, 4, 6, 2 }, FVector(-1, 0, 0) }, { { 1, 3, 7, 5 }, FVector(1, 0, 0) } };
+		for (const FFace& Face : Faces)
+		{
+			FVertexInstanceID Instances[4];
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				Instances[Index] = Description.CreateVertexInstance(Corners[Face.Corners[Index]]);
+				const FVector3f Position = Positions[Corners[Face.Corners[Index]]];
+				Normals[Instances[Index]] = FVector3f(Face.Normal);
+				UVs.Set(Instances[Index], 0, FVector2f(Position.X / 100.0f, Position.Y / 30.0f));
+			}
+			Description.CreateTriangle(Group, { Instances[0], Instances[2], Instances[1] });
+			Description.CreateTriangle(Group, { Instances[0], Instances[3], Instances[2] });
+		}
+
+		UPackage* Package = CreatePackage(TEXT("/Temp/DreamCityTests/SM_DeformBox"));
+		Mesh = NewObject<UStaticMesh>(Package, TEXT("SM_DeformBox"), RF_Public | RF_Standalone);
+		Mesh->AddToRoot();
+		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Face")));
+		Mesh->SetNumSourceModels(1);
+		Mesh->CreateMeshDescription(0, MoveTemp(Description));
+		Mesh->CommitMeshDescription(0);
+	}
+
+	FTestBoxMesh::~FTestBoxMesh()
+	{
+		if (Mesh)
+		{
+			Mesh->RemoveFromRoot();
+			Mesh->MarkAsGarbage();
+		}
+	}
+
+	FString FTestBoxMesh::Path() const
+	{
+		return TEXT("/Temp/DreamCityTests/SM_DeformBox");
 	}
 }

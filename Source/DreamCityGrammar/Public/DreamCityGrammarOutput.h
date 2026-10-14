@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityDeform.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityId.h"
 #include "DreamCityRoof.h"
@@ -57,6 +58,17 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	 *  the cell inside the polygon, in the scope's plane. Only what of the piece lies over it is drawn. */
 	UPROPERTY()
 	TArray<FVector> Clip;
+
+	/** Of a piece laid with Fit = Deform where its scope is bent, what its mesh is bent along: the curve of the bend
+	 *  or of the road, the stretches the piece stands on. Empty for every other piece, and for one that stands on a
+	 *  straight stretch. Transform stays the chord the piece lies on, for whatever cannot bend a mesh. */
+	UPROPERTY()
+	FDreamCityDeformCurve Curve;
+
+	/** With a Curve: the piece placed as Transform places it, but in the space the curve measures -- X along it, Y to
+	 *  its right, Z up -- so that Curve.Map takes each point of the piece to where the curve puts it. */
+	UPROPERTY()
+	FTransform Straight;
 
 	/** The scope path; filled only when the expansion was asked to record paths. */
 	UPROPERTY()

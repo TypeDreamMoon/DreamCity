@@ -225,10 +225,11 @@ namespace DreamCity::Project
 	 * triangles, its kit pieces grouped by mesh, and what the street profiles placed grouped the same way, apart from
 	 * them, in Out.StreetPieces. A piece whose slot has no mesh, or a mesh MeshExists does not know, is the engine's unit
 	 * cube made the slot's box. A piece overridden by hand is hidden, given its mesh, or moved by its offset in its own
-	 * frame; a lot let go of goes into Out.Detached instead of the city's surfaces and pieces. The grammars and their
-	 * kits, the overrides of pieces and the meshes not found go into Out.Expansion, so the lots can be grown again
-	 * without the compiler, to the bit (DreamCityBuildings.h); the street profiles and the kits only they name do not,
-	 * their pieces being baked.
+	 * frame; a piece laid with Fit = Deform where its scope is bent is drawn as surface, its mesh bent along the curve
+	 * (DeformPiece), where its mesh can be read; a lot let go of goes into Out.Detached instead of the city's surfaces
+	 * and pieces. The grammars and their kits, the overrides of pieces and the meshes not found go into Out.Expansion,
+	 * so the lots can be grown again without the compiler, to the bit (DreamCityBuildings.h); the street profiles and
+	 * the kits only they name do not, their pieces being baked.
 	 */
 	DREAMCITYCOMPILER_API void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists,
 		const UDreamCityOverrides* Overrides = nullptr);
@@ -240,6 +241,17 @@ namespace DreamCity::Project
 	 * carried along each cut. False, and nothing drawn, when the piece has no clip or its mesh no source to read.
 	 */
 	DREAMCITYCOMPILER_API bool CutPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target);
+
+	/**
+	 * A piece laid with Fit = Deform where its scope is bent (FDreamCityPlacedPiece::Curve), drawn as its mesh bent along
+	 * the curve: each triangle of the mesh's source, placed in the space the curve measures, is cut where it crosses a
+	 * joint, every corner goes where the curve puts it, its offset across the curve kept, and the triangles go into the
+	 * target's surfaces in the material the piece is made of there, their texture coordinates kept. A piece is surface
+	 * then, not an instance: it is flat shaded, untinted, and a hand cannot pick it up, though an override of its
+	 * identity still hides it, swaps its mesh or moves it in its own frame before it is bent. False, and nothing drawn,
+	 * when the piece has no curve or its mesh no source to read, as in a cooked game: it is then laid whole on its chord.
+	 */
+	DREAMCITYCOMPILER_API bool DeformPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target);
 
 	/**
 	 * How much of the city as Before baked it After makes again -- nodes, sub-edges, blocks, lots and pieces, by identity
