@@ -127,6 +127,23 @@ namespace DreamCityLotsPrivate
 		return Street;
 	}
 
+	/** Whether the street MakeStreet makes of a sub-edge lies within its radius of a block's bounds, found without making
+	 *  it: most of a network is far from any one block. */
+	bool ReachesBounds(const FDreamCityNetwork& Network, const int32 SubEdgeIndex, const FBox2D& BlockBounds)
+	{
+		const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
+		if (Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+		{
+			return false;
+		}
+		FBox2D Bounds(ForceInit);
+		for (const FVector& Point : SubEdge.Points)
+		{
+			Bounds += FVector2D(Point.X, Point.Y);
+		}
+		return Bounds.ExpandBy(SubEdge.Width * 0.5 + SubEdge.Sidewalk).Intersect(BlockBounds);
+	}
+
 	TArray<FPolygon> Surface(const FStreet& Street)
 	{
 		return DreamCityGeometry::Buffer(Street.Points, /*bClosed=*/false, Street.Radius);
@@ -1002,10 +1019,9 @@ namespace DreamCityLotsPrivate
 				}
 				continue;
 			}
-			FStreet Street = MakeStreet(Network, SubEdgeIndex);
-			if (bSide || (Street.bFrontage && Street.Bounds.ExpandBy(Street.Radius).Intersect(BlockBounds)))
+			if (bSide || ReachesBounds(Network, SubEdgeIndex, BlockBounds))
 			{
-				Streets.Add(MoveTemp(Street));
+				Streets.Add(MakeStreet(Network, SubEdgeIndex));
 			}
 		}
 		if (Shaped)
