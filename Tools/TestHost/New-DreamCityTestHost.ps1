@@ -33,8 +33,9 @@
     Only used when Plugins\DreamCity has to be created as a worktree: the branch to check out there.
 
 .PARAMETER EngineRoot
-    The engine directory. By default it is looked up from the template .uproject's EngineAssociation
-    (HKCU\Software\Epic Games\Unreal Engine\Builds), falling back to F:\UnrealEngine\UE_Moon.
+    The engine directory. By default it is looked up from the template .uproject's EngineAssociation as
+    Tools\dcc.ps1 looks it up: a source build's GUID as registered, or an installed engine's version ("5.8") as
+    the launcher installed it.
 
 .PARAMETER Force
     Replace template files that differ from the template, keeping a backup of each.
@@ -60,10 +61,9 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 # Bump whenever anything under Template\ changes, so a host records which template it was made from.
-$TemplateVersion = 4
+$TemplateVersion = 5
 $ProjectFileName = 'DreamCityTestHost.uproject'
 $MetadataFileName = '.dreamcity-testhost.json'
-$FallbackEngineRoot = 'F:\UnrealEngine\UE_Moon'
 $MinimumFreeGigabytes = 20
 
 $Pending = 0
@@ -194,11 +194,25 @@ if (Test-Path -LiteralPath $Root -PathType Container) {
 
 $EngineAssociation = [string](Get-Content -LiteralPath $TemplateProject -Raw | ConvertFrom-Json).EngineAssociation
 if ([string]::IsNullOrWhiteSpace($EngineRoot)) {
+    # As Tools\dcc.ps1 finds it: a source build is registered under its GUID; an installed engine ("5.8") is where the
+    # launcher put it, or else where its installer recorded it.
     try {
         $EngineRoot = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Epic Games\Unreal Engine\Builds' -Name $EngineAssociation -ErrorAction Stop).$EngineAssociation
     }
     catch { $EngineRoot = '' }
-    if ([string]::IsNullOrWhiteSpace($EngineRoot)) { $EngineRoot = $FallbackEngineRoot }
+    $Launcher = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
+    if ([string]::IsNullOrWhiteSpace($EngineRoot) -and (Test-Path -LiteralPath $Launcher)) {
+        $Installed = (Get-Content -LiteralPath $Launcher -Raw | ConvertFrom-Json).InstallationList |
+            Where-Object { $_.AppName -eq "UE_$EngineAssociation" -and (Test-Path -LiteralPath $_.InstallLocation) } | Select-Object -First 1
+        if ($Installed) { $EngineRoot = [string]$Installed.InstallLocation }
+    }
+    if ([string]::IsNullOrWhiteSpace($EngineRoot)) {
+        try {
+            $EngineRoot = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\EpicGames\Unreal Engine\$EngineAssociation" -Name InstalledDirectory -ErrorAction Stop).InstalledDirectory
+        }
+        catch { $EngineRoot = '' }
+    }
+    if ([string]::IsNullOrWhiteSpace($EngineRoot)) { Stop-WithFailure @("EngineAssociation '$EngineAssociation' is not registered on this machine. Pass -EngineRoot.") }
 }
 $EngineRoot = ConvertTo-NormalPath $EngineRoot
 if (-not (Test-Path -LiteralPath (Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat') -PathType Leaf)) {
