@@ -4,15 +4,22 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
 {
     const FloorH = Kit.KoshiWindow.Size.y;   // storeys are as tall as the lattice window measures
 
-    Lot  -> setback(Street = 0m, Sides = 0.9m, Rear = 2m) extrude(lot.height) Mass
+    // Whole storeys, the nearest number of them to the lot's height and at least the shop and one above it, so the
+    // floors fill the facade.
+    Lot  -> setback(Street = 0m, Sides = 0.9m, Rear = 2m) extrude(FloorH * max(2, round(lot.height / FloorH))) Mass
     Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Plaster  Top: RoofBase }
 
+    // A front too narrow for a shop's door between its posts is plastered; one too narrow for a shoji beside the
+    // door widens the door to meet the posts.
+    Facade when scope.size.x < 2.06m -> Plaster
     Facade -> split(Y) "[Shop][Koshi]+"
-    Shop(Size = FloorH)  -> split(X) "[Post][Noren][Shoji]*[Post]"
+    Shop(Size = FloorH) when scope.size.x < 2.97m -> split(X) "[Post][WideNoren][Post]"
+    Shop -> split(X) "[Post][Noren][Shoji]*[Post]"
     Koshi(Size = FloorH) -> split(X) "[Post][Lattice]+[Post]"
 
     Post(Size = auto)              -> mesh(Kit.Post)
     Noren(Size = auto)             -> mesh(Kit.NorenDoor)
+    WideNoren(Size = auto, Scalable) -> mesh(Kit.NorenDoor, Fit = Stretch)
     Shoji(Size = auto, Scalable)   -> mesh(Kit.ShojiPanel, Fit = Stretch)
     Lattice(Size = auto, Scalable) -> mesh(Kit.KoshiWindow, Fit = Stretch)
     Plaster                        -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
