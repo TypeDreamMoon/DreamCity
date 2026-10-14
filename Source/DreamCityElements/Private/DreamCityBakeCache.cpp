@@ -7,11 +7,20 @@ void FDreamCityBakeCache::BeginBake()
 	++Bake;
 	LotsKept = 0;
 	LotsMade = 0;
+	JunctionsKept = 0;
+	JunctionsMade = 0;
 }
 
 void FDreamCityBakeCache::EndBake()
 {
 	for (auto It = Lots.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Bake != Bake)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = Junctions.CreateIterator(); It; ++It)
 	{
 		if (It.Value().Bake != Bake)
 		{

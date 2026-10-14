@@ -192,11 +192,12 @@ build is taken as it was, to the bit (`FDreamCityLayoutCache`: an entry holds th
 when they are the same). Every block's lots are kept under a fingerprint of what cutting it read (`FDreamCityLotCache`): a
 block whose streets, rules and seed are as they were is taken as it was, and only the blocks a moved spline reaches are
 cut again -- in each round of the layout, too, which drops dead ends a junction swallowed and lays the city out again. The
-bake keeps every lot's polygons and pieces as it gathered them (`FDreamCityBakeCache`), under a fingerprint of what
-gathering them read -- the lot's building, the slots of its kit, the hands on its pieces, whether the meshes they ask for
-are there -- and gathers a lot again only when one of those changed; the asset comes out the same as one baked from
-nothing, in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve
-is gathered every time. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
+bake keeps every lot's polygons and pieces as it gathered them, and every junction's triangles (`FDreamCityBakeCache`),
+under a fingerprint of what gathering them read -- the lot's building, the slots of its kit, the hands on its pieces,
+whether the meshes they ask for are there; the face of the junction, its kerbs and the cuts its roads make in it -- and
+gathers a lot or a junction again only when one of those changed; the asset comes out the same as one baked from nothing,
+in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve is
+gathered every time. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
 
 A rule, a height, a grammar or a dab of paint changed, with the roads left alone, fuses and shapes nothing again: the
 island is built in 16 ms where it took 41, the medieval town in 60 ms where it took 141 (the rule changes its lots, which

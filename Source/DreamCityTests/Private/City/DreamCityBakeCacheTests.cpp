@@ -1,8 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A city baked again through a bake cache takes the lots whose baking reads what it read before, and comes out the same
-// as baked from nothing: the same surfaces, pieces and identities in the same order. Unchanged, every lot is taken; with
-// a street nudged only the lots it reaches are made again; with hands added to it and taken
+// A city baked again through a bake cache takes the lots and junctions whose baking reads what it read before, and comes
+// out the same as baked from nothing: the same surfaces, pieces and identities in the same order. Unchanged, every lot
+// is taken; with a street nudged only the lots and junctions it reaches are made again; with hands added to it and taken
 // away, only the lots they touch; with a grammar, a kit or a mesh changed, the lots that read it; and a cache used for
 // one city and then another keeps nothing of the first in the second.
 
@@ -152,16 +152,23 @@ bool FDreamCityBakeCacheLibraryTest::RunTest(const FString& Parameters)
 		Bakes.Bake(FString::Printf(TEXT("%s, the first time"), Case.City), Before, First, LibraryMeshExists);
 		TestEqual(*FString::Printf(TEXT("%s: the first bake makes every lot"), Case.City), Bakes.Made(), Lots);
 		TestEqual(*FString::Printf(TEXT("%s: and takes none"), Case.City), Bakes.Kept(), 0);
+		const int32 Junctions = Bakes.Cache.Baked.JunctionsMade;
+		TestTrue(*FString::Printf(TEXT("%s: it has junctions"), Case.City), Junctions > 0);
 		Bakes.Bake(FString::Printf(TEXT("%s, unchanged"), Case.City), Before, First, LibraryMeshExists);
 		TestEqual(*FString::Printf(TEXT("%s: unchanged, every lot is taken"), Case.City), Bakes.Kept(), Lots);
 		TestEqual(*FString::Printf(TEXT("%s: and none is made again"), Case.City), Bakes.Made(), 0);
+		TestEqual(*FString::Printf(TEXT("%s: unchanged, every junction is taken"), Case.City), Bakes.Cache.Baked.JunctionsKept, Junctions);
+		TestEqual(*FString::Printf(TEXT("%s: and none is made again"), Case.City), Bakes.Cache.Baked.JunctionsMade, 0);
 
 		// A point of a road moved: the lots and junctions it reaches are made again, the rest taken.
 		const FDreamCityBuiltCity Moved = DreamCity::Project::BuildCity(After, nullptr, nullptr, nullptr, false, &Bakes.Cache);
 		Bakes.Bake(FString::Printf(TEXT("%s, a point moved"), Case.City), After, Moved, LibraryMeshExists);
-		AddInfo(FString::Printf(TEXT("%s with a point moved: %d lots taken, %d made"), Case.City, Bakes.Kept(), Bakes.Made()));
+		AddInfo(FString::Printf(TEXT("%s with a point moved: %d lots taken, %d made; %d junctions taken, %d made"), Case.City, Bakes.Kept(), Bakes.Made(),
+			Bakes.Cache.Baked.JunctionsKept, Bakes.Cache.Baked.JunctionsMade));
 		TestTrue(*FString::Printf(TEXT("%s: moved, some lots are taken"), Case.City), Bakes.Kept() > 0);
 		TestTrue(*FString::Printf(TEXT("%s: moved, some lots are made again"), Case.City), Bakes.Made() > 0);
+		TestTrue(*FString::Printf(TEXT("%s: moved, some junctions are taken"), Case.City), Bakes.Cache.Baked.JunctionsKept > 0);
+		TestTrue(*FString::Printf(TEXT("%s: moved, some junctions are made again"), Case.City), Bakes.Cache.Baked.JunctionsMade > 0);
 
 		// And moved back.
 		const FDreamCityBuiltCity Back = DreamCity::Project::BuildCity(Before, nullptr, nullptr, nullptr, false, &Bakes.Cache);
@@ -342,6 +349,7 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a lot bent again: its lot is made again"), Bakes.Made(), 1);
 	TestEqual(TEXT("a lot bent again: the others are taken"), Bakes.Kept(), Count - 1);
 	TestEqual(TEXT("a lot bent again: it is not kept"), Bakes.Cache.Baked.Lots.Num(), Count - 1);
+	TestEqual(TEXT("a lot bent again: the junctions are taken"), Bakes.Cache.Baked.JunctionsMade, 0);
 
 	// And straight again: the lot is kept once it holds nothing bent.
 	Bakes.Bake(TEXT("straight again"), City, Built, BoxThere);
@@ -357,6 +365,7 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	Bakes.Bake(TEXT("a street bent"), City, Dressed, BoxThere);
 	TestTrue(TEXT("a street bent: its piece is surface"), Bent(*Bakes.Cached));
 	TestEqual(TEXT("a street bent: every lot is taken"), Bakes.Kept(), Count);
+	TestEqual(TEXT("a street bent: and every junction"), Bakes.Cache.Baked.JunctionsMade, 0);
 	return true;
 }
 
@@ -381,6 +390,7 @@ bool FDreamCityBakeCacheLeakTest::RunTest(const FString& Parameters)
 	// The same asset, another city: nothing of the island is in it.
 	Bakes.Bake(TEXT("then the medieval town"), Medieval, MedievalBuilt, LibraryMeshExists);
 	TestEqual(TEXT("the medieval town takes no lot of the island"), Bakes.Kept(), 0);
+	TestEqual(TEXT("and no junction"), Bakes.Cache.Baked.JunctionsKept, 0);
 	TestTrue(TEXT("the island is forgotten"), Bakes.Cache.Baked.Lots.Num() == Bakes.Made());
 	Bakes.Bake(TEXT("and the island once more"), Island, IslandBuilt, LibraryMeshExists);
 	TestEqual(TEXT("the island once more takes no lot of the medieval town"), Bakes.Kept(), 0);

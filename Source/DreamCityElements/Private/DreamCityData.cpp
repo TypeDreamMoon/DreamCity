@@ -7,6 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "ConstrainedDelaunay2.h"
+#include "DreamCityBakeCache.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
@@ -199,6 +200,35 @@ namespace DreamCityDataPrivate
 			Strip.RightUV.Emplace(Along, MarkingHalfWidth);
 		}
 		AddStrip(Mesh, Strip, MarkingLift);
+	}
+
+	/** A junction as the bake reads it -- its face, its kerbs and the street lines behind them, the height of its node and
+	 *  the cuts its roads make in it -- boiled down to 64 bits. Not the cuts' bookkeeping, which the bake does not read. */
+	uint64 JunctionFingerprint(const FDreamCityJunction& Junction, const double Z, TConstArrayView<FVector> Cuts)
+	{
+		FXxHash64Builder Hash;
+		const auto Count = [&Hash](const int32 Num)
+		{
+			Hash.Update(&Num, sizeof(Num));
+		};
+		const auto Ring = [&Hash, &Count](TConstArrayView<FVector2D> Points)
+		{
+			Count(Points.Num());
+			Hash.Update(Points.GetData(), Points.Num() * sizeof(FVector2D));
+		};
+		Ring(Junction.Polygon);
+		for (const TArray<TArray<FVector2D>>* Rings : { &Junction.Kerbs, &Junction.StreetLines })
+		{
+			Count(Rings->Num());
+			for (const TArray<FVector2D>& Each : *Rings)
+			{
+				Ring(Each);
+			}
+		}
+		Hash.Update(&Z, sizeof(Z));
+		Count(Cuts.Num());
+		Hash.Update(Cuts.GetData(), Cuts.Num() * sizeof(FVector));
+		return Hash.Finalize().Hash;
 	}
 
 	int32 SurfaceFor(TArray<FDreamCitySurfaceMesh>& Surfaces, const EDreamCitySurfaceKind Kind)
@@ -876,7 +906,7 @@ namespace DreamCity
 		return FString::Printf(TEXT("/DreamCity/Materials/Streets/MI_%s"), *StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Surface.Kind)));
 	}
 
-	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces)
+	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache)
 	{
 		using namespace DreamCityDataPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
@@ -1034,16 +1064,44 @@ namespace DreamCity
 					}
 				}
 			}
-			AddGradedRing(Carriageway, Junction.Polygon, Cuts, Z, 0.0);
-			for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
+			const auto AddJunction = [&Junction, &Cuts, Z](FDreamCitySurfaceMesh& IntoCarriageway, FDreamCitySurfaceMesh& IntoSidewalk)
 			{
-				TArray<FVector2D> Ring = Junction.Kerbs[Corner];
-				for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+				AddGradedRing(IntoCarriageway, Junction.Polygon, Cuts, Z, 0.0);
+				for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
 				{
-					Ring.Add(Junction.StreetLines[Corner][Index]);
+					TArray<FVector2D> Ring = Junction.Kerbs[Corner];
+					for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+					{
+						Ring.Add(Junction.StreetLines[Corner][Index]);
+					}
+					AddGradedRing(IntoSidewalk, Ring, Cuts, Z, SidewalkLift);
 				}
-				AddGradedRing(Sidewalk, Ring, Cuts, Z, SidewalkLift);
+			};
+			if (!Cache)
+			{
+				AddJunction(Carriageway, Sidewalk);
+				continue;
 			}
+
+			// A junction whose face, kerbs, street lines, height and cuts are as they were makes the same triangles, at
+			// indices counted from its own first vertex.
+			const uint64 Fingerprint = JunctionFingerprint(Junction, Z, Cuts);
+			FDreamCityBakeCache::FJunction* Kept = Cache->Junctions.Find(Network.Nodes[Node].Id);
+			if (Kept && Kept->Fingerprint == Fingerprint)
+			{
+				++Cache->JunctionsKept;
+			}
+			else
+			{
+				Kept = &Cache->Junctions.FindOrAdd(Network.Nodes[Node].Id);
+				*Kept = FDreamCityBakeCache::FJunction();
+				Kept->Fingerprint = Fingerprint;
+				AddJunction(Kept->Carriageway, Kept->Sidewalk);
+				++Cache->JunctionsMade;
+			}
+			Kept->Bake = Cache->Bake;
+			Carriageway.Append(Kept->Carriageway);
+			Sidewalk.Append(Kept->Sidewalk);
 		}
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}

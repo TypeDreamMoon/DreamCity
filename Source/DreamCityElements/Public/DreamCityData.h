@@ -15,6 +15,7 @@
 class FObjectPreSaveContext;
 class UInstancedStaticMeshComponent;
 class UMeshComponent;
+struct FDreamCityBakeCache;
 struct FDreamCityLayout;
 
 // A compiled city, as an asset: its layout -- network, blocks, lots, each with its identity -- and what a bake made of
@@ -366,7 +367,9 @@ namespace DreamCity
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys
 	 * paved just above it; carriageways, sidewalks, crossings, medians and junction faces from the shaped streets, each
 	 * road's strips keeping their texture coordinates; paint as thin strips a little above; and town walls, standing
-	 * their height from below the ground, or laid on it where their grammars build them.
+	 * their height from below the ground, or laid on it where their grammars build them. Given a cache, a junction
+	 * whose face and cuts are as they were is taken from it instead of being triangulated again; the surfaces come out
+	 * the same to the bit.
 	 */
-	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces);
+	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache = nullptr);
 }

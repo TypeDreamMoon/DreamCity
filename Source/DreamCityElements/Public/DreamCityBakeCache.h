@@ -8,20 +8,23 @@
 
 /**
  * What baking a city again can take from the bakes before, so that a city baked again and again -- while a spline is
- * dragged -- makes again only what a change reaches: the lots whose buildings, kits or overrides are not as they were.
- * Each is kept under a fingerprint of everything making it reads, so that what is taken is what making it again would
- * make, to the bit; and under the identity of the lot, so that a change replaces what it changes and the rest stays
- * where it is. Whatever a bake does not use is forgotten when it ends. Read and written on the thread that bakes.
+ * dragged -- makes again only what a change reaches: the lots whose buildings, kits or overrides are not as they were,
+ * and the junctions whose faces moved. Each is kept under a fingerprint of everything making it reads, so that what is
+ * taken is what making it again would make, to the bit; and under the identity of the lot or node, so that a change
+ * replaces what it changes and the rest stays where it is. Whatever a bake does not use is forgotten when it ends. Read
+ * and written on the thread that bakes.
  */
 struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 {
-	/** Begins a bake: EndBake then forgets every lot it did not use, and the counts start again. */
+	/** Begins a bake: EndBake then forgets every lot and junction it did not use, and the counts start again. */
 	void BeginBake();
 	void EndBake();
 
-	/** Of the lots the bake since BeginBake made, how many it took from the cache, and how many it made. */
+	/** Of the lots and junctions the bake since BeginBake made, how many it took from the cache, and how many it made. */
 	int32 LotsKept = 0;
 	int32 LotsMade = 0;
+	int32 JunctionsKept = 0;
+	int32 JunctionsMade = 0;
 
 	/** What one lot adds to a bake: its polygons and pieces gathered by a target of its own, as the bake's target gathers
 	 *  them (FDreamCityBuildingTarget::Append). */
@@ -41,6 +44,18 @@ struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 
 	/** By the lot's identity. */
 	TMap<FDreamCityId, FLot> Lots;
+
+	/** What one junction adds to the carriageway and the sidewalks. */
+	struct FJunction
+	{
+		uint64 Fingerprint = 0;
+		FDreamCitySurfaceMesh Carriageway;
+		FDreamCitySurfaceMesh Sidewalk;
+		uint32 Bake = 0;
+	};
+
+	/** By the node's identity. */
+	TMap<FDreamCityId, FJunction> Junctions;
 
 	/** How many pieces each group of the city's pieces gathered in the bake before, by the key the target finds it under
 	 *  (FDreamCityBuildingTarget::PiecesPerGroup). */
