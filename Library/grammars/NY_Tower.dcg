@@ -14,17 +14,31 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     Wall -> split(Y) "[L00][L01][L02][L03][L04][L05][L06]*[L07][L08][L09]*[L10][L20]"
 
     // Each level is split along the face into its modules; module symbols carry their level's prefix so the same
-    // module on two levels stays two symbols.
-    L00(Size = 480cm) -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
-    L01(Size = 420cm) -> split(X) "[L01_FC][L01_WS1][L01_W1]+[L01_LC]"
-    L02(Size = 360cm) -> split(X) "[L02_FC][L02_W1, L02_P]*[L02_W1][L02_LC]"
-    L03(Size = 360cm) -> split(X) "[L03_FC]<[L03_W2], [L03_W1]>*[L03_LC]"
-    L04(Size = 360cm) -> split(X) "[L04_FC][L04_W1]+[L04_LC]"
-    L05(Size = 360cm) -> split(X) "[L05_FC]{L05_W1: 3, L05_W2: 1}+[L05_LC]"
-    L06(Size = 360cm, Scalable) -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
-    L07(Size = 360cm) -> split(X) "[L07_FC][L07_W1]+[L07_LC]"
-    L08(Size = 360cm) -> split(X) "[L08_FC][L08_W1]+[L08_LC]"
-    L09(Size = 360cm) -> split(X) "[L09_FC][L09_W1]+[L09_LC]"
+    // module on two levels stays two symbols. A wall too narrow for a level's modules -- a short return beside a
+    // setback -- is that level's two corners, stretched or squeezed to meet; one too narrow for the small window of
+    // the level above the ground floor, or for the wide window of the level that alternates it, leaves it out.
+    L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
+    L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    L01(Size = 420cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L01_FC][L01_LC]"
+    L01 when scope.size.x < 5.7m -> split(X) "[L01_FC][L01_W1]+[L01_LC]"
+    L01 -> split(X) "[L01_FC][L01_WS1][L01_W1]+[L01_LC]"
+    L02(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L02_FC][L02_LC]"
+    L02 -> split(X) "[L02_FC][L02_W1, L02_P]*[L02_W1][L02_LC]"
+    L03(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L03_FC][L03_LC]"
+    L03 when scope.size.x < 5.7m -> split(X) "[L03_FC][L03_W1]+[L03_LC]"
+    L03 -> split(X) "[L03_FC]<[L03_W2], [L03_W1]>*[L03_LC]"
+    L04(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L04_FC][L04_LC]"
+    L04 -> split(X) "[L04_FC][L04_W1]+[L04_LC]"
+    L05(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L05_FC][L05_LC]"
+    L05 -> split(X) "[L05_FC]{L05_W1: 3, L05_W2: 1}+[L05_LC]"
+    L06(Size = 360cm, Scalable) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L06_FC][L06_LC]"
+    L06 -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
+    L07(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L07_FC][L07_LC]"
+    L07 -> split(X) "[L07_FC][L07_W1]+[L07_LC]"
+    L08(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L08_FC][L08_LC]"
+    L08 -> split(X) "[L08_FC][L08_W1]+[L08_LC]"
+    L09(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L09_FC][L09_LC]"
+    L09 -> split(X) "[L09_FC][L09_W1]+[L09_LC]"
     L10(Size = 300cm) -> split(X, Fit = Pitch) "[L10_Cornice]+"
     L20(Size = 120cm) -> split(X, Fit = Pitch) "[L20_Parapet]+"
 
@@ -44,7 +58,7 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
 
     L03_FC (Size = auto)           -> mesh(Kit.L03_CornerEx)
     L03_W1 (Size = auto, Scalable) -> mesh(Kit.L03_Window_01)
-    L03_W2 (Size = auto)           -> mesh(Kit.L03_Window_02)
+    L03_W2 (Size = auto, Scalable) -> mesh(Kit.L03_Window_02)
     L03_LC (Size = auto)           -> mesh(Kit.L03_CornerEx, Mirror = true)
 
     L04_FC (Size = auto)           -> mesh(Kit.L04_CornerEx)
@@ -53,7 +67,7 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
 
     L05_FC (Size = auto)           -> mesh(Kit.L05_CornerEx)
     L05_W1 (Size = auto, Scalable) -> mesh(Kit.L05_Window_01)
-    L05_W2 (Size = auto)           -> mesh(Kit.L05_Window_02)
+    L05_W2 (Size = auto, Scalable) -> mesh(Kit.L05_Window_02)
     L05_LC (Size = auto)           -> mesh(Kit.L05_CornerEx, Mirror = true)
 
     L06_FC (Size = auto)           -> mesh(Kit.L06_CornerEx)
