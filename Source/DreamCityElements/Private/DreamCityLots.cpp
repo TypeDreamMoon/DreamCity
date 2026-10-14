@@ -2180,7 +2180,8 @@ namespace DreamCity
 		}
 		// A block's cutter reads the network and the streets and writes only that block's lots, so the blocks are cut side by
 		// side and gathered in their order: what one after another would have made. A block the cache holds as it is now is
-		// taken from it.
+		// taken from it, which costs a good deal less than cutting one, so the threads take blocks as they finish them rather
+		// than each a share of equal size.
 		TArray<FDreamCityLotsResult> Cut;
 		Cut.SetNum(Blocks.Num());
 		TArray<uint64> Fingerprints;
@@ -2204,7 +2205,7 @@ namespace DreamCity
 				}
 			}
 			Cutter.Cut(Cut[Index]);
-		});
+		}, EParallelForFlags::Unbalanced);
 		for (int32 Index = 0; Cache && Index < Cut.Num(); ++Index)
 		{
 			FDreamCityLotCache::FEntry& Entry = Cache->Blocks.FindOrAdd(Fingerprints[Index]);
