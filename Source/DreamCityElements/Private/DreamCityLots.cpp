@@ -789,6 +789,49 @@ namespace DreamCityLotsPrivate
 		return OutBefore.Num() >= 3 && OutAfter.Num() >= 3;
 	}
 
+	/**
+	 * What a block's fingerprint reads of each sub-edge and each parent edge of the network, hashed once for all the blocks
+	 * of a cut: a street is read by the blocks on either side of it, and every block that reaches a parent edge reads
+	 * all of it. A struct as reflection writes it -- every field, whatever is added to it later -- with what indexes the
+	 * network's arrays cleared first: those say where, not what.
+	 */
+	struct FNetworkHashes
+	{
+		FNetworkHashes() = default;
+
+		explicit FNetworkHashes(const FDreamCityNetwork& Network)
+		{
+			SubEdges.SetNumUninitialized(Network.SubEdges.Num());
+			ParallelFor(Network.SubEdges.Num(), [this, &Network](const int32 Index)
+			{
+				FDreamCitySubEdge Edge = Network.SubEdges[Index];
+				Edge.ParentIndex = INDEX_NONE;
+				Edge.StartNode = INDEX_NONE;
+				Edge.EndNode = INDEX_NONE;
+				SubEdges[Index] = HashOf(FDreamCitySubEdge::StaticStruct(), &Edge);
+			});
+			Parents.SetNumUninitialized(Network.ParentEdges.Num());
+			ParallelFor(Network.ParentEdges.Num(), [this, &Network](const int32 Index)
+			{
+				FDreamCityParentEdge Parent = Network.ParentEdges[Index];
+				Parent.Road = INDEX_NONE;
+				Parents[Index] = HashOf(FDreamCityParentEdge::StaticStruct(), &Parent);
+			});
+		}
+
+		TArray<uint64> SubEdges;
+		TArray<uint64> Parents;
+
+	private:
+		static uint64 HashOf(UScriptStruct* Type, void* Data)
+		{
+			TArray<uint8> Bytes;
+			FMemoryWriter Writer(Bytes);
+			Type->SerializeBin(Writer, Data);
+			return FXxHash64::HashBuffer(Bytes.GetData(), Bytes.Num()).Hash;
+		}
+	};
+
 	/** Cuts one block. */
 	class FBlockCutter
 	{
@@ -810,7 +853,7 @@ namespace DreamCityLotsPrivate
 		void GatherStreets();
 
 		/** A fingerprint of everything cutting the block reads, once its streets are gathered (FDreamCityLotCache). */
-		uint64 Fingerprint() const;
+		uint64 Fingerprint(const FNetworkHashes& Hashes) const;
 
 	private:
 		/** Whether a point on the buildable land's edge lies along a street (not the boundary, not open ground). */
@@ -1886,7 +1929,7 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
-	uint64 FBlockCutter::Fingerprint() const
+	uint64 FBlockCutter::Fingerprint(const FNetworkHashes& Hashes) const
 	{
 		FXxHash64Builder Hash;
 		TArray<uint8> Bytes;
@@ -1966,7 +2009,7 @@ namespace DreamCityLotsPrivate
 				{
 					Ring(Line);
 				}
-				FDreamCitySubEdge Edge = Network.SubEdges[Street.SubEdge];
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Street.SubEdge];
 				Id(NodeId(Edge.StartNode));
 				Id(NodeId(Edge.EndNode));
 				Value(SpikeNodes.Contains(Edge.StartNode));
@@ -1985,15 +2028,10 @@ namespace DreamCityLotsPrivate
 						}
 					}
 				}
-				Edge.ParentIndex = INDEX_NONE;
-				Edge.StartNode = INDEX_NONE;
-				Edge.EndNode = INDEX_NONE;
-				Struct(FDreamCitySubEdge::StaticStruct(), &Edge);
+				Value(Hashes.SubEdges[Street.SubEdge]);
 				if (Network.ParentEdges.IsValidIndex(Street.Parent))
 				{
-					FDreamCityParentEdge Parent = Network.ParentEdges[Street.Parent];
-					Parent.Road = INDEX_NONE;
-					Struct(FDreamCityParentEdge::StaticStruct(), &Parent);
+					Value(Hashes.Parents[Street.Parent]);
 				}
 			}
 		}
@@ -2149,14 +2187,15 @@ namespace DreamCity
 		Fingerprints.Init(0, Blocks.Num());
 		TArray<bool> Kept;
 		Kept.Init(false, Blocks.Num());
-		ParallelFor(Blocks.Num(), [&Network, &Blocks, &RulesPerBlock, SeedRoot, bRecordRecipes, Streets, Cache, &Cut, &Fingerprints, &Kept](const int32 Index)
+		const DreamCityLotsPrivate::FNetworkHashes Hashes = Cache ? DreamCityLotsPrivate::FNetworkHashes(Network) : DreamCityLotsPrivate::FNetworkHashes();
+		ParallelFor(Blocks.Num(), [&Network, &Blocks, &RulesPerBlock, SeedRoot, bRecordRecipes, Streets, Cache, &Hashes, &Cut, &Fingerprints, &Kept](const int32 Index)
 		{
 			const FDreamCityLotRules& Rules = RulesPerBlock[FMath::Min(Index, RulesPerBlock.Num() - 1)];
 			DreamCityLotsPrivate::FBlockCutter Cutter(Network, Blocks[Index], Rules, SeedRoot, bRecordRecipes, Streets);
 			if (Cache)
 			{
 				Cutter.GatherStreets();
-				Fingerprints[Index] = Cutter.Fingerprint();
+				Fingerprints[Index] = Cutter.Fingerprint(Hashes);
 				if (const FDreamCityLotCache::FEntry* Found = Cache->Blocks.Find(Fingerprints[Index]))
 				{
 					Cut[Index] = Found->Result;
