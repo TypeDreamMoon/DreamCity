@@ -36,22 +36,37 @@ namespace DreamCityDeformPrivate
 		return FMath::Sqrt(2.0 / (1.0 + Cosine)) <= MiterLimit ? Sum / (1.0 + Cosine) : Sum.GetUnsafeNormal() * MiterLimit;
 	}
 
-	/** One corner of a polygon being cut: where it is and its texture coordinate. */
-	struct FCorner
-	{
-		FVector Position;
-		FVector2D UV;
-	};
+	using FPolygon = TArray<FDreamCityMeshCorner, TInlineAllocator<8>>;
 
-	/** What of a convex polygon lies on one side of U = At along X (Keep 1: at or past it, -1: at or before it), the
-	 *  texture coordinate carried along each edge the plane cuts (Sutherland and Hodgman). */
-	TArray<FCorner, TInlineAllocator<8>> KeepSide(const TArray<FCorner, TInlineAllocator<8>>& In, const double At, const double Keep)
+	/** The corner T of the way from A to B: its normal and tangent, which are unit, mixed and made unit again. */
+	FDreamCityMeshCorner Mix(const FDreamCityMeshCorner& A, const FDreamCityMeshCorner& B, const double T, const int32 Carried)
 	{
-		TArray<FCorner, TInlineAllocator<8>> Out;
+		FDreamCityMeshCorner Out = A;
+		Out.Position = FMath::Lerp(A.Position, B.Position, T);
+		if (!A.Normal.IsZero() && !B.Normal.IsZero())
+		{
+			Out.Normal = FMath::Lerp(A.Normal, B.Normal, T).GetSafeNormal();
+		}
+		if (!A.Tangent.IsZero() && !B.Tangent.IsZero())
+		{
+			Out.Tangent = FMath::Lerp(A.Tangent, B.Tangent, T).GetSafeNormal();
+		}
+		for (int32 Index = 0; Index < Carried; ++Index)
+		{
+			Out.Carried[Index] = FMath::Lerp(A.Carried[Index], B.Carried[Index], static_cast<float>(T));
+		}
+		return Out;
+	}
+
+	/** What of a convex polygon lies on one side of U = At along X (Keep 1: at or past it, -1: at or before it), what
+	 *  the corners carry mixed along each edge the plane cuts (Sutherland and Hodgman). */
+	FPolygon KeepSide(const FPolygon& In, const double At, const double Keep, const int32 Carried)
+	{
+		FPolygon Out;
 		for (int32 Index = 0; Index < In.Num(); ++Index)
 		{
-			const FCorner& A = In[Index];
-			const FCorner& B = In[(Index + 1) % In.Num()];
+			const FDreamCityMeshCorner& A = In[Index];
+			const FDreamCityMeshCorner& B = In[(Index + 1) % In.Num()];
 			const double SideA = (A.Position.X - At) * Keep;
 			const double SideB = (B.Position.X - At) * Keep;
 			if (SideA >= 0.0)
@@ -60,8 +75,7 @@ namespace DreamCityDeformPrivate
 			}
 			if ((SideA >= 0.0) != (SideB >= 0.0))
 			{
-				const double T = SideA / (SideA - SideB);
-				Out.Add({ FMath::Lerp(A.Position, B.Position, T), FMath::Lerp(A.UV, B.UV, T) });
+				Out.Add(Mix(A, B, SideA / (SideA - SideB), Carried));
 			}
 		}
 		return Out;
@@ -171,62 +185,116 @@ bool FDreamCityDeformCurve::IsRigid() const
 	return true;
 }
 
-FVector FDreamCityDeformCurve::Map(const FVector& Straight) const
+FVector FDreamCityDeformCurve::MapIn(const int32 Stretch, const FVector& Straight, FVector* OutAlong, FVector* OutAcross) const
 {
-	if (IsEmpty())
-	{
-		return Straight;
-	}
-	const int32 Stretch = StretchAt(Straight.X);
 	const double Span = Stations[Stretch + 1] - Stations[Stretch];
 	const double T = Span > 0.0 ? (Straight.X - Stations[Stretch]) / Span : 0.0;
+	const FVector Run = Points[Stretch + 1] - Points[Stretch];
 	// Past the curve's ends the end stretch carries on, its right as it is at the end.
-	const FVector Point = Points[Stretch] + (Points[Stretch + 1] - Points[Stretch]) * T;
+	const bool bWithin = T >= 0.0 && T <= 1.0;
 	const FVector Side = T < 0.0 ? Sides[Stretch] : T > 1.0 ? Sides[Stretch + 1] : FMath::Lerp(Sides[Stretch], Sides[Stretch + 1], T);
-	return Point + Side * Straight.Y + FVector(0.0, 0.0, Straight.Z);
+	if (OutAlong)
+	{
+		// The map's slope along the curve: the curve's own, and the right leaning more or less as it goes.
+		*OutAlong = Span > 0.0 ? (Run + (bWithin ? (Sides[Stretch + 1] - Sides[Stretch]) * Straight.Y : FVector::ZeroVector)) / Span : Run.GetSafeNormal();
+	}
+	if (OutAcross)
+	{
+		*OutAcross = Side;
+	}
+	return Points[Stretch] + Run * T + Side * Straight.Y + FVector(0.0, 0.0, Straight.Z);
 }
 
-void FDreamCityDeformCurve::BendTriangles(const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> UVs, TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs) const
+FVector FDreamCityDeformCurve::Map(const FVector& Straight) const
+{
+	return IsEmpty() ? Straight : MapIn(StretchAt(Straight.X), Straight);
+}
+
+void FDreamCityDeformCurve::Frame(const FVector& Straight, FVector& OutAlong, FVector& OutAcross, FVector& OutUp) const
+{
+	OutUp = FVector::UpVector;
+	if (IsEmpty())
+	{
+		OutAlong = FVector::XAxisVector;
+		OutAcross = FVector::YAxisVector;
+		return;
+	}
+	MapIn(StretchAt(Straight.X), Straight, &OutAlong, &OutAcross);
+}
+
+FDreamCityMeshCorner FDreamCityDeformCurve::BendCorner(const int32 Stretch, const FDreamCityMeshCorner& Corner) const
+{
+	FVector Along;
+	FVector Across;
+	const FVector Up = FVector::UpVector;
+	FDreamCityMeshCorner Out = Corner;
+	Out.Position = MapIn(Stretch, Corner.Position, &Along, &Across);
+	const double Determinant = FVector::DotProduct(Along, FVector::CrossProduct(Across, Up));
+	if (!FMath::IsFinite(Determinant) || FMath::Abs(Determinant) <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return Out;
+	}
+	if (!Corner.Normal.IsZero())
+	{
+		// A normal goes by the inverse transpose: each component picks the vector square to the other two axes.
+		const FVector Turned = FVector::CrossProduct(Across, Up) * Corner.Normal.X + FVector::CrossProduct(Up, Along) * Corner.Normal.Y + FVector::CrossProduct(Along, Across) * Corner.Normal.Z;
+		Out.Normal = (Determinant < 0.0 ? -Turned : Turned).GetSafeNormal();
+	}
+	if (!Corner.Tangent.IsZero())
+	{
+		Out.Tangent = (Along * Corner.Tangent.X + Across * Corner.Tangent.Y + Up * Corner.Tangent.Z).GetSafeNormal();
+	}
+	if (Determinant < 0.0)
+	{
+		Out.BinormalSign = -Corner.BinormalSign;
+	}
+	return Out;
+}
+
+void FDreamCityDeformCurve::BendTriangles(const TConstArrayView<FDreamCityMeshCorner> Corners, const int32 Carried, TArray<FDreamCityMeshCorner>& OutCorners) const
 {
 	using namespace DreamCityDeformPrivate;
-	const auto Emit = [this, &OutCorners, &OutUVs](const TArray<FCorner, TInlineAllocator<8>>& Part)
+	// A part is whole in one stretch: its corners go through that stretch whichever side of a joint they lie on.
+	const auto Emit = [this, &OutCorners](const FPolygon& Part, const int32 Stretch)
 	{
 		for (int32 Index = 1; Index + 1 < Part.Num(); ++Index)
 		{
-			const FCorner* Fan[3] = { &Part[0], &Part[Index], &Part[Index + 1] };
-			const FVector A = Map(Fan[0]->Position);
-			const FVector B = Map(Fan[1]->Position);
-			const FVector C = Map(Fan[2]->Position);
-			if (FVector::CrossProduct(B - A, C - A).SizeSquared() <= UE_SMALL_NUMBER)
+			const FDreamCityMeshCorner Fan[3] = { BendCorner(Stretch, Part[0]), BendCorner(Stretch, Part[Index]), BendCorner(Stretch, Part[Index + 1]) };
+			if (FVector::CrossProduct(Fan[1].Position - Fan[0].Position, Fan[2].Position - Fan[0].Position).SizeSquared() <= UE_SMALL_NUMBER)
 			{
 				continue;
 			}
-			OutCorners.Append({ A, B, C });
-			OutUVs.Append({ Fan[0]->UV, Fan[1]->UV, Fan[2]->UV });
+			OutCorners.Append(Fan, 3);
 		}
 	};
 
 	for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
 	{
-		TArray<FCorner, TInlineAllocator<8>> Rest;
+		if (IsEmpty())
+		{
+			OutCorners.Append(Corners.GetData() + Index, 3);
+			continue;
+		}
+		FPolygon Rest;
 		double Low = TNumericLimits<double>::Max();
 		double High = TNumericLimits<double>::Lowest();
 		for (int32 Corner = 0; Corner < 3; ++Corner)
 		{
-			Rest.Add({ Corners[Index + Corner], UVs.IsValidIndex(Index + Corner) ? UVs[Index + Corner] : FVector2D::ZeroVector });
-			Low = FMath::Min(Low, Corners[Index + Corner].X);
-			High = FMath::Max(High, Corners[Index + Corner].X);
+			Rest.Add(Corners[Index + Corner]);
+			Low = FMath::Min(Low, Corners[Index + Corner].Position.X);
+			High = FMath::Max(High, Corners[Index + Corner].Position.X);
 		}
 
-		// Cut at every joint the triangle reaches across, from the first, part by part.
-		if (!IsEmpty())
+		// Cut at every joint the triangle reaches across, from the first, part by part: the part before a joint is on the
+		// stretch that ends there, the rest on the stretch that starts.
+		const int32 First = Algo::UpperBound(Stations, Low + Tiny);
+		int32 Stretch = FMath::Clamp(First - 1, 0, Stations.Num() - 2);
+		for (int32 Joint = First; Joint < Stations.Num() && Stations[Joint] < High - Tiny; ++Joint)
 		{
-			for (int32 Joint = Algo::UpperBound(Stations, Low + Tiny); Joint < Stations.Num() && Stations[Joint] < High - Tiny; ++Joint)
-			{
-				Emit(KeepSide(Rest, Stations[Joint], -1.0));
-				Rest = KeepSide(Rest, Stations[Joint], 1.0);
-			}
+			Emit(KeepSide(Rest, Stations[Joint], -1.0, Carried), Stretch);
+			Rest = KeepSide(Rest, Stations[Joint], 1.0, Carried);
+			Stretch = FMath::Min(Joint, Stations.Num() - 2);
 		}
-		Emit(Rest);
+		Emit(Rest, Stretch);
 	}
 }

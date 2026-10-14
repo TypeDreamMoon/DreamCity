@@ -6,6 +6,30 @@
 #include "DreamCityDeform.generated.h"
 
 /**
+ * A corner of a triangle of a mesh that is being bent: where it is, what the mesh authored there besides, and whatever
+ * the caller carries along with it.
+ */
+struct FDreamCityMeshCorner
+{
+	/** The most floats a corner carries: two texture coordinates, a colour and seven more channels. */
+	static constexpr int32 MaxCarried = 20;
+
+	/** In the straightened space going into a bend, in the world coming out. */
+	FVector Position = FVector::ZeroVector;
+
+	/** Unit, in the same space as Position; zero where the mesh has none. */
+	FVector Normal = FVector::ZeroVector;
+
+	/** Unit, with the sign of the binormal: Normal x Tangent times it. A zero tangent means none. */
+	FVector Tangent = FVector::ZeroVector;
+	double BinormalSign = 1.0;
+
+	/** Texture coordinates and colours, in whatever order the caller packs them: they are mixed where a triangle is cut
+	 *  and otherwise kept. */
+	float Carried[MaxCarried] = {};
+};
+
+/**
  * A curve a piece's mesh is bent along (mesh(..., Fit = Deform)): a polyline of joints, each with where the curve
  * passes it and how far along the straightened space it lies, and the map of that space onto the curve.
  *
@@ -55,13 +79,28 @@ struct DREAMCITYGRAMMAR_API FDreamCityDeformCurve
 	FVector Map(const FVector& Straight) const;
 
 	/**
-	 * Triangles bent along the curve, three corners each in the straightened space with a texture coordinate to each: a
-	 * triangle crossing a joint is cut there, so every part lies along one stretch, and the corners go through Map. The
-	 * parts keep the way their triangle winds and carry its texture coordinates to the cuts.
+	 * The frame the map has where a point of the straightened space is: what a unit along the curve, a unit to its right
+	 * and a unit up become in the world there. The map is a turn of them only on a straight stretch; round a bend the
+	 * along is longer or shorter and the across leans, as the offset is mitred. Of a point on a joint, the stretch after.
 	 */
-	void BendTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> UVs, TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs) const;
+	void Frame(const FVector& Straight, FVector& OutAlong, FVector& OutAcross, FVector& OutUp) const;
+
+	/**
+	 * Triangles bent along the curve, three corners each in the straightened space, Carried floats of each mixed where
+	 * a triangle crosses a joint: it is cut there, so every part lies along one stretch, and the corners go through Map.
+	 * The parts keep the way their triangle winds. A corner's normal goes by the inverse transpose of the frame the map
+	 * has where the corner is and its tangent by the frame itself, so a surface stays square to its normal and a texture
+	 * keeps lying along its tangent however the curve turns it; the binormal sign is kept unless the frame mirrors.
+	 */
+	void BendTriangles(TConstArrayView<FDreamCityMeshCorner> Corners, int32 Carried, TArray<FDreamCityMeshCorner>& OutCorners) const;
 
 private:
 	/** The stretch U lies on: the first for U before the curve, the last past it. */
 	int32 StretchAt(double U) const;
+
+	/** Where a point goes along a stretch, and if asked the world vectors a unit along and a unit across become there. */
+	FVector MapIn(int32 Stretch, const FVector& Straight, FVector* OutAlong = nullptr, FVector* OutAcross = nullptr) const;
+
+	/** A corner bent along a stretch: its place, its normal and its tangent. */
+	FDreamCityMeshCorner BendCorner(int32 Stretch, const FDreamCityMeshCorner& Corner) const;
 };

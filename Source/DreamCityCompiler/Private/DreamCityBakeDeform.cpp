@@ -19,30 +19,36 @@ namespace DreamCity::Project
 		{
 			// The triangle in the space the curve measures; the curve keeps the way a triangle winds, so which way it
 			// faces there is which way it faces bent.
-			FVector Corners[3];
+			FDreamCityMeshCorner Corners[3];
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
-				Corners[Corner] = Piece.Straight.TransformPosition(Source.Positions[Corner]);
+				Corners[Corner].Position = Piece.Straight.TransformPosition(Source.Positions[Corner]);
+				Corners[Corner].Carried[0] = static_cast<float>(Source.UVs[Corner].X);
+				Corners[Corner].Carried[1] = static_cast<float>(Source.UVs[Corner].Y);
 			}
 			// Outward: as its corners' normals say, else as the engine winds a mesh's triangles, (c - a) x (b - a).
 			FVector Facing = DreamCityBakeSource::FacingOf(Source, Piece.Straight);
 			if (Facing.IsNearlyZero())
 			{
-				Facing = FVector::CrossProduct(Corners[2] - Corners[0], Corners[1] - Corners[0]) * (bMirrored ? -1.0 : 1.0);
+				Facing = FVector::CrossProduct(Corners[2].Position - Corners[0].Position, Corners[1].Position - Corners[0].Position) * (bMirrored ? -1.0 : 1.0);
 			}
-			const FVector Winds = FVector::CrossProduct(Corners[1] - Corners[0], Corners[2] - Corners[0]);
+			const FVector Winds = FVector::CrossProduct(Corners[1].Position - Corners[0].Position, Corners[2].Position - Corners[0].Position);
 			if (Winds.SizeSquared() <= UE_SMALL_NUMBER)
 			{
 				return;
 			}
-			FVector2D UVs[3] = { Source.UVs[0], Source.UVs[1], Source.UVs[2] };
 			if (FVector::DotProduct(Winds, Facing) < 0)
 			{
 				Swap(Corners[1], Corners[2]);
-				Swap(UVs[1], UVs[2]);
 			}
+			TArray<FDreamCityMeshCorner> Turned;
+			Piece.Curve.BendTriangles(Corners, 2, Turned);
 			TPair<TArray<FVector>, TArray<FVector2D>>& Into = Bent.FindOrAdd(*Source.Material);
-			Piece.Curve.BendTriangles(Corners, UVs, Into.Key, Into.Value);
+			for (const FDreamCityMeshCorner& Corner : Turned)
+			{
+				Into.Key.Add(Corner.Position);
+				Into.Value.Add(FVector2D(Corner.Carried[0], Corner.Carried[1]));
+			}
 		});
 		if (!bRead)
 		{
