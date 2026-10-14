@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The interpreter's operators on small grammars whose results can be worked out by hand: setbacks per edge category,
-// kit pieces placed on a facade and across their cells, conditions, recursion and its depth guard, tapered masses split
-// into floors, rotation, kit categories, and a street profile over a straight piece of road.
+// kit pieces placed on a facade, across their cells and only where a cell's outline holds them, conditions, recursion
+// and its depth guard, tapered masses split into floors, rotation, kit categories, and a street profile over a straight
+// piece of road.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityPolygon.h"
@@ -741,6 +742,70 @@ bool FDreamCityVMTileCutTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarOutput Box = ExpandForTest(MakeRectLot(TEXT("Box"), FVector2D(0, 0), 0, 1000, 600, 900), Tiled, Kit);
 	TestEqual(TEXT("a rectangle is all pieces"), Box.Instances.Num(), 60);
 	TestEqual(TEXT("and nothing cut"), Box.Polygons.Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMOutlineTest, "DreamCity.Grammar.VM.APieceAtItsOwnSizeStandsOnlyWhereItsOutlineHoldsIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVMOutlineTest::RunTest(const FString& Parameters)
+{
+	using ECategory = EDreamCityEdgeCategory;
+	// Plant on a roof: 2 m rows across the footprint's box, 2 m spots along each, a marker and a 1 m unit in each spot.
+	const TCHAR* Source = TEXT(R"DCG(grammar Plant
+{
+    Lot  -> split(Y) "[Row]*"
+    Row(Size = 2m, Scalable)  -> split(X) "[Spot]*"
+    Spot(Size = 2m, Scalable) -> Mark Unit
+    Mark -> poly(Material = "spot")
+    Unit -> mesh(Kit.Cap, Fit = Center)
+}
+)DCG");
+	FDreamCityGrammarIR Plant;
+	if (!CompileGrammar(*this, Source, TEXT("Plant"), Plant))
+	{
+		return false;
+	}
+	const FDreamCityKit Kit = TestKit();
+	const auto UnitsOutside = [this](const FDreamCityGrammarOutput& Output, const TArray<FVector2D>& Outline)
+	{
+		int32 Outside = 0;
+		for (const FDreamCityGrammarInstance& Unit : Output.Instances)
+		{
+			const FVector2D Min(Unit.Transform.GetTranslation());
+			const FVector2D Max = Min + FVector2D(100, 100);
+			const FVector2D Middle = (Min + Max) * 0.5;
+			for (const FVector2D& Corner : { Min, Max, FVector2D(Min.X, Max.Y), FVector2D(Max.X, Min.Y) })
+			{
+				if (!DreamCity::Polygon::Contains(Outline, Corner + (Middle - Corner) * 1e-6))
+				{
+					AddInfo(FString::Printf(TEXT("%s stands past the outline at %s"), *Unit.Path, *Corner.ToString()));
+					++Outside;
+					break;
+				}
+			}
+		}
+		return Outside;
+	};
+
+	// A side leaning in at 45 degrees cuts the first spot of each row in half, through the middle of its unit: those
+	// three units are left out, and every other spot keeps its own.
+	const TArray<FVector2D> Steep = { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 600), FVector2D(600, 600) };
+	const FDreamCityGrammarOutput Leaning = ExpandForTest(MakeLot(TEXT("Steep"), Steep, { ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side }, 900), Plant, Kit);
+	TestEqual(TEXT("no diagnostics"), DescribeDiagnostics(Leaning.Diagnostics), FString(TEXT("(no diagnostics)")));
+	TestEqual(TEXT("rows of five, four and three spots"), Leaning.Polygons.Num(), 12);
+	TestEqual(TEXT("a unit in every spot but the three the side cuts through"), Leaning.Instances.Num(), 9);
+	TestEqual(TEXT("none stands past the side"), UnitsOutside(Leaning, Steep), 0);
+
+	// A side leaning in a metre over the depth cuts the first spots too, but not as far as their units: all stay.
+	const TArray<FVector2D> Gentle = { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 600), FVector2D(100, 600) };
+	const FDreamCityGrammarOutput Kept = ExpandForTest(MakeLot(TEXT("Gentle"), Gentle, { ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side }, 900), Plant, Kit);
+	TestEqual(TEXT("a unit in every spot"), Kept.Instances.Num(), Kept.Polygons.Num());
+	TestEqual(TEXT("none past the side"), UnitsOutside(Kept, Gentle), 0);
+
+	// A rectangle is its own box: a unit in every spot.
+	const FDreamCityGrammarOutput Box = ExpandForTest(MakeRectLot(TEXT("Box"), FVector2D(0, 0), 0, 1000, 600, 900), Plant, Kit);
+	TestEqual(TEXT("a rectangle keeps them all"), Box.Instances.Num(), 15);
 	return true;
 }
 

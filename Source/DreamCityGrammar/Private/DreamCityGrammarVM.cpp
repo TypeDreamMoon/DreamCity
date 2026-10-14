@@ -2182,6 +2182,32 @@ namespace DreamCityGrammarVMPrivate
 			return FTransform(Frame.Rotation(), Frame.ToWorld(Local.GetTranslation()), Local.GetScale3D());
 		}
 
+		/** Whether a piece at its own size, in a target whose polygon does not fill its box, reaches past the polygon
+		 *  inside that box. What reaches past the box is the rule's to say, as it always was. */
+		static bool CrossesOutline(const FTarget& Target, const FVector& Start, const FDreamCityKitSlot& Slot, const EDreamCityMeshFit Fit, const bool bMirror,
+			const FPlacing& Placing)
+		{
+			if (Target.Polygon.Num() < 3 || FillsItsBox(Target.Polygon, Target.Size))
+			{
+				return false;
+			}
+			const FTransform Local = DreamCity::Grammar::PlaceInBox(Start, Target.Size, &Slot, Fit, bMirror, Placing.Across, Placing.Offset);
+			const FVector A = Local.TransformPosition(-Slot.Pivot);
+			const FVector B = Local.TransformPosition(Slot.Size - Slot.Pivot);
+			const FBox2D Piece(FVector2D(FMath::Max(FMath::Min(A.X, B.X), 0.0), FMath::Max(FMath::Min(A.Y, B.Y), 0.0)),
+				FVector2D(FMath::Min(FMath::Max(A.X, B.X), Target.Size.X), FMath::Min(FMath::Max(A.Y, B.Y), Target.Size.Y)));
+			if (Piece.Min.X >= Piece.Max.X || Piece.Min.Y >= Piece.Max.Y)
+			{
+				return false;
+			}
+			double Inside = 0;
+			for (const TArray<FVector2D>& Part : DreamCity::Polygon::InsideBox(Target.Polygon, Piece))
+			{
+				Inside += DreamCity::Polygon::SignedArea(Part);
+			}
+			return Inside < Piece.GetArea() - CutArea;
+		}
+
 		/** Where what is placed in a box of a scope goes: nowhere else in a straight scope; in a bent one, from its
 		 *  straightened space onto the chord between where the bend's edges are at the two ends of the box. */
 		static FTransform OntoBend(const FScope& Scope, const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize)
@@ -2481,6 +2507,12 @@ namespace DreamCityGrammarVMPrivate
 			{
 				if (Terminal.Fit != EDreamCityMeshFit::Tile || !Slot)
 				{
+					// A piece at its own size stands only where its cell's outline holds it: on a roof that is not its
+					// own box, plant set out in rows across the box does not stand on the roof's edge.
+					if (Slot && Terminal.Fit != EDreamCityMeshFit::Stretch && CrossesOutline(Target, Start, *Slot, Terminal.Fit, bMirror, Placing))
+					{
+						continue;
+					}
 					Emit(Target.Frame, Start, Target.Size, Place(Target.Frame, Start, Target.Size, Slot, Terminal.Fit, bMirror, Placing));
 					continue;
 				}

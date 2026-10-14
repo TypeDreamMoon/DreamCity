@@ -113,7 +113,10 @@ the polygon does instead of stepping round it. A slot that names a `Flat` materi
 it tiles, one polygon in that material over the whole scope, and lays no piece. Expanded for an offline render
 (`FDreamCityExpandOptions::bOffline`) a tiling lays its pieces, a `Flat` slot's too, and a cell its polygon's edge
 crosses is the whole piece with a `Clip` -- the part of its cell inside the polygon -- that the bake cuts its mesh to.
-A polygon's texture runs along its scope's X and Y from its origin, cm; a flat or cut part of a piece whose slot knows
+A piece at its own size (`None`, `Center`) in a scope whose polygon is not its own box stands only where the polygon
+holds it: where the polygon's edge would cross the piece within the box, the piece is left out. Plant set out in rows
+across a roof's box does not stand on the edge of a roof that is not a rectangle; what reaches past the box itself is
+the rule's to say. A polygon's texture runs along its scope's X and Y from its origin, cm; a flat or cut part of a piece whose slot knows
 its top's texture (`Kits.md`) is textured as the piece would be there. The
 slot's pivot is honoured; `Mirror` flips the piece along X within the same box. `Place = p` stands the piece at its own
 width across the scope, `p` of the way along what the scope leaves it -- 0 at its start, 0.5 centred, 1 flush with its
