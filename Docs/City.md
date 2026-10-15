@@ -22,7 +22,9 @@ laid by a fill, takes its widths from it.
 4. The district's **reservations** take whole blocks (by share, or by the score an expression gives each block for a
    count); a reserved block is one lot whose grammar is the reservation's name and whose `lot.reserved` is 1 -- where
    the dead ends in it leave its land in several parts, the largest, the others left open. Its **lot rules** cut the
-   other blocks.
+   other blocks. A reservation named `Plaza`, `Square` or `Park` is open public ground, whatever grammar it draws: the
+   lots across a street from it have their fronts on that street tagged for it (`Layout.md`, Open ground). Any other
+   name -- `Market`, `Temple`, `Castle` -- is built, and no ground.
 5. Each lot draws its **grammar** from the district's weighted set and evaluates the district's **height**
    expression, each from a stream of the lot's own (`H(seed, lot seed, "zoning/grammar")`, `".../height"`): changing
    a height expression moves heights, never lots.
@@ -45,7 +47,9 @@ districts:
 - A road a fill lays is cut where its surface would come nearer the footprint than the landmark's `Setback`; the
   pieces end short of it, as dead ends do. The first piece keeps the road's identity, piece k after it is
   `H(Edge, road, "clear", k)`.
-- The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it.
+- The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it. It is open
+  public ground (`Layout.md`, Open ground): the lots round it have their edges along it as fronts, tagged `open` and
+  `plaza`, so a tower is not ringed by blank backs. A landmark with no `Setback` keeps no ground.
 - The footprint is a lot of its own, `H(Lot, city, "landmark", Name)`, in the block its centre lies in, with no
   district. It draws its grammar from the landmark's weighted set and evaluates the landmark's height as a district's
   lot does; `lot.landmark` is 1. An edge is a front when a ground road's centreline lies outward of its middle within

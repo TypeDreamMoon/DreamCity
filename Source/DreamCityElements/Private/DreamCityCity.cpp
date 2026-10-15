@@ -498,6 +498,23 @@ namespace DreamCityCityPrivate
 		}
 	};
 
+	/** What a block reserved under this name is, when it is open public ground the lots round it face: a plaza or a square is
+	 *  paved, a park is green. A reservation under any other name is built by its grammar, and is no open ground. */
+	bool OpenKindOfReservation(const FName Name, EDreamCityOpenKind& OutKind)
+	{
+		if (Name == TEXT("Plaza") || Name == TEXT("Square"))
+		{
+			OutKind = EDreamCityOpenKind::Plaza;
+			return true;
+		}
+		if (Name == TEXT("Park"))
+		{
+			OutKind = EDreamCityOpenKind::Park;
+			return true;
+		}
+		return false;
+	}
+
 	TArray<const TArray<FVector2D>*> RingsOf(const FPolygon& Polygon)
 	{
 		TArray<const TArray<FVector2D>*> Rings = { &Polygon.GetOuter().GetVertices() };
@@ -2033,6 +2050,23 @@ namespace DreamCity
 					}
 				}
 
+				// The blocks reserved as open ground, and the blocks on either side of every street.
+				TArray<TOptional<EDreamCityOpenKind>> OpenOf;
+				OpenOf.SetNum(NumBlocks);
+				TMap<int32, TArray<TPair<int32, bool>>> BlocksAlong;
+				for (int32 Index = 0; Index < NumBlocks; ++Index)
+				{
+					EDreamCityOpenKind Kind;
+					if (OpenKindOfReservation(ReservedFor[Index], Kind))
+					{
+						OpenOf[Index] = Kind;
+					}
+					for (const FDreamCityBlockSide& Side : Partial.Blocks[Index].Sides)
+					{
+						BlocksAlong.FindOrAdd(Side.SubEdge).Emplace(Index, Side.bRight);
+					}
+				}
+
 				TArray<FDreamCityLotRules> Rules;
 				for (int32 Index = 0; Index < NumBlocks; ++Index)
 				{
@@ -2055,7 +2089,16 @@ namespace DreamCity
 						{
 							for (const FPolygon& Kept : Clear.GrownBy(Clear.Setback))
 							{
-								BlockRules.KeepOut.Add(Kept.GetOuter().GetVertices());
+								// The ground round a landmark is the public's, for the lots round it to face; the landmark's own
+								// footprint is a building.
+								if (Clear.Setback > 0)
+								{
+									BlockRules.OpenGround.Add({ EDreamCityOpenKind::Plaza, Kept.GetOuter().GetVertices() });
+								}
+								else
+								{
+									BlockRules.KeepOut.Add(Kept.GetOuter().GetVertices());
+								}
 							}
 						}
 					}
@@ -2064,6 +2107,17 @@ namespace DreamCity
 						if (BlockBounds.Intersect(DreamCityGeometry::PolygonBounds(Alley)))
 						{
 							BlockRules.KeepOut.Add(Alley.GetOuter().GetVertices());
+						}
+					}
+					// A plaza, a square or a park lying across a street from the block.
+					for (const FDreamCityBlockSide& Side : Partial.Blocks[Index].Sides)
+					{
+						for (const TPair<int32, bool>& Across : BlocksAlong.FindRef(Side.SubEdge))
+						{
+							if (Across.Key != Index && Across.Value != Side.bRight && OpenOf[Across.Key].IsSet())
+							{
+								BlockRules.OpenAcross.Add(Partial.Network.SubEdges[Side.SubEdge].Id, OpenOf[Across.Key].GetValue());
+							}
 						}
 					}
 				}
