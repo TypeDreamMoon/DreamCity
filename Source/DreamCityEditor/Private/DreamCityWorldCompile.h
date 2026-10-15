@@ -7,6 +7,7 @@
 
 class ADreamCityActor;
 class UDreamCityData;
+class UDreamCityOverrides;
 class UWorld;
 struct FDreamCityBuiltCity;
 struct FDreamCityDiagnostic;
@@ -54,6 +55,10 @@ namespace DreamCityEditor
 
 	/** Broadcast after every compile of a city in the editor, whether it compiled or not. */
 	FOnDreamCityCompiled& OnCityCompiled();
+
+	/** The overrides of a city actor: the asset it has, else a new one made beside its own asset (<asset>_Overrides) and set on
+	 *  the actor -- what a hand edit is first kept in. Null for a city with no asset yet. */
+	UDreamCityOverrides* OverridesOf(ADreamCityActor& City);
 
 	/** Brings up the Dream City Hand Edits tab. */
 	void OpenHandEdits();

@@ -133,6 +133,23 @@ namespace DreamCityEditor
 #endif
 	}
 
+	UDreamCityOverrides* OverridesOf(ADreamCityActor& City)
+	{
+		if (!City.Overrides && City.City)
+		{
+			const FString Path = City.City->GetOutermost()->GetName() + TEXT("_Overrides");
+			const bool bNew = !FPackageName::DoesPackageExist(Path);
+			City.Modify();
+			City.Overrides = DreamCity::Project::LoadOrCreateOverrides(Path);
+			if (bNew)
+			{
+				FAssetRegistryModule::AssetCreated(City.Overrides);
+			}
+			City.Overrides->MarkPackageDirty();
+		}
+		return City.Overrides;
+	}
+
 	bool SaveAll()
 	{
 		TArray<UPackage*> Dirty;

@@ -2,13 +2,11 @@
 
 #include "DreamCityHandEditsTab.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
 #include "DreamCityHandEdits.h"
 #include "DreamCityOverrides.h"
-#include "DreamCityProject.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
@@ -190,24 +188,6 @@ namespace DreamCityHandEditsTabPrivate
 			}
 		}
 
-		/** The overrides of a city actor, made beside its asset the first time. */
-		static UDreamCityOverrides* OverridesOf(ADreamCityActor& City)
-		{
-			if (!City.Overrides && City.City)
-			{
-				const FString Path = City.City->GetOutermost()->GetName() + TEXT("_Overrides");
-				const bool bNew = !FPackageName::DoesPackageExist(Path);
-				City.Modify();
-				City.Overrides = DreamCity::Project::LoadOrCreateOverrides(Path);
-				if (bNew)
-				{
-					FAssetRegistryModule::AssetCreated(City.Overrides);
-				}
-				City.Overrides->MarkPackageDirty();
-			}
-			return City.Overrides;
-		}
-
 		/** 0 adopts, 1 reverts, 2 lets go: the selected rows, or all of them. */
 		FReply OnAct(const int32 Action)
 		{
@@ -232,7 +212,7 @@ namespace DreamCityHandEditsTabPrivate
 					DreamCity::HandEdits::Revert(Entry.Value);
 					continue;
 				}
-				UDreamCityOverrides* Overrides = OverridesOf(*Entry.Key);
+				UDreamCityOverrides* Overrides = DreamCityEditor::OverridesOf(*Entry.Key);
 				if (!Overrides)
 				{
 					continue;
