@@ -1,0 +1,63 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+class FDreamCityLaneGraph;
+class FDreamCityWalkGraph;
+struct FDreamCityTraffic;
+
+/** Where a crossing's people and a track's traffic meet: how far along the track, and how far over the crossing from its
+ *  Start, cm. */
+struct FDreamCityConflict
+{
+	int32 Track = INDEX_NONE;
+	double AlongTrack = 0;
+	double AlongCrossing = 0;
+};
+
+/** A crossing over a road at a junction, and the traffic that goes over it. */
+struct FDreamCityCrossing
+{
+	/** Its walk edge. */
+	int32 Edge = INDEX_NONE;
+
+	/**
+	 * The junction it is at, and the junction at the other end of the road it crosses: indices into the network's nodes.
+	 * Where the junction has lights, the road's -- the lanes coming in from Road -- are the ones its people wait for.
+	 */
+	int32 Node = INDEX_NONE;
+	int32 Road = INDEX_NONE;
+
+	/** Every track that goes over it, by track: the road's lanes, and the movements through the junction that do. */
+	TArray<FDreamCityConflict> Conflicts;
+};
+
+/**
+ * A city's crossings and the traffic over each, by walk edge: where people wait for the lights, and where the traffic must
+ * wait for people. Built once for a baked city's graphs and only read after: share it.
+ */
+class DREAMCITYAGENTS_API FDreamCityCrossings
+{
+public:
+	FDreamCityCrossings(const FDreamCityTraffic& Traffic, const FDreamCityLaneGraph& Lanes, const FDreamCityWalkGraph& Walks);
+
+	FDreamCityCrossings(const FDreamCityCrossings&) = delete;
+	FDreamCityCrossings& operator=(const FDreamCityCrossings&) = delete;
+
+	/** In walk edge order. */
+	const TArray<FDreamCityCrossing>& GetCrossings() const
+	{
+		return Crossings;
+	}
+
+	/** The crossing walk edge Edge is; null when it is none. */
+	const FDreamCityCrossing* Find(int32 Edge) const;
+
+private:
+	TArray<FDreamCityCrossing> Crossings;
+
+	/** By walk edge, its crossing's index, or INDEX_NONE. */
+	TArray<int32> OfEdge;
+};

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 
+class FDreamCityCrossings;
 class FDreamCityLaneGraph;
 class FDreamCityWalkGraph;
 class UDreamCityData;
@@ -66,10 +67,11 @@ struct FDreamCityAgentGraphs
 {
 	TSharedPtr<const FDreamCityLaneGraph> Lanes;
 	TSharedPtr<const FDreamCityWalkGraph> Walks;
+	TSharedPtr<const FDreamCityCrossings> Crossings;
 
 	bool IsValid() const
 	{
-		return Lanes.IsValid() && Walks.IsValid();
+		return Lanes.IsValid() && Walks.IsValid() && Crossings.IsValid();
 	}
 };
 

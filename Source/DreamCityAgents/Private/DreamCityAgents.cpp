@@ -3,6 +3,7 @@
 #include "DreamCityAgents.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "DreamCityCrossings.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "Engine/World.h"
@@ -73,6 +74,7 @@ FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
 		Entry.Revision = City.Revision;
 		Entry.Graphs.Lanes = MakeShared<const FDreamCityLaneGraph>(City.Traffic);
 		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic);
+		Entry.Graphs.Crossings = MakeShared<const FDreamCityCrossings>(City.Traffic, *Entry.Graphs.Lanes, *Entry.Graphs.Walks);
 	}
 	return Entry.Graphs;
 }

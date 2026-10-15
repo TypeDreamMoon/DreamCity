@@ -3,11 +3,14 @@
 // The graphs agents move along: every lane and every movement through a junction is a track, joined the way traffic runs and
 // unbroken from one to the next; the lane nearest a point is the one a car there is on, the right way; a route follows the
 // lanes the way they run, around a one-way street, and finds nothing where nothing leads; the walkways are one graph to walk
-// across; and a city's graphs are made once for its revision and again for the next.
+// across; a crossing knows the junction it is at, the road it crosses, and the tracks over it -- that road's lanes past their
+// stop lines, and movements through its junction -- and nothing else; and a city's graphs are made once for its revision and
+// again for the next.
 
 #include "Algo/IsSorted.h"
 #include "DreamCityAgents.h"
 #include "DreamCityCity.h"
+#include "DreamCityCrossings.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "Fixtures/DreamCityAgentFixture.h"
@@ -247,6 +250,72 @@ bool FDreamCityAgentGraphWalkTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAgentGraphCrossingsTest, "DreamCity.Agents.Graph.ACrossingKnowsItsJunctionItsRoadAndTheTrafficOverIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAgentGraphCrossingsTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = Lay(*this);
+	const FDreamCityLaneGraph Lanes(Layout.Traffic);
+	const FDreamCityWalkGraph Walks(Layout.Traffic);
+	const FDreamCityCrossings Crossings(Layout.Traffic, Lanes, Walks);
+
+	int32 Expected = 0;
+	for (int32 Edge = 0; Edge < Walks.GetEdges().Num(); ++Edge)
+	{
+		if (Walks.GetEdges()[Edge].Kind == EDreamCityWalkwayKind::Crossing)
+		{
+			++Expected;
+			TestTrue(FString::Printf(TEXT("walk edge %d, a crossing, is found as one"), Edge), Crossings.Find(Edge) && Crossings.Find(Edge)->Edge == Edge);
+		}
+		else
+		{
+			TestNull(FString::Printf(TEXT("walk edge %d is no crossing"), Edge), Crossings.Find(Edge));
+		}
+	}
+	if (!TestTrue(TEXT("there are crossings"), Expected > 0) || !TestEqual(TEXT("one for each"), Crossings.GetCrossings().Num(), Expected))
+	{
+		return true;
+	}
+
+	for (const FDreamCityCrossing& Crossing : Crossings.GetCrossings())
+	{
+		const FDreamCityWalkway& Walkway = Layout.Traffic.Walkways[Walks.GetEdges()[Crossing.Edge].Walkway];
+		const FString What = FString::Printf(TEXT("the crossing on walk edge %d"), Crossing.Edge);
+		if (!TestTrue(What + TEXT(" is at a junction, over a road from another"), Crossing.Node != INDEX_NONE && Crossing.Road != INDEX_NONE && Crossing.Node != Crossing.Road))
+		{
+			continue;
+		}
+		// Every lane of the road it crosses goes over it; nothing else but movements through its junction does.
+		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+		{
+			const FDreamCityLane& Data = Layout.Traffic.Lanes[Lane];
+			const FDreamCityConflict* Over = Crossing.Conflicts.FindByPredicate([Lane](const FDreamCityConflict& Conflict) { return Conflict.Track == Lane; });
+			if (Data.SubEdge == Walkway.SubEdge)
+			{
+				if (TestNotNull(What + FString::Printf(TEXT(": its road's lane %d goes over it"), Lane), Over) && Data.ToNode == Crossing.Node && Lanes.GetTrack(Lane).StopAt >= 0.0)
+				{
+					TestTrue(What + FString::Printf(TEXT(": lane %d stops short of it, at %.0f cm of %.0f"), Lane, Lanes.GetTrack(Lane).StopAt, Over->AlongTrack),
+						Lanes.GetTrack(Lane).StopAt < Over->AlongTrack);
+				}
+			}
+			else
+			{
+				TestNull(What + FString::Printf(TEXT(": lane %d, of another road, does not go over it"), Lane), Over);
+			}
+		}
+		for (const FDreamCityConflict& Conflict : Crossing.Conflicts)
+		{
+			const FDreamCityTrack& Track = Lanes.GetTrack(Conflict.Track);
+			TestTrue(What + TEXT(": what goes over it is its road or its junction"), Track.IsLane() || Track.Node == Crossing.Node);
+			TestTrue(What + TEXT(": where, on both"), Conflict.AlongTrack >= 0.0 && Conflict.AlongTrack <= Track.Length
+				&& Conflict.AlongCrossing >= 0.0 && Conflict.AlongCrossing <= Walks.GetEdges()[Crossing.Edge].Length);
+		}
+		TestTrue(What + TEXT(": in track order"), Algo::IsSortedBy(Crossing.Conflicts, &FDreamCityConflict::Track));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAgentGraphCacheTest, "DreamCity.Agents.Graph.ACitysGraphsAreMadeOnceForItsRevision",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -260,7 +329,7 @@ bool FDreamCityAgentGraphCacheTest::RunTest(const FString& Parameters)
 	const FDreamCityAgentGraphs First = DreamCity::Agents::GraphsOf(*City);
 	const FDreamCityAgentGraphs Again = DreamCity::Agents::GraphsOf(*City);
 	TestTrue(TEXT("a city's graphs are made"), First.IsValid() && First.Lanes->GetTracks().Num() == Layout.Traffic.Lanes.Num() + Layout.Traffic.Movements.Num());
-	TestTrue(TEXT("once, and shared after"), First.Lanes == Again.Lanes && First.Walks == Again.Walks);
+	TestTrue(TEXT("once, and shared after"), First.Lanes == Again.Lanes && First.Walks == Again.Walks && First.Crossings == Again.Crossings);
 
 	City->Revision = 4;
 	const FDreamCityAgentGraphs Next = DreamCity::Agents::GraphsOf(*City);
