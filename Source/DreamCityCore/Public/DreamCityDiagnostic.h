@@ -63,6 +63,10 @@ struct DREAMCITYCORE_API FDreamCityDiagnostic
 	UPROPERTY()
 	TArray<FDreamCityId> Ids;
 
+	/** The object in a level the message is about -- a zone drawn there -- by its path name; empty when it is about a source. */
+	UPROPERTY()
+	FString Object;
+
 	/** "Kyoto.dcg:12:5: error DCG2001: ...", without the file or the position where there is none. */
 	FString ToString() const;
 

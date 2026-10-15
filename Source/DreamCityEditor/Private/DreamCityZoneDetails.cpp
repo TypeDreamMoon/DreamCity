@@ -86,6 +86,33 @@ namespace DreamCityEditor
 					return Menu.MakeWidget();
 				})
 			];
+
+		// What the last compile said when it left the zone out, as it is now: a compile that follows an edit changes it.
+		DetailBuilder.EditCategory(TEXT("Zone"))
+			.AddCustomRow(LOCTEXT("LeftOutFilter", "Left Out"))
+			.Visibility(TAttribute<EVisibility>::CreateLambda([Zone]()
+			{
+				return Zone.IsValid() && !Zone->GetLeftOutMessage().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+			}))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(DetailBuilder.GetDetailFont())
+				.Text(LOCTEXT("LeftOutName", "Left Out"))
+				.ToolTipText(LOCTEXT("LeftOutTip", "The last compile of the city this zone is for left it out, and said why"))
+			]
+			.ValueContent()
+			.MinDesiredWidth(250.0f)
+			[
+				SNew(STextBlock)
+				.Font(DetailBuilder.GetDetailFont())
+				.AutoWrapText(true)
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.55f, 0.35f)))
+				.Text_Lambda([Zone]()
+				{
+					return Zone.IsValid() ? FText::FromString(Zone->GetLeftOutMessage()) : FText::GetEmpty();
+				})
+			];
 	}
 
 	void RegisterZoneDetails()

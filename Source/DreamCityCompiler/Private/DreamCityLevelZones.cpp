@@ -48,13 +48,15 @@ namespace DreamCity::Zones
 {
 	namespace
 	{
-		void Warn(FDreamCityCompiledCity& City, const TCHAR* Code, const FString& File, const FString& Message)
+		void Warn(FDreamCityCompiledCity& City, const TCHAR* Code, const FString& File, const FDreamCityZone& Zone, const FString& Message)
 		{
 			FDreamCityDiagnostic& Diagnostic = City.Diagnostics.AddDefaulted_GetRef();
 			Diagnostic.Code = Code;
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
 			Diagnostic.File = File;
 			Diagnostic.Message = Message;
+			// The zone it is about, so that the editor can say it on the zone.
+			Diagnostic.Object = Zone.Object;
 		}
 	}
 
@@ -67,12 +69,12 @@ namespace DreamCity::Zones
 		{
 			if (Zone.Ring.Num() < 3)
 			{
-				Warn(City, ZoneWithoutArea, File, FString::Printf(TEXT("zone %s has fewer than three points, so it covers nothing: it is left out"), *Zone.Path));
+				Warn(City, ZoneWithoutArea, File, Zone, FString::Printf(TEXT("zone %s has fewer than three points, so it covers nothing: it is left out"), *Zone.Path));
 				continue;
 			}
 			if (Zone.Rules.bDistrict && !City.Definition.Districts.ContainsByPredicate([&Zone](const FDreamCityDistrictRules& District) { return District.Name == Zone.Rules.District; }))
 			{
-				Warn(City, ZoneDistrictNotFound, File, FString::Printf(TEXT("zone %s names district %s, which %s does not have: it is left out"),
+				Warn(City, ZoneDistrictNotFound, File, Zone, FString::Printf(TEXT("zone %s names district %s, which %s does not have: it is left out"),
 					*Zone.Path, Zone.Rules.District.IsNone() ? TEXT("(none)") : *Zone.Rules.District.ToString(), *City.Definition.City));
 				continue;
 			}
@@ -84,7 +86,7 @@ namespace DreamCity::Zones
 					const FDreamCityGrammarIR* Found = City.Grammars.Find(Grammar.Name);
 					if (!Found || Found->bProfile)
 					{
-						Warn(City, ZoneGrammarNotFound, File, FString::Printf(TEXT("zone %s names grammar %s, which no import of %s holds: it is left out"),
+						Warn(City, ZoneGrammarNotFound, File, Zone, FString::Printf(TEXT("zone %s names grammar %s, which no import of %s holds: it is left out"),
 							*Zone.Path, Grammar.Name.IsNone() ? TEXT("(none)") : *Grammar.Name.ToString(), *City.Definition.City));
 						bGrammarsFound = false;
 						break;

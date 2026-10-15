@@ -289,15 +289,27 @@ void ADreamCityZoneActor::RefreshShade()
 	}
 	if (Label)
 	{
-		const FString Says = Describe();
+		const FString Says = LeftOutWhy.IsEmpty() ? Describe() : TEXT("left out: ") + LeftOutWhy;
 		const FString Name = GetActorLabel();
 		Label->SetText(FText::FromString(Says.IsEmpty() ? Name : Name + TEXT("\n") + Says));
-		Label->SetTextRenderColor(Colour.ToFColor(true));
+		// A zone the city left out is named in a warm colour, whatever it says.
+		Label->SetTextRenderColor((LeftOutWhy.IsEmpty() ? Colour : Muted(20.0f, 150, 230)).ToFColor(true));
 		if (Ring.Num() >= 3)
 		{
 			const FVector2D Middle = DreamCityGeometry::Centroid(Ring);
 			Label->SetWorldLocation(FVector(Middle, Plane + NameLift));
 		}
 	}
+}
+
+void ADreamCityZoneActor::SetLeftOut(const FString& Why, const FString& Message)
+{
+	if (Why == LeftOutWhy && Message == LeftOutMessage)
+	{
+		return;
+	}
+	LeftOutWhy = Why;
+	LeftOutMessage = Message;
+	RefreshShade();
 }
 #endif

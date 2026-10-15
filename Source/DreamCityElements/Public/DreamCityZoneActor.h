@@ -77,6 +77,21 @@ public:
 
 	/** Draws the fill, the outline's colour and the name again from the shape and the rules as they are. */
 	void RefreshShade();
+
+	/** Says that the last compile of a city the zone is for left it out: Why under its name, in a warm colour, and Message
+	 *  in its details. Both empty, it was taken. What the editor sets after each compile. */
+	void SetLeftOut(const FString& Why, const FString& Message);
+
+	/** Why the last compile left the zone out, and all it said; empty when it was taken. */
+	const FString& GetLeftOutWhy() const
+	{
+		return LeftOutWhy;
+	}
+
+	const FString& GetLeftOutMessage() const
+	{
+		return LeftOutMessage;
+	}
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -99,5 +114,8 @@ private:
 
 	/** After an undo or a redo: draws the zone again and says it changed. */
 	void Undone();
+
+	FString LeftOutWhy;
+	FString LeftOutMessage;
 #endif
 };

@@ -9,6 +9,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityCellBake.h"
 #include "DreamCityData.h"
+#include "DreamCityDctCodes.h"
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
@@ -22,6 +23,7 @@
 #include "FileHelpers.h"
 #include "Dom/JsonObject.h"
 #include "Logging/MessageLog.h"
+#include "Logging/TokenizedMessage.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Optional.h"
@@ -65,11 +67,59 @@ namespace DreamCityWorldCompilePrivate
 			{
 				continue;
 			}
-			Log.AddMessage(FTokenizedMessage::Create(SeverityOf(Diagnostic.Severity), FText::FromString(Diagnostic.ToString())));
+			const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(SeverityOf(Diagnostic.Severity));
+			// What it is about in the level, first: a link that selects it.
+			if (const AActor* Actor = Diagnostic.Object.IsEmpty() ? nullptr : FindObject<AActor>(nullptr, *Diagnostic.Object))
+			{
+				Message->AddToken(FActorToken::Create(Actor->GetPathName(), Actor->GetActorGuid(), FText::FromString(Actor->GetActorNameOrLabel())));
+			}
+			Message->AddToken(FTextToken::Create(FText::FromString(Diagnostic.ToString())));
+			Log.AddMessage(Message);
 		}
 		if (Warnings > WarningsListed)
 		{
 			Log.Info(FText::Format(LOCTEXT("MoreWarnings", "... and {0} more warnings"), Warnings - WarningsListed));
+		}
+	}
+
+	/** What a zone shows under its name when its city's compile left it out, from what was said of it. */
+	FString WhyLeftOut(const ADreamCityZoneActor& Zone, const FDreamCityDiagnostic& Said)
+	{
+		using namespace DreamCity::DctCodes;
+		if (Said.Code == ZoneDistrictNotFound)
+		{
+			return FString::Printf(TEXT("the city has no district %s"), *Zone.Rules.District.ToString());
+		}
+		if (Said.Code == ZoneGrammarNotFound)
+		{
+			return TEXT("a grammar the city does not import");
+		}
+		if (Said.Code == ZoneWithoutArea)
+		{
+			return TEXT("it covers no ground");
+		}
+		return Said.Code;
+	}
+
+	/** Says on each zone for City whether its compile left it out: every compile, the quiet ones after an edit among them,
+	 *  which say nothing to the message log. */
+	void TellZones(ADreamCityActor& City, const TConstArrayView<FDreamCityDiagnostic> Diagnostics)
+	{
+		UWorld* World = City.GetWorld();
+		if (!World)
+		{
+			return;
+		}
+		for (TActorIterator<ADreamCityZoneActor> It(World); It; ++It)
+		{
+			ADreamCityZoneActor* Zone = *It;
+			if (!Zone->Serves(&City))
+			{
+				continue;
+			}
+			const FString Path = Zone->GetPathName();
+			const FDreamCityDiagnostic* Said = Diagnostics.FindByPredicate([&Path](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Object == Path; });
+			Zone->SetLeftOut(Said ? WhyLeftOut(*Zone, *Said) : FString(), Said ? Said->Message : FString());
 		}
 	}
 }
@@ -218,6 +268,10 @@ namespace DreamCityEditor
 				Ids.Add(MakeShared<FJsonValueString>(Id.ToString()));
 			}
 			Entry->SetArrayField(TEXT("ids"), Ids);
+			if (!Diagnostic.Object.IsEmpty())
+			{
+				Entry->SetStringField(TEXT("object"), Diagnostic.Object);
+			}
 			Said.Add(MakeShared<FJsonValueObject>(Entry));
 		}
 		Root->SetNumberField(TEXT("errors"), Errors);
@@ -368,6 +422,7 @@ namespace DreamCityEditor
 		{
 			Record.Diagnostics.Append(Built.Diagnostics);
 		}
+		TellZones(Actor, Record.Diagnostics);
 		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, City.Sources, Record.Diagnostics, bBuilt ? &Built : nullptr);
 		if (!bBuilt)
 		{

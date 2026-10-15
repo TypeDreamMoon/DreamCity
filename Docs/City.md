@@ -157,7 +157,10 @@ A city compiled in a level reads the zones the level holds that are for it, as i
 them (`FDreamCityLevelZones`; `Project.md`): the editor does, and so does a headless compile of a map that holds them
 (`dcc.ps1 compile -Map`, which compiles for the city actor it finds in the map, as for plots). A compile that is not about
 one city actor takes every zone. A zone with a district or a grammar the city does not have is a warning, said once against the
-city's file and naming the zone, and is left out whole; so is one with fewer than three points, which covers nothing.
+city's file and naming the zone, and is left out whole; so is one with fewer than three points, which covers nothing. Each
+such warning carries the zone (`FDreamCityDiagnostic::Object`). In the editor, every compile of a city -- the
+quiet ones that follow an edit too -- says it on the zone: its name in the viewport reads `left out` and why, in a warm
+colour, and its details show the whole message under the rules; the message log of a compile asked for links to it.
 
 ## Expressions
 

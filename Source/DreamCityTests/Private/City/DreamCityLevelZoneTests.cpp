@@ -230,10 +230,12 @@ bool FDreamCityZoneReadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a grammar no import holds (DCT7002)"), Says(Said, DreamCity::DctCodes::ZoneGrammarNotFound));
 	TestTrue(TEXT("a zone with fewer than three points (DCT7003)"), Says(Said, DreamCity::DctCodes::ZoneWithoutArea));
 	TestEqual(TEXT("one warning for each"), Said.Diagnostics.Num(), 3);
+	const TArray<FString> LeftOut = { Nowhere->GetPathName(), Unknown->GetPathName(), Thin->GetPathName() };
 	for (const FDreamCityDiagnostic& Diagnostic : Said.Diagnostics)
 	{
 		TestEqual(TEXT("said against the city's file"), Diagnostic.File, FString(TEXT("Cities/Zoned.dct")));
 		TestTrue(TEXT("naming the zone"), Diagnostic.Message.Contains(TEXT("Zones/")));
+		TestTrue(TEXT("and carrying it, for the editor to say it on"), LeftOut.Contains(Diagnostic.Object));
 	}
 	TestEqual(TEXT("the three are left out and the grammar that is held is not"), Said.Definition.Zones.Num(), 3);
 	for (const FDreamCityZone& Zone : Said.Definition.Zones)
