@@ -427,27 +427,43 @@ namespace DreamCityNetworkPrivate
 		const double Tolerance = Settings.FuseTolerance + TieSlack;
 		const FSegmentGrid Grid(Parents, LayerParents, Tolerance);
 
-		struct FOverlap
+		struct FCandidate
 		{
-			int32 Kept = INDEX_NONE;
-			int32 Other = INDEX_NONE;
+			int32 Segment = INDEX_NONE;
+			double Score = 0;
+			double TU = 0;
+			double TV = 0;
 		};
-		TArray<FOverlap> Overlaps;
+		struct FFit
+		{
+			TArray<FCandidate, TInlineAllocator<8>> Candidates;
+			double BestScore = TNumericLimits<double>::Max();
+			bool bReturned = false;
+		};
+		TArray<FFit> Fits;
+		Fits.SetNum(Graph.Edges.Num());
 		int32 Unmatched = 0;
 
-		for (FFineEdge& Edge : Graph.Edges)
+		const auto Assign = [this, &Grid](FFineEdge& Edge, const FCandidate& Candidate)
 		{
+			const FSegmentGrid::FSegment& Segment = Grid.Segments[Candidate.Segment];
+			const FDreamCityParentEdge& Parent = Parents[Segment.Parent];
+			const FVector& PA = Parent.Points[Segment.Segment];
+			const FVector& PB = Parent.Points[(Segment.Segment + 1) % Parent.Points.Num()];
+			Edge.Parent = Segment.Parent;
+			Edge.ParamA = Segment.Segment + Candidate.TU;
+			Edge.ParamB = Segment.Segment + Candidate.TV;
+			Edge.ZA = FMath::Lerp(PA.Z, PB.Z, Candidate.TU);
+			Edge.ZB = FMath::Lerp(PA.Z, PB.Z, Candidate.TV);
+		};
+
+		for (int32 EdgeIndex = 0; EdgeIndex < Graph.Edges.Num(); ++EdgeIndex)
+		{
+			FFineEdge& Edge = Graph.Edges[EdgeIndex];
+			FFit& Fit = Fits[EdgeIndex];
 			const FVector2D U = Graph.Positions[Edge.A];
 			const FVector2D V = Graph.Positions[Edge.B];
 
-			struct FCandidate
-			{
-				int32 Segment = INDEX_NONE;
-				double Score = 0;
-				double TU = 0;
-				double TV = 0;
-			};
-			TArray<FCandidate, TInlineAllocator<8>> Candidates;
 			for (const int32 SegmentIndex : Grid.Near(U))
 			{
 				const FSegmentGrid::FSegment& Segment = Grid.Segments[SegmentIndex];
@@ -457,26 +473,25 @@ namespace DreamCityNetworkPrivate
 				const double DV = DreamCityGeometry::DistanceToSegment(V, Segment.A, Segment.B, TV);
 				if (DU <= Tolerance && DV <= Tolerance)
 				{
-					Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
+					Fit.Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
 				}
 			}
-			if (Candidates.IsEmpty())
+			if (Fit.Candidates.IsEmpty())
 			{
 				++Unmatched;
 				continue;
 			}
 
-			double BestScore = TNumericLimits<double>::Max();
-			for (const FCandidate& Candidate : Candidates)
+			for (const FCandidate& Candidate : Fit.Candidates)
 			{
-				BestScore = FMath::Min(BestScore, Candidate.Score);
+				Fit.BestScore = FMath::Min(Fit.BestScore, Candidate.Score);
 			}
 			// Among the fits as good as the best, the smallest parent edge wins; within one road, the closest
 			// segment, then the earliest.
 			const FCandidate* Chosen = nullptr;
-			for (const FCandidate& Candidate : Candidates)
+			for (const FCandidate& Candidate : Fit.Candidates)
 			{
-				if (Candidate.Score > BestScore + TieSlack)
+				if (Candidate.Score > Fit.BestScore + TieSlack)
 				{
 					continue;
 				}
@@ -495,27 +510,78 @@ namespace DreamCityNetworkPrivate
 					Chosen = &Candidate;
 				}
 			}
+			Assign(Edge, *Chosen);
+		}
 
-			const FSegmentGrid::FSegment& Segment = Grid.Segments[Chosen->Segment];
-			const FDreamCityParentEdge& Parent = Parents[Segment.Parent];
-			const FVector& PA = Parent.Points[Segment.Segment];
-			const FVector& PB = Parent.Points[(Segment.Segment + 1) % Parent.Points.Num()];
-			Edge.Parent = Segment.Parent;
-			Edge.ParamA = Segment.Segment + Chosen->TU;
-			Edge.ParamB = Segment.Segment + Chosen->TV;
-			Edge.ZA = FMath::Lerp(PA.Z, PB.Z, Chosen->TU);
-			Edge.ZB = FMath::Lerp(PA.Z, PB.Z, Chosen->TV);
-
-			if (FVector2D::Distance(U, V) >= MinOverlapEdgeLength)
+		// A road drawn by hand keeps its whole length. Where roads a fill laid start a hair apart on it and cross each other
+		// within the fuse tolerance of it, its own way between is fused onto their pieces, which fit them better: such a
+		// short piece, run along rather than across, where nothing of the road drawn by hand runs, is that road's again.
+		TMap<int32, TArray<TPair<double, double>>> Covered;
+		for (const FFineEdge& Edge : Graph.Edges)
+		{
+			if (Edge.Parent != INDEX_NONE)
 			{
-				for (const FCandidate& Candidate : Candidates)
+				Covered.FindOrAdd(Edge.Parent).Emplace(FMath::Min(Edge.ParamA, Edge.ParamB), FMath::Max(Edge.ParamA, Edge.ParamB));
+			}
+		}
+		const auto Runs = [&Covered](const int32 Parent, const double Param)
+		{
+			const TArray<TPair<double, double>>* Spans = Covered.Find(Parent);
+			return Spans && Spans->ContainsByPredicate([Param](const TPair<double, double>& Span) { return Param > Span.Key && Param < Span.Value; });
+		};
+		const auto IsRoad = [this](const int32 Parent) { return Parents[Parent].Kind == EDreamCityRoadKind::Road; };
+		for (int32 EdgeIndex = 0; EdgeIndex < Graph.Edges.Num(); ++EdgeIndex)
+		{
+			FFineEdge& Edge = Graph.Edges[EdgeIndex];
+			const double Length = FVector2D::Distance(Graph.Positions[Edge.A], Graph.Positions[Edge.B]);
+			if (Edge.Parent == INDEX_NONE || !IsRoad(Edge.Parent) || Parents[Edge.Parent].Source.IsValid() || Length >= 2.0 * Settings.FuseTolerance)
+			{
+				continue;
+			}
+			const FCandidate* Hand = nullptr;
+			for (const FCandidate& Candidate : Fits[EdgeIndex].Candidates)
+			{
+				const FSegmentGrid::FSegment& Segment = Grid.Segments[Candidate.Segment];
+				const double Along = FMath::Abs(Candidate.TV - Candidate.TU) * FVector2D::Distance(Segment.A, Segment.B);
+				if (!IsRoad(Segment.Parent) || !Parents[Segment.Parent].Source.IsValid() || Along < 0.5 * Length
+					|| Runs(Segment.Parent, Segment.Segment + (Candidate.TU + Candidate.TV) * 0.5))
 				{
-					const int32 OtherParent = Grid.Segments[Candidate.Segment].Parent;
-					if (Candidate.Score <= BestScore + TieSlack && OtherParent != Segment.Parent
-						&& !Overlaps.ContainsByPredicate([&](const FOverlap& Known) { return Known.Kept == Segment.Parent && Known.Other == OtherParent; }))
-					{
-						Overlaps.Add({ Segment.Parent, OtherParent });
-					}
+					continue;
+				}
+				if (!Hand || Candidate.Score < Hand->Score || (Candidate.Score == Hand->Score && LessParentIndex(Segment.Parent, Grid.Segments[Hand->Segment].Parent)))
+				{
+					Hand = &Candidate;
+				}
+			}
+			if (Hand)
+			{
+				Assign(Edge, *Hand);
+				Fits[EdgeIndex].bReturned = true;
+				Covered.FindOrAdd(Edge.Parent).Emplace(FMath::Min(Edge.ParamA, Edge.ParamB), FMath::Max(Edge.ParamA, Edge.ParamB));
+			}
+		}
+
+		struct FOverlap
+		{
+			int32 Kept = INDEX_NONE;
+			int32 Other = INDEX_NONE;
+		};
+		TArray<FOverlap> Overlaps;
+		for (int32 EdgeIndex = 0; EdgeIndex < Graph.Edges.Num(); ++EdgeIndex)
+		{
+			const FFineEdge& Edge = Graph.Edges[EdgeIndex];
+			const FFit& Fit = Fits[EdgeIndex];
+			if (Edge.Parent == INDEX_NONE || Fit.bReturned || FVector2D::Distance(Graph.Positions[Edge.A], Graph.Positions[Edge.B]) < MinOverlapEdgeLength)
+			{
+				continue;
+			}
+			for (const FCandidate& Candidate : Fit.Candidates)
+			{
+				const int32 OtherParent = Grid.Segments[Candidate.Segment].Parent;
+				if (Candidate.Score <= Fit.BestScore + TieSlack && OtherParent != Edge.Parent
+					&& !Overlaps.ContainsByPredicate([&](const FOverlap& Known) { return Known.Kept == Edge.Parent && Known.Other == OtherParent; }))
+				{
+					Overlaps.Add({ Edge.Parent, OtherParent });
 				}
 			}
 		}

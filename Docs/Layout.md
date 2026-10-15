@@ -27,7 +27,10 @@ Each layer is fused on its own by PCGEx's Path : To Clusters (run through `FDrea
 layer every crossing is a junction whatever the heights, and roads on different layers never meet. The result is
 read back from `PCGEx/VData` and `PCGEx/EData`, and each fused edge's parent edge is found geometrically: the
 authored segment both its ends lie on, within the fuse tolerance. Where several fit equally (roads drawn over one
-another), the smallest parent edge takes the stretch and `DCT5101` reports it. Heights come back from the authored
+another), the smallest parent edge takes the stretch and `DCT5101` reports it. A road drawn by hand keeps its whole
+length, though: where roads a fill laid start a hair apart on it and meet each other within the fuse tolerance of it,
+its own way between them is fused onto their short pieces, which fit them better; a piece shorter than twice the fuse
+tolerance that runs along it rather than across, where nothing of it runs, is its. Heights come back from the authored
 points: a sub-edge's points carry its own road's heights, a node the height of its smallest incident road on the
 node's own layer.
 

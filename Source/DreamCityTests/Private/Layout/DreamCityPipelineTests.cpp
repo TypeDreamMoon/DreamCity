@@ -573,6 +573,58 @@ bool FDreamCityPipelineMinAngleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineWholeDrawnRoadTest, "DreamCity.Layout.Pipeline.ARoadDrawnByHandStaysWholeWhereLaidRoadsCrossBesideIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineWholeDrawnRoadTest::RunTest(const FString& Parameters)
+{
+	// Two laid roads start 42.5 cm apart on a road drawn by hand and run to a corner they share 21 cm off it, inside the
+	// fuse tolerance, then on their ways: the hand's road runs on between them, and still does once MinAngle has taken
+	// what leaves it too close.
+	TArray<FDreamCityRoad> Roads;
+	Roads.Add(MakeRoad(TEXT("Main"), { FVector2D(0, 0), FVector2D(200, 0) }, 18.0, 4.0, false, 0, TEXT("Avenue")));
+	const FVector2D Corner(100.269, 0.213);
+	Roads.Add(LaidRoad(TEXT("Chain1"), { FVector2D(100, 0), Corner, Corner + FVector2D(-0.6, 0.8) * 50.0 }));
+	Roads.Add(LaidRoad(TEXT("Chain2"), { FVector2D(100.425, 0), Corner, Corner + FVector2D(0.8, 0.6) * 50.0 }));
+	const auto Whole = [&](const FDreamCityNetwork& Network)
+	{
+		const FDreamCityId Main = ParentOf(TEXT("Main"));
+		const FDreamCityNode* From = NodeAt(Network, FVector2D(0, 0));
+		const FDreamCityNode* To = NodeAt(Network, FVector2D(200, 0));
+		if (!From || !To)
+		{
+			return false;
+		}
+		// Along Main's own sub-edges from one of its ends to the other.
+		TSet<int32> Reached = { int32(From - Network.Nodes.GetData()) };
+		for (bool bMore = true; bMore;)
+		{
+			bMore = false;
+			for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+			{
+				if (Edge.Parent == Main && Reached.Contains(Edge.StartNode) != Reached.Contains(Edge.EndNode))
+				{
+					Reached.Add(Edge.StartNode);
+					Reached.Add(Edge.EndNode);
+					bMore = true;
+				}
+			}
+		}
+		return Reached.Contains(int32(To - Network.Nodes.GetData()));
+	};
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	TestTrue(TEXT("the road drawn by hand runs whole between the laid roads"), Whole(Before));
+	TestTrue(TEXT("both laid roads are kept"), LaidGone(Before, Roads).IsEmpty());
+
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::MinAngle;
+	Step.MinAngle = FMath::DegreesToRadians(12.0);
+	FDreamCityNetwork After = Before;
+	DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestTrue(TEXT("and still does once MinAngle has run"), Whole(After));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineRealignTest, "DreamCity.Layout.Pipeline.RealignBendsALaidRoadOffAnAcuteJunction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
