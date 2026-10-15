@@ -1021,6 +1021,8 @@ namespace DreamCity
 		const int32 MarkingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Marking);
 		const int32 WaterAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Water);
 		const int32 WallAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Wall);
+		const int32 PlazaAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Plaza);
+		const int32 ParkAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Park);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -1029,6 +1031,8 @@ namespace DreamCity
 		FDreamCitySurfaceMesh& Marking = OutSurfaces[MarkingAt];
 		FDreamCitySurfaceMesh& Water = OutSurfaces[WaterAt];
 		FDreamCitySurfaceMesh& Wall = OutSurfaces[WallAt];
+		FDreamCitySurfaceMesh& Plaza = OutSurfaces[PlazaAt];
+		FDreamCitySurfaceMesh& Park = OutSurfaces[ParkAt];
 
 		// The blocks' land, at the mean height of the roads round each.
 		TArray<double> LandZ;
@@ -1071,6 +1075,19 @@ namespace DreamCity
 			}
 			AddFlat(Sidewalk, Alley, Z + SidewalkLift);
 		}
+
+		// Open public ground, paved or green, a little above the land of the block it lies in, as the alleys are: it shows
+		// through nothing, and a grammar's own polygons over it lie above it.
+		const auto AddOpenGround = [&Layout, &LandZ](FDreamCitySurfaceMesh& Surface, const TArray<FDreamCityOpenArea>& Grounds)
+		{
+			for (const FDreamCityOpenArea& Ground : Grounds)
+			{
+				const int32 Block = Layout.FindBlock(Ground.Block);
+				AddFlat(Surface, DreamCityGeometry::ToPolygon(Ground.Area), (Block != INDEX_NONE ? LandZ[Block] : -GroundDrop) + SidewalkLift);
+			}
+		};
+		AddOpenGround(Plaza, Layout.Plazas);
+		AddOpenGround(Park, Layout.Parks);
 
 		// Rivers and lakes, below the ground; their banks a promenade, at the height of the shore.
 		const auto ShoreHeight = [&Network]()

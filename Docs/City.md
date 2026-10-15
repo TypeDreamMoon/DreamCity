@@ -159,7 +159,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall` -- as `"path"` or `material("path", Tile = 4m)` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
@@ -178,6 +178,11 @@ bridge out to the mainland -- are left whole.
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
 street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,
 so a material made for the pack's own floors, one texture repeat per tile, lies as it does on them.
+
+Open public ground (`Layout.md`, Open ground) is drawn as surfaces of its own over the ground of its block, a centimetre
+above it as back alleys are: `Plaza`, paving, where a landmark's `Setback` keeps ground clear round it and over a block
+reserved as `Plaza` or `Square`; `Park`, a lawn, over a block reserved as `Park`. Everything else of a block is `Ground`,
+and the banks of a river or a lake are `Sidewalk`. A grammar's own `poly(...)` over a reserved block lies above them.
 
 A class's `Profile = Road_City` names the street profile its roads are dressed with: lamps, trees, bollards and the
 like, placed along them by a `profile` block of a `.dcg` the city imports (`Grammar.md`, Street profiles). It changes

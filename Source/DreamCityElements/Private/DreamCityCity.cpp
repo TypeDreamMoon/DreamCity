@@ -2384,6 +2384,48 @@ namespace DreamCity
 			}
 		}
 
+		// Open public ground, block by block: a block reserved as a plaza, a square or a park, and the ground a landmark's
+		// setback keeps clear where it lies in the block.
+		for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
+		{
+			const FDreamCityBlock& Of = Layout.Blocks[Block];
+			EDreamCityOpenKind Kind;
+			if (ReservedFor.IsValidIndex(Block) && OpenKindOfReservation(ReservedFor[Block], Kind))
+			{
+				for (const FDreamCityArea& Area : Of.Shape)
+				{
+					FDreamCityOpenArea& Open = (Kind == EDreamCityOpenKind::Park ? Layout.Parks : Layout.Plazas).AddDefaulted_GetRef();
+					Open.Block = Of.Id;
+					Open.Area = Area;
+				}
+			}
+			for (FKeepClear& Clear : Clears)
+			{
+				if (Clear.Setback <= 0)
+				{
+					continue;
+				}
+				for (const FDreamCityArea& Area : Of.Shape)
+				{
+					FBox2D AreaBounds(ForceInit);
+					for (const FVector2D& Point : Area.Outer.Points)
+					{
+						AreaBounds += Point;
+					}
+					if (!AreaBounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)))
+					{
+						continue;
+					}
+					for (const FPolygon& Piece : DreamCityGeometry::Intersection(Clear.GrownBy(Clear.Setback), { DreamCityGeometry::ToPolygon(Area) }))
+					{
+						FDreamCityOpenArea& Open = Layout.Plazas.AddDefaulted_GetRef();
+						Open.Block = Of.Id;
+						Open.Area = DreamCityGeometry::ToArea(Piece);
+					}
+				}
+			}
+		}
+
 		// Town walls: what of each stands inside the boundary, less the openings its gates leave; the gates; and, for a
 		// wall with a grammar, its stretches and gatehouses as lots of their own, in no block.
 		const TArray<FGateFound> Gates = FindGates(City, Roads, Walls, Definition.bRecordRecipes);

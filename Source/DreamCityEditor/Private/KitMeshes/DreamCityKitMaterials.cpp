@@ -153,8 +153,8 @@ namespace DreamCity::KitMeshes
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks()
 	{
 		// One per EDreamCitySurfaceKind but Building: dark asphalt, warm grey paving, off-white paint, grey-green ground,
-		// water a dark blue-grey, smooth and a little more specular, so it reads as water from above, and a town wall's
-		// weathered sandstone.
+		// water a dark blue-grey, smooth and a little more specular, so it reads as water from above, a town wall's
+		// weathered sandstone, a plaza's paving, lighter and warmer than the sidewalk's, and a park's lawn.
 		FSurfaceLook Water = Look(FColor(46, 56, 64), 0.08f, 0.0f, 0.0f, 0.12f);
 		Water.Specular = 0.65f;
 		return {
@@ -166,6 +166,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Look(FColor(205, 203, 192), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Plaza"), Look(FColor(176, 168, 152), 0.8f, 0.0f, 0.0f, 0.1f, 0.12f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
 		};
 	}
 

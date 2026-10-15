@@ -4,6 +4,7 @@
 // block reserved as a park, a plaza or a square are told so. A reservation under any other name is built, and no ground.
 
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "Fixtures/DreamCityCityFixture.h"
 #include "Misc/AutomationTest.h"
 
@@ -34,6 +35,54 @@ namespace DreamCityOpenGroundTests
 			}
 		}
 		return bInside;
+	}
+
+	const FDreamCitySurfaceMesh* SurfaceOf(const TArray<FDreamCitySurfaceMesh>& Surfaces, const EDreamCitySurfaceKind Kind)
+	{
+		return Surfaces.FindByPredicate([Kind](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == Kind; });
+	}
+
+	/** The area a surface's triangles cover, seen from above, cm2, and how many face down. */
+	double AreaOf(const FDreamCitySurfaceMesh& Surface, int32& OutDown)
+	{
+		double Sum = 0;
+		OutDown = 0;
+		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			const FVector3f A = Surface.Positions[Surface.Indices[Index]];
+			const FVector3f B = Surface.Positions[Surface.Indices[Index + 1]];
+			const FVector3f C = Surface.Positions[Surface.Indices[Index + 2]];
+			const double Cross = (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X);
+			Sum += FMath::Abs(Cross) * 0.5;
+			OutDown += Cross < 0 ? 1 : 0;
+		}
+		return Sum;
+	}
+
+	double RingArea(const TArray<FVector2D>& Ring)
+	{
+		double Sum = 0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			const FVector2D& A = Ring[Index];
+			const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+			Sum += A.X * B.Y - B.X * A.Y;
+		}
+		return FMath::Abs(Sum) * 0.5;
+	}
+
+	double AreaOf(const TArray<FDreamCityOpenArea>& Grounds)
+	{
+		double Sum = 0;
+		for (const FDreamCityOpenArea& Ground : Grounds)
+		{
+			Sum += RingArea(Ground.Area.Outer.Points);
+			for (const FDreamCityRing& Hole : Ground.Area.Holes)
+			{
+				Sum -= RingArea(Hole.Points);
+			}
+		}
+		return Sum;
 	}
 
 	/** The first lot straight out from the middle of a lot's edge, across the street: a lot of the city, or none. */
@@ -187,6 +236,91 @@ bool FDreamCityReservedGroundAcrossTest::RunTest(const FString& Parameters)
 		Open += Lot.Edges.ContainsByPredicate([](const FDreamCityLotEdge& Edge) { return Edge.Tags.Contains(DreamCity::LotEdgeTags::Open); }) ? 1 : 0;
 	}
 	TestEqual(TEXT("a temple is no open ground"), Open, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenGroundSurfacesTest, "DreamCity.City.OpenGround.OpenGroundIsPavedOrGreenOverItsBlocksLand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
+{
+	// The tower's 6 m of ground, paved: its footprint grown by the setback, 52 m by 42 m, wholly in its block.
+	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
+	FDreamCityDefinition Definition = TwinTowns();
+	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
+	Tower.Name = TEXT("Tower");
+	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), Footprint.Max, FVector2D(Footprint.Min.X, Footprint.Max.Y) };
+	Tower.Setback = 600.0;
+
+	const FDreamCityLayout City = DreamCity::BuildCity(Definition);
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	DreamCity::BakeStreets(City, Surfaces);
+
+	// The parks are the blocks reserved as parks, whole; there are no plazas but the tower's.
+	const FDreamCitySurfaceMesh* Plaza = SurfaceOf(Surfaces, EDreamCitySurfaceKind::Plaza);
+	const FDreamCitySurfaceMesh* Park = SurfaceOf(Surfaces, EDreamCitySurfaceKind::Park);
+	if (!TestNotNull(TEXT("the tower's ground is paved"), Plaza) || !TestNotNull(TEXT("the parks are green"), Park))
+	{
+		return false;
+	}
+	int32 Down = 0;
+	TestEqual(TEXT("the tower's ground, 52 m by 42 m"), AreaOf(*Plaza, Down), 5200.0 * 4200.0, 5200.0 * 4200.0 * 0.01);
+	TestEqual(TEXT("facing up"), Down, 0);
+	TestEqual(TEXT("a texture coordinate for every vertex"), Plaza->UVs.Num(), Plaza->Positions.Num());
+	int32 ParkBlocks = 0;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		ParkBlocks += Lot.Values.FindRef(DreamCity::LotValues::Reserved) == 1.0 && Lot.Grammar == TEXT("Park") ? 1 : 0;
+	}
+	TestEqual(TEXT("a park over every block reserved as one"), City.Parks.Num(), ParkBlocks);
+	TestEqual(TEXT("and over all of it"), AreaOf(*Park, Down), AreaOf(City.Parks), AreaOf(City.Parks) * 0.001);
+	TestEqual(TEXT("facing up"), Down, 0);
+
+	// A centimetre over the land of the block, which is drawn whole under it.
+	const FDreamCitySurfaceMesh* Ground = SurfaceOf(Surfaces, EDreamCitySurfaceKind::Ground);
+	if (TestNotNull(TEXT("the ground is drawn"), Ground) && !Plaza->Positions.IsEmpty())
+	{
+		const FVector3f Over = Plaza->Positions[0];
+		bool bFound = false;
+		for (int32 Index = 0; !bFound && Index + 2 < Ground->Indices.Num(); Index += 3)
+		{
+			const FVector3f A = Ground->Positions[Ground->Indices[Index]];
+			const FVector3f B = Ground->Positions[Ground->Indices[Index + 1]];
+			const FVector3f C = Ground->Positions[Ground->Indices[Index + 2]];
+			const double D0 = (B.X - A.X) * (Over.Y - A.Y) - (B.Y - A.Y) * (Over.X - A.X);
+			const double D1 = (C.X - B.X) * (Over.Y - B.Y) - (C.Y - B.Y) * (Over.X - B.X);
+			const double D2 = (A.X - C.X) * (Over.Y - C.Y) - (A.Y - C.Y) * (Over.X - C.X);
+			if ((D0 >= -1.0 && D1 >= -1.0 && D2 >= -1.0) || (D0 <= 1.0 && D1 <= 1.0 && D2 <= 1.0))
+			{
+				bFound = true;
+				TestEqual(TEXT("a centimetre over the ground"), Over.Z - A.Z, 1.0f, 0.01f);
+			}
+		}
+		TestTrue(TEXT("with ground under it"), bFound);
+	}
+
+	// A plaza or a square is paved, whole blocks of it.
+	for (const TCHAR* Name : { TEXT("Plaza"), TEXT("Square") })
+	{
+		FDreamCityDefinition Reserved = TwinTowns();
+		Reserved.Districts[NewDistrict].Reserve[0].Name = Name;
+		const FDreamCityLayout Paved = DreamCity::BuildCity(Reserved);
+		TArray<FDreamCitySurfaceMesh> Bare;
+		DreamCity::BakeStreets(Paved, Bare);
+		TestTrue(FString::Printf(TEXT("%s: blocks are paved"), Name), !Paved.Plazas.IsEmpty() && Paved.Parks.IsEmpty());
+		const FDreamCitySurfaceMesh* Paving = SurfaceOf(Bare, EDreamCitySurfaceKind::Plaza);
+		TestTrue(FString::Printf(TEXT("%s: and drawn so"), Name), Paving && !SurfaceOf(Bare, EDreamCitySurfaceKind::Park));
+		if (Paving)
+		{
+			TestEqual(TEXT("all of it"), AreaOf(*Paving, Down), AreaOf(Paved.Plazas), AreaOf(Paved.Plazas) * 0.001);
+		}
+	}
+
+	// And a block reserved under another name is neither.
+	FDreamCityDefinition Built = TwinTowns();
+	Built.Districts[NewDistrict].Reserve[0].Name = TEXT("Temple");
+	const FDreamCityLayout Temples = DreamCity::BuildCity(Built);
+	TestTrue(TEXT("a temple stands on the ground"), Temples.Plazas.IsEmpty() && Temples.Parks.IsEmpty());
 	return true;
 }
 

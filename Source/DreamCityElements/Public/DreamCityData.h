@@ -46,6 +46,11 @@ enum class EDreamCitySurfaceKind : uint8
 	 *  is made of (Fit = Deform). Kept apart from Building, which a city grown at run time grows again, so that it is
 	 *  drawn with the streets. */
 	StreetPiece,
+	/** Open public ground that is paved: the ground a landmark's setback keeps clear, a block reserved as a plaza or a
+	 *  square. Over the ground of its block. */
+	Plaza,
+	/** Open public ground that is green: a block reserved as a park. Over the ground of its block. */
+	Park,
 };
 
 /**

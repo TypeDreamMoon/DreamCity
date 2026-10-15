@@ -88,6 +88,31 @@ bool FDreamCityStreetMaterialsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenGroundMaterialsTest, "DreamCity.City.Surfaces.PlazasAndParksHaveTheirOwnMaterials",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenGroundMaterialsTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(TEXT("city A {\n  surfaces { Plaza = \"/Game/City/MI_Setts\"; Park = material(\"/Game/City/MI_Lawn\", Tile = 2m); }\n}"));
+	TestFalse(TEXT("a plaza and a park are kinds of surface"), Result.HasErrors());
+	const FDreamCityStreetMaterial* Setts = Result.City.StreetMaterials.Find(TEXT("Plaza"));
+	const FDreamCityStreetMaterial* Lawn = Result.City.StreetMaterials.Find(TEXT("Park"));
+	if (TestTrue(TEXT("both given"), Setts && Lawn))
+	{
+		TestTrue(TEXT("each with its material and tile"), Setts->Material == TEXT("/Game/City/MI_Setts") && Setts->Tile == 100.0 && Lawn->Material == TEXT("/Game/City/MI_Lawn") && Lawn->Tile == 200.0);
+	}
+
+	// Left to the plugin's, each has one of its own.
+	for (const EDreamCitySurfaceKind Kind : { EDreamCitySurfaceKind::Plaza, EDreamCitySurfaceKind::Park })
+	{
+		FDreamCitySurfaceMesh Surface;
+		Surface.Kind = Kind;
+		TestEqual(TEXT("the plugin's material for the kind"), DreamCity::SurfaceMaterialPath(Surface),
+			FString::Printf(TEXT("/DreamCity/Materials/Streets/MI_%s"), *StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Kind))));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetMaterialProblemsTest, "DreamCity.City.Surfaces.ProblemsAreReportedWhereTheyAre",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

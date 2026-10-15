@@ -89,6 +89,20 @@ struct DREAMCITYELEMENTS_API FDreamCityWallPiece
 	double Height = 0;
 };
 
+/** Open public ground inside a block, drawn as a surface of its own over the block's ground. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityOpenArea
+{
+	GENERATED_BODY()
+
+	/** The block it lies in, whose ground it is drawn at the height of. */
+	UPROPERTY()
+	FDreamCityId Block;
+
+	UPROPERTY()
+	FDreamCityArea Area;
+};
+
 /** Where a road drawn by hand passes through a town wall. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityGate
@@ -165,6 +179,14 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** The back alleys grids leave through their cells: paving between the rows of lots, which no lot takes. */
 	UPROPERTY()
 	TArray<FDreamCityArea> Alleys;
+
+	/** Open public ground the lots round it face: paved, where a landmark's setback keeps ground clear and in blocks reserved as
+	 *  plazas or squares, and green, in blocks reserved as parks. In the order of the blocks they lie in. */
+	UPROPERTY()
+	TArray<FDreamCityOpenArea> Plazas;
+
+	UPROPERTY()
+	TArray<FDreamCityOpenArea> Parks;
 
 	/** Town walls inside the boundary, and the gates roads pass through them at, by identity. */
 	UPROPERTY()
