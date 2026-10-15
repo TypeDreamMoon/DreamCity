@@ -17,8 +17,8 @@ every identity with its recipe, kind, position-anchored mark and parent.
 
 `FDreamCityRoad`: a source GUID, a polyline in centimetres with heights, closed or open, a class, a width, a
 sidewalk width, a layer (0 the ground, positive elevated, negative underground) and a kind (`Road`; `Boundary` for
-the city boundary, `Water` for a shore and `Wall` for a face of a town wall, which have no surface and give no
-frontage). The lot rules are a
+the city boundary, `Water` for a shore and `Wall` for a face of a town wall, which have no surface and give no street
+frontage; a shore is faced all the same, [below](#open-ground)). The lot rules are a
 `FDreamCityLotRules` until `.dct` is parsed.
 
 ## The network

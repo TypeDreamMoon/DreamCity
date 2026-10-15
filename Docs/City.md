@@ -223,7 +223,9 @@ The library's island dresses its arterials as boulevards and its collectors as s
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
 both sides is a shore, a closed edge of the network that closes blocks as the boundary does, with no surface and no
-frontage: what lies inside it is not a block, and no lot reaches into the water or onto a bank. Roads drawn by hand of
+street frontage: what lies inside it is not a block, and no lot reaches into the water or onto a bank. The lots along it
+face the water and its promenade, though: their edges there are `Front`, tagged `open`, `water` and `boundary`
+(`Layout.md`, Open ground). Roads drawn by hand of
 the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
 below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
 road's.

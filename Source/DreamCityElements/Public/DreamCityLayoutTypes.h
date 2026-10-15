@@ -18,7 +18,8 @@ enum class EDreamCityRoadKind : uint8
 	Boundary,
 
 	/** The shore of a river or a lake, its bank included: closed, it closes blocks as the boundary does, with no
-	 *  surface and no frontage, and what lies inside it is water, not blocks. Always on the ground layer. */
+	 *  surface and no street frontage, and what lies inside it is water, not blocks. The lots along it face it as open
+	 *  ground. Always on the ground layer. */
 	Water,
 
 	/** A face of a town wall: closed, it closes blocks as a shore does, with no surface and no frontage. A wall's
