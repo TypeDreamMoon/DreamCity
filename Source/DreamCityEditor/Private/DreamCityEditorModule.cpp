@@ -11,6 +11,7 @@
 #include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityWorldCompile.h"
+#include "DreamCityZoneDetails.h"
 #include "EditorModeRegistry.h"
 #include "KitEditor/DreamCityKitEditorTab.h"
 #include "MessageLogModule.h"
@@ -49,6 +50,7 @@ public:
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCityEditor::RegisterPanel();
 		DreamCityEditor::RegisterIdentityTools();
+		DreamCityEditor::RegisterZoneDetails();
 		DreamCity::KitEditor::RegisterTab();
 		FEditorModeRegistry::Get().RegisterMode<FDreamCityPaintMode>(FDreamCityPaintMode::Id, LOCTEXT("PaintMode", "Dream City Paint"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"), true, 6000);
@@ -76,6 +78,7 @@ public:
 		DreamCityEditor::UnregisterHandEditsTab();
 		DreamCityEditor::UnregisterPanel();
 		DreamCityEditor::UnregisterIdentityTools();
+		DreamCityEditor::UnregisterZoneDetails();
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
 			MessageLog->UnregisterLogListing(TEXT("DreamCity"));

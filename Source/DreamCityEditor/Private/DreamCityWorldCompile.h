@@ -6,6 +6,7 @@
 #include "DreamCityDiagnostic.h"
 
 class ADreamCityActor;
+class ADreamCityZoneActor;
 class UDreamCityData;
 class UDreamCityOverrides;
 class UWorld;
@@ -21,6 +22,9 @@ struct FDreamCityCompileRecord
 	double Seconds = 0;
 	FDateTime When;
 	TArray<FDreamCityDiagnostic> Diagnostics;
+
+	/** The districts the .dct declares, in the order it declares them: what a zone can name. */
+	TArray<FName> Districts;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDreamCityCompiled, ADreamCityActor&);
@@ -52,6 +56,10 @@ namespace DreamCityEditor
 
 	/** What the last compile of the actor in this session found; null before the first. */
 	const FDreamCityCompileRecord* LastCompile(const ADreamCityActor& Actor);
+
+	/** The districts of the cities a zone is for, as their last compile in this session found them, each once, in the order
+	 *  they were declared: what the zone's District can be picked from. Empty before any compile of them. */
+	TArray<FName> DistrictsFor(const ADreamCityZoneActor& Zone);
 
 	/** Broadcast after every compile of a city in the editor, whether it compiled or not. */
 	FOnDreamCityCompiled& OnCityCompiled();

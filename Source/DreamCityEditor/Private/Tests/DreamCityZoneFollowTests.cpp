@@ -233,6 +233,8 @@ bool FDreamCityZoneRemakeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("one city to make"), NumDirty(), 1);
 	TestEqual(TEXT("made at the end of the frame"), Flush(), 1);
 	TestEqual(TEXT("baked once more"), City->City->Revision, Revision + 1);
+	TestTrue(TEXT("the zone can pick its district from the ones the compile found, in the order the .dct declares them"),
+		DreamCityEditor::DistrictsFor(*Zone) == TArray<FName>{ TEXT("Old"), TEXT("Town") });
 	const int32 InZone = LotsIn(*City->City, TEXT("Old"));
 	TestTrue(FString::Printf(TEXT("the lots of the quarter are Old's now (%d of %d)"), InZone, City->City->Lots.Num()), InZone > 0 && InZone < City->City->Lots.Num());
 

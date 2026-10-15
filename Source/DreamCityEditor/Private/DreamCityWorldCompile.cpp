@@ -12,6 +12,7 @@
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
+#include "DreamCityZoneActor.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/Level.h"
@@ -282,6 +283,28 @@ namespace DreamCityEditor
 		return Records.Find(&Actor);
 	}
 
+	TArray<FName> DistrictsFor(const ADreamCityZoneActor& Zone)
+	{
+		TArray<FName> Districts;
+		UWorld* World = Zone.GetWorld();
+		if (!World)
+		{
+			return Districts;
+		}
+		for (TActorIterator<ADreamCityActor> It(World); It; ++It)
+		{
+			const FDreamCityCompileRecord* Record = Zone.Serves(*It) ? Records.Find(*It) : nullptr;
+			if (Record)
+			{
+				for (const FName District : Record->Districts)
+				{
+					Districts.AddUnique(District);
+				}
+			}
+		}
+		return Districts;
+	}
+
 	FOnDreamCityCompiled& OnCityCompiled()
 	{
 		return Compiled;
@@ -336,6 +359,11 @@ namespace DreamCityEditor
 		Record.bBuilt = bBuilt;
 		Record.When = FDateTime::Now();
 		Record.Diagnostics = City.Diagnostics;
+		Record.Districts.Reset();
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			Record.Districts.Add(District.Name);
+		}
 		if (bBuilt)
 		{
 			Record.Diagnostics.Append(Built.Diagnostics);

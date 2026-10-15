@@ -142,7 +142,10 @@ A **Dream City Zone** (`ADreamCityZoneActor`; Place Actors: Dream City Zone) is 
 closed spline, edited in the viewport as a Dream City spline is; it is read flat, X and Y of the curve made a polyline
 within 10 cm of it, and it stays a loop however the spline is edited. Its details are the rules above, each with the box
 that ticks it in, a **Priority**, and a **City**: the Dream City actor it is for, as a plot's is -- none is the city actor
-in the zone's own level. The actor is for the editor and the compile only: it is not cooked.
+in the zone's own level. A district is typed in its rule, so it can be named before any city has been compiled; under
+the rules, **Pick District** lists the districts the `.dct` of the city it is for declared when it was last compiled in
+the session, and picking one sets the rule and ticks it in, one edit to undo. The actor is for the editor and the compile
+only: it is not cooked.
 
 In the editor a zone draws what it says. Its outline is in a muted colour of its own -- one for each district, drawn from
 the letters of the district's name, so it is the same every time, and one for each kind of open ground -- over a light,

@@ -40,6 +40,7 @@ public class DreamCityEditor : ModuleRules
 			"DreamCityCompiler",
 			"DirectoryWatcher",
 			"ContentBrowser",
+			"PropertyEditor",
 			"Json",
 			"PCG",
 		});
