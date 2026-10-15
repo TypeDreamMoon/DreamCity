@@ -312,6 +312,49 @@ struct FDreamCityCell
 	FBox Bounds = FBox(ForceInit);
 };
 
+/**
+ * A road class as the city's roads were built with it: what a road takes from its class and the network does not carry on
+ * each road -- its lanes and median when the road names none, its corners, its crossings, its rank -- for what reads the
+ * streets of a baked city without its sources, as traffic will.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** Carriageway width, and sidewalk width on each side, cm. */
+	UPROPERTY()
+	double Width = 0;
+
+	UPROPERTY()
+	double Sidewalk = 0;
+
+	/** Lanes running the way the road is drawn, and the other way; a sub-edge's -1 is these. */
+	UPROPERTY()
+	int32 ForwardLanes = 1;
+
+	UPROPERTY()
+	int32 BackwardLanes = 1;
+
+	/** cm wide; 0 for a painted centre line. */
+	UPROPERTY()
+	double Median = 0;
+
+	/** Kerb fillet radius at the class's corners, and depth of its crossings, cm. */
+	UPROPERTY()
+	double CornerRadius = 0;
+
+	UPROPERTY()
+	double CrossingDepth = 0;
+
+	/** Higher is more important. */
+	UPROPERTY()
+	int32 Rank = 1;
+};
+
 UCLASS(BlueprintType)
 class DREAMCITYELEMENTS_API UDreamCityData : public UObject
 {
@@ -323,6 +366,22 @@ public:
 
 	UPROPERTY()
 	FDreamCityNetwork Network;
+
+	/** The classes the roads of Network were built with, as the .dct declares them. */
+	UPROPERTY()
+	TArray<FDreamCityBakedRoadClass> RoadClasses;
+
+	/** Whether traffic keeps to the right (Drive = Right): a road's forward lanes lie on the right of the way it is drawn. */
+	UPROPERTY()
+	bool bKeepRight = true;
+
+	/** The root every seed of the city derives from (DreamCity::SeedFor), for what draws its randomness from identities
+	 *  at run time as the bake did. */
+	UPROPERTY()
+	uint64 SeedRoot = 0;
+
+	/** The class named Name, or null. */
+	const FDreamCityBakedRoadClass* FindRoadClass(FName Name) const;
 
 	UPROPERTY()
 	TArray<FDreamCityBlock> Blocks;

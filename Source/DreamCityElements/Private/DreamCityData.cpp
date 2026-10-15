@@ -377,8 +377,10 @@ namespace DreamCityDataVersion
 		StreetPieces = 5,
 		/** The normals, tangents, colours and texture coordinates a surface drawn from a mesh keeps. */
 		SurfaceAttributes = 6,
+		/** The road classes the roads were built with, the side traffic keeps to, and the seed root. */
+		RoadSemantics = 7,
 
-		Latest = SurfaceAttributes,
+		Latest = RoadSemantics,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -416,6 +418,11 @@ int32 UDreamCityData::SavedVersion() const
 int32 UDreamCityData::LatestVersion()
 {
 	return DreamCityDataVersion::Latest;
+}
+
+const FDreamCityBakedRoadClass* UDreamCityData::FindRoadClass(const FName Name) const
+{
+	return RoadClasses.FindByPredicate([Name](const FDreamCityBakedRoadClass& Class) { return Class.Name == Name; });
 }
 
 namespace DreamCityExpansionPrivate

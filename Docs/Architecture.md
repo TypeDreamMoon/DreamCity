@@ -207,6 +207,26 @@ layout alone -- it needs no kit, no grammar and no mesh the bake might not find 
 it gives one to any street surface. Kit pieces would put the choice of a pier's look in a profile, where the roads
 of one class under a rail and the roads of another over a river would each want one.
 
+## 2026-10-16
+
+### Traffic is planned on what the asset keeps
+
+Traffic -- vehicles and people moving along the generated streets -- is not built yet; what it will need that a baked
+city would otherwise lack is kept now. The asset keeps the road classes its roads were built with
+(`UDreamCityData::RoadClasses`: lanes each way, median, corners, crossings, rank), the side traffic keeps to
+(`bKeepRight`) and the seed root (`SeedRoot`), at data version 7. The identity kinds `Lane` and `Movement` are reserved
+after `Seed`: a lane is to be named from its sub-edge, its direction and its ordinal counted out from the road's middle,
+so that a lane added at the kerb -- parking, a bus lane -- renames none; a movement from its node and its two lanes.
+What traffic adds to a road -- a speed, a mode -- goes on its class, never on the road or the street class the layout's
+cache is keyed by, so that changing a speed does not lay the network out again. The codes `DCT5500`-`DCT5899` are kept
+for what traffic will say.
+
+Why: the asset is all a game has, and its sub-edges already carry the network; but a road whose lanes are its class's
+says -1, and without the classes and the side traffic keeps to no lane can be placed from the asset alone. Keeping them
+now spares a migration later -- baking again is the migration, and a version bump says which assets need it. The lane
+graph itself waits on choices not yet made: a simulator of DreamCity's own or Mass and ZoneGraph, how a `.dct` says
+speeds and signals, how far people walking go.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

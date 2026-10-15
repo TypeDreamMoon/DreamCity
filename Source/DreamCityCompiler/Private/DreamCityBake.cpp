@@ -169,6 +169,24 @@ namespace DreamCity::Project
 		const FDreamCityLayout& Layout = Built.Layout;
 		Out.City = City.Definition.City;
 		Out.Network = Layout.Network;
+		// What reads the streets without the sources needs what the roads took from their classes, and which side traffic
+		// keeps to.
+		Out.RoadClasses.Reset(City.Definition.Classes.Num());
+		for (const FDreamCityRoadClass& Class : City.Definition.Classes)
+		{
+			FDreamCityBakedRoadClass& Kept = Out.RoadClasses.AddDefaulted_GetRef();
+			Kept.Name = Class.Name;
+			Kept.Width = Class.Width;
+			Kept.Sidewalk = Class.Sidewalk;
+			Kept.ForwardLanes = Class.Street.ForwardLanes;
+			Kept.BackwardLanes = Class.Street.BackwardLanes;
+			Kept.Median = Class.Street.Median;
+			Kept.CornerRadius = Class.Street.CornerRadius;
+			Kept.CrossingDepth = Class.Street.CrossingDepth;
+			Kept.Rank = Class.Street.Rank;
+		}
+		Out.bKeepRight = City.Definition.bKeepRight;
+		Out.SeedRoot = Layout.SeedRoot;
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
 		Out.Sources = City.Sources;
