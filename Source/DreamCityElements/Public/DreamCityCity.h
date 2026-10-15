@@ -127,6 +127,10 @@ struct FDreamCityLandmark
 	/** Height of the ground under it, cm. */
 	double BaseZ = 0;
 
+	/** What messages call it when its Name is not one a person wrote: a plot drawn in the level, by its path there. Empty
+	 *  calls it by its Name. */
+	FString DisplayName;
+
 	/** Open ground kept round the footprint: road surfaces and other lots stay this far away, cm. */
 	double Setback = 0;
 

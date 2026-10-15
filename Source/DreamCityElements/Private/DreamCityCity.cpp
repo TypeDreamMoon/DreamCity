@@ -1569,6 +1569,12 @@ namespace DreamCityCityPrivate
 		return Lot;
 	}
 
+	/** What a message calls a landmark. */
+	FString TitleOf(const FDreamCityLandmark& Landmark)
+	{
+		return Landmark.DisplayName.IsEmpty() ? Landmark.Name.ToString() : Landmark.DisplayName;
+	}
+
 	FDreamCityDiagnostic LandmarkDiagnostic(const TCHAR* Code, const FString& Message, TArray<FDreamCityId> Ids)
 	{
 		FDreamCityDiagnostic Diagnostic;
@@ -2280,7 +2286,7 @@ namespace DreamCity
 			SetLotBase(Lot);
 			if (!Lot.Face.IsValid())
 			{
-				Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5303"), FString::Printf(TEXT("landmark %s stands in no block: outside the city, or on a road"), *Landmark.Name.ToString()), { Id }));
+				Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5303"), FString::Printf(TEXT("landmark %s stands in no block: outside the city, or on a road"), *TitleOf(Landmark)), { Id }));
 			}
 			if (!Landmark.Grammars.IsEmpty())
 			{
@@ -2319,7 +2325,7 @@ namespace DreamCity
 					: !DreamCityGeometry::ClipPolylines({ Line }, { Footprint }).IsEmpty();
 				if (bOn)
 				{
-					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5301"), FString::Printf(TEXT("landmark %s stands on a road drawn by hand, or within its setback of one"), *Landmark.Name.ToString()), { Id, Parent.Id }));
+					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5301"), FString::Printf(TEXT("landmark %s stands on a road drawn by hand, or within its setback of one"), *TitleOf(Landmark)), { Id, Parent.Id }));
 				}
 			}
 			for (int32 Other = 0; Other < Index; ++Other)
@@ -2328,7 +2334,7 @@ namespace DreamCity
 				if (Earlier.Footprint.Num() >= 3
 					&& DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, { DreamCityGeometry::RingPolygon(Earlier.Footprint) })) > 1.0)
 				{
-					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5302"), FString::Printf(TEXT("landmarks %s and %s overlap"), *Earlier.Name.ToString(), *Landmark.Name.ToString()),
+					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5302"), FString::Printf(TEXT("landmarks %s and %s overlap"), *TitleOf(Earlier), *TitleOf(Landmark)),
 						{ LandmarkId(City, Earlier.Name), Id }));
 				}
 			}
