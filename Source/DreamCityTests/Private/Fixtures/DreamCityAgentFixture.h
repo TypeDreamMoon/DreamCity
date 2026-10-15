@@ -1,0 +1,22 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityLayout.h"
+
+class FAutomationTestBase;
+class UDreamCityData;
+
+namespace DreamCityTests
+{
+	/** Two streets north to south and two west to east, 200 m apart and 120 m apart, through the boundary of a city 400 m by
+	 *  300 m; the northern one, at Y = 60 m, runs one way, eastwards. One lane each way on the others. */
+	extern const TCHAR* const AgentGridCity;
+
+	/** The grid city laid out; its errors are the test's. */
+	FDreamCityLayout LayAgentGrid(FAutomationTestBase& Test);
+
+	/** The grid city baked into a transient asset, as a game has it. */
+	UDreamCityData* BakeAgentGrid(FAutomationTestBase& Test);
+}

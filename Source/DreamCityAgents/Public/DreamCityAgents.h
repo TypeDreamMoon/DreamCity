@@ -1,0 +1,104 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Templates/SharedPointer.h"
+
+class FDreamCityLaneGraph;
+class FDreamCityWalkGraph;
+class UDreamCityData;
+class UWorld;
+
+// What the city's traffic and its people share at run time. Agents move a fixed step at a time, so the same city, seed and
+// players give the same streets every time; what each agent is -- a line of numbers, an instance, an actor, a body in the
+// physics scene -- follows from how near it is to the players, the way open-world games keep a few things real around the
+// player and many more cheap further off.
+
+/**
+ * Time cut into equal steps. Each frame's time is added and as many whole steps as it makes are taken, the rest kept for the
+ * next; Alpha is how far into the next step the frame is, for drawing between steps. A frame that would take more than
+ * MaxSteps takes MaxSteps and drops the rest: a slow frame slows the city instead of making the next slower still.
+ */
+struct DREAMCITYAGENTS_API FDreamCityFixedStep
+{
+	/** Seconds a step. */
+	double Step = 1.0 / 30.0;
+
+	int32 MaxSteps = 4;
+
+	/** Time not yet stepped, seconds. */
+	double Pending = 0;
+
+	/** Steps taken since the start. */
+	int64 Taken = 0;
+
+	/** Adds a frame's time; how many steps to take now. */
+	int32 Advance(double DeltaSeconds);
+
+	/** How far into the next step the time not yet stepped reaches, from 0 to 1. */
+	double Alpha() const;
+};
+
+/** Where a player sees from: the camera, the way it looks and half its field of view. */
+struct FDreamCityViewer
+{
+	FVector Location = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+
+	/** Radians, across; 0 sees nothing. */
+	double HalfFieldOfView = 0;
+};
+
+/**
+ * One tier an agent can be at, above the lowest: it rises to it within Enter of the nearest viewer and falls from it beyond
+ * Leave, no less than Enter, so one on the edge does not flicker between two. At most Budget agents hold it, the nearest.
+ */
+struct FDreamCityTierRule
+{
+	double Enter = 0;
+	double Leave = 0;
+	int32 Budget = MAX_int32;
+};
+
+/** A city's graphs for agents to move along, as its asset is at one revision. */
+struct FDreamCityAgentGraphs
+{
+	TSharedPtr<const FDreamCityLaneGraph> Lanes;
+	TSharedPtr<const FDreamCityWalkGraph> Walks;
+
+	bool IsValid() const
+	{
+		return Lanes.IsValid() && Walks.IsValid();
+	}
+};
+
+namespace DreamCity::Agents
+{
+	/**
+	 * The graphs of a city's traffic, made the first time they are asked for at its revision and shared after; a new bake
+	 * makes them again. Game thread.
+	 */
+	DREAMCITYAGENTS_API FDreamCityAgentGraphs GraphsOf(const UDreamCityData& City);
+
+	/** The local players' views: each player controller's camera and its field of view. */
+	DREAMCITYAGENTS_API TArray<FDreamCityViewer> ViewersOf(const UWorld& World);
+
+	/** How far Point is from the nearest viewer; the largest double when there is none. */
+	DREAMCITYAGENTS_API double NearestViewer(const FVector& Point, TConstArrayView<FDreamCityViewer> Viewers);
+
+	/**
+	 * Whether a viewer may see something of Radius at Point: within MaxDistance and inside a viewer's field of view, widened by
+	 * the thing's size. Nothing in between is looked for: a thing behind a building is taken as seen.
+	 */
+	DREAMCITYAGENTS_API bool IsSeen(const FVector& Point, double Radius, TConstArrayView<FDreamCityViewer> Viewers, double MaxDistance);
+
+	/**
+	 * The tier of each agent, from its distance to the nearest viewer: Rules[0] is tier 1, the next tier 2, and so on up; tier
+	 * 0 is what none of them takes. From the highest down, an agent is at a tier when it is within Enter, or within Leave and
+	 * was at that tier or a higher one before (InOutTiers holds what each was), and is among the Budget nearest of those. An
+	 * agent Forced to a tier is at that tier at least, whatever its distance, and before the others for its budget.
+	 * Distances of the largest double are agents that are not there: tier 0. The same every time: ties go to the smaller index.
+	 */
+	DREAMCITYAGENTS_API void AssignTiers(TConstArrayView<double> Distances, TConstArrayView<FDreamCityTierRule> Rules, TConstArrayView<uint8> Forced, TArray<uint8>& InOutTiers);
+}

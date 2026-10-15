@@ -1,0 +1,189 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityAgents.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "DreamCityData.h"
+#include "DreamCityLaneGraph.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "UObject/ObjectKey.h"
+
+int32 FDreamCityFixedStep::Advance(const double DeltaSeconds)
+{
+	if (Step <= 0.0)
+	{
+		return 0;
+	}
+	Pending += FMath::Max(DeltaSeconds, 0.0);
+	// A millionth of a step short of a whole one is a whole one: frames' times added up miss by that much, and a step lost to
+	// rounding would come a frame late.
+	const double Whole = FMath::FloorToDouble(Pending / Step + 1e-6);
+	int32 Steps = int32(FMath::Min(Whole, double(MAX_int32)));
+	if (Steps > MaxSteps)
+	{
+		// What a frame cannot take goes: the steps beyond MaxSteps, not the part of a step still to come.
+		Steps = FMath::Max(MaxSteps, 0);
+		Pending = FMath::Fmod(Pending, Step);
+	}
+	else
+	{
+		Pending = FMath::Max(Pending - Steps * Step, 0.0);
+	}
+	Taken += Steps;
+	return Steps;
+}
+
+double FDreamCityFixedStep::Alpha() const
+{
+	return Step > 0.0 ? FMath::Clamp(Pending / Step, 0.0, 1.0) : 0.0;
+}
+
+namespace DreamCityAgentsPrivate
+{
+	struct FCached
+	{
+		int32 Revision = 0;
+		FDreamCityAgentGraphs Graphs;
+	};
+
+	TMap<FObjectKey, FCached>& Cache()
+	{
+		static TMap<FObjectKey, FCached> Graphs;
+		return Graphs;
+	}
+}
+
+FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
+{
+	using namespace DreamCityAgentsPrivate;
+	check(IsInGameThread());
+	TMap<FObjectKey, FCached>& Graphs = Cache();
+	// Cities gone since: nothing will ask for theirs again.
+	for (auto It = Graphs.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().ResolveObjectPtr())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	FCached& Entry = Graphs.FindOrAdd(FObjectKey(&City));
+	if (!Entry.Graphs.IsValid() || Entry.Revision != City.Revision)
+	{
+		Entry.Revision = City.Revision;
+		Entry.Graphs.Lanes = MakeShared<const FDreamCityLaneGraph>(City.Traffic);
+		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic);
+	}
+	return Entry.Graphs;
+}
+
+TArray<FDreamCityViewer> DreamCity::Agents::ViewersOf(const UWorld& World)
+{
+	TArray<FDreamCityViewer> Viewers;
+	for (FConstPlayerControllerIterator It = World.GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* Controller = It->Get();
+		if (!Controller || !Controller->IsLocalController())
+		{
+			continue;
+		}
+		FVector Location;
+		FRotator Rotation;
+		Controller->GetPlayerViewPoint(Location, Rotation);
+		const float FieldOfView = Controller->PlayerCameraManager ? Controller->PlayerCameraManager->GetFOVAngle() : 90.0f;
+		FDreamCityViewer& Viewer = Viewers.AddDefaulted_GetRef();
+		Viewer.Location = Location;
+		Viewer.Forward = Rotation.Vector();
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(FieldOfView * 0.5);
+	}
+	return Viewers;
+}
+
+double DreamCity::Agents::NearestViewer(const FVector& Point, const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FDreamCityViewer& Viewer : Viewers)
+	{
+		Nearest = FMath::Min(Nearest, FVector::Dist(Point, Viewer.Location));
+	}
+	return Nearest;
+}
+
+bool DreamCity::Agents::IsSeen(const FVector& Point, const double Radius, const TConstArrayView<FDreamCityViewer> Viewers, const double MaxDistance)
+{
+	for (const FDreamCityViewer& Viewer : Viewers)
+	{
+		const FVector Towards = Point - Viewer.Location;
+		const double Distance = Towards.Size();
+		if (Distance > MaxDistance + Radius || Viewer.HalfFieldOfView <= 0.0)
+		{
+			continue;
+		}
+		if (Distance <= Radius)
+		{
+			return true;
+		}
+		// The angle off the way the viewer looks, less the angle the thing spans.
+		const double Off = FMath::Acos(FMath::Clamp(FVector::DotProduct(Towards / Distance, Viewer.Forward.GetSafeNormal()), -1.0, 1.0));
+		const double Spans = FMath::Asin(FMath::Min(Radius / Distance, 1.0));
+		if (Off - Spans <= Viewer.HalfFieldOfView)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void DreamCity::Agents::AssignTiers(const TConstArrayView<double> Distances, const TConstArrayView<FDreamCityTierRule> Rules, const TConstArrayView<uint8> Forced, TArray<uint8>& InOutTiers)
+{
+	const int32 Num = Distances.Num();
+	TArray<uint8> Before = InOutTiers;
+	Before.SetNumZeroed(Num);
+	InOutTiers.Init(0, Num);
+	TBitArray<> Placed(false, Num);
+
+	struct FCandidate
+	{
+		int32 Agent = INDEX_NONE;
+		double Distance = 0;
+		bool bForced = false;
+	};
+	TArray<FCandidate> Candidates;
+	for (int32 Tier = Rules.Num(); Tier >= 1; --Tier)
+	{
+		const FDreamCityTierRule& Rule = Rules[Tier - 1];
+		const double Leave = FMath::Max(Rule.Leave, Rule.Enter);
+		Candidates.Reset();
+		for (int32 Agent = 0; Agent < Num; ++Agent)
+		{
+			if (Placed[Agent] || Distances[Agent] == TNumericLimits<double>::Max())
+			{
+				continue;
+			}
+			const bool bForced = Forced.IsValidIndex(Agent) && Forced[Agent] >= Tier;
+			if (bForced || Distances[Agent] <= (Before[Agent] >= Tier ? Leave : Rule.Enter))
+			{
+				Candidates.Add({ Agent, Distances[Agent], bForced });
+			}
+		}
+		Candidates.Sort([](const FCandidate& A, const FCandidate& B)
+		{
+			if (A.bForced != B.bForced)
+			{
+				return A.bForced;
+			}
+			return A.Distance != B.Distance ? A.Distance < B.Distance : A.Agent < B.Agent;
+		});
+		int32 Taken = 0;
+		for (const FCandidate& Candidate : Candidates)
+		{
+			if (!Candidate.bForced && Taken >= Rule.Budget)
+			{
+				break;
+			}
+			InOutTiers[Candidate.Agent] = uint8(Tier);
+			Placed[Candidate.Agent] = true;
+			++Taken;
+		}
+	}
+}
