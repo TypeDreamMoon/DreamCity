@@ -1,0 +1,232 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// What holds a raised road up: a slab under its surfaces and piers down to the ground at its class's spacing, drawn as
+// surfaces of the Viaduct kind.
+
+#include "DreamCityData.h"
+#include "DreamCityDctCompiler.h"
+#include "DreamCityLayout.h"
+#include "DreamCityViaducts.h"
+#include "Fixtures/DreamCityLayoutFixture.h"
+#include "Fixtures/DreamCityRoadFixture.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityViaductTests
+{
+	using namespace DreamCityTests;
+
+	/** A layout of roads whose class Rail, if they have it, puts a pier at most Spacing cm apart. */
+	FDreamCityLayoutInput RailInput(const TArray<FDreamCityRoad>& Roads, const double Spacing = 3000.0)
+	{
+		FDreamCityLayoutInput Input;
+		Input.City = TEXT("Rail");
+		Input.Seed = 5;
+		Input.bRecordRecipes = true;
+		Input.Lots = TownLotRules();
+		Input.Streets.Classes.Add(TEXT("Rail")).PierSpacing = Spacing;
+		Input.Roads = Roads;
+		return Input;
+	}
+
+	/** A road of class Rail, 16 m wide with no sidewalk, from points in metres with their heights. */
+	FDreamCityRoad RailRoad(const FStringView Name, const TConstArrayView<FVector> Points, const int32 Layer, const double Sidewalk = 0.0)
+	{
+		FDreamCityRoad Road = MakeRoad3D(Name, Points, 16.0, Sidewalk, Layer);
+		Road.Class = TEXT("Rail");
+		return Road;
+	}
+
+	/** How long the drawn deck of a road is, cm: the carriageway's first row to its last. */
+	double DeckLength(const FDreamCityLayout& Layout, const int32 SubEdge)
+	{
+		const FDreamCityRoadStrip& Carriageway = Layout.Streets.Roads[SubEdge].Carriageway;
+		return FVector2D::Distance(FVector2D(Carriageway.Left[0] + Carriageway.Right[0]) * 0.5, FVector2D(Carriageway.Left.Last() + Carriageway.Right.Last()) * 0.5);
+	}
+
+	int32 RaisedSubEdge(const FDreamCityLayout& Layout)
+	{
+		return Layout.Network.SubEdges.IndexOfByPredicate([](const FDreamCitySubEdge& SubEdge) { return SubEdge.Layer > 0; });
+	}
+}
+
+using namespace DreamCityTests;
+using namespace DreamCityViaductTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersSpacingTest, "DreamCity.Streets.Viaduct.PiersStandEvenlyAtMostASpacingApartUnderTheDeck",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPiersSpacingTest::RunTest(const FString& Parameters)
+{
+	const TArray<FDreamCityRoad> Roads = { RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 1) };
+	const FDreamCityLayout Layout = RunLayout(*this, RailInput(Roads), /*bAllowErrors=*/true);
+	const int32 SubEdge = RaisedSubEdge(Layout);
+	if (!TestTrue(TEXT("the rail is a road"), SubEdge != INDEX_NONE && !Layout.Streets.Roads[SubEdge].Carriageway.IsEmpty()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("its class's spacing is on its surface"), Layout.Streets.Roads[SubEdge].PierSpacing, 3000.0);
+	const double Length = DeckLength(Layout, SubEdge);
+	TArray<FDreamCityPier> Piers = DreamCity::PlacePiers(Layout);
+	const int32 Expected = FMath::CeilToInt32(Length / 3000.0);
+	TestEqual(FString::Printf(TEXT("as many piers as a 30 m spacing asks of %.0f cm of deck"), Length), Piers.Num(), Expected);
+	Piers.Sort([](const FDreamCityPier& A, const FDreamCityPier& B) { return A.Foot.X < B.Foot.X; });
+	for (int32 Index = 0; Index < Piers.Num(); ++Index)
+	{
+		const FDreamCityPier& Pier = Piers[Index];
+		TestTrue(TEXT("on the road"), Pier.SubEdge == Layout.Network.SubEdges[SubEdge].Id && FMath::IsNearlyZero(Pier.Foot.Y, 1.0));
+		TestEqual(TEXT("on the ground, which is at 0"), Pier.Foot.Z, 0.0, 0.01);
+		TestEqual(TEXT("under the deck, which is 12 m up and 1.2 m deep"), Pier.Top, 1080.0, 0.01);
+		TestEqual(TEXT("the deck's width is the road's"), Pier.DeckWidth, 1600.0, 1.0);
+		TestTrue(TEXT("along the road"), FMath::IsNearlyEqual(FMath::Abs(Pier.Along.X), 1.0, 1e-6));
+		if (Index > 0)
+		{
+			TestTrue(FString::Printf(TEXT("no further than 30 m from the one before (%.1f)"), Pier.Foot.X - Piers[Index - 1].Foot.X),
+				Pier.Foot.X - Piers[Index - 1].Foot.X <= 3000.0 + 1.0 && Pier.Foot.X - Piers[Index - 1].Foot.X > 1000.0);
+		}
+	}
+	if (!Piers.IsEmpty())
+	{
+		const double Span = Length / Piers.Num();
+		const FDreamCityRoadStrip& Carriageway = Layout.Streets.Roads[SubEdge].Carriageway;
+		const double Start = FMath::Min(Carriageway.Left[0].X, Carriageway.Left.Last().X);
+		TestEqual(TEXT("the first is half a span from the start of the deck"), Piers[0].Foot.X - Start, Span * 0.5, 1.0);
+	}
+
+	// A closer spacing gives more; none, none; and the same layout gives the same piers.
+	const FDreamCityLayout Closer = RunLayout(*this, RailInput(Roads, 2000.0), /*bAllowErrors=*/true);
+	TestEqual(TEXT("at 20 m, more"), DreamCity::PlacePiers(Closer).Num(), FMath::CeilToInt32(DeckLength(Closer, RaisedSubEdge(Closer)) / 2000.0));
+	const FDreamCityLayout None = RunLayout(*this, RailInput(Roads, 0.0), /*bAllowErrors=*/true);
+	TestEqual(TEXT("a class with no spacing has no piers"), DreamCity::PlacePiers(None).Num(), 0);
+	TestEqual(TEXT("and the same layout, the same piers"), DreamCity::PlacePiers(Layout).Num(), Piers.Num());
+
+	// A deck lying on the ground needs none, and neither does a sunken road, nor one on the ground.
+	const FDreamCityLayout Low = RunLayout(*this, RailInput({ RailRoad(TEXT("Rail"), { FVector(0, 0, 2), FVector(300, 0, 2) }, 1) }), /*bAllowErrors=*/true);
+	TestEqual(TEXT("a deck 2 m up, its underside under a metre, has none"), DreamCity::PlacePiers(Low).Num(), 0);
+	const FDreamCityLayout Sunken = RunLayout(*this, RailInput({ RailRoad(TEXT("Rail"), { FVector(0, 0, -8), FVector(300, 0, -8) }, -1) }), /*bAllowErrors=*/true);
+	TestEqual(TEXT("a sunken road has none"), DreamCity::PlacePiers(Sunken).Num(), 0);
+	const FDreamCityLayout Ground = RunLayout(*this, RailInput({ RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 0) }), /*bAllowErrors=*/true);
+	TestEqual(TEXT("a road on the ground has none, whatever its height"), DreamCity::PlacePiers(Ground).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersLanesTest, "DreamCity.Streets.Viaduct.APierKeepsOffTheLanesOfARoadUnderTheDeckWhereItCan",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPiersLanesTest::RunTest(const FString& Parameters)
+{
+	// A rail 300 m long has piers at 15, 45, ..., 135, ...; a street 8 m wide across it at x = 135 lies under the fifth, so
+	// that one moves along the rail to stand beside the street's carriageway, a few metres off.
+	const FDreamCityRoad Street = MakeRoad(TEXT("Street"), { FVector2D(135, -100), FVector2D(135, 100) }, 8.0, 2.0);
+	const FDreamCityRoad Rail = RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 1);
+	const FDreamCityLayout Layout = RunLayout(*this, RailInput({ Street, Rail }), /*bAllowErrors=*/true);
+	const TArray<FDreamCityPier> Piers = DreamCity::PlacePiers(Layout);
+	const int32 SubEdge = RaisedSubEdge(Layout);
+	if (!TestTrue(TEXT("the rail is a road"), SubEdge != INDEX_NONE))
+	{
+		return false;
+	}
+	const double Length = DeckLength(Layout, SubEdge);
+	TestEqual(TEXT("it has as many piers as it would have over open ground"), Piers.Num(), FMath::CeilToInt32(Length / 3000.0));
+	int32 Moved = 0;
+	for (const FDreamCityPier& Pier : Piers)
+	{
+		// The street's carriageway is 4 m either side of x = 135 m, and a pier 2 m long along the rail.
+		TestTrue(FString::Printf(TEXT("a pier is not on the street's carriageway (x = %.0f)"), Pier.Foot.X), FMath::Abs(Pier.Foot.X - 13500.0) >= 500.0 - 1.0);
+		const double Span = Length / Piers.Num();
+		const double Nominal = FMath::RoundToDouble((Pier.Foot.X - Span * 0.5) / Span) * Span + Span * 0.5;
+		Moved += FMath::Abs(Pier.Foot.X - Nominal) > 100.0 ? 1 : 0;
+	}
+	TestTrue(TEXT("and a pier moved to clear it"), Moved >= 1);
+
+	// Where nothing can be cleared, a pier stands where it should.
+	const FDreamCityRoad Avenue = MakeRoad(TEXT("Avenue"), { FVector2D(135, -100), FVector2D(135, 100) }, 120.0, 2.0);
+	const FDreamCityLayout Wide = RunLayout(*this, RailInput({ Avenue, Rail }), /*bAllowErrors=*/true);
+	TestEqual(TEXT("under an avenue as wide as the shifts reach, it has them all the same"), DreamCity::PlacePiers(Wide).Num(), FMath::CeilToInt32(DeckLength(Wide, RaisedSubEdge(Wide)) / 3000.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityViaductBakeTest, "DreamCity.Streets.Viaduct.ARaisedRoadIsBakedAsASlabAndPiersOfItsOwnKind",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityViaductBakeTest::RunTest(const FString& Parameters)
+{
+	const TArray<FDreamCityRoad> Roads = { RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 1) };
+	const auto Baked = [this](const FDreamCityLayoutInput& Input, TArray<FDreamCitySurfaceMesh>& OutSurfaces)
+	{
+		const FDreamCityLayout Layout = RunLayout(*this, Input, /*bAllowErrors=*/true);
+		DreamCity::BakeStreets(Layout, OutSurfaces);
+		return Layout;
+	};
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	const FDreamCityLayout Layout = Baked(RailInput(Roads), Surfaces);
+	const FDreamCitySurfaceMesh* Viaduct = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; });
+	if (!TestNotNull(TEXT("a surface of the viaduct kind"), Viaduct))
+	{
+		return false;
+	}
+	TestTrue(TEXT("with triangles"), Viaduct->Indices.Num() > 3 * 100);
+	TestEqual(TEXT("whose material, none being given, is the plugin's"), DreamCity::SurfaceMaterialPath(*Viaduct), FString(TEXT("/DreamCity/Materials/Streets/MI_Viaduct")));
+	float Lowest = TNumericLimits<float>::Max();
+	float Highest = TNumericLimits<float>::Lowest();
+	for (const FVector3f& Position : Viaduct->Positions)
+	{
+		Lowest = FMath::Min(Lowest, Position.Z);
+		Highest = FMath::Max(Highest, Position.Z);
+	}
+	TestEqual(TEXT("piers stand into the ground a little"), static_cast<double>(Lowest), -50.0, 0.1);
+	TestEqual(TEXT("and the slab's edges reach the surface of the deck"), static_cast<double>(Highest), 1200.0, 0.1);
+
+	// With no piers, the slab alone, its underside 1.2 m below the deck.
+	TArray<FDreamCitySurfaceMesh> Slab;
+	Baked(RailInput(Roads, 0.0), Slab);
+	const FDreamCitySurfaceMesh* Only = Slab.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; });
+	if (TestNotNull(TEXT("the slab is drawn without piers"), Only))
+	{
+		float Under = TNumericLimits<float>::Max();
+		for (const FVector3f& Position : Only->Positions)
+		{
+			Under = FMath::Min(Under, Position.Z);
+		}
+		TestEqual(TEXT("its underside"), static_cast<double>(Under), 1080.0, 0.1);
+		TestTrue(TEXT("and fewer triangles than with piers"), Only->Indices.Num() < Viaduct->Indices.Num());
+	}
+
+	// A city with no raised road bakes no surface of the kind: its bake is as it was.
+	TArray<FDreamCitySurfaceMesh> Town;
+	DreamCity::BakeStreets(RunLayout(*this, TownInput()), Town);
+	TestFalse(TEXT("no viaduct without a raised road"), Town.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersDctTest, "DreamCity.City.Dct.AClassSaysHowFarApartItsRaisedRoadsPiersStand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPiersDctTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(TEXT("city A {\n  network {\n    class Rail { Width = 16m; Sidewalk = 0m; Piers = 25m; }\n    class Quiet { Piers = 0m; }\n    class Plain { Width = 8m; }\n  }\n  surfaces { Viaduct = \"/Game/City/MI_Concrete\"; }\n}"));
+	TestFalse(TEXT("it compiles"), Result.HasErrors());
+	const auto SpacingOf = [&Result](const TCHAR* Name)
+	{
+		const FDreamCityRoadClass* Class = Result.City.Classes.FindByPredicate([Name](const FDreamCityRoadClass& Each) { return Each.Name == FName(Name); });
+		return Class ? Class->Street.PierSpacing : -1.0;
+	};
+	TestEqual(TEXT("a class says 25 m"), SpacingOf(TEXT("Rail")), 2500.0);
+	TestEqual(TEXT("or none"), SpacingOf(TEXT("Quiet")), 0.0);
+	TestEqual(TEXT("and says 30 m when it says nothing"), SpacingOf(TEXT("Plain")), 3000.0);
+	const FDreamCityStreetMaterial* Concrete = Result.City.StreetMaterials.Find(TEXT("Viaduct"));
+	if (TestNotNull(TEXT("the viaduct has a material of the city's"), Concrete))
+	{
+		TestEqual(TEXT("the one it names"), Concrete->Material, FString(TEXT("/Game/City/MI_Concrete")));
+	}
+
+	const FDreamCityDctResult TooClose = DreamCity::Dct::Compile(TEXT("city A {\n  network {\n    class Rail { Piers = 2m; }\n  }\n}"));
+	TestTrue(TEXT("piers 2 m apart is an error"), TooClose.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("Piers"));
+	}));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

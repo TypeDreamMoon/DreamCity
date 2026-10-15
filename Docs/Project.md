@@ -76,6 +76,8 @@ migration beyond that: the sources are the city, and baking again is the migrati
 - surfaces as triangles of one kind and material: each block's ground a little below the streets, carriageways and
   junction faces, sidewalks, crossings and medians, paint as thin strips a little above, and the grammars' polygons by
   material;
+- what holds a raised road up, as surfaces of the `Viaduct` kind: the slab under its surfaces and its piers
+  (`Roads.md`, A raised road's structure), over the ground drawn under them;
 - kit pieces as transforms grouped by mesh. A slot's mesh is the kit's, turned into the scope's axes and stretched
   along them as the grammar fit the slot's box, whichever of its own axes the mesh was modelled along. A slot with no
   mesh, or a mesh `MeshExists` does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts

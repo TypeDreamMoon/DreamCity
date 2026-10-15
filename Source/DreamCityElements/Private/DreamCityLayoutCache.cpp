@@ -11,8 +11,8 @@ namespace DreamCityLayoutCachePrivate
 	// The keys write the fields of these by hand. A field added to one changes its size: write it in the key below, and
 	// then the size here.
 	static_assert(sizeof(FDreamCityPipelineStep) == 96, "write the new field of FDreamCityPipelineStep in PutPipeline");
-	static_assert(sizeof(FDreamCityStreetClass) == 40, "write the new field of FDreamCityStreetClass in PutStreetClass");
-	static_assert(sizeof(FDreamCityStreetSettings) == 128, "write the new field of FDreamCityStreetSettings in PutStreets");
+	static_assert(sizeof(FDreamCityStreetClass) == 48, "write the new field of FDreamCityStreetClass in PutStreetClass");
+	static_assert(sizeof(FDreamCityStreetSettings) == 136, "write the new field of FDreamCityStreetSettings in PutStreets");
 	static_assert(sizeof(FDreamCityNetworkSettings) == 24, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
 	static_assert(sizeof(FVector) == 3 * sizeof(double), "points are written as they lie in memory");
 
@@ -138,6 +138,7 @@ namespace DreamCityLayoutCachePrivate
 		Key.Put(Class.Median);
 		Key.Put(Class.CornerRadius);
 		Key.Put(Class.CrossingDepth);
+		Key.Put(Class.PierSpacing);
 		Key.Put(Class.Rank);
 	}
 

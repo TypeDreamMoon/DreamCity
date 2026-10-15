@@ -406,7 +406,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
   modelled in it), Leaves and Lens -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
-  kind of street surface, a town wall's among them. Texture
+  kind of street surface, a town wall's and a viaduct's among them. Texture
   coordinates are positions projected along a face's main axis, in metres.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the

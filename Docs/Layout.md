@@ -174,7 +174,7 @@ faces the street through its pole (its `frontage` is the pole's width) and has `
 Dead ends and loose roads in a block do not re-cut it: they are carved
 out of the lots they cross, which keep their identities (a lot carved away entirely is gone). So is the ground under a
 raised road: a road on a layer above the ground that reaches into the block keeps its deck, sidewalks included, and 3 m
-either side of it open, for its piers. The lots are cut as if it were not there
+either side of it open, for its piers (`Roads.md`, A raised road's structure). The lots are cut as if it were not there
 and what it keeps open is carved out of them afterwards, a lot cut apart keeping its larger part; a sunken road keeps
 nothing open. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a

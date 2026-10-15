@@ -143,6 +143,9 @@ struct FDreamCityRoadSurface
 	TArray<FDreamCityRoadMarking> Markings;
 
 	TArray<FDreamCityRoadIssue> Issues;
+
+	/** On a raised road, how far apart its piers stand, from its class; 0 for none, and on the ground. */
+	double PierSpacing = 0;
 };
 
 /** Builds one road's surface. A pure function of its input. */

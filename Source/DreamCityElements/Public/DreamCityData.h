@@ -51,6 +51,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Plaza,
 	/** Open public ground that is green: a block reserved as a park. Over the ground of its block. */
 	Park,
+	/** What holds a raised road up: the underside and edges of its deck, and its piers (DreamCityViaducts.h). */
+	Viaduct,
 };
 
 /**

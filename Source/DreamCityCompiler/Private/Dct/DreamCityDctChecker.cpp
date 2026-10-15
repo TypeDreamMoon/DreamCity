@@ -690,7 +690,7 @@ namespace DreamCity::Dct
 					const int64 Kind = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Statement.Name, EGetByNameFlags::CaseSensitive);
 					if (Kind == INDEX_NONE || Kind == static_cast<int64>(EDreamCitySurfaceKind::Building) || Kind == static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: Ground, Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza or Park"), *Statement.Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: Ground, Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park or Viaduct"), *Statement.Name));
 						continue;
 					}
 					FDreamCityStreetMaterial Street;
@@ -1355,6 +1355,21 @@ namespace DreamCity::Dct
 							Field = Number;
 						}
 					}
+					else if (Name == TEXT("Piers"))
+					{
+						// How far apart the piers of a raised road of the class stand: 0 for none.
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Piers"), 0.0, Number))
+						{
+							if (Number > 0 && Number < 500.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Piers is how far apart a raised road's piers stand, 5m or more, or 0 for none"));
+							}
+							else
+							{
+								Class.Street.PierSpacing = Number;
+							}
+						}
+					}
 					else if (Name == TEXT("Lanes"))
 					{
 						ReadLanes(Value, Class.Street);
@@ -1383,7 +1398,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Priority and Profile"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Piers, Priority and Profile"), *Name));
 					}
 				}
 				City->Classes.Add(MoveTemp(Class));

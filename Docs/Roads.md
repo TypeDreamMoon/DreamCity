@@ -135,4 +135,31 @@ A road's centreline from its start node to its end node, its profile, and the tw
   so it reports one only where aiming could not settle or the road has no room left for it.
 
 For an elevated road, the lots' `clearance` covers its sidewalks as well as its carriageway, using the centreline's
-lowest height above each lot's base as a conservative limit.
+lowest height above each lot's base as a conservative limit. Only a lot that stands where it is put, a landmark, has
+one: the ground under an elevated road is kept open to the lots of a block ([Layout.md](Layout.md#lots)).
+
+## A raised road's structure -- `PlacePiers`, `BakeViaducts`
+
+A road on a layer above the ground is drawn as a deck: its carriageway and sidewalks at its own height, as any road's
+are, and under them what holds them up, as surfaces of a kind of their own, `Viaduct` (`DreamCityViaducts.h`). A city
+gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/City/MI_Concrete"; }`); the plugin's is
+`/DreamCity/Materials/Streets/MI_Viaduct`.
+
+- **The slab**, 1.2 m deep under the whole of the road's surfaces, sidewalks included: its underside, its two edges
+  and, where the road ends in the air, that end; and the underside of each junction face a raised layer has.
+- **The piers**, each a column and a cap under the deck, evenly along the deck as it is drawn, between the junctions'
+  cuts, as many as it takes for none to stand further than the class's `Piers` from the next (30 m unless a class says
+  otherwise, 0 for none), the first and the last half a span from the ends. The column is 2 m along the road and a
+  sixth of the deck's width across, between 1.5 m and 4 m; the cap, 0.8 m deep under the deck, 3 m long and 60% of
+  its width, closes the column's top. A pier stands in the ground drawn under it, half a metre in: the land of the
+  block it stands in, else the ground road nearest it, else 0. Where the deck's underside is less than 2.5 m above the
+  ground there is no pier: the road lies on the ground there, as a ramp does at its foot.
+- **Over a road.** What a deck passes over is left as it is, the roads and the ground round them. A pier whose
+  footprint would stand on the lanes of a ground road -- its carriageway less its median, and the faces of its
+  junctions -- is moved along the deck, by a sixteenth of its span and up to four of them either way, to the nearest
+  place clear of them, a median being room enough for a column; where there is none it stands where it should, and
+  the road under it is left alone.
+- **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
+  unless its class names one.
+
+Sunken roads and roads on the ground have none of this.

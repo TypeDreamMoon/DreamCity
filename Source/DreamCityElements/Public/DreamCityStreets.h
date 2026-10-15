@@ -33,6 +33,9 @@ struct FDreamCityStreetClass
 	/** Depth of the pedestrian crossing where this class meets a junction of three roads or more, cm. */
 	double CrossingDepth = 300;
 
+	/** How far apart the piers of a raised road of this class stand along it, cm at most; 0 for none (DreamCityViaducts.h). */
+	double PierSpacing = 3000;
+
 	/** Higher is more important. Merged junctions stand where their most important roads met. */
 	int32 Rank = 1;
 };

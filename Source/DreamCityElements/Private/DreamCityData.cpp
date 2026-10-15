@@ -11,6 +11,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
+#include "DreamCityViaducts.h"
 #include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -1023,6 +1024,7 @@ namespace DreamCity
 		const int32 WallAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Wall);
 		const int32 PlazaAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Plaza);
 		const int32 ParkAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Park);
+		const int32 ViaductAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Viaduct);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -1033,6 +1035,7 @@ namespace DreamCity
 		FDreamCitySurfaceMesh& Wall = OutSurfaces[WallAt];
 		FDreamCitySurfaceMesh& Plaza = OutSurfaces[PlazaAt];
 		FDreamCitySurfaceMesh& Park = OutSurfaces[ParkAt];
+		FDreamCitySurfaceMesh& Viaduct = OutSurfaces[ViaductAt];
 
 		// The blocks' land, at the mean height of the roads round each.
 		TArray<double> LandZ;
@@ -1222,6 +1225,9 @@ namespace DreamCity
 			Carriageway.Append(Kept->Carriageway);
 			Sidewalk.Append(Kept->Sidewalk);
 		}
+
+		// What holds the raised roads up, over the land drawn under them.
+		BakeViaducts(Layout, LandZ, Viaduct);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}
 }

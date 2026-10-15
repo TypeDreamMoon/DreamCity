@@ -196,6 +196,17 @@ lots are cut would end each frontage run at it and move the ordinals of every lo
 every hand edit on that street; carving afterwards keeps every lot's identity, and a viaduct added to a city costs only
 the lots under it.
 
+### A raised road is drawn standing on piers
+
+The bake draws a raised road with a slab under it and piers at its class's spacing, as surfaces of a kind of their own
+(`Viaduct`), not as kit pieces. A pier stands on the ground the bake draws under it and keeps off the lanes of a ground
+road under the deck where it can; a rail with no sidewalk has no sidewalk or kerb.
+
+Why: the deck is the roads' own surfaces and the structure under it is geometry of the same sort, found from the
+layout alone -- it needs no kit, no grammar and no mesh the bake might not find -- and a city gives it a material the way
+it gives one to any street surface. Kit pieces would put the choice of a pier's look in a profile, where the roads
+of one class under a rail and the roads of another over a river would each want one.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

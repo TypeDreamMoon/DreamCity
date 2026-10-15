@@ -482,6 +482,7 @@ namespace DreamCity
 			Input.End = { *End, EndCrossing, EndCrossing > 0 };
 			FDreamCityRoadSurface& Road = Out.Roads[SubEdge];
 			Road = BuildRoadSurface(Input);
+			Road.PierSpacing = Edge.Layer > 0 ? FMath::Max(Class.PierSpacing, 0.0) : 0.0;
 			for (const FDreamCityRoadIssue& Issue : Road.Issues)
 			{
 				switch (Issue.Kind)

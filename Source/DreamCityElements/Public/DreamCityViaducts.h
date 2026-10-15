@@ -1,0 +1,56 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+
+struct FDreamCityLayout;
+struct FDreamCitySurfaceMesh;
+
+// What holds a raised road up. A raised road is drawn as a deck: its surfaces at its own height, a slab under them, and
+// piers down to the ground at a spacing along it. The ground under it is the ground of the blocks and roads there,
+// left as it is; a pier standing over a road is kept off the road's lanes where it can be, a median being room enough.
+
+/** One pier of a raised road. */
+struct DREAMCITYELEMENTS_API FDreamCityPier
+{
+	/** The sub-edge it carries. */
+	FDreamCityId SubEdge;
+
+	/** Where it stands, under the deck's centreline, at the height of the ground there, cm. */
+	FVector Foot = FVector::ZeroVector;
+
+	/** The underside of the deck above it, cm. */
+	double Top = 0;
+
+	/** The way the road runs there, unit. */
+	FVector2D Along = FVector2D(1.0, 0.0);
+
+	/** The deck's width there, from street line to street line, cm. */
+	double DeckWidth = 0;
+};
+
+namespace DreamCity
+{
+	/** How deep the slab under a raised road's surfaces is, cm. */
+	inline constexpr double DeckThickness = 120.0;
+
+	/** No pier is given where the underside of the deck is less than this above the ground, cm: there the road lies on it. */
+	inline constexpr double LeastPierHeight = 250.0;
+
+	/**
+	 * The piers of the raised roads, in the order of their sub-edges and along each. A road is given as many as its
+	 * class's spacing asks (FDreamCityStreetClass::PierSpacing), evenly along the stretch of it that is drawn, the first and
+	 * last half a span from its ends. BlockLandZ is the height the land of each block is drawn at, in the order of the
+	 * layout's blocks, where the bake knows it; a pier outside every block stands on the ground road nearest it, and
+	 * at 0 where there is none.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityPier> PlacePiers(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ = TConstArrayView<double>());
+
+	/**
+	 * Draws what holds the raised roads up into Out, a surface of the Viaduct kind: under each deck its slab, the
+	 * underside and the edges, closed at a loose end, and the piers PlacePiers gives.
+	 */
+	DREAMCITYELEMENTS_API void BakeViaducts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
+}
