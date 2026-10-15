@@ -2,8 +2,10 @@
 
 // Claiming a lot the city generated for a building made by hand: the claim is kept in the city's overrides with a plot on the
 // lot; the plot follows the lot when the city is made again and says when the lot is gone; deleting the plot, or the command to
-// unclaim, gives the lot back; and one undo takes the claim and the plot away, and the building returns.
+// unclaim, gives the lot back; and one undo takes the claim and the plot away, and the building returns -- the first claim of
+// a city too, which gave it its overrides.
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityOverrides.h"
@@ -223,6 +225,88 @@ bool FDreamCityPlotClaimUndoTest::RunTest(const FString& Parameters)
 	GEngine->Exec(World, TEXT("TRANSACTION REDO"));
 	TestTrue(TEXT("redone, the claim is back"), Town->Overrides->FindLot(Was.Id) && Town->Overrides->FindLot(Was.Id)->bClaimed);
 	TestEqual(TEXT("with its plot"), Plots(*World), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlotFirstClaimUndoTest, "DreamCity.Editor.Plots.UndoingTheClaimThatGaveACityItsOverridesMakesTheCityAgain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlotFirstClaimUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotClaimTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("undoing needs the editor"));
+		return true;
+	}
+	const bool bInstalled = DreamCityEditor::RegisterPlotClaims();
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	TArray<ADreamCityActor*> Remade;
+	TFunction<void(ADreamCityActor&)> Previous = DreamCity::Reevaluation::SetHandler([&Remade](ADreamCityActor& Made) { Remade.Add(&Made); });
+	// The city's asset in an unsaved package of its own: the overrides the claim makes go beside it.
+	UPackage* Package = CreatePackage(*(TEXT("/Temp/DreamCityTests/FirstClaim_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	UDreamCityOverrides* Made = nullptr;
+	ON_SCOPE_EXIT
+	{
+		DreamCity::Reevaluation::Flush();
+		DreamCity::Reevaluation::SetHandler(MoveTemp(Previous));
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity plot claim test")));
+		World->DestroyWorld(false);
+		if (Made)
+		{
+			FAssetRegistryModule::AssetDeleted(Made);
+			Made->ClearFlags(RF_Public | RF_Standalone);
+			Made->GetPackage()->SetDirtyFlag(false);
+		}
+		Package->SetDirtyFlag(false);
+		if (bInstalled)
+		{
+			DreamCityEditor::UnregisterPlotClaims();
+		}
+	};
+
+	FTable Files;
+	const FDreamCityCompiledCity City = CompileBoxTown(Files);
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Data = NewObject<UDreamCityData>(Package, TEXT("Town"));
+	DreamCity::Project::Bake(City, Plain, *Data, [](const FString&) { return false; });
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	Town->City = Data;
+	TestNull(TEXT("a city with nothing changed by hand has no overrides"), Town->Overrides.Get());
+
+	// The first claim gives the city its overrides, and the city is made again with them.
+	ADreamCityPlotActor* Plot = DreamCityEditor::ClaimLot(*Town, Plain.Layout.Lots[0].Id);
+	Made = Town->Overrides;
+	if (!TestTrue(TEXT("the claim is in overrides made for the city"), Plot && Made && Made->FindLot(Plain.Layout.Lots[0].Id) && Made->FindLot(Plain.Layout.Lots[0].Id)->bClaimed))
+	{
+		return false;
+	}
+	Remade.Reset();
+	DreamCity::Reevaluation::Flush();
+	TestTrue(TEXT("claimed, the city is made again"), Remade.Contains(Town));
+
+	// Undone, the city has no overrides again -- and so nothing to say of the claim -- and is made again without them.
+	GEngine->Exec(World, TEXT("TRANSACTION UNDO"));
+	TestNull(TEXT("undone, the city has no overrides"), Town->Overrides.Get());
+	TestEqual(TEXT("and the plot is gone"), Plots(*World), 0);
+	Remade.Reset();
+	DreamCity::Reevaluation::Flush();
+	TestTrue(TEXT("and the city is made again, the building back"), Remade.Contains(Town));
+
+	// Redone, the overrides and the claim are back, and so is what the city is made with.
+	GEngine->Exec(World, TEXT("TRANSACTION REDO"));
+	TestTrue(TEXT("redone, the city has its overrides with the claim"), Town->Overrides == Made && Made->FindLot(Plain.Layout.Lots[0].Id) && Made->FindLot(Plain.Layout.Lots[0].Id)->bClaimed);
+	Remade.Reset();
+	DreamCity::Reevaluation::Flush();
+	TestTrue(TEXT("and the city is made again with them"), Remade.Contains(Town));
 	return true;
 }
 

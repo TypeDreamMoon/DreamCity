@@ -6,6 +6,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityOverrides.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityRuntimeComponent.h"
 #include "Engine/StaticMesh.h"
@@ -65,6 +66,38 @@ void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	{
 		DreamCity::Reevaluation::MarkDirty(*this);
 	}
+}
+
+void ADreamCityActor::PreEditUndo()
+{
+	Super::PreEditUndo();
+	OverridesBeforeUndo = FObjectKey(Overrides);
+}
+
+void ADreamCityActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OverridesUndone();
+}
+
+void ADreamCityActor::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	// An actor undone with an annotation is not told the other way.
+	Super::PostEditUndo(TransactionAnnotation);
+	OverridesUndone();
+}
+
+void ADreamCityActor::OverridesUndone()
+{
+	// Other overrides put back are other hands, as when they are set. Undoing the first hand edit takes the overrides it made
+	// off the city: their own undo cannot say so, for the city no longer points at them. They are compared by who they
+	// are: the same undo throws away the overrides it had made.
+	const UWorld* World = GetWorld();
+	if (FObjectKey(Overrides) != OverridesBeforeUndo && bRemakeWhenOverridesChange && World && World->WorldType == EWorldType::Editor)
+	{
+		DreamCity::Reevaluation::MarkDirty(*this);
+	}
+	OverridesBeforeUndo = FObjectKey();
 }
 #endif
 

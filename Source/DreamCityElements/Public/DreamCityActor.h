@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/Actor.h"
+#include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
@@ -143,6 +144,9 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PreEditUndo() override;
+	virtual void PostEditUndo() override;
+	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 #endif
 
 	virtual void BeginDestroy() override;
@@ -202,6 +206,14 @@ private:
 	double LastDrawn = 0;
 	FTSTicker::FDelegateHandle Settling;
 	void ScheduleSettling();
+
+#if WITH_EDITOR
+	/** The overrides the city had before an undo or a redo put its properties back. */
+	FObjectKey OverridesBeforeUndo;
+
+	/** After an undo or a redo: a city whose overrides were put back is made again. */
+	void OverridesUndone();
+#endif
 
 	void Clear();
 	void DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out);
