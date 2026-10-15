@@ -79,6 +79,8 @@ ADreamCityZoneActor::ADreamCityZoneActor()
 	if (Label)
 	{
 		Label->SetupAttachment(Spline);
+		// Written the same size however the zone is scaled.
+		Label->SetUsingAbsoluteScale(true);
 		Label->SetRelativeRotation(FRotator(90.0, 180.0, 0.0));
 		Label->SetHorizontalAlignment(EHTA_Center);
 		Label->SetVerticalAlignment(EVRTA_TextCenter);

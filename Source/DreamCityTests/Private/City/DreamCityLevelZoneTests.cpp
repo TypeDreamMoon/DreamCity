@@ -375,6 +375,8 @@ bool FDreamCityZoneDrawnTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("reshaped, the fill follows"), Zone->Shade->Bounds.GetBox().Max.X > 8999.0 && Zone->Shade->Bounds.GetBox().Max.Y > 8999.0);
 	Zone->SetActorLabel(TEXT("New Name"));
 	TestTrue(TEXT("renamed, the name follows"), Zone->Label->Text.ToString().StartsWith(TEXT("New Name")));
+	Zone->SetActorScale3D(FVector(3.0, 1.0, 1.0));
+	TestTrue(TEXT("scaled, the name is written as it was, not stretched"), Zone->Label->GetComponentScale().Equals(FVector::OneVector, 1e-6));
 
 	// One that says nothing is named, and has no second line.
 	Zone->Rules = FDreamCityZoneRules();
