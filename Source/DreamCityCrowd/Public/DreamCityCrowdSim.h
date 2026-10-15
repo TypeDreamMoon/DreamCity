@@ -1,0 +1,269 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityAgentPool.h"
+#include "DreamCityAgents.h"
+#include "DreamCityRandom.h"
+
+class FDreamCityCrossings;
+class FDreamCityVehicleSim;
+class FDreamCityWalkGraph;
+struct FDreamCityObstacle;
+
+// The city's people as numbers: each a place on a walkway and a speed, moved a fixed step at a time. Nothing here draws,
+// collides or loads anything, so it runs the same in a test as in a game, the same every time for the same seed, viewers and
+// traffic: what a person is to the player -- drawn far off, an actor near, knocked down by a car -- is the crowd component's.
+
+/** What a kind of person is to the crowd: the room they take, and how often they come among the others. */
+struct FDreamCityPersonKind
+{
+	/** cm: the circle they stand in. */
+	double Radius = 30.0;
+
+	double Weight = 1.0;
+};
+
+/** How people walk, cross roads and keep out of each other's way, and how many there are, round which viewers. */
+struct FDreamCityCrowdSettings
+{
+	/** How fast people like to walk, cm/s, and how much faster or slower each does, as a share of it either way. */
+	double WalkSpeed = 135.0;
+	double SpeedSpread = 0.15;
+
+	/** How fast they get up to speed, and how hard they slow down, cm/s². */
+	double Acceleration = 200.0;
+	double Deceleration = 500.0;
+
+	/** How far ahead they look for someone in their way, and the gap they keep behind someone, cm. */
+	double LookAhead = 400.0;
+	double Gap = 30.0;
+
+	/** How fast they step aside, cm/s. */
+	double SideSpeed = 70.0;
+
+	/** The side they keep to, passing those coming the other way on the other. */
+	bool bKeepRight = true;
+
+	// At the end of a walkway each goes on one of the ways from there, drawn by these weights: along the next stretch of
+	// sidewalk, round a corner, over a road. Back the way they came only where there is no other.
+
+	double AlongWeight = 2.0;
+	double CornerWeight = 1.0;
+	double CrossingWeight = 1.0;
+
+	/** Over a crossing with lights people start only on red for the road, with this long to spare beyond what crossing
+	 *  takes them, s. */
+	double CrossingMargin = 2.0;
+
+	/** How much faster than they walk they cross a road. */
+	double CrossingHurry = 1.15;
+
+	// The people there are: as many as Density asks of the walkways within SpawnRadius of the viewers, MaxPeople at most.
+
+	/** People to a kilometre of walkway. */
+	double Density = 40.0;
+
+	int32 MaxPeople = 300;
+
+	/** New people come between MinSpawnDistance and SpawnRadius of a viewer, where no viewer sees them, cm. */
+	double SpawnRadius = 15000.0;
+	double MinSpawnDistance = 4000.0;
+
+	/** People go beyond DespawnRadius of every viewer, where none sees them, cm. */
+	double DespawnRadius = 18000.0;
+
+	/** How far a viewer sees a person, cm. */
+	double ViewDistance = 20000.0;
+
+	/** New people a step at most. */
+	int32 SpawnsPerStep = 4;
+
+	/** Someone stood still this long where no viewer sees them is taken away, s. */
+	double StuckTime = 120.0;
+};
+
+/** Where a person is on the walkways: the edge, how far along it from its Start, which way along it they walk, and how far
+ *  to the right of its middle they are, as it runs from its Start to its End, cm. */
+struct FDreamCityPersonPlace
+{
+	int32 Edge = INDEX_NONE;
+	double Distance = 0.0;
+	bool bForward = true;
+	double Side = 0.0;
+};
+
+/** One person of the crowd. */
+struct FDreamCityPerson
+{
+	int32 Kind = 0;
+
+	/** Where they are now, and were a step ago, for drawing between the two. */
+	FDreamCityPersonPlace Place;
+	FDreamCityPersonPlace Previous;
+
+	/** cm/s along the walkway; and how fast they like to walk. */
+	double Speed = 0.0;
+	double Pace = 135.0;
+
+	/** How far to their own side of the walkway they keep, from 0 at its middle to 1 at its edge. */
+	double Keep = 0.5;
+
+	/** The edge they go on to at the end of the one they are on, chosen as they came onto it. */
+	int32 NextEdge = INDEX_NONE;
+
+	/** Standing at the end of their edge for the road they cross next; and let over it, as they came to it. */
+	bool bWaiting = false;
+	bool bCleared = false;
+
+	/** Seconds they have stood still. */
+	double Standing = 0.0;
+
+	/** cm walked since they came: for a walk to be drawn in step with them. */
+	double Walked = 0.0;
+
+	/** Which person this is, counted from the first the crowd made. */
+	uint32 Number = 0;
+
+	/** Their place is told from outside, where they are an actor knocked down or running from a car: the crowd moves them no
+	 *  further, nor takes them away. */
+	bool bExternal = false;
+};
+
+/**
+ * A city's people, moved a fixed step at a time. Each step: every person finds how fast to walk and which side to keep from
+ * where everyone was at the step's start -- someone ahead going their way, someone coming the other way, a road to wait at
+ * -- and moves; at the end of a walkway each goes on along another; people too far from every viewer, or stood still where
+ * none sees them, go; and new ones come round the viewers where they are not seen. Over a road at lights they cross on red
+ * for that road, when there is time; over one without, when nothing coming could not stop for them; and the traffic stops
+ * short of a crossing anyone is on. The same seed, viewers and traffic make the same people.
+ */
+class DREAMCITYCROWD_API FDreamCityCrowdSim
+{
+public:
+	/**
+	 * People on Walks. Crossings, where given, keep them to the traffic's lights and gaps; Kinds are the people it makes, by
+	 * weight; one of 30 cm when there are none.
+	 */
+	FDreamCityCrowdSim(TSharedRef<const FDreamCityWalkGraph> InWalks, TSharedPtr<const FDreamCityCrossings> InCrossings, TArray<FDreamCityPersonKind> InKinds,
+		const FDreamCityCrowdSettings& InSettings, uint64 Seed);
+
+	/** One step of DeltaSeconds round Viewers, crossing roads as Traffic lets them; with no traffic, people cross as they
+	 *  come to a road. */
+	void Step(double DeltaSeconds, TConstArrayView<FDreamCityViewer> Viewers, const FDreamCityVehicleSim* Traffic);
+
+	/** Fills the walkways round the viewers at once, out to the spawn radius, seen or not: people already there as the city
+	 *  appears. */
+	void Populate(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A person of Kind at Place, walking off at their pace. An invalid handle when the place is on no edge. */
+	FDreamCityAgentHandle Add(const FDreamCityPersonPlace& Place, int32 Kind = 0);
+
+	bool Remove(const FDreamCityAgentHandle& Person);
+
+	/** Makes a person's place told from outside, or the crowd's again. */
+	bool SetExternal(const FDreamCityAgentHandle& Person, bool bExternal);
+
+	/** Puts a person at Place, going at Speed: one coming back to the walkways where they got up. */
+	bool SetPlace(const FDreamCityAgentHandle& Person, const FDreamCityPersonPlace& Place, double Speed = 0.0);
+
+	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
+	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
+
+	const TDreamCityAgentPool<FDreamCityPerson>& GetPeople() const
+	{
+		return People;
+	}
+
+	const FDreamCityWalkGraph& GetWalks() const
+	{
+		return *Walks;
+	}
+
+	TConstArrayView<FDreamCityPersonKind> GetKinds() const
+	{
+		return Kinds;
+	}
+
+	const FDreamCityCrowdSettings& GetSettings() const
+	{
+		return Settings;
+	}
+
+	/** Where a place is, on the ground: its edge's middle there, Side to its right; and the way someone there walks. */
+	FVector LocationOf(const FDreamCityPersonPlace& Place, FVector* OutFacing = nullptr) const;
+
+	/** Where a person stands Alpha of the way from where they were a step ago to where they are, and the way they face. */
+	FTransform TransformOf(int32 Slot, double Alpha) const;
+
+	/** Seconds simulated. */
+	double GetTime() const
+	{
+		return Time;
+	}
+
+	/** How many people the walkways round the viewers ask for, as last worked out. */
+	int32 GetTarget() const
+	{
+		return Target;
+	}
+
+	/** A digest of every person's state, for telling two runs apart. */
+	uint32 Digest() const;
+
+private:
+	/** How far either side of an edge's middle someone of Radius can be, cm. */
+	double Room(int32 Edge, double Radius) const;
+
+	/** The way a person goes on at the end of Edge, from Node: drawn by the ways' weights, never back unless it is the only way. */
+	int32 ChooseNext(int32 Edge, int32 Node);
+
+	/** Puts a person onto the start of Edge from Node, Over cm along it. */
+	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over);
+
+	/** Whether someone may step onto a crossing now, given what the traffic is doing. */
+	bool MayCross(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
+
+	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short. */
+	bool Threatens(const FDreamCityVehicleSim& Traffic, int32 Track, double ZoneStart, double ZoneEnd);
+
+	/** Where everyone not told from outside stands and faces, and the cells they stand in, made afresh at the start of a step. */
+	void Locate();
+	FIntPoint CellOf(const FVector& Location) const;
+
+	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);
+	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
+	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
+
+	TSharedRef<const FDreamCityWalkGraph> Walks;
+	TSharedPtr<const FDreamCityCrossings> Crossings;
+	TArray<FDreamCityPersonKind> Kinds;
+	FDreamCityCrowdSettings Settings;
+	FDreamCityRandom Random;
+
+	TDreamCityAgentPool<FDreamCityPerson> People;
+	uint32 Made = 0;
+	double Time = 0.0;
+
+	/** Where each slot's person stood at the step's start, the way they faced and their right; and the slots in each cell of
+	 *  the ground, LookAhead across, in slot order. */
+	struct FSpot
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector Facing = FVector::ForwardVector;
+		FVector Right = FVector::RightVector;
+	};
+	TArray<FSpot> Spots;
+	TMap<FIntPoint, TArray<int32>> Cells;
+
+	/** The traffic's vehicles by track, for the step under way; made when first asked for. */
+	TMap<int32, TArray<int32>> VehiclesOn;
+	bool bVehiclesSorted = false;
+
+	/** The edges new people may come onto, their lengths, and where the viewers stood when they were found. */
+	TArray<int32> Candidates;
+	TArray<double> CandidateLengths;
+	TArray<FVector> GatheredAt;
+	int32 Target = 0;
+};

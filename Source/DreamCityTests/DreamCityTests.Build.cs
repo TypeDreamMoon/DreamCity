@@ -38,6 +38,7 @@ public class DreamCityTests : ModuleRules
 			"DreamCityAgents",
 			"DreamCityTraffic",
 			"DreamCityTrafficChaos",
+			"DreamCityCrowd",
 			"ChaosVehicles",
 			"DreamCityCompiler",
 		});
