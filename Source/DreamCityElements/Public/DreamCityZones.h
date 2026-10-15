@@ -156,7 +156,7 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneRules
 
 /**
  * A zone as a city reads it: the area it covers and the rules it says. Zones are read from the level, so they are in no
- * .dct: the project compile gathers those that belong to the city and keeps them in its definition.
+ * .dct: the project compile gathers those that are for the city and keeps them in its definition.
  */
 struct DREAMCITYELEMENTS_API FDreamCityZone
 {
@@ -165,9 +165,6 @@ struct DREAMCITYELEMENTS_API FDreamCityZone
 
 	/** The actor's full name: tells two zones apart that share a path. */
 	FString Object;
-
-	/** The city it belongs to, as the .dct names it; none for every city of the level. */
-	FName City;
 
 	/** Overlapping zones say each rule in turn: the one with the higher priority is heard. */
 	int32 Priority = 0;

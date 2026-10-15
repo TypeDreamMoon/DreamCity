@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "DreamCityZoneActor.generated.h"
 
+class ADreamCityActor;
 class UDreamCityZoneShadeComponent;
 class USplineComponent;
 class UTextRenderComponent;
@@ -38,9 +39,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<USplineComponent> Spline;
 
-	/** The city it belongs to, as its .dct names it; empty for every city a level holds. */
+	/** The city this zone is for; none is the city actor in the zone's level. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
-	FName City;
+	TSoftObjectPtr<ADreamCityActor> City;
 
 	/** Of two zones that cover a place and say the same rule, the one with the higher priority is heard; of equal
 	 *  priority, the later by outliner folder and label. */
@@ -50,6 +51,10 @@ public:
 	/** What it says of the blocks and lots it covers. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ShowOnlyInnerProperties))
 	FDreamCityZoneRules Rules;
+
+	/** Whether the zone is for Candidate: the city it names, else the city actor in the zone's own level. Null is any city, as
+	 *  when a compile is not about one actor. The same question a plot asks (ADreamCityPlotActor::Serves). */
+	bool Serves(const ADreamCityActor* Candidate) const;
 
 	/** What its outline encloses, flat: the curve made a polyline within Tolerance (cm) of it, in world X and Y. The first
 	 *  point is not repeated at the end. */

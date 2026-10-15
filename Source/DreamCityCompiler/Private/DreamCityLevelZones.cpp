@@ -2,13 +2,14 @@
 
 #include "DreamCityLevelZones.h"
 
+#include "DreamCityActor.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityZoneActor.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 
-FDreamCityLevelZones::FDreamCityLevelZones(const UWorld& World, const double Tolerance)
+FDreamCityLevelZones::FDreamCityLevelZones(const UWorld& World, const ADreamCityActor* City, const double Tolerance)
 {
 	for (const ULevel* Level : World.GetLevels())
 	{
@@ -19,14 +20,13 @@ FDreamCityLevelZones::FDreamCityLevelZones(const UWorld& World, const double Tol
 		for (const AActor* Actor : Level->Actors)
 		{
 			const ADreamCityZoneActor* Drawn = Cast<ADreamCityZoneActor>(Actor);
-			if (!Drawn || !IsValid(Drawn) || !Drawn->Spline)
+			if (!Drawn || !IsValid(Drawn) || Drawn->IsTemplate() || !Drawn->Spline || !Drawn->Serves(City))
 			{
 				continue;
 			}
 			FDreamCityZone& Zone = Zones.AddDefaulted_GetRef();
 			Zone.Path = FDreamCityLevelSplines::PathOf(*Drawn);
 			Zone.Object = Drawn->GetPathName();
-			Zone.City = Drawn->City;
 			Zone.Priority = Drawn->Priority;
 			Zone.Ring = Drawn->Outline(Tolerance);
 			Zone.Rules = Drawn->Rules;
@@ -63,13 +63,8 @@ namespace DreamCity::Zones
 		using namespace DctCodes;
 		TArray<FDreamCityZone> Read;
 		Source.ReadZones(Read);
-		const FName Named(*City.Definition.City);
 		for (FDreamCityZone& Zone : Read)
 		{
-			if (!Zone.City.IsNone() && Zone.City != Named)
-			{
-				continue;
-			}
 			if (Zone.Ring.Num() < 3)
 			{
 				Warn(City, ZoneWithoutArea, File, FString::Printf(TEXT("zone %s has fewer than three points, so it covers nothing: it is left out"), *Zone.Path));

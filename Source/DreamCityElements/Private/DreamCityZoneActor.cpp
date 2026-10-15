@@ -4,6 +4,7 @@
 
 #include "Components/SplineComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityZoneShade.h"
 #include "Misc/CoreDelegates.h"
@@ -118,6 +119,19 @@ TArray<FVector2D> ADreamCityZoneActor::Outline(const double Tolerance) const
 	return Ring;
 }
 
+bool ADreamCityZoneActor::Serves(const ADreamCityActor* Candidate) const
+{
+	if (!Candidate)
+	{
+		return true;
+	}
+	if (!City.IsNull())
+	{
+		return City.Get() == Candidate;
+	}
+	return Candidate->GetLevel() == GetLevel();
+}
+
 FLinearColor ADreamCityZoneActor::Tint() const
 {
 	using namespace DreamCityZoneActorPrivate;
@@ -213,9 +227,8 @@ void ADreamCityZoneActor::PostEditUndo()
 {
 	Super::PostEditUndo();
 	RefreshShade();
-	// A point, a rule or the city put back is a change to the zone, and what it belonged to before is as much to be made
-	// again as what it belongs to now: the city is said to have changed.
-	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, City)), EPropertyChangeType::ValueSet);
+	// A point, a rule or the city put back is a change to the zone: what follows it follows.
+	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Rules)), EPropertyChangeType::ValueSet);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, Event);
 }
 

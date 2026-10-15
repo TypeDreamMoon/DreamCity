@@ -90,23 +90,19 @@ bool FDreamCityZoneFollowTest::RunTest(const FString& Parameters)
 	TFunction<void(ADreamCityActor&)> Previous = SetHandler([&Made](ADreamCityActor& Actor) { Made.Add(&Actor); });
 	ON_SCOPE_EXIT { Flush(); SetHandler(MoveTemp(Previous)); };
 
-	// Two cities, one of them baked into cells, one that does not follow its level, and a third city of another name.
-	const auto Compiled = [](const TCHAR* Name)
-	{
-		UDreamCityData* Data = NewObject<UDreamCityData>();
-		Data->City = Name;
-		return Data;
-	};
+	// Cities that have been compiled -- one drawn as a preview, one baked into cells, one that does not follow its level --
+	// and one never compiled.
+	const auto Compiled = []() { return NewObject<UDreamCityData>(); };
 	ADreamCityActor* Alpha = World->SpawnActor<ADreamCityActor>();
-	Alpha->City = Compiled(TEXT("Alpha"));
+	Alpha->City = Compiled();
 	ADreamCityActor* Baked = World->SpawnActor<ADreamCityActor>();
-	Baked->City = Compiled(TEXT("Alpha"));
+	Baked->City = Compiled();
 	Baked->bPreview = false;
 	ADreamCityActor* Still = World->SpawnActor<ADreamCityActor>();
-	Still->City = Compiled(TEXT("Alpha"));
+	Still->City = Compiled();
 	Still->bRemakeWhenLevelChanges = false;
 	ADreamCityActor* Beta = World->SpawnActor<ADreamCityActor>();
-	Beta->City = Compiled(TEXT("Beta"));
+	Beta->City = Compiled();
 	ADreamCityActor* Unbuilt = World->SpawnActor<ADreamCityActor>();
 	Flush();
 	Made.Reset();
@@ -118,37 +114,37 @@ bool FDreamCityZoneFollowTest::RunTest(const FString& Parameters)
 		return TPair<int32, TSet<ADreamCityActor*>>(Count, Set);
 	};
 
-	// Drawn, a zone names no city yet, and so belongs to every city that follows its level and has been compiled.
+	// Drawn, a zone names no city, and so is for the city actors of its own level: every one that follows it and has been compiled.
 	ADreamCityZoneActor* Zone = World->SpawnActor<ADreamCityZoneActor>();
 	TPair<int32, TSet<ADreamCityActor*>> Result = Remade();
-	TestTrue(TEXT("a zone drawn marks every city that follows its level"), Result.Key == 3 && Result.Value.Contains(Alpha) && Result.Value.Contains(Baked) && Result.Value.Contains(Beta));
+	TestTrue(TEXT("a zone drawn marks every city of its level that follows it"), Result.Key == 3 && Result.Value.Contains(Alpha) && Result.Value.Contains(Baked) && Result.Value.Contains(Beta));
 	TestFalse(TEXT("not the one that follows nothing, nor the one never compiled"), Result.Value.Contains(Still) || Result.Value.Contains(Unbuilt));
 
-	// Naming a city, it marks the cities of that name and no other.
-	Zone->City = TEXT("Alpha");
+	// Given a city, it is for that one alone; the cities it was for are made again once more, as they have lost a zone.
+	Zone->City = Alpha;
+	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, City));
+	Result = Remade();
+	TestTrue(TEXT("given another city, it makes the ones it leaves as well"), Result.Key == 3 && Result.Value.Contains(Beta) && Result.Value.Contains(Baked) && Result.Value.Contains(Alpha));
 	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Priority));
 	Result = Remade();
-	TestTrue(TEXT("a zone that names Alpha marks the preview and the baked one"), Result.Key == 2 && Result.Value.Contains(Alpha) && Result.Value.Contains(Baked));
-	TestFalse(TEXT("not Beta"), Result.Value.Contains(Beta));
+	TestTrue(TEXT("and after that, the one it is for alone"), Result.Key == 1 && Result.Value.Contains(Alpha));
 
-	// Moved, reshaped, ruled differently: the same, and a drag leaves the baked city for its end.
+	// Moved, reshaped, ruled differently: the same, while a drag marks only a city drawn as a preview.
 	Zone->SetActorLocation(FVector(500.0, 0.0, 0.0));
 	GEngine->OnActorMoving().Broadcast(Zone);
 	Result = Remade();
-	TestTrue(TEXT("a zone being dragged marks the previewed city alone"), Result.Key == 1 && Result.Value.Contains(Alpha));
+	TestTrue(TEXT("a zone being dragged marks the previewed city it is for"), Result.Key == 1 && Result.Value.Contains(Alpha));
 	GEngine->OnActorMoved().Broadcast(Zone);
-	TestEqual(TEXT("dropped, it marks both"), Remade().Key, 2);
+	TestEqual(TEXT("dropped, it marks it again"), Remade().Key, 1);
 
 	Edit(*Zone->Spline, GET_MEMBER_NAME_CHECKED(USplineComponent, bDrawDebug), EPropertyChangeType::Interactive);
-	Result = Remade();
-	TestTrue(TEXT("a point of its spline dragged: the previewed city"), Result.Key == 1 && Result.Value.Contains(Alpha));
+	TestEqual(TEXT("a point of its spline dragged"), Remade().Key, 1);
 	Edit(*Zone->Spline, GET_MEMBER_NAME_CHECKED(USplineComponent, bDrawDebug));
-	TestEqual(TEXT("a point let go of: both"), Remade().Key, 2);
-
+	TestEqual(TEXT("a point let go of"), Remade().Key, 1);
 	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Rules), EPropertyChangeType::Interactive);
-	TestEqual(TEXT("a rule dragged on a slider: the previewed city"), Remade().Key, 1);
+	TestEqual(TEXT("a rule dragged on a slider"), Remade().Key, 1);
 	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Priority));
-	TestEqual(TEXT("a priority changed: both"), Remade().Key, 2);
+	TestEqual(TEXT("a priority changed"), Remade().Key, 1);
 
 	// However many edits one frame holds, a city is made once.
 	for (int32 Each = 0; Each < 5; ++Each)
@@ -161,31 +157,28 @@ bool FDreamCityZoneFollowTest::RunTest(const FString& Parameters)
 
 	// Its label is its place in the order of two zones of one priority.
 	Zone->SetActorLabel(TEXT("Renamed"));
-	TestEqual(TEXT("renamed: both"), Remade().Key, 2);
+	TestEqual(TEXT("renamed"), Remade().Key, 1);
 
-	// A zone with no city named belongs to every city; changing which city it names changes the cities it no longer names too.
-	Zone->City = NAME_None;
-	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Priority));
-	Result = Remade();
-	TestTrue(TEXT("no city named: every city that follows its level"), Result.Key == 3 && Result.Value.Contains(Beta) && Result.Value.Contains(Alpha) && Result.Value.Contains(Baked));
-	Zone->City = TEXT("Beta");
+	// An undo or a redo may put anything back.
+	Zone->PostEditUndo();
+	TestEqual(TEXT("undone"), Remade().Key, 1);
+
+	// A city baked into cells waits for the end of a drag.
+	Zone->City = Baked;
 	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, City));
 	Result = Remade();
-	TestTrue(TEXT("the city named changed: the one it names and the ones it named before"), Result.Key == 3 && Result.Value.Contains(Beta) && Result.Value.Contains(Alpha));
-	Edit(*Zone, GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Priority));
+	TestTrue(TEXT("given the baked city, the previewed one it leaves is made again as well"), Result.Key == 2 && Result.Value.Contains(Baked) && Result.Value.Contains(Alpha));
+	GEngine->OnActorMoving().Broadcast(Zone);
+	TestEqual(TEXT("a zone for it dragged marks nothing"), Remade().Key, 0);
+	GEngine->OnActorMoved().Broadcast(Zone);
 	Result = Remade();
-	TestTrue(TEXT("and after it, Beta alone"), Result.Key == 1 && Result.Value.Contains(Beta));
+	TestTrue(TEXT("dropped, it marks the baked city"), Result.Key == 1 && Result.Value.Contains(Baked));
 
-	// An undo or a redo may put anything back, the city included.
-	Zone->PostEditUndo();
-	TestEqual(TEXT("undone: every city"), Remade().Key, 3);
-
-	// Taken away, it marks the cities it belonged to.
-	Zone->City = TEXT("Alpha");
+	// Taken away, it marks the city it was for.
 	GEngine->OnLevelActorDeleted().Broadcast(Zone);
 	World->DestroyActor(Zone);
 	Result = Remade();
-	TestTrue(TEXT("deleted: the cities it belonged to"), Result.Key == 2 && Result.Value.Contains(Alpha) && Result.Value.Contains(Baked));
+	TestTrue(TEXT("deleted: the city it was for"), Result.Key == 1 && Result.Value.Contains(Baked));
 	return true;
 }
 

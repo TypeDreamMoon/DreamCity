@@ -5,18 +5,20 @@
 #include "CoreMinimal.h"
 #include "DreamCityProject.h"
 
+class ADreamCityActor;
 class UWorld;
 struct FDreamCityCompiledCity;
 
 /**
- * The zones of a world, as a city reads them: every Dream City Zone actor of its levels, its outline made a polygon
- * within Tolerance (cm) of the curve, flat, in world X and Y. They come out ordered by path and then by the actor's
- * name, so what is said about them is said in the same order every time.
+ * The zones of a world, as a city reads them: every Dream City Zone actor of its levels that is for City, its outline made
+ * a polygon within Tolerance (cm) of the curve, flat, in world X and Y. A null City is every zone (ADreamCityZoneActor::Serves),
+ * as for plots. They come out ordered by path and then by the actor's name, so what is said about them is said in the same
+ * order every time.
  */
 class DREAMCITYCOMPILER_API FDreamCityLevelZones final : public IDreamCityZoneSource
 {
 public:
-	explicit FDreamCityLevelZones(const UWorld& World, double Tolerance = 10.0);
+	explicit FDreamCityLevelZones(const UWorld& World, const ADreamCityActor* City = nullptr, double Tolerance = 10.0);
 
 	virtual void ReadZones(TArray<FDreamCityZone>& OutZones) const override;
 
@@ -32,8 +34,7 @@ private:
 namespace DreamCity::Zones
 {
 	/**
-	 * Takes into the city's definition the zones of Source that belong to it -- those with no city named, or its own -- and
-	 * says, as warnings against File, those it leaves out: one that names a district the city lacks (DCT7001), one that
+	 * Takes into the city's definition the zones of Source, and says, as warnings against File, those it leaves out: one that names a district the city lacks (DCT7001), one that
 	 * names a grammar no import holds (DCT7002), one with fewer than three points (DCT7003). Call it once the city's
 	 * grammars are in.
 	 */

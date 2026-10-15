@@ -35,13 +35,13 @@ public:
 	virtual bool Height(const FVector2D& Point, double& OutZ) const = 0;
 };
 
-/** The zones a city is compiled with (FDreamCityZone): those of a level's zone actors in the editor, a table in tests. */
+/** The zones a city is compiled with (FDreamCityZone): those of a level's zone actors that are for it in the editor, a table in tests. */
 class IDreamCityZoneSource
 {
 public:
 	virtual ~IDreamCityZoneSource() = default;
 
-	/** Every zone there is, whichever city it belongs to, in an order that does not change between reads. */
+	/** Every zone the city is compiled with, in an order that does not change between reads. */
 	virtual void ReadZones(TArray<FDreamCityZone>& OutZones) const = 0;
 };
 
@@ -307,8 +307,8 @@ namespace DreamCity::Project
 
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
 	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). The plots of World
-	 *  that are for the city actor For, or for any city when it is null, are landmarks of it (FDreamCityLevelPlots). False,
-	 *  with the diagnostics in City, when it does not compile. */
+	 *  that are for the city actor For, or for any city when it is null, are landmarks of it (FDreamCityLevelPlots), and the zones
+	 *  that are for it lie over it (FDreamCityLevelZones). False, with the diagnostics in City, when it does not compile. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
 		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr);
 

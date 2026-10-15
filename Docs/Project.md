@@ -216,12 +216,11 @@ makes the one it leaves as well (`DreamCity.Editor.Plots.*`, `DreamCity.City.Plo
 generated (`Overrides.md`, Claiming a lot) is no landmark and is not read: it follows the city instead, going to its lot each
 time the city is made again.
 
-Zones are read by no path, so a compile does not record them: a zone drawn, moved, reshaped, ruled differently, renamed
-(its path is its place in the order of two zones of one priority), deleted, or put back by an undo marks every city of the
-level that has been compiled and follows its level -- the cities its `City` names, or all of them when it names none --
-and a change to `City` itself marks every city, since the one it named before is one it no longer names. Dragged, a zone
-marks only the cities drawn as previews, as a spline does; each is made once at the end of the frame
-(`DreamCity.Editor.LevelEdits.*`). What a zone edit does not change is not made again: the caches key on the lots' rules and
+A Dream City Zone (`City.md`, Zones) is followed as a plot is, by no path: a zone drawn, moved, reshaped, ruled differently,
+renamed (its path is its place in the order of two zones of one priority), deleted, or put back by an undo marks the cities
+it is for -- the one its `City` names, else the city actor of its own level -- and a zone given another city makes the one it
+leaves as well. Dragged, it marks only the cities drawn as previews, as a spline does; each is made once at the end of the
+frame (`DreamCity.Editor.LevelEdits.*`). What a zone edit does not change is not made again: the caches key on the lots' rules and
 values, so a height or a setback edit cuts no block again and grows only the buildings of the lots it covers, a party or
 reservation edit cuts only the blocks it covers, and only a district lays streets out again
 (`DreamCity.City.Zones.AZoneEditCutsAndLaysOutAgainOnlyWhatItChanges`).

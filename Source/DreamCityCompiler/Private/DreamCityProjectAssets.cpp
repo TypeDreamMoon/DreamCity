@@ -154,7 +154,7 @@ namespace DreamCity::Project
 		{
 			Splines = MakeUnique<FDreamCityLevelSplines>(*World);
 			Sources.Splines = Splines.Get();
-			Zones = MakeUnique<FDreamCityLevelZones>(*World);
+			Zones = MakeUnique<FDreamCityLevelZones>(*World, For);
 			Sources.Zones = Zones.Get();
 		}
 		OutCity = CompileCity(File, Sources);

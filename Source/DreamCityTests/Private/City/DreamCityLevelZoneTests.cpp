@@ -6,6 +6,7 @@
 
 #include "Components/SplineComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityLevelZones.h"
 #include "DreamCityProject.h"
 #include "DreamCityZoneActor.h"
@@ -97,9 +98,9 @@ city Zoned(Seed = 5)
 		return Table;
 	}
 
-	FDreamCityCompiledCity Compile(const UWorld& World, const FFileTable& Table)
+	FDreamCityCompiledCity Compile(const UWorld& World, const FFileTable& Table, const ADreamCityActor* For = nullptr)
 	{
-		const FDreamCityLevelZones Zones(World);
+		const FDreamCityLevelZones Zones(World, For);
 		FDreamCityProjectSources Sources = SmallSources(Table);
 		Sources.Zones = &Zones;
 		return DreamCity::Project::CompileCity(TEXT("Cities/Zoned.dct"), Sources);
@@ -182,16 +183,19 @@ bool FDreamCityZoneReadTest::RunTest(const FString& Parameters)
 	UWorld& World = *Scratch.World;
 	const FFileTable Table = Files();
 
+	// Two cities in the level, and zones for one, for the other, and for the city of their own level.
+	ADreamCityActor* Ours = World.SpawnActor<ADreamCityActor>();
+	ADreamCityActor* Theirs = World.SpawnActor<ADreamCityActor>();
 	ADreamCityZoneActor* Taken = Lay(World, TEXT("Zones/Old"), NorthEast);
 	Taken->Rules.bDistrict = true;
 	Taken->Rules.District = TEXT("Old");
 	ADreamCityZoneActor* Named = Lay(World, TEXT("Zones/Named"), NorthEast);
-	Named->City = TEXT("Zoned");
+	Named->City = Ours;
 	Named->Rules.bHeight = true;
 	ADreamCityZoneActor* Other = Lay(World, TEXT("Zones/Other"), NorthEast);
-	Other->City = TEXT("Elsewhere");
+	Other->City = Theirs;
 	Other->Rules.bHeight = true;
-	const FDreamCityCompiledCity Plain = Compile(World, Table);
+	const FDreamCityCompiledCity Plain = Compile(World, Table, Ours);
 	TestFalse(TEXT("it compiles"), Plain.HasErrors());
 	TestEqual(TEXT("it takes the zone that names no city and the one that names it, not the one that names another"), Plain.Definition.Zones.Num(), 2);
 	TestEqual(TEXT("and says nothing of them"), Plain.Diagnostics.Num(), 0);
@@ -201,6 +205,9 @@ bool FDreamCityZoneReadTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("its area"), Plain.Definition.Zones[1].Ring.Num(), 4);
 		TestTrue(TEXT("and its rules"), Plain.Definition.Zones[1].Rules.bDistrict && Plain.Definition.Zones[1].Rules.District == FName(TEXT("Old")));
 	}
+	const FDreamCityCompiledCity ForTheirs = Compile(World, Table, Theirs);
+	TestTrue(TEXT("the other city takes its own zone and the one that names none"), ForTheirs.Definition.Zones.Num() == 2 && ForTheirs.Definition.Zones[0].Path == TEXT("Zones/Old") && ForTheirs.Definition.Zones[1].Path == TEXT("Zones/Other"));
+	TestEqual(TEXT("a compile that is not about one city actor takes them all"), Compile(World, Table).Definition.Zones.Num(), 3);
 
 	// What a zone names that the city lacks is said, once, against the city's file, and the zone is left out.
 	ADreamCityZoneActor* Nowhere = Lay(World, TEXT("Zones/Nowhere"), NorthEast);
@@ -217,7 +224,7 @@ bool FDreamCityZoneReadTest::RunTest(const FString& Parameters)
 	ADreamCityZoneActor* Boxed = Lay(World, TEXT("Zones/Boxed"), NorthEast);
 	Boxed->Rules.bGrammar = true;
 	Boxed->Rules.Grammars = { { TEXT("Box"), 1.0 } };
-	const FDreamCityCompiledCity Said = Compile(World, Table);
+	const FDreamCityCompiledCity Said = Compile(World, Table, Ours);
 	TestFalse(TEXT("a zone that is left out is a warning, not an error"), Said.HasErrors());
 	TestTrue(TEXT("a district the city lacks (DCT7001)"), Says(Said, DreamCity::DctCodes::ZoneDistrictNotFound));
 	TestTrue(TEXT("a grammar no import holds (DCT7002)"), Says(Said, DreamCity::DctCodes::ZoneGrammarNotFound));

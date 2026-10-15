@@ -86,29 +86,6 @@ namespace DreamCity::Reevaluation
 		return Marked;
 	}
 
-	int32 MarkZoneReaders(const UWorld& World, const FName City, const bool bInteractive)
-	{
-		if (World.WorldType != EWorldType::Editor)
-		{
-			return 0;
-		}
-		int32 Marked = 0;
-		for (TActorIterator<ADreamCityActor> It(const_cast<UWorld*>(&World)); It; ++It)
-		{
-			ADreamCityActor* Each = *It;
-			if (!Each->bRemakeWhenLevelChanges || !Each->City || (bInteractive && !Each->bPreview))
-			{
-				continue;
-			}
-			if (City.IsNone() || FName(*Each->City->City) == City)
-			{
-				MarkDirty(*Each);
-				++Marked;
-			}
-		}
-		return Marked;
-	}
-
 	int32 NumDirty()
 	{
 		return Dirty.Num();

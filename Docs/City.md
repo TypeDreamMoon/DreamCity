@@ -141,8 +141,8 @@ A zone that names a district the city does not have, or has no area, is not hear
 A **Dream City Zone** (`ADreamCityZoneActor`; Place Actors: Dream City Zone) is a zone drawn in the level. Its shape is a
 closed spline, edited in the viewport as a Dream City spline is; it is read flat, X and Y of the curve made a polyline
 within 10 cm of it, and it stays a loop however the spline is edited. Its details are the rules above, each with the box
-that ticks it in, a **Priority**, and a **City**: the name its `.dct` gives the city (`city Name(...)`) that it belongs
-to, or empty for every city the level holds. The actor is for the editor and the compile only: it is not cooked.
+that ticks it in, a **Priority**, and a **City**: the Dream City actor it is for, as a plot's is -- none is the city actor
+in the zone's own level. The actor is for the editor and the compile only: it is not cooked.
 
 In the editor a zone draws what it says. Its outline is in a muted colour of its own -- one for each district, drawn from
 the letters of the district's name, so it is the same every time, and one for each kind of open ground -- over a light,
@@ -150,9 +150,10 @@ translucent fill of the same colour just above its points, and its name and what
 the ground at the middle of the area, face up. All of it is hidden in game. The fill is kept in the zone's own space, so
 moving the zone moves it; reshaping, ruling or renaming draws it again.
 
-A city compiled in a level reads the zones the level holds, as it reads its splines, and no `.dct` names them
-(`FDreamCityLevelZones`; `Project.md`): the editor does, and so does a headless compile of a map that holds them
-(`dcc.ps1 compile -Map`). A zone with a district or a grammar the city does not have is a warning, said once against the
+A city compiled in a level reads the zones the level holds that are for it, as it reads its splines, and no `.dct` names
+them (`FDreamCityLevelZones`; `Project.md`): the editor does, and so does a headless compile of a map that holds them
+(`dcc.ps1 compile -Map`, which compiles for the city actor it finds in the map, as for plots). A compile that is not about
+one city actor takes every zone. A zone with a district or a grammar the city does not have is a warning, said once against the
 city's file and naming the zone, and is left out whole; so is one with fewer than three points, which covers nothing.
 
 ## Expressions

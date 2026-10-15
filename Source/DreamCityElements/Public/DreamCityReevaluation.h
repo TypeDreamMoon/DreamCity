@@ -31,15 +31,6 @@ namespace DreamCity::Reevaluation
 	 */
 	DREAMCITYELEMENTS_API int32 MarkReaders(const UWorld& World, TConstArrayView<FString> ActorPaths, bool bInteractive);
 
-	/**
-	 * Marks each city of World, an editor world, that a zone belonging to City can reach -- every city when City is none,
-	 * since a zone with no city named belongs to all -- and is made again when its level changes. A zone is read by no
-	 * path: any city that has been compiled may hold one, so a zone drawn, moved, reshaped, ruled differently or deleted
-	 * marks them all, not only those that read it before. A change still being dragged marks only the cities drawn as
-	 * previews. Returns how many it marked.
-	 */
-	DREAMCITYELEMENTS_API int32 MarkZoneReaders(const UWorld& World, FName City, bool bInteractive);
-
 	/** The cities marked and not yet made again. */
 	DREAMCITYELEMENTS_API int32 NumDirty();
 
