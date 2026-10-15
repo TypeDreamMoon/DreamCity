@@ -8,6 +8,7 @@
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
+#include "DreamCityLotTidy.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
@@ -1061,6 +1062,7 @@ namespace DreamCityLotsPrivate
 		void AssignIdentities(FDreamCityLotsResult& Result);
 		void Carve();
 		void Conform();
+		void Tidy();
 		void Classify(FDreamCityLotsResult& Result);
 
 		const FDreamCityNetwork& Network;
@@ -1754,6 +1756,88 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::Tidy()
+	{
+		const DreamCityLotTidy::FRules Tidiness = { Rules.MinWidth, Rules.Notch, Rules.MinCorner };
+		if (Tidiness.IsOff() || Lots.IsEmpty())
+		{
+			return;
+		}
+		TArray<FStreet> Faced = Streets;
+		Faced.Append(Spikes);
+		// What lies along a street, a shore, open public ground or land kept clear is where the lots end, and its edge stays
+		// where it is: the same lots whether the ground is faced or only kept clear.
+		const auto AlongStreet = [this, &Faced](const FVector2D& A, const FVector2D& B)
+		{
+			if (StreetAlong(A, B, Faced) != INDEX_NONE || !OpenAlong(A, B).IsNone())
+			{
+				return true;
+			}
+			const FVector2D Middle = (A + B) * 0.5;
+			for (const TArray<FVector2D>& Ring : Rules.KeepOut)
+			{
+				bool bAlong = Ring.Num() >= 3;
+				for (const FVector2D& Point : { A, Middle, B })
+				{
+					bAlong = bAlong && DreamCityGeometry::ClosestOnPolyline(Point, Ring, /*bClosed=*/true).Distance <= OpenSlack;
+				}
+				if (bAlong)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		// The lots as tidying sees them. What it changes goes back to the cut lots and is conformed again, so every edge
+		// still has one thing across it.
+		TArray<DreamCityLotTidy::FLot> Items;
+		const auto Load = [this, &Items]()
+		{
+			Items.Reset();
+			for (const FWorkLot& Lot : Lots)
+			{
+				DreamCityLotTidy::FLot& Item = Items.AddDefaulted_GetRef();
+				Item.Ring = Lot.Ring;
+				Item.Id = Lot.Id;
+				Item.Street = Lot.bInner ? INDEX_NONE : Lot.FrontageParent;
+				// A flag lot is a pole and a body, and its pole is no sliver.
+				Item.bFrozen = Lot.bFlag;
+			}
+		};
+		const auto Store = [this, &Items]()
+		{
+			for (int32 Index = Lots.Num() - 1; Index >= 0; --Index)
+			{
+				if (Items[Index].bGone)
+				{
+					Lots.RemoveAt(Index);
+				}
+				else
+				{
+					Lots[Index].Ring = Items[Index].Ring;
+				}
+			}
+			Conform();
+		};
+
+		Load();
+		if (DreamCityLotTidy::JoinSlivers(Items, Tidiness, Frame))
+		{
+			Store();
+			Load();
+		}
+		if (DreamCityLotTidy::Regularise(Items, Tidiness, AlongStreet))
+		{
+			Store();
+			Load();
+		}
+		if (DreamCityLotTidy::TrimSpikes(Items, Tidiness))
+		{
+			Store();
+		}
+	}
+
 	void FBlockCutter::Classify(FDreamCityLotsResult& Result)
 	{
 		TArray<FStreet> Faced = Streets;
@@ -2303,6 +2387,8 @@ namespace DreamCityLotsPrivate
 		// is left between lots and streets.
 		AbsorbLeftovers();
 		Conform();
+		// Lots too thin to build on, notches and steps, spikes: tidied once every lot is cut, carved and conformed.
+		Tidy();
 		Classify(Result);
 	}
 }

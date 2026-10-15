@@ -145,6 +145,9 @@ direction over the stretches still unclaimed, cutting lots:
 | `MaxArea` | larger lots are halved, and their halves again (0: no limit) |
 | `Inner` | land no frontage reaches: `Lots` (inner lots), `Courtyard` (open ground) or `Merge` (the lots around it grow into it) |
 | `Flag` | the width of the pole an inner lot may reach a street through (0: none) |
+| `MinWidth` | a lot no wider than this -- the largest circle in it -- joins the lot beside it, or stays open ground (0: none) |
+| `Notch` | steps and notches smaller than this in a footprint are folded away (0: none) |
+| `MinCorner` | a corner sharper than this has its tip cut off, degrees (0: none) |
 | `bPartyWalls` | lots build against each other: edges between them are shared walls |
 | `District` | copied onto every lot |
 | `bWhole` | the block is not cut: each part of its buildable land is one lot, as for a block reserved whole |
@@ -180,6 +183,29 @@ nothing open. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
 corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
 stays open ground otherwise; the lot keeps its identity.
+
+Once the lots are cut, carved and conformed, a block's lots are tidied, so that none is a shape no one would build
+on. A lot no wider than `MinWidth` -- the diameter of the largest circle that fits in it, so a strip is thin however
+long it is, and a lot with a thin tail is as wide as its body -- joins a lot beside it, the thinnest first: of the lots
+it is wide enough with, joined, one on its own street if there is one, then the one it shares the longest boundary
+with. With none to join it stays open ground, as a scrap does.
+
+What the boundaries between lots do is then straightened where it is too small to mean anything: a run of up to eight
+corners that a straight edge between its ends stays within `Notch` of -- a step, a jag, a hook where a cut meets a
+street -- or that bays or bulges no wider than `Notch` (and no more than six notches square) is replaced by that edge,
+the same for both lots, so they still meet along it. One gains the land the other gives up, and a lot just wide enough
+does not give up land that would make it thin; a run that is straight to a centimetre is left alone. A boundary ends
+at every corner where a third lot, a street or open ground meets it, and those corners never move; nor does an edge
+along a street, a shore or a boundary, nor one along open public ground or land kept clear, nor a flag lot or any
+boundary it has, nor a corner where the lots round it were not cut to tile (a lot cut round another). An edge of a lot against open ground only gives land up, never takes it. Last, a
+corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground. The tidying
+never moves two lots apart or over each other, and a block of plain rectangular lots has nothing for it to do.
+
+Identities are not touched. A lot a sliver joins keeps its identity, and so does a lot whose boundaries are
+straightened or whose tip is trimmed; the sliver's own identity goes, its ordinal is not used again, and the lots after
+it keep theirs, so a street's ordinals have a gap. A sliver that becomes wide enough again, because a road moved,
+comes back as the lot it was. The defaults are on: `MinWidth` is 4 m, `Notch` is 2 m and `MinCorner` is 30 degrees. A
+block reserved whole is not tidied.
 
 Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
 parent edge as neighbour; or open public ground, [below](#open-ground)), `Party` or `Side` / `Back` towards another lot

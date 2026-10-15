@@ -87,6 +87,22 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	UPROPERTY()
 	double MaxArea = 0.0;
 
+	/** A lot no wider than this -- the largest circle that fits in it -- is no lot to build on: it joins the lot it
+	 *  shares the longest boundary with, if the two together are wide enough, and stays open ground otherwise.
+	 *  0 leaves thin lots as they are. */
+	UPROPERTY()
+	double MinWidth = 400.0;
+
+	/** Steps and notches in a lot's footprint smaller than this are folded away: the boundary between two lots is
+	 *  straightened where it jogs by less than half of it, and a bay or bulge narrower than it is filled. 0 leaves
+	 *  footprints as they are cut. */
+	UPROPERTY()
+	double Notch = 200.0;
+
+	/** A corner sharper than this has its tip cut off, degrees. 0 leaves sharp corners. */
+	UPROPERTY()
+	double MinCorner = 30.0;
+
 	UPROPERTY()
 	EDreamCityInnerLand Inner = EDreamCityInnerLand::Lots;
 
