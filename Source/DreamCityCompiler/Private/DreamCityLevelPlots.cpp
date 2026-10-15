@@ -28,7 +28,7 @@ FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCity
 		for (const AActor* Actor : Level->Actors)
 		{
 			const ADreamCityPlotActor* Plot = Cast<ADreamCityPlotActor>(Actor);
-			if (!Plot || !IsValid(Plot) || Plot->IsTemplate() || !Plot->PlotId.IsValid() || !Plot->Serves(City))
+			if (!Plot || !IsValid(Plot) || Plot->IsTemplate() || !Plot->PlotId.IsValid() || Plot->IsClaimed() || !Plot->Serves(City))
 			{
 				continue;
 			}

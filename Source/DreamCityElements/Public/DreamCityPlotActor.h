@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityId.h"
 #include "GameFramework/Actor.h"
 #include "DreamCityPlotActor.generated.h"
 
 class ADreamCityActor;
+class UDreamCityData;
 class USplineComponent;
 class UDreamCityPlotComponent;
 
@@ -18,6 +20,18 @@ enum class EDreamCityPlotShape : uint8
 	Box,
 	/** A closed spline, shaped in the viewport. */
 	Spline,
+};
+
+/** How a plot that claims a generated lot stands with it, as the city was last made. */
+UENUM(BlueprintType)
+enum class EDreamCityLotState : uint8
+{
+	/** The city makes the lot and has it claimed: the plot stands on it. */
+	Claimed,
+	/** The city no longer makes the lot: a remake cut its block another way. The plot stays where the lot was. */
+	Gone,
+	/** The city makes the lot but it is no longer claimed, and grows a building on it again. The plot stays where it was. */
+	Released,
 };
 
 /**
@@ -33,6 +47,11 @@ enum class EDreamCityPlotShape : uint8
  * Its identity is PlotId, not its name or its place: moving, reshaping or renaming the plot keeps every lot that hangs off
  * it. A copy is a new plot, as for a spline (ADreamCitySplineActor). Drawn in the editor as an outline, a light fill and
  * its name; hidden in a game.
+ *
+ * A plot can also stand for a lot the city generated, claimed for a building made by hand (ClaimedLot; the claim itself is
+ * in the city's overrides, FDreamCityLotOverride::bClaimed). It is no landmark then: the city keeps the lot where
+ * generation put it and grows nothing on it, and the plot follows the lot whenever the city is made again, to the lot's
+ * centre turned along its front, its outline the lot's. What is attached to it follows too.
  */
 UCLASS(ClassGroup = DreamCity, meta = (DisplayName = "Dream City Plot"))
 class DREAMCITYELEMENTS_API ADreamCityPlotActor : public AActor
@@ -82,12 +101,39 @@ public:
 	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
 	FGuid PlotId;
 
+	/** The generated lot this plot stands for, when it was made by claiming one; none for a plot drawn. Not copied: a copy
+	 *  of a claimed plot is a plot drawn. */
+	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
+	FDreamCityId ClaimedLot;
+
+	/** How the claimed lot stands with the city, as it was last made. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, NonPIEDuplicateTransient, Category = "Dream City")
+	EDreamCityLotState LotState = EDreamCityLotState::Claimed;
+
+	/** The claimed lot's footprint in the plot's own space, as the city last made it: what is drawn, and what GetFootprint
+	 *  gives. */
+	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
+	TArray<FVector2D> LotOutline;
+
+	/** Whether the plot stands for a generated lot, claimed, and not for ground of its own. */
+	bool IsClaimed() const
+	{
+		return ClaimedLot.IsValid();
+	}
+
+	/** Puts a claimed plot where its lot is in the city Data baked: at the lot's centre, turned along its front, with its
+	 *  outline, and says what became of the lot. A lot no longer made leaves the plot where it was. Changes nothing, and
+	 *  makes nothing dirty, when the lot is where the plot already says. Data baked before the lot was claimed has it
+	 *  unclaimed: bClaimedNow takes it for claimed all the same, as a plot just made on it does. */
+	void FollowLot(const UDreamCityData& Data, bool bClaimedNow = false);
+
 	/** The plot that has Story in World, the first by name when several do; null when none does. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dream City", meta = (WorldContext = "WorldContextObject"))
 	static ADreamCityPlotActor* FindByStory(const UObject* WorldContextObject, FName InStory);
 
 	/** The footprint in the world, X and Y in cm, and the height of the ground under it: its lowest point. A box is wound
-	 *  counter-clockwise; empty for a spline of fewer than three points. */
+	 *  counter-clockwise; empty for a spline of fewer than three points, and for a claimed plot before its lot is followed.
+	 *  A claimed plot's is its lot's. */
 	TArray<FVector2D> GetFootprint(double& OutBaseZ) const;
 
 	/** The name its landmark goes by, which hangs its lot's identity: made from PlotId. */
@@ -103,6 +149,13 @@ public:
 	virtual void PostRegisterAllComponents() override;
 
 #if WITH_EDITOR
+	/** Gives a claimed plot's lot back to the city and removes the plot; what the editor module sets. */
+	static TFunction<void(ADreamCityPlotActor&)> UnclaimHandler;
+
+	/** Gives the lot this plot claims back to the generator, which grows it again, and removes the plot. Undoable. */
+	UFUNCTION(CallInEditor, Category = "Dream City")
+	void Unclaim();
+
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	virtual void PostEditImport() override;
 

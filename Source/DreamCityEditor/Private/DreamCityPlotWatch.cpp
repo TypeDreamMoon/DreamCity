@@ -21,6 +21,11 @@ namespace DreamCityEditor
 	int32 PlotChanged(const ADreamCityPlotActor& Plot, const bool bInteractive)
 	{
 		Plot.RefreshDrawing();
+		// A plot claiming a lot is no landmark: the city does not read it, it follows the city.
+		if (Plot.IsClaimed())
+		{
+			return 0;
+		}
 		for (auto It = LastServed.CreateIterator(); It; ++It)
 		{
 			if (!It.Key().ResolveObjectPtr())

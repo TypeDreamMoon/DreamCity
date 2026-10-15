@@ -4,6 +4,8 @@
 
 #include "Components/SplineComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityData.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityPlotComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -28,6 +30,10 @@ namespace DreamCityPlotActorPrivate
 		Points = MoveTemp(Kept);
 	}
 }
+
+#if WITH_EDITOR
+TFunction<void(ADreamCityPlotActor&)> ADreamCityPlotActor::UnclaimHandler;
+#endif
 
 ADreamCityPlotActor::ADreamCityPlotActor()
 {
@@ -71,7 +77,15 @@ ADreamCityPlotActor* ADreamCityPlotActor::FindByStory(const UObject* WorldContex
 TArray<FVector2D> ADreamCityPlotActor::GetFootprint(double& OutBaseZ) const
 {
 	TArray<FVector> Corners;
-	if (Shape == EDreamCityPlotShape::Spline)
+	if (IsClaimed())
+	{
+		const FTransform Where = GetActorTransform();
+		for (const FVector2D& Point : LotOutline)
+		{
+			Corners.Add(Where.TransformPosition(FVector(Point.X, Point.Y, 0)));
+		}
+	}
+	else if (Shape == EDreamCityPlotShape::Spline)
 	{
 		if (Spline && Spline->GetNumberOfSplinePoints() >= 3)
 		{
@@ -121,7 +135,20 @@ FName ADreamCityPlotActor::GetLandmarkName() const
 FString ADreamCityPlotActor::GetCaption() const
 {
 	const FString Label = GetActorNameOrLabel();
-	return Story.IsNone() ? Label : FString::Printf(TEXT("%s [%s]"), *Label, *Story.ToString());
+	const FString Named = Story.IsNone() ? Label : FString::Printf(TEXT("%s [%s]"), *Label, *Story.ToString());
+	if (!IsClaimed())
+	{
+		return Named;
+	}
+	switch (LotState)
+	{
+	case EDreamCityLotState::Gone:
+		return Named + TEXT(" - its lot is gone");
+	case EDreamCityLotState::Released:
+		return Named + TEXT(" - its lot is not claimed any more");
+	default:
+		return Named + TEXT(" - claimed lot");
+	}
 }
 
 bool ADreamCityPlotActor::Serves(const ADreamCityActor* Candidate) const
@@ -135,6 +162,62 @@ bool ADreamCityPlotActor::Serves(const ADreamCityActor* Candidate) const
 		return City.Get() == Candidate;
 	}
 	return Candidate->GetLevel() == GetLevel();
+}
+
+void ADreamCityPlotActor::FollowLot(const UDreamCityData& Data, const bool bClaimedNow)
+{
+	if (!IsClaimed())
+	{
+		return;
+	}
+	const int32 Found = Data.FindLot(ClaimedLot);
+	EDreamCityLotState State = EDreamCityLotState::Gone;
+	bool bPlace = false;
+	FVector Location = GetActorLocation();
+	FRotator Rotation = GetActorRotation();
+	TArray<FVector2D> Ring;
+	if (Found != INDEX_NONE)
+	{
+		const FDreamCityLot& Lot = Data.Lots[Found];
+		State = bClaimedNow || Lot.Values.FindRef(DreamCity::LotValues::Claimed) == 1.0 ? EDreamCityLotState::Claimed : EDreamCityLotState::Released;
+		if (State == EDreamCityLotState::Claimed && Lot.Polygon.Num() >= 3)
+		{
+			// The lot's centre, turned along the edge its polygon starts with: its front.
+			const FVector2D Middle = DreamCityGeometry::Centroid(Lot.Polygon);
+			const FVector2D Front = Lot.Polygon[1] - Lot.Polygon[0];
+			const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Front.Y, Front.X));
+			Location = FVector(Middle.X, Middle.Y, Lot.BaseZ);
+			Rotation = FRotator(0.0, Yaw, 0.0);
+			for (const FVector2D& Point : Lot.Polygon)
+			{
+				Ring.Add((Point - Middle).GetRotated(-Yaw));
+			}
+			bPlace = true;
+		}
+	}
+	bool bChanged = State != LotState;
+	if (bPlace)
+	{
+		bChanged |= !GetActorLocation().Equals(Location, 0.01) || !GetActorRotation().Equals(Rotation, 0.001) || Ring.Num() != LotOutline.Num();
+		for (int32 Index = 0; !bChanged && Index < Ring.Num(); ++Index)
+		{
+			bChanged = !Ring[Index].Equals(LotOutline[Index], 0.01);
+		}
+	}
+	if (!bChanged)
+	{
+		return;
+	}
+	Modify();
+	LotState = State;
+	if (bPlace)
+	{
+		LotOutline = MoveTemp(Ring);
+		SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+#if WITH_EDITOR
+	RefreshDrawing();
+#endif
 }
 
 void ADreamCityPlotActor::PostRegisterAllComponents()
@@ -172,6 +255,14 @@ void ADreamCityPlotActor::EnsureOwnId()
 }
 
 #if WITH_EDITOR
+void ADreamCityPlotActor::Unclaim()
+{
+	if (UnclaimHandler && IsClaimed())
+	{
+		UnclaimHandler(*this);
+	}
+}
+
 void ADreamCityPlotActor::PostEditImport()
 {
 	Super::PostEditImport();

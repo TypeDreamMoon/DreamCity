@@ -11,10 +11,15 @@
 
 namespace DreamCityPlotComponentPrivate
 {
-	// Muted: ochre for a plot drawn, the ground kept round it a shade darker.
+	// Muted: ochre for a plot drawn, the ground kept round it a shade darker; a slate blue for one that claims a lot, a dull
+	// red when its lot is no longer there to claim.
 	const FColor OutlineColour(212, 178, 110);
 	const FColor SetbackColour(142, 120, 80);
 	const FColor FillColour(212, 178, 110, 34);
+	const FColor ClaimedColour(122, 152, 176);
+	const FColor ClaimedFillColour(122, 152, 176, 34);
+	const FColor LostColour(188, 100, 90);
+	const FColor LostFillColour(188, 100, 90, 34);
 	const FColor LabelColour(236, 226, 204);
 
 	/** How far above the ground it lies, so that neither the outline nor the fill sinks into it, cm. */
@@ -143,9 +148,12 @@ FDebugRenderSceneProxy* UDreamCityPlotComponent::CreateDebugSceneProxy()
 	}
 	FPlotSceneProxy* Proxy = new FPlotSceneProxy(this);
 	const double Z = BaseZ + Lift;
-	Proxy->AddRing(Ring, Z, OutlineColour, 3.0f);
-	Proxy->AddFill(Ring, Z, FillColour);
-	if (Plot->Setback > 0.0)
+	const bool bClaimed = Plot->IsClaimed();
+	const bool bLost = bClaimed && Plot->LotState != EDreamCityLotState::Claimed;
+	Proxy->AddRing(Ring, Z, bLost ? LostColour : bClaimed ? ClaimedColour : OutlineColour, 3.0f);
+	Proxy->AddFill(Ring, Z, bLost ? LostFillColour : bClaimed ? ClaimedFillColour : FillColour);
+	// A claimed lot keeps no ground of its own: it is where generation put it.
+	if (!bClaimed && Plot->Setback > 0.0)
 	{
 		for (const DreamCityGeometry::FPolygon& Grown : DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Ring) }, Plot->Setback))
 		{
