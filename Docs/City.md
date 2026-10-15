@@ -341,9 +341,12 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
   `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
   declared after the district.
-- **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea, MaxArea, Flag, Inner)`, or
-  `whole`: each block one lot. `Inner` is `Lots`, `Courtyard` or `Merge`; `Flag` is `Allow` (a 3 m pole), `Deny`, or
-  a pole's width (`Layout.md`).
+- **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea, MaxArea, Flag, Inner, MinWidth,
+  Notch, MinCorner)`, or `whole`: each block one lot. `Inner` is `Lots`, `Courtyard` or `Merge`; `Flag` is `Allow` (a
+  3 m pole), `Deny`, or a pole's width (`Layout.md`). `MinWidth`, `Notch` and `MinCorner` tidy the lots once they are
+  cut: a lot narrower than `MinWidth` joins the lot beside it, steps and notches smaller than `Notch` are folded away,
+  and a corner sharper than `MinCorner` is trimmed. They are on unless set to 0: `MinWidth` is 4 m, or a quarter of the
+  narrowest frontage if that is more, `Notch` is 2 m and `MinCorner` is 30deg.
 - **Height** is a length asked of each lot.
 - **Setback** is how far a building stands back from its lot's lines: a length, the same all round, or
   `setback(Street = 3m, Sides = 2m .. 4m, Rear = 6m)`, each asked of each lot as `Height` is -- from its street edges,

@@ -204,8 +204,9 @@ never moves two lots apart or over each other, and a block of plain rectangular 
 Identities are not touched. A lot a sliver joins keeps its identity, and so does a lot whose boundaries are
 straightened or whose tip is trimmed; the sliver's own identity goes, its ordinal is not used again, and the lots after
 it keep theirs, so a street's ordinals have a gap. A sliver that becomes wide enough again, because a road moved,
-comes back as the lot it was. The defaults are on: `MinWidth` is 4 m, `Notch` is 2 m and `MinCorner` is 30 degrees. A
-block reserved whole is not tidied.
+comes back as the lot it was. The defaults are on: `MinWidth` is 4 m, or a quarter of the narrowest frontage where a
+district's `subdivide` gives one and that is more, `Notch` is 2 m and `MinCorner` is 30 degrees. A block reserved
+whole is not tidied.
 
 Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
 parent edge as neighbour; or open public ground, [below](#open-ground)), `Party` or `Side` / `Back` towards another lot

@@ -2205,7 +2205,7 @@ namespace DreamCity::Dct
 					return;
 				}
 				TArray<const FAstArg*> Bound;
-				if (!Bind(*Call, { TEXT("Frontage"), TEXT("Wide"), TEXT("MaxDepth"), TEXT("Angle"), TEXT("MinArea"), TEXT("MaxArea"), TEXT("Flag"), TEXT("Inner") }, Bound))
+				if (!Bind(*Call, { TEXT("Frontage"), TEXT("Wide"), TEXT("MaxDepth"), TEXT("Angle"), TEXT("MinArea"), TEXT("MaxArea"), TEXT("Flag"), TEXT("Inner"), TEXT("MinWidth"), TEXT("Notch"), TEXT("MinCorner") }, Bound))
 				{
 					return;
 				}
@@ -2228,6 +2228,8 @@ namespace DreamCity::Dct
 						}
 					}
 				}
+				// The narrowest a lot may be, unless the rules say: a quarter of the narrowest frontage, at least 4 m.
+				Lots.MinWidth = FMath::Max(Lots.MinWidth, Lots.FrontageMin * 0.25);
 				if (Bound[1])
 				{
 					ReadBetween(Bound[1], EDim::Scalar, TEXT("Wide"), 0, 1, Lots.Wide);
@@ -2276,6 +2278,18 @@ namespace DreamCity::Dct
 					{
 						Lots.Inner = static_cast<EDreamCityInnerLand>(Inner);
 					}
+				}
+				if (Bound[8])
+				{
+					ReadBetween(Bound[8], EDim::Length, TEXT("MinWidth"), 0, TNumericLimits<double>::Max(), Lots.MinWidth);
+				}
+				if (Bound[9])
+				{
+					ReadBetween(Bound[9], EDim::Length, TEXT("Notch"), 0, TNumericLimits<double>::Max(), Lots.Notch);
+				}
+				if (Bound[10])
+				{
+					ReadBetween(Bound[10], EDim::Angle, TEXT("MinCorner"), 0, 90, Lots.MinCorner);
 				}
 			}
 
