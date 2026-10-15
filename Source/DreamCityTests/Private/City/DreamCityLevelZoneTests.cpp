@@ -5,9 +5,11 @@
 // city back as it was.
 
 #include "Components/SplineComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "DreamCityLevelZones.h"
 #include "DreamCityProject.h"
 #include "DreamCityZoneActor.h"
+#include "DreamCityZoneShade.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityLayoutBytes.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -113,6 +115,13 @@ city Zoned(Seed = 5)
 		return NorthEast.IsInside(Sum);
 	}
 
+	/** What the editor sends when a point of a zone's spline is dragged, or the spline is edited in the details. */
+	void SplineEdited(ADreamCityZoneActor& Zone)
+	{
+		FPropertyChangedEvent Event(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Zone.Spline, Event);
+	}
+
 	bool Says(const FDreamCityCompiledCity& City, const TCHAR* Code)
 	{
 		return City.Diagnostics.ContainsByPredicate([Code](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Code && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning; });
@@ -154,11 +163,11 @@ bool FDreamCityZoneActorOutlineTest::RunTest(const FString& Parameters)
 
 	// However the spline is edited it stays a loop.
 	Zone->Spline->SetClosedLoop(false, true);
+	SplineEdited(*Zone);
 	TestTrue(TEXT("opened, it closes again"), Zone->Spline->IsClosedLoop());
 
 	// Open all the same, the outline closes the last point on the first.
 	ADreamCityZoneActor* Open = Lay(World, TEXT("Zones/Open"), FBox2D(FVector2D(0.0, 0.0), FVector2D(1000.0, 1000.0)));
-	Open->Spline->GetOnSplineChanged().RemoveAll(Open);
 	Open->Spline->SetClosedLoop(false, true);
 	TestEqual(TEXT("an open spline's outline is its points"), Open->Outline().Num(), 4);
 	return true;
@@ -292,6 +301,78 @@ bool FDreamCityZoneLevelEditTest::RunTest(const FString& Parameters)
 	TallSecond->Rules = Tall->Rules;
 	const FDreamCityCompiledCity Other = Compile(*Reversed.World, Table);
 	TestEqual(TEXT("laid in the other order, the same city"), LayoutHash(DreamCity::BuildCity(Other.Definition)), Two);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZoneDrawnTest, "DreamCity.City.Zones.AZoneIsDrawnInTheColourOfWhatItSaysWithAFillAndItsName",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityZoneDrawnTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	UWorld& World = *Scratch.World;
+	ADreamCityZoneActor* Zone = Lay(World, TEXT("Zones/Old Town"), FBox2D(FVector2D(1000.0, 2000.0), FVector2D(5000.0, 6000.0)), 300.0);
+	if (!TestNotNull(TEXT("a zone has a fill"), Zone->Shade.Get()) || !TestNotNull(TEXT("and a name"), Zone->Label.Get()))
+	{
+		return false;
+	}
+
+	// The colour is the zone's: neutral for one that says nothing, a muted one of its own for each district, and for a kind of open ground.
+	const FLinearColor Neutral = Zone->Tint();
+	Zone->Rules.bDistrict = true;
+	Zone->Rules.District = TEXT("Old");
+	const FLinearColor Old = Zone->Tint();
+	Zone->Rules.District = TEXT("old");
+	TestTrue(TEXT("a district's colour does not depend on the case it is written in"), Zone->Tint().Equals(Old, 1e-6f));
+	Zone->Rules.District = TEXT("Docklands");
+	const FLinearColor Docklands = Zone->Tint();
+	TestFalse(TEXT("two districts are not one colour"), Docklands.Equals(Old, 0.01f));
+	TestFalse(TEXT("nor is a district the colour of a zone that says nothing"), Old.Equals(Neutral, 0.01f));
+	Zone->Rules.bReserve = true;
+	TArray<FLinearColor> Open;
+	for (const EDreamCityZoneReserve Kind : { EDreamCityZoneReserve::Park, EDreamCityZoneReserve::Plaza, EDreamCityZoneReserve::Square })
+	{
+		Zone->Rules.Reserve = Kind;
+		Open.Add(Zone->Tint());
+	}
+	TestTrue(TEXT("each kind of open ground has a colour of its own, whatever the district"), !Open[0].Equals(Open[1], 0.01f) && !Open[1].Equals(Open[2], 0.01f) && !Open[0].Equals(Open[2], 0.01f));
+	Zone->Rules.Reserve = EDreamCityZoneReserve::None;
+	TestTrue(TEXT("a zone that reserves nothing is its district's colour"), Zone->Tint().Equals(Docklands, 1e-6f));
+	TestEqual(TEXT("and says so"), Zone->Describe(), FString(TEXT("not reserved, Docklands")));
+	for (const FLinearColor& Colour : { Neutral, Old, Docklands, Open[0], Open[1], Open[2] })
+	{
+		const float Spread = FMath::Max3(Colour.R, Colour.G, Colour.B) - FMath::Min3(Colour.R, Colour.G, Colour.B);
+		TestTrue(FString::Printf(TEXT("a muted colour, not a loud one (%.2f)"), Spread), Spread < 0.45f);
+	}
+
+	// What it draws is what the zone is: the outline in its colour, the fill over its area, the name on it.
+	Zone->Rules.bReserve = false;
+	Zone->Rules.bHeight = true;
+	Zone->RefreshShade();
+	TestTrue(TEXT("the outline is in the zone's colour"), Zone->Spline->EditorUnselectedSplineSegmentColor.Equals(Docklands, 1e-4f));
+	TestEqual(TEXT("the fill has the four corners"), Zone->Shade->GetVertices().Num(), 4);
+	TestEqual(TEXT("as two triangles"), Zone->Shade->GetIndices().Num(), 6);
+	TestTrue(TEXT("a veil of the same colour"), Zone->Shade->GetColour().A > 0.05f && Zone->Shade->GetColour().A < 0.3f && FMath::IsNearlyEqual(Zone->Shade->GetColour().R, Docklands.R));
+	const FBoxSphereBounds Where = Zone->Shade->Bounds;
+	TestTrue(TEXT("over the area, a little above the points"), Where.GetBox().Min.Equals(FVector(1000.0, 2000.0, 320.0), 1.0) && Where.GetBox().Max.Equals(FVector(5000.0, 6000.0, 320.0), 1.0));
+	const FString Name = Zone->Label->Text.ToString();
+	TestTrue(TEXT("the name is the label and what the zone says"), Name == TEXT("Old Town\nDocklands, height"));
+	TestTrue(TEXT("lying at the middle of the area"), Zone->Label->GetComponentLocation().Equals(FVector(3000.0, 4000.0, 360.0), 1.0));
+	TestTrue(TEXT("hidden in a game, and not carried into one"), Zone->Label->bHiddenInGame && Zone->Shade->bHiddenInGame && Zone->Label->bIsEditorOnly && Zone->Shade->bIsEditorOnly && Zone->bIsEditorOnlyActor);
+
+	// It moves with the zone, and follows its shape and its words.
+	Zone->SetActorLocation(FVector(500.0, 0.0, 100.0));
+	TestTrue(TEXT("moved, the fill is still over the area"), Zone->Shade->Bounds.GetBox().Min.Equals(FVector(1500.0, 2000.0, 420.0), 1.0));
+	Zone->Spline->SetLocationAtSplinePoint(2, FVector(9000.0, 9000.0, 400.0), ESplineCoordinateSpace::World, true);
+	SplineEdited(*Zone);
+	TestTrue(TEXT("reshaped, the fill follows"), Zone->Shade->Bounds.GetBox().Max.X > 8999.0 && Zone->Shade->Bounds.GetBox().Max.Y > 8999.0);
+	Zone->SetActorLabel(TEXT("New Name"));
+	TestTrue(TEXT("renamed, the name follows"), Zone->Label->Text.ToString().StartsWith(TEXT("New Name")));
+
+	// One that says nothing is named, and has no second line.
+	Zone->Rules = FDreamCityZoneRules();
+	Zone->RefreshShade();
+	TestEqual(TEXT("a zone that says nothing is only its name"), Zone->Label->Text.ToString(), FString(TEXT("New Name")));
 	return true;
 }
 

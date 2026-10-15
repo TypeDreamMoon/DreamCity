@@ -7,7 +7,9 @@
 #include "GameFramework/Actor.h"
 #include "DreamCityZoneActor.generated.h"
 
+class UDreamCityZoneShadeComponent;
 class USplineComponent;
+class UTextRenderComponent;
 
 /**
  * An area drawn in the level that gives the city under it rules of its own: which district its blocks are, whether
@@ -20,7 +22,9 @@ class USplineComponent;
  * and the area is what the curve encloses in X and Y. Zones that overlap are heard rule by rule, the higher Priority
  * first (Docs/City.md, Zones).
  *
- * A zone says nothing to a game: it is for the editor and the compile, and cooked builds do not carry it.
+ * In the editor it draws its outline in a colour of its own -- a muted one for each district, another for each kind of
+ * open ground -- over a light, translucent fill, and writes its name and what it says on the ground. A zone says nothing
+ * to a game: it is for the editor and the compile, hidden in game, and cooked builds do not carry it.
  */
 UCLASS(ClassGroup = DreamCity, meta = (DisplayName = "Dream City Zone"))
 class DREAMCITYELEMENTS_API ADreamCityZoneActor : public AActor
@@ -51,13 +55,40 @@ public:
 	 *  point is not repeated at the end. */
 	TArray<FVector2D> Outline(double Tolerance = 10.0) const;
 
+	/** The colour it is drawn in, opaque: the kind of open ground it reserves, else a muted one drawn from the name of
+	 *  its district (the same every time, in every session), else a neutral one. */
+	FLinearColor Tint() const;
+
+	/** What it says, in a line: its district or reservation first, then the other rules it ticks in. Empty for a zone
+	 *  that says nothing. */
+	FString Describe() const;
+
 	virtual void PostRegisterAllComponents() override;
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 #if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	virtual void PostEditUndo() override;
+
+	/** Draws the fill, the outline's colour and the name again from the shape and the rules as they are. */
+	void RefreshShade();
 #endif
 
+#if WITH_EDITORONLY_DATA
+	/** The fill over the area. */
+	UPROPERTY()
+	TObjectPtr<UDreamCityZoneShadeComponent> Shade;
+
+	/** The zone's name and what it says, lying on the ground at the middle of the area. */
+	UPROPERTY()
+	TObjectPtr<UTextRenderComponent> Label;
+#endif
+
+#if WITH_EDITOR
 private:
-	/** Keeps the outline closed when the spline changes. */
-	void SplineChanged();
+	/** A property of the spline edited -- a point dragged, a point type or the loop changed -- keeps the outline closed
+	 *  and draws the zone again. */
+	void PropertyChanged(UObject* Object, FPropertyChangedEvent& Event);
+
+	void LabelChanged(AActor* Changed);
+#endif
 };
