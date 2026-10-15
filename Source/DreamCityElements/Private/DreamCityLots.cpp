@@ -38,6 +38,9 @@ namespace DreamCityLotsPrivate
 	/** Lot corners closer than this are the same corner, cm. */
 	constexpr double MatchTolerance = 1.0;
 
+	/** An edge of a lot runs along open ground when its ends and its middle lie this close to the ring that bounds it, cm. */
+	constexpr double OpenSlack = 2.0;
+
 	/** A lot corner this close to the line through its neighbours is no corner, cm. */
 	constexpr double StraightDeviation = 0.05;
 
@@ -64,6 +67,9 @@ namespace DreamCityLotsPrivate
 
 		/** A face of a town wall: what lies along it is tagged "wall". */
 		bool bWall = false;
+
+		/** A shore: what lies along it faces the water and its bank. */
+		bool bWater = false;
 		TArray<FVector2D> Points;
 		FBox2D Bounds = FBox2D(ForceInit);
 
@@ -117,6 +123,7 @@ namespace DreamCityLotsPrivate
 		Street.SubEdgeId = SubEdge.Id;
 		Street.bFrontage = Parent.Kind == EDreamCityRoadKind::Road;
 		Street.bWall = Parent.Kind == EDreamCityRoadKind::Wall;
+		Street.bWater = Parent.Kind == EDreamCityRoadKind::Water;
 		Street.Radius = Street.bFrontage ? SubEdge.Width * 0.5 + SubEdge.Sidewalk : 0.0;
 		Street.Tolerance = LabelSlack + Street.Radius * LabelArcShare;
 		for (const FVector& Point : SubEdge.Points)
@@ -630,6 +637,9 @@ namespace DreamCityLotsPrivate
 		TArray<int32> NeighborLot;
 		TArray<int32> NeighborEdge;
 		TArray<int32> Street;
+
+		/** The kind of open public ground an edge with nothing but air across it faces, as its tag; none for the rest. */
+		TArray<FName> Open;
 	};
 
 	FBox2D RingBounds(const TArray<FVector2D>& Ring)
@@ -988,6 +998,30 @@ namespace DreamCityLotsPrivate
 				}
 			}
 			return false;
+		}
+
+		/** The tag of the kind of open public ground an edge runs along, or none: both its ends and its middle lie on the ring of
+		 *  ground the block's rules keep clear for the lots round it to face. */
+		FName OpenAlong(const FVector2D& A, const FVector2D& B) const
+		{
+			const FVector2D Middle = (A + B) * 0.5;
+			for (const FDreamCityOpenGround& Ground : Rules.OpenGround)
+			{
+				if (Ground.Ring.Num() < 3)
+				{
+					continue;
+				}
+				bool bAlong = true;
+				for (const FVector2D& Point : { A, Middle, B })
+				{
+					bAlong = bAlong && DreamCityGeometry::ClosestOnPolyline(Point, Ground.Ring, /*bClosed=*/true).Distance <= OpenSlack;
+				}
+				if (bAlong)
+				{
+					return DreamCity::OpenTag(Ground.Kind);
+				}
+			}
+			return NAME_None;
 		}
 
 		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
@@ -1683,7 +1717,7 @@ namespace DreamCityLotsPrivate
 		TArray<FStreet> Faced = Streets;
 		Faced.Append(Spikes);
 
-		// What lies across every edge: another lot sharing it, a street, or nothing.
+		// What lies across every edge: another lot sharing it, a street, open ground, or nothing.
 		TArray<FBox2D> Bounds;
 		for (const FWorkLot& Lot : Lots)
 		{
@@ -1696,6 +1730,7 @@ namespace DreamCityLotsPrivate
 			Lot.NeighborLot.Init(INDEX_NONE, Count);
 			Lot.NeighborEdge.Init(INDEX_NONE, Count);
 			Lot.Street.Init(INDEX_NONE, Count);
+			Lot.Open.Init(NAME_None, Count);
 			for (int32 Edge = 0; Edge < Count; ++Edge)
 			{
 				const FVector2D& A = Lot.Ring[Edge];
@@ -1720,12 +1755,22 @@ namespace DreamCityLotsPrivate
 				if (Lot.NeighborLot[Edge] == INDEX_NONE)
 				{
 					Lot.Street[Edge] = StreetAlong(A, B, Faced);
+					// Nothing across but air: the water and promenade of a shore, or ground kept clear for lots to face.
+					if (Lot.Street[Edge] != INDEX_NONE && Faced[Lot.Street[Edge]].bWater)
+					{
+						Lot.Open[Edge] = DreamCity::LotEdgeTags::Water;
+					}
+					else if (Lot.Street[Edge] == INDEX_NONE)
+					{
+						Lot.Open[Edge] = OpenAlong(A, B);
+					}
 				}
 			}
 		}
 
 		// Polygon[0] starts the front anchor edge: the longest unbroken frontage on the smallest street the lot
-		// faces. An inner lot starts at its edge with the smallest neighbour.
+		// faces. A lot facing no street starts at the longest unbroken run of edges facing open ground, and one facing
+		// none of that at its edge with the smallest neighbour.
 		TArray<int32> Rotation;
 		Rotation.Init(0, Lots.Num());
 		for (int32 Index = 0; Index < Lots.Num(); ++Index)
@@ -1776,8 +1821,35 @@ namespace DreamCityLotsPrivate
 			}
 			else
 			{
-				FDreamCityId SmallestNeighbor;
+				const auto OnOpen = [&Lot, Count](const int32 Edge) { return !Lot.Open[(Edge + Count) % Count].IsNone(); };
+				double BestOpen = -1;
+				bool bAnyOpen = false;
 				for (int32 Edge = 0; Edge < Count; ++Edge)
+				{
+					bAnyOpen |= OnOpen(Edge);
+					if (!OnOpen(Edge) || OnOpen(Edge - 1))
+					{
+						continue;
+					}
+					double Length = 0;
+					for (int32 Step = 0; Step < Count && OnOpen(Edge + Step); ++Step)
+					{
+						Length += FVector2D::Distance(Lot.Ring[(Edge + Step) % Count], Lot.Ring[(Edge + Step + 1) % Count]);
+					}
+					if (Length > BestOpen + MatchTolerance)
+					{
+						BestOpen = Length;
+						Anchor = Edge;
+					}
+				}
+				if (bAnyOpen && Anchor == INDEX_NONE)
+				{
+					// Every edge faces open ground.
+					Anchor = 0;
+				}
+				const bool bOnOpenGround = Anchor != INDEX_NONE;
+				FDreamCityId SmallestNeighbor;
+				for (int32 Edge = 0; !bOnOpenGround && Edge < Count; ++Edge)
 				{
 					if (Lot.NeighborLot[Edge] != INDEX_NONE && (!SmallestNeighbor.IsValid() || Lots[Lot.NeighborLot[Edge]].Id < SmallestNeighbor))
 					{
@@ -1816,10 +1888,12 @@ namespace DreamCityLotsPrivate
 
 			const FVector2D AnchorAlong = (Lot.Polygon[1 % Count] - Lot.Polygon[0]).GetSafeNormal();
 			const FVector2D AnchorOut(AnchorAlong.Y, -AnchorAlong.X);
-			const bool bHasFront = !Work.bInner || Work.Street.ContainsByPredicate([&Faced](const int32 Street) { return Street != INDEX_NONE && Faced[Street].bFrontage; });
+			const bool bHasFront = !Work.bInner || Work.Street.ContainsByPredicate([&Faced](const int32 Street) { return Street != INDEX_NONE && Faced[Street].bFrontage; })
+				|| Work.Open.ContainsByPredicate([](const FName Open) { return !Open.IsNone(); });
 
 			TArray<FDreamCityId> FrontStreets;
 			double Frontage = 0;
+			double OpenFrontage = 0;
 			double LotDepth = 0;
 			for (int32 Step = 0; Step < Count; ++Step)
 			{
@@ -1846,6 +1920,24 @@ namespace DreamCityLotsPrivate
 					{
 						Frontage += FVector2D::Distance(A, B);
 					}
+					// A park, a plaza or a square across the street.
+					if (const EDreamCityOpenKind* Across = Rules.OpenAcross.Find(Faced[Work.Street[Edge]].SubEdgeId))
+					{
+						Out.Tags.Add(DreamCity::LotEdgeTags::Open);
+						Out.Tags.Add(DreamCity::OpenTag(*Across));
+					}
+				}
+				else if (!Work.Open[Edge].IsNone())
+				{
+					// Open public ground is a front too: nothing is across but the ground itself, so there is no road to name.
+					Out.Category = EDreamCityEdgeCategory::Front;
+					Out.Tags.Add(DreamCity::LotEdgeTags::Open);
+					Out.Tags.Add(Work.Open[Edge]);
+					if (Work.Street[Edge] != INDEX_NONE)
+					{
+						Out.Tags.Add(TEXT("boundary"));
+					}
+					OpenFrontage += FVector2D::Distance(A, B);
 				}
 				else
 				{
@@ -1858,7 +1950,8 @@ namespace DreamCityLotsPrivate
 			}
 
 			Lot.Values.Add(DreamCity::LotValues::Area, DreamCityGeometry::SignedArea(Lot.Polygon));
-			Lot.Values.Add(DreamCity::LotValues::Frontage, Frontage);
+			// A lot with no street to face is as wide as the ground it faces.
+			Lot.Values.Add(DreamCity::LotValues::Frontage, FrontStreets.IsEmpty() ? OpenFrontage : Frontage);
 			Lot.Values.Add(DreamCity::LotValues::Depth, LotDepth);
 			Lot.Values.Add(DreamCity::LotValues::Corner, FrontStreets.Num() >= 2 ? 1.0 : 0.0);
 			if (Work.bFlag)
@@ -1987,6 +2080,25 @@ namespace DreamCityLotsPrivate
 		{
 			Ring(Kept);
 		}
+		Value(Rules.OpenGround.Num());
+		for (const FDreamCityOpenGround& Ground : Rules.OpenGround)
+		{
+			Value(Ground.Kind);
+			Ring(Ground.Ring);
+		}
+		// By identity, not in the order the map happens to hold them.
+		TArray<TPair<FDreamCityId, EDreamCityOpenKind>> Across;
+		for (const TPair<FDreamCityId, EDreamCityOpenKind>& Entry : Rules.OpenAcross)
+		{
+			Across.Add(Entry);
+		}
+		Across.Sort([](const TPair<FDreamCityId, EDreamCityOpenKind>& A, const TPair<FDreamCityId, EDreamCityOpenKind>& B) { return A.Key < B.Key; });
+		Value(Across.Num());
+		for (const TPair<FDreamCityId, EDreamCityOpenKind>& Entry : Across)
+		{
+			Id(Entry.Key);
+			Value(Entry.Value);
+		}
 		Value(SeedRoot);
 		Value(bRecord);
 		Value(Shaped != nullptr);
@@ -2002,6 +2114,7 @@ namespace DreamCityLotsPrivate
 				Value(Street.Tolerance);
 				Value(Street.bFrontage);
 				Value(Street.bWall);
+				Value(Street.bWater);
 				Value(Street.bCorridor);
 				Ring(Street.Points);
 				Value(Street.Lines.Num());
@@ -2056,9 +2169,13 @@ namespace DreamCityLotsPrivate
 			}
 		}
 		// And less the land landmarks keep, cut to the frame so every boolean of the block snaps alike.
-		if (!Rules.KeepOut.IsEmpty())
+		if (!Rules.OpenGround.IsEmpty() || !Rules.KeepOut.IsEmpty())
 		{
 			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
+			for (const FDreamCityOpenGround& Ground : Rules.OpenGround)
+			{
+				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ground.Ring) }, { FrameBox }, Frame));
+			}
 			for (const TArray<FVector2D>& Ring : Rules.KeepOut)
 			{
 				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ring) }, { FrameBox }, Frame));
@@ -2162,6 +2279,11 @@ void FDreamCityLotCache::EndBuild()
 
 namespace DreamCity
 {
+	FName OpenTag(const EDreamCityOpenKind Kind)
+	{
+		return Kind == EDreamCityOpenKind::Park ? LotEdgeTags::Park : LotEdgeTags::Plaza;
+	}
+
 	FDreamCityLotsResult SubdivideBlocks(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityBlock> Blocks, const FDreamCityLotRules& Rules,
 		const uint64 SeedRoot, const bool bRecordRecipes, const FDreamCityStreets* Streets)
 	{

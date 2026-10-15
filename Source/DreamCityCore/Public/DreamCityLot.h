@@ -198,3 +198,20 @@ namespace DreamCity::LotValues
 	/** 1 for a tower's lot on a town wall. Written by zoning. */
 	inline const FName Tower = TEXT("tower");
 }
+
+/** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */
+namespace DreamCity::LotEdgeTags
+{
+	/** An edge that faces open public ground: a plaza, a park, a landmark's setback ground or a waterfront. Written by the
+	 *  layout, together with the tag of the kind of ground. */
+	inline const FName Open = TEXT("open");
+
+	/** Paved open ground: a landmark's setback ground, a reserved plaza or square. */
+	inline const FName Plaza = TEXT("plaza");
+
+	/** Green open ground: a reserved park. */
+	inline const FName Park = TEXT("park");
+
+	/** A river's or a lake's bank. */
+	inline const FName Water = TEXT("water");
+}

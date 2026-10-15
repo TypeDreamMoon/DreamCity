@@ -26,6 +26,22 @@ enum class EDreamCityInnerLand : uint8
 	Merge,
 };
 
+/** What open public ground is: paved, or green. The lots round it face it. */
+enum class EDreamCityOpenKind : uint8
+{
+	/** A landmark's setback ground, a plaza, a square. */
+	Plaza,
+	/** A park. */
+	Park,
+};
+
+/** Open public ground inside a block that no lot may take, as a ring, cm. */
+struct DREAMCITYELEMENTS_API FDreamCityOpenGround
+{
+	EDreamCityOpenKind Kind = EDreamCityOpenKind::Plaza;
+	TArray<FVector2D> Ring;
+};
+
 /**
  * How a district cuts its blocks into lots: `Lots = subdivide(...)`.
  * Lengths in centimetres, areas in square centimetres, angles in degrees.
@@ -92,6 +108,16 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	 *  setbacks, and the back alleys a grid leaves through it. Zoning fills it; it is not saved. */
 	TArray<TArray<FVector2D>> KeepOut;
 
+	/** Open public ground inside the block that no lot may take either, as rings, cm: the ground round a landmark kept by its
+	 *  setback. The lots round it face it: their edges along it are Front, tagged "open" and with the kind of ground. Zoning
+	 *  fills it; it is not saved. */
+	TArray<FDreamCityOpenGround> OpenGround;
+
+	/** The open public ground across a street from the block, by the street's sub-edge: a block reserved as a park, a
+	 *  plaza or a square. A lot's front edges along that street are tagged as the edges along open ground are. Zoning
+	 *  fills it; it is not saved. */
+	TMap<FDreamCityId, EDreamCityOpenKind> OpenAcross;
+
 	UPROPERTY()
 	FDreamCityId District;
 };
@@ -135,6 +161,9 @@ struct DREAMCITYELEMENTS_API FDreamCityLotCache
 
 namespace DreamCity
 {
+	/** The edge tag of a kind of open ground (DreamCity::LotEdgeTags). */
+	DREAMCITYELEMENTS_API FName OpenTag(EDreamCityOpenKind Kind);
+
 	/**
 	 * Cuts every block into lots. The buildable part of a block is the block less every road surface in it (half
 	 * the road's width plus its sidewalk). Its edges along a street are frontage; each frontage is walked in its

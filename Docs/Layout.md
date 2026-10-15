@@ -164,13 +164,37 @@ corner -- joins the lot it shares the most boundary with when that lot stays at 
 stays open ground otherwise; the lot keeps its identity.
 
 Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
-parent edge as neighbour), `Party` or `Side` / `Back` towards another lot (the neighbour), or `Side` / `Back` with
-nothing across (tagged `boundary` along the city boundary or a shore, `wall` along a town wall). Values: `area`, `frontage` (along the frontage edge),
+parent edge as neighbour; or open public ground, [below](#open-ground)), `Party` or `Side` / `Back` towards another lot
+(the neighbour), or `Side` / `Back` with nothing across (tagged `boundary` along the city boundary, `wall` along a town
+wall). Values: `area`, `frontage` (along the frontage edge),
 `depth` (from the anchor edge's line), `corner` (two or more streets), and `clearance` under an elevated road: the
 height of its centreline above the lot's base, where lowest. `ResolvePartyTops` sets each shared wall's vertical
 overlap after heights and ground elevations are written: from the higher lot base to the lower roof, with
 `PartyBottom` and `PartyTop` measured above each lot's own base. Buildings whose height ranges do not overlap share
 no wall. Both sides carry the wall's seed, `SeedFor(SeedRoot, party)`, independently of its owner.
+
+### Open ground
+
+A lot faces open public ground as it faces a street. Its edges along the ground are `Front`, so a grammar puts its
+shopfronts and windows there; they name no road (`Neighbor` is invalid, there is none) and carry the tags `open` and the
+kind of ground -- `plaza`, `park` or `water` -- which a grammar reads as `edge.open`, `edge.plaza`, `edge.park` and
+`edge.water`: a grammar that wants a blank wall to a plaza says so by testing it. These grounds are open:
+
+| Ground | Kind | Where it comes from |
+| --- | --- | --- |
+| The ground a landmark keeps clear by its `Setback` (`City.md`) | `plaza` | `FDreamCityLotRules::OpenGround`, a ring of land no lot takes; the lots round it face it |
+| A river's or a lake's shore, its bank a promenade | `water` | the shore is a parent edge of kind `Water`; the edge is tagged `boundary` as well, as it was |
+| A block reserved as a plaza, a square or a park (`City.md`) | `plaza`, `park` | the block's lots are across a street from it, so their fronts on that street keep the street as their neighbour and gain the tags (`FDreamCityLotRules::OpenAcross`, by the street's sub-edge) |
+
+Nothing else is open. The city boundary and a town wall have nothing to face, back alleys stay the lots' backs, the
+courtyard a block leaves with `Inner = Courtyard` is the block's own and shut in by its lots, and a shared wall between
+two lots stays a shared wall. A landmark's own lot is not changed: its fronts are the roads within its setback.
+
+Which lots exist, and their identities, do not depend on whether the ground is open; only categories, tags, the front
+anchor and `frontage` do. A lot that faces no street starts at the longest run of edges that face open ground, as another
+lot starts at its longest run along its street, and its `frontage` is the length of those edges -- it is a lot with no
+frontage edge, so it has no front to be named after. A lot with a street keeps starting at its street and its `frontage`
+along it: the ground it also faces is a front, not frontage.
 
 Every boolean of one block snaps to one fixed grid (see `DreamCityGeometry::Difference`), so lots cut from one
 another share their edges exactly; rings are cleaned of the zero-width cracks a boolean can still leave.
