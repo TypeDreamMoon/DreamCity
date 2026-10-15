@@ -509,8 +509,9 @@ namespace DreamCity
 		using namespace DreamCityStreetsPrivate;
 
 		// Every node is a site; every road between two different nodes is a link between them -- except at a node
-		// on the city boundary, where a road meets the edge of the land and is merged with nothing, and at a road's
-		// loose end, which asks nothing of the road: a junction near it is simply cut there.
+		// on the city boundary, where a road meets the edge of the land and is merged with nothing, at a road's
+		// loose end, which asks nothing of the road: a junction near it is simply cut there, and where a road of
+		// another level joins the ground, which is left where the join is made.
 		TArray<bool> bFixed;
 		TArray<int32> Degree;
 		bFixed.Init(false, Network.Nodes.Num());
@@ -520,7 +521,7 @@ namespace DreamCity
 			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
 			{
 				const bool bRoad = IsRoad(Network, Link.SubEdge);
-				bFixed[Node] |= !bRoad;
+				bFixed[Node] |= !bRoad || Network.SubEdges[Link.SubEdge].Layer != Network.Nodes[Node].Layer;
 				Degree[Node] += bRoad ? 1 : 0;
 			}
 			bFixed[Node] |= Degree[Node] <= 1;

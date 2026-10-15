@@ -174,6 +174,23 @@ what lies past it is cut away, and a road that leaves and comes back is several 
 road's source and piece k after it drawn from the 128-bit XXH3 of "<source>/edge/<k>". Raised and sunken roads -- a
 bridge out to the mainland -- are left whole.
 
+### Raised and sunken roads
+
+A road's `Level` (a statement's, or a spline's own) is the layer it lies on: 0, the default, the ground; above it, raised
+roads; below, sunken ones. Its heights are its points' own, whatever its level: the level says what it may meet, not
+where it is. Levels are kept apart. A road never fuses with a road of another level, never crosses one, never forms a
+junction with one and is never shaped with one, whether it passes over it, across it or runs along it; and it cuts no
+block, since only the ground's roads close blocks. A rail drawn at 12 m over a ring road, point for point, is no
+junction with the ring, and no warning of one.
+
+Two levels meet at one place only: where a road comes down to the ground. An open road on another level joins the
+ground at each of its two ends that lies on a ground road -- within the fuse tolerance of it, at its end or along it --
+and has come down to the height of that road there, within a metre. The ground road is cut there, at a node of the
+ground that both belong to, and the other road starts or ends at that node, at its place and its height. An end in
+the air over a road (more than a metre above it) is no join, nor is one that meets a road of its own level; a closed
+road never joins, and roads on two levels other than the ground never join one another. A junction where a road joins
+is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
+
 `surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
 street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,

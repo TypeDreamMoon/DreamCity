@@ -13,7 +13,7 @@ namespace DreamCityLayoutCachePrivate
 	static_assert(sizeof(FDreamCityPipelineStep) == 96, "write the new field of FDreamCityPipelineStep in PutPipeline");
 	static_assert(sizeof(FDreamCityStreetClass) == 40, "write the new field of FDreamCityStreetClass in PutStreetClass");
 	static_assert(sizeof(FDreamCityStreetSettings) == 128, "write the new field of FDreamCityStreetSettings in PutStreets");
-	static_assert(sizeof(FDreamCityNetworkSettings) == 16, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
+	static_assert(sizeof(FDreamCityNetworkSettings) == 24, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
 	static_assert(sizeof(FVector) == 3 * sizeof(double), "points are written as they lie in memory");
 
 	/** The bytes of what a stage reads, field by field: an identity's bytes after its kind are padding, and a name is
@@ -108,6 +108,7 @@ namespace DreamCityLayoutCachePrivate
 	void PutNetworkSettings(FKey& Key, const FDreamCityNetworkSettings& Settings)
 	{
 		Key.Put(Settings.FuseTolerance);
+		Key.Put(Settings.JoinHeight);
 		Key.Put(Settings.bRecordRecipes);
 	}
 

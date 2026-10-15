@@ -167,6 +167,23 @@ shears nor seams at a bend; junction faces are the streets' own. And a road's pi
 which the asset does not keep: growing it in a game would mean shaping the streets again, for far fewer pieces than the
 buildings have.
 
+## 2026-10-15
+
+### Levels meet only where one comes down to the ground
+
+Roads on different layers never fuse, cross or form a junction, however they lie to one another; blocks are the faces
+of the ground alone. A road on another layer than the ground joins the ground at an end that lies on a ground road and
+has come down to its height, within a metre, and nowhere else: the ground road has a node there, of the ground layer,
+and the other road's end is that node.
+
+Why: a viaduct over a road, across it or along it has nothing to do with it, and any meeting two roads at different
+heights were given by their plan alone is a junction no one can drive through. But a ramp has to reach the road it
+leaves, and the height is what says it does: a deck 12 m up that ends over a road ends in the air, one that has come
+down to the road is on it. The join is made inside the layer fuse, not after it, so that its nodes and sub-edges are
+named by the recipes every other node and sub-edge is, and a ramp added to a city changes exactly the identities its
+junction does; nothing in PCGEx is changed. A junction there is not merged into its neighbours: the roads that join
+were drawn to meet where they meet.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

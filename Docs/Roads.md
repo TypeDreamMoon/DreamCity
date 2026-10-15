@@ -25,8 +25,9 @@ layout's job.
 
 `MergeNearJunctions` applies the plan to a network, and the layout does so before shaping its streets
 (`bMergeJunctions`). Every node is a site and every road between two nodes a link, except at a node on the city
-boundary, where a road meets the edge of the land, and at a road's loose end, which asks nothing of the road: a
-junction near it is simply cut there. A site ranks by its roads' class, then by how many roads meet there, so a
+boundary, where a road meets the edge of the land, at a road's loose end, which asks nothing of the road: a
+junction near it is simply cut there, and at a node where a road of another layer joins the ground
+(`Layout.md`, The network), which stays where the join is made. A site ranks by its roads' class, then by how many roads meet there, so a
 merged junction stands where the most important roads crossed. Each group becomes one node at its centre,
 `H(Node, {every parent edge meeting there})`; the roads between its members go, and the roads that reached them
 now end at it, renamed by their new ends. Overlaps that may not be merged are `DCT5207`.

@@ -28,7 +28,21 @@ layer every crossing is a junction whatever the heights, and roads on different 
 read back from `PCGEx/VData` and `PCGEx/EData`, and each fused edge's parent edge is found geometrically: the
 authored segment both its ends lie on, within the fuse tolerance. Where several fit equally (roads drawn over one
 another), the smallest parent edge takes the stretch and `DCT5101` reports it. Heights come back from the authored
-points: a sub-edge's points carry its own road's heights, a node the height of its smallest incident road.
+points: a sub-edge's points carry its own road's heights, a node the height of its smallest incident road on the
+node's own layer.
+
+Roads on different layers never fuse, cross or form a junction, whether one passes over the other, across it or along
+it, and none of them cuts a block or shapes a street of another layer. They meet in one way only, and only the ground
+is met: an open road on another layer than the ground **joins** at each of its two ends that lies within the fuse
+tolerance of a ground road -- at its end, at a node, or along it -- and has come down to within
+`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there. The ground is fused first. Where a
+road joins away from any vertex of the ground road, that road is given one there, on its own line, so that the join is
+a node: a node of the ground layer, of the roads that run through it and the roads that joined, named as any node of
+those roads is (`node(smaller, larger, k)` for two parent edges, `node({edges})` for more). The sub-edge of the road that
+joined ends at that node, taking its position and its height, and the ground road is cut there. An end that meets no
+ground road, or one it has not come down to, or a road of its own layer, is a loose end of its own layer; a closed road
+never joins; roads on two layers other than the ground never join one another. Where a road joined, a junction is
+not merged into another near it (`Roads.md`), the layout leaving it where the join was made.
 
 A vertex is a node where the network branches or ends, where one parent edge hands over to another, or where a
 road starts or stops. Bends are geometry. A closed road meeting nothing gets one node where it comes closest to
@@ -56,7 +70,7 @@ shorter, then the larger identity.
 | --- | --- |
 | `Fuse(Tolerance, MinAngle)` | `Tolerance`: road ends this near fuse, when the roads are fused, before any operator runs. `MinAngle` runs where `Fuse` stands: at every node, of two neighbouring roads leaving closer together than the angle, one a fill laid goes, until none are that close |
 | `RemoveLeaves(MinLength, Recursive)` | each dead end a fill laid, walked back from its loose end through nodes where only it runs on, goes when it is shorter than `MinLength`, or whatever its length without one; `Recursive` goes round again until no dead end short enough is left |
-| `Spanning(Keep)` | only a minimum spanning tree of the roads fills laid stays, grown by length from what is kept whole: roads drawn by hand, the boundary and the classes `Keep` names (one, or several in braces, `{ A, B }`). Every laid road that would close a loop goes, the longest first |
+| `Spanning(Keep)` | only a minimum spanning tree of the roads fills laid stays, grown by length from what is kept whole: roads drawn by hand, the boundary and the classes `Keep` names (one, or several in braces, `{ A, B }`). Every laid road that would close a loop goes, the longest first; a road on another layer than the ground joins nothing for it, so no laid road closes a loop through one |
 | `Thin(Method = Gabriel)` | a road a fill laid goes when a node of its layer lies inside the circle its two ends are a diameter of, as PCGEx's Refine : Gabriel does; nodes on the circle, as at the corners of a square grid, do not count |
 | `Straighten(MaxTurn = 10deg, Damping = 0.5)` | a node only laid roads reach, where one road or two run through turning less than `MaxTurn`, moves towards where they would be straight: onto the line between its neighbours along the one road, or where the lines of the two cross. `Damping` holds back that share of the move; no node moves more than a quarter of its shortest road |
 | `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |

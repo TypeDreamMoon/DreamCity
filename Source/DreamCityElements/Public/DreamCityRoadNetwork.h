@@ -108,10 +108,12 @@ struct DREAMCITYELEMENTS_API FDreamCityNode
 	UPROPERTY()
 	EDreamCityNodeKind Kind = EDreamCityNodeKind::End;
 
-	/** World position; Z is the height of the incident road with the smallest identity. */
+	/** World position; Z is the height of the incident road with the smallest identity on the node's own layer. */
 	UPROPERTY()
 	FVector Position = FVector::ZeroVector;
 
+	/** The layer of the roads that fused here. Where a road of another layer joins the ground, the node is the ground's,
+	 *  and that road's sub-edge ends at it. */
 	UPROPERTY()
 	int32 Layer = 0;
 
@@ -208,6 +210,10 @@ struct DREAMCITYELEMENTS_API FDreamCityNetworkSettings
 	/** Road ends closer than this fuse, and a road end this close to another road joins it, cm. */
 	double FuseTolerance = 50.0;
 
+	/** A road on another level than the ground joins the ground at its end only where it has come down to within this
+	 *  of the height of the road it meets there, cm. */
+	double JoinHeight = 100.0;
+
 	/** Record readable recipes for the identity sidecar. */
 	bool bRecordRecipes = false;
 };
@@ -234,9 +240,13 @@ namespace DreamCity
 
 	/**
 	 * Planarizes the roads, layer by layer, with PCGEx's Path : To Clusters -- roads on different layers never
-	 * meet -- and reads the result back as nodes and sub-edges with the identities the stable identity rules
-	 * define. Each fused edge's parent edge is found geometrically: the authored segment both its ends lie on.
-	 * Where roads overlap, the smaller parent edge takes the shared stretch and the overlap is reported.
+	 * fuse, cross or form a junction, whether one passes over the other or runs along it -- and reads the result
+	 * back as nodes and sub-edges with the identities the stable identity rules define. A road on another layer than
+	 * the ground meets the ground only at its ends, and only where one has come down to the height of a ground road
+	 * (within FDreamCityNetworkSettings::JoinHeight) and lies on it: there the ground road has a node, on the ground
+	 * layer, and the other road's end is that node. Each fused edge's parent edge is found geometrically: the
+	 * authored segment both its ends lie on. Where roads overlap, the smaller parent edge takes the shared stretch
+	 * and the overlap is reported.
 	 *
 	 * Runs on the game thread; Runner is created for the call when none is given.
 	 */

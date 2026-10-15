@@ -147,7 +147,8 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 	double Median = -1;
 
 	/** 0 for the ground, positive for elevated levels, negative for underground. A value, never part of an
-	 *  identity: roads on different layers never meet, and only the ground layer closes blocks. */
+	 *  identity: roads on different layers never meet, except that a road of another layer joins the ground at an end
+	 *  that has come down to a ground road (DreamCity::BuildRoadNetwork); and only the ground layer closes blocks. */
 	UPROPERTY()
 	int32 Layer = 0;
 

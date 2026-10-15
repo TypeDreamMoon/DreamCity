@@ -74,6 +74,124 @@ namespace DreamCityNetworkPrivate
 		return Parent.bClosed ? Parent.Points.Num() : Parent.Points.Num() - 1;
 	}
 
+	/** A road on another level that comes down to a ground road at one of its ends, and so joins it. */
+	struct FJoin
+	{
+		/** The road that joins (an index into the parent edges) and which of its ends. */
+		int32 Parent = INDEX_NONE;
+		bool bStart = false;
+
+		/** The ground road it joins, the authored segment of it the end lies on, how far along that segment, and where on
+		 *  it, within the fuse tolerance of the end. */
+		int32 Host = INDEX_NONE;
+		int32 Segment = INDEX_NONE;
+		double Along = 0;
+		FVector2D Position = FVector2D::ZeroVector;
+
+		/** The joining road's own parameter at that end: 0, or its last. */
+		double Param = 0;
+
+		/** Whether the host's path is given a vertex there: not where one lies within the fuse tolerance already. */
+		bool bInsert = false;
+	};
+
+	/** The end of a road that joined, seen from its own level: the node on the ground that it is. */
+	struct FLanding
+	{
+		int32 Parent = INDEX_NONE;
+		bool bStart = false;
+
+		/** Index into FDreamCityNetwork::Nodes, and the node's identity. */
+		int32 Node = INDEX_NONE;
+		FDreamCityId Id;
+	};
+
+	/** Whether a road of the same level as Parents[Self] other than it runs within Tolerance of Point: there the end
+	 *  is that level's to fuse, not the ground's. */
+	bool MeetsOwnLevel(const TArray<FDreamCityParentEdge>& Parents, const int32 Self, const FVector2D& Point, const double Tolerance)
+	{
+		for (int32 Index = 0; Index < Parents.Num(); ++Index)
+		{
+			const FDreamCityParentEdge& Other = Parents[Index];
+			if (Index == Self || Other.Layer != Parents[Self].Layer)
+			{
+				continue;
+			}
+			for (int32 Segment = 0; Segment < NumSegments(Other); ++Segment)
+			{
+				double Along = 0;
+				if (DreamCityGeometry::DistanceToSegment(Point, FVector2D(Other.Points[Segment]), FVector2D(Other.Points[(Segment + 1) % Other.Points.Num()]), Along) <= Tolerance)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The ends of roads on other levels that join the ground: an open road's first or last point, on a level other than
+	 * the ground, within the fuse tolerance of a ground road (the nearest, then the smaller identity) and no more than
+	 * JoinHeight from its height there. Roads on one level that is not the ground do not join one another, and an end
+	 * that meets a road of its own level is that level's.
+	 */
+	TArray<FJoin> FindJoins(const TArray<FDreamCityParentEdge>& Parents, const FDreamCityNetworkSettings& Settings)
+	{
+		TArray<FJoin> Joins;
+		for (int32 Index = 0; Index < Parents.Num(); ++Index)
+		{
+			const FDreamCityParentEdge& Other = Parents[Index];
+			if (Other.Layer == 0 || Other.Kind != EDreamCityRoadKind::Road || Other.bClosed || Other.Points.Num() < 2)
+			{
+				continue;
+			}
+			for (const bool bStart : { true, false })
+			{
+				const FVector& End = bStart ? Other.Points[0] : Other.Points.Last();
+				if (MeetsOwnLevel(Parents, Index, FVector2D(End), Settings.FuseTolerance))
+				{
+					continue;
+				}
+				FJoin Best;
+				double BestDistance = TNumericLimits<double>::Max();
+				for (int32 Host = 0; Host < Parents.Num(); ++Host)
+				{
+					const FDreamCityParentEdge& Ground = Parents[Host];
+					if (Ground.Layer != 0 || Ground.Kind != EDreamCityRoadKind::Road)
+					{
+						continue;
+					}
+					for (int32 Segment = 0; Segment < NumSegments(Ground); ++Segment)
+					{
+						const FVector& A = Ground.Points[Segment];
+						const FVector& B = Ground.Points[(Segment + 1) % Ground.Points.Num()];
+						double Along = 0;
+						const double Distance = DreamCityGeometry::DistanceToSegment(FVector2D(End), FVector2D(A), FVector2D(B), Along);
+						// Hosts come in identity order, so of two as near the first, the smaller, stays.
+						if (Distance > Settings.FuseTolerance || Distance >= BestDistance || FMath::Abs(End.Z - FMath::Lerp(A.Z, B.Z, Along)) > Settings.JoinHeight)
+						{
+							continue;
+						}
+						BestDistance = Distance;
+						Best.Host = Host;
+						Best.Segment = Segment;
+						Best.Along = Along;
+						Best.Position = FMath::Lerp(FVector2D(A), FVector2D(B), Along);
+						Best.bInsert = FVector2D::Distance(Best.Position, FVector2D(A)) > Settings.FuseTolerance && FVector2D::Distance(Best.Position, FVector2D(B)) > Settings.FuseTolerance;
+					}
+				}
+				if (Best.Host != INDEX_NONE)
+				{
+					Best.Parent = Index;
+					Best.bStart = bStart;
+					Best.Param = bStart ? 0.0 : static_cast<double>(NumSegments(Other));
+					Joins.Add(Best);
+				}
+			}
+		}
+		return Joins;
+	}
+
 	const FPCGMetadataAttribute<int64>* FindInt64Attribute(const UPCGBasePointData* Data, const FName Name)
 	{
 		const UPCGMetadata* Metadata = Data ? Data->ConstMetadata() : nullptr;
@@ -223,12 +341,16 @@ namespace DreamCityNetworkPrivate
 		TMap<FIntPoint, TArray<int32>> Cells;
 	};
 
-	/** What one layer's graph turned into. Node indices of the sub-edges are local to the layer. */
+	/** What one layer's graph turned into. Node indices of the sub-edges are local to the layer, except that a sub-edge
+	 *  ending at a node of the ground, where its road joined it, names the landing, as -1 less its index. */
 	struct FLayerResult
 	{
 		TArray<FDreamCityNode> Nodes;
 		TArray<FDreamCitySubEdge> SubEdges;
 		TArray<FDreamCityIdentityRecord> Identities;
+
+		/** For each join the layer was given, the node of the layer it came to be, or INDEX_NONE. */
+		TArray<int32> JoinNodes;
 	};
 
 	struct FVertexInfo
@@ -243,16 +365,25 @@ namespace DreamCityNetworkPrivate
 		bool bAnchor = false;
 		bool bNode = false;
 		int32 NodeIndex = INDEX_NONE;
+
+		/** The joins that came to this vertex, and the landing it is the end of a road's at. */
+		TArray<int32> Joins;
+		int32 Landing = INDEX_NONE;
 	};
 
 	class FLayerBuilder
 	{
 	public:
-		FLayerBuilder(const TArray<FDreamCityParentEdge>& InParents, FLayerGraph&& InGraph, const int32 InLayer, const FDreamCityNetworkSettings& InSettings)
+		/** Joins are the roads of other levels that join this layer, Landings the ends of this layer's roads that joined
+		 *  the ground. */
+		FLayerBuilder(const TArray<FDreamCityParentEdge>& InParents, FLayerGraph&& InGraph, const int32 InLayer, const FDreamCityNetworkSettings& InSettings,
+			const TConstArrayView<FJoin> InJoins = TConstArrayView<FJoin>(), const TConstArrayView<FLanding> InLandings = TConstArrayView<FLanding>())
 			: Parents(InParents)
 			, Graph(MoveTemp(InGraph))
 			, Layer(InLayer)
 			, Settings(InSettings)
+			, Joins(InJoins)
+			, Landings(InLandings)
 		{
 		}
 
@@ -267,17 +398,25 @@ namespace DreamCityNetworkPrivate
 		};
 
 		double ParamOn(int32 Vertex, int32 Parent) const;
-		double ZOn(int32 Vertex, int32 Parent) const;
+		double HeightOf(int32 Vertex) const;
 		void Walk(int32 StartVertex, int32 FirstEdge, FChain& OutChain);
 		bool LessParentIndex(const int32 A, const int32 B) const
 		{
 			return Parents[A].Id != Parents[B].Id ? Parents[A].Id < Parents[B].Id : A < B;
 		}
 
+		/** The identity of the node a sub-edge end names: one of this layer's, or a landing. */
+		const FDreamCityId& IdOfNode(const FLayerResult& Result, const int32 Node) const
+		{
+			return Node >= 0 ? Result.Nodes[Node].Id : Landings[-1 - Node].Id;
+		}
+
 		const TArray<FDreamCityParentEdge>& Parents;
 		FLayerGraph Graph;
 		int32 Layer = 0;
 		const FDreamCityNetworkSettings& Settings;
+		TConstArrayView<FJoin> Joins;
+		TConstArrayView<FLanding> Landings;
 		TArray<FVertexInfo> Info;
 		TArray<bool> Visited;
 	};
@@ -410,17 +549,28 @@ namespace DreamCityNetworkPrivate
 				Param = FMath::Min(Param, Edge.ParamAt(Vertex));
 			}
 		}
+		// A road that joined here has no edge in this layer: it is at the end it joined by.
+		for (const int32 JoinIndex : Info[Vertex].Joins)
+		{
+			if (Joins[JoinIndex].Parent == Parent)
+			{
+				Param = FMath::Min(Param, Joins[JoinIndex].Param);
+			}
+		}
 		return Param;
 	}
 
-	double FLayerBuilder::ZOn(const int32 Vertex, const int32 Parent) const
+	double FLayerBuilder::HeightOf(const int32 Vertex) const
 	{
-		for (const int32 EdgeIndex : Info[Vertex].Edges)
+		// The road with the smallest identity that runs through the vertex on this layer; a road that joined has no edge here.
+		for (const int32 Parent : Info[Vertex].Parents)
 		{
-			const FFineEdge& Edge = Graph.Edges[EdgeIndex];
-			if (Edge.Parent == Parent)
+			for (const int32 EdgeIndex : Info[Vertex].Edges)
 			{
-				return Edge.ZAt(Vertex);
+				if (Graph.Edges[EdgeIndex].Parent == Parent)
+				{
+					return Graph.Edges[EdgeIndex].ZAt(Vertex);
+				}
 			}
 		}
 		return 0;
@@ -485,12 +635,63 @@ namespace DreamCityNetworkPrivate
 			}
 		}
 
+		// A road of another level that comes down to a road here meets it at the vertex nearest where its end lies: a
+		// node of both, though only the road of this layer runs through it.
+		TArray<int32> JoinVertices;
+		JoinVertices.Init(INDEX_NONE, Joins.Num());
+		for (int32 JoinIndex = 0; JoinIndex < Joins.Num(); ++JoinIndex)
+		{
+			const FJoin& Join = Joins[JoinIndex];
+			// A fused vertex may sit up to the fuse tolerance from where it was drawn, and so may the end it is looked for by.
+			const double Reach = 2.0 * Settings.FuseTolerance + TieSlack;
+			double BestDistance = Reach;
+			for (int32 Vertex = 0; Vertex < NumVertices; ++Vertex)
+			{
+				if (Info[Vertex].Edges.IsEmpty())
+				{
+					continue;
+				}
+				const FVector2D& At = Graph.Positions[Vertex];
+				const double Distance = FVector2D::Distance(At, Join.Position);
+				const FVector2D* Kept = JoinVertices[JoinIndex] == INDEX_NONE ? nullptr : &Graph.Positions[JoinVertices[JoinIndex]];
+				if (Distance < BestDistance || (Kept && Distance == BestDistance && (At.X != Kept->X ? At.X < Kept->X : At.Y < Kept->Y)))
+				{
+					BestDistance = Distance;
+					JoinVertices[JoinIndex] = Vertex;
+				}
+			}
+			if (JoinVertices[JoinIndex] != INDEX_NONE)
+			{
+				Info[JoinVertices[JoinIndex]].Parents.AddUnique(Join.Parent);
+				Info[JoinVertices[JoinIndex]].Joins.Add(JoinIndex);
+			}
+		}
+
 		// A node is where the network branches or ends, where one road hands over to another, or where a road
 		// starts or stops. Everything else is a bend in one road.
 		for (FVertexInfo& Vertex : Info)
 		{
 			Vertex.Parents.Sort([this](const int32 A, const int32 B) { return LessParentIndex(A, B); });
 			Vertex.bNode = !Vertex.Edges.IsEmpty() && (Vertex.Edges.Num() != 2 || Vertex.Parents.Num() > 1 || Vertex.bRoadStart || Vertex.bRoadEnd);
+		}
+
+		// The end of a road that joined the ground is the ground's node, not one of this layer's.
+		if (!Landings.IsEmpty())
+		{
+			for (FVertexInfo& Vertex : Info)
+			{
+				if (Vertex.Parents.Num() != 1)
+				{
+					continue;
+				}
+				for (int32 LandingIndex = 0; LandingIndex < Landings.Num(); ++LandingIndex)
+				{
+					if (Landings[LandingIndex].Parent == Vertex.Parents[0] && (Landings[LandingIndex].bStart ? Vertex.bRoadStart : Vertex.bRoadEnd))
+					{
+						Vertex.Landing = LandingIndex;
+					}
+				}
+			}
 		}
 
 		TArray<FChain> Chains;
@@ -565,13 +766,13 @@ namespace DreamCityNetworkPrivate
 			}
 		}
 
-		// Nodes, in vertex order for now.
+		// Nodes, in vertex order for now. A landing is named by its negated index and made no node here.
 		TArray<int32> NodeVertices;
 		for (int32 Vertex = 0; Vertex < NumVertices; ++Vertex)
 		{
 			if (Info[Vertex].bNode)
 			{
-				Info[Vertex].NodeIndex = NodeVertices.Add(Vertex);
+				Info[Vertex].NodeIndex = Info[Vertex].Landing != INDEX_NONE ? -1 - Info[Vertex].Landing : NodeVertices.Add(Vertex);
 			}
 		}
 
@@ -653,7 +854,7 @@ namespace DreamCityNetworkPrivate
 				Out.Parents.Add(Parents[Parent].Id);
 			}
 			const FVector2D& XY = Graph.Positions[VertexIndex];
-			Out.Position = FVector(XY.X, XY.Y, ZOn(VertexIndex, Vertex.Parents[0]));
+			Out.Position = FVector(XY.X, XY.Y, HeightOf(VertexIndex));
 
 			const int32 Ordinal = Shape.Kind == EDreamCityNodeKind::End ? INDEX_NONE : Groups.FindChecked(Shape.Group).IndexOfByKey(Node);
 			const int32 GroupSize = Shape.Kind == EDreamCityNodeKind::End ? 1 : Groups.FindChecked(Shape.Group).Num();
@@ -709,7 +910,7 @@ namespace DreamCityNetworkPrivate
 				const FVector2D& XY = Graph.Positions[VertexIndex];
 				Out.Points.Emplace(XY.X, XY.Y, Edge.ZAt(VertexIndex));
 			}
-			const FDreamCityId Group = DreamCityIds::SubEdge(Out.Parent, Result.Nodes[Out.StartNode].Id, Result.Nodes[Out.EndNode].Id, INDEX_NONE, false).Id;
+			const FDreamCityId Group = DreamCityIds::SubEdge(Out.Parent, IdOfNode(Result, Out.StartNode), IdOfNode(Result, Out.EndNode), INDEX_NONE, false).Id;
 			SubEdgeGroups.FindOrAdd(Group).Add(ChainIndex);
 		}
 		for (TPair<FDreamCityId, TArray<int32>>& Group : SubEdgeGroups)
@@ -724,14 +925,23 @@ namespace DreamCityNetworkPrivate
 		for (int32 Index = 0; Index < Result.SubEdges.Num(); ++Index)
 		{
 			FDreamCitySubEdge& Out = Result.SubEdges[Index];
-			const FDreamCityId& A = Result.Nodes[Out.StartNode].Id;
-			const FDreamCityId& B = Result.Nodes[Out.EndNode].Id;
+			const FDreamCityId& A = IdOfNode(Result, Out.StartNode);
+			const FDreamCityId& B = IdOfNode(Result, Out.EndNode);
 			const TArray<int32>& Group = SubEdgeGroups.FindChecked(DreamCityIds::SubEdge(Out.Parent, A, B, INDEX_NONE, false).Id);
 			// Only a closed road met at exactly two nodes, or a road between the same two crossings twice, has two
 			// sub-edges between one pair of nodes; they are told apart by their order along the road.
 			const DreamCityIds::FMade Made = DreamCityIds::SubEdge(Out.Parent, A, B, Group.Num() > 1 ? Group.IndexOfByKey(Index) : INDEX_NONE, bRecord);
 			Out.Id = Made.Id;
 			Result.Identities.Add(DreamCityIds::Record(Made, Out.Parent));
+		}
+
+		Result.JoinNodes.Init(INDEX_NONE, Joins.Num());
+		for (int32 JoinIndex = 0; JoinIndex < Joins.Num(); ++JoinIndex)
+		{
+			if (JoinVertices[JoinIndex] != INDEX_NONE)
+			{
+				Result.JoinNodes[JoinIndex] = Info[JoinVertices[JoinIndex]].NodeIndex;
+			}
 		}
 		return Result;
 	}
@@ -874,12 +1084,16 @@ namespace DreamCity
 			return A.Id != B.Id ? A.Id < B.Id : A.Road < B.Road;
 		});
 
+		// The ground first: the ends of roads on other levels that join it are nodes of the ground, which those levels
+		// then end at.
 		TArray<int32> Layers;
 		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
 		{
 			Layers.AddUnique(Parent.Layer);
 		}
-		Layers.Sort();
+		Layers.Sort([](const int32 A, const int32 B) { return (A != 0) != (B != 0) ? A == 0 : A < B; });
+		const TArray<FJoin> Joins = FindJoins(Network.ParentEdges, Settings);
+		TArray<int32> JoinNodes;
 
 		for (const int32 Layer : Layers)
 		{
@@ -893,18 +1107,38 @@ namespace DreamCity
 			}
 
 			// Each layer is fused on its own and flat: on one layer every crossing is a junction whatever the
-			// heights, and roads on different layers never meet. Heights come back from the authored points.
+			// heights, and roads on different layers never meet. Heights come back from the authored points. Where a
+			// road of another level joins a ground road away from any vertex of it, the ground road is given one there,
+			// on its own line, for the join to be a node.
 			TArray<TStrongObjectPtr<UPCGBasePointData>> Paths;
 			FPCGDataCollection Inputs;
 			for (const int32 ParentIndex : LayerParents)
 			{
 				const FDreamCityParentEdge& Parent = Network.ParentEdges[ParentIndex];
-				UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
-				Path->SetNumPoints(Parent.Points.Num());
-				TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
+				TArray<FVector2D> Line;
 				for (int32 Point = 0; Point < Parent.Points.Num(); ++Point)
 				{
-					Transforms[Point] = FTransform(FVector(Parent.Points[Point].X, Parent.Points[Point].Y, 0.0));
+					Line.Emplace(Parent.Points[Point].X, Parent.Points[Point].Y);
+					TArray<const FJoin*, TInlineAllocator<4>> Here;
+					for (const FJoin& Join : Joins)
+					{
+						if (Layer == 0 && Join.bInsert && Join.Host == ParentIndex && Join.Segment == Point)
+						{
+							Here.Add(&Join);
+						}
+					}
+					Here.Sort([](const FJoin& A, const FJoin& B) { return A.Along < B.Along; });
+					for (const FJoin* Join : Here)
+					{
+						Line.Add(Join->Position);
+					}
+				}
+				UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
+				Path->SetNumPoints(Line.Num());
+				TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
+				for (int32 Point = 0; Point < Line.Num(); ++Point)
+				{
+					Transforms[Point] = FTransform(FVector(Line[Point].X, Line[Point].Y, 0.0));
 				}
 				PCGExPaths::Helpers::SetClosedLoop(Path, Parent.bClosed);
 				Paths.Emplace(Path);
@@ -932,16 +1166,58 @@ namespace DreamCity
 				return Result;
 			}
 
-			FLayerBuilder Builder(Network.ParentEdges, MoveTemp(Graph), Layer, Settings);
+			// The ground's joins, and the ends of this layer's roads that came to be nodes of the ground.
+			TArray<FJoin> LayerJoins;
+			TArray<FLanding> Landings;
+			if (Layer == 0)
+			{
+				LayerJoins = Joins;
+			}
+			else
+			{
+				for (int32 JoinIndex = 0; JoinIndex < Joins.Num(); ++JoinIndex)
+				{
+					if (Network.ParentEdges[Joins[JoinIndex].Parent].Layer == Layer && JoinNodes.IsValidIndex(JoinIndex) && JoinNodes[JoinIndex] != INDEX_NONE)
+					{
+						FLanding& Landing = Landings.AddDefaulted_GetRef();
+						Landing.Parent = Joins[JoinIndex].Parent;
+						Landing.bStart = Joins[JoinIndex].bStart;
+						Landing.Node = JoinNodes[JoinIndex];
+						Landing.Id = Network.Nodes[Landing.Node].Id;
+					}
+				}
+			}
+
+			FLayerBuilder Builder(Network.ParentEdges, MoveTemp(Graph), Layer, Settings, LayerJoins, Landings);
 			Builder.MatchParents(LayerParents, Result.Diagnostics);
 			FLayerResult LayerResult = Builder.Build();
 
 			const int32 NodeOffset = Network.Nodes.Num();
+			if (Layer == 0)
+			{
+				JoinNodes = MoveTemp(LayerResult.JoinNodes);
+				for (int32& Node : JoinNodes)
+				{
+					Node = Node == INDEX_NONE ? Node : Node + NodeOffset;
+				}
+			}
 			Network.Nodes.Append(MoveTemp(LayerResult.Nodes));
 			for (FDreamCitySubEdge& SubEdge : LayerResult.SubEdges)
 			{
-				SubEdge.StartNode += NodeOffset;
-				SubEdge.EndNode += NodeOffset;
+				// An end that joined the ground is the ground's node, and takes its place and its height.
+				for (const bool bStart : { true, false })
+				{
+					int32& Node = bStart ? SubEdge.StartNode : SubEdge.EndNode;
+					if (Node < 0)
+					{
+						Node = Landings[-1 - Node].Node;
+						(bStart ? SubEdge.Points[0] : SubEdge.Points.Last()) = Network.Nodes[Node].Position;
+					}
+					else
+					{
+						Node += NodeOffset;
+					}
+				}
 				Network.SubEdges.Add(MoveTemp(SubEdge));
 			}
 			Result.Identities.Append(MoveTemp(LayerResult.Identities));

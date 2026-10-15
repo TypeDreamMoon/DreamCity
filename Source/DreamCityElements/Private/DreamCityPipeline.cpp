@@ -484,8 +484,9 @@ namespace DreamCityPipelinePrivate
 			{
 				Candidates.Add(Index);
 			}
-			else
+			else if (Edge.Layer == 0)
 			{
+				// What lies on another level joins nothing: a road laid beside a viaduct closes no loop with it.
 				Root[Find(Edge.StartNode)] = Find(Edge.EndNode);
 			}
 		}
