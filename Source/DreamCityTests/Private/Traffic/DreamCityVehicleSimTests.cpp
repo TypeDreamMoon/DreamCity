@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The city's traffic as numbers: vehicles keep their distance and never go back, keep near the limit and move; the lights let
-// one road into a junction at a time and nobody crosses a stop line on red; the same seed and viewers make the same traffic,
+// one road into a junction at a time and nobody crosses a stop line on red, and a road's light says what it shows and until
+// when; the same seed and viewers make the same traffic,
 // another seed other traffic; vehicles come round the viewers where none sees them and go where none does; and a vehicle
 // driving off the edge of the city is gone.
 
@@ -183,6 +184,72 @@ bool FDreamCityVehicleSimLightsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("every light shows green, yellow and red in turn"), Seen.Contains(int32(EDreamCitySignal::Green)) && Seen.Contains(int32(EDreamCitySignal::Yellow)) && Seen.Contains(int32(EDreamCitySignal::Red)));
 	TestTrue(FString::Printf(TEXT("traffic goes through the lights: %d times"), Entered), Entered > 20);
 	TestEqual(TEXT("and never from short of the line on red"), RunRed, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimRoadLightTest, "DreamCity.Traffic.Sim.ARoadsLightSaysWhatItShowsAndUntilWhen",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimRoadLightTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Settings(), 3);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	EDreamCitySignal Signal = EDreamCitySignal::None;
+	double For = 0.0;
+	TestFalse(TEXT("no light for a road that does not come in"), Sim.LightOf(Sim.GetSignalled().CreateConstIterator().Key(), INDEX_NONE, Signal, For));
+
+	struct FRoad
+	{
+		int32 Node = INDEX_NONE;
+		int32 From = INDEX_NONE;
+		EDreamCitySignal Shown = EDreamCitySignal::None;
+		double Until = 0.0;
+	};
+	TArray<FRoad> Roads;
+	for (const TPair<int32, TArray<int32>>& Junction : Sim.GetSignalled())
+	{
+		for (const int32 From : Junction.Value)
+		{
+			Roads.Add({ Junction.Key, From });
+		}
+	}
+	int32 Disagree = 0;
+	int32 Changes = 0;
+	int32 Untimely = 0;
+	for (int32 Round = 0; Round < 30 * 120; ++Round)
+	{
+		for (FRoad& Road : Roads)
+		{
+			if (!Sim.LightOf(Road.Node, Road.From, Signal, For))
+			{
+				++Disagree;
+				continue;
+			}
+			// What every movement from the road shows.
+			for (int32 Track = Graph.NumLanes(); Track < Graph.GetTracks().Num(); ++Track)
+			{
+				if (Graph.GetTrack(Track).Node == Road.Node && Graph.GetTrack(Graph.PreviousOf(Track)[0]).FromNode == Road.From && Sim.SignalOf(Track) != Signal)
+				{
+					++Disagree;
+				}
+			}
+			if (Round > 0 && Signal != Road.Shown)
+			{
+				++Changes;
+				Untimely += FMath::Abs(Sim.GetTime() - Road.Until) > Step + 1e-6 ? 1 : 0;
+			}
+			if (Round == 0 || Signal != Road.Shown)
+			{
+				Road.Shown = Signal;
+				Road.Until = Sim.GetTime() + For;
+			}
+		}
+		Sim.Step(Step, {});
+	}
+	TestEqual(TEXT("a road's light is what its movements show"), Disagree, 0);
+	TestTrue(FString::Printf(TEXT("the lights change: %d times"), Changes), Changes > Roads.Num() * 4);
+	TestEqual(TEXT("each when it said it would"), Untimely, 0);
 	return true;
 }
 

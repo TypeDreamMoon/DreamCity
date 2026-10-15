@@ -203,12 +203,24 @@ public:
 		return Kinds;
 	}
 
+	const FDreamCityTrafficSettings& GetSettings() const
+	{
+		return Settings;
+	}
+
 	/** Where a vehicle stands Alpha of the way from where it was a step ago to where it is: its middle on the road and the way
 	 *  it faces, from its back to its front. */
 	FTransform TransformOf(int32 Slot, double Alpha) const;
 
 	/** What the light shows for a movement's track now. */
 	EDreamCitySignal SignalOf(int32 MovementTrack) const;
+
+	/**
+	 * What the light shows now for the road into junction Node from the junction Road -- the lanes coming in from it -- and
+	 * for how many seconds more: on red, until it is green again. False where the junction has no lights, or no road from
+	 * Road comes into it.
+	 */
+	bool LightOf(int32 Node, int32 Road, EDreamCitySignal& OutSignal, double& OutFor) const;
 
 	/** Seconds simulated. */
 	double GetTime() const
@@ -241,6 +253,9 @@ private:
 
 	/** The light for a movement's track at time At. */
 	EDreamCitySignal SignalAt(int32 MovementTrack, double At) const;
+
+	/** The light for the Leg-th road into a junction with lights at time At, and for how long it shows it, s. */
+	EDreamCitySignal LegLightAt(int32 Node, int32 Leg, double At, double* OutFor) const;
 
 	/** What a vehicle has ahead of it, from where everything was at the step's start. */
 	FAhead Ahead(int32 Slot) const;

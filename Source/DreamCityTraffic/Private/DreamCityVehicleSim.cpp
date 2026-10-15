@@ -100,23 +100,61 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 	}
 }
 
+EDreamCitySignal FDreamCityVehicleSim::LegLightAt(const int32 Node, const int32 Leg, const double At, double* OutFor) const
+{
+	const int32 Roads = Legs.FindChecked(Node).Num();
+	const double Turn = Settings.Green + Settings.Yellow + Settings.AllRed;
+	const double Cycle = Roads * Turn;
+	const double Into = FMath::Fmod(At + Offsets.FindChecked(Node), Cycle);
+	const int32 Open = FMath::Min(FMath::FloorToInt32(Into / Turn), Roads - 1);
+	const double Within = Into - Open * Turn;
+	EDreamCitySignal Signal = EDreamCitySignal::Red;
+	double For = 0.0;
+	if (Open == Leg && Within < Settings.Green)
+	{
+		Signal = EDreamCitySignal::Green;
+		For = Settings.Green - Within;
+	}
+	else if (Open == Leg && Within < Settings.Green + Settings.Yellow)
+	{
+		Signal = EDreamCitySignal::Yellow;
+		For = Settings.Green + Settings.Yellow - Within;
+	}
+	else
+	{
+		// Red until the road's turn comes round again.
+		For = FMath::Fmod(Leg * Turn - Into + 2.0 * Cycle, Cycle);
+		if (For <= 0.0)
+		{
+			For = Cycle;
+		}
+	}
+	if (OutFor)
+	{
+		*OutFor = For;
+	}
+	return Signal;
+}
+
 EDreamCitySignal FDreamCityVehicleSim::SignalAt(const int32 MovementTrack, const double At) const
 {
 	if (!LegOf.IsValidIndex(MovementTrack) || LegOf[MovementTrack] == INDEX_NONE)
 	{
 		return EDreamCitySignal::None;
 	}
-	const int32 Node = Graph->GetTrack(MovementTrack).Node;
-	const int32 Roads = Legs.FindChecked(Node).Num();
-	const double Turn = Settings.Green + Settings.Yellow + Settings.AllRed;
-	const double Into = FMath::Fmod(At + Offsets.FindChecked(Node), Roads * Turn);
-	const int32 Open = FMath::Min(FMath::FloorToInt32(Into / Turn), Roads - 1);
-	if (Open != LegOf[MovementTrack])
+	return LegLightAt(Graph->GetTrack(MovementTrack).Node, LegOf[MovementTrack], At, nullptr);
+}
+
+bool FDreamCityVehicleSim::LightOf(const int32 Node, const int32 Road, EDreamCitySignal& OutSignal, double& OutFor) const
+{
+	const TArray<int32>* Roads = Legs.Find(Node);
+	const int32 Leg = Roads ? Roads->IndexOfByKey(Road) : INDEX_NONE;
+	if (Leg == INDEX_NONE)
 	{
-		return EDreamCitySignal::Red;
+		return false;
 	}
-	const double Within = Into - Open * Turn;
-	return Within < Settings.Green ? EDreamCitySignal::Green : Within < Settings.Green + Settings.Yellow ? EDreamCitySignal::Yellow : EDreamCitySignal::Red;
+	OutSignal = LegLightAt(Node, Leg, Time, &OutFor);
+	return true;
 }
 
 EDreamCitySignal FDreamCityVehicleSim::SignalOf(const int32 MovementTrack) const
