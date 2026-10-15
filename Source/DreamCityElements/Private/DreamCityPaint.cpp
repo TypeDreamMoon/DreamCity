@@ -111,6 +111,18 @@ ADreamCityPaintActor::ADreamCityPaintActor()
 void ADreamCityPaintActor::PostEditUndo()
 {
 	Super::PostEditUndo();
+	Undone();
+}
+
+void ADreamCityPaintActor::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	// An actor undone with an annotation is not told the other way.
+	Super::PostEditUndo(TransactionAnnotation);
+	Undone();
+}
+
+void ADreamCityPaintActor::Undone()
+{
 	// A stroke undone or done again is a change to the paint: what follows it follows.
 	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityPaintActor, Paint)), EPropertyChangeType::ValueSet);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, Event);

@@ -57,6 +57,7 @@ public:
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 #if WITH_EDITOR
 	virtual void PostEditUndo() override;
+	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 	virtual void PostEditImport() override;
 #endif
 
@@ -69,6 +70,9 @@ private:
 #if WITH_EDITOR
 	/** Says that SourceId changed, so what follows the road -- a city that reads it -- follows. */
 	void IdentityChanged();
+
+	/** After an undo or a redo: indexes the roads again and says the road changed. */
+	void Undone();
 #endif
 };
 

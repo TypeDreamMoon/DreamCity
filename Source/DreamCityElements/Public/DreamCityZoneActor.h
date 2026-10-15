@@ -73,6 +73,7 @@ public:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	virtual void PostEditUndo() override;
+	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 
 	/** Draws the fill, the outline's colour and the name again from the shape and the rules as they are. */
 	void RefreshShade();
@@ -95,5 +96,8 @@ private:
 	void PropertyChanged(UObject* Object, FPropertyChangedEvent& Event);
 
 	void LabelChanged(AActor* Changed);
+
+	/** After an undo or a redo: draws the zone again and says it changed. */
+	void Undone();
 #endif
 };

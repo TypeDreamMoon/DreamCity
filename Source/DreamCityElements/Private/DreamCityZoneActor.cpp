@@ -228,6 +228,18 @@ void ADreamCityZoneActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 void ADreamCityZoneActor::PostEditUndo()
 {
 	Super::PostEditUndo();
+	Undone();
+}
+
+void ADreamCityZoneActor::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	// An actor undone with an annotation is not told the other way.
+	Super::PostEditUndo(TransactionAnnotation);
+	Undone();
+}
+
+void ADreamCityZoneActor::Undone()
+{
 	RefreshShade();
 	// A point, a rule or the city put back is a change to the zone: what follows it follows.
 	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, Rules)), EPropertyChangeType::ValueSet);

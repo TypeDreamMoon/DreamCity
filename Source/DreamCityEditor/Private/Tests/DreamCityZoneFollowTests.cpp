@@ -162,6 +162,8 @@ bool FDreamCityZoneFollowTest::RunTest(const FString& Parameters)
 	// An undo or a redo may put anything back.
 	Zone->PostEditUndo();
 	TestEqual(TEXT("undone"), Remade().Key, 1);
+	Zone->PostEditUndo(TSharedPtr<ITransactionObjectAnnotation>());
+	TestEqual(TEXT("undone the way an actor with an annotation is"), Remade().Key, 1);
 
 	// A city baked into cells waits for the end of a drag.
 	Zone->City = Baked;

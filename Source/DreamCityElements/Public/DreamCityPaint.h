@@ -85,5 +85,10 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditUndo() override;
+	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+
+private:
+	/** After an undo or a redo: says the paint changed. */
+	void Undone();
 #endif
 };

@@ -39,6 +39,18 @@ void ADreamCitySplineActor::PostRegisterAllComponents()
 void ADreamCitySplineActor::PostEditUndo()
 {
 	Super::PostEditUndo();
+	Undone();
+}
+
+void ADreamCitySplineActor::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	// An actor undone with an annotation is not told the other way.
+	Super::PostEditUndo(TransactionAnnotation);
+	Undone();
+}
+
+void ADreamCitySplineActor::Undone()
+{
 	if (UDreamCitySourceRegistry* Registry = GetWorld() && !IsTemplate() ? GetWorld()->GetSubsystem<UDreamCitySourceRegistry>() : nullptr)
 	{
 		Registry->Reindex();
