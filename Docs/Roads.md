@@ -132,6 +132,10 @@ A road's centreline from its start node to its end node, its profile, and the tw
 - Paint: a centre line where no median divides the two directions, lane lines within each direction, and stop
   lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
   otherwise.
+- Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway,
+  running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,
+  and how far back from its end it stops (`StopBack`: the crossing and the gap before the stop line; -1 where it does
+  not stop). Lanes going backward come first.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
   puts it -- the road bends inside the junction -- is not joined but reported. `ShapeStreets` aims such roads (above),
   so it reports one only where aiming could not settle or the road has no room left for it.

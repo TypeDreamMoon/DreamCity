@@ -2,6 +2,8 @@
 
 #include "DreamCityRoadSurface.h"
 
+#include "Algo/Reverse.h"
+
 namespace DreamCityRoadSurfacePrivate
 {
 	/** Where the road is at one station along it, and which way and how far out a point one centimetre right of
@@ -243,6 +245,49 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	}
 	ForwardBand.Lanes = Forward;
 	BackwardBand.Lanes = Backward;
+
+	// The lanes' middles, cut to cut, where the markings divide them. Kept right, a lane's ordinal counts from the leftmost the
+	// way it runs: from the middle of a two-way road out to the kerb.
+	const double Gap = FMath::Max(Input.MarkingGap, 0.0);
+	const auto AddLanes = [&](const FBand& Band, const bool bForwardLanes)
+	{
+		const double Width = Band.Lanes > 0 ? (Band.To - Band.From) / Band.Lanes : 0.0;
+		for (int32 Across = 0; Across < Band.Lanes; ++Across)
+		{
+			const double Offset = Band.From + Width * (Across + 0.5);
+			FDreamCityRoadLane& Lane = Out.Lanes.AddDefaulted_GetRef();
+			Lane.bForward = bForwardLanes;
+			Lane.Ordinal = bForwardLanes == Profile.bKeepRight ? Across : Band.Lanes - 1 - Across;
+			Lane.Width = Width;
+			Lane.Points = MakeLine(Whole, Offset);
+			// On the cuts, as the carriageway's ends are: the start cut runs from the left kerb to the right, the end cut the
+			// other way, seen from its own node.
+			const double Across01 = Right > Left ? (Offset - Left) / (Right - Left) : 0.5;
+			if (bStartJoined && Lane.Points.Num() >= 2)
+			{
+				const FVector2D At = FMath::Lerp(StartCut.Left, StartCut.Right, Across01);
+				Lane.Points[0] = FVector(At, Lane.Points[0].Z);
+			}
+			if (bEndJoined && Lane.Points.Num() >= 2)
+			{
+				const FVector2D At = FMath::Lerp(EndCut.Right, EndCut.Left, Across01);
+				Lane.Points.Last() = FVector(At, Lane.Points.Last().Z);
+			}
+			const FDreamCityRoadEnd& Reached = bForwardLanes ? Input.End : Input.Start;
+			Lane.StopBack = Reached.bStop ? (bForwardLanes ? EndCrossing : StartCrossing) + Gap : -1.0;
+			if (!bForwardLanes)
+			{
+				Algo::Reverse(Lane.Points);
+			}
+		}
+	};
+	AddLanes(BackwardBand, false);
+	AddLanes(ForwardBand, true);
+	// Each way from the middle outwards.
+	Out.Lanes.StableSort([](const FDreamCityRoadLane& A, const FDreamCityRoadLane& B)
+	{
+		return A.bForward != B.bForward ? !A.bForward : A.Ordinal < B.Ordinal;
+	});
 
 	const double PaintFrom = From + StartCrossing + FMath::Max(Input.MarkingGap, 0.0);
 	const double PaintTo = To - EndCrossing - FMath::Max(Input.MarkingGap, 0.0);

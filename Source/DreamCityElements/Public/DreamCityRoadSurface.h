@@ -122,9 +122,33 @@ struct FDreamCityRoadIssue
 	FString Message;
 };
 
+/** One lane traffic drives along: the middle of it from cut to cut, the way traffic runs on it. */
+struct FDreamCityRoadLane
+{
+	/** It runs towards the road's end node; otherwise towards its start. */
+	bool bForward = true;
+
+	/** Counted from the lane beside the middle of the road outwards -- on a one-way road, from the side traffic does not keep
+	 *  to -- so a lane added at the kerb leaves the others' ordinals as they were. */
+	int32 Ordinal = 0;
+
+	/** cm. */
+	double Width = 0;
+
+	/** The way traffic runs, from the junction it leaves to the one it reaches; its ends on their cuts where the road was
+	 *  joined to them. */
+	TArray<FVector> Points;
+
+	/** How far before its end traffic arriving stops -- the crossing there and the gap before it -- cm; -1 where it does not stop. */
+	double StopBack = -1;
+};
+
 struct FDreamCityRoadSurface
 {
 	FDreamCityId SubEdge;
+
+	/** Every lane, the backward ones first, each way from the middle of the road outwards; the markings divide them. */
+	TArray<FDreamCityRoadLane> Lanes;
 
 	/** Kerb to kerb, cut to cut. */
 	FDreamCityRoadStrip Carriageway;
