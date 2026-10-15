@@ -347,6 +347,37 @@ namespace DreamCityTests
 		return Out;
 	}
 
+	double ClosestApproachToDecks(const FDreamCityLayout& Layout, const FDreamCityLot& Lot)
+	{
+		constexpr double Step = 50.0;
+		double Closest = TNumericLimits<double>::Max();
+		for (const FDreamCitySubEdge& SubEdge : Layout.Network.SubEdges)
+		{
+			if (SubEdge.Layer <= 0 || SubEdge.Width <= 0)
+			{
+				continue;
+			}
+			const double Half = SubEdge.Width * 0.5 + SubEdge.Sidewalk;
+			for (int32 Edge = 0; Edge < Lot.Polygon.Num(); ++Edge)
+			{
+				const FVector2D& A = Lot.Polygon[Edge];
+				const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
+				const int32 Samples = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / Step));
+				for (int32 Sample = 0; Sample <= Samples; ++Sample)
+				{
+					const FVector2D At = FMath::Lerp(A, B, static_cast<double>(Sample) / Samples);
+					for (int32 Point = 0; Point + 1 < SubEdge.Points.Num(); ++Point)
+					{
+						const FVector From(SubEdge.Points[Point].X, SubEdge.Points[Point].Y, 0.0);
+						const FVector To(SubEdge.Points[Point + 1].X, SubEdge.Points[Point + 1].Y, 0.0);
+						Closest = FMath::Min(Closest, FMath::PointDistToSegment(FVector(At, 0.0), From, To) - Half);
+					}
+				}
+			}
+		}
+		return Closest;
+	}
+
 	bool OnlyTrailingLotsDiffer(const FDreamCityLayout& Before, const FDreamCityLayout& After, FString& OutWhy)
 	{
 		const auto Count = [](const FDreamCityLayout& Layout, const FDreamCityLot& Lot)

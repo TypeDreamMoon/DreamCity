@@ -172,7 +172,11 @@ it, as long as what is left of the frontage lot stays whole and at least `MinAre
 faces the street through its pole (its `frontage` is the pole's width) and has `flag` set.
 
 Dead ends and loose roads in a block do not re-cut it: they are carved
-out of the lots they cross, which keep their identities (a lot carved away entirely is gone). What is left of the
+out of the lots they cross, which keep their identities (a lot carved away entirely is gone). So is the ground under a
+raised road: a road on a layer above the ground that reaches into the block keeps its deck, sidewalks included, and 3 m
+either side of it open, for its piers. The lots are cut as if it were not there
+and what it keeps open is carved out of them afterwards, a lot cut apart keeping its larger part; a sunken road keeps
+nothing open. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
 corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
 stays open ground otherwise; the lot keeps its identity.
@@ -182,7 +186,8 @@ parent edge as neighbour; or open public ground, [below](#open-ground)), `Party`
 (the neighbour), or `Side` / `Back` with nothing across (tagged `boundary` along the city boundary, `wall` along a town
 wall). Values: `area`, `frontage` (along the frontage edge),
 `depth` (from the anchor edge's line), `corner` (two or more streets), and `clearance` under an elevated road: the
-height of its centreline above the lot's base, where lowest. `ResolvePartyTops` sets each shared wall's vertical
+height of its centreline above the lot's base, where lowest -- written for a lot a deck lies over, which no lot the block
+is cut into does, since the ground under a deck is kept open, but a landmark, standing where it is put, may. `ResolvePartyTops` sets each shared wall's vertical
 overlap after heights and ground elevations are written: from the higher lot base to the lower roof, with
 `PartyBottom` and `PartyTop` measured above each lot's own base. Buildings whose height ranges do not overlap share
 no wall. Both sides carry the wall's seed, `SeedFor(SeedRoot, party)`, independently of its owner.

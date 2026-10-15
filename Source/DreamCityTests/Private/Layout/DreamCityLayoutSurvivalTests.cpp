@@ -379,16 +379,13 @@ bool FDreamCitySurvivalElevateTest::RunTest(const FString& Parameters)
 	TestEqual(FString::Printf(TEXT("the four blocks V1 separated go (%s)"), *Survival.Blocks.Describe()), Removed, Expected);
 	TestEqual(TEXT("merged into two"), Survival.Blocks.Added.Num(), 2);
 	TestTrue(TEXT("the blocks V1 did not touch keep their names"), After.FindBlock(TownBlock(2, 0)) != INDEX_NONE && After.FindBlock(TownBlock(2, 1)) != INDEX_NONE);
-	int32 Sheltered = 0;
+	int32 Under = 0;
 	for (const FDreamCityLot& Lot : After.Lots)
 	{
-		if (const double* Clearance = Lot.Values.Find(DreamCity::LotValues::Clearance))
-		{
-			++Sheltered;
-			TestEqual(TEXT("a lot under V1 has 9 m of clearance"), *Clearance, 900.0, 0.5);
-		}
+		Under += ClosestApproachToDecks(After, Lot) < 295.0 ? 1 : 0;
 	}
-	TestTrue(TEXT("the lots under V1 know it"), Sheltered > 0);
+	TestEqual(TEXT("no lot stands under V1: the ground under it is kept open"), Under, 0);
+	TestTrue(TEXT("while lots stand beside it"), After.Lots.Num() > 20);
 	return true;
 }
 
@@ -409,21 +406,31 @@ bool FDreamCitySurvivalViaductTest::RunTest(const FString& Parameters)
 		&& Survival.Nodes.Added.Num() == 2 && AllOf(Survival.Nodes.Added, [&After](const FDreamCityId& Id) { return After.Network.Nodes[After.Network.FindNode(Id)].Layer == 1; }));
 	TestTrue(FString::Printf(TEXT("its one sub-edge is the only new one (%s)"), *Survival.SubEdges.Describe()), Survival.SubEdges.Removed.IsEmpty() && Survival.SubEdges.Added.Num() == 1);
 	ExpectUnchanged(*this, TEXT("blocks"), Survival.Blocks);
-	ExpectUnchanged(*this, TEXT("lots"), Survival.Lots);
 
-	int32 Sheltered = 0;
+	// The ground under the viaduct is kept open, its deck and three metres either side of it: lots keep their identities and
+	// lose what lies there, those wholly under it are gone, and no lot away from it moves.
+	TestTrue(FString::Printf(TEXT("no lot is new (%s)"), *Survival.Lots.Describe()), Survival.Lots.Added.IsEmpty());
+	for (const FDreamCityId& Gone : Survival.Lots.Removed)
+	{
+		TestTrue(TEXT("a lot that went lay under the viaduct"), ClosestApproachToDecks(After, Before.Lots[Before.FindLot(Gone)]) < 300.0);
+	}
+	int32 Cut = 0;
+	int32 Under = 0;
 	for (const FDreamCityLot& Lot : After.Lots)
 	{
 		const FDreamCityLot& Old = Before.Lots[Before.FindLot(Lot.Id)];
-		TestEqual(TEXT("lots keep their footprints"), Lot.Polygon, Old.Polygon);
-		TestFalse(TEXT("no lot had a clearance before"), Old.Values.Contains(DreamCity::LotValues::Clearance));
-		if (const double* Clearance = Lot.Values.Find(DreamCity::LotValues::Clearance))
+		const double Approach = ClosestApproachToDecks(After, Old);
+		Under += ClosestApproachToDecks(After, Lot) < 295.0 ? 1 : 0;
+		Cut += Lot.Polygon != Old.Polygon ? 1 : 0;
+		if (Approach > 2000.0)
 		{
-			++Sheltered;
-			TestEqual(TEXT("8 m of clearance on flat ground"), *Clearance, 800.0, 0.5);
+			TestTrue(TEXT("lots away from the viaduct keep their footprints"), Lot.Polygon == Old.Polygon);
 		}
+		TestFalse(TEXT("no lot had a clearance before"), Old.Values.Contains(DreamCity::LotValues::Clearance));
+		TestFalse(TEXT("nor has any now: none stands under the deck"), Lot.Values.Contains(DreamCity::LotValues::Clearance));
 	}
-	TestTrue(FString::Printf(TEXT("the lots under the viaduct get their clearance (%d)"), Sheltered), Sheltered >= 6);
+	TestEqual(TEXT("no lot stands under the viaduct"), Under, 0);
+	TestTrue(FString::Printf(TEXT("the lots it crossed were cut back (%d)"), Cut), Cut >= 3);
 	return true;
 }
 

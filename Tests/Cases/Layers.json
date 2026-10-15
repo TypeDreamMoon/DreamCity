@@ -4,7 +4,7 @@
     {
       "name": "ViaductOverAGroundRoad",
       "summary": "A viaduct on layer 1, 8 m up, crosses a ground arterial and the ring of ground roads around it.",
-      "expected": "No node and no cut where the viaduct crosses the arterial or the ring; the ring and the arterial make two blocks, each named by its ground roads alone; the lots under the viaduct get a clearance of about 8 m.",
+      "expected": "No node and no cut where the viaduct crosses the arterial or the ring; the ring and the arterial make two blocks, each named by its ground roads alone; no lot stands under the viaduct, its deck and three metres either side of it being kept open.",
       "roads": [
         {
           "class": "Arterial",

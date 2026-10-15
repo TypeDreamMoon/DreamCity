@@ -57,6 +57,12 @@ namespace DreamCityTests
 	TArray<FDreamCityId> LotsOfBlock(const FDreamCityLayout& Layout, const FDreamCityId& Block);
 
 	/**
+	 * How near the outline of a lot, sampled every 50 cm, comes to the deck of a raised road: the distance to its centreline
+	 * less its half width and sidewalk, cm. Negative under a deck; a very large number where the layout has none.
+	 */
+	double ClosestApproachToDecks(const FDreamCityLayout& Layout, const FDreamCityLot& Lot);
+
+	/**
 	 * Whether every lot that appears or disappears sits at the end of its street's run of ordinals: what a
 	 * frontage gaining or losing a lot does, and all that a geometric edit that keeps the topology may do.
 	 */

@@ -53,6 +53,9 @@ namespace DreamCityLotsPrivate
 	/** Inner lots are ordered by centroids quantised to this, cm. */
 	constexpr double TieQuantum = 100.0;
 
+	/** The ground under a raised road is kept open this far to either side of its deck, cm. */
+	constexpr double OverpassMargin = 300.0;
+
 	struct FStreet
 	{
 		int32 SubEdge = INDEX_NONE;
@@ -1024,6 +1027,31 @@ namespace DreamCityLotsPrivate
 			return NAME_None;
 		}
 
+		/**
+		 * The ground under a raised road that reaches into the block: its deck, sidewalks included, grown by
+		 * OverpassMargin on each side, is kept open for its piers. The lots are cut as they would be and the open ground
+		 * carved out of them afterwards, as a dead end's surface is, so they keep their identities.
+		 */
+		void GatherOverpass(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
+		{
+			if (SubEdge.Layer < 0 || SubEdge.Width <= 0 || !Network.ParentEdges.IsValidIndex(SubEdge.ParentIndex) || Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+			{
+				return;
+			}
+			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + OverpassMargin;
+			TArray<FVector2D> Centreline;
+			FBox2D Bounds(ForceInit);
+			for (const FVector& Point : SubEdge.Points)
+			{
+				Centreline.Emplace(Point.X, Point.Y);
+				Bounds += Centreline.Last();
+			}
+			if (Bounds.ExpandBy(Radius).Intersect(BlockBounds))
+			{
+				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, /*bClosed=*/false, Radius));
+			}
+		}
+
 		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
 		void SplitLarge();
 		void AddFlags();
@@ -1052,6 +1080,9 @@ namespace DreamCityLotsPrivate
 
 		/** The block's dead ends and loose roads, carved out of the lots afterwards. */
 		TArray<FStreet> Spikes;
+
+		/** The ground under the raised roads that reach into the block, cut to the frame: carved out of the lots afterwards. */
+		TArray<FPolygon> Overpasses;
 
 		TArray<FWorkLot> Lots;
 		double Depth = 0;
@@ -1085,6 +1116,7 @@ namespace DreamCityLotsPrivate
 			const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
 			if (SubEdge.Layer != 0)
 			{
+				GatherOverpass(SubEdge, BlockBounds);
 				continue;
 			}
 			const bool bSide = Block.Sides.ContainsByPredicate([SubEdgeIndex](const FDreamCityBlockSide& Side) { return Side.SubEdge == SubEdgeIndex; });
@@ -1125,6 +1157,17 @@ namespace DreamCityLotsPrivate
 		}
 		Depth = Rules.MaxDepth > 0 ? Rules.MaxDepth : BlockBounds.GetSize().Size() + 1.0;
 		Frame = BlockBounds.ExpandBy(Depth + 10000.0);
+		if (!Overpasses.IsEmpty())
+		{
+			// Cut to the frame, so every boolean of the block snaps alike.
+			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
+			TArray<FPolygon> Clipped;
+			for (const FPolygon& Corridor : Overpasses)
+			{
+				Clipped.Append(DreamCityGeometry::Intersection({ Corridor }, { FrameBox }, Frame));
+			}
+			Overpasses = MoveTemp(Clipped);
+		}
 	}
 
 	void FBlockCutter::CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available)
@@ -1581,6 +1624,7 @@ namespace DreamCityLotsPrivate
 		// a lot, pieces a dead end cut off a lot, the land between a corridor that stood in for a junction and the
 		// junction itself.
 		TArray<FPolygon> Taken = KeptOut;
+		Taken.Append(Overpasses);
 		for (const TArray<FStreet>* Group : { &Streets, &Spikes })
 		{
 			for (const FStreet& Street : *Group)
@@ -1613,16 +1657,14 @@ namespace DreamCityLotsPrivate
 
 	void FBlockCutter::Carve()
 	{
-		if (Spikes.IsEmpty())
-		{
-			return;
-		}
-		const TArray<FPolygon> Surfaces = SpikeSurfaces();
+		// What the dead ends pave, and the ground kept open under the raised roads.
+		TArray<FPolygon> Surfaces = SpikeSurfaces();
+		Surfaces.Append(Overpasses);
 		if (Surfaces.IsEmpty())
 		{
 			return;
 		}
-		// What the dead ends reach, their junctions' corners included.
+		// What the dead ends reach, their junctions' corners included, and what the raised roads keep open.
 		TArray<FBox2D> Reaches;
 		for (const FPolygon& Surface : Surfaces)
 		{
@@ -2098,6 +2140,12 @@ namespace DreamCityLotsPrivate
 		{
 			Id(Entry.Key);
 			Value(Entry.Value);
+		}
+		Value(Overpasses.Num());
+		for (const FPolygon& Overpass : Overpasses)
+		{
+			Ring(Overpass.GetOuter().GetVertices());
+			Value(Overpass.GetHoles().Num());
 		}
 		Value(SeedRoot);
 		Value(bRecord);

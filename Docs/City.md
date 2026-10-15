@@ -191,6 +191,11 @@ the air over a road (more than a metre above it) is no join, nor is one that mee
 road never joins, and roads on two levels other than the ground never join one another. A junction where a road joins
 is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
 
+A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
+and 3 m either side of it, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities
+they would have had; one cut apart keeps its larger part and one wholly under the road is gone. A sunken road takes no
+land. A landmark stands where it is put, deck or no deck, and takes the deck's height over it as its `lot.clearance`.
+
 `surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
 street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,

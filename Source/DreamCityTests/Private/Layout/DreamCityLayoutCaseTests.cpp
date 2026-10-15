@@ -154,11 +154,15 @@ bool FDreamCityLayoutCaseTest::RunTest(const FString& Parameters)
 		{
 			TestFalse(TEXT("no block is bounded by the viaduct"), Block.Parents.Contains(Viaduct));
 		}
-		TestTrue(TEXT("lots under the viaduct have about 8 m of clearance"), Layout.Lots.ContainsByPredicate([](const FDreamCityLot& Lot)
+		// The ground under the viaduct is kept open, three metres either side of its deck.
+		int32 Under = 0;
+		for (const FDreamCityLot& Lot : Layout.Lots)
 		{
-			const double* Clearance = Lot.Values.Find(DreamCity::LotValues::Clearance);
-			return Clearance && FMath::IsNearlyEqual(*Clearance, 800.0, 1.0);
-		}));
+			Under += ClosestApproachToDecks(Layout, Lot) < 295.0 ? 1 : 0;
+			TestFalse(TEXT("so no lot has a clearance to speak of"), Lot.Values.Contains(DreamCity::LotValues::Clearance));
+		}
+		TestEqual(TEXT("no lot stands under the viaduct"), Under, 0);
+		TestTrue(TEXT("while lots stand beside it"), Layout.Lots.Num() > 10);
 	}
 
 	DrawLayout(*this, TEXT("Case_") + Case->Name, Layout);

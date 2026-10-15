@@ -46,7 +46,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGroundClearanceTest, "DreamCity.City.
 bool FDreamCityGroundClearanceTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamCityGroundClearanceTests;
-	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	// The ground under a raised road is kept open, so no lot lies below the bridges but a landmark, which stands where it is put.
+	const FString Hall = FString(Source).Replace(TEXT("district All { Fill = none; Lots = whole; }"),
+		TEXT("district All { Fill = none; Lots = whole; } landmark Hall { Footprint = rect(Size = (10m, 10m), Center = (0m, -25m)); Height = 6m; }"));
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Hall);
 	if (!TestFalse(TEXT("the city compiles"), Compiled.HasErrors()))
 	{
 		return false;
@@ -73,7 +76,7 @@ bool FDreamCityGroundClearanceTest::RunTest(const FString& Parameters)
 				++Open;
 			}
 		}
-		TestTrue(TEXT("a lot below both bridges is checked"), Sheltered > 0);
+		TestEqual(TEXT("the landmark below both bridges is the lot checked"), Sheltered, 1);
 		TestTrue(TEXT("a lot without a bridge keeps no clearance"), Open > 0);
 		for (const FDreamCitySubEdge& Edge : Built.Layout.Network.SubEdges)
 		{
@@ -135,7 +138,6 @@ bool FDreamCityGroundHeightInputsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("the city with height expressions builds"), Built.Layout.HasErrors());
 		int32 Landmarks = 0;
 		int32 Sheltered = 0;
-		int32 Shared = 0;
 		for (const FDreamCityLot& Lot : Built.Layout.Lots)
 		{
 			const bool bLandmark = Lot.Values.FindRef(DreamCity::LotValues::Landmark) != 0;
@@ -174,12 +176,10 @@ bool FDreamCityGroundHeightInputsTest::RunTest(const FString& Parameters)
 				const double Top = FMath::Min(Lot.BaseZ + Expected, Other.BaseZ + OtherHeight);
 				TestEqual(TEXT("shared walls start at the higher projected base"), Edge.PartyBottom, Top > Bottom ? Bottom - Lot.BaseZ : 0.0, 0.01);
 				TestEqual(TEXT("shared walls end at the lower newly evaluated roof"), Edge.PartyTop, Top > Bottom ? Top - Lot.BaseZ : 0.0, 0.01);
-				Shared += Clearance ? 1 : 0;
 			}
 		}
 		TestEqual(TEXT("the landmark is checked"), Landmarks, 1);
-		TestTrue(TEXT("ordinary lots below the bridge are checked"), Sheltered > 0);
-		TestTrue(TEXT("affected shared walls are checked"), Shared > 0);
+		TestEqual(TEXT("no ordinary lot stands below the bridge: the ground under it is kept open"), Sheltered, 0);
 	}
 	return true;
 }

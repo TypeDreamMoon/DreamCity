@@ -184,6 +184,18 @@ named by the recipes every other node and sub-edge is, and a ramp added to a cit
 junction does; nothing in PCGEx is changed. A junction there is not merged into its neighbours: the roads that join
 were drawn to meet where they meet.
 
+### The ground under a raised road is kept open
+
+A raised road keeps its deck, its sidewalks and 3 m either side of it clear of the lots of every block it crosses: the
+earlier entry's `lot.clearance` is now written only for what stands where it is put, a landmark. The lots are cut as
+if the road were not there and the open ground is carved out of them afterwards, as a dead end's surface is; a sunken
+road keeps nothing open.
+
+Why: a deck has piers, and a building under it would stand where they do. Keeping the corridor out of the land before the
+lots are cut would end each frontage run at it and move the ordinals of every lot after it along the street, which is
+every hand edit on that street; carving afterwards keeps every lot's identity, and a viaduct added to a city costs only
+the lots under it.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit
