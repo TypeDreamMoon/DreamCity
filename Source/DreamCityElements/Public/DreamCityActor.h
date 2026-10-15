@@ -10,6 +10,7 @@
 
 class UDreamCityData;
 class UDreamCityOverrides;
+class UDreamCityTrafficDrawingComponent;
 class UDynamicMeshComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -119,6 +120,17 @@ public:
 	 *  whose contents changed. Smaller squares redraw less round a change, larger ones make fewer meshes. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = 1000, Units = "cm"))
 	double PreviewCellSize = 10000.0;
+
+#if WITH_EDITORONLY_DATA
+	/** Draws over the city what moves along its streets is to move on: each lane the way traffic runs on it, with its stop
+	 *  line, the ways through the junctions, and the walkways and crossings. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bShowTraffic = false;
+
+	/** What draws it. */
+	UPROPERTY()
+	TObjectPtr<UDreamCityTrafficDrawingComponent> TrafficDrawing;
+#endif
 
 	/** Draws the whole city again from its asset. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Dream City")

@@ -9,6 +9,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityRuntimeComponent.h"
+#include "DreamCityTrafficDrawingComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Hash/xxhash.h"
@@ -21,6 +22,11 @@ ADreamCityActor::ADreamCityActor()
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;
+	TrafficDrawing = CreateEditorOnlyDefaultSubobject<UDreamCityTrafficDrawingComponent>(TEXT("TrafficDrawing"));
+	if (TrafficDrawing)
+	{
+		TrafficDrawing->SetupAttachment(RootComponent);
+	}
 #endif
 }
 
@@ -106,6 +112,10 @@ void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 		|| (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, PreviewCellSize) && Event.ChangeType != EPropertyChangeType::Interactive))
 	{
 		Redraw();
+	}
+	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, bShowTraffic) && TrafficDrawing)
+	{
+		TrafficDrawing->Refresh();
 	}
 	// Other overrides are other hands: the city is made with them.
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, Overrides) && bRemakeWhenOverridesChange && Event.ChangeType != EPropertyChangeType::Interactive)
@@ -271,6 +281,12 @@ void ADreamCityActor::Redraw()
 	Drawn = City;
 	DrawnRevision = City ? City->Revision : INDEX_NONE;
 	DrawnCellSize = PreviewCellSize;
+#if WITH_EDITORONLY_DATA
+	if (TrafficDrawing && bShowTraffic)
+	{
+		TrafficDrawing->Refresh();
+	}
+#endif
 	// In a game a city grown at run time draws itself, cell by cell.
 	const bool bGrown = GetWorld() && GetWorld()->IsGameWorld() && FindComponentByClass<UDreamCityRuntimeComponent>();
 	if (!City || !bPreview || IsTemplate() || bGrown)

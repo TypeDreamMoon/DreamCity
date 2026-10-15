@@ -183,6 +183,8 @@ VS Code's command line on the PATH or where its installer puts it, else what the
 (`bRemakeWhenSourcesChange`) compiles a city drawn as a preview again, quietly, as soon as one of its sources is
 written -- what is saved in a text editor shows in the level -- and tries again on every write while it does not
 compile; a city baked into cells is only said to be out of date. **Level** is `bRemakeWhenLevelChanges` (below).
+**Show Traffic** on the city's actor draws its lanes, the ways across its junctions and its walkways over it
+(`Roads.md`, What moves along the streets).
 
 ### Offline
 

@@ -195,6 +195,10 @@ unless it says `Left`.
   walks on. Where a node has no corner to go round -- a road carrying straight on, a dead end -- the sidewalks join
   across. A raised road without sidewalks has none.
 
+**Show Traffic** on a city's actor (`bShowTraffic`, editor only) draws the graph over the city: the lanes with an arrow
+where each ends, their stop lines, the movements across the junctions, turning back in a warmer colour, the walkways,
+and the crossings in a darker green.
+
 | Code | Severity | |
 | --- | --- | --- |
 | `DCT5501` | Warning | roads of a class a fill laid run one way, the way the fill drew them: the class has one lane, `Lanes = 1`; `Lanes = (1, 1)` gives a lane each way. Said once for each class, naming its roads |

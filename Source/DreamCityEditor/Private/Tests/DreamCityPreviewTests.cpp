@@ -145,9 +145,7 @@ bool FDreamCityPreviewDetailsTest::RunTest(const FString& Parameters)
 	Actor->City = Baked.Get();
 	Tick();
 	TestFalse(TEXT("the preview is turned off again"), Actor->bPreview);
-	TInlineComponentArray<UPrimitiveComponent*> Drawn;
-	Actor->GetComponents(Drawn);
-	TestEqual(TEXT("and nothing is drawn"), Drawn.Num(), 0);
+	TestEqual(TEXT("and nothing is drawn"), Actor->GetDrawingComponents().Num(), 0);
 	const FString Said = Log.GetAllMessagesAsString();
 	TestTrue(TEXT("the Dream City log says why"), Said.Contains(TEXT("baked cells")) && Said.Contains(Cell->City));
 	TestTrue(TEXT("the cell is as it was"), IsValid(Cell) && Cell->City == Baked->GetOutermost()->GetName());
@@ -157,8 +155,7 @@ bool FDreamCityPreviewDetailsTest::RunTest(const FString& Parameters)
 	Actor->City = Fresh.Get();
 	Tick();
 	TestTrue(TEXT("a city without cells is previewed"), Actor->bPreview);
-	Actor->GetComponents(Drawn);
-	TestTrue(TEXT("and drawn"), Drawn.Num() > 0);
+	TestTrue(TEXT("and drawn"), Actor->GetDrawingComponents().Num() > 0);
 	TestTrue(TEXT("with nothing said"), Log.GetAllMessagesAsString().IsEmpty());
 
 	// Giving a previewing actor a baked city turns the preview off the same way.

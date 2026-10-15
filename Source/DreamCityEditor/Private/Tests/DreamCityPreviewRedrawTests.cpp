@@ -217,9 +217,9 @@ bool FDreamCityPreviewKeptUpTest::RunTest(const FString& Parameters)
 
 	// Each mesh taken down leaves the physics scene.
 	int32 TakenDown = 0;
-	const FDelegateHandle Watch = UActorComponent::GlobalDestroyPhysicsDelegate.AddLambda([Actor, &TakenDown](UActorComponent* Component)
+	const FDelegateHandle Watch = UActorComponent::GlobalDestroyPhysicsDelegate.AddLambda([&Drawing, &TakenDown](UActorComponent* Component)
 	{
-		TakenDown += Component && Component->GetOwner() == Actor ? 1 : 0;
+		TakenDown += Drawing.Contains(Component) ? 1 : 0;
 	});
 	ON_SCOPE_EXIT { UActorComponent::GlobalDestroyPhysicsDelegate.Remove(Watch); };
 
