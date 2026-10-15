@@ -221,6 +221,9 @@ bool FDreamCityZoneReadTest::RunTest(const FString& Parameters)
 	Thin->Spline->AddSplinePoint(FVector(0, 0, 0), ESplineCoordinateSpace::World, false);
 	Thin->Spline->AddSplinePoint(FVector(1000, 0, 0), ESplineCoordinateSpace::World, true);
 	Thin->Rules.bHeight = true;
+	// Squashed flat, its four points in a line.
+	ADreamCityZoneActor* Flat = Lay(World, TEXT("Zones/Flat"), FBox2D(FVector2D(0.0, 3000.0), FVector2D(4000.0, 3000.0)));
+	Flat->Rules.bHeight = true;
 	ADreamCityZoneActor* Boxed = Lay(World, TEXT("Zones/Boxed"), NorthEast);
 	Boxed->Rules.bGrammar = true;
 	Boxed->Rules.Grammars = { { TEXT("Box"), 1.0 } };
@@ -228,19 +231,20 @@ bool FDreamCityZoneReadTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a zone that is left out is a warning, not an error"), Said.HasErrors());
 	TestTrue(TEXT("a district the city lacks (DCT7001)"), Says(Said, DreamCity::DctCodes::ZoneDistrictNotFound));
 	TestTrue(TEXT("a grammar no import holds (DCT7002)"), Says(Said, DreamCity::DctCodes::ZoneGrammarNotFound));
-	TestTrue(TEXT("a zone with fewer than three points (DCT7003)"), Says(Said, DreamCity::DctCodes::ZoneWithoutArea));
-	TestEqual(TEXT("one warning for each"), Said.Diagnostics.Num(), 3);
-	const TArray<FString> LeftOut = { Nowhere->GetPathName(), Unknown->GetPathName(), Thin->GetPathName() };
+	TestEqual(TEXT("a zone that covers no ground, of fewer than three points or of points in a line (DCT7003)"),
+		Said.Diagnostics.FilterByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == DreamCity::DctCodes::ZoneWithoutArea; }).Num(), 2);
+	TestEqual(TEXT("one warning for each"), Said.Diagnostics.Num(), 4);
+	const TArray<FString> LeftOut = { Nowhere->GetPathName(), Unknown->GetPathName(), Thin->GetPathName(), Flat->GetPathName() };
 	for (const FDreamCityDiagnostic& Diagnostic : Said.Diagnostics)
 	{
 		TestEqual(TEXT("said against the city's file"), Diagnostic.File, FString(TEXT("Cities/Zoned.dct")));
 		TestTrue(TEXT("naming the zone"), Diagnostic.Message.Contains(TEXT("Zones/")));
 		TestTrue(TEXT("and carrying it, for the editor to say it on"), LeftOut.Contains(Diagnostic.Object));
 	}
-	TestEqual(TEXT("the three are left out and the grammar that is held is not"), Said.Definition.Zones.Num(), 3);
+	TestEqual(TEXT("the four are left out and the grammar that is held is not"), Said.Definition.Zones.Num(), 3);
 	for (const FDreamCityZone& Zone : Said.Definition.Zones)
 	{
-		TestFalse(TEXT("none of the three"), Zone.Path == TEXT("Zones/Nowhere") || Zone.Path == TEXT("Zones/Unknown") || Zone.Path == TEXT("Zones/Thin") || Zone.Path == TEXT("Zones/Other"));
+		TestFalse(TEXT("none of the four"), Zone.Path == TEXT("Zones/Nowhere") || Zone.Path == TEXT("Zones/Unknown") || Zone.Path == TEXT("Zones/Thin") || Zone.Path == TEXT("Zones/Flat") || Zone.Path == TEXT("Zones/Other"));
 	}
 	return true;
 }

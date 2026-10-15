@@ -157,8 +157,8 @@ A city compiled in a level reads the zones the level holds that are for it, as i
 them (`FDreamCityLevelZones`; `Project.md`): the editor does, and so does a headless compile of a map that holds them
 (`dcc.ps1 compile -Map`, which compiles for the city actor it finds in the map, as for plots). A compile that is not about
 one city actor takes every zone. A zone with a district or a grammar the city does not have is a warning, said once against the
-city's file and naming the zone, and is left out whole; so is one with fewer than three points, which covers nothing. Each
-such warning carries the zone (`FDreamCityDiagnostic::Object`). In the editor, every compile of a city -- the
+city's file and naming the zone, and is left out whole; so is one that covers no ground, its points fewer than three or in a
+line. Each such warning carries the zone (`FDreamCityDiagnostic::Object`). In the editor, every compile of a city -- the
 quiet ones that follow an edit too -- says it on the zone: its name in the viewport reads `left out` and why, in a warm
 colour, and its details show the whole message under the rules; the message log of a compile asked for links to it.
 
@@ -514,7 +514,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |
 | | | DCT7002 | a zone names a grammar no import holds: left out (warning; project compile) |
-| | | DCT7003 | a zone has fewer than three points: left out (warning; project compile) |
+| | | DCT7003 | a zone covers no ground -- fewer than three points, or points in a line: left out (warning; project compile) |
 
 Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;

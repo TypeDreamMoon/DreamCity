@@ -48,6 +48,9 @@ namespace DreamCity::Zones
 {
 	namespace
 	{
+		/** Less ground than this, cm2, is none: a zone squashed flat, or with its points in a line. */
+		constexpr double LeastArea = 10000.0;
+
 		void Warn(FDreamCityCompiledCity& City, const TCHAR* Code, const FString& File, const FDreamCityZone& Zone, const FString& Message)
 		{
 			FDreamCityDiagnostic& Diagnostic = City.Diagnostics.AddDefaulted_GetRef();
@@ -58,6 +61,18 @@ namespace DreamCity::Zones
 			// The zone it is about, so that the editor can say it on the zone.
 			Diagnostic.Object = Zone.Object;
 		}
+
+		double AreaOf(const TArray<FVector2D>& Ring)
+		{
+			double Twice = 0.0;
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				const FVector2D& A = Ring[Index];
+				const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+				Twice += A.X * B.Y - B.X * A.Y;
+			}
+			return FMath::Abs(Twice) * 0.5;
+		}
 	}
 
 	void Take(const IDreamCityZoneSource& Source, FDreamCityCompiledCity& City, const FString& File)
@@ -67,9 +82,9 @@ namespace DreamCity::Zones
 		Source.ReadZones(Read);
 		for (FDreamCityZone& Zone : Read)
 		{
-			if (Zone.Ring.Num() < 3)
+			if (Zone.Ring.Num() < 3 || AreaOf(Zone.Ring) < LeastArea)
 			{
-				Warn(City, ZoneWithoutArea, File, Zone, FString::Printf(TEXT("zone %s has fewer than three points, so it covers nothing: it is left out"), *Zone.Path));
+				Warn(City, ZoneWithoutArea, File, Zone, FString::Printf(TEXT("zone %s covers no ground -- fewer than three points, or points in a line: it is left out"), *Zone.Path));
 				continue;
 			}
 			if (Zone.Rules.bDistrict && !City.Definition.Districts.ContainsByPredicate([&Zone](const FDreamCityDistrictRules& District) { return District.Name == Zone.Rules.District; }))
