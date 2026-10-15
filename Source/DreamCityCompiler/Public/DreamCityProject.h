@@ -35,6 +35,16 @@ public:
 	virtual bool Height(const FVector2D& Point, double& OutZ) const = 0;
 };
 
+/** The zones a city is compiled with (FDreamCityZone): those of a level's zone actors in the editor, a table in tests. */
+class IDreamCityZoneSource
+{
+public:
+	virtual ~IDreamCityZoneSource() = default;
+
+	/** Every zone there is, whichever city it belongs to, in an order that does not change between reads. */
+	virtual void ReadZones(TArray<FDreamCityZone>& OutZones) const = 0;
+};
+
 /** Reads text sources: the disk by default, a table in tests. */
 class IDreamCityTextFiles
 {
@@ -67,6 +77,7 @@ struct FDreamCityProjectSources
 	/** Null reads the disk. */
 	const IDreamCityTextFiles* Files = nullptr;
 	const IDreamCityDctSplines* Splines = nullptr;
+	const IDreamCityZoneSource* Zones = nullptr;
 	const IDreamCityDckMeshes* Meshes = nullptr;
 	FDreamCityPackages Packages = FDreamCityPackages::Default();
 };

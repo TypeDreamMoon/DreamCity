@@ -3,6 +3,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLevelPlots.h"
 #include "DreamCityLevelSplines.h"
+#include "DreamCityLevelZones.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
@@ -146,12 +147,15 @@ namespace DreamCity::Project
 		const bool bOffline, FDreamCityBuildCache* Cache, const ADreamCityActor* For)
 	{
 		TUniquePtr<FDreamCityLevelSplines> Splines;
+		TUniquePtr<FDreamCityLevelZones> Zones;
 		FDreamCityProjectSources Sources;
 		Sources.Meshes = &AssetMeshes();
 		if (World)
 		{
 			Splines = MakeUnique<FDreamCityLevelSplines>(*World);
 			Sources.Splines = Splines.Get();
+			Zones = MakeUnique<FDreamCityLevelZones>(*World);
+			Sources.Zones = Zones.Get();
 		}
 		OutCity = CompileCity(File, Sources);
 		if (World && !OutCity.HasErrors())

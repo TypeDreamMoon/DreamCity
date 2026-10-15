@@ -41,6 +41,11 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const GroundNotFound = TEXT("DCT8005");
 	inline const TCHAR* const PaintNotFound = TEXT("DCT8006");
 
+	// Zones in the level.
+	inline const TCHAR* const ZoneDistrictNotFound = TEXT("DCT7001");
+	inline const TCHAR* const ZoneGrammarNotFound = TEXT("DCT7002");
+	inline const TCHAR* const ZoneWithoutArea = TEXT("DCT7003");
+
 	// Hand edits.
 	inline const TCHAR* const OverriddenLotGone = TEXT("DCT6001");
 	inline const TCHAR* const OverriddenPieceGone = TEXT("DCT6002");

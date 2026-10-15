@@ -7,6 +7,7 @@
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLevelZones.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadSurface.h"
@@ -699,6 +700,12 @@ namespace DreamCity::Project
 			Diagnostic.Message = Profile
 				? FString::Printf(TEXT("%s is a grammar, not a street profile: class %s cannot be dressed with it"), *Class.Profile.ToString(), *Class.Name.ToString())
 				: FString::Printf(TEXT("no import holds street profile %s, which class %s names"), *Class.Profile.ToString(), *Class.Name.ToString());
+		}
+
+		// The zones the level lays over it.
+		if (Sources.Zones)
+		{
+			Zones::Take(*Sources.Zones, Out, File);
 		}
 		return Out;
 	}

@@ -136,6 +136,19 @@ ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rul
 
 A zone that names a district the city does not have, or has no area, is not heard.
 
+### Zone actors
+
+A **Dream City Zone** (`ADreamCityZoneActor`; Place Actors: Dream City Zone) is a zone drawn in the level. Its shape is a
+closed spline, edited in the viewport as a Dream City spline is; it is read flat, X and Y of the curve made a polyline
+within 10 cm of it, and it stays a loop however the spline is edited. Its details are the rules above, each with the box
+that ticks it in, a **Priority**, and a **City**: the name its `.dct` gives the city (`city Name(...)`) that it belongs
+to, or empty for every city the level holds. The actor is for the editor and the compile only: it is not cooked.
+
+A city compiled in a level reads the zones the level holds, as it reads its splines, and no `.dct` names them
+(`FDreamCityLevelZones`; `Project.md`): the editor does, and so does a headless compile of a map that holds them
+(`dcc.ps1 compile -Map`). A zone with a district or a grammar the city does not have is a warning, said once against the
+city's file and naming the zone, and is left out whole; so is one with fewer than three points, which covers nothing.
+
 ## Expressions
 
 Expressions are shared with the grammar (`DreamCityExpr.h`): arithmetic, comparisons, `&& || !`, `?:`, `min max
@@ -486,6 +499,9 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
+| | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |
+| | | DCT7002 | a zone names a grammar no import holds: left out (warning; project compile) |
+| | | DCT7003 | a zone has fewer than three points: left out (warning; project compile) |
 
 Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;

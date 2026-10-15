@@ -19,7 +19,8 @@ plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
 
 `DreamCity::Project::CompileCity(File, Sources)` compiles the `.dct` at `File`, each import as a `.dcg`, and each
 grammar's `Kit` as a `.dck`. Text is read through `IDreamCityTextFiles` (the disk unless a table is given), splines
-through `IDreamCityDctSplines`, mesh bounds through `IDreamCityDckMeshes`. Every file read is kept with the 64-bit
+through `IDreamCityDctSplines`, the zones laid over the city through `IDreamCityZoneSource`, mesh bounds through
+`IDreamCityDckMeshes`. Every file read is kept with the 64-bit
 XXH3 of its text -- by its package, `@scope/rest.ext`, when a root holds it, so it is found again wherever the roots
 are -- so a compiled city can tell when it is stale (below), and every diagnostic names the file it is about and,
 where it can, the line and column (`file:line:col: severity code: message`). A grammar a district, a landmark or
@@ -164,7 +165,8 @@ after checking their referencers.
 ## In the editor
 
 Draw roads, a coast or an area as Dream City splines (Place Actors: Dream City Spline), put them in an outliner folder
-and name them in the `.dct` by folder and label (`City.md`). Add a Dream City actor, set its `Source` to the `.dct`
+and name them in the `.dct` by folder and label (`City.md`). Divide the city into areas with Dream City Zone actors
+(`City.md`, Zones): nothing names them, and every city of the level whose name they do not exclude reads them. Add a Dream City actor, set its `Source` to the `.dct`
 (a file relative to the project, or a package) and press **Compile**: it compiles with the level's splines and the
 meshes' real bounds, builds, bakes into the actor's asset -- a new one under `/Game/DreamCity` when it has none -- and
 draws it. Diagnostics go to the Dream City message log, each with its file, line and column. **Bake Into Cells**
