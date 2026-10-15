@@ -86,6 +86,9 @@ reshaping or renaming the plot keeps its lot and everything that hangs off it. T
 paths, whatever order the level holds the actors in. A plot on a road drawn by hand, on another plot or outside the city is
 reported as a landmark is (`DCT5301`, `DCT5302`, `DCT5303`), by the plot's path and story.
 
+A plot can also stand for a lot the city generated, claimed for a building made by hand instead of grown: it is no landmark then
+(`Overrides.md`, Claiming a lot).
+
 What is attached to the plot -- child actors, static meshes, a Blueprint -- is the hands': the city never touches it, so
 moving the plot moves the building it holds and the city is made again round it (`Project.md`, Following the level). In the
 editor a plot is drawn as an outline, a light fill, the ground its `Setback` keeps clear and its label with its story; none

@@ -6,6 +6,7 @@
 #include "DreamCityIdentityTools.h"
 #include "DreamCityLevelWatch.h"
 #include "DreamCityPanel.h"
+#include "DreamCityPlotClaims.h"
 #include "DreamCityPreviewGuard.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
@@ -56,11 +57,13 @@ public:
 		{
 			DreamCityEditor::RegisterStaleSourceWatch();
 			DreamCityEditor::RegisterLevelWatch();
+			DreamCityEditor::RegisterPlotClaims();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		DreamCityEditor::UnregisterPlotClaims();
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();
 		DreamCity::KitEditor::UnregisterTab();

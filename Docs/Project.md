@@ -210,7 +210,9 @@ its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it
 A Dream City Plot (`City.md`, Plots) is followed the same way, whatever paths the city reads: it is a landmark of the cities
 it is for, so moving it, reshaping it (a box's extent, a spline's points), editing its setback, grammar or height, renaming it,
 adding it and deleting it make those cities again -- while it is dragged, those drawn as previews. A plot given another city
-makes the one it leaves as well (`DreamCity.Editor.Plots.*`, `DreamCity.City.Plots.*`).
+makes the one it leaves as well (`DreamCity.Editor.Plots.*`, `DreamCity.City.Plots.*`). A plot that claims a lot the city
+generated (`Overrides.md`, Claiming a lot) is no landmark and is not read: it follows the city instead, going to its lot each
+time the city is made again.
 
 Made again, a city does again only what changed. Its builds keep, for the next, what they made under the bytes it was
 made from (`FDreamCityBuildCache`). A road network is fused, and a layout's blocks found and streets shaped, from the

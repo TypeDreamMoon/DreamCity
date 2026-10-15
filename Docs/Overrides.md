@@ -86,3 +86,29 @@ was baked -- just those pieces are split off, an instanced mesh each, and the re
 large the group; the next bake groups them again. Each action is one undoable transaction, and the overrides asset is
 made the first time it is needed. A bake never writes over hand edits: the city actor's Bake Into Cells opens the tab
 instead, and the commandlet fails unless told `-DiscardHandEdits`.
+
+## Claiming a lot
+
+A generated building can be given up for one made by hand. Select the city, or a baked cell of it, and right-click the building
+in the viewport: **Claim Lot ... for a Building Made by Hand** (the actors' context menu, Dream City section). The lot under the
+cursor -- the lot of the city's asset whose footprint holds the point clicked, else the nearest within 3 m; never a landmark's,
+whose building is by hand already -- is claimed (`bClaimed`, above), and a Dream City Plot (`City.md`, Plots) is placed on it, in
+the city's level and for the city, in one transaction: the override is made in the overrides asset beside the city's, the city is
+made again without the building, and one undo takes both away.
+
+The plot stands for the lot, not for ground of its own (`ClaimedLot`; it is no landmark). It is placed at the lot's centre on
+the lot's ground, turned along its front, and draws the lot's outline; what is attached to it -- the building made by hand --
+goes where the lot goes. Every time the city is made again, the plot goes to the lot as it is cut then, and says how the lot
+stands in its label, in the details and in its colour:
+
+| `LotState` | |
+| --- | --- |
+| claimed | the city makes the lot and has it claimed: the plot stands on it |
+| its lot is gone | the city no longer makes the lot (`DCT6003`): the plot stays where the lot was, and the claim is kept |
+| its lot is not claimed any more | the claim was cleared in the overrides: the city grows a building on the lot again, and the plot stays where it was |
+
+The lot goes back to the generator by deleting the plot, by **Give the Lot Back to the City** in the same context menu, or by
+`Unclaim` in the plot's details: the claim is cleared (an override that holds nothing else is removed), the plot is removed, and
+the city grows the lot again. All are one transaction. A claim that another plot also makes is not cleared by deleting one of
+them. A copy of a claimed plot is a plot drawn, its claim not copied. A claimed plot is not read by the city as a landmark; moving
+it by hand changes nothing until the city is made again, when it goes back to its lot (`DreamCity.Editor.Plots.*`).
