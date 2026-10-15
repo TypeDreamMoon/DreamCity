@@ -159,6 +159,18 @@ namespace DreamCity::LotValues
 	/** Room under an elevated road above the lot, cm. Written by the layout. */
 	inline const FName Clearance = TEXT("clearance");
 
+	/** How far the building stands back from the lot's street edges, cm. Written by zoning, from its district's Setback. */
+	inline const FName StreetSetback = TEXT("street_setback");
+
+	/** How far it stands back from the lot's sides that no neighbour builds against, cm. */
+	inline const FName SideSetback = TEXT("side_setback");
+
+	/** How far it stands back from the lot's back, cm. */
+	inline const FName RearSetback = TEXT("rear_setback");
+
+	/** The most of the lot the building covers, 0 to 1. Written by zoning, from its district's Coverage. */
+	inline const FName Coverage = TEXT("coverage");
+
 	/** The building's height, cm. Written by zoning; shared walls' tops are read from it. */
 	inline const FName Height = TEXT("height");
 

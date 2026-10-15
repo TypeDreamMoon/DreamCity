@@ -2183,6 +2183,28 @@ namespace DreamCity
 				FHost Host(Measures, Centroid, Layout.Blocks[Block].Area, &Lot, SeedFor(Lot.Seed, TEXT("zoning/height")));
 				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, Rules.Height, Host));
 			}
+			// The district's setbacks and coverage, each asked of the lot as its height is and kept on it, so whatever grows
+			// the lot -- the bake, a lot grown at run time -- stands its building in the same place.
+			struct FEnvelopeValue
+			{
+				int32 Expression;
+				FName Key;
+				const TCHAR* Stream;
+			};
+			const FEnvelopeValue Envelope[] = {
+				{ Rules.StreetSetback, LotValues::StreetSetback, TEXT("zoning/street_setback") },
+				{ Rules.SideSetback, LotValues::SideSetback, TEXT("zoning/side_setback") },
+				{ Rules.RearSetback, LotValues::RearSetback, TEXT("zoning/rear_setback") },
+				{ Rules.Coverage, LotValues::Coverage, TEXT("zoning/coverage") },
+			};
+			for (const FEnvelopeValue& Value : Envelope)
+			{
+				if (Value.Expression != INDEX_NONE)
+				{
+					FHost Host(Measures, Centroid, Layout.Blocks[Block].Area, &Lot, SeedFor(Lot.Seed, Value.Stream));
+					Lot.Values.Add(Value.Key, Evaluate(Expressions, Value.Expression, Host));
+				}
+			}
 		}
 		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.
 		TArray<FDreamCityLot> Landmarks;

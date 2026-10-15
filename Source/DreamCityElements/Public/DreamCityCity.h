@@ -85,6 +85,15 @@ struct FDreamCityDistrictRules
 	/** lot.height, asked of each lot, its draws from the lot's own stream; INDEX_NONE leaves it unset. */
 	int32 Height = INDEX_NONE;
 
+	/** How far a building stands back from its lot's street edges, its open sides and its back (lot.street_setback,
+	 *  lot.side_setback, lot.rear_setback), each asked of each lot as Height is; INDEX_NONE builds to that line. */
+	int32 StreetSetback = INDEX_NONE;
+	int32 SideSetback = INDEX_NONE;
+	int32 RearSetback = INDEX_NONE;
+
+	/** The most of its lot a building covers (lot.coverage), 0 to 1, asked of each lot; INDEX_NONE sets no limit. */
+	int32 Coverage = INDEX_NONE;
+
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;
 

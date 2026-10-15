@@ -158,7 +158,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Priority`, `Profile` |
-| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
+| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
 
@@ -306,6 +306,16 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   `whole`: each block one lot. `Inner` is `Lots`, `Courtyard` or `Merge`; `Flag` is `Allow` (a 3 m pole), `Deny`, or
   a pole's width (`Layout.md`).
 - **Height** is a length asked of each lot.
+- **Setback** is how far a building stands back from its lot's lines: a length, the same all round, or
+  `setback(Street = 3m, Sides = 2m .. 4m, Rear = 6m)`, each asked of each lot as `Height` is -- from its street edges,
+  from its sides that no neighbour builds against, and from its back. A side shared with a neighbour (`Party = Shared`)
+  stays on the line; with `Party = None` both neighbours keep their sides, so two buildings stand twice it apart.
+- **Coverage** is the most of its lot a building covers, a share asked of each lot (`Coverage = 50% .. 70%`): while the
+  building would cover more, its back and its open sides come in further, its street line kept.
+  Zoning keeps both on the lot (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`, `lot.coverage`), and the
+  grammar starts from the footprint they leave -- in the bake, in a lot grown at run time and in the PCG nodes alike.
+  A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to its
+  lines; what the building leaves of the lot stays open ground. A grammar's own `setback()` comes on top.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
   blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written

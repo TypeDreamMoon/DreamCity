@@ -1710,6 +1710,10 @@ namespace DreamCity::Dct
 					const FDreamCityDistrictRules& From = City->Districts[Parent];
 					Rules.Lots = From.Lots;
 					Rules.Height = From.Height;
+					Rules.StreetSetback = From.StreetSetback;
+					Rules.SideSetback = From.SideSetback;
+					Rules.RearSetback = From.RearSetback;
+					Rules.Coverage = From.Coverage;
 					Rules.Grammars = From.Grammars;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
@@ -1742,7 +1746,7 @@ namespace DreamCity::Dct
 					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Grammar, Reserve and Party%s, not %s"),
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Grammar, Reserve and Party%s, not %s"),
 							*Block.Keyword, bPatch ? TEXT("") : TEXT(", and patches"), *Describe(Statement)));
 						continue;
 					}
@@ -1775,6 +1779,20 @@ namespace DreamCity::Dct
 						Allowed.Where = HeightAllows;
 						const int32 Value = ExprOf(Statement, TEXT("a length"));
 						Rules.Height = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, TEXT("Height"));
+					}
+					else if (Name == TEXT("Setback"))
+					{
+						CompileSetback(Statement, Rules);
+					}
+					else if (Name == TEXT("Coverage"))
+					{
+						FAllowed Allowed;
+						Allowed.bPlace = true;
+						Allowed.bLot = true;
+						Allowed.bRandom = true;
+						Allowed.Where = HeightAllows;
+						const int32 Value = ExprOf(Statement, TEXT("a share"));
+						Rules.Coverage = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Scalar, TEXT("Coverage"));
 					}
 					else if (Name == TEXT("Grammar"))
 					{
@@ -1815,7 +1833,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Grammar, Reserve%s and Party"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Grammar, Reserve%s and Party"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
@@ -2113,6 +2131,46 @@ namespace DreamCity::Dct
 					return false;
 				}
 				return ReadClass(Arg, OutClass);
+			}
+
+			/** Setback = 3m, all round, or setback(Street = 3m, Sides = 2m, Rear = 6m): each a length asked of each lot. */
+			void CompileSetback(const FDctStatement& Statement, FDreamCityDistrictRules& Rules)
+			{
+				FAllowed Allowed;
+				Allowed.bPlace = true;
+				Allowed.bLot = true;
+				Allowed.bRandom = true;
+				Allowed.Where = HeightAllows;
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call)
+				{
+					const int32 Value = ExprOf(Statement, TEXT("a length, or setback(Street, Sides, Rear)"));
+					const int32 Node = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, TEXT("Setback"));
+					Rules.StreetSetback = Node;
+					Rules.SideSetback = Node;
+					Rules.RearSetback = Node;
+					return;
+				}
+				if (Call->Name != TEXT("setback"))
+				{
+					Error(Codes::WrongArgument, Call->Pos, TEXT("Setback is a length, the same all round, or setback(Street = a, Sides = b, Rear = c)"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Street"), TEXT("Sides"), TEXT("Rear") }, Bound))
+				{
+					return;
+				}
+				int32* const Targets[] = { &Rules.StreetSetback, &Rules.SideSetback, &Rules.RearSetback };
+				const TCHAR* const Names[] = { TEXT("Street"), TEXT("Sides"), TEXT("Rear") };
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					if (Bound[Index])
+					{
+						const int32 Value = ArgExpr(*Bound[Index], Names[Index]);
+						*Targets[Index] = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, Names[Index]);
+					}
+				}
 			}
 
 			void CompileLots(const FDctStatement& Statement, FDreamCityLotRules& Lots)

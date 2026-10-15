@@ -446,6 +446,10 @@ namespace DreamCityGrammarVMPrivate
 				return MoveTemp(Output);
 			}
 			MeasureLot();
+			if (!Section)
+			{
+				ApplyEnvelope(Root.Geo);
+			}
 
 			if (Section && Grammar.MinWidth > 0 && Section->Width < Grammar.MinWidth)
 			{
@@ -588,6 +592,10 @@ namespace DreamCityGrammarVMPrivate
 		const FName NameDepth = DreamCity::LotValues::Depth;
 		const FName NameCorner = DreamCity::LotValues::Corner;
 		const FName NameInner = DreamCity::LotValues::Inner;
+		const FName NameStreetSetback = DreamCity::LotValues::StreetSetback;
+		const FName NameSideSetback = DreamCity::LotValues::SideSetback;
+		const FName NameRearSetback = DreamCity::LotValues::RearSetback;
+		const FName NameCoverage = DreamCity::LotValues::Coverage;
 		double LotArea = 0;
 		double LotFrontage = 0;
 		double LotDepth = 0;
@@ -733,6 +741,118 @@ namespace DreamCityGrammarVMPrivate
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column,
 				FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
 			return 0;
+		}
+
+		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
+		static constexpr double SmallestEnvelope = 0.1;
+
+		/**
+		 * The footprint a grammar starts from, as its district places the building on the lot (lot.street_setback,
+		 * lot.side_setback, lot.rear_setback and lot.coverage, which zoning keeps on the lot): back from the lot's street
+		 * edges, its open sides and its back by those -- a side built against a neighbour stays on the line -- and, while
+		 * it would cover more of the lot than its coverage, its back and open sides further in, the street line kept. A lot
+		 * too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to its
+		 * lines. Without any of those values the footprint is the lot's.
+		 */
+		void ApplyEnvelope(FGeometry& Geo)
+		{
+			const double* Street = Lot.Values.Find(NameStreetSetback);
+			const double* Sides = Lot.Values.Find(NameSideSetback);
+			const double* Rear = Lot.Values.Find(NameRearSetback);
+			const double* CoverageValue = Lot.Values.Find(NameCoverage);
+			if (!Street && !Sides && !Rear && !CoverageValue)
+			{
+				return;
+			}
+			const double StreetDistance = Street ? FMath::Max(0.0, *Street) : 0.0;
+			const double SideDistance = Sides ? FMath::Max(0.0, *Sides) : 0.0;
+			const double RearDistance = Rear ? FMath::Max(0.0, *Rear) : 0.0;
+			const double Coverage = CoverageValue ? FMath::Clamp(*CoverageValue, 0.0, 1.0) : 1.0;
+
+			FDreamCityTrackedPolygon In;
+			In.Points = Geo.Polygon;
+			In.Edges = Geo.Edges;
+			const double Whole = DreamCity::Polygon::SignedArea(In.Points);
+			// How far each edge comes in: Extra more at the back and the open sides, for the coverage.
+			const auto Inward = [&](const double Scale, const double Extra)
+			{
+				TArray<double> Distances;
+				Distances.Reserve(In.Num());
+				for (int32 Index = 0; Index < In.Num(); ++Index)
+				{
+					switch (CategoryOfLotEdge(In.Edges[Index]))
+					{
+					case EDreamCityFaceCategory::Front:
+						Distances.Add(StreetDistance * Scale);
+						break;
+					case EDreamCityFaceCategory::Party:
+						Distances.Add(0.0);
+						break;
+					case EDreamCityFaceCategory::Back:
+						Distances.Add(RearDistance * Scale + Extra);
+						break;
+					default:
+						Distances.Add(SideDistance * Scale + Extra);
+						break;
+					}
+				}
+				return Distances;
+			};
+			const auto Place = [&](const double Scale, const double Extra, FDreamCityTrackedPolygon& Out)
+			{
+				return DreamCity::Polygon::Offset(In, Inward(Scale, Extra), Out) && Out.Num() >= 3
+					&& DreamCity::Polygon::SignedArea(Out.Points) >= Whole * SmallestEnvelope;
+			};
+
+			FDreamCityTrackedPolygon Placed;
+			double Scale = 0.0;
+			for (const double Try : { 1.0, 0.5, 0.25 })
+			{
+				if (Place(Try, 0.0, Placed))
+				{
+					Scale = Try;
+					break;
+				}
+			}
+			if (Scale == 0.0)
+			{
+				return;
+			}
+			const double Most = Whole * Coverage;
+			if (DreamCity::Polygon::SignedArea(Placed.Points) > Most + 1.0)
+			{
+				// The least extra that brings it within the coverage, to a centimetre, or as near as the lot allows.
+				double Low = 0.0;
+				double High = FMath::Max(Geo.Size.X, Geo.Size.Y);
+				FDreamCityTrackedPolygon Tried;
+				FDreamCityTrackedPolygon Within;
+				for (int32 Step = 0; Step < 24 && High - Low > 1.0; ++Step)
+				{
+					const double Middle = (Low + High) * 0.5;
+					if (!Place(Scale, Middle, Tried))
+					{
+						High = Middle;
+					}
+					else if (DreamCity::Polygon::SignedArea(Tried.Points) > Most)
+					{
+						Low = Middle;
+						Placed = Tried;
+					}
+					else
+					{
+						High = Middle;
+						Within = Tried;
+					}
+				}
+				if (Within.Num() >= 3)
+				{
+					Placed = MoveTemp(Within);
+				}
+			}
+			DreamCity::Polygon::StartAtSmallestTag(Placed);
+			Geo.Polygon = MoveTemp(Placed.Points);
+			Geo.Edges = MoveTemp(Placed.Edges);
+			NormalizeBounds(Geo);
 		}
 
 		EDreamCityFaceCategory CategoryOfLotEdge(const int32 LotEdge) const
