@@ -2,18 +2,20 @@
 
 // A city's preview drawn again after a change draws only what changed, and ends up drawing what drawing it afresh
 // would: square by square, mesh by mesh, the same pieces where they stood. Its pieces come without collision and get
-// it once settled; its ground collides from the start.
+// it once settled; its ground collides from the start. Editing the city or undoing an edit leaves the drawing up.
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "Editor.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "ScopedTransaction.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -172,6 +174,78 @@ bool FDreamCityPreviewRedrawTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("the surfaces drawn collide, as the mesh they are"), Grounds > 0 && bGroundCollides);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPreviewKeptUpTest, "DreamCity.Editor.Preview.EditingTheCityOrUndoingItKeepsItsDrawingUp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPreviewKeptUpTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPreviewRedrawTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("undoing needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("a test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity preview test")));
+		World->DestroyWorld(false);
+	};
+
+	const FString File = DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Island"));
+	FNudged Disk;
+	Disk.File = File;
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+	Bake(File, Disk, *Data);
+	ADreamCityActor* Actor = World->SpawnActor<ADreamCityActor>();
+	Actor->City = Data;
+	Actor->Rebuild();
+	Actor->SettleCollision(MAX_int32);
+	const TArray<UActorComponent*> Drawing = Actor->GetDrawingComponents();
+	const int32 Colliding = Drawing.FilterByPredicate([](const UActorComponent* Component) { return Component->IsPhysicsStateCreated(); }).Num();
+	if (!TestTrue(FString::Printf(TEXT("the city is drawn, %d of its %d meshes in the physics scene"), Colliding, Drawing.Num()), Drawing.Num() > 0 && Colliding > 0))
+	{
+		return false;
+	}
+
+	// Each mesh taken down leaves the physics scene.
+	int32 TakenDown = 0;
+	const FDelegateHandle Watch = UActorComponent::GlobalDestroyPhysicsDelegate.AddLambda([Actor, &TakenDown](UActorComponent* Component)
+	{
+		TakenDown += Component && Component->GetOwner() == Actor ? 1 : 0;
+	});
+	ON_SCOPE_EXIT { UActorComponent::GlobalDestroyPhysicsDelegate.Remove(Watch); };
+
+	// A property edited in the details, as the details edit it: told before and after.
+	{
+		FProperty* Property = FindFProperty<FProperty>(ADreamCityActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityActor, bRemakeWhenLevelChanges));
+		const FScopedTransaction Transaction(FText::FromString(TEXT("DreamCity preview edit")));
+		Actor->Modify();
+		Actor->PreEditChange(Property);
+		Actor->bRemakeWhenLevelChanges = false;
+		FPropertyChangedEvent Event(Property);
+		Actor->PostEditChangeProperty(Event);
+	}
+	TestEqual(TEXT("an edit takes none of the drawing down"), TakenDown, 0);
+	GEngine->Exec(World, TEXT("TRANSACTION UNDO"));
+	TestTrue(TEXT("undone, the property is back"), Actor->bRemakeWhenLevelChanges);
+	TestEqual(TEXT("and undoing it takes none down either"), TakenDown, 0);
+
+	// The drawing is still the actor's, drawn where it was.
+	TInlineComponentArray<UActorComponent*> Owned(Actor);
+	bool bKept = true;
+	for (UActorComponent* Component : Drawing)
+	{
+		bKept &= Owned.Contains(Component) && Component->IsRegistered();
+	}
+	TestTrue(TEXT("every mesh is still one of the actor's, registered"), bKept);
 	return true;
 }
 

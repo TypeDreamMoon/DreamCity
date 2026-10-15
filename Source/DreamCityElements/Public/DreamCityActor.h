@@ -143,6 +143,7 @@ public:
 	virtual void PostRegisterAllComponents() override;
 
 #if WITH_EDITOR
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;
@@ -173,6 +174,9 @@ public:
 	{
 		return PreviewCells;
 	}
+
+	/** Every mesh the preview draws with: each square's surfaces and its instanced pieces. */
+	TArray<UActorComponent*> GetDrawingComponents() const;
 
 	/** Gives collision to the instanced meshes drawn without it, until about Budget pieces have theirs; how many
 	 *  pieces it gave it. */

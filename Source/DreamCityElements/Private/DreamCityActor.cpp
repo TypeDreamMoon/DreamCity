@@ -53,9 +53,55 @@ void ADreamCityActor::BakeIntoCells()
 	}
 }
 
+namespace DreamCityActorEditing
+{
+	/**
+	 * An edit -- and an undo or a redo, which go through one -- takes all of an actor's components down before it and puts them
+	 * up again after it. The preview's meshes are the city drawn, not parts of the actor, and putting half a million pieces back
+	 * in the physics scene takes seconds: for as long as this lives they are not among the actor's components, and stay up.
+	 */
+	class FDrawingSetAside
+	{
+	public:
+		explicit FDrawingSetAside(ADreamCityActor& InActor)
+			: Actor(InActor)
+			, Drawing(InActor.GetDrawingComponents())
+		{
+			for (UActorComponent* Component : Drawing)
+			{
+				Actor.RemoveOwnedComponent(Component);
+			}
+		}
+
+		~FDrawingSetAside()
+		{
+			for (UActorComponent* Component : Drawing)
+			{
+				if (IsValid(Component))
+				{
+					Actor.AddOwnedComponent(Component);
+				}
+			}
+		}
+
+	private:
+		ADreamCityActor& Actor;
+		const TArray<UActorComponent*> Drawing;
+	};
+}
+
+void ADreamCityActor::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	const DreamCityActorEditing::FDrawingSetAside SetAside(*this);
+	Super::PreEditChange(PropertyAboutToChange);
+}
+
 void ADreamCityActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
-	Super::PostEditChangeProperty(Event);
+	{
+		const DreamCityActorEditing::FDrawingSetAside SetAside(*this);
+		Super::PostEditChangeProperty(Event);
+	}
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, City) || Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, bPreview)
 		|| (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityActor, PreviewCellSize) && Event.ChangeType != EPropertyChangeType::Interactive))
 	{
@@ -292,6 +338,26 @@ void ADreamCityActor::Redraw()
 			ScheduleSettling();
 		}
 	}
+}
+
+TArray<UActorComponent*> ADreamCityActor::GetDrawingComponents() const
+{
+	TArray<UActorComponent*> Drawing;
+	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Cell : PreviewCells)
+	{
+		if (Cell.Value.Surfaces)
+		{
+			Drawing.Add(Cell.Value.Surfaces);
+		}
+		for (const TPair<FString, FDreamCityPreviewPieces>& Pieces : Cell.Value.Pieces)
+		{
+			if (Pieces.Value.Component)
+			{
+				Drawing.Add(Pieces.Value.Component);
+			}
+		}
+	}
+	return Drawing;
 }
 
 int32 ADreamCityActor::SettleCollision(const int32 Budget)
