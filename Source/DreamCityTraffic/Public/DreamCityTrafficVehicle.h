@@ -1,0 +1,72 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDriving.h"
+#include "UObject/Interface.h"
+#include "DreamCityTrafficVehicle.generated.h"
+
+class UPrimitiveComponent;
+class UStaticMesh;
+
+/** What a vehicle actor is to the traffic at a moment. */
+UENUM(BlueprintType)
+enum class EDreamCityVehicleMode : uint8
+{
+	/** Put away: hidden, colliding with nothing, waiting to be used again. */
+	Stored,
+
+	/** Where the traffic puts it each frame, moved along its lane; its body in the physics scene is kinematic: it pushes what
+	 *  it meets and is not pushed. */
+	Kinematic,
+
+	/** A body of its own in the physics scene, driven by its inputs: by the traffic's driver, or a player. */
+	Physics,
+};
+
+UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
+class UDreamCityTrafficVehicle : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * What the traffic asks of a vehicle actor near the players. ADreamCityVehicle is one, needing nothing but a mesh; a game's
+ * own vehicles -- wheeled, with suspension, a player's to drive -- are drawn into the traffic by implementing it.
+ */
+class DREAMCITYTRAFFIC_API IDreamCityTrafficVehicle
+{
+	GENERATED_BODY()
+
+public:
+	/** Becomes what Mode says; becoming a body, it goes at Velocity. */
+	virtual void SetTrafficMode(EDreamCityVehicleMode Mode, const FVector& Velocity) = 0;
+
+	/** What its driver does with it, while it is a body. */
+	virtual void SetDriveInputs(const FDreamCityDriveInputs& Inputs) = 0;
+
+	/** The body its hits are told by, and whose velocity is the vehicle's. */
+	virtual UPrimitiveComponent* GetTrafficBody() const = 0;
+
+	/**
+	 * Where the actor stands in the frame the traffic places a vehicle in: its middle, on the road, facing the way it drives.
+	 * The traffic puts the actor at this from that frame.
+	 */
+	virtual FTransform GetTrafficOffset() const
+	{
+		return FTransform::Identity;
+	}
+
+	/** Looks like a kind of the traffic's vehicles: Size its length, width and height, and Mesh drawn with Placement in the
+	 *  traffic's frame. A vehicle that draws itself has nothing to do. */
+	virtual void SetTrafficLook(UStaticMesh* Mesh, const FTransform& Placement, const FVector& Size)
+	{
+	}
+
+	/** Between its axles, cm, for steering. */
+	virtual double GetTrafficWheelBase() const
+	{
+		return 270.0;
+	}
+};

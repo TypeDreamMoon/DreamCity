@@ -19,5 +19,11 @@ public class DreamCityTraffic : ModuleRules
 			"DreamCityElements",
 			"DreamCityAgents",
 		});
+
+		// The vehicle that needs nothing but a mesh slides on a frictionless body of its own.
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"PhysicsCore",
+		});
 	}
 }
