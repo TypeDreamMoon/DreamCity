@@ -76,12 +76,13 @@ shorter, then the larger identity.
 | `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |
 | `JunctionSpacing(Min)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near |
 | `Realign(MinAngle = 30deg, Reach = 30m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once |
+| `Conform(MinAngle = 40deg, MaxTurn = 10deg, Reach = 30m, Clearance = 8m, Stub = 8m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart -- each measured towards where it runs `Reach` along, where a street runs once its junction has had its room -- one a fill laid is bent to run straight for `Reach` at `MinAngle` from the other and then curve back onto where it ran, a bend of `Reach` over 0.6 in all that takes 45% of the road at most, when that takes a turn of `MaxTurn` at most, the far side has the room and the bend crosses nothing; otherwise it is left out, and with it any dead end that leaves shorter than twice `Reach`. A road a fill laid that runs nearly parallel -- within `MinAngle` less `MaxTurn` -- to a road drawn by hand for 20 m or more, nearer than their two surfaces and `Clearance` more, goes as well; `Clearance = 0m` leaves such roads. A dead end a fill laid shorter than `Stub`, a stub left past a crossing, goes too; `Stub = 0m` leaves them. Two roads drawn by hand are left as they are drawn |
 | `JunctionRoom(Slack = 10cm)` | junctions that need more of the road between them than it has, by more than `Slack`, and may not be merged (`Roads.md`) are parted: the road between them goes if a fill laid it, else the road a fill laid at one of them that asks most of it -- the lowest class, the one meeting the road between them at the sharpest angle, the shorter, the larger identity -- with any dead end that leaves shorter than twice 30 m; again until no pair is left. Roads drawn by hand are never named |
 
 
 `Straighten`, `Smooth` and `Realign` never make a road cross another: a node, a run or a bend whose move would is left
 where it was (a bend is tried at half its turn first), and said. Merging near junctions gathers roads that met apart,
-so when it merges any, `MinAngle` and `Realign` run once more on what it made. Where the design says little, these are the readings chosen, each the one that changes least:
+so when it merges any, `MinAngle`, `Realign` and `Conform` run once more on what it made. Where the design says little, these are the readings chosen, each the one that changes least:
 
 - `MinAngle` leaves a road out rather than merging the two: merging would make one road of two identities.
 - `MinLength` is the length below which a dead end goes, as the design's example `RemoveLeaves(MinLength = 40m)` keeps
@@ -92,6 +93,10 @@ so when it merges any, `MinAngle` and `Realign` run once more on what it made. W
   along it they lie.
 - `JunctionSpacing` leaves a side street out rather than moving or merging the junctions: a moved junction drags every
   road there with it, and a merged one is a new junction. Junction merging (`Roads.md`) still merges what overlaps.
+- `Conform` bends a road only as far as its junction reaches. A junction is shaped for the way a road goes where its cut ends
+  (`Roads.md`), so a bend that curved back before that would leave the angle where it was; a road too short to spare the
+  bend goes instead, as does one the bend would put across another. Where a grid is laid in a sector between two rings and two
+  radials, the streets that meet a radial at 30 degrees and those that run along an arc near their ends are what it takes away.
 - `JunctionRoom` leaves merging the first remedy: a pair the planner would merge is not parted. What is parted is what merging
   refuses -- too many roads, two roads leaving together, too far apart -- and the planner's view is only the first of two:
   once the junctions are merged, aimed and shaped, the streets that still overlap name the roads to go in the same way, and

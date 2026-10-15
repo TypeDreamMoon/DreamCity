@@ -54,11 +54,11 @@ namespace DreamCityLayoutPrivate
 				Layout.Identities.Append(MoveTemp(Made));
 
 				// A merged junction gathers roads that met apart: some may now leave it too close together, so the
-				// pipeline's angle steps run again. What they say again is not said twice.
+				// pipeline's angle steps, and Conform, run again. What they say again is not said twice.
 				FDreamCityPipeline Angles;
 				for (const FDreamCityPipelineStep& Step : Input.Pipeline.Steps)
 				{
-					if (Step.Op == EDreamCityPipelineOp::MinAngle || Step.Op == EDreamCityPipelineOp::Realign)
+					if (Step.Op == EDreamCityPipelineOp::MinAngle || Step.Op == EDreamCityPipelineOp::Realign || Step.Op == EDreamCityPipelineOp::Conform)
 					{
 						Angles.Steps.Add(Step);
 					}

@@ -5,6 +5,7 @@
 // hand keep every point. What an operator cannot do is reported; the same network refines to the same result to the
 // bit; and a layout with a pipeline keeps no identity of what it left out.
 
+#include "Algo/Reverse.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
 #include "DreamCityPipeline.h"
@@ -85,7 +86,8 @@ namespace DreamCityPipelineTests
 			if (Road.ParentEdge.IsValid() && !HasParentEdge(Network, Road.ParentEdge))
 			{
 				for (const TCHAR* Name : { TEXT("Through"), TEXT("Stub"), TEXT("Long"), TEXT("Stem"), TEXT("BranchA"), TEXT("BranchB"), TEXT("L1"), TEXT("L2"), TEXT("L3"),
-					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet"), TEXT("S100"), TEXT("N100"), TEXT("S120"), TEXT("N120") })
+					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet"), TEXT("S100"), TEXT("N100"), TEXT("S120"), TEXT("N120"), TEXT("Bendable"), TEXT("Square"),
+					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul") })
 				{
 					if (LaidRoadId(Name) == Road.ParentEdge)
 					{
@@ -666,6 +668,7 @@ bool FDreamCityPipelineDeterminismTest::RunTest(const FString& Parameters)
 	Add(EDreamCityPipelineOp::Thin, [](FDreamCityPipelineStep&) {});
 	Add(EDreamCityPipelineOp::RemoveLeaves, [](FDreamCityPipelineStep& Step) { Step.MinLength = 2000; Step.bRecursive = true; });
 	Add(EDreamCityPipelineOp::Realign, [](FDreamCityPipelineStep& Step) { Step.MinAngle = FMath::DegreesToRadians(35.0); });
+	Add(EDreamCityPipelineOp::Conform, [](FDreamCityPipelineStep& Step) { Step.MinAngle = FMath::DegreesToRadians(40.0); });
 	Add(EDreamCityPipelineOp::JunctionRoom, [](FDreamCityPipelineStep&) {});
 
 	const FDreamCityLayout First = RunLayout(*this, Input);
@@ -712,6 +715,139 @@ namespace DreamCityFitTests
 	using namespace DreamCityTests;
 	using namespace DreamCityPipelineTests;
 
+	FVector2D Toward(const FVector2D& From, const double Degrees, const double Length)
+	{
+		return From + FVector2D(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees))) * Length;
+	}
+
+	double LengthOf(const TArray<FVector>& Points)
+	{
+		double Sum = 0;
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Sum += FVector2D::Distance(FVector2D(Points[Index - 1]), FVector2D(Points[Index]));
+		}
+		return Sum;
+	}
+
+	/** Where a sub-edge runs Reach along from the node it leaves, as a direction from that node. */
+	FVector2D Chord(const FDreamCitySubEdge& Edge, const bool bLeaves, const double Reach)
+	{
+		TArray<FVector> From = Edge.Points;
+		if (!bLeaves)
+		{
+			Algo::Reverse(From);
+		}
+		const double Distance = FMath::Min(Reach, LengthOf(From) * 0.9);
+		double Walked = 0;
+		for (int32 Index = 1; Index < From.Num(); ++Index)
+		{
+			const double Span = FVector2D::Distance(FVector2D(From[Index - 1]), FVector2D(From[Index]));
+			if (Span > 0 && Walked + Span >= Distance)
+			{
+				const FVector2D Point = FMath::Lerp(FVector2D(From[Index - 1]), FVector2D(From[Index]), (Distance - Walked) / Span);
+				return (Point - FVector2D(From[0])).GetSafeNormal();
+			}
+			Walked += Span;
+		}
+		return (FVector2D(From.Last()) - FVector2D(From[0])).GetSafeNormal();
+	}
+
+	bool IsLaidRoad(const FDreamCityNetwork& Network, const FDreamCitySubEdge& Edge)
+	{
+		const FDreamCityParentEdge& Parent = Network.ParentEdges[Edge.ParentIndex];
+		return Parent.Kind == EDreamCityRoadKind::Road && !Parent.Source.IsValid();
+	}
+
+	/**
+	 * The least angle, in degrees, at which a road a fill laid leaves a node from the road beside it, each measured towards
+	 * where it runs Reach along; 360 when there is none.
+	 */
+	double LeastApproach(const FDreamCityNetwork& Network, const double Reach)
+	{
+		double Least = 360.0;
+		for (const FDreamCityNode& Node : Network.Nodes)
+		{
+			TArray<TPair<double, bool>> Around;
+			for (const FDreamCityNodeLink& Link : Node.Links)
+			{
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+				if (Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road)
+				{
+					const FVector2D Direction = Chord(Edge, Link.bLeaves, Reach);
+					Around.Emplace(FMath::Atan2(Direction.Y, Direction.X), IsLaidRoad(Network, Edge));
+				}
+			}
+			Around.Sort([](const TPair<double, bool>& A, const TPair<double, bool>& B) { return A.Key < B.Key; });
+			for (int32 Index = 0; Around.Num() >= 2 && Index < Around.Num(); ++Index)
+			{
+				const TPair<double, bool>& A = Around[Index];
+				const TPair<double, bool>& B = Around[(Index + 1) % Around.Num()];
+				const double Gap = Index + 1 < Around.Num() ? B.Key - A.Key : B.Key + UE_DOUBLE_TWO_PI - A.Key;
+				if (A.Value || B.Value)
+				{
+					Least = FMath::Min(Least, FMath::RadiansToDegrees(Gap));
+				}
+			}
+		}
+		return Least;
+	}
+
+	/**
+	 * The most of its length, cm, that any road a fill laid runs alongside a road drawn by hand: within Angle of its direction
+	 * and nearer than their surfaces and Clearance.
+	 */
+	double MostAlongside(const FDreamCityNetwork& Network, const double Angle, const double Clearance)
+	{
+		const double SineLimit = FMath::Sin(FMath::DegreesToRadians(Angle));
+		double Most = 0;
+		for (const FDreamCitySubEdge& Laid : Network.SubEdges)
+		{
+			if (!IsLaidRoad(Network, Laid))
+			{
+				continue;
+			}
+			double Along = 0;
+			for (int32 Point = 1; Point < Laid.Points.Num(); ++Point)
+			{
+				const FVector2D A(Laid.Points[Point - 1]);
+				const FVector2D B(Laid.Points[Point]);
+				const double Span = FVector2D::Distance(A, B);
+				if (Span <= 0)
+				{
+					continue;
+				}
+				const FVector2D Direction = (B - A) / Span;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Span / 100.0));
+				for (int32 Sample = 0; Sample < Steps; ++Sample)
+				{
+					const FVector2D At = A + Direction * (Span * (Sample + 0.5) / Steps);
+					bool bNear = false;
+					for (const FDreamCitySubEdge& Drawn : Network.SubEdges)
+					{
+						const FDreamCityParentEdge& Parent = Network.ParentEdges[Drawn.ParentIndex];
+						if (Parent.Kind != EDreamCityRoadKind::Road || !Parent.Source.IsValid())
+						{
+							continue;
+						}
+						const double Reach = Laid.Width * 0.5 + Laid.Sidewalk + Drawn.Width * 0.5 + Drawn.Sidewalk + Clearance;
+						for (int32 Segment = 1; Segment < Drawn.Points.Num() && !bNear; ++Segment)
+						{
+							const FVector2D C(Drawn.Points[Segment - 1]);
+							const FVector2D D(Drawn.Points[Segment]);
+							const FVector2D Along2 = D - C;
+							const double T = Along2.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(At - C, Along2) / Along2.SizeSquared(), 0.0, 1.0) : 0.0;
+							bNear = FMath::Abs(FVector2D::CrossProduct(Direction, Along2.GetSafeNormal())) <= SineLimit && FVector2D::Distance(At, C + Along2 * T) < Reach;
+						}
+					}
+					Along += bNear ? Span / Steps : 0.0;
+				}
+			}
+			Most = FMath::Max(Most, Along);
+		}
+		return Most;
+	}
+
 	int32 Said(const FDreamCityLayout& Layout, const TCHAR* Code)
 	{
 		int32 Count = 0;
@@ -722,6 +858,37 @@ namespace DreamCityFitTests
 		return Count;
 	}
 
+	FDreamCityPipelineStep ConformStep()
+	{
+		FDreamCityPipelineStep Step;
+		Step.Op = EDreamCityPipelineOp::Conform;
+		Step.MinAngle = FMath::DegreesToRadians(40.0);
+		Step.MaxTurn = FMath::DegreesToRadians(10.0);
+		Step.Reach = 3000.0;
+		Step.Clearance = 0;
+		Step.MinLength = 600.0;
+		return Step;
+	}
+
+	/** Two radials 60 degrees apart and two arcs between them, drawn by hand: the sector of a ring city. */
+	TArray<FDreamCityRoad> SectorOfRings()
+	{
+		const auto Arc = [](const double Radius)
+		{
+			TArray<FVector2D> Points;
+			for (int32 Step = 0; Step <= 13; ++Step)
+			{
+				Points.Add(Toward(FVector2D::ZeroVector, -2.5 + 5.0 * Step, Radius));
+			}
+			return Points;
+		};
+		return {
+			MakeRoad(TEXT("Inner"), Arc(100.0), 14.0, 3.0, false, 0, TEXT("Avenue")),
+			MakeRoad(TEXT("Outer"), Arc(220.0), 14.0, 3.0, false, 0, TEXT("Avenue")),
+			MakeRoad(TEXT("RadialA"), { Toward(FVector2D::ZeroVector, 0.0, 85.0), Toward(FVector2D::ZeroVector, 0.0, 235.0) }, 14.0, 3.0, false, 0, TEXT("Avenue")),
+			MakeRoad(TEXT("RadialB"), { Toward(FVector2D::ZeroVector, 60.0, 85.0), Toward(FVector2D::ZeroVector, 60.0, 235.0) }, 14.0, 3.0, false, 0, TEXT("Avenue")),
+		};
+	}
 }
 
 using namespace DreamCityFitTests;
@@ -779,6 +946,155 @@ bool FDreamCityPipelineJunctionRoomTest::RunTest(const FString& Parameters)
 	const FDreamCityPipelineResult FixedResult = DreamCity::RefineNetwork(Unchanged, OneStep(Step), StreetClasses());
 	TestEqual(TEXT("junctions drawn by hand are left as drawn"), FixedResult.Removed, 0);
 	TestEqual(TEXT("to the bit"), DumpNetwork(Unchanged), DumpNetwork(Fixed));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformAnglesTest, "DreamCity.Layout.Pipeline.ConformBendsALaidRoadToMeetAtItsAngleOrLeavesItOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineConformAnglesTest::RunTest(const FString& Parameters)
+{
+	// Off the south road: a laid road at 35 degrees that runs on to the east road, a square road across it, and a chain of two laid
+	// roads, the first at 12 degrees, the second a dead end; and off the north road, a laid road at 15 degrees, a 4 m stub and a
+	// 20 m dead end.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	Roads.Add(LaidRoad(TEXT("Shallow"), { FVector2D(150, 200), Toward(FVector2D(150, 200), 195.0, 150.0 / FMath::Cos(FMath::DegreesToRadians(15.0))) }));
+	Roads.Add(LaidRoad(TEXT("Bendable"), { FVector2D(40, 0), Toward(FVector2D(40, 0), 35.0, 160.0 / FMath::Cos(FMath::DegreesToRadians(35.0))) }));
+	Roads.Add(LaidRoad(TEXT("Square"), { FVector2D(170, 0), FVector2D(170, 200) }));
+	const FVector2D Joint = Toward(FVector2D(15, 0), 12.0, 30.0);
+	Roads.Add(LaidRoad(TEXT("Chain1"), { FVector2D(15, 0), Joint }));
+	Roads.Add(LaidRoad(TEXT("Chain2"), { Joint, Joint + FVector2D(10, 50) }));
+	Roads.Add(LaidRoad(TEXT("Nub"), { FVector2D(100, 200), FVector2D(100, 196) }));
+	Roads.Add(LaidRoad(TEXT("Cul"), { FVector2D(60, 200), FVector2D(60, 180) }));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+
+	const FDreamCityPipelineStep Step = ConformStep();
+	FDreamCityNetwork After = Before;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("the roads at 15 and 12 degrees go, the dead end they leave with them, and the stub; the long dead end stays"), LaidGone(After, Roads),
+		TArray<FString>{ TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Shallow") });
+	TestEqual(TEXT("four sub-edges removed"), Result.Removed, 4);
+	TestEqual(TEXT("the road at 35 degrees is bent"), Result.Moved, 1);
+	CheckKept(*this, Before, After);
+
+	// The bent road leaves the south road at 40 degrees, straight for its first 30 m, and from 50 m on it is where it was.
+	const FDreamCityId Parent = LaidRoadId(TEXT("Bendable"));
+	const FDreamCitySubEdge* Bent = nullptr;
+	for (const FDreamCitySubEdge& Edge : After.SubEdges)
+	{
+		if (Edge.Parent == Parent && FVector2D::Distance(FVector2D(Edge.Points[0]), FVector2D(4000, 0)) < 1.0)
+		{
+			Bent = &Edge;
+		}
+	}
+	if (!TestNotNull(TEXT("the road at 35 degrees, from the south road"), Bent))
+	{
+		return false;
+	}
+	const int32 Was = Before.FindSubEdge(Bent->Id);
+	if (!TestTrue(TEXT("under the identity it had"), Was != INDEX_NONE))
+	{
+		return false;
+	}
+	const FVector2D Along = Chord(*Bent, true, 3000.0);
+	TestTrue(FString::Printf(TEXT("it leaves at 40 degrees (%.2f)"), FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X))), FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X)) >= 39.7);
+	TestTrue(TEXT("from where it did, to where it went"), Bent->Points[0] == Before.SubEdges[Was].Points[0] && Bent->Points.Last() == Before.SubEdges[Was].Points.Last());
+	TestEqual(TEXT("its nodes stay where they were"), After.Nodes[Bent->StartNode].Position, Before.Nodes[Before.SubEdges[Was].StartNode].Position);
+	bool bRejoins = true;
+	for (const FVector& Point : Bent->Points)
+	{
+		const FVector2D Course = (FVector2D(Before.SubEdges[Was].Points.Last()) - FVector2D(Before.SubEdges[Was].Points[0])).GetSafeNormal();
+		if (FVector2D::DotProduct(FVector2D(Point) - FVector2D(4000, 0), Course) > 5000.0 + 1.0)
+		{
+			bRejoins &= FMath::Abs(FVector2D::CrossProduct(FVector2D(Point) - FVector2D(4000, 0), Course)) < 1.0;
+		}
+	}
+	TestTrue(TEXT("and beyond its first 50 m it runs where it ran"), bRejoins);
+
+	// Every other road a fill laid that stays is exactly as it was, and the square one has no reason to change.
+	bool bSame = true;
+	for (const FDreamCitySubEdge& Edge : After.SubEdges)
+	{
+		const int32 Found = Before.FindSubEdge(Edge.Id);
+		bSame &= Edge.Id == Bent->Id || (Found != INDEX_NONE && Before.SubEdges[Found].Points == Edge.Points);
+	}
+	TestTrue(TEXT("no other road is touched"), bSame);
+
+	// Off, it changes nothing.
+	FDreamCityPipelineStep Off = Step;
+	Off.MinAngle = 0;
+	Off.Clearance = 0;
+	Off.MinLength = 0;
+	FDreamCityNetwork Left = Before;
+	DreamCity::RefineNetwork(Left, OneStep(Off), StreetClasses());
+	TestEqual(TEXT("with no angle, no clearance and no stub length it changes nothing"), DumpNetwork(Left), DumpNetwork(Before));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformSectorTest, "DreamCity.Layout.Pipeline.ConformFitsAGridToASectorBetweenTwoArcsAndTwoRadials",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineConformSectorTest::RunTest(const FString& Parameters)
+{
+	// The sector's block, and a grid laid along its middle ray: its streets that run along the ray meet the radials at 30
+	// degrees, and the ones across it run nearly along the arcs near their ends.
+	TArray<FDreamCityRoad> Roads = SectorOfRings();
+	const FDreamCityNetwork Drawn = NetworkOfRoads(*this, Roads);
+	const FDreamCityBlocksResult Blocks = DreamCity::FindBlocks(Drawn);
+	if (!TestEqual(TEXT("one block"), Blocks.Blocks.Num(), 1))
+	{
+		return false;
+	}
+	FDreamCityFillFrame Frame = DreamCity::FillFrameOf(Drawn, Blocks.Blocks[0], FDreamCityId(EDreamCityIdKind::District, 3), 5, true);
+	Frame.Axis = FVector2D(FMath::Cos(FMath::DegreesToRadians(30.0)), FMath::Sin(FMath::DegreesToRadians(30.0)));
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(3200, 2700);
+	Grid.Class = TEXT("Local");
+	for (const FDreamCityFillRoad& Street : FillGrid(Frame, Grid).Roads)
+	{
+		FDreamCityRoad& Road = Roads.AddDefaulted_GetRef();
+		Road.ParentEdge = Street.ParentEdge;
+		Road.ParentRecipe = Street.Recipe;
+		Road.Class = Street.Class;
+		Road.Width = 800;
+		Road.Sidewalk = 200;
+		for (const FVector2D& Point : Street.Points)
+		{
+			Road.Points.Add(FVector(Point, 0.0));
+		}
+	}
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	int32 LaidBefore = 0;
+	for (const FDreamCitySubEdge& Edge : Before.SubEdges)
+	{
+		LaidBefore += IsLaidRoad(Before, Edge) ? 1 : 0;
+	}
+	const double ApproachBefore = LeastApproach(Before, 3000.0);
+	const double AlongsideBefore = MostAlongside(Before, 30.0, 800.0);
+	AddInfo(FString::Printf(TEXT("%d laid sub-edges; least approach %.1f degrees, most alongside an arc %.1f m"), LaidBefore, ApproachBefore, AlongsideBefore / 100.0));
+	TestTrue(TEXT("the grid meets a road at under 40 degrees"), ApproachBefore < 39.5);
+	TestTrue(TEXT("and runs along an arc for 20 m or more"), AlongsideBefore >= 2000.0);
+
+	FDreamCityPipelineStep Step = ConformStep();
+	Step.Clearance = 800.0;
+	FDreamCityNetwork After = Before;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	int32 LaidAfter = 0;
+	for (const FDreamCitySubEdge& Edge : After.SubEdges)
+	{
+		LaidAfter += IsLaidRoad(After, Edge) ? 1 : 0;
+	}
+	const double ApproachAfter = LeastApproach(After, 3000.0);
+	const double AlongsideAfter = MostAlongside(After, 30.0, 800.0);
+	AddInfo(FString::Printf(TEXT("%d removed, %d bent, %d laid sub-edges left; least approach %.1f degrees, most alongside an arc %.1f m"), Result.Removed, Result.Moved, LaidAfter, ApproachAfter, AlongsideAfter / 100.0));
+	TestTrue(FString::Printf(TEXT("no road meets another at under 40 degrees (%.1f)"), ApproachAfter), ApproachAfter >= 39.5);
+	TestTrue(FString::Printf(TEXT("none runs alongside an arc for 20 m (%.1f m)"), AlongsideAfter / 100.0), AlongsideAfter < 2000.0);
+	TestTrue(TEXT("most of the grid stays"), LaidAfter * 10 >= LaidBefore * 6);
+	CheckKept(*this, Before, After);
+
+	FDreamCityNetwork Again = Before;
+	DreamCity::RefineNetwork(Again, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("the same to the bit"), DumpNetwork(Again), DumpNetwork(After));
 	return true;
 }
 

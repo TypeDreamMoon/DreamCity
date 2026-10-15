@@ -957,18 +957,18 @@ namespace DreamCityPipelinePrivate
 	}
 
 	/**
-	 * The polyline from its start bent over its first Reach to leave along Direction: straight along it for a third,
-	 * then a cubic curve back onto the polyline, meeting it the way it runs there. Heights run evenly between the start
+	 * The polyline from its start bent over its first Reach to leave along Direction: straight along it for LeadShare of
+	 * Reach, a third unless said, then a cubic curve back onto the polyline, meeting it the way it runs there. Heights run evenly between the start
 	 * and where the curve meets the polyline.
 	 */
-	TArray<FVector> Bend(const TArray<FVector>& Points, const FVector2D& Direction, const double Reach)
+	TArray<FVector> Bend(const TArray<FVector>& Points, const FVector2D& Direction, const double Reach, const double LeadShare = 1.0 / 3.0)
 	{
 		constexpr int32 CurveSteps = 8;
 		FVector Meet;
 		FVector2D Onward;
 		const int32 Past = AlongPolyline(Points, Reach, Meet, Onward);
 		const FVector2D Start(Points[0]);
-		const FVector2D Lead = Start + Direction * (Reach / 3.0);
+		const FVector2D Lead = Start + Direction * (Reach * LeadShare);
 		const FVector2D End(Meet);
 		const double Handle = FVector2D::Distance(Lead, End) / 3.0;
 		const FVector2D C1 = Lead + Direction * Handle;
@@ -1124,6 +1124,44 @@ namespace DreamCityPipelinePrivate
 
 namespace DreamCityPipelinePrivate
 {
+	/** A road a fill laid that runs alongside a road drawn by hand for less than this is left as it is, cm. */
+	constexpr double MinAlongside = 2000.0;
+
+	/** The distance between the points along a road at which it is looked at for what it runs alongside, cm. */
+	constexpr double AlongsideStep = 150.0;
+
+	/** How much of a bend made to meet a road at an angle is the straight stretch that leaves at it. */
+	constexpr double BendLeadShare = 0.6;
+
+	/** An angle within this of the least one is that angle, radians. */
+	constexpr double AngleSlack = 0.25 * UE_DOUBLE_PI / 180.0;
+
+	/**
+	 * The way a road leaves a node, taken to the point Reach along it, or most of its length if that is shorter, rather than
+	 * to its first bend: where a street runs once its junction has had its room, which is what its junction is shaped for.
+	 */
+	FVector2D Approach(const FDreamCitySubEdge& Edge, const bool bLeaves, const double Reach)
+	{
+		TArray<FVector> FromNode = Edge.Points;
+		if (!bLeaves)
+		{
+			Algo::Reverse(FromNode);
+		}
+		const double Distance = FMath::Min(Reach, Length2D(FromNode) * 0.9);
+		FVector Point;
+		FVector2D Onward;
+		AlongPolyline(FromNode, Distance, Point, Onward);
+		const FVector2D Chord = FVector2D(Point) - FVector2D(FromNode[0]);
+		return Chord.IsNearlyZero(1.0) ? Leaving(Edge, bLeaves) : Chord.GetSafeNormal();
+	}
+
+	/** An angle brought into [0, 2 pi). */
+	double Wrapped(const double Angle)
+	{
+		const double Turns = FMath::Fmod(Angle, UE_DOUBLE_TWO_PI);
+		return Turns < 0 ? Turns + UE_DOUBLE_TWO_PI : Turns;
+	}
+
 	/**
 	 * Nodes that lost a road to Gone and are now the end of a dead end: each such dead end a fill laid, walked back from its
 	 * loose end through the nodes only it runs through, goes too when it is shorter than MaxLength. A dead end that was one
@@ -1184,6 +1222,289 @@ namespace DreamCityPipelinePrivate
 	}
 
 	/**
+	 * Conform's first half. At every node, of two neighbouring roads that leave less than MinAngle apart -- each measured
+	 * towards where it runs Reach along, not to its first bend -- the one a fill laid goes (the lower class, then the
+	 * shorter, then the larger identity, if both were): bent to run Reach straight at MinAngle from the other, and curve back
+	 * onto where it ran, when that takes a turn of MaxTurn at most, the far side has the room, the road is long enough to
+	 * spare the bend 45% of it and the bend crosses nothing; left out when it takes more or cannot be done. Two roads drawn by
+	 * hand are left as they are drawn.
+	 */
+	void MeetSquarer(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, TArray<bool>& Gone, FDreamCityPipelineResult& Result)
+	{
+		struct FAround
+		{
+			int32 SubEdge = INDEX_NONE;
+			bool bLeaves = true;
+			double Angle = 0;
+		};
+		// Each end of each road once: the sub-edge and whether it leaves the node, as one key.
+		TSet<int64> Bent;
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			TArray<FAround> Around;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				if (!Gone[Link.SubEdge] && IsRoad(Network, Link.SubEdge))
+				{
+					const FVector2D Direction = Approach(Network.SubEdges[Link.SubEdge], Link.bLeaves, Step.Reach);
+					Around.Add({ Link.SubEdge, Link.bLeaves, Wrapped(FMath::Atan2(Direction.Y, Direction.X)) });
+				}
+			}
+			TArray<TPair<int32, int32>> Excused;
+			while (Around.Num() >= 2)
+			{
+				Around.Sort([&Network](const FAround& A, const FAround& B)
+				{
+					return A.Angle != B.Angle ? A.Angle < B.Angle : Network.SubEdges[A.SubEdge].Id < Network.SubEdges[B.SubEdge].Id;
+				});
+				const int32 Count = Around.Num();
+				// Counter-clockwise from each road to the next.
+				const auto GapAfter = [&Around, Count](const int32 Index)
+				{
+					const double Gap = Around[(Index + 1) % Count].Angle - Around[Index].Angle;
+					return Gap > 0 ? Gap : Gap + UE_DOUBLE_TWO_PI;
+				};
+				int32 Narrowest = INDEX_NONE;
+				double Smallest = Step.MinAngle - AngleSlack;
+				for (int32 Index = 0; Index < Count; ++Index)
+				{
+					const int32 A = Around[Index].SubEdge;
+					const int32 B = Around[(Index + 1) % Count].SubEdge;
+					if (GapAfter(Index) < Smallest && !Excused.Contains(TPair<int32, int32>(FMath::Min(A, B), FMath::Max(A, B))))
+					{
+						Smallest = GapAfter(Index);
+						Narrowest = Index;
+					}
+				}
+				if (Narrowest == INDEX_NONE)
+				{
+					break;
+				}
+				const int32 First = Narrowest;
+				const int32 Second = (Narrowest + 1) % Count;
+				const bool bFirstLaid = IsLaid(Network, Around[First].SubEdge);
+				const bool bSecondLaid = IsLaid(Network, Around[Second].SubEdge);
+				if (!bFirstLaid && !bSecondLaid)
+				{
+					Excused.Emplace(FMath::Min(Around[First].SubEdge, Around[Second].SubEdge), FMath::Max(Around[First].SubEdge, Around[Second].SubEdge));
+					continue;
+				}
+				const bool bBendFirst = bFirstLaid && bSecondLaid ? GoesFirst(Network, Streets, Around[First].SubEdge, Around[Second].SubEdge) : bFirstLaid;
+				const int32 Bender = bBendFirst ? First : Second;
+				const int32 Other = bBendFirst ? Second : First;
+				const FAround Road = Around[Bender];
+				const int64 Key = static_cast<int64>(Road.SubEdge) * 2 + (Road.bLeaves ? 1 : 0);
+				const double Gap = Smallest;
+				const double Need = Step.MinAngle - Gap;
+
+				// Away from the other road, no further than halfway across the gap on the bender's far side.
+				const double Far = Count == 2 ? UE_DOUBLE_TWO_PI - Gap : (bBendFirst ? GapAfter((Bender + Count - 1) % Count) : GapAfter(Bender));
+				const double Room = FMath::Max((Far - Gap) * 0.5, 0.0);
+				bool bMade = false;
+				FDreamCitySubEdge& Edge = Network.SubEdges[Road.SubEdge];
+				// Straight for Reach, as far as its junction asks of it, then curving back onto where it ran: bent over less than
+				// that its junction would be shaped for the way the road goes further on, and the bend would be for nothing.
+				const double BendReach = Step.Reach / BendLeadShare;
+				if (Need <= Step.MaxTurn + AngleSlack && Need <= Room && !Bent.Contains(Key) && BendReach <= Length2D(Edge.Points) * 0.45)
+				{
+					const TArray<FVector> Original = Edge.Points;
+					TArray<FVector> FromNode = Original;
+					if (!Road.bLeaves)
+					{
+						Algo::Reverse(FromNode);
+					}
+					const double Angle = Road.Angle + (bBendFirst ? -Need : Need);
+					TArray<FVector> Points = Bend(FromNode, FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)), BendReach, BendLeadShare);
+					if (!Road.bLeaves)
+					{
+						Algo::Reverse(Points);
+					}
+					Edge.Points = MoveTemp(Points);
+					const FVector2D Chord = Approach(Edge, Road.bLeaves, Step.Reach);
+					const double Now = Wrapped(FMath::Atan2(Chord.Y, Chord.X));
+					const double NewGap = bBendFirst ? Wrapped(Around[Other].Angle - Now) : Wrapped(Now - Around[Other].Angle);
+					if (NewGap >= Step.MinAngle - AngleSlack && NewGap < UE_DOUBLE_PI && CrossingAny(Network, { Road.SubEdge }).IsEmpty())
+					{
+						Around[Bender].Angle = Now;
+						bMade = true;
+					}
+					else
+					{
+						Edge.Points = Original;
+					}
+				}
+				if (bMade)
+				{
+					Bent.Add(Key);
+					++Result.Moved;
+					continue;
+				}
+				Gone[Road.SubEdge] = true;
+				++Result.Removed;
+				Around.RemoveAll([&Road](const FAround& Item) { return Item.SubEdge == Road.SubEdge; });
+				Excused.Reset();
+			}
+		}
+	}
+
+	/**
+	 * Conform's second half: a road a fill laid goes when it runs nearly parallel to a road drawn by hand -- within MinAngle
+	 * less MaxTurn of its direction -- nearer than the two surfaces and Clearance more, for MinAlongside or more of its length.
+	 */
+	void KeepClear(const FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, TArray<bool>& Gone, FDreamCityPipelineResult& Result)
+	{
+		if (Step.Clearance <= 0)
+		{
+			return;
+		}
+		constexpr double Cell = 5000.0;
+		struct FHost
+		{
+			FVector2D A = FVector2D::ZeroVector;
+			FVector2D B = FVector2D::ZeroVector;
+			FVector2D Direction = FVector2D::ZeroVector;
+			double Half = 0;
+			int32 Layer = 0;
+		};
+		const auto CellOf = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell)); };
+		TArray<FHost> Hosts;
+		TMap<FIntPoint, TArray<int32>> Buckets;
+		double LargestHalf = 0;
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
+			if (Gone[Index] || !IsRoad(Network, Index) || IsLaid(Network, Index))
+			{
+				continue;
+			}
+			for (int32 Point = 1; Point < Edge.Points.Num(); ++Point)
+			{
+				FHost& Host = Hosts.AddDefaulted_GetRef();
+				Host.A = FVector2D(Edge.Points[Point - 1]);
+				Host.B = FVector2D(Edge.Points[Point]);
+				Host.Direction = (Host.B - Host.A).GetSafeNormal();
+				Host.Half = Edge.Width * 0.5 + Edge.Sidewalk;
+				Host.Layer = Edge.Layer;
+				LargestHalf = FMath::Max(LargestHalf, Host.Half);
+				const FIntPoint Min = CellOf(FVector2D(FMath::Min(Host.A.X, Host.B.X), FMath::Min(Host.A.Y, Host.B.Y)));
+				const FIntPoint Max = CellOf(FVector2D(FMath::Max(Host.A.X, Host.B.X), FMath::Max(Host.A.Y, Host.B.Y)));
+				for (int32 X = Min.X; X <= Max.X; ++X)
+				{
+					for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+					{
+						Buckets.FindOrAdd(FIntPoint(X, Y)).Add(Hosts.Num() - 1);
+					}
+				}
+			}
+		}
+		if (Hosts.IsEmpty())
+		{
+			return;
+		}
+		const double SineLimit = FMath::Sin(FMath::Max(Step.MinAngle - Step.MaxTurn, 0.0));
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
+			if (Gone[Index] || !IsLaid(Network, Index))
+			{
+				continue;
+			}
+			const double Half = Edge.Width * 0.5 + Edge.Sidewalk;
+			const double Reach = Half + LargestHalf + Step.Clearance;
+			double Alongside = 0;
+			for (int32 Point = 1; Point < Edge.Points.Num(); ++Point)
+			{
+				const FVector2D A(Edge.Points[Point - 1]);
+				const FVector2D B(Edge.Points[Point]);
+				const double Span = FVector2D::Distance(A, B);
+				if (Span <= 0)
+				{
+					continue;
+				}
+				const FVector2D Direction = (B - A) / Span;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Span / AlongsideStep));
+				for (int32 Sample = 0; Sample < Steps; ++Sample)
+				{
+					const FVector2D At = A + Direction * (Span * (Sample + 0.5) / Steps);
+					const FIntPoint Min = CellOf(At - FVector2D(Reach, Reach));
+					const FIntPoint Max = CellOf(At + FVector2D(Reach, Reach));
+					bool bAlongside = false;
+					for (int32 X = Min.X; X <= Max.X && !bAlongside; ++X)
+					{
+						for (int32 Y = Min.Y; Y <= Max.Y && !bAlongside; ++Y)
+						{
+							const TArray<int32>* Near = Buckets.Find(FIntPoint(X, Y));
+							for (int32 Candidate = 0; Near && Candidate < Near->Num() && !bAlongside; ++Candidate)
+							{
+								const FHost& Host = Hosts[(*Near)[Candidate]];
+								if (Host.Layer != Edge.Layer || FMath::Abs(Cross(Direction, Host.Direction)) > SineLimit)
+								{
+									continue;
+								}
+								const FVector2D Along = Host.B - Host.A;
+								const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(At - Host.A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+								bAlongside = FVector2D::Distance(At, Host.A + Along * T) < Half + Host.Half + Step.Clearance;
+							}
+						}
+					}
+					Alongside += bAlongside ? Span / Steps : 0.0;
+				}
+			}
+			if (Alongside >= MinAlongside)
+			{
+				Gone[Index] = true;
+				++Result.Removed;
+			}
+		}
+	}
+
+	/** Conform's stubs: each dead end a fill laid that is shorter than MinLength goes, where it ends at a junction, or all of a road
+	 *  that is loose. The dead ends this leaves are not taken in turn. */
+	void DropStubs(const FDreamCityNetwork& Network, const double MinLength, TArray<bool>& Gone, FDreamCityPipelineResult& Result)
+	{
+		for (int32 Leaf = 0; Leaf < Network.Nodes.Num(); ++Leaf)
+		{
+			int32 Live = INDEX_NONE;
+			int32 Roads = 0;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Leaf].Links)
+			{
+				if (!Gone[Link.SubEdge] && IsRoad(Network, Link.SubEdge))
+				{
+					Live = Link.SubEdge;
+					++Roads;
+				}
+			}
+			if (Roads == 1 && IsLaid(Network, Live) && Network.SubEdges[Live].StartNode != Network.SubEdges[Live].EndNode && Length2D(Network.SubEdges[Live].Points) < MinLength)
+			{
+				Gone[Live] = true;
+				++Result.Removed;
+			}
+		}
+	}
+
+	/**
+	 * Conform: roads a fill laid that meet another at too sharp an angle are bent or left out, those that run alongside a road
+	 * drawn by hand are left out, the dead ends that leaves go with them, and so do stubs shorter than MinLength.
+	 */
+	void Conform(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, FDreamCityPipelineResult& Result)
+	{
+		TArray<bool> Gone;
+		Gone.Init(false, Network.SubEdges.Num());
+		if (Step.MinAngle > 0)
+		{
+			MeetSquarer(Network, Step, Streets, Gone, Result);
+		}
+		KeepClear(Network, Step, Gone, Result);
+		DropSpurs(Network, Gone, Step.Reach * 2.0, Result);
+		if (Step.MinLength > 0)
+		{
+			DropStubs(Network, Step.MinLength, Gone, Result);
+		}
+		Compact(Network, Gone);
+		DreamCity::LinkNodes(Network);
+	}
+
+	/**
 	 * JunctionRoom: while junctions that may not be merged need more of the road between them than it has, the roads
 	 * JunctionsToPart names go, and the dead ends that leaves with them.
 	 */
@@ -1235,6 +1556,9 @@ namespace DreamCity
 				break;
 			case EDreamCityPipelineOp::Realign:
 				Realign(Network, Step, Streets, Result);
+				break;
+			case EDreamCityPipelineOp::Conform:
+				Conform(Network, Step, Streets, Result);
 				break;
 			case EDreamCityPipelineOp::JunctionRoom:
 				JunctionRoom(Network, Step, Streets, Result);

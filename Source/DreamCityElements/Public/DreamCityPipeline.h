@@ -49,6 +49,12 @@ enum class EDreamCityPipelineOp : uint8
 	 *  leave it at MinAngle: a Y-fork made a junction a junction can be built at. */
 	Realign,
 
+	/** A road a fill laid is made to sit well against the roads round it: a road that meets another at less than MinAngle
+	 *  is bent to meet it at MinAngle when that takes a turn of MaxTurn at most and it has the room, and left out
+	 *  otherwise; a road that runs nearly parallel to a road drawn by hand, nearer than their surfaces and Clearance more,
+	 *  is left out; and so is a dead end shorter than MinLength. */
+	Conform,
+
 	/** Junctions that need more of the road between them than it has, and may not be merged, are parted by leaving out the
 	 *  road a fill laid that asks the most of it. */
 	JunctionRoom,
@@ -64,7 +70,8 @@ struct FDreamCityPipelineStep
 	/** Realign: how much of a road, from the node, is bent, cm; never more than 45% of the road. */
 	double Reach = 3000.0;
 
-	/** RemoveLeaves: a dead end at least this long stays, cm; 0 takes every one. */
+	/** RemoveLeaves: a dead end at least this long stays, cm; 0 takes every one. Conform: a dead end a fill laid shorter than
+	 *  this goes, a stub left past a crossing, cm; 0 leaves them. */
 	double MinLength = 0;
 	bool bRecursive = false;
 
@@ -82,6 +89,10 @@ struct FDreamCityPipelineStep
 
 	/** JunctionSpacing: the least distance between two junctions along a road, cm. */
 	double MinSpacing = 0;
+
+	/** Conform: how much more than their two surfaces lies between a road a fill laid and a road drawn by hand it runs nearly
+	 *  parallel to, cm; 0 leaves roads running alongside as they are. */
+	double Clearance = 800.0;
 
 	/** JunctionRoom: an overlap of junctions smaller than this is left as it is, cm. */
 	double Slack = 10.0;

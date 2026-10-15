@@ -545,6 +545,28 @@ bool FDreamCityDctJunctionRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctConformTest, "DreamCity.City.Dct.ConformBecomesWhatItSays",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctConformTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Given = CompilePipeline(TEXT("Conform(MinAngle = 35deg, MaxTurn = 5deg, Reach = 25m, Clearance = 12m, Stub = 4m);"));
+	LogDiagnostics(*this, Given);
+	TestEqual(TEXT("nothing to say"), Given.Diagnostics.Num(), 0);
+	if (!TestEqual(TEXT("one operator"), Given.City.Pipeline.Steps.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityPipelineStep& Conform = Given.City.Pipeline.Steps[0];
+	TestTrue(TEXT("Conform, as given"), Conform.Op == EDreamCityPipelineOp::Conform && FMath::IsNearlyEqual(Conform.MinAngle, FMath::DegreesToRadians(35.0))
+		&& FMath::IsNearlyEqual(Conform.MaxTurn, FMath::DegreesToRadians(5.0)) && Conform.Reach == 2500.0 && Conform.Clearance == 1200.0 && Conform.MinLength == 400.0);
+
+	const FDreamCityDctResult Wrong = CompilePipeline(TEXT("Conform(MinAngle = 120deg);"));
+	TestEqual(TEXT("an angle past 90 degrees is an error"), Wrong.Diagnostics.Num(), 1);
+	TestTrue(TEXT("and the operator is not made"), Wrong.City.Pipeline.Steps.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTensorCityTest, "DreamCity.City.Dct.ACityOfTensorFillsBuildsTheSameEveryTime",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

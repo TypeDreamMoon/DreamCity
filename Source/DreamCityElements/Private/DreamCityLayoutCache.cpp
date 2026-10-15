@@ -10,7 +10,7 @@ namespace DreamCityLayoutCachePrivate
 {
 	// The keys write the fields of these by hand. A field added to one changes its size: write it in the key below, and
 	// then the size here.
-	static_assert(sizeof(FDreamCityPipelineStep) == 104, "write the new field of FDreamCityPipelineStep in PutPipeline");
+	static_assert(sizeof(FDreamCityPipelineStep) == 112, "write the new field of FDreamCityPipelineStep in PutPipeline");
 	static_assert(sizeof(FDreamCityStreetClass) == 48, "write the new field of FDreamCityStreetClass in PutStreetClass");
 	static_assert(sizeof(FDreamCityStreetSettings) == 136, "write the new field of FDreamCityStreetSettings in PutStreets");
 	static_assert(sizeof(FDreamCityNetworkSettings) == 24, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
@@ -128,6 +128,7 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Step.Iterations);
 			Key.Put(Step.Strength);
 			Key.Put(Step.MinSpacing);
+			Key.Put(Step.Clearance);
 			Key.Put(Step.Slack);
 		}
 	}

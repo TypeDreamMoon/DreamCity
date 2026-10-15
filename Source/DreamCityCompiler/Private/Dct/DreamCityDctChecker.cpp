@@ -1590,6 +1590,25 @@ namespace DreamCity::Dct
 						Step.MinAngle = FMath::DegreesToRadians(MinAngle);
 						City->Pipeline.Steps.Add(Step);
 					}
+					else if (Call.Name == TEXT("Conform"))
+					{
+						Step.MinLength = 800.0;
+						double MinAngle = 40.0;
+						double MaxTurn = FMath::RadiansToDegrees(Step.MaxTurn);
+						if (!Bind(Call, { TEXT("MinAngle"), TEXT("MaxTurn"), TEXT("Reach"), TEXT("Clearance"), TEXT("Stub") }, Bound)
+							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Angle, TEXT("MaxTurn"), 0.0, 45.0, MaxTurn))
+							|| (Bound[2] && !ReadBetween(Bound[2], EDim::Length, TEXT("Reach"), 1.0, TNumericLimits<double>::Max(), Step.Reach))
+							|| (Bound[3] && !ReadBetween(Bound[3], EDim::Length, TEXT("Clearance"), 0.0, TNumericLimits<double>::Max(), Step.Clearance))
+							|| (Bound[4] && !ReadBetween(Bound[4], EDim::Length, TEXT("Stub"), 0.0, TNumericLimits<double>::Max(), Step.MinLength)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::Conform;
+						Step.MinAngle = FMath::DegreesToRadians(MinAngle);
+						Step.MaxTurn = FMath::DegreesToRadians(MaxTurn);
+						City->Pipeline.Steps.Add(Step);
+					}
 					else if (Call.Name == TEXT("JunctionRoom"))
 					{
 						if (!Bind(Call, { TEXT("Slack") }, Bound) || (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Slack"), 0.0, TNumericLimits<double>::Max(), Step.Slack)))
@@ -1601,7 +1620,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth, JunctionSpacing, Realign and JunctionRoom"), *Call.Name));
+						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth, JunctionSpacing, Realign, Conform and JunctionRoom"), *Call.Name));
 					}
 				}
 			}
