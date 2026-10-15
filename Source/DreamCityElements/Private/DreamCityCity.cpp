@@ -12,6 +12,7 @@
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityZoning.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
@@ -1780,7 +1781,11 @@ namespace DreamCity
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 
-		// The primary blocks, and the district each one is.
+		// Zones laid over the city say what its districts say, where they lie (Docs/City.md, Zones).
+		const FDreamCityZoning Zoning(Definition.Zones, Definition.Districts);
+
+		// The primary blocks, and the district each one is: the first whose Where holds, or the one a zone over its centroid
+		// names.
 		const FDreamCityNetworkResult Primary = LayoutCache ? LayoutCache->RoadNetwork(Roads, NetworkSettings, Runner) : BuildRoadNetwork(Roads, NetworkSettings, Runner);
 		const FDreamCityBlocksResult PrimaryBlocks = FindBlocks(Primary.Network);
 		Measures.TakeRoads(Primary.Network);
@@ -1796,6 +1801,10 @@ namespace DreamCity
 				{
 					Chosen = District;
 				}
+			}
+			if (const int32 Zoned = Zoning.DistrictAt(Block.Centroid); Zoned != INDEX_NONE)
+			{
+				Chosen = Zoned;
 			}
 		}
 
@@ -1939,6 +1948,12 @@ namespace DreamCity
 						break;
 					}
 				}
+				// A zone over the patch names its district, unless it names the one the block is already: then the block's own
+				// patches go on choosing among its districts.
+				if (const int32 Zoned = Zoning.DistrictAt(Patch.Site); Zoned != INDEX_NONE && Zoned != District)
+				{
+					Of.District = Zoned;
+				}
 			}
 		}
 
@@ -2018,6 +2033,21 @@ namespace DreamCity
 					}
 					const FPatchOf* Of = PatchOf(PrimaryIndex, Block.Centroid);
 					DistrictOfBlock[Index] = Of ? Of->District : DistrictOfPrimary[PrimaryIndex];
+					// A zone over the block moves it out of its primary block's district: its fill was laid for that one, but its
+					// lots, reservations and every rule after them are the zone's district's.
+					if (const int32 Zoned = Zoning.DistrictAt(Block.Centroid); Zoned != INDEX_NONE && Zoned != DistrictOfPrimary[PrimaryIndex])
+					{
+						DistrictOfBlock[Index] = Zoned;
+					}
+				}
+
+				// A zone over a block says whether it is reserved, and as what; the district's reservations leave those blocks out.
+				// Where it says so is the block's centroid, as for a district.
+				TArray<const FDreamCityZone*> ReservedBy;
+				ReservedBy.Init(nullptr, NumBlocks);
+				for (int32 Index = 0; Index < NumBlocks; ++Index)
+				{
+					ReservedBy[Index] = Zoning.Find(Partial.Blocks[Index].Centroid, &FDreamCityZoneRules::bReserve);
 				}
 
 				// Each district's reservations over its own blocks.
@@ -2033,7 +2063,7 @@ namespace DreamCity
 					TArray<FDreamCityReserveCandidate> Candidates;
 					for (int32 Index = 0; Index < NumBlocks; ++Index)
 					{
-						if (DistrictOfBlock[Index] != District)
+						if (DistrictOfBlock[Index] != District || ReservedBy[Index])
 						{
 							continue;
 						}
@@ -2056,6 +2086,28 @@ namespace DreamCity
 					for (int32 Member = 0; Member < Members.Num(); ++Member)
 					{
 						ReservedFor[Members[Member]] = Reserved[Member];
+					}
+				}
+				for (int32 Index = 0; Index < NumBlocks; ++Index)
+				{
+					if (!ReservedBy[Index])
+					{
+						continue;
+					}
+					switch (ReservedBy[Index]->Rules.Reserve)
+					{
+					case EDreamCityZoneReserve::Park:
+						ReservedFor[Index] = TEXT("Park");
+						break;
+					case EDreamCityZoneReserve::Plaza:
+						ReservedFor[Index] = TEXT("Plaza");
+						break;
+					case EDreamCityZoneReserve::Square:
+						ReservedFor[Index] = TEXT("Square");
+						break;
+					case EDreamCityZoneReserve::None:
+						ReservedFor[Index] = NAME_None;
+						break;
 					}
 				}
 
@@ -2084,6 +2136,10 @@ namespace DreamCity
 					BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
 					// A field is one lot, and so is a block reserved whole.
 					BlockRules.bWhole |= !ReservedFor[Index].IsNone() || (District != INDEX_NONE && Definition.Districts[District].Fill.Kind == EDreamCityFillKind::Fields);
+					if (const FDreamCityZone* Zone = Zoning.Find(Partial.Blocks[Index].Centroid, &FDreamCityZoneRules::bParty))
+					{
+						BlockRules.bPartyWalls = Zone->Rules.Party == EDreamCityZoneParty::Shared;
+					}
 					FBox2D BlockBounds(ForceInit);
 					for (const FDreamCityArea& Area : Partial.Blocks[Index].Shape)
 					{
@@ -2217,6 +2273,9 @@ namespace DreamCity
 			{
 				Centroid += Point / FMath::Max(Lot.Polygon.Num(), 1);
 			}
+			// A zone over the lot -- by its centre -- says its grammar, height, setbacks and coverage in the district's place,
+			// each from a stream of the lot's own named for the zone.
+			const FVector2D Centre = DreamCityGeometry::Centroid(Lot.Polygon);
 			if (!ReservedFor[Block].IsNone())
 			{
 				if (ReservedIds.Contains(Lot.Id))
@@ -2224,6 +2283,17 @@ namespace DreamCity
 					Lot.Grammar = ReservedFor[Block];
 					Lot.Values.Add(LotValues::Reserved, 1.0);
 				}
+			}
+			else if (const FDreamCityZone* Zone = Zoning.Find(Centre, &FDreamCityZoneRules::bGrammar))
+			{
+				TArray<double> Weights;
+				for (const FDreamCityZoneGrammar& Grammar : Zone->Rules.Grammars)
+				{
+					Weights.Add(Grammar.Weight);
+				}
+				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zone/grammar")));
+				const int32 Pick = Random.Weighted(Weights);
+				Lot.Grammar = Pick != INDEX_NONE ? Zone->Rules.Grammars[Pick].Name : NAME_None;
 			}
 			else if (!Rules.Grammars.IsEmpty())
 			{
@@ -2241,7 +2311,12 @@ namespace DreamCity
 				Lot.Values.Add(LotValues::Field, 1.0);
 				Lot.Values.Add(LotValues::Hedge, Rules.Fill.Fields.Hedge);
 			}
-			if (Rules.Height != INDEX_NONE)
+			if (const FDreamCityZone* Zone = Zoning.Find(Centre, &FDreamCityZoneRules::bHeight))
+			{
+				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zone/height")));
+				Lot.Values.Add(LotValues::Height, Zone->Rules.Height.Draw(Random));
+			}
+			else if (Rules.Height != INDEX_NONE)
 			{
 				FHost Host(Measures, Centroid, Layout.Blocks[Block].Area, &Lot, SeedFor(Lot.Seed, TEXT("zoning/height")));
 				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, Rules.Height, Host));
@@ -2267,6 +2342,22 @@ namespace DreamCity
 					FHost Host(Measures, Centroid, Layout.Blocks[Block].Area, &Lot, SeedFor(Lot.Seed, Value.Stream));
 					Lot.Values.Add(Value.Key, Evaluate(Expressions, Value.Expression, Host));
 				}
+			}
+			if (const FDreamCityZone* Zone = Zoning.Find(Centre, &FDreamCityZoneRules::bSetback))
+			{
+				const FDreamCityZoneLength* const Drawn[] = { &Zone->Rules.Setback.Street, &Zone->Rules.Setback.Sides, &Zone->Rules.Setback.Rear };
+				const FName Keys[] = { LotValues::StreetSetback, LotValues::SideSetback, LotValues::RearSetback };
+				const TCHAR* const Streams[] = { TEXT("zone/street_setback"), TEXT("zone/side_setback"), TEXT("zone/rear_setback") };
+				for (int32 Each = 0; Each < UE_ARRAY_COUNT(Drawn); ++Each)
+				{
+					FDreamCityRandom Random(SeedFor(Lot.Seed, Streams[Each]));
+					Lot.Values.Add(Keys[Each], Drawn[Each]->Draw(Random));
+				}
+			}
+			if (const FDreamCityZone* Zone = Zoning.Find(Centre, &FDreamCityZoneRules::bCoverage))
+			{
+				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zone/coverage")));
+				Lot.Values.Add(LotValues::Coverage, Zone->Rules.Coverage.Draw(Random));
 			}
 		}
 		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.

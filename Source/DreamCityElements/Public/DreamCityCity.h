@@ -8,6 +8,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
+#include "DreamCityZones.h"
 
 class FDreamCityPCGRunner;
 
@@ -18,8 +19,10 @@ class FDreamCityPCGRunner;
 // lays the patch's streets. Every block of the finished layout belongs to the district of the primary block, or of
 // the patch, it lies in: that district's reservations take whole blocks, its lot rules cut the rest, and each lot
 // draws its height and its grammar from the district's rules. Differences between lots of one district are the
-// grammar's business, through lot.* in its conditions. Landmarks come before all of it: fills lay no road across
-// them, no lot takes their ground, and each stands on a lot of its own.
+// grammar's business, through lot.* in its conditions. Zones laid over the city say, where they lie, what a district
+// says -- which district a block is, whether it is reserved, a lot's height, setbacks, coverage and grammar -- and are heard
+// over the districts. Landmarks come before all of it: fills lay no road across them, no lot takes their ground, and each
+// stands on a lot of its own.
 
 /** A road class: its cross-section, and what it adds at junctions. */
 struct FDreamCityRoadClass
@@ -262,6 +265,10 @@ struct FDreamCityDefinition
 	TArray<FDreamCityDistrictRules> Districts;
 
 	TArray<FDreamCityLandmark> Landmarks;
+
+	/** Zones laid over the city that say, where they lie, what its districts say (FDreamCityZone). They are in no .dct: the
+	 *  project compile reads them from the level and keeps here those that belong to this city. */
+	TArray<FDreamCityZone> Zones;
 
 	double FuseTolerance = 50.0;
 

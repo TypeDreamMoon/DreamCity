@@ -94,6 +94,48 @@ moving the plot moves the building it holds and the city is made again round it 
 editor a plot is drawn as an outline, a light fill, the ground its `Setback` keeps clear and its label with its story; none
 of it is in a game.
 
+## Zones
+
+A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
+block is, whether it is reserved, whether its lots are built against each other, and a lot's height, setbacks, coverage
+and grammar. It is how a person marks an area out and gives it rules on the spot, instead of writing a `Where` for it.
+A zone is in no `.dct`; the definition holds the zones that belong to the city (`FDreamCityDefinition::Zones`). It is a
+ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rule only where its box is ticked:
+
+| Rule | Says | Asked of |
+| --- | --- | --- |
+| `District` | a district of the city; the blocks take its `Fill`, `Lots` and every rule of its own that the zone does not say | a block |
+| `Reserve` | `Park`, `Plaza` or `Square`: the block is reserved whole as that, open ground the lots round it face (`Layout.md`, Open ground); `None`: it is not reserved, whatever its district reserves | a block |
+| `Party` | `Shared`: its lots are built against each other; `None`: every building stands apart | a block |
+| `Height` | a span of lengths, from which each lot draws its `lot.height` | a lot |
+| `Setback` | a span for each of `Street`, `Sides` and `Rear`, from which each lot draws its own (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`) | a lot |
+| `Coverage` | a span of percentages, from which each lot draws `lot.coverage` | a lot |
+| `Grammar` | a weighted set of grammars, drawn as a district's is; ticked in and empty, the lots are left without a building | a lot |
+
+- **Where a zone is heard.** A block is in a zone when the ring takes in its centroid, as `Where` asks a block; a lot,
+  when it takes in the lot's centre (the centroid of its footprint). The ring is even-odd: a ring that crosses itself
+  leaves the crossed part out. A block is taken whole, so a zone that covers the middle of a block rules all of it.
+- **Over the district, rule by rule.** A rule a zone says replaces the district's for the blocks or lots it covers, and one
+  it does not say is left to the district. A lot rule is drawn for the lot, from a stream of the lot's own named for the
+  rule (`H(seed, lot seed, "zone/height")`, `"zone/street_setback"`, `"zone/side_setback"`, `"zone/rear_setback"`,
+  `"zone/coverage"`, `"zone/grammar"`), so changing a zone moves the lots it covers and no others. A block reserved whole
+  keeps its reservation's grammar, whatever a zone says of grammar. Landmarks and walls are placed by hand and are not
+  zoned.
+- **Overlaps.** Each rule is weighed on its own among the zones that cover the place and say it: the higher `Priority` is
+  heard; of equal priority the later by path, `Folder/Label` compared as written; of equal path the later by the actor's
+  name. So a zone of priority 1 that says only a height does not silence a zone of priority 0 that says a district, and
+  the order the zones are listed in changes nothing.
+- **District.** It is asked at each level of zoning. A primary block whose centroid is in a zone takes the zone's district
+  in place of the one `Where` chose, and so its fill. A patch of a patchwork whose site is in a zone takes it in place of
+  the patch's own, unless it is the district the block is already: a zone that names a patchwork district over a block of
+  it leaves its patches choosing. And a block of the finished layout is moved out of its primary block's district to the
+  zone's, which gives it the zone's `Lots`, reservations and every rule after them but not its fill, laid for the district
+  it comes from: a zone smaller than a primary block re-zones the blocks a fill made.
+- **Reserve.** It is settled before the districts' reservations, which leave the blocks a zone has reserved, or declared
+  not reserved, out of what they count and share; a share is of what is left.
+
+A zone that names a district the city does not have, or has no area, is not heard.
+
 ## Expressions
 
 Expressions are shared with the grammar (`DreamCityExpr.h`): arithmetic, comparisons, `&& || !`, `?:`, `min max
