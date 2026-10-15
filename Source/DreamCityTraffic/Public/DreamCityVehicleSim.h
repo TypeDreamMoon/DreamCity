@@ -1,0 +1,261 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityAgentPool.h"
+#include "DreamCityAgents.h"
+#include "DreamCityRandom.h"
+
+class FDreamCityLaneGraph;
+
+// The city's traffic as numbers: each vehicle a place on a track and a speed, moved a fixed step at a time. Nothing here
+// draws, collides or loads anything, so it runs the same in a test as in a game, the same every time for the same seed and
+// the same viewers: what a vehicle is to the player -- drawn far off, an actor near, a body in the physics scene when it is
+// hit or driven -- is the traffic component's.
+
+/** What a kind of vehicle is to traffic: its size, and how often it comes among the others. */
+struct FDreamCityVehicleKind
+{
+	/** cm, bumper to bumper and side to side. */
+	double Length = 450.0;
+	double Width = 180.0;
+
+	double Weight = 1.0;
+};
+
+/** How traffic drives, how its junctions are run and how many vehicles there are, round which viewers. */
+struct FDreamCityTrafficSettings
+{
+	// Car following: the intelligent driver model, its parameters in cm and seconds.
+
+	/** How fast a vehicle speeds up when nothing is in its way, cm/s². */
+	double Acceleration = 200.0;
+
+	/** How hard it brakes when it means to, cm/s²; and how hard it may brake at most, when it must. */
+	double ComfortableBraking = 300.0;
+	double MaxBraking = 900.0;
+
+	/** The gap it keeps standing behind the vehicle ahead, cm; and the time it keeps behind it moving, s. */
+	double MinGap = 200.0;
+	double Headway = 1.4;
+
+	/** How much faster or slower than the limit drivers like to go, as a share of it either way. */
+	double SpeedSpread = 0.1;
+
+	/** How fast a vehicle takes a turn through a junction, and turns back at a dead end, cm/s. */
+	double TurnSpeed = 700.0;
+	double UTurnSpeed = 300.0;
+
+	// Junctions where three roads or more come in are run by lights, one road in at a time, each in turn.
+
+	double Green = 15.0;
+	double Yellow = 3.0;
+
+	/** Between one road's yellow and the next one's green, every road waits, for the junction to clear. */
+	double AllRed = 2.0;
+
+	// The vehicles there are: as many as Density asks of the lanes within SpawnRadius of the viewers, MaxVehicles at most.
+
+	/** Vehicles to a kilometre of lane. */
+	double Density = 12.0;
+
+	int32 MaxVehicles = 250;
+
+	/** New vehicles come between MinSpawnDistance and SpawnRadius of a viewer, where no viewer sees them, cm. */
+	double SpawnRadius = 30000.0;
+	double MinSpawnDistance = 6000.0;
+
+	/** Vehicles go beyond DespawnRadius of every viewer, where none sees them, cm. */
+	double DespawnRadius = 36000.0;
+
+	/** How far a viewer sees a vehicle, cm. */
+	double ViewDistance = 40000.0;
+
+	/** New vehicles a step at most. */
+	int32 SpawnsPerStep = 2;
+
+	/** A vehicle stood still this long where no viewer sees it is taken away, s: what is stuck does not stay stuck. */
+	double StuckTime = 60.0;
+};
+
+/** Where a vehicle's front is on the tracks: the track, how far along it, and the track it came off, where its back may still be. */
+struct FDreamCityVehiclePlace
+{
+	int32 Track = INDEX_NONE;
+	double Distance = 0.0;
+	int32 Behind = INDEX_NONE;
+};
+
+/** One vehicle of the traffic. */
+struct FDreamCityVehicle
+{
+	int32 Kind = 0;
+
+	/** Where its front is now, and was a step ago, for drawing between the two. */
+	FDreamCityVehiclePlace Place;
+	FDreamCityVehiclePlace Previous;
+
+	/** cm/s; and how fast it means to go, as a share of the limit. */
+	double Speed = 0.0;
+	double Keenness = 1.0;
+
+	/** The movement it takes at the end of the lane it is on, chosen as it came onto the lane; INDEX_NONE on a movement, or
+	 *  on a lane that leaves the city or leads nowhere. */
+	int32 NextMovement = INDEX_NONE;
+
+	/** Seconds it has stood still. */
+	double Standing = 0.0;
+
+	/** Which vehicle this is, counted from the first the traffic made. */
+	uint32 Number = 0;
+};
+
+/** What a movement's light shows. Movements through a junction with no lights show None and are always open. */
+enum class EDreamCitySignal : uint8
+{
+	None,
+	Green,
+	Yellow,
+	Red,
+};
+
+/**
+ * A city's traffic, moved a fixed step at a time. Each step: the lights change; every vehicle finds the speed it should
+ * take from where everything was at the step's start -- the vehicle ahead, a light it should stop at, a junction whose way
+ * out is full -- and moves; vehicles that left the city, went too far from every viewer or stood stuck where none sees them
+ * go; and new ones come round the viewers where they are not seen. The same seed and viewers make the same traffic.
+ */
+class DREAMCITYTRAFFIC_API FDreamCityVehicleSim
+{
+public:
+	/**
+	 * Traffic on Graph. SpeedLimits are each track's, cm/s, by track; Kinds the vehicles it makes, by weight; one made at
+	 * 4.5 by 1.8 m when there are none.
+	 */
+	FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph> InGraph, TArray<double> InSpeedLimits, TArray<FDreamCityVehicleKind> InKinds,
+		const FDreamCityTrafficSettings& InSettings, uint64 Seed);
+
+	/** One step of DeltaSeconds, round Viewers. */
+	void Step(double DeltaSeconds, TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Fills the lanes round the viewers at once, out to the spawn radius, seen or not: traffic already there as the city appears. */
+	void Populate(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A vehicle of Kind with its front Distance along Track, at Speed. An invalid handle when the track is not one. */
+	FDreamCityAgentHandle Add(int32 Track, double Distance, double Speed, int32 Kind = 0);
+
+	bool Remove(const FDreamCityAgentHandle& Vehicle);
+
+	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
+	{
+		return Vehicles;
+	}
+
+	const FDreamCityLaneGraph& GetGraph() const
+	{
+		return *Graph;
+	}
+
+	TConstArrayView<FDreamCityVehicleKind> GetKinds() const
+	{
+		return Kinds;
+	}
+
+	/** Where a vehicle stands Alpha of the way from where it was a step ago to where it is: its middle on the road and the way
+	 *  it faces, from its back to its front. */
+	FTransform TransformOf(int32 Slot, double Alpha) const;
+
+	/** What the light shows for a movement's track now. */
+	EDreamCitySignal SignalOf(int32 MovementTrack) const;
+
+	/** Seconds simulated. */
+	double GetTime() const
+	{
+		return Time;
+	}
+
+	/** How many vehicles the lanes round the viewers ask for, as last worked out. */
+	int32 GetTarget() const
+	{
+		return Target;
+	}
+
+	/** A digest of every vehicle's state, for telling two runs apart. */
+	uint32 Digest() const;
+
+	/** The junctions run by lights and the roads into each, in the order they get green: track lanes' FromNode. */
+	const TMap<int32, TArray<int32>>& GetSignalled() const
+	{
+		return Legs;
+	}
+
+private:
+	struct FAhead
+	{
+		/** cm from the vehicle's front to what it must not run into, and how fast that moves, cm/s. */
+		double Gap = TNumericLimits<double>::Max();
+		double Speed = 0.0;
+	};
+
+	/** The light for a movement's track at time At. */
+	EDreamCitySignal SignalAt(int32 MovementTrack, double At) const;
+
+	/** What a vehicle has ahead of it, from where everything was at the step's start. */
+	FAhead Ahead(int32 Slot) const;
+
+	/** The intelligent driver model's acceleration. */
+	double Accelerate(const FDreamCityVehicle& Vehicle, const FAhead& What) const;
+
+	/** How free the start of a track is: from its start to the back of the last vehicle on it, or its length. */
+	double FreeAtStart(int32 Track) const;
+
+	/** The movement a vehicle takes at the end of Lane, drawn by how traffic tends to go on. */
+	int32 ChooseMovement(int32 Lane);
+
+	/** Where on the tracks a vehicle's back is, Distance back from its front. */
+	FVector PointBehind(const FDreamCityVehiclePlace& Place, double Back, FVector* OutDirection) const;
+
+	/** Moves a vehicle Distance on from its place, onto the tracks after it. False when it ran off the end of the city or of
+	 *  what leads anywhere. */
+	bool MoveOn(FDreamCityVehicle& Vehicle, double Distance);
+
+	/** Vehicles by track, each track's front first, made afresh at the start of a step. */
+	void Sort();
+
+	/** Takes away what has gone too far or stood stuck unseen, and adds vehicles round the viewers, seen or not. */
+	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);
+	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
+
+	/** The lanes round the viewers new vehicles may come onto, and the vehicles they ask for. */
+	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
+
+	TSharedRef<const FDreamCityLaneGraph> Graph;
+	TArray<double> SpeedLimits;
+	TArray<FDreamCityVehicleKind> Kinds;
+	FDreamCityTrafficSettings Settings;
+	FDreamCityRandom Random;
+	uint64 SeedRoot = 0;
+
+	TDreamCityAgentPool<FDreamCityVehicle> Vehicles;
+	uint32 Made = 0;
+	double Time = 0.0;
+
+	/** Signalled junctions: their roads in, in turn; the turn each movement's road has; each junction's offset in the cycle. */
+	TMap<int32, TArray<int32>> Legs;
+	TArray<int32> LegOf;
+	TMap<int32, double> Offsets;
+
+	/** The vehicles on each track, front first, by slot: Ranges[Track] is a span of Order. */
+	TArray<int32> Order;
+	TMap<int32, TPair<int32, int32>> Ranges;
+
+	/** Where each slot's vehicle is in Order. */
+	TArray<int32> Position;
+
+	/** The lanes new vehicles may come onto, their lengths added up, and where the viewers stood when they were found. */
+	TArray<int32> Candidates;
+	TArray<double> CandidateLengths;
+	TArray<FVector> GatheredAt;
+	int32 Target = 0;
+};

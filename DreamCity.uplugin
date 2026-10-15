@@ -40,6 +40,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
 		},
 		{
+			"Name": "DreamCityTraffic",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
 			"Name": "DreamCityCompiler",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default",

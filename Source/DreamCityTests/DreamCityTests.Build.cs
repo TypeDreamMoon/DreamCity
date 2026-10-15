@@ -36,6 +36,7 @@ public class DreamCityTests : ModuleRules
 			"DreamCityGrammar",
 			"DreamCityElements",
 			"DreamCityAgents",
+			"DreamCityTraffic",
 			"DreamCityCompiler",
 		});
 	}
