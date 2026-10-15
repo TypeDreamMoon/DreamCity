@@ -8,6 +8,7 @@
 #include "DreamCityLevelSplines.h"
 #include "DreamCityPlotActor.h"
 #include "DreamCityReevaluation.h"
+#include "DreamCityZoneActor.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -152,6 +153,12 @@ namespace DreamCityEditor
 {
 	using namespace DreamCityLevelWatchPrivate;
 
+	int32 ZoneChanged(const ADreamCityZoneActor& Zone, const bool bInteractive, const bool bCityChanged)
+	{
+		const UWorld* World = Zone.GetWorld();
+		return World ? DreamCity::Reevaluation::MarkZoneReaders(*World, bCityChanged ? FName() : Zone.City, bInteractive) : 0;
+	}
+
 	int32 LevelActorChanged(const AActor& Actor, const FString& OldPath, const bool bInteractive)
 	{
 		const UWorld* World = Actor.GetWorld();
@@ -162,6 +169,10 @@ namespace DreamCityEditor
 		if (const ADreamCityPlotActor* Plot = Cast<ADreamCityPlotActor>(&Actor))
 		{
 			return PlotChanged(*Plot, bInteractive);
+		}
+		if (const ADreamCityZoneActor* Zone = Cast<ADreamCityZoneActor>(&Actor))
+		{
+			return ZoneChanged(*Zone, bInteractive, false);
 		}
 		TArray<FString, TInlineAllocator<2>> Paths;
 		Paths.Add(FDreamCityLevelSplines::PathOf(Actor));
@@ -288,7 +299,15 @@ namespace DreamCityEditor
 					Before = KnownPaths.FindRef(FObjectKey(Actor));
 				}
 				Remember(*Actor);
-				LevelActorChanged(*Actor, Before, Event.ChangeType == EPropertyChangeType::Interactive);
+				const bool bInteractive = Event.ChangeType == EPropertyChangeType::Interactive;
+				if (const ADreamCityZoneActor* Zone = Cast<ADreamCityZoneActor>(Actor))
+				{
+					ZoneChanged(*Zone, bInteractive, Event.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, City));
+				}
+				else
+				{
+					LevelActorChanged(*Actor, Before, bInteractive);
+				}
 			}
 		});
 		LabelChanged = FCoreDelegates::OnActorLabelChanged.AddLambda([](AActor* ChangedActor)

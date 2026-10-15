@@ -99,6 +99,17 @@ void ADreamCityZoneActor::UnregisterAllComponents(const bool bForReregister)
 	Super::UnregisterAllComponents(bForReregister);
 }
 
+#if WITH_EDITOR
+void ADreamCityZoneActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// A point, a rule or the city put back is a change to the zone, and what it belonged to before is as much to be made
+	// again as what it belongs to now: the city is said to have changed.
+	FPropertyChangedEvent Event(FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ADreamCityZoneActor, City)), EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, Event);
+}
+#endif
+
 void ADreamCityZoneActor::SplineChanged()
 {
 	if (Spline && !Spline->IsClosedLoop())

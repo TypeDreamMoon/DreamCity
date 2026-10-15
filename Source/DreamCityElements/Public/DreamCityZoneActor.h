@@ -53,6 +53,9 @@ public:
 
 	virtual void PostRegisterAllComponents() override;
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 
 private:
 	/** Keeps the outline closed when the spline changes. */
