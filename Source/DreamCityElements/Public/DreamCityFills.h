@@ -269,4 +269,13 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District,
 		uint64 DistrictSeed, bool bRecordRecipes = false);
+
+	/**
+	 * Joins the ends of a fill's roads that stop short. An end that touches neither the block's outline nor another road of
+	 * the fill, and lies within Reach of one of them, moves to the nearest point of it, unless its road would then cross
+	 * another. Fills leave such ends where they drop a road that was too short: a patchwork's border that ran into the
+	 * dropped ones ends where they began, a hand's breadth from the outline. Roads keep their identities, and the same
+	 * fill gives the same result.
+	 */
+	DREAMCITYELEMENTS_API void JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result, double Reach = 800.0);
 }

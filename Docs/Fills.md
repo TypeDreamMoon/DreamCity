@@ -111,8 +111,14 @@ Streets that follow a field: curved where the roads round the block curve, strai
 ## The roads a fill meets
 
 A fill lays its roads from the block's outline alone: it knows nothing of the width of what it meets, nor of the junctions
-already on it. Where its streets cross the outline at whatever angle the grid's turn gives them, or run along a curved road the
-outline bends away from, the layout puts them right.
+already on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
+outline bends away from, or stop where a short border was dropped, the layout puts them right in two places.
+
+`DreamCity::JoinFillEnds(Frame, Result, Reach = 8 m)` runs on each fill's roads before they are laid out. An end that touches
+neither the outline nor another road of the fill, and lies within `Reach` of one of them, moves to the nearest point of it,
+unless the piece it adds would cross another road. A patchwork or an organic fill drops borders shorter than `MinRoad`, and
+the border that ran into them is left ending where they began, a few metres short of the outline: it ends on it now. A road
+keeps its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are.
 
 The steps `Conform` and `JunctionRoom` run on the network the roads fuse into, unless a city names them (`Layout.md`, the
 pipeline). What they ask of a fill's roads, each only of a road a fill laid, never of one drawn by hand:

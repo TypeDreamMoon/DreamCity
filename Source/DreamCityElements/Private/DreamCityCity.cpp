@@ -1847,6 +1847,7 @@ namespace DreamCity
 			case EDreamCityFillKind::None:
 				break;
 			}
+			JoinFillEnds(Frame, Result);
 			for (const FDreamCityFillRoad& Road : Result.Roads)
 			{
 				const FDreamCityRoad Whole = Laid(Road);

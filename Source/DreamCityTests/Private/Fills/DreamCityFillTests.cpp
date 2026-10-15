@@ -655,4 +655,73 @@ bool FDreamCityFillDrawingsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillJoinEndsTest, "DreamCity.Fills.JoinEndsMeetsTheRoadsAnEndStoppedShortOf",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillJoinEndsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityFillTests;
+
+	// A square block, 200 m across, and the roads a fill left in it: one stopping 0.6 m short of the outline, one 3 m short of another
+	// road, one that touches another, and one that stops short of everything by 20 m.
+	const FDreamCityFillFrame Block = Frame({ FVector2D(0, 0), FVector2D(20000, 0), FVector2D(20000, 20000), FVector2D(0, 20000) });
+	const auto Road = [](const TCHAR* Name, const TArray<FVector2D>& Points)
+	{
+		FDreamCityFillRoad Out;
+		Out.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(Name).Build();
+		Out.Points = Points;
+		return Out;
+	};
+	FDreamCityFillResult Fill;
+	Fill.Roads = {
+		Road(TEXT("Short"), { FVector2D(2000, 5000), FVector2D(19940, 6000) }),
+		Road(TEXT("Under"), { FVector2D(10000, 2000), FVector2D(10000, 12700) }),
+		Road(TEXT("Across"), { FVector2D(0, 13000), FVector2D(20000, 13000) }),
+		Road(TEXT("Touching"), { FVector2D(5000, 13000), FVector2D(5000, 19000) }),
+		Road(TEXT("Loose"), { FVector2D(3000, 16000), FVector2D(6000, 16000) }),
+	};
+	const FDreamCityFillResult Before = Fill;
+
+	DreamCity::JoinFillEnds(Block, Fill, 800.0);
+	TestEqual(TEXT("the same roads, under the same identities"), Ids(Fill), Ids(Before));
+	const auto Find = [&Fill](const TCHAR* Name) -> const FDreamCityFillRoad&
+	{
+		const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(Name).Build();
+		return *Fill.Roads.FindByPredicate([&Id](const FDreamCityFillRoad& Each) { return Each.ParentEdge == Id; });
+	};
+	TestTrue(TEXT("the road 0.6 m short of the outline ends on it"), Find(TEXT("Short")).Points.Last().Equals(FVector2D(20000, 6000), 1e-6));
+	TestTrue(TEXT("the road 3 m short of another ends on it"), Find(TEXT("Under")).Points.Last().Equals(FVector2D(10000, 13000), 1e-6));
+	TestTrue(TEXT("a road that touches another stays"), Find(TEXT("Touching")).Points == Before.Roads[3].Points);
+	TestTrue(TEXT("and one far from everything"), Find(TEXT("Loose")).Points == Before.Roads[4].Points);
+	TestTrue(TEXT("a road's other end stays"), Find(TEXT("Short")).Points[0] == Before.Roads[0].Points[0] && Find(TEXT("Under")).Points[0] == Before.Roads[1].Points[0]);
+
+	FDreamCityFillResult Near = Before;
+	DreamCity::JoinFillEnds(Block, Near, 200.0);
+	TestTrue(TEXT("with a reach of 2 m the gap of 0.6 m is closed and that of 3 m is not"),
+		Near.Roads[0].Points.Last().Equals(FVector2D(20000, 6000), 1e-6) && Near.Roads[1].Points == Before.Roads[1].Points);
+
+	FDreamCityFillResult Again = Before;
+	DreamCity::JoinFillEnds(Block, Again, 800.0);
+	bool bSame = true;
+	for (int32 Index = 0; Index < Again.Roads.Num(); ++Index)
+	{
+		bSame &= Again.Roads[Index].Points == Fill.Roads[Index].Points;
+	}
+	TestTrue(TEXT("the same to the bit"), bSame);
+
+	// A fill's own roads end on the outline or on one another: nothing a grid lays moves.
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(4000, 3000);
+	FDreamCityFillResult Streets = FillGrid(Block, Grid);
+	const FDreamCityFillResult Laid = Streets;
+	DreamCity::JoinFillEnds(Block, Streets, 800.0);
+	bool bUntouched = Streets.Roads.Num() == Laid.Roads.Num();
+	for (int32 Index = 0; bUntouched && Index < Laid.Roads.Num(); ++Index)
+	{
+		bUntouched &= Streets.Roads[Index].Points == Laid.Roads[Index].Points;
+	}
+	TestTrue(TEXT("a grid is left as it is"), bUntouched && !Laid.Roads.IsEmpty());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

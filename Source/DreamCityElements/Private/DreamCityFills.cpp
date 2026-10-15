@@ -164,6 +164,17 @@ namespace DreamCityFillsPrivate
 	}
 }
 
+namespace DreamCityFillsPrivate
+{
+	/** The point of the segment from A to B nearest a point. */
+	FVector2D NearestOnSegment(const FVector2D& A, const FVector2D& B, const FVector2D& Point)
+	{
+		const FVector2D Along = B - A;
+		const double Length2 = Along.SizeSquared();
+		return Length2 > 0 ? A + Along * FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Length2, 0.0, 1.0) : A;
+	}
+}
+
 FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCityGridSettings& Settings)
 {
 	using namespace DreamCityFillsPrivate;
@@ -1418,5 +1429,76 @@ namespace DreamCity
 			Frame.Axis = (To - From).GetSafeNormal();
 		}
 		return Frame;
+	}
+}
+
+void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result, const double Reach)
+{
+	using namespace DreamCityFillsPrivate;
+
+	// An end this near a road is on it.
+	constexpr double Touch = 1.0;
+	for (int32 Road = 0; Road < Result.Roads.Num(); ++Road)
+	{
+		for (const bool bLast : { false, true })
+		{
+			TArray<FVector2D>& Points = Result.Roads[Road].Points;
+			if (Points.Num() < 2)
+			{
+				continue;
+			}
+			const int32 EndIndex = bLast ? Points.Num() - 1 : 0;
+			const FVector2D End = Points[EndIndex];
+			const FVector2D Before = Points[bLast ? EndIndex - 1 : 1];
+
+			// The nearest place it could be joined to, unless it is joined already.
+			double Nearest = TNumericLimits<double>::Max();
+			FVector2D Target = End;
+			bool bJoined = false;
+			const auto Consider = [&End, &Nearest, &Target, &bJoined](const FVector2D& A, const FVector2D& B)
+			{
+				const FVector2D Point = NearestOnSegment(A, B, End);
+				const double Distance = FVector2D::Distance(End, Point);
+				bJoined |= Distance <= Touch;
+				if (Distance < Nearest)
+				{
+					Nearest = Distance;
+					Target = Point;
+				}
+			};
+			for (int32 Index = 0; Index < Frame.Polygon.Num(); ++Index)
+			{
+				Consider(Frame.Polygon[Index], Frame.Polygon[(Index + 1) % Frame.Polygon.Num()]);
+			}
+			for (int32 Other = 0; Other < Result.Roads.Num(); ++Other)
+			{
+				const TArray<FVector2D>& OtherPoints = Result.Roads[Other].Points;
+				for (int32 Index = 1; Other != Road && Index < OtherPoints.Num(); ++Index)
+				{
+					Consider(OtherPoints[Index - 1], OtherPoints[Index]);
+				}
+			}
+			if (bJoined || Nearest > Reach || (Points.Num() == 2 && FVector2D::Distance(Before, Target) < Touch))
+			{
+				continue;
+			}
+
+			// What is added is not across another road.
+			bool bCrosses = false;
+			for (int32 Other = 0; Other < Result.Roads.Num() && !bCrosses; ++Other)
+			{
+				const TArray<FVector2D>& OtherPoints = Result.Roads[Other].Points;
+				for (int32 Index = 1; Other != Road && Index < OtherPoints.Num() && !bCrosses; ++Index)
+				{
+					double T = 0;
+					double U = 0;
+					bCrosses = SegmentCross(End, Target, OtherPoints[Index - 1], OtherPoints[Index], T, U);
+				}
+			}
+			if (!bCrosses)
+			{
+				Points[EndIndex] = Target;
+			}
+		}
 	}
 }
