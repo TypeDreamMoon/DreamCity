@@ -556,4 +556,42 @@ bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetProfileRaisedTest, "DreamCity.Streets.Profiles.ARaisedRoadIsDressedOnlyWhereItsClassNamesAProfile",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetProfileRaisedTest::RunTest(const FString& Parameters)
+{
+	// A rail with no sidewalk and no profile, and a deck with both, side by side 12 m up, and an avenue on the ground.
+	const FString City = TEXT(R"DCT(
+city Elevated(Seed = 4)
+{
+    Boundary = rect(Size = (300m, 200m), Center = (150m, 100m));
+    network {
+        Main = line((-10m, 100m), (310m, 100m), Class = Avenue);
+        RailLine = line((-10m, 40m, 12m), (310m, 40m, 12m), Class = Rail, Level = 1);
+        DeckLine = line((-10m, 160m, 12m), (310m, 160m, 12m), Class = Viaduct, Level = 1);
+        class Avenue { Width = 12m; Sidewalk = 4m; Profile = Lamps; }
+        class Rail { Width = 16m; Sidewalk = 0m; }
+        class Viaduct { Width = 12m; Sidewalk = 4m; Profile = Lamps; }
+    }
+    district All { Fill = none; }
+}
+)DCT");
+	FDressedTown Town;
+	if (!Dress(*this, City, Town))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the rail has no piece of street on it"), PiecesOn(Town, TEXT("Rail")).Num(), 0);
+	TestFalse(TEXT("nor is it dressed at all"), Town.Streets.ContainsByPredicate([&Town](const FDreamCityDressedStreet& Street) { return Town.Layout.Network.SubEdges[Street.SubEdge].Class == TEXT("Rail"); }));
+	const TArray<const FDreamCityGrammarInstance*> OnDeck = PiecesOn(Town, TEXT("Viaduct"));
+	TestTrue(FString::Printf(TEXT("the deck, whose class names a profile, is dressed (%d)"), OnDeck.Num()), OnDeck.Num() >= 10);
+	for (const FDreamCityGrammarInstance* Lamp : OnDeck)
+	{
+		TestTrue(TEXT("on the deck, 12 m up"), FMath::IsNearlyEqual(Lamp->Transform.GetTranslation().Z, 1200.0, 1.0));
+	}
+	TestTrue(TEXT("and so is the avenue on the ground"), PiecesOn(Town, TEXT("Avenue")).Num() >= 10);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
