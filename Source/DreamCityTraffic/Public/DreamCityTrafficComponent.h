@@ -171,6 +171,13 @@ public:
 	void SetViewers(TArray<FDreamCityViewer> InViewers);
 	void ClearViewers();
 
+	/** What else is in the lanes, for the traffic to stop behind, until told again: people on a crossing, say. */
+	void SetOtherObstacles(TArray<FDreamCityObstacle> InObstacles);
+
+	/** The traffic's vehicles that are actors, and those it let go of or a player took: where each is, its size, how fast
+	 *  it goes. */
+	void GetMovers(TArray<FDreamCityMover>& Out) const;
+
 	/** The traffic as numbers; null until it is made. */
 	const FDreamCityVehicleSim* GetSim() const
 	{
@@ -311,4 +318,5 @@ private:
 	TArray<TObjectPtr<AActor>> MadeActors;
 
 	TOptional<TArray<FDreamCityViewer>> GivenViewers;
+	TArray<FDreamCityObstacle> OtherObstacles;
 };

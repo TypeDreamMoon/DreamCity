@@ -4,9 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class FDreamCityCrossings;
 class FDreamCityLaneGraph;
+class AActor;
 class FDreamCityWalkGraph;
 class UDreamCityData;
 class UWorld;
@@ -60,6 +62,22 @@ struct FDreamCityTierRule
 	double Enter = 0;
 	double Leave = 0;
 	int32 Budget = MAX_int32;
+};
+
+/**
+ * Something that moves among the agents and is none of theirs to move: a vehicle near the players, a player. What people
+ * keep out of the way of, and are knocked down by.
+ */
+struct FDreamCityMover
+{
+	TWeakObjectPtr<AActor> Actor;
+
+	/** Its middle, on the ground, facing the way it faces; and half its length, width and height, cm. */
+	FTransform Ground;
+	FVector HalfSize = FVector::ZeroVector;
+
+	/** cm/s. */
+	FVector Velocity = FVector::ZeroVector;
 };
 
 /** A city's graphs for agents to move along, as its asset is at one revision. */

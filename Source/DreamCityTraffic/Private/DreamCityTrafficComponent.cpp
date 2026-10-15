@@ -107,6 +107,46 @@ void UDreamCityTrafficComponent::ClearViewers()
 	GivenViewers.Reset();
 }
 
+void UDreamCityTrafficComponent::SetOtherObstacles(TArray<FDreamCityObstacle> InObstacles)
+{
+	OtherObstacles = MoveTemp(InObstacles);
+}
+
+void UDreamCityTrafficComponent::GetMovers(TArray<FDreamCityMover>& Out) const
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (!Sim)
+	{
+		return;
+	}
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		const FNear& Body = Near[Slot];
+		AActor* Actor = Body.Actor.Get();
+		if (!Actor || Body.Mode == EDreamCityVehicleMode::Stored || !Sim->GetVehicles().IsAlive(Slot))
+		{
+			continue;
+		}
+		FDreamCityMover& Mover = Out.AddDefaulted_GetRef();
+		Mover.Actor = Actor;
+		Mover.Ground = GroundOf(*Actor);
+		Mover.HalfSize = KindSizes[Body.Kind] * 0.5;
+		Mover.Velocity = Body.Mode == EDreamCityVehicleMode::Physics ? BodyVelocity(Actor)
+			: Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X) * Sim->GetVehicles()[Slot].Speed;
+	}
+	for (const FLoose& Body : Loose)
+	{
+		if (AActor* Actor = Body.Actor.Get())
+		{
+			FDreamCityMover& Mover = Out.AddDefaulted_GetRef();
+			Mover.Actor = Actor;
+			Mover.Ground = GroundOf(*Actor);
+			Mover.HalfSize = KindSizes[Body.Kind] * 0.5;
+			Mover.Velocity = BodyVelocity(Actor);
+		}
+	}
+}
+
 void UDreamCityTrafficComponent::Discard()
 {
 	// The actors made go with the traffic, but for those a player took: those are the player's now.
@@ -274,11 +314,14 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		Sim->Populate(Viewers);
 		bPopulated = true;
 	}
+	TArray<FDreamCityObstacle> Obstacles;
 	if (bActors)
 	{
 		SyncBodies();
-		Sim->SetObstacles(GatherObstacles());
+		Obstacles = GatherObstacles();
 	}
+	Obstacles.Append(OtherObstacles);
+	Sim->SetObstacles(MoveTemp(Obstacles));
 	for (int32 Steps = Clock.Advance(DeltaTime); Steps > 0; --Steps)
 	{
 		Sim->Step(Clock.Step, Viewers);
