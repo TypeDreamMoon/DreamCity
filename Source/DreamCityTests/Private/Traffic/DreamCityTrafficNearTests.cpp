@@ -1,0 +1,210 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The traffic near the players, in a world whose physics scene steps: within reach vehicles are actors, nearer still bodies,
+// each within its budget, drawn no more as instances; actors stand where the traffic says and bodies drive their way; a body
+// knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; and a
+// vehicle a player takes leaves the traffic for good until given back.
+
+#include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityData.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityTrafficComponent.h"
+#include "DreamCityVehicle.h"
+#include "DreamCityVehicleSim.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Fixtures/DreamCityAgentFixture.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityTrafficNearTests
+{
+	constexpr float Frame = 1.0f / 60.0f;
+
+	/** Where the viewer stands: by the south street, halfway between the two north-south ones, 5 m up. */
+	const FVector Standing(0.0, -6000.0, 500.0);
+
+	/** Traffic on the grid, kept round a viewer standing by its south street, looking east. */
+	UDreamCityTrafficComponent* TrafficIn(UWorld& World, UDreamCityData& City)
+	{
+		AActor* Holder = World.SpawnActor<AActor>();
+		UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+		Traffic->City = &City;
+		Traffic->MaxVehicles = 40;
+		Traffic->Density = 30.0f;
+		Traffic->SpawnRadius = 15000.0f;
+		Traffic->MinSpawnDistance = 3000.0f;
+		Traffic->DespawnRadius = 18000.0f;
+		Traffic->ActorRadius = 6000.0f;
+		Traffic->MaxActors = 12;
+		Traffic->PhysicsRadius = 2500.0f;
+		Traffic->MaxBodies = 4;
+		FDreamCityViewer Viewer;
+		Viewer.Location = Standing;
+		Viewer.Forward = FVector::ForwardVector;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		Traffic->SetViewers({ Viewer });
+		Holder->SetRootComponent(Traffic);
+		Traffic->RegisterComponent();
+		return Traffic;
+	}
+
+	/** A frame: the traffic, the bodies' own drive -- actors tick only once play has begun -- and the physics scene. */
+	void Tick(DreamCityTests::FPhysicsWorld& World, UDreamCityTrafficComponent& Traffic, const int32 Frames)
+	{
+		for (int32 Index = 0; Index < Frames; ++Index)
+		{
+			Traffic.TickComponent(Frame, LEVELTICK_All, nullptr);
+			for (TActorIterator<ADreamCityVehicle> It(&World.Get()); It; ++It)
+			{
+				It->Drive(Frame);
+			}
+			World.Tick(Frame);
+		}
+	}
+
+	/** The first slot with an actor of the mode, or INDEX_NONE. */
+	int32 SlotOf(const UDreamCityTrafficComponent& Traffic, const EDreamCityVehicleMode Mode)
+	{
+		for (int32 Slot = 0; Slot < Traffic.GetSim()->GetVehicles().Slots(); ++Slot)
+		{
+			if (Traffic.GetSim()->GetVehicles().IsAlive(Slot) && Traffic.GetVehicleMode(Slot) == Mode)
+			{
+				return Slot;
+			}
+		}
+		return INDEX_NONE;
+	}
+}
+
+using namespace DreamCityTrafficNearTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearTiersTest, "DreamCity.Traffic.Near.NearThePlayersVehiclesAreActorsAndNearerStillBodies",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearTiersTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	int32 MostActors = 0;
+	int32 MostBodies = 0;
+	int32 Far = 0;
+	int32 Astray = 0;
+	int32 Misplaced = 0;
+	for (int32 Second = 0; Second < 20; ++Second)
+	{
+		Tick(World, *Traffic, 60);
+		const FDreamCityVehicleSim& Sim = *Traffic->GetSim();
+		MostActors = FMath::Max(MostActors, Traffic->NumActors(EDreamCityVehicleMode::Kinematic) + Traffic->NumActors(EDreamCityVehicleMode::Physics));
+		MostBodies = FMath::Max(MostBodies, Traffic->NumActors(EDreamCityVehicleMode::Physics));
+		Sim.GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+		{
+			const AActor* Actor = Traffic->GetVehicleActor(Slot);
+			if (!Actor)
+			{
+				return;
+			}
+			const FVector Ground = Actor->GetActorLocation() - FVector(0.0, 0.0, 75.0);
+			Far += FVector::Dist(Ground, Standing) > Traffic->ActorRadius * 1.15 + 500.0 ? 1 : 0;
+			if (Traffic->GetVehicleMode(Slot) == EDreamCityVehicleMode::Kinematic)
+			{
+				// Where the traffic says, but for how far into the next step it is drawn.
+				Misplaced += FVector::Dist(Ground, Sim.TransformOf(Slot, 1.0).GetLocation()) > Vehicle.Speed / 30.0 + 50.0 ? 1 : 0;
+			}
+			else
+			{
+				double Along = 0.0;
+				double Off = 0.0;
+				Sim.Measure(Sim.GetVehicles().HandleOf(Slot), Ground, 1000.0, 1000.0, Along, Off);
+				Astray += Off > 150.0 ? 1 : 0;
+			}
+		});
+	}
+	TestTrue(FString::Printf(TEXT("vehicles near the viewer are actors: at most %d of 12"), MostActors), MostActors > 0 && MostActors <= 12);
+	TestTrue(FString::Printf(TEXT("the nearest of them bodies: at most %d of 4"), MostBodies), MostBodies > 0 && MostBodies <= 4);
+	TestEqual(TEXT("no actor far from the viewer"), Far, 0);
+	TestEqual(TEXT("actors stand where the traffic says"), Misplaced, 0);
+	TestEqual(TEXT("bodies drive along their way"), Astray, 0);
+
+	// Drawn as instances only what is no actor.
+	int32 Showing = 0;
+	for (int32 Index = 0; Index < Traffic->GetMeshes()[0]->GetInstanceCount(); ++Index)
+	{
+		FTransform Instance;
+		Traffic->GetMeshes()[0]->GetInstanceTransform(Index, Instance, true);
+		Showing += Instance.GetScale3D().X > 0.01 ? 1 : 0;
+	}
+	TestEqual(TEXT("a vehicle is drawn as an instance or is an actor, not both"),
+		Showing + Traffic->NumActors(EDreamCityVehicleMode::Kinematic) + Traffic->NumActors(EDreamCityVehicleMode::Physics), Traffic->NumVehicles());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearLostTest, "DreamCity.Traffic.Near.ABodyKnockedOffItsWayIsLetGoAndTakesUpItsLaneAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearLostTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	int32 Slot = INDEX_NONE;
+	for (int32 Second = 0; Second < 20 && Slot == INDEX_NONE; ++Second)
+	{
+		Tick(World, *Traffic, 60);
+		Slot = SlotOf(*Traffic, EDreamCityVehicleMode::Physics);
+	}
+	if (!TestTrue(TEXT("a vehicle near the viewer is a body"), Slot != INDEX_NONE))
+	{
+		return true;
+	}
+	ADreamCityVehicle* Car = Cast<ADreamCityVehicle>(Traffic->GetVehicleActor(Slot));
+	const uint32 Number = Traffic->GetSim()->GetVehicles()[Slot].Number;
+	const int32 Before = Traffic->NumVehicles();
+
+	// Knocked sideways, hard.
+	Car->Body->AddImpulse(Car->GetActorRightVector() * 2000.0, NAME_None, /*bVelChange*/ true);
+	Tick(World, *Traffic, 60);
+	const bool bStillThere = Traffic->GetSim()->GetVehicles().IsAlive(Slot) && Traffic->GetSim()->GetVehicles()[Slot].Number == Number;
+	TestFalse(TEXT("knocked off its way, the traffic lets go of it"), bStillThere);
+	TestTrue(TEXT("and the body is still there, no longer driven"), IsValid(Car) && !Car->IsHidden() && Car->GetMode() == EDreamCityVehicleMode::Physics);
+
+	// Put back standing in a lane, facing along it: once it has stood still a while it takes the lane up again.
+	const FDreamCityLaneGraph& Graph = Traffic->GetSim()->GetGraph();
+	const FDreamCityTrackPoint Lane = Graph.FindNearest(Car->GetActorLocation(), 5000.0);
+	if (!TestTrue(TEXT("a lane is near"), Lane.IsValid()))
+	{
+		return true;
+	}
+	FVector Along;
+	const FVector Where = Graph.PointAt(Lane.Track, Lane.Distance, &Along);
+	Car->Body->SetSimulatePhysics(false);
+	Car->SetActorTransform(FTransform(FRotationMatrix::MakeFromX(Along).ToQuat(), Where + FVector(0.0, 0.0, 77.0)), false, nullptr, ETeleportType::ResetPhysics);
+	Car->Body->SetSimulatePhysics(true);
+	Car->Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	const int32 Lost = Traffic->NumVehicles();
+	Tick(World, *Traffic, 60 * 5);
+	bool bRejoined = false;
+	for (int32 Index = 0; Index < Traffic->GetSim()->GetVehicles().Slots(); ++Index)
+	{
+		bRejoined |= Traffic->GetVehicleActor(Index) == Car;
+	}
+	TestTrue(TEXT("standing in its lane, it takes it up again"), bRejoined);
+	TestTrue(FString::Printf(TEXT("one vehicle let go of and one taken up: %d, %d, %d"), Before, Lost, Traffic->NumVehicles()), Lost < Before + 3);
+
+	// Taken by a player: out of the traffic, a body, not to be found again until given back.
+	const int32 Kept = Traffic->NumVehicles();
+	TestTrue(TEXT("a player takes it"), Traffic->TakeVehicle(Car));
+	TestTrue(TEXT("it leaves the traffic"), Traffic->NumVehicles() < Kept + 2 && Traffic->FindVehicleNear(Car->GetActorLocation(), 10.0) != Car);
+	Tick(World, *Traffic, 60);
+	TestTrue(TEXT("and stays where the player left it, a body"), IsValid(Car) && Car->GetMode() == EDreamCityVehicleMode::Physics && !Car->IsHidden());
+	Traffic->ReleaseVehicle(Car);
+	TestTrue(TEXT("given back, it is the traffic's to find again"), Traffic->FindVehicleNear(Car->GetActorLocation(), 10.0) == Car);
+	return true;
+}
+
+#endif

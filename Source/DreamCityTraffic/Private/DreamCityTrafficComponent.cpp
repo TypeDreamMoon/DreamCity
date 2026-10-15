@@ -7,10 +7,13 @@
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityRandom.h"
+#include "DreamCityVehicle.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 namespace DreamCityTrafficComponentPrivate
 {
@@ -25,6 +28,45 @@ namespace DreamCityTrafficComponentPrivate
 	double PerSecond(const double KilometresAnHour)
 	{
 		return KilometresAnHour / 3.6 * 100.0;
+	}
+
+	/** How long a vehicle hit by something moving stays a body, s. */
+	constexpr double HitSeconds = 10.0;
+
+	/** A body slower than this stands, cm/s. */
+	constexpr double StandingSpeed = 50.0;
+
+	/** A body this near its way, cm, and facing along it, may be put back on its lane. */
+	constexpr double OnItsWay = 60.0;
+	constexpr double FacingItsWay = 0.95;
+
+	/** A body turned further than this from its way -- the cosine of the angle -- has lost it. */
+	constexpr double TurnedFromItsWay = 0.5;
+
+	/** A player this near a vehicle's side, beyond half its length, has it made a body, cm. */
+	constexpr double AtItsSide = 300.0;
+
+	/** How far from a lane something may stand and still be in it: its height above the road and some of the lane's width, cm. */
+	constexpr double InALane = 300.0;
+
+	FDreamCityPID SpeedController()
+	{
+		FDreamCityPID Out;
+		Out.Proportional = 0.003;
+		Out.Integral = 0.001;
+		return Out;
+	}
+
+	IDreamCityTrafficVehicle* AsVehicle(AActor* Actor)
+	{
+		return Cast<IDreamCityTrafficVehicle>(Actor);
+	}
+
+	FVector BodyVelocity(AActor* Actor)
+	{
+		IDreamCityTrafficVehicle* Vehicle = AsVehicle(Actor);
+		UPrimitiveComponent* Body = Vehicle ? Vehicle->GetTrafficBody() : nullptr;
+		return Body && Body->IsSimulatingPhysics() ? Body->GetPhysicsLinearVelocity() : FVector::ZeroVector;
 	}
 }
 
@@ -67,6 +109,29 @@ void UDreamCityTrafficComponent::ClearViewers()
 
 void UDreamCityTrafficComponent::Discard()
 {
+	// The actors made go with the traffic, but for those a player took: those are the player's now.
+	TSet<AActor*> Taken;
+	for (const FLoose& Body : Loose)
+	{
+		if (Body.bTaken)
+		{
+			Taken.Add(Body.Actor.Get());
+		}
+	}
+	for (AActor* Made : MadeActors)
+	{
+		if (IsValid(Made) && !Taken.Contains(Made))
+		{
+			Made->Destroy();
+		}
+	}
+	MadeActors.Reset();
+	Near.Reset();
+	Loose.Reset();
+	Pool.Reset();
+	KindMeshes.Reset();
+	KindSizes.Reset();
+	KindClasses.Reset();
 	for (UInstancedStaticMeshComponent* Mesh : Meshes)
 	{
 		if (IsValid(Mesh))
@@ -119,7 +184,6 @@ bool UDreamCityTrafficComponent::Prepare()
 
 	// The kinds, each sized and stood on the road by its mesh's bounds; a box when none is named.
 	TArray<FDreamCityVehicleKind> Kinds;
-	TArray<UStaticMesh*> KindMeshes;
 	for (const FDreamCityVehicleType& Type : Vehicles)
 	{
 		if (!Type.Mesh || Type.Weight <= 0.0f)
@@ -132,6 +196,8 @@ bool UDreamCityTrafficComponent::Prepare()
 		Kind.Width = FMath::Max(Box.GetSize().Y, 50.0);
 		Kind.Weight = Type.Weight;
 		KindMeshes.Add(Type.Mesh);
+		KindSizes.Add(FVector(Kind.Length, Kind.Width, FMath::Max(Box.GetSize().Z, 50.0)));
+		KindClasses.Add(Type.Actor && Type.Actor->ImplementsInterface(UDreamCityTrafficVehicle::StaticClass()) ? Type.Actor : TSubclassOf<AActor>(ADreamCityVehicle::StaticClass()));
 		MeshPlacements.Add(FTransform(FQuat::Identity, FVector(-Box.GetCenter().X, -Box.GetCenter().Y, -Box.Min.Z)));
 	}
 	if (Kinds.IsEmpty())
@@ -145,9 +211,12 @@ bool UDreamCityTrafficComponent::Prepare()
 		Kind.Length = BoxSize.X;
 		Kind.Width = BoxSize.Y;
 		KindMeshes.Add(Box);
+		KindSizes.Add(BoxSize);
+		KindClasses.Add(ADreamCityVehicle::StaticClass());
 		// The cube is a metre each way about its middle.
 		MeshPlacements.Add(FTransform(FQuat::Identity, FVector(0.0, 0.0, BoxSize.Z * 0.5), BoxSize / 100.0));
 	}
+	Pool.SetNum(Kinds.Num());
 
 	for (UStaticMesh* KindMesh : KindMeshes)
 	{
@@ -205,11 +274,524 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		Sim->Populate(Viewers);
 		bPopulated = true;
 	}
+	if (bActors)
+	{
+		SyncBodies();
+		Sim->SetObstacles(GatherObstacles());
+	}
 	for (int32 Steps = Clock.Advance(DeltaTime); Steps > 0; --Steps)
 	{
 		Sim->Step(Clock.Step, Viewers);
 	}
+	if (bActors)
+	{
+		UpdateTiers(Viewers);
+		TendLoose(Viewers, DeltaTime);
+	}
+	PlaceAndDrive(Clock.Alpha(), DeltaTime);
 	Draw(Clock.Alpha());
+}
+
+FTransform UDreamCityTrafficComponent::GroundOf(const AActor& Actor)
+{
+	const IDreamCityTrafficVehicle* Vehicle = Cast<IDreamCityTrafficVehicle>(&Actor);
+	return Vehicle ? Vehicle->GetTrafficOffset().Inverse() * Actor.GetActorTransform() : Actor.GetActorTransform();
+}
+
+TArray<APawn*> UDreamCityTrafficComponent::PlayerPawns() const
+{
+	TArray<APawn*> Pawns;
+	if (const UWorld* World = GetWorld())
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* Controller = It->Get();
+			if (Controller && Controller->IsLocalController() && Controller->GetPawn())
+			{
+				Pawns.Add(Controller->GetPawn());
+			}
+		}
+	}
+	return Pawns;
+}
+
+AActor* UDreamCityTrafficComponent::Acquire(const int32 Kind)
+{
+	TArray<TWeakObjectPtr<AActor>>& Kept = Pool[Kind];
+	while (!Kept.IsEmpty())
+	{
+		if (AActor* Actor = Kept.Pop(EAllowShrinking::No).Get(); IsValid(Actor))
+		{
+			return Actor;
+		}
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters Parameters;
+	Parameters.Owner = GetOwner();
+	Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Parameters.ObjectFlags |= RF_Transient;
+	AActor* Actor = World->SpawnActor<AActor>(KindClasses[Kind], FTransform::Identity, Parameters);
+	IDreamCityTrafficVehicle* Vehicle = DreamCityTrafficComponentPrivate::AsVehicle(Actor);
+	if (!Vehicle)
+	{
+		if (Actor)
+		{
+			Actor->Destroy();
+		}
+		return nullptr;
+	}
+	Vehicle->SetTrafficLook(KindMeshes[Kind], MeshPlacements[Kind], KindSizes[Kind]);
+	if (UPrimitiveComponent* Body = Vehicle->GetTrafficBody())
+	{
+		Body->OnComponentHit.AddUniqueDynamic(this, &UDreamCityTrafficComponent::OnVehicleHit);
+	}
+	MadeActors.Add(Actor);
+	return Actor;
+}
+
+void UDreamCityTrafficComponent::Store(AActor* Actor, const int32 Kind)
+{
+	if (IDreamCityTrafficVehicle* Vehicle = DreamCityTrafficComponentPrivate::AsVehicle(Actor))
+	{
+		Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
+		Pool[Kind].Add(Actor);
+	}
+}
+
+void UDreamCityTrafficComponent::Lose(const int32 Slot)
+{
+	FNear& Body = Near[Slot];
+	const FDreamCityAgentHandle Handle = Sim->GetVehicles().HandleOf(Slot);
+	if (AActor* Actor = Body.Actor.Get())
+	{
+		FLoose& Let = Loose.AddDefaulted_GetRef();
+		Let.Actor = Actor;
+		Let.Kind = Body.Kind;
+		if (IDreamCityTrafficVehicle* Vehicle = DreamCityTrafficComponentPrivate::AsVehicle(Actor))
+		{
+			FDreamCityDriveInputs Stop;
+			Stop.Brake = 1.0f;
+			Vehicle->SetDriveInputs(Stop);
+		}
+	}
+	Sim->Remove(Handle);
+	Body = FNear();
+}
+
+void UDreamCityTrafficComponent::SyncBodies()
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		FNear& Body = Near[Slot];
+		AActor* Actor = Body.Actor.Get();
+		if (Body.Mode != EDreamCityVehicleMode::Physics || !Actor || !Sim->GetVehicles().IsAlive(Slot) || Sim->GetVehicles()[Slot].Number != Body.Number)
+		{
+			continue;
+		}
+		const FDreamCityVehicle& Vehicle = Sim->GetVehicles()[Slot];
+		const double Length = Sim->GetKinds()[Vehicle.Kind].Length;
+		const FTransform Ground = GroundOf(*Actor);
+		const FVector Forward = Ground.GetUnitAxis(EAxis::X);
+		const FDreamCityAgentHandle Handle = Sim->GetVehicles().HandleOf(Slot);
+		double Along = 0.0;
+		double Off = 0.0;
+		if (!Sim->Measure(Handle, Ground.GetLocation() + Forward * (Length * 0.5), Length + 500.0, 1500.0, Along, Off)
+			|| Off > LoseDistance || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
+		{
+			Lose(Slot);
+			continue;
+		}
+		if (!Sim->Advance(Handle, Along, FMath::Max(FVector::DotProduct(BodyVelocity(Actor), Forward), 0.0)))
+		{
+			// Driven off the edge of the city: the body goes with its vehicle.
+			Store(Actor, Body.Kind);
+			Body = FNear();
+			continue;
+		}
+		if (FVector::DotProduct(Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X), Forward) < TurnedFromItsWay)
+		{
+			Lose(Slot);
+		}
+	}
+}
+
+TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	TArray<FDreamCityObstacle> Obstacles;
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	const auto Add = [&](const FVector& Where, const double Length, const FVector& Velocity)
+	{
+		const FDreamCityTrackPoint Found = Graph.FindNearest(Where, InALane, /*bLanesOnly*/ false);
+		if (!Found.IsValid())
+		{
+			return;
+		}
+		FVector Along;
+		Graph.PointAt(Found.Track, Found.Distance, &Along);
+		FDreamCityObstacle& Obstacle = Obstacles.AddDefaulted_GetRef();
+		Obstacle.Track = Found.Track;
+		Obstacle.Distance = Found.Distance + Length * 0.5;
+		Obstacle.Length = Length;
+		Obstacle.Speed = FMath::Max(FVector::DotProduct(Velocity, Along), 0.0);
+	};
+	for (const FLoose& Body : Loose)
+	{
+		if (AActor* Actor = Body.Actor.Get())
+		{
+			Add(GroundOf(*Actor).GetLocation(), KindSizes[Body.Kind].X, BodyVelocity(Actor));
+		}
+	}
+	for (APawn* Pawn : PlayerPawns())
+	{
+		// A player in a car the traffic let go of is in Loose already.
+		if (Loose.ContainsByPredicate([Pawn](const FLoose& Body) { return Body.Actor.Get() == Pawn; }))
+		{
+			continue;
+		}
+		const FBox Extent = Pawn->GetComponentsBoundingBox();
+		const double Length = Extent.IsValid ? FMath::Clamp(FMath::Max(Extent.GetSize().X, Extent.GetSize().Y), 80.0, 1500.0) : 100.0;
+		Add(Pawn->GetActorLocation(), Length, Pawn->GetVelocity());
+	}
+	return Obstacles;
+}
+
+void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
+	if (Near.Num() < Traffic.Slots())
+	{
+		Near.SetNum(Traffic.Slots());
+	}
+	// Actors whose vehicle went, or whose slot another took, are put away.
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		FNear& Body = Near[Slot];
+		if (Body.Actor.IsValid() && (!Traffic.IsAlive(Slot) || Traffic[Slot].Number != Body.Number))
+		{
+			Store(Body.Actor.Get(), Body.Kind);
+			Body = FNear();
+		}
+	}
+
+	const TArray<APawn*> Pawns = PlayerPawns();
+	const double Now = Sim->GetTime();
+	TArray<double> Distances;
+	TArray<uint8> Forced;
+	TArray<uint8> Tiers;
+	Distances.Init(TNumericLimits<double>::Max(), Traffic.Slots());
+	Forced.Init(0, Traffic.Slots());
+	Tiers.Init(0, Traffic.Slots());
+	Traffic.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		const FVector Middle = Sim->TransformOf(Slot, 1.0).GetLocation();
+		Distances[Slot] = DreamCity::Agents::NearestViewer(Middle, Viewers);
+		const FNear& Body = Near[Slot];
+		Tiers[Slot] = Body.Mode == EDreamCityVehicleMode::Physics ? 2 : Body.Mode == EDreamCityVehicleMode::Kinematic ? 1 : 0;
+		bool bTouched = Body.ForcedUntil > Now;
+		for (const APawn* Pawn : Pawns)
+		{
+			bTouched |= FVector::Dist2D(Pawn->GetActorLocation(), Middle) < Sim->GetKinds()[Vehicle.Kind].Length * 0.5 + AtItsSide;
+		}
+		Forced[Slot] = bTouched ? 2 : 0;
+	});
+	const TArray<FDreamCityTierRule> Rules = { { ActorRadius, ActorRadius * 1.15, MaxActors }, { PhysicsRadius, PhysicsRadius * 1.3, MaxBodies } };
+	DreamCity::Agents::AssignTiers(Distances, Rules, Forced, Tiers);
+
+	Traffic.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		FNear& Body = Near[Slot];
+		const FDreamCityAgentHandle Handle = Traffic.HandleOf(Slot);
+		AActor* Actor = Body.Actor.Get();
+		IDreamCityTrafficVehicle* AsTraffic = AsVehicle(Actor);
+		const double Length = Sim->GetKinds()[Vehicle.Kind].Length;
+		int32 Tier = Tiers[Slot];
+		const FTransform Place = Sim->TransformOf(Slot, 1.0);
+		// A body is put back on its lane, or away, only where it is on its way and facing along it, and away only unseen:
+		// nothing jumps where a player is looking.
+		if (Body.Mode == EDreamCityVehicleMode::Physics && Tier < 2 && Actor)
+		{
+			const FTransform Ground = GroundOf(*Actor);
+			const bool bOnItsWay = FVector::Dist(Ground.GetLocation(), Place.GetLocation()) < OnItsWay
+				&& FVector::DotProduct(Ground.GetUnitAxis(EAxis::X), Place.GetUnitAxis(EAxis::X)) > FacingItsWay;
+			const bool bSeen = DreamCity::Agents::IsSeen(Ground.GetLocation(), Length * 0.5, Viewers, ViewDistance);
+			if (!bOnItsWay || (Tier == 0 && bSeen))
+			{
+				Tier = 2;
+			}
+		}
+		if (Tier == 0)
+		{
+			if (Actor)
+			{
+				Sim->SetExternal(Handle, false);
+				Store(Actor, Vehicle.Kind);
+				Body = FNear();
+			}
+			return;
+		}
+		const EDreamCityVehicleMode Wanted = Tier == 2 ? EDreamCityVehicleMode::Physics : EDreamCityVehicleMode::Kinematic;
+		if (!Actor)
+		{
+			Actor = Acquire(Vehicle.Kind);
+			AsTraffic = AsVehicle(Actor);
+			if (!AsTraffic)
+			{
+				return;
+			}
+			Body.Actor = Actor;
+			Body.Number = Vehicle.Number;
+			Body.Kind = Vehicle.Kind;
+			Body.Mode = EDreamCityVehicleMode::Stored;
+			Actor->SetActorTransform(AsTraffic->GetTrafficOffset() * Place, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (Body.Mode != Wanted)
+		{
+			AsTraffic->SetTrafficMode(Wanted, Place.GetUnitAxis(EAxis::X) * Vehicle.Speed);
+			Sim->SetExternal(Handle, Wanted == EDreamCityVehicleMode::Physics);
+			Body.Mode = Wanted;
+			Body.Speed = SpeedController();
+		}
+	});
+}
+
+void UDreamCityTrafficComponent::PlaceAndDrive(const double Alpha, const float DeltaTime)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	TArray<FVector> Way;
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		FNear& Body = Near[Slot];
+		AActor* Actor = Body.Actor.Get();
+		IDreamCityTrafficVehicle* Vehicle = AsVehicle(Actor);
+		if (!Vehicle || !Sim->GetVehicles().IsAlive(Slot))
+		{
+			continue;
+		}
+		if (Body.Mode == EDreamCityVehicleMode::Kinematic)
+		{
+			// Moved, not put: what it meets on the way it pushes.
+			Actor->SetActorTransform(Vehicle->GetTrafficOffset() * Sim->TransformOf(Slot, Alpha), false, nullptr, ETeleportType::None);
+		}
+		else if (Body.Mode == EDreamCityVehicleMode::Physics)
+		{
+			const FDreamCityVehicle& State = Sim->GetVehicles()[Slot];
+			Sim->WayAhead(Sim->GetVehicles().HandleOf(Slot), FMath::Max(1500.0, State.Speed * 2.5), 100.0, Way);
+			FDreamCityDriverSettings Settings;
+			Settings.WheelBase = Vehicle->GetTrafficWheelBase();
+			Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, DeltaTime));
+		}
+	}
+}
+
+void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewer> Viewers, const float DeltaTime)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	for (int32 Index = Loose.Num() - 1; Index >= 0; --Index)
+	{
+		FLoose& Body = Loose[Index];
+		AActor* Actor = Body.Actor.Get();
+		if (!IsValid(Actor))
+		{
+			Loose.RemoveAt(Index);
+			continue;
+		}
+		if (Body.bTaken)
+		{
+			continue;
+		}
+		const FTransform Ground = GroundOf(*Actor);
+		const double Length = KindSizes[Body.Kind].X;
+		Body.Settled = BodyVelocity(Actor).Size() < StandingSpeed ? Body.Settled + DeltaTime : 0.0;
+		const bool bSeen = DreamCity::Agents::IsSeen(Ground.GetLocation(), Length * 0.5, Viewers, ViewDistance);
+		if (!bSeen && DreamCity::Agents::NearestViewer(Ground.GetLocation(), Viewers) > ActorRadius * 1.2)
+		{
+			Store(Actor, Body.Kind);
+			Loose.RemoveAt(Index);
+			continue;
+		}
+		if (Body.Settled < RejoinTime || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
+		{
+			continue;
+		}
+		// Standing still, upright, in a lane and facing along it: it takes up the lane again, where there is room.
+		const FDreamCityTrackPoint Found = Graph.FindNearest(Ground.GetLocation(), 150.0);
+		if (!Found.IsValid())
+		{
+			continue;
+		}
+		FVector Along;
+		Graph.PointAt(Found.Track, Found.Distance, &Along);
+		if (FVector::DotProduct(Along, Ground.GetUnitAxis(EAxis::X)) < FMath::Cos(FMath::DegreesToRadians(30.0)))
+		{
+			continue;
+		}
+		const double Front = FMath::Clamp(Found.Distance + Length * 0.5, Length, Graph.GetTrack(Found.Track).Length);
+		bool bRoom = true;
+		Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Other)
+		{
+			if (Other.Place.Track == Found.Track)
+			{
+				const double OtherBack = Other.Place.Distance - Sim->GetKinds()[Other.Kind].Length;
+				bRoom &= OtherBack > Front + 100.0 || Other.Place.Distance < Front - Length - 100.0;
+			}
+		});
+		if (!bRoom)
+		{
+			continue;
+		}
+		const FDreamCityAgentHandle Handle = Sim->Add(Found.Track, Front, 0.0, Body.Kind);
+		if (!Handle.IsValid())
+		{
+			continue;
+		}
+		Sim->SetExternal(Handle, true);
+		if (Near.Num() <= Handle.Index)
+		{
+			Near.SetNum(Handle.Index + 1);
+		}
+		FNear& Rejoined = Near[Handle.Index];
+		Rejoined = FNear();
+		Rejoined.Number = Sim->GetVehicles()[Handle.Index].Number;
+		Rejoined.Kind = Body.Kind;
+		Rejoined.Actor = Actor;
+		Rejoined.Mode = EDreamCityVehicleMode::Physics;
+		Rejoined.ForcedUntil = Sim->GetTime() + RejoinTime;
+		Rejoined.Speed = SpeedController();
+		Loose.RemoveAt(Index);
+	}
+}
+
+void UDreamCityTrafficComponent::OnVehicleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	// Hit by something that moves -- a body, a pawn -- it becomes a body for a while; what stands does not count.
+	const bool bMoving = Cast<APawn>(OtherActor) || (OtherComponent && OtherComponent->IsSimulatingPhysics());
+	if (!Sim || !HitComponent || !bMoving)
+	{
+		return;
+	}
+	for (FNear& Body : Near)
+	{
+		if (Body.Actor.Get() == HitComponent->GetOwner())
+		{
+			Body.ForcedUntil = Sim->GetTime() + HitSeconds;
+			return;
+		}
+	}
+}
+
+int32 UDreamCityTrafficComponent::NumActors(const EDreamCityVehicleMode Mode) const
+{
+	if (Mode == EDreamCityVehicleMode::Stored)
+	{
+		int32 Kept = 0;
+		for (const TArray<TWeakObjectPtr<AActor>>& Kind : Pool)
+		{
+			Kept += Kind.Num();
+		}
+		return Kept;
+	}
+	int32 Count = 0;
+	for (const FNear& Body : Near)
+	{
+		Count += Body.Actor.IsValid() && Body.Mode == Mode ? 1 : 0;
+	}
+	return Count;
+}
+
+AActor* UDreamCityTrafficComponent::GetVehicleActor(const int32 Slot) const
+{
+	return Near.IsValidIndex(Slot) ? Near[Slot].Actor.Get() : nullptr;
+}
+
+EDreamCityVehicleMode UDreamCityTrafficComponent::GetVehicleMode(const int32 Slot) const
+{
+	return Near.IsValidIndex(Slot) && Near[Slot].Actor.IsValid() ? Near[Slot].Mode : EDreamCityVehicleMode::Stored;
+}
+
+AActor* UDreamCityTrafficComponent::FindVehicleNear(const FVector Location, const float Radius) const
+{
+	AActor* Best = nullptr;
+	double Nearest = Radius;
+	const auto Consider = [&](AActor* Actor)
+	{
+		if (IsValid(Actor) && FVector::Dist(Actor->GetActorLocation(), Location) <= Nearest)
+		{
+			Nearest = FVector::Dist(Actor->GetActorLocation(), Location);
+			Best = Actor;
+		}
+	};
+	for (const FNear& Body : Near)
+	{
+		Consider(Body.Actor.Get());
+	}
+	for (const FLoose& Body : Loose)
+	{
+		if (!Body.bTaken)
+		{
+			Consider(Body.Actor.Get());
+		}
+	}
+	return Best;
+}
+
+bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (!Sim || !IsValid(Vehicle))
+	{
+		return false;
+	}
+	for (FLoose& Body : Loose)
+	{
+		if (Body.Actor.Get() == Vehicle)
+		{
+			Body.bTaken = true;
+			return true;
+		}
+	}
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		FNear& Body = Near[Slot];
+		if (Body.Actor.Get() != Vehicle || !Sim->GetVehicles().IsAlive(Slot))
+		{
+			continue;
+		}
+		const FDreamCityVehicle& State = Sim->GetVehicles()[Slot];
+		if (Body.Mode != EDreamCityVehicleMode::Physics)
+		{
+			AsVehicle(Vehicle)->SetTrafficMode(EDreamCityVehicleMode::Physics, Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X) * State.Speed);
+		}
+		AsVehicle(Vehicle)->SetDriveInputs(FDreamCityDriveInputs());
+		FLoose& Taken = Loose.AddDefaulted_GetRef();
+		Taken.Actor = Vehicle;
+		Taken.Kind = State.Kind;
+		Taken.bTaken = true;
+		Sim->Remove(Sim->GetVehicles().HandleOf(Slot));
+		Body = FNear();
+		return true;
+	}
+	return false;
+}
+
+void UDreamCityTrafficComponent::ReleaseVehicle(AActor* Vehicle)
+{
+	for (FLoose& Body : Loose)
+	{
+		if (Body.Actor.Get() == Vehicle)
+		{
+			Body.bTaken = false;
+			Body.Settled = 0.0;
+		}
+	}
 }
 
 void UDreamCityTrafficComponent::Draw(const double Alpha)
@@ -224,7 +806,8 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 	for (int32 Slot = 0; Slot < Drawn.Num(); ++Slot)
 	{
 		FDrawn& Instance = Drawn[Slot];
-		if (Instance.Instance != INDEX_NONE && (!Traffic.IsAlive(Slot) || Traffic[Slot].Number != Instance.Number))
+		const bool bActor = Near.IsValidIndex(Slot) && Near[Slot].Actor.IsValid();
+		if (Instance.Instance != INDEX_NONE && (!Traffic.IsAlive(Slot) || Traffic[Slot].Number != Instance.Number || bActor))
 		{
 			Placed[Instance.Kind][Instance.Instance] = Hidden;
 			Spare[Instance.Kind].Add(Instance.Instance);
@@ -233,6 +816,11 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 	}
 	Traffic.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
 	{
+		// A vehicle that is an actor draws itself.
+		if (Near.IsValidIndex(Slot) && Near[Slot].Actor.IsValid())
+		{
+			return;
+		}
 		FDrawn& Instance = Drawn[Slot];
 		if (Instance.Instance == INDEX_NONE)
 		{

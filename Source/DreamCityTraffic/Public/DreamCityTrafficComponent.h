@@ -5,12 +5,16 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityDriving.h"
+#include "DreamCityTrafficVehicle.h"
 #include "DreamCityVehicleSim.h"
 #include "DreamCityTrafficComponent.generated.h"
 
 class UDreamCityData;
 class UInstancedStaticMeshComponent;
+class UPrimitiveComponent;
 class UStaticMesh;
+struct FHitResult;
 
 /** A kind of vehicle the traffic is made of. */
 USTRUCT(BlueprintType)
@@ -25,12 +29,21 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	/** How often it comes among the others. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
 	float Weight = 1.0f;
+
+	/** What it is near the players: an actor that is an IDreamCityTrafficVehicle, a game's own car to drive. Unset, a Dream
+	 *  City Vehicle wearing Mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (MustImplement = "/Script/DreamCityTraffic.DreamCityTrafficVehicle"))
+	TSubclassOf<AActor> Actor;
 };
 
 /**
  * A city's traffic, kept going round the players. Add it to a city's actor (its City is then the actor's), or to any actor
  * with City set. Vehicles drive the city's lanes a fixed step at a time, through junctions run by lights; they come where no
- * player sees them and go where none does; and each kind is drawn by instances of its mesh, between one step and the next.
+ * player sees them and go where none does. Far off each kind is drawn by instances of its mesh, between one step and the
+ * next. Within ActorRadius of a player a vehicle is an actor, moved along its lane; within PhysicsRadius, or hit, or with a
+ * player at its side, a body in the physics scene, driven along its lane. A body that loses its way -- knocked off it,
+ * turned round, on its side -- drives no more; once it stands still it takes up its lane again where it can, and is put
+ * away where no player sees it.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Traffic"))
 class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent
@@ -95,9 +108,60 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = "5", ClampMax = "120"))
 	float StepRate = 30.0f;
 
+	/** Whether vehicles near the players are actors that can be hit and driven; without, they are only ever drawn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near")
+	bool bActors = true;
+
+	/** Within this of a player a vehicle is an actor, at most MaxActors of them, the nearest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float ActorRadius = 12000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (ClampMin = "0"))
+	int32 MaxActors = 40;
+
+	/** Within this of a player a vehicle is a body in the physics scene, at most MaxBodies of them, the nearest; so is one hit
+	 *  by something moving, and one with a player at its side, whatever their number. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float PhysicsRadius = 2500.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (ClampMin = "0"))
+	int32 MaxBodies = 12;
+
+	/** A body further than this off its way has lost it, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float LoseDistance = 300.0f;
+
+	/** How long a body that lost its way stands still before it takes up its lane again, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
+	float RejoinTime = 3.0f;
+
 	/** How many vehicles there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumVehicles() const;
+
+	/** How many of the traffic's actors are what Mode says; Stored, how many are put away. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumActors(EDreamCityVehicleMode Mode) const;
+
+	/** The traffic's vehicle actor nearest Location, no further than Radius, that no player has taken; null when none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	AActor* FindVehicleNear(FVector Location, float Radius) const;
+
+	/**
+	 * Takes a vehicle from the traffic for a player: it is a body in the physics scene from now on, the traffic drives it no
+	 * more and never puts it away, and stops behind it while it is in a lane. False when it is not one of the traffic's.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	bool TakeVehicle(AActor* Vehicle);
+
+	/** Gives back a vehicle taken: left where it is, the traffic takes up its lane with it once it stands still, or puts it
+	 *  away where no player sees it. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	void ReleaseVehicle(AActor* Vehicle);
+
+	/** The actor a vehicle is, by its slot in the traffic, and what it is; null and Stored when it is drawn. */
+	AActor* GetVehicleActor(int32 Slot) const;
+	EDreamCityVehicleMode GetVehicleMode(int32 Slot) const;
 
 	/** Throws the traffic away; it is made again, filled round the players at once, on the next tick. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -143,6 +207,37 @@ private:
 
 	void Discard();
 
+	/** Bodies tell the traffic where they are along their way; one that lost it is let go. */
+	void SyncBodies();
+
+	/** What is in the lanes besides the traffic: the players, and the bodies the traffic let go of or a player took. */
+	TArray<FDreamCityObstacle> GatherObstacles() const;
+
+	/** Each vehicle made what its tier says: drawn, an actor, a body. */
+	void UpdateTiers(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Actors put where the traffic says, bodies driven along their way. */
+	void PlaceAndDrive(double Alpha, float DeltaTime);
+
+	/** Bodies let go of: back into a lane once they stand still, or put away where no player sees them. */
+	void TendLoose(TConstArrayView<FDreamCityViewer> Viewers, float DeltaTime);
+
+	/** An actor of a kind, put away before or made now; null when the kind's class is no traffic vehicle. */
+	AActor* Acquire(int32 Kind);
+	void Store(AActor* Actor, int32 Kind);
+
+	/** Lets go of a slot's body: the traffic drives it no more. */
+	void Lose(int32 Slot);
+
+	/** The pawns the local players control. */
+	TArray<APawn*> PlayerPawns() const;
+
+	/** The frame the traffic places a vehicle in -- its middle on the road, facing its way -- of an actor. */
+	static FTransform GroundOf(const AActor& Actor);
+
+	UFUNCTION()
+	void OnVehicleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
+
 	/** The instances there are, all taken away. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
@@ -173,6 +268,47 @@ private:
 
 	/** Where each kind's instances stand, as last drawn, by instance. */
 	TArray<TArray<FTransform>> Placed;
+
+	/** Each kind's mesh, size -- length, width, height -- and actor class. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> KindMeshes;
+	TArray<FVector> KindSizes;
+	TArray<TSubclassOf<AActor>> KindClasses;
+
+	/** Each slot's actor: the vehicle it is for, by number, and what it is. */
+	struct FNear
+	{
+		uint32 Number = MAX_uint32;
+		int32 Kind = 0;
+		TWeakObjectPtr<AActor> Actor;
+		EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Stored;
+
+		/** Until when, in the traffic's time, it stays a body whatever its distance. */
+		double ForcedUntil = -1.0;
+
+		FDreamCityPID Speed;
+	};
+	TArray<FNear> Near;
+
+	/** Bodies the traffic let go of, or a player took. */
+	struct FLoose
+	{
+		TWeakObjectPtr<AActor> Actor;
+		int32 Kind = 0;
+
+		/** Seconds it has stood still. */
+		double Settled = 0.0;
+
+		bool bTaken = false;
+	};
+	TArray<FLoose> Loose;
+
+	/** Actors put away, by kind. */
+	TArray<TArray<TWeakObjectPtr<AActor>>> Pool;
+
+	/** Every actor the traffic made. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> MadeActors;
 
 	TOptional<TArray<FDreamCityViewer>> GivenViewers;
 };

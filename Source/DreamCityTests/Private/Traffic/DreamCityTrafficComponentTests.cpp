@@ -45,6 +45,8 @@ bool FDreamCityTrafficComponentDrawTest::RunTest(const FString& Parameters)
 	AActor* Holder = World->SpawnActor<AActor>();
 	UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
 	Traffic->City = City.Get();
+	// Every vehicle drawn: none an actor.
+	Traffic->bActors = false;
 	Traffic->MaxVehicles = 40;
 	Traffic->Density = 30.0f;
 	Traffic->SpawnRadius = 15000.0f;
