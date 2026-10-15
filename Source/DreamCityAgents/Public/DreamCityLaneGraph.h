@@ -219,6 +219,9 @@ public:
 	/** The nearest point of a walkway to Point, no further than MaxGap. */
 	FDreamCityWalkPoint FindNearest(const FVector& Point, double MaxGap) const;
 
+	/** The edges within Radius of Center on the ground, ascending. */
+	TArray<int32> EdgesNear(const FVector& Center, double Radius) const;
+
 	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To. */
 	TArray<int32> FindRoute(int32 From, int32 To) const;
 

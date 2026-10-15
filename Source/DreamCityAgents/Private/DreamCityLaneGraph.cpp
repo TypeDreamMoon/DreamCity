@@ -347,6 +347,11 @@ FDreamCityWalkPoint FDreamCityWalkGraph::FindNearest(const FVector& Point, const
 	return Out;
 }
 
+TArray<int32> FDreamCityWalkGraph::EdgesNear(const FVector& Center, const double Radius) const
+{
+	return Index.Near(Center, Radius);
+}
+
 TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To) const
 {
 	using namespace DreamCityLaneGraphPrivate;
