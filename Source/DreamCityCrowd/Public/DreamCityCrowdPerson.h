@@ -1,0 +1,73 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Interface.h"
+#include "DreamCityCrowdPerson.generated.h"
+
+class UStaticMesh;
+
+/** What a person actor is to the crowd at a moment. */
+UENUM(BlueprintType)
+enum class EDreamCityPersonMode : uint8
+{
+	/** Put away: hidden, colliding with nothing, waiting to be used again. */
+	Stored,
+
+	/** Walking, or standing, where the crowd puts it each frame. */
+	Walking,
+
+	/** Moving on its own, the crowd no longer putting it anywhere: knocked about, down, getting up. */
+	Reacting,
+};
+
+/** How hard someone is hit, by how fast what hit them was going. */
+UENUM(BlueprintType)
+enum class EDreamCityHit : uint8
+{
+	/** Brushed: a stagger, and on again. */
+	Stagger,
+
+	/** Knocked down, to lie a moment and get up. */
+	KnockDown,
+
+	/** Thrown, limp, to get up once they stop. */
+	Thrown,
+};
+
+UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
+class UDreamCityCrowdPerson : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * What the crowd asks of a person actor near the players. ADreamCityPerson is one, needing nothing but a mesh, or a skinned
+ * mesh and its animations; a game's own people are drawn into the crowd by implementing it.
+ */
+class DREAMCITYCROWD_API IDreamCityCrowdPerson
+{
+	GENERATED_BODY()
+
+public:
+	/** Becomes what Mode says. */
+	virtual void SetCrowdMode(EDreamCityPersonMode Mode) = 0;
+
+	/** Walking: where its feet are, facing the way it walks; how fast it walks, cm/s; and whether it waits to cross a road. */
+	virtual void SetCrowdWalk(const FTransform& Feet, float Speed, bool bWaiting) = 0;
+
+	/** Hit as Hit says, by something going at Velocity, cm/s: it reacts on its own, and is Reacting until on its feet. */
+	virtual void ReactToHit(EDreamCityHit Hit, const FVector& Velocity) = 0;
+
+	/** Whether it is still reacting: knocked about, down, or getting up. */
+	virtual bool IsReacting() const = 0;
+
+	/** Where its feet are, facing the way it faces. */
+	virtual FTransform GetCrowdFeet() const = 0;
+
+	/** Looks like a kind of the crowd's people: Mesh drawn with Placement from its feet. One that draws itself has nothing to do. */
+	virtual void SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement)
+	{
+	}
+};

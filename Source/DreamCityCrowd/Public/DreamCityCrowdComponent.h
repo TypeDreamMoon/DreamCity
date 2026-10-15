@@ -1,0 +1,295 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "DreamCityAgents.h"
+#include "DreamCityCrowdPerson.h"
+#include "DreamCityCrowdSim.h"
+#include "DreamCityCrowdComponent.generated.h"
+
+class APawn;
+class FDreamCityLaneGraph;
+class UDreamCityData;
+class UDreamCityTrafficComponent;
+struct FDreamCityObstacle;
+class UInstancedStaticMeshComponent;
+class UStaticMesh;
+
+/** A kind of person the crowd is made of. */
+USTRUCT(BlueprintType)
+struct DREAMCITYCROWD_API FDreamCityPersonType
+{
+	GENERATED_BODY()
+
+	/**
+	 * What they look like far off: one mesh, facing +X, standing on the bottom of its bounds; its width is the room they
+	 * take. Drawn by instances, each with two custom data floats -- how far they have walked, cm, and how fast they walk,
+	 * cm/s -- for a material that animates the mesh in step with them.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TObjectPtr<UStaticMesh> Mesh;
+
+	/** How often they come among the others. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
+	float Weight = 1.0f;
+
+	/** What they are near the players: an actor that is an IDreamCityCrowdPerson. Unset, a Dream City Person wearing Mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (MustImplement = "/Script/DreamCityCrowd.DreamCityCrowdPerson"))
+	TSubclassOf<AActor> Actor;
+};
+
+/**
+ * A city's people, kept walking round the players. Add it to a city's actor (its City is then the actor's), or to any actor
+ * with City set; with a Dream City Traffic on the same actor, people cross its roads by its lights and gaps, and its traffic
+ * stops for them. Far off each kind is drawn by instances of its mesh. Within ActorRadius of a player a person is an actor,
+ * walked along the walkways. Hit by a vehicle, or a player, an actor reacts by how fast it was hit: staggers, is knocked
+ * down, or is thrown; once up, it walks back to the walkways. People get out of the way of a vehicle coming at them.
+ */
+UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Crowd"))
+class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityCrowdComponent();
+
+	/** The baked city whose walkways are walked; when unset, the city actor's this is on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityData> City;
+
+	/** The people it is made of; with none, plain figures. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
+	TArray<FDreamCityPersonType> People;
+
+	/** How many people there may be at once, round all players together. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
+	int32 MaxPeople = 300;
+
+	/** People to a kilometre of walkway round the players. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
+	float Density = 40.0f;
+
+	/** New people come between MinSpawnDistance and SpawnRadius of a player, where no player sees them, and go beyond
+	 *  DespawnRadius of every player, where none sees them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
+	float SpawnRadius = 15000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
+	float MinSpawnDistance = 4000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
+	float DespawnRadius = 18000.0f;
+
+	/** How far a player sees a person: one nearer, in view, neither comes nor goes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
+	float ViewDistance = 20000.0f;
+
+	/** How fast people like to walk. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s", ClampMin = "10"))
+	float WalkSpeed = 135.0f;
+
+	/** What the crowd's randomness is drawn from, with the city's seed; the same seed, players and traffic make the same people. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Seed = 0;
+
+	/** Steps a second the crowd is moved at. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = "5", ClampMax = "120"))
+	float StepRate = 30.0f;
+
+	/** Whether people near the players are actors that can be hit; without, they are only ever drawn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near")
+	bool bActors = true;
+
+	/** Within this of a player a person is an actor, at most MaxActors of them, the nearest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float ActorRadius = 5000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (ClampMin = "0"))
+	int32 MaxActors = 60;
+
+	/** Hit slower than StaggerSpeed, someone is only nudged; then staggers, below KnockDownSpeed; is knocked down, below
+	 *  ThrowSpeed; and is thrown beyond. By how fast what hit them came at them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float StaggerSpeed = 80.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float KnockDownSpeed = 400.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float ThrowSpeed = 900.0f;
+
+	/** A vehicle that would reach someone within this long gets them out of its way, running, at DodgeSpeed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
+	float DodgeTime = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float DodgeSpeed = 450.0f;
+
+	/** How many people there are. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumPeople() const;
+
+	/** How many of the crowd's actors are what Mode says; Stored, how many are put away. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumActors(EDreamCityPersonMode Mode) const;
+
+	/** Something of a game's own that people keep out of the way of and are hit by, as long as it is there: a vehicle of
+	 *  its own, say. HalfSize is half its length, width and height about its middle. The traffic's vehicles and the players
+	 *  count already. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	void AddMover(AActor* Actor, FVector HalfSize);
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	void RemoveMover(AActor* Actor);
+
+	/** Throws the crowd away; it is made again, filled round the players at once, on the next tick. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	void Restart();
+
+	/** Points of view to keep the crowd round instead of the players': a camera with no player, or a test. */
+	void SetViewers(TArray<FDreamCityViewer> InViewers);
+	void ClearViewers();
+
+	/** The traffic whose lights and gaps people cross by, and which stops for them; when unset, the one on the same actor. */
+	void SetTraffic(UDreamCityTrafficComponent* InTraffic);
+
+	/** The crowd as numbers; null until it is made. */
+	const FDreamCityCrowdSim* GetSim() const
+	{
+		return Sim.Get();
+	}
+
+	/** The actor a person is, by their slot in the crowd; null when they are drawn. */
+	AActor* GetPersonActor(int32 Slot) const;
+
+	/** The instances each kind of person is drawn with, by kind. */
+	const TArray<TObjectPtr<UInstancedStaticMeshComponent>>& GetMeshes() const
+	{
+		return Meshes;
+	}
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void OnUnregister() override;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+#endif
+
+private:
+	UDreamCityData* SourceCity() const;
+	UDreamCityTrafficComponent* FindTraffic() const;
+
+	/** Makes the crowd for the city as it is now. False when there is no city, or it has no walkways. */
+	bool Prepare();
+
+	void Discard();
+
+	/** Puts every person's instance where they stand, Alpha of the way into the next step. */
+	void Draw(double Alpha);
+
+	/** Each person made what their tier says: drawn, or an actor. */
+	void UpdateTiers(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Actors walked where the crowd says; those hit, dodging, or going back to the walkways tended. */
+	void Tend(TConstArrayView<FDreamCityViewer> Viewers, double Alpha, float DeltaTime);
+
+	/** What moves among the people: the traffic's vehicles, the players, and what a game added. */
+	TArray<FDreamCityMover> GatherMovers() const;
+
+	/** What the traffic must stop for: people on its crossings, and people down, or about, in its lanes. */
+	TArray<FDreamCityObstacle> GatherObstacles() const;
+
+	/** An actor of a kind, put away before or made now; null when the kind's class is no crowd person. */
+	AActor* Acquire(int32 Kind);
+	void Store(AActor* Actor, int32 Kind);
+
+	/** The pawns the local players control. */
+	TArray<APawn*> PlayerPawns() const;
+
+	/** The instances there are, all taken away. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
+
+	TUniquePtr<FDreamCityCrowdSim> Sim;
+	FDreamCityFixedStep Clock;
+	bool bPopulated = false;
+
+	/** The city and revision the crowd was made for, and the lane graph its crossings know. */
+	TWeakObjectPtr<UDreamCityData> PreparedCity;
+	int32 PreparedRevision = INDEX_NONE;
+	TSharedPtr<const FDreamCityLaneGraph> Lanes;
+
+	/** How each kind's mesh is put on a person's feet, and how much room they take. */
+	TArray<FTransform> MeshPlacements;
+
+	/** Each slot's instance: the person it was drawn for, by number, and its kind and instance. */
+	struct FDrawn
+	{
+		uint32 Number = MAX_uint32;
+		int32 Kind = INDEX_NONE;
+		int32 Instance = INDEX_NONE;
+	};
+	TArray<FDrawn> Drawn;
+	TArray<TArray<int32>> Spare;
+	TArray<TArray<FTransform>> Placed;
+	TArray<TArray<float>> PlacedData;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> KindMeshes;
+	TArray<TSubclassOf<AActor>> KindClasses;
+
+	/** What a person near the players is doing, as their actor. */
+	enum class ENearState : uint8
+	{
+		/** Walked by the crowd. */
+		Walking,
+
+		/** Running out of a vehicle's way. */
+		Dodging,
+
+		/** Hit, reacting on its own. */
+		Reacting,
+
+		/** Up again, walking back to the walkways. */
+		Returning,
+	};
+
+	/** Each slot's actor: the person it is for, by number. */
+	struct FNear
+	{
+		uint32 Number = MAX_uint32;
+		int32 Kind = 0;
+		TWeakObjectPtr<AActor> Actor;
+		ENearState State = ENearState::Walking;
+
+		/** Seconds left dodging; seconds before it can be hit again. */
+		double Left = 0.0;
+		double Untouchable = 0.0;
+
+		/** Dodging, the way it runs. */
+		FVector Away = FVector::ZeroVector;
+	};
+	TArray<FNear> Near;
+
+	/** Actors put away, by kind; and every actor the crowd made. */
+	TArray<TArray<TWeakObjectPtr<AActor>>> Pool;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> MadeActors;
+
+	/** What a game added that moves among the people, with half its size, and where it was last frame for its velocity. */
+	struct FAdded
+	{
+		TWeakObjectPtr<AActor> Actor;
+		FVector HalfSize = FVector::ZeroVector;
+		FVector Last = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		bool bSeen = false;
+	};
+	TArray<FAdded> Added;
+
+	TWeakObjectPtr<UDreamCityTrafficComponent> GivenTraffic;
+	TOptional<TArray<FDreamCityViewer>> GivenViewers;
+};

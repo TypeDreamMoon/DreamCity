@@ -1,0 +1,348 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The crowd in a world: near the viewer people are actors, within their budget, standing where the crowd says, and the rest
+// instances, each telling how far it walked and how fast; the traffic on the same actor never drives onto a crossing
+// someone is on; someone hit staggers, or is knocked down, by how fast what hit them came, gets up and walks back to the
+// walkways; and someone a vehicle comes at gets out of its way.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityCrossings.h"
+#include "DreamCityCrowdComponent.h"
+#include "DreamCityData.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityPerson.h"
+#include "DreamCityTrafficComponent.h"
+#include "DreamCityVehicleSim.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Fixtures/DreamCityAgentFixture.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityCrowdComponentTests
+{
+	constexpr float Frame = 1.0f / 60.0f;
+
+	/** Where the viewer stands: by the south street, halfway between the two north-south ones, 5 m up. */
+	const FVector Standing(0.0, -6000.0, 500.0);
+
+	FDreamCityViewer Viewer()
+	{
+		FDreamCityViewer Out;
+		Out.Location = Standing;
+		Out.Forward = FVector::ForwardVector;
+		Out.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		return Out;
+	}
+
+	/** People on the grid, and its traffic where bTraffic, on one actor, kept round a viewer by its south street. */
+	struct FStreets
+	{
+		UDreamCityCrowdComponent* Crowd = nullptr;
+		UDreamCityTrafficComponent* Traffic = nullptr;
+	};
+
+	FStreets StreetsIn(UWorld& World, UDreamCityData& City, const bool bTraffic)
+	{
+		FStreets Out;
+		AActor* Holder = World.SpawnActor<AActor>();
+		Out.Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+		Out.Crowd->City = &City;
+		Out.Crowd->MaxPeople = 120;
+		Out.Crowd->Density = 120.0f;
+		Out.Crowd->SpawnRadius = 15000.0f;
+		Out.Crowd->MinSpawnDistance = 3000.0f;
+		Out.Crowd->DespawnRadius = 18000.0f;
+		Out.Crowd->ActorRadius = 3000.0f;
+		Out.Crowd->MaxActors = 15;
+		Out.Crowd->SetViewers({ Viewer() });
+		Holder->SetRootComponent(Out.Crowd);
+		Out.Crowd->RegisterComponent();
+		if (bTraffic)
+		{
+			Out.Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+			Out.Traffic->City = &City;
+			Out.Traffic->MaxVehicles = 40;
+			Out.Traffic->Density = 30.0f;
+			Out.Traffic->SpawnRadius = 15000.0f;
+			Out.Traffic->MinSpawnDistance = 3000.0f;
+			Out.Traffic->DespawnRadius = 18000.0f;
+			Out.Traffic->bActors = false;
+			Out.Traffic->SetViewers({ Viewer() });
+			Out.Traffic->SetupAttachment(Out.Crowd);
+			Out.Traffic->RegisterComponent();
+		}
+		return Out;
+	}
+
+	/** A frame: the crowd, the traffic, the people's own reactions -- actors tick only once play has begun -- and the world. */
+	void Tick(DreamCityTests::FPhysicsWorld& World, const FStreets& Streets, const int32 Frames)
+	{
+		for (int32 Index = 0; Index < Frames; ++Index)
+		{
+			Streets.Crowd->TickComponent(Frame, LEVELTICK_All, nullptr);
+			if (Streets.Traffic)
+			{
+				Streets.Traffic->TickComponent(Frame, LEVELTICK_All, nullptr);
+			}
+			for (TActorIterator<ADreamCityPerson> It(&World.Get()); It; ++It)
+			{
+				if (!It->IsHidden())
+				{
+					It->Tick(Frame);
+				}
+			}
+			World.Tick(Frame);
+		}
+	}
+
+	/** Someone near the viewer walking a sidewalk, as an actor, by their slot; INDEX_NONE when there is none. */
+	int32 WalkerOnASidewalk(const UDreamCityCrowdComponent& Crowd)
+	{
+		const FDreamCityCrowdSim& Sim = *Crowd.GetSim();
+		int32 Found = INDEX_NONE;
+		Sim.GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const ADreamCityPerson* Actor = Cast<ADreamCityPerson>(Crowd.GetPersonActor(Slot));
+			const FDreamCityWalkEdge& Edge = Sim.GetWalks().GetEdges()[Person.Place.Edge];
+			const double Left = Person.Place.bForward ? Edge.Length - Person.Place.Distance : Person.Place.Distance;
+			if (Found == INDEX_NONE && Actor && !Person.bExternal && Person.Speed > 50.0 && Edge.Kind == EDreamCityWalkwayKind::Sidewalk && Left > 800.0)
+			{
+				Found = Slot;
+			}
+		});
+		return Found;
+	}
+
+	/** Something the size of a car, moved where a test puts it, that the crowd keeps out of the way of. */
+	AActor* MoverIn(UWorld& World, UDreamCityCrowdComponent& Crowd, const FVector& HalfSize)
+	{
+		AActor* Mover = World.SpawnActor<AActor>();
+		USceneComponent* Root = NewObject<USceneComponent>(Mover);
+		Root->SetMobility(EComponentMobility::Movable);
+		Mover->SetRootComponent(Root);
+		Root->RegisterComponent();
+		Crowd.AddMover(Mover, HalfSize);
+		return Mover;
+	}
+}
+
+using namespace DreamCityCrowdComponentTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentTiersTest, "DreamCity.Crowd.Component.NearTheViewerPeopleAreActorsAndFarOffInstances",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentTiersTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	int32 MostActors = 0;
+	int32 Far = 0;
+	int32 Misplaced = 0;
+	for (int32 Second = 0; Second < 10; ++Second)
+	{
+		Tick(World, Streets, 60);
+		const FDreamCityCrowdSim& Sim = *Crowd->GetSim();
+		MostActors = FMath::Max(MostActors, Crowd->NumActors(EDreamCityPersonMode::Walking) + Crowd->NumActors(EDreamCityPersonMode::Reacting));
+		Sim.GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const ADreamCityPerson* Actor = Cast<ADreamCityPerson>(Crowd->GetPersonActor(Slot));
+			if (!Actor)
+			{
+				return;
+			}
+			const FVector Feet = Actor->GetCrowdFeet().GetLocation();
+			Far += FVector::Dist2D(Feet, Standing) > Crowd->ActorRadius * 1.15 + 300.0 ? 1 : 0;
+			// Where the crowd says, but for how far into the next step it is drawn.
+			Misplaced += FVector::Dist(Feet, Sim.TransformOf(Slot, 1.0).GetLocation()) > Person.Speed / 30.0 + 5.0 ? 1 : 0;
+		});
+	}
+	if (!TestNotNull(TEXT("the crowd is made"), Crowd->GetSim()))
+	{
+		return true;
+	}
+	TestTrue(FString::Printf(TEXT("people near the viewer are actors: at most %d of 15"), MostActors), MostActors > 0 && MostActors <= 15);
+	TestEqual(TEXT("no actor far from the viewer"), Far, 0);
+	TestEqual(TEXT("actors stand where the crowd says"), Misplaced, 0);
+
+	// Drawn as instances: everyone who is no actor, each with how far they walked and how fast.
+	UInstancedStaticMeshComponent* Mesh = Crowd->GetMeshes()[0];
+	int32 Showing = 0;
+	bool bTold = Mesh->NumCustomDataFloats == 2;
+	for (int32 Index = 0; Index < Mesh->GetInstanceCount(); ++Index)
+	{
+		FTransform Instance;
+		Mesh->GetInstanceTransform(Index, Instance, true);
+		if (Instance.GetScale3D().X > 0.001 * 2.0)
+		{
+			++Showing;
+			bTold &= Mesh->PerInstanceSMCustomData.IsValidIndex(Index * 2 + 1) && Mesh->PerInstanceSMCustomData[Index * 2 + 1] > 0.0f;
+		}
+	}
+	const int32 Actors = Crowd->NumActors(EDreamCityPersonMode::Walking) + Crowd->NumActors(EDreamCityPersonMode::Reacting);
+	TestEqual(TEXT("everyone else is drawn by an instance"), Showing, Crowd->NumPeople() - Actors);
+	TestTrue(TEXT("telling how far they walked and how fast"), bTold);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentTrafficTest, "DreamCity.Crowd.Component.TheTrafficOnTheSameActorNeverDrivesOntoSomeoneCrossing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentTrafficTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ true);
+	Streets.Crowd->bActors = false;
+	Tick(World, Streets, 1);
+	if (!TestTrue(TEXT("both are made"), Streets.Crowd->GetSim() && Streets.Traffic->GetSim()))
+	{
+		return true;
+	}
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
+	const TArray<FDreamCityWalkEdge>& Edges = Graphs.Walks->GetEdges();
+	int32 Crossed = 0;
+	int32 DroveOn = 0;
+	for (int32 Round = 0; Round < 60 * 120; ++Round)
+	{
+		TSet<int32> Taken;
+		Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Taken.Add(Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? Person.Place.Edge : INDEX_NONE);
+		});
+		Taken.Remove(INDEX_NONE);
+		Tick(World, Streets, 1);
+		Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Crossed += Person.Previous.Edge != Person.Place.Edge && Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+		});
+		for (const int32 Edge : Taken)
+		{
+			const double Half = Edges[Edge].Width * 0.5 + 50.0;
+			for (const FDreamCityConflict& Conflict : Graphs.Crossings->Find(Edge)->Conflicts)
+			{
+				Streets.Traffic->GetSim()->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+				{
+					const double ZoneStart = Conflict.AlongTrack - Half;
+					const bool bWasShort = Vehicle.Previous.Track != Conflict.Track || Vehicle.Previous.Distance <= ZoneStart + 0.01;
+					DroveOn += Vehicle.Place.Track == Conflict.Track && bWasShort && Vehicle.Place.Distance > ZoneStart + 0.01 ? 1 : 0;
+				});
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("people cross the roads: %d times"), Crossed), Crossed > 10);
+	TestEqual(TEXT("and the traffic never drives onto a crossing someone is on"), DroveOn, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentHitTest, "DreamCity.Crowd.Component.SomeoneHitReactsByHowFastAndWalksBackToTheWalkways",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentHitTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	const FVector HalfSize(225.0, 90.0, 75.0);
+	AActor* Mover = MoverIn(World.Get(), *Crowd, HalfSize);
+	Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+	Tick(World, Streets, 120);
+
+	// Hit from the side at Speed: the state they are in once hit.
+	const auto HitAt = [&](const double Speed, int32& OutSlot) -> EDreamCityPersonState
+	{
+		OutSlot = WalkerOnASidewalk(*Crowd);
+		ADreamCityPerson* Person = Cast<ADreamCityPerson>(Crowd->GetPersonActor(OutSlot));
+		if (!Person)
+		{
+			return EDreamCityPersonState::Walking;
+		}
+		const double Radius = Crowd->GetSim()->GetKinds()[0].Radius;
+		const FVector Across = Person->GetCrowdFeet().GetUnitAxis(EAxis::Y);
+		// Put a frame's travel short of touching them, standing; then moved on to touch them.
+		for (int32 Step = 0; Step < 2; ++Step)
+		{
+			const FVector Feet = Person->GetCrowdFeet().GetLocation();
+			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (Step == 0 ? Speed * Frame : 0.0));
+			Mover->SetActorLocationAndRotation(Middle + FVector(0.0, 0.0, HalfSize.Z), Across.Rotation());
+			Tick(World, Streets, 1);
+		}
+		Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+		Tick(World, Streets, 1);
+		return Person->GetState();
+	};
+	// And whether they are back walking the walkways, the crowd's again, within Seconds.
+	const auto BackWithin = [&](const int32 Slot, const double Seconds)
+	{
+		const uint32 Number = Crowd->GetSim()->GetPeople()[Slot].Number;
+		for (int32 Round = 0; Round < Seconds * 60.0; ++Round)
+		{
+			Tick(World, Streets, 1);
+			const FDreamCityPerson* Person = Crowd->GetSim()->GetPeople().IsAlive(Slot) ? &Crowd->GetSim()->GetPeople()[Slot] : nullptr;
+			if (!Person || Person->Number != Number)
+			{
+				return false;
+			}
+			if (!Person->bExternal)
+			{
+				const ADreamCityPerson* Actor = Cast<ADreamCityPerson>(Crowd->GetPersonActor(Slot));
+				return Actor && FVector::Dist(Actor->GetCrowdFeet().GetLocation(), Crowd->GetSim()->TransformOf(Slot, 1.0).GetLocation()) < 50.0;
+			}
+		}
+		return false;
+	};
+
+	int32 Slot = INDEX_NONE;
+	TestEqual(TEXT("brushed at 2 m/s, they stagger"), HitAt(200.0, Slot), EDreamCityPersonState::Staggering);
+	TestTrue(TEXT("and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 6.0));
+	TestEqual(TEXT("hit at 6 m/s, they are knocked down"), HitAt(600.0, Slot), EDreamCityPersonState::Down);
+	TestTrue(TEXT("and get up, and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 10.0));
+	TestEqual(TEXT("nudged at 0.5 m/s, they walk on"), HitAt(50.0, Slot), EDreamCityPersonState::Walking);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentDodgeTest, "DreamCity.Crowd.Component.SomeoneAVehicleComesAtGetsOutOfItsWay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentDodgeTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	const FVector HalfSize(225.0, 90.0, 75.0);
+	AActor* Mover = MoverIn(World.Get(), *Crowd, HalfSize);
+	Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+	Tick(World, Streets, 120);
+
+	const int32 Slot = WalkerOnASidewalk(*Crowd);
+	ADreamCityPerson* Person = Cast<ADreamCityPerson>(Crowd->GetPersonActor(Slot));
+	if (!TestNotNull(TEXT("someone walking near the viewer"), Person))
+	{
+		return true;
+	}
+	// A car coming straight at them, along the way they walk, at 8 m/s from 15 m off.
+	const FTransform Feet = Person->GetCrowdFeet();
+	const FVector Towards = -Feet.GetUnitAxis(EAxis::X);
+	const FVector Start = Feet.GetLocation() - Towards * 1500.0 + FVector(0.0, 0.0, HalfSize.Z);
+	bool bDodged = false;
+	bool bHit = false;
+	for (int32 Round = 0; Round < 150; ++Round)
+	{
+		Mover->SetActorLocationAndRotation(Start + Towards * 800.0 * Frame * Round, Towards.Rotation());
+		Tick(World, Streets, 1);
+		bDodged |= Crowd->GetSim()->GetPeople()[Slot].bExternal && !Person->IsReacting();
+		bHit |= Person->IsReacting();
+	}
+	TestTrue(TEXT("they get out of its way"), bDodged);
+	TestFalse(TEXT("and are not hit"), bHit);
+	return true;
+}
+
+#endif
