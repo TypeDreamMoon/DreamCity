@@ -286,6 +286,7 @@ bool UDreamCityTrafficComponent::Prepare()
 	Settings.Green = Green;
 	Settings.Yellow = Yellow;
 	Settings.AllRed = AllRed;
+	Settings.bKeepRight = Data->bKeepRight;
 	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), Settings,
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed)));
 	Clock = FDreamCityFixedStep();

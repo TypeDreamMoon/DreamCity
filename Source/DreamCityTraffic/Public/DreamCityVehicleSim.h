@@ -47,6 +47,26 @@ struct FDreamCityTrafficSettings
 	double TurnSpeed = 700.0;
 	double UTurnSpeed = 300.0;
 
+	// Lane changes, as MOBIL has them: a vehicle moves over to a lane beside its own going the same way where it would speed
+	// up more there, by ChangeGain, counting at Politeness what it costs the vehicle it pulls in ahead of, which need brake no
+	// harder than SafeBraking; leaning by KerbBias to the lane by the kerb. Never within NoChangeBeforeEnd of a lane's end.
+
+	/** How long moving over takes, s; and how long after one it is before the next. */
+	double LaneChangeTime = 3.0;
+	double ChangeCooldown = 5.0;
+
+	/** cm/s². */
+	double ChangeGain = 20.0;
+	double Politeness = 0.3;
+	double SafeBraking = 400.0;
+	double KerbBias = 30.0;
+
+	/** cm. */
+	double NoChangeBeforeEnd = 3000.0;
+
+	/** Which side the kerb is on, as traffic runs. */
+	bool bKeepRight = true;
+
 	// Junctions where three roads or more come in are run by lights, one road in at a time, each in turn.
 
 	double Green = 15.0;
@@ -116,6 +136,18 @@ struct FDreamCityVehicle
 
 	/** The speed it should be going a second from now, cm/s: what the driver of its body aims for. */
 	double Command = 0.0;
+
+	/** Moving over from another lane: how far to the right of its lane it is drawn, cm, now and a step ago, easing to
+	 *  nothing; how far over it started; and seconds left. */
+	double Offset = 0.0;
+	double PreviousOffset = 0.0;
+	double ChangeWidth = 0.0;
+	double ChangeLeft = 0.0;
+
+	/** The lane it moved over from, and how far further along that lane it was than along this one, cm; and seconds since. */
+	int32 ChangedFrom = INDEX_NONE;
+	double ChangeDelta = 0.0;
+	double SinceChange = TNumericLimits<double>::Max();
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -260,6 +292,20 @@ private:
 	/** What a vehicle has ahead of it, from where everything was at the step's start. */
 	FAhead Ahead(int32 Slot) const;
 
+	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in
+	 *  the lane. Where it would move over to. */
+	FAhead AheadOn(int32 Track, double Here, int32 Skip) const;
+
+	/** The vehicle on Track whose front is nearest behind Here, other than Skip; INDEX_NONE where none. */
+	int32 BehindOn(int32 Track, double Here, int32 Skip) const;
+
+	/** The lane beside its own a vehicle should move over to, and how far along it it would be: INDEX_NONE where it should
+	 *  stay. Accelerations are every slot's as it is. */
+	int32 ChooseLane(int32 Slot, TConstArrayView<double> Accelerations, double& OutDistance) const;
+
+	/** How far along Track the point of it nearest Point is. */
+	double Along(int32 Track, const FVector& Point) const;
+
 	/** The intelligent driver model's acceleration. */
 	double Accelerate(const FDreamCityVehicle& Vehicle, const FAhead& What) const;
 
@@ -317,6 +363,9 @@ private:
 
 	/** The obstacles, by track, front first. */
 	TMap<int32, TArray<FDreamCityObstacle>> Obstacles;
+
+	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
+	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;
 
 	/** The lanes new vehicles may come onto, their lengths added up, and where the viewers stood when they were found. */
 	TArray<int32> Candidates;

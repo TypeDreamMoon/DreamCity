@@ -30,13 +30,31 @@ namespace DreamCityTests
 }
 )DCT");
 
+	const TCHAR* const AgentAvenueCity = TEXT(R"DCT(city Avenue(Seed = 12)
+{
+    Boundary = rect(Size = (400m, 200m));
+
+    network {
+        Main  = line((-210m, 0m), (210m, 0m), Class = Avenue);
+        Cross = line((0m, -110m), (0m, 110m), Class = Street);
+        class Avenue { Width = 15m; Sidewalk = 3m; Lanes = (2, 2); Crossing = 3m; }
+        class Street { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); Crossing = 3m; }
+    }
+
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT");
+
 	namespace
 	{
-		FDreamCityCompiledCity CompileAgentGrid(FAutomationTestBase& Test)
+		FDreamCityCompiledCity CompileAgentCity(FAutomationTestBase& Test, const TCHAR* const Path, const TCHAR* const Text)
 		{
 			FFileTable Files = SmallFiles();
-			Files.Texts.Add(TEXT("Cities/Grid.dct"), AgentGridCity);
-			FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Grid.dct"), SmallSources(Files));
+			Files.Texts.Add(Path, Text);
+			FDreamCityCompiledCity City = DreamCity::Project::CompileCity(Path, SmallSources(Files));
 			for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 			{
 				if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
@@ -46,11 +64,21 @@ namespace DreamCityTests
 			}
 			return City;
 		}
+
+		FDreamCityCompiledCity CompileAgentGrid(FAutomationTestBase& Test)
+		{
+			return CompileAgentCity(Test, TEXT("Cities/Grid.dct"), AgentGridCity);
+		}
 	}
 
 	FDreamCityLayout LayAgentGrid(FAutomationTestBase& Test)
 	{
 		return DreamCity::BuildCity(CompileAgentGrid(Test).Definition);
+	}
+
+	FDreamCityLayout LayAgentAvenue(FAutomationTestBase& Test)
+	{
+		return DreamCity::BuildCity(CompileAgentCity(Test, TEXT("Cities/Avenue.dct"), AgentAvenueCity).Definition);
 	}
 
 	UDreamCityData* BakeAgentGrid(FAutomationTestBase& Test)

@@ -66,6 +66,12 @@ in a game. Each step:
   It never closes to less than 30 cm behind what it follows, however a step falls.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
+- **Moving over.** On a road with lanes beside each other going the same way, a vehicle moves over where it would speed
+  up more in the next lane -- past something slow or standing in its own -- counting a share of what it costs the vehicle
+  it pulls in ahead of, which need never brake hard for it; and leans to the lane by the kerb, going back to it once
+  there is nothing to pass. Only into room, never within 30 m of a lane's end, and not again for five seconds. It eases
+  across over three seconds, heading over as it goes, and is still half in the lane it left for the first half of it, so
+  that nothing behind there closes up on it.
 - **Coming and going.** A vehicle driving off the end of a lane through the boundary is gone; so is one beyond
   `DespawnRadius` of every player, or stood still a minute, where none sees it. New ones come, two a step at most, onto
   lanes round the players, where none sees them, never within `MinSpawnDistance`, with room on the lane. When the
@@ -131,4 +137,4 @@ however the frames fall against the steps; it faces from its back to its front, 
 
 ## Not yet
 
-- Lane changes, parked cars, rail.
+- Parked cars, rail.

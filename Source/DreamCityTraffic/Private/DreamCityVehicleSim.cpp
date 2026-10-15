@@ -231,6 +231,175 @@ void FDreamCityVehicleSim::Sort()
 		TPair<int32, int32>& Range = Ranges.FindOrAdd(Vehicles[Order[Index]].Place.Track, TPair<int32, int32>(Index, 0));
 		++Range.Value;
 	}
+
+	// Vehicles moving over are still half in the lane they left, for the first half of it.
+	Ghosts.Reset();
+	Vehicles.ForEach([this](const int32, const FDreamCityVehicle& Vehicle)
+	{
+		const bool bBeside = Vehicle.ChangedFrom != INDEX_NONE
+			&& (Graph->GetTrack(Vehicle.ChangedFrom).Left == Vehicle.Place.Track || Graph->GetTrack(Vehicle.ChangedFrom).Right == Vehicle.Place.Track);
+		if (bBeside && Vehicle.ChangeLeft > Settings.LaneChangeTime * 0.5)
+		{
+			FDreamCityObstacle& Ghost = Ghosts.FindOrAdd(Vehicle.ChangedFrom).AddDefaulted_GetRef();
+			Ghost.Track = Vehicle.ChangedFrom;
+			Ghost.Distance = Vehicle.Place.Distance + Vehicle.ChangeDelta;
+			Ghost.Length = Kinds[Vehicle.Kind].Length;
+			Ghost.Speed = Vehicle.Speed;
+		}
+	});
+	for (TPair<int32, TArray<FDreamCityObstacle>>& On : Ghosts)
+	{
+		On.Value.Sort([](const FDreamCityObstacle& A, const FDreamCityObstacle& B) { return A.Distance > B.Distance; });
+	}
+}
+
+double FDreamCityVehicleSim::Along(const int32 Track, const FVector& Point) const
+{
+	const FDreamCityTrack& Data = Graph->GetTrack(Track);
+	double Best = TNumericLimits<double>::Max();
+	double At = 0.0;
+	for (int32 Index = 0; Index + 1 < Data.Points.Num(); ++Index)
+	{
+		const FVector A = Data.Points[Index];
+		const FVector AB = Data.Points[Index + 1] - A;
+		const double T = AB.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+		const double Off = FVector::DistSquared(A + AB * T, Point);
+		if (Off < Best)
+		{
+			Best = Off;
+			At = FMath::Lerp(Data.Distances[Index], Data.Distances[Index + 1], T);
+		}
+	}
+	return At;
+}
+
+FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::AheadOn(const int32 Track, const double Here, const int32 Skip) const
+{
+	FAhead Best;
+	const auto Consider = [&Best](const double Gap, const double Speed)
+	{
+		if (Gap < Best.Gap)
+		{
+			Best.Gap = Gap;
+			Best.Speed = Speed;
+		}
+	};
+	if (const TPair<int32, int32>* Range = Ranges.Find(Track))
+	{
+		for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
+		{
+			const FDreamCityVehicle& Other = Vehicles[Order[Index]];
+			if (Order[Index] != Skip && Other.Place.Distance > Here)
+			{
+				Consider(Other.Place.Distance - Kinds[Other.Kind].Length - Here, Other.Speed);
+			}
+		}
+	}
+	for (const TMap<int32, TArray<FDreamCityObstacle>>* In : { &Obstacles, &Ghosts })
+	{
+		if (const TArray<FDreamCityObstacle>* On = In->Find(Track))
+		{
+			for (const FDreamCityObstacle& Obstacle : *On)
+			{
+				if (Obstacle.Distance >= Here)
+				{
+					Consider(Obstacle.Distance - Obstacle.Length - Here, Obstacle.Speed);
+				}
+			}
+		}
+	}
+	return Best;
+}
+
+int32 FDreamCityVehicleSim::BehindOn(const int32 Track, const double Here, const int32 Skip) const
+{
+	int32 Found = INDEX_NONE;
+	if (const TPair<int32, int32>* Range = Ranges.Find(Track))
+	{
+		// Front first: the first at or behind Here is the nearest.
+		for (int32 Index = Range->Key; Index < Range->Key + Range->Value && Found == INDEX_NONE; ++Index)
+		{
+			if (Order[Index] != Skip && Vehicles[Order[Index]].Place.Distance <= Here)
+			{
+				Found = Order[Index];
+			}
+		}
+	}
+	return Found;
+}
+
+int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<double> Accelerations, double& OutDistance) const
+{
+	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
+	const FDreamCityTrack& Track = Graph->GetTrack(Vehicle.Place.Track);
+	const double Length = Kinds[Vehicle.Kind].Length;
+	const double Here = Vehicle.Place.Distance;
+	const auto EndOf = [](const FDreamCityTrack& Lane) { return Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length; };
+	if (!Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || Vehicle.SinceChange < Settings.ChangeCooldown
+		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < Settings.NoChangeBeforeEnd)
+	{
+		return INDEX_NONE;
+	}
+	const FVector Front = Graph->PointAt(Vehicle.Place.Track, Here);
+	int32 Best = INDEX_NONE;
+	double BestGain = Settings.ChangeGain;
+	for (const int32 Beside : { Track.Left, Track.Right })
+	{
+		if (Beside == INDEX_NONE)
+		{
+			continue;
+		}
+		const double There = Along(Beside, Front);
+		if (There < Length + Settings.MinGap || EndOf(Graph->GetTrack(Beside)) - There < Settings.NoChangeBeforeEnd)
+		{
+			continue;
+		}
+		// Room there: nothing in the lane beside it, a gap ahead, and behind to whoever is nearest.
+		bool bClear = true;
+		for (const TMap<int32, TArray<FDreamCityObstacle>>* In : { &Obstacles, &Ghosts })
+		{
+			if (const TArray<FDreamCityObstacle>* On = In->Find(Beside))
+			{
+				for (const FDreamCityObstacle& Obstacle : *On)
+				{
+					bClear &= Obstacle.Distance < There - Length - Settings.MinGap * 0.5 || Obstacle.Distance - Obstacle.Length > There + Settings.MinGap * 0.5;
+				}
+			}
+		}
+		const FAhead What = AheadOn(Beside, There, Slot);
+		if (!bClear || What.Gap < Settings.MinGap * 0.5)
+		{
+			continue;
+		}
+		double Gain = Accelerate(Vehicle, What) - Accelerations[Slot];
+		const int32 Follower = BehindOn(Beside, There, Slot);
+		if (Follower != INDEX_NONE)
+		{
+			const FDreamCityVehicle& Other = Vehicles[Follower];
+			FAhead Pulled;
+			Pulled.Gap = There - Length - Other.Place.Distance;
+			Pulled.Speed = Vehicle.Speed;
+			if (Pulled.Gap < Settings.MinGap * 0.5)
+			{
+				continue;
+			}
+			const double Then = Accelerate(Other, Pulled);
+			if (Then < -Settings.SafeBraking)
+			{
+				continue;
+			}
+			Gain += Settings.Politeness * (Then - Accelerations[Follower]);
+		}
+		const bool bToKerb = (Beside == Track.Right) == Settings.bKeepRight;
+		Gain += bToKerb ? Settings.KerbBias : -Settings.KerbBias;
+		if (Gain > BestGain)
+		{
+			BestGain = Gain;
+			Best = Beside;
+			OutDistance = There;
+		}
+	}
+	return Best;
 }
 
 double FDreamCityVehicleSim::FreeAtStart(const int32 Track) const
@@ -314,6 +483,17 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 		if (Obstacle.Distance >= Here)
 		{
 			Consider(Obstacle.Distance - Obstacle.Length - Here, Obstacle.Speed);
+		}
+	}
+	// And whoever is moving over out of its lane, still half in it.
+	if (const TArray<FDreamCityObstacle>* Leaving = Ghosts.Find(Vehicle.Place.Track))
+	{
+		for (const FDreamCityObstacle& Ghost : *Leaving)
+		{
+			if (Ghost.Distance >= Here)
+			{
+				Consider(Ghost.Distance - Ghost.Length - Here, Ghost.Speed);
+			}
 		}
 	}
 	{
@@ -483,12 +663,79 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		Clearances.Add(What.Gap);
 	});
 
+	// Lane changes, from where everything was at the step's start, each into room no other moving over took this step.
+	TArray<double> BySlot;
+	BySlot.Init(0.0, Vehicles.Slots());
+	for (const TPair<int32, double>& Acceleration : Accelerations)
+	{
+		BySlot[Acceleration.Key] = Acceleration.Value;
+	}
+	struct FClaim
+	{
+		int32 Track = INDEX_NONE;
+		double Front = 0.0;
+		double Back = 0.0;
+	};
+	TArray<FClaim, TInlineAllocator<8>> Claims;
+	for (int32 Index = 0; Index < Accelerations.Num(); ++Index)
+	{
+		const int32 Slot = Accelerations[Index].Key;
+		double There = 0.0;
+		const int32 Onto = ChooseLane(Slot, BySlot, There);
+		if (Onto == INDEX_NONE)
+		{
+			continue;
+		}
+		FDreamCityVehicle& Vehicle = Vehicles[Slot];
+		const double Length = Kinds[Vehicle.Kind].Length;
+		if (Claims.ContainsByPredicate([&](const FClaim& Claim)
+			{
+				return Claim.Track == Onto && Claim.Back < There + Settings.MinGap && Claim.Front > There - Length - Settings.MinGap;
+			}))
+		{
+			continue;
+		}
+		Claims.Add({ Onto, There, There - Length });
+		// Drawn where it was, across from its new lane, and easing over.
+		FVector Way;
+		const FVector New = Graph->PointAt(Onto, There, &Way);
+		const FVector Was = Graph->PointAt(Vehicle.Place.Track, Vehicle.Place.Distance);
+		const FVector Right = FVector(-Way.Y, Way.X, 0.0).GetSafeNormal();
+		Vehicle.ChangeWidth = FVector::DotProduct(Was - New, Right) + Vehicle.Offset;
+		Vehicle.Offset = Vehicle.ChangeWidth;
+		Vehicle.ChangeLeft = Settings.LaneChangeTime;
+		Vehicle.ChangeDelta = Vehicle.Place.Distance - There;
+		Vehicle.ChangedFrom = Vehicle.Place.Track;
+		Vehicle.SinceChange = 0.0;
+		Vehicle.Place.Track = Onto;
+		Vehicle.Place.Distance = There;
+		Vehicle.Place.Behind = INDEX_NONE;
+		Vehicle.NextMovement = ChooseMovement(Onto);
+		Clearances[Index] = AheadOn(Onto, There, Slot).Gap;
+	}
+
 	TArray<FDreamCityAgentHandle> Gone;
 	for (int32 Index = 0; Index < Accelerations.Num(); ++Index)
 	{
 		const int32 Slot = Accelerations[Index].Key;
 		FDreamCityVehicle& Vehicle = Vehicles[Slot];
 		const double NewSpeed = FMath::Max(Vehicle.Speed + Accelerations[Index].Value * DeltaSeconds, 0.0);
+		// Easing over into the lane it moved to.
+		Vehicle.PreviousOffset = Vehicle.Offset;
+		if (Vehicle.SinceChange < TNumericLimits<double>::Max())
+		{
+			Vehicle.SinceChange += DeltaSeconds;
+		}
+		if (Vehicle.ChangeLeft > 0.0)
+		{
+			Vehicle.ChangeLeft = FMath::Max(Vehicle.ChangeLeft - DeltaSeconds, 0.0);
+			const double Share = Vehicle.ChangeLeft / FMath::Max(Settings.LaneChangeTime, UE_DOUBLE_SMALL_NUMBER);
+			Vehicle.Offset = Vehicle.ChangeWidth * Share * Share * (3.0 - 2.0 * Share);
+			if (Vehicle.ChangeLeft <= 0.0)
+			{
+				Vehicle.ChangedFrom = INDEX_NONE;
+			}
+		}
 		if (Vehicle.bExternal)
 		{
 			// Where its body is, the traffic is told; what it should go at is the traffic's to say: as fast as it would be
@@ -543,21 +790,26 @@ FTransform FDreamCityVehicleSim::TransformOf(const int32 Slot, const double Alph
 {
 	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
 	const double Length = Kinds[Vehicle.Kind].Length;
-	const auto Stand = [&](const FDreamCityVehiclePlace& Place)
+	// Moving over, it heads across as much as it goes over for what it goes along.
+	const double Travelled = Vehicle.Previous.Track == Vehicle.Place.Track ? Vehicle.Place.Distance - Vehicle.Previous.Distance : 0.0;
+	const double Across = Travelled > 1.0 ? FMath::Atan2(Vehicle.Offset - Vehicle.PreviousOffset, Travelled) : 0.0;
+	const auto Stand = [&](const FDreamCityVehiclePlace& Place, const double Offset)
 	{
 		FVector Along;
 		const FVector Front = PointBehind(Place, 0.0, &Along);
 		const FVector Middle = PointBehind(Place, Length * 0.5, nullptr);
 		const FVector Rear = PointBehind(Place, Length, nullptr);
 		const FVector Facing = (Front - Rear).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Along);
-		return FTransform(FRotationMatrix::MakeFromX(Facing).ToQuat(), Middle);
+		const FVector Right = FVector(-Facing.Y, Facing.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
+		const FQuat Heading = FQuat(FVector::UpVector, Across) * FRotationMatrix::MakeFromX(Facing).ToQuat();
+		return FTransform(Heading, Middle + Right * Offset);
 	};
-	const FTransform Now = Stand(Vehicle.Place);
+	const FTransform Now = Stand(Vehicle.Place, Vehicle.Offset);
 	if (Alpha >= 1.0 || !Graph->GetTracks().IsValidIndex(Vehicle.Previous.Track))
 	{
 		return Now;
 	}
-	const FTransform Then = Stand(Vehicle.Previous);
+	const FTransform Then = Stand(Vehicle.Previous, Vehicle.PreviousOffset);
 	FTransform Between;
 	Between.Blend(Then, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
 	return Between;
