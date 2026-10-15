@@ -99,10 +99,10 @@ bool FDreamCityTrafficComponentDrawTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("and facing the way it runs: %d of %d"), Facing, Showing), Facing >= Showing * 9 / 10);
 
 	// A city baked again makes its traffic again.
-	const FDreamCityVehicleSim* Before = Traffic->GetSim();
+	const int32 Before = Traffic->GetTimesMade();
 	++City->Revision;
 	Traffic->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
-	TestTrue(TEXT("a new bake makes the traffic again"), Traffic->GetSim() && Traffic->GetSim() != Before && Traffic->NumVehicles() > 10);
+	TestTrue(TEXT("a new bake makes the traffic again"), Traffic->GetTimesMade() == Before + 1 && Traffic->NumVehicles() > 10);
 	TestEqual(TEXT("drawn with as many kinds as before"), Traffic->GetMeshes().Num(), 1);
 
 	Traffic->DestroyComponent();

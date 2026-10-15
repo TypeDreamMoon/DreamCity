@@ -183,6 +183,7 @@ bool UDreamCityTrafficComponent::Prepare()
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	++TimesMade;
 	return true;
 }
 

@@ -113,6 +113,12 @@ public:
 		return Sim.Get();
 	}
 
+	/** How many times the traffic was made: once at first, and again for every bake of the city and every restart. */
+	int32 GetTimesMade() const
+	{
+		return TimesMade;
+	}
+
 	/** The instances each kind of vehicle is drawn with, by kind. */
 	const TArray<TObjectPtr<UInstancedStaticMeshComponent>>& GetMeshes() const
 	{
@@ -142,6 +148,7 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
 
 	TUniquePtr<FDreamCityVehicleSim> Sim;
+	int32 TimesMade = 0;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;
 
