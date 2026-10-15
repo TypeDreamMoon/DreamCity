@@ -239,6 +239,25 @@ graph of a level from zone shapes, emptying one written by other means; a city g
 baked into cells, fits none of that. Kept as DreamCity's, the graph grows and is named with the city, and the choice of
 what runs on it stays open.
 
+### Traffic and people are simulated by DreamCity, in tiers by distance
+
+What drives and walks the streets is DreamCity's own, in two modules: `DreamCityAgents`, what both share -- the lane and
+walk graphs made from the asset, a fixed step, a pool of agents, tiers by distance to the players -- and
+`DreamCityTraffic`, the vehicles. It takes from Mass only its ideas: agents in plain arrays with handles, work in phases,
+what each agent is decided by how near the players it is, spawning spread over frames. It has none of Mass's general
+machinery -- archetypes, chunk queries, traits, StateTree -- since it serves two kinds of agent whose state is fixed.
+
+Every vehicle can be hit and driven, as in open-world games: one vehicle is, by its distance and what happens to it, a
+place on a lane far off, an actor following its lane near, and a body in the physics scene where it is hit or driven or
+near the player's car; it goes from one to the other and back. Only the lane tier is the same every run for the same seed
+and players, and only it is tested headlessly to the bit; what the physics scene does is held to what must not happen.
+
+Why: Mass and ZoneGraph are experimental in every engine version from 5.3 to 5.8, their API changes with each, they
+give the cheap parts -- storage, queries, LOD, instances -- and none of what traffic is -- following, junctions, lights,
+spawning round the player -- and a run is not repeatable. City Sample's MassTraffic, which has the rest, ships with the
+sample, not the engine, and is built on both. The graph is already the asset's; a simulation of its own reads it as it
+is, grows with the city cell by cell, and costs what it does.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

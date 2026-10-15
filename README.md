@@ -45,6 +45,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
   lots let go of.
 - [Docs/Runtime.md](Docs/Runtime.md): a city at run time -- what its asset keeps, the Expand Building node and PCG's
   time slicing, growing cells around the player and what a cell costs a frame.
+- [Docs/Traffic.md](Docs/Traffic.md): traffic at run time -- the lane and walk graphs, driving, the lights, vehicles
+  coming and going round the players, and drawing them.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules
@@ -54,6 +56,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
 | `DreamCityCore` | Runtime | identities, seeds, random streams and noise, the lot handed to grammars, diagnostics; no PCG, no PCGEx |
 | `DreamCityGrammar` | Runtime | the building grammar at run time: compiled grammars, kits as grammars see them, the fitter, roofs, expanding a lot; no PCG, no PCGEx |
 | `DreamCityElements` | Runtime | the city elements, callable from PCG graphs and from the compiler alike |
+| `DreamCityAgents` | Runtime | what traffic and people share: the lane and walk graphs, a fixed step, a pool of agents, tiers by distance to the players |
+| `DreamCityTraffic` | Runtime | vehicles driving the lanes, the lights, and the component that keeps them going round the players |
 | `DreamCityCompiler` | UncookedOnly | `dcc`: the front ends, the stage scheduler, the commandlet |
 | `DreamCityEditor` | Editor | kit editor, override workflow, diagnostics |
 | `DreamCityTests` | UncookedOnly | every automated test |
