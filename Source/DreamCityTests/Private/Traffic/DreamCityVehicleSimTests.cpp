@@ -269,6 +269,101 @@ bool FDreamCityVehicleSimPopulationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimObstacleTest, "DreamCity.Traffic.Sim.TrafficStopsBehindWhatIsInItsLane",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimObstacleTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Settings(), 2);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	// The longest lane, a vehicle at its start and a car stood across it halfway along.
+	int32 Lane = 0;
+	for (int32 Track = 1; Track < Graph.NumLanes(); ++Track)
+	{
+		Lane = Graph.GetTrack(Track).Length > Graph.GetTrack(Lane).Length ? Track : Lane;
+	}
+	const double Halfway = Graph.GetTrack(Lane).Length * 0.5;
+	const FDreamCityAgentHandle Vehicle = Sim.Add(Lane, 500.0, 0.0);
+	Sim.SetObstacles({ { Lane, Halfway + 225.0, 450.0, 0.0 } });
+	for (int32 Round = 0; Round < 900; ++Round)
+	{
+		Sim.Step(Step, {});
+	}
+	const FDreamCityVehicle* Stopped = Sim.GetVehicles().Find(Vehicle);
+	if (!TestNotNull(TEXT("the vehicle is there"), Stopped))
+	{
+		return true;
+	}
+	TestTrue(FString::Printf(TEXT("it stopped behind what is in its lane: %.0f cm short of it"), Halfway - 225.0 - Stopped->Place.Distance),
+		Stopped->Place.Track == Lane && Stopped->Place.Distance < Halfway - 225.0 && Stopped->Place.Distance > Halfway - 225.0 - 600.0);
+	TestTrue(TEXT("and stands"), Stopped->Speed < 10.0);
+
+	Sim.SetObstacles({});
+	for (int32 Round = 0; Round < 150; ++Round)
+	{
+		Sim.Step(Step, {});
+	}
+	const FDreamCityVehicle* Going = Sim.GetVehicles().Find(Vehicle);
+	TestTrue(TEXT("once it is gone, the vehicle goes on"), Going && (Going->Place.Track != Lane || Going->Place.Distance > Halfway));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimExternalTest, "DreamCity.Traffic.Sim.AVehicleToldFromOutsideIsFollowedAndGivenItsSpeed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimExternalTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Settings(), 4);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	int32 Lane = 0;
+	for (int32 Track = 1; Track < Graph.NumLanes(); ++Track)
+	{
+		Lane = Graph.GetTrack(Track).Length > Graph.GetTrack(Lane).Length ? Track : Lane;
+	}
+	// A vehicle whose body is somewhere else holds still where it was last told, and one behind it stops behind it.
+	const FDreamCityAgentHandle Body = Sim.Add(Lane, 6000.0, 0.0);
+	const FDreamCityAgentHandle Behind = Sim.Add(Lane, 800.0, 0.0);
+	TestTrue(TEXT("a vehicle's place can be told from outside"), Sim.SetExternal(Body, true));
+	for (int32 Round = 0; Round < 600; ++Round)
+	{
+		Sim.Step(Step, {});
+	}
+	const FDreamCityVehicle* Told = Sim.GetVehicles().Find(Body);
+	const FDreamCityVehicle* Follower = Sim.GetVehicles().Find(Behind);
+	if (!TestTrue(TEXT("both are there"), Told && Follower))
+	{
+		return true;
+	}
+	TestEqual(TEXT("the traffic moves it no further itself"), Told->Place.Distance, 6000.0);
+	TestTrue(TEXT("but says it should go, nothing being ahead of it"), Told->Command > 100.0);
+	TestTrue(TEXT("and the one behind stops behind it"), Follower->Place.Distance < 6000.0 - 450.0 && Follower->Speed < 10.0);
+
+	// Told where its body is: how far along its way, how far off it, and moved on that far.
+	FVector Along;
+	const FVector Ahead = Graph.PointAt(Lane, 6500.0, &Along);
+	const FVector Aside = Ahead + FVector::CrossProduct(FVector::UpVector, Along).GetSafeNormal() * 80.0;
+	double Measured = 0.0;
+	double Off = 0.0;
+	TestTrue(TEXT("a point by its way is measured"), Sim.Measure(Body, Aside, 300.0, 2000.0, Measured, Off));
+	TestTrue(FString::Printf(TEXT("5 m on and 80 cm off: %.0f, %.0f"), Measured, Off), FMath::IsNearlyEqual(Measured, 500.0, 2.0) && FMath::IsNearlyEqual(Off, 80.0, 2.0));
+	TestTrue(TEXT("and it is moved on as far"), Sim.Advance(Body, Measured, 700.0) && FMath::IsNearlyEqual(Sim.GetVehicles().Find(Body)->Place.Distance, 6500.0, 0.01));
+
+	// The way ahead it steers by, a metre apart, on over the junction it will cross.
+	TArray<FVector> Way;
+	Sim.WayAhead(Body, 30000.0, 100.0, Way);
+	TestTrue(TEXT("the way ahead starts at its front"), !Way.IsEmpty() && Way[0].Equals(Graph.PointAt(Lane, 6500.0), 0.1));
+	bool bEven = Way.Num() > 2;
+	for (int32 Index = 1; Index < Way.Num(); ++Index)
+	{
+		bEven &= FVector::Dist(Way[Index - 1], Way[Index]) <= 100.5;
+	}
+	TestTrue(TEXT("a metre apart at most"), bEven);
+	TestTrue(TEXT("and goes past the end of its lane"), Way.Num() * 100.0 > Graph.GetTrack(Lane).Length - 6500.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimEdgeTest, "DreamCity.Traffic.Sim.AVehicleDrivingOffTheEdgeOfTheCityIsGone",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

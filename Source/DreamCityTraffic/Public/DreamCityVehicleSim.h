@@ -109,6 +109,27 @@ struct FDreamCityVehicle
 
 	/** Which vehicle this is, counted from the first the traffic made. */
 	uint32 Number = 0;
+
+	/** Its place is told from outside, where its body is in the physics scene: the traffic moves it no further itself, but
+	 *  works out the speed it should go, as for any other, and others keep their distance from it. */
+	bool bExternal = false;
+
+	/** The speed it should be going a second from now, cm/s: what the driver of its body aims for. */
+	double Command = 0.0;
+};
+
+/** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
+ *  stops behind it as behind a vehicle. */
+struct FDreamCityObstacle
+{
+	int32 Track = INDEX_NONE;
+
+	/** How far along the track its front is, and how long it is along it, cm. */
+	double Distance = 0.0;
+	double Length = 0.0;
+
+	/** How fast it goes the way the track runs, cm/s. */
+	double Speed = 0.0;
 };
 
 /** What a movement's light shows. Movements through a junction with no lights show None and are always open. */
@@ -146,6 +167,26 @@ public:
 	FDreamCityAgentHandle Add(int32 Track, double Distance, double Speed, int32 Kind = 0);
 
 	bool Remove(const FDreamCityAgentHandle& Vehicle);
+
+	/** Makes a vehicle's place told from outside, or the traffic's again. */
+	bool SetExternal(const FDreamCityAgentHandle& Vehicle, bool bExternal);
+
+	/**
+	 * How far along a vehicle's way the point of it nearest Location is, from its front's place -- back as far as Back, on as
+	 * far as Reach -- and how far off its way Location is, cm. False when the vehicle is gone.
+	 */
+	bool Measure(const FDreamCityAgentHandle& Vehicle, const FVector& Location, double Back, double Reach, double& OutAlong, double& OutOff) const;
+
+	/** Moves a vehicle Distance on along its way, onto the tracks after it, going at Speed. False when that took it off the end
+	 *  of the city: it is gone. */
+	bool Advance(const FDreamCityAgentHandle& Vehicle, double Distance, double Speed);
+
+	/** Points along a vehicle's way from its front, every Spacing cm for Reach cm, over the junction it will cross: what a
+	 *  driver steers by. */
+	void WayAhead(const FDreamCityAgentHandle& Vehicle, double Reach, double Spacing, TArray<FVector>& OutPoints) const;
+
+	/** What is in the lanes besides the traffic's vehicles, until told again. */
+	void SetObstacles(TArray<FDreamCityObstacle> InObstacles);
 
 	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
 	{
@@ -223,6 +264,12 @@ private:
 	/** Vehicles by track, each track's front first, made afresh at the start of a step. */
 	void Sort();
 
+	/** The obstacles on a track, front first. */
+	TConstArrayView<FDreamCityObstacle> ObstaclesOn(int32 Track) const;
+
+	/** The tracks a vehicle's way goes along from its place: its track, the movement it takes, the lane that joins. */
+	void WayOf(const FDreamCityVehicle& Vehicle, TArray<int32, TInlineAllocator<4>>& OutTracks) const;
+
 	/** Takes away what has gone too far or stood stuck unseen, and adds vehicles round the viewers, seen or not. */
 	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);
 	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
@@ -252,6 +299,9 @@ private:
 
 	/** Where each slot's vehicle is in Order. */
 	TArray<int32> Position;
+
+	/** The obstacles, by track, front first. */
+	TMap<int32, TArray<FDreamCityObstacle>> Obstacles;
 
 	/** The lanes new vehicles may come onto, their lengths added up, and where the viewers stood when they were found. */
 	TArray<int32> Candidates;

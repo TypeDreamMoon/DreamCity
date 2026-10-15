@@ -18,6 +18,9 @@ namespace DreamCityVehicleSimPrivate
 	/** What a vehicle never closes to behind another, whatever its speed: no two ever touch, cm. */
 	constexpr double Contact = 30.0;
 
+	/** How far ahead in time the speed a body is told to go is, s. */
+	constexpr double CommandAhead = 1.0;
+
 	/** How much more often traffic goes on straight than it turns, and how rarely it turns back. */
 	double Tendency(const EDreamCityTurn Turn)
 	{
@@ -266,6 +269,30 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 		}
 	};
 
+	// What is in the lanes besides the traffic: on its own track anything whose front is ahead of its own, and the back of the
+	// last one on each track of its way after.
+	for (const FDreamCityObstacle& Obstacle : ObstaclesOn(Vehicle.Place.Track))
+	{
+		if (Obstacle.Distance >= Here)
+		{
+			Consider(Obstacle.Distance - Obstacle.Length - Here, Obstacle.Speed);
+		}
+	}
+	{
+		TArray<int32, TInlineAllocator<4>> Way;
+		WayOf(Vehicle, Way);
+		double Offset = ToEnd;
+		for (int32 Index = 1; Index < Way.Num(); ++Index)
+		{
+			const TConstArrayView<FDreamCityObstacle> On = ObstaclesOn(Way[Index]);
+			if (!On.IsEmpty())
+			{
+				Consider(Offset + On.Last().Distance - On.Last().Length, On.Last().Speed);
+			}
+			Offset += Graph->GetTrack(Way[Index]).Length;
+		}
+	}
+
 	if (Track.IsLane())
 	{
 		if (bFront)
@@ -424,6 +451,15 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		const int32 Slot = Accelerations[Index].Key;
 		FDreamCityVehicle& Vehicle = Vehicles[Slot];
 		const double NewSpeed = FMath::Max(Vehicle.Speed + Accelerations[Index].Value * DeltaSeconds, 0.0);
+		if (Vehicle.bExternal)
+		{
+			// Where its body is, the traffic is told; what it should go at is the traffic's to say: as fast as it would be
+			// going a second from now, so that a driver lagging behind still knows how hard to press.
+			Vehicle.Command = Clearances[Index] <= Contact ? 0.0 : FMath::Max(Vehicle.Speed + Accelerations[Index].Value * CommandAhead, 0.0);
+			Vehicle.Previous = Vehicle.Place;
+			Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + DeltaSeconds : 0.0;
+			continue;
+		}
 		double Travel = (Vehicle.Speed + NewSpeed) * 0.5 * DeltaSeconds;
 		double Speed = NewSpeed;
 		// Never into what is ahead, however the step fell: held short, it goes no faster than it got.
@@ -541,7 +577,8 @@ void FDreamCityVehicleSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewe
 	{
 		const double Length = Kinds[Vehicle.Kind].Length;
 		const FVector Middle = PointBehind(Vehicle.Place, Length * 0.5, nullptr);
-		if (DreamCity::Agents::IsSeen(Middle, Length * 0.5, Viewers, Settings.ViewDistance))
+		// One whose place is told from outside goes when whoever tells it says.
+		if (Vehicle.bExternal || DreamCity::Agents::IsSeen(Middle, Length * 0.5, Viewers, Settings.ViewDistance))
 		{
 			return;
 		}
@@ -616,6 +653,10 @@ void FDreamCityVehicleSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers
 				AheadSpeed = Other.Speed;
 			}
 		});
+		for (const FDreamCityObstacle& Obstacle : ObstaclesOn(Track))
+		{
+			bRoom &= Obstacle.Distance - Obstacle.Length >= Front + Settings.MinGap || Obstacle.Distance <= Front - Length - Settings.MinGap;
+		}
 		if (!bRoom)
 		{
 			continue;
@@ -627,6 +668,161 @@ void FDreamCityVehicleSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers
 		}
 		Add(Track, Front, Speed, Kind);
 		++Added;
+	}
+}
+
+TConstArrayView<FDreamCityObstacle> FDreamCityVehicleSim::ObstaclesOn(const int32 Track) const
+{
+	const TArray<FDreamCityObstacle>* On = Obstacles.Find(Track);
+	return On ? TConstArrayView<FDreamCityObstacle>(*On) : TConstArrayView<FDreamCityObstacle>();
+}
+
+void FDreamCityVehicleSim::SetObstacles(TArray<FDreamCityObstacle> InObstacles)
+{
+	Obstacles.Reset();
+	for (FDreamCityObstacle& Obstacle : InObstacles)
+	{
+		if (Graph->GetTracks().IsValidIndex(Obstacle.Track))
+		{
+			Obstacles.FindOrAdd(Obstacle.Track).Add(MoveTemp(Obstacle));
+		}
+	}
+	for (TPair<int32, TArray<FDreamCityObstacle>>& On : Obstacles)
+	{
+		On.Value.Sort([](const FDreamCityObstacle& A, const FDreamCityObstacle& B) { return A.Distance > B.Distance; });
+	}
+}
+
+void FDreamCityVehicleSim::WayOf(const FDreamCityVehicle& Vehicle, TArray<int32, TInlineAllocator<4>>& OutTracks) const
+{
+	OutTracks.Reset();
+	OutTracks.Add(Vehicle.Place.Track);
+	if (Graph->GetTrack(Vehicle.Place.Track).IsLane())
+	{
+		if (Vehicle.NextMovement != INDEX_NONE)
+		{
+			OutTracks.Add(Vehicle.NextMovement);
+			const TConstArrayView<int32> Onto = Graph->NextOf(Vehicle.NextMovement);
+			if (!Onto.IsEmpty())
+			{
+				OutTracks.Add(Onto[0]);
+			}
+		}
+	}
+	else if (!Graph->NextOf(Vehicle.Place.Track).IsEmpty())
+	{
+		OutTracks.Add(Graph->NextOf(Vehicle.Place.Track)[0]);
+	}
+}
+
+bool FDreamCityVehicleSim::SetExternal(const FDreamCityAgentHandle& Vehicle, const bool bExternal)
+{
+	FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found)
+	{
+		return false;
+	}
+	Found->bExternal = bExternal;
+	Found->Command = Found->Speed;
+	return true;
+}
+
+bool FDreamCityVehicleSim::Measure(const FDreamCityAgentHandle& Vehicle, const FVector& Location, const double Back, const double Reach, double& OutAlong, double& OutOff) const
+{
+	const FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found)
+	{
+		return false;
+	}
+	// The way as spans of tracks, each with where it starts from the vehicle's front: the track it came off, its own, and
+	// those it goes on to.
+	TArray<int32, TInlineAllocator<4>> Way;
+	WayOf(*Found, Way);
+	TArray<TPair<int32, double>, TInlineAllocator<5>> Spans;
+	if (Graph->GetTracks().IsValidIndex(Found->Place.Behind))
+	{
+		Spans.Emplace(Found->Place.Behind, -Found->Place.Distance - Graph->GetTrack(Found->Place.Behind).Length);
+	}
+	double Start = -Found->Place.Distance;
+	for (const int32 Track : Way)
+	{
+		Spans.Emplace(Track, Start);
+		Start += Graph->GetTrack(Track).Length;
+	}
+	double Best = TNumericLimits<double>::Max();
+	for (const TPair<int32, double>& Span : Spans)
+	{
+		const FDreamCityTrack& Track = Graph->GetTrack(Span.Key);
+		for (int32 Index = 0; Index + 1 < Track.Points.Num(); ++Index)
+		{
+			const double From = Span.Value + Track.Distances[Index];
+			const double To = Span.Value + Track.Distances[Index + 1];
+			if (To < -Back || From > Reach)
+			{
+				continue;
+			}
+			const FVector A = Track.Points[Index];
+			const FVector AB = Track.Points[Index + 1] - A;
+			const double T = AB.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector::DotProduct(Location - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+			const double Off = FVector::Dist(A + AB * T, Location);
+			if (Off < Best)
+			{
+				Best = Off;
+				OutAlong = FMath::Clamp(FMath::Lerp(From, To, T), -Back, Reach);
+				OutOff = Off;
+			}
+		}
+	}
+	return Best < TNumericLimits<double>::Max();
+}
+
+bool FDreamCityVehicleSim::Advance(const FDreamCityAgentHandle& Vehicle, const double Distance, const double Speed)
+{
+	FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found)
+	{
+		return false;
+	}
+	Found->Previous = Found->Place;
+	Found->Speed = FMath::Max(Speed, 0.0);
+	if (Distance < 0.0)
+	{
+		// Pushed back: no further than the start of its track.
+		Found->Place.Distance = FMath::Max(Found->Place.Distance + Distance, 0.0);
+		return true;
+	}
+	if (!MoveOn(*Found, Distance))
+	{
+		Vehicles.Remove(Vehicle);
+		return false;
+	}
+	return true;
+}
+
+void FDreamCityVehicleSim::WayAhead(const FDreamCityAgentHandle& Vehicle, const double Reach, const double Spacing, TArray<FVector>& OutPoints) const
+{
+	OutPoints.Reset();
+	const FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found || Spacing <= 0.0)
+	{
+		return;
+	}
+	TArray<int32, TInlineAllocator<4>> Way;
+	WayOf(*Found, Way);
+	int32 Index = 0;
+	double Start = -Found->Place.Distance;
+	for (double At = 0.0; At <= Reach; At += Spacing)
+	{
+		while (Index < Way.Num() && At > Start + Graph->GetTrack(Way[Index]).Length)
+		{
+			Start += Graph->GetTrack(Way[Index]).Length;
+			++Index;
+		}
+		if (Index >= Way.Num())
+		{
+			break;
+		}
+		OutPoints.Add(Graph->PointAt(Way[Index], At - Start));
 	}
 }
 
