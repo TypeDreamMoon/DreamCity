@@ -160,6 +160,7 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   place clear of them, a median being room enough for a column; where there is none it stands where it should, and
   the road under it is left alone.
 - **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
-  unless its class names one.
+  unless its class names one: a crossing is paved only on a raised leg that has a sidewalk, there being no
+  pedestrians to cross one without.
 
 Sunken roads and roads on the ground have none of this.

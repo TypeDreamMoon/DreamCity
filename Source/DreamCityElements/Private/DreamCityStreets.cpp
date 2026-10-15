@@ -192,7 +192,8 @@ namespace DreamCityStreetsPrivate
 			Leg.LeftSidewalk = Edge.Sidewalk;
 			Leg.RightSidewalk = Edge.Sidewalk;
 			Leg.CornerRadius = Class.CornerRadius;
-			Leg.CrossingDepth = RoadCount >= 3 ? Class.CrossingDepth : 0.0;
+			// A raised road with no sidewalk, a rail, has no pedestrians to cross it.
+			Leg.CrossingDepth = RoadCount >= 3 && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
 			OutLinks.Add(LinkIndex);
 		}
 	}

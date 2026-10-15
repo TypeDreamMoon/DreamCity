@@ -200,7 +200,7 @@ the lots under it.
 
 The bake draws a raised road with a slab under it and piers at its class's spacing, as surfaces of a kind of their own
 (`Viaduct`), not as kit pieces. A pier stands on the ground the bake draws under it and keeps off the lanes of a ground
-road under the deck where it can; a rail with no sidewalk has no sidewalk or kerb.
+road under the deck where it can; a rail with no sidewalk has no sidewalk, kerb or crossing.
 
 Why: the deck is the roads' own surfaces and the structure under it is geometry of the same sort, found from the
 layout alone -- it needs no kit, no grammar and no mesh the bake might not find -- and a city gives it a material the way

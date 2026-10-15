@@ -199,8 +199,8 @@ land. A landmark stands where it is put, deck or no deck, and takes the deck's h
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.
 A pier keeps off the lanes of a ground road under the deck where it can, and the road is left alone; a rail without a
-sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and has no street profile unless
-its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
+sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and
+has no street profile unless its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
 
 `surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
