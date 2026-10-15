@@ -1,0 +1,104 @@
+# Crowd
+
+The people on a city's walkways at run time, from what its asset keeps of them (`Roads.md`, What moves along the
+streets): people moved along the sidewalks, round the corners and over the crossings a fixed step at a time, round the
+players, crossing the roads as the traffic's lights and gaps let them. One module, `DreamCityCrowd`, on what traffic and
+people share (`DreamCityAgents`, `Traffic.md`) and on the traffic itself.
+
+## Using it
+
+Add a **Dream City Crowd** component (`UDreamCityCrowdComponent`) to a city's actor -- its `City` is then the actor's --
+or to any actor with `City` set to a baked city. With a Dream City Traffic on the same actor, people cross its roads by
+its lights and gaps and it stops for them; `SetTraffic` names another. In a game, or in Play In Editor, the walkways fill
+with people round the players at once, and keep them as they move.
+
+| | |
+| --- | --- |
+| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds, its width the room they take; a weight for how often they come; and the actor they are near the players (below). With none, plain figures |
+| `MaxPeople`, `Density` | at most this many at once, as many as `Density` asks of the walkways round the players: people to a kilometre of walkway (300, 40) |
+| `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new people come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees someone out to `ViewDistance` (150 m, 40 m, 180 m, 200 m) |
+| `WalkSpeed` | how fast people like to walk, each a share faster or slower (1.35 m/s) |
+| `Seed` | with the city's seed, what the crowd's randomness is drawn from |
+| `StepRate` | steps a second (30) |
+| `bActors`, `ActorRadius`, `MaxActors` | whether people near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest (on, 50 m, 60) |
+| `StaggerSpeed`, `KnockDownSpeed`, `ThrowSpeed` | how fast something must come at someone to make them stagger, knock them down, throw them (0.8 m/s, 4 m/s, 9 m/s) |
+| `DodgeTime`, `DodgeSpeed` | someone a vehicle would reach within this long runs out of its way this fast (1.5 s, 4.5 m/s) |
+
+`SetViewers` keeps the crowd round given points of view instead of the players'. `Restart` throws it away; it is made
+again, filled at once, on the next tick, as it is when the city is baked again. `AddMover` adds something of a game's
+own -- a vehicle not of the traffic -- for people to keep out of the way of and be hit by; the traffic's vehicles and the
+players count already.
+
+## Walking
+
+`FDreamCityCrowdSim` (`DreamCityCrowdSim.h`) is the crowd as numbers: each person a place on the walk graph -- the edge,
+how far along it, which way, how far to one side of its middle -- and a speed. It draws nothing, collides with nothing
+and loads nothing, so it runs the same in a test as in a game. Each step:
+
+- **The way on.** Coming onto a walkway, someone chooses where they go at its end: along the next sidewalk twice as
+  often as round a corner or over a road, back the way they came only at a dead end.
+- **Keeping out of each other's way.** Everyone keeps to their side of the way -- the right, or the left where the city
+  keeps left -- each at a distance of their own from the middle. From where everyone stood at the step's start, measured
+  where they stand rather than along the walkways, which bend at the kerbs: they slow behind whoever is ahead going their
+  way, and pass the slow on the other side where nobody is coming; step to their side of whoever is coming, squeezing by
+  slowly where there is no room; let whoever came first by where their ways cross; and, near the end of a walkway, look
+  round the corner as they will face on the next. Someone to one side of a bending way goes round the bend on its mitred
+  side.
+- **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
+  time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
+  comfortably. Otherwise they wait at the kerb, facing the road. A road with no traffic, they cross as they come to it.
+- **Coming and going.** People beyond `DespawnRadius` of every player, or stood still two minutes, where none sees them,
+  go. New ones come, a few a step, on sidewalks and corners round the players, where none sees them, never within
+  `MinSpawnDistance`, with room where they stand. When the crowd is first made the walkways fill at once, seen or not.
+
+Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them.
+
+The same seed, players and traffic make the same people: everything is done in slot order, from one random stream.
+
+## Near the players
+
+Within `ActorRadius` of a player a person is an actor: the kind's `Actor`, or a Dream City Person (`ADreamCityPerson`)
+wearing its mesh, walked where the crowd says. Off the walkways it stays an actor whatever its distance until it is back.
+
+- **Hit.** A vehicle, a player, or anything added, touching someone, hits them by how fast it came at them: slower than
+  `StaggerSpeed`, a nudge; then a stagger; from `KnockDownSpeed`, knocked down; from `ThrowSpeed`, thrown. A player on foot
+  only ever staggers them. The actor reacts on its own; once up again it walks back to the nearest walkway, to the side of
+  it it comes from, and takes it up. Someone down, or about, in a lane is an obstacle there: the traffic stops for them.
+- **Out of the way.** Someone a vehicle would pass within its half width and a metre of, in `DodgeTime`, runs across its
+  path, away from it, for a second, and walks back.
+- **Nowhere to go back to.** Someone further than 30 m from any walkway stays where they are, and goes once nobody sees
+  them.
+
+**People of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityCrowdPerson` (`DreamCityCrowdPerson.h`):
+it is told what it is -- put away, walked, left to react -- where its feet go and how fast it walks while walked, and that
+it was hit and how hard; it tells whether it is still reacting, and where its feet are.
+
+**A Dream City Person.** A capsule players bump into and traces see, but which stops no car, and a skinned `Body`, or the
+kind's mesh where it has none. Walking, the body plays `WalkAnimation` at the rate its speed asks of
+`WalkAnimationSpeed`, and `IdleAnimation` standing -- unless it has an animation Blueprint of its own, which reads
+`GetState`, `GetSpeed` and `IsFaceUp`. Hit, it:
+
+- staggers back from what hit it for `StaggerTime`, turning to it, playing `StaggerAnimation`;
+- knocked down, plays `FallAnimation` and lies `LieTime`; with no fall to play, it goes limp as thrown, at half the
+  speed;
+- thrown, goes limp in the physics scene by the body's physics asset, sent at `ThrowShare` of what hit it, until it has
+  been still a second, or `MaxLimpTime`;
+
+and gets up where it lies, face up or face down by which way its front looks -- `GetUpFaceUpAnimation`,
+`GetUpFaceDownAnimation` -- its feet on the ground beneath. With only a mesh, knocked down or thrown it tips over and
+lies. `OnHit` is for a Blueprint to add a cry or a sound.
+
+`Outfit`, and any other skinned mesh on the actor, follows the body's pose: for people like City Sample's, whose body is a
+bare skeleton dressed by other meshes, the body is then moved and not drawn, its pose kept up all the same.
+
+## Drawing
+
+Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
+hidden and kept for the next. A person is drawn between where they were a step ago and where they are. Each instance
+has two custom data floats -- how far its person has walked, cm, and how fast they walk, cm/s -- for a material that
+animates the mesh in step with them.
+
+## Not yet
+
+- Somewhere to go: people wander; none walks from a door to a door.
+- Crossing away from a crossing, and people on raised or sunken walkways meeting those below.

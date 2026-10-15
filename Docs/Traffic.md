@@ -3,7 +3,8 @@
 What drives a city's streets at run time, from what its asset keeps of them (`Roads.md`, What moves along the streets):
 vehicles moved along its lanes a fixed step at a time, through junctions run by lights, round the players. Two modules:
 `DreamCityAgents`, what traffic and people share, and `DreamCityTraffic`, the vehicles; and a third for wheeled vehicles of
-the engine's, `DreamCityTrafficChaos` (below), which needs the Chaos Vehicles plugin.
+the engine's, `DreamCityTrafficChaos` (below), which needs the Chaos Vehicles plugin. The people on the walkways are
+`Crowd.md`'s.
 
 ## Using it
 
@@ -25,6 +26,9 @@ round the players at once, and keep it as they move.
 
 `SetViewers` keeps the traffic round given points of view instead of the players' -- a camera with no player, a test.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
+`SetOtherObstacles` gives it something else in its lanes to stop behind, until told again -- a Dream City Crowd on the same
+actor gives it the people on its crossings, and anyone down in a lane; `GetMovers` lists its vehicles that are actors, and
+those it let go of or a player took, with where each stands, its size and how fast it goes.
 
 ## The graphs
 
@@ -37,6 +41,9 @@ them after (`DreamCityAgents.h`).
   the junctions it leaves and reaches, the lanes beside it, and whether it comes in or leaves through the boundary.
 - **The walk graph** (`FDreamCityWalkGraph`): the walk nodes, and an edge for each walkway, walked either way, in pieces
   of what is joined.
+- **The crossings** (`FDreamCityCrossings`): for each crossing, the junction it is at, the road it crosses -- whose light
+  its people wait for where there are lights -- and every track that goes over it, with where along the track and over the
+  crossing they meet. A road's own lanes stop short of its crossings.
 
 Both find the nearest lane or walkway to a point -- in three dimensions, so a road raised over another is told from it --
 the tracks near a point, and the shortest way from one track or walk node to another; the same every time, ties going to
@@ -50,6 +57,7 @@ in a game. Each step:
 
 - **The lights.** A junction where three roads or more come in is run by lights, one road in at a time, each in turn
   green, yellow, then red for all while the junction clears; each junction starts its cycle somewhere of its own.
+  `LightOf` tells what a road's light shows and for how many seconds more.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and
@@ -123,4 +131,4 @@ however the frames fall against the steps; it faces from its back to its front, 
 
 ## Not yet
 
-- Lane changes, parked cars, people walking, rail.
+- Lane changes, parked cars, rail.

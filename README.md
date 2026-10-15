@@ -47,6 +47,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
   time slicing, growing cells around the player and what a cell costs a frame.
 - [Docs/Traffic.md](Docs/Traffic.md): traffic at run time -- the lane and walk graphs, driving, the lights, vehicles
   coming and going round the players, and drawing them.
+- [Docs/Crowd.md](Docs/Crowd.md): people at run time -- walking the walkways, crossing the roads, people near the
+  players as actors, knocked down and getting up.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules
@@ -59,6 +61,7 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
 | `DreamCityAgents` | Runtime | what traffic and people share: the lane and walk graphs, a fixed step, a pool of agents, tiers by distance to the players |
 | `DreamCityTraffic` | Runtime | vehicles driving the lanes, the lights, and the component that keeps them going round the players |
 | `DreamCityTrafficChaos` | Runtime | a Chaos wheeled vehicle the traffic drives; the plugin's only use of Chaos Vehicles |
+| `DreamCityCrowd` | Runtime | people walking the walkways and crossing the roads with the traffic, and the component that keeps them going round the players |
 | `DreamCityCompiler` | UncookedOnly | `dcc`: the front ends, the stage scheduler, the commandlet |
 | `DreamCityEditor` | Editor | kit editor, override workflow, diagnostics |
 | `DreamCityTests` | UncookedOnly | every automated test |

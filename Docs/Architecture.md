@@ -241,18 +241,22 @@ what runs on it stays open.
 
 ### Traffic and people are simulated by DreamCity, in tiers by distance
 
-What drives and walks the streets is DreamCity's own, in two modules: `DreamCityAgents`, what both share -- the lane and
-walk graphs made from the asset, a fixed step, a pool of agents, tiers by distance to the players -- and
-`DreamCityTraffic`, the vehicles, with wheeled vehicles of the engine's apart in `DreamCityTrafficChaos`, so that the
-traffic itself links nothing of Chaos Vehicles and a game's cars can be its own. It takes from Mass only its ideas:
-agents in plain arrays with handles, work in phases, what each agent is decided by how near the players it is, spawning
-spread over frames. It has none of Mass's general machinery -- archetypes, chunk queries, traits, StateTree -- since it
-serves two kinds of agent whose state is fixed.
+What drives and walks the streets is DreamCity's own: `DreamCityAgents`, what both share -- the lane and walk graphs
+made from the asset, the crossings, a fixed step, a pool of agents, tiers by distance to the players --
+`DreamCityTraffic`, the vehicles, and `DreamCityCrowd`, the people, who cross by the traffic's lights and gaps; wheeled
+vehicles of the engine's are apart in `DreamCityTrafficChaos`, so that the traffic itself links nothing of Chaos
+Vehicles and a game's cars can be its own. It takes from Mass only its ideas: agents in plain arrays with handles, work
+in phases, what each agent is decided by how near the players it is, spawning spread over frames. It has none of Mass's
+general machinery -- archetypes, chunk queries, traits, StateTree -- since it serves two kinds of agent whose state is
+fixed.
 
 Every vehicle can be hit and driven, as in open-world games: one vehicle is, by its distance and what happens to it, a
 place on a lane far off, an actor following its lane near, and a body in the physics scene where it is hit or driven or
-near the player's car; it goes from one to the other and back. Only the lane tier is the same every run for the same seed
-and players, and only it is tested headlessly to the bit; what the physics scene does is held to what must not happen.
+near the player's car; it goes from one to the other and back. So can every person be knocked down: a place on a walkway
+far off, an actor near, which a vehicle or a player hitting it sends staggering, down, or limp in the physics scene by
+how fast it came, and which then gets up and walks back. Only the far tiers -- vehicles on lanes, people on walkways --
+are the same every run for the same seed and players, and only they are tested headlessly to the bit; what the physics
+scene does is held to what must not happen.
 
 Why: Mass and ZoneGraph are experimental in every engine version from 5.3 to 5.8, their API changes with each, they
 give the cheap parts -- storage, queries, LOD, instances -- and none of what traffic is -- following, junctions, lights,
