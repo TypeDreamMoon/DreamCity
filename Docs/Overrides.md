@@ -107,8 +107,9 @@ stands in its label, in the details and in its colour:
 | its lot is gone | the city no longer makes the lot (`DCT6003`): the plot stays where the lot was, and the claim is kept |
 | its lot is not claimed any more | the claim was cleared in the overrides: the city grows a building on the lot again, and the plot stays where it was |
 
-The lot goes back to the generator by deleting the plot, by **Give the Lot Back to the City** in the same context menu, or by
-`Unclaim` in the plot's details: the claim is cleared (an override that holds nothing else is removed), the plot is removed, and
+The lot goes back to the generator by deleting the plot, or by **Give the Lot Back to the City** in the same context menu or in
+the plot's details: the claim is cleared (an override that holds nothing else is removed), the plot is removed, and
 the city grows the lot again. All are one transaction. A claim that another plot also makes is not cleared by deleting one of
 them. A copy of a claimed plot is a plot drawn, its claim not copied. A claimed plot is not read by the city as a landmark; moving
-it by hand changes nothing until the city is made again, when it goes back to its lot (`DreamCity.Editor.Plots.*`).
+it by hand changes nothing until the city is made again, when it goes back to its lot (`DreamCity.Editor.Plots.*`). Its details
+show the lot it claims and its `LotState`, not the shape, setback and stand-in a plot drawn has; a plot drawn shows no lot.

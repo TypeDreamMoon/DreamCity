@@ -149,13 +149,6 @@ public:
 	virtual void PostRegisterAllComponents() override;
 
 #if WITH_EDITOR
-	/** Gives a claimed plot's lot back to the city and removes the plot; what the editor module sets. */
-	static TFunction<void(ADreamCityPlotActor&)> UnclaimHandler;
-
-	/** Gives the lot this plot claims back to the generator, which grows it again, and removes the plot. Undoable. */
-	UFUNCTION(CallInEditor, Category = "Dream City")
-	void Unclaim();
-
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	virtual void PostEditImport() override;
 

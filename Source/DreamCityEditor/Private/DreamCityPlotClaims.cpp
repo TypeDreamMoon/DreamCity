@@ -357,7 +357,6 @@ namespace DreamCityEditor
 			return false;
 		}
 		bRegistered = true;
-		ADreamCityPlotActor::UnclaimHandler = [](ADreamCityPlotActor& Plot) { Unclaim(Plot); };
 		Compiled = OnCityCompiled().AddStatic(&FollowCompiled);
 		MenusStarted = UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(&ExtendContextMenu));
 		if (GEngine)
@@ -378,7 +377,6 @@ namespace DreamCityEditor
 			return;
 		}
 		bRegistered = false;
-		ADreamCityPlotActor::UnclaimHandler = nullptr;
 		OnCityCompiled().Remove(Compiled);
 		Compiled.Reset();
 		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInit);

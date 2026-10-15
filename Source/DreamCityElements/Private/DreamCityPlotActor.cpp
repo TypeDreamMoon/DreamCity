@@ -31,10 +31,6 @@ namespace DreamCityPlotActorPrivate
 	}
 }
 
-#if WITH_EDITOR
-TFunction<void(ADreamCityPlotActor&)> ADreamCityPlotActor::UnclaimHandler;
-#endif
-
 ADreamCityPlotActor::ADreamCityPlotActor()
 {
 	Spline = CreateDefaultSubobject<USplineComponent>(TEXT("Spline"));
@@ -255,14 +251,6 @@ void ADreamCityPlotActor::EnsureOwnId()
 }
 
 #if WITH_EDITOR
-void ADreamCityPlotActor::Unclaim()
-{
-	if (UnclaimHandler && IsClaimed())
-	{
-		UnclaimHandler(*this);
-	}
-}
-
 void ADreamCityPlotActor::PostEditImport()
 {
 	Super::PostEditImport();
