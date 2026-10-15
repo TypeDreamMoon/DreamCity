@@ -10,6 +10,7 @@
 #include "DreamCityLot.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityTraffic.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
@@ -382,6 +383,10 @@ public:
 
 	/** The class named Name, or null. */
 	const FDreamCityBakedRoadClass* FindRoadClass(FName Name) const;
+
+	/** The lanes of the roads, the movements through the junctions and the walkways of the streets (DreamCityTraffic.h). */
+	UPROPERTY()
+	FDreamCityTraffic Traffic;
 
 	UPROPERTY()
 	TArray<FDreamCityBlock> Blocks;

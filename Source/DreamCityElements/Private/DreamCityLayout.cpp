@@ -236,6 +236,14 @@ namespace DreamCity
 			}
 		}
 
+		// What moves along the streets: made from them, as they are whether laid now or kept.
+		if (Input.bShapeStreets)
+		{
+			FDreamCityTrafficResult Traffic = DreamCity::BuildTraffic(Layout.Network, Layout.Streets, Input.Streets.bKeepRight);
+			Layout.Traffic = MoveTemp(Traffic.Traffic);
+			Layout.Diagnostics.Append(MoveTemp(Traffic.Diagnostics));
+		}
+
 		const TArray<FDreamCityLotRules> Rules = RulesFor(Layout);
 		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Rules, Layout.SeedRoot, Input.bRecordRecipes,
 			Input.bShapeStreets ? &Layout.Streets : nullptr, Input.LotCache);

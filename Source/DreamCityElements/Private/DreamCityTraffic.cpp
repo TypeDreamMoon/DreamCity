@@ -1,0 +1,537 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityTraffic.h"
+
+#include "DreamCityRoadNetwork.h"
+#include "DreamCityStreets.h"
+
+namespace DreamCityTrafficPrivate
+{
+	/** Within this of carrying on, a movement goes straight. */
+	const double StraightAngle = FMath::DegreesToRadians(30.0);
+
+	/** Seen driving In, which way Out turns. In Unreal's world a road along +X has +Y on its right. */
+	EDreamCityTurn TurnOf(const FVector2D& In, const FVector2D& Out)
+	{
+		const double Angle = FMath::Atan2(In.X * Out.Y - In.Y * Out.X, In.Dot(Out));
+		if (FMath::Abs(Angle) <= StraightAngle)
+		{
+			return EDreamCityTurn::Straight;
+		}
+		return Angle > 0 ? EDreamCityTurn::Right : EDreamCityTurn::Left;
+	}
+
+	FVector2D Heading(const FVector& From, const FVector& To)
+	{
+		return FVector2D(To - From).GetSafeNormal();
+	}
+
+	/** One road at a node: the lanes coming in along it and going out along it, each by ordinal. */
+	struct FLeg
+	{
+		int32 Edge = INDEX_NONE;
+		bool bLeaves = true;
+		TArray<int32> In;
+		TArray<int32> Out;
+	};
+
+	FDreamCityDiagnostic Warning(const TCHAR* Code, FString Message, TArray<FDreamCityId> Ids)
+	{
+		FDreamCityDiagnostic Said;
+		Said.Code = Code;
+		Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+		Said.Message = MoveTemp(Message);
+		Said.Ids = MoveTemp(Ids);
+		return Said;
+	}
+
+	/** The walk node at one end of one side of a road: End 0 at its start, 1 at its end; Side 0 on its left, 1 on its right. */
+	int32 KeyOf(const int32 Edge, const int32 End, const int32 Side)
+	{
+		return Edge * 4 + End * 2 + Side;
+	}
+}
+
+int32 FDreamCityTraffic::FindLane(const FDreamCityId& Id) const
+{
+	return Lanes.IndexOfByPredicate([&Id](const FDreamCityLane& Lane) { return Lane.Id == Id; });
+}
+
+TArray<FVector> FDreamCityTraffic::PathOf(const FDreamCityMovement& Movement, const int32 Points) const
+{
+	TArray<FVector> Path;
+	if (!Lanes.IsValidIndex(Movement.From) || !Lanes.IsValidIndex(Movement.To))
+	{
+		return Path;
+	}
+	const TArray<FVector>& From = Lanes[Movement.From].Points;
+	const TArray<FVector>& To = Lanes[Movement.To].Points;
+	if (From.Num() < 2 || To.Num() < 2)
+	{
+		return Path;
+	}
+	// A cubic leaving the one lane and joining the other along their own directions; a turn back at a dead end swings out a
+	// little to make its loop.
+	const FVector P0 = From.Last();
+	const FVector P3 = To[0];
+	const FVector D0 = (From.Last() - From[From.Num() - 2]).GetSafeNormal();
+	const FVector D3 = (To[1] - To[0]).GetSafeNormal();
+	const double Reach = FMath::Max(FVector::Dist(P0, P3), 500.0) / 3.0 * (Movement.Turn == EDreamCityTurn::UTurn ? 2.0 : 1.0);
+	const FVector P1 = P0 + D0 * Reach;
+	const FVector P2 = P3 - D3 * Reach;
+	const int32 Count = FMath::Max(Points, 2);
+	Path.Reserve(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double T = double(Index) / (Count - 1);
+		const double U = 1.0 - T;
+		Path.Add(P0 * (U * U * U) + P1 * (3.0 * U * U * T) + P2 * (3.0 * U * T * T) + P3 * (T * T * T));
+	}
+	return Path;
+}
+
+namespace DreamCity
+{
+	using namespace DreamCityTrafficPrivate;
+
+	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight)
+	{
+		FDreamCityTrafficResult Result;
+		FDreamCityTraffic& Out = Result.Traffic;
+		const int32 NumEdges = Network.SubEdges.Num();
+		const int32 NumNodes = Network.Nodes.Num();
+
+		const auto IsRoad = [&Network](const int32 Edge)
+		{
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			return Network.ParentEdges.IsValidIndex(Sub.ParentIndex) && Network.ParentEdges[Sub.ParentIndex].Kind == EDreamCityRoadKind::Road;
+		};
+
+		// Where the city's boundary runs through a node, traffic comes in and goes out.
+		TArray<bool> OnBoundary;
+		OnBoundary.Init(false, NumNodes);
+		for (int32 Node = 0; Node < NumNodes; ++Node)
+		{
+			for (const FDreamCityId& Parent : Network.Nodes[Node].Parents)
+			{
+				const int32 Found = Network.FindParentEdge(Parent);
+				OnBoundary[Node] |= Found != INDEX_NONE && Network.ParentEdges[Found].Kind == EDreamCityRoadKind::Boundary;
+			}
+		}
+
+		// The lanes, road by road.
+		TArray<TArray<int32>> LanesOf;
+		LanesOf.SetNum(NumEdges);
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (!IsRoad(Edge) || !Streets.Roads.IsValidIndex(Edge))
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			for (const FDreamCityRoadLane& Road : Streets.Roads[Edge].Lanes)
+			{
+				if (Road.Points.Num() < 2)
+				{
+					continue;
+				}
+				const int32 Index = Out.Lanes.AddDefaulted();
+				FDreamCityLane& Lane = Out.Lanes[Index];
+				Lane.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Int(Road.bForward ? 1 : 0).Int(Road.Ordinal).Build();
+				Lane.SubEdge = Sub.Id;
+				Lane.bForward = Road.bForward;
+				Lane.Ordinal = Road.Ordinal;
+				Lane.Width = Road.Width;
+				Lane.Layer = Sub.Layer;
+				Lane.Points = Road.Points;
+				Lane.StopBack = Road.StopBack;
+				Lane.FromNode = Road.bForward ? Sub.StartNode : Sub.EndNode;
+				Lane.ToNode = Road.bForward ? Sub.EndNode : Sub.StartNode;
+				Lane.bFromBoundary = OnBoundary.IsValidIndex(Lane.FromNode) && OnBoundary[Lane.FromNode];
+				Lane.bToBoundary = OnBoundary.IsValidIndex(Lane.ToNode) && OnBoundary[Lane.ToNode];
+				LanesOf[Edge].Add(Index);
+			}
+			// Beside each other, the same way: kept right, the next ordinal is on the right as traffic runs.
+			for (const int32 A : LanesOf[Edge])
+			{
+				for (const int32 B : LanesOf[Edge])
+				{
+					FDreamCityLane& Lane = Out.Lanes[A];
+					const FDreamCityLane& Other = Out.Lanes[B];
+					if (Other.bForward != Lane.bForward)
+					{
+						continue;
+					}
+					if (Other.Ordinal == Lane.Ordinal + 1)
+					{
+						(bKeepRight ? Lane.Right : Lane.Left) = B;
+					}
+					else if (Other.Ordinal == Lane.Ordinal - 1)
+					{
+						(bKeepRight ? Lane.Left : Lane.Right) = B;
+					}
+				}
+			}
+		}
+
+		// The movements, node by node, kept by the lane they leave.
+		TArray<TArray<FDreamCityMovement>> ByLane;
+		ByLane.SetNum(Out.Lanes.Num());
+		const EDreamCityTurn KerbSide = bKeepRight ? EDreamCityTurn::Right : EDreamCityTurn::Left;
+		for (int32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
+		{
+			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
+			TArray<FLeg> Legs;
+			for (const FDreamCityNodeLink& Link : Node.Links)
+			{
+				if (!Network.SubEdges.IsValidIndex(Link.SubEdge) || !IsRoad(Link.SubEdge))
+				{
+					continue;
+				}
+				FLeg& Leg = Legs.AddDefaulted_GetRef();
+				Leg.Edge = Link.SubEdge;
+				Leg.bLeaves = Link.bLeaves;
+				for (const int32 Lane : LanesOf[Link.SubEdge])
+				{
+					// A road that leaves the node brings its backward lanes in and takes its forward lanes out.
+					(Out.Lanes[Lane].bForward == Link.bLeaves ? Leg.Out : Leg.In).Add(Lane);
+				}
+				const auto ByOrdinal = [&Out](const int32 A, const int32 B) { return Out.Lanes[A].Ordinal < Out.Lanes[B].Ordinal; };
+				Leg.In.Sort(ByOrdinal);
+				Leg.Out.Sort(ByOrdinal);
+			}
+
+			const auto Add = [&](const int32 From, const int32 To, const EDreamCityTurn Turn)
+			{
+				TArray<FDreamCityMovement>& Movements = ByLane[From];
+				if (Movements.ContainsByPredicate([To](const FDreamCityMovement& Movement) { return Movement.To == To; }))
+				{
+					return;
+				}
+				FDreamCityMovement& Movement = Movements.AddDefaulted_GetRef();
+				Movement.Id = FDreamCityIdBuilder(EDreamCityIdKind::Movement).Id(Node.Id).Id(Out.Lanes[From].Id).Id(Out.Lanes[To].Id).Build();
+				Movement.Node = NodeIndex;
+				Movement.From = From;
+				Movement.To = To;
+				Movement.Turn = Turn;
+			};
+			// The lanes In[Lo..Hi] spread over every lane of Outs, each reached.
+			const auto Spread = [&Add](const TArray<int32>& Ins, const int32 Lo, const int32 Hi, const TArray<int32>& Outs, const EDreamCityTurn Turn)
+			{
+				const int32 N = Hi - Lo + 1;
+				const int32 M = Outs.Num();
+				TArray<bool> Reached;
+				Reached.Init(false, M);
+				for (int32 I = 0; I < N; ++I)
+				{
+					const int32 J = N == 1 ? 0 : FMath::RoundToInt(double(I) * (M - 1) / (N - 1));
+					Add(Ins[Lo + I], Outs[J], Turn);
+					Reached[J] = true;
+				}
+				for (int32 J = 0; J < M; ++J)
+				{
+					if (!Reached[J])
+					{
+						Add(Ins[Lo + (M == 1 ? 0 : FMath::RoundToInt(double(J) * (N - 1) / (M - 1)))], Outs[J], Turn);
+					}
+				}
+			};
+
+			// The lanes In[Lo..Hi] turning onto Outs keep their side: from the side they turn to, lane by lane, as many as both have;
+			// lanes past what the road turned onto has join its last.
+			const auto TurnOnto = [&Add](const TArray<int32>& Ins, const int32 Lo, const int32 Hi, const TArray<int32>& Outs, const bool bFromOuter, const EDreamCityTurn Which)
+			{
+				const int32 N = Hi - Lo + 1;
+				const int32 M = Outs.Num();
+				for (int32 K = 0; K < N; ++K)
+				{
+					const int32 J = FMath::Min(K, M - 1);
+					if (bFromOuter)
+					{
+						Add(Ins[Hi - K], Outs[M - 1 - J], Which);
+					}
+					else
+					{
+						Add(Ins[Lo + K], Outs[J], Which);
+					}
+				}
+			};
+
+			for (int32 A = 0; A < Legs.Num(); ++A)
+			{
+				const TArray<int32>& Ins = Legs[A].In;
+				if (Ins.IsEmpty())
+				{
+					continue;
+				}
+				const int32 N = Ins.Num();
+				// A dead end: every lane turns back, the innermost onto the innermost.
+				if (Legs.Num() == 1)
+				{
+					if (!Legs[A].Out.IsEmpty())
+					{
+						TurnOnto(Ins, 0, N - 1, Legs[A].Out, false, EDreamCityTurn::UTurn);
+					}
+					continue;
+				}
+				const TArray<FVector>& Arriving = Out.Lanes[Ins[0]].Points;
+				const FVector2D In = Heading(Arriving[Arriving.Num() - 2], Arriving.Last());
+				struct FExit
+				{
+					int32 Leg;
+					EDreamCityTurn Turn;
+				};
+				TArray<FExit> Exits;
+				bool bStraight = false;
+				bool bKerbSide = false;
+				bool bAcross = false;
+				for (int32 B = 0; B < Legs.Num(); ++B)
+				{
+					if (B == A || Legs[B].Out.IsEmpty())
+					{
+						continue;
+					}
+					const TArray<FVector>& Leaving = Out.Lanes[Legs[B].Out[0]].Points;
+					const EDreamCityTurn Turn = TurnOf(In, Heading(Leaving[0], Leaving[1]));
+					Exits.Add({ B, Turn });
+					bStraight |= Turn == EDreamCityTurn::Straight;
+					bKerbSide |= Turn == KerbSide;
+					bAcross |= Turn != EDreamCityTurn::Straight && Turn != KerbSide;
+				}
+				for (const FExit& Exit : Exits)
+				{
+					const TArray<int32>& Outs = Legs[Exit.Leg].Out;
+					// A road going on through a node of two: every lane carries on, however it bends.
+					if (Legs.Num() == 2 || Exit.Turn == EDreamCityTurn::Straight)
+					{
+						Spread(Ins, 0, N - 1, Outs, Exit.Turn);
+					}
+					else if (Exit.Turn == KerbSide)
+					{
+						// The outermost lane turns to the kerb's side, onto the outermost lane; with nothing straight on, the outer half
+						// does.
+						TurnOnto(Ins, bStraight ? N - 1 : bAcross ? N / 2 : 0, N - 1, Outs, true, Exit.Turn);
+					}
+					else
+					{
+						// The innermost turns across, onto the innermost; with nothing straight on, the inner half does.
+						TurnOnto(Ins, 0, bStraight ? 0 : bKerbSide ? (N + 1) / 2 - 1 : N - 1, Outs, false, Exit.Turn);
+					}
+				}
+			}
+		}
+
+		// Flattened, by the lane they leave, each lane's by the lane they reach.
+		for (int32 Lane = 0; Lane < Out.Lanes.Num(); ++Lane)
+		{
+			TArray<FDreamCityMovement>& Movements = ByLane[Lane];
+			Movements.Sort([](const FDreamCityMovement& A, const FDreamCityMovement& B) { return A.To < B.To; });
+			Out.Lanes[Lane].FirstMovement = Out.Movements.Num();
+			Out.Lanes[Lane].NumMovements = Movements.Num();
+			Out.Movements.Append(Movements);
+		}
+
+		// What traffic would find wrong: roads a fill laid that run one way, the way the fill drew them, and lanes that lead
+		// nowhere.
+		TMap<FName, TArray<FDreamCityId>> OneWay;
+		TSet<int32> OneWayEdges;
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (!IsRoad(Edge))
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			const bool bByFill = !Network.ParentEdges[Sub.ParentIndex].Source.IsValid();
+			bool bForwards = false;
+			bool bBackwards = false;
+			for (const int32 Lane : LanesOf[Edge])
+			{
+				(Out.Lanes[Lane].bForward ? bForwards : bBackwards) = true;
+			}
+			if (bByFill && bForwards != bBackwards)
+			{
+				OneWay.FindOrAdd(Sub.Class).Add(Sub.Id);
+				OneWayEdges.Add(Edge);
+			}
+		}
+		OneWay.KeySort([](const FName A, const FName B) { return A.LexicalLess(B); });
+		for (TPair<FName, TArray<FDreamCityId>>& Class : OneWay)
+		{
+			const FString Message = FString::Printf(TEXT("%d roads of class %s that a fill laid run one way, the way the fill drew them: give the class a lane each way, Lanes = (1, 1), for traffic to run both ways"),
+				Class.Value.Num(), *Class.Key.ToString());
+			Result.Diagnostics.Add(Warning(TEXT("DCT5501"), Message, MoveTemp(Class.Value)));
+		}
+		// Lanes of the one-way roads a fill laid are said above, with what to do; where they lead nowhere is their consequence.
+		TMap<int32, TArray<FDreamCityId>> Nowhere;
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (OneWayEdges.Contains(Edge))
+			{
+				continue;
+			}
+			for (const int32 Index : LanesOf[Edge])
+			{
+				const FDreamCityLane& Lane = Out.Lanes[Index];
+				if (Lane.NumMovements == 0 && !Lane.bToBoundary && Network.Nodes.IsValidIndex(Lane.ToNode))
+				{
+					TArray<FDreamCityId>& Ids = Nowhere.FindOrAdd(Lane.ToNode);
+					if (Ids.IsEmpty())
+					{
+						Ids.Add(Network.Nodes[Lane.ToNode].Id);
+					}
+					Ids.AddUnique(Lane.SubEdge);
+				}
+			}
+		}
+		Nowhere.KeySort([](const int32 A, const int32 B) { return A < B; });
+		for (TPair<int32, TArray<FDreamCityId>>& Node : Nowhere)
+		{
+			Result.Diagnostics.Add(Warning(TEXT("DCT5502"), FString::Printf(TEXT("Traffic arriving at %s has nowhere to go: every road there runs towards it"),
+				*Network.Nodes[Node.Key].Id.ToString()), MoveTemp(Node.Value)));
+		}
+
+		// The walkways: along each sidewalk, round each corner, over each crossing.
+		TArray<int32> WalkNode;
+		WalkNode.Init(INDEX_NONE, NumEdges * 4);
+		// How wide the sidewalk ending at each walk node is, for the corners round from it.
+		TArray<float> WalkWidth;
+		const auto NodeAt = [&Out, &WalkNode, &WalkWidth](const int32 Key, const FVector& Where, const float Width)
+		{
+			if (WalkNode[Key] == INDEX_NONE)
+			{
+				WalkNode[Key] = Out.WalkNodes.Add(Where);
+				WalkWidth.Add(Width);
+			}
+			return WalkNode[Key];
+		};
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (!IsRoad(Edge) || !Streets.Roads.IsValidIndex(Edge))
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			const FDreamCityRoadSurface& Road = Streets.Roads[Edge];
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FDreamCityRoadStrip& Strip = Side == 0 ? Road.LeftSidewalk : Road.RightSidewalk;
+				if (Strip.Left.Num() < 2 || Strip.Left.Num() != Strip.Right.Num())
+				{
+					continue;
+				}
+				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("sidewalk")).Int(Side).Build();
+				Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
+				Walk.SubEdge = Sub.Id;
+				Walk.Width = FVector::Dist2D(Strip.Left[0], Strip.Right[0]);
+				for (int32 Index = 0; Index < Strip.Left.Num(); ++Index)
+				{
+					Walk.Points.Add((Strip.Left[Index] + Strip.Right[Index]) * 0.5);
+				}
+				Walk.Start = NodeAt(KeyOf(Edge, 0, Side), Walk.Points[0], Walk.Width);
+				Walk.End = NodeAt(KeyOf(Edge, 1, Side), Walk.Points.Last(), Walk.Width);
+			}
+			for (int32 End = 0; End < 2; ++End)
+			{
+				const FDreamCityRoadStrip& Crossing = End == 0 ? Road.StartCrossing : Road.EndCrossing;
+				const int32 Left = WalkNode[KeyOf(Edge, End, 0)];
+				const int32 Right = WalkNode[KeyOf(Edge, End, 1)];
+				if (Crossing.Left.Num() < 2 || Crossing.Left.Num() != Crossing.Right.Num() || Left == INDEX_NONE || Right == INDEX_NONE)
+				{
+					continue;
+				}
+				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("crossing")).Int(End).Build();
+				Walk.Kind = EDreamCityWalkwayKind::Crossing;
+				Walk.SubEdge = Sub.Id;
+				Walk.Width = FVector::Dist2D(Crossing.Left[0], Crossing.Left.Last());
+				Walk.Start = Left;
+				Walk.End = Right;
+				Walk.Points = { Out.WalkNodes[Left], (Crossing.Left[0] + Crossing.Left.Last()) * 0.5, (Crossing.Right[0] + Crossing.Right.Last()) * 0.5, Out.WalkNodes[Right] };
+			}
+		}
+		for (int32 NodeIndex = 0; NodeIndex < NumNodes && NodeIndex < Streets.Junctions.Num(); ++NodeIndex)
+		{
+			const FDreamCityJunction& Junction = Streets.Junctions[NodeIndex];
+			const TArray<int32>* LegLinks = Streets.LegLinks.IsValidIndex(NodeIndex) ? &Streets.LegLinks[NodeIndex] : nullptr;
+			if (!LegLinks || LegLinks->IsEmpty())
+			{
+				continue;
+			}
+			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
+			// A leg's side, as seen leaving the node, is its road's own side at its start, and the other side at its end.
+			const auto SideNode = [&](const int32 Leg, const bool bRight)
+			{
+				const FDreamCityNodeLink& Link = Node.Links[(*LegLinks)[Leg]];
+				return Link.bLeaves ? WalkNode[KeyOf(Link.SubEdge, 0, bRight ? 1 : 0)] : WalkNode[KeyOf(Link.SubEdge, 1, bRight ? 0 : 1)];
+			};
+			const auto Corner = [&](const int32 LegA, const int32 LegB, const FVector* Via)
+			{
+				const int32 Start = SideNode(LegA, true);
+				const int32 End = SideNode(LegB, false);
+				if (Start == INDEX_NONE || End == INDEX_NONE || Start == End)
+				{
+					return;
+				}
+				const FDreamCityId& EdgeA = Network.SubEdges[Node.Links[(*LegLinks)[LegA]].SubEdge].Id;
+				const FDreamCityId& EdgeB = Network.SubEdges[Node.Links[(*LegLinks)[LegB]].SubEdge].Id;
+				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Node.Id).Text(TEXT("corner")).Id(EdgeA).Id(EdgeB).Build();
+				Walk.Kind = EDreamCityWalkwayKind::Corner;
+				Walk.SubEdge = EdgeA;
+				Walk.Start = Start;
+				Walk.End = End;
+				Walk.Points.Add(Out.WalkNodes[Start]);
+				if (Via)
+				{
+					Walk.Points.Add(*Via);
+				}
+				Walk.Points.Add(Out.WalkNodes[End]);
+				Walk.Width = FMath::Min(WalkWidth[Start], WalkWidth[End]);
+			};
+			// Each kerb runs from one road's right cut end to the next road's left, counter-clockwise: the corner between them.
+			bool bCornered = false;
+			for (int32 Kerb = 0; Kerb < Junction.Kerbs.Num(); ++Kerb)
+			{
+				const TArray<FVector2D>& Points = Junction.Kerbs[Kerb];
+				if (Points.Num() < 2)
+				{
+					continue;
+				}
+				const int32 LegA = Junction.Cuts.IndexOfByPredicate([&Points](const FDreamCityJunctionCut& Cut) { return Cut.Right.Equals(Points[0], 1e-3); });
+				const int32 LegB = Junction.Cuts.IndexOfByPredicate([&Points](const FDreamCityJunctionCut& Cut) { return Cut.Left.Equals(Points.Last(), 1e-3); });
+				if (!LegLinks->IsValidIndex(LegA) || !LegLinks->IsValidIndex(LegB))
+				{
+					continue;
+				}
+				// Round the corner by the middle of the sidewalk there: between the kerb and the street line.
+				const int32 StartWalk = SideNode(LegA, true);
+				const int32 EndWalk = SideNode(LegB, false);
+				if (StartWalk == INDEX_NONE || EndWalk == INDEX_NONE)
+				{
+					continue;
+				}
+				FVector2D Middle = Points[Points.Num() / 2];
+				if (Junction.StreetLines.IsValidIndex(Kerb) && !Junction.StreetLines[Kerb].IsEmpty())
+				{
+					const TArray<FVector2D>& Line = Junction.StreetLines[Kerb];
+					Middle = (Middle + Line[Line.Num() / 2]) * 0.5;
+				}
+				const FVector Via(Middle, (Out.WalkNodes[StartWalk].Z + Out.WalkNodes[EndWalk].Z) * 0.5);
+				Corner(LegA, LegB, &Via);
+				bCornered = true;
+			}
+			// A road carrying straight on, and a dead end, have no face to turn round: the sidewalks join across.
+			if (!bCornered)
+			{
+				const int32 NumLegs = LegLinks->Num();
+				for (int32 Leg = 0; Leg < NumLegs; ++Leg)
+				{
+					Corner(Leg, (Leg + 1) % NumLegs, nullptr);
+				}
+			}
+		}
+		return Result;
+	}
+}

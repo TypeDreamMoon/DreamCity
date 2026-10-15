@@ -227,6 +227,18 @@ now spares a migration later -- baking again is the migration, and a version bum
 graph itself waits on choices not yet made: a simulator of DreamCity's own or Mass and ZoneGraph, how a `.dct` says
 speeds and signals, how far people walking go.
 
+### The traffic graph is DreamCity's own, and baked
+
+The lanes, the movements through each junction and the walkways are built with the layout and kept in the asset
+(`UDreamCityData::Traffic`, data version 8), as plain arrays like the rest of it, named the way the roads are. Nothing in
+them is ZoneGraph's or Mass's; a ZoneGraph for MassCrowd or anything else would be made from them, by a step of its own.
+
+Why: whatever runs on the streets needs the graph, and the asset is what a game has. ZoneGraph keeps a level's graph in
+one actor that is always loaded and links no lane to another actor's, and the editor's Build ZoneGraph remakes every
+graph of a level from zone shapes, emptying one written by other means; a city grown cell by cell around the player, or
+baked into cells, fits none of that. Kept as DreamCity's, the graph grows and is named with the city, and the choice of
+what runs on it stays open.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

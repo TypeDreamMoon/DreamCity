@@ -379,8 +379,10 @@ namespace DreamCityDataVersion
 		SurfaceAttributes = 6,
 		/** The road classes the roads were built with, the side traffic keeps to, and the seed root. */
 		RoadSemantics = 7,
+		/** The lanes, the movements through the junctions and the walkways. */
+		Traffic = 8,
 
-		Latest = RoadSemantics,
+		Latest = Traffic,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

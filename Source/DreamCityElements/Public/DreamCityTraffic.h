@@ -1,0 +1,210 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityId.h"
+#include "DreamCityTraffic.generated.h"
+
+struct FDreamCityNetwork;
+struct FDreamCityStreets;
+
+// What moves along the streets is to move on: the lanes of the roads and the movements through their junctions from one lane to
+// another, and the walkways people take -- the sidewalks, round the corners and over the crossings. Made from the shaped streets,
+// so a lane lies where the markings say it is; baked with the city.
+
+/** Which way a movement turns, as the driver sees it. */
+UENUM()
+enum class EDreamCityTurn : uint8
+{
+	Straight,
+	Left,
+	Right,
+
+	/** Back the way it came, at a dead end. */
+	UTurn,
+};
+
+/** One lane of a road, the way traffic runs on it. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLane
+{
+	GENERATED_BODY()
+
+	/** H(Lane, sub-edge, the way it runs, ordinal). */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FDreamCityId SubEdge;
+
+	/** It runs the way its road is drawn, towards the road's end node. */
+	UPROPERTY()
+	bool bForward = true;
+
+	/** Counted from the middle of the road outwards (FDreamCityRoadLane::Ordinal). */
+	UPROPERTY()
+	int32 Ordinal = 0;
+
+	/** cm. */
+	UPROPERTY()
+	float Width = 0;
+
+	UPROPERTY()
+	int32 Layer = 0;
+
+	/** Its middle, the way traffic runs, from the cut of the junction it leaves to the cut of the one it reaches. */
+	UPROPERTY()
+	TArray<FVector> Points;
+
+	/** How far before its end traffic stops, cm; -1 where it does not. */
+	UPROPERTY()
+	float StopBack = -1;
+
+	/** The nodes it leaves and reaches: indices into the network's nodes. */
+	UPROPERTY()
+	int32 FromNode = INDEX_NONE;
+
+	UPROPERTY()
+	int32 ToNode = INDEX_NONE;
+
+	/** Where it goes on: Movements[FirstMovement] onwards, NumMovements of them, all at ToNode. */
+	UPROPERTY()
+	int32 FirstMovement = 0;
+
+	UPROPERTY()
+	int32 NumMovements = 0;
+
+	/** The lanes beside it running the same way, on its left and on its right as traffic runs; INDEX_NONE where none. */
+	UPROPERTY()
+	int32 Left = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Right = INDEX_NONE;
+
+	/** It comes into the city across the boundary, or leaves it there. */
+	UPROPERTY()
+	bool bFromBoundary = false;
+
+	UPROPERTY()
+	bool bToBoundary = false;
+};
+
+/** A way through a junction, from the end of one lane to the start of another. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityMovement
+{
+	GENERATED_BODY()
+
+	/** H(Movement, node, the lane it comes from, the lane it goes on to). */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	/** Index into the network's nodes. */
+	UPROPERTY()
+	int32 Node = INDEX_NONE;
+
+	/** Indices into the lanes. */
+	UPROPERTY()
+	int32 From = INDEX_NONE;
+
+	UPROPERTY()
+	int32 To = INDEX_NONE;
+
+	UPROPERTY()
+	EDreamCityTurn Turn = EDreamCityTurn::Straight;
+};
+
+UENUM()
+enum class EDreamCityWalkwayKind : uint8
+{
+	/** Along one side of a road, between its junctions. */
+	Sidewalk,
+
+	/** Round a corner of a junction, from the sidewalk of one road to the next road's, or round the end of a dead end. */
+	Corner,
+
+	/** Over a road at a junction, on its crossing. */
+	Crossing,
+};
+
+/** A way people walk, between two walk nodes. Walkways have no direction. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityWalkway
+{
+	GENERATED_BODY()
+
+	/** H(Lane, sub-edge, "sidewalk", side), H(Lane, node, "corner", the two roads), H(Lane, sub-edge, "crossing", end). */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	EDreamCityWalkwayKind Kind = EDreamCityWalkwayKind::Sidewalk;
+
+	/** The road it runs along or crosses; a corner's is its node's first road. */
+	UPROPERTY()
+	FDreamCityId SubEdge;
+
+	/** Indices into the walk nodes. */
+	UPROPERTY()
+	int32 Start = INDEX_NONE;
+
+	UPROPERTY()
+	int32 End = INDEX_NONE;
+
+	/** cm. */
+	UPROPERTY()
+	float Width = 0;
+
+	/** From Start to End. */
+	UPROPERTY()
+	TArray<FVector> Points;
+};
+
+/** What moves along a city's streets is to move on. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityTraffic
+{
+	GENERATED_BODY()
+
+	/** By road, as the network has its sub-edges; each road's backward lanes first, each way from the middle outwards. */
+	UPROPERTY()
+	TArray<FDreamCityLane> Lanes;
+
+	/** By the lane they leave, as the lanes are. */
+	UPROPERTY()
+	TArray<FDreamCityMovement> Movements;
+
+	/** Where walkways meet: the end of a sidewalk at a junction's cut. */
+	UPROPERTY()
+	TArray<FVector> WalkNodes;
+
+	UPROPERTY()
+	TArray<FDreamCityWalkway> Walkways;
+
+	/** The lane with this identity, or INDEX_NONE. */
+	int32 FindLane(const FDreamCityId& Id) const;
+
+	/** The way a movement takes through its junction: from its lane's end to the next lane's start, leaving and joining them
+	 *  along their own directions. */
+	TArray<FVector> PathOf(const FDreamCityMovement& Movement, int32 Points = 9) const;
+};
+
+struct FDreamCityTrafficResult
+{
+	FDreamCityTraffic Traffic;
+
+	/** DCT5501, DCT5502. */
+	TArray<FDreamCityDiagnostic> Diagnostics;
+};
+
+namespace DreamCity
+{
+	/**
+	 * The lanes, movements and walkways of shaped streets. A lane is where its road's markings put it; at a junction each lane
+	 * goes on straight to the lanes facing it, the outermost turning to the kerb's side and the innermost across, and at a dead
+	 * end every lane turns back. Traffic keeps to the right where bKeepRight. A pure function of its inputs.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, bool bKeepRight);
+}

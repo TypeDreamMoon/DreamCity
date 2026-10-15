@@ -170,3 +170,32 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   pedestrians to cross one without.
 
 Sunken roads and roads on the ground have none of this.
+
+## What moves along the streets -- `BuildTraffic`
+
+From the network and its shaped streets the layout builds the city's traffic graph (`FDreamCityTraffic`,
+`DreamCityTraffic.h`), and the bake keeps it in the asset (`UDreamCityData::Traffic`, data version 8). It is a graph,
+not a simulation: what drives or walks on it is the game's. Traffic keeps to the side the city's `Drive` says, right
+unless it says `Left`.
+
+- **Lanes** (`FDreamCityLane`): each road's lanes as its surface gives them (above), with the node each comes from and
+  goes to, the lanes beside it on its left and right going the same way, whether it comes in or leaves through the
+  city's boundary, and its movements. A lane is named from its sub-edge, its direction and its ordinal, so a city laid
+  out again names its lanes as it names its roads, and a lane added at the kerb renames none.
+- **Movements** (`FDreamCityMovement`): at each node, the lanes each arriving lane may leave onto, named from the node
+  and the two lanes, each a turn -- straight within 30 degrees of on, left, right, or back. Where a road goes on through
+  a node of two, or straight across a junction, every lane goes on and every lane leaving is reached. The outermost
+  lane turns to the kerb's side, onto the outermost lane of the road it turns onto, and the innermost turns across,
+  onto the innermost; where nothing goes straight on, the outer half turns to the kerb's side and the inner half
+  across. Lanes turning keep their order, lane by lane from the side they turn to, those past what the road turned onto
+  has joining its last. At a dead end every lane turns back, the innermost onto the innermost. `PathOf` gives a
+  movement's way across the junction: a curve from the end of the one lane to the start of the other, along both.
+- **Walkways** (`FDreamCityWalkway`, between `WalkNodes`): along the middle of each sidewalk, round each junction's
+  corner from the end of one sidewalk to the next, and over each crossing from kerb to kerb, each as wide as what it
+  walks on. Where a node has no corner to go round -- a road carrying straight on, a dead end -- the sidewalks join
+  across. A raised road without sidewalks has none.
+
+| Code | Severity | |
+| --- | --- | --- |
+| `DCT5501` | Warning | roads of a class a fill laid run one way, the way the fill drew them: the class has one lane, `Lanes = 1`; `Lanes = (1, 1)` gives a lane each way. Said once for each class, naming its roads |
+| `DCT5502` | Warning | traffic arriving at a node has nowhere to go: every road there runs towards it. Not said of the roads `DCT5501` names |

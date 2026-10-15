@@ -12,6 +12,7 @@
 #include "DreamCityPipeline.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
+#include "DreamCityTraffic.h"
 #include "DreamCityLayout.generated.h"
 
 class FDreamCityPCGRunner;
@@ -168,6 +169,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	/** The junctions and road surfaces, when the input asked for them. */
 	FDreamCityStreets Streets;
+
+	/** The lanes, the movements through the junctions and the walkways of the streets, when they were shaped. */
+	UPROPERTY()
+	FDreamCityTraffic Traffic;
 
 	/** Rivers and lakes inside the boundary: their water, and the banks kept clear along it. */
 	UPROPERTY()
