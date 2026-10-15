@@ -7,7 +7,7 @@
 #include "DreamCityOverrides.generated.h"
 
 // What hands changed in a city, kept by identity so it survives the city being compiled again: a lot's grammar, its
-// lot.* values, or the lot let go of altogether; a piece moved in its own frame, given another mesh, or hidden. The
+// lot.* values, the lot let go of altogether or claimed for a building made by hand; a piece moved in its own frame, given another mesh, or hidden. The
 // layout itself is never overridden. An override whose identity a compile no longer makes is reported, not dropped.
 
 USTRUCT(BlueprintType)
@@ -29,6 +29,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLotOverride
 	/** Let go of: the city grows it once more into a lot actor of its own, for hands to change, and never again. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bDetached = false;
+
+	/** Claimed for a building made by hand: the lot stays where generation put it, but the city grows nothing on it and the
+	 *  lots beside it build their own walls. Given back to the generator by clearing it. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bClaimed = false;
 };
 
 USTRUCT(BlueprintType)

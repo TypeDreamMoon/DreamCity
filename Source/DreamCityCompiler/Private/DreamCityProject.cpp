@@ -725,7 +725,7 @@ namespace DreamCity::Project
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
 
-		// Lots overridden by hand: another grammar, other lot.* values.
+		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand.
 		TSet<FDreamCityId> LotsMade;
 		if (Overrides)
 		{
@@ -743,6 +743,14 @@ namespace DreamCity::Project
 					Lot.Grammar = (*Found)->Grammar;
 				}
 				Lot.Values.Append((*Found)->Values);
+				if ((*Found)->bClaimed)
+				{
+					// The lot stays where it was cut, with nothing grown on it. It has no height, so that no wall is shared with a
+					// building that is not there: the lots beside it build their own.
+					Lot.Grammar = NAME_None;
+					Lot.Values.Add(DreamCity::LotValues::Height, 0.0);
+					Lot.Values.Add(DreamCity::LotValues::Claimed, 1.0);
+				}
 			}
 		}
 
@@ -928,8 +936,9 @@ namespace DreamCity::Project
 			{
 				if (!LotsMade.Contains(Override.Lot))
 				{
-					Report(Out.Diagnostics, OverriddenLotGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
-						FString::Printf(TEXT("lot %s was overridden by hand, and the city no longer makes it"), *Override.Lot.ToString()));
+					Report(Out.Diagnostics, Override.bClaimed ? ClaimedLotGone : OverriddenLotGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
+						FString::Printf(TEXT("lot %s was %s by hand, and the city no longer makes it"), *Override.Lot.ToString(),
+							Override.bClaimed ? TEXT("claimed for a building made") : TEXT("overridden")));
 					Out.Diagnostics.Last().Ids.Add(Override.Lot);
 				}
 			}

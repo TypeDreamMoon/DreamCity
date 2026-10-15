@@ -180,6 +180,10 @@ namespace DreamCity::LotValues
 	/** 1 for a landmark's lot: a footprint placed by hand. Written by zoning. */
 	inline const FName Landmark = TEXT("landmark");
 
+	/** 1 for a lot claimed for a building made by hand (FDreamCityLotOverride::bClaimed): it keeps its place and grows
+	 *  nothing. Written by the project build, from the overrides. */
+	inline const FName Claimed = TEXT("claimed");
+
 	/** 1 for a field: a lot of farmland a fields() fill made. Written by zoning. */
 	inline const FName Field = TEXT("field");
 

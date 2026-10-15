@@ -11,7 +11,7 @@ holds:
 
 | | By | What |
 | --- | --- | --- |
-| `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go |
+| `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand |
 | `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
 
 The layout -- roads, blocks, lots -- is never overridden.
@@ -26,6 +26,13 @@ changes its pieces as the bake did (`Runtime.md`). A lot let go of is baked apar
 gives it an `ADreamCityLotActor` of its own the first time -- its polygons as a static mesh, its pieces as instanced
 meshes -- and never touches that actor again: it is the hands' now.
 
+A lot **claimed** (`bClaimed`) stays where generation put it -- its identity, its footprint, the streets it faces, its
+place among its neighbours -- and the city grows nothing on it: its grammar is none, `lot.claimed` is 1 and `lot.height` 0.
+With no height there is no shared wall to leave to it (`Layout.md`, Lots): a neighbour that builds against it builds its own
+wall, whole. The land under it is the block's ground as before, for a building made by hand to stand on. Unlike a lot let go
+of, nothing of the building the city would have grown is kept; clearing the claim gives the lot back to the generator, and
+the next compile grows it again. A claim of a lot a compile no longer makes is reported as `DCT6003`, and kept.
+
 A city follows its overrides in the editor. An edit to the asset that lands (not a value still being dragged), an
 undo or a redo of one, and the Hand Edits tab's Adopt and Let Go only mark the cities that keep their overrides there
 (`DreamCityReevaluation.h`); at the end of the frame each city marked is made again once, however many changes marked
@@ -34,8 +41,8 @@ nothing is compiled inside an edit or an undo. The overrides and everything else
 after `Modify()`, inside the transaction; what is made from them is not, and is made again instead.
 `bRemakeWhenOverridesChange` on the city actor turns this off for a city too big to compile on every change.
 
-An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002`, and kept: changing a
-parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
+An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002` (`DCT6003` for a claim), and
+kept: changing a parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
 lots' frontages, which cuts some lots differently, keeps 109 and reports the other 9.
 
 ## What a compile keeps
