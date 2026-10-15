@@ -149,6 +149,15 @@ bool FDreamCityRuntimeCellsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each once, where the bake put it, with its mesh and lot, in its lot's cell"), Wrong, 0);
 	TestTrue(FString::Printf(TEXT("the pieces whose meshes load are drawn (%d)"), Drawn), Drawn > 0 && Drawn <= Pieces);
 	TestEqual(TEXT("the streets, the ground and the buildings' polygons, triangle for triangle"), DrawnTriangles, Triangles(Data.Surfaces));
+	bool bWalkedOn = true;
+	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
+	{
+		for (const UDynamicMeshComponent* Surface : Cell.Value.Surfaces)
+		{
+			bWalkedOn &= Surface && Surface->GetCollisionEnabled() == ECollisionEnabled::QueryAndPhysics && Surface->CollisionType == CTF_UseComplexAsSimple;
+		}
+	}
+	TestTrue(TEXT("and walked on: they block, as the mesh they are"), bWalkedOn);
 
 	// Out of range, everything goes; back in range, each lot is queued once however often it is asked for.
 	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });

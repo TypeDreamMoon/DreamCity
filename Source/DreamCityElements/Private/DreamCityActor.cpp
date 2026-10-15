@@ -347,6 +347,8 @@ void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreview
 		Materials.Add(PreviewMaterial(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
 	}
 	UDynamicMeshComponent* Surfaces = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
+	// The ground actors are dropped on and snapped to, as in a game.
+	DreamCityDrawing::Collide(*Surfaces);
 	Surfaces->SetupAttachment(RootComponent);
 	DreamCityDrawing::SetMesh(*Surfaces, DreamCityDrawing::MeshOf(Cell.Surfaces));
 	Surfaces->ConfigureMaterialSet(Materials);

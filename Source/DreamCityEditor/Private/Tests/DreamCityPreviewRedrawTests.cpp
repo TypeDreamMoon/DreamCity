@@ -2,7 +2,7 @@
 
 // A city's preview drawn again after a change draws only what changed, and ends up drawing what drawing it afresh
 // would: square by square, mesh by mesh, the same pieces where they stood. Its pieces come without collision and get
-// it once settled.
+// it once settled; its ground collides from the start.
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -159,6 +159,19 @@ bool FDreamCityPreviewRedrawTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("and every instanced mesh says so"), bAllCollide);
+
+	// The ground is there to drop actors on from the start: its surfaces collide as they are.
+	bool bGroundCollides = true;
+	int32 Grounds = 0;
+	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Cell : Afresh->GetPreviewCells())
+	{
+		if (const UDynamicMeshComponent* Surfaces = Cell.Value.Surfaces)
+		{
+			++Grounds;
+			bGroundCollides &= Surfaces->bEnableComplexCollision && Surfaces->CollisionType == CTF_UseComplexAsSimple && Surfaces->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+		}
+	}
+	TestTrue(TEXT("the surfaces drawn collide, as the mesh they are"), Grounds > 0 && bGroundCollides);
 	return true;
 }
 

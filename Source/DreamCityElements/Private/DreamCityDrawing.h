@@ -27,6 +27,10 @@ namespace DreamCityDrawing
 	 *  roof's tiles drawn flat -- lie the way it runs. */
 	void SetMesh(UDynamicMeshComponent& Component, UE::Geometry::FDynamicMesh3&& Mesh);
 
+	/** Makes a component of surfaces the ground that is walked on, built against and dropped on: it blocks as the mesh it
+	 *  is, its collision cooked off the game thread. Before it is registered. */
+	void Collide(UDynamicMeshComponent& Component);
+
 	/** The material a surface of a kind asks for (empty for boxes), or, where that does not load, the engine's basic
 	 *  shape material in a muted colour of its kind, made for Outer. */
 	UMaterialInterface* MaterialFor(UObject* Outer, uint8 Kind, const FString& Material);

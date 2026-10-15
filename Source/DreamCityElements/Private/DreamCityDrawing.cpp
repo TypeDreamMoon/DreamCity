@@ -4,6 +4,7 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "Engine/CollisionProfile.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshTangents.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -199,6 +200,16 @@ namespace DreamCityDrawing
 			// Colours are linear here and bytes in a static mesh, converted as a static mesh converts them.
 			Component.SetVertexColorSpaceTransformMode(EDynamicMeshVertexColorTransformMode::LinearToSRGB);
 		}
+	}
+
+	void Collide(UDynamicMeshComponent& Component)
+	{
+		// A dynamic mesh comes with no collision at all.
+		Component.SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Component.bUseAsyncCooking = true;
+		Component.bEnableComplexCollision = true;
+		Component.bDisableMeshUVHitResults = true;
+		Component.CollisionType = CTF_UseComplexAsSimple;
 	}
 
 	UMaterialInterface* MaterialFor(UObject* Outer, const uint8 Kind, const FString& Material)

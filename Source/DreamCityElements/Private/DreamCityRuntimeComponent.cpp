@@ -412,10 +412,7 @@ namespace DreamCityRuntimePrivate
 	UDynamicMeshComponent* NewSurfaces(USceneComponent& Parent, UE::Geometry::FDynamicMesh3&& Mesh, const TArray<UMaterialInterface*>& Materials)
 	{
 		UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(Parent.GetOwner(), NAME_None, RF_Transient);
-		Component->bUseAsyncCooking = true;
-		Component->bEnableComplexCollision = true;
-		Component->bDisableMeshUVHitResults = true;
-		Component->CollisionType = CTF_UseComplexAsSimple;
+		DreamCityDrawing::Collide(*Component);
 		AttachInWorldSpace(*Component, Parent);
 		DreamCityDrawing::SetMesh(*Component, MoveTemp(Mesh));
 		Component->ConfigureMaterialSet(Materials);
