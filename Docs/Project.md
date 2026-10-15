@@ -207,6 +207,10 @@ baked again when the drag ends. Made again this way, a city shows no progress an
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
 (`DreamCity.City.LevelEdits.*`).
 
+A Dream City Plot (`City.md`, Plots) is followed the same way, whatever paths the city reads: it is a landmark of the cities
+it is for, so moving it, reshaping it (a box's extent, a spline's points), editing its setback, grammar or height, renaming it,
+adding it and deleting it make those cities again -- while it is dragged, those drawn as previews. A plot given another city
+makes the one it leaves as well (`DreamCity.Editor.Plots.*`, `DreamCity.City.Plots.*`).
 
 Made again, a city does again only what changed. Its builds keep, for the next, what they made under the bytes it was
 made from (`FDreamCityBuildCache`). A road network is fused, and a layout's blocks found and streets shaped, from the
@@ -261,9 +265,9 @@ runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Ga
 grows every lot a grammar builds with the one named instead -- the same lots in another style, for comparing styles --
 through overrides that last only the run; the city must import it, and reserved lots and landmarks keep theirs. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
 `_Map`. A map that is already there is loaded first and the city's splines, and the plots for its city actor (`City.md`,
-Plots), are read from it; a new one is a partitioned world with a movable sun, a sky light, an atmosphere and fog, and the editor opens it looking down over the
-whole city. The city actor there is set to the new asset (or one is added), the city baked into cells (only drawn by
-the actor with `-Preview`) and everything saved. `-Preview` is rejected before compilation or saving when that city
+Plots), are read from it; a new one is a partitioned world with a movable sun, a sky light, an atmosphere and fog, and the
+editor opens it looking down over the whole city. The city actor there is set to the new asset (or one is added), the
+city baked into cells (only drawn by the actor with `-Preview`) and everything saved. `-Preview` is rejected before compilation or saving when that city
 already has baked cells in the target map, including unloaded partition cells; use a fresh map for preview or compile
 the existing map without `-Preview`. Other cities' cells do not block a preview, and `-Verify` remains read-only. The
 editor asks the same question (`DreamCityEditor::CanPreviewCity`) of the Details panel (`DreamCityPreviewGuard.h`).

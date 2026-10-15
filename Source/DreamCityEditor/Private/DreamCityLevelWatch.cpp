@@ -6,6 +6,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityLevelSplines.h"
+#include "DreamCityPlotActor.h"
 #include "DreamCityReevaluation.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -157,6 +158,10 @@ namespace DreamCityEditor
 		if (!World)
 		{
 			return 0;
+		}
+		if (const ADreamCityPlotActor* Plot = Cast<ADreamCityPlotActor>(&Actor))
+		{
+			return PlotChanged(*Plot, bInteractive);
 		}
 		TArray<FString, TInlineAllocator<2>> Paths;
 		Paths.Add(FDreamCityLevelSplines::PathOf(Actor));
