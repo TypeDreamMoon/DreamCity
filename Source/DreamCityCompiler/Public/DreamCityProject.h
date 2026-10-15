@@ -13,6 +13,7 @@
 #include "DreamCityKit.h"
 #include "DreamCityStreetProfiles.h"
 
+class ADreamCityActor;
 class FDreamCityPCGRunner;
 struct FDreamCityBuildingTarget;
 struct FDreamCityPlacedPiece;
@@ -294,10 +295,11 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API bool MeshExists(const FString& Path);
 
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
-	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). False, with
-	 *  the diagnostics in City, when it does not. */
+	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). The plots of World
+	 *  that are for the city actor For, or for any city when it is null, are landmarks of it (FDreamCityLevelPlots). False,
+	 *  with the diagnostics in City, when it does not compile. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr);
+		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);

@@ -306,7 +306,7 @@ namespace DreamCityEditor
 		{
 			Cache = MakeUnique<FDreamCityBuildCache>();
 		}
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get());
+		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor);
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));

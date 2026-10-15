@@ -65,6 +65,32 @@ Roads drawn by hand are the author's: a landmark on one, or within its setback o
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
 | `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
 
+## Plots
+
+A building made by hand can be drawn in the level instead of written in the `.dct`: the apartment of a story, a landmark
+the rest of the city is made round. An `ADreamCityPlotActor` (Place Actors: Dream City Plot) is a footprint that a city
+reads as a landmark ([above](#landmarks)), in the editor and in a commandlet that has loaded the map alike -- the `.dct`
+changes nowhere.
+
+| Property | |
+| --- | --- |
+| `Shape`, `Extent` | a box by default, `Extent` either side of the actor and turned with it; or a closed spline, shaped in the viewport, once `Shape` is switched to one -- it starts as the box was, and switching back forgets it |
+| `Setback` | the landmark's: open ground kept round the footprint |
+| `Grammar`, `Height` | a stand-in building until the real one is made: a grammar the city imports, grown on the lot to `Height` (`lot.height`). None leaves the lot an empty placeholder; a grammar no import holds is said (`DCT2092`) and leaves it empty too |
+| `Story` | a tag such as `home`, shown in the plot's label and found from game code with `ADreamCityPlotActor::FindByStory` |
+| `City` | the city the plot is for; none is the city actor in the plot's own level |
+
+Its lot is `H(Lot, city, "landmark", Name)` like any landmark's, the name made from the plot's own identity
+(`PlotId`, given when the plot is placed and not copied: a copy is a new plot, as for a spline). Moving, turning,
+reshaping or renaming the plot keeps its lot and everything that hangs off it. The landmarks come in the order of the plots'
+paths, whatever order the level holds the actors in. A plot on a road drawn by hand, on another plot or outside the city is
+reported as a landmark is (`DCT5301`, `DCT5302`, `DCT5303`), by the plot's path and story.
+
+What is attached to the plot -- child actors, static meshes, a Blueprint -- is the hands': the city never touches it, so
+moving the plot moves the building it holds and the city is made again round it (`Project.md`, Following the level). In the
+editor a plot is drawn as an outline, a light fill, the ground its `Setback` keeps clear and its label with its story; none
+of it is in a game.
+
 ## Expressions
 
 Expressions are shared with the grammar (`DreamCityExpr.h`): arithmetic, comparisons, `&& || !`, `?:`, `min max

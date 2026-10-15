@@ -198,16 +198,20 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		}
 	}
 
-	// What hands changed: the city actor's overrides in the map, else the ones beside the asset.
+	// What hands changed: the city actor's overrides in the map, else the ones beside the asset. The city actor is also whom
+	// the map's plots are for.
 	UDreamCityOverrides* Overrides = nullptr;
+	const ADreamCityActor* Placed = nullptr;
 	if (World)
 	{
-		for (TActorIterator<ADreamCityActor> It(World); It && !Overrides; ++It)
+		for (TActorIterator<ADreamCityActor> It(World); It && (!Overrides || !Placed); ++It)
 		{
-			if (It->Source == CityArgument && It->Overrides)
+			if (It->Source != CityArgument)
 			{
-				Overrides = It->Overrides;
+				continue;
 			}
+			Placed = Placed ? Placed : *It;
+			Overrides = Overrides ? Overrides : It->Overrides.Get();
 		}
 	}
 	if (!Overrides && FPackageName::DoesPackageExist(AssetPath + TEXT("_Overrides")))
@@ -221,7 +225,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FDreamCityCompiledCity City;
 	FDreamCityBuiltCity Built;
 	const bool bOffline = FParse::Param(*Params, TEXT("Offline"));
-	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline))
+	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -254,7 +258,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 				Styled->FindOrAddLot(Lot.Id).Grammar = StyleName;
 			}
 		}
-		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline))
+		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline, nullptr, Placed))
 		{
 			return 1;
 		}

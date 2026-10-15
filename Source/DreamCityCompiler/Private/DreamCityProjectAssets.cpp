@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityData.h"
+#include "DreamCityLevelPlots.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
@@ -142,7 +143,7 @@ namespace DreamCity::Project
 	}
 
 	bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		const bool bOffline, FDreamCityBuildCache* Cache)
+		const bool bOffline, FDreamCityBuildCache* Cache, const ADreamCityActor* For)
 	{
 		TUniquePtr<FDreamCityLevelSplines> Splines;
 		FDreamCityProjectSources Sources;
@@ -153,6 +154,10 @@ namespace DreamCity::Project
 			Sources.Splines = Splines.Get();
 		}
 		OutCity = CompileCity(File, Sources);
+		if (World && !OutCity.HasErrors())
+		{
+			FDreamCityLevelPlots(*World, For).AddTo(OutCity);
+		}
 		if (Splines)
 		{
 			OutCity.LevelPaths = Splines->PathsRead().Array();

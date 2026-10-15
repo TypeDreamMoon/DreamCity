@@ -132,6 +132,7 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Node, road crossing itself | `node(edge, edge, k)` | |
 | Sub-edge | `edge(parent edge, smaller node, larger node)` | k appended when one parent edge has two sub-edges between the same nodes (a closed road met twice), counted along it |
 | Block | `face({boundary parent edges})` | spikes left out, holes' roads in; k appended to every block sharing a set, by centroid quantised to 1 m: position-anchored, `DCT5105` |
+| Landmark lot | `lot("landmark", name)` | a plot drawn in the level (`City.md`, Plots) is named `Plot-<its PlotId>`, so that moving or reshaping it keeps its lot |
 | Lot | `lot(face, frontage edge, k)` | frontage edge = the smallest street the lot faces; k counts along it in its direction |
 | Inner lot | `lot(face, "inner", k)` | k by centroid quantised to 1 m: position-anchored |
 | Shared wall | `party(smaller lot, larger lot, k)` | k counts the pair's walls along the smaller lot from its `Polygon[0]` |
