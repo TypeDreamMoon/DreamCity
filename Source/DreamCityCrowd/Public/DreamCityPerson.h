@@ -56,6 +56,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<USkeletalMeshComponent> Body;
 
+	/**
+	 * What it wears, following the body's pose, for people like City Sample's whose body is a bare skeleton, dressed by
+	 * other meshes: with a mesh here the body is not drawn, only moved. Any other skinned mesh on the actor follows the
+	 * body's pose too.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<USkeletalMeshComponent> Outfit;
+
 	/** With no skinned body, the crowd's mesh for its kind, as it is drawn far off. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UStaticMeshComponent> Look;

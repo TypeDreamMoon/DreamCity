@@ -59,6 +59,12 @@ ADreamCityPerson::ADreamCityPerson()
 	Body->SetCanEverAffectNavigation(false);
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
 
+	Outfit = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Outfit"));
+	Outfit->SetupAttachment(Body);
+	Outfit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Outfit->SetGenerateOverlapEvents(false);
+	Outfit->SetCanEverAffectNavigation(false);
+
 	Look = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Look"));
 	Look->SetupAttachment(Capsule);
 	Look->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -71,6 +77,23 @@ void ADreamCityPerson::PostInitializeComponents()
 	Super::PostInitializeComponents();
 	BodyOnCapsule = Body->GetRelativeTransform();
 	LookOnCapsule = Look->GetRelativeTransform();
+	// Whatever it wears follows the body; a body dressed is a skeleton, moved and not drawn, its pose kept up all the same.
+	TArray<USkeletalMeshComponent*> Skins;
+	GetComponents(Skins);
+	bool bDressed = false;
+	for (USkeletalMeshComponent* Skin : Skins)
+	{
+		if (Skin != Body && Skin->GetSkeletalMeshAsset())
+		{
+			Skin->SetLeaderPoseComponent(Body);
+			bDressed = true;
+		}
+	}
+	if (bDressed && HasBody())
+	{
+		Body->SetHiddenInGame(true);
+		Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	}
 }
 
 bool ADreamCityPerson::HasBody() const
