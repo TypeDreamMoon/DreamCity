@@ -48,6 +48,10 @@ enum class EDreamCityPipelineOp : uint8
 	/** A road a fill laid that leaves a node less than MinAngle from its neighbour is bent, over its first Reach, to
 	 *  leave it at MinAngle: a Y-fork made a junction a junction can be built at. */
 	Realign,
+
+	/** Junctions that need more of the road between them than it has, and may not be merged, are parted by leaving out the
+	 *  road a fill laid that asks the most of it. */
+	JunctionRoom,
 };
 
 struct FDreamCityPipelineStep
@@ -78,6 +82,9 @@ struct FDreamCityPipelineStep
 
 	/** JunctionSpacing: the least distance between two junctions along a road, cm. */
 	double MinSpacing = 0;
+
+	/** JunctionRoom: an overlap of junctions smaller than this is left as it is, cm. */
+	double Slack = 10.0;
 };
 
 struct FDreamCityPipeline
@@ -103,6 +110,13 @@ namespace DreamCity
 	 * linked. Road classes rank the roads an operator chooses between: the lower class goes first.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets);
+
+	/**
+	 * Leaves out the sub-edges named, indices into the network's, and the dead ends a fill laid that leaves, each shorter than
+	 * MaxSpur; the nodes and parent edges left with no sub-edge go with them, and every node keeps the identity it had.
+	 * Returns how many sub-edges went.
+	 */
+	DREAMCITYELEMENTS_API int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges, double MaxSpur);
 
 	/**
 	 * Whether two sub-edges cross anywhere but at a node both end at, a polyline's bends and either one's other ends

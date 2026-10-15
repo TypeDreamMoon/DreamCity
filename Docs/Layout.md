@@ -76,6 +76,8 @@ shorter, then the larger identity.
 | `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |
 | `JunctionSpacing(Min)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near |
 | `Realign(MinAngle = 30deg, Reach = 30m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once |
+| `JunctionRoom(Slack = 10cm)` | junctions that need more of the road between them than it has, by more than `Slack`, and may not be merged (`Roads.md`) are parted: the road between them goes if a fill laid it, else the road a fill laid at one of them that asks most of it -- the lowest class, the one meeting the road between them at the sharpest angle, the shorter, the larger identity -- with any dead end that leaves shorter than twice 30 m; again until no pair is left. Roads drawn by hand are never named |
+
 
 `Straighten`, `Smooth` and `Realign` never make a road cross another: a node, a run or a bend whose move would is left
 where it was (a bend is tried at half its turn first), and said. Merging near junctions gathers roads that met apart,
@@ -90,6 +92,10 @@ so when it merges any, `MinAngle` and `Realign` run once more on what it made. W
   along it they lie.
 - `JunctionSpacing` leaves a side street out rather than moving or merging the junctions: a moved junction drags every
   road there with it, and a merged one is a new junction. Junction merging (`Roads.md`) still merges what overlaps.
+- `JunctionRoom` leaves merging the first remedy: a pair the planner would merge is not parted. What is parted is what merging
+  refuses -- too many roads, two roads leaving together, too far apart -- and the planner's view is only the first of two:
+  once the junctions are merged, aimed and shaped, the streets that still overlap name the roads to go in the same way, and
+  the merging and shaping are done again, three rounds at most.
 
 ## Blocks
 

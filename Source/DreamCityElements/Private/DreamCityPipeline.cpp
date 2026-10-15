@@ -1122,6 +1122,85 @@ namespace DreamCityPipelinePrivate
 	}
 }
 
+namespace DreamCityPipelinePrivate
+{
+	/**
+	 * Nodes that lost a road to Gone and are now the end of a dead end: each such dead end a fill laid, walked back from its
+	 * loose end through the nodes only it runs through, goes too when it is shorter than MaxLength. A dead end that was one
+	 * before is left as it was.
+	 */
+	void DropSpurs(const FDreamCityNetwork& Network, TArray<bool>& Gone, const double MaxLength, FDreamCityPipelineResult& Result)
+	{
+		const auto Live = [&Network, &Gone](const int32 Node)
+		{
+			TArray<FDreamCityNodeLink> Out;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				if (!Gone[Link.SubEdge] && IsRoad(Network, Link.SubEdge))
+				{
+					Out.Add(Link);
+				}
+			}
+			return Out;
+		};
+		for (int32 Leaf = 0; Leaf < Network.Nodes.Num(); ++Leaf)
+		{
+			int32 Roads = 0;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Leaf].Links)
+			{
+				Roads += IsRoad(Network, Link.SubEdge) ? 1 : 0;
+			}
+			const TArray<FDreamCityNodeLink> Here = Live(Leaf);
+			if (Roads < 2 || Here.Num() != 1)
+			{
+				continue;
+			}
+			TArray<int32> Chain;
+			double Length = 0;
+			FDreamCityNodeLink Via = Here[0];
+			while (IsLaid(Network, Via.SubEdge) && !Chain.Contains(Via.SubEdge))
+			{
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Via.SubEdge];
+				Chain.Add(Via.SubEdge);
+				Length += Length2D(Edge.Points);
+				const int32 Next = OtherEnd(Edge, Via);
+				const TArray<FDreamCityNodeLink> Onward = Live(Next);
+				if (Next == Leaf || Onward.Num() != 2 || !IsFree(Network, Next))
+				{
+					break;
+				}
+				Via = Onward[0].SubEdge == Via.SubEdge ? Onward[1] : Onward[0];
+			}
+			if (Chain.IsEmpty() || Length >= MaxLength)
+			{
+				continue;
+			}
+			for (const int32 Edge : Chain)
+			{
+				Gone[Edge] = true;
+			}
+			Result.Removed += Chain.Num();
+		}
+	}
+
+	/**
+	 * JunctionRoom: while junctions that may not be merged need more of the road between them than it has, the roads
+	 * JunctionsToPart names go, and the dead ends that leaves with them.
+	 */
+	void JunctionRoom(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, FDreamCityPipelineResult& Result)
+	{
+		for (int32 Round = 0; Round < 8; ++Round)
+		{
+			const TArray<int32> Victims = DreamCity::JunctionsToPart(Network, Streets, Step.Slack);
+			if (Victims.IsEmpty())
+			{
+				break;
+			}
+			Result.Removed += DreamCity::RemoveSubEdges(Network, Victims, Step.Reach * 2.0);
+		}
+	}
+}
+
 namespace DreamCity
 {
 	FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets)
@@ -1157,8 +1236,28 @@ namespace DreamCity
 			case EDreamCityPipelineOp::Realign:
 				Realign(Network, Step, Streets, Result);
 				break;
+			case EDreamCityPipelineOp::JunctionRoom:
+				JunctionRoom(Network, Step, Streets, Result);
+				break;
 			}
 		}
 		return Result;
+	}
+
+	int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges, const double MaxSpur)
+	{
+		using namespace DreamCityPipelinePrivate;
+
+		TArray<bool> Gone;
+		Gone.Init(false, Network.SubEdges.Num());
+		for (const int32 SubEdge : SubEdges)
+		{
+			Gone[SubEdge] = true;
+		}
+		FDreamCityPipelineResult Result;
+		Result.Removed = SubEdges.Num();
+		DropSpurs(Network, Gone, MaxSpur, Result);
+		Compact(Network, Gone);
+		return Result.Removed;
 	}
 }

@@ -25,6 +25,12 @@ namespace DreamCityStreetsPrivate
 		return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
 	}
 
+	/** Laid by a fill: a road with no source of its own. */
+	bool IsLaid(const FDreamCityNetwork& Network, const int32 SubEdge)
+	{
+		return IsRoad(Network, SubEdge) && !Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex].Source.IsValid();
+	}
+
 	/** Away from the node along the sub-edge's first stretch: the direction a road surface starts out in. */
 	FVector2D LeavingDirection(const FDreamCitySubEdge& Edge, const bool bLeaves)
 	{
@@ -271,6 +277,7 @@ namespace DreamCity
 		Out.Junctions.SetNum(NumNodes);
 		Out.LegLinks.SetNum(NumNodes);
 		Out.Roads.SetNum(NumEdges);
+		Out.Overlaps.Init(0.0, NumEdges);
 
 		// Every node's roads, each free to reach as far as it likes.
 		TArray<FDreamCityJunctionInput> Inputs;
@@ -398,6 +405,7 @@ namespace DreamCity
 			const double Share = A + B > 0 ? Length / (A + B) : 0.0;
 			RoomStart[SubEdge] = A * Share;
 			RoomEnd[SubEdge] = B * Share;
+			Out.Overlaps[SubEdge] = A + B - Length;
 			Out.Diagnostics.Add(Diagnostic(TEXT("DCT5201"), EDreamCityDiagnosticSeverity::Warning,
 				FString::Printf(TEXT("The junctions at the ends of road %s need %.0f cm of its %.0f cm: they overlap, and belong merged or moved apart."),
 					*Edge.Id.ToString(), A + B, Length),
@@ -503,18 +511,31 @@ namespace DreamCity
 	}
 }
 
-namespace DreamCity
+namespace DreamCityStreetsPrivate
 {
-	int32 MergeNearJunctions(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const bool bRecordRecipes,
-		TArray<FDreamCityDiagnostic>& OutDiagnostics, TArray<FDreamCityIdentityRecord>& OutIdentities)
+	/** A network's junctions as the merge planner takes them. */
+	struct FNearJunctions
 	{
-		using namespace DreamCityStreetsPrivate;
+		TArray<FDreamCityJunctionSite> Sites;
+		TArray<FDreamCityJunctionLink> Links;
 
+		/** The sub-edge each link is. */
+		TArray<int32> SubEdgeOfLink;
+
+		/** The nodes that are no site's to merge: a road meets the edge of the land there, or ends there. */
+		TArray<bool> bFixed;
+	};
+
+	FNearJunctions GatherNearJunctions(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings)
+	{
+		FNearJunctions Near;
+		TArray<FDreamCityJunctionSite>& Sites = Near.Sites;
+		TArray<FDreamCityJunctionLink>& Links = Near.Links;
 		// Every node is a site; every road between two different nodes is a link between them -- except at a node
 		// on the city boundary, where a road meets the edge of the land and is merged with nothing, at a road's
 		// loose end, which asks nothing of the road: a junction near it is simply cut there, and where a road of
 		// another level joins the ground, which is left where the join is made.
-		TArray<bool> bFixed;
+		TArray<bool>& bFixed = Near.bFixed;
 		TArray<int32> Degree;
 		bFixed.Init(false, Network.Nodes.Num());
 		Degree.Init(0, Network.Nodes.Num());
@@ -528,7 +549,6 @@ namespace DreamCity
 			}
 			bFixed[Node] |= Degree[Node] <= 1;
 		}
-		TArray<FDreamCityJunctionLink> Links;
 		TArray<int32> LinkOf;
 		LinkOf.Init(INDEX_NONE, Network.SubEdges.Num());
 		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
@@ -537,10 +557,10 @@ namespace DreamCity
 			if (IsRoad(Network, SubEdge) && Edge.StartNode != Edge.EndNode && !bFixed[Edge.StartNode] && !bFixed[Edge.EndNode])
 			{
 				LinkOf[SubEdge] = Links.Num();
+				Near.SubEdgeOfLink.Add(SubEdge);
 				Links.Add({ Edge.StartNode, Edge.EndNode, Length2D(Edge.Points) });
 			}
 		}
-		TArray<FDreamCityJunctionSite> Sites;
 		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
 		{
 			FDreamCityJunctionSite& Site = Sites.AddDefaulted_GetRef();
@@ -560,6 +580,108 @@ namespace DreamCity
 			Site.ClassRank = Rank * 8 + FMath::Min(Degree[Node], 7);
 		}
 
+		return Near;
+	}
+}
+
+namespace DreamCityStreetsPrivate
+{
+	/** Two junctions that ask more of the road between them than it has: the road, and the nodes that stand at each end of it. */
+	struct FPair
+	{
+		TArray<int32> Members;
+
+		/** For each member, the end of the road between them that its junction stands at. */
+		TMap<int32, int32> EndOf;
+		int32 Between = INDEX_NONE;
+	};
+
+	/**
+	 * The roads a fill laid to leave out to part these junctions: of each pair the road between them if a fill laid it, else
+	 * the road a fill laid at either end that asks most of it -- the lowest class, the one that meets the road between them at
+	 * the sharpest angle, the shorter, the larger identity. Where one road serves a pair, the pairs that share a node with it
+	 * are left to the next round. Ascending.
+	 */
+	TArray<int32> VictimsOf(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const TArray<FPair>& Pairs)
+	{
+		struct FCandidate
+		{
+			int32 SubEdge = INDEX_NONE;
+			int32 Rank = 0;
+			double Angle = 0;
+			double Length = 0;
+		};
+		TSet<int32> Served;
+		TArray<int32> Victims;
+		for (const FPair& Pair : Pairs)
+		{
+			if (Pair.Members.ContainsByPredicate([&Served](const int32 Node) { return Served.Contains(Node); }))
+			{
+				continue;
+			}
+
+			// The road between the two junctions, if a fill laid it; else the road a fill laid at either end that asks most of it.
+			int32 Victim = INDEX_NONE;
+			if (IsLaid(Network, Pair.Between))
+			{
+				Victim = Pair.Between;
+			}
+			else
+			{
+				const FDreamCitySubEdge& Road = Network.SubEdges[Pair.Between];
+				TOptional<FCandidate> Best;
+				for (const int32 Node : Pair.Members)
+				{
+					// The way the road between them leaves the end that Node belongs to.
+					const FVector2D Along = LeavingDirection(Road, Pair.EndOf[Node] == Road.StartNode);
+					for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+					{
+						const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+						if (Link.SubEdge == Pair.Between || !IsLaid(Network, Link.SubEdge) || (Pair.Members.Contains(Edge.StartNode) && Pair.Members.Contains(Edge.EndNode)))
+						{
+							continue;
+						}
+						FCandidate Candidate;
+						Candidate.SubEdge = Link.SubEdge;
+						Candidate.Rank = Settings.ClassOf(Edge.Class).Rank;
+						Candidate.Angle = FMath::Acos(FMath::Clamp(FVector2D::DotProduct(LeavingDirection(Edge, Link.bLeaves), Along), -1.0, 1.0));
+						Candidate.Length = Length2D(Edge.Points);
+						const bool bBetter = !Best.IsSet() || (Candidate.Rank != Best->Rank ? Candidate.Rank < Best->Rank
+							: Candidate.Angle != Best->Angle ? Candidate.Angle < Best->Angle
+							: Candidate.Length != Best->Length ? Candidate.Length < Best->Length
+							: Best->SubEdge != Link.SubEdge && Network.SubEdges[Best->SubEdge].Id < Edge.Id);
+						if (bBetter)
+						{
+							Best = Candidate;
+						}
+					}
+				}
+				if (Best.IsSet())
+				{
+					Victim = Best->SubEdge;
+				}
+			}
+			if (Victim != INDEX_NONE)
+			{
+				Victims.AddUnique(Victim);
+				Served.Append(Pair.Members);
+			}
+		}
+		Victims.Sort();
+		return Victims;
+	}
+}
+
+namespace DreamCity
+{
+	int32 MergeNearJunctions(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const bool bRecordRecipes,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics, TArray<FDreamCityIdentityRecord>& OutIdentities)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		const FNearJunctions Near = GatherNearJunctions(Network, Settings);
+		const TArray<FDreamCityJunctionSite>& Sites = Near.Sites;
+		const TArray<FDreamCityJunctionLink>& Links = Near.Links;
 		const FDreamCityJunctionMergePlan Plan = PlanJunctionMerges(Sites, Links, FDreamCityJunctionMergeSettings());
 		static const TCHAR* Reasons[] = { TEXT("it would make a junction of too many roads"), TEXT("two of its roads would leave almost together"), TEXT("they are too far apart") };
 		for (const FDreamCityJunctionConflict& Conflict : Plan.Conflicts)
@@ -696,5 +818,99 @@ namespace DreamCity
 		Network.SubEdges = MoveTemp(SubEdges);
 		LinkNodes(Network);
 		return Merged;
+	}
+	TArray<int32> JunctionsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const double Slack)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		const FNearJunctions Near = GatherNearJunctions(Network, Settings);
+		const FDreamCityJunctionMergePlan Plan = PlanJunctionMerges(Near.Sites, Near.Links, FDreamCityJunctionMergeSettings());
+
+		// What the junction at a node asks of each of its roads, with the crossing: as ShapeStreets asks, before any road is aimed.
+		TMap<int32, TMap<int32, double>> Asks;
+		const auto AskOf = [&Network, &Settings, &Asks](const int32 Node, const int32 SubEdge)
+		{
+			if (!Asks.Contains(Node))
+			{
+				FDreamCityJunctionInput Input;
+				Input.Center = FVector2D(Network.Nodes[Node].Position);
+				TArray<int32> LegLinks;
+				LegsOf(Network, Settings, Node, Input.Legs, LegLinks);
+				for (FDreamCityJunctionLeg& Leg : Input.Legs)
+				{
+					Leg.Available = TNumericLimits<double>::Max();
+				}
+				const FDreamCityJunction Free = ShapeJunction(Input);
+				TMap<int32, double>& Out = Asks.Add(Node);
+				for (int32 Leg = 0; Leg < Input.Legs.Num(); ++Leg)
+				{
+					Out.Add(Network.Nodes[Node].Links[LegLinks[Leg]].SubEdge, Free.Cuts[Leg].Needed + Input.Legs[Leg].CrossingDepth);
+				}
+			}
+			return Asks[Node].FindRef(SubEdge);
+		};
+
+		// The pairs of junctions to part: those the merge planner refuses, and the roads between a node nothing merges at and another
+		// that need more of them than they have.
+		TArray<FPair> Pairs;
+		for (const FDreamCityJunctionConflict& Conflict : Plan.Conflicts)
+		{
+			if (Conflict.Needed - Conflict.Length > Slack)
+			{
+				FPair& Pair = Pairs.AddDefaulted_GetRef();
+				Pair.Between = Near.SubEdgeOfLink[Conflict.Link];
+				const FDreamCitySubEdge& Road = Network.SubEdges[Pair.Between];
+				const bool bStartInA = Plan.Groups[Conflict.GroupA].Contains(Road.StartNode);
+				for (const int32 Node : Plan.Groups[Conflict.GroupA])
+				{
+					Pair.Members.Add(Node);
+					Pair.EndOf.Add(Node, bStartInA ? Road.StartNode : Road.EndNode);
+				}
+				for (const int32 Node : Plan.Groups[Conflict.GroupB])
+				{
+					Pair.Members.Add(Node);
+					Pair.EndOf.Add(Node, bStartInA ? Road.EndNode : Road.StartNode);
+				}
+			}
+		}
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			if (!IsRoad(Network, SubEdge) || Edge.StartNode == Edge.EndNode || (!Near.bFixed[Edge.StartNode] && !Near.bFixed[Edge.EndNode]))
+			{
+				continue;
+			}
+			if (AskOf(Edge.StartNode, SubEdge) + AskOf(Edge.EndNode, SubEdge) - Length2D(Edge.Points) > Slack)
+			{
+				FPair& Pair = Pairs.AddDefaulted_GetRef();
+				Pair.Members = { Edge.StartNode, Edge.EndNode };
+				Pair.EndOf.Add(Edge.StartNode, Edge.StartNode);
+				Pair.EndOf.Add(Edge.EndNode, Edge.EndNode);
+				Pair.Between = SubEdge;
+			}
+		}
+
+		return VictimsOf(Network, Settings, Pairs);
+	}
+
+	TArray<int32> OverlapsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const FDreamCityStreets& Streets, const double Slack)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		TArray<FPair> Pairs;
+		for (int32 SubEdge = 0; SubEdge < Streets.Overlaps.Num() && SubEdge < Network.SubEdges.Num(); ++SubEdge)
+		{
+			if (Streets.Overlaps[SubEdge] <= Slack || !IsRoad(Network, SubEdge) || Network.SubEdges[SubEdge].StartNode == Network.SubEdges[SubEdge].EndNode)
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			FPair& Pair = Pairs.AddDefaulted_GetRef();
+			Pair.Members = { Edge.StartNode, Edge.EndNode };
+			Pair.EndOf.Add(Edge.StartNode, Edge.StartNode);
+			Pair.EndOf.Add(Edge.EndNode, Edge.EndNode);
+			Pair.Between = SubEdge;
+		}
+		return VictimsOf(Network, Settings, Pairs);
 	}
 }

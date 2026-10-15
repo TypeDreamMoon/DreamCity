@@ -70,6 +70,9 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 	/** One per sub-edge, in the network's order; empty for the city boundary. */
 	TArray<FDreamCityRoadSurface> Roads;
 
+	/** One per sub-edge: how much more of it, cm, the junctions at its two ends asked for than it has (DCT5201); 0 where they fit. */
+	TArray<double> Overlaps;
+
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	/** Everything paved or walked on at a node: its face, as a fan of pieces round the node, and the sidewalk
@@ -94,4 +97,21 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API int32 MergeNearJunctions(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, bool bRecordRecipes,
 		TArray<FDreamCityDiagnostic>& OutDiagnostics, TArray<FDreamCityIdentityRecord>& OutIdentities);
+
+	/**
+	 * The sub-edges a fill laid whose leaving out clears the overlaps that MergeNearJunctions would be refused: for each
+	 * pair of junctions that need more of the road between them than it has, by more than Slack, and may not be merged,
+	 * one road at either end -- the road between them if a fill laid it, else the lowest class there, the one that meets
+	 * the road between them at the sharpest angle, the shorter, the larger identity. Where one road serves a pair, its
+	 * neighbours' pairs are left to the next round. Roads drawn by hand are never named. Indices into the network's
+	 * sub-edges, ascending.
+	 */
+	DREAMCITYELEMENTS_API TArray<int32> JunctionsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, double Slack);
+
+	/**
+	 * The same for the overlaps ShapeStreets found (FDreamCityStreets::Overlaps): where a road's junctions ask more of it than it
+	 * has, by more than Slack, once they are merged and every road is aimed, the road a fill laid that JunctionsToPart would name
+	 * for that pair.
+	 */
+	DREAMCITYELEMENTS_API TArray<int32> OverlapsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const FDreamCityStreets& Streets, double Slack);
 }

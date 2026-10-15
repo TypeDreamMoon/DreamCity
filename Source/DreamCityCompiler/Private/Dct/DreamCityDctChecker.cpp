@@ -1590,9 +1590,18 @@ namespace DreamCity::Dct
 						Step.MinAngle = FMath::DegreesToRadians(MinAngle);
 						City->Pipeline.Steps.Add(Step);
 					}
+					else if (Call.Name == TEXT("JunctionRoom"))
+					{
+						if (!Bind(Call, { TEXT("Slack") }, Bound) || (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Slack"), 0.0, TNumericLimits<double>::Max(), Step.Slack)))
+						{
+							continue;
+						}
+						Step.Op = EDreamCityPipelineOp::JunctionRoom;
+						City->Pipeline.Steps.Add(Step);
+					}
 					else
 					{
-						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth, JunctionSpacing and Realign"), *Call.Name));
+						Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("unknown pipeline operator %s(): the operators are Fuse, RemoveLeaves, Spanning, Thin, Straighten, Smooth, JunctionSpacing, Realign and JunctionRoom"), *Call.Name));
 					}
 				}
 			}

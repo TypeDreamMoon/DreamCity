@@ -499,6 +499,52 @@ city Forms(Seed = 2)
 	return true;
 }
 
+namespace DreamCityDctTests
+{
+	/** A city with nothing in it but a pipeline of the steps given. */
+	FDreamCityDctResult CompilePipeline(const TCHAR* Steps)
+	{
+		const FString Source = FString::Printf(TEXT(R"DCT(
+city Fit(Seed = 1)
+{
+    Boundary = rect(Size = (200m, 200m));
+    network {
+        class Lane { Width = 6m; }
+        pipeline { %s }
+    }
+    district All { Fill = grid(Cell = (40m, 30m), Class = Lane); }
+}
+)DCT"), Steps);
+		return DreamCity::Dct::Compile(Source);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctJunctionRoomTest, "DreamCity.City.Dct.JunctionRoomBecomesWhatItSays",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctJunctionRoomTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityDctResult Given = CompilePipeline(TEXT("JunctionRoom(Slack = 30cm);"));
+	LogDiagnostics(*this, Given);
+	TestEqual(TEXT("nothing to say"), Given.Diagnostics.Num(), 0);
+	if (TestEqual(TEXT("one operator"), Given.City.Pipeline.Steps.Num(), 1))
+	{
+		TestTrue(TEXT("JunctionRoom, as given"), Given.City.Pipeline.Steps[0].Op == EDreamCityPipelineOp::JunctionRoom && Given.City.Pipeline.Steps[0].Slack == 30.0);
+	}
+
+	// Left out, its Slack is the one a step has without being told.
+	const FDreamCityDctResult Plain = CompilePipeline(TEXT("JunctionRoom();"));
+	if (TestEqual(TEXT("one operator, with nothing said"), Plain.City.Pipeline.Steps.Num(), 1))
+	{
+		TestEqual(TEXT("its Slack"), Plain.City.Pipeline.Steps[0].Slack, FDreamCityPipelineStep().Slack);
+	}
+
+	const FDreamCityDctResult Wrong = CompilePipeline(TEXT("JunctionRoom(Reach = 5m);"));
+	TestEqual(TEXT("an argument it does not take is an error"), Wrong.Diagnostics.Num(), 1);
+	TestTrue(TEXT("and the operator is not made"), Wrong.City.Pipeline.Steps.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTensorCityTest, "DreamCity.City.Dct.ACityOfTensorFillsBuildsTheSameEveryTime",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

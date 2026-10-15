@@ -85,7 +85,7 @@ namespace DreamCityPipelineTests
 			if (Road.ParentEdge.IsValid() && !HasParentEdge(Network, Road.ParentEdge))
 			{
 				for (const TCHAR* Name : { TEXT("Through"), TEXT("Stub"), TEXT("Long"), TEXT("Stem"), TEXT("BranchA"), TEXT("BranchB"), TEXT("L1"), TEXT("L2"), TEXT("L3"),
-					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet") })
+					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet"), TEXT("S100"), TEXT("N100"), TEXT("S120"), TEXT("N120") })
 				{
 					if (LaidRoadId(Name) == Road.ParentEdge)
 					{
@@ -666,6 +666,7 @@ bool FDreamCityPipelineDeterminismTest::RunTest(const FString& Parameters)
 	Add(EDreamCityPipelineOp::Thin, [](FDreamCityPipelineStep&) {});
 	Add(EDreamCityPipelineOp::RemoveLeaves, [](FDreamCityPipelineStep& Step) { Step.MinLength = 2000; Step.bRecursive = true; });
 	Add(EDreamCityPipelineOp::Realign, [](FDreamCityPipelineStep& Step) { Step.MinAngle = FMath::DegreesToRadians(35.0); });
+	Add(EDreamCityPipelineOp::JunctionRoom, [](FDreamCityPipelineStep&) {});
 
 	const FDreamCityLayout First = RunLayout(*this, Input);
 	const FDreamCityLayout Second = RunLayout(*this, Input);
@@ -703,6 +704,81 @@ bool FDreamCityPipelineDeterminismTest::RunTest(const FString& Parameters)
 		First.Network.SubEdges.Num(), First.Lots.Num()));
 	TestTrue(TEXT("the pipeline changed the network"), Unrefined.Network.SubEdges.Num() != First.Network.SubEdges.Num());
 	DrawLayout(*this, TEXT("Layout_Pipeline"), First);
+	return true;
+}
+
+namespace DreamCityFitTests
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityPipelineTests;
+
+	int32 Said(const FDreamCityLayout& Layout, const TCHAR* Code)
+	{
+		int32 Count = 0;
+		for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+		{
+			Count += Diagnostic.Code == Code ? 1 : 0;
+		}
+		return Count;
+	}
+
+}
+
+using namespace DreamCityFitTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineJunctionRoomTest, "DreamCity.Layout.Pipeline.JunctionRoomLeavesOutARoadWhereJunctionsThatCannotMergeOverlap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineJunctionRoomTest::RunTest(const FString& Parameters)
+{
+	// An avenue across the square, and four-way crossings of laid streets on it at 100 m and at 120 m, the second's leaning
+	// away: 20 m apart, where each needs more than 13 m of the avenue either side. Merged they would be six roads, more than a
+	// junction may have.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	Roads.Add(MakeRoad(TEXT("Middle"), { FVector2D(-20, 100), FVector2D(220, 100) }, 12.0, 2.0, false, 0, TEXT("Avenue")));
+	Roads.Add(LaidRoad(TEXT("S100"), { FVector2D(100, 0), FVector2D(100, 100) }));
+	Roads.Add(LaidRoad(TEXT("N100"), { FVector2D(100, 100), FVector2D(100, 200) }));
+	Roads.Add(LaidRoad(TEXT("S120"), { FVector2D(160, 0), FVector2D(120, 100) }));
+	Roads.Add(LaidRoad(TEXT("N120"), { FVector2D(120, 100), FVector2D(160, 200) }));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::JunctionRoom;
+	FDreamCityNetwork After = Before;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	const TArray<FString> Gone = LaidGone(After, Roads);
+	AddInfo(FString::Printf(TEXT("left out: %s"), *FString::Join(Gone, TEXT(", "))));
+	TestEqual(TEXT("one road of the four goes"), Gone.Num(), 1);
+	TestEqual(TEXT("one sub-edge removed"), Result.Removed, 1);
+	CheckKept(*this, Before, After);
+
+	// Laid out, the crossings overlap and are refused when nothing is left out; with it, one is gone and the rest merge.
+	FDreamCityLayoutInput Input;
+	Input.City = TEXT("Room");
+	Input.Roads = Roads;
+	Input.Streets = StreetClasses();
+	const FDreamCityLayout Plain = RunLayout(*this, Input);
+	TestTrue(TEXT("without it, junctions overlap that may not be merged"), Said(Plain, TEXT("DCT5207")) > 0 && Said(Plain, TEXT("DCT5201")) > 0);
+	Input.Pipeline = OneStep(Step);
+	const FDreamCityLayout Roomy = RunLayout(*this, Input);
+	TestEqual(TEXT("with it, no overlap is left (DCT5201)"), Said(Roomy, TEXT("DCT5201")), 0);
+	TestEqual(TEXT("and none is refused (DCT5207)"), Said(Roomy, TEXT("DCT5207")), 0);
+	const FString A = LayoutToJson(Roomy, 0);
+	const FString B = LayoutToJson(RunLayout(*this, Input), 0);
+	TestTrue(TEXT("the same layout to the bit"), A == B);
+
+	// Roads drawn by hand are never left out: the same crossings drawn, nothing goes.
+	TArray<FDreamCityRoad> Drawn = SquareOfAvenues();
+	Drawn.Add(MakeRoad(TEXT("Middle"), { FVector2D(-20, 100), FVector2D(220, 100) }, 12.0, 2.0, false, 0, TEXT("Avenue")));
+	for (const double X : { 100.0, 120.0 })
+	{
+		Drawn.Add(MakeRoad(FString::Printf(TEXT("Cross%.0f"), X), { FVector2D(X, 0), FVector2D(X, 100), FVector2D(X, 200) }, 8.0, 2.0));
+	}
+	const FDreamCityNetwork Fixed = NetworkOfRoads(*this, Drawn);
+	FDreamCityNetwork Unchanged = Fixed;
+	const FDreamCityPipelineResult FixedResult = DreamCity::RefineNetwork(Unchanged, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("junctions drawn by hand are left as drawn"), FixedResult.Removed, 0);
+	TestEqual(TEXT("to the bit"), DumpNetwork(Unchanged), DumpNetwork(Fixed));
 	return true;
 }
 

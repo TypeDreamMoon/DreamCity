@@ -34,35 +34,11 @@ namespace DreamCityLayoutPrivate
 	}
 
 	/**
-	 * Lays Layout's network, blocks and streets out of the input's roads, up to where its lots are cut: all of it follows
-	 * from the roads and the settings of the stages alone. False when the roads could not be fused into a network, which
-	 * Layout then holds as far as it was made.
+	 * Merges the junctions too near each other to be shaped apart, and runs the angle steps again where that merged any; finds
+	 * the blocks; and shapes the streets. Returns how many identities the layout had before the blocks' were added.
 	 */
-	bool LayStreets(const FDreamCityLayoutInput& Input, FDreamCityPCGRunner* Runner, FDreamCityLayout& Layout)
+	int32 MergeAndShape(const FDreamCityLayoutInput& Input, FDreamCityLayout& Layout)
 	{
-		FDreamCityNetworkSettings NetworkSettings;
-		NetworkSettings.FuseTolerance = Input.FuseTolerance;
-		NetworkSettings.bRecordRecipes = Input.bRecordRecipes;
-		FDreamCityNetworkResult Network = DreamCity::BuildRoadNetwork(Input.Roads, NetworkSettings, Runner);
-		Layout.Network = MoveTemp(Network.Network);
-		Layout.Diagnostics.Append(MoveTemp(Network.Diagnostics));
-		Layout.Identities.Append(MoveTemp(Network.Identities));
-		if (!Network.bCompleted)
-		{
-			return false;
-		}
-
-		// The pipeline's refinements; what they leave out is no longer part of the city.
-		if (!Input.Pipeline.Steps.IsEmpty())
-		{
-			FDreamCityPipelineResult Refined = DreamCity::RefineNetwork(Layout.Network, Input.Pipeline, Input.Streets);
-			Layout.Diagnostics.Append(MoveTemp(Refined.Diagnostics));
-			if (Refined.Removed > 0)
-			{
-				DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
-			}
-		}
-
 		if (Input.bShapeStreets && Input.bMergeJunctions)
 		{
 			TArray<FDreamCityIdentityRecord> Made;
@@ -105,6 +81,7 @@ namespace DreamCityLayoutPrivate
 			}
 		}
 
+		const int32 IdentitiesBeforeBlocks = Layout.Identities.Num();
 		FDreamCityBlocksResult Blocks = DreamCity::FindBlocks(Layout.Network, Input.bRecordRecipes);
 		Layout.Blocks = MoveTemp(Blocks.Blocks);
 		Layout.Diagnostics.Append(MoveTemp(Blocks.Diagnostics));
@@ -114,6 +91,59 @@ namespace DreamCityLayoutPrivate
 		{
 			Layout.Streets = DreamCity::ShapeStreets(Layout.Network, Input.Streets);
 			Layout.Diagnostics.Append(Layout.Streets.Diagnostics);
+		}
+		return IdentitiesBeforeBlocks;
+	}
+
+	/**
+	 * Lays Layout's network, blocks and streets out of the input's roads, up to where its lots are cut: all of it follows
+	 * from the roads and the settings of the stages alone. False when the roads could not be fused into a network, which
+	 * Layout then holds as far as it was made.
+	 */
+	bool LayStreets(const FDreamCityLayoutInput& Input, FDreamCityPCGRunner* Runner, FDreamCityLayout& Layout)
+	{
+		FDreamCityNetworkSettings NetworkSettings;
+		NetworkSettings.FuseTolerance = Input.FuseTolerance;
+		NetworkSettings.bRecordRecipes = Input.bRecordRecipes;
+		FDreamCityNetworkResult Network = DreamCity::BuildRoadNetwork(Input.Roads, NetworkSettings, Runner);
+		Layout.Network = MoveTemp(Network.Network);
+		Layout.Diagnostics.Append(MoveTemp(Network.Diagnostics));
+		Layout.Identities.Append(MoveTemp(Network.Identities));
+		if (!Network.bCompleted)
+		{
+			return false;
+		}
+
+		// The pipeline's refinements; what they leave out is no longer part of the city.
+		if (!Input.Pipeline.Steps.IsEmpty())
+		{
+			FDreamCityPipelineResult Refined = DreamCity::RefineNetwork(Layout.Network, Input.Pipeline, Input.Streets);
+			Layout.Diagnostics.Append(MoveTemp(Refined.Diagnostics));
+			if (Refined.Removed > 0)
+			{
+				DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
+			}
+		}
+
+		// The roads' junctions merged, the blocks found and the streets shaped. Merging aims roads at where they lead, so what it
+		// leaves overlapping is only known once the streets are shaped: where they say two junctions overlap, a road a fill laid at one
+		// goes, if the city's pipeline has JunctionRoom, and all of it is done again of what is left.
+		const FDreamCityPipelineStep* Room = Input.Pipeline.Steps.FindByPredicate([](const FDreamCityPipelineStep& Step) { return Step.Op == EDreamCityPipelineOp::JunctionRoom; });
+		constexpr int32 MaxRounds = 3;
+		for (int32 Round = 1;; ++Round)
+		{
+			const int32 DiagnosticsBefore = Layout.Diagnostics.Num();
+			const int32 IdentitiesBeforeBlocks = DreamCityLayoutPrivate::MergeAndShape(Input, Layout);
+			const TArray<int32> Overlapping = Room && Input.bShapeStreets && Round < MaxRounds ? DreamCity::OverlapsToPart(Layout.Network, Input.Streets, Layout.Streets, Room->Slack) : TArray<int32>();
+			if (Overlapping.IsEmpty())
+			{
+				break;
+			}
+			// What the round said of the merges, the blocks and the streets is said again of the network without them.
+			Layout.Diagnostics.SetNum(DiagnosticsBefore);
+			Layout.Identities.SetNum(IdentitiesBeforeBlocks);
+			DreamCity::RemoveSubEdges(Layout.Network, Overlapping, Room->Reach * 2.0);
+			DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
 		}
 		return true;
 	}
