@@ -46,6 +46,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
 		},
 		{
+			"Name": "DreamCityTrafficChaos",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
 			"Name": "DreamCityCompiler",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default",
@@ -75,6 +81,10 @@
 		},
 		{
 			"Name": "GeometryProcessing",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosVehiclesPlugin",
 			"Enabled": true
 		}
 	]

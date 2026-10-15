@@ -2,7 +2,8 @@
 
 What drives a city's streets at run time, from what its asset keeps of them (`Roads.md`, What moves along the streets):
 vehicles moved along its lanes a fixed step at a time, through junctions run by lights, round the players. Two modules:
-`DreamCityAgents`, what traffic and people share, and `DreamCityTraffic`, the vehicles.
+`DreamCityAgents`, what traffic and people share, and `DreamCityTraffic`, the vehicles; and a third for wheeled vehicles of
+the engine's, `DreamCityTrafficChaos` (below), which needs the Chaos Vehicles plugin.
 
 ## Using it
 
@@ -98,6 +99,19 @@ brake and steering; it gives the body its hits are told by, where it stands in t
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`.
 
+**Wheeled vehicles.** `ADreamCityChaosVehicle` (`DreamCityTrafficChaos`) is a Chaos wheeled vehicle pawn that is one:
+make a Blueprint of it for each car -- its skeletal mesh and physics asset, its wheels' bones and classes, its engine and
+its torque curve, as for any Chaos vehicle -- and give it to a kind as its `Actor`. The traffic drives it by throttle,
+brake and steering with no controller; a player possesses it as any vehicle pawn. `Exterior` is a second skeletal mesh
+following the first's pose, for cars, like City Sample's, that drive a bare skeleton and dress it; `RoadOffset` is where
+the actor stands from the car's middle on the road, for a mesh whose origin is elsewhere; `WheelBase` is between its axles.
+
+- The physics asset wants one body, or a few welded, over the wheels: one of many bodies simulated apart -- a car made to
+  crumple -- is no body to drive.
+- Set up by hand in C++ rather than in a Blueprint -- wheels or engine given after the actor is spawned -- the vehicle was
+  set up as its mesh registered, before them; a vehicle set up with no engine turns its engine off for good. Call
+  `EnableMechanicalSim(true)` and `RecreatePhysicsState()` on its movement once it is as it should be.
+
 The tier of a vehicle, and so whether it is an actor, depends on the players; only what is far off -- the lanes, the
 lights, the vehicles as numbers -- is the same every run for the same seed and players.
 
@@ -109,5 +123,4 @@ however the frames fall against the steps; it faces from its back to its front, 
 
 ## Not yet
 
-- A wheeled vehicle with suspension of the engine's (Chaos), ready to plug in as a kind's `Actor`.
 - Lane changes, parked cars, people walking, rail.

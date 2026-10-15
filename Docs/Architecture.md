@@ -243,9 +243,11 @@ what runs on it stays open.
 
 What drives and walks the streets is DreamCity's own, in two modules: `DreamCityAgents`, what both share -- the lane and
 walk graphs made from the asset, a fixed step, a pool of agents, tiers by distance to the players -- and
-`DreamCityTraffic`, the vehicles. It takes from Mass only its ideas: agents in plain arrays with handles, work in phases,
-what each agent is decided by how near the players it is, spawning spread over frames. It has none of Mass's general
-machinery -- archetypes, chunk queries, traits, StateTree -- since it serves two kinds of agent whose state is fixed.
+`DreamCityTraffic`, the vehicles, with wheeled vehicles of the engine's apart in `DreamCityTrafficChaos`, so that the
+traffic itself links nothing of Chaos Vehicles and a game's cars can be its own. It takes from Mass only its ideas:
+agents in plain arrays with handles, work in phases, what each agent is decided by how near the players it is, spawning
+spread over frames. It has none of Mass's general machinery -- archetypes, chunk queries, traits, StateTree -- since it
+serves two kinds of agent whose state is fixed.
 
 Every vehicle can be hit and driven, as in open-world games: one vehicle is, by its distance and what happens to it, a
 place on a lane far off, an actor following its lane near, and a body in the physics scene where it is hit or driven or
