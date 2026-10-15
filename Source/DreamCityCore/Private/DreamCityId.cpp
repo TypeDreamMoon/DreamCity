@@ -32,6 +32,8 @@ namespace DreamCityIdPrivate
 		{ EDreamCityIdKind::KitSlot, TEXT("kitslot") },
 		{ EDreamCityIdKind::Party, TEXT("party") },
 		{ EDreamCityIdKind::Seed, TEXT("seed") },
+		{ EDreamCityIdKind::Lane, TEXT("lane") },
+		{ EDreamCityIdKind::Movement, TEXT("movement") },
 	};
 }
 

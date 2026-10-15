@@ -173,6 +173,16 @@ bool FDreamCityIdStringTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("too short"), FDreamCityId::Parse(TEXT("DC:face:9f3a"), Unused));
 	TestFalse(TEXT("upper case hex"), FDreamCityId::Parse(TEXT("DC:face:9F3A2C0000000001"), Unused));
 	TestFalse(TEXT("none is not an identity"), FDreamCityId::Parse(TEXT("DC:none:0000000000000000"), Unused));
+
+	// The kinds kept for traffic come after the seeds' marker, whose byte every random draw hashes, and read back as any do.
+	TestEqual(TEXT("the seeds' marker keeps its byte"), static_cast<int32>(EDreamCityIdKind::Seed), 16);
+	TestTrue(TEXT("a lane and a movement come after it"), static_cast<int32>(EDreamCityIdKind::Lane) == 17 && static_cast<int32>(EDreamCityIdKind::Movement) == 18);
+	for (const EDreamCityIdKind Kind : { EDreamCityIdKind::Lane, EDreamCityIdKind::Movement })
+	{
+		const FDreamCityId Written(Kind, 0x0123456789abcdefull);
+		FDreamCityId Back;
+		TestTrue(FString::Printf(TEXT("%s reads back"), *Written.ToString()), FDreamCityId::Parse(Written.ToString(), Back) && Back == Written);
+	}
 	return true;
 }
 

@@ -32,6 +32,11 @@ enum class EDreamCityIdKind : uint8
 	KitSlot,
 	Party,
 	Seed,
+
+	// Kept for traffic, after Seed so that no kind before them changes its byte: a lane of a road, made from its sub-edge, its
+	// direction and its ordinal counted out from the road's middle; and a movement through a junction, from one lane to another.
+	Lane,
+	Movement,
 };
 
 /**
