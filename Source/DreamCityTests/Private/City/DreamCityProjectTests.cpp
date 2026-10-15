@@ -34,6 +34,8 @@ namespace DreamCityProjectTests
 
 	/** A town whose layout has things to say: a road drawn in the text and one read from a spline, both wholly outside
 	 *  the boundary, and a grid of cells too small for its junctions. */
+	/** The grid's cells are too small for the junctions on its streets, and the city's pipeline names the steps that would leave
+	 *  streets out for it, told to do nothing, so that what the layout finds is there to be said. */
 	const TCHAR* const ProblemCity = TEXT(R"DCT(city Problems(Seed = 5)
 {
     Boundary = rect(Size = (200m, 150m), Center = (100m, 75m));
@@ -42,7 +44,7 @@ namespace DreamCityProjectTests
         class Road { Width = 10m; Sidewalk = 2m; }
         Main   = line((-10m, 75m), (210m, 75m), Class = Road);
         Stray  = line((300m, 300m), (400m, 300m), Class = Road);
-        Bypass = spline("Roads/Bypass", Class = Road);
+        Bypass = spline("Roads/Bypass", Class = Road); pipeline { Conform(MinAngle = 0deg, Clearance = 0m); JunctionRoom(Slack = 100000m); }
     }
 
     district Tight {

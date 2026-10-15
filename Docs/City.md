@@ -160,7 +160,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order ([Layout.md](Layout.md#the-pipeline)) |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)) |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Piers`, `Priority`, `Profile` |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |

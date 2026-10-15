@@ -1592,8 +1592,8 @@ namespace DreamCity::Dct
 					}
 					else if (Call.Name == TEXT("Conform"))
 					{
-						Step.MinLength = 800.0;
-						double MinAngle = 40.0;
+						Step = DreamCity::DefaultConform();
+						double MinAngle = FMath::RadiansToDegrees(Step.MinAngle);
 						double MaxTurn = FMath::RadiansToDegrees(Step.MaxTurn);
 						if (!Bind(Call, { TEXT("MinAngle"), TEXT("MaxTurn"), TEXT("Reach"), TEXT("Clearance"), TEXT("Stub") }, Bound)
 							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))

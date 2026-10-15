@@ -156,7 +156,8 @@ bool FDreamCityLotQualityLibraryTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%s untidy: %s"), City, *Was.Describe()));
 		AddInfo(FString::Printf(TEXT("%s tidy: %s"), City, *Is.Describe()));
 		TestFalse(FString::Printf(TEXT("%s builds"), City), Tidied.HasErrors());
-		TestTrue(FString::Printf(TEXT("%s: the untidied city has lots to tidy"), City), Was.Thin.Num() > 0 && Was.Notched.Num() > 0 && Was.Sharp.Num() > 0);
+		// Conform and JunctionRoom already take the streets that make slivers, so a city need not have lots of every kind.
+		TestTrue(FString::Printf(TEXT("%s: the untidied city has lots to tidy"), City), Was.Thin.Num() + Was.Notched.Num() + Was.Sharp.Num() > 0 && Was.Notched.Num() > 0);
 		TestTrue(FString::Printf(TEXT("%s: at most a stray lot is thinner than 4 m (%d)"), City, Is.Thin.Num()), Is.Thin.Num() <= 1);
 		TestTrue(FString::Printf(TEXT("%s: at most a stray lot has a corner under 30 degrees (%d)"), City, Is.Sharp.Num()), Is.Sharp.Num() <= 1);
 		TestTrue(FString::Printf(TEXT("%s: a quarter of the notches and steps are left at most (%d, were %d)"), City, Is.Notched.Num(), Was.Notched.Num()), Is.Notched.Num() * 4 <= Was.Notched.Num());

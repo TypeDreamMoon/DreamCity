@@ -561,6 +561,16 @@ bool FDreamCityDctConformTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Conform, as given"), Conform.Op == EDreamCityPipelineOp::Conform && FMath::IsNearlyEqual(Conform.MinAngle, FMath::DegreesToRadians(35.0))
 		&& FMath::IsNearlyEqual(Conform.MaxTurn, FMath::DegreesToRadians(5.0)) && Conform.Reach == 2500.0 && Conform.Clearance == 1200.0 && Conform.MinLength == 400.0);
 
+	// Left out, each takes what the step that runs unless a city names it has.
+	const FDreamCityDctResult Plain = CompilePipeline(TEXT("Conform();"));
+	if (TestEqual(TEXT("one operator, with nothing said"), Plain.City.Pipeline.Steps.Num(), 1))
+	{
+		const FDreamCityPipelineStep Defaults = DreamCity::DefaultConform();
+		const FDreamCityPipelineStep& Said = Plain.City.Pipeline.Steps[0];
+		TestTrue(TEXT("it has the defaults"), Said.MinAngle == Defaults.MinAngle && Said.MaxTurn == Defaults.MaxTurn && Said.Reach == Defaults.Reach && Said.Clearance == Defaults.Clearance
+			&& Said.MinLength == Defaults.MinLength);
+	}
+
 	const FDreamCityDctResult Wrong = CompilePipeline(TEXT("Conform(MinAngle = 120deg);"));
 	TestEqual(TEXT("an angle past 90 degrees is an error"), Wrong.Diagnostics.Num(), 1);
 	TestTrue(TEXT("and the operator is not made"), Wrong.City.Pipeline.Steps.IsEmpty());
@@ -691,7 +701,9 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d lots: %d in the core, %d in the fringe"), City.Lots.Num(), Core, Fringe));
 	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 50 && Plazas > 0);
 	TestTrue(FString::Printf(TEXT("the fringe has lots (%d) and parks (%d)"), Fringe, Parks), Fringe > 100 && Parks > 0);
-	TestEqual(TEXT("no core lot far from the arterials"), CoreFar, 0);
+	// A block that two quarters' streets no longer part -- a street a fill laid leaves along an arterial or at a sharp angle goes --
+	// takes the district of the nearer site, so a few core lots reach a little past a quarter.
+	TestTrue(FString::Printf(TEXT("hardly a core lot far from the arterials (%d of %d)"), CoreFar, Core), CoreFar * 20 <= Core);
 	const int32 Tower = City.FindLot(DreamCity::LandmarkId(Id, TEXT("MainTower")));
 	TestTrue(TEXT("the main tower stands on its lot, 240 m high"), Tower != INDEX_NONE && City.Lots[Tower].Grammar == TEXT("NY_Tower")
 		&& City.Lots[Tower].Values.FindRef(DreamCity::LotValues::Height) == 24000.0);

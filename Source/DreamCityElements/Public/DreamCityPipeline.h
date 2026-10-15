@@ -123,6 +123,16 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets);
 
 	/**
+	 * The pipeline a city runs: its own steps, with the two that run unless the city names them itself added -- Conform
+	 * before the first, JunctionRoom after the last -- so a city that says nothing of them still gets fills that sit well
+	 * against its roads. A city that names Conform or JunctionRoom runs it where it stands, with the values it gave.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityPipeline WithDefaultSteps(const FDreamCityPipeline& Pipeline);
+
+	/** The Conform step a city that names none runs: what `Conform()` says too. */
+	DREAMCITYELEMENTS_API FDreamCityPipelineStep DefaultConform();
+
+	/**
 	 * Leaves out the sub-edges named, indices into the network's, and the dead ends a fill laid that leaves, each shorter than
 	 * MaxSpur; the nodes and parent edges left with no sub-edge go with them, and every node keeps the identity it had.
 	 * Returns how many sub-edges went.

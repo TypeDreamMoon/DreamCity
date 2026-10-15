@@ -1584,4 +1584,33 @@ namespace DreamCity
 		Compact(Network, Gone);
 		return Result.Removed;
 	}
+
+	FDreamCityPipelineStep DefaultConform()
+	{
+		FDreamCityPipelineStep Step;
+		Step.Op = EDreamCityPipelineOp::Conform;
+		Step.MinAngle = FMath::DegreesToRadians(40.0);
+		Step.MinLength = 800.0;
+		return Step;
+	}
+
+	FDreamCityPipeline WithDefaultSteps(const FDreamCityPipeline& Pipeline)
+	{
+		const auto Names = [&Pipeline](const EDreamCityPipelineOp Op)
+		{
+			return Pipeline.Steps.ContainsByPredicate([Op](const FDreamCityPipelineStep& Step) { return Step.Op == Op; });
+		};
+		FDreamCityPipeline Out;
+		if (!Names(EDreamCityPipelineOp::Conform))
+		{
+			Out.Steps.Add(DefaultConform());
+		}
+		Out.Steps.Append(Pipeline.Steps);
+		if (!Names(EDreamCityPipelineOp::JunctionRoom))
+		{
+			FDreamCityPipelineStep& Step = Out.Steps.AddDefaulted_GetRef();
+			Step.Op = EDreamCityPipelineOp::JunctionRoom;
+		}
+		return Out;
+	}
 }

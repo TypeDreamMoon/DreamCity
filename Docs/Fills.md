@@ -107,3 +107,28 @@ Streets that follow a field: curved where the roads round the block curve, strai
 - Nothing is drawn at random: the same block, field and settings give the same streets to the bit, whatever the seed
   or the class. As for organic lanes, identities are only promised while the fill's parameters and the block stay as
   they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew.
+
+## The roads a fill meets
+
+A fill lays its roads from the block's outline alone: it knows nothing of the width of what it meets, nor of the junctions
+already on it. Where its streets cross the outline at whatever angle the grid's turn gives them, or run along a curved road the
+outline bends away from, the layout puts them right.
+
+The steps `Conform` and `JunctionRoom` run on the network the roads fuse into, unless a city names them (`Layout.md`, the
+pipeline). What they ask of a fill's roads, each only of a road a fill laid, never of one drawn by hand:
+
+- **Alongside.** No road runs nearly parallel to a road drawn by hand -- within 30 degrees of it -- for 20 m or more
+  nearer than their surfaces and 8 m more: the lots between would be slivers. Where a grid is laid along the middle ray of a
+  sector between two arcs, its streets across the ray are tangents to the arcs, and near their ends they run along the arc;
+  the pieces that do go.
+- **Angles.** A road meets another at 40 degrees or more. One that leaves between 30 and 40 degrees is bent to run straight
+  for 30 m at 40 and curve back onto where it ran, if it is long enough to spare the bend; one that would have to turn further,
+  or has not the room, goes. In a sector 60 degrees wide the grid's streets along the middle ray meet each radial at 30 degrees, and
+  it is those at the radials that go: the grid's other streets still reach the radial at 60.
+- **Room.** Junctions get the road they ask for: where two junctions that cannot be merged need more of the road between them
+  than it has, a road a fill laid at one of them goes -- the road between them if a fill laid it.
+- **Ends.** A dead end shorter than 8 m, a stub past a crossing, goes.
+
+None of it renumbers what stays: every road keeps its identity, and what goes is gone with its records. The blocks a patchwork's
+patches are filled in are found before these steps run, so that a change to one road does not number every street of a patch
+anew.

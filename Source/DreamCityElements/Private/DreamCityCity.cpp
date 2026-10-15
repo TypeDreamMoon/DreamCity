@@ -1972,7 +1972,9 @@ namespace DreamCity
 		Input.Seed = Definition.Seed;
 		Input.Roads = MoveTemp(Filled);
 		Input.Streets = Streets;
-		Input.Pipeline = Definition.Pipeline;
+		// The steps that run unless the city names them join its own: they are about the roads the layout keeps, and the blocks a
+		// patchwork is filled in are found before they run, so that a change to one road does not number every street of a patch anew.
+		Input.Pipeline = WithDefaultSteps(Definition.Pipeline);
 		Input.FuseTolerance = Definition.FuseTolerance;
 		Input.bRecordRecipes = Definition.bRecordRecipes;
 		// Each round of the layout below cuts again only the blocks a dropped road changed, and a build after another

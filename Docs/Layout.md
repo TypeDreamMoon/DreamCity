@@ -56,6 +56,12 @@ width and sidewalk on every sub-edge, for junction shaping.
 `BuildRoadNetwork`, before near junctions are merged and blocks are found (`FDreamCityLayoutInput::Pipeline`).
 `BuildCity` runs it on the network its patchwork's blocks are found in as well, so patches fill the blocks it leaves.
 
+A city runs two steps it need not name: `Conform` before the steps it wrote and `JunctionRoom` after them
+(`DreamCity::WithDefaultSteps`). A city that names either runs it where it wrote it, with its values;
+`Conform(MinAngle = 0deg, Clearance = 0m)` and `JunctionRoom(Slack = 100000m)` do nothing. `BuildCity` adds them to the
+pipeline its layout runs but not to the one that finds the blocks a patchwork is filled in: those blocks are found before the
+steps that decide which of a fill's roads stay, so that a change to one road does not number every street of a patch anew.
+
 The operators refine what fills laid. A road drawn by hand and the boundary are never removed, moved or reshaped, and a
 node one of them reaches stays where it is; where an operator could only do its work by changing one, it says so. An
 operator removes sub-edges and moves points, and nothing else. Every sub-edge and node that stays keeps its identity

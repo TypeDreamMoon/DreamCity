@@ -22,8 +22,8 @@ namespace DreamCityLibraryJunctionTests
 	};
 
 	const FMost Library[] = {
-		{ TEXT("@dreamcity/cities/Island"), 10, 0, 9 },
-		{ TEXT("@dreamcity/cities/Medieval"), 1, 0, 0 },
+		{ TEXT("@dreamcity/cities/Island"), 0, 0, 0 },
+		{ TEXT("@dreamcity/cities/Medieval"), 0, 0, 0 },
 	};
 }
 

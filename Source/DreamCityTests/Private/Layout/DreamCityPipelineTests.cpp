@@ -6,6 +6,8 @@
 // bit; and a layout with a pipeline keeps no identity of what it left out.
 
 #include "Algo/Reverse.h"
+#include "DreamCityCity.h"
+#include "DreamCityDctCompiler.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
 #include "DreamCityPipeline.h"
@@ -1095,6 +1097,140 @@ bool FDreamCityPipelineConformSectorTest::RunTest(const FString& Parameters)
 	FDreamCityNetwork Again = Before;
 	DreamCity::RefineNetwork(Again, OneStep(Step), StreetClasses());
 	TestEqual(TEXT("the same to the bit"), DumpNetwork(Again), DumpNetwork(After));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineDefaultStepsTest, "DreamCity.Layout.Pipeline.ConformAndJunctionRoomRunUnlessACityNamesThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineDefaultStepsTest::RunTest(const FString& Parameters)
+{
+	FDreamCityPipelineStep Realign;
+	Realign.Op = EDreamCityPipelineOp::Realign;
+	FDreamCityPipeline Mine;
+	Mine.Steps.Add(Realign);
+	const FDreamCityPipeline With = DreamCity::WithDefaultSteps(Mine);
+	if (!TestEqual(TEXT("its own step, between Conform and JunctionRoom"), With.Steps.Num(), 3))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Conform first, at 40 degrees"), With.Steps[0].Op == EDreamCityPipelineOp::Conform && FMath::IsNearlyEqual(With.Steps[0].MinAngle, FMath::DegreesToRadians(40.0)));
+	TestTrue(TEXT("the city's step as it was"), With.Steps[1].Op == EDreamCityPipelineOp::Realign);
+	TestTrue(TEXT("JunctionRoom last"), With.Steps[2].Op == EDreamCityPipelineOp::JunctionRoom);
+	TestEqual(TEXT("a city with nothing to say gets both"), DreamCity::WithDefaultSteps(FDreamCityPipeline()).Steps.Num(), 2);
+
+	FDreamCityPipelineStep Conform;
+	Conform.Op = EDreamCityPipelineOp::Conform;
+	Conform.MinAngle = 0;
+	FDreamCityPipelineStep Room;
+	Room.Op = EDreamCityPipelineOp::JunctionRoom;
+	Room.Slack = 1e9;
+	FDreamCityPipeline Named;
+	Named.Steps = { Realign, Room, Conform };
+	const FDreamCityPipeline Kept = DreamCity::WithDefaultSteps(Named);
+	TestTrue(TEXT("a city that names them runs them where it wrote them, with its values"), Kept.Steps.Num() == 3 && Kept.Steps[1].Op == EDreamCityPipelineOp::JunctionRoom
+		&& Kept.Steps[1].Slack == 1e9 && Kept.Steps[2].Op == EDreamCityPipelineOp::Conform && Kept.Steps[2].MinAngle == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineSectorCityTest, "DreamCity.Layout.Pipeline.ACityOfSectorsMeetsItsRoadsAtAnglesAndWithRoomForTheirJunctions",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineSectorCityTest::RunTest(const FString& Parameters)
+{
+	// A ring city: three rings and six radials, each block grid-filled along the ring, as the plan of a radial city has it.
+	FString Rings;
+	for (const double Radius : { 120.0, 260.0, 400.0 })
+	{
+		FString Points;
+		for (int32 Step = 0; Step <= 24; ++Step)
+		{
+			const FVector2D Point = Toward(FVector2D::ZeroVector, 15.0 * Step, Radius);
+			Points += FString::Printf(TEXT("%s(%.1fm, %.1fm)"), Step ? TEXT(", ") : TEXT(""), Point.X, Point.Y);
+		}
+		Rings += FString::Printf(TEXT("        Ring%d = line(%s, Class = Ring);\n"), FMath::RoundToInt(Radius), *Points);
+	}
+	FString Radials;
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		const FVector2D From = Toward(FVector2D::ZeroVector, 60.0 * Index + 7.0, 120.0);
+		const FVector2D To = Toward(FVector2D::ZeroVector, 60.0 * Index + 7.0, 470.0);
+		Radials += FString::Printf(TEXT("        Spoke%d = line((%.1fm, %.1fm), (%.1fm, %.1fm), Class = Arterial);\n"), Index, From.X, From.Y, To.X, To.Y);
+	}
+	const FString Source = FString::Printf(TEXT(R"DCT(
+city Radial(Seed = 4)
+{
+    Boundary = circle(Radius = 430m, Segments = 48);
+    network {
+%s%s
+        class Ring     { Width = 20m; Sidewalk = 5m; Priority = 4; Corner = 10m; Crossing = 4m; }
+        class Arterial { Width = 18m; Sidewalk = 4m; Priority = 3; Corner = 9m;  Crossing = 4m; }
+        class Local    { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
+    }
+    district Town {
+        Fill = grid(Cell = (70m, 50m), Turn = follow(Ring), Jitter = 0.05, Class = Local);
+        Lots = subdivide(Frontage = 14m .. 22m, MaxDepth = 24m, MinArea = 100m2);
+    }
+}
+)DCT"), *Rings, *Radials);
+	const FDreamCityDctResult Result = DreamCity::Dct::Compile(Source);
+	for (const FDreamCityDiagnostic& Diagnostic : Result.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	if (!TestFalse(TEXT("it compiles"), Result.HasErrors()))
+	{
+		return false;
+	}
+
+	// Without the steps that run unless a city names them -- named, and told to do nothing -- the fills' roads overlap at the rings.
+	FDreamCityDefinition Plain = Result.City;
+	FDreamCityPipelineStep Off = ConformStep();
+	Off.MinAngle = 0;
+	Off.Clearance = 0;
+	Off.MinLength = 0;
+	Plain.Pipeline.Steps.Add(Off);
+	FDreamCityPipelineStep NoRoom;
+	NoRoom.Op = EDreamCityPipelineOp::JunctionRoom;
+	NoRoom.Slack = 1e12;
+	Plain.Pipeline.Steps.Add(NoRoom);
+	const FDreamCityLayout Without = DreamCity::BuildCity(Plain);
+	const FDreamCityLayout With = DreamCity::BuildCity(Result.City);
+	int32 BadWithout = 0;
+	int32 BadWith = 0;
+	for (const TCHAR* Code : { TEXT("DCT5201"), TEXT("DCT5203"), TEXT("DCT5207") })
+	{
+		BadWithout += Said(Without, Code);
+		BadWith += Said(With, Code);
+	}
+	AddInfo(FString::Printf(TEXT("junction warnings %d without the steps, %d with them; %d lots and %d without"), BadWithout, BadWith, With.Lots.Num(), Without.Lots.Num()));
+	for (const FDreamCityDiagnostic& Diagnostic : With.Diagnostics)
+	{
+		if (Diagnostic.Code == TEXT("DCT5201") || Diagnostic.Code == TEXT("DCT5203") || Diagnostic.Code == TEXT("DCT5207"))
+		{
+			FString Where;
+			for (const FDreamCityId& Id : Diagnostic.Ids)
+			{
+				const int32 Node = With.Network.FindNode(Id);
+				const int32 SubEdge = With.Network.FindSubEdge(Id);
+				if (Node != INDEX_NONE)
+				{
+					Where += FString::Printf(TEXT(" node (%.0f, %.0f) %d roads"), With.Network.Nodes[Node].Position.X / 100.0, With.Network.Nodes[Node].Position.Y / 100.0, With.Network.Nodes[Node].Links.Num());
+				}
+				else if (SubEdge != INDEX_NONE)
+				{
+					Where += FString::Printf(TEXT(" %s %s %.0f m"), With.Network.ParentEdges[With.Network.SubEdges[SubEdge].ParentIndex].Source.IsValid() ? TEXT("drawn") : TEXT("laid"),
+						*With.Network.SubEdges[SubEdge].Class.ToString(), LengthOf(With.Network.SubEdges[SubEdge].Points) / 100.0);
+				}
+			}
+			AddInfo(FString::Printf(TEXT("%s%s"), *Diagnostic.Code, *Where));
+		}
+	}
+	TestTrue(TEXT("without them the city says something of its junctions"), BadWithout > 0);
+	TestEqual(TEXT("with them no road meets another acutely (DCT5203)"), Said(With, TEXT("DCT5203")), 0);
+	TestTrue(TEXT("and of the overlaps and refused merges it said, nine in ten are gone"), BadWith * 10 <= BadWithout);
+	TestFalse(TEXT("laid out"), With.HasErrors());
+	TestTrue(TEXT("and still has lots in most of what it had"), With.Lots.Num() * 10 >= Without.Lots.Num() * 8);
 	return true;
 }
 
