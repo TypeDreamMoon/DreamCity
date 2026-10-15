@@ -12,13 +12,15 @@ round the players at once, and keep it as they move.
 
 | | |
 | --- | --- |
-| `Vehicles` | the kinds of vehicle, each a static mesh, its front along +X, and a weight for how often it comes. A kind's size is its mesh's, its wheels on the bottom of its bounds. With none, boxes the size of a car |
+| `Vehicles` | the kinds of vehicle, each a static mesh, its front along +X, a weight for how often it comes, and the actor it is near the players (below). A kind's size is its mesh's, its wheels on the bottom of its bounds. With none, boxes the size of a car |
 | `MaxVehicles`, `Density` | at most this many at once, as many as `Density` asks of the lanes round the players: vehicles to a kilometre of lane (250, 12) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new vehicles come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees a vehicle out to `ViewDistance` (300 m, 60 m, 360 m, 400 m) |
 | `SpeedLimits` | a road's limit, km/h, by its class's rank: the first for rank 0 and 1, the next for 2, and so on, the last for every rank beyond (30, 30, 40, 50, 60) |
 | `Green`, `Yellow`, `AllRed` | how long each road into a junction with lights has green and then yellow, and how long all wait between one road and the next (15 s, 3 s, 2 s) |
 | `Seed` | with the city's seed, what the traffic's randomness is drawn from |
 | `StepRate` | steps a second (30) |
+| `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
+| `LoseDistance`, `RejoinTime` | a body further off its way than this has lost it; one that lost it takes up its lane again once it has stood still this long (3 m, 3 s) |
 
 `SetViewers` keeps the traffic round given points of view instead of the players' -- a camera with no player, a test.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
@@ -62,6 +64,43 @@ in a game. Each step:
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 
+## Near the players
+
+What a vehicle is follows from how near the players it is, as in open-world games; the same vehicle goes from one to the
+other and back as it and they move (`DreamCity::Agents::AssignTiers`: rising within a distance, falling only beyond a
+further one, the nearest first within each budget).
+
+- **Far off**, an instance of its kind's mesh, as below.
+- **Within `ActorRadius`**, an actor: the kind's `Actor`, or a Dream City Vehicle (`ADreamCityVehicle`) wearing its mesh.
+  The traffic moves it along its lane each frame, its body kinematic: it pushes what it meets and is not pushed.
+- **Within `PhysicsRadius`**, **hit by something moving** -- a body, a pawn -- for ten seconds after, or **with a player at
+  its side**, a body of its own in the physics scene. The traffic still says where it should be and how fast, and drives
+  it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). The
+  body tells the traffic where it got to, and the vehicles behind keep their distance from it.
+- **Off its way** -- further than `LoseDistance` from it, turned half round, or on its side -- a body is let go of: the
+  traffic drives it no more and the vehicles in its lane stop behind it. Once it has stood still `RejoinTime` upright in a
+  lane, facing along it, with room, it takes the lane up again; where no player sees it, beyond `ActorRadius`, it is put
+  away.
+
+A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
+instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
+with nothing, and used again.
+
+**A player's car.** `FindVehicleNear` gives the traffic's vehicle nearest a point; `TakeVehicle` takes it out of the
+traffic for a player -- a body from then on, driven by whatever drives it, never put away, and stopped behind in a lane --
+and `ReleaseVehicle` gives it back, to be taken up again or put away as any body let go of. The players' pawns are stopped
+behind in a lane too.
+
+**Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
+(`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,
+brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase.
+`ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
+along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
+spins. A player drives it by `SetInputs`.
+
+The tier of a vehicle, and so whether it is an actor, depends on the players; only what is far off -- the lanes, the
+lights, the vehicles as numbers -- is the same every run for the same seed and players.
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a vehicle for as long as it lives; one whose vehicle went is
@@ -70,6 +109,5 @@ however the frames fall against the steps; it faces from its back to its front, 
 
 ## Not yet
 
-- Vehicles near the players as actors that can be hit, and as bodies in the physics scene when hit or driven: the tiers
-  are there (`DreamCity::Agents::AssignTiers`), the actors are not.
+- A wheeled vehicle with suspension of the engine's (Chaos), ready to plug in as a kind's `Actor`.
 - Lane changes, parked cars, people walking, rail.
