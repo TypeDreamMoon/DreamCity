@@ -5,13 +5,15 @@
 #include "DebugRenderSceneProxy.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityTransit.h"
 #include "Engine/CollisionProfile.h"
 #include "SceneView.h"
 
 namespace DreamCityTrafficDrawingComponentPrivate
 {
 	// Muted, yet seen on asphalt and on a crossing's white: lanes a slate blue, the ways through the junctions a paler one,
-	// the walkways a sage green, a darker one over the crossings, the parking spots a dusty violet.
+	// the walkways a sage green, a darker one over the crossings, the parking spots a dusty violet; the rail lines' tracks a
+	// warm grey, their stations an amber.
 	const FColor LaneColour(100, 130, 180);
 	const FColor MovementColour(124, 148, 196);
 	const FColor UTurnColour(184, 144, 96);
@@ -19,6 +21,8 @@ namespace DreamCityTrafficDrawingComponentPrivate
 	const FColor WalkColour(112, 156, 104);
 	const FColor CrossingColour(84, 124, 80);
 	const FColor ParkingColour(150, 128, 166);
+	const FColor TrackColour(150, 140, 128);
+	const FColor StationColour(196, 156, 92);
 
 	/** Above the street, so the lines do not sink into it, cm. */
 	constexpr double Lift = 30.0;
@@ -34,6 +38,9 @@ namespace DreamCityTrafficDrawingComponentPrivate
 		explicit FTrafficSceneProxy(const UDreamCityTrafficDrawingComponent* Component)
 			: FDebugRenderSceneProxy(Component)
 		{
+			// Its words -- the stations' names -- in the editor's viewports, as its lines are.
+			ViewFlagName = TEXT("Editor");
+			ViewFlagIndex = uint32(FEngineShowFlags::FindIndexByName(*ViewFlagName));
 		}
 
 		virtual SIZE_T GetTypeHash() const override
@@ -140,6 +147,59 @@ FDebugRenderSceneProxy* UDreamCityTrafficDrawingComponent::CreateDebugSceneProxy
 		const FVector Corners[] = { Spot.Location - Along - Across, Spot.Location + Along - Across, Spot.Location + Along + Across, Spot.Location - Along + Across, Spot.Location - Along - Across };
 		Proxy->AddPolyline(Corners, ParkingColour, 1.5f);
 		Proxy->ArrowLines.Emplace(Up(Spot.Location - Along * 0.5), Up(Spot.Location + Along * 0.5), ParkingColour, 60.0f);
+	}
+	// Each rail line's tracks, their middles at its points, and the way the line is drawn; each station's stretch of it, out
+	// to its platforms' far edges.
+	const FDreamCityTransit& Transit = City->City->Transit;
+	for (const FDreamCityRail& Line : Transit.Lines)
+	{
+		if (Line.Points.Num() < 2)
+		{
+			continue;
+		}
+		TArray<double> Alongs;
+		double Walked = 0.0;
+		for (int32 Index = 0; Index < Line.Points.Num() + (Line.bLoop ? 1 : 0); ++Index)
+		{
+			Walked += Index > 0 ? FVector::Dist(Line.Points[Index - 1], Line.Points[Index % Line.Points.Num()]) : 0.0;
+			Alongs.Add(Walked);
+		}
+		for (int32 Track = 0; Track < Line.Tracks; ++Track)
+		{
+			TArray<FVector> Points;
+			for (const double At : Alongs)
+			{
+				Points.Add(DreamCity::Transit::OffsetAt(Line, At, DreamCity::Transit::TrackOffset(Line, Track)));
+			}
+			Proxy->AddPolyline(Points, TrackColour, 2.0f);
+		}
+		FVector Direction;
+		const FVector Start = DreamCity::Transit::PointAt(Line, 0.0, &Direction);
+		Proxy->ArrowLines.Emplace(Up(Start), Up(Start + Direction * 600.0), TrackColour, 160.0f);
+	}
+	for (const FDreamCityStation& Station : Transit.Stations)
+	{
+		if (!Transit.Lines.IsValidIndex(Station.Line))
+		{
+			continue;
+		}
+		const FDreamCityRail& Line = Transit.Lines[Station.Line];
+		const double Out = Line.Width * 0.5 + Line.PlatformWidth;
+		TArray<FVector> Left;
+		TArray<FVector> Right;
+		constexpr int32 Steps = 8;
+		for (int32 Step = 0; Step <= Steps; ++Step)
+		{
+			const double At = Station.Along + Line.Platform * (double(Step) / Steps - 0.5);
+			Left.Add(DreamCity::Transit::OffsetAt(Line, At, -Out));
+			Right.Add(DreamCity::Transit::OffsetAt(Line, At, Out));
+		}
+		Proxy->AddPolyline(Left, StationColour, 2.5f);
+		Proxy->AddPolyline(Right, StationColour, 2.5f);
+		Proxy->Lines.Emplace(Up(Left[0]), Up(Right[0]), StationColour, 2.5f);
+		Proxy->Lines.Emplace(Up(Left.Last()), Up(Right.Last()), StationColour, 2.5f);
+		const FVector Middle = DreamCity::Transit::PointAt(Line, Station.Along);
+		Proxy->Texts.Emplace(Station.Name.ToString(), Up(Middle) + FVector(0.0, 0.0, 300.0), StationColour);
 	}
 	return Proxy;
 }
