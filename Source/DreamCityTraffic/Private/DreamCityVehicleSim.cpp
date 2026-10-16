@@ -359,7 +359,8 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	const double Length = Kinds[Vehicle.Kind].Length;
 	const double Here = Vehicle.Place.Distance;
 	const auto EndOf = [](const FDreamCityTrack& Lane) { return Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length; };
-	if (!Settings.bChangeLanes || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || Vehicle.SinceChange < Settings.ChangeCooldown
+	const bool bChanges = Vehicle.Orders.ChangeLanes > 0 || (Vehicle.Orders.ChangeLanes == 0 && Settings.bChangeLanes);
+	if (!bChanges || Vehicle.Orders.bHold || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || Vehicle.SinceChange < Settings.ChangeCooldown
 		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < Settings.NoChangeBeforeEnd)
 	{
 		return INDEX_NONE;
@@ -412,7 +413,7 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 			{
 				continue;
 			}
-			Gain += Settings.Politeness * (Then - Accelerations[Follower]);
+			Gain += (Vehicle.Orders.Politeness >= 0.0 ? Vehicle.Orders.Politeness : Settings.Politeness) * (Then - Accelerations[Follower]);
 		}
 		const bool bToKerb = (Beside == Track.Right) == Settings.bKeepRight;
 		Gain += bToKerb ? Settings.KerbBias : -Settings.KerbBias;
@@ -607,11 +608,12 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const FAhead& What) const
 {
 	const FDreamCityTrack& Track = Graph->GetTrack(Vehicle.Place.Track);
-	double Desired = SpeedLimits[Vehicle.Place.Track] * Vehicle.Keenness;
+	const double Keen = Vehicle.Keenness * FMath::Max(Vehicle.Orders.SpeedFactor, 0.0);
+	double Desired = SpeedLimits[Vehicle.Place.Track] * Keen;
 	// Slow enough by the end of a lane to take the turn after it: no faster than could be braked down to the turn's speed by then.
 	if (Vehicle.NextMovement != INDEX_NONE)
 	{
-		const double Turning = SpeedLimits[Vehicle.NextMovement] * Vehicle.Keenness;
+		const double Turning = SpeedLimits[Vehicle.NextMovement] * Keen;
 		Desired = FMath::Min(Desired, FMath::Sqrt(FMath::Square(Turning) + 2.0 * Settings.ComfortableBraking * FMath::Max(Track.Length - Vehicle.Place.Distance, 0.0)));
 	}
 	Desired = FMath::Max(Desired, 1.0);
@@ -623,9 +625,14 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 		{
 			return -Settings.MaxBraking;
 		}
-		const double Wanted = Settings.MinGap + FMath::Max(0.0, Speed * Settings.Headway
+		const double Wanted = Settings.MinGap + FMath::Max(0.0, Speed * Settings.Headway * FMath::Max(Vehicle.Orders.HeadwayFactor, 0.0)
 			+ Speed * (Speed - What.Speed) / (2.0 * FMath::Sqrt(Settings.Acceleration * Settings.ComfortableBraking)));
 		Acceleration -= Settings.Acceleration * FMath::Square(Wanted / What.Gap);
+	}
+	// Told to stop where it is: it brakes as it means to, harder only for what is ahead.
+	if (Vehicle.Orders.bHold)
+	{
+		Acceleration = FMath::Min(Acceleration, Speed > 0.0 ? -Settings.ComfortableBraking : 0.0);
 	}
 	return FMath::Clamp(Acceleration, -Settings.MaxBraking, Settings.Acceleration);
 }
@@ -896,7 +903,7 @@ void FDreamCityVehicleSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewe
 		{
 			return;
 		}
-		if (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)
+		if (Vehicle.Orders.bLeave || DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
 		}
@@ -1027,6 +1034,17 @@ void FDreamCityVehicleSim::WayOf(const FDreamCityVehicle& Vehicle, TArray<int32,
 	{
 		OutTracks.Add(Graph->NextOf(Vehicle.Place.Track)[0]);
 	}
+}
+
+bool FDreamCityVehicleSim::SetOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityVehicleOrders& Orders)
+{
+	FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found)
+	{
+		return false;
+	}
+	Found->Orders = Orders;
+	return true;
 }
 
 bool FDreamCityVehicleSim::SetExternal(const FDreamCityAgentHandle& Vehicle, const bool bExternal)

@@ -103,6 +103,28 @@ struct FDreamCityTrafficSettings
 	double StuckTime = 60.0;
 };
 
+/** What a vehicle is told of how it drives, over what the traffic's settings say: by its behaviour, say. */
+struct FDreamCityVehicleOrders
+{
+	/** How fast it likes to go, and the time it keeps behind the vehicle ahead, as shares of what it would. */
+	double SpeedFactor = 1.0;
+	double HeadwayFactor = 1.0;
+
+	/** How much it counts what moving over costs the vehicle it pulls in ahead of; below 0, as the traffic does. */
+	double Politeness = -1.0;
+
+	/** Whether it moves over to other lanes: as the traffic does (0), whether the traffic does or not (1), never (-1). */
+	int8 ChangeLanes = 0;
+
+	/** It stops where it is, and stays stopped. */
+	bool bHold = false;
+
+	/** It goes the first step no viewer sees it. */
+	bool bLeave = false;
+
+	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
+};
+
 /** Where a vehicle's front is on the tracks: the track, how far along it, and the track it came off, where its back may still be. */
 struct FDreamCityVehiclePlace
 {
@@ -152,6 +174,9 @@ struct FDreamCityVehicle
 	int32 ChangedFrom = INDEX_NONE;
 	double ChangeDelta = 0.0;
 	double SinceChange = TNumericLimits<double>::Max();
+
+	/** What it is told, over the traffic's settings. */
+	FDreamCityVehicleOrders Orders;
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -206,6 +231,9 @@ public:
 
 	/** Makes a vehicle's place told from outside, or the traffic's again. */
 	bool SetExternal(const FDreamCityAgentHandle& Vehicle, bool bExternal);
+
+	/** Tells a vehicle how to drive, from the next step on, until told again. */
+	bool SetOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityVehicleOrders& Orders);
 
 	/**
 	 * How far along a vehicle's way the point of it nearest Location is, from its front's place -- back as far as Back, on as
