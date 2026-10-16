@@ -1,0 +1,70 @@
+# Agents
+
+What a city's traffic (`Traffic.md`), crowd (`Crowd.md`) and trains (`Transit.md`) share in a world: the moments they
+decide, which a game -- or a behaviour -- can answer for them; one clock; finding one another; and what happens to them,
+told as it happens. All of it is `DreamCityAgents`'s, but for each kind's own decisions, which are its module's.
+
+## Deciding
+
+The traffic and the crowd move by numbers, the same every run for the same seed and players: following, changing lanes,
+stopping for lights, keeping their side, stepping round each other. Where they **decide** -- where a vehicle or a person has
+a choice to make and the numbers do not make it -- they ask a policy, and do as it says.
+
+| | Asked | The answer | Their own |
+| --- | --- | --- | --- |
+| A vehicle (`IDreamCityTrafficPolicy`, `DreamCityTrafficPolicy.h`) | which way through the junction at the end of its lane, as it comes onto the lane or is made on it | one of the movements out of it | drawn by weight: by how traffic tends to turn, a way on that leads nowhere taken rarely |
+| A person (`IDreamCityCrowdPolicy`, `DreamCityCrowdPolicy.h`) | which way on at the end of a walkway | one of the walkways on, or back the way they came | drawn by `AlongWeight`, `CornerWeight`, `CrossingWeight`; back only at a dead end |
+| | whether to step onto the road now, each step as they come up to a crossing | yes, or wait at the kerb | when it is clear: red for the road with `CrossingMargin` to spare, nothing about to come over it |
+| | how to take a hit, near the players | stagger, knock down, throw -- or take no notice | by how fast it came at them (`StaggerSpeed`, `KnockDownSpeed`, `ThrowSpeed`); what is on foot only staggers them |
+| | whether to run from what comes at them, near the players | yes or no | always |
+
+Each choice comes with who is choosing -- the vehicle or person as it is, its `Number` who it is for as long as it lives --
+the options, and what the traffic or the crowd of its own would do: its weights, whether the road is clear, how it grades
+the hit. The traffic's and the crowd's own random stream comes with the choices it draws for; a policy that draws from it,
+and from nothing else, keeps them the same for the same seed. `FDreamCityTrafficPolicy` and `FDreamCityCrowdPolicy` are their
+own, and what they answer with none set.
+
+`SetPolicy` on the traffic or crowd component (or its simulation) sets one from the next decision on and keeps it when
+they are made again; none puts their own back. Trains decide nothing: where a train is is its timetable's.
+
+## The city's clock
+
+`UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the
+one the traffic, the crowd and the trains all move by: the lights turn by it, the trains keep their timetable by it, and a
+traffic or crowd made later starts where it is, so its lights are where they would have been.
+
+| | |
+| --- | --- |
+| `GetTime` | seconds since the round began |
+| `SetTimeScale` | how fast it runs against the world: everything of the agents runs faster or slower with it |
+| `SetPaused` | it stands, and the agents keep where they are; what is in the physics scene is the physics scene's |
+| `GetHourOfDay`, `SetHourOfDay` | the hour it is, running from where it is set at a day every `DayLength` |
+| `HoldHourOfDay`, `ReleaseHourOfDay` | the hour stands -- the agents run on, the day does not -- and runs on again |
+| `ResetRound`, `GetRound` | the clock back at 0 and the hour at the start, every traffic, crowd and trains of the world made afresh as they tick next -- vehicles taken, parked cars knocked away, people down, all as at the start |
+
+How it starts is the project's: **Project Settings → Plugins → Dream City Agents** (`UDreamCityAgentsSettings`): the hour
+a round begins at, how long a day lasts on the clock, whether the hour is held and at what, how fast the clock runs.
+
+## Finding one another
+
+Every traffic, crowd and trains component is the subsystem's while it is registered (`FindAgents`). A crowd crosses by
+the traffic it is given, else the one on the same actor, else the first in the world driving the same city
+(`UDreamCityCrowdComponent::GetTraffic`). `GetViewers` gathers the players' points of view once a frame for all of them.
+
+## What happens
+
+What happens to the agents is told as an event (`FDreamCityAgentEvent`): a gameplay tag under `DreamCity.Event`, the
+time on the city's clock, where, to whom and by whom, how fast, which line, train and station, and a payload for anything
+more. `OnEvent` (Blueprint) and `OnAgentEvent` (code) hear every one as it happens; `GetRecentEvents` holds the last 64.
+
+| Tag | |
+| --- | --- |
+| `DreamCity.Event.Vehicle.Hit` | a vehicle near the players hit by something moving, first in a while: `Actor` the vehicle, `Other` what hit it, `Speed` how fast that came |
+| `DreamCity.Event.Vehicle.Taken` | a vehicle taken by a player |
+| `DreamCity.Event.Vehicle.Unparked` | a parked car knocked out of its spot |
+| `DreamCity.Event.Person.Hit.Stagger`, `.KnockDown`, `.Thrown` | someone hit, as they took it: `Actor` the person, `Other` what hit them, `Speed` how fast it came at them |
+| `DreamCity.Event.Person.Dodged` | someone running out of the way of what comes at them |
+| `DreamCity.Event.Train.Arrived`, `.Departed` | a train standing at a station, and leaving it: `Line`, `Train`, `Station`; `Location` its front car |
+| `DreamCity.Event.Round.Reset` | a new round |
+
+Matching a parent tag hears everything below it: `DreamCity.Event.Person.Hit` every hit, `DreamCity.Event` everything.

@@ -282,6 +282,20 @@ as hand edits of lots and pieces do; a share, not a distance, keeps the station 
 longer or shorter. Trains on a timetable cost nothing far off and are the same every run; nothing on the streets stops
 them, so nothing needs to step them.
 
+### Agents decide through policies, on one city clock
+
+Where a vehicle or a person has a choice the numbers do not make -- which way at a junction, which way on, when to cross,
+how to take a hit, whether to run -- the traffic and the crowd ask a policy and do as it says; their own policy is what
+they always did, and draws from their own random stream, so the same seed still makes the same city. A world's traffic,
+crowd and trains move by one clock, the world's Dream City Agents subsystem's, which can run faster or slower, stand, hold
+the hour and start a new round; and what happens to them is told as events tagged under `DreamCity.Event`.
+
+Why: the behaviour of what moves in the city is to be authored -- in StateTree, by a language of its own -- not written
+into the simulations; a policy at each decision is where a behaviour plugs in, and leaves the numbers, the part that has to
+be fast and the same every run, as they are. A story's time -- a city held at 9:17, rounds that start it again -- has to hold
+for the lights, the trains and the people together, so there is one clock for them. Events as gameplay tags are what
+StateTree's own events are, so a behaviour can hear the city as it is.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

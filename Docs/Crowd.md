@@ -39,6 +39,10 @@ again, filled at once, on the next tick, as it is when the city is baked again. 
 own -- a vehicle not of the traffic -- for people to keep out of the way of and be hit by; the traffic's vehicles and the
 players count already.
 
+Which way people go on, when they cross, how they take a hit and whether they run from what comes at them a game can answer
+for them; the crowd runs on the world's city clock, finds the traffic of its city wherever it is, and tells what happens to
+its people (`Agents.md`).
+
 ## Walking
 
 `FDreamCityCrowdSim` (`DreamCityCrowdSim.h`) is the crowd as numbers: each person a place on the walk graph -- the edge,

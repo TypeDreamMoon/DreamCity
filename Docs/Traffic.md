@@ -4,7 +4,8 @@ What drives a city's streets at run time, from what its asset keeps of them (`Ro
 vehicles moved along its lanes a fixed step at a time, through junctions run by lights, round the players. Two modules:
 `DreamCityAgents`, what traffic and people share, and `DreamCityTraffic`, the vehicles; and a third for wheeled vehicles of
 the engine's, `DreamCityTrafficChaos` (below), which needs the Chaos Vehicles plugin. The people on the walkways are
-`Crowd.md`'s, and the trains on the rail lines `Transit.md`'s.
+`Crowd.md`'s, and the trains on the rail lines `Transit.md`'s. Which way a vehicle turns at a junction a game can answer
+for it, and the traffic runs on the world's city clock and tells what happens to its vehicles (`Agents.md`).
 
 ## Using it
 
