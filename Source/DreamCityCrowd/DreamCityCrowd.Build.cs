@@ -19,6 +19,8 @@ public class DreamCityCrowd : ModuleRules
 			"DreamCityCore",
 			"DreamCityElements",
 			"DreamCityAgents",
+			"StateTreeModule",
+			"PropertyBindingUtils",
 			"DreamCityTraffic",
 		});
 	}

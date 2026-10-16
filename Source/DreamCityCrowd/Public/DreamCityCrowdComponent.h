@@ -5,16 +5,20 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
 #include "GameplayTagContainer.h"
+#include "StateTreeReference.h"
 #include "DreamCityCrowdComponent.generated.h"
 
 class APawn;
+class FDreamCityRandom;
 class FDreamCityLaneGraph;
 class UDreamCityData;
 class UDreamCityTrafficComponent;
 struct FDreamCityObstacle;
+enum class EDreamCityWalkPlace : uint8;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
@@ -39,6 +43,11 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 	/** What they are near the players: an actor that is an IDreamCityCrowdPerson. Unset, a Dream City Person wearing Mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (MustImplement = "/Script/DreamCityCrowd.DreamCityCrowdPerson"))
 	TSubclassOf<AActor> Actor;
+
+	/** What each of them does -- a person's StateTree, with what its parameters are for this type -- over the crowd's
+	 *  Behaviour. Unset, the crowd's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityCrowd.DreamCityPersonSchema"))
+	FStateTreeReference Behaviour;
 };
 
 /**
@@ -46,12 +55,16 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
  * with City set; with a Dream City Traffic on the same actor, people cross its roads by its lights and gaps, and its traffic
  * stops for them. Far off each kind is drawn by instances of its mesh. Within ActorRadius of a player a person is an actor,
  * walked along the walkways. Hit by a vehicle, or a player, an actor reacts by how fast it was hit: staggers, is knocked
- * down, or is thrown; once up, it walks back to the walkways. People get out of the way of a vehicle coming at them.
+ * down, or is thrown; once up, it walks back to the walkways. People get out of the way of a vehicle coming at them. Someone
+ * of a type with a behaviour runs it (DreamCityBehaviour.h, DreamCityPersonBehaviour.h): where they go, when they cross,
+ * how they take a hit, how they walk are its to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Crowd"))
-class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent
+class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost
 {
 	GENERATED_BODY()
+
+	friend class FDreamCityPersonBehaviourPolicy;
 
 public:
 	UDreamCityCrowdComponent();
@@ -185,6 +198,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
 	float DodgeClearance = 100.0f;
 
+	/** What everyone does whose type has no behaviour of its own: a person's StateTree, with its parameters. Unset, and none
+	 *  of the types', people do what the crowd does. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Schema = "/Script/DreamCityCrowd.DreamCityPersonSchema"))
+	FStateTreeReference Behaviour;
+
+	/** How many times a second the behaviour of someone far off runs; near the players it runs every step. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
+	float FarThinkRate = 1.0f;
+
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumPeople() const;
@@ -229,6 +251,30 @@ public:
 	const FDreamCityCrowdSim* GetSim() const
 	{
 		return Sim.Get();
+	}
+
+	/** The person of Number, as their behaviours last ran; null when gone, or behaviours do not run. */
+	const FDreamCityPerson* FindPerson(int32 Number) const;
+
+	/** Where on the walkways the person of Number is; Off when gone. */
+	EDreamCityWalkPlace WalkPlaceOf(int32 Number) const;
+
+	virtual EDreamCityAgentKind GetAgentKind() const override
+	{
+		return EDreamCityAgentKind::Person;
+	}
+
+	virtual UDreamCityData* GetAgentsCity() const override
+	{
+		return SourceCity();
+	}
+
+	virtual bool SendToAgent(int32 Number, FGameplayTag Tag, FConstStructView Payload) override;
+	virtual void SendToAll(FGameplayTag Tag, FConstStructView Payload) override;
+
+	virtual const FDreamCityBrains* GetBrains() const override
+	{
+		return &Brains;
 	}
 
 	/** The actor a person is, by their slot in the crowd; null when they are drawn. */
@@ -300,6 +346,56 @@ private:
 
 	/** Tells the city's agents what happened. */
 	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
+
+	/** Whether anyone has a behaviour; the behaviour a kind of person runs, null when none. */
+	bool HasBehaviours() const;
+	const FStateTreeReference* BehaviourOf(int32 Kind) const;
+
+	/** The crowd asks people's behaviours where they decide, the game's policy -- or its own -- where they do not. */
+	void InstallPolicy();
+
+	/** Runs the behaviours that are to run this step, made for people who came, ended for those who went; and tells the crowd
+	 *  what their rules say. */
+	void Think(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Someone as their behaviour sees them, by their slot; and their actor, near the players. */
+	FDreamCityAgent AgentOf(int32 Slot, const FDreamCityPerson& Person) const;
+	AActor* ActorOf(int32 Slot, const FDreamCityPerson& Person) const;
+
+	/** Someone's behaviour, started when they have none yet: one just made, choosing their way. */
+	FDreamCityBrain* BrainFor(const FDreamCityPerson& Person);
+
+	/** What someone's behaviour decides; false where it leaves it to the crowd. */
+	bool ChooseWayByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityWayChoice& Choice, FDreamCityRandom& Random, int32& OutWay);
+	bool CrossByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityCrossChoice& Choice, bool& bOutCross);
+	bool TakeHitByBehaviour(const FDreamCityHitChoice& Choice, TOptional<EDreamCityHit>& OutHit);
+	bool DodgeByBehaviour(const FDreamCityDodgeChoice& Choice, bool& bOutDodge);
+
+	/** Whether someone hit reacts of their own, or stands held for their behaviour to have them react. */
+	bool ReactsOfTheirOwn(const FDreamCityPerson& Person);
+
+	/** What happens to the city's agents: what happens to someone near the players their behaviour hears. */
+	void HearEvent(const FDreamCityAgentEvent& Event);
+
+	/** People's behaviours. */
+	UPROPERTY(Transient)
+	FDreamCityBrains Brains;
+
+	/** Each kind's index among People; INDEX_NONE for the figure the crowd makes when it names none. */
+	TArray<int32> KindTypes;
+
+	/** Each person's slot, by their Number, as the behaviours last ran; and those whose behaviour would not start. */
+	TMap<int32, int32> SlotsByNumber;
+	TSet<int32> Unstarted;
+
+	/** Steps the behaviours have run at; and turn backs ordered, each a number of its own. */
+	int64 ThinkSteps = 0;
+	uint32 TurnBacks = 0;
+
+	/** Telling what the behaviours told: none of it is sent back to them. */
+	bool bFlushing = false;
+
+	FDelegateHandle Hearing;
 	TSharedPtr<const FDreamCityLaneGraph> Lanes;
 
 	/** How each kind's mesh is put on a person's feet, and how much room they take. */

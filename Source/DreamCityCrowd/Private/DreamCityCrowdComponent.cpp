@@ -9,6 +9,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPerson.h"
+#include "DreamCityPersonBehaviour.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicleSim.h"
@@ -59,6 +60,68 @@ namespace DreamCityCrowdComponentPrivate
 		return FVector(Vector.X, Vector.Y, 0.0);
 	}
 }
+
+/** What the crowd asks where its people decide, while anyone has a behaviour: their behaviour, where it has a rule for it;
+ *  else the game's policy, or the crowd's own. */
+class FDreamCityPersonBehaviourPolicy : public IDreamCityCrowdPolicy
+{
+public:
+	FDreamCityPersonBehaviourPolicy(UDreamCityCrowdComponent* InOwner, TSharedPtr<IDreamCityCrowdPolicy> InGame)
+		: Owner(InOwner)
+		, Game(MoveTemp(InGame))
+	{
+	}
+
+	virtual int32 ChooseWay(const FDreamCityCrowdSim& Crowd, const FDreamCityWayChoice& Choice, FDreamCityRandom& Random) override
+	{
+		int32 Way = INDEX_NONE;
+		if (UDreamCityCrowdComponent* Component = Owner.Get(); Component && Component->ChooseWayByBehaviour(Crowd, Choice, Random, Way))
+		{
+			return Way;
+		}
+		return Fallback().ChooseWay(Crowd, Choice, Random);
+	}
+
+	virtual bool Cross(const FDreamCityCrowdSim& Crowd, const FDreamCityCrossChoice& Choice) override
+	{
+		bool bCross = false;
+		if (UDreamCityCrowdComponent* Component = Owner.Get(); Component && Component->CrossByBehaviour(Crowd, Choice, bCross))
+		{
+			return bCross;
+		}
+		return Fallback().Cross(Crowd, Choice);
+	}
+
+	virtual TOptional<EDreamCityHit> TakeHit(const FDreamCityHitChoice& Choice) override
+	{
+		TOptional<EDreamCityHit> Hit;
+		if (UDreamCityCrowdComponent* Component = Owner.Get(); Component && Component->TakeHitByBehaviour(Choice, Hit))
+		{
+			return Hit;
+		}
+		return Fallback().TakeHit(Choice);
+	}
+
+	virtual bool Dodge(const FDreamCityDodgeChoice& Choice) override
+	{
+		bool bDodge = false;
+		if (UDreamCityCrowdComponent* Component = Owner.Get(); Component && Component->DodgeByBehaviour(Choice, bDodge))
+		{
+			return bDodge;
+		}
+		return Fallback().Dodge(Choice);
+	}
+
+private:
+	IDreamCityCrowdPolicy& Fallback()
+	{
+		return Game ? *Game : static_cast<IDreamCityCrowdPolicy&>(Own);
+	}
+
+	TWeakObjectPtr<UDreamCityCrowdComponent> Owner;
+	TSharedPtr<IDreamCityCrowdPolicy> Game;
+	FDreamCityCrowdPolicy Own;
+};
 
 UDreamCityCrowdComponent::UDreamCityCrowdComponent()
 {
@@ -159,7 +222,7 @@ void UDreamCityCrowdComponent::SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPol
 	Policy = MoveTemp(InPolicy);
 	if (Sim)
 	{
-		Sim->SetPolicy(Policy);
+		InstallPolicy();
 	}
 }
 
@@ -170,6 +233,12 @@ void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 
 void UDreamCityCrowdComponent::Discard()
 {
+	// The behaviours end first: their people are still there as they do.
+	Brains.End();
+	SlotsByNumber.Reset();
+	Unstarted.Reset();
+	KindTypes.Reset();
+	ThinkSteps = 0;
 	for (AActor* Made : MadeActors)
 	{
 		if (IsValid(Made))
@@ -216,12 +285,14 @@ bool UDreamCityCrowdComponent::Prepare()
 
 	// The kinds, each stood on its feet by its mesh's bounds, as wide as it is the room it takes; a figure when none is named.
 	TArray<FDreamCityPersonKind> Kinds;
-	for (const FDreamCityPersonType& Type : People)
+	for (int32 TypeIndex = 0; TypeIndex < People.Num(); ++TypeIndex)
 	{
+		const FDreamCityPersonType& Type = People[TypeIndex];
 		if (!Type.Mesh || Type.Weight <= 0.0f)
 		{
 			continue;
 		}
+		KindTypes.Add(TypeIndex);
 		const FBox Box = Type.Mesh->GetBoundingBox();
 		FDreamCityPersonKind& Kind = Kinds.AddDefaulted_GetRef();
 		Kind.Radius = FMath::Clamp(FMath::Max(Box.GetSize().X, Box.GetSize().Y) * 0.5, 15.0, 60.0);
@@ -239,6 +310,7 @@ bool UDreamCityCrowdComponent::Prepare()
 		}
 		FDreamCityPersonKind& Kind = Kinds.AddDefaulted_GetRef();
 		Kind.Radius = FigureSize.X * 0.5;
+		KindTypes.Add(INDEX_NONE);
 		KindMeshes.Add(Figure);
 		KindClasses.Add(ADreamCityPerson::StaticClass());
 		// The cylinder is a metre each way about its middle.
@@ -267,14 +339,19 @@ bool UDreamCityCrowdComponent::Prepare()
 	PlacedData.SetNum(Meshes.Num());
 	Spare.SetNum(Meshes.Num());
 
-	Sim = MakeUnique<FDreamCityCrowdSim>(Graphs.Walks.ToSharedRef(), Graphs.Crossings, MoveTemp(Kinds), MakeSettings(*Data),
-		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("crowd/%d"), Seed)));
-	Sim->SetPolicy(Policy);
-	if (const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	const uint64 CrowdSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("crowd/%d"), Seed));
+	Sim = MakeUnique<FDreamCityCrowdSim>(Graphs.Walks.ToSharedRef(), Graphs.Crossings, MoveTemp(Kinds), MakeSettings(*Data), CrowdSeed);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (Agents)
 	{
 		Sim->SetTime(Agents->GetTime());
 		PreparedRound = Agents->GetRound();
 	}
+	if (HasBehaviours())
+	{
+		Brains.Begin(*this, EDreamCityAgentKind::Person, Data, Agents, CrowdSeed);
+	}
+	InstallPolicy();
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
@@ -356,6 +433,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
 	{
 		Sim->Step(Clock.Step, Viewers, Vehicles);
+		Think(Viewers);
 	}
 	if (bActors)
 	{
@@ -637,8 +715,12 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				Choice.By = Mover.Actor.Get();
 				Choice.Speed = Speed;
 				Choice.Hit = Speed < KnockDownSpeed ? EDreamCityHit::Stagger : Speed < ThrowSpeed ? EDreamCityHit::KnockDown : EDreamCityHit::Thrown;
+				Choice.StaggerSpeed = StaggerSpeed;
+				Choice.KnockDownSpeed = KnockDownSpeed;
+				Choice.ThrowSpeed = ThrowSpeed;
 				// Someone on foot only ever knocks into them.
-				if (Cast<ACharacter>(Mover.Actor.Get()))
+				Choice.bOnFoot = Cast<ACharacter>(Mover.Actor.Get()) != nullptr;
+				if (Choice.bOnFoot)
 				{
 					Choice.Hit = EDreamCityHit::Stagger;
 				}
@@ -649,7 +731,13 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				}
 				const EDreamCityHit Hit = *Taken;
 				AsCrowd->SetCrowdMode(EDreamCityPersonMode::Reacting);
-				AsCrowd->ReactToHit(Hit, Mover.Velocity);
+				// Held for their behaviour to have them react, step by step; or of their own.
+				FDreamCityReaction Held;
+				Held.Velocity = Mover.Velocity;
+				if (ReactsOfTheirOwn(Person) || !AsCrowd->React(Held))
+				{
+					AsCrowd->ReactToHit(Hit, Mover.Velocity);
+				}
 				Tell(Hit == EDreamCityHit::Stagger ? DreamCity::Tags::PersonHitStagger : Hit == EDreamCityHit::KnockDown ? DreamCity::Tags::PersonHitKnockDown
 					: DreamCity::Tags::PersonHitThrown, Actor, Mover.Actor.Get(), Speed);
 				Sim->SetExternal(Handle, true);
@@ -685,6 +773,8 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				Choice.From = Mover.Actor.Get();
 				Choice.When = When;
 				Choice.Away = FVector::DotProduct(Passes, Across) >= 0.0 ? Across : -Across;
+				Choice.Speed = Velocity.Size();
+				Choice.Passes = FMath::Max(Passes.Size() - Mover.HalfSize.Y - Radius, 0.0);
 				if (!Sim->GetPolicy().Dodge(Choice))
 				{
 					continue;
@@ -838,6 +928,7 @@ void UDreamCityCrowdComponent::OnRegister()
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->AddAgents(this);
+		Hearing = Agents->OnAgentEvent.AddUObject(this, &UDreamCityCrowdComponent::HearEvent);
 	}
 }
 
@@ -846,7 +937,9 @@ void UDreamCityCrowdComponent::OnUnregister()
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);
+		Agents->OnAgentEvent.Remove(Hearing);
 	}
+	Hearing.Reset();
 	Discard();
 	Super::OnUnregister();
 }
@@ -865,6 +958,319 @@ void UDreamCityCrowdComponent::Tell(const FGameplayTag& Tag, AActor* Actor, AAct
 	Event.Other = Other;
 	Event.Speed = float(Speed);
 	Agents->Tell(MoveTemp(Event));
+}
+
+bool UDreamCityCrowdComponent::HasBehaviours() const
+{
+	return Behaviour.IsValid() || People.ContainsByPredicate([](const FDreamCityPersonType& Type) { return Type.Behaviour.IsValid(); });
+}
+
+const FStateTreeReference* UDreamCityCrowdComponent::BehaviourOf(const int32 Kind) const
+{
+	const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE;
+	if (People.IsValidIndex(Type) && People[Type].Behaviour.IsValid())
+	{
+		return &People[Type].Behaviour;
+	}
+	return Behaviour.IsValid() ? &Behaviour : nullptr;
+}
+
+void UDreamCityCrowdComponent::InstallPolicy()
+{
+	if (!Sim)
+	{
+		return;
+	}
+	if (HasBehaviours())
+	{
+		Sim->SetPolicy(MakeShared<FDreamCityPersonBehaviourPolicy>(this, Policy));
+	}
+	else
+	{
+		Sim->SetPolicy(Policy);
+	}
+}
+
+const FDreamCityPerson* UDreamCityCrowdComponent::FindPerson(const int32 Number) const
+{
+	const int32* Slot = SlotsByNumber.Find(Number);
+	if (!Slot || !Sim || !Sim->GetPeople().IsAlive(*Slot))
+	{
+		return nullptr;
+	}
+	const FDreamCityPerson& Person = Sim->GetPeople()[*Slot];
+	return int32(Person.Number) == Number ? &Person : nullptr;
+}
+
+EDreamCityWalkPlace UDreamCityCrowdComponent::WalkPlaceOf(const int32 Number) const
+{
+	const FDreamCityPerson* Person = FindPerson(Number);
+	if (!Person || Person->bExternal)
+	{
+		return EDreamCityWalkPlace::Off;
+	}
+	if (Person->bWaiting)
+	{
+		return EDreamCityWalkPlace::Waiting;
+	}
+	return Sim->GetWalks().GetEdges()[Person->Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? EDreamCityWalkPlace::OnCrossing : EDreamCityWalkPlace::OnSidewalk;
+}
+
+FDreamCityAgent UDreamCityCrowdComponent::AgentOf(const int32 Slot, const FDreamCityPerson& Person) const
+{
+	FDreamCityAgent Agent;
+	Agent.Kind = EDreamCityAgentKind::Person;
+	Agent.Number = int32(Person.Number);
+	Agent.Type = KindTypes.IsValidIndex(Person.Kind) ? KindTypes[Person.Kind] : INDEX_NONE;
+	Agent.Speed = float(Person.Speed);
+	Agent.Standing = float(Person.Standing);
+	const FNear* Entry = Near.IsValidIndex(Slot) && Near[Slot].Number == Person.Number && Near[Slot].Actor.IsValid() ? &Near[Slot] : nullptr;
+	const IDreamCityCrowdPerson* AsCrowd = Entry ? Cast<IDreamCityCrowdPerson>(Entry->Actor.Get()) : nullptr;
+	const FTransform Place = Person.bExternal && AsCrowd ? AsCrowd->GetCrowdFeet() : Sim->TransformOf(Slot, 1.0);
+	Agent.Location = Place.GetLocation();
+	Agent.Forward = Place.GetUnitAxis(EAxis::X);
+	Agent.Tier = !Entry ? EDreamCityTier::Far : Entry->State == ENearState::Reacting ? EDreamCityTier::Body : EDreamCityTier::Near;
+	return Agent;
+}
+
+AActor* UDreamCityCrowdComponent::ActorOf(const int32 Slot, const FDreamCityPerson& Person) const
+{
+	return Near.IsValidIndex(Slot) && Near[Slot].Number == Person.Number ? Near[Slot].Actor.Get() : nullptr;
+}
+
+FDreamCityBrain* UDreamCityCrowdComponent::BrainFor(const FDreamCityPerson& Person)
+{
+	const int32 Number = int32(Person.Number);
+	if (FDreamCityBrain* Found = Brains.Find(Number))
+	{
+		return Found;
+	}
+	const FStateTreeReference* Of = BehaviourOf(Person.Kind);
+	if (!Of || !Sim || Unstarted.Contains(Number))
+	{
+		return nullptr;
+	}
+	// One just made, or come to the end of a walkway before their behaviour ran: as they are on it.
+	FDreamCityAgent Agent;
+	Agent.Number = Number;
+	Agent.Type = KindTypes.IsValidIndex(Person.Kind) ? KindTypes[Person.Kind] : INDEX_NONE;
+	FVector Facing = FVector::ForwardVector;
+	Agent.Location = Sim->LocationOf(Person.Place, &Facing);
+	Agent.Forward = Facing;
+	Agent.Speed = float(Person.Speed);
+	FDreamCityBrain* Started = Brains.Start(Agent, nullptr, *Of, Sim->GetTime());
+	if (!Started)
+	{
+		Unstarted.Add(Number);
+	}
+	return Started;
+}
+
+bool UDreamCityCrowdComponent::ChooseWayByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityWayChoice& Choice, FDreamCityRandom& Random, int32& OutWay)
+{
+	FDreamCityBrain* Brain = Choice.Person ? BrainFor(*Choice.Person) : nullptr;
+	if (!Brain)
+	{
+		return false;
+	}
+	FVector From;
+	if (DreamCity::Crowd::FleesFrom(Brain->Mind, From))
+	{
+		OutWay = DreamCity::Crowd::ChooseWayAway(Crowd, Choice, From);
+		return true;
+	}
+	const FDreamCityWayRule* Rule = Brain->Mind.FindRule<FDreamCityWayRule>();
+	if (!Rule)
+	{
+		return false;
+	}
+	if (Rule->Mode != EDreamCityWayMode::Ask)
+	{
+		return DreamCity::Crowd::ChooseWay(Crowd, Choice, Random, *Rule, OutWay);
+	}
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideWay, FConstStructView::Make(DreamCity::Crowd::MakeQuestion(Crowd, Choice)), Crowd.GetTime());
+	const FDreamCityWayAnswer* Given = Answer.GetPtr<FDreamCityWayAnswer>();
+	if (!Given)
+	{
+		return false;
+	}
+	OutWay = DreamCity::Crowd::WayOfAnswer(Crowd, Choice, *Given);
+	return true;
+}
+
+bool UDreamCityCrowdComponent::CrossByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityCrossChoice& Choice, bool& bOutCross)
+{
+	FDreamCityBrain* Brain = Choice.Person ? BrainFor(*Choice.Person) : nullptr;
+	const FDreamCityCrossRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityCrossRule>() : nullptr;
+	if (!Rule)
+	{
+		return false;
+	}
+	if (Rule->When != EDreamCityCrossWhen::Ask)
+	{
+		return DreamCity::Crowd::Cross(Choice, *Rule, bOutCross);
+	}
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideCross, FConstStructView::Make(DreamCity::Crowd::MakeQuestion(Choice)), Crowd.GetTime());
+	const FDreamCityCrossAnswer* Given = Answer.GetPtr<FDreamCityCrossAnswer>();
+	if (!Given)
+	{
+		return false;
+	}
+	bOutCross = Given->bCross;
+	return true;
+}
+
+bool UDreamCityCrowdComponent::TakeHitByBehaviour(const FDreamCityHitChoice& Choice, TOptional<EDreamCityHit>& OutHit)
+{
+	FDreamCityBrain* Brain = Choice.Person ? Brains.Find(int32(Choice.Person->Number)) : nullptr;
+	const FDreamCityHitRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityHitRule>() : nullptr;
+	if (!Rule)
+	{
+		return false;
+	}
+	if (Rule->Response != EDreamCityHitResponse::Ask)
+	{
+		return DreamCity::Crowd::TakeHit(Choice, *Rule, OutHit);
+	}
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideTakeHit, FConstStructView::Make(DreamCity::Crowd::MakeQuestion(Choice)), Sim ? Sim->GetTime() : 0.0);
+	const FDreamCityTakeHitAnswer* Given = Answer.GetPtr<FDreamCityTakeHitAnswer>();
+	if (!Given)
+	{
+		return false;
+	}
+	OutHit = Given->bIgnore ? TOptional<EDreamCityHit>() : TOptional<EDreamCityHit>(Given->Grade);
+	return true;
+}
+
+bool UDreamCityCrowdComponent::DodgeByBehaviour(const FDreamCityDodgeChoice& Choice, bool& bOutDodge)
+{
+	FDreamCityBrain* Brain = Choice.Person ? Brains.Find(int32(Choice.Person->Number)) : nullptr;
+	const FDreamCityDodgeRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityDodgeRule>() : nullptr;
+	if (!Rule)
+	{
+		return false;
+	}
+	if (Rule->Dodge != EDreamCityDodgeWhen::Ask)
+	{
+		return DreamCity::Crowd::Dodge(Choice, *Rule, bOutDodge);
+	}
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideDodge, FConstStructView::Make(DreamCity::Crowd::MakeQuestion(Choice)), Sim ? Sim->GetTime() : 0.0);
+	const FDreamCityDodgeAnswer* Given = Answer.GetPtr<FDreamCityDodgeAnswer>();
+	if (!Given)
+	{
+		return false;
+	}
+	bOutDodge = Given->bDodge;
+	return true;
+}
+
+bool UDreamCityCrowdComponent::ReactsOfTheirOwn(const FDreamCityPerson& Person)
+{
+	const FDreamCityBrain* Brain = Brains.Find(int32(Person.Number));
+	const FDreamCityHitRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityHitRule>() : nullptr;
+	return !Rule || Rule->bReactOfTheirOwn;
+}
+
+void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	if (!Sim || (Brains.Num() == 0 && !HasBehaviours()))
+	{
+		return;
+	}
+	++ThinkSteps;
+	const double Now = Sim->GetTime();
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	SlotsByNumber.Reset();
+	Crowd.ForEach([this](const int32 Slot, const FDreamCityPerson& Person) { SlotsByNumber.Add(int32(Person.Number), Slot); });
+	// The behaviours of those who went end; a newcomer's starts; each runs when its turn comes.
+	Brains.StopAllBut([this](const int32 Number) { return SlotsByNumber.Contains(Number); });
+	for (auto It = Unstarted.CreateIterator(); It; ++It)
+	{
+		if (!SlotsByNumber.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	Brains.SetViewers(Viewers);
+	const int32 FarEvery = DreamCity::Behaviour::FarEvery(1.0 / FMath::Max(Clock.Step, UE_DOUBLE_SMALL_NUMBER), FarThinkRate);
+	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		FDreamCityBrain* Brain = BrainFor(Person);
+		if (!Brain)
+		{
+			return;
+		}
+		const FDreamCityAgent Agent = AgentOf(Slot, Person);
+		Brain->Agent.Location = Agent.Location;
+		Brain->Agent.Forward = Agent.Forward;
+		Brain->Agent.Speed = Agent.Speed;
+		Brain->Agent.Tier = Agent.Tier;
+		Brain->Agent.Standing = Agent.Standing;
+		Brain->Actor = ActorOf(Slot, Person);
+		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, FarEvery))
+		{
+			Brains.Think(*Brain, Now);
+		}
+	});
+	// What their rules say, from the next step on; told once all are read, as telling may ask them again.
+	TArray<TPair<FDreamCityAgentHandle, FDreamCityPersonOrders>> Orders;
+	Brains.ForEach([&](FDreamCityBrain& Brain)
+	{
+		const int32* Slot = SlotsByNumber.Find(Brain.Agent.Number);
+		if (!Slot || !Brain.TakeChanges())
+		{
+			return;
+		}
+		FDreamCityPersonOrders Told = DreamCity::Crowd::OrdersOf(Brain.Mind);
+		if (Brain.Mind.HasOrder<FDreamCityTurnBackOrder>())
+		{
+			Told.TurnBack = ++TurnBacks == 0 ? ++TurnBacks : TurnBacks;
+		}
+		Brain.Mind.Once.Reset();
+		Orders.Emplace(Crowd.HandleOf(*Slot), Told);
+	});
+	for (const TPair<FDreamCityAgentHandle, FDreamCityPersonOrders>& Each : Orders)
+	{
+		Sim->SetOrders(Each.Key, Each.Value);
+	}
+	TGuardValue<bool> Telling(bFlushing, true);
+	Brains.Flush();
+}
+
+void UDreamCityCrowdComponent::HearEvent(const FDreamCityAgentEvent& Event)
+{
+	if (bFlushing || Brains.Num() == 0)
+	{
+		return;
+	}
+	for (const FNear& Entry : Near)
+	{
+		const AActor* Actor = Entry.Actor.Get();
+		if (!Actor || (Event.Actor.Get() != Actor && Event.Other.Get() != Actor))
+		{
+			continue;
+		}
+		if (FDreamCityBrain* Brain = Brains.Find(int32(Entry.Number)))
+		{
+			Brains.Send(*Brain, Event.Tag, FConstStructView::Make(Event));
+		}
+	}
+}
+
+bool UDreamCityCrowdComponent::SendToAgent(const int32 Number, const FGameplayTag Tag, const FConstStructView Payload)
+{
+	FDreamCityBrain* Brain = Brains.Find(Number);
+	if (!Brain)
+	{
+		return false;
+	}
+	Brains.Send(*Brain, Tag, Payload);
+	return true;
+}
+
+void UDreamCityCrowdComponent::SendToAll(const FGameplayTag Tag, const FConstStructView Payload)
+{
+	Brains.ForEach([this, Tag, Payload](FDreamCityBrain& Brain) { Brains.Send(Brain, Tag, Payload); });
 }
 
 #if WITH_EDITOR
@@ -889,6 +1295,7 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, KnockDownSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ThrowSpeed),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeTime), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeSpeed),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeFromSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeClearance),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, FarThinkRate),
 	};
 	const UDreamCityData* Data = SourceCity();
 	if (Sim && Data && AtOnce.Contains(Event.GetMemberPropertyName()))
