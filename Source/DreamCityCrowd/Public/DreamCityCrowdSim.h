@@ -171,6 +171,10 @@ public:
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
 
+	/** Takes these settings from the next step on: how people walk, cross and choose their way, and how many come and go
+	 *  where; each keeps the pace they were given, and the side they keep to is the crowd's from when it was made. */
+	void SetSettings(const FDreamCityCrowdSettings& InSettings);
+
 	const TDreamCityAgentPool<FDreamCityPerson>& GetPeople() const
 	{
 		return People;

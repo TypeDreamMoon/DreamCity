@@ -86,9 +86,58 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
 	float ViewDistance = 20000.0f;
 
+	/** New people a step at most: more fills the walkways round a player who moves fast sooner. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "1"))
+	int32 SpawnsPerStep = 4;
+
+	/** Someone stood still this long where no player sees them is taken away. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "s", ClampMin = "1"))
+	float StuckTime = 120.0f;
+
 	/** How fast people like to walk. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s", ClampMin = "10"))
 	float WalkSpeed = 135.0f;
+
+	/** How much faster or slower than WalkSpeed each walks, as a share of it either way. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0", ClampMax = "0.5"))
+	float SpeedSpread = 0.15f;
+
+	/** How fast people get up to speed, and how hard they slow down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s^2", ClampMin = "1"))
+	float Acceleration = 200.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s^2", ClampMin = "1"))
+	float Deceleration = 500.0f;
+
+	/** How far ahead people look for someone in their way, and the gap they keep behind someone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm", ClampMin = "0"))
+	float LookAhead = 400.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm", ClampMin = "0"))
+	float Gap = 30.0f;
+
+	/** How fast people step aside. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s", ClampMin = "0"))
+	float SideSpeed = 70.0f;
+
+	/** At the end of a walkway each goes on one of the ways from there, drawn by these weights: along the next stretch of
+	 *  sidewalk, round a corner, over a road. 0 for a way never taken where there is another. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
+	float AlongWeight = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
+	float CornerWeight = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
+	float CrossingWeight = 1.0f;
+
+	/** Over a crossing with lights people start only on red for the road, with this long to spare beyond what crossing takes
+	 *  them; and they cross this much faster than they walk. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "s", ClampMin = "0"))
+	float CrossingMargin = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "1", ClampMax = "3"))
+	float CrossingHurry = 1.15f;
 
 	/** What the crowd's randomness is drawn from, with the city's seed; the same seed, players and traffic make the same people. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
@@ -126,6 +175,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
 	float DodgeSpeed = 450.0f;
+
+	/** What moves slower than this sends nobody running; and someone runs from what would pass this near them, beyond its
+	 *  half width and their room. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float DodgeFromSpeed = 300.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float DodgeClearance = 100.0f;
 
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -183,6 +240,9 @@ private:
 
 	/** Makes the crowd for the city as it is now. False when there is no city, or it has no walkways. */
 	bool Prepare();
+
+	/** The settings the crowd walks by, as the component says. */
+	FDreamCityCrowdSettings MakeSettings(const UDreamCityData& Data) const;
 
 	void Discard();
 

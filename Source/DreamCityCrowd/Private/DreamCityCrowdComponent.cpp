@@ -37,11 +37,6 @@ namespace DreamCityCrowdComponentPrivate
 	constexpr double Touch = 5.0;
 	constexpr double TouchHeight = 200.0;
 
-	/** What moves slower than this sends nobody running, cm/s; and someone runs from what would pass this near them, beyond
-	 *  its half width and their room, cm. */
-	constexpr double DodgeFrom = 300.0;
-	constexpr double DodgeClearance = 100.0;
-
 	/** How long someone runs from a vehicle; and, hit, before they can be hit again, s. */
 	constexpr double DodgeFor = 1.0;
 	constexpr double HitAgainAfter = 1.0;
@@ -255,22 +250,40 @@ bool UDreamCityCrowdComponent::Prepare()
 	PlacedData.SetNum(Meshes.Num());
 	Spare.SetNum(Meshes.Num());
 
-	FDreamCityCrowdSettings Settings;
-	Settings.WalkSpeed = WalkSpeed;
-	Settings.bKeepRight = Data->bKeepRight;
-	Settings.MaxPeople = MaxPeople;
-	Settings.Density = Density;
-	Settings.SpawnRadius = SpawnRadius;
-	Settings.MinSpawnDistance = MinSpawnDistance;
-	Settings.DespawnRadius = FMath::Max(DespawnRadius, SpawnRadius);
-	Settings.ViewDistance = ViewDistance;
-	Sim = MakeUnique<FDreamCityCrowdSim>(Graphs.Walks.ToSharedRef(), Graphs.Crossings, MoveTemp(Kinds), Settings,
+	Sim = MakeUnique<FDreamCityCrowdSim>(Graphs.Walks.ToSharedRef(), Graphs.Crossings, MoveTemp(Kinds), MakeSettings(*Data),
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("crowd/%d"), Seed)));
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
 	return true;
+}
+
+FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityData& Data) const
+{
+	FDreamCityCrowdSettings Settings;
+	Settings.WalkSpeed = WalkSpeed;
+	Settings.SpeedSpread = SpeedSpread;
+	Settings.Acceleration = Acceleration;
+	Settings.Deceleration = Deceleration;
+	Settings.LookAhead = LookAhead;
+	Settings.Gap = Gap;
+	Settings.SideSpeed = SideSpeed;
+	Settings.bKeepRight = Data.bKeepRight;
+	Settings.AlongWeight = AlongWeight;
+	Settings.CornerWeight = CornerWeight;
+	Settings.CrossingWeight = CrossingWeight;
+	Settings.CrossingMargin = CrossingMargin;
+	Settings.CrossingHurry = CrossingHurry;
+	Settings.MaxPeople = MaxPeople;
+	Settings.Density = Density;
+	Settings.SpawnRadius = SpawnRadius;
+	Settings.MinSpawnDistance = MinSpawnDistance;
+	Settings.DespawnRadius = FMath::Max(DespawnRadius, SpawnRadius);
+	Settings.ViewDistance = ViewDistance;
+	Settings.SpawnsPerStep = SpawnsPerStep;
+	Settings.StuckTime = StuckTime;
+	return Settings;
 }
 
 void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -613,7 +626,7 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 			for (const FDreamCityMover& Mover : Movers)
 			{
 				const FVector Velocity = Flat(Mover.Velocity);
-				if (Mover.Actor.Get() == Actor || Velocity.Size() < DodgeFrom || Cast<ACharacter>(Mover.Actor.Get()))
+				if (Mover.Actor.Get() == Actor || Velocity.Size() < DodgeFromSpeed || Cast<ACharacter>(Mover.Actor.Get()))
 				{
 					continue;
 				}
@@ -779,7 +792,31 @@ void UDreamCityCrowdComponent::OnUnregister()
 void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
-	// Made again, as it now says, on the next tick.
+	// What only changes how the people there walk and come and go, or what is near the players, is taken on at once, in a
+	// game too; anything else makes the crowd again, as it now says, on the next tick.
+	static const TSet<FName> AtOnce = {
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MaxPeople), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Density),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MinSpawnDistance),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DespawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ViewDistance),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnsPerStep), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, StuckTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, WalkSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpeedSpread),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Acceleration), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Deceleration),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, LookAhead), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Gap),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SideSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, AlongWeight),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CornerWeight), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingWeight),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingMargin), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingHurry),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, bActors), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ActorRadius),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MaxActors), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, StaggerSpeed),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, KnockDownSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ThrowSpeed),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeTime), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeSpeed),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeFromSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeClearance),
+	};
+	const UDreamCityData* Data = SourceCity();
+	if (Sim && Data && AtOnce.Contains(Event.GetMemberPropertyName()))
+	{
+		Sim->SetSettings(MakeSettings(*Data));
+		return;
+	}
 	Discard();
 }
 #endif

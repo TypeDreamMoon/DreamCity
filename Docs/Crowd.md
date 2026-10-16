@@ -23,6 +23,16 @@ with people round the players at once, and keep them as they move.
 | `bActors`, `ActorRadius`, `MaxActors` | whether people near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest (on, 50 m, 60) |
 | `StaggerSpeed`, `KnockDownSpeed`, `ThrowSpeed` | how fast something must come at someone to make them stagger, knock them down, throw them (0.8 m/s, 4 m/s, 9 m/s) |
 | `DodgeTime`, `DodgeSpeed` | someone a vehicle would reach within this long runs out of its way this fast (1.5 s, 4.5 m/s) |
+| `DodgeFromSpeed`, `DodgeClearance` | what moves slower than this sends nobody running; someone runs from what would pass this near them, beyond its half width and their room (3 m/s, 1 m) |
+| `SpawnsPerStep`, `StuckTime` | new people a step at most; someone stood still this long where no player sees them is taken away (4, 120 s) |
+| `SpeedSpread`, `Acceleration`, `Deceleration` | how much faster or slower than `WalkSpeed` each walks; how fast they get up to speed and how hard they slow down (15%, 2 m/s², 5 m/s²) |
+| `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
+| `AlongWeight`, `CornerWeight`, `CrossingWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner or over the road; 0 for a way never taken where there is another (2, 1, 1) |
+| `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
+
+Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
+people there walk and come and go, or what is near the players, is taken on at once by the crowd walking, each keeping the
+pace they were given; the kinds of person, their seed and the step rate make it again, filled at once, on the next tick.
 
 `SetViewers` keeps the crowd round given points of view instead of the players'. `Restart` throws it away; it is made
 again, filled at once, on the next tick, as it is when the city is baked again. `AddMover` adds something of a game's
@@ -78,11 +88,12 @@ kind's mesh where it has none. Walking, the body plays `WalkAnimation` at the ra
 `WalkAnimationSpeed`, and `IdleAnimation` standing -- unless it has an animation Blueprint of its own, which reads
 `GetState`, `GetSpeed` and `IsFaceUp`. Hit, it:
 
-- staggers back from what hit it for `StaggerTime`, turning to it, playing `StaggerAnimation`;
+- staggers back from what hit it for `StaggerTime`, turning to it, playing `StaggerAnimation`, pushed back at
+  `StaggerPush` dying away in `PushFades`;
 - knocked down, plays `FallAnimation` and lies `LieTime`; with no fall to play, it goes limp as thrown, at half the
   speed;
-- thrown, goes limp in the physics scene by the body's physics asset, sent at `ThrowShare` of what hit it, until it has
-  been still a second, or `MaxLimpTime`;
+- thrown, goes limp in the physics scene by the body's physics asset, sent at `ThrowShare` of what hit it and up at
+  `ThrowLift` of it, until it has been still a second, or `MaxLimpTime`;
 
 and gets up where it lies, face up or face down by which way its front looks -- `GetUpFaceUpAnimation`,
 `GetUpFaceDownAnimation` -- its feet on the ground beneath. With only a mesh, knocked down or thrown it tips over and

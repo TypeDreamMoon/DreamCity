@@ -345,4 +345,49 @@ bool FDreamCityCrowdComponentDodgeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentTuneTest, "DreamCity.Crowd.Component.HowPeopleWalkIsTunedWhileTheyWalk",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentTuneTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	Tick(World, Streets, 30);
+	const FDreamCityCrowdSim* Before = Crowd->GetSim();
+	if (!TestNotNull(TEXT("the crowd is made"), Before) || !TestTrue(TEXT("and filled"), Crowd->NumPeople() > 5))
+	{
+		return true;
+	}
+	const int32 People = Crowd->NumPeople();
+	const auto Change = [Crowd](const FName Property)
+	{
+		FPropertyChangedEvent Event(FindFProperty<FProperty>(UDreamCityCrowdComponent::StaticClass(), Property));
+		Crowd->PostEditChangeProperty(Event);
+	};
+
+	// How people walk and choose their way is taken on at once: the same people walk on by it.
+	Crowd->Gap = 80.0f;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Gap));
+	Crowd->CrossingWeight = 0.0f;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingWeight));
+	Crowd->DodgeFromSpeed = 600.0f;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DodgeFromSpeed));
+	const FDreamCityCrowdSim* After = Crowd->GetSim();
+	TestTrue(TEXT("the same crowd"), After == Before && Crowd->NumPeople() == People);
+	TestTrue(TEXT("walking by the new gap, crossing no road where there is another way"), After && FMath::IsNearlyEqual(After->GetSettings().Gap, 80.0)
+		&& FMath::IsNearlyEqual(After->GetSettings().CrossingWeight, 0.0));
+
+	// Who they are is not: changing their seed makes the crowd again.
+	Crowd->Seed = 7;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Seed));
+	TestNull(TEXT("a new seed throws the crowd away, to be made again"), Crowd->GetSim());
+	Tick(World, Streets, 2);
+	TestTrue(TEXT("made again, keeping how they walk"), Crowd->GetSim() && FMath::IsNearlyEqual(Crowd->GetSim()->GetSettings().Gap, 80.0));
+	return true;
+}
+#endif
+
 #endif

@@ -108,6 +108,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "s", ClampMin = "0"))
 	float MaxLimpTime = 8.0f;
 
+	/** How fast a stagger pushes it back, and how soon that dies away. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm/s", ClampMin = "0"))
+	float StaggerPush = 150.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "s", ClampMin = "0.01"))
+	float PushFades = 0.3f;
+
+	/** A thrown body goes up this much of how fast it was hit, as well as along. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (ClampMin = "0"))
+	float ThrowLift = 0.15f;
+
 	UFUNCTION(BlueprintPure, Category = "Dream City")
 	EDreamCityPersonState GetState() const
 	{

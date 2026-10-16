@@ -323,6 +323,13 @@ void FDreamCityCrowdSim::Locate()
 	});
 }
 
+void FDreamCityCrowdSim::SetSettings(const FDreamCityCrowdSettings& InSettings)
+{
+	const bool bKeepRight = Settings.bKeepRight;
+	Settings = InSettings;
+	Settings.bKeepRight = bKeepRight;
+}
+
 void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<FDreamCityViewer> Viewers, const FDreamCityVehicleSim* Traffic)
 {
 	using namespace DreamCityCrowdSimPrivate;

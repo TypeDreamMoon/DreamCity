@@ -18,13 +18,6 @@ namespace DreamCityPersonPrivate
 	constexpr double StillSpeed = 30.0;
 	constexpr double StillFor = 1.0;
 
-	/** How fast a stagger pushes it back, cm/s, and how soon that dies away, s. */
-	constexpr double StaggerPush = 150.0;
-	constexpr double PushFades = 0.3;
-
-	/** A thrown body goes up this much of how fast it was hit, as well as along. */
-	constexpr double ThrownUp = 0.15;
-
 	/** On the ground: Velocity along it alone. */
 	FVector Flat(const FVector& Velocity)
 	{
@@ -223,7 +216,7 @@ void ADreamCityPerson::GoLimp(const FVector& Velocity)
 	Body->SetCollisionProfileName(TEXT("Ragdoll"));
 	Body->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Body->SetSimulatePhysics(true);
-	Body->SetAllPhysicsLinearVelocity(Velocity * ThrowShare + FVector(0.0, 0.0, Velocity.Size2D() * ThrownUp));
+	Body->SetAllPhysicsLinearVelocity(Velocity * ThrowShare + FVector(0.0, 0.0, Velocity.Size2D() * ThrowLift));
 	Body->WakeAllRigidBodies();
 	Playing = nullptr;
 	Still = 0.0;
@@ -271,7 +264,7 @@ void ADreamCityPerson::Tick(const float DeltaSeconds)
 	{
 	case EDreamCityPersonState::Staggering:
 		AddActorWorldOffset(Push * DeltaSeconds);
-		Push *= FMath::Exp(-DeltaSeconds / PushFades);
+		Push *= FMath::Exp(-DeltaSeconds / FMath::Max(PushFades, 0.01f));
 		Left -= DeltaSeconds;
 		if (Left <= 0.0)
 		{
