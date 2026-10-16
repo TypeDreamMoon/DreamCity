@@ -108,6 +108,12 @@ public:
 	void SetViewers(TArray<FDreamCityViewer> InViewers);
 	void ClearViewers();
 
+	/** The baked city its trains run on: City, or the city actor's this is on. */
+	UDreamCityData* GetCity() const
+	{
+		return SourceCity();
+	}
+
 	/** Each line's trains, in the city's order of lines; empty until they are made. */
 	const TArray<FDreamCityTrainLine>& GetLines() const
 	{
@@ -121,6 +127,7 @@ public:
 	}
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 
 #if WITH_EDITOR
@@ -150,6 +157,15 @@ private:
 	/** The city and revision the trains were made for. */
 	TWeakObjectPtr<UDreamCityData> PreparedCity;
 	int32 PreparedRevision = INDEX_NONE;
+
+	/** The round of the city's clock the trains were made in. */
+	int32 PreparedRound = INDEX_NONE;
+
+	/** The station each train stood at last tick, by its number over every line and train; INDEX_NONE between stations. */
+	TArray<int32> StoodAt;
+
+	/** Tells the city's agents of the trains that came to a station since last tick, and those that left one. */
+	void TellStations();
 
 	/** The cars that are actors, by their number counted over every line, train and car; and those put away. */
 	TMap<int32, TWeakObjectPtr<ADreamCityTrainCar>> Actors;

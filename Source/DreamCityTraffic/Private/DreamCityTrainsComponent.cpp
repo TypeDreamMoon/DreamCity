@@ -2,6 +2,8 @@
 
 #include "DreamCityTrainsComponent.h"
 
+#include "DreamCityAgentsSubsystem.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityActor.h"
@@ -100,6 +102,7 @@ void UDreamCityTrainsComponent::Discard()
 	Time = 0.0;
 	PreparedCity.Reset();
 	PreparedRevision = INDEX_NONE;
+	StoodAt.Reset();
 }
 
 bool UDreamCityTrainsComponent::Prepare()
@@ -157,15 +160,23 @@ bool UDreamCityTrainsComponent::Prepare()
 	Mesh->RegisterComponent();
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	// On the city's clock: where the timetable has the trains is where they are in its round.
+	if (const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Time = Agents->GetTime();
+		PreparedRound = Agents->GetRound();
+	}
 	return true;
 }
 
 void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
 	bool bTeleport = false;
-	if (Lines.IsEmpty() || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision))
+	// A new round makes the trains afresh, as at the start.
+	if (Lines.IsEmpty() || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision) || (Agents && Agents->GetRound() != PreparedRound))
 	{
 		if (!Prepare())
 		{
@@ -175,11 +186,12 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 	}
 	else
 	{
-		Time += FMath::Max(DeltaTime, 0.0f);
+		Time += Agents ? Agents->CityDelta(DeltaTime) : FMath::Max(DeltaTime, 0.0f);
 	}
 	const UWorld* World = GetWorld();
-	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	Place(Viewers, bTeleport);
+	TellStations();
 }
 
 void UDreamCityTrainsComponent::Place(const TConstArrayView<FDreamCityViewer> Viewers, const bool bTeleport)
@@ -282,8 +294,63 @@ void UDreamCityTrainsComponent::Place(const TConstArrayView<FDreamCityViewer> Vi
 	}
 }
 
+void UDreamCityTrainsComponent::TellStations()
+{
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const bool bFirst = StoodAt.IsEmpty();
+	int32 Number = 0;
+	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		const FDreamCityTrainLine& Line = Lines[LineIndex];
+		for (int32 Train = 0; Train < Line.NumTrains(); ++Train, ++Number)
+		{
+			const int32 Station = Line.PlaceOf(Train, Time).Station;
+			if (!StoodAt.IsValidIndex(Number))
+			{
+				StoodAt.Add(Station);
+				continue;
+			}
+			const int32 Was = StoodAt[Number];
+			StoodAt[Number] = Station;
+			if (bFirst || Was == Station || !Agents)
+			{
+				continue;
+			}
+			FDreamCityAgentEvent Event;
+			Event.Location = Line.CarAt(Train, 0, Time).GetLocation();
+			Event.Line = LineIndex;
+			Event.Train = Train;
+			if (Was != INDEX_NONE)
+			{
+				Event.Tag = DreamCity::Tags::TrainDeparted;
+				Event.Station = Was;
+				Agents->Tell(Event);
+			}
+			if (Station != INDEX_NONE)
+			{
+				Event.Tag = DreamCity::Tags::TrainArrived;
+				Event.Station = Station;
+				Agents->Tell(Event);
+			}
+		}
+	}
+}
+
+void UDreamCityTrainsComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->AddAgents(this);
+	}
+}
+
 void UDreamCityTrainsComponent::OnUnregister()
 {
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->RemoveAgents(this);
+	}
 	Discard();
 	Super::OnUnregister();
 }

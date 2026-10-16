@@ -20,6 +20,7 @@ public class DreamCityTests : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"GameplayTags",
 			"Projects",
 			"Json",
 			"MeshDescription",

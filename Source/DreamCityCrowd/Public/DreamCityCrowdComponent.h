@@ -7,6 +7,7 @@
 #include "DreamCityAgents.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
+#include "GameplayTagContainer.h"
 #include "DreamCityCrowdComponent.generated.h"
 
 class APawn;
@@ -209,8 +210,15 @@ public:
 	void SetViewers(TArray<FDreamCityViewer> InViewers);
 	void ClearViewers();
 
-	/** The traffic whose lights and gaps people cross by, and which stops for them; when unset, the one on the same actor. */
+	/** The traffic whose lights and gaps people cross by, and which stops for them; when unset, the one on the same actor,
+	 *  else the first in the world driving the same city. */
 	void SetTraffic(UDreamCityTrafficComponent* InTraffic);
+
+	/** The traffic people cross by now: given, on the same actor, or the world's for the same city; null when none. */
+	UDreamCityTrafficComponent* GetTraffic() const
+	{
+		return FindTraffic();
+	}
 
 	/** Who answers for its people where they decide -- which way on, when to cross, how to take a hit, whether to get out
 	 *  of the way -- from the next decision on (DreamCityCrowdPolicy.h); none puts back the crowd's own. Kept when the
@@ -233,6 +241,7 @@ public:
 	}
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 
 #if WITH_EDITOR
@@ -285,6 +294,12 @@ private:
 	/** The city and revision the crowd was made for, and the lane graph its crossings know. */
 	TWeakObjectPtr<UDreamCityData> PreparedCity;
 	int32 PreparedRevision = INDEX_NONE;
+
+	/** The round of the city's clock the crowd was made in. */
+	int32 PreparedRound = INDEX_NONE;
+
+	/** Tells the city's agents what happened. */
+	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
 	TSharedPtr<const FDreamCityLaneGraph> Lanes;
 
 	/** How each kind's mesh is put on a person's feet, and how much room they take. */

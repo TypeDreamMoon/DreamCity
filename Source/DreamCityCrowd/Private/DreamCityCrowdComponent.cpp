@@ -2,6 +2,8 @@
 
 #include "DreamCityCrowdComponent.h"
 
+#include "DreamCityAgentsSubsystem.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
@@ -81,7 +83,13 @@ UDreamCityTrafficComponent* UDreamCityCrowdComponent::FindTraffic() const
 	{
 		return Given;
 	}
-	return GetOwner() ? GetOwner()->FindComponentByClass<UDreamCityTrafficComponent>() : nullptr;
+	if (UDreamCityTrafficComponent* Beside = GetOwner() ? GetOwner()->FindComponentByClass<UDreamCityTrafficComponent>() : nullptr)
+	{
+		return Beside;
+	}
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	return Agents && Data ? Agents->FindAgents<UDreamCityTrafficComponent>([Data](const UDreamCityTrafficComponent& Traffic) { return Traffic.GetCity() == Data; }) : nullptr;
 }
 
 int32 UDreamCityCrowdComponent::NumPeople() const
@@ -262,6 +270,11 @@ bool UDreamCityCrowdComponent::Prepare()
 	Sim = MakeUnique<FDreamCityCrowdSim>(Graphs.Walks.ToSharedRef(), Graphs.Crossings, MoveTemp(Kinds), MakeSettings(*Data),
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("crowd/%d"), Seed)));
 	Sim->SetPolicy(Policy);
+	if (const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Sim->SetTime(Agents->GetTime());
+		PreparedRound = Agents->GetRound();
+	}
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
@@ -300,8 +313,10 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 {
 	using namespace DreamCityCrowdComponentPrivate;
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
-	if (!Sim || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision))
+	// A new round makes the crowd afresh, as at the start.
+	if (!Sim || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision) || (Agents && Agents->GetRound() != PreparedRound))
 	{
 		if (!Prepare())
 		{
@@ -309,7 +324,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		}
 	}
 	const UWorld* World = GetWorld();
-	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -337,7 +352,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	Added.RemoveAll([](const FAdded& Mover) { return !Mover.Actor.IsValid(); });
 
-	for (int32 Steps = Clock.Advance(DeltaTime); Steps > 0; --Steps)
+	// On the city's clock: as it runs faster or slower than the world, or stands.
+	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
 	{
 		Sim->Step(Clock.Step, Viewers, Vehicles);
 	}
@@ -634,6 +650,8 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				const EDreamCityHit Hit = *Taken;
 				AsCrowd->SetCrowdMode(EDreamCityPersonMode::Reacting);
 				AsCrowd->ReactToHit(Hit, Mover.Velocity);
+				Tell(Hit == EDreamCityHit::Stagger ? DreamCity::Tags::PersonHitStagger : Hit == EDreamCityHit::KnockDown ? DreamCity::Tags::PersonHitKnockDown
+					: DreamCity::Tags::PersonHitThrown, Actor, Mover.Actor.Get(), Speed);
 				Sim->SetExternal(Handle, true);
 				Entry.State = ENearState::Reacting;
 				Entry.Untouchable = HitAgainAfter;
@@ -672,6 +690,7 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 					continue;
 				}
 				Entry.Away = Choice.Away;
+				Tell(DreamCity::Tags::PersonDodged, Actor, Mover.Actor.Get(), Velocity.Size());
 				Entry.Left = DodgeFor;
 				Entry.State = ENearState::Dodging;
 				Sim->SetExternal(Handle, true);
@@ -813,10 +832,39 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 	}
 }
 
+void UDreamCityCrowdComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->AddAgents(this);
+	}
+}
+
 void UDreamCityCrowdComponent::OnUnregister()
 {
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->RemoveAgents(this);
+	}
 	Discard();
 	Super::OnUnregister();
+}
+
+void UDreamCityCrowdComponent::Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, const double Speed) const
+{
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Agents)
+	{
+		return;
+	}
+	FDreamCityAgentEvent Event;
+	Event.Tag = Tag;
+	Event.Location = Actor ? Actor->GetActorLocation() : FVector::ZeroVector;
+	Event.Actor = Actor;
+	Event.Other = Other;
+	Event.Speed = float(Speed);
+	Agents->Tell(MoveTemp(Event));
 }
 
 #if WITH_EDITOR

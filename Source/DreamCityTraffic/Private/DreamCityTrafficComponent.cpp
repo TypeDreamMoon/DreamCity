@@ -2,6 +2,8 @@
 
 #include "DreamCityTrafficComponent.h"
 
+#include "DreamCityAgentsSubsystem.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
@@ -311,6 +313,11 @@ bool UDreamCityTrafficComponent::Prepare()
 	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data),
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed)));
 	Sim->SetPolicy(Policy);
+	if (const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Sim->SetTime(Agents->GetTime());
+		PreparedRound = Agents->GetRound();
+	}
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
@@ -574,8 +581,10 @@ bool UDreamCityTrafficComponent::IsParked(const int32 Spot) const
 void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
-	if (!Sim || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision))
+	// A new round makes the traffic afresh, as at the start.
+	if (!Sim || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision) || (Agents && Agents->GetRound() != PreparedRound))
 	{
 		if (!Prepare())
 		{
@@ -583,7 +592,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		}
 	}
 	const UWorld* World = GetWorld();
-	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -597,7 +606,8 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 	Obstacles.Append(OtherObstacles);
 	Sim->SetObstacles(MoveTemp(Obstacles));
-	for (int32 Steps = Clock.Advance(DeltaTime); Steps > 0; --Steps)
+	// On the city's clock: as it runs faster or slower than the world, or stands.
+	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
 	{
 		Sim->Step(Clock.Step, Viewers);
 	}
@@ -999,15 +1009,23 @@ void UDreamCityTrafficComponent::OnVehicleHit(UPrimitiveComponent* HitComponent,
 	{
 		return;
 	}
+	const double Speed = OtherComponent && OtherComponent->IsSimulatingPhysics() ? OtherComponent->GetPhysicsLinearVelocity().Size()
+		: OtherActor ? OtherActor->GetVelocity().Size() : 0.0;
 	if (const int32* Spot = ParkedActors.Find(HitComponent->GetOwner()))
 	{
 		Unpark(*Spot, false);
+		Tell(DreamCity::Tags::VehicleUnparked, HitComponent->GetOwner(), OtherActor, Speed);
 		return;
 	}
 	for (FNear& Body : Near)
 	{
 		if (Body.Actor.Get() == HitComponent->GetOwner())
 		{
+			// Told once a while, not at every touch of a long scrape.
+			if (Body.ForcedUntil <= Sim->GetTime())
+			{
+				Tell(DreamCity::Tags::VehicleHit, HitComponent->GetOwner(), OtherActor, Speed);
+			}
 			Body.ForcedUntil = Sim->GetTime() + HitTime;
 			return;
 		}
@@ -1083,6 +1101,7 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 	if (const int32* Spot = ParkedActors.Find(Vehicle))
 	{
 		Unpark(*Spot, true);
+		Tell(DreamCity::Tags::VehicleTaken, Vehicle, nullptr, 0.0);
 		return true;
 	}
 	for (FLoose& Body : Loose)
@@ -1090,6 +1109,7 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 		if (Body.Actor.Get() == Vehicle)
 		{
 			Body.bTaken = true;
+			Tell(DreamCity::Tags::VehicleTaken, Vehicle, nullptr, 0.0);
 			return true;
 		}
 	}
@@ -1110,6 +1130,7 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 		Taken.Actor = Vehicle;
 		Taken.Kind = State.Kind;
 		Taken.bTaken = true;
+		Tell(DreamCity::Tags::VehicleTaken, Vehicle, nullptr, State.Speed);
 		Sim->Remove(Sim->GetVehicles().HandleOf(Slot));
 		Body = FNear();
 		return true;
@@ -1211,10 +1232,39 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 	}
 }
 
+void UDreamCityTrafficComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->AddAgents(this);
+	}
+}
+
 void UDreamCityTrafficComponent::OnUnregister()
 {
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->RemoveAgents(this);
+	}
 	Discard();
 	Super::OnUnregister();
+}
+
+void UDreamCityTrafficComponent::Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, const double Speed) const
+{
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Agents)
+	{
+		return;
+	}
+	FDreamCityAgentEvent Event;
+	Event.Tag = Tag;
+	Event.Location = Actor ? Actor->GetActorLocation() : FVector::ZeroVector;
+	Event.Actor = Actor;
+	Event.Other = Other;
+	Event.Speed = float(Speed);
+	Agents->Tell(MoveTemp(Event));
 }
 
 #if WITH_EDITOR

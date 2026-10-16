@@ -7,6 +7,7 @@
 #include "DreamCityAgents.h"
 #include "DreamCityDriving.h"
 #include "DreamCityTrafficVehicle.h"
+#include "GameplayTagContainer.h"
 #include "DreamCityVehicleSim.h"
 #include "DreamCityTrafficComponent.generated.h"
 
@@ -293,6 +294,12 @@ public:
 	 *  it goes. */
 	void GetMovers(TArray<FDreamCityMover>& Out) const;
 
+	/** The baked city its vehicles drive: City, or the city actor's this is on. */
+	UDreamCityData* GetCity() const
+	{
+		return SourceCity();
+	}
+
 	/** Who answers for its vehicles where they decide -- which way at a junction -- from the next decision on
 	 *  (DreamCityTrafficPolicy.h); none puts back the traffic's own. Kept when the traffic is made again. */
 	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
@@ -316,6 +323,7 @@ public:
 	}
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 
 #if WITH_EDITOR
@@ -390,6 +398,12 @@ private:
 	/** The city and revision the traffic was made for. */
 	TWeakObjectPtr<UDreamCityData> PreparedCity;
 	int32 PreparedRevision = INDEX_NONE;
+
+	/** The round of the city's clock the traffic was made in. */
+	int32 PreparedRound = INDEX_NONE;
+
+	/** Tells the city's agents what happened. */
+	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
 
 	/** How each kind's mesh is put on a vehicle's place: moved and scaled to stand its bounds on the road, centred. */
 	TArray<FTransform> MeshPlacements;

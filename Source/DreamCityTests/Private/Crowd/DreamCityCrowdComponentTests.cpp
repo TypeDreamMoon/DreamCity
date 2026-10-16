@@ -6,6 +6,7 @@
 // walkways; and someone a vehicle comes at gets out of its way.
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
@@ -304,6 +305,14 @@ bool FDreamCityCrowdComponentHitTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("hit at 6 m/s, they are knocked down"), HitAt(600.0, Slot), EDreamCityPersonState::Down);
 	TestTrue(TEXT("and get up, and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 10.0));
 	TestEqual(TEXT("nudged at 0.5 m/s, they walk on"), HitAt(50.0, Slot), EDreamCityPersonState::Walking);
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+	const auto Told = [Agents](const FGameplayTag& Tag)
+	{
+		return Agents && Agents->GetRecentEvents().ContainsByPredicate([&Tag](const FDreamCityAgentEvent& Event) { return Event.Tag == Tag; });
+	};
+	// Each told as it was taken, by how fast it came at them: the harder one knocks them down or throws them.
+	TestTrue(TEXT("each hit told, as it was taken"), Told(DreamCity::Tags::PersonHitStagger)
+		&& (Told(DreamCity::Tags::PersonHitKnockDown) || Told(DreamCity::Tags::PersonHitThrown)));
 
 	// A policy takes the hit for them: every hit only a stagger; then none noticed at all.
 	struct FOnlyStagger final : FDreamCityCrowdPolicy

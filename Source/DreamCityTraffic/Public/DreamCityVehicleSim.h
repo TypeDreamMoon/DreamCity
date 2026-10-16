@@ -244,6 +244,12 @@ public:
 		return Settings;
 	}
 
+	/** Sets the traffic's time, s: the lights turn by it. For traffic just made, so that it runs on the city's clock. */
+	void SetTime(const double InTime)
+	{
+		Time = InTime;
+	}
+
 	/** Who answers for the vehicles where they decide (DreamCityTrafficPolicy.h); none puts back the traffic's own. */
 	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
 

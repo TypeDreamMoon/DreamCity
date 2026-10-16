@@ -172,6 +172,12 @@ public:
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
 
+	/** Sets the crowd's time, s. For a crowd just made, so that it runs on the city's clock. */
+	void SetTime(const double InTime)
+	{
+		Time = InTime;
+	}
+
 	/** Who answers for people where they decide (DreamCityCrowdPolicy.h); none puts back the crowd's own. */
 	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
 

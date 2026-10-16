@@ -1,0 +1,158 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityAgentEvents.h"
+#include "DreamCityAgents.h"
+#include "DreamCityClock.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "DreamCityAgentsSubsystem.generated.h"
+
+class UActorComponent;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDreamCityAgentEventSignature, const FDreamCityAgentEvent&, Event);
+
+/**
+ * What a world's traffic, crowd and trains share. One clock for all of them, which the lights turn by, the trains keep their
+ * timetable by and the hour of the day is read from: it can run faster or slower than the world, stand, hold the hour, and
+ * start again at a new round, when every one of them is made afresh. The agents of every city in the world, for one to
+ * find another -- the crowd the traffic whose lights it crosses by. The players' points of view, gathered once a frame. And
+ * what happens to the agents, told to whoever listens, as events tagged DreamCity.Event.* (DreamCityAgentEvents.h).
+ */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityAgentsSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	/** The subsystem of the world Context is in; null in a world that has none, as the editor's own. */
+	static UDreamCityAgentsSubsystem* Get(const UObject* Context);
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	/** Seconds since the round began, on the city's clock. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	double GetTime() const
+	{
+		return Clock.Time;
+	}
+
+	/** The hour it is, from 0 up to 24. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	float GetHourOfDay() const;
+
+	/** Makes it Hour now: the day runs on from there, or stands there while the hour is held. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetHourOfDay(float Hour);
+
+	/** Holds the day at Hour: the agents move on, the hour does not. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void HoldHourOfDay(float Hour);
+
+	/** Lets the day run on from the hour it was held at. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void ReleaseHourOfDay();
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool IsHourOfDayHeld() const
+	{
+		return Clock.bHourHeld;
+	}
+
+	/** How fast the city's clock runs against the world's: the traffic, the crowd and the trains with it. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetTimeScale(float Scale);
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	float GetTimeScale() const
+	{
+		return float(Clock.TimeScale);
+	}
+
+	/** Stands the city's clock, or lets it run: standing, its agents keep where they are -- what is in the physics scene is
+	 *  the physics scene's. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetPaused(bool bPaused);
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool IsPaused() const
+	{
+		return Clock.bPaused;
+	}
+
+	/** Starts the city again at a new round: the clock at 0 and the hour it begins at, every traffic, crowd and trains of the
+	 *  world made afresh as they tick next -- the cars taken, the parked cars knocked away, the people down, all as at the
+	 *  start -- and DreamCity.Event.Round.Reset told. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void ResetRound();
+
+	/** The rounds started again since the world began. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	int32 GetRound() const
+	{
+		return Round;
+	}
+
+	const FDreamCityClock& GetClock() const
+	{
+		return Clock;
+	}
+
+	/** The city's time a frame of the world's makes: for an agent's step. */
+	double CityDelta(const float WorldSeconds) const
+	{
+		return Clock.Scale(WorldSeconds);
+	}
+
+	/** An agent of a city -- a traffic, a crowd, trains -- for others to find, from its registration until its unregistration. */
+	void AddAgents(UActorComponent* Agents);
+	void RemoveAgents(UActorComponent* Agents);
+
+	/** The first agents of type T that Where takes; null when none does. */
+	template <typename T>
+	T* FindAgents(TFunctionRef<bool(const T&)> Where) const
+	{
+		for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
+		{
+			T* Found = Cast<T>(Each.Get());
+			if (Found && Where(*Found))
+			{
+				return Found;
+			}
+		}
+		return nullptr;
+	}
+
+	/** Where the players see from this frame, gathered once (DreamCity::Agents::ViewersOf). */
+	const TArray<FDreamCityViewer>& GetViewers();
+
+	/** Tells what happened to whoever listens, on the city's clock now. */
+	void Tell(FDreamCityAgentEvent Event);
+
+	/** What happened lately, oldest first: the last 64 events. */
+	TConstArrayView<FDreamCityAgentEvent> GetRecentEvents() const
+	{
+		return Recent;
+	}
+
+	/** Everything that happens to the agents, as it happens. */
+	UPROPERTY(BlueprintAssignable, Category = "Dream City|Events")
+	FDreamCityAgentEventSignature OnEvent;
+
+	/** The same, for code. */
+	TMulticastDelegate<void(const FDreamCityAgentEvent&)> OnAgentEvent;
+
+protected:
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+private:
+	FDreamCityClock Clock;
+	int32 Round = 0;
+	TArray<TWeakObjectPtr<UActorComponent>> Agents;
+	TArray<FDreamCityViewer> Viewers;
+	uint64 ViewersFrame = MAX_uint64;
+	TArray<FDreamCityAgentEvent> Recent;
+};

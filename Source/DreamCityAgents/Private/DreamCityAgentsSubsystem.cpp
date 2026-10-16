@@ -1,0 +1,140 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityAgentsSubsystem.h"
+
+#include "Components/ActorComponent.h"
+#include "DreamCityAgentsSettings.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+
+namespace DreamCityAgentsSubsystemPrivate
+{
+	/** How many events are kept to look back on. */
+	constexpr int32 RecentEvents = 64;
+}
+
+UDreamCityAgentsSubsystem* UDreamCityAgentsSubsystem::Get(const UObject* Context)
+{
+	const UWorld* World = Context ? Context->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UDreamCityAgentsSubsystem>() : nullptr;
+}
+
+bool UDreamCityAgentsSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UDreamCityAgentsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	const UDreamCityAgentsSettings* Settings = GetDefault<UDreamCityAgentsSettings>();
+	Clock = FDreamCityClock();
+	Clock.StartHour = Settings->StartHour;
+	Clock.DayLength = FMath::Max(Settings->DayLength, 1.0f) * 60.0;
+	Clock.bHourHeld = Settings->bHoldHour;
+	Clock.HeldHour = Settings->HeldHour;
+	Clock.TimeScale = FMath::Max(Settings->TimeScale, 0.0f);
+}
+
+void UDreamCityAgentsSubsystem::Tick(const float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Clock.Advance(DeltaTime);
+}
+
+TStatId UDreamCityAgentsSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UDreamCityAgentsSubsystem, STATGROUP_Tickables);
+}
+
+float UDreamCityAgentsSubsystem::GetHourOfDay() const
+{
+	return float(Clock.HourOfDay());
+}
+
+void UDreamCityAgentsSubsystem::SetHourOfDay(const float Hour)
+{
+	if (Clock.bHourHeld)
+	{
+		Clock.HeldHour = Hour;
+	}
+	else
+	{
+		Clock.SetHourOfDay(Hour);
+	}
+}
+
+void UDreamCityAgentsSubsystem::HoldHourOfDay(const float Hour)
+{
+	Clock.bHourHeld = true;
+	Clock.HeldHour = Hour;
+}
+
+void UDreamCityAgentsSubsystem::ReleaseHourOfDay()
+{
+	if (Clock.bHourHeld)
+	{
+		const double Hour = Clock.HourOfDay();
+		Clock.bHourHeld = false;
+		Clock.SetHourOfDay(Hour);
+	}
+}
+
+void UDreamCityAgentsSubsystem::SetTimeScale(const float Scale)
+{
+	Clock.TimeScale = FMath::Max(Scale, 0.0f);
+}
+
+void UDreamCityAgentsSubsystem::SetPaused(const bool bPaused)
+{
+	Clock.bPaused = bPaused;
+}
+
+void UDreamCityAgentsSubsystem::ResetRound()
+{
+	const UDreamCityAgentsSettings* Settings = GetDefault<UDreamCityAgentsSettings>();
+	Clock.Time = 0.0;
+	Clock.StartHour = Settings->StartHour;
+	++Round;
+	FDreamCityAgentEvent Reset;
+	Reset.Tag = DreamCity::Tags::RoundReset;
+	Tell(MoveTemp(Reset));
+}
+
+void UDreamCityAgentsSubsystem::AddAgents(UActorComponent* InAgents)
+{
+	Agents.RemoveAll([](const TWeakObjectPtr<UActorComponent>& Each) { return !Each.IsValid(); });
+	if (InAgents)
+	{
+		Agents.AddUnique(InAgents);
+	}
+}
+
+void UDreamCityAgentsSubsystem::RemoveAgents(UActorComponent* InAgents)
+{
+	Agents.RemoveAll([InAgents](const TWeakObjectPtr<UActorComponent>& Each) { return !Each.IsValid() || Each.Get() == InAgents; });
+}
+
+const TArray<FDreamCityViewer>& UDreamCityAgentsSubsystem::GetViewers()
+{
+	if (ViewersFrame != GFrameCounter)
+	{
+		ViewersFrame = GFrameCounter;
+		const UWorld* World = GetWorld();
+		Viewers = World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	}
+	return Viewers;
+}
+
+void UDreamCityAgentsSubsystem::Tell(FDreamCityAgentEvent Event)
+{
+	using namespace DreamCityAgentsSubsystemPrivate;
+	Event.Time = Clock.Time;
+	if (Recent.Num() >= RecentEvents)
+	{
+		Recent.RemoveAt(0, Recent.Num() - RecentEvents + 1, EAllowShrinking::No);
+	}
+	Recent.Add(Event);
+	OnAgentEvent.Broadcast(Event);
+	OnEvent.Broadcast(Event);
+}

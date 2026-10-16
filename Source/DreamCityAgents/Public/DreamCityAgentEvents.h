@@ -1,0 +1,86 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
+#include "StructUtils/InstancedStruct.h"
+#include "DreamCityAgentEvents.generated.h"
+
+/** What happens to the city's agents, as gameplay tags: what a listener matches, a parent tag matching every one below it. */
+namespace DreamCity::Tags
+{
+	/** DreamCity.Event: every event of the city's agents. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event);
+
+	/** A vehicle of the traffic hit by something moving, first in a while: Actor the vehicle, Other what hit it, Speed how
+	 *  fast that came. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleHit);
+
+	/** A vehicle taken by a player: Actor the vehicle. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleTaken);
+
+	/** A parked car knocked out of its spot by something moving: Actor the car, Other what hit it. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleUnparked);
+
+	/** Someone of the crowd hit, and how they took it, below: Actor the person, Other what hit them, Speed how fast that
+	 *  came at them. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonHit);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonHitStagger);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonHitKnockDown);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonHitThrown);
+
+	/** Someone of the crowd running out of the way of what comes at them: Actor the person, Other what. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonDodged);
+
+	/** A train standing at a station, and leaving it: Line, Train and Station, by their indices; Location its front car. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TrainArrived);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TrainDeparted);
+
+	/** The city's clock started again at a new round: everything of the agents made afresh. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(RoundReset);
+}
+
+/** Something that happened to the city's agents, as the city tells it: what (Tag), when, where, to whom and by whom. What
+ *  each field holds is the tag's to say (DreamCity::Tags); what one does not use stays as it is here. */
+USTRUCT(BlueprintType)
+struct DREAMCITYAGENTS_API FDreamCityAgentEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FGameplayTag Tag;
+
+	/** On the city's clock, s. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	double Time = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FVector Location = FVector::ZeroVector;
+
+	/** Who it happened to, and who or what did it, where they are actors. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	TWeakObjectPtr<AActor> Actor;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	TWeakObjectPtr<AActor> Other;
+
+	/** cm/s. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	float Speed = 0.0f;
+
+	/** A rail line, a train on it and a station, by their indices in the city's transit and the trains' lines. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	int32 Line = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	int32 Train = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	int32 Station = INDEX_NONE;
+
+	/** Anything more, for whoever reads it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FInstancedStruct Payload;
+};
