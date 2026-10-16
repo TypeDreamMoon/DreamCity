@@ -55,6 +55,10 @@ enum class EDreamCitySurfaceKind : uint8
 	Park,
 	/** What holds a raised road up: the underside and edges of its deck, and its piers (DreamCityViaducts.h). */
 	Viaduct,
+	/** A rail line's tracks' beds, ballast on its deck. */
+	Trackbed,
+	/** A rail line's rails. */
+	Rail,
 };
 
 /**

@@ -154,7 +154,8 @@ namespace DreamCity::KitMeshes
 	{
 		// One per EDreamCitySurfaceKind but Building: dark asphalt, warm grey paving, off-white paint, grey-green ground,
 		// water a dark blue-grey, smooth and a little more specular, so it reads as water from above, a town wall's
-		// weathered sandstone, a plaza's paving, lighter and warmer than the sidewalk's, a park's lawn, and a viaduct's concrete.
+		// weathered sandstone, a plaza's paving, lighter and warmer than the sidewalk's, a park's lawn, a viaduct's concrete, a
+		// track's ballast a brown-grey, and its rails a dull steel.
 		FSurfaceLook Water = Look(FColor(46, 56, 64), 0.08f, 0.0f, 0.0f, 0.12f);
 		Water.Specular = 0.65f;
 		return {
@@ -169,6 +170,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Plaza"), Look(FColor(176, 168, 152), 0.8f, 0.0f, 0.0f, 0.1f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Viaduct"), Look(FColor(128, 126, 120), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 		};
 	}
 

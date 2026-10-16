@@ -53,4 +53,28 @@ namespace DreamCity
 	 * underside and the edges, closed at a loose end, and the piers PlacePiers gives.
 	 */
 	DREAMCITYELEMENTS_API void BakeViaducts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
+
+	/** The piers of the raised rail lines, as PlacePiers gives a raised road's, by the line's spacing; SubEdge is the line. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityPier> PlaceRailPiers(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ = TConstArrayView<double>());
+
+	/** The surfaces a raised rail line is drawn into. */
+	struct FDreamCityRailSurfaces
+	{
+		/** Its deck, the platforms' sides and its piers. */
+		FDreamCitySurfaceMesh& Viaduct;
+
+		/** Each track's bed, and its rails. */
+		FDreamCitySurfaceMesh& Trackbed;
+		FDreamCitySurfaceMesh& Rail;
+
+		/** The stations' platforms' paving. */
+		FDreamCitySurfaceMesh& Platform;
+	};
+
+	/**
+	 * Draws the raised rail lines: each deck, its top, edges and underside, closed at an open line's ends; each track's bed
+	 * and two rails on it, their tops DreamCity::RailTop above the deck; the stations' platforms along both sides of the
+	 * deck; and the piers PlaceRailPiers gives.
+	 */
+	DREAMCITYELEMENTS_API void BakeRails(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, const FDreamCityRailSurfaces& Out);
 }

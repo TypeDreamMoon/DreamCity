@@ -3,13 +3,16 @@
 // The transit: a .dct's rail classes, lines and stations compile to its definition, a line's name measured from as a road's
 // is; laid out, each line takes its class's tracks, and each station stands where it says -- a share of its line, a
 // distance along it, the point nearest a point -- its platforms held on an open line and said where they meet another's;
-// no lot stands under a raised line's deck; and a station moved by hand stands where the hand put it, an override of a
+// no lot stands under a raised line's deck; baked, a raised line is a deck on piers with each track's bed and rails on
+// it and its stations' platforms along it, and the asset keeps the lines and stations; and a station moved by hand stands where the hand put it, an override of a
 // station the city no longer has said.
 
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "DreamCityTransit.h"
+#include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -185,6 +188,70 @@ bool FDreamCityTransitSaidTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and one asked for far from its line"), Says(Built.Diagnostics, TEXT("DCT5703")));
 	const FDreamCityDiagnostic* Meet = Built.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5702"); });
 	TestTrue(TEXT("said where the .dct writes the station"), Meet && Meet->Line > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTransitBakedTest, "DreamCity.Transit.ABakedLineIsADeckOnPiersWithItsTracksAndPlatforms",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTransitBakedTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this);
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	TestTrue(TEXT("the asset keeps the lines and stations"), Data->Transit.Lines.Num() == 2 && Data->Transit.Stations.Num() == 4);
+
+	const auto Highest = [&Data](const EDreamCitySurfaceKind Kind, int32& OutTriangles)
+	{
+		double Top = -TNumericLimits<double>::Max();
+		OutTriangles = 0;
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			if (Surface.Kind == Kind)
+			{
+				OutTriangles += Surface.Indices.Num() / 3;
+				for (const FVector3f& Position : Surface.Positions)
+				{
+					Top = FMath::Max(Top, double(Position.Z));
+				}
+			}
+		}
+		return Top;
+	};
+	int32 Beds = 0;
+	int32 Rails = 0;
+	int32 Viaducts = 0;
+	const double BedTop = Highest(EDreamCitySurfaceKind::Trackbed, Beds);
+	const double RailTop = Highest(EDreamCitySurfaceKind::Rail, Rails);
+	Highest(EDreamCitySurfaceKind::Viaduct, Viaducts);
+	TestTrue(FString::Printf(TEXT("each track's bed: %d triangles, its top %.0f cm up"), Beds, BedTop), Beds > 0 && BedTop > 1200.0 && BedTop < 1200.0 + DreamCity::RailTop);
+	TestTrue(FString::Printf(TEXT("its rails' tops 12 m and a little up: %.0f cm"), RailTop), Rails > 0 && FMath::IsNearlyEqual(RailTop, 1200.0 + DreamCity::RailTop, 0.5));
+	TestTrue(TEXT("a deck under them"), Viaducts > 0);
+
+	// Piers along the loop, 30 m apart at most, and along the spur.
+	const TArray<FDreamCityPier> Piers = DreamCity::PlaceRailPiers(Built.Layout);
+	const int32 OnLoop = Piers.FilterByPredicate([&Built](const FDreamCityPier& Pier) { return Pier.SubEdge == Built.Layout.Transit.Lines[0].Id; }).Num();
+	const int32 Wanted = FMath::CeilToInt32(DreamCity::Transit::LengthOf(Built.Layout.Transit.Lines[0]) / 3000.0);
+	TestEqual(TEXT("as many piers round the loop as its spacing asks"), OnLoop, Wanted);
+	TestTrue(TEXT("each from the ground up to the deck's underside"), Piers.ContainsByPredicate([](const FDreamCityPier& Pier) { return Pier.Foot.Z < 100.0 && Pier.Top > 1000.0; }));
+
+	// The platforms: paved, above the deck, at the north station.
+	const FDreamCityStation* North = StationNamed(Built.Layout.Transit, TEXT("North"));
+	const FVector2D At(DreamCity::Transit::OffsetAt(Built.Layout.Transit.Lines[0], North->Along, 600.0));
+	bool bPaved = false;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		if (Surface.Kind != EDreamCitySurfaceKind::Sidewalk)
+		{
+			continue;
+		}
+		for (const FVector3f& Position : Surface.Positions)
+		{
+			bPaved |= FVector2D::Distance(FVector2D(Position.X, Position.Y), At) < 3000.0 && FMath::IsNearlyEqual(double(Position.Z), 1200.0 + 110.0, 1.0);
+		}
+	}
+	TestTrue(TEXT("a platform at the station, a little above the deck"), bPaved);
 	return true;
 }
 

@@ -1038,6 +1038,8 @@ namespace DreamCity
 		const int32 PlazaAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Plaza);
 		const int32 ParkAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Park);
 		const int32 ViaductAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Viaduct);
+		const int32 TrackbedAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Trackbed);
+		const int32 RailAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Rail);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -1239,8 +1241,9 @@ namespace DreamCity
 			Sidewalk.Append(Kept->Sidewalk);
 		}
 
-		// What holds the raised roads up, over the land drawn under them.
+		// What holds the raised roads up, over the land drawn under them; and the raised rail lines, theirs with them.
 		BakeViaducts(Layout, LandZ, Viaduct);
+		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk });
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}
 }
