@@ -57,6 +57,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Driving", meta = (ClampMin = "0"))
 	float SteerResponse = 6.0f;
 
+	/** The share of its speed it loses a second with nothing pressed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Driving", meta = (ClampMin = "0", ClampMax = "1"))
+	float RollingResistance = 0.03f;
+
+	/** The fastest its turning may change, radians a second each second. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Driving", meta = (ClampMin = "0"))
+	float MaxTurnChange = 6.0f;
+
 	/** What its driver does with it: a player's controller, or the traffic's. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	void SetInputs(const FDreamCityDriveInputs& InInputs);

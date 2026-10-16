@@ -24,6 +24,19 @@ round the players at once, and keep it as they move.
 | `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
 | `LoseDistance`, `RejoinTime` | a body further off its way than this has lost it; one that lost it takes up its lane again once it has stood still this long (3 m, 3 s) |
 | `ParkedShare`, `MaxParkedActors` | the share of the city's parking spots a car stands parked in, and how many parked cars within `ActorRadius` of a player are actors at most, the nearest (0.6, 30) |
+| `SpawnsPerStep`, `StuckTime` | new vehicles a step at most; a vehicle stood still this long where no player sees it is taken away (2, 60 s) |
+| `TurnSpeed`, `UTurnSpeed` | how fast vehicles take a turn through a junction, and turn back at a dead end (25.2 km/h, 10.8 km/h) |
+| `Acceleration`, `ComfortableBraking`, `MaxBraking` | how fast a vehicle speeds up with nothing in its way, how hard it brakes when it means to, and at most (2 m/s², 3 m/s², 9 m/s²) |
+| `MinGap`, `Headway`, `SpeedSpread` | the gap kept standing behind the vehicle ahead and the time kept behind it moving; how much faster or slower than the limit drivers like to go (2 m, 1.4 s, 10%) |
+| `bChangeLanes`, `LaneChangeTime`, `ChangeCooldown`, `ChangeGain`, `Politeness`, `SafeBraking`, `KerbBias`, `NoChangeBeforeEnd` | lane changes, below (on, 3 s, 5 s, 0.2 m/s², 0.3, 4 m/s², 0.3 m/s², 30 m) |
+| `HitTime`, `SideReach` | how long a vehicle hit by something moving stays a body; a player this near a vehicle's side has it made one (10 s, 3 m) |
+| `SteerLookAhead`, `MinSteerLookAhead`, `ThrottleResponse`, `ThrottleBuildUp` | how a body drives itself along its lane: the point it steers for, ahead in time but no nearer than a distance, and how its throttle answers how far off its speed it is and for how long (0.6 s, 4.5 m, 0.003, 0.001) |
+| `UnparkSpeed` | what comes up against a parked car faster than this makes it a body (1 m/s) |
+
+Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
+vehicles there drive, change lanes and come and go, or what is near the players, is taken on at once by the traffic
+running; the vehicles, their seed, the step rate, the speed limits, the lights' times and the speeds through junctions
+make it again, filled at once, on the next tick.
 
 `SetViewers` keeps the traffic round given points of view instead of the players' -- a camera with no player, a test.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
@@ -119,7 +132,8 @@ pawns are stopped behind in a lane too.
 brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
-spins. A player drives it by `SetInputs`.
+spins. A player drives it by `SetInputs`. Its `Mass`, `Acceleration`, `Braking`, `Grip`, `WheelBase`, `MaxSteerAngle`,
+`SteerResponse`, `RollingResistance` and `MaxTurnChange` say how it handles.
 
 **Wheeled vehicles.** `ADreamCityChaosVehicle` (`DreamCityTrafficChaos`) is a Chaos wheeled vehicle pawn that is one:
 make a Blueprint of it for each car -- its skeletal mesh and physics asset, its wheels' bones and classes, its engine and

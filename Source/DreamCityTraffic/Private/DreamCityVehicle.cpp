@@ -12,12 +12,6 @@ namespace DreamCityVehiclePrivate
 {
 	/** How far below its body a vehicle looks for the road, beyond its own half height, cm. */
 	constexpr double GroundReach = 40.0;
-
-	/** Rolling resistance: the share of its speed a vehicle loses a second with nothing pressed. */
-	constexpr double Rolling = 0.03;
-
-	/** The fastest its turning may change, radians a second each second. */
-	constexpr double MaxTurnChange = 6.0;
 }
 
 ADreamCityVehicle::ADreamCityVehicle()
@@ -156,7 +150,7 @@ void ADreamCityVehicle::Drive(const float DeltaSeconds)
 	const double Across = FVector::DotProduct(Velocity, Right);
 
 	// Along: throttle, brake -- never past standing still -- and rolling.
-	double Push = Inputs.Throttle * Acceleration - Along * Rolling;
+	double Push = Inputs.Throttle * Acceleration - Along * RollingResistance;
 	if (Inputs.Brake > 0.0f || Inputs.bHandbrake)
 	{
 		const double Stop = FMath::Abs(Along) / DeltaSeconds;

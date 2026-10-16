@@ -31,9 +31,6 @@ namespace DreamCityTrafficComponentPrivate
 		return KilometresAnHour / 3.6 * 100.0;
 	}
 
-	/** How long a vehicle hit by something moving stays a body, s. */
-	constexpr double HitSeconds = 10.0;
-
 	/** A body slower than this stands, cm/s. */
 	constexpr double StandingSpeed = 50.0;
 
@@ -44,9 +41,6 @@ namespace DreamCityTrafficComponentPrivate
 	/** A body turned further than this from its way -- the cosine of the angle -- has lost it. */
 	constexpr double TurnedFromItsWay = 0.5;
 
-	/** A player this near a vehicle's side, beyond half its length, has it made a body, cm. */
-	constexpr double AtItsSide = 300.0;
-
 	/** How far from a lane something may stand and still be in it: its height above the road and some of the lane's width, cm. */
 	constexpr double InALane = 300.0;
 
@@ -54,8 +48,7 @@ namespace DreamCityTrafficComponentPrivate
 	constexpr double SpotCell = 5000.0;
 	constexpr double RegatherSpots = 2000.0;
 
-	/** Something moving faster than this, coming within TouchMargin of a parked car, makes it a body: cm/s, cm. */
-	constexpr double ParkedTouchSpeed = 100.0;
+	/** How near a parked car what comes up against it is, cm. */
 	constexpr double TouchMargin = 20.0;
 
 	FIntPoint SpotCellOf(const FVector& Location)
@@ -63,11 +56,11 @@ namespace DreamCityTrafficComponentPrivate
 		return FIntPoint(FMath::FloorToInt32(Location.X / SpotCell), FMath::FloorToInt32(Location.Y / SpotCell));
 	}
 
-	FDreamCityPID SpeedController()
+	FDreamCityPID SpeedController(const double Response, const double BuildUp)
 	{
 		FDreamCityPID Out;
-		Out.Proportional = 0.003;
-		Out.Integral = 0.001;
+		Out.Proportional = Response;
+		Out.Integral = BuildUp;
 		return Out;
 	}
 
@@ -306,18 +299,7 @@ bool UDreamCityTrafficComponent::Prepare()
 	Placed.SetNum(Meshes.Num());
 	Spare.SetNum(Meshes.Num());
 
-	FDreamCityTrafficSettings Settings;
-	Settings.MaxVehicles = MaxVehicles;
-	Settings.Density = Density;
-	Settings.SpawnRadius = SpawnRadius;
-	Settings.MinSpawnDistance = MinSpawnDistance;
-	Settings.DespawnRadius = FMath::Max(DespawnRadius, SpawnRadius);
-	Settings.ViewDistance = ViewDistance;
-	Settings.Green = Green;
-	Settings.Yellow = Yellow;
-	Settings.AllRed = AllRed;
-	Settings.bKeepRight = Data->bKeepRight;
-	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), Settings,
+	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data),
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed)));
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
@@ -326,6 +308,41 @@ bool UDreamCityTrafficComponent::Prepare()
 	PrepareParked(*Data);
 	++TimesMade;
 	return true;
+}
+
+FDreamCityTrafficSettings UDreamCityTrafficComponent::MakeSettings(const UDreamCityData& Data) const
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	FDreamCityTrafficSettings Settings;
+	Settings.Acceleration = Acceleration;
+	Settings.ComfortableBraking = ComfortableBraking;
+	Settings.MaxBraking = FMath::Max(MaxBraking, ComfortableBraking);
+	Settings.MinGap = MinGap;
+	Settings.Headway = Headway;
+	Settings.SpeedSpread = SpeedSpread;
+	Settings.TurnSpeed = PerSecond(TurnSpeed);
+	Settings.UTurnSpeed = PerSecond(UTurnSpeed);
+	Settings.bChangeLanes = bChangeLanes;
+	Settings.LaneChangeTime = LaneChangeTime;
+	Settings.ChangeCooldown = ChangeCooldown;
+	Settings.ChangeGain = ChangeGain;
+	Settings.Politeness = Politeness;
+	Settings.SafeBraking = SafeBraking;
+	Settings.KerbBias = KerbBias;
+	Settings.NoChangeBeforeEnd = NoChangeBeforeEnd;
+	Settings.bKeepRight = Data.bKeepRight;
+	Settings.Green = Green;
+	Settings.Yellow = Yellow;
+	Settings.AllRed = AllRed;
+	Settings.MaxVehicles = MaxVehicles;
+	Settings.Density = Density;
+	Settings.SpawnRadius = SpawnRadius;
+	Settings.MinSpawnDistance = MinSpawnDistance;
+	Settings.DespawnRadius = FMath::Max(DespawnRadius, SpawnRadius);
+	Settings.ViewDistance = ViewDistance;
+	Settings.SpawnsPerStep = SpawnsPerStep;
+	Settings.StuckTime = StuckTime;
+	return Settings;
 }
 
 void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
@@ -482,7 +499,7 @@ void UDreamCityTrafficComponent::TendParked(const TConstArrayView<FDreamCityView
 			const UPrimitiveComponent* Other = Overlap.GetComponent();
 			const AActor* By = Overlap.GetActor();
 			const FVector Velocity = Other && Other->IsSimulatingPhysics() ? Other->GetPhysicsLinearVelocity() : By ? By->GetVelocity() : FVector::ZeroVector;
-			if (Velocity.Size() > ParkedTouchSpeed)
+			if (Velocity.Size() > UnparkSpeed)
 			{
 				Touched.Add(Entry.Value);
 				break;
@@ -789,7 +806,7 @@ void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityVie
 		bool bTouched = Body.ForcedUntil > Now;
 		for (const APawn* Pawn : Pawns)
 		{
-			bTouched |= FVector::Dist2D(Pawn->GetActorLocation(), Middle) < Sim->GetKinds()[Vehicle.Kind].Length * 0.5 + AtItsSide;
+			bTouched |= FVector::Dist2D(Pawn->GetActorLocation(), Middle) < Sim->GetKinds()[Vehicle.Kind].Length * 0.5 + SideReach;
 		}
 		Forced[Slot] = bTouched ? 2 : 0;
 	});
@@ -848,7 +865,7 @@ void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityVie
 			AsTraffic->SetTrafficMode(Wanted, Place.GetUnitAxis(EAxis::X) * Vehicle.Speed);
 			Sim->SetExternal(Handle, Wanted == EDreamCityVehicleMode::Physics);
 			Body.Mode = Wanted;
-			Body.Speed = SpeedController();
+			Body.Speed = SpeedController(ThrottleResponse, ThrottleBuildUp);
 		}
 	});
 }
@@ -877,6 +894,8 @@ void UDreamCityTrafficComponent::PlaceAndDrive(const double Alpha, const float D
 			Sim->WayAhead(Sim->GetVehicles().HandleOf(Slot), FMath::Max(1500.0, State.Speed * 2.5), 100.0, Way);
 			FDreamCityDriverSettings Settings;
 			Settings.WheelBase = Vehicle->GetTrafficWheelBase();
+			Settings.LookAheadTime = SteerLookAhead;
+			Settings.MinLookAhead = MinSteerLookAhead;
 			Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, DeltaTime));
 		}
 	}
@@ -956,7 +975,7 @@ void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewe
 		Rejoined.Actor = Actor;
 		Rejoined.Mode = EDreamCityVehicleMode::Physics;
 		Rejoined.ForcedUntil = Sim->GetTime() + RejoinTime;
-		Rejoined.Speed = SpeedController();
+		Rejoined.Speed = SpeedController(ThrottleResponse, ThrottleBuildUp);
 		Loose.RemoveAt(Index);
 	}
 }
@@ -979,7 +998,7 @@ void UDreamCityTrafficComponent::OnVehicleHit(UPrimitiveComponent* HitComponent,
 	{
 		if (Body.Actor.Get() == HitComponent->GetOwner())
 		{
-			Body.ForcedUntil = Sim->GetTime() + HitSeconds;
+			Body.ForcedUntil = Sim->GetTime() + HitTime;
 			return;
 		}
 	}
@@ -1192,7 +1211,35 @@ void UDreamCityTrafficComponent::OnUnregister()
 void UDreamCityTrafficComponent::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
-	// Made again, as it now says, on the next tick.
+	// What only changes how the vehicles there are drive and come and go, or what is near the players, is taken on at once,
+	// in a game too; anything else makes the traffic again, as it now says, on the next tick.
+	static const TSet<FName> AtOnce = {
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxVehicles), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Density),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SpawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MinSpawnDistance),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, DespawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ViewDistance),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SpawnsPerStep), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, StuckTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Acceleration), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ComfortableBraking),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxBraking), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MinGap),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Headway), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SpeedSpread),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, bChangeLanes), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, LaneChangeTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ChangeCooldown), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ChangeGain),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Politeness), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SafeBraking),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, KerbBias), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, NoChangeBeforeEnd),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, bActors), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ActorRadius),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxActors), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, PhysicsRadius),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxBodies), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, LoseDistance),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, RejoinTime), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, HitTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SideReach), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SteerLookAhead),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MinSteerLookAhead), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ThrottleResponse),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ThrottleBuildUp), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxParkedActors),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, UnparkSpeed),
+	};
+	const UDreamCityData* Data = SourceCity();
+	if (Sim && Data && AtOnce.Contains(Event.GetMemberPropertyName()))
+	{
+		Sim->SetSettings(MakeSettings(*Data));
+		return;
+	}
 	Discard();
 }
 #endif

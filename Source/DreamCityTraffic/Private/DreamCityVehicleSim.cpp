@@ -100,6 +100,19 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 	}
 }
 
+void FDreamCityVehicleSim::SetSettings(const FDreamCityTrafficSettings& InSettings)
+{
+	const FDreamCityTrafficSettings Before = Settings;
+	Settings = InSettings;
+	// What the junctions' cycles and limits were laid out with.
+	Settings.Green = Before.Green;
+	Settings.Yellow = Before.Yellow;
+	Settings.AllRed = Before.AllRed;
+	Settings.TurnSpeed = Before.TurnSpeed;
+	Settings.UTurnSpeed = Before.UTurnSpeed;
+	Settings.bKeepRight = Before.bKeepRight;
+}
+
 EDreamCitySignal FDreamCityVehicleSim::LegLightAt(const int32 Node, const int32 Leg, const double At, double* OutFor) const
 {
 	const int32 Roads = Legs.FindChecked(Node).Num();
@@ -335,7 +348,7 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	const double Length = Kinds[Vehicle.Kind].Length;
 	const double Here = Vehicle.Place.Distance;
 	const auto EndOf = [](const FDreamCityTrack& Lane) { return Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length; };
-	if (!Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || Vehicle.SinceChange < Settings.ChangeCooldown
+	if (!Settings.bChangeLanes || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || Vehicle.SinceChange < Settings.ChangeCooldown
 		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < Settings.NoChangeBeforeEnd)
 	{
 		return INDEX_NONE;

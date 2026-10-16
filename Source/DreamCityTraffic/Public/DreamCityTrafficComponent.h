@@ -84,6 +84,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (Units = "cm", ClampMin = "0"))
 	float ViewDistance = 40000.0f;
 
+	/** New vehicles a step at most: more fills the lanes round a player who moves fast sooner. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (ClampMin = "1"))
+	int32 SpawnsPerStep = 2;
+
+	/** A vehicle stood still this long where no player sees it is taken away: what is stuck does not stay stuck. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (Units = "s", ClampMin = "1"))
+	float StuckTime = 60.0f;
+
 	/** The limit on a road, km/h, by the rank of its class: the first for rank 0 and 1, the next for 2, and so on; the last
 	 *  for every rank beyond. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving")
@@ -99,6 +107,64 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float AllRed = 2.0f;
+
+	/** How fast vehicles take a turn through a junction, and turn back at a dead end. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "km/h", ClampMin = "1"))
+	float TurnSpeed = 25.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "km/h", ClampMin = "1"))
+	float UTurnSpeed = 10.8f;
+
+	/** How fast a vehicle speeds up with nothing in its way. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "cm/s^2", ClampMin = "1"))
+	float Acceleration = 200.0f;
+
+	/** How hard a vehicle brakes when it means to, and at most, when it must. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "cm/s^2", ClampMin = "1"))
+	float ComfortableBraking = 300.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "cm/s^2", ClampMin = "1"))
+	float MaxBraking = 900.0f;
+
+	/** The gap a vehicle keeps standing behind the one ahead; and the time it keeps behind it moving. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "cm", ClampMin = "0"))
+	float MinGap = 200.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
+	float Headway = 1.4f;
+
+	/** How much faster or slower than the limit drivers like to go, as a share of it either way. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (ClampMin = "0", ClampMax = "0.5"))
+	float SpeedSpread = 0.1f;
+
+	/** Whether vehicles move over to a lane beside their own going the same way, to pass what is slow or standing: where they
+	 *  would speed up more there by ChangeGain, counting at Politeness what it costs the vehicle they pull in ahead of, which
+	 *  need brake no harder than SafeBraking; leaning by KerbBias to the lane by the kerb. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes")
+	bool bChangeLanes = true;
+
+	/** How long moving over takes; and how long after one it is before the next. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "s", ClampMin = "0.5"))
+	float LaneChangeTime = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "s", ClampMin = "0"))
+	float ChangeCooldown = 5.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "cm/s^2", ClampMin = "0"))
+	float ChangeGain = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (ClampMin = "0", ClampMax = "1"))
+	float Politeness = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "cm/s^2", ClampMin = "1"))
+	float SafeBraking = 400.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "cm/s^2"))
+	float KerbBias = 30.0f;
+
+	/** No vehicle moves over this near the end of its lane. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "cm", ClampMin = "0"))
+	float NoChangeBeforeEnd = 3000.0f;
 
 	/** What the traffic's randomness is drawn from, with the city's seed; the same seed and players make the same traffic. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
@@ -135,6 +201,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
 	float RejoinTime = 3.0f;
 
+	/** How long a vehicle hit by something moving stays a body, whatever its distance. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
+	float HitTime = 10.0f;
+
+	/** A player this near a vehicle's side, beyond half its length, has it made a body. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float SideReach = 300.0f;
+
+	/** How a body drives itself along its lane: steering for the point of it SteerLookAhead ahead in time, but no nearer than
+	 *  MinSteerLookAhead -- further is steadier, nearer cuts a bend less; and throttle and brake by ThrottleResponse to how far
+	 *  off its speed it is, and by ThrottleBuildUp to how long it has been. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
+	float SteerLookAhead = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float MinSteerLookAhead = 450.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City|Near", meta = (ClampMin = "0"))
+	float ThrottleResponse = 0.003f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City|Near", meta = (ClampMin = "0"))
+	float ThrottleBuildUp = 0.001f;
+
 	/** Of the city's parking spots, the share a car stands parked in; which ones, and what car, the seed says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0", ClampMax = "1"))
 	float ParkedShare = 0.6f;
@@ -143,6 +232,10 @@ public:
 	 *  meet and are not pushed, until something moving hits one, or a player takes it: a body from then on. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0"))
 	int32 MaxParkedActors = 30;
+
+	/** What comes up against a parked car faster than this makes it a body. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (Units = "cm/s", ClampMin = "0"))
+	float UnparkSpeed = 100.0f;
 
 	/** How many parked cars stand where the players are: drawn, or actors. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -230,6 +323,9 @@ private:
 
 	/** Makes the traffic for the city as it is now. False when there is no city, or it has no lanes. */
 	bool Prepare();
+
+	/** The settings the traffic runs by, as the component says. */
+	FDreamCityTrafficSettings MakeSettings(const UDreamCityData& Data) const;
 
 	/** Puts every vehicle's instance where it stands, Alpha of the way into the next step. */
 	void Draw(double Alpha);

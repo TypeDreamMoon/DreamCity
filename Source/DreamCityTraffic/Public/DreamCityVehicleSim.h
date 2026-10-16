@@ -51,6 +51,9 @@ struct FDreamCityTrafficSettings
 	// up more there, by ChangeGain, counting at Politeness what it costs the vehicle it pulls in ahead of, which need brake no
 	// harder than SafeBraking; leaning by KerbBias to the lane by the kerb. Never within NoChangeBeforeEnd of a lane's end.
 
+	/** Whether vehicles change lanes at all. */
+	bool bChangeLanes = true;
+
 	/** How long moving over takes, s; and how long after one it is before the next. */
 	double LaneChangeTime = 3.0;
 	double ChangeCooldown = 5.0;
@@ -239,6 +242,10 @@ public:
 	{
 		return Settings;
 	}
+
+	/** Takes these settings from the next step on: how vehicles drive and change lanes, and how many come and go where. The
+	 *  lights' times, the speeds through junctions and the side traffic keeps to stay as the traffic was made with. */
+	void SetSettings(const FDreamCityTrafficSettings& InSettings);
 
 	/** Where a vehicle stands Alpha of the way from where it was a step ago to where it is: its middle on the road and the way
 	 *  it faces, from its back to its front. */

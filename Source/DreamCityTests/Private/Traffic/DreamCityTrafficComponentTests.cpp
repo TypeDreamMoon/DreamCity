@@ -169,4 +169,73 @@ bool FDreamCityTrafficComponentLimitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficComponentTuneTest, "DreamCity.Traffic.Component.HowItDrivesIsTunedWhileItRuns",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficComponentTuneTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	AActor* Holder = World->SpawnActor<AActor>();
+	UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+	Traffic->City = City.Get();
+	Traffic->bActors = false;
+	Traffic->MaxVehicles = 30;
+	Traffic->Density = 20.0f;
+	Traffic->SpawnRadius = 15000.0f;
+	Traffic->MinSpawnDistance = 3000.0f;
+	Traffic->DespawnRadius = 18000.0f;
+	Traffic->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+	Holder->SetRootComponent(Traffic);
+	Traffic->RegisterComponent();
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		Traffic->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+	}
+	if (!TestNotNull(TEXT("the traffic is made"), Traffic->GetSim()) || !TestTrue(TEXT("and filled"), Traffic->NumVehicles() > 5))
+	{
+		return true;
+	}
+	const int32 Made = Traffic->GetTimesMade();
+	const auto Change = [Traffic](const FName Property)
+	{
+		FPropertyChangedEvent Event(FindFProperty<FProperty>(UDreamCityTrafficComponent::StaticClass(), Property));
+		Traffic->PostEditChangeProperty(Event);
+	};
+
+	// How its vehicles drive and change lanes, and how many there are, is taken on at once: the same traffic drives on by it.
+	Traffic->Headway = 2.5f;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Headway));
+	Traffic->bChangeLanes = false;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, bChangeLanes));
+	Traffic->Density = 25.0f;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Density));
+	Traffic->Green = 30.0f;
+	Traffic->MaxBraking = 100.0f;
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxBraking));
+	const FDreamCityVehicleSim* Sim = Traffic->GetSim();
+	if (!TestNotNull(TEXT("still running after the changes"), Sim))
+	{
+		return true;
+	}
+	const FDreamCityTrafficSettings& Now = Sim->GetSettings();
+	TestTrue(TEXT("driving by the new headway and density, changing lanes no more"), FMath::IsNearlyEqual(Now.Headway, 2.5) && FMath::IsNearlyEqual(Now.Density, 25.0) && !Now.bChangeLanes);
+	TestTrue(TEXT("braking at most no less than it means to"), Now.MaxBraking >= Now.ComfortableBraking);
+	TestTrue(TEXT("its lights as it was made with"), FMath::IsNearlyEqual(Now.Green, 15.0));
+	Traffic->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("and not made again"), Traffic->GetTimesMade(), Made);
+
+	// The lights' times are the junctions' from when the traffic was made: changing them makes it again.
+	Change(GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Green));
+	Traffic->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("made again for its lights"), Traffic->GetTimesMade(), Made + 1);
+	TestTrue(TEXT("and runs them as they now are, keeping the rest"), Traffic->GetSim() && FMath::IsNearlyEqual(Traffic->GetSim()->GetSettings().Green, 30.0)
+		&& FMath::IsNearlyEqual(Traffic->GetSim()->GetSettings().Headway, 2.5));
+	Traffic->DestroyComponent();
+	return true;
+}
+#endif
+
 #endif
