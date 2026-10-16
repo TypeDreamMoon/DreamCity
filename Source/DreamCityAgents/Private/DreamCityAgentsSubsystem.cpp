@@ -147,17 +147,26 @@ void UDreamCityAgentsSubsystem::SendToAll(UDreamCityData* City, const TArray<EDr
 
 bool UDreamCityAgentsSubsystem::FindAgent(const AActor* Actor, FDreamCityAgent& OutAgent) const
 {
+	const FDreamCityBrain* Brain = FindBrain(Actor);
+	if (Brain)
+	{
+		OutAgent = Brain->Agent;
+	}
+	return Brain != nullptr;
+}
+
+const FDreamCityBrain* UDreamCityAgentsSubsystem::FindBrain(const AActor* Actor) const
+{
 	for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
 	{
 		const IDreamCityBehaviourHost* Host = Cast<IDreamCityBehaviourHost>(Each.Get());
 		const FDreamCityBrains* Brains = Host ? Host->GetBrains() : nullptr;
 		if (const FDreamCityBrain* Brain = Brains ? Brains->FindByActor(Actor) : nullptr)
 		{
-			OutAgent = Brain->Agent;
-			return true;
+			return Brain;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 void UDreamCityAgentsSubsystem::Tell(FDreamCityAgentEvent Event)

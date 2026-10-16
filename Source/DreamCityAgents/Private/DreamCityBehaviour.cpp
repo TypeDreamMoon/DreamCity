@@ -246,6 +246,8 @@ FInstancedStruct FDreamCityBrains::Ask(FDreamCityBrain& Brain, const FGameplayTa
 	Answer = MoveTemp(Brain.Mind.Answer);
 	Brain.Mind.Answer.Reset();
 	Brain.Mind.Question.Reset();
+	Brain.Mind.Asked = Tag;
+	Brain.Mind.bAnswered = Answer.IsValid();
 	return Answer;
 }
 

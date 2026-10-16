@@ -153,6 +153,12 @@ kinds) on the city's agents subsystem -- a story's, say, under a root of the gam
 `Honk`, `Flee`) is told once it is done running, to whoever listens to the city's agents; not back to the agents of the
 same traffic, crowd or trains.
 
+## Seeing them
+
+The gameplay debugger's **DreamCity** category shows the behaviour of the agent looked at -- a vehicle or a person near the
+players, a train's first car: its states, the rules they set, the last question it was asked and whether it answered, the
+last event it heard.
+
 ## Checked as they compile
 
 A behaviour of the city's compiled in the editor is checked for what StateTree lets through and it may not do, by the

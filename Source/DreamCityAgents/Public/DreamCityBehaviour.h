@@ -153,6 +153,10 @@ struct DREAMCITYAGENTS_API FDreamCityMind
 	UPROPERTY()
 	TArray<FDreamCityAgentEvent> Told;
 
+	/** The last question it was asked, and whether it answered. */
+	FGameplayTag Asked;
+	bool bAnswered = false;
+
 	/** The last event of the city's it was sent. */
 	UPROPERTY()
 	FDreamCityAgentEvent Heard;

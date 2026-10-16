@@ -26,5 +26,8 @@ public class DreamCityAgents : ModuleRules
 			"DreamCityCore",
 			"DreamCityElements",
 		});
+
+		// A category of the gameplay debugger: the behaviour of the agent looked at.
+		SetupGameplayDebuggerSupport(Target);
 	}
 }

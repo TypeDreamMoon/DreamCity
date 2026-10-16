@@ -154,6 +154,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Behaviour")
 	bool FindAgent(const AActor* Actor, FDreamCityAgent& OutAgent) const;
 
+	/** The behaviour of the agent an actor is; null when it is no agent's, or runs none. */
+	const FDreamCityBrain* FindBrain(const AActor* Actor) const;
+
 	/** Everything that happens to the agents, as it happens. */
 	UPROPERTY(BlueprintAssignable, Category = "Dream City|Events")
 	FDreamCityAgentEventSignature OnEvent;
