@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityActor.h"
+#include "DreamCityBehaviourChecks.h"
 #include "DreamCityCellBake.h"
 #include "DreamCityHandEditsTab.h"
 #include "DreamCityIdentityTools.h"
@@ -54,6 +55,7 @@ public:
 		DreamCityEditor::RegisterIdentityTools();
 		DreamCityEditor::RegisterZoneDetails();
 		DreamCityEditor::RegisterPlotDetails();
+		DreamCityEditor::RegisterBehaviourChecks();
 		DreamCity::KitEditor::RegisterTab();
 		FEditorModeRegistry::Get().RegisterMode<FDreamCityPaintMode>(FDreamCityPaintMode::Id, LOCTEXT("PaintMode", "Dream City Paint"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"), true, 6000);
@@ -85,6 +87,7 @@ public:
 		DreamCityEditor::UnregisterIdentityTools();
 		DreamCityEditor::UnregisterZoneDetails();
 		DreamCityEditor::UnregisterPlotDetails();
+		DreamCityEditor::UnregisterBehaviourChecks();
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
 			MessageLog->UnregisterLogListing(TEXT("DreamCity"));
