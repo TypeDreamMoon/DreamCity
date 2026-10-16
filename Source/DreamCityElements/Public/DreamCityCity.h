@@ -214,6 +214,66 @@ struct FDreamCityStreetMaterial
 	double Tile = 100.0;
 };
 
+/** A class of rail line: its tracks, the deck they lie on, its stations' platforms, and how fast its trains go. */
+struct FDreamCityRailClass
+{
+	FName Name;
+
+	/** One, or two: a way each. */
+	int32 Tracks = 2;
+
+	/** Between the tracks' middles, and between a track's two rails, cm. */
+	double Spacing = 400.0;
+	double Gauge = 143.5;
+
+	/** The deck the tracks lie on, edge to edge, cm. */
+	double Width = 900.0;
+
+	/** How far apart the piers of a raised line stand, cm at most; 0 for none. */
+	double PierSpacing = 3000.0;
+
+	/** A station's platforms, one along each side of the deck: how long and how wide, cm. */
+	double Platform = 9000.0;
+	double PlatformWidth = 350.0;
+
+	/** How fast its trains go at most, cm/s. */
+	double Speed = 70.0 / 3.6 * 100.0;
+};
+
+/** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */
+struct FDreamCityRailLine
+{
+	FName Name;
+	FName Class;
+
+	/** The spline it was read from, or the statement's own identity when it is drawn in the text. */
+	FGuid Source;
+
+	TArray<FVector> Points;
+	bool bClosed = false;
+
+	/** The level it lies on, as a road's: above the ground at 1 and up. */
+	int32 Layer = 1;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** A station on a rail line, by where its middle is: a distance along the line from its start, a share of its length, or
+ *  the point of it nearest a point. */
+struct FDreamCityStationDefinition
+{
+	FName Name;
+	FName Line;
+
+	/** cm, or INDEX_NONE; a share from 0 to 1, or INDEX_NONE; or nearest Near. One of the three. */
+	double Along = INDEX_NONE;
+	double Share = INDEX_NONE;
+	bool bNear = false;
+	FVector2D Near = FVector2D::ZeroVector;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -265,6 +325,11 @@ struct FDreamCityDefinition
 	TArray<FDreamCityDistrictRules> Districts;
 
 	TArray<FDreamCityLandmark> Landmarks;
+
+	/** The rail lines, a network of their own that meets no road, their classes, and their stations. */
+	TArray<FDreamCityRailClass> RailClasses;
+	TArray<FDreamCityRailLine> Rails;
+	TArray<FDreamCityStationDefinition> Stations;
 
 	/** Zones laid over the city that say, where they lie, what its districts say (FDreamCityZone). They are in no .dct: the
 	 *  project compile reads them from the level and keeps here those that belong to this city. */

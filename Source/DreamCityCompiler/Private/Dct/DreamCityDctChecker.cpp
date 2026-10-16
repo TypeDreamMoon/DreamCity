@@ -34,6 +34,8 @@ namespace DreamCity::Dct
 			Water,
 			/** A wall's middle: open or closed, no class. */
 			Wall,
+			/** A rail line's middle: open or closed, a rail class and a level. */
+			Rail,
 		};
 
 		struct FShape
@@ -107,6 +109,9 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> DistrictNames;
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
+			TMap<FString, FSourcePos> RailClassNames;
+			TMap<FString, FSourcePos> RailNames;
+			TMap<FString, FSourcePos> StationNames;
 
 			/** Every district's statement, by index into City->Districts. */
 			TArray<const FDctStatement*> DistrictBlocks;
@@ -389,7 +394,7 @@ namespace DreamCity::Dct
 				return true;
 			}
 
-			bool ReadClass(const FAstArg* Arg, FName& OutClass)
+			bool ReadClass(const FAstArg* Arg, FName& OutClass, const bool bRail = false)
 			{
 				const int32 AstIndex = Arg ? ArgExpr(*Arg, TEXT("Class")) : INDEX_NONE;
 				if (AstIndex == INDEX_NONE)
@@ -399,16 +404,36 @@ namespace DreamCity::Dct
 				const FAstExpr& Expr = ExprAt(AstIndex);
 				if (Expr.Kind != EAstExpr::Name)
 				{
-					Error(Codes::WrongArgument, Expr.Pos, TEXT("Class is the name of a road class the network declares"));
+					Error(Codes::WrongArgument, Expr.Pos, bRail ? TEXT("Class is the name of a rail class the transit declares") : TEXT("Class is the name of a road class the network declares"));
 					return false;
 				}
-				if (!ClassNames.Contains(Expr.Text))
+				if (bRail ? !RailClassNames.Contains(Expr.Text) : !ClassNames.Contains(Expr.Text))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("no road class %s; the network declares %s"), *Expr.Text, *KnownClasses()));
+					Error(Codes::UnknownName, Expr.Pos, bRail
+						? FString::Printf(TEXT("no rail class %s; the transit declares %s"), *Expr.Text, *KnownNames(RailClassNames))
+						: FString::Printf(TEXT("no road class %s; the network declares %s"), *Expr.Text, *KnownClasses()));
 					return false;
 				}
 				OutClass = FName(Expr.Text);
 				return true;
+			}
+
+			/** The names a map holds, for a message: "A, B and C", or "none". */
+			static FString KnownNames(const TMap<FString, FSourcePos>& Names)
+			{
+				TArray<FString> Sorted;
+				Names.GetKeys(Sorted);
+				Sorted.Sort();
+				if (Sorted.IsEmpty())
+				{
+					return TEXT("none");
+				}
+				FString Out = Sorted[0];
+				for (int32 Index = 1; Index < Sorted.Num(); ++Index)
+				{
+					Out += (Index + 1 == Sorted.Num() ? TEXT(" and ") : TEXT(", ")) + Sorted[Index];
+				}
+				return Out;
 			}
 
 			FString KnownClasses() const
@@ -463,6 +488,26 @@ namespace DreamCity::Dct
 							{
 								DeclareName(RoadNames, Entry.Name, Entry.NamePos, TEXT("road"));
 							}
+							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("transit"))
+							{
+								for (const int32 InTransit : Entry.Children)
+								{
+									const FDctStatement& Item = StatementAt(InTransit);
+									const FSourcePos& At = Item.Name.IsEmpty() ? Item.Pos : Item.NamePos;
+									if (Item.Kind == EDctStatement::Block && Item.Keyword == TEXT("class"))
+									{
+										DeclareName(RailClassNames, Item.Name, At, TEXT("rail class"));
+									}
+									else if (Item.Kind == EDctStatement::Block && Item.Keyword == TEXT("station"))
+									{
+										DeclareName(StationNames, Item.Name, At, TEXT("station"));
+									}
+									else if (Item.Kind == EDctStatement::Property)
+									{
+										DeclareName(RailNames, Item.Name, Item.NamePos, TEXT("rail line"));
+									}
+								}
+							}
 						}
 					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("landmark"))
@@ -495,6 +540,14 @@ namespace DreamCity::Dct
 					{
 						Error(Codes::DuplicateName, Road.Value, FString::Printf(TEXT("%s is both a road and %s, so dist(%s) could mean either"), *Road.Key,
 							ClassNames.Contains(Road.Key) ? TEXT("a road class") : TEXT("an area"), *Road.Key));
+					}
+				}
+				for (const TPair<FString, FSourcePos>& Rail : RailNames)
+				{
+					if (RoadNames.Contains(Rail.Key) || ClassNames.Contains(Rail.Key) || AreaNames.Contains(Rail.Key))
+					{
+						Error(Codes::DuplicateName, Rail.Value, FString::Printf(TEXT("%s is both a rail line and %s, so dist(%s) could mean either"), *Rail.Key,
+							RoadNames.Contains(Rail.Key) ? TEXT("a road") : ClassNames.Contains(Rail.Key) ? TEXT("a road class") : TEXT("an area"), *Rail.Key));
 					}
 				}
 			}
@@ -783,12 +836,16 @@ namespace DreamCity::Dct
 			 */
 			bool ReadShape(const FDctStatement& Statement, const EShapeUse Use, FShape& Out, const FAstCall* Inner = nullptr)
 			{
-				const bool bRoad = Use == EShapeUse::Road;
+				// A road and a rail line both take a Class and a Level.
+				const bool bRail = Use == EShapeUse::Rail;
+				const bool bRoad = Use == EShapeUse::Road || bRail;
 				const bool bOpen = bRoad || Use == EShapeUse::Water || Use == EShapeUse::Wall;
 				const FAstCall* Call = Inner ? Inner : CallOf(Statement);
 				if (!Call)
 				{
-					Error(Codes::WrongArgument, Statement.ValuePos, bRoad
+					Error(Codes::WrongArgument, Statement.ValuePos, bRail
+						? FString::Printf(TEXT("rail line %s is line(...), polygon(...), circle(...), rect(...) or spline(\"...\")"), *Statement.Name)
+						: bRoad
 						? FString::Printf(TEXT("road %s is line(...), polygon(...), circle(...), rect(...), spline(\"...\") or splines(\"...\")"), *Statement.Name)
 						: FString::Printf(TEXT("%s is polygon(...), circle(...), rect(...) or spline(\"...\")"), *Statement.Name));
 					return false;
@@ -932,7 +989,7 @@ namespace DreamCity::Dct
 					{
 						return false;
 					}
-					if (Kind == TEXT("splines") && !bRoad)
+					if (Kind == TEXT("splines") && (!bRoad || bRail))
 					{
 						Error(Codes::WrongArgument, Call->Pos, FString::Printf(TEXT("splines() reads several splines; %s is one, spline(\"...\")"), *Statement.Name));
 						return false;
@@ -990,11 +1047,11 @@ namespace DreamCity::Dct
 				}
 				if (!ClassArg)
 				{
-					Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("road %s needs a Class"), *Statement.Name));
+					Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("%s %s needs a Class"), bRail ? TEXT("rail line") : TEXT("road"), *Statement.Name));
 					return false;
 				}
 				int64 Level = 0;
-				if (!ReadClass(ClassArg, Out.Class) || (LevelArg && !ReadWhole(ArgExpr(*LevelArg, TEXT("Level")), TEXT("Level"), -16, Level, TNumericLimits<int32>::Max())))
+				if (!ReadClass(ClassArg, Out.Class, bRail) || (LevelArg && !ReadWhole(ArgExpr(*LevelArg, TEXT("Level")), TEXT("Level"), -16, Level, TNumericLimits<int32>::Max())))
 				{
 					return false;
 				}
@@ -1020,6 +1077,7 @@ namespace DreamCity::Dct
 					}
 				}
 				bool bPipeline = false;
+				bool bTransit = false;
 				for (const int32 Child : Block.Children)
 				{
 					const FDctStatement& Statement = StatementAt(Child);
@@ -1037,11 +1095,263 @@ namespace DreamCity::Dct
 						bPipeline = true;
 						CompilePipeline(Statement);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("transit"))
+					{
+						if (bTransit)
+						{
+							Error(Codes::DuplicateName, Statement.Pos, TEXT("a network has one transit"));
+							continue;
+						}
+						bTransit = true;
+						CompileTransit(Statement);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes and a pipeline, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
+			}
+
+			// -------------------------------------------------------------- the transit
+
+			/** transit { class Metro { ... } Ring = circle(..., Class = Metro, Level = 1); station Clock { Line = Ring; At = 25%; } } */
+			void CompileTransit(const FDctStatement& Block)
+			{
+				if (!Block.Name.IsEmpty() || Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, TEXT("transit takes no name: it is the network's one transit"));
+				}
+				// Classes first: every line takes its tracks from its class.
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class"))
+					{
+						CompileRailClass(Statement);
+					}
+				}
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Property)
+					{
+						CompileRail(Statement);
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("station"))
+					{
+						CompileStation(Statement);
+					}
+					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a transit holds rail classes, lines and stations, not %s"), *Describe(Statement)));
+					}
+				}
+			}
+
+			void CompileRailClass(const FDctStatement& Block)
+			{
+				FDreamCityRailClass Class;
+				Class.Name = FName(Block.Name);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("class %s takes its values in braces, as in class %s { Tracks = 2; }"), *Block.Name, *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a rail class holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					const int32 Value = ExprOf(Statement, TEXT("a value"));
+					double Number = 0;
+					if (Name == TEXT("Tracks"))
+					{
+						int64 Tracks = 0;
+						if (ReadWhole(Value, TEXT("Tracks"), 1, Tracks, 2))
+						{
+							Class.Tracks = static_cast<int32>(Tracks);
+						}
+					}
+					else if (Name == TEXT("Spacing") || Name == TEXT("Gauge") || Name == TEXT("Width") || Name == TEXT("Platform") || Name == TEXT("PlatformWidth"))
+					{
+						if (ReadAtLeast(Value, EDim::Length, *Name, 1.0, Number))
+						{
+							double& Field = Name == TEXT("Spacing") ? Class.Spacing : Name == TEXT("Gauge") ? Class.Gauge : Name == TEXT("Width") ? Class.Width
+								: Name == TEXT("Platform") ? Class.Platform : Class.PlatformWidth;
+							Field = Number;
+						}
+					}
+					else if (Name == TEXT("Piers"))
+					{
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Piers"), 0.0, Number))
+						{
+							if (Number > 0 && Number < 500.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Piers is how far apart a raised line's piers stand, 5m or more, or 0 for none"));
+							}
+							else
+							{
+								Class.PierSpacing = Number;
+							}
+						}
+					}
+					else if (Name == TEXT("Speed"))
+					{
+						// km/h.
+						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Speed"), 1.0, Number))
+						{
+							Class.Speed = Number / 3.6 * 100.0;
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth and Speed"), *Name));
+					}
+				}
+				// The deck holds its tracks: their spacing, and a rail's width either side.
+				const double Needed = (Class.Tracks - 1) * Class.Spacing + Class.Gauge + 100.0;
+				if (Class.Width < Needed)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("class %s's deck, %.0f cm wide, is narrower than its %d tracks: %.0f cm at least"),
+						*Block.Name, Class.Width, Class.Tracks, Needed));
+				}
+				if (Class.Tracks == 2 && Class.Spacing < Class.Gauge + 100.0)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("class %s's tracks are %.0f cm apart, closer than their gauge and a rail's width either side"), *Block.Name, Class.Spacing));
+				}
+				City->RailClasses.Add(MoveTemp(Class));
+			}
+
+			void CompileRail(const FDctStatement& Statement)
+			{
+				FShape Shape;
+				if (!ReadShape(Statement, EShapeUse::Rail, Shape))
+				{
+					return;
+				}
+				const FDreamCityDctSpline& Spline = Shape.Splines[0];
+				if (Shape.Level < 1)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("rail line %s lies on level %d: only raised lines are laid yet, give it Level = 1 or more"), *Statement.Name, Shape.Level));
+					return;
+				}
+				FDreamCityRailLine& Line = City->Rails.AddDefaulted_GetRef();
+				Line.Name = FName(Statement.Name);
+				Line.Class = Shape.Class;
+				Line.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
+				Line.Points = Spline.Points;
+				Line.bClosed = Spline.bClosed;
+				// A line drawn back to where it began is a loop.
+				if (!Line.bClosed && Line.Points.Num() > 2 && FVector::Dist2D(Line.Points[0], Line.Points.Last()) < 1.0)
+				{
+					Line.Points.Pop();
+					Line.bClosed = true;
+				}
+				Line.Layer = Shape.Level;
+				Line.Position = PositionOf(Statement.Pos);
+				RoadLines.FindOrAdd(Statement.Name).Add(LineOf(Line.Points, Line.bClosed));
+			}
+
+			void CompileStation(const FDctStatement& Block)
+			{
+				FDreamCityStationDefinition Station;
+				Station.Name = FName(Block.Name);
+				Station.Position = PositionOf(Block.Pos);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("station %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a station holds Line, At and Near, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Line"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Line is the name of a rail line the transit draws, as in Line = Ring"));
+						}
+						else if (!RailNames.Contains(Word))
+						{
+							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("no rail line %s; the transit draws %s"), *Word, *KnownNames(RailNames)));
+						}
+						else
+						{
+							Station.Line = FName(Word);
+						}
+					}
+					else if (Name == TEXT("At"))
+					{
+						// A share of the line, 25%, or a distance along it, 1.2km.
+						const int32 Value = ExprOf(Statement, TEXT("a share or a length"));
+						if (Value == INDEX_NONE)
+						{
+							continue;
+						}
+						const FAstExpr& Expr = ExprAt(Value);
+						double Number = 0;
+						if (Expr.Kind == EAstExpr::Number && Expr.Unit == EUnit::Percent)
+						{
+							if (ReadFixed(Value, EDim::Scalar, TEXT("At"), Number))
+							{
+								if (Number < 0.0 || Number > 1.0)
+								{
+									Error(Codes::WrongArgument, Statement.ValuePos, TEXT("At is a share of the line, from 0% to 100%, or a distance along it"));
+								}
+								else
+								{
+									Station.Share = Number;
+								}
+							}
+						}
+						else if (ReadAtLeast(Value, EDim::Length, TEXT("At"), 0.0, Number))
+						{
+							Station.Along = Number;
+						}
+					}
+					else if (Name == TEXT("Near"))
+					{
+						FVector Point;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("Near"), Point))
+						{
+							Station.bNear = true;
+							Station.Near = FVector2D(Point);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a station has no %s; it takes Line, At and Near"), *Name));
+					}
+				}
+				if (!Given.Contains(TEXT("Line")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("station %s needs a Line, the rail line it stands on"), *Block.Name));
+				}
+				if (Given.Contains(TEXT("At")) == Given.Contains(TEXT("Near")))
+				{
+					Error(Given.Contains(TEXT("At")) ? Codes::WrongArgument : Codes::MissingArgument, Block.Pos,
+						FString::Printf(TEXT("station %s stands At a share of its line or a distance along it, or Near a point: one of the two"), *Block.Name));
+				}
+				City->Stations.Add(MoveTemp(Station));
 			}
 
 			void CompileRoad(const FDctStatement& Statement)
@@ -2075,7 +2385,7 @@ namespace DreamCity::Dct
 				const FAstExpr& Expr = ExprAt(AstIndex);
 				if (Expr.Kind == EAstExpr::Name)
 				{
-					if (!RoadNames.Contains(Expr.Text) && !AreaNames.Contains(Expr.Text) && Expr.Text != TEXT("Boundary"))
+					if (!RoadNames.Contains(Expr.Text) && !RailNames.Contains(Expr.Text) && !AreaNames.Contains(Expr.Text) && Expr.Text != TEXT("Boundary"))
 					{
 						Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("no road, water or area %s for the field to follow: Field is a road, water or wall the network declares, an area, Boundary, or spline(\"...\")"), *Expr.Text));
 						return false;
@@ -2549,7 +2859,7 @@ namespace DreamCity::Dct
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is an area, not a value: inside(%s) and dist(%s) ask about it"), *Name, *Name, *Name));
 				}
-				else if (RoadNames.Contains(Name))
+				else if (RoadNames.Contains(Name) || RailNames.Contains(Name))
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a line of the network, not a value: dist(%s), near(%s, d), east(%s) and west(%s) ask about it"), *Name, *Name, *Name, *Name, *Name));
 				}
@@ -2625,7 +2935,7 @@ namespace DreamCity::Dct
 				}
 				const FAstExpr* Target = Bound[0] && !Bound[0]->bBraced ? &ExprAt(Bound[0]->Expr) : nullptr;
 				if (!Target || Target->Kind != EAstExpr::Name
-					|| !(ClassNames.Contains(Target->Text) || RoadNames.Contains(Target->Text) || AreaNames.Contains(Target->Text)))
+					|| !(ClassNames.Contains(Target->Text) || RoadNames.Contains(Target->Text) || RailNames.Contains(Target->Text) || AreaNames.Contains(Target->Text)))
 				{
 					Error(Target && Target->Kind == EAstExpr::Name ? Codes::UnknownName : Codes::WrongArgument, Target ? Target->Pos : Call.Pos,
 						TEXT("follow() takes a road class, a road, water or wall the network names, or an area"));
@@ -2691,7 +3001,7 @@ namespace DreamCity::Dct
 				}
 				const FAstExpr* Target = Bound[0] && !Bound[0]->bBraced ? &ExprAt(Bound[0]->Expr) : nullptr;
 				const bool bName = Target && Target->Kind == EAstExpr::Name;
-				const bool bKnown = bName && (AreaNames.Contains(Target->Text) || RoadNames.Contains(Target->Text) || (bMeasure && ClassNames.Contains(Target->Text)));
+				const bool bKnown = bName && (AreaNames.Contains(Target->Text) || RoadNames.Contains(Target->Text) || RailNames.Contains(Target->Text) || (bMeasure && ClassNames.Contains(Target->Text)));
 				if (!bKnown)
 				{
 					const TCHAR* Takes = bMeasure ? TEXT("a road class, a road, water or wall the network names, or an area")
