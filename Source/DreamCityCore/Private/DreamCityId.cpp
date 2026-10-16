@@ -34,6 +34,8 @@ namespace DreamCityIdPrivate
 		{ EDreamCityIdKind::Seed, TEXT("seed") },
 		{ EDreamCityIdKind::Lane, TEXT("lane") },
 		{ EDreamCityIdKind::Movement, TEXT("movement") },
+		{ EDreamCityIdKind::Rail, TEXT("rail") },
+		{ EDreamCityIdKind::Station, TEXT("station") },
 	};
 }
 

@@ -37,6 +37,10 @@ enum class EDreamCityIdKind : uint8
 	// direction and its ordinal counted out from the road's middle; and a movement through a junction, from one lane to another.
 	Lane,
 	Movement,
+
+	// Kept for the transit: a rail line, made from its source, and a station on one, from its name.
+	Rail,
+	Station,
 };
 
 /**
