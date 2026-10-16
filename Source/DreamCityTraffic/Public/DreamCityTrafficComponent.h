@@ -5,12 +5,15 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityDriving.h"
 #include "DreamCityTrafficVehicle.h"
 #include "GameplayTagContainer.h"
+#include "StateTreeReference.h"
 #include "DreamCityVehicleSim.h"
 #include "DreamCityTrafficComponent.generated.h"
 
+class FDreamCityRandom;
 class UDreamCityData;
 class UInstancedStaticMeshComponent;
 class UPrimitiveComponent;
@@ -35,6 +38,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	 *  City Vehicle wearing Mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (MustImplement = "/Script/DreamCityTraffic.DreamCityTrafficVehicle"))
 	TSubclassOf<AActor> Actor;
+
+	/** What each of them does -- a vehicle's StateTree, with what its parameters are for this type -- over the traffic's
+	 *  Behaviour. Unset, the traffic's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
+	FStateTreeReference Behaviour;
 };
 
 /**
@@ -44,12 +52,15 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
  * next. Within ActorRadius of a player a vehicle is an actor, moved along its lane; within PhysicsRadius, or hit, or with a
  * player at its side, a body in the physics scene, driven along its lane. A body that loses its way -- knocked off it,
  * turned round, on its side -- drives no more; once it stands still it takes up its lane again where it can, and is put
- * away where no player sees it.
+ * away where no player sees it. A vehicle of a type with a behaviour runs it (DreamCityBehaviour.h, DreamCityVehicleBehaviour.h):
+ * which way it turns, how it drives, when it stops or leaves are its behaviour's to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Traffic"))
-class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent
+class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent, public IDreamCityBehaviourHost
 {
 	GENERATED_BODY()
+
+	friend class FDreamCityVehicleBehaviourPolicy;
 
 public:
 	UDreamCityTrafficComponent();
@@ -225,6 +236,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City|Near", meta = (ClampMin = "0"))
 	float ThrottleBuildUp = 0.001f;
 
+	/** What every vehicle does whose type has no behaviour of its own: a vehicle's StateTree, with its parameters. Unset, and
+	 *  none of the types', vehicles do what the traffic does. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
+	FStateTreeReference Behaviour;
+
+	/** How many times a second the behaviour of a vehicle far off runs; near the players it runs every step. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
+	float FarThinkRate = 1.0f;
+
 	/** Of the city's parking spots, the share a car stands parked in; which ones, and what car, the seed says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0", ClampMax = "1"))
 	float ParkedShare = 0.6f;
@@ -308,6 +328,30 @@ public:
 	const FDreamCityVehicleSim* GetSim() const
 	{
 		return Sim.Get();
+	}
+
+	/** The vehicle of Number, as its behaviours last ran; null when it is gone, or behaviours do not run. */
+	const FDreamCityVehicle* FindVehicle(int32 Number) const;
+
+	/** The rank of the class of a track's road: a lane's road's, a movement's the lane it comes from's. */
+	int32 GetRoadRank(int32 Track) const;
+
+	virtual EDreamCityAgentKind GetAgentKind() const override
+	{
+		return EDreamCityAgentKind::Vehicle;
+	}
+
+	virtual UDreamCityData* GetAgentsCity() const override
+	{
+		return SourceCity();
+	}
+
+	virtual bool SendToAgent(int32 Number, FGameplayTag Tag, FConstStructView Payload) override;
+	virtual void SendToAll(FGameplayTag Tag, FConstStructView Payload) override;
+
+	virtual const FDreamCityBrains* GetBrains() const override
+	{
+		return &Brains;
 	}
 
 	/** How many times the traffic was made: once at first, and again for every bake of the city and every restart. */
@@ -404,6 +448,52 @@ private:
 
 	/** Tells the city's agents what happened. */
 	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
+
+	/** Whether any vehicle has a behaviour; the behaviour a kind of vehicle runs, null when none. */
+	bool HasBehaviours() const;
+	const FStateTreeReference* BehaviourOf(int32 Kind) const;
+
+	/** The traffic asks the vehicles' behaviours where they decide, the game's policy -- or its own -- where they do not. */
+	void InstallPolicy();
+
+	/** Runs the vehicles' behaviours that are to run this step, made for vehicles that came, ended for those that went; and
+	 *  tells the traffic what their rules say. */
+	void Think(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A vehicle as its behaviour sees it, by its slot. */
+	FDreamCityAgent AgentOf(int32 Slot, const FDreamCityVehicle& Vehicle) const;
+	AActor* ActorOf(int32 Slot, const FDreamCityVehicle& Vehicle) const;
+
+	/** A vehicle's behaviour, started when it has none yet: one just made, choosing its way. */
+	FDreamCityBrain* BrainFor(const FDreamCityVehicle& Vehicle);
+
+	/** The movement a vehicle's behaviour takes, by its index in the choice; INDEX_NONE where it leaves it to the traffic. */
+	int32 ChooseTurnByBehaviour(const FDreamCityVehicleSim& Traffic, const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random);
+
+	/** What happens to the city's agents: what happens to a vehicle near the players its behaviour hears. */
+	void HearEvent(const FDreamCityAgentEvent& Event);
+
+	/** The vehicles' behaviours. */
+	UPROPERTY(Transient)
+	FDreamCityBrains Brains;
+
+	/** Each kind's index among Vehicles; INDEX_NONE for the box the traffic makes when it names none. */
+	TArray<int32> KindTypes;
+
+	/** Each track's road's rank. */
+	TArray<int32> TrackRanks;
+
+	/** Each vehicle's slot, by its Number, as the behaviours last ran; and those whose behaviour would not start. */
+	TMap<int32, int32> SlotsByNumber;
+	TSet<int32> Unstarted;
+
+	/** Steps the behaviours have run at. */
+	int64 ThinkSteps = 0;
+
+	/** Telling what the behaviours told: none of it is sent back to them. */
+	bool bFlushing = false;
+
+	FDelegateHandle Hearing;
 
 	/** How each kind's mesh is put on a vehicle's place: moved and scaled to stand its bounds on the road, centred. */
 	TArray<FTransform> MeshPlacements;

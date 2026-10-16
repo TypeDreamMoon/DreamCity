@@ -15,7 +15,7 @@ struct FDreamCityStreets;
 // so a lane lies where the markings say it is; baked with the city.
 
 /** Which way a movement turns, as the driver sees it. */
-UENUM()
+UENUM(BlueprintType)
 enum class EDreamCityTurn : uint8
 {
 	Straight,
@@ -116,7 +116,7 @@ struct DREAMCITYELEMENTS_API FDreamCityMovement
 	EDreamCityTurn Turn = EDreamCityTurn::Straight;
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EDreamCityWalkwayKind : uint8
 {
 	/** Along one side of a road, between its junctions. */
