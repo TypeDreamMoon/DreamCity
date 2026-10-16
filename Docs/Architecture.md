@@ -264,6 +264,24 @@ spawning round the player -- and a run is not repeatable. City Sample's MassTraf
 sample, not the engine, and is built on both. The graph is already the asset's; a simulation of its own reads it as it
 is, grows with the city cell by cell, and costs what it does.
 
+### Rail lines are a network of their own
+
+A city's rail lines are drawn in the network's `transit` block, with classes of their own -- tracks, gauge, platforms, a
+speed -- and stations placed along them by a share, a distance or a point, and they are laid out and kept apart from the
+roads (`FDreamCityTransit`, `UDreamCityData::Transit`, data version 10). A line meets no road: it has no junction, cuts no
+block and has no lanes in the traffic graph. What it shares with a raised road is the ground under it, kept open from
+the lots by the same carving, and the bake's deck and piers. A station is named by its name, not by where it stands, and
+a station dragged in the editor is an override of its share of the line, not an edit of the text. Its trains run by a
+timetable, a function of time alone, not by the traffic's step.
+
+Why: a rail line drawn as a raised road of a narrow class -- what Xindu's ring did -- took a road's identities and
+sub-edges, and so the junctions, the lanes and the traffic of one; and its stations, landmarks beside it, did not move
+when it did. Apart, nothing of the roads changes when a line is added, and a line can be drawn again without moving a
+lot it does not cover. Overriding a share rather than writing the text back keeps the text the one source of the line,
+as hand edits of lots and pieces do; a share, not a distance, keeps the station where it was along a line redrawn
+longer or shorter. Trains on a timetable cost nothing far off and are the same every run; nothing on the streets stops
+them, so nothing needs to step them.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

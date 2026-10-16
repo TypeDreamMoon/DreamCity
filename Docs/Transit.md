@@ -1,0 +1,130 @@
+# Transit
+
+A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers, and the
+trains that run on them at run time. A line meets no road, cuts no block and has no lanes; what it changes of the city is
+the ground under it, which it keeps open as a raised road does.
+
+## Writing it
+
+The rail lines are drawn in the network's one `transit` block: their classes, the lines and the stations on them.
+
+```text
+network {
+    Across = line((-310m, 0m), (310m, 0m), Class = Avenue);
+    class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); }
+
+    transit {
+        class Metro { Tracks = 2; Spacing = 4m; Width = 9m; Piers = 30m; Platform = 90m; PlatformWidth = 3.5m; Speed = 70; }
+        Loop = circle(Radius = 150m, Center = (0m, 0m, 12m), Class = Metro, Level = 1);
+        Spur = line((-280m, -150m, 10m), (280m, -150m, 10m), Class = Metro, Level = 1);
+        station North { Line = Loop; At = 25%; }
+        station East  { Line = Loop; Near = (160m, 10m); }
+        station West  { Line = Spur; At = 50m; }
+    }
+}
+```
+
+A rail **class** says what its lines are built as, every value optional:
+
+| | |
+| --- | --- |
+| `Tracks` | 1 or 2 (2) |
+| `Spacing` | between the two tracks' middles (4 m); more than the gauge and a rail's width either side |
+| `Gauge` | between a track's rails (143.5 cm) |
+| `Width` | the deck's (9 m); at least its tracks' beds |
+| `Piers` | how far apart a raised line's piers stand at most, 5 m or more, or `0m` for none (30 m) |
+| `Platform`, `PlatformWidth` | a station's platforms, how long and how wide (90 m, 3.5 m) |
+| `Speed` | how fast its trains go at most, km/h (70) |
+
+A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
+its heights its points' own, the middle of its deck's top. A closed shape, or a line drawn back to its start, is a loop.
+`splines("...")` is not a line, nor is a level below 1: only raised lines are laid yet (`DCT2006`). A line's name is
+measured from as a road's is -- `dist(Loop)`, `near(Loop, 200m)`, `follow(Loop)` -- and is one of the network's names, so
+a road, a class or an area of the same name is an error (`DCT2002`).
+
+A **station** is `station Name { Line = L; At = ...; }` or `{ Line = L; Near = (x, y); }`, one of the two: `At` a share of
+its line from its start (`25%`) or a distance along it (`50m`), `Near` the point of the line nearest a point.
+
+## Laid out
+
+`DreamCity::BuildTransit` (`DreamCityTransit.h`) lays the lines and stations a definition draws, and the layout keeps them
+(`FDreamCityLayout::Transit`), apart from the roads.
+
+- A line's identity is H(Rail, city, source): its spline's `SourceId`, or the XXH3 of its name for one drawn in the text,
+  as a road's. A station's is H(Station, city, name), so renaming a line or redrawing it keeps its stations.
+- A line takes its class's values. Of two tracks, track 0's middle is half the spacing to the right of the line's way, track
+  1's to the left; a single track runs down the middle. Trains running the way a line is drawn keep to the side the city
+  drives on: the right-hand track, or the left-hand one where it says `Drive = Left` (`ForwardTrack`).
+- A station stands with its middle where it says on its line, round and round a loop. `Near` is the nearest point of the
+  line on the ground; one asked for more than 50 m from its line is said (`DCT5703`). On an open line, its platforms stay on
+  the line: it stands at least half a platform from either end (`DCT5701`), at the middle of a line shorter than one
+  (`DCT5704`). Two stations whose platforms meet are said (`DCT5702`) and stand where they are asked.
+- Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
+  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads). A landmark stands
+  where it is put and takes the deck's height over it as its `lot.clearance`.
+
+| Code | | |
+| --- | --- | --- |
+| `DCT5701` | Warning | a station's platforms would run off its open line's end: it stands half a platform in |
+| `DCT5702` | Warning | two stations on a line stand closer than a platform's length |
+| `DCT5703` | Warning | a station is asked for more than 50 m from its line |
+| `DCT5704` | Warning | a line is shorter than a platform of its class: its stations stand at its middle |
+
+## Baked
+
+The bake keeps the transit in the asset (`UDreamCityData::Transit`, data version 10) and draws each raised line standing
+on piers (`BakeRails`, `DreamCityViaducts.h`):
+
+- its deck, a slab whose top is the line, with its edges and its underside, closed at an open line's ends -- `Viaduct`,
+  as a raised road's slab;
+- each track's bed, 3 m wide and 25 cm high (`Trackbed`), and its two rails at its gauge, their tops 40 cm above the
+  deck (`Rail`);
+- each station's two platforms, one either side of the deck, from 1.6 m out of the outer tracks' middles for
+  `PlatformWidth`, `Platform` long and 1.1 m above the deck (`Sidewalk`, their sides `Viaduct`);
+- a pier down to the ground at most every `Piers` along it, kept off the lanes of a ground road under it where it can, as
+  a raised road's (`PlaceRailPiers`).
+
+`surfaces { Trackbed = "..."; Rail = "..."; }` gives them the city's own materials; the plugin's are
+`/DreamCity/Materials/Streets/MI_Trackbed` and `MI_Rail`.
+
+## Moving a station by hand
+
+Select the city in the editor, and each of its stations is a handle over its middle; with **Show Traffic** on, the lines'
+tracks and the stations' platforms are drawn over it too, the stations named. Pick a handle with a click and drag it with
+the move tool. It stays on its line, where the drag comes nearest; let go, and the station is moved by hand: its share of
+its line, by its identity, kept in the city's overrides (`FDreamCityStationOverride`, `Overrides.md`), in one transaction,
+and the city is made again once. One undo puts it back.
+
+The share is of the line as it is drawn now: redraw the line, and the station stands as far along it as before. A station
+moved by hand stands there whatever its `At` or `Near` says, its platforms still held on an open line's ends; one the city
+no longer has is said (`DCT6004`) and kept. Clearing the override gives the station back to its text.
+
+## Trains
+
+Add a **Dream City Trains** component (`UDreamCityTrainsComponent`, `DreamCityTraffic`) to a city's actor, or to any actor
+with `City` set. In a game, every line has its trains at once.
+
+They run by a timetable (`FDreamCityTrainLine`, `DreamCityTrains.h`): where each is is a function of the time alone, the
+same in a test as in a game and for the same seed every time. On a loop they go round, a way on each track (one way on a
+single-track loop); on an open line they go to its end and back, back on the other track, a single track having one train.
+They stand at every station -- the train's middle at the station's -- and at the ends of an open line for `Dwell`, and
+between go at their class's speed, speeding up and slowing down by `Acceleration` and `Braking`. A line has as many as
+its round and `Headway` ask, evenly spaced, starting where the seed puts them.
+
+| | |
+| --- | --- |
+| `CarMesh` | a car, its front along +X, its wheels on the bottom of its bounds, its length its bounds'; with none, a box the size of a railcar |
+| `Cars`, `CarGap` | how many cars a train has, and the gap between two (4, 1 m) |
+| `Headway`, `Dwell` | about how long between one train and the next, and how long one stands at a station (240 s, 25 s) |
+| `Acceleration`, `Braking` | cm/s² (100, 100) |
+| `Seed` | with the city's seed, where in their rounds the trains start |
+| `bActors`, `ActorRadius`, `MaxActors` | whether cars near the players are actors; within `ActorRadius` of a player, at most `MaxActors`, the nearest (on, 150 m, 40) |
+
+Far off a car is an instance of its mesh. Near a player it is an actor (`ADreamCityTrainCar`) that collides: moved along its
+track, it pushes what it meets and is not pushed. `SetTime` puts the trains where the timetable has them at a moment;
+`SetViewers` keeps the cars near given points of view instead of the players'.
+
+## Not yet
+
+- Lines on the ground and underground: what a line meets there -- level crossings, portals -- is not laid.
+- Stations' buildings, stairs and ways down to the street; people do not ride the trains.

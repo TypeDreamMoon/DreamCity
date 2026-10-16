@@ -256,9 +256,10 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)) |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail` -- as `"path"` or `material("path", Tile = 4m)` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Profile` |
+| `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
@@ -278,7 +279,8 @@ roads; below, sunken ones. Its heights are its points' own, whatever its level: 
 where it is. Levels are kept apart. A road never fuses with a road of another level, never crosses one, never forms a
 junction with one and is never shaped with one, whether it passes over it, across it or runs along it; and it cuts no
 block, since only the ground's roads close blocks. A rail drawn at 12 m over a ring road, point for point, is no
-junction with the ring, and no warning of one.
+junction with the ring, and no warning of one. A rail line with stations is better drawn as one ([Transit.md](Transit.md)):
+it is a network of its own, not a road.
 
 Two levels meet at one place only: where a road comes down to the ground. An open road on another level joins the
 ground at each of its two ends that lies on a ground road -- within the fuse tolerance of it, at its end or along it --
@@ -510,6 +512,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT8006 | no paint where the city names it, or no level to read it from |
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
+| | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |
@@ -518,6 +521,6 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 
 Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;
-`DCT8005` at `Ground`; and what the layout finds -- `DCT5304` and the landmarks' codes above, `Layout.md`'s and
-`Roads.md`'s -- at the statement making what it is about: a road at the line drawing it, a street a fill laid at its
+`DCT8005` at `Ground`; and what the layout finds -- `DCT5304` and the landmarks' codes above, `Layout.md`'s, `Roads.md`'s
+and `Transit.md`'s -- at the statement making what it is about: a road at the line drawing it, a street a fill laid at its
 district's `Fill`, a block or a lot at its district's `Lots` (`Project.md`, Compiling).

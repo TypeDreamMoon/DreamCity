@@ -13,8 +13,10 @@ holds:
 | --- | --- | --- |
 | `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand |
 | `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
+| `FDreamCityStationOverride` | station | `Share`: where along its line it stands, moved by hand in the viewport ([Transit.md](Transit.md#moving-a-station-by-hand)) |
 
-The layout -- roads, blocks, lots -- is never overridden.
+The layout -- roads, blocks, lots -- is never overridden; a station's place along its line is the one thing laid out that
+hands move.
 
 `DreamCity::Project::BuildCity` grows each overridden lot with its grammar and values; `Bake` hides, swaps or moves
 each overridden piece, the offset applied first, in the piece's own frame, so a piece nudged out of a wall stays nudged
@@ -41,8 +43,8 @@ nothing is compiled inside an edit or an undo. The overrides and everything else
 after `Modify()`, inside the transaction; what is made from them is not, and is made again instead.
 `bRemakeWhenOverridesChange` on the city actor turns this off for a city too big to compile on every change.
 
-An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002` (`DCT6003` for a claim), and
-kept: changing a parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
+An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002` (`DCT6003` for a claim,
+`DCT6004` for a station), and kept: changing a parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
 lots' frontages, which cuts some lots differently, keeps 109 and reports the other 9.
 
 ## What a compile keeps
