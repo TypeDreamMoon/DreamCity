@@ -98,6 +98,9 @@ void UDreamCityTrainsComponent::Discard()
 	}
 	Mesh = nullptr;
 	CarLook = nullptr;
+	// The behaviours end first: their trains are still there as they do.
+	Brains.End();
+	Standing.Reset();
 	Lines.Reset();
 	Time = 0.0;
 	PreparedCity.Reset();
@@ -161,10 +164,15 @@ bool UDreamCityTrainsComponent::Prepare()
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
 	// On the city's clock: where the timetable has the trains is where they are in its round.
-	if (const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (Agents)
 	{
 		Time = Agents->GetTime();
 		PreparedRound = Agents->GetRound();
+	}
+	if (HasBehaviours())
+	{
+		Brains.Begin(*this, EDreamCityAgentKind::Train, Data, Agents, Root);
 	}
 	return true;
 }
@@ -175,6 +183,7 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
 	bool bTeleport = false;
+	double Moved = 0.0;
 	// A new round makes the trains afresh, as at the start.
 	if (Lines.IsEmpty() || PreparedCity.Get() != Data || (Data && Data->Revision != PreparedRevision) || (Agents && Agents->GetRound() != PreparedRound))
 	{
@@ -186,12 +195,14 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 	}
 	else
 	{
-		Time += Agents ? Agents->CityDelta(DeltaTime) : FMath::Max(DeltaTime, 0.0f);
+		Moved = Agents ? Agents->CityDelta(DeltaTime) : FMath::Max(DeltaTime, 0.0f);
+		Time += Moved;
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	Place(Viewers, bTeleport);
 	TellStations();
+	Think(Viewers, Moved);
 }
 
 void UDreamCityTrainsComponent::Place(const TConstArrayView<FDreamCityViewer> Viewers, const bool bTeleport)
@@ -312,7 +323,8 @@ void UDreamCityTrainsComponent::TellStations()
 			}
 			const int32 Was = StoodAt[Number];
 			StoodAt[Number] = Station;
-			if (bFirst || Was == Station || !Agents)
+			FDreamCityBrain* Brain = Brains.Find(Number);
+			if (bFirst || Was == Station || (!Agents && !Brain))
 			{
 				continue;
 			}
@@ -320,17 +332,26 @@ void UDreamCityTrainsComponent::TellStations()
 			Event.Location = Line.CarAt(Train, 0, Time).GetLocation();
 			Event.Line = LineIndex;
 			Event.Train = Train;
+			const auto Tell = [&](const FGameplayTag& Tag, const int32 At)
+			{
+				Event.Tag = Tag;
+				Event.Station = At;
+				if (Agents)
+				{
+					Agents->Tell(Event);
+				}
+				if (Brain)
+				{
+					Brains.Send(*Brain, Tag, FConstStructView::Make(Event));
+				}
+			};
 			if (Was != INDEX_NONE)
 			{
-				Event.Tag = DreamCity::Tags::TrainDeparted;
-				Event.Station = Was;
-				Agents->Tell(Event);
+				Tell(DreamCity::Tags::TrainDeparted, Was);
 			}
 			if (Station != INDEX_NONE)
 			{
-				Event.Tag = DreamCity::Tags::TrainArrived;
-				Event.Station = Station;
-				Agents->Tell(Event);
+				Tell(DreamCity::Tags::TrainArrived, Station);
 			}
 		}
 	}
@@ -353,6 +374,120 @@ void UDreamCityTrainsComponent::OnUnregister()
 	}
 	Discard();
 	Super::OnUnregister();
+}
+
+bool UDreamCityTrainsComponent::HasBehaviours() const
+{
+	return Behaviour.IsValid() || LineBehaviours.ContainsByPredicate([](const FDreamCityLineBehaviour& Each) { return Each.Behaviour.IsValid(); });
+}
+
+const FStateTreeReference* UDreamCityTrainsComponent::BehaviourOf(const int32 Line) const
+{
+	const FName Name = Lines.IsValidIndex(Line) ? Lines[Line].GetLine().Name : NAME_None;
+	const FDreamCityLineBehaviour* Own = LineBehaviours.FindByPredicate([Name](const FDreamCityLineBehaviour& Each) { return Each.Line == Name && Each.Behaviour.IsValid(); });
+	return Own ? &Own->Behaviour : Behaviour.IsValid() ? &Behaviour : nullptr;
+}
+
+bool UDreamCityTrainsComponent::PlaceOfTrain(const int32 Number, FDreamCityTrainPlace& OutPlace, int32& OutLine, int32& OutTrain) const
+{
+	int32 First = 0;
+	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		const int32 Trains = Lines[LineIndex].NumTrains();
+		if (Number >= First && Number < First + Trains)
+		{
+			OutLine = LineIndex;
+			OutTrain = Number - First;
+			OutPlace = Lines[LineIndex].PlaceOf(OutTrain, Time);
+			return true;
+		}
+		First += Trains;
+	}
+	return false;
+}
+
+void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers, const double DeltaTime)
+{
+	if (Brains.Num() == 0 && !HasBehaviours())
+	{
+		return;
+	}
+	Brains.SetViewers(Viewers);
+	int32 Number = 0;
+	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		const FDreamCityTrainLine& Line = Lines[LineIndex];
+		const FStateTreeReference* Of = BehaviourOf(LineIndex);
+		const int32 CarsOf = FMath::Max(Line.GetSettings().Cars, 1);
+		for (int32 Train = 0; Train < Line.NumTrains(); ++Train, ++Number)
+		{
+			const FDreamCityTrainPlace Place = Line.PlaceOf(Train, Time);
+			if (Standing.Num() <= Number)
+			{
+				Standing.SetNumZeroed(Number + 1);
+			}
+			Standing[Number] = Place.Station != INDEX_NONE ? Standing[Number] + DeltaTime : 0.0;
+			if (!Of)
+			{
+				continue;
+			}
+			// Near the players while any of its cars is an actor; the first of them is its actor.
+			AActor* Actor = nullptr;
+			for (int32 Car = 0; Car < CarsOf && !Actor; ++Car)
+			{
+				Actor = Actors.FindRef(Number * CarsOf + Car).Get();
+			}
+			const FTransform Front = Line.CarAt(Train, 0, Time);
+			FDreamCityAgent Agent;
+			Agent.Number = Number;
+			Agent.Type = LineIndex;
+			Agent.Location = Front.GetLocation();
+			Agent.Forward = Front.GetUnitAxis(EAxis::X);
+			Agent.Speed = float(Place.Speed);
+			Agent.Tier = Actor ? EDreamCityTier::Near : EDreamCityTier::Far;
+			Agent.Standing = float(Standing[Number]);
+			FDreamCityBrain* Brain = Brains.Find(Number);
+			if (!Brain)
+			{
+				Brain = Brains.Start(Agent, Actor, *Of, Time);
+				if (!Brain)
+				{
+					continue;
+				}
+			}
+			Brain->Agent.Location = Agent.Location;
+			Brain->Agent.Forward = Agent.Forward;
+			Brain->Agent.Speed = Agent.Speed;
+			Brain->Agent.Tier = Agent.Tier;
+			Brain->Agent.Standing = Agent.Standing;
+			Brain->Actor = Actor;
+			// Far off at its rate, each train at a moment of its own in the second.
+			const double Phase = FarThinkRate > 0.0f ? double(Number % 16) / 16.0 / FarThinkRate : 0.0;
+			const bool bTurn = Agent.Tier != EDreamCityTier::Far || Brain->bWoken
+				|| (FarThinkRate > 0.0f && FMath::FloorToInt64((Time + Phase) * FarThinkRate) != FMath::FloorToInt64((Brain->Thought + Phase) * FarThinkRate));
+			if (bTurn)
+			{
+				Brains.Think(*Brain, Time);
+			}
+		}
+	}
+	Brains.Flush();
+}
+
+bool UDreamCityTrainsComponent::SendToAgent(const int32 Number, const FGameplayTag Tag, const FConstStructView Payload)
+{
+	FDreamCityBrain* Brain = Brains.Find(Number);
+	if (!Brain)
+	{
+		return false;
+	}
+	Brains.Send(*Brain, Tag, Payload);
+	return true;
+}
+
+void UDreamCityTrainsComponent::SendToAll(const FGameplayTag Tag, const FConstStructView Payload)
+{
+	Brains.ForEach([this, Tag, Payload](FDreamCityBrain& Brain) { Brains.Send(Brain, Tag, Payload); });
 }
 
 #if WITH_EDITOR

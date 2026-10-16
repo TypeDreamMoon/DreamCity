@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityTrains.h"
 #include "GameFramework/Actor.h"
+#include "StateTreeReference.h"
 #include "DreamCityTrainsComponent.generated.h"
 
 class UDreamCityData;
@@ -27,14 +29,29 @@ public:
 	TObjectPtr<UStaticMeshComponent> Look;
 };
 
+/** What the trains of one of a city's rail lines do, by its name: a train's StateTree, with what its parameters are for
+ *  the line. */
+USTRUCT(BlueprintType)
+struct DREAMCITYTRAFFIC_API FDreamCityLineBehaviour
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName Line;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityTraffic.DreamCityTrainSchema"))
+	FStateTreeReference Behaviour;
+};
+
 /**
  * The trains on a city's rail lines (DreamCityTrains.h). Add it to a city's actor (its City is then the actor's), or to any
  * actor with City set. Each line has as many trains as its round and the headway ask, each of Cars cars of CarMesh, going
  * by the timetable from the moment the trains are made. Far off a car is an instance of its mesh; within ActorRadius of a
- * player, at most MaxActors of them, the nearest, it is an actor that collides.
+ * player, at most MaxActors of them, the nearest, it is an actor that collides. A train of a line with a behaviour runs it
+ * (DreamCityBehaviour.h, DreamCityTrainBehaviour.h), and hears it come to stations and leave them.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Trains"))
-class DREAMCITYTRAFFIC_API UDreamCityTrainsComponent : public USceneComponent
+class DREAMCITYTRAFFIC_API UDreamCityTrainsComponent : public USceneComponent, public IDreamCityBehaviourHost
 {
 	GENERATED_BODY()
 
@@ -85,6 +102,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (ClampMin = "0"))
 	int32 MaxActors = 40;
 
+	/** What every train does whose line has no behaviour of its own in LineBehaviours: a train's StateTree. Unset, and none
+	 *  of the lines', trains do nothing but keep their timetable. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Schema = "/Script/DreamCityTraffic.DreamCityTrainSchema"))
+	FStateTreeReference Behaviour;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour")
+	TArray<FDreamCityLineBehaviour> LineBehaviours;
+
+	/** How many times a second the behaviour of a train far off runs; one with a car near the players runs every tick. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
+	float FarThinkRate = 1.0f;
+
 	/** How many trains there are, on every line. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumTrains() const;
@@ -126,6 +155,28 @@ public:
 		return Mesh;
 	}
 
+	/** Where the train of Number -- counted over every line's trains, in order -- is now, and its line and which of the line's
+	 *  trains it is. False when there is none such. */
+	bool PlaceOfTrain(int32 Number, FDreamCityTrainPlace& OutPlace, int32& OutLine, int32& OutTrain) const;
+
+	virtual EDreamCityAgentKind GetAgentKind() const override
+	{
+		return EDreamCityAgentKind::Train;
+	}
+
+	virtual UDreamCityData* GetAgentsCity() const override
+	{
+		return SourceCity();
+	}
+
+	virtual bool SendToAgent(int32 Number, FGameplayTag Tag, FConstStructView Payload) override;
+	virtual void SendToAll(FGameplayTag Tag, FConstStructView Payload) override;
+
+	virtual const FDreamCityBrains* GetBrains() const override
+	{
+		return &Brains;
+	}
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
@@ -164,8 +215,24 @@ private:
 	/** The station each train stood at last tick, by its number over every line and train; INDEX_NONE between stations. */
 	TArray<int32> StoodAt;
 
-	/** Tells the city's agents of the trains that came to a station since last tick, and those that left one. */
+	/** Tells the city's agents of the trains that came to a station since last tick, and those that left one, and the trains'
+	 *  behaviours. */
 	void TellStations();
+
+	/** Whether any line's trains have a behaviour; the behaviour a line's trains run, null when none. */
+	bool HasBehaviours() const;
+	const FStateTreeReference* BehaviourOf(int32 Line) const;
+
+	/** Runs the trains' behaviours that are to run now: those with a car near the players every tick, those far off at their
+	 *  rate, each at a moment of its own. DeltaTime is the city's time since the last tick. */
+	void Think(TConstArrayView<FDreamCityViewer> Viewers, double DeltaTime);
+
+	/** The trains' behaviours, by the trains' Numbers. */
+	UPROPERTY(Transient)
+	FDreamCityBrains Brains;
+
+	/** How long each train has stood at its station, by Number. */
+	TArray<double> Standing;
 
 	/** The cars that are actors, by their number counted over every line, train and car; and those put away. */
 	TMap<int32, TWeakObjectPtr<ADreamCityTrainCar>> Actors;
