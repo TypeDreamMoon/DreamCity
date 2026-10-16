@@ -40,6 +40,27 @@ namespace DreamCity::Tags
 
 	/** The city's clock started again at a new round: everything of the agents made afresh. */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(RoundReset);
+
+	/** A vehicle near the players sounding its horn, as its behaviour says: Actor the vehicle. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleHonk);
+
+	/** Someone of the crowd running from something, as their behaviour says: Actor the person, where near the players;
+	 *  Location where they ran from. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonFled);
+
+	/** DreamCity.Decide: a question an agent's behaviour is asked, sent to it alone, its payload what to choose from
+	 *  (DreamCityBehaviour.h). */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Decide);
+
+	/** Which way a vehicle goes through the junction at the end of its lane. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideTurn);
+
+	/** Which way someone goes on at the end of a walkway; whether they step onto the road; how they take a hit; whether
+	 *  they run from what comes at them. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideWay);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideCross);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideTakeHit);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideDodge);
 }
 
 /** Something that happened to the city's agents, as the city tells it: what (Tag), when, where, to whom and by whom. What

@@ -34,6 +34,9 @@ struct DREAMCITYAGENTS_API FDreamCityClock
 	/** The hour it is, from 0 up to 24. */
 	double HourOfDay() const;
 
+	/** The hour it is at the clock's time At, the day running as it runs now. */
+	double HourAt(double At) const;
+
 	/** Makes it Hour now, the clock's time kept: the day runs on from there. */
 	void SetHourOfDay(double Hour);
 };

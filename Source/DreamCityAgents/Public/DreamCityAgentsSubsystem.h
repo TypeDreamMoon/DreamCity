@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityAgentsSubsystem.generated.h"
 
 class UActorComponent;
+class UDreamCityData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDreamCityAgentEventSignature, const FDreamCityAgentEvent&, Event);
 
@@ -18,7 +20,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDreamCityAgentEventSignature, const
  * timetable by and the hour of the day is read from: it can run faster or slower than the world, stand, hold the hour, and
  * start again at a new round, when every one of them is made afresh. The agents of every city in the world, for one to
  * find another -- the crowd the traffic whose lights it crosses by. The players' points of view, gathered once a frame. And
- * what happens to the agents, told to whoever listens, as events tagged DreamCity.Event.* (DreamCityAgentEvents.h).
+ * what happens to the agents, told to whoever listens, as events tagged DreamCity.Event.* (DreamCityAgentEvents.h); and
+ * what a game says to their behaviours (DreamCityBehaviour.h).
  */
 UCLASS()
 class DREAMCITYAGENTS_API UDreamCityAgentsSubsystem : public UTickableWorldSubsystem
@@ -137,6 +140,19 @@ public:
 	{
 		return Recent;
 	}
+
+	/** Sends an event to the behaviour of one agent, to run by when it runs next: a story's, say. False when it has none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Behaviour")
+	bool SendToAgent(const FDreamCityAgent& Agent, FGameplayTag Tag, const FInstancedStruct& Payload);
+
+	/** Sends an event to the behaviour of every agent of City's -- every city's, with none -- of Kinds -- every kind, with
+	 *  none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Behaviour")
+	void SendToAll(UDreamCityData* City, const TArray<EDreamCityAgentKind>& Kinds, FGameplayTag Tag, const FInstancedStruct& Payload);
+
+	/** The agent an actor is, where it runs a behaviour; false when it is no agent's, or runs none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Behaviour")
+	bool FindAgent(const AActor* Actor, FDreamCityAgent& OutAgent) const;
 
 	/** Everything that happens to the agents, as it happens. */
 	UPROPERTY(BlueprintAssignable, Category = "Dream City|Events")

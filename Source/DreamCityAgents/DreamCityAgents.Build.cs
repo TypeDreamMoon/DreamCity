@@ -12,7 +12,8 @@ public class DreamCityAgents : ModuleRules
 		// graphs to move along and ask of; the step agents are moved at; the pool they are kept in; and how near the
 		// players they are, which decides what each is -- lines of numbers far off, actors near. No physics and no
 		// rendering here: the traffic and the crowd bring their own. And what the agents of a world share: one clock, finding
-		// one another, the players' views, and events told as gameplay tags.
+		// one another, the players' views, and events told as gameplay tags. And what runs a behaviour for each of them -- a
+		// StateTree -- and what every behaviour can use, whatever it moves.
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -20,6 +21,8 @@ public class DreamCityAgents : ModuleRules
 			"Engine",
 			"DeveloperSettings",
 			"GameplayTags",
+			"StateTreeModule",
+			"PropertyBindingUtils",
 			"DreamCityCore",
 			"DreamCityElements",
 		});

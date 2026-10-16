@@ -25,11 +25,16 @@ double FDreamCityClock::Advance(const double WorldSeconds)
 
 double FDreamCityClock::HourOfDay() const
 {
+	return HourAt(Time);
+}
+
+double FDreamCityClock::HourAt(const double At) const
+{
 	if (bHourHeld)
 	{
 		return DreamCityClockPrivate::Wrapped(HeldHour);
 	}
-	return DreamCityClockPrivate::Wrapped(StartHour + Time / FMath::Max(DayLength, 1.0) * 24.0);
+	return DreamCityClockPrivate::Wrapped(StartHour + At / FMath::Max(DayLength, 1.0) * 24.0);
 }
 
 void FDreamCityClock::SetHourOfDay(const double Hour)

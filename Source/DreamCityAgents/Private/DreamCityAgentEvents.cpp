@@ -16,4 +16,12 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(TrainArrived, "DreamCity.Event.Train.Arrived", "A train standing at a station.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(TrainDeparted, "DreamCity.Event.Train.Departed", "A train leaving a station.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(RoundReset, "DreamCity.Event.Round.Reset", "The city's clock started again at a new round.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VehicleHonk, "DreamCity.Event.Vehicle.Honk", "A vehicle sounding its horn.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PersonFled, "DreamCity.Event.Person.Fled", "Someone of the crowd running from something.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Decide, "DreamCity.Decide", "A question a Dream City agent's behaviour is asked.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideTurn, "DreamCity.Decide.Vehicle.Turn", "Which way a vehicle goes through the junction ahead.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideWay, "DreamCity.Decide.Person.Way", "Which way someone goes on at the end of a walkway.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideCross, "DreamCity.Decide.Person.Cross", "Whether someone steps onto the road now.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideTakeHit, "DreamCity.Decide.Person.TakeHit", "How someone takes a hit.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideDodge, "DreamCity.Decide.Person.Dodge", "Whether someone runs from what comes at them.");
 }

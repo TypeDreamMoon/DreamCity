@@ -126,6 +126,40 @@ const TArray<FDreamCityViewer>& UDreamCityAgentsSubsystem::GetViewers()
 	return Viewers;
 }
 
+bool UDreamCityAgentsSubsystem::SendToAgent(const FDreamCityAgent& Agent, const FGameplayTag Tag, const FInstancedStruct& Payload)
+{
+	IDreamCityBehaviourHost* Host = Cast<IDreamCityBehaviourHost>(Agent.Agents.Get());
+	return Host && Host->SendToAgent(Agent.Number, Tag, FConstStructView(Payload));
+}
+
+void UDreamCityAgentsSubsystem::SendToAll(UDreamCityData* City, const TArray<EDreamCityAgentKind>& Kinds, const FGameplayTag Tag, const FInstancedStruct& Payload)
+{
+	// Each sends to its own: none of them changes who is registered.
+	for (const TWeakObjectPtr<UActorComponent>& Each : TArray<TWeakObjectPtr<UActorComponent>>(Agents))
+	{
+		IDreamCityBehaviourHost* Host = Cast<IDreamCityBehaviourHost>(Each.Get());
+		if (Host && (!City || Host->GetAgentsCity() == City) && (Kinds.IsEmpty() || Kinds.Contains(Host->GetAgentKind())))
+		{
+			Host->SendToAll(Tag, FConstStructView(Payload));
+		}
+	}
+}
+
+bool UDreamCityAgentsSubsystem::FindAgent(const AActor* Actor, FDreamCityAgent& OutAgent) const
+{
+	for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
+	{
+		const IDreamCityBehaviourHost* Host = Cast<IDreamCityBehaviourHost>(Each.Get());
+		const FDreamCityBrains* Brains = Host ? Host->GetBrains() : nullptr;
+		if (const FDreamCityBrain* Brain = Brains ? Brains->FindByActor(Actor) : nullptr)
+		{
+			OutAgent = Brain->Agent;
+			return true;
+		}
+	}
+	return false;
+}
+
 void UDreamCityAgentsSubsystem::Tell(FDreamCityAgentEvent Event)
 {
 	using namespace DreamCityAgentsSubsystemPrivate;
