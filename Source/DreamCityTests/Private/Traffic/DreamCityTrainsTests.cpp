@@ -1,0 +1,206 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The trains: by their timetable they go round a loop a way on each track and to an open line's end and back on the other
+// track, never faster than their line lets them, never jumping, standing at every station with their middle at its middle;
+// no two on a track ever close on each other; and in a world, every car is an instance or, near the viewer, an actor
+// standing where the timetable says.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityTrains.h"
+#include "DreamCityTrainsComponent.h"
+#include "DreamCityTransit.h"
+#include "Engine/World.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityTrainsTests
+{
+	/** A loop 150 m round the middle, 12 m up, with stations a quarter and three quarters round; and a spur 560 m long along the
+	 *  south, 10 m up, with a station 50 m in and one at 60%. */
+	FDreamCityTransit Transit()
+	{
+		FDreamCityDefinition Definition;
+		Definition.City = TEXT("Trains");
+		FDreamCityRailClass& Metro = Definition.RailClasses.AddDefaulted_GetRef();
+		Metro.Name = TEXT("Metro");
+		FDreamCityRailLine& Loop = Definition.Rails.AddDefaulted_GetRef();
+		Loop.Name = TEXT("Loop");
+		Loop.Class = TEXT("Metro");
+		Loop.Source = FGuid(1, 2, 3, 4);
+		Loop.bClosed = true;
+		for (int32 Step = 0; Step < 64; ++Step)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * Step / 64.0;
+			Loop.Points.Add(FVector(15000.0 * FMath::Cos(Angle), 15000.0 * FMath::Sin(Angle), 1200.0));
+		}
+		FDreamCityRailLine& Spur = Definition.Rails.AddDefaulted_GetRef();
+		Spur.Name = TEXT("Spur");
+		Spur.Class = TEXT("Metro");
+		Spur.Source = FGuid(5, 6, 7, 8);
+		Spur.Points = { FVector(-28000.0, -15000.0, 1000.0), FVector(28000.0, -15000.0, 1000.0) };
+		const auto Station = [&Definition](const TCHAR* Name, const TCHAR* Line, const double Share, const double Along)
+		{
+			FDreamCityStationDefinition& Made = Definition.Stations.AddDefaulted_GetRef();
+			Made.Name = Name;
+			Made.Line = Line;
+			Made.Share = Share;
+			Made.Along = Along;
+		};
+		Station(TEXT("North"), TEXT("Loop"), 0.25, INDEX_NONE);
+		Station(TEXT("South"), TEXT("Loop"), 0.75, INDEX_NONE);
+		Station(TEXT("West"), TEXT("Spur"), INDEX_NONE, 5000.0);
+		Station(TEXT("East"), TEXT("Spur"), 0.6, INDEX_NONE);
+		return DreamCity::BuildTransit(Definition, FDreamCityId()).Transit;
+	}
+}
+
+using namespace DreamCityTrainsTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrainsTimetableTest, "DreamCity.Traffic.Trains.TrainsGoByTheirTimetableAndStandAtEveryStation",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrainsTimetableTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityTransit Lines = Transit();
+	if (!TestEqual(TEXT("two lines"), Lines.Lines.Num(), 2))
+	{
+		return true;
+	}
+	const FDreamCityTrainSettings Settings;
+	const double Train = Settings.TrainLength();
+	for (int32 LineIndex = 0; LineIndex < 2; ++LineIndex)
+	{
+		const FDreamCityTrainLine Trains(Lines, LineIndex, Settings, 3);
+		const FDreamCityRail& Line = Lines.Lines[LineIndex];
+		const double Length = DreamCity::Transit::LengthOf(Line);
+		const FString Name = Line.Name.ToString();
+		if (!TestTrue(FString::Printf(TEXT("%s has trains: %d"), *Name, Trains.NumTrains()), Trains.NumTrains() >= (Line.bLoop ? 2 : 1)))
+		{
+			continue;
+		}
+		int32 Speeding = 0;
+		int32 Jumps = 0;
+		int32 Misplaced = 0;
+		int32 Close = 0;
+		TSet<int32> Tracks;
+		TMap<int32, TSet<int32>> Stood;
+		const double Step = 0.1;
+		const double Cycle = Trains.CycleOf(0);
+		TArray<FDreamCityTrainPlace> Was;
+		for (double Time = 0.0; Time < Cycle * 1.5; Time += Step)
+		{
+			TArray<FDreamCityTrainPlace> Now;
+			for (int32 Index = 0; Index < Trains.NumTrains(); ++Index)
+			{
+				const FDreamCityTrainPlace Place = Trains.PlaceOf(Index, Time);
+				Now.Add(Place);
+				Tracks.Add(Place.Track);
+				Speeding += Place.Speed > Line.Speed + 1.0 ? 1 : 0;
+				if (Place.Station != INDEX_NONE)
+				{
+					Stood.FindOrAdd(Index).Add(Place.Station);
+					// Its middle at the station's, but where an open line's end holds it back.
+					const double Middle = Place.Along - Place.Direction * Train * 0.5;
+					const double Off = Line.bLoop ? FMath::Min(FMath::Abs(Middle - Lines.Stations[Place.Station].Along), Length - FMath::Abs(Middle - Lines.Stations[Place.Station].Along))
+						: FMath::Abs(Middle - Lines.Stations[Place.Station].Along);
+					Misplaced += Off > 1.0 && (Line.bLoop || (Middle > Train && Middle < Length - Train)) ? 1 : 0;
+				}
+				if (Was.IsValidIndex(Index) && Was[Index].Direction == Place.Direction)
+				{
+					double Moved = FMath::Abs(Place.Along - Was[Index].Along);
+					Moved = Line.bLoop ? FMath::Min(Moved, Length - Moved) : Moved;
+					Jumps += Moved > Line.Speed * Step + 1.0 ? 1 : 0;
+				}
+			}
+			// No two trains on a track nearer than a train's length.
+			for (int32 A = 0; A < Now.Num(); ++A)
+			{
+				for (int32 B = A + 1; B < Now.Num(); ++B)
+				{
+					if (Now[A].Track != Now[B].Track)
+					{
+						continue;
+					}
+					double Apart = FMath::Abs(Now[A].Along - Now[B].Along);
+					Apart = Line.bLoop ? FMath::Min(Apart, Length - Apart) : Apart;
+					Close += Apart < Train ? 1 : 0;
+				}
+			}
+			Was = MoveTemp(Now);
+		}
+		TestEqual(FString::Printf(TEXT("%s: never faster than the line lets them"), *Name), Speeding, 0);
+		TestEqual(FString::Printf(TEXT("%s: never jumping"), *Name), Jumps, 0);
+		TestEqual(FString::Printf(TEXT("%s: standing with their middle at the station's"), *Name), Misplaced, 0);
+		TestEqual(FString::Printf(TEXT("%s: never closing on each other"), *Name), Close, 0);
+		TestTrue(FString::Printf(TEXT("%s: on both tracks"), *Name), Tracks.Num() == 2);
+		for (int32 Index = 0; Index < Trains.NumTrains(); ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("%s: train %d stands at every station of its line"), *Name, Index), Stood.FindRef(Index).Num(), 2);
+		}
+	}
+
+	// The same seed puts them in the same places; another, elsewhere.
+	const FDreamCityTrainLine First(Lines, 0, Settings, 3);
+	const FDreamCityTrainLine Again(Lines, 0, Settings, 3);
+	const FDreamCityTrainLine Other(Lines, 0, Settings, 4);
+	TestEqual(TEXT("the same seed, the same places"), First.PlaceOf(0, 33.0).Along, Again.PlaceOf(0, 33.0).Along);
+	TestNotEqual(TEXT("another seed, other places"), First.PlaceOf(0, 33.0).Along, Other.PlaceOf(0, 33.0).Along);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrainsComponentTest, "DreamCity.Traffic.Trains.EveryCarIsAnInstanceOrNearTheViewerAnActor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrainsComponentTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	City->Transit = Transit();
+	DreamCityTests::FPhysicsWorld World;
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityTrainsComponent* Trains = NewObject<UDreamCityTrainsComponent>(Holder);
+	Trains->City = City.Get();
+	Trains->ActorRadius = 8000.0f;
+	Trains->MaxActors = 6;
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(15000.0, 0.0, 2000.0);
+	Viewer.Forward = FVector::ForwardVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+	Trains->SetViewers({ Viewer });
+	Holder->SetRootComponent(Trains);
+	Trains->RegisterComponent();
+
+	int32 MostActors = 0;
+	for (int32 Frame = 0; Frame < 60 * 60; ++Frame)
+	{
+		Trains->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+		World.Tick(1.0f / 60.0f);
+		MostActors = FMath::Max(MostActors, Trains->NumCarActors());
+	}
+	if (!TestTrue(TEXT("the trains are made"), Trains->NumTrains() > 0 && Trains->GetMesh()))
+	{
+		return true;
+	}
+	int32 Cars = 0;
+	for (const FDreamCityTrainLine& Line : Trains->GetLines())
+	{
+		Cars += Line.NumTrains() * Line.GetSettings().Cars;
+	}
+	TestEqual(TEXT("an instance for every car"), Trains->GetMesh()->GetInstanceCount(), Cars);
+	TestTrue(FString::Printf(TEXT("the nearest are actors, at most 6: %d"), MostActors), MostActors > 0 && MostActors <= 6);
+	int32 Showing = 0;
+	for (int32 Index = 0; Index < Trains->GetMesh()->GetInstanceCount(); ++Index)
+	{
+		FTransform Instance;
+		Trains->GetMesh()->GetInstanceTransform(Index, Instance, true);
+		Showing += Instance.GetScale3D().X > 0.01 ? 1 : 0;
+	}
+	TestEqual(TEXT("a car is an instance or an actor, not both"), Showing + Trains->NumCarActors(), Cars);
+	return true;
+}
+
+#endif

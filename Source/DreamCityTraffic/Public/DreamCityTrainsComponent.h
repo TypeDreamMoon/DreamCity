@@ -1,0 +1,162 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "DreamCityAgents.h"
+#include "DreamCityTrains.h"
+#include "GameFramework/Actor.h"
+#include "DreamCityTrainsComponent.generated.h"
+
+class UDreamCityData;
+class UInstancedStaticMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+/** A train's car near the players: its mesh, which collides, moved along its track; it pushes what it meets and is not pushed. */
+UCLASS(NotPlaceable, ClassGroup = "Dream City")
+class DREAMCITYTRAFFIC_API ADreamCityTrainCar : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADreamCityTrainCar();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UStaticMeshComponent> Look;
+};
+
+/**
+ * The trains on a city's rail lines (DreamCityTrains.h). Add it to a city's actor (its City is then the actor's), or to any
+ * actor with City set. Each line has as many trains as its round and the headway ask, each of Cars cars of CarMesh, going
+ * by the timetable from the moment the trains are made. Far off a car is an instance of its mesh; within ActorRadius of a
+ * player, at most MaxActors of them, the nearest, it is an actor that collides.
+ */
+UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Trains"))
+class DREAMCITYTRAFFIC_API UDreamCityTrainsComponent : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityTrainsComponent();
+
+	/** The baked city whose lines the trains run on; when unset, the city actor's this is on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityData> City;
+
+	/** A car: its front along +X, its wheels on the bottom of its bounds, its length its bounds'. With none, a box the size of
+	 *  a railcar. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains")
+	TObjectPtr<UStaticMesh> CarMesh;
+
+	/** How many cars a train has, and the gap between two. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (ClampMin = "1", ClampMax = "16"))
+	int32 Cars = 4;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (Units = "cm", ClampMin = "0"))
+	float CarGap = 100.0f;
+
+	/** About how long between one train and the next, and how long a train stands at a station. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (Units = "s", ClampMin = "10"))
+	float Headway = 240.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (Units = "s", ClampMin = "0"))
+	float Dwell = 25.0f;
+
+	/** How fast trains speed up and slow down, cm/s²; how fast they go at most is their line's class's. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (ClampMin = "1"))
+	float Acceleration = 100.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (ClampMin = "1"))
+	float Braking = 100.0f;
+
+	/** Where in their rounds the trains start, with the city's seed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Seed = 0;
+
+	/** Whether cars near the players are actors that collide; within ActorRadius, at most MaxActors of them, the nearest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near")
+	bool bActors = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float ActorRadius = 15000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (ClampMin = "0"))
+	int32 MaxActors = 40;
+
+	/** How many trains there are, on every line. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumTrains() const;
+
+	/** How many cars are actors. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumCarActors() const;
+
+	/** Seconds since the trains were made: where each is follows from it. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	double GetTime() const
+	{
+		return Time;
+	}
+
+	/** Puts the trains where the timetable has them at Time. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	void SetTime(double InTime);
+
+	/** Points of view to keep the cars near as actors instead of the players': a camera with no player, or a test. */
+	void SetViewers(TArray<FDreamCityViewer> InViewers);
+	void ClearViewers();
+
+	/** Each line's trains, in the city's order of lines; empty until they are made. */
+	const TArray<FDreamCityTrainLine>& GetLines() const
+	{
+		return Lines;
+	}
+
+	/** The instances the cars are drawn with. */
+	UInstancedStaticMeshComponent* GetMesh() const
+	{
+		return Mesh;
+	}
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void OnUnregister() override;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+#endif
+
+private:
+	UDreamCityData* SourceCity() const;
+	bool Prepare();
+	void Discard();
+
+	/** Every car where the timetable has it now: an instance, or an actor near the players. */
+	void Place(TConstArrayView<FDreamCityViewer> Viewers, bool bTeleport);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Mesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CarLook;
+
+	/** How the car's mesh stands on its place: moved and scaled to stand its bounds on the rails, centred. */
+	FTransform CarPlacement;
+
+	TArray<FDreamCityTrainLine> Lines;
+	double Time = 0.0;
+
+	/** The city and revision the trains were made for. */
+	TWeakObjectPtr<UDreamCityData> PreparedCity;
+	int32 PreparedRevision = INDEX_NONE;
+
+	/** The cars that are actors, by their number counted over every line, train and car; and those put away. */
+	TMap<int32, TWeakObjectPtr<ADreamCityTrainCar>> Actors;
+	TArray<TWeakObjectPtr<ADreamCityTrainCar>> Pool;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ADreamCityTrainCar>> MadeActors;
+
+	TOptional<TArray<FDreamCityViewer>> GivenViewers;
+};
