@@ -124,6 +124,9 @@ Far off a car is an instance of its mesh. Near a player it is an actor (`ADreamC
 track, it pushes what it meets and is not pushed. `SetTime` puts the trains where the timetable has them at a moment;
 `SetViewers` keeps the cars near given points of view instead of the players'.
 
+A line's trains -- or every train -- can have a behaviour, a StateTree each runs, hearing it come to stations and leave
+them (`Behaviour.md`); where a train is stays its timetable's.
+
 ## Not yet
 
 - Lines on the ground and underground: what a line meets there -- level crossings, portals -- is not laid.

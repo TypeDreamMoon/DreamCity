@@ -41,7 +41,8 @@ players count already.
 
 Which way people go on, when they cross, how they take a hit and whether they run from what comes at them a game can answer
 for them; the crowd runs on the world's city clock, finds the traffic of its city wherever it is, and tells what happens to
-its people (`Agents.md`).
+its people (`Agents.md`). A type of person -- or the crowd -- can have a behaviour, a StateTree each of them runs: where
+they go, when they cross, how fast they walk, how they take a hit, step by step (`Behaviour.md`).
 
 ## Walking
 

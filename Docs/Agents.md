@@ -27,6 +27,9 @@ own, and what they answer with none set.
 `SetPolicy` on the traffic or crowd component (or its simulation) sets one from the next decision on and keeps it when
 they are made again; none puts their own back. Trains decide nothing: where a train is is its timetable's.
 
+A vehicle or a person with a behaviour (`Behaviour.md`) has it answer first: where its states set a rule for the decision,
+the rule's answer is the one taken; where none does, the game's policy's, or their own.
+
 ## The city's clock
 
 `UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the
@@ -66,5 +69,11 @@ more. `OnEvent` (Blueprint) and `OnAgentEvent` (code) hear every one as it happe
 | `DreamCity.Event.Person.Dodged` | someone running out of the way of what comes at them |
 | `DreamCity.Event.Train.Arrived`, `.Departed` | a train standing at a station, and leaving it: `Line`, `Train`, `Station`; `Location` its front car |
 | `DreamCity.Event.Round.Reset` | a new round |
+| `DreamCity.Event.Vehicle.Honk` | a vehicle near the players sounding its horn, as its behaviour says |
+| `DreamCity.Event.Person.Fled` | someone running from something, as their behaviour says: `Location` what from |
 
 Matching a parent tag hears everything below it: `DreamCity.Event.Person.Hit` every hit, `DreamCity.Event` everything.
+The questions agents' behaviours are asked, `DreamCity.Decide.*`, are sent to the behaviour alone, and never told.
+
+`SendToAgent` and `SendToAll` send an event to agents' behaviours, `FindAgent` finds the agent an actor is
+(`Behaviour.md`).

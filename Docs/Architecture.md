@@ -296,6 +296,23 @@ be fast and the same every run, as they are. A story's time -- a city held at 9:
 for the lights, the trains and the people together, so there is one clock for them. Events as gameplay tags are what
 StateTree's own events are, so a behaviour can hear the city as it is.
 
+## 2026-10-17
+
+### Behaviours set rules; the simulations read them
+
+A vehicle's, a person's or a train's behaviour is a StateTree it runs of its own, in its simulation's fixed steps -- near
+the players every step, far off a few times a second -- from its own seed. Where an agent decides, its simulation does not
+run the tree: the states active set rules -- turn this way, never cross, drive slower -- and the simulation reads the rule
+that holds. A rule can ask instead, and then the tree is sent the question as an event and run at once to answer it, the
+answering state giving way, in the same run, to the state it took the agent from. What a behaviour has an agent do over
+time -- drive slower, stand, turn back -- reaches the simulation the same way, as orders it reads each step.
+
+Why: thousands of agents far off decide at every junction; running a tree for each decision would cost what the
+simulations are tiered to save, and a decision made between steps would not be the same every run. Rules are read where
+they are needed, cost nothing, and change only as the behaviour does, in its steps. Asking is there for what a rule cannot
+say; answered in one run, it leaves the agent where it was. The simulations do not know StateTree: they ask a policy and
+read orders, as a game could set them.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

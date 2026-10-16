@@ -51,6 +51,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
   players as actors, knocked down and getting up.
 - [Docs/Agents.md](Docs/Agents.md): what the traffic, the crowd and the trains share -- the decisions a game or a
   behaviour answers for them, one city clock, finding one another, and events told as gameplay tags.
+- [Docs/Behaviour.md](Docs/Behaviour.md): what vehicles, people and trains do, as StateTrees -- giving them one, the
+  rules they set and the questions they answer, what they can use, the events they hear and tell, and what does not compile.
 - [Docs/Transit.md](Docs/Transit.md): rail lines and stations -- writing them, laying and baking them, moving a station
   by hand, and the trains that run on them by a timetable.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
@@ -62,7 +64,7 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
 | `DreamCityCore` | Runtime | identities, seeds, random streams and noise, the lot handed to grammars, diagnostics; no PCG, no PCGEx |
 | `DreamCityGrammar` | Runtime | the building grammar at run time: compiled grammars, kits as grammars see them, the fitter, roofs, expanding a lot; no PCG, no PCGEx |
 | `DreamCityElements` | Runtime | the city elements, callable from PCG graphs and from the compiler alike |
-| `DreamCityAgents` | Runtime | what traffic and people share: the lane and walk graphs, a fixed step, a pool of agents, tiers by distance to the players; and a world's city clock, agents and events |
+| `DreamCityAgents` | Runtime | what traffic and people share: the lane and walk graphs, a fixed step, a pool of agents, tiers by distance to the players; a world's city clock, agents and events; and running their behaviours, as StateTrees |
 | `DreamCityTraffic` | Runtime | vehicles driving the lanes, the lights, and the component that keeps them going round the players; the trains on the rail lines |
 | `DreamCityTrafficChaos` | Runtime | a Chaos wheeled vehicle the traffic drives; the plugin's only use of Chaos Vehicles |
 | `DreamCityCrowd` | Runtime | people walking the walkways and crossing the roads with the traffic, and the component that keeps them going round the players |
