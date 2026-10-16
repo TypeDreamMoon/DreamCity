@@ -11,13 +11,14 @@
 namespace DreamCityTrafficDrawingComponentPrivate
 {
 	// Muted, yet seen on asphalt and on a crossing's white: lanes a slate blue, the ways through the junctions a paler one,
-	// the walkways a sage green, a darker one over the crossings.
+	// the walkways a sage green, a darker one over the crossings, the parking spots a dusty violet.
 	const FColor LaneColour(100, 130, 180);
 	const FColor MovementColour(124, 148, 196);
 	const FColor UTurnColour(184, 144, 96);
 	const FColor StopColour(190, 92, 80);
 	const FColor WalkColour(112, 156, 104);
 	const FColor CrossingColour(84, 124, 80);
+	const FColor ParkingColour(150, 128, 166);
 
 	/** Above the street, so the lines do not sink into it, cm. */
 	constexpr double Lift = 30.0;
@@ -130,6 +131,15 @@ FDebugRenderSceneProxy* UDreamCityTrafficDrawingComponent::CreateDebugSceneProxy
 	{
 		const bool bCrossing = Walk.Kind == EDreamCityWalkwayKind::Crossing;
 		Proxy->AddPolyline(Walk.Points, bCrossing ? CrossingColour : WalkColour, bCrossing ? 2.0f : 1.5f);
+	}
+	// Each parking spot's outline, a little inside it, and the way a car parked there faces.
+	for (const FDreamCityParkingSpot& Spot : Traffic.Parking)
+	{
+		const FVector Along = Spot.Direction * (Spot.Length * 0.45);
+		const FVector Across = FVector::CrossProduct(Spot.Direction, FVector::UpVector) * (Spot.Width * 0.4);
+		const FVector Corners[] = { Spot.Location - Along - Across, Spot.Location + Along - Across, Spot.Location + Along + Across, Spot.Location - Along + Across, Spot.Location - Along - Across };
+		Proxy->AddPolyline(Corners, ParkingColour, 1.5f);
+		Proxy->ArrowLines.Emplace(Up(Spot.Location - Along * 0.5), Up(Spot.Location + Along * 0.5), ParkingColour, 60.0f);
 	}
 	return Proxy;
 }

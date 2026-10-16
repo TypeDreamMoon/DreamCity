@@ -202,7 +202,7 @@ unless it says `Left`.
 
 **Show Traffic** on a city's actor (`bShowTraffic`, editor only) draws the graph over the city: the lanes with an arrow
 where each ends, their stop lines, the movements across the junctions, turning back in a warmer colour, the walkways,
-and the crossings in a darker green.
+the crossings in a darker green, and the parking spots with the way a car parked in each faces.
 
 | Code | Severity | |
 | --- | --- | --- |
