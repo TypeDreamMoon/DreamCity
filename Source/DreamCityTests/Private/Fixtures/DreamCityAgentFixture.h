@@ -26,4 +26,7 @@ namespace DreamCityTests
 
 	/** The avenue city laid out; its errors are the test's. */
 	FDreamCityLayout LayAgentAvenue(FAutomationTestBase& Test);
+
+	/** The avenue city baked into a transient asset. */
+	UDreamCityData* BakeAgentAvenue(FAutomationTestBase& Test);
 }

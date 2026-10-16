@@ -81,12 +81,24 @@ namespace DreamCityTests
 		return DreamCity::BuildCity(CompileAgentCity(Test, TEXT("Cities/Avenue.dct"), AgentAvenueCity).Definition);
 	}
 
+	namespace
+	{
+		UDreamCityData* Bake(const FDreamCityCompiledCity& City)
+		{
+			const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+			UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+			DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+			return Data;
+		}
+	}
+
 	UDreamCityData* BakeAgentGrid(FAutomationTestBase& Test)
 	{
-		const FDreamCityCompiledCity City = CompileAgentGrid(Test);
-		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
-		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
-		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
-		return Data;
+		return Bake(CompileAgentGrid(Test));
+	}
+
+	UDreamCityData* BakeAgentAvenue(FAutomationTestBase& Test)
+	{
+		return Bake(CompileAgentCity(Test, TEXT("Cities/Avenue.dct"), AgentAvenueCity));
 	}
 }

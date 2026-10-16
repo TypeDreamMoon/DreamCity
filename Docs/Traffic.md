@@ -23,6 +23,7 @@ round the players at once, and keep it as they move.
 | `StepRate` | steps a second (30) |
 | `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
 | `LoseDistance`, `RejoinTime` | a body further off its way than this has lost it; one that lost it takes up its lane again once it has stood still this long (3 m, 3 s) |
+| `ParkedShare`, `MaxParkedActors` | the share of the city's parking spots a car stands parked in, and how many parked cars within `ActorRadius` of a player are actors at most, the nearest (0.6, 30) |
 
 `SetViewers` keeps the traffic round given points of view instead of the players' -- a camera with no player, a test.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
@@ -101,10 +102,17 @@ A body goes back to being moved along its lane, or to an instance, only on its w
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
 with nothing, and used again.
 
-**A player's car.** `FindVehicleNear` gives the traffic's vehicle nearest a point; `TakeVehicle` takes it out of the
-traffic for a player -- a body from then on, driven by whatever drives it, never put away, and stopped behind in a lane --
-and `ReleaseVehicle` gives it back, to be taken up again or put away as any body let go of. The players' pawns are stopped
-behind in a lane too.
+**Parked cars.** Where a road's class has `Parking` (`Roads.md`), cars stand in its spots: which spots, and what car,
+the seed says, the same every run -- a kind longer than a spot parks in none. Far off they are instances of their
+kinds' meshes, out to `SpawnRadius` of a player; near, the nearest are actors standing in their spots, kinematic,
+pushing what they meet and not pushed. Anything moving -- a body, a pawn -- that touches one makes it a body, its brakes
+on and let go of, and its spot stands empty from then on; so does taking one. `IsParked` tells whether a car stands in a
+spot, `GetParkedActor` its actor, `NumParked` and `NumParkedActors` how many there are round the players.
+
+**A player's car.** `FindVehicleNear` gives the traffic's vehicle nearest a point, parked or not; `TakeVehicle` takes it
+out of the traffic for a player -- a body from then on, driven by whatever drives it, never put away, and stopped behind
+in a lane -- and `ReleaseVehicle` gives it back, to be taken up again or put away as any body let go of. The players'
+pawns are stopped behind in a lane too.
 
 **Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,
@@ -137,4 +145,4 @@ however the frames fall against the steps; it faces from its back to its front, 
 
 ## Not yet
 
-- Parked cars, rail.
+- Rail.

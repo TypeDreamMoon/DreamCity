@@ -135,6 +135,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
 	float RejoinTime = 3.0f;
 
+	/** Of the city's parking spots, the share a car stands parked in; which ones, and what car, the seed says. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0", ClampMax = "1"))
+	float ParkedShare = 0.6f;
+
+	/** Within ActorRadius of a player at most this many parked cars are actors, the nearest; standing, they push what they
+	 *  meet and are not pushed, until something moving hits one, or a player takes it: a body from then on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0"))
+	int32 MaxParkedActors = 30;
+
+	/** How many parked cars stand where the players are: drawn, or actors. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumParked() const;
+
+	/** How many parked cars are actors. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumParkedActors() const;
+
 	/** How many vehicles there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumVehicles() const;
@@ -162,6 +179,11 @@ public:
 	/** The actor a vehicle is, by its slot in the traffic, and what it is; null and Stored when it is drawn. */
 	AActor* GetVehicleActor(int32 Slot) const;
 	EDreamCityVehicleMode GetVehicleMode(int32 Slot) const;
+
+	/** The car parked in a spot, by its index in the city's parking, when it is an actor; null otherwise. Whether a car
+	 *  stands there at all, drawn or an actor. */
+	AActor* GetParkedActor(int32 Spot) const;
+	bool IsParked(int32 Spot) const;
 
 	/** Throws the traffic away; it is made again, filled round the players at once, on the next tick. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -228,6 +250,16 @@ private:
 
 	/** Bodies let go of: back into a lane once they stand still, or put away where no player sees them. */
 	void TendLoose(TConstArrayView<FDreamCityViewer> Viewers, float DeltaTime);
+
+	/** Which spots a car stands parked in, and what car, from the seed. */
+	void PrepareParked(const UDreamCityData& Data);
+
+	/** Parked cars near the players made actors, within their budget, and put away beyond; one something moving touches
+	 *  is a body. */
+	void TendParked(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A parked car made a body: let go of, its handbrake on, or a player's. Its spot stands empty from then on. */
+	void Unpark(int32 Spot, bool bTaken);
 
 	/** An actor of a kind, put away before or made now; null when the kind's class is no traffic vehicle. */
 	AActor* Acquire(int32 Kind);
@@ -319,4 +351,25 @@ private:
 
 	TOptional<TArray<FDreamCityViewer>> GivenViewers;
 	TArray<FDreamCityObstacle> OtherObstacles;
+
+	/** Each parking spot's car, by spot: its kind, or INDEX_NONE where none stands; whether it went; its actor and instance. */
+	struct FParked
+	{
+		int32 Kind = INDEX_NONE;
+		bool bGone = false;
+		TWeakObjectPtr<AActor> Actor;
+		int32 Instance = INDEX_NONE;
+	};
+	TArray<FParked> Parked;
+
+	/** Where a car parked in each spot stands, as the traffic places a vehicle. */
+	TArray<FTransform> SpotFrames;
+
+	/** The spots by cell of the ground, and those with a car within SpawnRadius of a player, as last gathered. */
+	TMap<FIntPoint, TArray<int32>> SpotCells;
+	TArray<int32> ParkedNear;
+	TArray<FVector> ParkedGatheredAt;
+
+	/** Parked cars that are actors, by actor. */
+	TMap<TWeakObjectPtr<AActor>, int32> ParkedActors;
 };

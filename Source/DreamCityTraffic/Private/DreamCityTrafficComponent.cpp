@@ -10,6 +10,7 @@
 #include "DreamCityVehicle.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -48,6 +49,19 @@ namespace DreamCityTrafficComponentPrivate
 
 	/** How far from a lane something may stand and still be in it: its height above the road and some of the lane's width, cm. */
 	constexpr double InALane = 300.0;
+
+	/** Parking spots are found by cells of the ground this wide, cm; and gathered again round players that moved this far. */
+	constexpr double SpotCell = 5000.0;
+	constexpr double RegatherSpots = 2000.0;
+
+	/** Something moving faster than this, coming within TouchMargin of a parked car, makes it a body: cm/s, cm. */
+	constexpr double ParkedTouchSpeed = 100.0;
+	constexpr double TouchMargin = 20.0;
+
+	FIntPoint SpotCellOf(const FVector& Location)
+	{
+		return FIntPoint(FMath::FloorToInt32(Location.X / SpotCell), FMath::FloorToInt32(Location.Y / SpotCell));
+	}
 
 	FDreamCityPID SpeedController()
 	{
@@ -145,6 +159,16 @@ void UDreamCityTrafficComponent::GetMovers(TArray<FDreamCityMover>& Out) const
 			Mover.Velocity = BodyVelocity(Actor);
 		}
 	}
+	for (const TPair<TWeakObjectPtr<AActor>, int32>& Car : ParkedActors)
+	{
+		if (AActor* Actor = Car.Key.Get())
+		{
+			FDreamCityMover& Mover = Out.AddDefaulted_GetRef();
+			Mover.Actor = Actor;
+			Mover.Ground = SpotFrames[Car.Value];
+			Mover.HalfSize = KindSizes[Parked[Car.Value].Kind] * 0.5;
+		}
+	}
 }
 
 void UDreamCityTrafficComponent::Discard()
@@ -188,6 +212,12 @@ void UDreamCityTrafficComponent::Discard()
 	PreparedCity.Reset();
 	PreparedRevision = INDEX_NONE;
 	bPopulated = false;
+	Parked.Reset();
+	SpotFrames.Reset();
+	SpotCells.Reset();
+	ParkedNear.Reset();
+	ParkedGatheredAt.Reset();
+	ParkedActors.Reset();
 }
 
 bool UDreamCityTrafficComponent::Prepare()
@@ -293,8 +323,225 @@ bool UDreamCityTrafficComponent::Prepare()
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	PrepareParked(*Data);
 	++TimesMade;
 	return true;
+}
+
+void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	const TArray<FDreamCityParkingSpot>& Spots = Data.Traffic.Parking;
+	Parked.SetNum(Spots.Num());
+	SpotFrames.SetNum(Spots.Num());
+	// A kind longer than a spot parks in none.
+	const uint64 Root = DreamCity::SeedFor(Data.SeedRoot, *FString::Printf(TEXT("parked/%d"), Seed));
+	for (int32 Spot = 0; Spot < Spots.Num(); ++Spot)
+	{
+		const FDreamCityParkingSpot& At = Spots[Spot];
+		SpotFrames[Spot] = FTransform(FRotationMatrix::MakeFromX(At.Direction).ToQuat(), At.Location);
+		SpotCells.FindOrAdd(SpotCellOf(At.Location)).Add(Spot);
+		TArray<double, TInlineAllocator<8>> Weights;
+		for (int32 Kind = 0; Kind < KindSizes.Num(); ++Kind)
+		{
+			Weights.Add(KindSizes[Kind].X <= At.Length ? Sim->GetKinds()[Kind].Weight : 0.0);
+		}
+		FDreamCityRandom Random(DreamCity::SeedFor(Root, At.Id));
+		if (Random.Fraction() < ParkedShare)
+		{
+			Parked[Spot].Kind = Random.Weighted(Weights);
+		}
+	}
+}
+
+void UDreamCityTrafficComponent::TendParked(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (Parked.IsEmpty() || Viewers.IsEmpty())
+	{
+		return;
+	}
+	// The spots round the players, again once they moved.
+	bool bStale = ParkedGatheredAt.Num() != Viewers.Num();
+	for (int32 Index = 0; !bStale && Index < Viewers.Num(); ++Index)
+	{
+		bStale = FVector::Dist(ParkedGatheredAt[Index], Viewers[Index].Location) > RegatherSpots;
+	}
+	if (bStale)
+	{
+		ParkedGatheredAt.Reset();
+		TSet<int32> Close;
+		for (const FDreamCityViewer& Viewer : Viewers)
+		{
+			ParkedGatheredAt.Add(Viewer.Location);
+			const FIntPoint From = SpotCellOf(Viewer.Location - FVector(SpawnRadius));
+			const FIntPoint To = SpotCellOf(Viewer.Location + FVector(SpawnRadius));
+			for (int32 Y = From.Y; Y <= To.Y; ++Y)
+			{
+				for (int32 X = From.X; X <= To.X; ++X)
+				{
+					if (const TArray<int32>* InCell = SpotCells.Find(FIntPoint(X, Y)))
+					{
+						for (const int32 Spot : *InCell)
+						{
+							if (FVector::Dist2D(SpotFrames[Spot].GetLocation(), Viewer.Location) <= SpawnRadius)
+							{
+								Close.Add(Spot);
+							}
+						}
+					}
+				}
+			}
+		}
+		ParkedNear = Close.Array();
+		ParkedNear.Sort();
+	}
+	if (!bActors)
+	{
+		return;
+	}
+
+	// The nearest within ActorRadius are actors, within their budget; those gone out of reach are put away.
+	TArray<TPair<double, int32>> Wanted;
+	for (const int32 Spot : ParkedNear)
+	{
+		const FParked& Car = Parked[Spot];
+		if (Car.Kind == INDEX_NONE || Car.bGone)
+		{
+			continue;
+		}
+		const double Distance = DreamCity::Agents::NearestViewer(SpotFrames[Spot].GetLocation(), Viewers);
+		if (Distance < ActorRadius || (Car.Actor.IsValid() && Distance < ActorRadius * 1.15))
+		{
+			Wanted.Emplace(Distance, Spot);
+		}
+	}
+	Wanted.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+	if (Wanted.Num() > MaxParkedActors)
+	{
+		Wanted.SetNum(FMath::Max(MaxParkedActors, 0));
+	}
+	TSet<int32> Keep;
+	for (const TPair<double, int32>& Spot : Wanted)
+	{
+		Keep.Add(Spot.Value);
+	}
+	for (auto It = ParkedActors.CreateIterator(); It; ++It)
+	{
+		if (!Keep.Contains(It.Value()))
+		{
+			if (AActor* Actor = It.Key().Get())
+			{
+				Store(Actor, Parked[It.Value()].Kind);
+			}
+			Parked[It.Value()].Actor = nullptr;
+			It.RemoveCurrent();
+		}
+	}
+	for (const TPair<double, int32>& Spot : Wanted)
+	{
+		FParked& Car = Parked[Spot.Value];
+		if (Car.Actor.IsValid())
+		{
+			continue;
+		}
+		AActor* Actor = Acquire(Car.Kind);
+		IDreamCityTrafficVehicle* Vehicle = AsVehicle(Actor);
+		if (!Vehicle)
+		{
+			continue;
+		}
+		Vehicle->SetTrafficMode(EDreamCityVehicleMode::Kinematic, FVector::ZeroVector);
+		Actor->SetActorTransform(Vehicle->GetTrafficOffset() * SpotFrames[Spot.Value], false, nullptr, ETeleportType::TeleportPhysics);
+		Car.Actor = Actor;
+		ParkedActors.Add(Actor, Spot.Value);
+	}
+
+	// Something moving that touches a parked car makes it a body.
+	UWorld* World = GetWorld();
+	TArray<int32> Touched;
+	FCollisionObjectQueryParams Moving;
+	Moving.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Moving.AddObjectTypesToQuery(ECC_Vehicle);
+	Moving.AddObjectTypesToQuery(ECC_Pawn);
+	Moving.AddObjectTypesToQuery(ECC_WorldDynamic);
+	for (const TPair<TWeakObjectPtr<AActor>, int32>& Entry : ParkedActors)
+	{
+		AActor* Actor = Entry.Key.Get();
+		if (!World || !Actor)
+		{
+			continue;
+		}
+		const FVector Half = KindSizes[Parked[Entry.Value].Kind] * 0.5 + FVector(TouchMargin);
+		const FTransform& Frame = SpotFrames[Entry.Value];
+		TArray<FOverlapResult> Overlaps;
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(DreamCityParkedTouch), false, Actor);
+		World->OverlapMultiByObjectType(Overlaps, Frame.GetLocation() + FVector(0.0, 0.0, Half.Z), Frame.GetRotation(), Moving, FCollisionShape::MakeBox(Half), Query);
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			const UPrimitiveComponent* Other = Overlap.GetComponent();
+			const AActor* By = Overlap.GetActor();
+			const FVector Velocity = Other && Other->IsSimulatingPhysics() ? Other->GetPhysicsLinearVelocity() : By ? By->GetVelocity() : FVector::ZeroVector;
+			if (Velocity.Size() > ParkedTouchSpeed)
+			{
+				Touched.Add(Entry.Value);
+				break;
+			}
+		}
+	}
+	for (const int32 Spot : Touched)
+	{
+		Unpark(Spot, false);
+	}
+}
+
+void UDreamCityTrafficComponent::Unpark(const int32 Spot, const bool bTaken)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	FParked& Car = Parked[Spot];
+	AActor* Actor = Car.Actor.Get();
+	ParkedActors.Remove(Car.Actor);
+	Car.Actor = nullptr;
+	Car.bGone = true;
+	IDreamCityTrafficVehicle* Vehicle = AsVehicle(Actor);
+	if (!Vehicle)
+	{
+		return;
+	}
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	FDreamCityDriveInputs Hold;
+	Hold.Brake = bTaken ? 0.0f : 1.0f;
+	Hold.bHandbrake = !bTaken;
+	Vehicle->SetDriveInputs(Hold);
+	FLoose& Let = Loose.AddDefaulted_GetRef();
+	Let.Actor = Actor;
+	Let.Kind = Car.Kind;
+	Let.bTaken = bTaken;
+}
+
+int32 UDreamCityTrafficComponent::NumParked() const
+{
+	int32 Count = 0;
+	for (const int32 Spot : ParkedNear)
+	{
+		Count += Parked[Spot].Kind != INDEX_NONE && !Parked[Spot].bGone ? 1 : 0;
+	}
+	return Count;
+}
+
+int32 UDreamCityTrafficComponent::NumParkedActors() const
+{
+	return ParkedActors.Num();
+}
+
+AActor* UDreamCityTrafficComponent::GetParkedActor(const int32 Spot) const
+{
+	return Parked.IsValidIndex(Spot) ? Parked[Spot].Actor.Get() : nullptr;
+}
+
+bool UDreamCityTrafficComponent::IsParked(const int32 Spot) const
+{
+	return Parked.IsValidIndex(Spot) && Parked[Spot].Kind != INDEX_NONE && !Parked[Spot].bGone;
 }
 
 void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -332,6 +579,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		UpdateTiers(Viewers);
 		TendLoose(Viewers, DeltaTime);
 	}
+	TendParked(Viewers);
 	PlaceAndDrive(Clock.Alpha(), DeltaTime);
 	Draw(Clock.Alpha());
 }
@@ -722,6 +970,11 @@ void UDreamCityTrafficComponent::OnVehicleHit(UPrimitiveComponent* HitComponent,
 	{
 		return;
 	}
+	if (const int32* Spot = ParkedActors.Find(HitComponent->GetOwner()))
+	{
+		Unpark(*Spot, false);
+		return;
+	}
 	for (FNear& Body : Near)
 	{
 		if (Body.Actor.Get() == HitComponent->GetOwner())
@@ -784,6 +1037,10 @@ AActor* UDreamCityTrafficComponent::FindVehicleNear(const FVector Location, cons
 			Consider(Body.Actor.Get());
 		}
 	}
+	for (const TPair<TWeakObjectPtr<AActor>, int32>& Car : ParkedActors)
+	{
+		Consider(Car.Key.Get());
+	}
 	return Best;
 }
 
@@ -793,6 +1050,11 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 	if (!Sim || !IsValid(Vehicle))
 	{
 		return false;
+	}
+	if (const int32* Spot = ParkedActors.Find(Vehicle))
+	{
+		Unpark(*Spot, true);
+		return true;
 	}
 	for (FLoose& Body : Loose)
 	{
@@ -874,6 +1136,34 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 		}
 		Placed[Instance.Kind][Instance.Instance] = MeshPlacements[Instance.Kind] * Sim->TransformOf(Slot, Alpha);
 	});
+	// Parked cars round the players that are no actors: an instance each.
+	TSet<int32> Standing;
+	for (const int32 Spot : ParkedNear)
+	{
+		if (Parked[Spot].Kind != INDEX_NONE && !Parked[Spot].bGone && !Parked[Spot].Actor.IsValid())
+		{
+			Standing.Add(Spot);
+		}
+	}
+	for (int32 Spot = 0; Spot < Parked.Num(); ++Spot)
+	{
+		FParked& Car = Parked[Spot];
+		if (Car.Instance != INDEX_NONE && !Standing.Contains(Spot))
+		{
+			Placed[Car.Kind][Car.Instance] = Hidden;
+			Spare[Car.Kind].Add(Car.Instance);
+			Car.Instance = INDEX_NONE;
+		}
+	}
+	for (const int32 Spot : Standing)
+	{
+		FParked& Car = Parked[Spot];
+		if (Car.Instance == INDEX_NONE)
+		{
+			Car.Instance = Spare[Car.Kind].IsEmpty() ? Placed[Car.Kind].Add(Hidden) : Spare[Car.Kind].Pop(EAllowShrinking::No);
+		}
+		Placed[Car.Kind][Car.Instance] = MeshPlacements[Car.Kind] * SpotFrames[Spot];
+	}
 	for (int32 Kind = 0; Kind < Meshes.Num(); ++Kind)
 	{
 		UInstancedStaticMeshComponent* Mesh = Meshes[Kind];
