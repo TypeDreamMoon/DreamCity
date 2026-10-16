@@ -29,6 +29,9 @@ struct FDreamCityBakeResult
 	int32 Added = 0;
 	int32 Removed = 0;
 
+	/** Cells already as the bake would make them, left be: nothing of them written again, nothing to save. */
+	int32 Unchanged = 0;
+
 	/** Lot actors made for lots let go of. */
 	int32 LetGo = 0;
 

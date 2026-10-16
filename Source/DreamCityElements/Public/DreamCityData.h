@@ -510,6 +510,10 @@ namespace DreamCity
 	 *  not load. */
 	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
 
+	/** A fingerprint of everything surfaces are drawn from: their kinds and materials, their triangles, and what a mesh
+	 *  authored once a surface keeps it. */
+	DREAMCITYELEMENTS_API uint64 SurfacesFingerprint(TConstArrayView<FDreamCitySurfaceMesh> Surfaces);
+
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
 	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
 

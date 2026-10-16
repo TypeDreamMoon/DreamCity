@@ -478,6 +478,62 @@ namespace DreamCityCellBakePrivate
 		}
 	}
 
+	/** How WriteSurfaces lays a cell's surfaces into its mesh: a change to that changes it, and every cell is written again. */
+	constexpr uint64 SurfacesFormat = 1;
+
+	/** A fingerprint of the mesh WriteSurfaces makes of these surfaces about Origin. */
+	uint64 SurfacesFingerprintAt(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin)
+	{
+		const uint64 Parts[] = { SurfacesFormat, DreamCity::SurfacesFingerprint(Surfaces) };
+		const double Where[] = { Origin.X, Origin.Y, Origin.Z };
+		FXxHash64Builder Hash;
+		Hash.Update(Parts, sizeof(Parts));
+		Hash.Update(Where, sizeof(Where));
+		return Hash.Finalize().Hash;
+	}
+
+	/** Whether a cell's surfaces are drawn by the mesh at Path baked from them already, or by none when it has none. */
+	bool HasSurfaces(const ADreamCityCellActor& Actor, const FString& Path, const uint64 Fingerprint, const bool bEmpty)
+	{
+		const UStaticMesh* Mesh = Actor.Surfaces ? Actor.Surfaces->GetStaticMesh() : nullptr;
+		if (bEmpty)
+		{
+			return !Mesh;
+		}
+		return Mesh && Actor.BakedSurfaces == Fingerprint && Mesh->IsAsset() && Mesh->GetOutermost()->GetName() == Path;
+	}
+
+	/** Whether an actor's pieces are these already, as SetPieces would set them: the same meshes and materials in order,
+	 *  each piece baked where it stands and drawn there. */
+	bool HasPieces(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
+	{
+		if (Pieces.Num() != Groups.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
+		{
+			const FDreamCityCellPieces& Have = Pieces[Index];
+			const FDreamCityInstanceGroup& Want = Groups[Index];
+			if (!Have.Component || Have.Mesh != Want.Mesh || Have.Materials != Want.Materials || Have.Instances != Want.Instances
+				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Baked.Num() != Want.Transforms.Num()
+				|| Have.Component->GetInstanceCount() != Want.Transforms.Num())
+			{
+				return false;
+			}
+			for (int32 Piece = 0; Piece < Want.Transforms.Num(); ++Piece)
+			{
+				const FTransform& A = Have.Baked[Piece];
+				const FTransform& B = Want.Transforms[Piece];
+				if (A.GetLocation() != B.GetLocation() || !(A.GetRotation() == B.GetRotation()) || A.GetScale3D() != B.GetScale3D())
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** Sets an actor's pieces to these: an instanced mesh per mesh and materials, reused when both are the same. */
 	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
 	{
@@ -581,11 +637,31 @@ namespace DreamCityEditor
 		for (const FDreamCityCell& Cell : Cells)
 		{
 			const FVector Origin((Cell.Cell.X + 0.5) * Options.CellSize, (Cell.Cell.Y + 0.5) * Options.CellSize, 0.0);
+			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
+			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin);
+			const FString Label = FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3));
+			const FName Folder(*FString::Printf(TEXT("%s/Cells"), *Data.City));
 			ADreamCityCellActor* Actor = nullptr;
+			// What of a cell is as the bake would make it already is left be: its mesh is not built again, nor its pieces
+			// laid again, and a cell that is all as it was is not even touched -- nothing of it to save. Pieces with hand
+			// edits being thrown away are laid again.
+			bool bSurfaces = false;
+			bool bPieces = false;
+			bool bStreetPieces = false;
 			if (ADreamCityCellActor** Found = Existing.Find(Cell.Cell))
 			{
 				Actor = *Found;
 				Existing.Remove(Cell.Cell);
+				bSurfaces = HasSurfaces(*Actor, MeshPath, Fingerprint, Cell.Surfaces.IsEmpty());
+				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Cell.Instances);
+				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Cell.StreetPieces);
+				if (bSurfaces && bPieces && bStreetPieces && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
+					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer)
+				{
+					++Result.Cells;
+					++Result.Unchanged;
+					continue;
+				}
 				Actor->Modify();
 				Actor->SetActorLocation(Origin);
 			}
@@ -596,15 +672,22 @@ namespace DreamCityEditor
 				Actor->Cell = Cell.Cell;
 				++Result.Added;
 			}
-#if WITH_EDITOR
-			Actor->SetActorLabel(FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3)));
-			Actor->SetFolderPath(*FString::Printf(TEXT("%s/Cells"), *Data.City));
+			Actor->SetActorLabel(Label);
+			Actor->SetFolderPath(Folder);
 			Actor->SetHLODLayer(Options.HLODLayer);
-#endif
-			UStaticMesh* Surfaces = Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell)), Cell.Surfaces, Origin);
-			Actor->Surfaces->SetStaticMesh(Surfaces);
-			SetPieces(*Actor, Actor->Pieces, Cell.Instances);
-			SetPieces(*Actor, Actor->StreetPieces, Cell.StreetPieces);
+			if (!bSurfaces)
+			{
+				Actor->Surfaces->SetStaticMesh(Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(MeshPath, Cell.Surfaces, Origin));
+				Actor->BakedSurfaces = Fingerprint;
+			}
+			if (!bPieces)
+			{
+				SetPieces(*Actor, Actor->Pieces, Cell.Instances);
+			}
+			if (!bStreetPieces)
+			{
+				SetPieces(*Actor, Actor->StreetPieces, Cell.StreetPieces);
+			}
 			Actor->MarkPackageDirty();
 			++Result.Cells;
 		}
@@ -673,7 +756,7 @@ namespace DreamCityEditor
 				It->MarkPackageDirty();
 			}
 		}
-		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed)%s"), *Data.City, Result.Cells, Result.Added, Result.Removed,
+		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed, %d unchanged)%s"), *Data.City, Result.Cells, Result.Added, Result.Removed, Result.Unchanged,
 			Result.LetGo > 0 ? *FString::Printf(TEXT("; %d lots let go of"), Result.LetGo) : TEXT(""));
 	}
 }

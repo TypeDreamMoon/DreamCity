@@ -88,6 +88,13 @@ public:
 	 *  edit is looked for in them: a bake sets them again as the profiles place them. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FDreamCityCellPieces> StreetPieces;
+
+#if WITH_EDITORONLY_DATA
+	/** A fingerprint of what its surfaces' mesh was last baked from, and where: a bake that would write the same mesh
+	 *  leaves it be. */
+	UPROPERTY()
+	uint64 BakedSurfaces = 0;
+#endif
 };
 
 /**

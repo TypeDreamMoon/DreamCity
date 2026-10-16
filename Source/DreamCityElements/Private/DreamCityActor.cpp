@@ -167,42 +167,6 @@ namespace DreamCityActorPrivate
 	constexpr double SettleAfter = 0.3;
 	constexpr int32 SettlePerFrame = 4000;
 
-	void HashText(FXxHash64Builder& Hash, const FString& Value)
-	{
-		const int32 Length = Value.Len();
-		Hash.Update(&Length, sizeof(Length));
-		Hash.Update(*Value, Length * sizeof(TCHAR));
-	}
-
-	/** A fingerprint of everything a square's surfaces are drawn from. */
-	uint64 SurfacesFingerprintOf(const FDreamCityCell& Cell)
-	{
-		FXxHash64Builder Hash;
-		const int32 SurfaceCount = Cell.Surfaces.Num();
-		Hash.Update(&SurfaceCount, sizeof(SurfaceCount));
-		for (const FDreamCitySurfaceMesh& Surface : Cell.Surfaces)
-		{
-			Hash.Update(&Surface.Kind, sizeof(Surface.Kind));
-			HashText(Hash, Surface.Material);
-			const int32 Counts[] = { Surface.Positions.Num(), Surface.UVs.Num(), Surface.Indices.Num() };
-			Hash.Update(Counts, sizeof(Counts));
-			Hash.Update(Surface.Positions.GetData(), Surface.Positions.Num() * sizeof(FVector3f));
-			Hash.Update(Surface.UVs.GetData(), Surface.UVs.Num() * sizeof(FVector2f));
-			Hash.Update(Surface.Indices.GetData(), Surface.Indices.Num() * sizeof(int32));
-			// What a mesh authored, once the surface keeps it: a surface of polygons hashes as it always did.
-			if (!Surface.Layout().IsPlain())
-			{
-				const int32 Kept[] = { Surface.Normals.Num(), Surface.Tangents.Num(), Surface.Colors.Num(), Surface.ExtraUVs.Num(), Surface.ExtraUVChannels };
-				Hash.Update(Kept, sizeof(Kept));
-				Hash.Update(Surface.Normals.GetData(), Surface.Normals.Num() * sizeof(FVector3f));
-				Hash.Update(Surface.Tangents.GetData(), Surface.Tangents.Num() * sizeof(FVector4f));
-				Hash.Update(Surface.Colors.GetData(), Surface.Colors.Num() * sizeof(FColor));
-				Hash.Update(Surface.ExtraUVs.GetData(), Surface.ExtraUVs.Num() * sizeof(FVector2f));
-			}
-		}
-		return Hash.Finalize().Hash;
-	}
-
 	/** A fingerprint of how a piece is drawn: where it stands, and its tint. Component by component: a transform's own
 	 *  memory holds lanes nothing reads. */
 	uint64 PieceFingerprintOf(const FTransform& Transform, const FVector3f* Tint)
@@ -439,7 +403,7 @@ UMaterialInterface* ADreamCityActor::PreviewMaterial(const uint8 Kind, const FSt
 
 void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out)
 {
-	const uint64 Fingerprint = DreamCityActorPrivate::SurfacesFingerprintOf(Cell);
+	const uint64 Fingerprint = DreamCity::SurfacesFingerprint(Cell.Surfaces);
 	if (Fingerprint == Out.SurfacesFingerprint && (Out.Surfaces || Cell.Surfaces.IsEmpty()))
 	{
 		return;

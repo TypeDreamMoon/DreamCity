@@ -496,7 +496,7 @@ namespace DreamCityEditor
 		}
 		if (bQuiet)
 		{
-			UE_LOG(LogDreamCity, Log, TEXT("Baked %s again into %d cells (%d new, %d removed)"), *Actor.City->City, LastBake.Cells, LastBake.Added, LastBake.Removed);
+			UE_LOG(LogDreamCity, Log, TEXT("Baked %s again into %d cells (%d new, %d removed, %d unchanged)"), *Actor.City->City, LastBake.Cells, LastBake.Added, LastBake.Removed, LastBake.Unchanged);
 			return;
 		}
 		FMessageLog(TEXT("DreamCity")).Info(FText::Format(LOCTEXT("Baked", "{0} baked into {1} cells ({2} new, {3} removed): save the level to keep them"),

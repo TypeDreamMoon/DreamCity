@@ -1022,6 +1022,36 @@ namespace DreamCity
 		return FString::Printf(TEXT("/DreamCity/Materials/Streets/MI_%s"), *StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Surface.Kind)));
 	}
 
+	uint64 SurfacesFingerprint(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces)
+	{
+		FXxHash64Builder Hash;
+		const int32 SurfaceCount = Surfaces.Num();
+		Hash.Update(&SurfaceCount, sizeof(SurfaceCount));
+		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+		{
+			Hash.Update(&Surface.Kind, sizeof(Surface.Kind));
+			const int32 MaterialLength = Surface.Material.Len();
+			Hash.Update(&MaterialLength, sizeof(MaterialLength));
+			Hash.Update(*Surface.Material, MaterialLength * sizeof(TCHAR));
+			const int32 Counts[] = { Surface.Positions.Num(), Surface.UVs.Num(), Surface.Indices.Num() };
+			Hash.Update(Counts, sizeof(Counts));
+			Hash.Update(Surface.Positions.GetData(), Surface.Positions.Num() * sizeof(FVector3f));
+			Hash.Update(Surface.UVs.GetData(), Surface.UVs.Num() * sizeof(FVector2f));
+			Hash.Update(Surface.Indices.GetData(), Surface.Indices.Num() * sizeof(int32));
+			// What a mesh authored, once the surface keeps it: a surface of polygons hashes as it always did.
+			if (!Surface.Layout().IsPlain())
+			{
+				const int32 Kept[] = { Surface.Normals.Num(), Surface.Tangents.Num(), Surface.Colors.Num(), Surface.ExtraUVs.Num(), Surface.ExtraUVChannels };
+				Hash.Update(Kept, sizeof(Kept));
+				Hash.Update(Surface.Normals.GetData(), Surface.Normals.Num() * sizeof(FVector3f));
+				Hash.Update(Surface.Tangents.GetData(), Surface.Tangents.Num() * sizeof(FVector4f));
+				Hash.Update(Surface.Colors.GetData(), Surface.Colors.Num() * sizeof(FColor));
+				Hash.Update(Surface.ExtraUVs.GetData(), Surface.ExtraUVs.Num() * sizeof(FVector2f));
+			}
+		}
+		return Hash.Finalize().Hash;
+	}
+
 	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache)
 	{
 		using namespace DreamCityDataPrivate;
