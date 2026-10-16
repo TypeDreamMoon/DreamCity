@@ -60,6 +60,7 @@ FDreamCityCrowdSim::FDreamCityCrowdSim(TSharedRef<const FDreamCityWalkGraph> InW
 	, Kinds(MoveTemp(InKinds))
 	, Settings(InSettings)
 	, Random(DreamCity::SeedFor(Seed, TEXT("crowd")))
+	, Policy(MakeShared<FDreamCityCrowdPolicy>())
 {
 	if (Kinds.IsEmpty())
 	{
@@ -73,7 +74,12 @@ double FDreamCityCrowdSim::Room(const int32 Edge, const double Radius) const
 	return FMath::Max(Walks->GetEdges()[Edge].Width * 0.5 - Radius - Clearance, 0.0);
 }
 
-int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node)
+void FDreamCityCrowdSim::SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy)
+{
+	Policy = InPolicy ? InPolicy.ToSharedRef() : MakeShared<FDreamCityCrowdPolicy>();
+}
+
+int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node, const FDreamCityPerson& Person)
 {
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
 	if (!Walks->GetNodes().IsValidIndex(Node))
@@ -96,13 +102,15 @@ int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node)
 			Weights.Add(Weight);
 		}
 	}
-	if (Options.IsEmpty())
-	{
-		// The end of the way: back the way they came.
-		return Edge;
-	}
-	const int32 Chosen = Random.Weighted(Weights);
-	return Chosen == INDEX_NONE ? Options[0] : Options[Chosen];
+	FDreamCityWayChoice Choice;
+	Choice.Person = &Person;
+	Choice.Edge = Edge;
+	Choice.Node = Node;
+	Choice.Ways = Options;
+	Choice.Weights = Weights;
+	const int32 Chosen = Policy->ChooseWay(*this, Choice, Random);
+	// At the end of the way, or told to: back the way they came.
+	return Options.IsValidIndex(Chosen) ? Options[Chosen] : Edge;
 }
 
 FDreamCityAgentHandle FDreamCityCrowdSim::Add(const FDreamCityPersonPlace& Place, const int32 Kind)
@@ -123,8 +131,8 @@ FDreamCityAgentHandle FDreamCityCrowdSim::Add(const FDreamCityPersonPlace& Place
 	Person.Pace = FMath::Max(Settings.WalkSpeed * (1.0 + Random.Range(-Settings.SpeedSpread, Settings.SpeedSpread)), 1.0);
 	Person.Speed = Person.Pace;
 	Person.Keep = Random.Range(0.2, 0.9);
-	Person.NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start);
 	Person.Number = Made++;
+	Person.NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, Person);
 	return People.Add(MoveTemp(Person));
 }
 
@@ -165,7 +173,7 @@ bool FDreamCityCrowdSim::SetPlace(const FDreamCityAgentHandle& Person, const FDr
 	Found->Standing = 0.0;
 	Found->bWaiting = false;
 	Found->bCleared = false;
-	Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start);
+	Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, *Found);
 	return true;
 }
 
@@ -181,7 +189,7 @@ void FDreamCityCrowdSim::Enter(FDreamCityPerson& Person, const int32 Edge, const
 	Place.bForward = bFromStart;
 	Place.Distance = bFromStart ? FMath::Min(Over, Onto.Length) : FMath::Max(Onto.Length - Over, 0.0);
 	Place.Side = FMath::Clamp(bFromStart ? Own : -Own, -Room, Room);
-	Person.NextEdge = ChooseNext(Edge, Walks->OtherEnd(Edge, Node));
+	Person.NextEdge = ChooseNext(Edge, Walks->OtherEnd(Edge, Node), Person);
 	Person.bWaiting = false;
 	Person.bCleared = false;
 }
@@ -513,7 +521,11 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		if (Edges.IsValidIndex(Person.NextEdge) && Person.NextEdge != Place.Edge && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing
 			&& !bCleared && Left < AskAt)
 		{
-			if (MayCross(Person.NextEdge, Person, Traffic))
+			FDreamCityCrossChoice Choice;
+			Choice.Person = &Person;
+			Choice.Crossing = Person.NextEdge;
+			Choice.bClear = MayCross(Person.NextEdge, Person, Traffic);
+			if (Policy->Cross(*this, Choice))
 			{
 				bCleared = true;
 			}

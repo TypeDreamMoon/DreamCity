@@ -44,6 +44,7 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 	, Settings(InSettings)
 	, Random(DreamCity::SeedFor(Seed, TEXT("traffic")))
 	, SeedRoot(Seed)
+	, Policy(MakeShared<FDreamCityTrafficPolicy>())
 {
 	using namespace DreamCityVehicleSimPrivate;
 	const TArray<FDreamCityTrack>& Tracks = Graph->GetTracks();
@@ -188,8 +189,8 @@ FDreamCityAgentHandle FDreamCityVehicleSim::Add(const int32 Track, const double 
 	Vehicle.Previous = Vehicle.Place;
 	Vehicle.Speed = FMath::Max(Speed, 0.0);
 	Vehicle.Keenness = 1.0 + Random.Range(-Settings.SpeedSpread, Settings.SpeedSpread);
-	Vehicle.NextMovement = Graph->GetTrack(Track).IsLane() ? ChooseMovement(Track) : INDEX_NONE;
 	Vehicle.Number = Made++;
+	Vehicle.NextMovement = Graph->GetTrack(Track).IsLane() ? ChooseMovement(Track, Vehicle) : INDEX_NONE;
 	return Vehicles.Add(MoveTemp(Vehicle));
 }
 
@@ -198,7 +199,12 @@ bool FDreamCityVehicleSim::Remove(const FDreamCityAgentHandle& Vehicle)
 	return Vehicles.Remove(Vehicle);
 }
 
-int32 FDreamCityVehicleSim::ChooseMovement(const int32 Lane)
+void FDreamCityVehicleSim::SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy)
+{
+	Policy = InPolicy ? InPolicy.ToSharedRef() : MakeShared<FDreamCityTrafficPolicy>();
+}
+
+int32 FDreamCityVehicleSim::ChooseMovement(const int32 Lane, const FDreamCityVehicle& Vehicle)
 {
 	using namespace DreamCityVehicleSimPrivate;
 	const TConstArrayView<int32> Options = Graph->NextOf(Lane);
@@ -218,8 +224,13 @@ int32 FDreamCityVehicleSim::ChooseMovement(const int32 Lane)
 		}
 		Weights.Add(Weight);
 	}
-	const int32 Chosen = Random.Weighted(Weights);
-	return Chosen == INDEX_NONE ? Options[0] : Options[Chosen];
+	FDreamCityTurnChoice Choice;
+	Choice.Vehicle = &Vehicle;
+	Choice.Lane = Lane;
+	Choice.Movements = Options;
+	Choice.Weights = Weights;
+	const int32 Chosen = Policy->ChooseTurn(*this, Choice, Random);
+	return Options.IsValidIndex(Chosen) ? Options[Chosen] : Options[0];
 }
 
 void FDreamCityVehicleSim::Sort()
@@ -650,7 +661,7 @@ bool FDreamCityVehicleSim::MoveOn(FDreamCityVehicle& Vehicle, double Distance)
 		At -= Track.Length;
 		Place.Behind = Place.Track;
 		Place.Track = Onward;
-		Vehicle.NextMovement = Graph->GetTrack(Onward).IsLane() ? ChooseMovement(Onward) : INDEX_NONE;
+		Vehicle.NextMovement = Graph->GetTrack(Onward).IsLane() ? ChooseMovement(Onward, Vehicle) : INDEX_NONE;
 	}
 	Place.Distance = At;
 	return true;
@@ -723,7 +734,7 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		Vehicle.Place.Track = Onto;
 		Vehicle.Place.Distance = There;
 		Vehicle.Place.Behind = INDEX_NONE;
-		Vehicle.NextMovement = ChooseMovement(Onto);
+		Vehicle.NextMovement = ChooseMovement(Onto, Vehicle);
 		Clearances[Index] = AheadOn(Onto, There, Slot).Gap;
 	}
 

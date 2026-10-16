@@ -6,6 +6,7 @@
 #include "DreamCityAgentPool.h"
 #include "DreamCityAgents.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTrafficPolicy.h"
 
 class FDreamCityLaneGraph;
 
@@ -243,6 +244,14 @@ public:
 		return Settings;
 	}
 
+	/** Who answers for the vehicles where they decide (DreamCityTrafficPolicy.h); none puts back the traffic's own. */
+	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
+
+	IDreamCityTrafficPolicy& GetPolicy() const
+	{
+		return *Policy;
+	}
+
 	/** Takes these settings from the next step on: how vehicles drive and change lanes, and how many come and go where. The
 	 *  lights' times, the speeds through junctions and the side traffic keeps to stay as the traffic was made with. */
 	void SetSettings(const FDreamCityTrafficSettings& InSettings);
@@ -319,8 +328,8 @@ private:
 	/** How free the start of a track is: from its start to the back of the last vehicle on it, or its length. */
 	double FreeAtStart(int32 Track) const;
 
-	/** The movement a vehicle takes at the end of Lane, drawn by how traffic tends to go on. */
-	int32 ChooseMovement(int32 Lane);
+	/** The movement Vehicle takes at the end of Lane, as the policy says: drawn by how traffic tends to go on, by its own. */
+	int32 ChooseMovement(int32 Lane, const FDreamCityVehicle& Vehicle);
 
 	/** Where on the tracks a vehicle's back is, Distance back from its front. */
 	FVector PointBehind(const FDreamCityVehiclePlace& Place, double Back, FVector* OutDirection) const;
@@ -351,6 +360,7 @@ private:
 	FDreamCityTrafficSettings Settings;
 	FDreamCityRandom Random;
 	uint64 SeedRoot = 0;
+	TSharedRef<IDreamCityTrafficPolicy> Policy;
 
 	TDreamCityAgentPool<FDreamCityVehicle> Vehicles;
 	uint32 Made = 0;

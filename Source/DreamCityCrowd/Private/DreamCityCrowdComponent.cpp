@@ -146,6 +146,15 @@ void UDreamCityCrowdComponent::ClearViewers()
 	GivenViewers.Reset();
 }
 
+void UDreamCityCrowdComponent::SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy)
+{
+	Policy = MoveTemp(InPolicy);
+	if (Sim)
+	{
+		Sim->SetPolicy(Policy);
+	}
+}
+
 void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 {
 	GivenTraffic = InTraffic;
@@ -252,6 +261,7 @@ bool UDreamCityCrowdComponent::Prepare()
 
 	Sim = MakeUnique<FDreamCityCrowdSim>(Graphs.Walks.ToSharedRef(), Graphs.Crossings, MoveTemp(Kinds), MakeSettings(*Data),
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("crowd/%d"), Seed)));
+	Sim->SetPolicy(Policy);
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
@@ -605,12 +615,23 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				{
 					continue;
 				}
-				EDreamCityHit Hit = Speed < KnockDownSpeed ? EDreamCityHit::Stagger : Speed < ThrowSpeed ? EDreamCityHit::KnockDown : EDreamCityHit::Thrown;
+				FDreamCityHitChoice Choice;
+				Choice.Person = &Person;
+				Choice.PersonActor = Actor;
+				Choice.By = Mover.Actor.Get();
+				Choice.Speed = Speed;
+				Choice.Hit = Speed < KnockDownSpeed ? EDreamCityHit::Stagger : Speed < ThrowSpeed ? EDreamCityHit::KnockDown : EDreamCityHit::Thrown;
 				// Someone on foot only ever knocks into them.
 				if (Cast<ACharacter>(Mover.Actor.Get()))
 				{
-					Hit = EDreamCityHit::Stagger;
+					Choice.Hit = EDreamCityHit::Stagger;
 				}
+				const TOptional<EDreamCityHit> Taken = Sim->GetPolicy().TakeHit(Choice);
+				if (!Taken)
+				{
+					continue;
+				}
+				const EDreamCityHit Hit = *Taken;
 				AsCrowd->SetCrowdMode(EDreamCityPersonMode::Reacting);
 				AsCrowd->ReactToHit(Hit, Mover.Velocity);
 				Sim->SetExternal(Handle, true);
@@ -640,7 +661,17 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				}
 				// Away from its path, on the side of it they are on.
 				const FVector Across = FVector(-Velocity.Y, Velocity.X, 0.0).GetSafeNormal();
-				Entry.Away = FVector::DotProduct(Passes, Across) >= 0.0 ? Across : -Across;
+				FDreamCityDodgeChoice Choice;
+				Choice.Person = &Person;
+				Choice.PersonActor = Actor;
+				Choice.From = Mover.Actor.Get();
+				Choice.When = When;
+				Choice.Away = FVector::DotProduct(Passes, Across) >= 0.0 ? Across : -Across;
+				if (!Sim->GetPolicy().Dodge(Choice))
+				{
+					continue;
+				}
+				Entry.Away = Choice.Away;
 				Entry.Left = DodgeFor;
 				Entry.State = ENearState::Dodging;
 				Sim->SetExternal(Handle, true);

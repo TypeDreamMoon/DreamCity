@@ -212,6 +212,11 @@ public:
 	/** The traffic whose lights and gaps people cross by, and which stops for them; when unset, the one on the same actor. */
 	void SetTraffic(UDreamCityTrafficComponent* InTraffic);
 
+	/** Who answers for its people where they decide -- which way on, when to cross, how to take a hit, whether to get out
+	 *  of the way -- from the next decision on (DreamCityCrowdPolicy.h); none puts back the crowd's own. Kept when the
+	 *  crowd is made again. */
+	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
+
 	/** The crowd as numbers; null until it is made. */
 	const FDreamCityCrowdSim* GetSim() const
 	{
@@ -273,6 +278,7 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
 
 	TUniquePtr<FDreamCityCrowdSim> Sim;
+	TSharedPtr<IDreamCityCrowdPolicy> Policy;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;
 

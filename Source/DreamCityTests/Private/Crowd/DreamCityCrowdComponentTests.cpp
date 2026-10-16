@@ -304,6 +304,23 @@ bool FDreamCityCrowdComponentHitTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("hit at 6 m/s, they are knocked down"), HitAt(600.0, Slot), EDreamCityPersonState::Down);
 	TestTrue(TEXT("and get up, and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 10.0));
 	TestEqual(TEXT("nudged at 0.5 m/s, they walk on"), HitAt(50.0, Slot), EDreamCityPersonState::Walking);
+
+	// A policy takes the hit for them: every hit only a stagger; then none noticed at all.
+	struct FOnlyStagger final : FDreamCityCrowdPolicy
+	{
+		bool bNotice = true;
+		virtual TOptional<EDreamCityHit> TakeHit(const FDreamCityHitChoice& Choice) override
+		{
+			return bNotice ? TOptional<EDreamCityHit>(EDreamCityHit::Stagger) : TOptional<EDreamCityHit>();
+		}
+	};
+	const TSharedRef<FOnlyStagger> Policy = MakeShared<FOnlyStagger>();
+	Crowd->SetPolicy(Policy);
+	Tick(World, Streets, 300);
+	TestEqual(TEXT("told to, hit at 6 m/s they only stagger"), HitAt(600.0, Slot), EDreamCityPersonState::Staggering);
+	TestTrue(TEXT("and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 6.0));
+	Policy->bNotice = false;
+	TestEqual(TEXT("told to take no notice, hit at 6 m/s they walk on"), HitAt(600.0, Slot), EDreamCityPersonState::Walking);
 	return true;
 }
 

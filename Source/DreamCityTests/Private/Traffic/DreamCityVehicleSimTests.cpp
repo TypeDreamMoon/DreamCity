@@ -3,8 +3,9 @@
 // The city's traffic as numbers: vehicles keep their distance and never go back, keep near the limit and move; the lights let
 // one road into a junction at a time and nobody crosses a stop line on red, and a road's light says what it shows and until
 // when; the same seed and viewers make the same traffic,
-// another seed other traffic; vehicles come round the viewers where none sees them and go where none does; and a vehicle
-// driving off the edge of the city is gone.
+// another seed other traffic; vehicles come round the viewers where none sees them and go where none does; a vehicle
+// driving off the edge of the city is gone; and a policy chooses which way vehicles turn, the traffic's own back once it is
+// taken away.
 
 #include "DreamCityLaneGraph.h"
 #include "DreamCityVehicleSim.h"
@@ -458,6 +459,72 @@ bool FDreamCityVehicleSimEdgeTest::RunTest(const FString& Parameters)
 		Sim.Step(Step, {});
 	}
 	TestFalse(TEXT("and has driven off the edge of the city"), Sim.GetVehicles().IsAlive(Vehicle));
+	return true;
+}
+
+namespace DreamCityVehicleSimTests
+{
+	/** Always the last way out of a lane, asked of every vehicle by its own. */
+	class FLastWay final : public IDreamCityTrafficPolicy
+	{
+	public:
+		int32 Asked = 0;
+		int32 Unknown = 0;
+
+		virtual int32 ChooseTurn(const FDreamCityVehicleSim& Traffic, const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random) override
+		{
+			++Asked;
+			Unknown += !Choice.Vehicle || Choice.Movements.Num() != Choice.Weights.Num() || Choice.Movements.IsEmpty() ? 1 : 0;
+			return Choice.Movements.Num() - 1;
+		}
+	};
+
+	/** Of the vehicles on lanes with a choice ahead, how many take the last way out. */
+	TPair<int32, int32> TakingTheLastWay(const FDreamCityVehicleSim& Sim)
+	{
+		int32 Choosing = 0;
+		int32 Last = 0;
+		Sim.GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+		{
+			const TConstArrayView<int32> Ways = Sim.GetGraph().NextOf(Vehicle.Place.Track);
+			if (Sim.GetGraph().GetTrack(Vehicle.Place.Track).IsLane() && Ways.Num() > 1 && Vehicle.NextMovement != INDEX_NONE)
+			{
+				++Choosing;
+				Last += Vehicle.NextMovement == Ways.Last() ? 1 : 0;
+			}
+		});
+		return { Choosing, Last };
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimPolicyTest, "DreamCity.Traffic.Sim.APolicyChoosesWhichWayVehiclesTurn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimPolicyTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Settings(), 7);
+	const TSharedRef<FLastWay> Policy = MakeShared<FLastWay>();
+	Sim.SetPolicy(Policy);
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+	Sim.Populate(Viewers);
+	for (int32 Round = 0; Round < 30 * 60; ++Round)
+	{
+		Sim.Step(Step, Viewers);
+	}
+	const TPair<int32, int32> Told = TakingTheLastWay(Sim);
+	TestTrue(FString::Printf(TEXT("asked for every vehicle as it came onto a lane: %d times"), Policy->Asked), Policy->Asked > Sim.GetVehicles().Num());
+	TestEqual(TEXT("and told who and what the ways are each time"), Policy->Unknown, 0);
+	TestTrue(FString::Printf(TEXT("vehicles with a choice ahead, all taking the last way: %d of %d"), Told.Value, Told.Key), Told.Key > 5 && Told.Value == Told.Key);
+
+	// Taken away, the traffic's own choices come back: by how traffic tends to go on, not always the last way.
+	Sim.SetPolicy(nullptr);
+	for (int32 Round = 0; Round < 30 * 120; ++Round)
+	{
+		Sim.Step(Step, Viewers);
+	}
+	const TPair<int32, int32> Own = TakingTheLastWay(Sim);
+	TestTrue(FString::Printf(TEXT("its own again: %d of %d take the last way"), Own.Value, Own.Key), Own.Key > 5 && Own.Value < Own.Key);
 	return true;
 }
 

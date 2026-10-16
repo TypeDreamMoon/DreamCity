@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentPool.h"
 #include "DreamCityAgents.h"
+#include "DreamCityCrowdPolicy.h"
 #include "DreamCityRandom.h"
 
 class FDreamCityCrossings;
@@ -171,6 +172,14 @@ public:
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
 
+	/** Who answers for people where they decide (DreamCityCrowdPolicy.h); none puts back the crowd's own. */
+	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
+
+	IDreamCityCrowdPolicy& GetPolicy() const
+	{
+		return *Policy;
+	}
+
 	/** Takes these settings from the next step on: how people walk, cross and choose their way, and how many come and go
 	 *  where; each keeps the pace they were given, and the side they keep to is the crowd's from when it was made. */
 	void SetSettings(const FDreamCityCrowdSettings& InSettings);
@@ -221,7 +230,7 @@ private:
 	double Room(int32 Edge, double Radius) const;
 
 	/** The way a person goes on at the end of Edge, from Node: drawn by the ways' weights, never back unless it is the only way. */
-	int32 ChooseNext(int32 Edge, int32 Node);
+	int32 ChooseNext(int32 Edge, int32 Node, const FDreamCityPerson& Person);
 
 	/** Puts a person onto the start of Edge from Node, Over cm along it. */
 	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over);
@@ -245,6 +254,7 @@ private:
 	TArray<FDreamCityPersonKind> Kinds;
 	FDreamCityCrowdSettings Settings;
 	FDreamCityRandom Random;
+	TSharedRef<IDreamCityCrowdPolicy> Policy;
 
 	TDreamCityAgentPool<FDreamCityPerson> People;
 	uint32 Made = 0;

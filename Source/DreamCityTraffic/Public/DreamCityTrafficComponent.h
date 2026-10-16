@@ -293,6 +293,10 @@ public:
 	 *  it goes. */
 	void GetMovers(TArray<FDreamCityMover>& Out) const;
 
+	/** Who answers for its vehicles where they decide -- which way at a junction -- from the next decision on
+	 *  (DreamCityTrafficPolicy.h); none puts back the traffic's own. Kept when the traffic is made again. */
+	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
+
 	/** The traffic as numbers; null until it is made. */
 	const FDreamCityVehicleSim* GetSim() const
 	{
@@ -378,6 +382,7 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
 
 	TUniquePtr<FDreamCityVehicleSim> Sim;
+	TSharedPtr<IDreamCityTrafficPolicy> Policy;
 	int32 TimesMade = 0;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;

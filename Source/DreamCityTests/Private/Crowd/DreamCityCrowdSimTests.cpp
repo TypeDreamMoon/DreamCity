@@ -3,8 +3,8 @@
 // The city's people as numbers: they walk the walkways, round corners and over roads, keep to their side and never walk
 // into each other along a walkway, nor for long where walkways meet; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
 // is on; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
-// none sees them and go where none does; and someone whose place is told from outside is left where they are, and walks on
-// once put back.
+// none sees them and go where none does; someone whose place is told from outside is left where they are, and walks on
+// once put back; and a policy chooses which way people go on and whether they cross.
 
 #include "DreamCityCrossings.h"
 #include "DreamCityCrowdSim.h"
@@ -414,6 +414,87 @@ bool FDreamCityCrowdSimExternalTest::RunTest(const FString& Parameters)
 	}
 	const FDreamCityPerson* Found = Crowd.GetPeople().Find(Person);
 	TestTrue(TEXT("and walk on from there"), Found && Found->Place.Edge == Sidewalk && Found->Place.Distance > 2500.0 + 100.0);
+	return true;
+}
+
+namespace DreamCityCrowdSimTests
+{
+	/** Over the road wherever there is one, but never let over it. */
+	class FToTheKerb final : public IDreamCityCrowdPolicy
+	{
+	public:
+		int32 AskedWay = 0;
+		int32 AskedCross = 0;
+		const FDreamCityWalkGraph* Walks = nullptr;
+
+		virtual int32 ChooseWay(const FDreamCityCrowdSim& Crowd, const FDreamCityWayChoice& Choice, FDreamCityRandom& Random) override
+		{
+			++AskedWay;
+			const int32 Crossing = Choice.Ways.IndexOfByPredicate([this](const int32 Way) { return Walks->GetEdges()[Way].Kind == EDreamCityWalkwayKind::Crossing; });
+			return Crossing != INDEX_NONE ? Crossing : 0;
+		}
+
+		virtual bool Cross(const FDreamCityCrowdSim& Crowd, const FDreamCityCrossChoice& Choice) override
+		{
+			++AskedCross;
+			return false;
+		}
+
+		virtual TOptional<EDreamCityHit> TakeHit(const FDreamCityHitChoice& Choice) override
+		{
+			return Choice.Hit;
+		}
+
+		virtual bool Dodge(const FDreamCityDodgeChoice& Choice) override
+		{
+			return true;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimPolicyTest, "DreamCity.Crowd.Sim.APolicyChoosesWhichWayPeopleGoAndWhetherTheyCross",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimPolicyTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FStreets Streets(Layout, 3, /*bTraffic*/ false);
+	const TSharedRef<FToTheKerb> Policy = MakeShared<FToTheKerb>();
+	Policy->Walks = &Streets.Crowd.GetWalks();
+	Streets.Crowd.SetPolicy(Policy);
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+	Streets.Populate(Viewers);
+
+	const TArray<FDreamCityWalkEdge>& Edges = Streets.Crowd.GetWalks().GetEdges();
+	int32 OnACrossing = 0;
+	int32 MostWaiting = 0;
+	for (int32 Round = 0; Round < 30 * 60; ++Round)
+	{
+		Streets.Step(Viewers);
+		int32 Waiting = 0;
+		Streets.Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			OnACrossing += Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+			Waiting += Person.bWaiting ? 1 : 0;
+		});
+		MostWaiting = FMath::Max(MostWaiting, Waiting);
+	}
+	TestTrue(FString::Printf(TEXT("asked which way on, and whether to cross: %d, %d"), Policy->AskedWay, Policy->AskedCross), Policy->AskedWay > 0 && Policy->AskedCross > 0);
+	TestEqual(TEXT("never let over, nobody is ever on a crossing"), OnACrossing, 0);
+	TestTrue(FString::Printf(TEXT("they wait at the kerbs instead: %d at most at once"), MostWaiting), MostWaiting > 5);
+
+	// Taken away, the crowd's own choices come back, and people cross again.
+	Streets.Crowd.SetPolicy(nullptr);
+	int32 Crossed = 0;
+	for (int32 Round = 0; Round < 30 * 60; ++Round)
+	{
+		Streets.Step(Viewers);
+		Streets.Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Crossed += Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+		});
+	}
+	TestTrue(TEXT("its own again, people cross"), Crossed > 0);
 	return true;
 }
 

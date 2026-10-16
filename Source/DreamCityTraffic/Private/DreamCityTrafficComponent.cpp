@@ -104,6 +104,15 @@ void UDreamCityTrafficComponent::Restart()
 	Discard();
 }
 
+void UDreamCityTrafficComponent::SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy)
+{
+	Policy = MoveTemp(InPolicy);
+	if (Sim)
+	{
+		Sim->SetPolicy(Policy);
+	}
+}
+
 void UDreamCityTrafficComponent::SetViewers(TArray<FDreamCityViewer> InViewers)
 {
 	GivenViewers = MoveTemp(InViewers);
@@ -301,6 +310,7 @@ bool UDreamCityTrafficComponent::Prepare()
 
 	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data),
 		DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed)));
+	Sim->SetPolicy(Policy);
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
