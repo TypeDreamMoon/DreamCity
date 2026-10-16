@@ -11,6 +11,7 @@
 #include "DreamCityPreviewGuard.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityStaleSources.h"
+#include "DreamCityStationHandles.h"
 #include "DreamCityWorldCompile.h"
 #include "DreamCityZoneDetails.h"
 #include "EditorModeRegistry.h"
@@ -62,11 +63,13 @@ public:
 			DreamCityEditor::RegisterStaleSourceWatch();
 			DreamCityEditor::RegisterLevelWatch();
 			DreamCityEditor::RegisterPlotClaims();
+			DreamCityEditor::RegisterStationHandles();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		DreamCityEditor::UnregisterStationHandles();
 		DreamCityEditor::UnregisterPlotClaims();
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();
