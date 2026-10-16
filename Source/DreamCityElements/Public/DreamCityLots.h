@@ -35,6 +35,16 @@ enum class EDreamCityOpenKind : uint8
 	Park,
 };
 
+/** Something raised over the ground that the lots keep from under: a rail line's deck, its middle at its own heights, open or
+ *  a loop, half its width, and how much further either side the ground is kept open for its piers, cm. */
+struct DREAMCITYELEMENTS_API FDreamCityOverhead
+{
+	TArray<FVector> Line;
+	bool bClosed = false;
+	double HalfWidth = 0.0;
+	double Margin = 0.0;
+};
+
 /** Open public ground inside a block that no lot may take, as a ring, cm. */
 struct DREAMCITYELEMENTS_API FDreamCityOpenGround
 {
@@ -134,6 +144,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	 *  fills it; it is not saved. */
 	TMap<FDreamCityId, EDreamCityOpenKind> OpenAcross;
 
+	/** What is raised over the block, besides its raised roads: the ground under it is kept open for its piers, carved out of
+	 *  the lots once they are cut, as under a raised road. Zoning fills it; it is not saved. */
+	TArray<FDreamCityOverhead> Overhead;
+
 	UPROPERTY()
 	FDreamCityId District;
 };
@@ -214,4 +228,7 @@ namespace DreamCity
 	/** Writes Clearance on every lot an elevated road (layer above 0) passes over: the height of the road's
 	 *  centreline above the lot's base where it is lowest over the lot. */
 	DREAMCITYELEMENTS_API void WriteClearances(const FDreamCityNetwork& Network, TArray<FDreamCityLot>& Lots);
+
+	/** The same of what else is raised over them: the height of its middle above the lot's base where it is lowest over the lot. */
+	DREAMCITYELEMENTS_API void WriteClearances(TConstArrayView<FDreamCityOverhead> Overhead, TArray<FDreamCityLot>& Lots);
 }

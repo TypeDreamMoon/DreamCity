@@ -1113,6 +1113,21 @@ namespace DreamCityLotsPrivate
 				BlockBounds += Point;
 			}
 		}
+		for (const FDreamCityOverhead& Over : Rules.Overhead)
+		{
+			TArray<FVector2D> Centreline;
+			FBox2D Bounds(ForceInit);
+			for (const FVector& Point : Over.Line)
+			{
+				Centreline.Emplace(Point.X, Point.Y);
+				Bounds += Centreline.Last();
+			}
+			const double Radius = Over.HalfWidth + Over.Margin;
+			if (Centreline.Num() >= 2 && Bounds.ExpandBy(Radius).Intersect(BlockBounds))
+			{
+				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, Over.bClosed, Radius));
+			}
+		}
 		for (int32 SubEdgeIndex = 0; SubEdgeIndex < Network.SubEdges.Num(); ++SubEdgeIndex)
 		{
 			const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
@@ -2518,24 +2533,51 @@ namespace DreamCity
 
 	void WriteClearances(const FDreamCityNetwork& Network, TArray<FDreamCityLot>& Lots)
 	{
-		using namespace DreamCityLotsPrivate;
+		TArray<FDreamCityOverhead> Raised;
 		for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
 		{
-			if (SubEdge.Layer <= 0)
+			if (SubEdge.Layer > 0)
 			{
-				continue;
+				// Elevated sidewalks are part of the deck too; their lots need the same conservative height limit.
+				FDreamCityOverhead& Over = Raised.AddDefaulted_GetRef();
+				Over.Line = SubEdge.Points;
+				Over.HalfWidth = FMath::Max(SubEdge.Width, 0.0) * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0);
 			}
+		}
+		WriteClearances(Raised, Lots);
+	}
+
+	void WriteClearances(const TConstArrayView<FDreamCityOverhead> Overhead, TArray<FDreamCityLot>& Lots)
+	{
+		using namespace DreamCityLotsPrivate;
+		for (const FDreamCityOverhead& Over : Overhead)
+		{
 			TArray<FVector2D> Centreline;
 			FBox2D Bounds(ForceInit);
-			for (const FVector& Point : SubEdge.Points)
+			for (const FVector& Point : Over.Line)
 			{
 				Centreline.Emplace(Point.X, Point.Y);
 				Bounds += FVector2D(Point.X, Point.Y);
 			}
-			// Elevated sidewalks are part of the deck too; their lots need the same conservative height limit.
-			const double HalfWidth = FMath::Max(SubEdge.Width, 0.0) * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0);
+			if (Centreline.Num() < 2)
+			{
+				continue;
+			}
+			const double HalfWidth = FMath::Max(Over.HalfWidth, 0.0);
 			Bounds = Bounds.ExpandBy(HalfWidth);
-			const TArray<FPolygon> Deck = DreamCityGeometry::Buffer(Centreline, false, HalfWidth);
+			const TArray<FPolygon> Deck = DreamCityGeometry::Buffer(Centreline, Over.bClosed, HalfWidth);
+			if (Over.bClosed)
+			{
+				// Walked as a polyline, the loop comes back to its start.
+				const FVector2D First = Centreline[0];
+				Centreline.Add(First);
+			}
+			TArray<FVector> Points = Over.Line;
+			if (Over.bClosed)
+			{
+				const FVector First = Points[0];
+				Points.Add(First);
+			}
 			for (FDreamCityLot& Lot : Lots)
 			{
 				const FPolygon Footprint = DreamCityGeometry::RingPolygon(Lot.Polygon);
@@ -2553,8 +2595,8 @@ namespace DreamCity
 				{
 					for (const FVector2D& Point : Piece)
 					{
-						const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, SubEdge.Points, false);
-						Lowest = FMath::Min(Lowest, DreamCityGeometry::PointAtParam(SubEdge.Points, false, Hit.Param()).Z);
+						const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Points, false);
+						Lowest = FMath::Min(Lowest, DreamCityGeometry::PointAtParam(Points, false, Hit.Param()).Z);
 					}
 				}
 				if (Lowest == TNumericLimits<double>::Max())
