@@ -50,4 +50,5 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const OverriddenLotGone = TEXT("DCT6001");
 	inline const TCHAR* const OverriddenPieceGone = TEXT("DCT6002");
 	inline const TCHAR* const ClaimedLotGone = TEXT("DCT6003");
+	inline const TCHAR* const MovedStationGone = TEXT("DCT6004");
 }

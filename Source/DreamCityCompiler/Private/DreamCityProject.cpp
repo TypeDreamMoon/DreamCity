@@ -105,6 +105,19 @@ namespace DreamCityProjectPrivate
 			{
 				Landmarks.Add(DreamCity::LandmarkId(Layout.City, Definition.Landmarks[Index].Name), Index);
 			}
+			// The lines in the order the definition draws them; the stations by name.
+			for (int32 Index = 0; Index < Layout.Transit.Lines.Num() && Index < Definition.Rails.Num(); ++Index)
+			{
+				Rails.Add(Layout.Transit.Lines[Index].Id, Index);
+			}
+			for (const FDreamCityStation& Station : Layout.Transit.Stations)
+			{
+				const int32 Drawn = Definition.Stations.IndexOfByPredicate([&Station](const FDreamCityStationDefinition& Candidate) { return Candidate.Name == Station.Name; });
+				if (Drawn != INDEX_NONE)
+				{
+					Stations.Add(Station.Id, Drawn);
+				}
+			}
 			for (const TPair<FGuid, FDreamCitySourcePosition>& Drawn : Definition.DrawnAt)
 			{
 				Sources.Add(DreamCity::SourceId(Drawn.Key), Drawn.Key);
@@ -171,6 +184,16 @@ namespace DreamCityProjectPrivate
 				const int32* District = Districts.Find(Id);
 				return District ? Definition.Districts[*District].Position : FDreamCitySourcePosition();
 			}
+			case EDreamCityIdKind::Rail:
+			{
+				const int32* Rail = Rails.Find(Id);
+				return Rail ? Definition.Rails[*Rail].Position : FDreamCitySourcePosition();
+			}
+			case EDreamCityIdKind::Station:
+			{
+				const int32* Station = Stations.Find(Id);
+				return Station ? Definition.Stations[*Station].Position : FDreamCitySourcePosition();
+			}
 			default:
 				return FDreamCitySourcePosition();
 			}
@@ -186,6 +209,8 @@ namespace DreamCityProjectPrivate
 		TMap<FDreamCityId, int32> Districts;
 		TMap<FDreamCityId, int32> Landmarks;
 		TMap<FDreamCityId, FGuid> Sources;
+		TMap<FDreamCityId, int32> Rails;
+		TMap<FDreamCityId, int32> Stations;
 
 		/** A parent edge: where it is drawn, or the Fill of the district that laid it. */
 		FDreamCitySourcePosition OfRoad(const FDreamCityId& Parent) const
@@ -761,6 +786,18 @@ namespace DreamCity::Project
 			}
 		}
 
+		// Stations moved by hand, as far along their lines as they were put.
+		TSet<FDreamCityId> StationsMade;
+		for (FDreamCityStation& Station : Out.Layout.Transit.Stations)
+		{
+			StationsMade.Add(Station.Id);
+			const FDreamCityStationOverride* Moved = Overrides ? Overrides->FindStation(Station.Id) : nullptr;
+			if (Moved && Out.Layout.Transit.Lines.IsValidIndex(Station.Line))
+			{
+				DreamCity::Transit::PlaceStation(Out.Layout.Transit, Station, Moved->Share * DreamCity::Transit::LengthOf(Out.Layout.Transit.Lines[Station.Line]));
+			}
+		}
+
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
 		ResolvePartyTops(Out.Layout.Lots);
 		Out.LayoutSeconds = FPlatformTime::Seconds() - Started;
@@ -959,6 +996,15 @@ namespace DreamCity::Project
 					Report(Out.Diagnostics, OverriddenPieceGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
 						FString::Printf(TEXT("piece %s was overridden by hand, and the city no longer makes it%s"), *Override.Instance.ToString(), *Why));
 					Out.Diagnostics.Last().Ids.Add(Override.Instance);
+				}
+			}
+			for (const FDreamCityStationOverride& Override : Overrides->Stations)
+			{
+				if (!StationsMade.Contains(Override.Station))
+				{
+					Report(Out.Diagnostics, MovedStationGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
+						FString::Printf(TEXT("station %s was moved by hand, and the city no longer has it"), *Override.Station.ToString()));
+					Out.Diagnostics.Last().Ids.Add(Override.Station);
 				}
 			}
 		}

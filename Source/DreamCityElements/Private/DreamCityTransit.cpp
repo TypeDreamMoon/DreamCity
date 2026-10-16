@@ -1,0 +1,347 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityTransit.h"
+
+#include "DreamCityCity.h"
+#include "DreamCityLots.h"
+
+namespace DreamCityTransitPrivate
+{
+	/** Points of a line closer than this are one, cm. */
+	constexpr double SamePoint = 1.0;
+
+	/** A station asked for near a point further than this from its line is said to be, cm. */
+	constexpr double FarFromLine = 5000.0;
+
+	FDreamCityDiagnostic Warning(const TCHAR* Code, const FString& Message, TArray<FDreamCityId> Ids)
+	{
+		FDreamCityDiagnostic Diagnostic;
+		Diagnostic.Code = Code;
+		Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+		Diagnostic.Message = Message;
+		Diagnostic.Ids = MoveTemp(Ids);
+		return Diagnostic;
+	}
+
+	/** The line's points as a polyline walked from its start: a loop's with its first point again at its end. */
+	TArray<FVector> Walked(const FDreamCityRail& Line)
+	{
+		TArray<FVector> Points = Line.Points;
+		if (Line.bLoop && Points.Num() > 1)
+		{
+			const FVector First = Points[0];
+			Points.Add(First);
+		}
+		return Points;
+	}
+
+	/** The right of a way, on the ground: in Unreal's frame, +Y is right of +X. */
+	FVector RightOf(const FVector& Along)
+	{
+		return FVector(-Along.Y, Along.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
+	}
+
+	/** The segment Along falls in, and how far into it, of a walked polyline; Along taken round a loop, held otherwise. */
+	int32 SegmentAt(const TArray<FVector>& Points, const bool bLoop, double& InOutAlong, double& OutT)
+	{
+		double Length = 0.0;
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			Length += FVector::Dist(Points[Index], Points[Index + 1]);
+		}
+		if (bLoop && Length > 0.0)
+		{
+			InOutAlong = FMath::Fmod(InOutAlong, Length);
+			if (InOutAlong < 0.0)
+			{
+				InOutAlong += Length;
+			}
+		}
+		else
+		{
+			InOutAlong = FMath::Clamp(InOutAlong, 0.0, Length);
+		}
+		double Walked = 0.0;
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			const double Span = FVector::Dist(Points[Index], Points[Index + 1]);
+			if (InOutAlong <= Walked + Span || Index + 2 == Points.Num())
+			{
+				OutT = Span > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp((InOutAlong - Walked) / Span, 0.0, 1.0) : 0.0;
+				return Index;
+			}
+			Walked += Span;
+		}
+		OutT = 0.0;
+		return 0;
+	}
+}
+
+int32 FDreamCityTransit::FindStation(const FDreamCityId& Id) const
+{
+	return Stations.IndexOfByPredicate([&Id](const FDreamCityStation& Station) { return Station.Id == Id; });
+}
+
+namespace DreamCity
+{
+	namespace Transit
+	{
+		double LengthOf(const FDreamCityRail& Line)
+		{
+			const TArray<FVector> Points = DreamCityTransitPrivate::Walked(Line);
+			double Length = 0.0;
+			for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+			{
+				Length += FVector::Dist(Points[Index], Points[Index + 1]);
+			}
+			return Length;
+		}
+
+		FVector PointAt(const FDreamCityRail& Line, double Along, FVector* OutDirection)
+		{
+			using namespace DreamCityTransitPrivate;
+			const TArray<FVector> Points = Walked(Line);
+			if (Points.Num() < 2)
+			{
+				if (OutDirection)
+				{
+					*OutDirection = FVector::ForwardVector;
+				}
+				return Points.IsEmpty() ? FVector::ZeroVector : Points[0];
+			}
+			double T = 0.0;
+			const int32 Segment = SegmentAt(Points, Line.bLoop, Along, T);
+			if (OutDirection)
+			{
+				*OutDirection = (Points[Segment + 1] - Points[Segment]).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+			}
+			return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
+		}
+
+		double AlongNearest(const FDreamCityRail& Line, const FVector2D& Point)
+		{
+			const TArray<FVector> Points = DreamCityTransitPrivate::Walked(Line);
+			double Best = TNumericLimits<double>::Max();
+			double BestAlong = 0.0;
+			double Walked = 0.0;
+			for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+			{
+				const FVector2D A(Points[Index]);
+				const FVector2D B(Points[Index + 1]);
+				const FVector2D AB = B - A;
+				const double Span = FVector::Dist(Points[Index], Points[Index + 1]);
+				const double T = AB.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+				const double Off = FVector2D::DistSquared(A + AB * T, Point);
+				if (Off < Best)
+				{
+					Best = Off;
+					BestAlong = Walked + Span * T;
+				}
+				Walked += Span;
+			}
+			return BestAlong;
+		}
+
+		FVector OffsetAt(const FDreamCityRail& Line, double Along, const double Across, FVector* OutDirection)
+		{
+			using namespace DreamCityTransitPrivate;
+			const TArray<FVector> Points = Walked(Line);
+			if (Points.Num() < 2)
+			{
+				return PointAt(Line, Along, OutDirection);
+			}
+			double T = 0.0;
+			const int32 Segment = SegmentAt(Points, Line.bLoop, Along, T);
+			const int32 Last = Points.Num() - 1;
+			const auto RightOfStretch = [&Points](const int32 From) { return RightOf(Points[From + 1] - Points[From]); };
+			// At each bend the side is out along its bisector, as far as keeps it Across from both stretches; a loop bends at its
+			// start too.
+			const auto SideAt = [&](const int32 Point)
+			{
+				int32 Before = Point - 1;
+				int32 After = Point;
+				if (Point == 0 || Point == Last)
+				{
+					if (!Line.bLoop)
+					{
+						return RightOfStretch(Point == 0 ? 0 : Last - 1);
+					}
+					Before = Last - 1;
+					After = 0;
+				}
+				const FVector In = RightOfStretch(Before);
+				const FVector Out = RightOfStretch(After);
+				const FVector Bisector = (In + Out).GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, Out);
+				return Bisector / FMath::Max(FVector::DotProduct(Bisector, Out), 0.5);
+			};
+			if (OutDirection)
+			{
+				*OutDirection = (Points[Segment + 1] - Points[Segment]).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+			}
+			return FMath::Lerp(Points[Segment] + SideAt(Segment) * Across, Points[Segment + 1] + SideAt(Segment + 1) * Across, T);
+		}
+
+		double TrackOffset(const FDreamCityRail& Line, const int32 Track)
+		{
+			return Line.Tracks < 2 ? 0.0 : (Track == 0 ? 0.5 : -0.5) * Line.Spacing;
+		}
+
+		int32 ForwardTrack(const FDreamCityTransit& Transit, const FDreamCityRail& Line)
+		{
+			return Line.Tracks < 2 || Transit.bKeepRight ? 0 : 1;
+		}
+
+		bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, const double Along)
+		{
+			if (!Transit.Lines.IsValidIndex(Station.Line))
+			{
+				return false;
+			}
+			const FDreamCityRail& Line = Transit.Lines[Station.Line];
+			const double Length = LengthOf(Line);
+			double At = Along;
+			if (Line.bLoop)
+			{
+				At = Length > 0.0 ? FMath::Fmod(FMath::Fmod(At, Length) + Length, Length) : 0.0;
+			}
+			else
+			{
+				// Its platforms on the line: half a platform in from either end, or at the middle of a line shorter than one.
+				const double Half = Line.Platform * 0.5;
+				At = Length < Line.Platform ? Length * 0.5 : FMath::Clamp(At, Half, Length - Half);
+			}
+			Station.Along = float(At);
+			return FMath::Abs(At - Along) < 1.0;
+		}
+
+		TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit)
+		{
+			TArray<FDreamCityOverhead> Out;
+			for (const FDreamCityRail& Line : Transit.Lines)
+			{
+				if (Line.Layer <= 0 || Line.Points.Num() < 2)
+				{
+					continue;
+				}
+				FDreamCityOverhead& Over = Out.AddDefaulted_GetRef();
+				Over.Line = Line.Points;
+				Over.bClosed = Line.bLoop;
+				// The platforms reach out from the deck at the stations: the deck and both platforms along all of it.
+				Over.HalfWidth = Line.Width * 0.5 + Line.PlatformWidth;
+				Over.Margin = RailMargin;
+			}
+			return Out;
+		}
+	}
+
+	FDreamCityTransitResult BuildTransit(const FDreamCityDefinition& Definition, const FDreamCityId& City)
+	{
+		using namespace DreamCityTransitPrivate;
+		FDreamCityTransitResult Out;
+		FDreamCityTransit& Transit = Out.Transit;
+		Transit.bKeepRight = Definition.bKeepRight;
+		for (const FDreamCityRailLine& Drawn : Definition.Rails)
+		{
+			const FDreamCityRailClass* Found = Definition.RailClasses.FindByPredicate([&Drawn](const FDreamCityRailClass& Class) { return Class.Name == Drawn.Class; });
+			const FDreamCityRailClass Class = Found ? *Found : FDreamCityRailClass();
+			FDreamCityRail& Line = Transit.Lines.AddDefaulted_GetRef();
+			Line.Id = FDreamCityIdBuilder(EDreamCityIdKind::Rail, City).Guid(Drawn.Source).Build();
+			Line.Name = Drawn.Name;
+			Line.Class = Drawn.Class;
+			for (const FVector& Point : Drawn.Points)
+			{
+				if (Line.Points.IsEmpty() || FVector::Dist(Line.Points.Last(), Point) >= SamePoint)
+				{
+					Line.Points.Add(Point);
+				}
+			}
+			Line.bLoop = Drawn.bClosed && Line.Points.Num() > 2;
+			if (Line.bLoop && FVector::Dist(Line.Points[0], Line.Points.Last()) < SamePoint)
+			{
+				Line.Points.Pop();
+			}
+			Line.Layer = Drawn.Layer;
+			Line.Tracks = Class.Tracks;
+			Line.Spacing = float(Class.Spacing);
+			Line.Gauge = float(Class.Gauge);
+			Line.Width = float(Class.Width);
+			Line.PierSpacing = float(Class.PierSpacing);
+			Line.Platform = float(Class.Platform);
+			Line.PlatformWidth = float(Class.PlatformWidth);
+			Line.Speed = float(Class.Speed);
+			const double Length = Transit::LengthOf(Line);
+			if (Length < Line.Platform)
+			{
+				Out.Diagnostics.Add(Warning(TEXT("DCT5704"), FString::Printf(TEXT("rail line %s is %.0f m long, shorter than a platform of class %s: its stations stand at its middle"),
+					*Line.Name.ToString(), Length / 100.0, *Line.Class.ToString()), { Line.Id }));
+			}
+		}
+
+		for (const FDreamCityStationDefinition& Drawn : Definition.Stations)
+		{
+			const int32 LineIndex = Transit.Lines.IndexOfByPredicate([&Drawn](const FDreamCityRail& Line) { return Line.Name == Drawn.Line; });
+			if (LineIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const FDreamCityRail& Line = Transit.Lines[LineIndex];
+			FDreamCityStation& Station = Transit.Stations.AddDefaulted_GetRef();
+			Station.Id = FDreamCityIdBuilder(EDreamCityIdKind::Station, City).Text(Drawn.Name.ToString()).Build();
+			Station.Name = Drawn.Name;
+			Station.Line = LineIndex;
+			const double Length = Transit::LengthOf(Line);
+			double Asked = 0.0;
+			if (Drawn.bNear)
+			{
+				Asked = Transit::AlongNearest(Line, Drawn.Near);
+				const double Off = FVector2D::Distance(FVector2D(Transit::PointAt(Line, Asked)), Drawn.Near);
+				if (Off > FarFromLine)
+				{
+					Out.Diagnostics.Add(Warning(TEXT("DCT5703"), FString::Printf(TEXT("station %s is asked for %.0f m from its line %s: it stands on the line where it comes nearest"),
+						*Drawn.Name.ToString(), Off / 100.0, *Line.Name.ToString()), { Station.Id, Line.Id }));
+				}
+			}
+			else
+			{
+				Asked = Drawn.Share >= 0.0 ? Drawn.Share * Length : FMath::Max(Drawn.Along, 0.0);
+			}
+			if (!Transit::PlaceStation(Transit, Station, Asked) && !Line.bLoop && Length >= Line.Platform)
+			{
+				Out.Diagnostics.Add(Warning(TEXT("DCT5701"), FString::Printf(TEXT("station %s's platforms would run off the end of line %s: it stands %.0f m along it instead of %.0f m"),
+					*Drawn.Name.ToString(), *Line.Name.ToString(), Station.Along / 100.0, Asked / 100.0), { Station.Id, Line.Id }));
+			}
+		}
+
+		// No two stations' platforms on a line meet.
+		for (int32 LineIndex = 0; LineIndex < Transit.Lines.Num(); ++LineIndex)
+		{
+			const FDreamCityRail& Line = Transit.Lines[LineIndex];
+			const double Length = Transit::LengthOf(Line);
+			TArray<int32> On;
+			for (int32 Index = 0; Index < Transit.Stations.Num(); ++Index)
+			{
+				if (Transit.Stations[Index].Line == LineIndex)
+				{
+					On.Add(Index);
+				}
+			}
+			On.Sort([&Transit](const int32 A, const int32 B) { return Transit.Stations[A].Along != Transit.Stations[B].Along ? Transit.Stations[A].Along < Transit.Stations[B].Along : A < B; });
+			for (int32 Index = 0; Index + 1 < On.Num() + (Line.bLoop && On.Num() > 1 ? 1 : 0); ++Index)
+			{
+				const FDreamCityStation& A = Transit.Stations[On[Index]];
+				const FDreamCityStation& B = Transit.Stations[On[(Index + 1) % On.Num()]];
+				double Apart = B.Along - A.Along;
+				if (Apart < 0.0)
+				{
+					Apart += Length;
+				}
+				if (Apart < Line.Platform)
+				{
+					Out.Diagnostics.Add(Warning(TEXT("DCT5702"), FString::Printf(TEXT("stations %s and %s on line %s stand %.0f m apart, and their platforms are %.0f m long: they meet"),
+						*A.Name.ToString(), *B.Name.ToString(), *Line.Name.ToString(), Apart / 100.0, Line.Platform / 100.0), { A.Id, B.Id }));
+				}
+			}
+		}
+		return Out;
+	}
+}

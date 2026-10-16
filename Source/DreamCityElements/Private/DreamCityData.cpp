@@ -383,8 +383,10 @@ namespace DreamCityDataVersion
 		Traffic = 8,
 		/** Where cars park by the kerbs. */
 		Parking = 9,
+		/** The rail lines and their stations. */
+		Transit = 10,
 
-		Latest = Parking,
+		Latest = Transit,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

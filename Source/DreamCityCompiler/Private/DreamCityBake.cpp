@@ -189,6 +189,7 @@ namespace DreamCity::Project
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.SeedRoot = Layout.SeedRoot;
 		Out.Traffic = Layout.Traffic;
+		Out.Transit = Layout.Transit;
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
 		Out.Sources = City.Sources;

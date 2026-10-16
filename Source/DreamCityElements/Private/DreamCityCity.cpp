@@ -1665,6 +1665,20 @@ namespace DreamCity
 		const uint64 Root = SeedRoot(City, Definition.Seed);
 		const TArray<FDreamCityExprNode>& Expressions = Definition.Expressions;
 
+		// The rail lines meet no road: laid first, their decks are what the lots under them keep from.
+		FDreamCityTransitResult Transit = BuildTransit(Definition, City);
+		const TArray<FDreamCityOverhead> Overhead = DreamCity::Transit::OverheadOf(Transit.Transit);
+		TArray<FBox2D> OverheadBounds;
+		for (const FDreamCityOverhead& Over : Overhead)
+		{
+			FBox2D& Box = OverheadBounds.Emplace_GetRef(ForceInit);
+			for (const FVector& Point : Over.Line)
+			{
+				Box += FVector2D(Point);
+			}
+			Box = Box.ExpandBy(Over.HalfWidth + Over.Margin);
+		}
+
 		// Road classes give the roads their cross-sections and the streets what they add.
 		const auto ClassOf = [&Definition](const FName Name) { return Definition.Classes.FindByPredicate([Name](const FDreamCityRoadClass& Class) { return Class.Name == Name; }); };
 		const auto Dress = [&ClassOf](FDreamCityRoad& Road)
@@ -2174,6 +2188,13 @@ namespace DreamCity
 							BlockRules.KeepOut.Add(Alley.GetOuter().GetVertices());
 						}
 					}
+					for (int32 Over = 0; Over < Overhead.Num(); ++Over)
+					{
+						if (BlockBounds.Intersect(OverheadBounds[Over]))
+						{
+							BlockRules.Overhead.Add(Overhead[Over]);
+						}
+					}
 					// A plaza, a square or a park lying across a street from the block.
 					for (const FDreamCityBlockSide& Side : Partial.Blocks[Index].Sides)
 					{
@@ -2436,6 +2457,7 @@ namespace DreamCity
 			Layout.Identities.Insert(MoveTemp(Record), Algo::LowerBound(Layout.Identities, Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
 		}
 		WriteClearances(Layout.Network, Landmarks);
+		WriteClearances(Overhead, Landmarks);
 		for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 		{
 			FDreamCityLot& Lot = Landmarks[Index];
@@ -2669,6 +2691,8 @@ namespace DreamCity
 			Layout.Gates.Add(Gate.Gate);
 			AddIdentity(Gate.Gate.Id, Gate.Recipe);
 		}
+		Layout.Transit = MoveTemp(Transit.Transit);
+		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 		return Layout;
 	}
 }

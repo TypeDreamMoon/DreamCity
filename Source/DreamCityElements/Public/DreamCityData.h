@@ -11,6 +11,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
+#include "DreamCityTransit.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
@@ -391,6 +392,10 @@ public:
 	/** The lanes of the roads, the movements through the junctions and the walkways of the streets (DreamCityTraffic.h). */
 	UPROPERTY()
 	FDreamCityTraffic Traffic;
+
+	/** The rail lines and their stations (DreamCityTransit.h). */
+	UPROPERTY()
+	FDreamCityTransit Transit;
 
 	UPROPERTY()
 	TArray<FDreamCityBlock> Blocks;

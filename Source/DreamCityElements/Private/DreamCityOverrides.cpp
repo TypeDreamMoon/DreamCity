@@ -31,6 +31,22 @@ const FDreamCityInstanceOverride* UDreamCityOverrides::FindInstance(const FDream
 	return Instances.FindByPredicate([&Instance](const FDreamCityInstanceOverride& Override) { return Override.Instance == Instance; });
 }
 
+const FDreamCityStationOverride* UDreamCityOverrides::FindStation(const FDreamCityId& Station) const
+{
+	return Stations.FindByPredicate([&Station](const FDreamCityStationOverride& Override) { return Override.Station == Station; });
+}
+
+FDreamCityStationOverride& UDreamCityOverrides::FindOrAddStation(const FDreamCityId& Station)
+{
+	if (FDreamCityStationOverride* Found = Stations.FindByPredicate([&Station](const FDreamCityStationOverride& Override) { return Override.Station == Station; }))
+	{
+		return *Found;
+	}
+	FDreamCityStationOverride& Added = Stations.AddDefaulted_GetRef();
+	Added.Station = Station;
+	return Added;
+}
+
 FDreamCityLotOverride& UDreamCityOverrides::FindOrAddLot(const FDreamCityId& Lot)
 {
 	if (FDreamCityLotOverride* Found = Lots.FindByPredicate([&Lot](const FDreamCityLotOverride& Override) { return Override.Lot == Lot; }))

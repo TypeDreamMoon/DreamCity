@@ -7,8 +7,8 @@
 #include "DreamCityOverrides.generated.h"
 
 // What hands changed in a city, kept by identity so it survives the city being compiled again: a lot's grammar, its
-// lot.* values, the lot let go of altogether or claimed for a building made by hand; a piece moved in its own frame, given another mesh, or hidden. The
-// layout itself is never overridden. An override whose identity a compile no longer makes is reported, not dropped.
+// lot.* values, the lot let go of altogether or claimed for a building made by hand; a piece moved in its own frame, given another mesh, or hidden; a
+// station moved along its line. The layout itself is never overridden. An override whose identity a compile no longer makes is reported, not dropped.
 
 USTRUCT(BlueprintType)
 struct DREAMCITYELEMENTS_API FDreamCityLotOverride
@@ -60,6 +60,21 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceOverride
 	bool bHidden = false;
 };
 
+/** A station moved by hand along its line. */
+USTRUCT(BlueprintType)
+struct DREAMCITYELEMENTS_API FDreamCityStationOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityId Station;
+
+	/** Where its middle stands, as a share of its line's length from its start: wherever the line is drawn, it stands that
+	 *  far along it. */
+	UPROPERTY(EditAnywhere, Category = "Dream City", meta = (ClampMin = "0", ClampMax = "1"))
+	float Share = 0.0f;
+};
+
 UCLASS(BlueprintType)
 class DREAMCITYELEMENTS_API UDreamCityOverrides : public UObject
 {
@@ -71,6 +86,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	TArray<FDreamCityInstanceOverride> Instances;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	TArray<FDreamCityStationOverride> Stations;
+
+	const FDreamCityStationOverride* FindStation(const FDreamCityId& Station) const;
+	FDreamCityStationOverride& FindOrAddStation(const FDreamCityId& Station);
 
 	const FDreamCityLotOverride* FindLot(const FDreamCityId& Lot) const;
 	const FDreamCityInstanceOverride* FindInstance(const FDreamCityId& Instance) const;

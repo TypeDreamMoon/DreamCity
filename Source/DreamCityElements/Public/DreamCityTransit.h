@@ -1,0 +1,160 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityId.h"
+#include "DreamCityTransit.generated.h"
+
+struct FDreamCityDefinition;
+struct FDreamCityOverhead;
+
+// The city's rail lines and their stations, from what its definition draws: a network of its own that meets no road, laid
+// on decks raised over the streets. Baked with the city; what runs on it is the game's.
+
+/** A rail line as laid. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityRail
+{
+	GENERATED_BODY()
+
+	/** H(Rail, city, its source): the spline it was read from, or the statement drawing it in the text. */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	FName Class;
+
+	/** Its middle from its start, at the top of its deck; a loop's does not come back to its first point. */
+	UPROPERTY()
+	TArray<FVector> Points;
+
+	UPROPERTY()
+	bool bLoop = false;
+
+	UPROPERTY()
+	int32 Layer = 1;
+
+	/** One or two; and between two tracks' middles, and a track's two rails, cm. */
+	UPROPERTY()
+	int32 Tracks = 2;
+
+	UPROPERTY()
+	float Spacing = 400.0f;
+
+	UPROPERTY()
+	float Gauge = 143.5f;
+
+	/** The deck's width, edge to edge, and how far apart its piers stand at most, cm; 0 for none. */
+	UPROPERTY()
+	float Width = 900.0f;
+
+	UPROPERTY()
+	float PierSpacing = 3000.0f;
+
+	/** A station's platforms, one along each side of the deck: how long and how wide, cm. */
+	UPROPERTY()
+	float Platform = 9000.0f;
+
+	UPROPERTY()
+	float PlatformWidth = 350.0f;
+
+	/** How fast its trains go at most, cm/s. */
+	UPROPERTY()
+	float Speed = 1944.4f;
+};
+
+/** A station: where its middle is along its line. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityStation
+{
+	GENERATED_BODY()
+
+	/** H(Station, city, its name). */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FName Name;
+
+	/** Index into the lines. */
+	UPROPERTY()
+	int32 Line = INDEX_NONE;
+
+	/** How far along its line's middle from its start, cm. */
+	UPROPERTY()
+	float Along = 0.0f;
+};
+
+/** The rail lines and their stations, the stations in the order the definition gives them. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityTransit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FDreamCityRail> Lines;
+
+	UPROPERTY()
+	TArray<FDreamCityStation> Stations;
+
+	/** Trains keep to the right, running the way a line is drawn on the track to the right of its middle. */
+	UPROPERTY()
+	bool bKeepRight = true;
+
+	int32 FindStation(const FDreamCityId& Id) const;
+};
+
+struct FDreamCityTransitResult
+{
+	FDreamCityTransit Transit;
+
+	/** DCT5701 to DCT5704. */
+	TArray<FDreamCityDiagnostic> Diagnostics;
+};
+
+namespace DreamCity
+{
+	/** How far above a deck's top a train's wheels run: the bed, the sleepers and the rails, cm. */
+	inline constexpr double RailTop = 40.0;
+
+	/** How far either side of a deck the ground under it is kept open for its piers, cm. */
+	inline constexpr double RailMargin = 300.0;
+
+	/** The rail lines and stations a definition draws: each line from its class, each station where it says, its platforms
+	 *  on its line and kept apart from the others'. A pure function of its inputs. */
+	DREAMCITYELEMENTS_API FDreamCityTransitResult BuildTransit(const FDreamCityDefinition& Definition, const FDreamCityId& City);
+
+	namespace Transit
+	{
+		/** How long a line's middle is, a loop's way back to its start included, cm. */
+		DREAMCITYELEMENTS_API double LengthOf(const FDreamCityRail& Line);
+
+		/** The point Along a line's middle -- held to its ends, round and round a loop -- and the way it runs there. */
+		DREAMCITYELEMENTS_API FVector PointAt(const FDreamCityRail& Line, double Along, FVector* OutDirection = nullptr);
+
+		/** How far along a line's middle the point of it nearest Point is, on the ground. */
+		DREAMCITYELEMENTS_API double AlongNearest(const FDreamCityRail& Line, const FVector2D& Point);
+
+		/** A point Across to the right of a line's middle, Along it: off its mitred sides, so that a point to one side goes round
+		 *  a bend, not jumping across it. */
+		DREAMCITYELEMENTS_API FVector OffsetAt(const FDreamCityRail& Line, double Along, double Across, FVector* OutDirection = nullptr);
+
+		/** How far to the right of its line's middle a track's middle is: track 0 to the right, 1 to the left; a single track
+		 *  down the middle. */
+		DREAMCITYELEMENTS_API double TrackOffset(const FDreamCityRail& Line, int32 Track);
+
+		/** The track trains running the way a line is drawn take: the right one where they keep right. */
+		DREAMCITYELEMENTS_API int32 ForwardTrack(const FDreamCityTransit& Transit, const FDreamCityRail& Line);
+
+		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
+		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
+
+		/** The decks of the raised lines, for the lots under them to keep from. */
+		DREAMCITYELEMENTS_API TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit);
+	}
+}

@@ -13,6 +13,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 #include "DreamCityTraffic.h"
+#include "DreamCityTransit.h"
 #include "DreamCityLayout.generated.h"
 
 class FDreamCityPCGRunner;
@@ -199,6 +200,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	UPROPERTY()
 	TArray<FDreamCityGate> Gates;
+
+	/** The rail lines and their stations: a network of their own, raised over the streets. */
+	UPROPERTY()
+	FDreamCityTransit Transit;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;
