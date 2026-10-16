@@ -36,6 +36,9 @@ struct FDreamCityStreetClass
 	/** How far apart the piers of a raised road of this class stand along it, cm at most; 0 for none (DreamCityViaducts.h). */
 	double PierSpacing = 3000;
 
+	/** How wide a strip by each kerb cars park in, cm: the carriageway's, its lanes beside it; 0 for none. */
+	double Parking = 0;
+
 	/** Higher is more important. Merged junctions stand where their most important roads met. */
 	int32 Rank = 1;
 };

@@ -76,7 +76,8 @@ namespace DreamCityDctTests
 				const FDreamCityRoadClass& B = Want.Classes[Index];
 				Test.TestTrue(FString::Printf(TEXT("class %s"), *B.Name.ToString()), A.Name == B.Name && A.Width == B.Width && A.Sidewalk == B.Sidewalk
 					&& A.Street.ForwardLanes == B.Street.ForwardLanes && A.Street.BackwardLanes == B.Street.BackwardLanes && A.Street.Median == B.Street.Median
-					&& A.Street.CornerRadius == B.Street.CornerRadius && A.Street.CrossingDepth == B.Street.CrossingDepth && A.Street.Rank == B.Street.Rank);
+					&& A.Street.CornerRadius == B.Street.CornerRadius && A.Street.CrossingDepth == B.Street.CrossingDepth && A.Street.Rank == B.Street.Rank
+					&& A.Street.Parking == B.Street.Parking);
 			}
 		}
 		Test.TestTrue(TEXT("areas"), Got.Areas.OrderIndependentCompareEqual(Want.Areas));
@@ -250,7 +251,7 @@ city Ring(Seed = -3)
         Viaduct = line((-120m, 0m, 8m), (120m, 0m, 8m), Class = Avenue, Level = 1);
         Loop    = polygon((-30m, -30m), (30m, -30m), (30m, 30m), Class = Oneway);
 
-        class Avenue { Width = 20m; Sidewalk = 3m; Lanes = 3; Median = 1m; Corner = 8m; Crossing = 4m; Priority = 4; }
+        class Avenue { Width = 20m; Sidewalk = 3m; Lanes = 3; Median = 1m; Corner = 8m; Crossing = 4m; Priority = 4; Parking = 2.4m; }
         class Oneway { Lanes = (1, 0); }
 
         pipeline { Fuse(Tolerance = 30cm); }
@@ -309,6 +310,8 @@ city Ring(Seed = -3)
 		const FDreamCityRoadClass& Avenue = City.Classes[0];
 		TestTrue(TEXT("three lanes, the odd one forward"), Avenue.Street.ForwardLanes == 2 && Avenue.Street.BackwardLanes == 1);
 		TestTrue(TEXT("median, corner, crossing and priority"), Avenue.Street.Median == 100 && Avenue.Street.CornerRadius == 800 && Avenue.Street.CrossingDepth == 400 && Avenue.Street.Rank == 4);
+		TestEqual(TEXT("parking by the kerbs"), Avenue.Street.Parking, 240.0);
+		TestEqual(TEXT("none where it is not said"), City.Classes[1].Street.Parking, 0.0);
 		TestTrue(TEXT("one way"), City.Classes[1].Street.ForwardLanes == 1 && City.Classes[1].Street.BackwardLanes == 0);
 	}
 	if (TestEqual(TEXT("one landmark"), City.Landmarks.Num(), 1))
@@ -766,6 +769,8 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  Ground = Flat;\n  Ground = Flat;\n}"), DuplicateArgument, 3, 3, Error },
 		{ TEXT("city A {\n  district D { }\n  district D { }\n}"), DuplicateName, 3, 12, Error },
 		{ TEXT("city A {\n  network { class Road { } }\n  district D { Fill = grid(Class = Street); }\n}"), UnknownName, 3, 36, Error },
+		{ TEXT("city A {\n  network { class T { Width = 8m; Lanes = (1, 1); Parking = 3m; } }\n}"), WrongArgument, 2, 61, Error },
+		{ TEXT("city A {\n  network { class T { Parking = -1m; } }\n}"), WrongArgument, 2, 33, Error },
 		{ TEXT("city A {\n  district D { Fill = grid(Cell = (60m, 90m)); }\n}"), MissingArgument, 2, 23, Error },
 		{ TEXT("city A {\n  district D { Where = block.area > 30m; }\n}"), Dimension, 2, 35, Error },
 		{ TEXT("city A {\n  district D { Where = block.area; }\n}"), Dimension, 2, 24, Error },

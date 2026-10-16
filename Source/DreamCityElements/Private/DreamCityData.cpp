@@ -381,8 +381,10 @@ namespace DreamCityDataVersion
 		RoadSemantics = 7,
 		/** The lanes, the movements through the junctions and the walkways. */
 		Traffic = 8,
+		/** Where cars park by the kerbs. */
+		Parking = 9,
 
-		Latest = Traffic,
+		Latest = Parking,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

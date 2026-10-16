@@ -34,6 +34,10 @@ struct FDreamCityRoadProfile
 	/** A raised strip on the centreline between the two directions, cm wide; 0 for a painted centre line. */
 	double Median = 0;
 
+	/** How wide a strip of the carriageway by each kerb cars park in, cm; 0 for none. Each lane beside it keeps 2 m at least. */
+	double LeftParking = 0;
+	double RightParking = 0;
+
 	/** Traffic keeps to the right; false for the left. */
 	bool bKeepRight = true;
 };
@@ -96,6 +100,9 @@ enum class EDreamCityRoadMarking : uint8
 
 	/** Across the lanes arriving at a junction. */
 	Stop,
+
+	/** Between the lanes and where cars park by the kerb. */
+	Parking,
 };
 
 struct FDreamCityRoadMarking
@@ -163,6 +170,11 @@ struct FDreamCityRoadSurface
 
 	/** Between the crossings; empty where there is none. It lies on the carriageway. */
 	FDreamCityRoadStrip Median;
+
+	/** Kerb to lanes on each side, where cars park, between the crossings and as far from them as the paint keeps; empty
+	 *  where there is none. They lie on the carriageway. */
+	FDreamCityRoadStrip LeftParking;
+	FDreamCityRoadStrip RightParking;
 
 	TArray<FDreamCityRoadMarking> Markings;
 

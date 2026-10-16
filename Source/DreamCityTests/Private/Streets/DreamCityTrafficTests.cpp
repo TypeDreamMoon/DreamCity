@@ -203,6 +203,94 @@ bool FDreamCityTrafficLanesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficParkingTest, "DreamCity.Streets.Traffic.ParkingByTheKerbsNarrowsTheLanesAndHasItsSpots",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficParkingTest::RunTest(const FString& Parameters)
+{
+	// The avenues with parking 2.5 m wide by each kerb.
+	const FDreamCityLayout Layout = Lay(*this);
+	FDreamCityLayout Parked;
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+		Files.Texts.Add(TEXT("Cities/Cross.dct"), FString(CrossText).Replace(TEXT("DRIVE"), TEXT("")).Replace(TEXT("EXTRA"), TEXT(""))
+			.Replace(TEXT("Median = 1m; Crossing = 4m; }"), TEXT("Median = 1m; Crossing = 4m; Parking = 2.5m; }")));
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Cross.dct"), DreamCityTests::SmallSources(Files));
+		Parked = DreamCity::BuildCity(City.Definition);
+	}
+	int32 Avenues = 0;
+	for (int32 Edge = 0; Edge < Parked.Network.SubEdges.Num(); ++Edge)
+	{
+		if (Parked.Network.SubEdges[Edge].Class != FName(TEXT("Avenue")) || !Parked.Streets.Roads.IsValidIndex(Edge) || Parked.Streets.Roads[Edge].Lanes.IsEmpty())
+		{
+			continue;
+		}
+		++Avenues;
+		const FDreamCityRoadSurface& Road = Parked.Streets.Roads[Edge];
+		// 16 m less a metre of median and 2.5 m each side, four lanes: 2.5 m each.
+		bool bNarrowed = true;
+		for (const FDreamCityRoadLane& Lane : Road.Lanes)
+		{
+			bNarrowed &= FMath::IsNearlyEqual(Lane.Width, 250.0, 0.5);
+		}
+		TestTrue(FString::Printf(TEXT("avenue %d: its lanes make room for the parking"), Edge), bNarrowed);
+		TestTrue(FString::Printf(TEXT("avenue %d: parking by both kerbs"), Edge), !Road.LeftParking.IsEmpty() && !Road.RightParking.IsEmpty());
+		TestEqual(FString::Printf(TEXT("avenue %d: a line between it and the lanes on each side"), Edge),
+			Road.Markings.FilterByPredicate([](const FDreamCityRoadMarking& Marking) { return Marking.Kind == EDreamCityRoadMarking::Parking; }).Num(), 2);
+		if (!Road.RightParking.IsEmpty())
+		{
+			TestTrue(FString::Printf(TEXT("avenue %d: 2.5 m wide, by the kerb"), Edge), FMath::IsNearlyEqual(FVector::Dist2D(Road.RightParking.Left[0], Road.RightParking.Right[0]), 250.0, 0.5));
+		}
+	}
+	TestTrue(TEXT("the avenues are there"), Avenues > 0);
+
+	// Without parking, the lanes take the carriageway.
+	for (int32 Edge = 0; Edge < Layout.Network.SubEdges.Num(); ++Edge)
+	{
+		if (Layout.Network.SubEdges[Edge].Class == FName(TEXT("Avenue")) && Layout.Streets.Roads.IsValidIndex(Edge) && !Layout.Streets.Roads[Edge].Lanes.IsEmpty())
+		{
+			TestTrue(TEXT("and with none, no strip"), Layout.Streets.Roads[Edge].LeftParking.IsEmpty() && Layout.Streets.Roads[Edge].RightParking.IsEmpty());
+			break;
+		}
+	}
+
+	// The spots: along the strips, 6 m apart, facing the way the lanes beside them run, each named once.
+	const TArray<FDreamCityParkingSpot>& Spots = Parked.Traffic.Parking;
+	if (!TestTrue(FString::Printf(TEXT("there are parking spots: %d"), Spots.Num()), Spots.Num() > 20))
+	{
+		return true;
+	}
+	TSet<FDreamCityId> Names;
+	int32 Facing = 0;
+	int32 OffTheStrip = 0;
+	for (const FDreamCityParkingSpot& Spot : Spots)
+	{
+		Names.Add(Spot.Id);
+		// The nearest lane runs the way the spot faces, a lane and a half's width in from the spot.
+		double Nearest = TNumericLimits<double>::Max();
+		FVector Way = FVector::ZeroVector;
+		for (const FDreamCityLane& Lane : Parked.Traffic.Lanes)
+		{
+			for (int32 Index = 0; Index + 1 < Lane.Points.Num(); ++Index)
+			{
+				const FVector Closest = FMath::ClosestPointOnSegment(Spot.Location, Lane.Points[Index], Lane.Points[Index + 1]);
+				if (FVector::Dist2D(Closest, Spot.Location) < Nearest)
+				{
+					Nearest = FVector::Dist2D(Closest, Spot.Location);
+					Way = (Lane.Points[Index + 1] - Lane.Points[Index]).GetSafeNormal2D();
+				}
+			}
+		}
+		Facing += FVector::DotProduct(Way, Spot.Direction) > 0.95 ? 1 : 0;
+		OffTheStrip += FMath::Abs(Nearest - (125.0 + 125.0)) > 5.0 ? 1 : 0;
+		TestTrue(TEXT("each spot is a car's length and the strip's width"), Spot.Length == 600.0f && FMath::IsNearlyEqual(Spot.Width, 250.0f, 0.5f));
+	}
+	TestEqual(TEXT("each spot named once"), Names.Num(), Spots.Num());
+	TestEqual(TEXT("facing the way the lanes beside it run"), Facing, Spots.Num());
+	TestEqual(TEXT("in the middle of the strip"), OffTheStrip, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficMovementsTest, "DreamCity.Streets.Traffic.AtAJunctionEveryLaneGoesOnAndTheOuterAndInnerTurn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

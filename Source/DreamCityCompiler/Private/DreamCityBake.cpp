@@ -184,6 +184,7 @@ namespace DreamCity::Project
 			Kept.CornerRadius = Class.Street.CornerRadius;
 			Kept.CrossingDepth = Class.Street.CrossingDepth;
 			Kept.Rank = Class.Street.Rank;
+			Kept.Parking = Class.Street.Parking;
 		}
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.SeedRoot = Layout.SeedRoot;

@@ -1347,11 +1347,12 @@ namespace DreamCity::Dct
 							Class.Width = Number;
 						}
 					}
-					else if (Name == TEXT("Sidewalk") || Name == TEXT("Median") || Name == TEXT("Corner") || Name == TEXT("Crossing"))
+					else if (Name == TEXT("Sidewalk") || Name == TEXT("Median") || Name == TEXT("Corner") || Name == TEXT("Crossing") || Name == TEXT("Parking"))
 					{
 						if (ReadAtLeast(Value, EDim::Length, *Name, 0.0, Number))
 						{
-							double& Field = Name == TEXT("Sidewalk") ? Class.Sidewalk : Name == TEXT("Median") ? Class.Street.Median : Name == TEXT("Corner") ? Class.Street.CornerRadius : Class.Street.CrossingDepth;
+							double& Field = Name == TEXT("Sidewalk") ? Class.Sidewalk : Name == TEXT("Median") ? Class.Street.Median : Name == TEXT("Corner") ? Class.Street.CornerRadius
+								: Name == TEXT("Crossing") ? Class.Street.CrossingDepth : Class.Street.Parking;
 							Field = Number;
 						}
 					}
@@ -1398,7 +1399,23 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Piers, Priority and Profile"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Priority and Profile"), *Name));
+					}
+				}
+				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.
+				if (Given.Contains(TEXT("Parking")) && Class.Street.Parking > 0)
+				{
+					const int32 Lanes = Class.Street.ForwardLanes + Class.Street.BackwardLanes;
+					const double Room = Class.Width - Class.Street.Median - 2.0 * Class.Street.Parking;
+					if (Room < 200.0 * FMath::Max(Lanes, 1))
+					{
+						const FDctStatement* At = nullptr;
+						for (const int32 Child : Block.Children)
+						{
+							At = StatementAt(Child).Name == TEXT("Parking") ? &StatementAt(Child) : At;
+						}
+						Error(Codes::WrongArgument, At ? At->ValuePos : Block.NamePos, FString::Printf(TEXT("Parking on both sides of class %s leaves its %d lanes %.0f cm in all; each lane keeps 2m at least"),
+							*Block.Name, Lanes, FMath::Max(Room, 0.0)));
 					}
 				}
 				City->Classes.Add(MoveTemp(Class));

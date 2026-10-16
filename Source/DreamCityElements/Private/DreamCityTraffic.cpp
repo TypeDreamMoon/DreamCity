@@ -7,6 +7,10 @@
 
 namespace DreamCityTrafficPrivate
 {
+	/** How long a parking spot is, and how far the first and last keep from the ends of their strip, cm. */
+	constexpr double ParkingSpot = 600.0;
+	constexpr double ParkingMargin = 100.0;
+
 	/** Within this of carrying on, a movement goes straight. */
 	const double StraightAngle = FMath::DegreesToRadians(30.0);
 
@@ -529,6 +533,59 @@ namespace DreamCity
 				for (int32 Leg = 0; Leg < NumLegs; ++Leg)
 				{
 					Corner(Leg, (Leg + 1) % NumLegs, nullptr);
+				}
+			}
+		}
+		// Where cars park: along each strip by a kerb, a spot every ParkingSpot, facing the way the lanes beside it run -- on a
+		// two-way road the kerb's side of traffic, on a one-way road its way.
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (!IsRoad(Edge) || !Streets.Roads.IsValidIndex(Edge))
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			const FDreamCityRoadSurface& Road = Streets.Roads[Edge];
+			bool bForwardLanes = false;
+			bool bBackwardLanes = false;
+			for (const FDreamCityRoadLane& Lane : Road.Lanes)
+			{
+				(Lane.bForward ? bForwardLanes : bBackwardLanes) = true;
+			}
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FDreamCityRoadStrip& Strip = Side == 0 ? Road.LeftParking : Road.RightParking;
+				if (Strip.Left.Num() < 2 || Strip.Left.Num() != Strip.Right.Num())
+				{
+					continue;
+				}
+				const bool bForward = bForwardLanes && bBackwardLanes ? (Side == 1) == bKeepRight : bForwardLanes;
+				TArray<FVector> Middle;
+				TArray<double> Along;
+				for (int32 Index = 0; Index < Strip.Left.Num(); ++Index)
+				{
+					Middle.Add((Strip.Left[Index] + Strip.Right[Index]) * 0.5);
+					Along.Add(Index == 0 ? 0.0 : Along.Last() + FVector::Dist(Middle[Index - 1], Middle[Index]));
+				}
+				const int32 Count = FMath::FloorToInt32((Along.Last() - 2.0 * ParkingMargin) / ParkingSpot);
+				const double Start = (Along.Last() - Count * ParkingSpot) * 0.5;
+				for (int32 Spot = 0; Spot < Count; ++Spot)
+				{
+					const double At = Start + ParkingSpot * (Spot + 0.5);
+					int32 Segment = 0;
+					while (Segment + 2 < Middle.Num() && Along[Segment + 1] < At)
+					{
+						++Segment;
+					}
+					const double Span = Along[Segment + 1] - Along[Segment];
+					const FVector Way = (Middle[Segment + 1] - Middle[Segment]).GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+					FDreamCityParkingSpot& Parked = Out.Parking.AddDefaulted_GetRef();
+					Parked.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("parking")).Int(Side).Int(Spot).Build();
+					Parked.SubEdge = Sub.Id;
+					Parked.Location = FMath::Lerp(Middle[Segment], Middle[Segment + 1], Span > UE_DOUBLE_SMALL_NUMBER ? (At - Along[Segment]) / Span : 0.0);
+					Parked.Direction = bForward ? Way : -Way;
+					Parked.Length = ParkingSpot;
+					Parked.Width = FVector::Dist2D(Strip.Left[Segment], Strip.Right[Segment]);
 				}
 			}
 		}

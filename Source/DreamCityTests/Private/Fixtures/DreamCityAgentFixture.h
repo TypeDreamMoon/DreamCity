@@ -20,8 +20,8 @@ namespace DreamCityTests
 	/** The grid city baked into a transient asset, as a game has it. */
 	UDreamCityData* BakeAgentGrid(FAutomationTestBase& Test);
 
-	/** An avenue west to east through a city 400 m by 200 m, two lanes each way, crossed at its middle by a street with a
-	 *  lane each way. */
+	/** An avenue west to east through a city 400 m by 200 m, two lanes each way and parking by both kerbs, crossed at its
+	 *  middle by a street with a lane each way. */
 	extern const TCHAR* const AgentAvenueCity;
 
 	/** The avenue city laid out; its errors are the test's. */

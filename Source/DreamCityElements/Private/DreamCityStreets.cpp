@@ -478,6 +478,8 @@ namespace DreamCity
 			Input.Profile.ForwardLanes = Edge.ForwardLanes >= 0 ? Edge.ForwardLanes : Class.ForwardLanes;
 			Input.Profile.BackwardLanes = Edge.BackwardLanes >= 0 ? Edge.BackwardLanes : Class.BackwardLanes;
 			Input.Profile.Median = Edge.Median >= 0 ? Edge.Median : Class.Median;
+			Input.Profile.LeftParking = Class.Parking;
+			Input.Profile.RightParking = Class.Parking;
 			Input.Profile.bKeepRight = Settings.bKeepRight;
 			double StartCrossing = 0;
 			double EndCrossing = 0;

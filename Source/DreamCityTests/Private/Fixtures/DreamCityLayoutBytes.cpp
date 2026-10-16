@@ -160,7 +160,8 @@ namespace DreamCityLayoutBytesPrivate
 	void Put(FArchive& Ar, const FDreamCityRoadSurface& Road)
 	{
 		Put(Ar, Road.SubEdge);
-		for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median })
+		for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
+			&Road.LeftParking, &Road.RightParking })
 		{
 			Put(Ar, *Strip);
 		}

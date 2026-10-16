@@ -162,6 +162,35 @@ struct DREAMCITYELEMENTS_API FDreamCityWalkway
 	TArray<FVector> Points;
 };
 
+/** Where a car may stand parked by a kerb. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityParkingSpot
+{
+	GENERATED_BODY()
+
+	/** H(Lane, sub-edge, "parking", side, ordinal). */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FDreamCityId SubEdge;
+
+	/** Its middle, on the road. */
+	UPROPERTY()
+	FVector Location = FVector::ZeroVector;
+
+	/** The way a car parked there faces: the way the lanes beside it run. */
+	UPROPERTY()
+	FVector Direction = FVector::ForwardVector;
+
+	/** cm. */
+	UPROPERTY()
+	float Length = 0;
+
+	UPROPERTY()
+	float Width = 0;
+};
+
 /** What moves along a city's streets is to move on. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityTraffic
@@ -182,6 +211,10 @@ struct DREAMCITYELEMENTS_API FDreamCityTraffic
 
 	UPROPERTY()
 	TArray<FDreamCityWalkway> Walkways;
+
+	/** Where cars may park: by road, as the network has its sub-edges, each road's left side first, from its start. */
+	UPROPERTY()
+	TArray<FDreamCityParkingSpot> Parking;
 
 	/** The lane with this identity, or INDEX_NONE. */
 	int32 FindLane(const FDreamCityId& Id) const;

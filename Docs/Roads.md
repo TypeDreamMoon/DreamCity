@@ -124,15 +124,17 @@ out.
 A road's centreline from its start node to its end node, its profile, and the two junctions' cuts go in.
 
 - Strips -- pairs of points abreast -- for the carriageway (cut to cut), each sidewalk (kerb to street line),
-  each crossing, and the median. Their ends are the junctions' cut points, bit for bit, so roads and junctions
+  each crossing, the median, and the parking by each kerb where the class has it (kerb to lanes, between the
+  crossings and as far from them as the paint keeps). Their ends are the junctions' cut points, bit for bit, so roads and junctions
   share vertices and a block's street line closes: the roads' street lines and the corners' street lines,
   taken in turn round the block.
 - Texture coordinates: U is the distance along the centreline from the start node, V the distance right of
   it, both in centimetres. Neither depends on where the road was cut.
-- Paint: a centre line where no median divides the two directions, lane lines within each direction, and stop
-  lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
+- Paint: a centre line where no median divides the two directions, lane lines within each direction, a line
+  between the lanes and the parking, and stop lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
   otherwise.
-- Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway,
+- Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway
+  less its parking -- narrower parking where the lanes beside it would be left less than 2 m each --
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,
   and how far back from its end it stops (`StopBack`: the crossing and the gap before the stop line; -1 where it does
   not stop). Lanes going backward come first.
@@ -174,7 +176,7 @@ Sunken roads and roads on the ground have none of this.
 ## What moves along the streets -- `BuildTraffic`
 
 From the network and its shaped streets the layout builds the city's traffic graph (`FDreamCityTraffic`,
-`DreamCityTraffic.h`), and the bake keeps it in the asset (`UDreamCityData::Traffic`, data version 8). It is a graph,
+`DreamCityTraffic.h`), and the bake keeps it in the asset (`UDreamCityData::Traffic`, data version 9). It is a graph,
 not a simulation: what drives or walks on it is the game's. Traffic keeps to the side the city's `Drive` says, right
 unless it says `Left`.
 
@@ -194,6 +196,9 @@ unless it says `Left`.
   corner from the end of one sidewalk to the next, and over each crossing from kerb to kerb, each as wide as what it
   walks on. Where a node has no corner to go round -- a road carrying straight on, a dead end -- the sidewalks join
   across. A raised road without sidewalks has none.
+- **Parking** (`FDreamCityParkingSpot`): along each road's parking, a spot every 6 m, kept a metre from the strip's
+  ends, centred along it: its middle, the way a car parked there faces -- the way the lanes beside it run -- and its
+  size. Named from the road, its side and its ordinal.
 
 **Show Traffic** on a city's actor (`bShowTraffic`, editor only) draws the graph over the city: the lanes with an arrow
 where each ends, their stop lines, the movements across the junctions, turning back in a warmer colour, the walkways,

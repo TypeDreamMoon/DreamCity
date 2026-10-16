@@ -37,7 +37,7 @@ namespace DreamCityTests
     network {
         Main  = line((-210m, 0m), (210m, 0m), Class = Avenue);
         Cross = line((0m, -110m), (0m, 110m), Class = Street);
-        class Avenue { Width = 15m; Sidewalk = 3m; Lanes = (2, 2); Crossing = 3m; }
+        class Avenue { Width = 18m; Sidewalk = 3m; Lanes = (2, 2); Crossing = 3m; Parking = 2.5m; }
         class Street { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); Crossing = 3m; }
     }
 

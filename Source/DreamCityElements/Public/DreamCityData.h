@@ -354,6 +354,10 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	/** Higher is more important. */
 	UPROPERTY()
 	int32 Rank = 1;
+
+	/** How wide the strip by each kerb cars park in is, cm; 0 for none. */
+	UPROPERTY()
+	double Parking = 0;
 };
 
 UCLASS(BlueprintType)

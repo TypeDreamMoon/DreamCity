@@ -139,6 +139,9 @@ namespace DreamCityRoadSurfacePrivate
 		return true;
 	}
 
+	/** A lane beside parking keeps this much of the road at least, cm. */
+	constexpr double MinLaneWidth = 200.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -230,18 +233,37 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	const int32 Backward = FMath::Max(Profile.BackwardLanes, 0);
 	const bool bTwoWay = Forward > 0 && Backward > 0;
 	const double HalfMedian = bTwoWay ? FMath::Clamp(Profile.Median * 0.5, 0.0, FMath::Min(-Left, Right)) : 0.0;
+	// Parking by each kerb, as wide as asked where that leaves each lane beside it 2 m; where it does not, narrower.
+	double LeftParking = FMath::Max(Profile.LeftParking, 0.0);
+	double RightParking = FMath::Max(Profile.RightParking, 0.0);
+	if (bTwoWay)
+	{
+		const int32 RightLanes = Profile.bKeepRight ? Forward : Backward;
+		const int32 LeftLanes = Profile.bKeepRight ? Backward : Forward;
+		RightParking = FMath::Min(RightParking, FMath::Max(Right - HalfMedian - MinLaneWidth * RightLanes, 0.0));
+		LeftParking = FMath::Min(LeftParking, FMath::Max(-Left - HalfMedian - MinLaneWidth * LeftLanes, 0.0));
+	}
+	else if (LeftParking + RightParking > 0.0)
+	{
+		const double Spare = FMath::Max(Right - Left - MinLaneWidth * (Forward + Backward), 0.0);
+		const double Share = FMath::Min(Spare / (LeftParking + RightParking), 1.0);
+		LeftParking *= Share;
+		RightParking *= Share;
+	}
+	const double LeftLanesFrom = Left + LeftParking;
+	const double RightLanesTo = Right - RightParking;
 	FBand ForwardBand;
 	FBand BackwardBand;
 	if (bTwoWay)
 	{
-		const FBand RightBand{ HalfMedian, Right, 0 };
-		const FBand LeftBand{ Left, -HalfMedian, 0 };
+		const FBand RightBand{ HalfMedian, RightLanesTo, 0 };
+		const FBand LeftBand{ LeftLanesFrom, -HalfMedian, 0 };
 		ForwardBand = Profile.bKeepRight ? RightBand : LeftBand;
 		BackwardBand = Profile.bKeepRight ? LeftBand : RightBand;
 	}
 	else
 	{
-		ForwardBand = BackwardBand = FBand{ Left, Right, 0 };
+		ForwardBand = BackwardBand = FBand{ LeftLanesFrom, RightLanesTo, 0 };
 	}
 	ForwardBand.Lanes = Forward;
 	BackwardBand.Lanes = Backward;
@@ -303,6 +325,16 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	else if (bTwoWay)
 	{
 		Out.Markings.Add({ EDreamCityRoadMarking::Centre, MakeLine(Painted, 0.0) });
+	}
+	if (LeftParking > 0)
+	{
+		Out.LeftParking = MakeStrip(Painted, Left, LeftLanesFrom);
+		Out.Markings.Add({ EDreamCityRoadMarking::Parking, MakeLine(Painted, LeftLanesFrom) });
+	}
+	if (RightParking > 0)
+	{
+		Out.RightParking = MakeStrip(Painted, RightLanesTo, Right);
+		Out.Markings.Add({ EDreamCityRoadMarking::Parking, MakeLine(Painted, RightLanesTo) });
 	}
 
 	TArray<double> Dividers;
