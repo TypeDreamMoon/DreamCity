@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityCrowdPerson.h"
+#include "DreamCityVehicleSim.h"
 
 class AActor;
 class FDreamCityCrowdSim;
@@ -33,6 +34,16 @@ struct FDreamCityCrossChoice
 	const FDreamCityPerson* Person = nullptr;
 	int32 Crossing = INDEX_NONE;
 	bool bClear = false;
+
+	/** Whether the road has lights there; what they show the road, and for how many seconds more; and how long crossing
+	 *  takes them, s. */
+	bool bLights = false;
+	EDreamCitySignal Signal = EDreamCitySignal::None;
+	double SignalLeft = 0.0;
+	double Takes = 0.0;
+
+	/** Whether nothing on the road is over the crossing, or coming to it too fast to stop short. */
+	bool bTrafficClear = true;
 };
 
 /** Someone near a player hit by what moves: what hit them, how fast it came at them, and how the crowd grades that by its
@@ -44,6 +55,13 @@ struct FDreamCityHitChoice
 	AActor* By = nullptr;
 	double Speed = 0.0;
 	EDreamCityHit Hit = EDreamCityHit::Stagger;
+
+	/** The speeds the crowd grades by, cm/s: slower than the first only nudges, then stagger, knock down, throw; and whether
+	 *  what hit them is on foot, which only ever staggers. */
+	double StaggerSpeed = 0.0;
+	double KnockDownSpeed = 0.0;
+	double ThrowSpeed = 0.0;
+	bool bOnFoot = false;
 };
 
 /** Someone near a player that something is coming at: what, how soon it passes nearest them, and the way out of its path. */
@@ -54,6 +72,10 @@ struct FDreamCityDodgeChoice
 	AActor* From = nullptr;
 	double When = 0.0;
 	FVector Away = FVector::ZeroVector;
+
+	/** How fast it comes, cm/s; and how near it passes them, beyond its half width and their room, cm. */
+	double Speed = 0.0;
+	double Passes = 0.0;
 };
 
 /**

@@ -85,6 +85,21 @@ struct FDreamCityCrowdSettings
 	double StuckTime = 120.0;
 };
 
+/** What someone is told of how they walk, over what the crowd's settings say: by their behaviour, say. */
+struct FDreamCityPersonOrders
+{
+	/** How fast they walk, as a share of their own pace. */
+	double PaceFactor = 1.0;
+
+	/** They stand where they are. */
+	bool bStand = false;
+
+	/** Turned round each time this changes, once, at the next step: 0 never turns them. */
+	uint32 TurnBack = 0;
+
+	bool operator==(const FDreamCityPersonOrders& Other) const = default;
+};
+
 /** Where a person is on the walkways: the edge, how far along it from its Start, which way along it they walk, and how far
  *  to the right of its middle they are, as it runs from its Start to its End, cm. */
 struct FDreamCityPersonPlace
@@ -130,6 +145,10 @@ struct FDreamCityPerson
 	/** Their place is told from outside, where they are an actor knocked down or running from a car: the crowd moves them no
 	 *  further, nor takes them away. */
 	bool bExternal = false;
+
+	/** What they are told, over the crowd's settings; and the turn back they last took. */
+	FDreamCityPersonOrders Orders;
+	uint32 TurnedBack = 0;
 };
 
 /**
@@ -168,6 +187,9 @@ public:
 
 	/** Puts a person at Place, going at Speed: one coming back to the walkways where they got up. */
 	bool SetPlace(const FDreamCityAgentHandle& Person, const FDreamCityPersonPlace& Place, double Speed = 0.0);
+
+	/** Tells someone how to walk, from the next step on, until told again; a turn back new to them turns them round now. */
+	bool SetOrders(const FDreamCityAgentHandle& Person, const FDreamCityPersonOrders& Orders);
 
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
@@ -241,8 +263,9 @@ private:
 	/** Puts a person onto the start of Edge from Node, Over cm along it. */
 	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over);
 
-	/** Whether someone may step onto a crossing now, given what the traffic is doing. */
-	bool MayCross(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
+	/** What someone stepping onto a crossing now has to go by, given what the traffic is doing: whether they may, as the crowd
+	 *  sees it. */
+	FDreamCityCrossChoice CrossingAhead(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
 
 	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short. */
 	bool Threatens(const FDreamCityVehicleSim& Traffic, int32 Track, double ZoneStart, double ZoneEnd);

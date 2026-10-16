@@ -155,6 +155,32 @@ bool FDreamCityCrowdSim::SetExternal(const FDreamCityAgentHandle& Person, const 
 	return true;
 }
 
+bool FDreamCityCrowdSim::SetOrders(const FDreamCityAgentHandle& Person, const FDreamCityPersonOrders& Orders)
+{
+	FDreamCityPerson* Found = People.Find(Person);
+	if (!Found)
+	{
+		return false;
+	}
+	Found->Orders = Orders;
+	if (Orders.TurnBack != 0 && Orders.TurnBack != Found->TurnedBack)
+	{
+		Found->TurnedBack = Orders.TurnBack;
+		if (!Found->bExternal)
+		{
+			// Back the way they came, from where they stand: on a crossing too, whatever the lights.
+			FDreamCityPersonPlace& Place = Found->Place;
+			const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Place.Edge];
+			Place.bForward = !Place.bForward;
+			Found->Previous = Place;
+			Found->bWaiting = false;
+			Found->bCleared = false;
+			Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, *Found);
+		}
+	}
+	return true;
+}
+
 bool FDreamCityCrowdSim::SetPlace(const FDreamCityAgentHandle& Person, const FDreamCityPersonPlace& Place, const double Speed)
 {
 	FDreamCityPerson* Found = People.Find(Person);
@@ -278,34 +304,33 @@ bool FDreamCityCrowdSim::Threatens(const FDreamCityVehicleSim& Traffic, const in
 	return false;
 }
 
-bool FDreamCityCrowdSim::MayCross(const int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic)
+FDreamCityCrossChoice FDreamCityCrowdSim::CrossingAhead(const int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic)
 {
 	using namespace DreamCityCrowdSimPrivate;
+	FDreamCityCrossChoice Choice;
+	Choice.Person = &Person;
+	Choice.Crossing = Edge;
+	Choice.bClear = true;
+	const FDreamCityWalkEdge& Over = Walks->GetEdges()[Edge];
+	Choice.Takes = Over.Length / FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0);
 	const FDreamCityCrossing* Crossing = Crossings ? Crossings->Find(Edge) : nullptr;
 	if (!Traffic || !Crossing)
 	{
-		return true;
+		return Choice;
 	}
-	const FDreamCityWalkEdge& Over = Walks->GetEdges()[Edge];
-	EDreamCitySignal Signal = EDreamCitySignal::None;
-	double For = 0.0;
-	if (Traffic->LightOf(Crossing->Node, Crossing->Road, Signal, For))
-	{
-		const double Takes = Over.Length / FMath::Max(Person.Pace * Settings.CrossingHurry, 1.0);
-		if (Signal != EDreamCitySignal::Red || For < Takes + Settings.CrossingMargin)
-		{
-			return false;
-		}
-	}
+	Choice.bLights = Traffic->LightOf(Crossing->Node, Crossing->Road, Choice.Signal, Choice.SignalLeft);
+	const bool bLetOver = !Choice.bLights || (Choice.Signal == EDreamCitySignal::Red && Choice.SignalLeft >= Choice.Takes + Settings.CrossingMargin);
 	const double Half = Over.Width * 0.5 + Spill;
 	for (const FDreamCityConflict& Conflict : Crossing->Conflicts)
 	{
 		if (Threatens(*Traffic, Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half))
 		{
-			return false;
+			Choice.bTrafficClear = false;
+			break;
 		}
 	}
-	return true;
+	Choice.bClear = bLetOver && Choice.bTrafficClear;
+	return Choice;
 }
 
 FIntPoint FDreamCityCrowdSim::CellOf(const FVector& Location) const
@@ -376,8 +401,9 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		// Across the way as they walk it: to their right is positive.
 		const double Here = Place.Side * Way;
 		const double Kept = Mine * Person.Keep * Room;
-		const double Pace = Person.Pace * (Edge.Kind == EDreamCityWalkwayKind::Crossing ? Settings.CrossingHurry : 1.0);
-		double Cap = Pace;
+		const double Pace = Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (Edge.Kind == EDreamCityWalkwayKind::Crossing ? Settings.CrossingHurry : 1.0);
+		// Told to stand: they stop where they are, as they can.
+		double Cap = Person.Orders.bStand ? 0.0 : Pace;
 		double Want = Kept;
 
 		// Who is ahead of them, or beside them, on whatever walkway: in their way, and in the line they would keep. Measured
@@ -521,10 +547,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		if (Edges.IsValidIndex(Person.NextEdge) && Person.NextEdge != Place.Edge && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing
 			&& !bCleared && Left < AskAt)
 		{
-			FDreamCityCrossChoice Choice;
-			Choice.Person = &Person;
-			Choice.Crossing = Person.NextEdge;
-			Choice.bClear = MayCross(Person.NextEdge, Person, Traffic);
+			const FDreamCityCrossChoice Choice = CrossingAhead(Person.NextEdge, Person, Traffic);
 			if (Policy->Cross(*this, Choice))
 			{
 				bCleared = true;
