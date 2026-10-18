@@ -60,7 +60,14 @@ the road runs before the next junction's share) go in.
   width there + the ramp's half width × the cosine of the angle) / its sine, 53 m out for a 5.5 m ramp at 15 degrees to
   a 22 m freeway. Its taper paves what lies outside the freeway's kerb between the nose and where its other kerb meets
   the freeway's (`FDreamCityJunction::Tapers`), and nothing is said of the acute angle. Where the nose would lie
-  beyond the ramp's room, the node is shaped as any other.
+  beyond the ramp's room, the node is shaped as any other. A ramp's heights run from its far end to the node, and its
+  nose lies far short of the node, so `FitMerges` (run by `ShapeStreets`, and again once roads on ground of the city's
+  own have their heights) brings each ramp to the freeway's height at its nose, easing back to its own by its far end --
+  its surface, paint and lanes with it -- and sets each taper corner at the freeway's height where it lies
+  (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet level whatever the freeway's grade.
+- **Off the ground** a corner between two roads with no sidewalk is rounded `RaisedCornerRadius` (1 m) at most, its
+  class's own where that is less: no kerb is walked round there, and a street's fillet would leave a hole in the decks
+  where they part.
 - Out come the face, each road's cut (kerb ends and street-line ends), and for each corner its kerb and its
   street line. The kerb and street line end exactly on the cuts' points.
 - Issues: an acute approach, a clamped cut, a road with no direction, a face that crosses itself.
@@ -182,6 +189,12 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
 - **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
   unless its class names one: a crossing is paved only on a raised leg that has a sidewalk, there being no
   pedestrians to cross one without.
+- **Its node's face.** Under a raised junction or taper its underside, the slab's depth down, and along each edge of
+  its face no road carries on across -- not across a road's end, nor along a freeway's kerb a taper lies against -- a face
+  down to the underside, or down to the ground where the roads meeting there stand on fills.
+- **Parapets.** Along every edge open to the air, a road's and a node's, a parapet `DeckParapet` (1.1 m) high and
+  `DeckParapetThickness` (25 cm) thick, on the slab or on the fill, and none where the edge lies against a face the road
+  carries on into.
 - **On a fill** (`RaisedRows`). Row by row along it -- its surface's rows, and between them at most every 5 m -- a raised
   road whose middle is less than `ElevatedHeight` (8 m) above the ground's own height there, and that a row either side
   passes over no road or junction of the ground, stands on a solid fill instead of a deck: no slab and no pier there, but a
@@ -210,12 +223,17 @@ it is:
 
 - **Less than 30 cm** (`LeastCutDepth`): it lies on the ground, and nothing is built.
 - **Open to the sky**, deeper but less than a tunnel's headroom (`TunnelHeadroom`, 5.5 m) and roof (`TunnelRoof`, 1 m): a wall
-  along each edge of its surface, sidewalks included, from the road up to the ground. `OpenCuts` gives each run of such
-  stretches as the ring of what it takes, its surface out to the outsides of its walls (`TunnelWall`, 50 cm); the bake draws
-  the ground, the plazas and the parks without them, and the lots keep off them (`Layout.md`, Lots).
-- **Covered**, 6.5 m below and more: a tunnel, its walls up to its roof's underside, 5.5 m over the road. Where a stretch is
-  open at one end and covered at the other, a portal stands over the mouth, from the roof up to the ground, facing the
-  cutting.
+  `TunnelWall` (50 cm) thick along each edge of its surface, sidewalks included, from the road up to the ground beside it --
+  never below the road -- its coping running out to where the ground is cut, its outside coming down to the ground where
+  that is lower, and a railing along it where it drops more than a metre to the road. `OpenCuts` gives each run of such
+  stretches as the ring of what it takes, its surface out to the outsides of its walls; the bake draws the ground, the
+  plazas and the parks without them, and the lots keep off them (`Layout.md`, Lots). The ground here is the ground as
+  drawn: on ground of the city's own, fitted to the streets, so the coping meets it.
+- **Covered**, 6.5 m below and more: a tunnel, its walls up to its roof's underside, 5.5 m over the road, closed outside
+  and over its roof's top; along the middle of its roof a lamp every `LampSpacing` (6 m), a panel `LampLength` by
+  `LampWidth` (1.5 m by 40 cm) hanging just under it, a surface of the `Lamp` kind that gives light of its own. Where a
+  stretch is open at one end and covered at the other, a portal stands over the mouth, from the roof up to the ground on
+  each side, facing the cutting.
 
 A wall closes the road across where it ends below the ground, and a covered junction is roofed over its face. What is built
 is a surface of the `Tunnel` kind, `/DreamCity/Materials/Streets/MI_Tunnel` unless the city's `surfaces` says. A city

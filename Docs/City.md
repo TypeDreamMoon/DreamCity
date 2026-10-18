@@ -263,8 +263,8 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining` -- as `"path"` or `material("path", Tile = 4m)` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile` |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
@@ -368,15 +368,19 @@ A raised road is baked standing on piers: a slab under its surfaces and a pier d
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.
 Where it is less than 8 m above the ground and no road of the ground runs under it, it stands on a solid fill between
 walls instead, and on ground of the city's own the ground rises to it as an embankment where it is under 4 m: a ramp
-lands on a fill, not on piers down to the street.
+lands on a fill, not on piers down to the street. A parapet 1.1 m high stands along every edge of a raised road open to the
+air, and along the edges of its junctions and tapers, which have faces down to their slab; two raised roads parting meet
+at a nose, their corner rounded a metre at most.
 A pier keeps off the lanes of a ground road under the deck where it can, and the road is left alone; a rail without a
 sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and
 has no street profile unless its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
 
-A sunken road is baked between walls: where it is open to the sky, a wall along each edge from the road up to the ground;
-where it is covered, a tunnel, its walls up to a roof 5.5 m over the road; a portal over each mouth, from the roof up to the
-ground; and a wall across where it ends below the ground -- surfaces of the `Tunnel` kind. The ground is drawn without the
-land it is open over ([Roads.md](Roads.md#a-sunken-roads-structure----opencuts-baketunnels)).
+A sunken road is baked between walls: where it is open to the sky, a wall 50 cm thick along each edge from the road up to
+the ground, its coping meeting the ground, and a railing along it where it drops to the road; where it is covered, a
+tunnel, its walls up to a roof 5.5 m over the road, lamps along its roof's middle (`Lamp`, `/DreamCity/Materials/Streets/MI_Lamp`,
+giving light of its own); a portal over each mouth, from the roof up to the ground; and a wall across where it ends below
+the ground -- surfaces of the `Tunnel` kind. The ground is drawn without the land it is open over
+([Roads.md](Roads.md#a-sunken-roads-structure----opencuts-baketunnels)).
 
 `surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
@@ -566,10 +570,18 @@ expression says there: it asks about a place as a district's `Where` does -- `bl
 `near()`, `inside()`, `outside()`, `east()`, `west()`, `center`, `paint()` -- from the same noise field, and a range in it
 draws from a stream of the place's own, so the same place is always as high (`FDreamCityGroundField`). The city is set on
 it as on a level actor (below), without one, its ground roads and nodes at its height; but since the city owns this
-ground and fits it to its roads (below), a road's surface takes one profile instead of being draped: the ground under its
-centreline, measured every 5 m, eased over 15 m past where each junction cuts it to its node's height, so a junction is
-level and the roads meet it level; and across, a road is level from kerb to kerb with its sidewalks. Its carriageway,
-sidewalks, crossings, median, parking, paint and lanes all take their heights from that one profile. The layout keeps it sampled every 5 m (`FDreamCityLayout::Ground`); a raised road's piers stand on it,
+ground and fits it to its roads (below), the roads are engineered to it. No road climbs faster than its class allows --
+6% for a freeway, 10% for a main road (`Priority` 3 and over), 15% for a street, none for a way on foot, which climbs in
+steps: the nodes are held so no road between two is too steep. Each junction's face leans with the main road straight
+through it -- the two roads of the highest priority running on from each other within 30 degrees -- at the ground's grade
+along it, 8% at most, so the main road carries on at its grade and only the roads crossing it ease in; a dead end and the
+bend where one road becomes the next lean along their road the same way; elsewhere a face leans gently with the ground,
+3% at most (`FDreamCityJunction::Tilt`, `FDreamCityStreets::FaceHeight`). A road's surface takes one profile instead of
+being draped: the ground under its centreline, measured every 5 m and held to its class's grade, eased past where each
+junction cuts it to the face's height there -- over 15 m, and up to 40 m the more its grade parts from the face's -- and
+held to the grade again once eased; across, it is level from kerb to kerb with its sidewalks, but where it meets a face that
+leans across it, it leans with it at its cut and less as it eases away. Its carriageway, sidewalks, crossings, median,
+parking, paint and lanes all take their heights from that one profile. The layout keeps it sampled every 5 m (`FDreamCityLayout::Ground`); a raised road's piers stand on it,
 and a sunken road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)). The ground is then fitted to
 the streets (`FDreamCityFittedGround`, `DreamCityTerrain.h`): under every road and junction on the ground as high as its
 surface, easing back to its own height within 10 m of their edges -- so the land meets each street line where the
@@ -581,8 +593,18 @@ each and along its outline, so a hill is drawn as a hill -- a block runs to the 
 the roads round it and of their junctions are cut out of its land and open ground first, and the land never comes up
 through them; each terrace level; and, along a terrace's edges, a wall where it
 and the land or the terrace beyond part by more than 5 cm -- standing from the lower up to the higher, the higher terrace
-of two standing it -- as a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's
-`surfaces` says.
+of two standing it, a coping 30 cm wide and 15 cm high along its top on the higher side where it is more than 30 cm
+high -- as a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's `surfaces`
+says.
+
+### Outskirts
+
+A city that is a world of its own, not set into a level that goes on round it, says how far out round its boundary to draw
+its ground: `Outskirts = 300m;`. Its land is carried on past its edge that far -- the ground the city gives, fitted to its
+streets, where it gives one, else flat -- and its rivers, lakes and sea too, as far as they reach; and a barrier a metre
+high stands across each road where it meets the boundary, kerb to kerb with its sidewalks, so nothing drives off the edge
+of the world. The ground is sampled out to the outskirts (`FDreamCityLayout::Outskirts`). Without it the city stops at its
+boundary.
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
