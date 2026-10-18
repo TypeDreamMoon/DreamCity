@@ -123,10 +123,10 @@ bool FDreamCityMergeDeckTest::RunTest(const FString& Parameters)
 		const FVector Middle = (Carriageway.Left[Nose] + Carriageway.Right[Nose]) * 0.5;
 		TestEqual(TEXT("the ramp level with the freeway at its nose"), Middle.Z, FreewayZ(FVector2D(Middle)), 2.0);
 		const int32 Far = Link.bLeaves ? Carriageway.Left.Num() - 1 : 0;
-		// At its far end, by the street, as it was drawn: 0 m there and 16 m at the node, evenly between.
+		// At its far end, where it comes down to the street at a sharp angle and is cut tens of metres short of the node, down
+		// at the junction's face, not still metres up.
 		const FVector FarMiddle = (Carriageway.Left[Far] + Carriageway.Right[Far]) * 0.5;
-		const double Drawn = 1600.0 * FVector2D::Distance(FVector2D(FarMiddle), FVector2D(-25000.0, -4000.0)) / FVector2D(-25000.0, -4000.0).Size();
-		TestEqual(TEXT("and as it was drawn at its far end"), FarMiddle.Z, Drawn, 2.0);
+		TestEqual(TEXT("and down at the street's junction at its far end"), FarMiddle.Z, 0.0, 2.0);
 		for (const FDreamCityRoadLane& Lane : Streets.Roads[Link.SubEdge].Lanes)
 		{
 			const FVector& End = Link.bLeaves ? Lane.Points[0] : Lane.Points.Last();

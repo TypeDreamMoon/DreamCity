@@ -120,6 +120,16 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API void FitMerges(const FDreamCityNetwork& Network, FDreamCityStreets& Streets);
 
 	/**
+	 * Where a raised or sunken road meets a junction, brings it to the junction face's height where it is cut, easing back to
+	 * its own by its far end -- its surface, its paint and its lanes with it. A road's heights run to its node, but it is cut
+	 * short of it, the more so the more sharply it meets the others: a ramp coming down to a street was still metres up where
+	 * the junction began, and the face and its corners were graded steeply up to meet it. Roads on the ground meet their
+	 * faces as their ground sets them; a merge's ramps meet their freeway as FitMerges brings them. ShapeStreets runs it; run
+	 * it again whenever the heights change after.
+	 */
+	DREAMCITYELEMENTS_API void FitLandings(const FDreamCityNetwork& Network, FDreamCityStreets& Streets);
+
+	/**
 	 * Merges junctions too near each other to be shaped apart, as PlanJunctionMerges plans: each group becomes one
 	 * node at the group's centre, H(Node, {every parent edge meeting there}); the roads between its members go, and
 	 * the roads that reached them now end at it, renamed by their new ends. Overlaps that may not be merged are

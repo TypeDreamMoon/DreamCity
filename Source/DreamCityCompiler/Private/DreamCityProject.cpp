@@ -945,8 +945,10 @@ namespace DreamCityProjectPrivate
 				SetOnRoad(Lane.Points, Heights);
 			}
 		}
-		// A ramp on the ground meets its freeway level at its nose, as a raised one does.
+		// A ramp on the ground meets its freeway level at its nose, as a raised one does; and a raised road meets the faces of
+		// the junctions on the ground it comes down to as they now lean.
 		DreamCity::FitMerges(Network, Layout.Streets);
+		DreamCity::FitLandings(Network, Layout.Streets);
 		for (FDreamCityWallPiece& Wall : Layout.Walls)
 		{
 			Wall.BaseZ = LowestGround(Wall.Area.Outer.Points, Ground, Wall.BaseZ);

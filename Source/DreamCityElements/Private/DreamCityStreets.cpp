@@ -359,10 +359,72 @@ namespace DreamCityStreetsPrivate
 		}
 		return Stations;
 	}
+
+	/** Raises a road by Rise at the end Rows starts from -- its rows' middles from that end -- none at its far end, in
+	 *  proportion between: its surface, its paint and its lanes. */
+	void LiftRoad(FDreamCityRoadSurface& Road, const TArray<FVector>& Rows, const double Rise)
+	{
+		const TArray<double> Stations = StationsOf(Rows);
+		const double Length = FMath::Max(Stations.Last(), 1.0);
+		const auto Lift = [&Rows, &Stations, Length, Rise](TArray<FVector>& Points)
+		{
+			for (FVector& Point : Points)
+			{
+				Point.Z += Rise * FMath::Clamp(1.0 - StationOn(Rows, Stations, FVector2D(Point)) / Length, 0.0, 1.0);
+			}
+		};
+		for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
+			&Road.LeftParking, &Road.RightParking })
+		{
+			Lift(Strip->Left);
+			Lift(Strip->Right);
+		}
+		for (FDreamCityRoadMarking& Marking : Road.Markings)
+		{
+			Lift(Marking.Points);
+		}
+		for (FDreamCityRoadLane& Lane : Road.Lanes)
+		{
+			Lift(Lane.Points);
+		}
+	}
 }
 
 namespace DreamCity
 {
+	void FitLandings(const FDreamCityNetwork& Network, FDreamCityStreets& Streets)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num() && Node < Streets.LegLinks.Num(); ++Node)
+		{
+			if (Streets.Junctions[Node].bMerge)
+			{
+				continue;
+			}
+			const double Z = Network.Nodes[Node].Position.Z;
+			for (const int32 LinkIndex : Streets.LegLinks[Node])
+			{
+				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[LinkIndex];
+				if (!Streets.Roads.IsValidIndex(Link.SubEdge) || !Network.SubEdges.IsValidIndex(Link.SubEdge) || Network.SubEdges[Link.SubEdge].Layer == 0)
+				{
+					continue;
+				}
+				FDreamCityRoadSurface& Road = Streets.Roads[Link.SubEdge];
+				const TArray<FVector> Rows = MiddlesFrom(Road.Carriageway, Link.bLeaves);
+				if (Rows.Num() < 2)
+				{
+					continue;
+				}
+				const double Rise = Streets.FaceHeight(Node, Z, FVector2D(Rows[0])) - Rows[0].Z;
+				if (FMath::Abs(Rise) >= 1.0)
+				{
+					LiftRoad(Road, Rows, Rise);
+				}
+			}
+		}
+	}
+
 	void FitMerges(const FDreamCityNetwork& Network, FDreamCityStreets& Streets)
 	{
 		using namespace DreamCityStreetsPrivate;
@@ -421,34 +483,11 @@ namespace DreamCity
 				{
 					continue;
 				}
-				const double Rise = FreewayZ(FVector2D(Rows[0])) - Rows[0].Z;
-				if (FMath::Abs(Rise) < 1.0)
-				{
-					continue;
-				}
 				// The whole rise at the nose, none at the far end, in proportion between.
-				const TArray<double> Stations = StationsOf(Rows);
-				const double Length = FMath::Max(Stations.Last(), 1.0);
-				const auto Lift = [&Rows, &Stations, Length, Rise](TArray<FVector>& Points)
+				const double Rise = FreewayZ(FVector2D(Rows[0])) - Rows[0].Z;
+				if (FMath::Abs(Rise) >= 1.0)
 				{
-					for (FVector& Point : Points)
-					{
-						Point.Z += Rise * FMath::Clamp(1.0 - StationOn(Rows, Stations, FVector2D(Point)) / Length, 0.0, 1.0);
-					}
-				};
-				for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
-					&Road.LeftParking, &Road.RightParking })
-				{
-					Lift(Strip->Left);
-					Lift(Strip->Right);
-				}
-				for (FDreamCityRoadMarking& Marking : Road.Markings)
-				{
-					Lift(Marking.Points);
-				}
-				for (FDreamCityRoadLane& Lane : Road.Lanes)
-				{
-					Lift(Lane.Points);
+					LiftRoad(Road, Rows, Rise);
 				}
 			}
 			Junction.TaperHeights.Reset();
@@ -713,6 +752,7 @@ namespace DreamCity
 			}
 		}
 		FitMerges(Network, Out);
+		FitLandings(Network, Out);
 		return Out;
 	}
 }
