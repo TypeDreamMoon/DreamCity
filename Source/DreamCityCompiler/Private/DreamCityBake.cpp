@@ -294,9 +294,9 @@ namespace DreamCity::Project
 				}
 			}
 		}
-		if (Built.bOnGround)
+		if (Built.bOnGround && !Built.Layout.Ground.IsSet())
 		{
-			// The ground the city stands on is its blocks' land.
+			// The ground the city stands on is its blocks' land; ground the .dct gives is drawn with the city.
 			Out.Surfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; });
 		}
 

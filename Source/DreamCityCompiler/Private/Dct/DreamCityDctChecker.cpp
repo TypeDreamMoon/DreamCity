@@ -736,7 +736,27 @@ namespace DreamCity::Dct
 					City->GroundPosition = PositionOf(Statement.Pos);
 					return;
 				}
-				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat or Project(Actor = \"Folder/Label\")"));
+				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("Height"))
+				{
+					TArray<const FAstArg*> Bound;
+					if (!Bind(*Call, { TEXT("Z") }, Bound))
+					{
+						return;
+					}
+					Bound.SetNumZeroed(1);
+					if (!Bound[0] || Bound[0]->Expr == INDEX_NONE)
+					{
+						Error(Codes::MissingArgument, Call->Pos, TEXT("Height() takes the ground's height at a place, as in Height(40m * noise(800m, 3))"));
+						return;
+					}
+					FAllowed Allowed;
+					Allowed.bPlace = true;
+					Allowed.Where = TEXT("in the ground's Height, which asks about a place: block.x, block.y, noise(), dist(), near(), inside(), outside(), east(), west(), center and paint()");
+					City->GroundHeight = CompileAs(Bound[0]->Expr, Allowed, EDim::Length, TEXT("the ground's Height"));
+					City->GroundPosition = PositionOf(Statement.Pos);
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat, Project(Actor = \"Folder/Label\") or Height(...), the ground's height at each place"));
 			}
 
 			/** A material per kind of street surface: a path, or material(path, Tile) to say how far its texture repeats. */

@@ -77,6 +77,72 @@ namespace DreamCityDataPrivate
 		AddHeightField(Mesh, Polygon, [Z](const FVector2D&) { return Z; });
 	}
 
+	/** A ring with a point at most Step apart along each side. */
+	TArray<FVector2D> Densified(const TArray<FVector2D>& Ring, const double Step)
+	{
+		TArray<FVector2D> Out;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			const FVector2D& A = Ring[Index];
+			const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / Step));
+			for (int32 Part = 0; Part < Steps; ++Part)
+			{
+				Out.Add(FMath::Lerp(A, B, double(Part) / Steps));
+			}
+		}
+		return Out;
+	}
+
+	/** Land over the ground's grid: its outline every two cells and a point every two cells within it, each at the ground's
+	 *  height there and Lift more, so a hill is drawn as a hill and not as a flat across its block. */
+	void AddTerrain(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const FDreamCityGroundGrid& Ground, const double Lift)
+	{
+		const double Step = 2.0 * Ground.Cell;
+		UE::Geometry::TConstrainedDelaunay2<double> Triangulation;
+		const auto AddRing = [&Triangulation](const TArray<FVector2D>& Ring, const bool bHole)
+		{
+			UE::Geometry::FPolygon2d Loop(Ring);
+			if (Loop.IsClockwise() != bHole)
+			{
+				Loop.Reverse();
+			}
+			Triangulation.Add(Loop, bHole);
+		};
+		AddRing(Densified(Polygon.GetOuter().GetVertices(), Step), false);
+		for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+		{
+			AddRing(Densified(Hole.GetVertices(), Step), true);
+		}
+		const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Polygon);
+		for (double Y = FMath::CeilToDouble(Bounds.Min.Y / Step) * Step; Y < Bounds.Max.Y; Y += Step)
+		{
+			for (double X = FMath::CeilToDouble(Bounds.Min.X / Step) * Step; X < Bounds.Max.X; X += Step)
+			{
+				const FVector2D Point(X, Y);
+				if (DreamCityGeometry::PointInPolygon(Point, Polygon))
+				{
+					Triangulation.Vertices.Emplace(X, Y);
+				}
+			}
+		}
+		if (!Triangulation.Triangulate())
+		{
+			AddHeightField(Mesh, Polygon, [&Ground, Lift](const FVector2D& Point) { return Ground.At(Point) + Lift; });
+			return;
+		}
+		const int32 First = Mesh.Positions.Num();
+		for (const FVector2D& Vertex : Triangulation.Vertices)
+		{
+			const FVector2D Point(Vertex.X, Vertex.Y);
+			AddVertex(Mesh, FVector(Point, Ground.At(Point) + Lift), Point);
+		}
+		for (const UE::Geometry::FIndex3i& Triangle : Triangulation.Triangles)
+		{
+			AddTriangle(Mesh, First + Triangle.A, First + Triangle.B, First + Triangle.C, FVector::UpVector);
+		}
+	}
+
 	/** A ring at one height, made simple first: junction faces and corners can cross themselves where cut short. */
 	void AddRing(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector2D> Ring, const double Z)
 	{
@@ -1115,23 +1181,35 @@ namespace DreamCity
 			Cuttings.Add(DreamCityGeometry::RingPolygon(Ring));
 			CuttingBounds += DreamCityGeometry::PolygonBounds(Cuttings.Last());
 		}
-		const auto AddLand = [&Cuttings, &CuttingBounds](FDreamCitySurfaceMesh& Surface, const FPolygon& Land, const double Z)
+		// Over the ground the .dct gives, where it gives one; else flat, at Z.
+		const auto AddLand = [&Cuttings, &CuttingBounds, &Layout](FDreamCitySurfaceMesh& Surface, const FPolygon& Land, const double Z, const double Lift)
 		{
+			const auto Draw = [&Surface, &Layout, Z, Lift](const FPolygon& Piece)
+			{
+				if (Layout.Ground.IsSet())
+				{
+					AddTerrain(Surface, Piece, Layout.Ground, Lift);
+				}
+				else
+				{
+					AddFlat(Surface, Piece, Z);
+				}
+			};
 			if (Cuttings.IsEmpty() || !CuttingBounds.Intersect(DreamCityGeometry::PolygonBounds(Land)))
 			{
-				AddFlat(Surface, Land, Z);
+				Draw(Land);
 				return;
 			}
 			for (const FPolygon& Kept : DreamCityGeometry::Difference({ Land }, Cuttings))
 			{
-				AddFlat(Surface, Kept, Z);
+				Draw(Kept);
 			}
 		};
 		for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
 		{
 			for (const FDreamCityArea& Area : Layout.Blocks[Block].Shape)
 			{
-				AddLand(Ground, DreamCityGeometry::ToPolygon(Area), LandZ[Block]);
+				AddLand(Ground, DreamCityGeometry::ToPolygon(Area), LandZ[Block], -GroundDrop);
 			}
 		}
 
@@ -1149,7 +1227,14 @@ namespace DreamCity
 					break;
 				}
 			}
-			AddFlat(Sidewalk, Alley, Z + SidewalkLift);
+			if (Layout.Ground.IsSet())
+			{
+				AddTerrain(Sidewalk, Alley, Layout.Ground, SidewalkLift);
+			}
+			else
+			{
+				AddFlat(Sidewalk, Alley, Z + SidewalkLift);
+			}
 		}
 
 		// Open public ground, paved or green, a little above the land of the block it lies in, as the alleys are: it shows
@@ -1159,7 +1244,7 @@ namespace DreamCity
 			for (const FDreamCityOpenArea& Ground : Grounds)
 			{
 				const int32 Block = Layout.FindBlock(Ground.Block);
-				AddLand(Surface, DreamCityGeometry::ToPolygon(Ground.Area), (Block != INDEX_NONE ? LandZ[Block] : -GroundDrop) + SidewalkLift);
+				AddLand(Surface, DreamCityGeometry::ToPolygon(Ground.Area), (Block != INDEX_NONE ? LandZ[Block] : -GroundDrop) + SidewalkLift, SidewalkLift);
 			}
 		};
 		AddOpenGround(Plaza, Layout.Plazas);

@@ -745,7 +745,24 @@ namespace DreamCity::Project
 		Out.bOffline = bOffline;
 		double Started = FPlatformTime::Seconds();
 		FDreamCityOrigins Origins;
-		Out.bOnGround = Ground && !City.Definition.Ground.IsEmpty();
+		// Ground the .dct gives as an expression stands in for a level's, where there is none.
+		const FDreamCityGroundField Field(City.Definition);
+		struct FFieldGround final : IDreamCityGround
+		{
+			const FDreamCityGroundField& Field;
+			explicit FFieldGround(const FDreamCityGroundField& InField) : Field(InField) {}
+			virtual bool Height(const FVector2D& Point, double& OutZ) const override
+			{
+				OutZ = Field.At(Point);
+				return true;
+			}
+		};
+		const FFieldGround FieldGround(Field);
+		if (Field.IsSet() && City.Definition.Ground.IsEmpty())
+		{
+			Ground = &FieldGround;
+		}
+		Out.bOnGround = Ground && (!City.Definition.Ground.IsEmpty() || Field.IsSet());
 		TFunction<double(const FDreamCityLot&)> LotBaseZ;
 		if (Out.bOnGround)
 		{

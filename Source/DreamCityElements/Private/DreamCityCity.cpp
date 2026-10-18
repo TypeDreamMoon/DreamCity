@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/Reverse.h"
+#include "Async/ParallelFor.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
@@ -1587,6 +1588,76 @@ namespace DreamCityCityPrivate
 	}
 }
 
+struct FDreamCityGroundField::FImpl
+{
+	const FDreamCityDefinition& Definition;
+	DreamCityCityPrivate::FMeasures Measures;
+	uint64 Seed = 0;
+
+	explicit FImpl(const FDreamCityDefinition& InDefinition)
+		: Definition(InDefinition)
+	{
+	}
+};
+
+FDreamCityGroundField::FDreamCityGroundField(const FDreamCityDefinition& Definition)
+{
+	if (!Definition.Expressions.IsValidIndex(Definition.GroundHeight))
+	{
+		return;
+	}
+	Impl = MakeUnique<FImpl>(Definition);
+	const uint64 Root = DreamCity::SeedRoot(DreamCity::CityId(Definition.City), Definition.Seed);
+	// The same noise field the districts measure, so a district can follow the hills.
+	Impl->Measures.NoiseSeed = DreamCity::SeedFor(Root, TEXT("noise"));
+	Impl->Measures.Areas = &Definition.Areas;
+	Impl->Measures.Lines = &Definition.Lines;
+	Impl->Measures.Paint = &Definition.Paint;
+	Impl->Measures.TakeCentre(Definition);
+	Impl->Seed = DreamCity::SeedFor(Root, TEXT("ground"));
+}
+
+FDreamCityGroundField::~FDreamCityGroundField() = default;
+
+bool FDreamCityGroundField::IsSet() const
+{
+	return Impl.IsValid();
+}
+
+double FDreamCityGroundField::At(const FVector2D& Point) const
+{
+	if (!Impl)
+	{
+		return 0.0;
+	}
+	const uint64 Place = DreamCity::SeedFor(Impl->Seed, *FString::Printf(TEXT("%lld/%lld"), FMath::RoundToInt64(Point.X), FMath::RoundToInt64(Point.Y)));
+	DreamCityCityPrivate::FHost Host(Impl->Measures, Point, 0.0, nullptr, Place);
+	return DreamCity::Evaluate(Impl->Definition.Expressions, Impl->Definition.GroundHeight, Host);
+}
+
+FDreamCityGroundGrid FDreamCityGroundField::Sample(const FBox2D& Bounds, const double Cell) const
+{
+	FDreamCityGroundGrid Grid;
+	if (!Impl || !Bounds.bIsValid || Cell <= 0.0)
+	{
+		return Grid;
+	}
+	Grid.Cell = Cell;
+	Grid.Origin = Bounds.Min - FVector2D(Cell, Cell);
+	Grid.Columns = FMath::CeilToInt32(Bounds.GetSize().X / Cell) + 3;
+	Grid.Rows = FMath::CeilToInt32(Bounds.GetSize().Y / Cell) + 3;
+	Grid.Heights.SetNumUninitialized(Grid.Columns * Grid.Rows);
+	// Each sample from the place alone: the same on any number of threads.
+	ParallelFor(Grid.Rows, [&](const int32 Row)
+	{
+		for (int32 Column = 0; Column < Grid.Columns; ++Column)
+		{
+			Grid.Heights[Row * Grid.Columns + Column] = static_cast<float>(At(Grid.Origin + FVector2D(Column, Row) * Cell));
+		}
+	});
+	return Grid;
+}
+
 namespace DreamCity
 {
 	FDreamCityId DistrictId(const FDreamCityId& City, const FName Name)
@@ -1792,6 +1863,8 @@ namespace DreamCity
 		Measures.Areas = &Definition.Areas;
 		Measures.Lines = &Definition.Lines;
 		Measures.Paint = &Definition.Paint;
+		// The ground, where the city gives it as an expression.
+		const FDreamCityGroundField GroundField(Definition);
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 
@@ -2148,6 +2221,10 @@ namespace DreamCity
 					const int32 District = DistrictOfBlock[Index];
 					FDreamCityLotRules& BlockRules = Rules.Add_GetRef(District != INDEX_NONE ? Definition.Districts[District].Lots : FDreamCityLotRules());
 					BlockRules.District = District != INDEX_NONE ? Ids[District] : FDreamCityId();
+					if (GroundField.IsSet())
+					{
+						BlockRules.GroundAt = [&GroundField](const FVector2D& Point) { return GroundField.At(Point); };
+					}
 					// A field is one lot, and so is a block reserved whole.
 					BlockRules.bWhole |= !ReservedFor[Index].IsNone() || (District != INDEX_NONE && Definition.Districts[District].Fill.Kind == EDreamCityFillKind::Fields);
 					if (const FDreamCityZone* Zone = Zoning.Find(Partial.Blocks[Index].Centroid, &FDreamCityZoneRules::bParty))
@@ -2725,6 +2802,20 @@ namespace DreamCity
 		}
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
+
+		// The ground over everything the city draws, every 5 m.
+		if (GroundField.IsSet())
+		{
+			FBox2D Bounds(ForceInit);
+			for (const FDreamCitySubEdge& Edge : Layout.Network.SubEdges)
+			{
+				for (const FVector& Point : Edge.Points)
+				{
+					Bounds += FVector2D(Point);
+				}
+			}
+			Layout.Ground = GroundField.Sample(Bounds, 500.0);
+		}
 		return Layout;
 	}
 }

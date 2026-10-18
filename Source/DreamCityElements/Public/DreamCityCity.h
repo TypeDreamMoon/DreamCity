@@ -294,6 +294,10 @@ struct FDreamCityDefinition
 	/** Where the .dct gives the Ground, for a compile that finds nothing there to stand on to say so. */
 	FDreamCitySourcePosition GroundPosition;
 
+	/** The ground's height where the .dct gives it as an expression, Ground = Height(...): one of Expressions, evaluated at a
+	 *  place in plan (FDreamCityGroundField). INDEX_NONE for none. */
+	int32 GroundHeight = INDEX_NONE;
+
 	/** What a hand painted over the city, where it lies, for paint(Layer) to read; no layers when it names none. */
 	FDreamCityPaint Paint;
 
@@ -368,6 +372,28 @@ struct FDreamCityOrigins
 
 	/** By block: the district it is zoned, by index into the definition's districts. */
 	TMap<FDreamCityId, int32> Zoned;
+};
+
+/**
+ * The height of a city's ground where its .dct gives it as an expression (Ground = Height(...)): evaluated at a place in plan
+ * as zoning evaluates a block's expressions there -- noise(), dist(), inside(), center, paint() -- a draw from a stream of
+ * the place's own, so the same place is always as high.
+ */
+class DREAMCITYELEMENTS_API FDreamCityGroundField
+{
+public:
+	explicit FDreamCityGroundField(const FDreamCityDefinition& Definition);
+	~FDreamCityGroundField();
+
+	bool IsSet() const;
+	double At(const FVector2D& Point) const;
+
+	/** Sampled every Cell over Bounds, and a sample beyond each of its edges. */
+	FDreamCityGroundGrid Sample(const FBox2D& Bounds, double Cell) const;
+
+private:
+	struct FImpl;
+	TUniquePtr<FImpl> Impl;
 };
 
 namespace DreamCity

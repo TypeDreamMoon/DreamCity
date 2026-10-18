@@ -236,6 +236,10 @@ namespace DreamCityViaductsPrivate
 
 		double At(const FVector2D& Point) const
 		{
+			if (Layout.Ground.IsSet())
+			{
+				return Layout.Ground.At(Point);
+			}
 			for (int32 Block = 0; Block < Layout.Blocks.Num() && Block < LandZ.Num(); ++Block)
 			{
 				if (!BlockBounds[Block].IsInside(Point))

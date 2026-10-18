@@ -1079,6 +1079,10 @@ namespace DreamCityLotsPrivate
 			}
 			const auto GroundAt = [this](const FVector2D& Point)
 			{
+				if (Rules.GroundAt)
+				{
+					return Rules.GroundAt(Point);
+				}
 				double Nearest = TNumericLimits<double>::Max();
 				double Z = 0.0;
 				for (const FDreamCitySubEdge& Edge : Network.SubEdges)

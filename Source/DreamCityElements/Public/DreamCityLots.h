@@ -61,6 +61,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 {
 	GENERATED_BODY()
 
+	/** The ground's height at a place, where the city gives it (FDreamCityGroundField): what a sunken road is measured below to
+	 *  know whether it is open to the sky. Unset, the height of the ground road nearest it. */
+	TFunction<double(const FVector2D&)> GroundAt;
+
 	/** A lot's frontage is drawn as FrontageMin + (FrontageMax - FrontageMin) * u^FrontageSkew, u uniform in
 	 *  [0, 1): a skew above 1 favours narrow lots. */
 	UPROPERTY()

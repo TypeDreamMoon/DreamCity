@@ -262,7 +262,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Profile` |
@@ -530,6 +530,16 @@ have yet reads 0, with a warning (`DCT2003`); `paint()` with no `Paint` is an er
 with nothing there or no level to read it from (`DCT8006`). What the city read of the paint is part of what it read of
 the level, so painting compiles it again as moving a spline does (`Project.md`, Following the level); the Dream City
 Paint editor mode paints it (`DreamCity.City.Paint.*`).
+
+`Ground = Height(20m * noise(600m, 3) + 30m * center)` stands the city on ground of its own, as high at each place as the
+expression says there: it asks about a place as a district's `Where` does -- `block.x`, `block.y`, `noise()`, `dist()`,
+`near()`, `inside()`, `outside()`, `east()`, `west()`, `center`, `paint()` -- from the same noise field, and a range in it
+draws from a stream of the place's own, so the same place is always as high (`FDreamCityGroundField`). The city is set on
+it as on a level actor (below), without one: its ground roads and nodes at its height, their surfaces cut every 5 m to
+follow it, each lot at the lowest of it under its corners. The layout keeps it sampled every 5 m
+(`FDreamCityLayout::Ground`), and the bake draws the blocks' land, the plazas, the parks and the alleys over it, a point
+every 10 m within each and along its outline, so a hill is drawn as a hill; a raised road's piers stand on it, and a sunken
+road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)).
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
