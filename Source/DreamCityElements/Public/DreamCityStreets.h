@@ -41,6 +41,13 @@ struct FDreamCityStreetClass
 
 	/** Higher is more important. Merged junctions stand where their most important roads met. */
 	int32 Rank = 1;
+
+	/** A controlled-access road, a freeway: no lights where it runs and nobody crossing it on foot, and a road that meets it
+	 *  only merges onto it or leaves it on the kerb's side (Roads.md, What moves along the streets). */
+	bool bControlled = false;
+
+	/** Its traffic's speed limit, km/h; 0 takes the limit of its Rank. */
+	double Speed = 0;
 };
 
 struct FDreamCityStreetSettings

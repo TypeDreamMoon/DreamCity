@@ -265,7 +265,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Profile` |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Profile` |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
@@ -298,6 +298,15 @@ place and its height. So a ramp drawn on level 2 leaves a raised road of level 1
 ramps of an interchange that would cross one another are drawn on levels of their own. An end in the air over a road
 (more than a metre above it) is no join, nor is one that meets a road of its own level; a closed road never joins. A
 junction where a road joins is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
+
+**Freeways.** `class Freeway { Width = 22m; Sidewalk = 0m; Lanes = (3, 3); Median = 2m; Priority = 5; Access = Controlled;
+Speed = 100; }` is a controlled-access road: no junction it runs through has lights, nobody crosses it on foot -- no
+crossing is paved at its junctions, whatever the other roads there have -- and a road that meets it only merges onto it or
+leaves it on the kerb's side: a ramp leaving its outermost lane, or joining it there and giving way to its traffic. Nothing
+turns across it, and nothing turns back on it. Ramps are a one-way class of their own, `class Ramp { Width = 5m; Sidewalk
+= 0m; Lanes = 1; Priority = 3; Speed = 60; }`, drawn the way their traffic runs, on a level above the freeway they leave or
+join ([Raised and sunken roads](#raised-and-sunken-roads)). A freeway is drawn raised or sunken: on the ground it closes
+blocks as any road does, and the lots of those blocks face it.
 
 A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
 and 3 m either side of it, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities

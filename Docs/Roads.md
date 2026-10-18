@@ -177,7 +177,8 @@ Sunken roads and roads on the ground have none of this.
 ## What moves along the streets -- `BuildTraffic`
 
 From the network and its shaped streets the layout builds the city's traffic graph (`FDreamCityTraffic`,
-`DreamCityTraffic.h`), and the bake keeps it in the asset (`UDreamCityData::Traffic`, data version 9). It is a graph,
+`DreamCityTraffic.h`), and the bake keeps it in the asset (`UDreamCityData::Traffic`, data version 9; which classes are
+freeways and their limits, `FDreamCityBakedRoadClass::bControlled` and `Speed`, version 12). It is a graph,
 not a simulation: what drives or walks on it is the game's. Traffic keeps to the side the city's `Drive` says, right
 unless it says `Left`.
 
@@ -191,8 +192,10 @@ unless it says `Left`.
   lane turns to the kerb's side, onto the outermost lane of the road it turns onto, and the innermost turns across,
   onto the innermost; where nothing goes straight on, the outer half turns to the kerb's side and the inner half
   across. Lanes turning keep their order, lane by lane from the side they turn to, those past what the road turned onto
-  has joining its last. At a dead end every lane turns back, the innermost onto the innermost. `PathOf` gives a
-  movement's way across the junction: a curve from the end of the one lane to the start of the other, along both.
+  has joining its last. At a dead end every lane turns back, the innermost onto the innermost. Where a freeway -- a class
+  with `Access = Controlled` -- meets two roads or more, nothing turns across: onto it or off it is only to the kerb's side, however shallow,
+  so a ramp leaves from its outermost lane and joins it there, and nothing on it turns back. `PathOf` gives a movement's
+  way across the junction: a curve from the end of the one lane to the start of the other, along both.
 - **Walkways** (`FDreamCityWalkway`, between `WalkNodes`): along the middle of each sidewalk, round each junction's
   corner from the end of one sidewalk to the next, and over each crossing from kerb to kerb, each as wide as what it
   walks on. Where a node has no corner to go round -- a road carrying straight on, a dead end -- the sidewalks join

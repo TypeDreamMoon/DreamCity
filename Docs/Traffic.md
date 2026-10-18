@@ -22,6 +22,7 @@ round the players at once, and keep it as they move.
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new vehicles come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees a vehicle out to `ViewDistance` (300 m, 60 m, 360 m, 400 m) |
 | `SpeedLimits` | a road's limit, km/h, by its class's rank: the first for rank 0 and 1, the next for 2, and so on, the last for every rank beyond (30, 30, 40, 50, 60) |
 | `Green`, `Yellow`, `AllRed` | how long each road into a junction with lights has green and then yellow, and how long all wait between one road and the next (15 s, 3 s, 2 s) |
+| `YieldTime` | merging onto a freeway, how long after it whoever on the freeway would reach the join still has the way (3 s) |
 | `Seed` | with the city's seed, what the traffic's randomness is drawn from |
 | `StepRate` | steps a second (30) |
 | `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
@@ -80,13 +81,17 @@ how far along -- and a speed. It draws nothing, collides with nothing and loads 
 in a game. Each step:
 
 - **The lights.** A junction where three roads or more come in is run by lights, one road in at a time, each in turn
-  green, yellow, then red for all while the junction clears; each junction starts its cycle somewhere of its own.
-  `LightOf` tells what a road's light shows and for how many seconds more.
+  green, yellow, then red for all while the junction clears; each junction starts its cycle somewhere of its own. A
+  junction a freeway runs through (`Access = Controlled`, `City.md`) has none. `LightOf` tells what a road's light shows
+  and for how many seconds more.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and
   the turn it will take at the lane's end, slowed for in time. It stops at a stop line for a red light, for a yellow one
   it can stop for, and where the lane its movement joins has no room for it; and at the end of a lane that leads nowhere.
+  Merging onto a freeway it gives way: it waits at the end of its lane for whoever on the freeway would reach where it
+  joins before it, or within `YieldTime` (3 s) after -- on the movement carrying the freeway on, or still coming along the
+  lane before it -- and goes once nobody would. A freeway's lanes are driven at its class's `Speed`, where it gives one.
   It never closes to less than 30 cm behind what it follows, however a step falls.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.

@@ -260,6 +260,8 @@ namespace DreamCity::Project
 			Kept.CrossingDepth = Class.Street.CrossingDepth;
 			Kept.Rank = Class.Street.Rank;
 			Kept.Parking = Class.Street.Parking;
+			Kept.bControlled = Class.Street.bControlled;
+			Kept.Speed = Class.Street.Speed;
 		}
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.SeedRoot = Layout.SeedRoot;

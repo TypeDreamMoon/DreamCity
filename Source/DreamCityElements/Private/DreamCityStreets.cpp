@@ -177,9 +177,12 @@ namespace DreamCityStreetsPrivate
 	{
 		const FDreamCityNode& Source = Network.Nodes[Node];
 		int32 RoadCount = 0;
+		bool bControlled = false;
 		for (const FDreamCityNodeLink& Link : Source.Links)
 		{
-			RoadCount += IsRoad(Network, Link.SubEdge) ? 1 : 0;
+			const bool bRoad = IsRoad(Network, Link.SubEdge);
+			RoadCount += bRoad ? 1 : 0;
+			bControlled |= bRoad && Settings.ClassOf(Network.SubEdges[Link.SubEdge].Class).bControlled;
 		}
 		for (int32 LinkIndex = 0; LinkIndex < Source.Links.Num(); ++LinkIndex)
 		{
@@ -198,8 +201,8 @@ namespace DreamCityStreetsPrivate
 			Leg.LeftSidewalk = Edge.Sidewalk;
 			Leg.RightSidewalk = Edge.Sidewalk;
 			Leg.CornerRadius = Class.CornerRadius;
-			// A raised road with no sidewalk, a rail, has no pedestrians to cross it.
-			Leg.CrossingDepth = RoadCount >= 3 && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
+			// A raised road with no sidewalk, a rail, has no pedestrians to cross it, and nobody crosses where a freeway runs.
+			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
 			OutLinks.Add(LinkIndex);
 		}
 	}

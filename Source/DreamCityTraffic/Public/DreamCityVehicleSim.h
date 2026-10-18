@@ -80,6 +80,10 @@ struct FDreamCityTrafficSettings
 	/** Between one road's yellow and the next one's green, every road waits, for the junction to clear. */
 	double AllRed = 2.0;
 
+	/** Merging onto a freeway, a vehicle gives way to whoever on it would reach where it joins before it, or within this
+	 *  many seconds after. */
+	double YieldTime = 3.0;
+
 	// The vehicles there are: as many as Density asks of the lanes within SpawnRadius of the viewers, MaxVehicles at most.
 
 	/** Vehicles to a kilometre of lane. */
@@ -223,10 +227,11 @@ class DREAMCITYTRAFFIC_API FDreamCityVehicleSim
 public:
 	/**
 	 * Traffic on Graph. SpeedLimits are each track's, cm/s, by track; Kinds the vehicles it makes, by weight; one made at
-	 * 4.5 by 1.8 m when there are none.
+	 * 4.5 by 1.8 m when there are none. Controlled says, lane by lane, which are a freeway's: no junction one runs through
+	 * has lights, and a movement onto one from a lane that is not gives way.
 	 */
 	FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph> InGraph, TArray<double> InSpeedLimits, TArray<FDreamCityVehicleKind> InKinds,
-		const FDreamCityTrafficSettings& InSettings, uint64 Seed);
+		const FDreamCityTrafficSettings& InSettings, uint64 Seed, TArray<bool> InControlled = TArray<bool>());
 
 	/** One step of DeltaSeconds, round Viewers. */
 	void Step(double DeltaSeconds, TConstArrayView<FDreamCityViewer> Viewers);
@@ -423,6 +428,9 @@ private:
 	TDreamCityAgentPool<FDreamCityVehicle> Vehicles;
 	uint32 Made = 0;
 	double Time = 0.0;
+
+	/** The movements that give way, merging onto a freeway, by track. */
+	TArray<bool> Yields;
 
 	/** Signalled junctions: their roads in, in turn; the turn each movement's road has; each junction's offset in the cycle. */
 	TMap<int32, TArray<int32>> Legs;

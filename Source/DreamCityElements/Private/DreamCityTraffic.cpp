@@ -25,6 +25,12 @@ namespace DreamCityTrafficPrivate
 		return Angle > 0 ? EDreamCityTurn::Right : EDreamCityTurn::Left;
 	}
 
+	/** Which side Out leaves In to, however little it turns. */
+	EDreamCityTurn SideOf(const FVector2D& In, const FVector2D& Out)
+	{
+		return In.X * Out.Y - In.Y * Out.X > 0 ? EDreamCityTurn::Right : EDreamCityTurn::Left;
+	}
+
 	FVector2D Heading(const FVector& From, const FVector& To)
 	{
 		return FVector2D(To - From).GetSafeNormal();
@@ -35,6 +41,9 @@ namespace DreamCityTrafficPrivate
 	{
 		int32 Edge = INDEX_NONE;
 		bool bLeaves = true;
+
+		/** Of a class with controlled access, a freeway's. */
+		bool bControlled = false;
 		TArray<int32> In;
 		TArray<int32> Out;
 	};
@@ -98,7 +107,7 @@ namespace DreamCity
 {
 	using namespace DreamCityTrafficPrivate;
 
-	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight)
+	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight, const TConstArrayView<FName> Controlled)
 	{
 		FDreamCityTrafficResult Result;
 		FDreamCityTraffic& Out = Result.Traffic;
@@ -195,6 +204,7 @@ namespace DreamCity
 				FLeg& Leg = Legs.AddDefaulted_GetRef();
 				Leg.Edge = Link.SubEdge;
 				Leg.bLeaves = Link.bLeaves;
+				Leg.bControlled = Controlled.Contains(Network.SubEdges[Link.SubEdge].Class);
 				for (const int32 Lane : LanesOf[Link.SubEdge])
 				{
 					// A road that leaves the node brings its backward lanes in and takes its forward lanes out.
@@ -296,7 +306,17 @@ namespace DreamCity
 						continue;
 					}
 					const TArray<FVector>& Leaving = Out.Lanes[Legs[B].Out[0]].Points;
-					const EDreamCityTurn Turn = TurnOf(In, Heading(Leaving[0], Leaving[1]));
+					EDreamCityTurn Turn = TurnOf(In, Heading(Leaving[0], Leaving[1]));
+					// Onto a freeway or off it is to one side, however shallow -- a ramp leaves from the lane by the kerb and joins it
+					// -- and to the kerb's side only: nothing turns across its traffic.
+					if (Legs.Num() > 2 && Legs[A].bControlled != Legs[B].bControlled)
+					{
+						Turn = SideOf(In, Heading(Leaving[0], Leaving[1]));
+					}
+					if ((Legs[A].bControlled || Legs[B].bControlled) && Legs.Num() > 2 && Turn != EDreamCityTurn::Straight && Turn != KerbSide)
+					{
+						continue;
+					}
 					Exits.Add({ B, Turn });
 					bStraight |= Turn == EDreamCityTurn::Straight;
 					bKerbSide |= Turn == KerbSide;

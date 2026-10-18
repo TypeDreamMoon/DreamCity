@@ -38,7 +38,7 @@ namespace DreamCityVehicleSimPrivate
 }
 
 FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph> InGraph, TArray<double> InSpeedLimits, TArray<FDreamCityVehicleKind> InKinds,
-	const FDreamCityTrafficSettings& InSettings, const uint64 Seed)
+	const FDreamCityTrafficSettings& InSettings, const uint64 Seed, TArray<bool> InControlled)
 	: Graph(MoveTemp(InGraph))
 	, SpeedLimits(MoveTemp(InSpeedLimits))
 	, Kinds(MoveTemp(InKinds))
@@ -67,6 +67,23 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 		}
 	}
 
+	// A freeway's lanes: a movement onto one from a lane that is not gives way, and no junction one runs through has lights.
+	InControlled.SetNumZeroed(Graph->NumLanes());
+	Yields.Init(false, Tracks.Num());
+	TSet<int32> FreeFlowing;
+	for (int32 Track = Graph->NumLanes(); Track < Tracks.Num(); ++Track)
+	{
+		const TConstArrayView<int32> From = Graph->PreviousOf(Track);
+		const TConstArrayView<int32> To = Graph->NextOf(Track);
+		const bool bFromControlled = !From.IsEmpty() && InControlled[From[0]];
+		const bool bToControlled = !To.IsEmpty() && InControlled[To[0]];
+		Yields[Track] = bToControlled && !bFromControlled;
+		if ((bFromControlled || bToControlled) && Tracks[Track].Node != INDEX_NONE)
+		{
+			FreeFlowing.Add(Tracks[Track].Node);
+		}
+	}
+
 	// The junctions with three roads or more coming in, each road in by the junction it comes from, in order.
 	LegOf.Init(INDEX_NONE, Tracks.Num());
 	for (int32 Track = Graph->NumLanes(); Track < Tracks.Num(); ++Track)
@@ -79,7 +96,7 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 	}
 	for (auto It = Legs.CreateIterator(); It; ++It)
 	{
-		if (It.Value().Num() < 3)
+		if (It.Value().Num() < 3 || FreeFlowing.Contains(It.Key()))
 		{
 			It.RemoveCurrent();
 			continue;
@@ -575,6 +592,48 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 			if (TheirsToJoin < ToJoin)
 			{
 				Consider(ToJoin - TheirsToJoin - Kinds[First.Kind].Length, First.Speed);
+			}
+		}
+
+		// Merging onto a freeway: wait at the end of its own lane for whoever on it would reach the join first, or soon after --
+		// on the movement that carries the freeway on, or still coming along the lane before it.
+		if (!Yields.IsValidIndex(Movement) || !Yields[Movement])
+		{
+			return;
+		}
+		// One already on its movement is across: it goes on.
+		const double Hold = ToJoin - Graph->GetTrack(Movement).Length;
+		if (Hold < 0.0)
+		{
+			return;
+		}
+		const double OursAt = ToJoin / FMath::Max(Vehicle.Speed, 300.0);
+		for (const int32 Other : Graph->PreviousOf(Onto[0]))
+		{
+			if (Other == Movement || Yields[Other])
+			{
+				continue;
+			}
+			double Soonest = TNumericLimits<double>::Max();
+			if (const TPair<int32, int32>* Others = Ranges.Find(Other); Others && Others->Value > 0)
+			{
+				const FDreamCityVehicle& First = Vehicles[Order[Others->Key]];
+				Soonest = (Graph->GetTrack(Other).Length - First.Place.Distance) / FMath::Max(First.Speed, 300.0);
+			}
+			for (const int32 Before : Graph->PreviousOf(Other))
+			{
+				if (const TPair<int32, int32>* Coming = Ranges.Find(Before); Coming && Coming->Value > 0)
+				{
+					const FDreamCityVehicle& First = Vehicles[Order[Coming->Key]];
+					if (First.NextMovement == Other)
+					{
+						Soonest = FMath::Min(Soonest, (Graph->GetTrack(Before).Length - First.Place.Distance + Graph->GetTrack(Other).Length) / FMath::Max(First.Speed, 300.0));
+					}
+				}
+			}
+			if (Soonest < OursAt + Settings.YieldTime)
+			{
+				Consider(Hold, 0.0);
 			}
 		}
 	};

@@ -334,12 +334,16 @@ bool UDreamCityTrafficComponent::Prepare()
 	TArray<double> Limits;
 	Limits.Init(0.0, Graph.GetTracks().Num());
 	TrackRanks.Init(1, Graph.GetTracks().Num());
+	TArray<bool> Controlled;
+	Controlled.Init(false, Graph.NumLanes());
 	for (int32 Track = 0; Track < Graph.NumLanes(); ++Track)
 	{
 		const int32 SubEdge = Data->Network.FindSubEdge(Data->Traffic.Lanes[Track].SubEdge);
 		const FDreamCityBakedRoadClass* Class = SubEdge == INDEX_NONE ? nullptr : Data->FindRoadClass(Data->Network.SubEdges[SubEdge].Class);
 		TrackRanks[Track] = Class ? Class->Rank : 1;
-		Limits[Track] = LimitOfRank(TrackRanks[Track]);
+		// A class's own limit, a freeway's, over its rank's.
+		Limits[Track] = Class && Class->Speed > 0.0 ? PerSecond(Class->Speed) : LimitOfRank(TrackRanks[Track]);
+		Controlled[Track] = Class && Class->bControlled;
 	}
 	for (int32 Track = Graph.NumLanes(); Track < Graph.GetTracks().Num(); ++Track)
 	{
@@ -408,7 +412,7 @@ bool UDreamCityTrafficComponent::Prepare()
 	Spare.SetNum(Meshes.Num());
 
 	const uint64 TrafficSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed));
-	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed);
+	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed, MoveTemp(Controlled));
 	Places = Graphs.Places;
 	TripSeed = DreamCity::SeedFor(TrafficSeed, TEXT("trips"));
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
@@ -527,6 +531,7 @@ FDreamCityTrafficSettings UDreamCityTrafficComponent::MakeSettings(const UDreamC
 	Settings.Green = Green;
 	Settings.Yellow = Yellow;
 	Settings.AllRed = AllRed;
+	Settings.YieldTime = YieldTime;
 	Settings.MaxVehicles = MaxVehicles;
 	Settings.Density = Density;
 	Settings.SpawnRadius = SpawnRadius;

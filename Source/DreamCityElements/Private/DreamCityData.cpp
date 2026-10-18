@@ -387,8 +387,10 @@ namespace DreamCityDataVersion
 		Transit = 10,
 		/** The places people and vehicles go to, and what lots are for. */
 		Points = 11,
+		/** Which road classes are freeways, and their speed limits. */
+		Access = 12,
 
-		Latest = Points,
+		Latest = Access,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

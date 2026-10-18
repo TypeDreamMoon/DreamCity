@@ -239,7 +239,15 @@ namespace DreamCity
 		// What moves along the streets: made from them, as they are whether laid now or kept.
 		if (Input.bShapeStreets)
 		{
-			FDreamCityTrafficResult Traffic = DreamCity::BuildTraffic(Layout.Network, Layout.Streets, Input.Streets.bKeepRight);
+			TArray<FName> Controlled;
+			for (const TPair<FName, FDreamCityStreetClass>& Class : Input.Streets.Classes)
+			{
+				if (Class.Value.bControlled)
+				{
+					Controlled.Add(Class.Key);
+				}
+			}
+			FDreamCityTrafficResult Traffic = DreamCity::BuildTraffic(Layout.Network, Layout.Streets, Input.Streets.bKeepRight, Controlled);
 			Layout.Traffic = MoveTemp(Traffic.Traffic);
 			Layout.Diagnostics.Append(MoveTemp(Traffic.Diagnostics));
 		}

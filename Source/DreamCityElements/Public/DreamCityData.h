@@ -363,6 +363,14 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	/** How wide the strip by each kerb cars park in is, cm; 0 for none. */
 	UPROPERTY()
 	double Parking = 0;
+
+	/** A controlled-access road, a freeway's: no lights where it runs, and traffic merging onto it gives way. */
+	UPROPERTY()
+	bool bControlled = false;
+
+	/** Its speed limit, km/h; 0 takes its Rank's. */
+	UPROPERTY()
+	double Speed = 0;
 };
 
 /** The tags of FDreamCityPoint the city itself reads. */
