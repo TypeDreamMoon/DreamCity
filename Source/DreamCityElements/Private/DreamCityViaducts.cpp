@@ -622,6 +622,210 @@ namespace DreamCity
 		}
 	}
 
+	/** A sunken road's rows, out to its outer edges, and how far below the ground each is: the ground's height less the
+	 *  middle's. */
+	struct FSunkenRows
+	{
+		const TArray<FVector>* Left = nullptr;
+		const TArray<FVector>* Right = nullptr;
+		int32 Rows = 0;
+		TArray<double> Ground;
+		TArray<double> Depth;
+
+		double Middle(const int32 Row) const
+		{
+			return ((*Left)[Row].Z + (*Right)[Row].Z) * 0.5;
+		}
+
+		bool Covered(const int32 Row) const
+		{
+			return Depth[Row] >= TunnelHeadroom + TunnelRoof;
+		}
+
+		bool Below(const int32 Row) const
+		{
+			return Depth[Row] > LeastCutDepth;
+		}
+
+		/** How high its walls rise at a row: to the ground where it is open, to the roof where it is covered. */
+		double Top(const int32 Row) const
+		{
+			return Covered(Row) ? Middle(Row) + TunnelHeadroom : FMath::Max(Ground[Row], Middle(Row));
+		}
+	};
+
+	bool SunkenRows(const FDreamCityRoadSurface& Road, const DreamCityViaductsPrivate::FGround& Ground, FSunkenRows& Out)
+	{
+		DreamCityViaductsPrivate::OuterEdges(Road, Out.Left, Out.Right);
+		Out.Rows = FMath::Min(Out.Left->Num(), Out.Right->Num());
+		if (Out.Rows < 2)
+		{
+			return false;
+		}
+		for (int32 Row = 0; Row < Out.Rows; ++Row)
+		{
+			const FVector Middle = ((*Out.Left)[Row] + (*Out.Right)[Row]) * 0.5;
+			Out.Ground.Add(Ground.At(FVector2D(Middle)));
+			Out.Depth.Add(Out.Ground.Last() - Middle.Z);
+		}
+		return true;
+	}
+
+	TArray<TArray<FVector2D>> OpenCuts(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
+	{
+		using namespace DreamCityViaductsPrivate;
+
+		TArray<TArray<FVector2D>> Out;
+		const FDreamCityNetwork& Network = Layout.Network;
+		TOptional<FGround> Ground;
+		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Layout.Streets.Roads.Num(); ++Index)
+		{
+			if (Network.SubEdges[Index].Layer >= 0 || Layout.Streets.Roads[Index].Carriageway.IsEmpty())
+			{
+				continue;
+			}
+			if (!Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			FSunkenRows Rows;
+			if (!SunkenRows(Layout.Streets.Roads[Index], *Ground, Rows))
+			{
+				continue;
+			}
+			// Each run of stretches open to the sky -- below the ground at either end and covered at neither -- out to its walls.
+			const auto Open = [&Rows](const int32 Stretch) { return (Rows.Below(Stretch) || Rows.Below(Stretch + 1)) && !(Rows.Covered(Stretch) && Rows.Covered(Stretch + 1)); };
+			for (int32 Start = 0; Start + 1 < Rows.Rows;)
+			{
+				if (!Open(Start))
+				{
+					++Start;
+					continue;
+				}
+				int32 End = Start;
+				while (End + 1 < Rows.Rows - 1 && Open(End + 1))
+				{
+					++End;
+				}
+				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
+				const auto Outside = [&Rows](const int32 Row, const bool bLeft)
+				{
+					const FVector2D L((*Rows.Left)[Row]);
+					const FVector2D R((*Rows.Right)[Row]);
+					const FVector2D Out = (bLeft ? L - R : R - L).GetSafeNormal();
+					return (bLeft ? L : R) + Out * TunnelWall;
+				};
+				for (int32 Row = Start; Row <= End + 1; ++Row)
+				{
+					Ring.Add(Outside(Row, true));
+				}
+				for (int32 Row = End + 1; Row >= Start; --Row)
+				{
+					Ring.Add(Outside(Row, false));
+				}
+				Start = End + 1;
+			}
+		}
+		return Out;
+	}
+
+	void BakeTunnels(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out)
+	{
+		using namespace DreamCityViaductsPrivate;
+
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		TOptional<FGround> Ground;
+		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
+			if (Edge.Layer >= 0 || Streets.Roads[Index].Carriageway.IsEmpty())
+			{
+				continue;
+			}
+			if (!Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			FSunkenRows Rows;
+			if (!SunkenRows(Streets.Roads[Index], *Ground, Rows))
+			{
+				continue;
+			}
+			const TArray<FVector>& Left = *Rows.Left;
+			const TArray<FVector>& Right = *Rows.Right;
+			const auto At = [](const FVector& Point, const double Z) { return FVector(Point.X, Point.Y, Z); };
+			for (int32 Row = 0; Row + 1 < Rows.Rows; ++Row)
+			{
+				if (!Rows.Below(Row) && !Rows.Below(Row + 1))
+				{
+					continue;
+				}
+				const FVector2D Along = FVector2D((Left[Row + 1] + Right[Row + 1]) - (Left[Row] + Right[Row])).GetSafeNormal();
+				const FVector Up = FVector::UpVector;
+				// Its walls, facing the road.
+				const FVector2D Inward = FVector2D(Right[Row] - Left[Row]).GetSafeNormal();
+				Out.AddPolygon({ Left[Row], Left[Row + 1], At(Left[Row + 1], Rows.Top(Row + 1)), At(Left[Row], Rows.Top(Row)) }, FVector(Inward, 0.0), FVector(Along, 0.0), Up, Left[Row]);
+				Out.AddPolygon({ Right[Row + 1], Right[Row], At(Right[Row], Rows.Top(Row)), At(Right[Row + 1], Rows.Top(Row + 1)) }, FVector(-Inward, 0.0), FVector(-Along, 0.0), Up, Right[Row + 1]);
+				// Its roof, where it is covered at both ends of the stretch.
+				if (Rows.Covered(Row) && Rows.Covered(Row + 1))
+				{
+					const double TopA = Rows.Middle(Row) + TunnelHeadroom;
+					const double TopB = Rows.Middle(Row + 1) + TunnelHeadroom;
+					Out.AddPolygon({ At(Left[Row], TopA), At(Right[Row], TopA), At(Right[Row + 1], TopB), At(Left[Row + 1], TopB) }, FVector::DownVector);
+				}
+				// A portal over a mouth, from the roof up to the ground, facing the cutting.
+				if (Rows.Covered(Row) != Rows.Covered(Row + 1))
+				{
+					const int32 Mouth = Rows.Covered(Row) ? Row : Row + 1;
+					const FVector2D Facing = Rows.Covered(Row) ? Along : -Along;
+					const double Roof = Rows.Middle(Mouth) + TunnelHeadroom;
+					const double Over = FMath::Max(Rows.Ground[Mouth], Roof + TunnelRoof);
+					Out.AddPolygon({ At(Left[Mouth], Roof), At(Right[Mouth], Roof), At(Right[Mouth], Over), At(Left[Mouth], Over) }, FVector(Facing, 0.0), FVector(Inward, 0.0), Up, At(Left[Mouth], Roof));
+				}
+			}
+			// A wall across where the road ends below the ground.
+			for (const bool bStart : { true, false })
+			{
+				const int32 Row = bStart ? 0 : Rows.Rows - 1;
+				const int32 Node = bStart ? Edge.StartNode : Edge.EndNode;
+				if (!Rows.Below(Row) || !Network.Nodes.IsValidIndex(Node) || Network.Nodes[Node].Links.Num() != 1)
+				{
+					continue;
+				}
+				const int32 Next = bStart ? 1 : Rows.Rows - 2;
+				const FVector2D Facing = FVector2D((Left[Next] + Right[Next]) - (Left[Row] + Right[Row])).GetSafeNormal();
+				Out.AddPolygon({ Left[Row], Right[Row], At(Right[Row], Rows.Top(Row)), At(Left[Row], Rows.Top(Row)) }, FVector(Facing, 0.0));
+			}
+		}
+		// The roof over a junction below the ground, covered.
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			const FDreamCityNode& Here = Network.Nodes[Node];
+			if (Here.Layer >= 0)
+			{
+				continue;
+			}
+			if (!Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			if (Ground->At(FVector2D(Here.Position)) - Here.Position.Z < TunnelHeadroom + TunnelRoof)
+			{
+				continue;
+			}
+			for (const TArray<FVector2D>& Piece : Streets.NodeSurface(Node))
+			{
+				TArray<FVector> Ring;
+				for (const FVector2D& Point : Piece)
+				{
+					Ring.Emplace(Point.X, Point.Y, Here.Position.Z + TunnelHeadroom);
+				}
+				Out.AddPolygon(Ring, FVector::DownVector);
+			}
+		}
+	}
+
 	void BakeViaducts(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out)
 	{
 		using namespace DreamCityViaductsPrivate;

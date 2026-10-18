@@ -54,6 +54,31 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API void BakeViaducts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
 
+	/** How high a tunnel is from a sunken road's surface to the underside of its roof, and how thick the roof is, cm. A sunken
+	 *  road this much and more below the ground is covered over; one less, but more than LeastCutDepth, is open to the sky
+	 *  between walls; one less than that lies on the ground. */
+	inline constexpr double TunnelHeadroom = 550.0;
+	inline constexpr double TunnelRoof = 100.0;
+	inline constexpr double LeastCutDepth = 30.0;
+
+	/** How thick the walls of a sunken road are, cm. */
+	inline constexpr double TunnelWall = 50.0;
+
+	/**
+	 * Where the sunken roads are open to the sky: each stretch of a road below the ground by less than a tunnel's headroom and
+	 * roof, as the ring of what it takes, its surface out to the outsides of its walls. The ground is drawn without it. The
+	 * ground is BlockLandZ's, as PlacePiers reads it.
+	 */
+	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> OpenCuts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ);
+
+	/**
+	 * Draws what the sunken roads run between into Out, a surface of the Tunnel kind: along both edges of a road below the
+	 * ground, a wall up to the ground where it is open to the sky and up to a roof where it is covered; the roof's underside;
+	 * a portal over each mouth, from the roof up to the ground; a wall across where a road ends below the ground; and the
+	 * roof over a covered junction.
+	 */
+	DREAMCITYELEMENTS_API void BakeTunnels(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
+
 	/** The piers of the raised rail lines, as PlacePiers gives a raised road's, by the line's spacing; SubEdge is the line. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityPier> PlaceRailPiers(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ = TConstArrayView<double>());
 

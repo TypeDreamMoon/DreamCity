@@ -59,6 +59,9 @@ enum class EDreamCitySurfaceKind : uint8
 	Trackbed,
 	/** A rail line's rails. */
 	Rail,
+	/** What a sunken road runs between: the walls of its cutting, a tunnel's walls and roof, and the portals over its mouths
+	 *  (DreamCityViaducts.h). */
+	Tunnel,
 };
 
 /**

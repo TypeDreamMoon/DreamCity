@@ -263,7 +263,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail` -- as `"path"` or `material("path", Tile = 4m)` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Profile` |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
@@ -331,14 +331,22 @@ does not have are each said, and the interchange is left out.
 
 A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
 and 3 m either side of it, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities
-they would have had; one cut apart keeps its larger part and one wholly under the road is gone. A sunken road takes no
-land. A landmark stands where it is put, deck or no deck, and takes the deck's height over it as its `lot.clearance`.
+they would have had; one cut apart keeps its larger part and one wholly under the road is gone. A sunken road deep enough
+to be covered over -- 6.5 m below the ground, a tunnel's headroom and roof -- takes no land: the block's lots stand over it.
+Shallower, it is open to the sky between walls, and takes its surface out to its walls and a metre more as a raised road's
+piers do, the ground being the height of the ground road nearest it. A landmark stands where it is put, deck or no deck,
+and takes the deck's height over it as its `lot.clearance`.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.
 A pier keeps off the lanes of a ground road under the deck where it can, and the road is left alone; a rail without a
 sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and
 has no street profile unless its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
+
+A sunken road is baked between walls: where it is open to the sky, a wall along each edge from the road up to the ground;
+where it is covered, a tunnel, its walls up to a roof 5.5 m over the road; a portal over each mouth, from the roof up to the
+ground; and a wall across where it ends below the ground -- surfaces of the `Tunnel` kind. The ground is drawn without the
+land it is open over ([Roads.md](Roads.md#a-sunken-roads-structure----opencuts-baketunnels)).
 
 `surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A

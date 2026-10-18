@@ -174,6 +174,26 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
 
 Sunken roads and roads on the ground have none of this.
 
+## A sunken road's structure -- `OpenCuts`, `BakeTunnels`
+
+A road on a layer below the ground is drawn at its own height, and, row by row of its surface, as far below the ground as
+the ground's height there less its middle's -- the land of the block the row lies in, else the ground road nearest it, as a
+pier's foot is (`DreamCityViaducts.h`):
+
+- **Less than 30 cm** (`LeastCutDepth`): it lies on the ground, and nothing is built.
+- **Open to the sky**, deeper but less than a tunnel's headroom (`TunnelHeadroom`, 5.5 m) and roof (`TunnelRoof`, 1 m): a wall
+  along each edge of its surface, sidewalks included, from the road up to the ground. `OpenCuts` gives each run of such
+  stretches as the ring of what it takes, its surface out to the outsides of its walls (`TunnelWall`, 50 cm); the bake draws
+  the ground, the plazas and the parks without them, and the lots keep off them (`Layout.md`, Lots).
+- **Covered**, 6.5 m below and more: a tunnel, its walls up to its roof's underside, 5.5 m over the road. Where a stretch is
+  open at one end and covered at the other, a portal stands over the mouth, from the roof up to the ground, facing the
+  cutting.
+
+A wall closes the road across where it ends below the ground, and a covered junction is roofed over its face. What is built
+is a surface of the `Tunnel` kind, `/DreamCity/Materials/Streets/MI_Tunnel` unless the city's `surfaces` says. A city
+standing on a ground of its own (`Ground = Project`) draws no ground of its own to open, so its cuttings are the ground's to
+leave.
+
 ## What moves along the streets -- `BuildTraffic`
 
 From the network and its shaped streets the layout builds the city's traffic graph (`FDreamCityTraffic`,

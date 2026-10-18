@@ -389,8 +389,10 @@ namespace DreamCityDataVersion
 		Points = 11,
 		/** Which road classes are freeways, and their speed limits. */
 		Access = 12,
+		/** What the sunken roads run between: their walls, roofs and portals, and the ground open over them. */
+		Tunnels = 13,
 
-		Latest = Access,
+		Latest = Tunnels,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1103,11 +1105,33 @@ namespace DreamCity
 					}
 				}
 			}
-			const double Z = (Samples > 0 ? Sum / Samples : 0.0) - GroundDrop;
-			LandZ.Add(Z);
-			for (const FDreamCityArea& Area : Block.Shape)
+			LandZ.Add((Samples > 0 ? Sum / Samples : 0.0) - GroundDrop);
+		}
+		// Drawn without where a sunken road is open to the sky.
+		TArray<FPolygon> Cuttings;
+		FBox2D CuttingBounds(ForceInit);
+		for (const TArray<FVector2D>& Ring : OpenCuts(Layout, LandZ))
+		{
+			Cuttings.Add(DreamCityGeometry::RingPolygon(Ring));
+			CuttingBounds += DreamCityGeometry::PolygonBounds(Cuttings.Last());
+		}
+		const auto AddLand = [&Cuttings, &CuttingBounds](FDreamCitySurfaceMesh& Surface, const FPolygon& Land, const double Z)
+		{
+			if (Cuttings.IsEmpty() || !CuttingBounds.Intersect(DreamCityGeometry::PolygonBounds(Land)))
 			{
-				AddFlat(Ground, DreamCityGeometry::ToPolygon(Area), Z);
+				AddFlat(Surface, Land, Z);
+				return;
+			}
+			for (const FPolygon& Kept : DreamCityGeometry::Difference({ Land }, Cuttings))
+			{
+				AddFlat(Surface, Kept, Z);
+			}
+		};
+		for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
+		{
+			for (const FDreamCityArea& Area : Layout.Blocks[Block].Shape)
+			{
+				AddLand(Ground, DreamCityGeometry::ToPolygon(Area), LandZ[Block]);
 			}
 		}
 
@@ -1130,12 +1154,12 @@ namespace DreamCity
 
 		// Open public ground, paved or green, a little above the land of the block it lies in, as the alleys are: it shows
 		// through nothing, and a grammar's own polygons over it lie above it.
-		const auto AddOpenGround = [&Layout, &LandZ](FDreamCitySurfaceMesh& Surface, const TArray<FDreamCityOpenArea>& Grounds)
+		const auto AddOpenGround = [&Layout, &LandZ, &AddLand](FDreamCitySurfaceMesh& Surface, const TArray<FDreamCityOpenArea>& Grounds)
 		{
 			for (const FDreamCityOpenArea& Ground : Grounds)
 			{
 				const int32 Block = Layout.FindBlock(Ground.Block);
-				AddFlat(Surface, DreamCityGeometry::ToPolygon(Ground.Area), (Block != INDEX_NONE ? LandZ[Block] : -GroundDrop) + SidewalkLift);
+				AddLand(Surface, DreamCityGeometry::ToPolygon(Ground.Area), (Block != INDEX_NONE ? LandZ[Block] : -GroundDrop) + SidewalkLift);
 			}
 		};
 		AddOpenGround(Plaza, Layout.Plazas);
@@ -1275,9 +1299,13 @@ namespace DreamCity
 			Sidewalk.Append(Kept->Sidewalk);
 		}
 
-		// What holds the raised roads up, over the land drawn under them; and the raised rail lines, theirs with them.
+		// What holds the raised roads up, over the land drawn under them; and the raised rail lines, theirs with them. What the
+		// sunken roads run between.
 		BakeViaducts(Layout, LandZ, Viaduct);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk });
+		// Last: a surface added may move those above.
+		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
+		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt]);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}
 }

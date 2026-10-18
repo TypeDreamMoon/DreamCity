@@ -12,6 +12,7 @@
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
+#include "DreamCityViaducts.h"
 #include "Hash/xxhash.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -1035,8 +1036,13 @@ namespace DreamCityLotsPrivate
 		 */
 		void GatherOverpass(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
 		{
-			if (SubEdge.Layer < 0 || SubEdge.Width <= 0 || !Network.ParentEdges.IsValidIndex(SubEdge.ParentIndex) || Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+			if (SubEdge.Width <= 0 || !Network.ParentEdges.IsValidIndex(SubEdge.ParentIndex) || Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
 			{
+				return;
+			}
+			if (SubEdge.Layer < 0)
+			{
+				GatherCutting(SubEdge, BlockBounds);
 				return;
 			}
 			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + OverpassMargin;
@@ -1051,6 +1057,74 @@ namespace DreamCityLotsPrivate
 			{
 				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, /*bClosed=*/false, Radius));
 			}
+		}
+
+		/**
+		 * The land a sunken road takes where it is open to the sky: its surface out to the outsides of its walls, and a metre
+		 * more, along each stretch less deep than a tunnel's headroom and roof below the ground -- the height of the ground road
+		 * nearest it. Where it is deeper it is covered over, and the land above is the block's. Carved out of the lots as an
+		 * overpass's ground is.
+		 */
+		void GatherCutting(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
+		{
+			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + DreamCity::TunnelWall + 100.0;
+			FBox2D Bounds(ForceInit);
+			for (const FVector& Point : SubEdge.Points)
+			{
+				Bounds += FVector2D(Point);
+			}
+			if (!Bounds.ExpandBy(Radius).Intersect(BlockBounds))
+			{
+				return;
+			}
+			const auto GroundAt = [this](const FVector2D& Point)
+			{
+				double Nearest = TNumericLimits<double>::Max();
+				double Z = 0.0;
+				for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+				{
+					if (Edge.Layer != 0 || !Network.ParentEdges.IsValidIndex(Edge.ParentIndex) || Network.ParentEdges[Edge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+					{
+						continue;
+					}
+					const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Edge.Points, false);
+					if (Hit.Distance < Nearest)
+					{
+						Nearest = Hit.Distance;
+						Z = DreamCityGeometry::PointAtParam(Edge.Points, false, Hit.Param()).Z;
+					}
+				}
+				return Z;
+			};
+			TArray<FVector2D> Run;
+			const auto Flush = [this, &Run, Radius]()
+			{
+				if (Run.Num() >= 2)
+				{
+					Overpasses.Append(DreamCityGeometry::Buffer(Run, /*bClosed=*/false, Radius));
+				}
+				Run.Reset();
+			};
+			for (int32 Index = 0; Index < SubEdge.Points.Num(); ++Index)
+			{
+				const FVector& Point = SubEdge.Points[Index];
+				const bool bOpen = GroundAt(FVector2D(Point)) - Point.Z < DreamCity::TunnelHeadroom + DreamCity::TunnelRoof;
+				if (bOpen)
+				{
+					// From where it was covered, out of the mouth.
+					if (Run.IsEmpty() && Index > 0)
+					{
+						Run.Add(FVector2D(SubEdge.Points[Index - 1]));
+					}
+					Run.Add(FVector2D(Point));
+				}
+				else if (!Run.IsEmpty())
+				{
+					Run.Add(FVector2D(Point));
+					Flush();
+				}
+			}
+			Flush();
 		}
 
 		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
