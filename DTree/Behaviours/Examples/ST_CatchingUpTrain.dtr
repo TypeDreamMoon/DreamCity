@@ -1,0 +1,24 @@
+// A train that makes up time: asked at every station it comes to, it passes it by while it is more than Late seconds behind
+// its timetable, and stands there as long as the timetable says otherwise.
+StateTree(Name="Behaviours/Examples/ST_CatchingUpTrain", Root="Plugin.DreamCity", Schema=Train)
+{
+    Parameters = { float Late = 30; }
+    Tags       = { DreamCity.Decide.Train; }
+
+    State Root {
+        do StopRule(Ask)
+        -> Answer on Stop
+
+        State Running { do Wait(Forever = true) }
+        State Answer {
+            on Stop
+            -> Running
+
+            State Pass {
+                if Event.Delay > Params.Late
+                do AnswerStop(Skip = true)
+            }
+            State Stand { do AnswerStop() }
+        }
+    }
+}

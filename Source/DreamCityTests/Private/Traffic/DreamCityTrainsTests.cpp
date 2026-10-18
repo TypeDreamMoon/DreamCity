@@ -3,10 +3,13 @@
 // The trains: by their timetable they go round a loop a way on each track and to an open line's end and back on the other
 // track, never faster than their line lets them, never jumping, standing at every station with their middle at its middle;
 // no two on a track ever close on each other; in a world, every car is an instance or, near the viewer, an actor standing
-// where the timetable says; and off their timetables -- held, standing longer at a station or not at all, slowed, stopped --
-// trains fall behind it and keep their distance from the one ahead, the same every run.
+// where the timetable says; off their timetables -- held, standing longer at a station or not at all, slowed, stopped --
+// trains fall behind it and keep their distance from the one ahead, the same every run; and the plugin's train that makes up
+// time passes stations by while it is late.
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityAgentEvents.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityTrains.h"
@@ -15,6 +18,7 @@
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
+#include "StateTree.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -408,6 +412,71 @@ bool FDreamCityTrainsRunsTest::RunTest(const FString& Parameters)
 		return Delays;
 	};
 	TestTrue(TEXT("the same orders make the same trains"), Replay() == Replay());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrainsCatchingUpTest, "DreamCity.Traffic.Trains.TheTrainThatMakesUpTimePassesStationsByWhileItIsLate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrainsCatchingUpTest::RunTest(const FString& Parameters)
+{
+	UStateTree* CatchingUp = LoadObject<UStateTree>(nullptr, TEXT("/DreamCity/Behaviours/Examples/ST_CatchingUpTrain.ST_CatchingUpTrain"));
+	if (!TestTrue(TEXT("the plugin's train that makes up time is there, compiled"), CatchingUp && CatchingUp->IsReadyToRun()))
+	{
+		return true;
+	}
+	const TStrongObjectPtr<UDreamCityData> City(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	City->Transit = Transit();
+	// The trains of the city run 2 min, late for the behaviour after Late s; how long, all told, they stand at stations, s.
+	const auto Standing = [&](const float Late)
+	{
+		DreamCityTests::FPhysicsWorld World;
+		AActor* Holder = World.Get().SpawnActor<AActor>();
+		UDreamCityTrainsComponent* Trains = NewObject<UDreamCityTrainsComponent>(Holder);
+		Trains->City = City.Get();
+		Trains->bActors = false;
+		Trains->Behaviour.SetStateTree(CatchingUp);
+		FInstancedPropertyBag& Bag = Trains->Behaviour.GetMutableParameters();
+		const FPropertyBagPropertyDesc* Desc = Bag.FindPropertyDescByName(TEXT("Late"));
+		if (!TestNotNull(TEXT("it says how late is late"), Desc))
+		{
+			return 0.0;
+		}
+		Bag.SetValueFloat(TEXT("Late"), Late);
+		Trains->Behaviour.SetPropertyOverridden(Desc->ID, true);
+		FDreamCityViewer Viewer;
+		Viewer.Location = FVector(0.0, 0.0, 2000.0);
+		Viewer.Forward = FVector::ForwardVector;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		Trains->SetViewers({ Viewer });
+		Holder->SetRootComponent(Trains);
+		Trains->RegisterComponent();
+		double Stood = 0.0;
+		for (int32 Frame = 0; Frame < 10 * 120; ++Frame)
+		{
+			Trains->TickComponent(0.1f, LEVELTICK_All, nullptr);
+			for (int32 Number = 0; Number < Trains->NumTrains(); ++Number)
+			{
+				FDreamCityTrainPlace Place;
+				int32 Line = INDEX_NONE;
+				int32 Train = INDEX_NONE;
+				Stood += Trains->PlaceOfTrain(Number, Place, Line, Train) && Place.Station != INDEX_NONE ? 0.1 : 0.0;
+			}
+		}
+		int32 Answered = 0;
+		Trains->GetBrains()->ForEach([&Answered](const FDreamCityBrain& Brain)
+		{
+			Answered += Brain.Mind.Asked == DreamCity::Tags::DecideStop && Brain.Mind.bAnswered ? 1 : 0;
+		});
+		TestTrue(TEXT("its behaviours are asked at the stations, and answer"), Answered > 0);
+		return Stood;
+	};
+	// Late after -1000 s, every train is late however far ahead it gets, and passes every station by; after 1000 s, none is,
+	// and stands at every one.
+	const double Passing = Standing(-1000.0f);
+	const double Stopping = Standing(1000.0f);
+	TestTrue(FString::Printf(TEXT("late, they pass the stations by: %.0f s at stations, against %.0f s on time"), Passing, Stopping),
+		Stopping > 50.0 && Passing < Stopping * 0.1);
 	return true;
 }
 
