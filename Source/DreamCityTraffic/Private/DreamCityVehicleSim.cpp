@@ -286,6 +286,12 @@ bool FDreamCityVehicleSim::SetGoal(const FDreamCityAgentHandle& Handle, const in
 	return true;
 }
 
+void FDreamCityVehicleSim::SetDensity(FDreamCityDensity InDensity)
+{
+	Density = MoveTemp(InDensity);
+	GatheredAt.Reset();
+}
+
 bool FDreamCityVehicleSim::ClearGoal(const FDreamCityAgentHandle& Handle)
 {
 	FDreamCityVehicle* Vehicle = Vehicles.Find(Handle);
@@ -965,8 +971,9 @@ void FDreamCityVehicleSim::Gather(const TConstArrayView<FDreamCityViewer> Viewer
 	Candidates.Sort();
 	for (const int32 Track : Candidates)
 	{
-		CandidateLengths.Add(Graph->GetTrack(Track).Length);
-		Total += Graph->GetTrack(Track).Length;
+		const double Length = Graph->GetTrack(Track).Length * (Density.Scale.IsValidIndex(Track) ? Density.Scale[Track] : 1.0);
+		CandidateLengths.Add(Length);
+		Total += Length;
 	}
 	Target = FMath::Min(Settings.MaxVehicles, FMath::RoundToInt32(Settings.Density * Total / 100000.0));
 }
@@ -1017,8 +1024,14 @@ void FDreamCityVehicleSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers
 	int32 Added = 0;
 	for (int32 Tries = Most * 8; Added < Most && Vehicles.Num() < Target && Tries > 0; --Tries)
 	{
-		const int32 Track = Candidates[Random.Weighted(CandidateLengths)];
-		const int32 Kind = FMath::Max(Random.Weighted(KindWeights), 0);
+		const int32 Candidate = Random.Weighted(CandidateLengths);
+		if (Candidate == INDEX_NONE)
+		{
+			break;
+		}
+		const int32 Track = Candidates[Candidate];
+		const int32 Set = Density.Sets.IsValidIndex(Track) ? Density.Sets[Track] : INDEX_NONE;
+		const int32 Kind = FMath::Max(Random.Weighted(Density.KindSets.IsValidIndex(Set) ? TArrayView<const double>(Density.KindSets[Set]) : TArrayView<const double>(KindWeights)), 0);
 		const FDreamCityTrack& Lane = Graph->GetTrack(Track);
 		const double Length = Kinds[Kind].Length;
 		if (Lane.Length < Length + Settings.MinGap)

@@ -7,6 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityRandom.h"
 #include "DreamCityVehicle.h"
@@ -136,6 +137,29 @@ UDreamCityTrafficComponent::UDreamCityTrafficComponent()
 	Hours(10.0f, 17.0f, { { TEXT("Shop"), 2.0f }, { TEXT("Office"), 1.0f }, { TEXT("Industry"), 1.0f }, { TEXT("Home"), 1.0f } });
 	Hours(17.0f, 21.0f, { { TEXT("Home"), 3.0f }, { TEXT("Shop"), 2.0f } });
 	Hours(21.0f, 7.0f, { { TEXT("Home"), 2.0f }, { TEXT("Shop"), 0.5f } });
+
+	// Fewer about at night; more by the offices and works as they open and close.
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 22.0f;
+		Rule.ToHour = 6.0f;
+		Rule.Uses = {};
+		Rule.DensityScale = 0.3f;
+	}
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 7.0f;
+		Rule.ToHour = 9.0f;
+		Rule.Uses = TArray<FName>{ TEXT("Office"), TEXT("Industry") };
+		Rule.DensityScale = 1.4f;
+	}
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 17.0f;
+		Rule.ToHour = 19.0f;
+		Rule.Uses = TArray<FName>{ TEXT("Office"), TEXT("Industry") };
+		Rule.DensityScale = 1.4f;
+	}
 }
 
 UDreamCityData* UDreamCityTrafficComponent::SourceCity() const
@@ -278,6 +302,8 @@ void UDreamCityTrafficComponent::Discard()
 	Places.Reset();
 	TripsByNumber.Reset();
 	NextToSend = 0;
+	DensityHeld.Reset();
+	bDensityMade = false;
 	Parked.Reset();
 	SpotFrames.Reset();
 	SpotCells.Reset();
@@ -700,6 +726,8 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	// As many as the hour and the place say, from the first of them on.
+	TendDensity();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -1579,6 +1607,37 @@ void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> V
 	}
 	TGuardValue<bool> Telling(bFlushing, true);
 	Brains.Flush();
+}
+
+void UDreamCityTrafficComponent::TendDensity()
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Sim || !Places || !Data)
+	{
+		return;
+	}
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const double Hour = Agents ? Agents->GetHourOfDay() : 12.0;
+	TArray<int32> Held;
+	for (int32 Index = 0; Index < DensityRules.Num(); ++Index)
+	{
+		if (FDreamCityPlaces::HoldsHour(DensityRules[Index].FromHour, DensityRules[Index].ToHour, Hour))
+		{
+			Held.Add(Index);
+		}
+	}
+	if (bDensityMade && Held == DensityHeld)
+	{
+		return;
+	}
+	DensityHeld = MoveTemp(Held);
+	bDensityMade = true;
+	TArray<double> Weights;
+	for (const FDreamCityVehicleKind& Kind : Sim->GetKinds())
+	{
+		Weights.Add(Kind.Weight);
+	}
+	Sim->SetDensity(Places->Density(DensityRules, Hour, true, Weights, KindTypes, DreamCity::CityId(Data->City)));
 }
 
 int32 UDreamCityTrafficComponent::ChoosePlace(const FName Goal, const FName Story, const FVector& From, FDreamCityRandom& Random, const double MaxDistance) const

@@ -164,6 +164,27 @@ bool FDreamCityCrowdSim::SetExternal(const FDreamCityAgentHandle& Person, const 
 	return true;
 }
 
+TArray<double> FDreamCityCrowdSim::KindWeightsAt(const int32 Edge) const
+{
+	const int32 Set = Density.Sets.IsValidIndex(Edge) ? Density.Sets[Edge] : INDEX_NONE;
+	if (Density.KindSets.IsValidIndex(Set))
+	{
+		return Density.KindSets[Set];
+	}
+	TArray<double> Weights;
+	for (const FDreamCityPersonKind& Kind : Kinds)
+	{
+		Weights.Add(Kind.Weight);
+	}
+	return Weights;
+}
+
+void FDreamCityCrowdSim::SetDensity(FDreamCityDensity InDensity)
+{
+	Density = MoveTemp(InDensity);
+	GatheredAt.Reset();
+}
+
 bool FDreamCityCrowdSim::SetKept(const FDreamCityAgentHandle& Person, const bool bKept)
 {
 	FDreamCityPerson* Found = People.Find(Person);
@@ -927,8 +948,9 @@ void FDreamCityCrowdSim::Gather(const TConstArrayView<FDreamCityViewer> Viewers)
 	double Total = 0.0;
 	for (const int32 Edge : Candidates)
 	{
-		CandidateLengths.Add(Edges[Edge].Length);
-		Total += Edges[Edge].Length;
+		const double Length = Edges[Edge].Length * (Density.Scale.IsValidIndex(Edge) ? Density.Scale[Edge] : 1.0);
+		CandidateLengths.Add(Length);
+		Total += Length;
 	}
 	Target = FMath::Min(Settings.MaxPeople, FMath::RoundToInt32(Settings.Density * Total / 100000.0));
 }
@@ -982,8 +1004,14 @@ void FDreamCityCrowdSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers, 
 	for (int32 Tries = Most * 8; Added < Most && People.Num() < Target && Tries > 0; --Tries)
 	{
 		FDreamCityPersonPlace Place;
-		Place.Edge = Candidates[Random.Weighted(CandidateLengths)];
-		const int32 Kind = FMath::Max(Random.Weighted(KindWeights), 0);
+		const int32 Candidate = Random.Weighted(CandidateLengths);
+		if (Candidate == INDEX_NONE)
+		{
+			break;
+		}
+		Place.Edge = Candidates[Candidate];
+		const int32 Set = Density.Sets.IsValidIndex(Place.Edge) ? Density.Sets[Place.Edge] : INDEX_NONE;
+		const int32 Kind = FMath::Max(Random.Weighted(Density.KindSets.IsValidIndex(Set) ? TArrayView<const double>(Density.KindSets[Set]) : TArrayView<const double>(KindWeights)), 0);
 		const FDreamCityWalkEdge& Edge = Edges[Place.Edge];
 		const double Radius = Kinds[Kind].Radius;
 		Place.Distance = Random.Range(0.0, Edge.Length);

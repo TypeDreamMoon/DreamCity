@@ -29,6 +29,54 @@ struct DREAMCITYAGENTS_API FDreamCityTripHours
 	TMap<FName, float> Goals;
 };
 
+/**
+ * How many people or vehicles come where and when: along the lots for Uses, in Districts, from one hour of the city's clock to
+ * another, a factor of the density; and what kinds of them, a factor of each type's weight. Every rule that holds counts.
+ */
+USTRUCT(BlueprintType)
+struct DREAMCITYAGENTS_API FDreamCityDensityRule
+{
+	GENERATED_BODY()
+
+	/** What the lots along the way are for; none, whatever they are for. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TArray<FName> Uses;
+
+	/** The districts the lots are in, by name; none, any. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TArray<FName> Districts;
+
+	/** From this hour to that one, past midnight where To is the smaller. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", ClampMax = "24"))
+	float FromHour = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", ClampMax = "24"))
+	float ToHour = 24.0f;
+
+	/** How many more or fewer come there: a factor of the density. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
+	float DensityScale = 1.0f;
+
+	/** How much more or less often each type comes there, by the index of the component's types: 0 never; one not given, as
+	 *  ever. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
+	TArray<float> TypeWeights;
+};
+
+/** What density rules make of a city's walkways or lanes at an hour: per walk edge or lane, a factor of the density, and the
+ *  kinds' weights there -- an index into KindSets, INDEX_NONE for the kinds' own. */
+struct FDreamCityDensity
+{
+	TArray<float> Scale;
+	TArray<int32> Sets;
+	TArray<TArray<double>> KindSets;
+
+	bool IsEmpty() const
+	{
+		return Scale.IsEmpty();
+	}
+};
+
 /** A place of the city's people and vehicles go to (FDreamCityPoint), as they find their way to it. */
 struct FDreamCityPlace
 {
@@ -124,6 +172,17 @@ public:
 	 */
 	int32 Choose(TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, bool bByRoad, double MinDistance, double MaxDistance,
 		int32 Nearest = 8) const;
+
+	/** Whether From to To holds Hour, past midnight where To is the smaller. */
+	static bool HoldsHour(double From, double To, double Hour);
+
+	/**
+	 * What Rules make of the walkways -- the lanes, bLanes -- at Hour: per walk edge or lane, the product of the density factors
+	 * of those that hold there, and the kinds' weights, KindWeights times the type weights of those that hold, each kind's type
+	 * KindTypes says. City names the districts.
+	 */
+	FDreamCityDensity Density(TConstArrayView<FDreamCityDensityRule> Rules, double Hour, bool bLanes, TConstArrayView<double> KindWeights,
+		TConstArrayView<int32> KindTypes, const FDreamCityId& City) const;
 
 	/** Of Hours, the first that holds Hour; null for none. */
 	static const FDreamCityTripHours* HoursAt(TConstArrayView<FDreamCityTripHours> Hours, double Hour);

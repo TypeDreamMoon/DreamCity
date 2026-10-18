@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentPool.h"
 #include "DreamCityAgents.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityCrowdPolicy.h"
 #include "DreamCityRandom.h"
 
@@ -203,6 +204,13 @@ public:
 	/** Makes someone of Kind, walking at Pace: someone the city knows, whose looks and gait are their own. */
 	bool Restyle(const FDreamCityAgentHandle& Person, int32 Kind, double Pace);
 
+	/** How many come where, and of what kinds: per walk edge, a factor of the density and the kinds' weights there
+	 *  (FDreamCityPlaces::Density); empty, everywhere as the settings say. People already about stay. */
+	void SetDensity(FDreamCityDensity InDensity);
+
+	/** The kinds' weights on a walk edge: as the density says there, else their own. */
+	TArray<double> KindWeightsAt(int32 Edge) const;
+
 	/** Puts a person at Place, going at Speed: one coming back to the walkways where they got up. */
 	bool SetPlace(const FDreamCityAgentHandle& Person, const FDreamCityPersonPlace& Place, double Speed = 0.0);
 
@@ -337,6 +345,7 @@ private:
 	/** The edges new people may come onto, their lengths, and where the viewers stood when they were found. */
 	TArray<int32> Candidates;
 	TArray<double> CandidateLengths;
+	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
 };

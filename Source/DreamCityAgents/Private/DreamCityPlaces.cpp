@@ -2,6 +2,7 @@
 
 #include "DreamCityPlaces.h"
 
+#include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityRandom.h"
@@ -315,17 +316,86 @@ int32 FDreamCityPlaces::Choose(const TConstArrayView<int32> Candidates, const FV
 	return Pick != INDEX_NONE ? Reached[Pick].Value : INDEX_NONE;
 }
 
+bool FDreamCityPlaces::HoldsHour(const double From, const double To, const double Hour)
+{
+	return From <= To ? Hour >= From && Hour < To : Hour >= From || Hour < To;
+}
+
 const FDreamCityTripHours* FDreamCityPlaces::HoursAt(const TConstArrayView<FDreamCityTripHours> Hours, const double Hour)
 {
 	for (const FDreamCityTripHours& Each : Hours)
 	{
-		const bool bHolds = Each.FromHour <= Each.ToHour ? Hour >= Each.FromHour && Hour < Each.ToHour : Hour >= Each.FromHour || Hour < Each.ToHour;
-		if (bHolds)
+		if (HoldsHour(Each.FromHour, Each.ToHour, Hour))
 		{
 			return &Each;
 		}
 	}
 	return nullptr;
+}
+
+FDreamCityDensity FDreamCityPlaces::Density(const TConstArrayView<FDreamCityDensityRule> Rules, const double Hour, const bool bLanes,
+	const TConstArrayView<double> KindWeights, const TConstArrayView<int32> KindTypes, const FDreamCityId& City) const
+{
+	FDreamCityDensity Out;
+	TArray<int32> Holding;
+	TArray<TArray<FDreamCityId>> Districts;
+	for (int32 Index = 0; Index < Rules.Num(); ++Index)
+	{
+		if (HoldsHour(Rules[Index].FromHour, Rules[Index].ToHour, Hour))
+		{
+			Holding.Add(Index);
+			TArray<FDreamCityId>& Ids = Districts.AddDefaulted_GetRef();
+			for (const FName Name : Rules[Index].Districts)
+			{
+				Ids.Add(DreamCity::DistrictId(City, Name));
+			}
+		}
+	}
+	if (Holding.IsEmpty())
+	{
+		return Out;
+	}
+	const TArray<int32>& Lots = bLanes ? LaneLots : WalkLots;
+	Out.Scale.Init(1.0f, Lots.Num());
+	Out.Sets.Init(INDEX_NONE, Lots.Num());
+	TMap<uint32, int32> SetOf;
+	for (int32 Way = 0; Way < Lots.Num(); ++Way)
+	{
+		const FName Use = LotUses.IsValidIndex(Lots[Way]) ? LotUses[Lots[Way]] : NAME_None;
+		const FDreamCityId District = LotDistricts.IsValidIndex(Lots[Way]) ? LotDistricts[Lots[Way]] : FDreamCityId();
+		uint32 Weighed = 0;
+		TArray<double, TInlineAllocator<8>> Kinds(KindWeights.GetData(), KindWeights.Num());
+		for (int32 Each = 0; Each < Holding.Num(); ++Each)
+		{
+			const FDreamCityDensityRule& Rule = Rules[Holding[Each]];
+			if ((!Rule.Uses.IsEmpty() && !Rule.Uses.Contains(Use)) || (!Districts[Each].IsEmpty() && !Districts[Each].Contains(District)))
+			{
+				continue;
+			}
+			Out.Scale[Way] *= FMath::Max(Rule.DensityScale, 0.0f);
+			if (!Rule.TypeWeights.IsEmpty())
+			{
+				Weighed = HashCombine(Weighed, GetTypeHash(Holding[Each] + 1));
+				for (int32 Kind = 0; Kind < Kinds.Num(); ++Kind)
+				{
+					const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE;
+					Kinds[Kind] *= Rule.TypeWeights.IsValidIndex(Type) ? FMath::Max(Rule.TypeWeights[Type], 0.0f) : 1.0;
+				}
+			}
+		}
+		if (Weighed != 0)
+		{
+			if (const int32* Found = SetOf.Find(Weighed))
+			{
+				Out.Sets[Way] = *Found;
+			}
+			else
+			{
+				Out.Sets[Way] = SetOf.Add(Weighed, Out.KindSets.Add(TArray<double>(Kinds.GetData(), Kinds.Num())));
+			}
+		}
+	}
+	return Out;
 }
 
 FName FDreamCityPlaces::DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random) const

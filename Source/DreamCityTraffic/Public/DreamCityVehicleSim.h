@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentPool.h"
 #include "DreamCityAgents.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficPolicy.h"
 
@@ -251,6 +252,10 @@ public:
 	/** Sends a vehicle nowhere in particular. */
 	bool ClearGoal(const FDreamCityAgentHandle& Vehicle);
 
+	/** How many come where, and of what kinds: per lane, a factor of the density and the kinds' weights there
+	 *  (FDreamCityPlaces::Density); empty, everywhere as the settings say. Vehicles already about stay. */
+	void SetDensity(FDreamCityDensity InDensity);
+
 	/**
 	 * How far along a vehicle's way the point of it nearest Location is, from its front's place -- back as far as Back, on as
 	 * far as Reach -- and how far off its way Location is, cm. False when the vehicle is gone.
@@ -440,6 +445,7 @@ private:
 	/** The lanes new vehicles may come onto, their lengths added up, and where the viewers stood when they were found. */
 	TArray<int32> Candidates;
 	TArray<double> CandidateLengths;
+	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
 };

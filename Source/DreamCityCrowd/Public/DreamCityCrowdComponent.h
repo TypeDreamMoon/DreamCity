@@ -250,6 +250,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
 	TArray<FDreamCityTripHours> Trips;
 
+	/** How many people come where and when, and of what types: by what the lots along the way are for, their districts and the
+	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
+	TArray<FDreamCityDensityRule> DensityRules;
+
 	/** How far someone goes at most, and at least, in a straight line. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
 	float TripDistance = 60000.0f;
@@ -541,6 +546,13 @@ private:
 
 	/** What a save gave back, for the crowd as it is made next. */
 	TOptional<FDreamCityCrowdSaved> Restoring;
+
+	/** What the density rules make of the ways, as the hour last had them: which rules held. */
+	TArray<int32> DensityHeld;
+	bool bDensityMade = false;
+
+	/** The density rules that hold now, told to the crowd as they change. */
+	void TendDensity();
 
 	/** The trips, by people's Numbers; the first Number not yet seen; and what trips are drawn from. */
 	TMap<uint32, FTrip> TripsByNumber;

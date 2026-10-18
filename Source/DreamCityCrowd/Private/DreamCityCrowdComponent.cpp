@@ -8,6 +8,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
@@ -151,6 +152,36 @@ UDreamCityCrowdComponent::UDreamCityCrowdComponent()
 	Hours(10.0f, 17.0f, { { TEXT("Shop"), 3.0f }, { TEXT("Park"), 2.0f }, { TEXT("Office"), 1.0f }, { TEXT("seat"), 1.0f }, { TEXT("Home"), 1.0f }, { TEXT("Station"), 1.0f } });
 	Hours(17.0f, 22.0f, { { TEXT("Home"), 3.0f }, { TEXT("Shop"), 2.0f }, { TEXT("Park"), 1.0f }, { TEXT("Station"), 1.0f } });
 	Hours(22.0f, 6.0f, { { TEXT("Home"), 4.0f }, { TEXT("Shop"), 0.5f } });
+
+	// Fewer about at night. More by the shops and offices by day, fewer among the homes, and fewer by works at any hour.
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 22.0f;
+		Rule.ToHour = 6.0f;
+		Rule.Uses = {};
+		Rule.DensityScale = 0.35f;
+	}
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 9.0f;
+		Rule.ToHour = 19.0f;
+		Rule.Uses = TArray<FName>{ TEXT("Shop"), TEXT("Office") };
+		Rule.DensityScale = 1.6f;
+	}
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 9.0f;
+		Rule.ToHour = 17.0f;
+		Rule.Uses = TArray<FName>{ TEXT("Home") };
+		Rule.DensityScale = 0.7f;
+	}
+	{
+		FDreamCityDensityRule& Rule = DensityRules.AddDefaulted_GetRef();
+		Rule.FromHour = 0.0f;
+		Rule.ToHour = 24.0f;
+		Rule.Uses = TArray<FName>{ TEXT("Industry") };
+		Rule.DensityScale = 0.5f;
+	}
 }
 
 UDreamCityData* UDreamCityCrowdComponent::SourceCity() const
@@ -294,6 +325,8 @@ void UDreamCityCrowdComponent::Discard()
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
+	DensityHeld.Reset();
+	bDensityMade = false;
 	ResidentsByNumber.Reset();
 	ResidentsOut.Reset();
 	TripSteps = 0;
@@ -436,6 +469,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	// As many as the hour and the place say, from the first of them on.
+	TendDensity();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -1327,6 +1362,36 @@ int32 UDreamCityCrowdComponent::ChoosePlace(const FName Goal, const FName Story,
 	return Places->Choose(Places->OfGoal(Goal), From, Random, false, 0.0, MaxDistance);
 }
 
+void UDreamCityCrowdComponent::TendDensity()
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Sim || !Places || !Data)
+	{
+		return;
+	}
+	const double Hour = HourNow();
+	TArray<int32> Held;
+	for (int32 Index = 0; Index < DensityRules.Num(); ++Index)
+	{
+		if (FDreamCityPlaces::HoldsHour(DensityRules[Index].FromHour, DensityRules[Index].ToHour, Hour))
+		{
+			Held.Add(Index);
+		}
+	}
+	if (bDensityMade && Held == DensityHeld)
+	{
+		return;
+	}
+	DensityHeld = MoveTemp(Held);
+	bDensityMade = true;
+	TArray<double> Weights;
+	for (const FDreamCityPersonKind& Kind : Sim->GetKinds())
+	{
+		Weights.Add(Kind.Weight);
+	}
+	Sim->SetDensity(Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City)));
+}
+
 int32 UDreamCityCrowdComponent::KindOfType(const int32 Type) const
 {
 	const int32 Kind = KindTypes.IndexOfByKey(Type);
@@ -1358,12 +1423,7 @@ void UDreamCityCrowdComponent::MakeResident(const FDreamCityAgentHandle& Handle,
 		}
 		// Their looks and their gait, from who they are.
 		FDreamCityRandom Who(DreamCity::SeedFor(Of, *FString::Printf(TEXT("%d"), Resident)));
-		TArray<double> Weights;
-		for (const FDreamCityPersonKind& Kind : Sim->GetKinds())
-		{
-			Weights.Add(Kind.Weight);
-		}
-		const int32 Kind = FMath::Max(Who.Weighted(Weights), 0);
+		const int32 Kind = FMath::Max(Who.Weighted(Sim->KindWeightsAt(Person.Place.Edge)), 0);
 		const FDreamCityCrowdSettings& Settings = Sim->GetSettings();
 		Sim->Restyle(Handle, Kind, Settings.WalkSpeed * (1.0 + Who.Range(-Settings.SpeedSpread, Settings.SpeedSpread)));
 		ResidentsOut.Add(TPair<int32, int32>(Lot, Resident));
