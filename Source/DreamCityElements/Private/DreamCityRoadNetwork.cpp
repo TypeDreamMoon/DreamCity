@@ -1155,6 +1155,8 @@ namespace DreamCity
 			Parent.Median = bEdge ? -1.0 : Road.Median;
 			Parent.Layer = bEdge ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
+			Parent.CutStart = Road.CutStart;
+			Parent.CutEnd = Road.CutEnd;
 			Parent.Points = Road.Points;
 			if (!bLaid)
 			{

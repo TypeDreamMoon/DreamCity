@@ -95,6 +95,21 @@ struct DREAMCITYELEMENTS_API FDreamCityRoadOverrides
  * One authored road: the source of a parent edge. The polyline is in centimetres, world space, heights kept;
  * fusing and splitting happen later and never change it.
  */
+/** Why a road a fill laid stops short at one of its ends. */
+UENUM()
+enum class EDreamCityRoadCut : uint8
+{
+	/** It is not cut there. */
+	None,
+
+	/** Short of a landmark's ground: the dead end it leaves reaches the landmark, and stays. */
+	Kept,
+
+	/** Short of what it may not cross and nobody goes to -- a road too low over it to pass under: the dead end it leaves goes,
+	 *  back to where it meets the rest. */
+	Trimmed,
+};
+
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityRoad
 {
@@ -154,6 +169,14 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 
 	UPROPERTY()
 	EDreamCityRoadKind Kind = EDreamCityRoadKind::Road;
+
+	/** A road a fill laid, cut short at its start or its end of something it may not cross: it meets nothing there. A piece
+	 *  that so meets nothing at all goes, and so does the dead end a Trimmed cut leaves (DreamCity::RefineNetwork). */
+	UPROPERTY()
+	EDreamCityRoadCut CutStart = EDreamCityRoadCut::None;
+
+	UPROPERTY()
+	EDreamCityRoadCut CutEnd = EDreamCityRoadCut::None;
 };
 
 /** One line of the identity sidecar: how an identity was made. */

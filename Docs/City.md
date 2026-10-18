@@ -50,7 +50,8 @@ says anything of is for nothing, and nobody goes to it. People and vehicles go t
 districts:
 
 - A road a fill lays is cut where its surface would come nearer the footprint than the landmark's `Setback`; the
-  pieces end short of it, as dead ends do. The first piece keeps the road's identity, piece k after it is
+  pieces end short of it, as dead ends do, reaching the landmark. A piece cut off so that it meets nothing at all is left
+  out ([Layout.md](Layout.md#the-pipeline)). The first piece keeps the road's identity, piece k after it is
   `H(Edge, road, "clear", k)`.
 - The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it. It is open
   public ground (`Layout.md`, Open ground): the lots round it have their edges along it as fronts, tagged `open` and
@@ -357,8 +358,9 @@ Shallower, it is open to the sky between walls, and takes its surface out to its
 piers do, the ground being the height of the ground road nearest it. A landmark stands where it is put, deck or no deck,
 and takes the deck's height over it as its `lot.clearance`. A road a fill lays passes under a raised road, or over a sunken
 one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
-street it lands on, or a road runs into its cutting, the fill's streets stop 3 m short of it, as at a landmark. Roads drawn
-by hand are the author's.
+street it lands on, or a road runs into its cutting, the fill's streets stop 3 m short of it, as at a landmark; and since
+nobody goes there, the dead end each leaves goes too, back to where the street meets the rest. Roads drawn by hand are the
+author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.

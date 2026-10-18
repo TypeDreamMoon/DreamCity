@@ -272,6 +272,8 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("road median"), [](FDreamCityLayoutInput& In) { In.Roads[0].Median = 100.0; });
 	Differs(TEXT("road layer"), [](FDreamCityLayoutInput& In) { In.Roads[0].Layer = 1; });
 	Differs(TEXT("road kind"), [](FDreamCityLayoutInput& In) { In.Roads[0].Kind = EDreamCityRoadKind::Boundary; });
+	Differs(TEXT("road cut at its start"), [](FDreamCityLayoutInput& In) { In.Roads[0].CutStart = EDreamCityRoadCut::Trimmed; });
+	Differs(TEXT("road cut at its end"), [](FDreamCityLayoutInput& In) { In.Roads[0].CutEnd = EDreamCityRoadCut::Kept; });
 	Differs(TEXT("road count"), [](FDreamCityLayoutInput& In)
 	{
 		const FDreamCityRoad Twin = In.Roads[0];

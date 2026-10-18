@@ -407,6 +407,77 @@ namespace DreamCityPipelinePrivate
 		Compact(Network, Gone);
 	}
 
+	/** The dead ends cuts leave: from where a fill's road was cut short of something it may not cross, walked back from that
+	 *  loose end through nodes where only it runs on to where it meets the rest. A piece that so meets nothing at all goes
+	 *  whole, and so does the dead end a Trimmed cut leaves; one that reaches a landmark stays, as a dead end a fill laid as
+	 *  one does. */
+	void TrimCuts(FDreamCityNetwork& Network, FDreamCityPipelineResult& Result)
+	{
+		constexpr double SameEnd = 100.0;
+		const auto CutHere = [&Network](const int32 Node, const FDreamCityNodeLink& Link)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+			if (!Network.ParentEdges.IsValidIndex(Edge.ParentIndex) || Network.ParentEdges[Edge.ParentIndex].Points.IsEmpty())
+			{
+				return EDreamCityRoadCut::None;
+			}
+			const FDreamCityParentEdge& Parent = Network.ParentEdges[Edge.ParentIndex];
+			const FVector2D Where(Network.Nodes[Node].Position);
+			if (Parent.CutStart != EDreamCityRoadCut::None && FVector2D::Distance(Where, FVector2D(Parent.Points[0])) < SameEnd)
+			{
+				return Parent.CutStart;
+			}
+			if (Parent.CutEnd != EDreamCityRoadCut::None && FVector2D::Distance(Where, FVector2D(Parent.Points.Last())) < SameEnd)
+			{
+				return Parent.CutEnd;
+			}
+			return EDreamCityRoadCut::None;
+		};
+		for (bool bAgain = true; bAgain;)
+		{
+			bAgain = false;
+			TArray<bool> Gone;
+			Gone.Init(false, Network.SubEdges.Num());
+			for (int32 Leaf = 0; Leaf < Network.Nodes.Num(); ++Leaf)
+			{
+				const TArray<FDreamCityNodeLink>& Links = Network.Nodes[Leaf].Links;
+				const EDreamCityRoadCut Cut = Links.Num() == 1 && !Gone[Links[0].SubEdge] && IsLaid(Network, Links[0].SubEdge) ? CutHere(Leaf, Links[0]) : EDreamCityRoadCut::None;
+				if (Cut == EDreamCityRoadCut::None)
+				{
+					continue;
+				}
+				TArray<int32> Chain;
+				int32 At = Leaf;
+				FDreamCityNodeLink Via = Links[0];
+				bool bMeetsNothing = false;
+				while (IsLaid(Network, Via.SubEdge) && !Chain.Contains(Via.SubEdge))
+				{
+					Chain.Add(Via.SubEdge);
+					const int32 Next = OtherEnd(Network.SubEdges[Via.SubEdge], Via);
+					const TArray<FDreamCityNodeLink>& Onward = Network.Nodes[Next].Links;
+					if (Next == At || Onward.Num() != 2 || !IsFree(Network, Next))
+					{
+						bMeetsNothing = Onward.Num() == 1;
+						break;
+					}
+					Via = Onward[0].SubEdge == Via.SubEdge ? Onward[1] : Onward[0];
+					At = Next;
+				}
+				if (Cut != EDreamCityRoadCut::Trimmed && !bMeetsNothing)
+				{
+					continue;
+				}
+				for (const int32 Edge : Chain)
+				{
+					Gone[Edge] = true;
+				}
+				Result.Removed += Chain.Num();
+				bAgain = !Chain.IsEmpty();
+			}
+			Compact(Network, Gone);
+		}
+	}
+
 	/** Dead ends a fill laid: each walked back from its loose end through nodes where only it runs on, to where it
 	 *  meets the rest, and left out whole when shorter than MinLength. */
 	void RemoveLeaves(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, FDreamCityPipelineResult& Result)
@@ -1529,6 +1600,8 @@ namespace DreamCity
 		using namespace DreamCityPipelinePrivate;
 
 		FDreamCityPipelineResult Result;
+		// First, whatever the city asks: the dead ends cuts left.
+		TrimCuts(Network, Result);
 		for (const FDreamCityPipelineStep& Step : Pipeline.Steps)
 		{
 			switch (Step.Op)
