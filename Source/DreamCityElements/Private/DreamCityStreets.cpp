@@ -10,6 +10,9 @@
 
 namespace DreamCityStreetsPrivate
 {
+	/** How round a corner between two roads off the ground is at most, where they have no sidewalk, cm. */
+	constexpr double RaisedCornerRadius = 100.0;
+
 	double Length2D(const TArray<FVector>& Points)
 	{
 		double Sum = 0;
@@ -201,7 +204,9 @@ namespace DreamCityStreetsPrivate
 			Leg.RightHalfWidth = Edge.Width * 0.5;
 			Leg.LeftSidewalk = Edge.Sidewalk;
 			Leg.RightSidewalk = Edge.Sidewalk;
-			Leg.CornerRadius = Class.CornerRadius;
+			// Off the ground a corner turns no kerb anyone walks round: a nose where two decks part, not a fillet that would leave a
+			// hole in them.
+			Leg.CornerRadius = Source.Layer != 0 && Edge.Sidewalk <= 0 ? FMath::Min(Class.CornerRadius, RaisedCornerRadius) : Class.CornerRadius;
 			Leg.bControlled = Class.bControlled;
 			// A raised road with no sidewalk, a rail, has no pedestrians to cross it, and nobody crosses where a freeway runs.
 			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && !Class.bFoot && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
