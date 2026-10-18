@@ -43,6 +43,9 @@ namespace DreamCityDataPrivate
 	constexpr float MarkingLift = 3.0f;
 	constexpr float WaterDrop = 60.0f;
 
+	/** How far below the water a quay along its edge reaches, cm. */
+	constexpr double QuayFoot = 100.0;
+
 	/** A barrier across a road where it meets the edge of a city that is a world of its own: how high, and how thick, cm. */
 	constexpr double EdgeBarrierHeight = 100.0;
 	constexpr double EdgeBarrierThickness = 60.0;
@@ -1566,6 +1569,33 @@ namespace DreamCity
 		for (const FDreamCityArea& Area : Layout.Water)
 		{
 			AddFlat(Water, DreamCityGeometry::ToPolygon(Area), Shore - WaterDrop);
+			// A quay along its edge, from the bank down into the water, facing it.
+			const FPolygon Wet = DreamCityGeometry::ToPolygon(Area);
+			TArray<const TArray<FVector2D>*> Rings = { &Area.Outer.Points };
+			for (const FDreamCityRing& Hole : Area.Holes)
+			{
+				Rings.Add(&Hole.Points);
+			}
+			for (const TArray<FVector2D>* Ring : Rings)
+			{
+				for (int32 Index = 0; Index < Ring->Num(); ++Index)
+				{
+					const FVector2D& A = (*Ring)[Index];
+					const FVector2D& B = (*Ring)[(Index + 1) % Ring->Num()];
+					const FVector2D Along = (B - A).GetSafeNormal();
+					if (Along.IsNearlyZero())
+					{
+						continue;
+					}
+					FVector2D Toward(-Along.Y, Along.X);
+					if (!DreamCityGeometry::PointInPolygon((A + B) * 0.5 + Toward * 10.0, Wet))
+					{
+						Toward = -Toward;
+					}
+					OutSurfaces[RetainingAt].AddPolygon({ FVector(A, Shore - WaterDrop - QuayFoot), FVector(B, Shore - WaterDrop - QuayFoot), FVector(B, Shore + SidewalkLift),
+						FVector(A, Shore + SidewalkLift) }, FVector(Toward, 0.0));
+				}
+			}
 		}
 		for (const FDreamCityArea& Area : Layout.Banks)
 		{
