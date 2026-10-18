@@ -93,6 +93,9 @@ namespace DreamCityDataPrivate
 		AddHeightField(Mesh, Polygon, [Z](const FVector2D&) { return Z; });
 	}
 
+	/** How much of a piece of land its triangulation may lose before it is drawn another way, a share of its area. */
+	constexpr double LostLand = 0.001;
+
 	/** A ring with a point at most Step apart along each side. */
 	TArray<FVector2D> Densified(const TArray<FVector2D>& Ring, const double Step)
 	{
@@ -161,9 +164,48 @@ namespace DreamCityDataPrivate
 				}
 			}
 		}
+		// Square by square of the grid instead, each piece of the land within a square triangulated by itself, by a
+		// triangulation that copes with a hole touching the outline or another hole: as fine, and whole.
+		const auto SquareBySquare = [&Mesh, &Polygon, &GroundAt, Lift, Step]()
+		{
+			const FBox2D Box = DreamCityGeometry::PolygonBounds(Polygon);
+			const FBox2D Frame = Box.ExpandBy(Step);
+			for (double Y = FMath::FloorToDouble(Box.Min.Y / Step) * Step; Y < Box.Max.Y; Y += Step)
+			{
+				for (double X = FMath::FloorToDouble(Box.Min.X / Step) * Step; X < Box.Max.X; X += Step)
+				{
+					const FPolygon Square = DreamCityGeometry::RingPolygon({ FVector2D(X, Y), FVector2D(X + Step, Y), FVector2D(X + Step, Y + Step), FVector2D(X, Y + Step) });
+					for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Polygon }, { Square }, Frame))
+					{
+						AddHeightField(Mesh, Piece, [&GroundAt, Lift](const FVector2D& Point) { return GroundAt(Point) + Lift; });
+					}
+				}
+			}
+		};
 		if (!Triangulation.Triangulate())
 		{
-			AddHeightField(Mesh, Polygon, [&GroundAt, Lift](const FVector2D& Point) { return GroundAt(Point) + Lift; });
+			SquareBySquare();
+			return;
+		}
+		// Only what lies within: where the triangulation could not keep to the outline, it fills past it. Where it lost part of
+		// the land instead -- a hole touching the outline can leave it unable to tell inside from out -- the land is drawn
+		// square by square.
+		TArray<UE::Geometry::FIndex3i> Within;
+		double Kept = 0;
+		for (const UE::Geometry::FIndex3i& Triangle : Triangulation.Triangles)
+		{
+			const FVector2D A(Triangulation.Vertices[Triangle.A]);
+			const FVector2D B(Triangulation.Vertices[Triangle.B]);
+			const FVector2D C(Triangulation.Vertices[Triangle.C]);
+			if (DreamCityGeometry::PointInPolygon((A + B + C) / 3.0, Polygon))
+			{
+				Within.Add(Triangle);
+				Kept += FMath::Abs(FVector2D::CrossProduct(B - A, C - A)) * 0.5;
+			}
+		}
+		if (Kept < DreamCityGeometry::PolygonArea(Polygon) * (1.0 - LostLand) - 1.0)
+		{
+			SquareBySquare();
 			return;
 		}
 		const int32 First = Mesh.Positions.Num();
@@ -172,14 +214,9 @@ namespace DreamCityDataPrivate
 			const FVector2D Point(Vertex.X, Vertex.Y);
 			AddVertex(Mesh, FVector(Point, GroundAt(Point) + Lift), Point);
 		}
-		// Only what lies within: where the triangulation could not keep to the outline, it fills past it.
-		for (const UE::Geometry::FIndex3i& Triangle : Triangulation.Triangles)
+		for (const UE::Geometry::FIndex3i& Triangle : Within)
 		{
-			const FVector2D Middle = (FVector2D(Triangulation.Vertices[Triangle.A]) + FVector2D(Triangulation.Vertices[Triangle.B]) + FVector2D(Triangulation.Vertices[Triangle.C])) / 3.0;
-			if (DreamCityGeometry::PointInPolygon(Middle, Polygon))
-			{
-				AddTriangle(Mesh, First + Triangle.A, First + Triangle.B, First + Triangle.C, FVector::UpVector);
-			}
+			AddTriangle(Mesh, First + Triangle.A, First + Triangle.B, First + Triangle.C, FVector::UpVector);
 		}
 	}
 
@@ -1291,7 +1328,7 @@ namespace DreamCity
 		// Over the ground the .dct gives, where it gives one, fitted to the streets; else flat, at Z.
 		const FDreamCityFittedGround Fitted(Layout);
 		const auto FittedAt = [&Fitted](const FVector2D& Point) { return Fitted.At(Point); };
-		const double TerrainStep = 2.0 * Layout.Ground.Cell;
+		const double TerrainStep = Layout.Ground.Cell;
 		const auto AddLand = [&Cuttings, &CuttingBounds, &Layout, &FittedAt, TerrainStep](FDreamCitySurfaceMesh& Surface, const FPolygon& Land, const double Z, const double Lift)
 		{
 			const auto Draw = [&Surface, &Layout, &FittedAt, TerrainStep, Z, Lift](const FPolygon& Piece)
