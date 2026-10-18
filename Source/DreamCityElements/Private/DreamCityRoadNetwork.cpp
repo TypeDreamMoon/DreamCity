@@ -501,8 +501,8 @@ namespace DreamCityNetworkPrivate
 			{
 				Fit.BestScore = FMath::Min(Fit.BestScore, Candidate.Score);
 			}
-			// Among the fits as good as the best, the smallest parent edge wins; within one road, the closest
-			// segment, then the earliest.
+			// Among the fits as good as the best, a road drawn by hand wins over one a fill laid, then the smallest parent
+			// edge; within one road, the closest segment, then the earliest.
 			const FCandidate* Chosen = nullptr;
 			for (const FCandidate& Candidate : Fit.Candidates)
 			{
@@ -517,8 +517,10 @@ namespace DreamCityNetworkPrivate
 				}
 				const FSegmentGrid::FSegment& Mine = Grid.Segments[Candidate.Segment];
 				const FSegmentGrid::FSegment& Theirs = Grid.Segments[Chosen->Segment];
+				const bool bMineDrawn = Parents[Mine.Parent].Source.IsValid();
+				const bool bTheirsDrawn = Parents[Theirs.Parent].Source.IsValid();
 				const bool bBetter = Mine.Parent != Theirs.Parent
-					? LessParentIndex(Mine.Parent, Theirs.Parent)
+					? (bMineDrawn != bTheirsDrawn ? bMineDrawn : LessParentIndex(Mine.Parent, Theirs.Parent))
 					: Candidate.Score < Chosen->Score || (Candidate.Score == Chosen->Score && Mine.Segment < Theirs.Segment);
 				if (bBetter)
 				{
@@ -606,7 +608,7 @@ namespace DreamCityNetworkPrivate
 			FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
 			Diagnostic.Code = TEXT("DCT5101");
-			Diagnostic.Message = FString::Printf(TEXT("Two roads overlap on layer %d: the shared stretch belongs to %s, the smaller identity, and %s has no edge there."),
+			Diagnostic.Message = FString::Printf(TEXT("Two roads overlap on layer %d: the shared stretch belongs to %s -- one drawn by hand before one a fill laid, else the smaller identity -- and %s has no edge there."),
 				Layer, *Parents[Overlap.Kept].Id.ToString(), *Parents[Overlap.Other].Id.ToString());
 			Diagnostic.Ids = { Parents[Overlap.Kept].Id, Parents[Overlap.Other].Id };
 		}
