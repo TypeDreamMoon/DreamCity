@@ -138,8 +138,9 @@ namespace DreamCityNetworkPrivate
 
 	/**
 	 * The ends of roads that join a level nearer the ground: an open road's first or last point, on a level other than the
-	 * ground, within the fuse tolerance of a road on a level nearer the ground on its side (NearerTheGround; the nearest,
-	 * then the smaller identity) and no more than JoinHeight from its height there. A ramp on level 2 so comes down onto a
+	 * ground, within the fuse tolerance of a road on a level nearer the ground on its side (NearerTheGround; of several, the
+	 * one on the level nearest the ground, then the nearest, then the smaller identity) and no more than JoinHeight from its
+	 * height there. A ramp on level 2 so comes down onto a
 	 * raised road of level 1 as one of level 1 comes down onto the ground. Roads on one level do not join each other this
 	 * way -- they fuse -- and an end that meets a road of its own level is that level's.
 	 */
@@ -162,6 +163,7 @@ namespace DreamCityNetworkPrivate
 				}
 				FJoin Best;
 				double BestDistance = TNumericLimits<double>::Max();
+				int32 BestDepth = TNumericLimits<int32>::Max();
 				for (int32 Host = 0; Host < Parents.Num(); ++Host)
 				{
 					const FDreamCityParentEdge& Nearer = Parents[Host];
@@ -175,11 +177,16 @@ namespace DreamCityNetworkPrivate
 						const FVector& B = Nearer.Points[(Segment + 1) % Nearer.Points.Num()];
 						double Along = 0;
 						const double Distance = DreamCityGeometry::DistanceToSegment(FVector2D(End), FVector2D(A), FVector2D(B), Along);
-						// Hosts come in identity order, so of two as near the first, the smaller, stays.
-						if (Distance > Settings.FuseTolerance || Distance >= BestDistance || FMath::Abs(End.Z - FMath::Lerp(A.Z, B.Z, Along)) > Settings.JoinHeight)
+						// The level nearest the ground first, so two ramps that come down to a street at one place both join the
+						// street, not each other; then the nearest. Hosts come in identity order, so of two as near the first, the
+						// smaller, stays.
+						const int32 Depth = FMath::Abs(Nearer.Layer);
+						if (Distance > Settings.FuseTolerance || Depth > BestDepth || (Depth == BestDepth && Distance >= BestDistance)
+							|| FMath::Abs(End.Z - FMath::Lerp(A.Z, B.Z, Along)) > Settings.JoinHeight)
 						{
 							continue;
 						}
+						BestDepth = Depth;
 						BestDistance = Distance;
 						Best.Host = Host;
 						Best.Segment = Segment;

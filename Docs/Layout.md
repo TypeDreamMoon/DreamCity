@@ -39,8 +39,9 @@ it, and none of them cuts a block or shapes a street of another layer. They meet
 another layer than the ground **joins** a layer nearer the ground on its side -- the ground for any layer, a lower
 raised layer for a raised one, a shallower sunken one for a sunken one -- at each of its two ends that lies within the
 fuse tolerance of a road of that layer -- at its end, at a node, or along it -- and has come to within
-`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there; of several such roads the nearest, then the
-smaller identity. The layers are fused the ground first, then each the further from it, so the layer joined is fused
+`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there; of several such roads the one on the layer
+nearest the ground, so that two ramps coming down to a street at one place both join the street, then the nearest, then
+the smaller identity. The layers are fused the ground first, then each the further from it, so the layer joined is fused
 before the road that joins it. Where a road joins away from any vertex of the road it joins, that road is given one
 there, on its own line, so that the join is a node: a node of the layer joined, of the roads that run through it and
 the roads that joined, named as any node of those roads is (`node(smaller, larger, k)` for two parent edges,
