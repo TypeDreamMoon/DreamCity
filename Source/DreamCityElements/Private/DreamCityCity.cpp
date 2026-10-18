@@ -483,6 +483,14 @@ namespace DreamCityCityPrivate
 	using DreamCityGeometry::FPolygon;
 
 	/** A landmark as the roads and lots round it see it: its footprint, grown by however far each has to keep. */
+	/** A road a fill lays passes under a raised road, or over a sunken one, only where the two are this far apart in height:
+	 *  4.5 m of headroom under a deck's slab, cm; and keeps this far off where they are nearer. */
+	constexpr double UnderpassHeight = 570.0;
+	constexpr double UnderpassMargin = 300.0;
+
+	/** A raised or sunken road is looked at this often along its length for where it comes near the ground, cm. */
+	constexpr double UnderpassStep = 500.0;
+
 	struct FKeepClear
 	{
 		FPolygon Footprint;
@@ -1937,7 +1945,73 @@ namespace DreamCity
 		// H(Edge, road, "hole", k). A grid's back alleys are kept as the land they take, square at their ends and clear of
 		// the landmarks.
 		TArray<FPolygon> Alleys;
-		const auto Fill = [&Laid, &Clears, &Definition, &Alleys, &Measures, OutOrigins](const int32 District, const FDreamCityFillFrame& Frame, const FDreamCityNetwork& Network,
+		// Nor does a road a fill lays pass under a raised road, or over a sunken one, where the two are nearer in height than
+		// UnderpassHeight -- where a ramp comes down to the street it lands on: it is cut short of it as of a landmark.
+		TArray<FKeepClear> FillClears = Clears;
+		for (const FDreamCityRoad& Road : Definition.Roads)
+		{
+			if (Road.Layer == 0 || Road.Kind != EDreamCityRoadKind::Road || Road.Points.Num() < 2)
+			{
+				continue;
+			}
+			const auto GroundAt = [&GroundField, &LotBaseZ](const FVector2D& Point)
+			{
+				if (GroundField.IsSet())
+				{
+					return GroundField.At(Point);
+				}
+				FDreamCityLot Spot;
+				Spot.Polygon = { Point };
+				return LotBaseZ ? LotBaseZ(Spot) : 0.0;
+			};
+			TArray<FVector> Points;
+			for (int32 Index = 0; Index < Road.Points.Num(); ++Index)
+			{
+				if (Index > 0)
+				{
+					const int32 Steps = FMath::CeilToInt32(FVector2D::Distance(FVector2D(Road.Points[Index - 1]), FVector2D(Road.Points[Index])) / UnderpassStep);
+					for (int32 Step = 1; Step < Steps; ++Step)
+					{
+						Points.Add(FMath::Lerp(Road.Points[Index - 1], Road.Points[Index], double(Step) / Steps));
+					}
+				}
+				Points.Add(Road.Points[Index]);
+			}
+			TArray<FVector2D> Run;
+			const auto Flush = [&Run, &FillClears, &Road]()
+			{
+				if (Run.Num() >= 2)
+				{
+					for (const FPolygon& Piece : DreamCityGeometry::Buffer(Run, /*bClosed=*/false, Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0)))
+					{
+						FKeepClear& Clear = FillClears.AddDefaulted_GetRef();
+						Clear.Footprint = Piece;
+						Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
+						Clear.Setback = UnderpassMargin;
+					}
+				}
+				Run.Reset();
+			};
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const bool bLow = FMath::Abs(Points[Index].Z - GroundAt(FVector2D(Points[Index]))) < UnderpassHeight;
+				if (bLow)
+				{
+					if (Run.IsEmpty() && Index > 0)
+					{
+						Run.Add(FVector2D(Points[Index - 1]));
+					}
+					Run.Add(FVector2D(Points[Index]));
+				}
+				else if (!Run.IsEmpty())
+				{
+					Run.Add(FVector2D(Points[Index]));
+					Flush();
+				}
+			}
+			Flush();
+		}
+		const auto Fill = [&Laid, &FillClears, &Definition, &Alleys, &Measures, OutOrigins](const int32 District, const FDreamCityFillFrame& Frame, const FDreamCityNetwork& Network,
 			const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
 			const FDreamCityFillRules& Rules = Definition.Districts[District].Fill;
@@ -1994,7 +2068,7 @@ namespace DreamCity
 				const TArray<TArray<FVector>> Runs = Sealed.IsEmpty() ? TArray<TArray<FVector>>() : RunsOutside(Whole.Points, Sealed, bTouched);
 				if (!bTouched)
 				{
-					Out.Append(KeepRoadClear(Whole, Clears, Definition.bRecordRecipes));
+					Out.Append(KeepRoadClear(Whole, FillClears, Definition.bRecordRecipes));
 					continue;
 				}
 				for (int32 Piece = 0; Piece < Runs.Num(); ++Piece)
@@ -2012,7 +2086,7 @@ namespace DreamCity
 						Dry.ParentEdge = Builder.Build();
 						Dry.ParentRecipe = Builder.Recipe();
 					}
-					Out.Append(KeepRoadClear(Dry, Clears, Definition.bRecordRecipes));
+					Out.Append(KeepRoadClear(Dry, FillClears, Definition.bRecordRecipes));
 				}
 			}
 			for (const FDreamCityFillAlley& Alley : Result.Alleys)
@@ -2023,7 +2097,7 @@ namespace DreamCity
 				const FVector2D B = Alley.Points.Last() + Along * 50.0;
 				const FVector2D Side = FVector2D(-Along.Y, Along.X) * Alley.Width * 0.5;
 				TArray<FPolygon> Strip = { DreamCityGeometry::RingPolygon({ A - Side, B - Side, B + Side, A + Side }) };
-				for (FKeepClear& Clear : Clears)
+				for (FKeepClear& Clear : FillClears)
 				{
 					Strip = DreamCityGeometry::Difference(Strip, Clear.GrownBy(Clear.Setback));
 				}

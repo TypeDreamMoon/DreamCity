@@ -355,7 +355,10 @@ they would have had; one cut apart keeps its larger part and one wholly under th
 to be covered over -- 6.5 m below the ground, a tunnel's headroom and roof -- takes no land: the block's lots stand over it.
 Shallower, it is open to the sky between walls, and takes its surface out to its walls and a metre more as a raised road's
 piers do, the ground being the height of the ground road nearest it. A landmark stands where it is put, deck or no deck,
-and takes the deck's height over it as its `lot.clearance`.
+and takes the deck's height over it as its `lot.clearance`. A road a fill lays passes under a raised road, or over a sunken
+one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
+street it lands on, or a road runs into its cutting, the fill's streets stop 3 m short of it, as at a landmark. Roads drawn
+by hand are the author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.
