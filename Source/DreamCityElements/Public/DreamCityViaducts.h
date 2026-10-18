@@ -64,6 +64,10 @@ namespace DreamCity
 	/** How thick the walls of a sunken road are, cm. */
 	inline constexpr double TunnelWall = 50.0;
 
+	/** A sunken road is measured below the ground along its length at most this far apart, cm, and not only where its line
+	 *  bends: a long straight one would otherwise be measured at its ends alone. */
+	inline constexpr double SunkenRowStep = 500.0;
+
 	/**
 	 * Where the sunken roads are open to the sky: each stretch of a road below the ground by less than a tunnel's headroom and
 	 * roof, as the ring of what it takes, its surface out to the outsides of its walls. The ground is drawn without it. The

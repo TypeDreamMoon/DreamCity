@@ -812,15 +812,15 @@ namespace DreamCity
 	 *  middle's. */
 	struct FSunkenRows
 	{
-		const TArray<FVector>* Left = nullptr;
-		const TArray<FVector>* Right = nullptr;
+		TArray<FVector> Left;
+		TArray<FVector> Right;
 		int32 Rows = 0;
 		TArray<double> Ground;
 		TArray<double> Depth;
 
 		double Middle(const int32 Row) const
 		{
-			return ((*Left)[Row].Z + (*Right)[Row].Z) * 0.5;
+			return (Left[Row].Z + Right[Row].Z) * 0.5;
 		}
 
 		bool Covered(const int32 Row) const
@@ -842,15 +842,36 @@ namespace DreamCity
 
 	bool SunkenRows(const FDreamCityRoadSurface& Road, const DreamCityViaductsPrivate::FGround& Ground, FSunkenRows& Out)
 	{
-		DreamCityViaductsPrivate::OuterEdges(Road, Out.Left, Out.Right);
-		Out.Rows = FMath::Min(Out.Left->Num(), Out.Right->Num());
-		if (Out.Rows < 2)
+		const TArray<FVector>* Left = nullptr;
+		const TArray<FVector>* Right = nullptr;
+		DreamCityViaductsPrivate::OuterEdges(Road, Left, Right);
+		const int32 Surface = FMath::Min(Left->Num(), Right->Num());
+		if (Surface < 2)
 		{
 			return false;
 		}
+		for (int32 Row = 0; Row < Surface; ++Row)
+		{
+			Out.Left.Add((*Left)[Row]);
+			Out.Right.Add((*Right)[Row]);
+			if (Row + 1 == Surface)
+			{
+				break;
+			}
+			// Rows between, evenly, where the surface's are far apart.
+			const double Length = FMath::Max(FVector2D::Distance(FVector2D((*Left)[Row]), FVector2D((*Left)[Row + 1])), FVector2D::Distance(FVector2D((*Right)[Row]), FVector2D((*Right)[Row + 1])));
+			const int32 Steps = FMath::CeilToInt32(Length / DreamCity::SunkenRowStep);
+			for (int32 Step = 1; Step < Steps; ++Step)
+			{
+				const double T = double(Step) / Steps;
+				Out.Left.Add(FMath::Lerp((*Left)[Row], (*Left)[Row + 1], T));
+				Out.Right.Add(FMath::Lerp((*Right)[Row], (*Right)[Row + 1], T));
+			}
+		}
+		Out.Rows = Out.Left.Num();
 		for (int32 Row = 0; Row < Out.Rows; ++Row)
 		{
-			const FVector Middle = ((*Out.Left)[Row] + (*Out.Right)[Row]) * 0.5;
+			const FVector Middle = (Out.Left[Row] + Out.Right[Row]) * 0.5;
 			Out.Ground.Add(Ground.At(FVector2D(Middle)));
 			Out.Depth.Add(Out.Ground.Last() - Middle.Z);
 		}
@@ -896,8 +917,8 @@ namespace DreamCity
 				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
 				const auto Outside = [&Rows](const int32 Row, const bool bLeft)
 				{
-					const FVector2D L((*Rows.Left)[Row]);
-					const FVector2D R((*Rows.Right)[Row]);
+					const FVector2D L(Rows.Left[Row]);
+					const FVector2D R(Rows.Right[Row]);
 					const FVector2D Out = (bLeft ? L - R : R - L).GetSafeNormal();
 					return (bLeft ? L : R) + Out * TunnelWall;
 				};
@@ -938,8 +959,8 @@ namespace DreamCity
 			{
 				continue;
 			}
-			const TArray<FVector>& Left = *Rows.Left;
-			const TArray<FVector>& Right = *Rows.Right;
+			const TArray<FVector>& Left = Rows.Left;
+			const TArray<FVector>& Right = Rows.Right;
 			const auto At = [](const FVector& Point, const double Z) { return FVector(Point.X, Point.Y, Z); };
 			for (int32 Row = 0; Row + 1 < Rows.Rows; ++Row)
 			{

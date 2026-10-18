@@ -1109,16 +1109,32 @@ namespace DreamCityLotsPrivate
 				}
 				Run.Reset();
 			};
+			// Its line, a point at most SunkenRowStep apart.
+			TArray<FVector> Points;
 			for (int32 Index = 0; Index < SubEdge.Points.Num(); ++Index)
 			{
-				const FVector& Point = SubEdge.Points[Index];
+				if (Index > 0)
+				{
+					const FVector& From = SubEdge.Points[Index - 1];
+					const FVector& To = SubEdge.Points[Index];
+					const int32 Steps = FMath::CeilToInt32(FVector2D::Distance(FVector2D(From), FVector2D(To)) / DreamCity::SunkenRowStep);
+					for (int32 Step = 1; Step < Steps; ++Step)
+					{
+						Points.Add(FMath::Lerp(From, To, double(Step) / Steps));
+					}
+				}
+				Points.Add(SubEdge.Points[Index]);
+			}
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const FVector& Point = Points[Index];
 				const bool bOpen = GroundAt(FVector2D(Point)) - Point.Z < DreamCity::TunnelHeadroom + DreamCity::TunnelRoof;
 				if (bOpen)
 				{
 					// From where it was covered, out of the mouth.
 					if (Run.IsEmpty() && Index > 0)
 					{
-						Run.Add(FVector2D(SubEdge.Points[Index - 1]));
+						Run.Add(FVector2D(Points[Index - 1]));
 					}
 					Run.Add(FVector2D(Point));
 				}

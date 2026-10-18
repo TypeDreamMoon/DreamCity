@@ -133,4 +133,64 @@ bool FDreamCityTunnelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHillTunnelTest, "DreamCity.Streets.Tunnel.AStraightRoadThroughAHillIsMeasuredAlongItsLength",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHillTunnelTest::RunTest(const FString& Parameters)
+{
+	// A hill 22 m over its middle, falling to the ground 190 m out; a road on level -1 straight through it, drawn by its ends
+	// and its middle alone, 2 m down there.
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Hill.dct"), TEXT(R"DCT(city Hill(Seed = 23)
+{
+    Boundary = rect(Size = (600m, 300m));
+    area Peak = circle(Radius = 40m, Segments = 32);
+    Ground = Height(clamp(30m - dist(Peak) * 0.2, 0m, 30m));
+
+    network {
+        West  = line((-300m, 0m), (-250m, 0m), Class = Way);
+        Bore  = line((-250m, 0m, 0m), (0m, 0m, -2m), (250m, 0m, 0m), Class = Way, Level = -1);
+        East  = line((250m, 0m), (300m, 0m), Class = Way);
+        North = line((-300m, 100m), (300m, 100m), Class = Way);
+        South = line((-300m, -100m), (300m, -100m), Class = Way);
+        class Way { Width = 10m; Sidewalk = 0m; Lanes = (1, 1); }
+    }
+
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 30m);
+    }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Hill.dct"), SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCitySurfaceMesh* Tunnel = SurfaceOf(*Data, EDreamCitySurfaceKind::Tunnel);
+	const FDreamCitySurfaceMesh* Land = SurfaceOf(*Data, EDreamCitySurfaceKind::Ground);
+	if (!TestNotNull(TEXT("what it runs between"), Tunnel) || !TestNotNull(TEXT("the land"), Land))
+	{
+		return true;
+	}
+	int32 Roof = 0;
+	int32 TallOverTheMiddle = 0;
+	for (const FVector3f& Point : Tunnel->Positions)
+	{
+		Roof += FMath::Abs(Point.X) < 2000.0f && FMath::IsNearlyEqual(Point.Z, 350.0f, 30.0f) ? 1 : 0;
+		TallOverTheMiddle += FMath::Abs(Point.X) < 10000.0f && Point.Z > 1000.0f ? 1 : 0;
+	}
+	TestTrue(TEXT("covered over its middle, a roof 5.5 m over it"), Roof > 0);
+	TestEqual(TEXT("its mouths out where the hill is low, not over its middle"), TallOverTheMiddle, 0);
+	TestTrue(TEXT("the land over its middle"), Covers(*Land, FVector2D(0.0, 0.0)) && Covers(*Land, FVector2D(10000.0, 0.0)));
+	TestFalse(TEXT("and open where it comes out"), Covers(*Land, FVector2D(18000.0, 0.0)));
+	return true;
+}
+
 #endif
