@@ -380,6 +380,13 @@ public:
 
 	/** Its agents' behaviours. */
 	virtual const FDreamCityBrains* GetBrains() const = 0;
+
+	/** What the gameplay debugger shows of the agent Actor is, where it is one of its own: lines of text, and the way it goes
+	 *  from where it is. False where Actor is none of its agents. */
+	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const
+	{
+		return false;
+	}
 };
 
 namespace DreamCity::Behaviour

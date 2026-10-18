@@ -346,6 +346,7 @@ public:
 		return Places.Get();
 	}
 
+	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const override;
 	virtual void TakeBack(const FDreamCityPassenger& Passenger) override;
 	virtual FInstancedStruct CaptureAgents() const override;
 	virtual void RestoreAgents(const FInstancedStruct& State) override;

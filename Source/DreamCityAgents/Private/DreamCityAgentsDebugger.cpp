@@ -24,6 +24,25 @@ TSharedRef<FGameplayDebuggerCategory> FDreamCityAgentsDebuggerCategory::MakeInst
 void FDreamCityAgentsDebuggerCategory::CollectData(APlayerController* OwnerPC, AActor* DebugActor)
 {
 	const UDreamCityAgentsSubsystem* Agents = DebugActor ? UDreamCityAgentsSubsystem::Get(DebugActor) : nullptr;
+	// What its traffic, crowd or trains say of it: where it goes, and the way there.
+	TArray<FString> Lines;
+	TArray<FVector> Way;
+	if (Agents)
+	{
+		Agents->FindAgents<UActorComponent>([&](const UActorComponent& Each)
+		{
+			const IDreamCityBehaviourHost* Host = Cast<IDreamCityBehaviourHost>(&Each);
+			return Host && Host->DescribeAgent(*DebugActor, Lines, Way);
+		});
+	}
+	for (const FString& Line : Lines)
+	{
+		AddTextLine(Line);
+	}
+	for (int32 Index = 0; Index + 1 < Way.Num(); ++Index)
+	{
+		AddShape(FGameplayDebuggerShape::MakeSegment(Way[Index] + FVector(0.0, 0.0, 50.0), Way[Index + 1] + FVector(0.0, 0.0, 50.0), 4.0f, FColor(200, 170, 90)));
+	}
 	const FDreamCityBrain* Brain = Agents ? Agents->FindBrain(DebugActor) : nullptr;
 	if (!Brain)
 	{

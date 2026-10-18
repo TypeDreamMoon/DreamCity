@@ -2,6 +2,7 @@
 
 #include "DreamCityAgents.h"
 
+#include "DreamCityAgentsStats.h"
 #include "Camera/PlayerCameraManager.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityData.h"
@@ -40,6 +41,23 @@ double FDreamCityFixedStep::Alpha() const
 {
 	return Step > 0.0 ? FMath::Clamp(Pending / Step, 0.0, 1.0) : 0.0;
 }
+
+DEFINE_LOG_CATEGORY(LogDreamCityAgents);
+DEFINE_STAT(STAT_DreamCityTraffic);
+DEFINE_STAT(STAT_DreamCityTrafficSteps);
+DEFINE_STAT(STAT_DreamCityTrafficNear);
+DEFINE_STAT(STAT_DreamCityTrafficDraw);
+DEFINE_STAT(STAT_DreamCityCrowd);
+DEFINE_STAT(STAT_DreamCityCrowdSteps);
+DEFINE_STAT(STAT_DreamCityCrowdNear);
+DEFINE_STAT(STAT_DreamCityCrowdDraw);
+DEFINE_STAT(STAT_DreamCityTrains);
+DEFINE_STAT(STAT_DreamCityBehaviours);
+DEFINE_STAT(STAT_DreamCityTrips);
+DEFINE_STAT(STAT_DreamCityVehicles);
+DEFINE_STAT(STAT_DreamCityPeople);
+DEFINE_STAT(STAT_DreamCityPassengers);
+DEFINE_STAT(STAT_DreamCityBrains);
 
 namespace DreamCityAgentsPrivate
 {

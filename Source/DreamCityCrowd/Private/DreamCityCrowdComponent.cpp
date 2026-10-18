@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityAgentsStats.h"
 #include "DreamCityCast.h"
 
 #include "DreamCityAgentsSubsystem.h"
@@ -19,6 +20,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 
@@ -455,6 +457,7 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 
 void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityCrowd);
 	using namespace DreamCityCrowdComponentPrivate;
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
@@ -501,7 +504,10 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
 	{
-		Sim->Step(Clock.Step, Viewers, Vehicles);
+		{
+			DREAMCITY_SCOPE(STAT_DreamCityCrowdSteps);
+			Sim->Step(Clock.Step, Viewers, Vehicles);
+		}
 		Think(Viewers);
 		TendTrips();
 		TendCast();
@@ -516,6 +522,27 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Traffic->SetOtherObstacles(GatherObstacles());
 	}
 	Draw(Clock.Alpha());
+	INC_DWORD_STAT_BY(STAT_DreamCityPeople, NumPeople());
+	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
+#if ENABLE_VISUAL_LOG
+	// Under the Visual Logger, the way each near the players goes.
+	if (FVisualLogger::IsRecording())
+	{
+		for (const FNear& Each : Near)
+		{
+			const AActor* Actor = Each.Actor.Get();
+			TArray<FString> Lines;
+			TArray<FVector> Way;
+			if (Actor && DescribeAgent(*Actor, Lines, Way) && Way.Num() > 1)
+			{
+				for (int32 Index = 0; Index + 1 < Way.Num(); ++Index)
+				{
+					UE_VLOG_SEGMENT(this, LogDreamCityAgents, Log, Way[Index], Way[Index + 1], FColor(200, 170, 90), TEXT("%s"), Index == 0 ? *Lines[0] : TEXT(""));
+				}
+			}
+		}
+	}
+#endif
 }
 
 TArray<APawn*> UDreamCityCrowdComponent::PlayerPawns() const
@@ -651,6 +678,7 @@ void UDreamCityCrowdComponent::Store(AActor* Actor, const int32 Kind)
 
 void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewer> Viewers)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityCrowdNear);
 	using namespace DreamCityCrowdComponentPrivate;
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
 	if (Near.Num() < Crowd.Slots())
@@ -726,6 +754,7 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 
 void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> Viewers, const double Alpha, const float DeltaTime)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityCrowdNear);
 	using namespace DreamCityCrowdComponentPrivate;
 	const TArray<FDreamCityMover> Movers = GatherMovers();
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
@@ -931,6 +960,7 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 
 void UDreamCityCrowdComponent::Draw(const double Alpha)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityCrowdDraw);
 	using namespace DreamCityCrowdComponentPrivate;
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
 	if (Drawn.Num() < Crowd.Slots())
@@ -1244,6 +1274,7 @@ bool UDreamCityCrowdComponent::ReactsOfTheirOwn(const FDreamCityPerson& Person)
 
 void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityBehaviours);
 	if (!Sim || (Brains.Num() == 0 && !HasBehaviours()))
 	{
 		return;
@@ -1644,6 +1675,63 @@ bool UDreamCityCrowdComponent::FindCastMember(const FName Name, FVector& OutLoca
 	return false;
 }
 
+bool UDreamCityCrowdComponent::DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const
+{
+	const FNear* Found = Sim ? Near.FindByPredicate([&Actor](const FNear& Each) { return Each.Actor.Get() == &Actor; }) : nullptr;
+	if (!Found)
+	{
+		return false;
+	}
+	const FDreamCityPerson* Person = nullptr;
+	Sim->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Each)
+	{
+		Person = Each.Number == Found->Number ? &Each : Person;
+	});
+	if (!Person)
+	{
+		return false;
+	}
+	OutLines.Add(FString::Printf(TEXT("{white}Person {yellow}%u{white}, kind %d, %.1f m/s%s"), Person->Number, Person->Kind, Person->Speed / 100.0,
+		Person->bKept ? TEXT(", {yellow}kept") : TEXT("")));
+	for (const FCastState& State : CastStates)
+	{
+		if (!State.bInside && State.Number == Person->Number && Characters && Characters->Members.IsValidIndex(State.Member))
+		{
+			OutLines.Add(FString::Printf(TEXT("{white}Of the cast: {yellow}%s"), *Characters->Members[State.Member].Name.ToString()));
+		}
+	}
+	FDreamCityId Lot;
+	int32 Resident = INDEX_NONE;
+	if (GetResident(int32(Person->Number), Lot, Resident))
+	{
+		OutLines.Add(FString::Printf(TEXT("{white}Lives at {yellow}%s{white}, resident %d"), *Lot.ToString(), Resident));
+	}
+	const FTrip* Trip = TripsByNumber.Find(Person->Number);
+	if (Trip && Places && Places->GetPlaces().IsValidIndex(Trip->Place))
+	{
+		const FDreamCityPlace& Place = Places->GetPlaces()[Trip->Place];
+		const FString What = Place.Use.IsNone() ? FString::JoinBy(Place.Tags, TEXT(", "), [](const FName Tag) { return Tag.ToString(); }) : Place.Use.ToString();
+		OutLines.Add(FString::Printf(TEXT("{white}Going to {yellow}%s{white}%s%s"), *What, Trip->bByBehaviour ? TEXT(", as their behaviour says") : TEXT(""),
+			Person->bArrived ? TEXT(", {green}come there") : TEXT("")));
+	}
+	if (Person->GoalEdge != INDEX_NONE)
+	{
+		// The way there: from where they stand, by the ends of the walkways they go on by.
+		const FDreamCityWalkGraph& Walks = Sim->GetWalks();
+		OutWay.Add(Sim->LocationOf(Person->Place));
+		const FDreamCityWalkEdge& On = Walks.GetEdges()[Person->Place.Edge];
+		int32 Node = Person->Place.bForward ? On.End : On.Start;
+		for (const int32 Edge : Person->Route)
+		{
+			OutWay.Add(Walks.GetNodes()[Node]);
+			Node = Walks.OtherEnd(Edge, Node);
+		}
+		OutWay.Add(Walks.PointAt(Person->GoalEdge, Person->GoalDistance));
+		OutLines.Add(FString::Printf(TEXT("{white}%d walkways on to go"), Person->Route.Num()));
+	}
+	return true;
+}
+
 FInstancedStruct UDreamCityCrowdComponent::CaptureAgents() const
 {
 	FDreamCityCrowdSaved Saved;
@@ -1788,6 +1876,7 @@ bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle
 
 void UDreamCityCrowdComponent::TendTrips()
 {
+	DREAMCITY_SCOPE(STAT_DreamCityTrips);
 	if (!Sim || !Places || Places->GetPlaces().IsEmpty())
 	{
 		return;

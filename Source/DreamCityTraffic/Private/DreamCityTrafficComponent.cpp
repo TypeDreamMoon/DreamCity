@@ -2,6 +2,7 @@
 
 #include "DreamCityTrafficComponent.h"
 
+#include "DreamCityAgentsStats.h"
 #include "DreamCityAgentsSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -17,6 +18,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -440,6 +442,46 @@ bool UDreamCityTrafficComponent::Prepare()
 	return true;
 }
 
+bool UDreamCityTrafficComponent::DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const
+{
+	const FNear* Found = Sim ? Near.FindByPredicate([&Actor](const FNear& Each) { return Each.Actor.Get() == &Actor; }) : nullptr;
+	if (!Found)
+	{
+		return false;
+	}
+	const FDreamCityVehicle* Vehicle = nullptr;
+	Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+	{
+		Vehicle = Each.Number == Found->Number ? &Each : Vehicle;
+	});
+	if (!Vehicle)
+	{
+		return false;
+	}
+	OutLines.Add(FString::Printf(TEXT("{white}Vehicle {yellow}%u{white}, kind %d, %.0f km/h, %s"), Vehicle->Number, Vehicle->Kind, Vehicle->Speed * 0.036,
+		*UEnum::GetDisplayValueAsText(Found->Mode).ToString()));
+	const FTrip* Trip = TripsByNumber.Find(Vehicle->Number);
+	if (Trip && Places && Places->GetPlaces().IsValidIndex(Trip->Place))
+	{
+		const FDreamCityPlace& Place = Places->GetPlaces()[Trip->Place];
+		OutLines.Add(FString::Printf(TEXT("{white}Driving to {yellow}%s{white}%s%s"), Place.Use.IsNone() ? TEXT("a place") : *Place.Use.ToString(),
+			Trip->bByBehaviour ? TEXT(", as its behaviour says") : TEXT(""), Trip->bPark ? TEXT(", to park") : TEXT("")));
+	}
+	if (Vehicle->GoalTrack != INDEX_NONE)
+	{
+		// The way there: from its front, by the ends of the tracks it goes on by.
+		const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+		OutWay.Add(Graph.PointAt(Vehicle->Place.Track, Vehicle->Place.Distance));
+		for (int32 Index = 1; Index < Vehicle->Route.Num(); ++Index)
+		{
+			OutWay.Add(Graph.PointAt(Vehicle->Route[Index], 0.0));
+		}
+		OutWay.Add(Graph.PointAt(Vehicle->GoalTrack, Vehicle->GoalDistance));
+		OutLines.Add(FString::Printf(TEXT("{white}%d tracks on to go"), FMath::Max(Vehicle->Route.Num() - 1, 0)));
+	}
+	return true;
+}
+
 FInstancedStruct UDreamCityTrafficComponent::CaptureAgents() const
 {
 	FDreamCityTrafficSaved Saved;
@@ -713,6 +755,7 @@ bool UDreamCityTrafficComponent::IsParked(const int32 Spot) const
 
 void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityTraffic);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
@@ -744,7 +787,10 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
 	{
-		Sim->Step(Clock.Step, Viewers);
+		{
+			DREAMCITY_SCOPE(STAT_DreamCityTrafficSteps);
+			Sim->Step(Clock.Step, Viewers);
+		}
 		Think(Viewers);
 		TendTrips(Viewers);
 	}
@@ -754,6 +800,28 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		TendLoose(Viewers, DeltaTime);
 	}
 	TendParked(Viewers);
+	INC_DWORD_STAT_BY(STAT_DreamCityVehicles, NumVehicles());
+	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
+#if ENABLE_VISUAL_LOG
+	// Under the Visual Logger, the way each near the players goes.
+	if (FVisualLogger::IsRecording())
+	{
+		for (const FNear& Each : Near)
+		{
+			const AActor* Actor = Each.Actor.Get();
+			TArray<FString> Lines;
+			TArray<FVector> Way;
+			if (Actor && DescribeAgent(*Actor, Lines, Way) && Way.Num() > 1)
+			{
+				for (int32 Index = 0; Index + 1 < Way.Num(); ++Index)
+				{
+					UE_VLOG_SEGMENT(this, LogDreamCityAgents, Log, Way[Index], Way[Index + 1], FColor(200, 170, 90), TEXT("%s"), Index == 0 ? *Lines[0] : TEXT(""));
+				}
+			}
+		}
+	}
+#endif
+
 	PlaceAndDrive(Clock.Alpha(), DeltaTime);
 	Draw(Clock.Alpha());
 }
@@ -929,6 +997,7 @@ TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
 
 void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityViewer> Viewers)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityTrafficNear);
 	using namespace DreamCityTrafficComponentPrivate;
 	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
 	if (Near.Num() < Traffic.Slots())
@@ -1289,6 +1358,7 @@ void UDreamCityTrafficComponent::ReleaseVehicle(AActor* Vehicle)
 
 void UDreamCityTrafficComponent::Draw(const double Alpha)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityTrafficDraw);
 	using namespace DreamCityTrafficComponentPrivate;
 	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
 	if (Drawn.Num() < Traffic.Slots())
@@ -1524,6 +1594,7 @@ int32 UDreamCityTrafficComponent::ChooseTurnByBehaviour(const FDreamCityVehicleS
 
 void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityBehaviours);
 	if (!Sim || (Brains.Num() == 0 && !HasBehaviours()))
 	{
 		return;
@@ -1732,6 +1803,7 @@ bool UDreamCityTrafficComponent::Park(const FDreamCityAgentHandle& Handle, const
 
 void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewer> Viewers)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityTrips);
 	if (!Sim || !Places || Places->GetPlaces().IsEmpty())
 	{
 		return;

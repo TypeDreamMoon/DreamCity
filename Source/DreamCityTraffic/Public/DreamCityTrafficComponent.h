@@ -375,6 +375,7 @@ public:
 	 */
 	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
 
+	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const override;
 	virtual FInstancedStruct CaptureAgents() const override;
 	virtual void RestoreAgents(const FInstancedStruct& State) override;
 

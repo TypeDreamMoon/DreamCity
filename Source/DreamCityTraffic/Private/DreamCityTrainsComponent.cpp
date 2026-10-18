@@ -2,6 +2,7 @@
 
 #include "DreamCityTrainsComponent.h"
 
+#include "DreamCityAgentsStats.h"
 #include "DreamCityAgentsSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -205,6 +206,7 @@ bool UDreamCityTrainsComponent::Prepare()
 
 void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityTrains);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
@@ -233,6 +235,8 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 		Think(Viewers, RunClock.Step);
 	}
 	TendPassengers();
+	INC_DWORD_STAT_BY(STAT_DreamCityPassengers, Passengers.Num());
+	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
 	Place(Viewers, bTeleport);
 	DrawPassengers(Viewers);
 	TellStations();
@@ -737,6 +741,7 @@ FDreamCityStationStop UDreamCityTrainsComponent::ArriveByBehaviour(const int32 N
 
 void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers, const double DeltaTime)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityBehaviours);
 	if (Brains.Num() == 0 && !HasBehaviours())
 	{
 		return;
