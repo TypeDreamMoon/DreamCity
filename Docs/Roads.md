@@ -29,8 +29,9 @@ boundary, where a road meets the edge of the land, at a road's loose end, which 
 junction near it is simply cut there, and at a node where a road of another layer joins the ground
 (`Layout.md`, The network), which stays where the join is made. A site ranks by its roads' class, then by how many roads meet there, so a
 merged junction stands where the most important roads crossed. Each group becomes one node at its centre,
-`H(Node, {every parent edge meeting there})`; the roads between its members go, and the roads that reached them
-now end at it, renamed by their new ends. Overlaps that may not be merged are `DCT5207`.
+`H(Node, {every parent edge meeting there})`, and where two groups are of the same roads -- a road crossing another
+twice, each crossing merged with a node beside it -- an ordinal follows, in the order of the smallest node each was merged
+from; the roads between its members go, and the roads that reached them now end at it, renamed by their new ends. Overlaps that may not be merged are `DCT5207`.
 
 ## Shaping a junction -- `ShapeJunction`
 

@@ -713,6 +713,8 @@ namespace DreamCity
 		NewIndexOf.Init(INDEX_NONE, Network.Nodes.Num());
 		TArray<bool> bMoved;
 		TArray<FDreamCityNode> Nodes;
+		// Each merged node, and the smallest identity of the nodes it was merged from.
+		TArray<TPair<int32, FDreamCityId>> MergedNodes;
 		for (int32 GroupIndex = 0; GroupIndex < Plan.Groups.Num(); ++GroupIndex)
 		{
 			const TArray<int32>& Group = Plan.Groups[GroupIndex];
@@ -740,7 +742,39 @@ namespace DreamCity
 				}
 			}
 			Node.Parents.Sort();
-			const DreamCityIds::FMade Made = DreamCityIds::JunctionNode(Node.Parents, INDEX_NONE, bRecordRecipes);
+			FDreamCityId Smallest = First.Id;
+			for (const int32 Member : Group)
+			{
+				Smallest = Network.Nodes[Member].Id < Smallest ? Network.Nodes[Member].Id : Smallest;
+			}
+			MergedNodes.Emplace(Nodes.Num() - 1, Smallest);
+		}
+
+		// Two merged where the same roads meet -- a road that crosses another twice, each crossing merged with a node beside
+		// it -- are told apart by an ordinal, in the order of the smallest node each was merged from.
+		TMap<FDreamCityId, TArray<int32>> SameRoads;
+		for (int32 Index = 0; Index < MergedNodes.Num(); ++Index)
+		{
+			SameRoads.FindOrAdd(DreamCityIds::JunctionNode(Nodes[MergedNodes[Index].Key].Parents, INDEX_NONE, false).Id).Add(Index);
+		}
+		TArray<int32> Ordinals;
+		Ordinals.Init(INDEX_NONE, MergedNodes.Num());
+		for (TPair<FDreamCityId, TArray<int32>>& Set : SameRoads)
+		{
+			if (Set.Value.Num() < 2)
+			{
+				continue;
+			}
+			Set.Value.Sort([&MergedNodes](const int32 A, const int32 B) { return MergedNodes[A].Value < MergedNodes[B].Value; });
+			for (int32 Ordinal = 0; Ordinal < Set.Value.Num(); ++Ordinal)
+			{
+				Ordinals[Set.Value[Ordinal]] = Ordinal;
+			}
+		}
+		for (int32 Index = 0; Index < MergedNodes.Num(); ++Index)
+		{
+			FDreamCityNode& Node = Nodes[MergedNodes[Index].Key];
+			const DreamCityIds::FMade Made = DreamCityIds::JunctionNode(Node.Parents, Ordinals[Index], bRecordRecipes);
 			Node.Id = Made.Id;
 			OutIdentities.Add(DreamCityIds::Record(Made));
 		}
