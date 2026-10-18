@@ -149,6 +149,15 @@ struct FDreamCityPerson
 	/** What they are told, over the crowd's settings; and the turn back they last took. */
 	FDreamCityPersonOrders Orders;
 	uint32 TurnedBack = 0;
+
+	/** Where they are going -- a walk edge, and how far along it from its start -- and the edges they go on by after the one
+	 *  they are on, the last of them the goal's; GoalEdge INDEX_NONE for nowhere in particular. */
+	int32 GoalEdge = INDEX_NONE;
+	double GoalDistance = 0.0;
+	TArray<int32> Route;
+
+	/** They came to their goal, and stand there until told otherwise. */
+	bool bArrived = false;
 };
 
 /**
@@ -190,6 +199,15 @@ public:
 
 	/** Tells someone how to walk, from the next step on, until told again; a turn back new to them turns them round now. */
 	bool SetOrders(const FDreamCityAgentHandle& Person, const FDreamCityPersonOrders& Orders);
+
+	/**
+	 * Sends someone Distance along Edge, from its start, by the shortest way on the walkways -- turning round now where it lies
+	 * behind them -- to stand there when they come to it (bArrived). False, and nothing changed, where there is no way there.
+	 */
+	bool SetGoal(const FDreamCityAgentHandle& Person, int32 Edge, double Distance);
+
+	/** Sends someone nowhere in particular: they walk on as they choose. */
+	bool ClearGoal(const FDreamCityAgentHandle& Person);
 
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
@@ -259,6 +277,9 @@ private:
 
 	/** The way a person goes on at the end of Edge, from Node: drawn by the ways' weights, never back unless it is the only way. */
 	int32 ChooseNext(int32 Edge, int32 Node, const FDreamCityPerson& Person);
+
+	/** Finds someone's way to their goal from where they are, and turns them to it. */
+	bool Route(FDreamCityPerson& Person, int32 Edge, double Distance);
 
 	/** Puts a person onto the start of Edge from Node, Over cm along it. */
 	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over);

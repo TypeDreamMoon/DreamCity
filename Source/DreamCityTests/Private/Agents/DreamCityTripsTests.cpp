@@ -173,4 +173,77 @@ bool FDreamCityPlacesIndexTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdGoalTest, "DreamCity.Crowd.Sim.SomeoneSentSomewhereWalksTheShortestWayThereAndStands",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdGoalTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const TSharedRef<const FDreamCityWalkGraph> Walks = MakeShared<const FDreamCityWalkGraph>(Layout.Traffic);
+	FDreamCityCrowdSim Crowd(Walks, nullptr, {}, FDreamCityCrowdSettings(), 3);
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	// From the sidewalk nearest the south-west to the one nearest the north-east, the city's width apart.
+	const int32 From = Walks->FindNearest(FVector(-14000.0, -9000.0, 0.0), 10000.0).Edge;
+	const FDreamCityWalkPoint GoalPoint = Walks->FindNearest(FVector(14000.0, 9000.0, 0.0), 10000.0);
+	if (!TestTrue(TEXT("both ends are on the walkways"), From != INDEX_NONE && GoalPoint.IsValid()))
+	{
+		return true;
+	}
+	FDreamCityPersonPlace Start;
+	Start.Edge = From;
+	Start.Distance = Edges[From].Length * 0.5;
+	const FDreamCityAgentHandle Handle = Crowd.Add(Start);
+	if (!TestTrue(TEXT("sent there"), Crowd.SetGoal(Handle, GoalPoint.Edge, GoalPoint.Distance)))
+	{
+		return true;
+	}
+	// The shortest way by the walkways, either way off the edge they start on onto either end of the goal's.
+	double Shortest = TNumericLimits<double>::Max();
+	for (const bool bEnd : { true, false })
+	{
+		for (const bool bStart : { true, false })
+		{
+			const int32 Leave = bEnd ? Edges[From].End : Edges[From].Start;
+			const int32 Arrive = bStart ? Edges[GoalPoint.Edge].Start : Edges[GoalPoint.Edge].End;
+			double Length = Edges[From].Length * 0.5 + (bStart ? GoalPoint.Distance : Edges[GoalPoint.Edge].Length - GoalPoint.Distance);
+			for (const int32 Edge : Walks->FindRoute(Leave, Arrive))
+			{
+				Length += Edges[Edge].Length;
+			}
+			Shortest = FMath::Min(Shortest, Length);
+		}
+	}
+	double Seconds = 0.0;
+	const FDreamCityPerson* Person = Crowd.GetPeople().Find(Handle);
+	while (Person && !Person->bArrived && Seconds < 900.0)
+	{
+		Crowd.Step(Step, {}, nullptr);
+		Seconds += Step;
+		Person = Crowd.GetPeople().Find(Handle);
+	}
+	if (!TestTrue(FString::Printf(TEXT("they come there: %.0f s"), Seconds), Person && Person->bArrived))
+	{
+		return true;
+	}
+	TestTrue(TEXT("standing where they were sent"), Person->Place.Edge == GoalPoint.Edge && FMath::Abs(Person->Place.Distance - GoalPoint.Distance) < 1.0);
+	TestTrue(FString::Printf(TEXT("by the shortest way: %.0f m walked, %.0f m the shortest"), Person->Walked / 100.0, Shortest / 100.0), Person->Walked <= Shortest + 200.0);
+	Crowd.Step(1.0, {}, nullptr);
+	TestEqual(TEXT("and stay there"), Crowd.GetPeople().Find(Handle)->Speed, 0.0);
+
+	// Sent back the way they came: they turn round, and come there.
+	const FDreamCityPersonPlace Here = Crowd.GetPeople().Find(Handle)->Place;
+	const double Back = FMath::Max(Here.Distance - 300.0, 0.0);
+	TestTrue(TEXT("sent a little back"), Crowd.SetGoal(Handle, Here.Edge, Back));
+	for (int32 Each = 0; Each < 30 * 30 && !Crowd.GetPeople().Find(Handle)->bArrived; ++Each)
+	{
+		Crowd.Step(Step, {}, nullptr);
+	}
+	TestTrue(TEXT("they turn round and come there"), Crowd.GetPeople().Find(Handle)->bArrived && FMath::Abs(Crowd.GetPeople().Find(Handle)->Place.Distance - Back) < 1.0);
+	TestTrue(TEXT("sent nowhere, they walk on"), Crowd.ClearGoal(Handle));
+	Crowd.Step(Step, {}, nullptr);
+	Crowd.Step(Step, {}, nullptr);
+	TestTrue(TEXT("walking"), Crowd.GetPeople().Find(Handle)->Speed > 0.0 && !Crowd.GetPeople().Find(Handle)->bArrived);
+	return true;
+}
+
 #endif

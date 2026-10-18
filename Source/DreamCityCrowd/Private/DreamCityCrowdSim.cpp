@@ -86,6 +86,15 @@ int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node, const F
 	{
 		return INDEX_NONE;
 	}
+	// Going somewhere: on along their way, where it goes on from here.
+	if (Person.GoalEdge != INDEX_NONE && !Person.Route.IsEmpty())
+	{
+		const int32 Next = Person.Route[0];
+		if (Edges.IsValidIndex(Next) && (Edges[Next].Start == Node || Edges[Next].End == Node))
+		{
+			return Next;
+		}
+	}
 	TArray<int32, TInlineAllocator<8>> Options;
 	TArray<double, TInlineAllocator<8>> Weights;
 	for (const int32 Other : Walks->EdgesAt(Node))
@@ -181,6 +190,106 @@ bool FDreamCityCrowdSim::SetOrders(const FDreamCityAgentHandle& Person, const FD
 	return true;
 }
 
+bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const double Distance)
+{
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	if (!Edges.IsValidIndex(Edge) || Edges[Edge].Points.Num() < 2 || !Edges.IsValidIndex(Person.Place.Edge))
+	{
+		return false;
+	}
+	const double Goal = FMath::Clamp(Distance, 0.0, Edges[Edge].Length);
+	FDreamCityPersonPlace& Place = Person.Place;
+	const FDreamCityWalkEdge& From = Edges[Place.Edge];
+	const FDreamCityWalkEdge& To = Edges[Edge];
+	TArray<int32> Best;
+	bool bForward = Place.bForward;
+	double Shortest = TNumericLimits<double>::Max();
+	if (Place.Edge == Edge)
+	{
+		Shortest = FMath::Abs(Goal - Place.Distance);
+		bForward = Goal >= Place.Distance;
+	}
+	else
+	{
+		// Off either end of the edge they are on, onto either end of the goal's: the shortest of the four ways.
+		for (const bool bLeaveAtEnd : { true, false })
+		{
+			const int32 Leave = bLeaveAtEnd ? From.End : From.Start;
+			const double ToLeave = bLeaveAtEnd ? From.Length - Place.Distance : Place.Distance;
+			for (const bool bArriveAtStart : { true, false })
+			{
+				const int32 Arrive = bArriveAtStart ? To.Start : To.End;
+				double Length = ToLeave + (bArriveAtStart ? Goal : To.Length - Goal);
+				TArray<int32> Way;
+				if (Leave != Arrive)
+				{
+					Way = Walks->FindRoute(Leave, Arrive);
+					if (Way.IsEmpty() || Way.Contains(Place.Edge) || Way.Contains(Edge))
+					{
+						continue;
+					}
+				}
+				for (const int32 Each : Way)
+				{
+					Length += Edges[Each].Length;
+				}
+				if (Length < Shortest)
+				{
+					Shortest = Length;
+					Best = MoveTemp(Way);
+					bForward = bLeaveAtEnd;
+				}
+			}
+		}
+		if (Shortest == TNumericLimits<double>::Max())
+		{
+			return false;
+		}
+		Best.Add(Edge);
+	}
+	Person.GoalEdge = Edge;
+	Person.GoalDistance = Goal;
+	Person.Route = MoveTemp(Best);
+	Person.bArrived = false;
+	if (!Person.bExternal)
+	{
+		if (Place.bForward != bForward)
+		{
+			Place.bForward = bForward;
+			Person.Previous = Place;
+			Person.bWaiting = false;
+			Person.bCleared = false;
+		}
+		Person.NextEdge = ChooseNext(Place.Edge, Place.bForward ? From.End : From.Start, Person);
+	}
+	return true;
+}
+
+bool FDreamCityCrowdSim::SetGoal(const FDreamCityAgentHandle& Person, const int32 Edge, const double Distance)
+{
+	FDreamCityPerson* Found = People.Find(Person);
+	return Found && Route(*Found, Edge, Distance);
+}
+
+bool FDreamCityCrowdSim::ClearGoal(const FDreamCityAgentHandle& Person)
+{
+	FDreamCityPerson* Found = People.Find(Person);
+	if (!Found)
+	{
+		return false;
+	}
+	const bool bHad = Found->GoalEdge != INDEX_NONE;
+	Found->GoalEdge = INDEX_NONE;
+	Found->Route.Reset();
+	Found->bArrived = false;
+	if (bHad && !Found->bExternal)
+	{
+		const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Found->Place.Edge];
+		Found->NextEdge = ChooseNext(Found->Place.Edge, Found->Place.bForward ? Edge.End : Edge.Start, *Found);
+	}
+	return true;
+}
+
 bool FDreamCityCrowdSim::SetPlace(const FDreamCityAgentHandle& Person, const FDreamCityPersonPlace& Place, const double Speed)
 {
 	FDreamCityPerson* Found = People.Find(Person);
@@ -199,7 +308,11 @@ bool FDreamCityCrowdSim::SetPlace(const FDreamCityAgentHandle& Person, const FDr
 	Found->Standing = 0.0;
 	Found->bWaiting = false;
 	Found->bCleared = false;
-	Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, *Found);
+	// Back on the walkways: on their way again, from where they are.
+	if (Found->GoalEdge == INDEX_NONE || !Route(*Found, Found->GoalEdge, Found->GoalDistance))
+	{
+		Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, *Found);
+	}
 	return true;
 }
 
@@ -215,6 +328,10 @@ void FDreamCityCrowdSim::Enter(FDreamCityPerson& Person, const int32 Edge, const
 	Place.bForward = bFromStart;
 	Place.Distance = bFromStart ? FMath::Min(Over, Onto.Length) : FMath::Max(Onto.Length - Over, 0.0);
 	Place.Side = FMath::Clamp(bFromStart ? Own : -Own, -Room, Room);
+	if (!Person.Route.IsEmpty() && Person.Route[0] == Edge)
+	{
+		Person.Route.RemoveAt(0, EAllowShrinking::No);
+	}
 	Person.NextEdge = ChooseNext(Edge, Walks->OtherEnd(Edge, Node), Person);
 	Person.bWaiting = false;
 	Person.bCleared = false;
@@ -402,8 +519,8 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		const double Here = Place.Side * Way;
 		const double Kept = Mine * Person.Keep * Room;
 		const double Pace = Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (Edge.Kind == EDreamCityWalkwayKind::Crossing ? Settings.CrossingHurry : 1.0);
-		// Told to stand: they stop where they are, as they can.
-		double Cap = Person.Orders.bStand ? 0.0 : Pace;
+		// Told to stand, or come where they were going: they stop where they are, as they can.
+		double Cap = Person.Orders.bStand || Person.bArrived ? 0.0 : Pace;
 		double Want = Kept;
 
 		// Who is ahead of them, or beside them, on whatever walkway: in their way, and in the line they would keep. Measured
@@ -589,6 +706,17 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		for (int32 Hops = 0; Travel > 0.0 && Hops < 4; ++Hops)
 		{
 			const FDreamCityWalkEdge& Edge = Edges[Place.Edge];
+			// Come to where they were going: they stand there.
+			if (Person.GoalEdge == Place.Edge && Person.Route.IsEmpty() && !Person.bArrived)
+			{
+				const double Ahead = (Person.GoalDistance - Place.Distance) * (Place.bForward ? 1.0 : -1.0);
+				if (Ahead >= -1.0 && Travel >= Ahead)
+				{
+					Place.Distance = Person.GoalDistance;
+					Person.bArrived = true;
+					break;
+				}
+			}
 			const double Left = ToEnd(Place, Edge.Length);
 			if (Travel <= Left)
 			{
