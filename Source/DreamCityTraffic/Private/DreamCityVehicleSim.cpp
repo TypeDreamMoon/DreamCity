@@ -233,6 +233,77 @@ int32 FDreamCityVehicleSim::ChooseMovement(const int32 Lane, const FDreamCityVeh
 	return Options.IsValidIndex(Chosen) ? Options[Chosen] : Options[0];
 }
 
+int32 FDreamCityVehicleSim::ChooseNext(const int32 Lane, FDreamCityVehicle& Vehicle)
+{
+	if (Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived && Lane != Vehicle.GoalTrack)
+	{
+		if (Vehicle.Route.Num() < 2 || Vehicle.Route[0] != Lane)
+		{
+			Vehicle.Route = Graph->FindRoute(Lane, Vehicle.GoalTrack);
+		}
+		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane && Graph->NextOf(Lane).Contains(Vehicle.Route[1]))
+		{
+			return Vehicle.Route[1];
+		}
+		// No way there from here: nowhere in particular.
+		Vehicle.GoalTrack = INDEX_NONE;
+		Vehicle.Route.Reset();
+	}
+	return ChooseMovement(Lane, Vehicle);
+}
+
+bool FDreamCityVehicleSim::SetGoal(const FDreamCityAgentHandle& Handle, const int32 Track, const double Distance)
+{
+	FDreamCityVehicle* Vehicle = Vehicles.Find(Handle);
+	if (!Vehicle || !Graph->GetTracks().IsValidIndex(Track) || !Graph->GetTrack(Track).IsLane())
+	{
+		return false;
+	}
+	Vehicle->GoalTrack = Track;
+	Vehicle->GoalDistance = FMath::Clamp(Distance, 0.0, Graph->GetTrack(Track).Length);
+	Vehicle->Route.Reset();
+	Vehicle->bArrived = false;
+	const int32 On = Vehicle->Place.Track;
+	if (Graph->GetTrack(On).IsLane())
+	{
+		if (On == Track && Vehicle->Place.Distance <= Vehicle->GoalDistance)
+		{
+			return true;
+		}
+		Vehicle->NextMovement = ChooseNext(On, *Vehicle);
+		return Vehicle->GoalTrack != INDEX_NONE;
+	}
+	// Through a junction: on its way from the lane it comes onto.
+	const TConstArrayView<int32> Onto = Graph->NextOf(On);
+	TArray<int32> Way = Onto.IsEmpty() ? TArray<int32>() : Graph->FindRoute(Onto[0], Track);
+	if (Way.IsEmpty())
+	{
+		Vehicle->GoalTrack = INDEX_NONE;
+		return false;
+	}
+	Way.Insert(On, 0);
+	Vehicle->Route = MoveTemp(Way);
+	return true;
+}
+
+bool FDreamCityVehicleSim::ClearGoal(const FDreamCityAgentHandle& Handle)
+{
+	FDreamCityVehicle* Vehicle = Vehicles.Find(Handle);
+	if (!Vehicle)
+	{
+		return false;
+	}
+	const bool bHad = Vehicle->GoalTrack != INDEX_NONE;
+	Vehicle->GoalTrack = INDEX_NONE;
+	Vehicle->Route.Reset();
+	Vehicle->bArrived = false;
+	if (bHad && Graph->GetTrack(Vehicle->Place.Track).IsLane())
+	{
+		Vehicle->NextMovement = ChooseMovement(Vehicle->Place.Track, *Vehicle);
+	}
+	return true;
+}
+
 void FDreamCityVehicleSim::Sort()
 {
 	Order.Reset();
@@ -665,12 +736,25 @@ bool FDreamCityVehicleSim::MoveOn(FDreamCityVehicle& Vehicle, double Distance)
 			At = Track.Length;
 			break;
 		}
+		// Driven off the end of the lane it was going to: it came there.
+		if (Place.Track == Vehicle.GoalTrack)
+		{
+			Vehicle.bArrived = true;
+		}
 		At -= Track.Length;
 		Place.Behind = Place.Track;
 		Place.Track = Onward;
-		Vehicle.NextMovement = Graph->GetTrack(Onward).IsLane() ? ChooseMovement(Onward, Vehicle) : INDEX_NONE;
+		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[1] == Onward)
+		{
+			Vehicle.Route.RemoveAt(0, EAllowShrinking::No);
+		}
+		Vehicle.NextMovement = Graph->GetTrack(Onward).IsLane() ? ChooseNext(Onward, Vehicle) : INDEX_NONE;
 	}
 	Place.Distance = At;
+	if (Place.Track == Vehicle.GoalTrack && At >= Vehicle.GoalDistance)
+	{
+		Vehicle.bArrived = true;
+	}
 	return true;
 }
 
@@ -741,7 +825,7 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		Vehicle.Place.Track = Onto;
 		Vehicle.Place.Distance = There;
 		Vehicle.Place.Behind = INDEX_NONE;
-		Vehicle.NextMovement = ChooseMovement(Onto, Vehicle);
+		Vehicle.NextMovement = ChooseNext(Onto, Vehicle);
 		Clearances[Index] = AheadOn(Onto, There, Slot).Gap;
 	}
 

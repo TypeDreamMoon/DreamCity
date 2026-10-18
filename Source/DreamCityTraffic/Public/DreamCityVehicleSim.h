@@ -177,6 +177,15 @@ struct FDreamCityVehicle
 
 	/** What it is told, over the traffic's settings. */
 	FDreamCityVehicleOrders Orders;
+
+	/** Where it is going -- a lane, and how far along it -- and the tracks it goes on by from the one it is on, that one first;
+	 *  GoalTrack INDEX_NONE for nowhere in particular. */
+	int32 GoalTrack = INDEX_NONE;
+	double GoalDistance = 0.0;
+	TArray<int32> Route;
+
+	/** It came to its goal: it drives on as it chooses, until told otherwise. */
+	bool bArrived = false;
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -234,6 +243,13 @@ public:
 
 	/** Tells a vehicle how to drive, from the next step on, until told again. */
 	bool SetOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityVehicleOrders& Orders);
+
+	/** Sends a vehicle Distance along the lane Track by the shortest way, turning at each junction as it goes; it drives on
+	 *  as it chooses once it comes there (bArrived). False, and nowhere in particular, where there is no way there. */
+	bool SetGoal(const FDreamCityAgentHandle& Vehicle, int32 Track, double Distance);
+
+	/** Sends a vehicle nowhere in particular. */
+	bool ClearGoal(const FDreamCityAgentHandle& Vehicle);
 
 	/**
 	 * How far along a vehicle's way the point of it nearest Location is, from its front's place -- back as far as Back, on as
@@ -364,6 +380,9 @@ private:
 
 	/** The movement Vehicle takes at the end of Lane, as the policy says: drawn by how traffic tends to go on, by its own. */
 	int32 ChooseMovement(int32 Lane, const FDreamCityVehicle& Vehicle);
+
+	/** The movement a vehicle takes at the end of Lane: on its way, where it is going somewhere, else as it chooses. */
+	int32 ChooseNext(int32 Lane, FDreamCityVehicle& Vehicle);
 
 	/** Where on the tracks a vehicle's back is, Distance back from its front. */
 	FVector PointBehind(const FDreamCityVehiclePlace& Place, double Back, FVector* OutDirection) const;

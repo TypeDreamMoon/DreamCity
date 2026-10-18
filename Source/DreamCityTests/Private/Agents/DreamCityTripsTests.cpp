@@ -246,4 +246,43 @@ bool FDreamCityCrowdGoalTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleGoalTest, "DreamCity.Traffic.Sim.AVehicleSentSomewhereDrivesTheShortestWayThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleGoalTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const TSharedRef<const FDreamCityLaneGraph> Lanes = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	FDreamCityVehicleSim Traffic(Lanes, {}, {}, FDreamCityTrafficSettings(), 3);
+	const FDreamCityTrackPoint From = Lanes->FindNearest(FVector(-14000.0, -6000.0, 0.0), 10000.0);
+	const FDreamCityTrackPoint Goal = Lanes->FindNearest(FVector(14000.0, 6000.0, 0.0), 10000.0);
+	if (!TestTrue(TEXT("both ends are on lanes"), From.IsValid() && Goal.IsValid() && From.Track != Goal.Track))
+	{
+		return true;
+	}
+	const FDreamCityAgentHandle Handle = Traffic.Add(From.Track, 0.0, 0.0);
+	if (!TestTrue(TEXT("sent there"), Traffic.SetGoal(Handle, Goal.Track, Goal.Distance)))
+	{
+		return true;
+	}
+	const TArray<int32> Way = Lanes->FindRoute(From.Track, Goal.Track);
+	TArray<int32> Driven = { From.Track };
+	double Seconds = 0.0;
+	const FDreamCityVehicle* Vehicle = Traffic.GetVehicles().Find(Handle);
+	while (Vehicle && !Vehicle->bArrived && Seconds < 600.0)
+	{
+		Traffic.Step(Step, {});
+		Seconds += Step;
+		Vehicle = Traffic.GetVehicles().Find(Handle);
+		if (Vehicle && Driven.Last() != Vehicle->Place.Track)
+		{
+			Driven.Add(Vehicle->Place.Track);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("it comes there: %.0f s"), Seconds), Vehicle && Vehicle->bArrived);
+	TestTrue(FString::Printf(TEXT("by the shortest way: %d tracks driven, %d the shortest"), Driven.Num(), Way.Num()), Driven == Way);
+	TestTrue(TEXT("sent nowhere, it drives on"), Traffic.ClearGoal(Handle) && Traffic.GetVehicles().Find(Handle)->GoalTrack == INDEX_NONE);
+	return true;
+}
+
 #endif
