@@ -2590,7 +2590,8 @@ namespace DreamCity
 				}
 				if (Parent.bClosed && !Line.IsEmpty())
 				{
-					Line.Add(Line[0]);
+					const FVector2D First = Line[0];
+					Line.Add(First);
 				}
 				// Within Reach of the road as it is, round its corners: the footprint grown by a mitred offset reaches
 				// further at its own corners, and would say a road beside a corner was on it.

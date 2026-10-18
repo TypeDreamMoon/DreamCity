@@ -345,6 +345,34 @@ bool FDreamCityLandmarkReachTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkOnRingTest, "DreamCity.City.ALandmarkIsOnAClosedRoadAsOnAnOpenOne",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkOnRingTest::RunTest(const FString& Parameters)
+{
+	// A ring road 200 m across, 10 m wide with 2 m sidewalks; a landmark on its closing side, the one from its last point
+	// back to its first.
+	FDreamCityDefinition Definition;
+	Definition.City = TEXT("Ring");
+	Definition.Seed = 3;
+	FDreamCityRoad& Road = Definition.Roads.AddDefaulted_GetRef();
+	Road.Source = FGuid(1, 2, 3, 4);
+	Road.Points = { FVector(-10000, -10000, 0), FVector(10000, -10000, 0), FVector(10000, 10000, 0), FVector(-10000, 10000, 0) };
+	Road.bClosed = true;
+	Road.Width = 1000;
+	Road.Sidewalk = 200;
+	FDreamCityLandmark& Landmark = Definition.Landmarks.AddDefaulted_GetRef();
+	Landmark.Name = TEXT("OnTheRing");
+	Landmark.Footprint = { FVector2D(-11000, -1000), FVector2D(-9000, -1000), FVector2D(-9000, 1000), FVector2D(-11000, 1000) };
+	const FDreamCityLayout City = DreamCity::BuildCity(Definition);
+	const FDreamCityId Id = DreamCity::LandmarkId(DreamCity::CityId(TEXT("Ring")), TEXT("OnTheRing"));
+	TestTrue(TEXT("a landmark on a ring road's closing side is on it"), City.Diagnostics.ContainsByPredicate([&Id](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5301") && Diagnostic.Ids.Contains(Id);
+	}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBoundaryCutTest, "DreamCity.City.RoadsDrawnByHandEndAtTheBoundary",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

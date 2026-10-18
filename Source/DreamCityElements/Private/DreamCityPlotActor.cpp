@@ -90,7 +90,8 @@ TArray<FVector2D> ADreamCityPlotActor::GetFootprint(double& OutBaseZ) const
 			// Closed on its first point, so that the straight run across it is seen as one; the repeat goes after.
 			if (Corners.Num() > 1 && !Corners.Last().Equals(Corners[0], 0.01))
 			{
-				Corners.Add(Corners[0]);
+				const FVector First = Corners[0];
+				Corners.Add(First);
 			}
 			DreamCityPlotActorPrivate::DropStraightPoints(Corners);
 			if (Corners.Num() > 1)
