@@ -3,7 +3,7 @@
   "lot": "Corner",
   "instances": [
     {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Edge[0]/mesh[0]", "slot": "Wall", "scope": "DC:scope:eca58d68c332e7ba", "instance": "DC:instance:7f2175e62e45db95", "t": [-5950.0000, 4100.0000, 0.0000], "x": [1.0000, 0.0000, 0.0000], "y": [0.0000, 0.0516, 0.9987], "z": [0.0000, -0.9987, 0.0516]},
-    {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Door[1]/mesh[0]", "slot": "Door", "scope": "DC:scope:9246b634b1976739", "instance": "DC:instance:4fd536c8f1f73a9c", "t": [-5890.0000, 4100.0000, 0.0000], "x": [1.0000, 0.0000, 0.0000], "y": [0.0000, 0.0516, 0.9987], "z": [0.0000, -0.9987, 0.0516]},
+    {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Door[1]/Doorway/mesh[0]", "slot": "Door", "scope": "DC:scope:21f426767f70f4b8", "instance": "DC:instance:4c8e38df6e9f2699", "t": [-5890.0000, 4100.0000, 0.0000], "x": [1.0000, 0.0000, 0.0000], "y": [0.0000, 0.0516, 0.9987], "z": [0.0000, -0.9987, 0.0516]},
     {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Shop[2]/mesh[0]", "slot": "ShopWindow", "scope": "DC:scope:d66beddfa30469e1", "instance": "DC:instance:1711ca95436776fa", "t": [-5790.0000, 4100.0000, 0.0000], "x": [1.1859, 0.0000, 0.0000], "y": [0.0000, 0.0596, 1.1523], "z": [0.0000, -0.9987, 0.0516]},
     {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Shop[3]/mesh[0]", "slot": "ShopWindow", "scope": "DC:scope:0b232ecab8b1cdc5", "instance": "DC:instance:13228fc8c5b01fbf", "t": [-5505.3777, 4100.0000, 0.0000], "x": [1.1859, 0.0000, 0.0000], "y": [0.0000, 0.0596, 1.1523], "z": [0.0000, -0.9987, 0.0516]},
     {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Shop[4]/mesh[0]", "slot": "ShopWindow", "scope": "DC:scope:a0c1af8bbd0d4111", "instance": "DC:instance:a1e92c0520ebbb15", "t": [-5220.7555, 4100.0000, 0.0000], "x": [1.1859, 0.0000, 0.0000], "y": [0.0000, 0.0596, 1.1523], "z": [0.0000, -0.9987, 0.0516]},
@@ -80,7 +80,7 @@
     {"path": "Lot/Tower/Facade[front.0]/Floor[6]/Bay[9]/mesh[0]", "slot": "Window", "scope": "DC:scope:cf3e700e9a540ff7", "instance": "DC:instance:426fca7ef5a0c86d", "t": [-4625.3915, 4191.0163, 1857.7785], "x": [1.0000, 0.0000, 0.0000], "y": [0.0000, 0.0516, 0.9987], "z": [0.0000, -0.9987, 0.0516]},
     {"path": "Lot/Tower/Facade[front.0]/Floor[6]/Edge[10]/mesh[0]", "slot": "Wall", "scope": "DC:scope:ee022c0056b8ed23", "instance": "DC:instance:76bb28f12a832e67", "t": [-4434.4486, 4192.9125, 1797.6004], "x": [-1.0000, 0.0000, 0.0000], "y": [0.0000, 0.0516, 0.9987], "z": [0.0000, -0.9987, 0.0516]},
     {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Edge[0]/mesh[0]", "slot": "Wall", "scope": "DC:scope:ee9164292722db5d", "instance": "DC:instance:b300a464a566af91", "t": [-4306.8886, 4100.0000, 0.0000], "x": [-0.0665, 0.9978, 0.0000], "y": [-0.0671, -0.0045, 0.9977], "z": [0.9955, 0.0664, 0.0672]},
-    {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Door[1]/mesh[0]", "slot": "Door", "scope": "DC:scope:0e08faa823335e11", "instance": "DC:instance:24ac020db60fff5e", "t": [-4310.8798, 4159.8671, 0.0000], "x": [-0.0665, 0.9978, 0.0000], "y": [-0.0671, -0.0045, 0.9977], "z": [0.9955, 0.0664, 0.0672]},
+    {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Door[1]/Doorway/mesh[0]", "slot": "Door", "scope": "DC:scope:459b70f56030a284", "instance": "DC:instance:c285e601bca28a89", "t": [-4310.8798, 4159.8671, 0.0000], "x": [-0.0665, 0.9978, 0.0000], "y": [-0.0671, -0.0045, 0.9977], "z": [0.9955, 0.0664, 0.0672]},
     {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Shop[2]/mesh[0]", "slot": "ShopWindow", "scope": "DC:scope:b76a1cd4728c1a90", "instance": "DC:instance:c8ba0c7fe854eaad", "t": [-4317.5317, 4259.6456, 0.0000], "x": [-0.0684, 1.0263, 0.0000], "y": [-0.0774, -0.0052, 1.1512], "z": [0.9955, 0.0664, 0.0672]},
     {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Shop[3]/mesh[0]", "slot": "ShopWindow", "scope": "DC:scope:62d8529bd62b2d80", "instance": "DC:instance:080538a0a94e3bdc", "t": [-4333.9529, 4505.9635, 0.0000], "x": [-0.0684, 1.0263, 0.0000], "y": [-0.0774, -0.0052, 1.1512], "z": [0.9955, 0.0664, 0.0672]},
     {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Shop[4]/mesh[0]", "slot": "ShopWindow", "scope": "DC:scope:fe07a89fc1b59282", "instance": "DC:instance:b754f44d31004d97", "t": [-4350.3741, 4752.2813, 0.0000], "x": [-0.0684, 1.0263, 0.0000], "y": [-0.0774, -0.0052, 1.1512], "z": [0.9955, 0.0664, 0.0672]},
@@ -340,6 +340,10 @@
     {"kind": "hip", "a": [-5162.1295, 4647.3173, 2628.7058], "b": [-5802.8818, 4495.6519, 2639.8726]},
     {"kind": "hip", "a": [-4611.8744, 4353.5953, 2382.6795], "b": [-5162.1295, 4647.3173, 2628.7058]},
     {"kind": "hip", "a": [-4879.9664, 5140.4768, 2382.6795], "b": [-5162.1295, 4647.3173, 2628.7058]}
+  ],
+  "points": [
+    {"path": "Lot/Tower/Facade[front.0]/Ground[0]/Door[1]/Entrance/point[0]", "tags": "door", "instance": "DC:instance:305ca7d38131d1c2", "t": [-5840.0000, 4090.0133, 0.5162], "x": [0.0000, -1.0000, 0.0000]},
+    {"path": "Lot/Tower/Facade[front.1]/Ground[0]/Door[1]/Entrance/point[0]", "tags": "door", "instance": "DC:instance:7ce75f7ade747da7", "t": [-4304.2504, 4210.4201, 0.6721], "x": [0.9978, 0.0665, 0.0000]}
   ],
   "diagnostics": [
     {"code": "DCG5020", "severity": "warning", "line": 13, "column": 15, "count": 2, "message": "\"[Ground][Floor]*[Attic]\" has no Scalable symbol and leaves 183.2 cm unfilled (first at Lot/Tower/Facade[front.0])"}

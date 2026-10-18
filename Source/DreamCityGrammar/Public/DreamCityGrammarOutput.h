@@ -90,6 +90,37 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	FString Path;
 };
 
+/**
+ * A place a rule marks with point(...): a door, a seat, a stop -- where people go. It stands on the ground of its scope's
+ * box, upright, facing the way the terminal says; its scope is the terminal's own (path ".../point[n]"), and its identity
+ * H(Instance, scope).
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** World space: where it stands, X the way it faces, level, and Z up. */
+	UPROPERTY()
+	FTransform Transform;
+
+	UPROPERTY()
+	FDreamCityId Scope;
+
+	UPROPERTY()
+	FDreamCityId Instance;
+
+	UPROPERTY()
+	FName Rule;
+
+	/** The scope path; filled only when the expansion was asked to record paths. */
+	UPROPERTY()
+	FString Path;
+};
+
 /** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
@@ -196,6 +227,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 
 	UPROPERTY()
 	TArray<FDreamCityGrammarRoofLine> RoofLines;
+
+	/** The places the rules marked, in the order they were marked. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarPoint> Points;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

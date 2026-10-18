@@ -151,6 +151,8 @@ enum class EDreamCityTerminalKind : uint8
 {
 	Mesh,
 	Poly,
+	/** A place people go to, marked with tags: a door, a seat, a stop. */
+	Point,
 };
 
 UENUM()
@@ -169,7 +171,7 @@ enum class EDreamCityMeshFit : uint8
 	Deform,
 };
 
-/** mesh(...) or poly(...). */
+/** mesh(...), poly(...) or point(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 {
@@ -210,10 +212,19 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	int32 Place = INDEX_NONE;
 
-	/** Mesh: three expressions, X, Y and Z, moving the placed piece along the scope's axes; empty where the source gives
-	 *  none. */
+	/** Mesh and point: three expressions, X, Y and Z, moving the placed piece or the point along the scope's axes; empty
+	 *  where the source gives none. */
 	UPROPERTY()
 	TArray<int32> Offset;
+
+	/** Point: what it is, as words -- door, seat, stop. */
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
+	 *  scope. */
+	UPROPERTY()
+	TArray<int32> Facing;
 };
 
 UENUM()

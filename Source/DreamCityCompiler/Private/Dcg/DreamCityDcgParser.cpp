@@ -14,7 +14,7 @@ namespace DreamCity::Dcg
 	namespace
 	{
 		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof") };
-		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("geoscript") };
+		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("geoscript") };
 
 		bool IsIn(const FStringView Word, const TArrayView<const TCHAR* const> Words)
 		{

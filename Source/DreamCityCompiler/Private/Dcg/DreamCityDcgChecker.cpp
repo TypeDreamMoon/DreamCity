@@ -1048,6 +1048,79 @@ namespace DreamCity::Dcg
 					return;
 				}
 
+				// Three expressions along the scope's axes, of Dim: Offset, Facing.
+				const auto ReadAxes = [this, &Allowed](const FAstArg& Arg, const EDim Dim, const TCHAR* Name, const TCHAR* Usage, TArray<int32>& Out)
+				{
+					const FAstExpr* Tuple = !Arg.bBraced && File.Exprs.IsValidIndex(Arg.Expr) ? &ExprAt(Arg.Expr) : nullptr;
+					if (!Tuple || Tuple->Kind != EAstExpr::Tuple || Tuple->Children.Num() != 3)
+					{
+						Error(Codes::WrongArgument, Arg.Pos, Usage);
+						return;
+					}
+					for (const int32 Child : Tuple->Children)
+					{
+						Out.Add(CompileAs(Child, Allowed, Dim, Name));
+					}
+				};
+
+				if (Call.Name == TEXT("point"))
+				{
+					Terminal.Kind = EDreamCityTerminalKind::Point;
+					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing") }, Bound))
+					{
+						return;
+					}
+					const TCHAR* const TagsUsage = TEXT("point says what it is in words, as in point(\"door\") or point((\"seat\", \"shade\"))");
+					if (!Bound[0] || Bound[0]->bBraced || !File.Exprs.IsValidIndex(Bound[0]->Expr))
+					{
+						Error(Codes::MissingArgument, Call.Pos, TagsUsage);
+						return;
+					}
+					const FAstExpr& Tags = ExprAt(Bound[0]->Expr);
+					TArray<int32> Words;
+					if (Tags.Kind == EAstExpr::String)
+					{
+						Words.Add(Bound[0]->Expr);
+					}
+					else if (Tags.Kind == EAstExpr::Tuple)
+					{
+						Words = Tags.Children;
+					}
+					for (const int32 Word : Words)
+					{
+						const FAstExpr& Each = ExprAt(Word);
+						bool bWord = Each.Kind == EAstExpr::String && !Each.Text.IsEmpty();
+						for (const TCHAR Char : Each.Text)
+						{
+							bWord &= FChar::IsAlnum(Char) || Char == TEXT('_');
+						}
+						if (!bWord)
+						{
+							Error(Codes::WrongArgument, Each.Pos, TagsUsage);
+							return;
+						}
+						Terminal.Tags.AddUnique(FName(Each.Text));
+					}
+					if (Terminal.Tags.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Bound[0]->Pos, TagsUsage);
+						return;
+					}
+					if (Bound[1])
+					{
+						Terminal.Place = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Place"));
+					}
+					if (Bound[2])
+					{
+						ReadAxes(*Bound[2], EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
+					}
+					if (Bound[3])
+					{
+						ReadAxes(*Bound[3], EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
+					}
+					return;
+				}
+
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset") }, Bound))
 				{
@@ -1106,16 +1179,7 @@ namespace DreamCity::Dcg
 				}
 				if (Bound[6])
 				{
-					const FAstExpr* Tuple = !Bound[6]->bBraced && File.Exprs.IsValidIndex(Bound[6]->Expr) ? &ExprAt(Bound[6]->Expr) : nullptr;
-					if (!Tuple || Tuple->Kind != EAstExpr::Tuple || Tuple->Children.Num() != 3)
-					{
-						Error(Codes::WrongArgument, Bound[6]->Pos, TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"));
-						return;
-					}
-					for (const int32 Child : Tuple->Children)
-					{
-						Terminal.Offset.Add(CompileAs(Child, Allowed, EDim::Length, TEXT("an Offset")));
-					}
+					ReadAxes(*Bound[6], EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
 				}
 			}
 

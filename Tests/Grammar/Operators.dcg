@@ -16,7 +16,9 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Attic(Size = 1.2m)    -> split(X, Fit = Pitch) "[Crest]+"
 
     Edge(Size = auto)           -> mesh(Kit.Wall, Mirror = scope.last)
-    Door(Size = auto)           -> mesh(Kit.Door, Fit = None)
+    Door(Size = Kit.Door.Size.x) -> Doorway Entrance
+    Doorway                     -> mesh(Kit.Door, Fit = None)
+    Entrance                    -> point("door", Offset = (0, 0, 10cm))
     Shop(Size = auto, Scalable) -> mesh(Kit.Glazing, Fit = Deform)
     Bay(Size = auto, Scalable)  -> translate(0, 0, 5cm) mesh(Kit.Window, Fit = Center, Material = "/Game/M_Glass")
     Gap(Size = 40cm)            -> nil

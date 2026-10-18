@@ -2581,6 +2581,74 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/**
+		 * point(...): a point on the ground of each box of the scope -- at the foot of a side face, at the middle of a level
+		 * one -- Place of the way across it (the middle where none is given), moved by Offset along the scope's axes, facing
+		 * out of a side face or along a level scope's Y unless Facing says otherwise; upright, its way made level. In a bent
+		 * scope it goes onto the bend as a piece at its own size does.
+		 */
+		void LayPoints(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
+			double Across = 0.5;
+			if (Terminal.Place != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Place, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Given >= 0.0 && Given <= 1.0))
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Place runs from 0 to 1, got %g (first at %s): it is clamped"), Given, *Scope.Path));
+				}
+				Across = FMath::Clamp(FMath::IsFinite(Given) ? Given : 0.0, 0.0, 1.0);
+			}
+			FVector Offset = FVector::ZeroVector;
+			FVector Facing = FVector::ZeroVector;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if (Terminal.Offset.IsValidIndex(Axis) && Terminal.Offset[Axis] != INDEX_NONE)
+				{
+					Offset[Axis] = Eval(Terminal.Offset[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+				if (Terminal.Facing.IsValidIndex(Axis) && Terminal.Facing[Axis] != INDEX_NONE)
+				{
+					Facing[Axis] = Eval(Terminal.Facing[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+			}
+			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
+			int32 Ordinal = 0;
+			for (const FTarget& Target : TargetsOf(Scope, false))
+			{
+				const bool bLevel = FMath::Abs(Target.Frame.Z.Z) > 0.7;
+				const FVector Local = FVector(Across * Target.Size.X, bLevel ? 0.5 * Target.Size.Y : 0.0, 0.0) + Offset;
+				const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
+				FVector Where = Target.Frame.ToWorld(Local);
+				FVector Forward = Target.Frame.Direction(Way);
+				if (Scope.Geo.Bend)
+				{
+					const FTransform Placed(Target.Frame.Rotation(), Where);
+					const FTransform Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
+					Where = Onto.TransformPosition(Where);
+					Forward = Onto.TransformVectorNoScale(Forward);
+				}
+				FVector Level(Forward.X, Forward.Y, 0.0);
+				if (!Level.Normalize())
+				{
+					Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+				}
+				FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
+				Point.Tags = Terminal.Tags;
+				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level, FVector::UpVector).ToQuat(), Where);
+				Point.Rule = RuleName;
+				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
+				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);
+				if (Options.bRecordPaths)
+				{
+					Point.Path = Path;
+				}
+			}
+		}
+
 		void LayTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
@@ -2614,6 +2682,12 @@ namespace DreamCityGrammarVMPrivate
 						Polygon.Path = Path;
 					}
 				}
+				return;
+			}
+
+			if (Terminal.Kind == EDreamCityTerminalKind::Point)
+			{
+				LayPoints(Rule, Scope);
 				return;
 			}
 

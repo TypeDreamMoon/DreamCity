@@ -364,6 +364,22 @@ namespace DreamCityTests::Grammar
 				return false;
 			}
 		}
+		if (A.Points.Num() != B.Points.Num())
+		{
+			OutDifference = FString::Printf(TEXT("%d against %d points"), A.Points.Num(), B.Points.Num());
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Points.Num(); ++Index)
+		{
+			const FDreamCityGrammarPoint& Left = A.Points[Index];
+			const FDreamCityGrammarPoint& Right = B.Points[Index];
+			if (Left.Tags != Right.Tags || Left.Instance != Right.Instance || Left.Transform.GetTranslation() != Right.Transform.GetTranslation()
+				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation()))
+			{
+				OutDifference = FString::Printf(TEXT("point %d (%s) differs"), Index, *Left.Path);
+				return false;
+			}
+		}
 		for (int32 Index = 0; Index < A.Diagnostics.Num(); ++Index)
 		{
 			if (A.Diagnostics[Index].ToString() != B.Diagnostics[Index].ToString() || A.Diagnostics[Index].Count != B.Diagnostics[Index].Count)
@@ -449,6 +465,21 @@ namespace DreamCityTests::Grammar
 			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
 				<< TEXT("{\"kind\": ") << Quoted(Line.Kind == EDreamCityRoofLineKind::Ridge ? TEXT("ridge") : TEXT("hip"))
 				<< TEXT(", \"a\": ") << Vector(Line.A) << TEXT(", \"b\": ") << Vector(Line.B) << TEXT("}");
+		}
+		// Only a grammar that marks points has them in its golden, so the goldens of those that mark none stay as they were.
+		if (!Output.Points.IsEmpty())
+		{
+			Json << TEXT("\n  ],\n  \"points\": [");
+			for (int32 Index = 0; Index < Output.Points.Num(); ++Index)
+			{
+				const FDreamCityGrammarPoint& Point = Output.Points[Index];
+				Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
+					<< TEXT("{\"path\": ") << Quoted(Point.Path)
+					<< TEXT(", \"tags\": ") << Quoted(FString::JoinBy(Point.Tags, TEXT(","), [](const FName Tag) { return Tag.ToString(); }))
+					<< TEXT(", \"instance\": ") << Quoted(Point.Instance.ToString())
+					<< TEXT(", \"t\": ") << Vector(Point.Transform.GetTranslation())
+					<< TEXT(", \"x\": ") << Vector(Point.Transform.GetUnitAxis(EAxis::X)) << TEXT("}");
+			}
 		}
 		Json << TEXT("\n  ],\n  \"diagnostics\": [");
 		for (int32 Index = 0; Index < Output.Diagnostics.Num(); ++Index)

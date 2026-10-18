@@ -162,6 +162,12 @@ namespace DreamCity
 		{
 			Instance.Transform = Piece.Bend(Instance.Transform);
 		}
+		for (FDreamCityGrammarPoint& Point : Output.Points)
+		{
+			const FTransform Bent = Piece.Bend(Point.Transform);
+			FVector Level = Bent.GetUnitAxis(EAxis::X) * FVector(1.0, 1.0, 0.0);
+			Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector), FVector::UpVector).ToQuat(), Bent.GetLocation());
+		}
 		return Output;
 	}
 

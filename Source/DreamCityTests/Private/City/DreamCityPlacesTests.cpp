@@ -1,10 +1,13 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The places people and vehicles go to: each lot draws what it is for from its district's Use, a reservation is for what it
-// is named and a landmark for what it says.
+// is named and a landmark for what it says; and point(...) marks a place on the ground of its scope, facing out of a side
+// face or along a level one.
 
 #include "DreamCityCity.h"
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCompiler.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -40,6 +43,20 @@ namespace DreamCityPlacesTests
 	{
 		return DreamCity::Dct::Compile(FString(UsesTown).Replace(TEXT("%USE%"), Use).Replace(TEXT("%HALL%"), Hall));
 	}
+
+	/** A seat a quarter of the way across the lot, a sign at its start, and a door in the middle of the building's front. */
+	const TCHAR* const PointsGrammar = TEXT(R"DCG(grammar Points(Kit = "@dreamcity/kits/Box")
+{
+    Lot      -> Yard Sign Building
+    Yard     -> point(("seat", "shade"), Place = 0.25)
+    Sign     -> point("sign", Place = 0, Offset = (1m, 0, 0), Facing = (1, 0, 0))
+    Building -> extrude(6m) Mass
+    Mass     -> comp(Faces) { Front: Front }
+    Front    -> split(X) "[Wall][Door][Wall]"
+    Wall(Size = 4m, Scalable) -> nil
+    Door(Size = 2m) -> %DOOR%
+}
+)DCG");
 }
 
 using namespace DreamCityPlacesTests;
@@ -110,6 +127,71 @@ bool FDreamCityPlacesUseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a weighted set names a use"), CompileUses(TEXT("{ }")).HasErrors());
 	TestTrue(TEXT("a use is a word"), CompileUses(TEXT("3")).HasErrors());
 	TestTrue(TEXT("a landmark's use is one word"), CompileUses(TEXT("Home"), TEXT("{ Station: 1 }")).HasErrors());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlacesPointTest, "DreamCity.Grammar.Point.APointStandsOnTheGroundOfItsScopeFacingOutOfAFaceOrAlongALevelOne",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlacesPointTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, FString(PointsGrammar).Replace(TEXT("%DOOR%"), TEXT("point(\"door\")")), TEXT("Points"), Grammar))
+	{
+		return true;
+	}
+	FDreamCityKit Kit;
+	Kit.Name = TEXT("@dreamcity/kits/Box");
+	// 20 m along the front, 15 m deep, the front along X at Y = 0 and the lot to +Y of it.
+	const FDreamCityLot Lot = MakeRectLot(TEXT("Points"), FVector2D::ZeroVector, 0.0, 2000.0, 1500.0, 600.0);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, Kit);
+	if (!TestEqual(TEXT("three points"), Output.Points.Num(), 3))
+	{
+		return true;
+	}
+	const auto Find = [&Output](const FName Tag) -> const FDreamCityGrammarPoint*
+	{
+		return Output.Points.FindByPredicate([Tag](const FDreamCityGrammarPoint& Point) { return Point.Tags.Contains(Tag); });
+	};
+	const FDreamCityGrammarPoint* Seat = Find(TEXT("seat"));
+	const FDreamCityGrammarPoint* Sign = Find(TEXT("sign"));
+	const FDreamCityGrammarPoint* Door = Find(TEXT("door"));
+	if (!TestTrue(TEXT("a seat, a sign and a door"), Seat && Sign && Door))
+	{
+		return true;
+	}
+	TestTrue(TEXT("the seat is a seat and shade"), Seat->Tags.Num() == 2 && Seat->Tags.Contains(TEXT("shade")));
+	TestTrue(FString::Printf(TEXT("on the ground of the lot, a quarter of the way along it and half way across: %s"), *Seat->Transform.GetLocation().ToString()),
+		Seat->Transform.GetLocation().Equals(FVector(500.0, 750.0, 0.0), 0.5));
+	TestTrue(TEXT("facing across the lot"), FMath::Abs(Seat->Transform.GetUnitAxis(EAxis::X).Y) > 0.999);
+	TestTrue(FString::Printf(TEXT("the sign a metre from the lot's start, facing along it: %s"), *Sign->Transform.GetLocation().ToString()),
+		Sign->Transform.GetLocation().Equals(FVector(100.0, 750.0, 0.0), 0.5) && Sign->Transform.GetUnitAxis(EAxis::X).Equals(FVector::ForwardVector, 1e-6));
+	TestTrue(FString::Printf(TEXT("the door at the foot of the front, in its middle: %s"), *Door->Transform.GetLocation().ToString()),
+		Door->Transform.GetLocation().Equals(FVector(1000.0, 0.0, 0.0), 0.5));
+	TestTrue(FString::Printf(TEXT("facing out of the building: %s"), *Door->Transform.GetUnitAxis(EAxis::X).ToString()),
+		Door->Transform.GetUnitAxis(EAxis::X).Equals(-FVector::YAxisVector, 1e-6));
+	TestTrue(TEXT("upright"), Door->Transform.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector, 1e-6));
+	TestTrue(TEXT("each its own"), Seat->Instance != Door->Instance && Seat->Instance != Sign->Instance);
+	const FDreamCityGrammarOutput Again = ExpandForTest(Lot, Grammar, Kit);
+	TestTrue(TEXT("the same every time"), Again.Points.Num() == 3 && Again.Points[2].Instance == Output.Points[2].Instance
+		&& Again.Points[2].Transform.Equals(Output.Points[2].Transform));
+
+	// Facing into the building, 50 cm out of it.
+	FDreamCityGrammarIR Inward;
+	if (CompileGrammar(*this, FString(PointsGrammar).Replace(TEXT("%DOOR%"), TEXT("point(\"door\", Offset = (0, 0, 50cm), Facing = (0, 0, -1))")), TEXT("Points"), Inward))
+	{
+		const FDreamCityGrammarOutput Turned = ExpandForTest(Lot, Inward, Kit);
+		const FDreamCityGrammarPoint* In = Turned.Points.FindByPredicate([](const FDreamCityGrammarPoint& Point) { return Point.Tags.Contains(TEXT("door")); });
+		TestTrue(TEXT("Facing turns it, Offset moves it out of the face"), In && In->Transform.GetUnitAxis(EAxis::X).Equals(FVector::YAxisVector, 1e-6)
+			&& In->Transform.GetLocation().Equals(FVector(1000.0, -50.0, 0.0), 0.5));
+	}
+
+	for (const TCHAR* Wrong : { TEXT("point()"), TEXT("point(\"two words\")"), TEXT("point(3)"), TEXT("point(\"door\", Facing = 1)") })
+	{
+		const FDreamCityDcgResult Result = DreamCity::Dcg::Compile(FString(PointsGrammar).Replace(TEXT("%DOOR%"), Wrong));
+		TestTrue(FString::Printf(TEXT("%s does not compile"), Wrong), Result.HasErrors());
+	}
 	return true;
 }
 
