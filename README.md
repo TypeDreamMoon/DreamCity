@@ -69,7 +69,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
 | `DreamCityTrafficChaos` | Runtime | a Chaos wheeled vehicle the traffic drives; the plugin's only use of Chaos Vehicles |
 | `DreamCityCrowd` | Runtime | people walking the walkways and crossing the roads with the traffic, and the component that keeps them going round the players |
 | `DreamCityCompiler` | UncookedOnly | `dcc`: the front ends, the stage scheduler, the commandlet |
-| `DreamCityEditor` | Editor | kit editor, override workflow, diagnostics |
+| `DreamCityEditor` | Editor | kit editor, override workflow, diagnostics; the checks agents' behaviours compile with |
+| `DreamCityStateTreeEditor` | Editor | what DreamStateTree text needs of agents' behaviours; empty in a project without DreamStateTree |
 | `DreamCityTests` | UncookedOnly | every automated test |
 
 ## Building and testing

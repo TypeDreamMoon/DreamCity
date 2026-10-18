@@ -70,6 +70,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
 		},
 		{
+			"Name": "DreamCityStateTreeEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
+		},
+		{
 			"Name": "DreamCityTests",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default",
@@ -96,6 +102,11 @@
 		{
 			"Name": "StateTree",
 			"Enabled": true
+		},
+		{
+			"Name": "DreamStateTree",
+			"Enabled": true,
+			"Optional": true
 		}
 	]
 }
