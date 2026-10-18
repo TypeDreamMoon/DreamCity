@@ -201,12 +201,19 @@ namespace DreamCityEditor
 		return City.Overrides;
 	}
 
-	bool SaveAll()
+	bool SaveAll(const FString& Root)
 	{
+		// Saved as gathered here. The editor's own Save All collects garbage before it gathers, and outside a transaction
+		// nothing holds the empty package of a cell a bake removed: it would go, and its file would stay on disk, the
+		// cell coming back each time the map is opened.
 		TArray<UPackage*> Dirty;
 		FEditorFileUtils::GetDirtyWorldPackages(Dirty);
 		FEditorFileUtils::GetDirtyContentPackages(Dirty);
-		const bool bSaved = UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+		if (!Root.IsEmpty())
+		{
+			Dirty.RemoveAll([&Root](const UPackage* Package) { return !Package->GetName().StartsWith(Root); });
+		}
+		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Dirty, true);
 		UE_LOG(LogDreamCity, Display, TEXT("%s %d packages"), bSaved ? TEXT("Saved") : TEXT("Could not save all of"), Dirty.Num());
 		return bSaved;
 	}

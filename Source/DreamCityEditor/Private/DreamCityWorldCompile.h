@@ -40,9 +40,9 @@ namespace DreamCityEditor
 	 *  whole city from its south-west. */
 	void FurnishNewMap(UWorld& World, const UDreamCityData& Data);
 
-	/** Saves every dirty package: the world's, its actors' and objects' own (deleting those of actors that are gone),
-	 *  and the assets a bake wrote. For the commandlet: nothing else is dirty there. */
-	bool SaveAll();
+	/** Saves every dirty package under Root (every one, without it): the world's, its actors' and objects' own (deleting
+	 *  those of actors that are gone), and the assets a bake wrote. For the commandlet: nothing else is dirty there. */
+	bool SaveAll(const FString& Root = FString());
 
 	/** Compiles the actor's Source with its level's splines, bakes it into the actor's asset (a new one under
 	 *  /Game/DreamCity when it has none) and draws it; what is said goes to the Dream City message log. Quiet, as when

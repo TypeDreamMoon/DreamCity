@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
+#include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -265,6 +266,35 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("explicit normal save deletes the retired mesh file"), IFileManager::Get().FileExists(*MeshFile));
 	TestFalse(TEXT("explicit normal save deletes the retired external actor file"), IFileManager::Get().FileExists(*ActorFile));
+	// The commandlet removes cells outside any transaction and saves with SaveAll: nothing holds a removed cell's empty
+	// package there, and a garbage collection before the dirty packages are gathered would leave its file on disk.
+	Data->Surfaces.Add(Surface);
+	{
+		FDreamCityBakeResult Result;
+		DreamCityEditor::BakeCells(*World, *Data, Options, Result);
+		TestEqual(TEXT("baked the cell once more"), Result.Added, 1);
+	}
+	Cell = FindCell(*World);
+	if (!TestNotNull(TEXT("the cell baked once more"), Cell) || !Save())
+	{
+		return false;
+	}
+	ActorFile = FPackageName::LongPackageNameToFilename(Cell->GetExternalPackage()->GetName(), FPackageName::GetAssetPackageExtension());
+	Cell = nullptr;
+	TestTrue(TEXT("saved the cell baked once more"), IFileManager::Get().FileExists(*ActorFile));
+	EditorWorld.Reset();
+	World = nullptr;
+	TestTrue(TEXT("unloaded the saved fixture"), Unload(Data->GetPackage()));
+	EditorWorld = MakeUnique<FScopedEditorWorld>(FStringView(MapPath), Values);
+	World = EditorWorld->GetWorld();
+	if (!TestNotNull(TEXT("reopened the world once more"), World))
+	{
+		return false;
+	}
+	RemoveCell(*World);
+	TestTrue(TEXT("SaveAll saves the fixture"), DreamCityEditor::SaveAll(Mount));
+	TestFalse(TEXT("SaveAll deletes the external actor file of a cell removed outside a transaction"), IFileManager::Get().FileExists(*ActorFile));
+	TestFalse(TEXT("SaveAll deletes its mesh file"), IFileManager::Get().FileExists(*MeshFile));
 	return !HasAnyErrors();
 }
 
