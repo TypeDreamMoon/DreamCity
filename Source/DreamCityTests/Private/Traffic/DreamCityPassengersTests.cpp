@@ -113,4 +113,77 @@ bool FDreamCityStationAccessTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPassengersTest, "DreamCity.Traffic.Trains.PeopleGoByTrainFromTheirStationToAnotherAndComeDownToGoOn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPassengersTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(BakeRail(*this));
+	DreamCityTests::FPhysicsWorld World;
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityTrainsComponent* Trains = NewObject<UDreamCityTrainsComponent>(Holder);
+	Trains->City = City.Get();
+	Trains->bActors = false;
+	Trains->Headway = 40.0f;
+	Trains->Dwell = 10.0f;
+	Trains->ClimbTime = 5.0f;
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = City.Get();
+	Crowd->bActors = false;
+	Crowd->MaxPeople = 60;
+	Crowd->TripShare = 1.0f;
+	Crowd->MinTripDistance = 0.0f;
+	Crowd->Trips.Reset();
+	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(TEXT("Station"), 1.0f);
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, -50.0, 1000.0)) };
+	Trains->SetViewers(Viewers);
+	Crowd->SetViewers(Viewers);
+	Holder->SetRootComponent(Trains);
+	Trains->RegisterComponent();
+	Crowd->RegisterComponent();
+
+	TSet<int32> Rode;
+	TSet<int32> RightWay;
+	int32 MostWaiting = 0;
+	for (int32 Frame = 0; Frame < 10 * 360; ++Frame)
+	{
+		Trains->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		MostWaiting = FMath::Max(MostWaiting, Trains->NumPassengers(EDreamCityPassengerState::Waiting));
+		for (const FDreamCityPassenger& Passenger : Trains->GetPassengers())
+		{
+			if (Passenger.State != EDreamCityPassengerState::Riding)
+			{
+				continue;
+			}
+			Rode.Add(Passenger.Id);
+			// On the track whose trains go towards their station: the forward one where it lies further along.
+			FDreamCityTrainPlace Place;
+			int32 Line = INDEX_NONE;
+			int32 Train = INDEX_NONE;
+			if (Trains->PlaceOfTrain(Passenger.Train, Place, Line, Train))
+			{
+				const bool bForward = City->Transit.Stations[Passenger.Destination].Along > City->Transit.Stations[Passenger.Station].Along;
+				const int32 Forward = DreamCity::Transit::ForwardTrack(City->Transit, City->Transit.Lines[0]);
+				RightWay.Add(Passenger.Id);
+				if (Place.Track != (bForward ? Forward : 1 - Forward) && Place.Station == Passenger.Station)
+				{
+					RightWay.Remove(Passenger.Id);
+				}
+			}
+		}
+	}
+	int32 Down = 0;
+	for (const int32 Id : Rode)
+	{
+		Down += Trains->GetPassengers().ContainsByPredicate([Id](const FDreamCityPassenger& Passenger) { return Passenger.Id == Id; }) ? 0 : 1;
+	}
+	TestTrue(FString::Printf(TEXT("people come up to the platforms and wait: %d at most"), MostWaiting), MostWaiting > 0);
+	TestTrue(FString::Printf(TEXT("they get on the trains: %d rode"), Rode.Num()), Rode.Num() > 0);
+	TestEqual(TEXT("each on a train going their way"), RightWay.Num(), Rode.Num());
+	TestTrue(FString::Printf(TEXT("and get off at their stations and come down: %d"), Down), Down > 0);
+	TestFalse(TEXT("a station of no line with trains takes nobody"), Trains->Board(Crowd, 0, NAME_None, 0, 0));
+	return true;
+}
+
 #endif

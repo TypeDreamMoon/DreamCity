@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
 #include "DreamCityBehaviour.h"
+#include "DreamCityRiders.h"
 #include "DreamCityTrains.h"
 #include "GameFramework/Actor.h"
 #include "StateTreeReference.h"
@@ -116,6 +117,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
 	float FarThinkRate = 1.0f;
 
+	/** How long people take up or down a station's stairs; how long they wait on a platform for a train going their way before
+	 *  they give up and go back down; and within how far of a player those on platforms and in cars are drawn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Passengers", meta = (Units = "s", ClampMin = "0"))
+	float ClimbTime = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Passengers", meta = (Units = "s", ClampMin = "0"))
+	float MaxWait = 900.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Passengers", meta = (Units = "cm", ClampMin = "0"))
+	float RiderRadius = 20000.0f;
+
 	/** How many trains there are, on every line. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumTrains() const;
@@ -163,6 +175,23 @@ public:
 
 	/** How late the train of Number is now, s; 0 when there is none such. */
 	double GetDelay(int32 Number) const;
+
+	/**
+	 * Takes someone of a crowd, From, at a station's way up, to ride to Destination, a station of the same line: up the stairs
+	 * to the platform of the track whose trains go there the shorter way, onto the first of them that stands there, and down at
+	 * the other end, handed back to From (IDreamCityRiders). False where the two are not stations of one line with trains.
+	 */
+	bool Board(UObject* From, int32 Kind, FName Who, int32 Station, int32 Destination);
+
+	/** The people going by train, as they are now. */
+	const TArray<FDreamCityPassenger>& GetPassengers() const
+	{
+		return Passengers;
+	}
+
+	/** How many people going by train are in State. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 NumPassengers(EDreamCityPassengerState State) const;
 
 	/** The trains as they run, off their timetables or on them. */
 	const FDreamCityTrainRuns& GetRuns() const
@@ -258,6 +287,23 @@ private:
 
 	/** How long each train has stood at its station, by Number. */
 	TArray<double> Standing;
+
+	/** The people going by train, and how many the trains have taken. */
+	TArray<FDreamCityPassenger> Passengers;
+	int32 PassengersMade = 0;
+
+	/** Up and down the stairs, onto the trains going their way and off at their stations, back to their crowds at the street. */
+	void TendPassengers();
+
+	/** Those on platforms and in cars near the players, drawn as their crowds draw them. */
+	void DrawPassengers(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Where someone waiting stands on a station's platform, facing the track. */
+	FTransform PlatformSpot(const FDreamCityPassenger& Passenger) const;
+
+	/** The instances people going by train are drawn with, by mesh. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UStaticMesh>, TObjectPtr<UInstancedStaticMeshComponent>> RiderMeshes;
 
 	/** The cars that are actors, by their number counted over every line, train and car; and those put away. */
 	TMap<int32, TWeakObjectPtr<ADreamCityTrainCar>> Actors;

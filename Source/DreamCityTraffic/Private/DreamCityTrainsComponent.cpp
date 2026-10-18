@@ -10,6 +10,7 @@
 #include "DreamCityData.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrainBehaviour.h"
+#include "DreamCityTransit.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -101,6 +102,15 @@ void UDreamCityTrainsComponent::Discard()
 	}
 	Mesh = nullptr;
 	CarLook = nullptr;
+	for (const TPair<TObjectPtr<UStaticMesh>, TObjectPtr<UInstancedStaticMeshComponent>>& Riders : RiderMeshes)
+	{
+		if (IsValid(Riders.Value))
+		{
+			Riders.Value->DestroyComponent();
+		}
+	}
+	RiderMeshes.Reset();
+	Passengers.Reset();
 	// The behaviours end first: their trains are still there as they do.
 	Brains.End();
 	Standing.Reset();
@@ -214,8 +224,248 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 		Runs.Step(Lines, RunClock.Step, [this](const int32 Number, const int32 Station) { return ArriveByBehaviour(Number, Station); });
 		Think(Viewers, RunClock.Step);
 	}
+	TendPassengers();
 	Place(Viewers, bTeleport);
+	DrawPassengers(Viewers);
 	TellStations();
+}
+
+bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FName Who, const int32 Station, const int32 Destination)
+{
+	const UDreamCityData* Data = PreparedCity.Get();
+	if (!Data || Station == Destination || !Data->Transit.Stations.IsValidIndex(Station) || !Data->Transit.Stations.IsValidIndex(Destination))
+	{
+		return false;
+	}
+	const FDreamCityStation& Here = Data->Transit.Stations[Station];
+	const FDreamCityStation& There = Data->Transit.Stations[Destination];
+	if (Here.Line != There.Line || !Data->Transit.Lines.IsValidIndex(Here.Line))
+	{
+		return false;
+	}
+	const FDreamCityRail& Rail = Data->Transit.Lines[Here.Line];
+	if (!Lines.ContainsByPredicate([&Rail](const FDreamCityTrainLine& Line) { return Line.NumTrains() > 0 && Line.GetLine().Id == Rail.Id; }))
+	{
+		return false;
+	}
+	// The shorter way round a loop; on an open line, towards it. Trains going the way the line is drawn take its forward track.
+	const double Length = DreamCity::Transit::LengthOf(Rail);
+	const double Ahead = There.Along - Here.Along;
+	const bool bForward = Rail.bLoop ? FMath::Fmod(Ahead + Length, Length) <= Length * 0.5 : Ahead > 0.0;
+	const int32 Forward = DreamCity::Transit::ForwardTrack(Data->Transit, Rail);
+	FDreamCityPassenger& Passenger = Passengers.AddDefaulted_GetRef();
+	Passenger.Id = PassengersMade++;
+	Passenger.From = From;
+	Passenger.Kind = Kind;
+	Passenger.Who = Who;
+	Passenger.Station = Station;
+	Passenger.Destination = Destination;
+	Passenger.Track = Rail.Tracks < 2 ? 0 : bForward ? Forward : 1 - Forward;
+	Passenger.Side = Passenger.Track == 0 ? 1 : -1;
+	Passenger.State = EDreamCityPassengerState::Climbing;
+	Passenger.Until = Time + ClimbTime;
+	return true;
+}
+
+int32 UDreamCityTrainsComponent::NumPassengers(const EDreamCityPassengerState State) const
+{
+	int32 Count = 0;
+	for (const FDreamCityPassenger& Passenger : Passengers)
+	{
+		Count += Passenger.State == State ? 1 : 0;
+	}
+	return Count;
+}
+
+void UDreamCityTrainsComponent::TendPassengers()
+{
+	if (Passengers.IsEmpty())
+	{
+		return;
+	}
+	// Where each train stands now: the station, on which track, and how long it stands there still.
+	struct FStop
+	{
+		int32 Station = INDEX_NONE;
+		int32 Track = 0;
+		double Left = 0.0;
+	};
+	TArray<FStop> Stops;
+	int32 Number = 0;
+	for (const FDreamCityTrainLine& Line : Lines)
+	{
+		for (int32 Train = 0; Train < Line.NumTrains(); ++Train, ++Number)
+		{
+			const double OnTimetable = TimetableOf(Number);
+			const FDreamCityTrainPlace Place = Line.PlaceOf(Train, OnTimetable);
+			Stops.Add({ Place.Station, Place.Track, Place.Station != INDEX_NONE ? Line.DwellLeft(Train, OnTimetable) : 0.0 });
+		}
+	}
+	const int32 CarCount = FMath::Max(Cars, 1);
+	TArray<FDreamCityPassenger> Down;
+	for (int32 Index = 0; Index < Passengers.Num(); ++Index)
+	{
+		FDreamCityPassenger& Passenger = Passengers[Index];
+		switch (Passenger.State)
+		{
+		case EDreamCityPassengerState::Climbing:
+			if (Time >= Passenger.Until)
+			{
+				Passenger.State = EDreamCityPassengerState::Waiting;
+				Passenger.Until = Time + MaxWait;
+			}
+			break;
+		case EDreamCityPassengerState::Waiting:
+		{
+			const int32 Train = Stops.IndexOfByPredicate([&Passenger](const FStop& Stop) { return Stop.Station == Passenger.Station && Stop.Track == Passenger.Track && Stop.Left > 0.5; });
+			if (Train != INDEX_NONE)
+			{
+				Passenger.State = EDreamCityPassengerState::Riding;
+				Passenger.Train = Train;
+				Passenger.Car = Passenger.Id % CarCount;
+			}
+			else if (Time >= Passenger.Until)
+			{
+				// No train came: back down where they are.
+				Passenger.State = EDreamCityPassengerState::Descending;
+				Passenger.Destination = Passenger.Station;
+				Passenger.Until = Time + ClimbTime;
+			}
+			break;
+		}
+		case EDreamCityPassengerState::Riding:
+			if (!Stops.IsValidIndex(Passenger.Train))
+			{
+				Passenger.State = EDreamCityPassengerState::Descending;
+				Passenger.Until = Time + ClimbTime;
+			}
+			else if (Stops[Passenger.Train].Station == Passenger.Destination)
+			{
+				Passenger.State = EDreamCityPassengerState::Descending;
+				Passenger.Station = Passenger.Destination;
+				Passenger.Side = Stops[Passenger.Train].Track == 0 ? 1 : -1;
+				Passenger.Train = INDEX_NONE;
+				Passenger.Until = Time + ClimbTime;
+			}
+			break;
+		case EDreamCityPassengerState::Descending:
+			if (Time >= Passenger.Until)
+			{
+				Down.Add(Passenger);
+				Passengers.RemoveAt(Index--, EAllowShrinking::No);
+			}
+			break;
+		}
+	}
+	for (const FDreamCityPassenger& Passenger : Down)
+	{
+		if (IDreamCityRiders* Riders = Cast<IDreamCityRiders>(Passenger.From.Get()))
+		{
+			Riders->TakeBack(Passenger);
+		}
+	}
+}
+
+FTransform UDreamCityTrainsComponent::PlatformSpot(const FDreamCityPassenger& Passenger) const
+{
+	const UDreamCityData* Data = PreparedCity.Get();
+	if (!Data || !Data->Transit.Stations.IsValidIndex(Passenger.Station))
+	{
+		return FTransform::Identity;
+	}
+	const FDreamCityStation& Station = Data->Transit.Stations[Passenger.Station];
+	const FDreamCityRail& Line = Data->Transit.Lines[Station.Line];
+	// Spread along the platform and across it, each where their number puts them.
+	FRandomStream Spread(int32(Passenger.Id * 2654435761u));
+	const double Inner = FMath::Abs(DreamCity::Transit::TrackOffset(Line, 0)) + 160.0;
+	const double Across = Inner + Line.PlatformWidth * Spread.FRandRange(0.25, 0.75);
+	FVector Direction = FVector::ForwardVector;
+	const FVector Where = DreamCity::Transit::OffsetAt(Line, Station.Along + Line.Platform * Spread.FRandRange(-0.4, 0.4), Passenger.Side * Across, &Direction)
+		+ FVector(0.0, 0.0, 110.0);
+	const FVector Facing = FVector(-Passenger.Side * Direction.Y, Passenger.Side * Direction.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+	return FTransform(FRotationMatrix::MakeFromXZ(Facing, FVector::UpVector).ToQuat(), Where);
+}
+
+void UDreamCityTrainsComponent::DrawPassengers(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	TMap<UStaticMesh*, TArray<FTransform>> Shown;
+	const double CarLength = Lines.IsEmpty() ? 1800.0 : Lines[0].GetSettings().CarLength;
+	for (const FDreamCityPassenger& Passenger : Passengers)
+	{
+		if (Passenger.State != EDreamCityPassengerState::Waiting && Passenger.State != EDreamCityPassengerState::Riding)
+		{
+			continue;
+		}
+		const IDreamCityRiders* Riders = Cast<IDreamCityRiders>(Passenger.From.Get());
+		FTransform Placement;
+		UStaticMesh* Look = Riders ? Riders->RiderMesh(Passenger.Kind, Placement) : nullptr;
+		if (!Look)
+		{
+			continue;
+		}
+		FTransform Where;
+		if (Passenger.State == EDreamCityPassengerState::Waiting)
+		{
+			Where = PlatformSpot(Passenger);
+		}
+		else
+		{
+			FDreamCityTrainPlace Place;
+			int32 Line = INDEX_NONE;
+			int32 Train = INDEX_NONE;
+			if (!PlaceOfTrain(Passenger.Train, Place, Line, Train))
+			{
+				continue;
+			}
+			FRandomStream Spread(int32(Passenger.Id * 2654435761u));
+			const FTransform Car = Lines[Line].CarAt(Train, Passenger.Car, TimetableOf(Passenger.Train));
+			const FVector Inside(Spread.FRandRange(-0.35, 0.35) * CarLength, Spread.FRandRange(-60.0, 60.0), 80.0);
+			Where = FTransform(Car.GetRotation(), Car.TransformPositionNoScale(Inside));
+		}
+		if (DreamCity::Agents::NearestViewer(Where.GetLocation(), Viewers) <= RiderRadius)
+		{
+			Shown.FindOrAdd(Look).Add(Placement * Where);
+		}
+	}
+	for (const TPair<UStaticMesh*, TArray<FTransform>>& Each : Shown)
+	{
+		TObjectPtr<UInstancedStaticMeshComponent>& Riders = RiderMeshes.FindOrAdd(Each.Key);
+		if (!IsValid(Riders))
+		{
+			Riders = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+			Riders->SetupAttachment(this);
+			Riders->SetAbsolute(true, true, true);
+			Riders->SetWorldTransform(FTransform::Identity);
+			Riders->SetMobility(EComponentMobility::Movable);
+			Riders->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Riders->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Riders->SetCanEverAffectNavigation(false);
+			Riders->SetStaticMesh(Each.Key);
+			Riders->RegisterComponent();
+		}
+	}
+	for (const TPair<TObjectPtr<UStaticMesh>, TObjectPtr<UInstancedStaticMeshComponent>>& Each : RiderMeshes)
+	{
+		UInstancedStaticMeshComponent* Riders = Each.Value;
+		if (!IsValid(Riders))
+		{
+			continue;
+		}
+		const TArray<FTransform>* Wanted = Shown.Find(Each.Key.Get());
+		const int32 Count = Wanted ? Wanted->Num() : 0;
+		while (Riders->GetInstanceCount() > Count)
+		{
+			Riders->RemoveInstance(Riders->GetInstanceCount() - 1);
+		}
+		while (Riders->GetInstanceCount() < Count)
+		{
+			Riders->AddInstance(FTransform::Identity, /*bWorldSpace*/ true);
+		}
+		if (Count > 0)
+		{
+			Riders->BatchUpdateInstancesTransforms(0, *Wanted, /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+		}
+	}
 }
 
 void UDreamCityTrainsComponent::Place(const TConstArrayView<FDreamCityViewer> Viewers, const bool bTeleport)

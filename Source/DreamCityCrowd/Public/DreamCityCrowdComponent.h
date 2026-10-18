@@ -9,6 +9,7 @@
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
 #include "DreamCityPlaces.h"
+#include "DreamCityRiders.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
 #include "DreamCityCrowdComponent.generated.h"
@@ -61,7 +62,7 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
  * how they take a hit, how they walk are its to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Crowd"))
-class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost
+class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders
 {
 	GENERATED_BODY()
 
@@ -295,6 +296,9 @@ public:
 		return Places.Get();
 	}
 
+	virtual void TakeBack(const FDreamCityPassenger& Passenger) override;
+	virtual UStaticMesh* RiderMesh(int32 Kind, FTransform& OutPlacement) const override;
+
 	/** Where on the walkways the person of Number is; Off when gone. */
 	EDreamCityWalkPlace WalkPlaceOf(int32 Number) const;
 
@@ -440,6 +444,13 @@ private:
 
 	/** Whether someone's behaviour leaves where they go to the crowd. */
 	bool LeavesTheWay(const FDreamCityPerson& Person) const;
+
+	/** Hands someone come to a station's way up to the city's trains, to ride to another station of its line drawn for them;
+	 *  false where there are no trains to take them. */
+	bool GoByTrain(const FDreamCityPerson& Person, const FDreamCityPlace& Place, FTrip& Trip);
+
+	/** The trains of the crowd's city; null when none. */
+	class UDreamCityTrainsComponent* FindTrains() const;
 
 	/** The hour on the city's clock. */
 	double HourNow() const;

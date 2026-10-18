@@ -12,6 +12,7 @@
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficComponent.h"
+#include "DreamCityTrainsComponent.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -1318,6 +1319,85 @@ int32 UDreamCityCrowdComponent::ChoosePlace(const FName Goal, const FName Story,
 	return Places->Choose(Places->OfGoal(Goal), From, Random, false, 0.0, MaxDistance);
 }
 
+UDreamCityTrainsComponent* UDreamCityCrowdComponent::FindTrains() const
+{
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	return Agents && Data ? Agents->FindAgents<UDreamCityTrainsComponent>([Data](const UDreamCityTrainsComponent& Trains) { return Trains.GetAgentsCity() == Data; }) : nullptr;
+}
+
+bool UDreamCityCrowdComponent::GoByTrain(const FDreamCityPerson& Person, const FDreamCityPlace& Place, FTrip& Trip)
+{
+	UDreamCityTrainsComponent* Trains = FindTrains();
+	const UDreamCityData* Data = SourceCity();
+	if (!Trains || !Data || !Data->Transit.Stations.IsValidIndex(Place.Station))
+	{
+		return false;
+	}
+	// Another station of the line, drawn for them.
+	const int32 Line = Data->Transit.Stations[Place.Station].Line;
+	TArray<int32> Others;
+	for (int32 Station = 0; Station < Data->Transit.Stations.Num(); ++Station)
+	{
+		if (Station != Place.Station && Data->Transit.Stations[Station].Line == Line)
+		{
+			Others.Add(Station);
+		}
+	}
+	if (Others.IsEmpty())
+	{
+		return false;
+	}
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/ride"), Person.Number, Trip.Leg)));
+	const int32 Destination = Others[FMath::Min(int32(Random.Fraction() * Others.Num()), Others.Num() - 1)];
+	return Trains->Board(this, Person.Kind, NAME_None, Place.Station, Destination);
+}
+
+void UDreamCityCrowdComponent::TakeBack(const FDreamCityPassenger& Passenger)
+{
+	if (!Sim || !Places)
+	{
+		return;
+	}
+	const int32 Access = Places->StationAccess(Passenger.Station, Passenger.Side);
+	if (Access == INDEX_NONE)
+	{
+		return;
+	}
+	const FDreamCityPlace& Place = Places->GetPlaces()[Access];
+	FDreamCityPersonPlace Back;
+	Back.Edge = Place.WalkEdge;
+	Back.Distance = Place.WalkDistance;
+	const FDreamCityAgentHandle Handle = Sim->Add(Back, Passenger.Kind);
+	const FDreamCityPerson* Person = Sim->GetPeople().Find(Handle);
+	if (!Person)
+	{
+		return;
+	}
+	// Off the train, on somewhere the hour says.
+	FTrip Trip;
+	Trip.Leg = 1;
+	if (SendSomewhere(Handle, *Person, Trip))
+	{
+		TripsByNumber.Add(Person->Number, Trip);
+	}
+	else
+	{
+		TripsByNumber.Add(Person->Number, FTrip());
+		Sim->ClearGoal(Handle);
+	}
+}
+
+UStaticMesh* UDreamCityCrowdComponent::RiderMesh(const int32 Kind, FTransform& OutPlacement) const
+{
+	if (!KindMeshes.IsValidIndex(Kind) || !MeshPlacements.IsValidIndex(Kind))
+	{
+		return nullptr;
+	}
+	OutPlacement = MeshPlacements[Kind];
+	return KindMeshes[Kind];
+}
+
 bool UDreamCityCrowdComponent::LeavesTheWay(const FDreamCityPerson& Person) const
 {
 	const FDreamCityBrain* Brain = Brains.Find(int32(Person.Number));
@@ -1468,7 +1548,11 @@ void UDreamCityCrowdComponent::TendTrips()
 				break;
 			}
 			const bool bOpen = Place.Tags.Contains(DreamCity::PointTags::Entry) || Place.Use == TEXT("Park") || Place.Use == TEXT("Plaza") || Place.Use == TEXT("Square");
-			if (Place.Tags.Contains(DreamCity::PointTags::Door) && !bOpen)
+			if (Place.Station != INDEX_NONE && Trip.StayUntil < 0.0 && GoByTrain(*Person, Place, Trip))
+			{
+				Gone.Add(Handle);
+			}
+			else if (Place.Tags.Contains(DreamCity::PointTags::Door) && !bOpen)
 			{
 				Gone.Add(Handle);
 			}
