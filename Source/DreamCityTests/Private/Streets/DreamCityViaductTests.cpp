@@ -3,6 +3,7 @@
 // What holds a raised road up: a slab under its surfaces and piers down to the ground at its class's spacing, drawn as
 // surfaces of the Viaduct kind.
 
+#include "Algo/MinElement.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityLayout.h"
@@ -197,6 +198,62 @@ bool FDreamCityViaductBakeTest::RunTest(const FString& Parameters)
 	TArray<FDreamCitySurfaceMesh> Town;
 	DreamCity::BakeStreets(RunLayout(*this, TownInput()), Town);
 	TestFalse(TEXT("no viaduct without a raised road"), Town.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityViaductBendTest, "DreamCity.Streets.Viaduct.ABendsParapetsShowNothingThroughWhereTheyMeet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityViaductBendTest::RunTest(const FString& Parameters)
+{
+	// A raised road turning 45 degrees: along each edge its parapet's pieces meet at the bend, and on the inside of the turn
+	// their inner faces part there. Seen from above, the parapet's top still runs on round the bend on either side.
+	const TArray<FDreamCityRoad> Roads = { RailRoad(TEXT("Bend"), { FVector(0, 0, 12), FVector(100, 0, 12), FVector(170, 70, 12) }, 1) };
+	const FDreamCityLayout Layout = RunLayout(*this, RailInput(Roads, 0.0), /*bAllowErrors=*/true);
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	DreamCity::BakeStreets(Layout, Surfaces);
+	const FDreamCitySurfaceMesh* Viaduct = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; });
+	const int32 SubEdge = RaisedSubEdge(Layout);
+	if (!TestNotNull(TEXT("a surface of the viaduct kind"), Viaduct) || !TestTrue(TEXT("the raised road"), Layout.Streets.Roads.IsValidIndex(SubEdge)))
+	{
+		return false;
+	}
+	// The highest top facing up over a point, cm; -1 where none is.
+	const auto TopAt = [Viaduct](const FVector2D& Point)
+	{
+		double Top = -1.0;
+		for (int32 Index = 0; Index + 2 < Viaduct->Indices.Num(); Index += 3)
+		{
+			const FVector A(Viaduct->Positions[Viaduct->Indices[Index]]);
+			const FVector B(Viaduct->Positions[Viaduct->Indices[Index + 1]]);
+			const FVector C(Viaduct->Positions[Viaduct->Indices[Index + 2]]);
+			const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+			if (FMath::Abs(Area) < 1e-6 || FVector::CrossProduct(B - A, C - A).GetSafeNormal().Z < 0.9)
+			{
+				continue;
+			}
+			const double W0 = ((B.X - Point.X) * (C.Y - Point.Y) - (C.X - Point.X) * (B.Y - Point.Y)) / Area;
+			const double W1 = ((C.X - Point.X) * (A.Y - Point.Y) - (A.X - Point.X) * (C.Y - Point.Y)) / Area;
+			if (W0 >= -1e-6 && W1 >= -1e-6 && 1.0 - W0 - W1 >= -1e-6)
+			{
+				Top = FMath::Max(Top, W0 * A.Z + W1 * B.Z + (1.0 - W0 - W1) * C.Z);
+			}
+		}
+		return Top;
+	};
+	const FVector2D Bend(10000.0, 0.0);
+	const FDreamCityRoadStrip& Carriageway = Layout.Streets.Roads[SubEdge].Carriageway;
+	for (const TArray<FVector>* Edge : { &Carriageway.Left, &Carriageway.Right })
+	{
+		// The edge's corner at the bend, and a point half the parapet's thickness in from it, toward the bend's middle.
+		const FVector* Corner = Algo::MinElementBy(*Edge, [&Bend](const FVector& Point) { return FVector2D::Distance(FVector2D(Point), Bend); });
+		if (!TestNotNull(TEXT("the edge's corner at the bend"), Corner))
+		{
+			continue;
+		}
+		const FVector2D Inside = FVector2D(*Corner) + (Bend - FVector2D(*Corner)).GetSafeNormal() * 12.0;
+		TestEqual(FString::Printf(TEXT("the parapet's top over (%.0f, %.0f)"), Inside.X, Inside.Y), TopAt(Inside), 1310.0, 1.0);
+	}
 	return true;
 }
 

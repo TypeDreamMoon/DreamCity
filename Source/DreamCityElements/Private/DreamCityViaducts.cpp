@@ -352,6 +352,13 @@ namespace DreamCityViaductsPrivate
 
 	/** A parapet on a deck's edge from P to Q, DeckParapet high and DeckParapetThickness thick toward Inward's side of the edge:
 	 *  its outer face, its top and its inner face; and its ends where asked, where the run of it starts or stops. */
+	/** Square to an edge running Way, on Inward's side of it. */
+	FVector2D ParapetSide(const FVector2D& Way, const FVector2D& Inward)
+	{
+		const FVector2D Side(-Way.Y, Way.X);
+		return FVector2D::DotProduct(Side, Inward) < 0 ? -Side : Side;
+	}
+
 	void AddParapet(FDreamCitySurfaceMesh& Out, const FVector& P, const FVector& Q, const FVector2D& Inward, const bool bCapStart, const bool bCapEnd)
 	{
 		const FVector2D Way = FVector2D(Q - P).GetSafeNormal();
@@ -359,12 +366,7 @@ namespace DreamCityViaductsPrivate
 		{
 			return;
 		}
-		// Square to the edge, on Inward's side of it.
-		FVector2D Side(-Way.Y, Way.X);
-		if (FVector2D::DotProduct(Side, Inward) < 0)
-		{
-			Side = -Side;
-		}
+		const FVector2D Side = ParapetSide(Way, Inward);
 		const FVector In(Side * DreamCity::DeckParapetThickness, 0.0);
 		const FVector Up(0.0, 0.0, DreamCity::DeckParapet);
 		const FVector Along(Way, 0.0);
@@ -381,7 +383,25 @@ namespace DreamCityViaductsPrivate
 		}
 	}
 
-	/** Parapets along a run of edge pieces, each with whether one stands there: a run's ends capped where it starts and stops. */
+	/** Where two parapets meet at Joint turning away from the side they stand on, their inner faces part: the wedge between,
+	 *  its top and its face, so nothing shows through between them. Turning the other way, their inner faces cross. */
+	void AddParapetJoint(FDreamCitySurfaceMesh& Out, const FVector& Joint, const FVector2D& WayA, const FVector2D& InwardA, const FVector2D& WayB, const FVector2D& InwardB)
+	{
+		const FVector2D SideA = ParapetSide(WayA, InwardA);
+		const FVector2D SideB = ParapetSide(WayB, InwardB);
+		if (FVector2D::DotProduct(WayB, SideA) > -1e-3)
+		{
+			return;
+		}
+		const FVector A = Joint + FVector(SideA * DreamCity::DeckParapetThickness, 0.0);
+		const FVector B = Joint + FVector(SideB * DreamCity::DeckParapetThickness, 0.0);
+		const FVector Up(0.0, 0.0, DreamCity::DeckParapet);
+		Out.AddPolygon({ Joint + Up, A + Up, B + Up }, FVector::UpVector);
+		Out.AddPolygon({ A, B, B + Up, A + Up }, FVector((SideA + SideB).GetSafeNormal(), 0.0));
+	}
+
+	/** Parapets along a run of edge pieces, each with whether one stands there: a run's ends capped where it starts and stops,
+	 *  and the wedge filled where two that stand meet turning away from the side they stand on. */
 	void AddParapets(FDreamCitySurfaceMesh& Out, TConstArrayView<FVector> From, TConstArrayView<FVector> To, TConstArrayView<FVector2D> Inward, TConstArrayView<bool> Stands, const bool bLoop)
 	{
 		const int32 Count = Stands.Num();
@@ -394,6 +414,11 @@ namespace DreamCityViaductsPrivate
 			const bool bBefore = Index > 0 ? Stands[Index - 1] : bLoop && Stands[Count - 1];
 			const bool bAfter = Index + 1 < Count ? Stands[Index + 1] : bLoop && Stands[0];
 			AddParapet(Out, From[Index], To[Index], Inward[Index], !bBefore, !bAfter);
+			const int32 Next = (Index + 1) % Count;
+			if (bAfter && FVector::Dist(To[Index], From[Next]) < 1.0)
+			{
+				AddParapetJoint(Out, To[Index], FVector2D(To[Index] - From[Index]).GetSafeNormal(), Inward[Index], FVector2D(To[Next] - From[Next]).GetSafeNormal(), Inward[Next]);
+			}
 		}
 	}
 
