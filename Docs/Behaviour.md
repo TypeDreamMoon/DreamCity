@@ -21,6 +21,44 @@ Each is a StateTree with its parameters: one tree can be a hurried driver on one
 with none takes the component's; with no behaviour anywhere, agents do what their simulation does, as before. Changing a
 behaviour in the editor makes the agents again.
 
+## Written as text
+
+With DreamStateTree in the project, a behaviour can be written as text (`.dtr`) and built into its StateTree asset. Every
+schema and node of the city's has the name the text uses (`Schema=Person`; `WayRule`, `DreamCity.Hour`, `Hour` -- a
+schema's trees find its own nodes and the shared `DreamCity.` ones without their namespace), and the bool parameters of a
+node can be written without their `b`. `DreamCityStateTreeEditor`, built only where DreamStateTree is there, tells the text
+the payload of each question (`on Cross` reads `Event.bClear` with no payload type written) and of the city's events.
+
+The plugin's own behaviours are written so, in its `DTree/` folder, built into its content:
+
+| | |
+| --- | --- |
+| `Behaviours/ST_PersonReactions` | someone taking a hit step by step, as they would of their own: a person's behaviour to start from |
+| `Behaviours/Examples/ST_CarefulPedestrian` | someone asked at every crossing, stepping onto a road only with `Spare` seconds to spare |
+
+```
+StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=Person)
+{
+    Tags = { DreamCity.Event.Person.Hit; }
+
+    State Root {
+        do HitRule(AsGraded, ReactOfTheirOwn = false)
+        -> Staggering on Stagger
+        -> Falling on KnockDown
+        -> Limping on Thrown
+
+        State Walking { do Wait(Forever = true) }
+        State Staggering {
+            on Stagger
+            if Tier(Near)
+            do Stagger
+            -> Walking
+        }
+        ...
+    }
+}
+```
+
 ## How they run
 
 Every agent of a type with a behaviour runs one from when it comes to when it goes; a vehicle or a person running between
@@ -173,6 +211,5 @@ schema's place in the editor (`UDreamCityAgentEditorSchema`, `DreamCityEditor`);
 
 ## Not yet
 
-- A behaviour that reproduces how people react of their own to a hit: someone with none reacts as the crowd has them.
 - Trains held at a station, skipping one, running slow: a train's timetable is its own.
 - Destinations: a vehicle driving to a place, a person walking to a door (`Toward` heads for a point, a junction at a time).

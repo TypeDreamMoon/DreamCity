@@ -3,10 +3,12 @@
 // The crowd in a world: near the viewer people are actors, within their budget, standing where the crowd says, and the rest
 // instances, each telling how far it walked and how fast; the traffic on the same actor never drives onto a crossing
 // someone is on; someone hit staggers, or is knocked down, by how fast what hit them came, gets up and walks back to the
-// walkways; and someone a vehicle comes at gets out of its way.
+// walkways, and does the same running the reactions behaviour; someone a vehicle comes at gets out of its way; and a careful
+// pedestrian's behaviour is asked at the crossings and lets them over only with time to spare.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
@@ -19,6 +21,7 @@
 #include "Fixtures/DreamCityAgentFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
+#include "StateTree.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -415,5 +418,143 @@ bool FDreamCityCrowdComponentTuneTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentReactionsTest, "DreamCity.Crowd.Component.SomeoneRunningTheReactionsBehaviourTakesAHitAsTheyWouldOfTheirOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentReactionsTest::RunTest(const FString& Parameters)
+{
+	UStateTree* Reactions = LoadObject<UStateTree>(nullptr, TEXT("/DreamCity/Behaviours/ST_PersonReactions.ST_PersonReactions"));
+	if (!TestTrue(TEXT("the plugin's reactions behaviour is there, compiled"), Reactions && Reactions->IsReadyToRun()))
+	{
+		return true;
+	}
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	Crowd->Behaviour.SetStateTree(Reactions);
+	const FVector HalfSize(225.0, 90.0, 75.0);
+	AActor* Mover = MoverIn(World.Get(), *Crowd, HalfSize);
+	Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+	Tick(World, Streets, 120);
+	TestEqual(TEXT("everyone runs the behaviour"), Crowd->GetBrains()->Num(), Crowd->NumPeople());
+
+	// Hit from the side at Speed, as of their own; the state they are in once their behaviour has had them react.
+	const auto HitAt = [&](const double Speed, int32& OutSlot) -> EDreamCityPersonState
+	{
+		OutSlot = WalkerOnASidewalk(*Crowd);
+		ADreamCityPerson* Person = Cast<ADreamCityPerson>(Crowd->GetPersonActor(OutSlot));
+		if (!Person)
+		{
+			return EDreamCityPersonState::Walking;
+		}
+		const double Radius = Crowd->GetSim()->GetKinds()[0].Radius;
+		const FVector Across = Person->GetCrowdFeet().GetUnitAxis(EAxis::Y);
+		for (int32 Step = 0; Step < 2; ++Step)
+		{
+			const FVector Feet = Person->GetCrowdFeet().GetLocation();
+			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (Step == 0 ? Speed * Frame : 0.0));
+			Mover->SetActorLocationAndRotation(Middle + FVector(0.0, 0.0, HalfSize.Z), Across.Rotation());
+			Tick(World, Streets, 1);
+		}
+		Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+		// Held where they stand until their behaviour runs next, a step on.
+		Tick(World, Streets, 4);
+		return Person->GetState();
+	};
+	const auto BackWithin = [&](const int32 Slot, const double Seconds)
+	{
+		const uint32 Number = Crowd->GetSim()->GetPeople()[Slot].Number;
+		for (int32 Round = 0; Round < Seconds * 60.0; ++Round)
+		{
+			Tick(World, Streets, 1);
+			const FDreamCityPerson* Person = Crowd->GetSim()->GetPeople().IsAlive(Slot) ? &Crowd->GetSim()->GetPeople()[Slot] : nullptr;
+			if (!Person || Person->Number != Number)
+			{
+				return false;
+			}
+			if (!Person->bExternal)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	int32 Slot = INDEX_NONE;
+	TestEqual(TEXT("brushed at 2 m/s, they stagger"), HitAt(200.0, Slot), EDreamCityPersonState::Staggering);
+	const FDreamCityBrain* Brain = Slot != INDEX_NONE ? Crowd->GetBrains()->Find(int32(Crowd->GetSim()->GetPeople()[Slot].Number)) : nullptr;
+	TestTrue(TEXT("as their behaviour heard it"), Brain && Brain->Mind.Heard.Tag == DreamCity::Tags::PersonHitStagger);
+	TestTrue(TEXT("and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 6.0));
+	TestEqual(TEXT("hit at 6 m/s, they are knocked down"), HitAt(600.0, Slot), EDreamCityPersonState::Down);
+	TestTrue(TEXT("and get up, and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 10.0));
+	TestEqual(TEXT("nudged at 0.5 m/s, they walk on"), HitAt(50.0, Slot), EDreamCityPersonState::Walking);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentCarefulTest, "DreamCity.Crowd.Component.ACarefulPedestriansBehaviourIsAskedAtTheCrossingsAndKeepsTimeToSpare",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentCarefulTest::RunTest(const FString& Parameters)
+{
+	UStateTree* Careful = LoadObject<UStateTree>(nullptr, TEXT("/DreamCity/Behaviours/Examples/ST_CarefulPedestrian.ST_CarefulPedestrian"));
+	if (!TestTrue(TEXT("the plugin's careful pedestrian is there, compiled"), Careful && Careful->IsReadyToRun()))
+	{
+		return true;
+	}
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ true);
+	Streets.Crowd->bActors = false;
+	Streets.Crowd->Behaviour.SetStateTree(Careful);
+	Tick(World, Streets, 1);
+	if (!TestTrue(TEXT("both are made"), Streets.Crowd->GetSim() && Streets.Traffic->GetSim()))
+	{
+		return true;
+	}
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
+	const TArray<FDreamCityWalkEdge>& Edges = Graphs.Walks->GetEdges();
+	const FDreamCityCrowdSettings& Settings = Streets.Crowd->GetSim()->GetSettings();
+	int32 Crossed = 0;
+	int32 LetOver = 0;
+	int32 Short = 0;
+	TSet<uint32> Cleared;
+	for (int32 Round = 0; Round < 60 * 90; ++Round)
+	{
+		Tick(World, Streets, 1);
+		TSet<uint32> Now;
+		Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Crossed += Person.Previous.Edge != Person.Place.Edge && Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+			if (!Person.bCleared || !Edges.IsValidIndex(Person.NextEdge))
+			{
+				return;
+			}
+			Now.Add(Person.Number);
+			// Let over at lights as they were asked, a step ago at most: red for the road, with longer left than crossing
+			// takes them and the 6 s they want to spare.
+			const FDreamCityCrossing* Crossing = Graphs.Crossings->Find(Person.NextEdge);
+			EDreamCitySignal Signal = EDreamCitySignal::None;
+			double For = 0.0;
+			if (Cleared.Contains(Person.Number) || !Crossing || !Streets.Traffic->GetSim()->LightOf(Crossing->Node, Crossing->Road, Signal, For))
+			{
+				return;
+			}
+			++LetOver;
+			const double Takes = Edges[Person.NextEdge].Length / FMath::Max(Person.Pace * Settings.CrossingHurry, 1.0);
+			Short += Signal != EDreamCitySignal::Red || For < Takes + 6.0 - 0.1 ? 1 : 0;
+		});
+		Cleared = MoveTemp(Now);
+	}
+	int32 Answered = 0;
+	Streets.Crowd->GetBrains()->ForEach([&](const FDreamCityBrain& Brain)
+	{
+		Answered += Brain.Mind.Asked == DreamCity::Tags::DecideCross && Brain.Mind.bAnswered ? 1 : 0;
+	});
+	TestTrue(TEXT("their behaviours are asked at the crossings, and answer"), Answered > 0);
+	TestTrue(FString::Printf(TEXT("they cross: %d times, let over at lights %d times"), Crossed, LetOver), Crossed > 0 && LetOver > 0);
+	TestEqual(TEXT("and never let over at lights with less to spare than they want"), Short, 0);
+	return true;
+}
 
 #endif
