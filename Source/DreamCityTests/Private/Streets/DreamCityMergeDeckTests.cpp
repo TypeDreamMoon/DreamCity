@@ -146,8 +146,19 @@ bool FDreamCityMergeDeckTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	const FVector2D FarEdge = (Taper[2] + Taper[0]) * 0.5;
-	const FVector2D Kerb = (Taper[1] + Taper[2]) * 0.5;
+	// The taper's corners on the freeway's kerb, 7 m out, and those out beside it: its far edge runs between the latter.
+	TArray<FVector2D> OnKerb;
+	TArray<FVector2D> Beside;
+	for (const FVector2D& Corner : Taper)
+	{
+		(FMath::Abs(FMath::Abs(Corner.Y) - 700.0) < 50.0 ? OnKerb : Beside).Add(Corner);
+	}
+	if (!TestEqual(TEXT("two corners on the freeway's kerb"), OnKerb.Num(), 2) || !TestEqual(TEXT("two beside it"), Beside.Num(), 2))
+	{
+		return true;
+	}
+	const FVector2D FarEdge = (Beside[0] + Beside[1]) * 0.5;
+	const FVector2D Kerb = (OnKerb[0] + OnKerb[1]) * 0.5;
 	TestTrue(TEXT("a face down the taper's far edge"), CornersNear(*Viaduct, FarEdge, 150.0, FreewayZ(FarEdge) - DreamCity::DeckThickness - 5.0, FreewayZ(FarEdge) - DreamCity::DeckThickness + 5.0) > 0);
 	TestTrue(TEXT("and a parapet on it"), CornersNear(*Viaduct, FarEdge, 150.0, FreewayZ(FarEdge) + 100.0, FreewayZ(FarEdge) + 120.0) > 0);
 	TestEqual(TEXT("no parapet along the freeway's kerb the taper lies against"), CornersNear(*Viaduct, Kerb, 150.0, FreewayZ(Kerb) + 50.0, FreewayZ(Kerb) + 200.0), 0);

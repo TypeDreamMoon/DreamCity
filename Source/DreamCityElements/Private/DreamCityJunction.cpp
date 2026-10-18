@@ -334,6 +334,7 @@ FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
 			int32 Far = INDEX_NONE;
 			double Nose = 0;
 			FVector2D Taper[3];
+			TArray<FVector2D> Paved;
 		};
 		TArray<FRamp> Ramps;
 		bool bTaper = Through.Num() == 2 && FVector2D::DotProduct(Legs[Through[0]].D, Legs[Through[1]].D) <= -FMath::Cos(Input.StraightTolerance);
@@ -375,6 +376,23 @@ FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
 			Ramp.Taper[0] = AtNose + Other;
 			Ramp.Taper[1] = AtNose + Nearer;
 			Ramp.Taper[2] = Input.Center + R.D * Enters + Other;
+			// A lane of its own beside the freeway past the node, as wide as the ramp, then easing into the freeway's kerb: for
+			// a ramp merging on, the lane it speeds up in before it joins; for one leaving, the lane it slows down in. Where the
+			// freeway beyond has no room for it, the taper alone.
+			const FLeg& F = Legs[Ramp.Far];
+			const double FarSide = FVector2D::DotProduct(Ramp.Taper[0] - Input.Center, F.N) >= 0.0 ? 1.0 : -1.0;
+			const double FarKerb = FarSide > 0 ? F.Hr : F.Hl;
+			const double Parallel = FMath::Min(Input.AuxiliaryLength, F.Available - Input.AuxiliaryTaper);
+			if (Parallel > 0)
+			{
+				const double Width = R.Hl + R.Hr;
+				Ramp.Paved = { Ramp.Taper[0], Ramp.Taper[1], Input.Center + F.D * (Parallel + Input.AuxiliaryTaper) + F.N * (FarSide * FarKerb),
+					Input.Center + F.D * Parallel + F.N * (FarSide * (FarKerb + Width)) };
+			}
+			else
+			{
+				Ramp.Paved = { Ramp.Taper[0], Ramp.Taper[1], Ramp.Taper[2] };
+			}
 		}
 		if (bTaper && !Ramps.IsEmpty())
 		{
@@ -386,7 +404,7 @@ FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
 			for (const FRamp& Ramp : Ramps)
 			{
 				SetCut(Legs[Ramp.Leg], Ramp.Nose, Ramp.Nose, false);
-				TArray<FVector2D>& Taper = Out.Tapers.Add_GetRef({ Ramp.Taper[0], Ramp.Taper[1], Ramp.Taper[2] });
+				TArray<FVector2D>& Taper = Out.Tapers.Add_GetRef(Ramp.Paved);
 				if (SignedArea(Taper) < 0)
 				{
 					Algo::Reverse(Taper);

@@ -74,6 +74,11 @@ struct FDreamCityJunctionInput
 	 *  the radius grows evenly from this to the roads' own. */
 	double NoseRadius = 50.0;
 
+	/** Where a ramp meets a freeway (FDreamCityJunction::bMerge), how far past the node the lane of its own runs beside the
+	 *  freeway, and over how much more it eases into the freeway's kerb, cm. */
+	double AuxiliaryLength = 6000.0;
+	double AuxiliaryTaper = 3000.0;
+
 	/** Width changes at a degree-two node smaller than this need no face, cm. */
 	double WidthTolerance = 10.0;
 
@@ -145,8 +150,11 @@ struct FDreamCityJunction
 	TArray<FVector2D> Polygon;
 
 	/** Ramps meeting a freeway they run along: the freeway carries straight on, cut at the node, and has no face; each ramp
-	 *  is cut at its nose, where its kerb nearer the freeway meets the freeway's kerb, and paved as far as the freeway's kerb
-	 *  by a taper: from the nose to where its other kerb meets the freeway's, counter-clockwise. */
+	 *  is cut at its nose, where its kerb nearer the freeway meets the freeway's kerb, and paved from its nose by a taper
+	 *  beside the freeway's kerb, counter-clockwise: on past the node as a lane of its own as wide as the ramp, AuxiliaryLength
+	 *  along the freeway, then easing into its kerb over AuxiliaryTaper -- the lane a ramp merging on speeds up in, or one
+	 *  leaving slows down in; or, where the freeway beyond has no room for that, as far as where the ramp's other kerb meets
+	 *  the freeway's. */
 	bool bMerge = false;
 	TArray<TArray<FVector2D>> Tapers;
 

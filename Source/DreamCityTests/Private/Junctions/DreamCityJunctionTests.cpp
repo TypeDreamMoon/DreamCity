@@ -565,14 +565,21 @@ bool FDreamCityJunctionMergeTaperTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no face across the freeway"), Junction.Polygon.IsEmpty());
 	if (TestEqual(TEXT("one taper"), Junction.Tapers.Num(), 1))
 	{
-		TestEqual(TEXT("a triangle"), Junction.Tapers[0].Num(), 3);
+		TestEqual(TEXT("from its nose, and on as a lane of its own"), Junction.Tapers[0].Num(), 4);
 		TestTrue(TEXT("counter-clockwise"), Area(Junction.Tapers[0]) > 0.0);
 		bool bOutside = true;
+		bool bLane = false;
+		bool bEases = false;
 		for (const FVector2D& Vertex : Junction.Tapers[0])
 		{
 			bOutside &= Vertex.Y >= 1100.0 - 1.0;
+			// The lane as wide as the ramp, AuxiliaryLength past the node, then easing into the kerb over AuxiliaryTaper.
+			bLane |= Vertex.Equals(FVector2D(Input.AuxiliaryLength, 1100.0 + 550.0), 1.0);
+			bEases |= Vertex.Equals(FVector2D(Input.AuxiliaryLength + Input.AuxiliaryTaper, 1100.0), 1.0);
 		}
 		TestTrue(TEXT("lying outside the freeway's kerb"), bOutside);
+		TestTrue(TEXT("a lane as wide as the ramp past the node"), bLane);
+		TestTrue(TEXT("easing into the freeway's kerb"), bEases);
 	}
 
 	// Two ramps at one place, one each side -- a diamond's or a cloverleaf's -- each a taper of its own.
