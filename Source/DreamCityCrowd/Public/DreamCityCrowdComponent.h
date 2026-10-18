@@ -8,6 +8,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityPlaces.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
 #include "DreamCityCrowdComponent.generated.h"
@@ -207,6 +208,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
 	float FarThinkRate = 1.0f;
 
+	/** Of the people the crowd makes, how many go somewhere -- a shop, an office, home, a park -- by the shortest way, rather
+	 *  than wander: a share. Those whose behaviour sends them somewhere, or says which way they go, go as it says. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
+	float TripShare = 0.6f;
+
+	/** Where people go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
+	 *  hour. A goal the city has no place for is left out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
+	TArray<FDreamCityTripHours> Trips;
+
+	/** How far someone goes at most, and at least, in a straight line. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float TripDistance = 60000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float MinTripDistance = 3000.0f;
+
+	/** How long someone stays at a place they come to and do not go into -- a seat, a park, a stop -- at least and at most,
+	 *  before they go on somewhere else. Into a door they go, and are gone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float MinStay = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float MaxStay = 90.0f;
+
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumPeople() const;
@@ -255,6 +281,19 @@ public:
 
 	/** The person of Number, as their behaviours last ran; null when gone, or behaviours do not run. */
 	const FDreamCityPerson* FindPerson(int32 Number) const;
+
+	/**
+	 * A place for someone at From to go to, of the city's (FDreamCityPlaces): the way into the lot whose story is Story, where
+	 * Story is given; else one of the nearest few for Goal -- a lot's use or a place's tag -- within MaxDistance, drawn from
+	 * Random. INDEX_NONE for none.
+	 */
+	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
+
+	/** The city's places, as the crowd was made; null before. */
+	const FDreamCityPlaces* GetPlaces() const
+	{
+		return Places.Get();
+	}
 
 	/** Where on the walkways the person of Number is; Off when gone. */
 	EDreamCityWalkPlace WalkPlaceOf(int32 Number) const;
@@ -376,6 +415,40 @@ private:
 
 	/** What happens to the city's agents: what happens to someone near the players their behaviour hears. */
 	void HearEvent(const FDreamCityAgentEvent& Event);
+
+	/** Where someone is going, and what they do there: by their behaviour's rule, or a trip of the crowd's own. */
+	struct FTrip
+	{
+		int32 Place = INDEX_NONE;
+		bool bByBehaviour = false;
+		bool bEnter = false;
+		bool bTold = false;
+
+		/** A trip's: when they go on from where they stay, on the crowd's clock; below 0 before they come. */
+		double StayUntil = -1.0;
+
+		/** How many trips they have set out on. */
+		int32 Leg = 0;
+	};
+
+	/** Newcomers sent on their trips, those come where they were going sent on or in, and those off their way put back on it.
+	 *  After each step's behaviours. */
+	void TendTrips();
+
+	/** Sends someone on a trip of the crowd's own, as the hour says; false where there is nowhere to go. */
+	bool SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip);
+
+	/** Whether someone's behaviour leaves where they go to the crowd. */
+	bool LeavesTheWay(const FDreamCityPerson& Person) const;
+
+	/** The hour on the city's clock. */
+	double HourNow() const;
+
+	/** The trips, by people's Numbers; the first Number not yet seen; and what trips are drawn from. */
+	TMap<uint32, FTrip> TripsByNumber;
+	uint32 NextToSend = 0;
+	uint64 TripSeed = 0;
+	TSharedPtr<const FDreamCityPlaces> Places;
 
 	/** People's behaviours. */
 	UPROPERTY(Transient)

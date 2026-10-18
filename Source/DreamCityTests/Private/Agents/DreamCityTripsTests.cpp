@@ -285,4 +285,75 @@ bool FDreamCityVehicleGoalTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdTripsTest, "DreamCity.Crowd.Trips.PeopleGoWhereTheHourSaysAndStayAWhileOrGoIn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdTripsTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(BakeUses(*this));
+	const auto Going = [](const UDreamCityCrowdComponent& Crowd, int32& OutPeople)
+	{
+		int32 Count = 0;
+		OutPeople = Crowd.GetSim() ? Crowd.GetSim()->GetPeople().Num() : 0;
+		if (Crowd.GetSim())
+		{
+			Crowd.GetSim()->GetPeople().ForEach([&Count](const int32, const FDreamCityPerson& Person) { Count += Person.GoalEdge != INDEX_NONE ? 1 : 0; });
+		}
+		return Count;
+	};
+	{
+		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent&) {});
+		Streets.Run(0.2);
+		int32 People = 0;
+		const int32 Sent = Going(*Streets.Component, People);
+		TestTrue(FString::Printf(TEXT("about six in ten go somewhere: %d of %d"), Sent, People), People > 20 && Sent > People * 4 / 10 && Sent < People * 8 / 10);
+	}
+	{
+		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent& Crowd) { Crowd.TripShare = 0.0f; });
+		Streets.Run(0.2);
+		int32 People = 0;
+		TestEqual(TEXT("told to go nowhere, nobody does"), Going(*Streets.Component, People), 0);
+	}
+	{
+		// To the parks only, staying long: they come there, and stand by its entries.
+		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent& Crowd)
+		{
+			Crowd.TripShare = 1.0f;
+			Crowd.MinStay = 1000.0f;
+			Crowd.MaxStay = 1000.0f;
+			Crowd.Trips.Reset();
+			FDreamCityTripHours& Always = Crowd.Trips.AddDefaulted_GetRef();
+			Always.Goals.Add(TEXT("Park"), 1.0f);
+		});
+		Streets.Run(240.0);
+		const FDreamCityCrowdSim* Sim = Streets.Component->GetSim();
+		const FDreamCityPlaces* Places = Streets.Component->GetPlaces();
+		int32 Staying = 0;
+		int32 AtAnEntry = 0;
+		if (Sim && Places)
+		{
+			Sim->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+			{
+				if (!Person.bArrived)
+				{
+					return;
+				}
+				++Staying;
+				for (const int32 Entry : Places->OfUse(TEXT("Park")))
+				{
+					const FDreamCityPlace& Place = Places->GetPlaces()[Entry];
+					if (Place.WalkEdge == Person.Place.Edge && FMath::Abs(Place.WalkDistance - Person.Place.Distance) < 1.0)
+					{
+						++AtAnEntry;
+						break;
+					}
+				}
+			});
+		}
+		TestTrue(FString::Printf(TEXT("people come to the parks and stay: %d"), Staying), Staying > 0);
+		TestEqual(TEXT("each by an entry"), AtAnEntry, Staying);
+	}
+	return true;
+}
+
 #endif

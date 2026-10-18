@@ -597,6 +597,63 @@ struct DREAMCITYCROWD_API FDreamCityFleeTask : public FDreamCityPersonTaskBase
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
 };
 
+/**
+ * Someone goes to a place by the shortest way and stands there: one of the nearest few of those for Goal -- a lot's use,
+ * Home or Shop, or a place's tag, seat or stop -- or the way into the lot whose story is Story, chosen as the state is entered;
+ * with bEnter, they go in, and are gone from the walkways. Done when they come to it; failed where there is no such place
+ * within MaxDistance. DreamCity.Event.Person.Arrived is told as they come.
+ */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityGoalRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Goal;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Story;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bEnter = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float MaxDistance = 100000.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+
+	/** The place chosen, of the city's places (FDreamCityPlaces); INDEX_NONE before. */
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Place = INDEX_NONE;
+
+	/** The agent's arrivals as the state was entered. */
+	uint32 Arrivals = 0;
+};
+
+USTRUCT(meta = (DisplayName = "Go To", Category = "Dream City|Person", DreamStateTree = "Person.GoTo", DreamStateTreeArgs = "Goal,bEnter"))
+struct DREAMCITYCROWD_API FDreamCityGoToTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityGoalRule;
+
+	FDreamCityGoToTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
+};
+
 /** A step of how someone near the players reacts, as the state is entered; done when it is over. Pushed by Push, cm/s, or,
  *  with none, by what last hit them; for Duration, s, or as long as the person's own. */
 USTRUCT()

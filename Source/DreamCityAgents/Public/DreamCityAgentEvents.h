@@ -48,6 +48,14 @@ namespace DreamCity::Tags
 	 *  Location where they ran from. */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonFled);
 
+	/** Someone of the crowd come where their behaviour sent them: Actor the person, where near the players; Location the
+	 *  place. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonArrived);
+
+	/** A vehicle of the traffic come where its behaviour sent it: Actor the vehicle, where near the players; Location the
+	 *  place. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleArrived);
+
 	/** DreamCity.Decide: a question an agent's behaviour is asked, sent to it alone, its payload what to choose from
 	 *  (DreamCityBehaviour.h). */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Decide);

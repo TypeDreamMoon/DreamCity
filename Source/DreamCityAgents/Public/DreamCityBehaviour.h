@@ -142,6 +142,9 @@ struct DREAMCITYAGENTS_API FDreamCityMind
 	/** The agent's own randomness, from its traffic's, crowd's or trains' seed and its Number: the same every run. */
 	FRandomStream Random;
 
+	/** How many times the agent came where its rules sent it: a task that sent it sees it come. */
+	uint32 Arrivals = 0;
+
 	/** The question asked, while the behaviour runs to answer it, and the answer, where one was given. */
 	UPROPERTY()
 	FInstancedStruct Question;
