@@ -224,7 +224,8 @@ unless it says `Left`.
   lane turns to the kerb's side, onto the outermost lane of the road it turns onto, and the innermost turns across,
   onto the innermost; where nothing goes straight on, the outer half turns to the kerb's side and the inner half
   across. Lanes turning keep their order, lane by lane from the side they turn to, those past what the road turned onto
-  has joining its last. At a dead end every lane turns back, the innermost onto the innermost. Where a freeway -- a class
+  has joining its last. At a dead end every lane turns back, the innermost onto the innermost; a way for people on foot
+  alone carries no traffic, so a road that meets only such ways at a node ends there, and its traffic turns back. Where a freeway -- a class
   with `Access = Controlled` -- meets two roads or more, nothing turns across: onto it or off it is only to the kerb's side, however shallow,
   so a ramp leaves from its outermost lane and joins it there, and nothing on it turns back. `PathOf` gives a movement's
   way across the junction: a curve from the end of the one lane to the start of the other, along both.

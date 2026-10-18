@@ -204,7 +204,8 @@ namespace DreamCity
 			TArray<FLeg> Legs;
 			for (const FDreamCityNodeLink& Link : Node.Links)
 			{
-				if (!Network.SubEdges.IsValidIndex(Link.SubEdge) || !IsRoad(Link.SubEdge))
+				// A way for people on foot alone carries no traffic: a road meeting only such ways ends there.
+				if (!Network.SubEdges.IsValidIndex(Link.SubEdge) || !IsRoad(Link.SubEdge) || LanesOf[Link.SubEdge].IsEmpty())
 				{
 					continue;
 				}
