@@ -13,6 +13,9 @@ namespace DreamCitySeamsPrivate
 	/** A triangle turned more than this far to the sky is a floor; one turned less than this either way stands up. */
 	constexpr double FloorUp = 0.3;
 
+	/** How far off the corner of Within's bounds the grid of places starts, a share of the spacing. */
+	constexpr double GridShift = 0.37;
+
 	/** Between two neighbouring places the floor is looked at this many times over: a slope, however steep, rises a little
 	 *  at each, a step all at once. */
 	constexpr int32 StepLooks = 8;
@@ -21,6 +24,10 @@ namespace DreamCitySeamsPrivate
 	 *  below it, or the whole drop. */
 	constexpr double HangReach = 25.0;
 	constexpr double LeastHang = 50.0;
+
+	/** A face closes a step it passes this near, though it does not quite cross it: surfaces cut from one another meet
+	 *  within the snapping of the cut, cm. */
+	constexpr double FaceReach = 5.0;
 
 	FIntPoint BucketOf(const FVector2D& Point)
 	{
@@ -62,6 +69,20 @@ namespace DreamCitySeamsPrivate
 		}
 		OutZ = W0 * Floor.A.Z + W1 * Floor.B.Z + W2 * Floor.C.Z;
 		return true;
+	}
+
+	bool Cross(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D);
+
+	/** How near two segments in plan come: 0 where they cross. */
+	double Apart(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
+	{
+		if (Cross(A, B, C, D))
+		{
+			return 0.0;
+		}
+		double T = 0;
+		return FMath::Min(FMath::Min(DreamCityGeometry::DistanceToSegment(A, C, D, T), DreamCityGeometry::DistanceToSegment(B, C, D, T)),
+			FMath::Min(DreamCityGeometry::DistanceToSegment(C, A, B, T), DreamCityGeometry::DistanceToSegment(D, A, B, T)));
 	}
 
 	/** Whether two segments in plan cross or touch. */
@@ -172,7 +193,8 @@ namespace DreamCity
 		Top.Init(Nothing, Columns * Rows);
 		TopKind.Init(EDreamCitySurfaceKind::Ground, Columns * Rows);
 		bInside.Init(false, Columns * Rows);
-		const auto PlaceAt = [&Area, Spacing](const int32 Column, const int32 Row) { return Area.Min + FVector2D(Column, Row) * Spacing; };
+		// Off the round numbers a road's or a deck's corners are drawn at, so no place falls exactly on one.
+		const auto PlaceAt = [&Area, Spacing](const int32 Column, const int32 Row) { return Area.Min + FVector2D(Column + GridShift, Row + GridShift) * Spacing; };
 		for (int32 Row = 0; Row < Rows; ++Row)
 		{
 			for (int32 Column = 0; Column < Columns; ++Column)
@@ -243,7 +265,7 @@ namespace DreamCity
 					// Hanging from the higher floor's edge, down at least half a metre or the whole drop: a deck's edge, a
 					// cutting's wall, a portal over a tunnel's mouth.
 					const FFace& Face = Faces[Index];
-					if (Face.High >= High - HangReach && Face.Low <= High - FMath::Min(High - Low, LeastHang) && Cross(From, To, Face.P, Face.Q))
+					if (Face.High >= High - HangReach && Face.Low <= High - FMath::Min(High - Low, LeastHang) && Apart(From, To, Face.P, Face.Q) <= FaceReach)
 					{
 						return true;
 					}
