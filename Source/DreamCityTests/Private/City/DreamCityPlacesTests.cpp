@@ -1,14 +1,19 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The places people and vehicles go to: each lot draws what it is for from its district's Use, a reservation is for what it
-// is named and a landmark for what it says; and point(...) marks a place on the ground of its scope, facing out of a side
-// face or along a level one.
+// is named and a landmark for what it says; point(...) marks a place on the ground of its scope, facing out of a side face
+// or along a level one; and the bake keeps every point a grammar or a street profile marked, with a door on every built lot
+// that marked none and an entry on every street side of open ground.
 
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityProject.h"
+#include "Fixtures/DreamCityProjectFixture.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -57,6 +62,37 @@ namespace DreamCityPlacesTests
     Door(Size = 2m) -> %DOOR%
 }
 )DCG");
+
+	/** The Box town, half its lots built by a grammar that marks its door, homes and shops and parks, its roads dressed with
+	 *  a stop at every post. */
+	DreamCityTests::FFileTable PlacesFiles()
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::DressedFiles();
+		FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+		City = City.Replace(TEXT("Grammar = Box;"), TEXT("Grammar = { Box: 1, DoorBox: 1 };\n        Use     = { Home: 3, Shop: 1 };\n        Reserve = { Park: 15% };"));
+		Files.Texts[TEXT("Lib/grammars/Box.dcg")] += TEXT(R"DCG(
+grammar DoorBox(Kit = "@dreamcity/kits/Box")
+{
+    Lot       -> extrude(lot.height) Mass
+    Mass      -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }
+    Front     -> Wall DoorPoint
+    DoorPoint -> point("door")
+    Wall      -> mesh(Kit.Panel, Fit = Stretch)
+    Roof      -> poly(Material = "/Game/M_Roof")
+}
+)DCG");
+		FString& Streets = Files.Texts[TEXT("Lib/grammars/Streets.dcg")];
+		Streets = Streets.Replace(TEXT("Post(Size = auto) -> mesh(Kit.Post, Fit = Center, Place = 0.5)"),
+			TEXT("Post(Size = 30cm) -> PostMesh Stop\n    PostMesh -> mesh(Kit.Post, Fit = Center, Place = 0.5)\n    Stop -> point(\"stop\")"));
+		return Files;
+	}
+
+	double DistanceToSegment(const FVector2D& Point, const FVector2D& A, const FVector2D& B)
+	{
+		const FVector2D Along = B - A;
+		const double T = FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / FMath::Max(Along.SizeSquared(), 1e-9), 0.0, 1.0);
+		return FVector2D::Distance(Point, A + Along * T);
+	}
 }
 
 using namespace DreamCityPlacesTests;
@@ -192,6 +228,108 @@ bool FDreamCityPlacesPointTest::RunTest(const FString& Parameters)
 		const FDreamCityDcgResult Result = DreamCity::Dcg::Compile(FString(PointsGrammar).Replace(TEXT("%DOOR%"), Wrong));
 		TestTrue(FString::Printf(TEXT("%s does not compile"), Wrong), Result.HasErrors());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlacesBakeTest, "DreamCity.City.Points.TheBakeKeepsEveryPointMarkedAndADoorOnEveryLotThatMarksNone",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlacesBakeTest::RunTest(const FString& Parameters)
+{
+	const DreamCityTests::FFileTable Files = PlacesFiles();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+
+	TMap<FDreamCityId, TArray<const FDreamCityPoint*>> ByLot;
+	int32 Stops = 0;
+	int32 StopsOnRoads = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		if (Point.Lot.IsValid())
+		{
+			ByLot.FindOrAdd(Point.Lot).Add(&Point);
+		}
+		else if (Point.HasTag(TEXT("stop")))
+		{
+			++Stops;
+			StopsOnRoads += Point.Road.IsValid() ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a stop at every post along the roads, each on its road: %d"), Stops), Stops > 0 && StopsOnRoads == Stops);
+
+	int32 Made = 0;
+	int32 Marked = 0;
+	int32 Parks = 0;
+	int32 Wrong = 0;
+	for (const FDreamCityLot& Lot : Data->Lots)
+	{
+		const TArray<const FDreamCityPoint*>* Points = ByLot.Find(Lot.Id);
+		const int32 Count = Points ? Points->Num() : 0;
+		bool bFront = false;
+		for (const FDreamCityLotEdge& Edge : Lot.Edges)
+		{
+			bFront |= Edge.Category == EDreamCityEdgeCategory::Front;
+		}
+		if (Lot.Grammar == TEXT("Box") || (Lot.Grammar == TEXT("DoorBox") && !bFront))
+		{
+			// One door the bake made: on the lot's front, the town's lots standing to their lines; an inner lot's, whose
+			// grammar has no front to mark one on, on its longest side.
+			bool bOne = Count == 1 && (*Points)[0]->bMade && (*Points)[0]->HasTag(DreamCity::PointTags::Door)
+				&& FMath::IsNearlyEqual((*Points)[0]->Location.Z, Lot.BaseZ, 0.01);
+			if (bOne && Lot.Edges[0].Category == EDreamCityEdgeCategory::Front)
+			{
+				bOne = DistanceToSegment(FVector2D((*Points)[0]->Location), Lot.Polygon[0], Lot.Polygon[1]) < 1.0;
+			}
+			Made += bOne ? 1 : 0;
+			Wrong += bOne ? 0 : 1;
+		}
+		else if (Lot.Grammar == TEXT("DoorBox"))
+		{
+			// The doors the grammar marked, one on each front, and none made.
+			bool bMarked = Count >= 1;
+			for (int32 Index = 0; bMarked && Index < Count; ++Index)
+			{
+				bMarked = !(*Points)[Index]->bMade && (*Points)[Index]->HasTag(DreamCity::PointTags::Door);
+			}
+			Marked += bMarked ? 1 : 0;
+			Wrong += bMarked ? 0 : 1;
+		}
+		else if (Lot.Use == TEXT("Park"))
+		{
+			int32 Fronts = 0;
+			for (const FDreamCityLotEdge& Edge : Lot.Edges)
+			{
+				Fronts += Edge.Category == EDreamCityEdgeCategory::Front ? 1 : 0;
+			}
+			bool bEntries = Count == Fronts && Fronts > 0;
+			for (int32 Index = 0; bEntries && Index < Count; ++Index)
+			{
+				bEntries = (*Points)[Index]->bMade && (*Points)[Index]->HasTag(DreamCity::PointTags::Entry);
+			}
+			Parks += bEntries ? 1 : 0;
+			Wrong += bEntries ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a door made on every lot whose grammar marks none: %d"), Made), Made > 0);
+	TestTrue(FString::Printf(TEXT("the doors marked on every lot whose grammar marks them, and none made: %d"), Marked), Marked > 0);
+	TestTrue(FString::Printf(TEXT("an entry on every street side of a park: %d"), Parks), Parks > 0);
+	TestEqual(TEXT("and no lot otherwise"), Wrong, 0);
+
+	int32 Uses = 0;
+	for (const FDreamCityLot& Lot : Data->Lots)
+	{
+		Uses += Lot.Use == TEXT("Home") || Lot.Use == TEXT("Shop") || Lot.Use == TEXT("Park") ? 1 : 0;
+	}
+	TestEqual(TEXT("the asset keeps what every lot is for"), Uses, Data->Lots.Num());
 	return true;
 }
 

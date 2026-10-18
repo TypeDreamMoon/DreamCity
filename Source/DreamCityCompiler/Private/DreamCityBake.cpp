@@ -6,6 +6,7 @@
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityFingerprint.h"
+#include "DreamCityGrammarVM.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "Misc/ScopeExit.h"
@@ -118,6 +119,80 @@ namespace DreamCityBakePrivate
 
 	/** Whether what a lot of the cache was baked in the light of is as it was: the meshes it asked about there or missing,
 	 *  and the first materials of the meshes its polygons are drawn in. */
+	/** A point a rule marked, as the city keeps it. */
+	FDreamCityPoint PointOf(const FDreamCityGrammarPoint& Marked)
+	{
+		FDreamCityPoint Point;
+		Point.Id = Marked.Instance;
+		Point.Tags = Marked.Tags;
+		Point.Location = Marked.Transform.GetLocation();
+		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
+		return Point;
+	}
+
+	/**
+	 * The ways into a lot that marked none: on open ground -- a park, a plaza, a square -- an entry in the middle of each street
+	 * side; on a lot with a building, or for one, a door in the middle of its front, at the line its building stands back to.
+	 */
+	void MakeDoors(const FDreamCityLot& Lot, TArray<FDreamCityPoint>& Out)
+	{
+		const int32 Count = Lot.Polygon.Num();
+		if (Count < 3 || Lot.Edges.Num() != Count)
+		{
+			return;
+		}
+		const bool bOpen = Lot.Use == TEXT("Park") || Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Square");
+		if (!bOpen && Lot.Grammar.IsNone() && Lot.Use.IsNone())
+		{
+			return;
+		}
+		// An edge's middle and the way out of the lot there: the polygon winds counter-clockwise, so out is to the right.
+		const auto Add = [&Lot, &Out](const int32 Edge, const FName Tag, const int32 Ordinal, const double Inward)
+		{
+			const FVector2D A = Lot.Polygon[Edge];
+			const FVector2D B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
+			const FVector2D Along = (B - A).GetSafeNormal();
+			const FVector2D Outward(Along.Y, -Along.X);
+			const FVector2D Middle = (A + B) * 0.5 - Outward * Inward;
+			FDreamCityPoint& Point = Out.AddDefaulted_GetRef();
+			Point.Id = DreamCity::Grammar::InstanceId(DreamCity::Grammar::ScopeId(Lot.Id, FString::Printf(TEXT("%s[%d]"), *Tag.ToString(), Ordinal)));
+			Point.Tags = { Tag };
+			Point.Location = FVector(Middle, Lot.BaseZ);
+			Point.Forward = FVector(Outward, 0.0);
+			Point.Lot = Lot.Id;
+			Point.bMade = true;
+		};
+		if (bOpen)
+		{
+			int32 Ordinal = 0;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				if (Lot.Edges[Edge].Category == EDreamCityEdgeCategory::Front)
+				{
+					Add(Edge, DreamCity::PointTags::Entry, Ordinal++, 0.0);
+				}
+			}
+			return;
+		}
+		// The front anchor, Polygon[0], is a front where the lot has one; else the longest edge.
+		int32 Front = 0;
+		if (Lot.Edges[0].Category != EDreamCityEdgeCategory::Front)
+		{
+			double Longest = -1.0;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				const double Length = FVector2D::Distance(Lot.Polygon[Edge], Lot.Polygon[(Edge + 1) % Count]);
+				if (Length > Longest)
+				{
+					Longest = Length;
+					Front = Edge;
+				}
+			}
+		}
+		const double* Setback = Lot.Values.Find(DreamCity::LotValues::StreetSetback);
+		Add(Front, DreamCity::PointTags::Door, 0, Setback ? FMath::Max(*Setback, 0.0) : 0.0);
+	}
+
 	bool AsBefore(const FDreamCityBakeCache::FLot& Entry, TFunctionRef<bool(const FString&)> Exists, TFunctionRef<const FString&(const FString&)> FirstMaterial)
 	{
 		for (const TPair<FString, bool>& Mesh : Entry.Meshes)
@@ -356,6 +431,24 @@ namespace DreamCity::Project
 		{
 			Baked->PiecesPerGroup = Whole.PiecesPerGroup();
 		}
+		// The places people and vehicles go to: what each lot's grammar marked, and the doors of those that marked none.
+		Out.Points.Reset();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const FDreamCityLot& Lot = Layout.Lots[Index];
+			bool bDoor = false;
+			for (const FDreamCityGrammarPoint& Marked : Built.Buildings[Index].Points)
+			{
+				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
+				Point.Lot = Lot.Id;
+				bDoor |= Point.HasTag(DreamCity::PointTags::Door) || Point.HasTag(DreamCity::PointTags::Entry);
+			}
+			if (!bDoor)
+			{
+				MakeDoors(Lot, Out.Points);
+			}
+		}
+
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
 		// each under its road; hands do not change them. A piece bent along its road is surface of its own kind, which
 		// goes in with the city's: a city grown at run time grows its buildings again, and draws the streets as baked.
@@ -366,6 +459,10 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			const FDreamCityKit* Kit = Profile ? City.Kits.Find(Profile->Kit) : nullptr;
 			const FDreamCityId& Road = Layout.Network.SubEdges[Street.SubEdge].Id;
+			for (const FDreamCityGrammarPoint& Marked : Street.Output.Points)
+			{
+				Out.Points.Add_GetRef(PointOf(Marked)).Road = Road;
+			}
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Street.Output.Deforms))
 			{
 				if (Piece.Bend && DeformPiece(Piece, Streets))

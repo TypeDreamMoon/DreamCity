@@ -365,6 +365,63 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	double Parking = 0;
 };
 
+/** The tags of FDreamCityPoint the city itself reads. */
+namespace DreamCity::PointTags
+{
+	/** A way into a building. */
+	inline const FName Door(TEXT("door"));
+	/** A way onto open ground: a park, a plaza, a square. */
+	inline const FName Entry(TEXT("entry"));
+	/** Somewhere to sit. */
+	inline const FName Seat(TEXT("seat"));
+	/** Somewhere to wait for a bus or a tram. */
+	inline const FName Stop(TEXT("stop"));
+}
+
+/**
+ * A place people and vehicles go to: as a grammar or a street profile marked it with point(...), or as the bake made it
+ * where a lot marked none -- a door in the middle of a built lot's front, at its building's line, an entry in the middle of
+ * each street side of open ground.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityPoint
+{
+	GENERATED_BODY()
+
+	/** H(Instance, scope) of the point(...) that marked it; for one the bake made, of the scope "door[k]" or "entry[k]" of
+	 *  its lot. */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** Where it stands, cm. */
+	UPROPERTY()
+	FVector Location = FVector::ZeroVector;
+
+	/** The way it faces, level: out of the building, from a seat. */
+	UPROPERTY()
+	FVector Forward = FVector::ForwardVector;
+
+	/** The lot it is on; none for a street profile's. */
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	/** A street profile's: the road's sub-edge it was placed along. */
+	UPROPERTY()
+	FDreamCityId Road;
+
+	/** Made by the bake where none was marked. */
+	UPROPERTY()
+	bool bMade = false;
+
+	bool HasTag(const FName Tag) const
+	{
+		return Tags.Contains(Tag);
+	}
+};
+
 UCLASS(BlueprintType)
 class DREAMCITYELEMENTS_API UDreamCityData : public UObject
 {
@@ -417,6 +474,11 @@ public:
 	 *  is the road's sub-edge. Drawn with the streets, never grown again, and out of reach of hand edits. */
 	UPROPERTY()
 	TArray<FDreamCityInstanceGroup> StreetPieces;
+
+	/** The places people and vehicles go to (FDreamCityPoint): what the grammars and street profiles marked with point(...),
+	 *  and the doors and entries the bake made where they marked none. */
+	UPROPERTY()
+	TArray<FDreamCityPoint> Points;
 
 	/** The lots let go of, apart from the rest: never in Surfaces or Instances. */
 	UPROPERTY()
