@@ -80,6 +80,19 @@ crowd where its cast are; trains how late each runs. `RestoreState` takes it bac
 trains made again for it as it next ticks. What moves -- the traffic's vehicles, the crowd's people -- is made again round the
 players, as at the start.
 
+## What they cost
+
+`stat DreamCity` shows what a world's traffic, crowd and trains cost a frame -- their steps, their actors near the players, their
+drawing, their behaviours and trips -- and how many vehicles, people, passengers and behaviours there are; under Unreal Insights
+each is a CPU scope of the same name (`DreamCityAgentsStats.h`). Recording, the Visual Logger draws the way each near the players
+goes (`LogDreamCityAgents`). A traffic works out every vehicle's speed on every core, each from where everything was at the
+step's start, the same on any number of them; the crowd's people, who may ask their behaviours as they come to a road, are
+worked out one after another. Only the instances that moved are sent to be drawn.
+
+`CityPerf.Xindu.WhatTheCityAgentsCostAFrame`, apart from the tests, measures it on the project's Xindu round a player walking a
+loop of its middle, and writes `Saved/DreamCityPerf/Xindu.md`. On 2026-10-18, the components as they come -- some 160 vehicles
+and 250 people -- cost 0.3 ms a frame, 2.5 at worst; busy -- 550 vehicles, 900 people -- 1.1 ms, 3.4 at worst, drawn as instances.
+
 ## The city's clock
 
 `UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the

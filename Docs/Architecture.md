@@ -328,6 +328,19 @@ a train, stepped in fixed steps -- and leaves the places, the stations, the spee
 as they were. Only a later train ahead can be nearer than the timetable keeps them, so trains on time need nothing more
 than they had.
 
+### Places, trips and the people the city keeps
+
+What a lot is for is a word a district, a zone, a landmark or a plot says, drawn for each lot as its grammar is; where people go
+in it is what a grammar marks with `point(...)`, a door made on its front where it marks none. At run time the places are
+found by their use, their tags or their story, each joined to the walkways and the lanes it is reached by; people and
+vehicles go to them by the graphs' A*, and a station's way up hands people to the trains. The cast are kept as data a crowd
+is given, and what a save keeps is gathered by the city's agents from each component by its path in the world.
+
+Why: a grammar knows where its doors are and a district what its lots are for; one word and one terminal say it where it is
+already said, rather than a table kept beside the city. Trips, density and residents all read the same places, so a city
+that says nothing of uses is the city it was: nobody goes anywhere, as before. A save game is the game's: the city gives it
+what to keep, and makes again what moves.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit

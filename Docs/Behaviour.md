@@ -216,9 +216,10 @@ same traffic, crowd or trains.
 
 ## Seeing them
 
-The gameplay debugger's **DreamCity** category shows the behaviour of the agent looked at -- a vehicle or a person near the
-players, a train's first car: its states, the rules they set, the last question it was asked and whether it answered, the
-last event it heard.
+The gameplay debugger's **DreamCity** category shows the agent looked at -- a vehicle or a person near the players, a train's
+first car: who it is, where it is going and the way there, drawn over the streets, whose resident or which of the cast it
+is; and its behaviour, where it has one: its states, the rules they set, the last question it was asked and whether it
+answered, the last event it heard (`IDreamCityBehaviourHost::DescribeAgent`).
 
 ## Checked as they compile
 
