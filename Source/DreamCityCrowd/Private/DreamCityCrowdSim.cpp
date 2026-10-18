@@ -164,6 +164,31 @@ bool FDreamCityCrowdSim::SetExternal(const FDreamCityAgentHandle& Person, const 
 	return true;
 }
 
+bool FDreamCityCrowdSim::SetKept(const FDreamCityAgentHandle& Person, const bool bKept)
+{
+	FDreamCityPerson* Found = People.Find(Person);
+	if (!Found)
+	{
+		return false;
+	}
+	Found->bKept = bKept;
+	return true;
+}
+
+bool FDreamCityCrowdSim::Restyle(const FDreamCityAgentHandle& Person, const int32 Kind, const double Pace)
+{
+	FDreamCityPerson* Found = People.Find(Person);
+	if (!Found || !Kinds.IsValidIndex(Kind))
+	{
+		return false;
+	}
+	Found->Kind = Kind;
+	Found->Pace = FMath::Max(Pace, 1.0);
+	const double Room = this->Room(Found->Place.Edge, Kinds[Kind].Radius);
+	Found->Place.Side = FMath::Clamp(Found->Place.Side, -Room, Room);
+	return true;
+}
+
 bool FDreamCityCrowdSim::SetOrders(const FDreamCityAgentHandle& Person, const FDreamCityPersonOrders& Orders)
 {
 	FDreamCityPerson* Found = People.Find(Person);
@@ -919,8 +944,8 @@ void FDreamCityCrowdSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewers
 	{
 		const double Radius = Kinds[Person.Kind].Radius;
 		const FVector Where = LocationOf(Person.Place);
-		// One whose place is told from outside goes when whoever tells it says.
-		if (Person.bExternal || DreamCity::Agents::IsSeen(Where, Radius, Viewers, Settings.ViewDistance))
+		// One whose place is told from outside goes when whoever tells it says; one kept, never.
+		if (Person.bExternal || Person.bKept || DreamCity::Agents::IsSeen(Where, Radius, Viewers, Settings.ViewDistance))
 		{
 			return;
 		}

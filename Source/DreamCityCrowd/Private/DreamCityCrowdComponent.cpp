@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityCast.h"
 
 #include "DreamCityAgentsSubsystem.h"
 
@@ -291,6 +292,11 @@ void UDreamCityCrowdComponent::Discard()
 	Places.Reset();
 	TripsByNumber.Reset();
 	NextToSend = 0;
+	CastStates.Reset();
+	CastNumbers.Reset();
+	ResidentsByNumber.Reset();
+	ResidentsOut.Reset();
+	TripSteps = 0;
 	PreparedCity.Reset();
 	PreparedRevision = INDEX_NONE;
 	bPopulated = false;
@@ -383,6 +389,7 @@ bool UDreamCityCrowdComponent::Prepare()
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	PlaceCast();
 	return true;
 }
 
@@ -462,6 +469,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Sim->Step(Clock.Step, Viewers, Vehicles);
 		Think(Viewers);
 		TendTrips();
+		TendCast();
 	}
 	if (bActors)
 	{
@@ -1319,6 +1327,295 @@ int32 UDreamCityCrowdComponent::ChoosePlace(const FName Goal, const FName Story,
 	return Places->Choose(Places->OfGoal(Goal), From, Random, false, 0.0, MaxDistance);
 }
 
+int32 UDreamCityCrowdComponent::KindOfType(const int32 Type) const
+{
+	const int32 Kind = KindTypes.IndexOfByKey(Type);
+	return Kind != INDEX_NONE ? Kind : 0;
+}
+
+void UDreamCityCrowdComponent::MakeResident(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person)
+{
+	const UDreamCityData* Data = SourceCity();
+	const int32 Lot = Places && Data ? Places->LotAlongWalk(Person.Place.Edge) : INDEX_NONE;
+	if (Lot == INDEX_NONE || !Data->Lots.IsValidIndex(Lot) || Data->Lots[Lot].Use != TEXT("Home"))
+	{
+		return;
+	}
+	// As many as its floors hold: a household to 40 m2 of them.
+	const FDreamCityLot& Home = Data->Lots[Lot];
+	const double Area = Home.Values.FindRef(DreamCity::LotValues::Area) / 10000.0;
+	const double Floors = FMath::Max(Home.Values.FindRef(DreamCity::LotValues::Height) / 300.0, 1.0);
+	const int32 Count = FMath::Clamp(FMath::RoundToInt32(Area * Floors / 40.0), 1, 60);
+	const uint64 Of = DreamCity::SeedFor(DreamCity::SeedFor(TripSeed, TEXT("residents")), Home.Id);
+	FDreamCityRandom Pick(DreamCity::SeedFor(Of, *FString::Printf(TEXT("out/%u"), Person.Number)));
+	const int32 First = FMath::Min(int32(Pick.Fraction() * Count), Count - 1);
+	for (int32 Each = 0; Each < Count; ++Each)
+	{
+		const int32 Resident = (First + Each) % Count;
+		if (ResidentsOut.Contains(TPair<int32, int32>(Lot, Resident)))
+		{
+			continue;
+		}
+		// Their looks and their gait, from who they are.
+		FDreamCityRandom Who(DreamCity::SeedFor(Of, *FString::Printf(TEXT("%d"), Resident)));
+		TArray<double> Weights;
+		for (const FDreamCityPersonKind& Kind : Sim->GetKinds())
+		{
+			Weights.Add(Kind.Weight);
+		}
+		const int32 Kind = FMath::Max(Who.Weighted(Weights), 0);
+		const FDreamCityCrowdSettings& Settings = Sim->GetSettings();
+		Sim->Restyle(Handle, Kind, Settings.WalkSpeed * (1.0 + Who.Range(-Settings.SpeedSpread, Settings.SpeedSpread)));
+		ResidentsOut.Add(TPair<int32, int32>(Lot, Resident));
+		ResidentsByNumber.Add(Person.Number, TPair<int32, int32>(Lot, Resident));
+		return;
+	}
+}
+
+bool UDreamCityCrowdComponent::GetResident(const int32 Number, FDreamCityId& OutLot, int32& OutResident) const
+{
+	const TPair<int32, int32>* Found = ResidentsByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	if (!Found || !Data || !Data->Lots.IsValidIndex(Found->Key))
+	{
+		return false;
+	}
+	OutLot = Data->Lots[Found->Key].Id;
+	OutResident = Found->Value;
+	return true;
+}
+
+bool UDreamCityCrowdComponent::PutOut(FCastState& State, const FVector& Location)
+{
+	if (!Sim || !Places || !Characters || !Characters->Members.IsValidIndex(State.Member))
+	{
+		return false;
+	}
+	FDreamCityPersonPlace Out;
+	if (Places->GetPlaces().IsValidIndex(State.Place) && Places->GetPlaces()[State.Place].WalkEdge != INDEX_NONE)
+	{
+		Out.Edge = Places->GetPlaces()[State.Place].WalkEdge;
+		Out.Distance = Places->GetPlaces()[State.Place].WalkDistance;
+	}
+	else
+	{
+		const FDreamCityWalkPoint Nearest = Sim->GetWalks().FindNearest(Location, 10000.0);
+		if (!Nearest.IsValid())
+		{
+			return false;
+		}
+		Out.Edge = Nearest.Edge;
+		Out.Distance = Nearest.Distance;
+	}
+	const FDreamCityAgentHandle Handle = Sim->Add(Out, KindOfType(Characters->Members[State.Member].PersonType));
+	const FDreamCityPerson* Person = Sim->GetPeople().Find(Handle);
+	if (!Person)
+	{
+		return false;
+	}
+	Sim->SetKept(Handle, true);
+	State.bInside = false;
+	State.Number = Person->Number;
+	CastNumbers.Add(Person->Number);
+	return true;
+}
+
+void UDreamCityCrowdComponent::PlaceCast()
+{
+	CastStates.Reset();
+	CastNumbers.Reset();
+	if (!Characters || !Places)
+	{
+		Restoring.Reset();
+		return;
+	}
+	for (int32 Member = 0; Member < Characters->Members.Num(); ++Member)
+	{
+		const FDreamCityCastMember& Who = Characters->Members[Member];
+		FCastState& State = CastStates.AddDefaulted_GetRef();
+		State.Member = Member;
+		const TConstArrayView<int32> Home = Places->OfStory(Who.Home);
+		State.Place = Home.IsEmpty() ? INDEX_NONE : Home[0];
+		State.bInside = true;
+		const FDreamCityCastSaved* Saved = Restoring.IsSet() ? Restoring->Cast.FindByPredicate([&Who](const FDreamCityCastSaved& Each) { return Each.Name == Who.Name; }) : nullptr;
+		if (Saved)
+		{
+			State.Place = Places->GetPlaces().IsValidIndex(Saved->Place) ? Saved->Place : State.Place;
+			if (!Saved->bInside)
+			{
+				State.Place = INDEX_NONE;
+				PutOut(State, Saved->Location);
+			}
+		}
+	}
+	Restoring.Reset();
+}
+
+void UDreamCityCrowdComponent::TendCast()
+{
+	if (!Characters || !Sim || !Places || CastStates.IsEmpty())
+	{
+		return;
+	}
+	const double Hour = HourNow();
+	// Someone of the crowd by their Number, and their handle; null when gone.
+	const auto ByNumber = [this](const uint32 Number, FDreamCityAgentHandle& OutHandle) -> const FDreamCityPerson*
+	{
+		const FDreamCityPerson* Found = nullptr;
+		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Each)
+		{
+			if (!Found && Each.Number == Number)
+			{
+				Found = &Each;
+				OutHandle = Sim->GetPeople().HandleOf(Slot);
+			}
+		});
+		return Found;
+	};
+	for (FCastState& State : CastStates)
+	{
+		if (!Characters->Members.IsValidIndex(State.Member))
+		{
+			continue;
+		}
+		const FDreamCityCastMember& Who = Characters->Members[State.Member];
+		// Which stop of their day the hour says, and the place it sends them to: chosen as the stop begins, from where they are.
+		int32 Stop = INDEX_NONE;
+		for (int32 Index = 0; Index < Who.Day.Num(); ++Index)
+		{
+			const FDreamCityCastStop& Each = Who.Day[Index];
+			const bool bHolds = Each.FromHour <= Each.ToHour ? Hour >= Each.FromHour && Hour < Each.ToHour : Hour >= Each.FromHour || Hour < Each.ToHour;
+			if (bHolds)
+			{
+				Stop = Index;
+				break;
+			}
+		}
+		FDreamCityAgentHandle Handle;
+		const FDreamCityPerson* Person = State.bInside ? nullptr : ByNumber(State.Number, Handle);
+		const FVector Here = Person ? Sim->LocationOf(Person->Place) : Places->GetPlaces().IsValidIndex(State.Place) ? Places->GetPlaces()[State.Place].Location : FVector::ZeroVector;
+		if (Stop != State.Stop)
+		{
+			State.Stop = Stop;
+			const FName Story = Stop == INDEX_NONE ? Who.Home : Who.Day[Stop].Story;
+			const FName Goal = Stop == INDEX_NONE ? NAME_None : Who.Day[Stop].Goal;
+			State.bEnter = Stop == INDEX_NONE || Who.Day[Stop].bEnter;
+			FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("cast/%s/%d"), *Who.Name.ToString(), Stop)));
+			State.Target = ChoosePlace(Goal, Story, Here, Random, TNumericLimits<double>::Max());
+			if (State.Target == INDEX_NONE && Stop != INDEX_NONE)
+			{
+				const TConstArrayView<int32> Home = Places->OfStory(Who.Home);
+				State.Target = Home.IsEmpty() ? INDEX_NONE : Home[0];
+				State.bEnter = true;
+			}
+			if (Person && State.Target != INDEX_NONE)
+			{
+				Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+			}
+		}
+		if (State.Target == INDEX_NONE)
+		{
+			continue;
+		}
+		if (State.bInside)
+		{
+			// Out of where they are, for where the hour sends them.
+			if (State.Place != State.Target && PutOut(State, Here))
+			{
+				if (ByNumber(State.Number, Handle))
+				{
+					Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+				}
+			}
+			continue;
+		}
+		if (!Person)
+		{
+			// Gone from the walkways some other way: where they were going.
+			State.bInside = true;
+			State.Place = State.Target;
+			continue;
+		}
+		if (Person->GoalEdge == INDEX_NONE && !Person->bExternal)
+		{
+			Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+		}
+		else if (Person->bArrived && State.bEnter)
+		{
+			State.bInside = true;
+			State.Place = State.Target;
+			CastNumbers.Remove(State.Number);
+			Sim->Remove(Handle);
+		}
+	}
+}
+
+bool UDreamCityCrowdComponent::FindCastMember(const FName Name, FVector& OutLocation, bool& bOutInside, AActor*& OutActor) const
+{
+	OutActor = nullptr;
+	if (!Characters || !Sim || !Places)
+	{
+		return false;
+	}
+	for (const FCastState& State : CastStates)
+	{
+		if (!Characters->Members.IsValidIndex(State.Member) || Characters->Members[State.Member].Name != Name)
+		{
+			continue;
+		}
+		bOutInside = State.bInside;
+		if (State.bInside)
+		{
+			OutLocation = Places->GetPlaces().IsValidIndex(State.Place) ? Places->GetPlaces()[State.Place].Location : FVector::ZeroVector;
+			return true;
+		}
+		bool bFound = false;
+		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (Person.Number == State.Number)
+			{
+				OutLocation = Sim->LocationOf(Person.Place);
+				OutActor = ActorOf(Slot, Person);
+				bFound = true;
+			}
+		});
+		return bFound;
+	}
+	return false;
+}
+
+FInstancedStruct UDreamCityCrowdComponent::CaptureAgents() const
+{
+	FDreamCityCrowdSaved Saved;
+	if (Characters)
+	{
+		for (const FCastState& State : CastStates)
+		{
+			if (!Characters->Members.IsValidIndex(State.Member))
+			{
+				continue;
+			}
+			FDreamCityCastSaved& Each = Saved.Cast.AddDefaulted_GetRef();
+			Each.Name = Characters->Members[State.Member].Name;
+			bool bInside = true;
+			AActor* Actor = nullptr;
+			FindCastMember(Each.Name, Each.Location, bInside, Actor);
+			Each.bInside = State.bInside;
+			Each.Place = State.bInside ? State.Place : State.Target;
+		}
+	}
+	return FInstancedStruct::Make(Saved);
+}
+
+void UDreamCityCrowdComponent::RestoreAgents(const FInstancedStruct& State)
+{
+	if (const FDreamCityCrowdSaved* Saved = State.GetPtr<FDreamCityCrowdSaved>())
+	{
+		Restoring = *Saved;
+	}
+	PreparedRound = INDEX_NONE;
+}
+
 UDreamCityTrainsComponent* UDreamCityCrowdComponent::FindTrains() const
 {
 	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
@@ -1453,6 +1750,14 @@ void UDreamCityCrowdComponent::TendTrips()
 		if (Person.Number >= NextToSend)
 		{
 			Newest = FMath::Max(Newest, Person.Number + 1);
+			if (CastNumbers.Contains(Person.Number))
+			{
+				return;
+			}
+			if (!ResidentsByNumber.Contains(Person.Number))
+			{
+				MakeResident(Handle, Person);
+			}
 			if (!Trip && TripShare > 0.0f && LeavesTheWay(Person))
 			{
 				FDreamCityRandom Draw(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u"), Person.Number)));
@@ -1578,8 +1883,8 @@ void UDreamCityCrowdComponent::TendTrips()
 		}
 		Sim->Remove(Handle);
 	}
-	// Now and then, the trips of those gone some other way.
-	if (TripsByNumber.Num() > Crowd.Num() * 2)
+	// Now and then, the trips of those gone some other way, and the residents back home.
+	if (++TripSteps % 150 == 0 || TripsByNumber.Num() > Crowd.Num() * 2)
 	{
 		TSet<uint32> Here;
 		Crowd.ForEach([&Here](const int32, const FDreamCityPerson& Person) { Here.Add(Person.Number); });
@@ -1587,6 +1892,14 @@ void UDreamCityCrowdComponent::TendTrips()
 		{
 			if (!Here.Contains(It.Key()))
 			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = ResidentsByNumber.CreateIterator(); It; ++It)
+		{
+			if (!Here.Contains(It.Key()))
+			{
+				ResidentsOut.Remove(It.Value());
 				It.RemoveCurrent();
 			}
 		}

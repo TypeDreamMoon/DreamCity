@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityAgentsState.h"
 #include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
@@ -23,6 +24,7 @@ struct FDreamCityObstacle;
 enum class EDreamCityWalkPlace : uint8;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
+class UDreamCityCast;
 
 /** A kind of person the crowd is made of. */
 USTRUCT(BlueprintType)
@@ -52,6 +54,35 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 	FStateTreeReference Behaviour;
 };
 
+/** Where someone of the cast was, kept over a save: in a place (FDreamCityPlaces), or out walking at Location. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityCastSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	FName Name;
+
+	UPROPERTY(SaveGame)
+	bool bInside = true;
+
+	UPROPERTY(SaveGame)
+	int32 Place = INDEX_NONE;
+
+	UPROPERTY(SaveGame)
+	FVector Location = FVector::ZeroVector;
+};
+
+/** What a crowd keeps over a save: where its cast are. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityCrowdSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TArray<FDreamCityCastSaved> Cast;
+};
+
 /**
  * A city's people, kept walking round the players. Add it to a city's actor (its City is then the actor's), or to any actor
  * with City set; with a Dream City Traffic on the same actor, people cross its roads by its lights and gaps, and its traffic
@@ -62,7 +93,7 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
  * how they take a hit, how they walk are its to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Crowd"))
-class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders
+class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders, public IDreamCityAgentsSaved
 {
 	GENERATED_BODY()
 
@@ -234,6 +265,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float MaxStay = 90.0f;
 
+	/** The people of a story the crowd keeps: always somewhere -- at home, wherever their day has them, walking between --
+	 *  near the players or not, never taken away (DreamCityCast.h). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Cast")
+	TObjectPtr<UDreamCityCast> Characters;
+
+	/** Where someone of the cast is now: in a place -- at home, in a shop -- or walking, and their actor near the players. False
+	 *  when the cast has no one of that name. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Cast")
+	bool FindCastMember(FName Name, FVector& OutLocation, bool& bOutInside, AActor*& OutActor) const;
+
+	/** The resident someone is, by Number: the lot they live on, of the city's, and which of its residents; false for someone
+	 *  no lot is home to. */
+	bool GetResident(int32 Number, FDreamCityId& OutLot, int32& OutResident) const;
+
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumPeople() const;
@@ -297,6 +342,8 @@ public:
 	}
 
 	virtual void TakeBack(const FDreamCityPassenger& Passenger) override;
+	virtual FInstancedStruct CaptureAgents() const override;
+	virtual void RestoreAgents(const FInstancedStruct& State) override;
 	virtual UStaticMesh* RiderMesh(int32 Kind, FTransform& OutPlacement) const override;
 
 	/** Where on the walkways the person of Number is; Off when gone. */
@@ -454,6 +501,46 @@ private:
 
 	/** The hour on the city's clock. */
 	double HourNow() const;
+
+	/** Someone of the cast as they are: who, in which place or out walking (their Number), going to which, by which stop of
+	 *  their day. */
+	struct FCastState
+	{
+		int32 Member = INDEX_NONE;
+		bool bInside = true;
+		int32 Place = INDEX_NONE;
+		int32 Target = INDEX_NONE;
+		uint32 Number = MAX_uint32;
+		int32 Stop = -2;
+		bool bEnter = true;
+	};
+	TArray<FCastState> CastStates;
+	TSet<uint32> CastNumbers;
+
+	/** The cast where their days have them: out of the places they are in as the hour sends them elsewhere, walking there, and
+	 *  in, or standing by it, as they come. After each step's trips. */
+	void TendCast();
+
+	/** The cast at home, or as a save gave them back, as the crowd is made. */
+	void PlaceCast();
+
+	/** Someone of the cast out on the walkways at a place, or as near Location as the walkways go; false where none are near. */
+	bool PutOut(FCastState& State, const FVector& Location);
+
+	/** The crowd's kind for one of its People types. */
+	int32 KindOfType(int32 Type) const;
+
+	/** Someone come to the walkways along a lot that is home to some: one of its residents not out already, their looks and
+	 *  gait their own. */
+	void MakeResident(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person);
+
+	/** The residents out, by Number, as their lot and which of its residents; and those out, by lot and resident. */
+	TMap<uint32, TPair<int32, int32>> ResidentsByNumber;
+	TSet<TPair<int32, int32>> ResidentsOut;
+	int64 TripSteps = 0;
+
+	/** What a save gave back, for the crowd as it is made next. */
+	TOptional<FDreamCityCrowdSaved> Restoring;
 
 	/** The trips, by people's Numbers; the first Number not yet seen; and what trips are drawn from. */
 	TMap<uint32, FTrip> TripsByNumber;

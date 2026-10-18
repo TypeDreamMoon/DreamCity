@@ -107,6 +107,12 @@ public:
 
 	/** What the lots along a walk edge, or a lane, are for, and the district they are in: none where no lot is along it. */
 	FName UseAlongWalk(int32 Edge) const;
+
+	/** The lot along a walk edge, of the asset's lots; INDEX_NONE for none. */
+	int32 LotAlongWalk(int32 Edge) const
+	{
+		return WalkLots.IsValidIndex(Edge) ? WalkLots[Edge] : INDEX_NONE;
+	}
 	FDreamCityId DistrictAlongWalk(int32 Edge) const;
 	FName UseAlongLane(int32 Lane) const;
 	FDreamCityId DistrictAlongLane(int32 Lane) const;

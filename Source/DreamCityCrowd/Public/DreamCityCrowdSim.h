@@ -158,6 +158,9 @@ struct FDreamCityPerson
 
 	/** They came to their goal, and stand there until told otherwise. */
 	bool bArrived = false;
+
+	/** Kept, however far from every viewer and however long they stand: someone of a story. */
+	bool bKept = false;
 };
 
 /**
@@ -193,6 +196,12 @@ public:
 
 	/** Makes a person's place told from outside, or the crowd's again. */
 	bool SetExternal(const FDreamCityAgentHandle& Person, bool bExternal);
+
+	/** Keeps someone however far from every viewer and however long they stand, or lets them go as anyone. */
+	bool SetKept(const FDreamCityAgentHandle& Person, bool bKept);
+
+	/** Makes someone of Kind, walking at Pace: someone the city knows, whose looks and gait are their own. */
+	bool Restyle(const FDreamCityAgentHandle& Person, int32 Kind, double Pace);
 
 	/** Puts a person at Place, going at Speed: one coming back to the walkways where they got up. */
 	bool SetPlace(const FDreamCityAgentHandle& Person, const FDreamCityPersonPlace& Place, double Speed = 0.0);
