@@ -65,6 +65,8 @@ enum class EDreamCitySurfaceKind : uint8
 	/** The walls between a city's terraces on ground of its own, where a lot stands above or below the land round it
 	 *  (DreamCityTerrain.h). */
 	Retaining,
+	/** What gives light of its own: the lamps along a tunnel's roof (DreamCityViaducts.h). */
+	Lamp,
 };
 
 /**

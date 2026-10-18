@@ -560,8 +560,10 @@ namespace DreamCityDataVersion
 		Tunnels = 13,
 		/** Ground of a city's own fitted to its streets, its lots on terraces, and the walls between them. */
 		Terraces = 14,
+		/** The lamps along a tunnel's roof. */
+		Lamps = 15,
 
-		Latest = Terraces,
+		Latest = Lamps,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1246,6 +1248,7 @@ namespace DreamCity
 		const int32 TrackbedAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Trackbed);
 		const int32 RailAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Rail);
 		const int32 RetainingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Retaining);
+		const int32 LampAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Lamp);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -1780,7 +1783,7 @@ namespace DreamCity
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk });
 		// Last: a surface added may move those above.
 		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
-		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt]);
+		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}
 }

@@ -39,6 +39,7 @@ namespace DreamCity::KitMeshes
 		const FName InstanceVariationName(TEXT("InstanceVariation"));
 		const FName WorldVariationName(TEXT("WorldVariation"));
 		const FName GrainName(TEXT("Grain"));
+		const FName EmissiveName(TEXT("Emissive"));
 
 		// A roof's tiles, as FRoofLook says them.
 		const FName TileWidthName(TEXT("TileWidth"));
@@ -169,6 +170,9 @@ namespace DreamCity::KitMeshes
 		// track's ballast a brown-grey, and its rails a dull steel.
 		FSurfaceLook Water = Look(FColor(46, 56, 64), 0.08f, 0.0f, 0.0f, 0.12f);
 		Water.Specular = 0.65f;
+		// A tunnel lamp's panel, a warm white giving light of its own.
+		FSurfaceLook Lamp = Look(FColor(255, 236, 206), 0.5f);
+		Lamp.Emissive = 30.0f;
 		return {
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
@@ -183,6 +187,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Viaduct"), Look(FColor(128, 126, 120), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tunnel"), Look(FColor(158, 156, 150), 0.85f, 0.0f, 0.0f, 0.1f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Retaining"), Look(FColor(150, 144, 134), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Lamp"), Lamp },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 		};
@@ -335,6 +340,8 @@ namespace DreamCity::KitMeshes
 			UMaterialEditingLibrary::ConnectMaterialProperty(Custom(FString(RoofPlace) + RoofNormal, CMOT_Float3, TEXT("Tile normal")), FString(), MP_Normal);
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(BaseColour, FString(), MP_BaseColor);
+		// Light of its own, a lamp's: its colour times Emissive, none by default.
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Scalar(EmissiveName, 0.0f)), FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
@@ -386,6 +393,10 @@ namespace DreamCity::KitMeshes
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(InstanceVariationName), Look.InstanceVariation);
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WorldVariationName), Look.WorldVariation);
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrainName), Look.Grain);
+		if (Look.Emissive > 0.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(EmissiveName), Look.Emissive);
+		}
 		Instance->PostEditChange();
 		return Instance;
 	}

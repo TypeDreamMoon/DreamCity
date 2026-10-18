@@ -25,6 +25,8 @@ namespace DreamCity::KitMeshes
 		float WorldVariation = 0.0f;
 		/** A fine mottle, a few centimetres across. */
 		float Grain = 0.0f;
+		/** How brightly it gives light of its own, its colour times this; 0 for none. */
+		float Emissive = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */

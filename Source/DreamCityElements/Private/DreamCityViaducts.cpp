@@ -1330,7 +1330,7 @@ namespace DreamCity
 		return Out;
 	}
 
-	void BakeTunnels(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out)
+	void BakeTunnels(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out, FDreamCitySurfaceMesh* Lamps)
 	{
 		using namespace DreamCityViaductsPrivate;
 
@@ -1357,6 +1357,31 @@ namespace DreamCity
 			const TArray<FVector>& Left = Rows.Left;
 			const TArray<FVector>& Right = Rows.Right;
 			const auto At = [](const FVector& Point, const double Z) { return FVector(Point.X, Point.Y, Z); };
+			// Its lamps, along the middle of its roof wherever it is covered, every LampSpacing along it from its start.
+			double Walked = 0;
+			double NextLamp = LampSpacing * 0.5;
+			for (int32 Row = 0; Lamps && Row + 1 < Rows.Rows; ++Row)
+			{
+				const FVector From = (Left[Row] + Right[Row]) * 0.5;
+				const FVector To = (Left[Row + 1] + Right[Row + 1]) * 0.5;
+				const double Step = FVector2D::Distance(FVector2D(From), FVector2D(To));
+				while (Step > 0 && NextLamp <= Walked + Step)
+				{
+					const double T = (NextLamp - Walked) / Step;
+					if (Rows.Covered(Row) && Rows.Covered(Row + 1))
+					{
+						const FVector2D Way = FVector2D(To - From).GetSafeNormal();
+						const FVector2D Side(-Way.Y, Way.X);
+						const FVector2D Middle = FMath::Lerp(FVector2D(From), FVector2D(To), T);
+						const double Z = FMath::Lerp(Rows.Middle(Row), Rows.Middle(Row + 1), T) + TunnelHeadroom - LampDrop;
+						const FVector2D Along = Way * (LampLength * 0.5);
+						const FVector2D Across = Side * (LampWidth * 0.5);
+						Lamps->AddPolygon({ FVector(Middle - Along - Across, Z), FVector(Middle + Along - Across, Z), FVector(Middle + Along + Across, Z), FVector(Middle - Along + Across, Z) }, FVector::DownVector);
+					}
+					NextLamp += LampSpacing;
+				}
+				Walked += Step;
+			}
 			for (int32 Row = 0; Row + 1 < Rows.Rows; ++Row)
 			{
 				if (!Rows.Below(Row) && !Rows.Below(Row + 1))

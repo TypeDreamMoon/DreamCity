@@ -100,6 +100,21 @@ bool FDreamCityTunnelTest::RunTest(const FString& Parameters)
 		bRoof |= FMath::IsNearlyEqual(Point.Z, -800.0f + DreamCity::TunnelHeadroom, 2.0f) && FMath::Abs(Point.Y) <= 10100.0f;
 	}
 	TestTrue(TEXT("a roof over the tunnel, its headroom over the road"), bRoof);
+	// Lamps along the middle of its roof, giving light of their own.
+	const FDreamCitySurfaceMesh* Lamps = SurfaceOf(*Data, EDreamCitySurfaceKind::Lamp);
+	if (TestNotNull(TEXT("lamps in the tunnel"), Lamps))
+	{
+		int32 Hanging = 0;
+		int32 Aside = 0;
+		for (const FVector3f& Point : Lamps->Positions)
+		{
+			Hanging += FMath::IsNearlyEqual(Point.Z, -800.0f + DreamCity::TunnelHeadroom - DreamCity::LampDrop, 2.0f) ? 1 : 0;
+			Aside += FMath::Abs(Point.X) > 100.0f ? 1 : 0;
+		}
+		TestTrue(TEXT("hanging under its roof where it runs level"), Hanging >= 8);
+		TestEqual(TEXT("along its middle"), Aside, 0);
+		TestEqual(TEXT("of the plugin's lamp material"), DreamCity::SurfaceMaterialPath(*Lamps), FString(TEXT("/DreamCity/Materials/Streets/MI_Lamp")));
+	}
 	TestTrue(FString::Printf(TEXT("from the road's surface (%.0f cm)"), Lowest), Lowest <= -790.0);
 	TestTrue(FString::Printf(TEXT("up to the ground (%.0f cm)"), Highest), Highest >= -10.0);
 
