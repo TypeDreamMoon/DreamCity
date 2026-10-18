@@ -630,9 +630,19 @@ namespace DreamCity::Dct
 						{
 							CompileDrive(Statement);
 						}
+						else if (Statement.Name == TEXT("Outskirts"))
+						{
+							// How far out round its boundary the city draws its ground: a world of its own.
+							const int32 Value = ExprOf(Statement, TEXT("a length"));
+							double Outskirts = 0;
+							if (Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, TEXT("Outskirts"), 0.0, Outskirts))
+							{
+								City->Outskirts = Outskirts;
+							}
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary and Drive"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts and Drive"), *Statement.Name));
 						}
 						break;
 

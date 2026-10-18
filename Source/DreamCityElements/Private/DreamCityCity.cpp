@@ -2786,10 +2786,12 @@ namespace DreamCity
 		{
 			Layout.Alleys.Add(DreamCityGeometry::ToArea(Alley));
 		}
+		// Out to the outskirts, where the city draws them.
+		const TArray<FPolygon> Reach = Definition.Outskirts > 0 && !Land.IsEmpty() ? DreamCityGeometry::Offset(Land, Definition.Outskirts) : Land;
 		for (const FWaterShape& Water : Waters)
 		{
-			const TArray<FPolygon> Wet = Land.IsEmpty() ? Water.Wet : DreamCityGeometry::Intersection(Water.Wet, Land);
-			const TArray<FPolygon> Shore = Land.IsEmpty() ? Water.Shore : DreamCityGeometry::Intersection(Water.Shore, Land);
+			const TArray<FPolygon> Wet = Reach.IsEmpty() ? Water.Wet : DreamCityGeometry::Intersection(Water.Wet, Reach);
+			const TArray<FPolygon> Shore = Reach.IsEmpty() ? Water.Shore : DreamCityGeometry::Intersection(Water.Shore, Reach);
 			for (const FPolygon& Piece : Wet)
 			{
 				Layout.Water.Add(DreamCityGeometry::ToArea(Piece));
@@ -3004,7 +3006,8 @@ namespace DreamCity
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 
-		// The ground over everything the city draws, every 5 m.
+		// The ground over everything the city draws, every 5 m: out to its outskirts.
+		Layout.Outskirts = FMath::Max(Definition.Outskirts, 0.0);
 		if (GroundField.IsSet())
 		{
 			FBox2D Bounds(ForceInit);
@@ -3015,7 +3018,7 @@ namespace DreamCity
 					Bounds += FVector2D(Point);
 				}
 			}
-			Layout.Ground = GroundField.Sample(Bounds, 500.0);
+			Layout.Ground = GroundField.Sample(Bounds.ExpandBy(Layout.Outskirts), 500.0);
 		}
 		return Layout;
 	}

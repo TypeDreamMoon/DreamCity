@@ -42,6 +42,10 @@ namespace DreamCityDataPrivate
 	constexpr float OnCarriagewayLift = 2.0f;
 	constexpr float MarkingLift = 3.0f;
 	constexpr float WaterDrop = 60.0f;
+
+	/** A barrier across a road where it meets the edge of a city that is a world of its own: how high, and how thick, cm. */
+	constexpr double EdgeBarrierHeight = 100.0;
+	constexpr double EdgeBarrierThickness = 60.0;
 	/** How far a wall's faces reach below the ground, so it stands in the ground where the ground dips. */
 	constexpr float WallFoot = 50.0f;
 	constexpr double MarkingHalfWidth = 7.5;
@@ -1526,6 +1530,92 @@ namespace DreamCity
 		for (const FDreamCityArea& Area : Layout.Banks)
 		{
 			AddFlat(Sidewalk, DreamCityGeometry::ToPolygon(Area), Shore + SidewalkLift);
+		}
+
+		// Round a city that is a world of its own, its ground carried on past its boundary as far as its outskirts, but where its
+		// water lies; and a barrier across each road where it meets the boundary.
+		if (Layout.Outskirts > 0)
+		{
+			TArray<FPolygon> Inside;
+			for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
+			{
+				if (Parent.Kind == EDreamCityRoadKind::Boundary && Parent.Points.Num() >= 3)
+				{
+					TArray<FVector2D> Ring;
+					for (const FVector& Point : Parent.Points)
+					{
+						Ring.Add(FVector2D(Point));
+					}
+					Inside.Add(DreamCityGeometry::RingPolygon(Ring));
+				}
+			}
+			TArray<FPolygon> Kept = Inside;
+			for (const TArray<FDreamCityArea>* Areas : { &Layout.Water, &Layout.Banks })
+			{
+				for (const FDreamCityArea& Area : *Areas)
+				{
+					Kept.Add(DreamCityGeometry::ToPolygon(Area));
+				}
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Difference(DreamCityGeometry::Offset(Inside, Layout.Outskirts), Kept))
+			{
+				if (Layout.Ground.IsSet())
+				{
+					AddTerrain(Ground, Piece, TerrainStep, FittedAt, -GroundDrop);
+				}
+				else
+				{
+					AddFlat(Ground, Piece, -GroundDrop);
+				}
+			}
+			for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
+			{
+				const FDreamCitySubEdge& Sub = Network.SubEdges[Index];
+				const FDreamCityRoadSurface& Road = Streets.Roads[Index];
+				if (Sub.Layer != 0 || Road.bFoot || Road.Carriageway.Left.Num() < 2 || Road.Carriageway.Right.Num() < 2)
+				{
+					continue;
+				}
+				for (const bool bStart : { true, false })
+				{
+					// A dead end on the boundary: its node's one road, the boundary running by it.
+					const int32 Node = bStart ? Sub.StartNode : Sub.EndNode;
+					if (!Network.Nodes.IsValidIndex(Node))
+					{
+						continue;
+					}
+					int32 Roads = 0;
+					bool bEdge = false;
+					for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+					{
+						const int32 Parent = Network.SubEdges.IsValidIndex(Link.SubEdge) ? Network.SubEdges[Link.SubEdge].ParentIndex : INDEX_NONE;
+						const EDreamCityRoadKind Kind = Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Kind : EDreamCityRoadKind::Road;
+						bEdge |= Kind == EDreamCityRoadKind::Boundary;
+						Roads += Kind == EDreamCityRoadKind::Road ? 1 : 0;
+					}
+					if (!bEdge || Roads != 1)
+					{
+						continue;
+					}
+					// Across it, kerb to kerb and its sidewalks with them, just inside its end.
+					const TArray<FVector>& Left = Road.LeftSidewalk.Left.Num() == Road.Carriageway.Left.Num() ? Road.LeftSidewalk.Left : Road.Carriageway.Left;
+					const TArray<FVector>& Right = Road.RightSidewalk.Right.Num() == Road.Carriageway.Right.Num() ? Road.RightSidewalk.Right : Road.Carriageway.Right;
+					const int32 End = bStart ? 0 : Left.Num() - 1;
+					const int32 Next = bStart ? 1 : Left.Num() - 2;
+					const FVector2D Inward = FVector2D((Left[Next] + Right[Next]) - (Left[End] + Right[End])).GetSafeNormal() * EdgeBarrierThickness;
+					const FVector A = Left[End];
+					const FVector B = Right[End];
+					const FVector In(Inward, 0.0);
+					const FVector Up(0.0, 0.0, EdgeBarrierHeight);
+					const FVector2D Across = FVector2D(B - A).GetSafeNormal();
+					FDreamCitySurfaceMesh& Barrier = Viaduct;
+					Barrier.AddPolygon({ A, B, B + Up, A + Up }, FVector(-Inward.GetSafeNormal(), 0.0));
+					Barrier.AddPolygon({ B + In, A + In, A + In + Up, B + In + Up }, FVector(Inward.GetSafeNormal(), 0.0));
+					Barrier.AddPolygon({ A + Up, B + Up, B + In + Up, A + In + Up }, FVector::UpVector);
+					Barrier.AddPolygon({ A, A + In, A + In + Up, A + Up }, FVector(-Across, 0.0));
+					Barrier.AddPolygon({ B + In, B, B + Up, B + In + Up }, FVector(Across, 0.0));
+				}
+			}
 		}
 
 		// Town walls: a top at their height and a face down every side of them to below the ground; or, where a grammar

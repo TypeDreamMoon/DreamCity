@@ -254,6 +254,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	FDreamCityGroundGrid Ground;
 
+	/** How far out round its boundary its ground is drawn, cm (FDreamCityDefinition::Outskirts); 0 for none. */
+	UPROPERTY()
+	double Outskirts = 0;
+
 	/** Raised floors for people on foot, as the input gave them. */
 	UPROPERTY()
 	TArray<FDreamCityDeck> Decks;

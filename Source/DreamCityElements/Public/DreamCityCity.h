@@ -330,6 +330,11 @@ struct FDreamCityDefinition
 	TArray<FDreamCityRoadClass> Classes;
 	bool bKeepRight = true;
 
+	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
+	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
+	 *  goes on round it. */
+	double Outskirts = 0;
+
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 
