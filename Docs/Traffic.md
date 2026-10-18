@@ -52,6 +52,8 @@ Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): to a pl
 `ParkReach` (60 m) where no player is within `ActorRadius`, else drives on until no player sees it, and goes (`Agents.md`,
 Places).
 
+`DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when).
+
 ## The graphs
 
 `DreamCity::Agents::GraphsOf(City)` makes a city's graphs the first time they are asked for at its revision and shares

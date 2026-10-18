@@ -51,6 +51,16 @@ drives on until none sees it and goes. Those whose behaviour sends them somewher
 which way they go go as it says (`Behaviour.md`). Whose trip it is, and what it was drawn from, is their own: the same seed
 makes the same trips.
 
+## Where and when
+
+A crowd's and a traffic's `DensityRules` (`FDreamCityDensityRule`) say how many come where and when, and of what types: along
+the lots for some uses, in some districts, from one hour of the city's clock to another, a factor of `Density`, and a factor of
+each type's weight (`TypeWeights`, by the index of the component's types; 0 never). Every rule that holds counts, factor by
+factor. As the hour changes which hold, each walkway and lane is made busier or quieter (`FDreamCityPlaces::Density`): new
+people and vehicles come as many as it says, of the types it says; those about stay until they go. By default a crowd is a
+third as busy at night, busier by shops and offices by day, quieter among homes and by works; a traffic a third as busy at
+night, busier by offices and works as they open and close.
+
 ## The people the city knows
 
 Someone a crowd makes along a home -- a lot whose `Use` is `Home` -- is one of its residents (`GetResident`): as many as its
