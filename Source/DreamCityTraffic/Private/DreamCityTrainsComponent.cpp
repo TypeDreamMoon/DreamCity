@@ -9,6 +9,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTrainBehaviour.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -68,6 +69,8 @@ int32 UDreamCityTrainsComponent::NumCarActors() const
 void UDreamCityTrainsComponent::SetTime(const double InTime)
 {
 	Time = InTime;
+	Runs.Reset(Lines, Time);
+	RunClock.Pending = 0.0;
 }
 
 void UDreamCityTrainsComponent::SetViewers(TArray<FDreamCityViewer> InViewers)
@@ -101,6 +104,8 @@ void UDreamCityTrainsComponent::Discard()
 	// The behaviours end first: their trains are still there as they do.
 	Brains.End();
 	Standing.Reset();
+	Runs = FDreamCityTrainRuns();
+	ThinkSteps = 0;
 	Lines.Reset();
 	Time = 0.0;
 	PreparedCity.Reset();
@@ -170,6 +175,9 @@ bool UDreamCityTrainsComponent::Prepare()
 		Time = Agents->GetTime();
 		PreparedRound = Agents->GetRound();
 	}
+	Runs.Reset(Lines, Time);
+	RunClock = FDreamCityFixedStep();
+	RunClock.Step = 1.0 / 30.0;
 	if (HasBehaviours())
 	{
 		Brains.Begin(*this, EDreamCityAgentKind::Train, Data, Agents, Root);
@@ -200,9 +208,14 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	// Off their timetables a fixed step at a time, as they are told; on them, where the clock says.
+	for (int32 Steps = RunClock.Advance(Moved); Steps > 0; --Steps)
+	{
+		Runs.Step(Lines, RunClock.Step, [this](const int32 Number, const int32 Station) { return ArriveByBehaviour(Number, Station); });
+		Think(Viewers, RunClock.Step);
+	}
 	Place(Viewers, bTeleport);
 	TellStations();
-	Think(Viewers, Moved);
 }
 
 void UDreamCityTrainsComponent::Place(const TConstArrayView<FDreamCityViewer> Viewers, const bool bTeleport)
@@ -210,13 +223,15 @@ void UDreamCityTrainsComponent::Place(const TConstArrayView<FDreamCityViewer> Vi
 	using namespace DreamCityTrainsComponentPrivate;
 	TArray<FTransform> Placed;
 	TArray<TPair<double, int32>> Near;
+	int32 TrainNumber = 0;
 	for (const FDreamCityTrainLine& Line : Lines)
 	{
-		for (int32 Train = 0; Train < Line.NumTrains(); ++Train)
+		for (int32 Train = 0; Train < Line.NumTrains(); ++Train, ++TrainNumber)
 		{
+			const double OnTimetable = TimetableOf(TrainNumber);
 			for (int32 Car = 0; Car < Line.GetSettings().Cars; ++Car)
 			{
-				const FTransform Where = Line.CarAt(Train, Car, Time);
+				const FTransform Where = Line.CarAt(Train, Car, OnTimetable);
 				const double Distance = DreamCity::Agents::NearestViewer(Where.GetLocation(), Viewers);
 				const int32 Number = Placed.Add(CarPlacement * Where);
 				const bool bHas = Actors.Contains(Number);
@@ -315,7 +330,8 @@ void UDreamCityTrainsComponent::TellStations()
 		const FDreamCityTrainLine& Line = Lines[LineIndex];
 		for (int32 Train = 0; Train < Line.NumTrains(); ++Train, ++Number)
 		{
-			const int32 Station = Line.PlaceOf(Train, Time).Station;
+			const double OnTimetable = TimetableOf(Number);
+			const int32 Station = Line.PlaceOf(Train, OnTimetable).Station;
 			if (!StoodAt.IsValidIndex(Number))
 			{
 				StoodAt.Add(Station);
@@ -329,7 +345,7 @@ void UDreamCityTrainsComponent::TellStations()
 				continue;
 			}
 			FDreamCityAgentEvent Event;
-			Event.Location = Line.CarAt(Train, 0, Time).GetLocation();
+			Event.Location = Line.CarAt(Train, 0, OnTimetable).GetLocation();
 			Event.Line = LineIndex;
 			Event.Train = Train;
 			const auto Tell = [&](const FGameplayTag& Tag, const int32 At)
@@ -398,12 +414,47 @@ bool UDreamCityTrainsComponent::PlaceOfTrain(const int32 Number, FDreamCityTrain
 		{
 			OutLine = LineIndex;
 			OutTrain = Number - First;
-			OutPlace = Lines[LineIndex].PlaceOf(OutTrain, Time);
+			OutPlace = Lines[LineIndex].PlaceOf(OutTrain, TimetableOf(Number));
+			// As fast as it goes through its timetable: slowed, stopped.
+			OutPlace.Speed *= Number < Runs.Num() ? Runs[Number].Rate : 1.0;
 			return true;
 		}
 		First += Trains;
 	}
 	return false;
+}
+
+double UDreamCityTrainsComponent::GetDelay(const int32 Number) const
+{
+	return Number >= 0 && Number < Runs.Num() ? Runs.DelayOf(Number, Time) : 0.0;
+}
+
+FDreamCityStationStop UDreamCityTrainsComponent::ArriveByBehaviour(const int32 Number, const int32 Station)
+{
+	FDreamCityStationStop Stop;
+	FDreamCityBrain* Brain = Brains.Find(Number);
+	const FDreamCityStopRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityStopRule>() : nullptr;
+	if (!Rule)
+	{
+		return Stop;
+	}
+	if (Rule->Mode != EDreamCityStopMode::Ask)
+	{
+		Stop.ExtraDwell = Rule->Mode == EDreamCityStopMode::Stop ? Rule->ExtraDwell : 0.0;
+		Stop.bSkip = Rule->Mode == EDreamCityStopMode::Skip;
+		return Stop;
+	}
+	FDreamCityStopQuestion Question;
+	Question.Station = Station;
+	Question.Dwell = Lines.IsValidIndex(Brain->Agent.Type) ? float(Lines[Brain->Agent.Type].GetSettings().Dwell) : 0.0f;
+	Question.Delay = float(Runs.DelayOf(Number, Runs.GetStepTime()));
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideStop, FConstStructView::Make(Question), Runs.GetStepTime());
+	if (const FDreamCityStopAnswer* Given = Answer.GetPtr<FDreamCityStopAnswer>())
+	{
+		Stop.ExtraDwell = Given->ExtraDwell;
+		Stop.bSkip = Given->bSkip;
+	}
+	return Stop;
 }
 
 void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers, const double DeltaTime)
@@ -412,6 +463,9 @@ void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Vi
 	{
 		return;
 	}
+	++ThinkSteps;
+	const double Now = Runs.GetStepTime();
+	const int32 FarEvery = DreamCity::Behaviour::FarEvery(1.0 / FMath::Max(RunClock.Step, UE_DOUBLE_SMALL_NUMBER), FarThinkRate);
 	Brains.SetViewers(Viewers);
 	int32 Number = 0;
 	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
@@ -421,12 +475,13 @@ void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Vi
 		const int32 CarsOf = FMath::Max(Line.GetSettings().Cars, 1);
 		for (int32 Train = 0; Train < Line.NumTrains(); ++Train, ++Number)
 		{
-			const FDreamCityTrainPlace Place = Line.PlaceOf(Train, Time);
+			const double OnTimetable = Runs.TimetableOf(Number, Now);
+			const FDreamCityTrainPlace Place = Line.PlaceOf(Train, OnTimetable);
 			if (Standing.Num() <= Number)
 			{
 				Standing.SetNumZeroed(Number + 1);
 			}
-			Standing[Number] = Place.Station != INDEX_NONE ? Standing[Number] + DeltaTime : 0.0;
+			Standing[Number] = Place.Station != INDEX_NONE || Runs[Number].Rate == 0.0 ? Standing[Number] + DeltaTime : 0.0;
 			if (!Of)
 			{
 				continue;
@@ -437,19 +492,19 @@ void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Vi
 			{
 				Actor = Actors.FindRef(Number * CarsOf + Car).Get();
 			}
-			const FTransform Front = Line.CarAt(Train, 0, Time);
+			const FTransform Front = Line.CarAt(Train, 0, OnTimetable);
 			FDreamCityAgent Agent;
 			Agent.Number = Number;
 			Agent.Type = LineIndex;
 			Agent.Location = Front.GetLocation();
 			Agent.Forward = Front.GetUnitAxis(EAxis::X);
-			Agent.Speed = float(Place.Speed);
+			Agent.Speed = float(Place.Speed * Runs[Number].Rate);
 			Agent.Tier = Actor ? EDreamCityTier::Near : EDreamCityTier::Far;
 			Agent.Standing = float(Standing[Number]);
 			FDreamCityBrain* Brain = Brains.Find(Number);
 			if (!Brain)
 			{
-				Brain = Brains.Start(Agent, Actor, *Of, Time);
+				Brain = Brains.Start(Agent, Actor, *Of, Now);
 				if (!Brain)
 				{
 					continue;
@@ -461,16 +516,20 @@ void UDreamCityTrainsComponent::Think(const TConstArrayView<FDreamCityViewer> Vi
 			Brain->Agent.Tier = Agent.Tier;
 			Brain->Agent.Standing = Agent.Standing;
 			Brain->Actor = Actor;
-			// Far off at its rate, each train at a moment of its own in the second.
-			const double Phase = FarThinkRate > 0.0f ? double(Number % 16) / 16.0 / FarThinkRate : 0.0;
-			const bool bTurn = Agent.Tier != EDreamCityTier::Far || Brain->bWoken
-				|| (FarThinkRate > 0.0f && FMath::FloorToInt64((Time + Phase) * FarThinkRate) != FMath::FloorToInt64((Brain->Thought + Phase) * FarThinkRate));
-			if (bTurn)
+			if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, FarEvery))
 			{
-				Brains.Think(*Brain, Time);
+				Brains.Think(*Brain, Now);
 			}
 		}
 	}
+	// What their rules say, from the next step on.
+	Brains.ForEach([this](FDreamCityBrain& Brain)
+	{
+		if (Brain.TakeChanges())
+		{
+			Runs.SetOrders(Brain.Agent.Number, DreamCity::Trains::OrdersOf(Brain.Mind));
+		}
+	});
 	Brains.Flush();
 }
 

@@ -4,8 +4,8 @@
 // behaviour sets turn it and drive it, with no run of its tree to ask; a rule that asks has the behaviour answer at once, and
 // it goes on as it was; people told never to cross never step onto a road; the same seed and players make the same traffic
 // with behaviours drawing at random; an event sent to every vehicle has their behaviours stop them; trains' behaviours hear
-// them come to stations; a person takes a reaction step by step; and what a behaviour of the city's may not do does not
-// compile.
+// them come to stations, are asked at each how long to stand there, and hold them until they are late; a person takes a
+// reaction step by step; and what a behaviour of the city's may not do does not compile.
 
 #include "DreamCityAgentNodes.h"
 #include "DreamCityAgentsSubsystem.h"
@@ -521,6 +521,95 @@ bool FDreamCityBehaviourTrainsTest::RunTest(const FString& Parameters)
 		Told += Event.Tag == DreamCity::Tags::Event ? 1 : 0;
 	}
 	TestTrue(TEXT("a train's behaviour told the city it heard it come to a station"), Told > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourTrainStopsTest, "DreamCity.Behaviour.Trains.ATrainsBehaviourSaysHowLongItStandsAndHoldsItUntilItIsLate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehaviourTrainStopsTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(Bake(*this, RailText));
+	// The trains of the city run 90 s with Behaviour; then Check has them.
+	const auto RunWith = [&](UStateTree* Behaviour, const TFunctionRef<void(const UDreamCityTrainsComponent&)> Check)
+	{
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		AActor* Holder = World->SpawnActor<AActor>();
+		UDreamCityTrainsComponent* Trains = NewObject<UDreamCityTrainsComponent>(Holder);
+		Trains->City = City.Get();
+		Trains->bActors = false;
+		Trains->Headway = 30.0f;
+		Trains->Dwell = 5.0f;
+		Trains->Behaviour.SetStateTree(Behaviour);
+		Trains->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+		Holder->SetRootComponent(Trains);
+		Trains->RegisterComponent();
+		for (int32 Frame = 0; Frame < 900; ++Frame)
+		{
+			Trains->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+		TestTrue(TEXT("every train runs the behaviour"), Trains->GetBrains()->Num() == Trains->NumTrains() && Trains->NumTrains() > 0);
+		Check(*Trains);
+	};
+
+	// Asked at every station, it answers: 7 s longer than the timetable says.
+	const FMade Asking = Make(UDreamCityTrainSchema::StaticClass(), [](UStateTreeEditorData&, UStateTreeState& Root)
+	{
+		Root.AddTask<FDreamCityStopRuleTask>().GetInstanceData().Mode = EDreamCityStopMode::Ask;
+		UStateTreeState& Idle = Root.AddChildState(TEXT("Idle"));
+		Idle.AddTask<FDreamCityWaitTask>().GetInstanceData().bForever = true;
+		UStateTreeState& Answer = Root.AddChildState(TEXT("Answer"));
+		Answer.bHasRequiredEventToEnter = true;
+		Answer.RequiredEventToEnter.Tag = DreamCity::Tags::DecideStop;
+		Answer.AddTask<FDreamCityAnswerStopTask>().GetInstanceData().ExtraDwell = 7.0f;
+		Answer.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Idle);
+		Root.AddTransition(EStateTreeTransitionTrigger::OnEvent, DreamCity::Tags::DecideStop, EStateTreeTransitionType::GotoState, &Answer);
+	});
+	if (!TestTrue(FString::Printf(TEXT("the asking behaviour compiles: %s"), *Asking.Said), Asking.bCompiled))
+	{
+		return true;
+	}
+	RunWith(Asking.Tree.Get(), [this](const UDreamCityTrainsComponent& Trains)
+	{
+		int32 Late = 0;
+		int32 Left = 0;
+		for (int32 Number = 0; Number < Trains.NumTrains(); ++Number)
+		{
+			Late += Trains.GetDelay(Number) >= 7.0 - 0.1 ? 1 : 0;
+		}
+		Trains.GetBrains()->ForEach([&Left](const FDreamCityBrain& Brain) { Left += Brain.Mind.Question.IsValid() ? 1 : 0; });
+		TestEqual(TEXT("every train has stood 7 s longer at a station, as its behaviour answered"), Late, Trains.NumTrains());
+		TestEqual(TEXT("and none is left with a question"), Left, 0);
+	});
+
+	// Held at the station it comes to until it is 12 s late; then it goes on.
+	const FMade Holding = Make(UDreamCityTrainSchema::StaticClass(), [](UStateTreeEditorData&, UStateTreeState& Root)
+	{
+		UStateTreeState& Held = Root.AddChildState(TEXT("Held"));
+		Held.AddTask<FDreamCityTrainHoldTask>();
+		Held.AddTask<FDreamCityWaitTask>().GetInstanceData().bForever = true;
+		UStateTreeState& Going = Root.AddChildState(TEXT("Going"));
+		Going.AddTask<FDreamCityWaitTask>().GetInstanceData().bForever = true;
+		FStateTreeTransition& Late = Held.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Going);
+		Late.AddConditionWithOuter<FDreamCityDelayAboveCondition>(&Held).GetInstanceData().Seconds = 12.0f;
+	});
+	if (!TestTrue(FString::Printf(TEXT("the holding behaviour compiles: %s"), *Holding.Said), Holding.bCompiled))
+	{
+		return true;
+	}
+	RunWith(Holding.Tree.Get(), [this](const UDreamCityTrainsComponent& Trains)
+	{
+		int32 Late = 0;
+		int32 Held = 0;
+		for (int32 Number = 0; Number < Trains.NumTrains(); ++Number)
+		{
+			Late += Trains.GetDelay(Number) >= 12.0 ? 1 : 0;
+			Held += Trains.GetRuns()[Number].Orders.bHold ? 1 : 0;
+		}
+		TestEqual(TEXT("every train is held until it is 12 s late"), Late, Trains.NumTrains());
+		TestEqual(TEXT("and then goes on"), Held, 0);
+	});
 	return true;
 }
 

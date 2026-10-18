@@ -61,6 +61,9 @@ namespace DreamCity::Tags
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideCross);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideTakeHit);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideDodge);
+
+	/** What a train does at the station it comes to: stand longer, or not at all. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideStop);
 }
 
 /** Something that happened to the city's agents, as the city tells it: what (Tag), when, where, to whom and by whom. What

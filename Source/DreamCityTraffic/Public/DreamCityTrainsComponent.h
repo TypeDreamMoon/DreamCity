@@ -48,7 +48,9 @@ struct DREAMCITYTRAFFIC_API FDreamCityLineBehaviour
  * actor with City set. Each line has as many trains as its round and the headway ask, each of Cars cars of CarMesh, going
  * by the timetable from the moment the trains are made. Far off a car is an instance of its mesh; within ActorRadius of a
  * player, at most MaxActors of them, the nearest, it is an actor that collides. A train of a line with a behaviour runs it
- * (DreamCityBehaviour.h, DreamCityTrainBehaviour.h), and hears it come to stations and leave them.
+ * (DreamCityBehaviour.h, DreamCityTrainBehaviour.h), hears it come to stations and leave them, and says what it does off its
+ * timetable: stands longer at a station or not at all, is held, slowed or stopped (FDreamCityTrainRuns); one late keeps its
+ * distance from the one ahead.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Trains"))
 class DREAMCITYTRAFFIC_API UDreamCityTrainsComponent : public USceneComponent, public IDreamCityBehaviourHost
@@ -122,14 +124,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumCarActors() const;
 
-	/** Seconds since the trains were made: where each is follows from it. */
+	/** Seconds since the trains were made: where each is follows from it, and from how late each is. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	double GetTime() const
 	{
 		return Time;
 	}
 
-	/** Puts the trains where the timetable has them at Time. */
+	/** Puts the trains where the timetable has them at Time, every one on time and told nothing. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	void SetTime(double InTime);
 
@@ -158,6 +160,15 @@ public:
 	/** Where the train of Number -- counted over every line's trains, in order -- is now, and its line and which of the line's
 	 *  trains it is. False when there is none such. */
 	bool PlaceOfTrain(int32 Number, FDreamCityTrainPlace& OutPlace, int32& OutLine, int32& OutTrain) const;
+
+	/** How late the train of Number is now, s; 0 when there is none such. */
+	double GetDelay(int32 Number) const;
+
+	/** The trains as they run, off their timetables or on them. */
+	const FDreamCityTrainRuns& GetRuns() const
+	{
+		return Runs;
+	}
 
 	virtual EDreamCityAgentKind GetAgentKind() const override
 	{
@@ -223,9 +234,23 @@ private:
 	bool HasBehaviours() const;
 	const FStateTreeReference* BehaviourOf(int32 Line) const;
 
-	/** Runs the trains' behaviours that are to run now: those with a car near the players every tick, those far off at their
-	 *  rate, each at a moment of its own. DeltaTime is the city's time since the last tick. */
+	/** Runs the trains' behaviours that are to run this step -- those with a car near the players every step, those far off at
+	 *  their rate, each at a step of its own -- and tells the trains what their rules say. */
 	void Think(TConstArrayView<FDreamCityViewer> Viewers, double DeltaTime);
+
+	/** What a train does at the station it comes to, as its behaviour says; as the timetable says without one. */
+	FDreamCityStationStop ArriveByBehaviour(int32 Number, int32 Station);
+
+	/** Where a train is on its timetable now: at the clock's time, behind it by how late it is. */
+	double TimetableOf(int32 Number) const
+	{
+		return Runs.TimetableOf(Number, Time);
+	}
+
+	/** The trains as they run, stepped a fixed step at a time; steps their behaviours have run at. */
+	FDreamCityTrainRuns Runs;
+	FDreamCityFixedStep RunClock;
+	int64 ThinkSteps = 0;
 
 	/** The trains' behaviours, by the trains' Numbers. */
 	UPROPERTY(Transient)
