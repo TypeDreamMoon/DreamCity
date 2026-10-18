@@ -44,6 +44,9 @@ namespace DreamCityViaductsPrivate
 	constexpr double ParapetReach = 300.0;
 	constexpr double ParapetHeight = 150.0;
 
+	/** A railing stands along a cutting's wall where it drops more than this to the road below, cm. */
+	constexpr double RailingDrop = 100.0;
+
 	/** A raised node's edges are looked at in pieces no longer than this, to find where a road carries on along them, cm. */
 	constexpr double EdgePiece = 200.0;
 
@@ -1164,8 +1167,8 @@ namespace DreamCity
 		}
 	}
 
-	/** A sunken road's rows, out to its outer edges, and how far below the ground each is: the ground's height less the
-	 *  middle's. */
+	/** A sunken road's rows, out to its outer edges, and how far below the ground drawn each is: the ground's height less the
+	 *  middle's; and the ground's height just outside each wall. */
 	struct FSunkenRows
 	{
 		TArray<FVector> Left;
@@ -1173,6 +1176,23 @@ namespace DreamCity
 		int32 Rows = 0;
 		TArray<double> Ground;
 		TArray<double> Depth;
+		TArray<double> LeftGround;
+		TArray<double> RightGround;
+
+		/** Where the outside of a wall stands at a row, TunnelWall out from the road's edge: where the ground is cut. */
+		FVector2D Outside(const int32 Row, const bool bLeft) const
+		{
+			const FVector2D L(Left[Row]);
+			const FVector2D R(Right[Row]);
+			return (bLeft ? L : R) + (bLeft ? L - R : R - L).GetSafeNormal() * TunnelWall;
+		}
+
+		/** How high a wall rises at a row: to the ground beside it where it is open, never below the road; to the roof where it is
+		 *  covered. */
+		double SideTop(const int32 Row, const bool bLeft) const
+		{
+			return Covered(Row) ? Middle(Row) + TunnelHeadroom : FMath::Max(bLeft ? LeftGround[Row] : RightGround[Row], bLeft ? Left[Row].Z : Right[Row].Z);
+		}
 
 		double Middle(const int32 Row) const
 		{
@@ -1196,7 +1216,7 @@ namespace DreamCity
 		}
 	};
 
-	bool SunkenRows(const FDreamCityRoadSurface& Road, const DreamCityViaductsPrivate::FGround& Ground, FSunkenRows& Out)
+	bool SunkenRows(const FDreamCityRoadSurface& Road, const TFunctionRef<double(const FVector2D&)> GroundAt, FSunkenRows& Out)
 	{
 		const TArray<FVector>* Left = nullptr;
 		const TArray<FVector>* Right = nullptr;
@@ -1228,11 +1248,36 @@ namespace DreamCity
 		for (int32 Row = 0; Row < Out.Rows; ++Row)
 		{
 			const FVector Middle = (Out.Left[Row] + Out.Right[Row]) * 0.5;
-			Out.Ground.Add(Ground.At(FVector2D(Middle)));
+			Out.Ground.Add(GroundAt(FVector2D(Middle)));
 			Out.Depth.Add(Out.Ground.Last() - Middle.Z);
+		}
+		for (int32 Row = 0; Row < Out.Rows; ++Row)
+		{
+			Out.LeftGround.Add(GroundAt(Out.Outside(Row, true)));
+			Out.RightGround.Add(GroundAt(Out.Outside(Row, false)));
 		}
 		return true;
 	}
+
+	/** The ground as drawn: fitted to the streets on ground of the city's own, else the land of the blocks. */
+	class FDrawnGround
+	{
+	public:
+		FDrawnGround(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
+			: Fitted(Layout)
+			, Land(Layout, BlockLandZ)
+		{
+		}
+
+		double At(const FVector2D& Point) const
+		{
+			return Fitted.IsSet() ? Fitted.At(Point) : Land.At(Point);
+		}
+
+	private:
+		FDreamCityFittedGround Fitted;
+		DreamCityViaductsPrivate::FGround Land;
+	};
 
 	TArray<TArray<FVector2D>> OpenCuts(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
 	{
@@ -1240,7 +1285,7 @@ namespace DreamCity
 
 		TArray<TArray<FVector2D>> Out;
 		const FDreamCityNetwork& Network = Layout.Network;
-		TOptional<FGround> Ground;
+		TOptional<FDrawnGround> Ground;
 		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Layout.Streets.Roads.Num(); ++Index)
 		{
 			if (Network.SubEdges[Index].Layer >= 0 || Layout.Streets.Roads[Index].Carriageway.IsEmpty())
@@ -1252,7 +1297,7 @@ namespace DreamCity
 				Ground.Emplace(Layout, BlockLandZ);
 			}
 			FSunkenRows Rows;
-			if (!SunkenRows(Layout.Streets.Roads[Index], *Ground, Rows))
+			if (!SunkenRows(Layout.Streets.Roads[Index], [&Ground](const FVector2D& Point) { return Ground->At(Point); }, Rows))
 			{
 				continue;
 			}
@@ -1271,20 +1316,13 @@ namespace DreamCity
 					++End;
 				}
 				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
-				const auto Outside = [&Rows](const int32 Row, const bool bLeft)
-				{
-					const FVector2D L(Rows.Left[Row]);
-					const FVector2D R(Rows.Right[Row]);
-					const FVector2D Out = (bLeft ? L - R : R - L).GetSafeNormal();
-					return (bLeft ? L : R) + Out * TunnelWall;
-				};
 				for (int32 Row = Start; Row <= End + 1; ++Row)
 				{
-					Ring.Add(Outside(Row, true));
+					Ring.Add(Rows.Outside(Row, true));
 				}
 				for (int32 Row = End + 1; Row >= Start; --Row)
 				{
-					Ring.Add(Outside(Row, false));
+					Ring.Add(Rows.Outside(Row, false));
 				}
 				Start = End + 1;
 			}
@@ -1298,7 +1336,8 @@ namespace DreamCity
 
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityStreets& Streets = Layout.Streets;
-		TOptional<FGround> Ground;
+		TOptional<FDrawnGround> Ground;
+		const auto GroundAt = [&Ground](const FVector2D& Point) { return Ground->At(Point); };
 		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
@@ -1311,7 +1350,7 @@ namespace DreamCity
 				Ground.Emplace(Layout, BlockLandZ);
 			}
 			FSunkenRows Rows;
-			if (!SunkenRows(Streets.Roads[Index], *Ground, Rows))
+			if (!SunkenRows(Streets.Roads[Index], GroundAt, Rows))
 			{
 				continue;
 			}
@@ -1326,25 +1365,59 @@ namespace DreamCity
 				}
 				const FVector2D Along = FVector2D((Left[Row + 1] + Right[Row + 1]) - (Left[Row] + Right[Row])).GetSafeNormal();
 				const FVector Up = FVector::UpVector;
-				// Its walls, facing the road.
+				const bool bCovered = Rows.Covered(Row) && Rows.Covered(Row + 1);
 				const FVector2D Inward = FVector2D(Right[Row] - Left[Row]).GetSafeNormal();
-				Out.AddPolygon({ Left[Row], Left[Row + 1], At(Left[Row + 1], Rows.Top(Row + 1)), At(Left[Row], Rows.Top(Row)) }, FVector(Inward, 0.0), FVector(Along, 0.0), Up, Left[Row]);
-				Out.AddPolygon({ Right[Row + 1], Right[Row], At(Right[Row], Rows.Top(Row)), At(Right[Row + 1], Rows.Top(Row + 1)) }, FVector(-Inward, 0.0), FVector(-Along, 0.0), Up, Right[Row + 1]);
-				// Its roof, where it is covered at both ends of the stretch.
-				if (Rows.Covered(Row) && Rows.Covered(Row + 1))
+				for (const bool bLeft : { true, false })
+				{
+					// Its wall, facing the road, TunnelWall thick: where it is open, its coping out to where the ground is cut, its
+					// outside down to the ground where the ground is lower, and a railing where it drops to the road; where it is
+					// covered, its outside, closing the tunnel in.
+					const TArray<FVector>& Side = bLeft ? Left : Right;
+					const FVector2D Facing = bLeft ? Inward : -Inward;
+					const double TopA = Rows.SideTop(Row, bLeft);
+					const double TopB = Rows.SideTop(Row + 1, bLeft);
+					const FVector A = Side[Row];
+					const FVector B = Side[Row + 1];
+					const FVector2D OutA = Rows.Outside(Row, bLeft);
+					const FVector2D OutB = Rows.Outside(Row + 1, bLeft);
+					Out.AddPolygon({ A, B, At(B, TopB), At(A, TopA) }, FVector(Facing, 0.0), FVector(bLeft ? Along : -Along, 0.0), Up, A);
+					if (bCovered)
+					{
+						Out.AddPolygon({ FVector(OutA, A.Z - TunnelRoof), FVector(OutB, B.Z - TunnelRoof), FVector(OutB, TopB + TunnelRoof), FVector(OutA, TopA + TunnelRoof) }, FVector(-Facing, 0.0));
+						continue;
+					}
+					Out.AddPolygon({ At(A, TopA), At(B, TopB), FVector(OutB, TopB), FVector(OutA, TopA) }, Up);
+					const double GroundA = bLeft ? Rows.LeftGround[Row] : Rows.RightGround[Row];
+					const double GroundB = bLeft ? Rows.LeftGround[Row + 1] : Rows.RightGround[Row + 1];
+					if (TopA - GroundA > 1.0 || TopB - GroundB > 1.0)
+					{
+						Out.AddPolygon({ FVector(OutA, FMath::Min(GroundA, TopA)), FVector(OutB, FMath::Min(GroundB, TopB)), FVector(OutB, TopB), FVector(OutA, TopA) }, FVector(-Facing, 0.0));
+					}
+					if (FMath::Min(TopA - A.Z, TopB - B.Z) > RailingDrop)
+					{
+						const bool bBefore = Row > 0 && !(Rows.Covered(Row - 1) && Rows.Covered(Row)) && FMath::Min(Rows.SideTop(Row - 1, bLeft) - Side[Row - 1].Z, TopA - A.Z) > RailingDrop;
+						const bool bAfter = Row + 2 < Rows.Rows && !(Rows.Covered(Row + 1) && Rows.Covered(Row + 2)) && FMath::Min(TopB - B.Z, Rows.SideTop(Row + 2, bLeft) - Side[Row + 2].Z) > RailingDrop;
+						AddParapet(Out, At(A, TopA), At(B, TopB), -Facing, !bBefore, !bAfter);
+					}
+				}
+				// Its roof, where it is covered at both ends of the stretch: its underside, and its top, under the ground.
+				if (bCovered)
 				{
 					const double TopA = Rows.Middle(Row) + TunnelHeadroom;
 					const double TopB = Rows.Middle(Row + 1) + TunnelHeadroom;
 					Out.AddPolygon({ At(Left[Row], TopA), At(Right[Row], TopA), At(Right[Row + 1], TopB), At(Left[Row + 1], TopB) }, FVector::DownVector);
+					Out.AddPolygon({ FVector(Rows.Outside(Row, true), TopA + TunnelRoof), FVector(Rows.Outside(Row, false), TopA + TunnelRoof),
+						FVector(Rows.Outside(Row + 1, false), TopB + TunnelRoof), FVector(Rows.Outside(Row + 1, true), TopB + TunnelRoof) }, Up);
 				}
-				// A portal over a mouth, from the roof up to the ground, facing the cutting.
+				// A portal over a mouth, from the roof up to the ground beside it, facing the cutting.
 				if (Rows.Covered(Row) != Rows.Covered(Row + 1))
 				{
 					const int32 Mouth = Rows.Covered(Row) ? Row : Row + 1;
 					const FVector2D Facing = Rows.Covered(Row) ? Along : -Along;
 					const double Roof = Rows.Middle(Mouth) + TunnelHeadroom;
-					const double Over = FMath::Max(Rows.Ground[Mouth], Roof + TunnelRoof);
-					Out.AddPolygon({ At(Left[Mouth], Roof), At(Right[Mouth], Roof), At(Right[Mouth], Over), At(Left[Mouth], Over) }, FVector(Facing, 0.0), FVector(Inward, 0.0), Up, At(Left[Mouth], Roof));
+					const double OverLeft = FMath::Max(Rows.LeftGround[Mouth], Roof + TunnelRoof);
+					const double OverRight = FMath::Max(Rows.RightGround[Mouth], Roof + TunnelRoof);
+					Out.AddPolygon({ At(Left[Mouth], Roof), At(Right[Mouth], Roof), At(Right[Mouth], OverRight), At(Left[Mouth], OverLeft) }, FVector(Facing, 0.0), FVector(Inward, 0.0), Up, At(Left[Mouth], Roof));
 				}
 			}
 			// A wall across where the road ends below the ground.
@@ -1397,9 +1470,8 @@ namespace DreamCity
 		const FDreamCityStreets& Streets = Layout.Streets;
 		const TArray<FDreamCityRaisedRows> Raised = RaisedRows(Layout, BlockLandZ);
 		// The ground as drawn under a fill: fitted to the streets on ground of the city's own, else the land of the blocks.
-		const FDreamCityFittedGround Fitted(Layout);
-		const FGround Land(Layout, BlockLandZ);
-		const auto Drawn = [&Fitted, &Land](const FVector2D& Point) { return Fitted.IsSet() ? Fitted.At(Point) : Land.At(Point); };
+		const FDrawnGround Ground(Layout, BlockLandZ);
+		const auto Drawn = [&Ground](const FVector2D& Point) { return Ground.At(Point); };
 		// Each raised node's face: its pieces at their heights, and the face grown a little, where a road's edge that lies
 		// against it carries on into it and has no parapet.
 		TArray<TArray<TArray<FVector>>> NodeRings;

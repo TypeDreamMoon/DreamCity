@@ -110,6 +110,34 @@ bool FDreamCityTunnelTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("no ground over the cutting"), Covers(*Ground, FVector2D(0.0, -15000.0)));
 		TestTrue(TEXT("the ground over the tunnel"), Covers(*Ground, FVector2D(0.0, -5000.0)));
 		TestTrue(TEXT("and beside the cutting"), Covers(*Ground, FVector2D(2000.0, -15000.0)));
+
+		// Where it is open, each wall's coping runs out to where the ground is cut, 50 cm out from the road's edge, and the
+		// ground meets it there, level: no gap between them to see down through.
+		int32 Met = 0;
+		int32 Apart = 0;
+		double Land = 0;
+		for (const FVector3f& Point : Ground->Positions)
+		{
+			if (FMath::Abs(FMath::Abs(Point.X) - 450.0f) > 1.0f || Point.Y < -18000.0f || Point.Y > -13000.0f)
+			{
+				continue;
+			}
+			Land = Point.Z;
+			const bool bMet = Tunnel->Positions.ContainsByPredicate([&Point](const FVector3f& Corner)
+			{
+				return FMath::Abs(Corner.X - Point.X) < 1.0f && FMath::Abs(Corner.Y - Point.Y) < 1.0f && FMath::Abs(Corner.Z - Point.Z) < 1.0f;
+			});
+			++(bMet ? Met : Apart);
+		}
+		TestTrue(TEXT("the ground meets the walls' coping where it is cut"), Met > 0);
+		TestEqual(TEXT("and nowhere stands apart from it"), Apart, 0);
+		// A railing along the coping where the wall drops to the road.
+		int32 Railing = 0;
+		for (const FVector3f& Corner : Tunnel->Positions)
+		{
+			Railing += FMath::Abs(Corner.X) > 399.0f && FMath::Abs(Corner.X) < 426.0f && Corner.Y > -18000.0f && Corner.Y < -13000.0f && Corner.Z > Land + 100.0 ? 1 : 0;
+		}
+		TestTrue(TEXT("a railing along the top of the walls"), Railing > 0);
 	}
 	const auto LotAt = [&Built](const FVector2D& Point)
 	{
