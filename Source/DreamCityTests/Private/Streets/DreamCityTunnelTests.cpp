@@ -112,13 +112,13 @@ bool FDreamCityTunnelTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and beside the cutting"), Covers(*Ground, FVector2D(2000.0, -15000.0)));
 
 		// Where it is open, each wall's coping runs out to where the ground is cut, 50 cm out from the road's edge, and the
-		// ground meets it there, level: no gap between them to see down through.
+		// ground meets it there, level: no gap between them to see down through, up to the tunnel's mouth.
 		int32 Met = 0;
 		int32 Apart = 0;
 		double Land = 0;
 		for (const FVector3f& Point : Ground->Positions)
 		{
-			if (FMath::Abs(FMath::Abs(Point.X) - 450.0f) > 1.0f || Point.Y < -18000.0f || Point.Y > -13000.0f)
+			if (FMath::Abs(FMath::Abs(Point.X) - 450.0f) > 1.0f || Point.Y < -18000.0f || Point.Y > -11000.0f)
 			{
 				continue;
 			}

@@ -1187,11 +1187,11 @@ namespace DreamCity
 			return (bLeft ? L : R) + (bLeft ? L - R : R - L).GetSafeNormal() * TunnelWall;
 		}
 
-		/** How high a wall rises at a row: to the ground beside it where it is open, never below the road; to the roof where it is
-		 *  covered. */
-		double SideTop(const int32 Row, const bool bLeft) const
+		/** How high a wall rises at a row of a stretch: to the roof where the stretch is covered; where it is open, to the ground
+		 *  beside it, never below the road -- at a tunnel's mouth too, where the portal over the road rises to the ground. */
+		double SideTop(const int32 Row, const bool bLeft, const bool bCovered) const
 		{
-			return Covered(Row) ? Middle(Row) + TunnelHeadroom : FMath::Max(bLeft ? LeftGround[Row] : RightGround[Row], bLeft ? Left[Row].Z : Right[Row].Z);
+			return bCovered ? Middle(Row) + TunnelHeadroom : FMath::Max(bLeft ? LeftGround[Row] : RightGround[Row], bLeft ? Left[Row].Z : Right[Row].Z);
 		}
 
 		double Middle(const int32 Row) const
@@ -1374,8 +1374,8 @@ namespace DreamCity
 					// covered, its outside, closing the tunnel in.
 					const TArray<FVector>& Side = bLeft ? Left : Right;
 					const FVector2D Facing = bLeft ? Inward : -Inward;
-					const double TopA = Rows.SideTop(Row, bLeft);
-					const double TopB = Rows.SideTop(Row + 1, bLeft);
+					const double TopA = Rows.SideTop(Row, bLeft, bCovered);
+					const double TopB = Rows.SideTop(Row + 1, bLeft, bCovered);
 					const FVector A = Side[Row];
 					const FVector B = Side[Row + 1];
 					const FVector2D OutA = Rows.Outside(Row, bLeft);
@@ -1395,8 +1395,8 @@ namespace DreamCity
 					}
 					if (FMath::Min(TopA - A.Z, TopB - B.Z) > RailingDrop)
 					{
-						const bool bBefore = Row > 0 && !(Rows.Covered(Row - 1) && Rows.Covered(Row)) && FMath::Min(Rows.SideTop(Row - 1, bLeft) - Side[Row - 1].Z, TopA - A.Z) > RailingDrop;
-						const bool bAfter = Row + 2 < Rows.Rows && !(Rows.Covered(Row + 1) && Rows.Covered(Row + 2)) && FMath::Min(TopB - B.Z, Rows.SideTop(Row + 2, bLeft) - Side[Row + 2].Z) > RailingDrop;
+						const bool bBefore = Row > 0 && !(Rows.Covered(Row - 1) && Rows.Covered(Row)) && FMath::Min(Rows.SideTop(Row - 1, bLeft, false) - Side[Row - 1].Z, TopA - A.Z) > RailingDrop;
+						const bool bAfter = Row + 2 < Rows.Rows && !(Rows.Covered(Row + 1) && Rows.Covered(Row + 2)) && FMath::Min(TopB - B.Z, Rows.SideTop(Row + 2, bLeft, false) - Side[Row + 2].Z) > RailingDrop;
 						AddParapet(Out, At(A, TopA), At(B, TopB), -Facing, !bBefore, !bAfter);
 					}
 				}
