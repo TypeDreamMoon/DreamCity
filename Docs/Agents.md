@@ -25,7 +25,8 @@ and from nothing else, keeps them the same for the same seed. `FDreamCityTraffic
 own, and what they answer with none set.
 
 `SetPolicy` on the traffic or crowd component (or its simulation) sets one from the next decision on and keeps it when
-they are made again; none puts their own back. Trains decide nothing: where a train is is its timetable's.
+they are made again; none puts their own back. Trains of their own decide nothing: where a train is is its timetable's, but
+for what its behaviour tells it -- to stand longer at a station or pass it by, to hold, slow or stop (`Behaviour.md`).
 
 A vehicle or a person with a behaviour (`Behaviour.md`) has it answer first: where its states set a rule for the decision,
 the rule's answer is the one taken; where none does, the game's policy's, or their own.

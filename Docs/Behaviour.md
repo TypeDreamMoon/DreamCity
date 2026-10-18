@@ -35,6 +35,7 @@ The plugin's own behaviours are written so, in its `DTree/` folder, built into i
 | --- | --- |
 | `Behaviours/ST_PersonReactions` | someone taking a hit step by step, as they would of their own: a person's behaviour to start from |
 | `Behaviours/Examples/ST_CarefulPedestrian` | someone asked at every crossing, stepping onto a road only with `Spare` seconds to spare |
+| `Behaviours/Examples/ST_CatchingUpTrain` | a train asked at every station, passing it by while it is more than `Late` seconds behind its timetable |
 
 ```
 StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=Person)
@@ -102,6 +103,7 @@ no answer, the agent decides as it would with no rule.
 | `DreamCity.Decide.Person.Cross` | `FDreamCityCrossQuestion`: `Crossing`, `bClear`, `bLights`, `Light`, `LightLeft`, `Takes`, `bTrafficClear` | `Person.AnswerCross` |
 | `DreamCity.Decide.Person.TakeHit` | `FDreamCityTakeHitQuestion`: `By`, `Speed`, `Graded` | `Person.AnswerHit` |
 | `DreamCity.Decide.Person.Dodge` | `FDreamCityDodgeQuestion`: `From`, `When`, `Away`, `Speed` | `Person.AnswerDodge` |
+| `DreamCity.Decide.Train.Stop` | `FDreamCityStopQuestion`: `Station`, `Dwell`, `Delay` | `Train.AnswerStop` |
 
 A behaviour answers with a state that needs the event to be entered, its tasks answers that are done as they start, and a
 transition from a state above it to it on the event; done, it goes back. Within the one run StateTree takes it there, has
@@ -178,9 +180,24 @@ react step by step: on `DreamCity.Event.Person.Hit.*`, a state of Fall, then Get
 second, they go on of their own. Someone of the game's own (`IDreamCityCrowdPerson`) takes the steps where it implements
 `React`, and plays an animation standing where it implements `SetCrowdAnimation`.
 
-A train's: **At Station** (condition: it stands at `Station`, or any below 0) and **Train Place** (evaluator: `Line`,
-`Train`, `Station`, `Speed`, `Along`). A train's behaviour hears `DreamCity.Event.Train.Arrived` and `.Departed`; where a
-train is stays its timetable's.
+A train's:
+
+| Node | | |
+| --- | --- | --- |
+| Stop Rule | rule | what it does at a station it comes to: `Stop` (standing `ExtraDwell` longer than its timetable says), `Skip` (not standing), `Ask` |
+| Hold | rule | it stands at the station it stands at, or at the next it comes to |
+| Slow Order | rule | between stations it goes `Factor` of its timetable's speed |
+| Halt | rule | it comes to a stand where it is, and stands |
+| Answer Stop | answer | `ExtraDwell`, `bSkip` |
+| At Station | condition | it stands at `Station`, or any below 0 |
+| Delay Above | condition | it is more than `Seconds` behind its timetable |
+| Train Place | evaluator | `Line`, `Train`, `Station`, `Speed`, `Along`, `Delay` |
+
+Told so, a train goes by its timetable from where it is, later: held 2 min at a station, it comes to every station after 2 min
+later than the timetable says. Passing a station by, it gets ahead of it. A train later than the one ahead of it on its way
+keeps its distance: it slows as it comes within the distance it would brake in and stands 30 m behind it, so a train held
+holds up those behind it. A train told nothing is on its timetable to the instant, as with no behaviour. A train's
+behaviour hears `DreamCity.Event.Train.Arrived` and `.Departed`.
 
 ## Events
 
@@ -211,5 +228,4 @@ schema's place in the editor (`UDreamCityAgentEditorSchema`, `DreamCityEditor`);
 
 ## Not yet
 
-- Trains held at a station, skipping one, running slow: a train's timetable is its own.
 - Destinations: a vehicle driving to a place, a person walking to a door (`Toward` heads for a point, a junction at a time).

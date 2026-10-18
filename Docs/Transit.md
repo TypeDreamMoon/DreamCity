@@ -125,7 +125,9 @@ track, it pushes what it meets and is not pushed. `SetTime` puts the trains wher
 `SetViewers` keeps the cars near given points of view instead of the players'.
 
 A line's trains -- or every train -- can have a behaviour, a StateTree each runs, hearing it come to stations and leave
-them (`Behaviour.md`); where a train is stays its timetable's.
+them, holding it at one, passing one by, slowing it or stopping it where it is (`Behaviour.md`). A train so told goes by its
+timetable later -- or, passing a station by, earlier -- and keeps its distance from a later train ahead of it; told nothing,
+it is on its timetable to the instant. `GetDelay` says how late a train is.
 
 ## Not yet
 

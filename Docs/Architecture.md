@@ -313,6 +313,21 @@ they are needed, cost nothing, and change only as the behaviour does, in its ste
 say; answered in one run, it leaves the agent where it was. The simulations do not know StateTree: they ask a policy and
 read orders, as a game could set them.
 
+## 2026-10-18
+
+### A train off its timetable is on it, late
+
+A train told something -- held, slowed, stopped where it is, standing longer at a station or passing it by -- still goes by
+its timetable. What it keeps is how late it is and how fast it goes through its timetable (1 on time, 0 standing), stepped
+a fixed 1/30 s at a time from what it is told (`FDreamCityTrainRuns`); where it is is where the timetable has it at the
+clock's time less its delay. A train later than the one ahead of it on its round keeps its distance from it, by their
+places along the round; a train told nothing is on its timetable to the instant.
+
+Why: the timetable is what makes trains cost nothing far off and the same every run. A delay keeps both -- a number or two
+a train, stepped in fixed steps -- and leaves the places, the stations, the speeding up and slowing down to the timetable
+as they were. Only a later train ahead can be nearer than the timetable keeps them, so trains on time need nothing more
+than they had.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit
