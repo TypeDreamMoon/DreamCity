@@ -154,6 +154,10 @@ struct FDreamCityJunction
 	 *  the freeway beside it whatever its grade (DreamCity::FitMerges). Empty until fitted. */
 	TArray<TArray<double>> TaperHeights;
 
+	/** How the face leans, cm up per cm along X and along Y, through its node's height at its node: on ground of the city's
+	 *  own with the main road that runs straight on through it, or gently with the ground where none does; level elsewhere. */
+	FVector2D Tilt = FVector2D::ZeroVector;
+
 	/** One per input leg, in input order. */
 	TArray<FDreamCityJunctionCut> Cuts;
 

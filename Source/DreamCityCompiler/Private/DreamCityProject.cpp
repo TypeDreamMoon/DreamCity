@@ -2,6 +2,7 @@
 
 #include "DreamCityProject.h"
 
+#include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityFingerprint.h"
@@ -336,16 +337,36 @@ namespace DreamCityProjectPrivate
 		}
 	}
 
-	/** How far past where its junction cuts it a road eases from its node's height to the ground's, cm: a junction is level,
-	 *  and the roads meet it level. */
+	/** How far past where its junction cuts it a road eases from its junction's face to the ground's height, cm, at least; and
+	 *  how much further for each unit the road's grade there parts from the face's along it, up to MostEase in all: a road
+	 *  meeting a face steeply eases in over a longer vertical curve. */
 	constexpr double JunctionEase = 1500.0;
+	constexpr double EaseGrowth = 25000.0;
+	constexpr double MostEase = 4000.0;
+
+	/** How far either way of a node a junction reads the ground's slope, and a road its grade past its cut, cm. */
+	constexpr double SlopeReach = 1500.0;
+
+	/** How steeply a junction's face may lean with the main road straight through it, and with the ground where none runs
+	 *  straight through; and how nearly two roads must run on from each other to be one road through it. */
+	constexpr double MostTilt = 0.08;
+	constexpr double MostLean = 0.03;
+	const double StraightThrough = FMath::Cos(FMath::DegreesToRadians(30.0));
+
+	/** The steepest a road on the ground may climb, by its class, cm per cm: a freeway's gently, a main road's less steeply
+	 *  than a street's; 0 for none, a way for people on foot, which climbs in steps. */
+	double MaxGrade(const FDreamCityStreetClass& Class)
+	{
+		return Class.bFoot ? 0.0 : Class.bControlled ? 0.06 : Class.Rank >= 3 ? 0.10 : 0.15;
+	}
 
 	/**
 	 * The heights along a road on the ground, the one source every part of its surface takes them from. On ground of the
-	 * city's own, which is fitted to the roads after: the ground under its centreline, measured every GroundStep, eased to its
-	 * nodes' heights over JunctionEase past where its junctions cut it, and one height across, the road level from kerb to
-	 * kerb with its sidewalks. On ground a level actor gives, which nothing reshapes: draped, each point at the ground's
-	 * height under it.
+	 * city's own, which is fitted to the roads after: the ground under its centreline, measured every GroundStep and held to
+	 * its class's grade, eased past where its junctions cut it to their faces' heights there -- over a longer stretch the more
+	 * its grade parts from theirs -- and one height across, the road level from kerb to kerb with its sidewalks, but where it
+	 * meets a face that leans across it, leaning with it at its cut and less as it eases away. On ground a level actor gives,
+	 * which nothing reshapes: draped, each point at the ground's height under it.
 	 */
 	struct FRoadHeights
 	{
@@ -356,7 +377,12 @@ namespace DreamCityProjectPrivate
 		double EndZ = 0;
 		double StartCut = 0;
 		double EndCut = 0;
-		double Ease = JunctionEase;
+		double StartEase = JunctionEase;
+		double EndEase = JunctionEase;
+		TFunction<double(const FVector2D&)> StartFace;
+		TFunction<double(const FVector2D&)> EndFace;
+		/** The middle's heights at the samples once eased and held (HoldCentre); empty until then. */
+		TArray<double> Centre;
 		const IDreamCityGround& Draped;
 		bool bDrape = false;
 
@@ -411,6 +437,59 @@ namespace DreamCityProjectPrivate
 			return Station;
 		}
 
+		/** Where on the centreline a station lies. */
+		FVector2D PointAt(const double S) const
+		{
+			if (Line.Num() < 2)
+			{
+				return Line.IsEmpty() ? FVector2D::ZeroVector : Line[0];
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Line[After - 1], Line[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** Holds the ground's samples to a grade, pinned at its start node's height and its end's: forward from the one, then back
+		 *  from the other, so no two samples part by more than the grade allows where its nodes are held to it. */
+		void HoldToGrade(const double Grade, const double StartNodeZ, const double EndNodeZ)
+		{
+			if (Grade <= 0 || Terrain.Num() < 2)
+			{
+				return;
+			}
+			Terrain[0] = StartNodeZ;
+			Terrain.Last() = EndNodeZ;
+			for (int32 Index = 1; Index + 1 < Terrain.Num(); ++Index)
+			{
+				const double Most = Grade * (Along[Index] - Along[Index - 1]);
+				Terrain[Index] = FMath::Clamp(Terrain[Index], Terrain[Index - 1] - Most, Terrain[Index - 1] + Most);
+			}
+			for (int32 Index = Terrain.Num() - 2; Index > 0; --Index)
+			{
+				const double Most = Grade * (Along[Index + 1] - Along[Index]);
+				Terrain[Index] = FMath::Clamp(Terrain[Index], Terrain[Index + 1] - Most, Terrain[Index + 1] + Most);
+			}
+		}
+
+		/** How far past its cut the road eases from a face to the ground: further the more its grade there parts from the
+		 *  face's along it. Toward is 1 from its start, -1 from its end. */
+		double EaseFrom(const double Cut, const double Toward, const TFunction<double(const FVector2D&)>& Face) const
+		{
+			if (Along.IsEmpty())
+			{
+				return JunctionEase;
+			}
+			const double Far = FMath::Clamp(Cut + Toward * SlopeReach, 0.0, Along.Last());
+			const double Run = FMath::Abs(Far - Cut);
+			if (Run < 1.0)
+			{
+				return JunctionEase;
+			}
+			const double RoadGrade = (GroundAt(Far) - GroundAt(Cut)) / Run;
+			const double FaceGrade = Face ? (Face(PointAt(Far)) - Face(PointAt(Cut))) / Run : 0.0;
+			return FMath::Clamp(JunctionEase + EaseGrowth * FMath::Abs(RoadGrade - FaceGrade), JunctionEase, MostEase);
+		}
+
 		/** The ground's height at a station, between the samples. */
 		double GroundAt(const double S) const
 		{
@@ -423,16 +502,88 @@ namespace DreamCityProjectPrivate
 			return FMath::Lerp(Terrain[After - 1], Terrain[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
 		}
 
-		/** The road's height at a station: its node's at either end, as far as its junction reaches and level with it, easing
-		 *  to the ground's beyond. */
+		/** How far the road has eased away from its start's face at a station: 0 to its cut, 1 past its ease. */
+		double AwayFromStart(const double S) const
+		{
+			const double Room = FMath::Max((EndCut - StartCut) * 0.5, 1.0);
+			return FMath::SmoothStep(0.0, 1.0, FMath::Clamp((S - StartCut) / FMath::Max(FMath::Min(StartEase, Room), 1.0), 0.0, 1.0));
+		}
+
+		double AwayFromEnd(const double S) const
+		{
+			const double Room = FMath::Max((EndCut - StartCut) * 0.5, 1.0);
+			return FMath::SmoothStep(0.0, 1.0, FMath::Clamp((EndCut - S) / FMath::Max(FMath::Min(EndEase, Room), 1.0), 0.0, 1.0));
+		}
+
+		/** The middle's height at a station as it eases: its faces' at either end, carried on along it as far as its junctions
+		 *  reach, easing to the ground's beyond. */
+		double Eased(const double S) const
+		{
+			double Z = GroundAt(S);
+			Z = FMath::Lerp(StartFace ? StartFace(PointAt(S)) : StartZ, Z, AwayFromStart(S));
+			Z = FMath::Lerp(EndFace ? EndFace(PointAt(S)) : EndZ, Z, AwayFromEnd(S));
+			return Z;
+		}
+
+		/** The middle, eased, held again to a grade between its cuts, where it meets its faces: easing from a face that climbs
+		 *  more gently than the ground would otherwise climb faster than either, mid-way. */
+		void HoldCentre(const double Grade)
+		{
+			Centre.Reset();
+			for (const double S : Along)
+			{
+				Centre.Add(Eased(S));
+			}
+			if (Grade <= 0)
+			{
+				return;
+			}
+			const auto Inside = [this](const int32 Index) { return Along[Index] > StartCut && Along[Index] < EndCut; };
+			for (int32 Index = 1; Index < Centre.Num(); ++Index)
+			{
+				if (Inside(Index))
+				{
+					const double Most = Grade * (Along[Index] - Along[Index - 1]);
+					Centre[Index] = FMath::Clamp(Centre[Index], Centre[Index - 1] - Most, Centre[Index - 1] + Most);
+				}
+			}
+			for (int32 Index = Centre.Num() - 2; Index >= 0; --Index)
+			{
+				if (Inside(Index))
+				{
+					const double Most = Grade * (Along[Index + 1] - Along[Index]);
+					Centre[Index] = FMath::Clamp(Centre[Index], Centre[Index + 1] - Most, Centre[Index + 1] + Most);
+				}
+			}
+		}
+
+		/** The road's height at a station, along its middle: as it eases, held where it has been. */
 		double At(const double S) const
 		{
-			const double Reach = FMath::Max(FMath::Min(Ease, (EndCut - StartCut) * 0.5), 1.0);
-			const double FromStart = FMath::SmoothStep(0.0, 1.0, FMath::Clamp((S - StartCut) / Reach, 0.0, 1.0));
-			const double FromEnd = FMath::SmoothStep(0.0, 1.0, FMath::Clamp((EndCut - S) / Reach, 0.0, 1.0));
-			double Z = GroundAt(S);
-			Z = FMath::Lerp(StartZ, Z, FromStart);
-			Z = FMath::Lerp(EndZ, Z, FromEnd);
+			if (Centre.Num() != Along.Num() || Along.Num() < 2 || S <= StartCut || S >= EndCut)
+			{
+				return Eased(S);
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Centre[After - 1], Centre[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** Its height at a point of its surface: its middle's there, and where a face it meets leans across it, the lean across
+		 *  with it, fading as the road eases away. */
+		double AtPoint(const FVector2D& Point) const
+		{
+			const double S = Station(Point);
+			double Z = At(S);
+			const FVector2D Middle = PointAt(S);
+			if (StartFace)
+			{
+				Z += (StartFace(Point) - StartFace(Middle)) * (1.0 - AwayFromStart(S));
+			}
+			if (EndFace)
+			{
+				Z += (EndFace(Point) - EndFace(Middle)) * (1.0 - AwayFromEnd(S));
+			}
 			return Z;
 		}
 
@@ -445,7 +596,7 @@ namespace DreamCityProjectPrivate
 				Point.Z = Z;
 				return;
 			}
-			Point.Z = At(Station(FVector2D(Point)));
+			Point.Z = AtPoint(FVector2D(Point));
 		}
 
 		void Set(TArray<FVector>& Points) const
@@ -510,20 +661,10 @@ namespace DreamCityProjectPrivate
 				Cut.RightUV.Add(Strip.RightUV[Index]);
 			}
 		}
-		// Each row level across, at the height of where its middle lies along the road; or draped.
-		if (Heights.bDrape)
-		{
-			Heights.Set(Cut.Left);
-			Heights.Set(Cut.Right);
-			Strip = MoveTemp(Cut);
-			return;
-		}
-		for (int32 Index = 0; Index < Cut.Left.Num() && Index < Cut.Right.Num(); ++Index)
-		{
-			const double Z = Heights.At(Heights.Station(FVector2D((Cut.Left[Index] + Cut.Right[Index]) * 0.5)));
-			Cut.Left[Index].Z = Z;
-			Cut.Right[Index].Z = Z;
-		}
+		// Each row at the road's heights: level across, but leaning with a face that leans across it near its junction; or
+		// draped.
+		Heights.Set(Cut.Left);
+		Heights.Set(Cut.Right);
 		Strip = MoveTemp(Cut);
 	}
 
@@ -543,12 +684,181 @@ namespace DreamCityProjectPrivate
 	}
 
 	/**
+	 * Node heights held so no road on the ground climbs faster than its class allows from one end to the other: a road too
+	 * steep for it brings its ends toward each other, the excess shared between them, until none is too steep, a few dozen
+	 * rounds at most. A node a raised or sunken road meets stays where it is.
+	 */
+	void HoldNodesToGrade(FDreamCityNetwork& Network, const TFunctionRef<double(FName)> MaxGradeOf)
+	{
+		TArray<bool> bFixed;
+		bFixed.Init(false, Network.Nodes.Num());
+		for (const FDreamCitySubEdge& Sub : Network.SubEdges)
+		{
+			if (Sub.Layer != 0)
+			{
+				for (const int32 Node : { Sub.StartNode, Sub.EndNode })
+				{
+					if (bFixed.IsValidIndex(Node))
+					{
+						bFixed[Node] = true;
+					}
+				}
+			}
+		}
+		for (int32 Round = 0; Round < 32; ++Round)
+		{
+			bool bMoved = false;
+			for (const FDreamCitySubEdge& Sub : Network.SubEdges)
+			{
+				const double Grade = Sub.Layer == 0 ? MaxGradeOf(Sub.Class) : 0.0;
+				if (Grade <= 0 || !Network.Nodes.IsValidIndex(Sub.StartNode) || !Network.Nodes.IsValidIndex(Sub.EndNode) || Sub.StartNode == Sub.EndNode
+					|| (bFixed[Sub.StartNode] && bFixed[Sub.EndNode]))
+				{
+					continue;
+				}
+				double Length = 0;
+				for (int32 Index = 1; Index < Sub.Points.Num(); ++Index)
+				{
+					Length += FVector2D::Distance(FVector2D(Sub.Points[Index - 1]), FVector2D(Sub.Points[Index]));
+				}
+				double& StartZ = Network.Nodes[Sub.StartNode].Position.Z;
+				double& EndZ = Network.Nodes[Sub.EndNode].Position.Z;
+				const double Rise = EndZ - StartZ;
+				const double Excess = FMath::Abs(Rise) - Grade * Length;
+				if (Excess <= 1.0)
+				{
+					continue;
+				}
+				const double Share = bFixed[Sub.StartNode] ? 0.0 : bFixed[Sub.EndNode] ? 1.0 : 0.5;
+				StartZ += FMath::Sign(Rise) * Excess * Share;
+				EndZ -= FMath::Sign(Rise) * Excess * (1.0 - Share);
+				bMoved = true;
+			}
+			if (!bMoved)
+			{
+				break;
+			}
+		}
+	}
+
+	/**
+	 * On ground of its own, each junction on the ground leans with the main road straight through it -- the two roads of the
+	 * highest rank that run on from each other -- at the ground's grade along it, MostTilt at most, so that road carries on at
+	 * its grade through it and only the roads crossing it ease in; a road's dead end, or the bend where one road becomes the
+	 * next, leans along it the same way; elsewhere, where none runs straight through, it leans gently with the ground, MostLean
+	 * at most. A node a raised or sunken road meets, and a taper, stay level.
+	 */
+	void TiltJunctions(FDreamCityLayout& Layout, const IDreamCityGround& Ground, const TFunctionRef<int32(FName)> RankOf)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		FDreamCityStreets& Streets = Layout.Streets;
+		const auto GroundAt = [&Ground](const FVector2D& Point)
+		{
+			double Z = 0;
+			Ground.Height(Point, Z);
+			return Z;
+		};
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			const FDreamCityNode& Here = Network.Nodes[Node];
+			FDreamCityJunction& Junction = Streets.Junctions[Node];
+			Junction.Tilt = FVector2D::ZeroVector;
+			if (Here.Layer != 0 || Junction.bMerge)
+			{
+				continue;
+			}
+			const FVector2D Center(Here.Position);
+			TArray<TPair<FVector2D, int32>> Ways;
+			bool bOff = false;
+			for (const FDreamCityNodeLink& Link : Here.Links)
+			{
+				if (!Network.SubEdges.IsValidIndex(Link.SubEdge) || !Streets.Roads.IsValidIndex(Link.SubEdge) || Streets.Roads[Link.SubEdge].Carriageway.IsEmpty())
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& Sub = Network.SubEdges[Link.SubEdge];
+				if (Sub.Layer != 0)
+				{
+					bOff = true;
+					continue;
+				}
+				// The way it leaves: toward where it is SlopeReach along, or its far end where it is shorter.
+				TArray<FVector> FromNode = Sub.Points;
+				if (!Link.bLeaves)
+				{
+					Algo::Reverse(FromNode);
+				}
+				FVector2D Toward = FVector2D(FromNode.Last());
+				double Walked = 0;
+				for (int32 Index = 1; Index < FromNode.Num(); ++Index)
+				{
+					const double Step = FVector2D::Distance(FVector2D(FromNode[Index - 1]), FVector2D(FromNode[Index]));
+					if (Walked + Step >= SlopeReach && Step > 0)
+					{
+						Toward = FMath::Lerp(FVector2D(FromNode[Index - 1]), FVector2D(FromNode[Index]), (SlopeReach - Walked) / Step);
+						break;
+					}
+					Walked += Step;
+				}
+				const FVector2D Way = (Toward - Center).GetSafeNormal();
+				if (!Way.IsNearlyZero())
+				{
+					Ways.Emplace(Way, RankOf(Sub.Class));
+				}
+			}
+			if (bOff || Ways.IsEmpty())
+			{
+				continue;
+			}
+			// The main road straight through: the pair running on from each other of the highest rank, the straighter first.
+			int32 BestA = INDEX_NONE;
+			int32 BestB = INDEX_NONE;
+			int32 BestRank = TNumericLimits<int32>::Lowest();
+			double BestDot = 0;
+			for (int32 A = 0; A < Ways.Num(); ++A)
+			{
+				for (int32 B = A + 1; B < Ways.Num(); ++B)
+				{
+					const double Dot = FVector2D::DotProduct(Ways[A].Key, Ways[B].Key);
+					const int32 Rank = FMath::Min(Ways[A].Value, Ways[B].Value);
+					if (Dot <= -StraightThrough && (Rank > BestRank || (Rank == BestRank && Dot < BestDot)))
+					{
+						BestA = A;
+						BestB = B;
+						BestRank = Rank;
+						BestDot = Dot;
+					}
+				}
+			}
+			if (BestA == INDEX_NONE && Ways.Num() <= 2)
+			{
+				BestA = 0;
+				BestB = Ways.Num() - 1;
+			}
+			if (BestA != INDEX_NONE)
+			{
+				const FVector2D Through = BestA == BestB ? Ways[BestA].Key : (Ways[BestA].Key - Ways[BestB].Key).GetSafeNormal();
+				const double Grade = (GroundAt(Center + Through * SlopeReach) - GroundAt(Center - Through * SlopeReach)) / (2.0 * SlopeReach);
+				Junction.Tilt = Through * FMath::Clamp(Grade, -MostTilt, MostTilt);
+			}
+			else
+			{
+				const FVector2D Slope((GroundAt(Center + FVector2D(SlopeReach, 0.0)) - GroundAt(Center - FVector2D(SlopeReach, 0.0))) / (2.0 * SlopeReach),
+					(GroundAt(Center + FVector2D(0.0, SlopeReach)) - GroundAt(Center - FVector2D(0.0, SlopeReach))) / (2.0 * SlopeReach));
+				Junction.Tilt = Slope.GetClampedToMaxSize(MostLean);
+			}
+		}
+	}
+
+	/**
 	 * A layout set on the ground: the ground layer's nodes and roads at its height (their points only moved, since a
 	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each piece of
 	 * town wall at the lowest ground under its corners. Lots were projected before zoning drew their heights.
-	 * Raised and sunken layers keep their own heights.
+	 * Raised and sunken layers keep their own heights. On ground of its own, which is fitted to the roads after, the roads are
+	 * held to their classes' grades and their junctions lean with the main roads through them.
 	 */
-	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground, const bool bFitted)
+	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground, const bool bFitted, const TFunctionRef<double(FName)> MaxGradeOf,
+		const TFunctionRef<int32(FName)> RankOf)
 	{
 		FDreamCityNetwork& Network = Layout.Network;
 		for (FDreamCityNode& Node : Network.Nodes)
@@ -557,6 +867,11 @@ namespace DreamCityProjectPrivate
 			{
 				SetOnGround(Node.Position, Ground);
 			}
+		}
+		if (bFitted)
+		{
+			HoldNodesToGrade(Network, MaxGradeOf);
+			TiltJunctions(Layout, Ground, RankOf);
 		}
 		TSet<FDreamCityId> Raised;
 		for (FDreamCityParentEdge& Parent : Network.ParentEdges)
@@ -591,13 +906,30 @@ namespace DreamCityProjectPrivate
 			{
 				continue;
 			}
-			FRoadHeights Heights(Sub.Points, Network.Nodes[Sub.StartNode].Position.Z, Network.Nodes[Sub.EndNode].Position.Z, Ground, !bFitted);
+			const double StartNodeZ = Network.Nodes[Sub.StartNode].Position.Z;
+			const double EndNodeZ = Network.Nodes[Sub.EndNode].Position.Z;
+			FRoadHeights Heights(Sub.Points, StartNodeZ, EndNodeZ, Ground, !bFitted);
 			Heights.EndCut = Heights.Along.IsEmpty() ? 0.0 : Heights.Along.Last();
 			const FDreamCityRoadStrip& Face = Road.Carriageway.Left.IsEmpty() ? Road.LeftSidewalk : Road.Carriageway;
 			if (!Face.Left.IsEmpty() && !Face.Right.IsEmpty())
 			{
 				Heights.StartCut = Heights.Station(FVector2D((Face.Left[0] + Face.Right[0]) * 0.5));
 				Heights.EndCut = Heights.Station(FVector2D((Face.Left.Last() + Face.Right.Last()) * 0.5));
+			}
+			if (bFitted)
+			{
+				// Held to its class's grade; meeting its junctions' faces at their heights where it is cut, leaning with them.
+				Heights.HoldToGrade(MaxGradeOf(Sub.Class), StartNodeZ, EndNodeZ);
+				const FDreamCityStreets& Streets = Layout.Streets;
+				const int32 StartNode = Sub.StartNode;
+				const int32 EndNode = Sub.EndNode;
+				Heights.StartFace = [&Streets, StartNode, StartNodeZ](const FVector2D& Point) { return Streets.FaceHeight(StartNode, StartNodeZ, Point); };
+				Heights.EndFace = [&Streets, EndNode, EndNodeZ](const FVector2D& Point) { return Streets.FaceHeight(EndNode, EndNodeZ, Point); };
+				Heights.StartZ = Heights.StartFace(Heights.PointAt(Heights.StartCut));
+				Heights.EndZ = Heights.EndFace(Heights.PointAt(Heights.EndCut));
+				Heights.StartEase = Heights.EaseFrom(Heights.StartCut, 1.0, Heights.StartFace);
+				Heights.EndEase = Heights.EaseFrom(Heights.EndCut, -1.0, Heights.EndFace);
+				Heights.HoldCentre(MaxGradeOf(Sub.Class));
 			}
 			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
 				&Road.LeftParking, &Road.RightParking })
@@ -914,7 +1246,14 @@ namespace DreamCity::Project
 		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
 		if (Out.bOnGround)
 		{
-			SetOnGround(Out.Layout, *Ground, Field.IsSet() && City.Definition.Ground.IsEmpty());
+			const auto ClassOf = [&City](const FName Name) -> const FDreamCityStreetClass*
+			{
+				const FDreamCityRoadClass* Found = City.Definition.Classes.FindByPredicate([Name](const FDreamCityRoadClass& Class) { return Class.Name == Name; });
+				return Found ? &Found->Street : nullptr;
+			};
+			SetOnGround(Out.Layout, *Ground, Field.IsSet() && City.Definition.Ground.IsEmpty(),
+				[&ClassOf](const FName Name) { const FDreamCityStreetClass* Class = ClassOf(Name); return MaxGrade(Class ? *Class : FDreamCityStreetClass()); },
+				[&ClassOf](const FName Name) { const FDreamCityStreetClass* Class = ClassOf(Name); return Class ? Class->Rank : FDreamCityStreetClass().Rank; });
 			// What moves along the streets, made again from them as they now lie: on the ground, not at the heights they were
 			// drawn at.
 			TArray<FName> Controlled;

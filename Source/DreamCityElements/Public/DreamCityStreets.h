@@ -93,8 +93,12 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 	 *  round each of its corners, each counter-clockwise. The pieces overlap; their union is the surface. */
 	TArray<TArray<FVector2D>> NodeSurface(int32 Node) const;
 
-	/** NodeSurface's pieces at their heights: a face's at Z, its node's height; a taper's corners at the freeway's. */
+	/** NodeSurface's pieces at their heights: a face's on its plane through Z, its node's height (FaceHeight); a taper's
+	 *  corners at the freeway's. */
 	TArray<TArray<FVector>> NodeRings(int32 Node, double Z) const;
+
+	/** The height of a node's face at a point: on the plane through Z, its node's height, at the node, leaning by its Tilt. */
+	double FaceHeight(int32 Node, double Z, const FVector2D& Point) const;
 
 	/** Everything paved or walked on along a sub-edge between its junctions: the carriageway and its sidewalks,
 	 *  each counter-clockwise. */

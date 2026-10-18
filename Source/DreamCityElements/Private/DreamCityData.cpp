@@ -234,15 +234,20 @@ namespace DreamCityDataPrivate
 	}
 
 	/** A junction boundary meets its road strips at their own heights. Between cuts, grade each corner along
-	 *  its boundary; use that same boundary to lift vertices introduced when a crossing ring is made simple. */
-	void AddGradedRing(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector2D> Ring, TConstArrayView<FVector> Cuts, const double DefaultZ, const double Lift)
+	 *  its boundary; use that same boundary to lift vertices introduced when a crossing ring is made simple. Where no cut
+	 *  is, each corner lies on the face, at DefaultAt. */
+	void AddGradedRing(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector2D> Ring, TConstArrayView<FVector> Cuts, const TFunctionRef<double(const FVector2D&)> DefaultAt, const double Lift)
 	{
 		if (Ring.Num() < 3)
 		{
 			return;
 		}
 		TArray<double> Heights;
-		Heights.Init(DefaultZ, Ring.Num());
+		for (const FVector2D& Corner : Ring)
+		{
+			Heights.Add(DefaultAt(Corner));
+		}
+		const double DefaultZ = Heights[0];
 		TArray<int32> Anchors;
 		for (int32 Index = 0; Index < Ring.Num(); ++Index)
 		{
@@ -370,6 +375,7 @@ namespace DreamCityDataPrivate
 			Count(Heights.Num());
 			Hash.Update(Heights.GetData(), Heights.Num() * sizeof(double));
 		}
+		Hash.Update(&Junction.Tilt, sizeof(Junction.Tilt));
 		for (const TArray<TArray<FVector2D>>* Rings : { &Junction.Kerbs, &Junction.StreetLines })
 		{
 			Count(Rings->Num());
@@ -1582,7 +1588,9 @@ namespace DreamCity
 					}
 				}
 			}
-			const auto AddJunction = [&Junction, &Cuts, Z](FDreamCitySurfaceMesh& IntoCarriageway, FDreamCitySurfaceMesh& IntoSidewalk)
+			// Its face on its plane, leaning where it leans with the ground.
+			const auto FaceAt = [&Streets, Node, Z](const FVector2D& Point) { return Streets.FaceHeight(Node, Z, Point); };
+			const auto AddJunction = [&Junction, &Cuts, &FaceAt](FDreamCitySurfaceMesh& IntoCarriageway, FDreamCitySurfaceMesh& IntoSidewalk)
 			{
 				// Where ramps meet a freeway, their tapers, and nothing round the corners: the freeway runs on through.
 				if (Junction.bMerge)
@@ -1599,11 +1607,11 @@ namespace DreamCity
 								Corners.Emplace(Taper[Corner], Junction.TaperHeights[Index][Corner]);
 							}
 						}
-						AddGradedRing(IntoCarriageway, Taper, Corners.IsEmpty() ? TConstArrayView<FVector>(Cuts) : TConstArrayView<FVector>(Corners), Z, 0.0);
+						AddGradedRing(IntoCarriageway, Taper, Corners.IsEmpty() ? TConstArrayView<FVector>(Cuts) : TConstArrayView<FVector>(Corners), FaceAt, 0.0);
 					}
 					return;
 				}
-				AddGradedRing(IntoCarriageway, Junction.Polygon, Cuts, Z, 0.0);
+				AddGradedRing(IntoCarriageway, Junction.Polygon, Cuts, FaceAt, 0.0);
 				for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
 				{
 					TArray<FVector2D> Ring = Junction.Kerbs[Corner];
@@ -1611,7 +1619,7 @@ namespace DreamCity
 					{
 						Ring.Add(Junction.StreetLines[Corner][Index]);
 					}
-					AddGradedRing(IntoSidewalk, Ring, Cuts, Z, SidewalkLift);
+					AddGradedRing(IntoSidewalk, Ring, Cuts, FaceAt, SidewalkLift);
 				}
 			};
 			// Where ways for people on foot alone meet, the face is paved as they are.

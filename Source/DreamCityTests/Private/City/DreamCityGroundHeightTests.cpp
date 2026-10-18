@@ -77,12 +77,40 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
 	TestTrue(TEXT("it is built on the ground"), Built.bOnGround);
-	int32 Off = 0;
-	for (const FDreamCityNode& Node : Built.Layout.Network.Nodes)
+	// Every node on the ground lies on it, but where a street to it would climb more steeply than a street may, 15%, from the
+	// ground at its one end to the ground at its other: there the node is held to the street's grade.
+	const FDreamCityNetwork& Net = Built.Layout.Network;
+	TArray<bool> bSteep;
+	bSteep.Init(false, Net.Nodes.Num());
+	for (const FDreamCitySubEdge& Sub : Net.SubEdges)
 	{
-		Off += Node.Layer == 0 && FMath::Abs(Node.Position.Z - Field.At(FVector2D(Node.Position))) > 1.0 ? 1 : 0;
+		if (Sub.Layer != 0 || !Net.Nodes.IsValidIndex(Sub.StartNode) || !Net.Nodes.IsValidIndex(Sub.EndNode))
+		{
+			continue;
+		}
+		double Length = 0;
+		for (int32 Index = 1; Index < Sub.Points.Num(); ++Index)
+		{
+			Length += FVector2D::Distance(FVector2D(Sub.Points[Index - 1]), FVector2D(Sub.Points[Index]));
+		}
+		const double Rise = Field.At(FVector2D(Net.Nodes[Sub.EndNode].Position)) - Field.At(FVector2D(Net.Nodes[Sub.StartNode].Position));
+		if (FMath::Abs(Rise) > 0.15 * Length)
+		{
+			bSteep[Sub.StartNode] = true;
+			bSteep[Sub.EndNode] = true;
+		}
 	}
-	TestEqual(TEXT("every node on the ground lies on it"), Off, 0);
+	int32 Off = 0;
+	int32 Held = 0;
+	for (int32 Node = 0; Node < Net.Nodes.Num(); ++Node)
+	{
+		const FDreamCityNode& Here = Net.Nodes[Node];
+		if (Here.Layer == 0 && FMath::Abs(Here.Position.Z - Field.At(FVector2D(Here.Position))) > 1.0)
+		{
+			++(bSteep[Node] ? Held : Off);
+		}
+	}
+	TestEqual(TEXT("every node on the ground lies on it, but where a street there is too steep"), Off, 0);
 	// The sidewalk's height nearest a place, along its edges, kept by the squares of 10 m their points lie in.
 	TMap<FIntPoint, TArray<TPair<FVector, FVector>>> Edges;
 	const auto Square = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / 1000.0), FMath::FloorToInt32(Point.Y / 1000.0)); };
@@ -265,29 +293,43 @@ bool FDreamCityGroundRoadsTest::RunTest(const FString& Parameters)
 	const FDreamCityLayout& Layout = Built.Layout;
 	const FDreamCityNetwork& Network = Layout.Network;
 
-	// Each road level across, and meeting its junctions at their nodes' heights.
+	// Each road level across but as far as a junction's face it meets leans across it, and meeting each junction's face at
+	// its heights where it is cut, leaning with it there.
+	const FDreamCityStreets& Streets = Layout.Streets;
 	int32 Tilted = 0;
 	int32 Stepped = 0;
 	int32 Rows = 0;
-	for (int32 Index = 0; Index < Layout.Streets.Roads.Num() && Index < Network.SubEdges.Num(); ++Index)
+	int32 Leaning = 0;
+	for (int32 Index = 0; Index < Streets.Roads.Num() && Index < Network.SubEdges.Num(); ++Index)
 	{
 		const FDreamCitySubEdge& Sub = Network.SubEdges[Index];
-		const FDreamCityRoadStrip& Strip = Layout.Streets.Roads[Index].Carriageway;
+		const FDreamCityRoadStrip& Strip = Streets.Roads[Index].Carriageway;
 		if (Sub.Layer != 0 || Strip.Left.Num() < 2)
 		{
 			continue;
 		}
 		for (int32 Row = 0; Row < Strip.Left.Num() && Row < Strip.Right.Num(); ++Row)
 		{
+			const FVector2D Across(Strip.Left[Row] - Strip.Right[Row]);
+			const double Lean = FMath::Max(FMath::Abs(FVector2D::DotProduct(Streets.Junctions[Sub.StartNode].Tilt, Across)), FMath::Abs(FVector2D::DotProduct(Streets.Junctions[Sub.EndNode].Tilt, Across)));
 			++Rows;
-			Tilted += FMath::Abs(Strip.Left[Row].Z - Strip.Right[Row].Z) > 1.0 ? 1 : 0;
+			Tilted += FMath::Abs(Strip.Left[Row].Z - Strip.Right[Row].Z) > Lean + 1.0 ? 1 : 0;
 		}
-		Stepped += FMath::Abs(Strip.Left[0].Z - Network.Nodes[Sub.StartNode].Position.Z) > 1.0 ? 1 : 0;
-		Stepped += FMath::Abs(Strip.Left.Last().Z - Network.Nodes[Sub.EndNode].Position.Z) > 1.0 ? 1 : 0;
+		for (const bool bStart : { true, false })
+		{
+			const int32 Node = bStart ? Sub.StartNode : Sub.EndNode;
+			const double Z = Network.Nodes[Node].Position.Z;
+			for (const FVector& Corner : { bStart ? Strip.Left[0] : Strip.Left.Last(), bStart ? Strip.Right[0] : Strip.Right.Last() })
+			{
+				Stepped += FMath::Abs(Corner.Z - Streets.FaceHeight(Node, Z, FVector2D(Corner))) > 1.0 ? 1 : 0;
+			}
+			Leaning += Streets.Junctions[Node].Tilt.Size() > 0.01 ? 1 : 0;
+		}
 	}
 	TestTrue(TEXT("there are roads on the ground"), Rows > 100);
-	TestEqual(TEXT("every road level across"), Tilted, 0);
-	TestEqual(TEXT("every road meets its junctions level"), Stepped, 0);
+	TestEqual(TEXT("every road level across but as its junctions lean"), Tilted, 0);
+	TestEqual(TEXT("every road meets its junctions' faces at their heights"), Stepped, 0);
+	TestTrue(TEXT("faces leaning with the hill"), Leaning > 0);
 
 	// Its lanes and walkways on it, where it lies: not at the heights it was drawn at.
 	const auto Near = [&Layout](const FVector& Point, const bool bSidewalks)

@@ -298,10 +298,19 @@ TArray<TArray<FVector>> FDreamCityStreets::NodeRings(const int32 Node, const dou
 		TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
 		for (int32 Corner = 0; Corner < Pieces[Piece].Num(); ++Corner)
 		{
-			Ring.Emplace(Pieces[Piece][Corner], Heights ? (*Heights)[Corner] : Z);
+			Ring.Emplace(Pieces[Piece][Corner], Heights ? (*Heights)[Corner] : FaceHeight(Node, Z, Pieces[Piece][Corner]));
 		}
 	}
 	return Out;
+}
+
+double FDreamCityStreets::FaceHeight(const int32 Node, const double Z, const FVector2D& Point) const
+{
+	if (!Junctions.IsValidIndex(Node) || !NodeCenters.IsValidIndex(Node))
+	{
+		return Z;
+	}
+	return Z + FVector2D::DotProduct(Junctions[Node].Tilt, Point - NodeCenters[Node]);
 }
 
 namespace DreamCityStreetsPrivate
