@@ -365,6 +365,11 @@ namespace DreamCityDataPrivate
 		{
 			Ring(Taper);
 		}
+		for (const TArray<double>& Heights : Junction.TaperHeights)
+		{
+			Count(Heights.Num());
+			Hash.Update(Heights.GetData(), Heights.Num() * sizeof(double));
+		}
 		for (const TArray<TArray<FVector2D>>* Rings : { &Junction.Kerbs, &Junction.StreetLines })
 		{
 			Count(Rings->Num());
@@ -1582,9 +1587,19 @@ namespace DreamCity
 				// Where ramps meet a freeway, their tapers, and nothing round the corners: the freeway runs on through.
 				if (Junction.bMerge)
 				{
-					for (const TArray<FVector2D>& Taper : Junction.Tapers)
+					for (int32 Index = 0; Index < Junction.Tapers.Num(); ++Index)
 					{
-						AddGradedRing(IntoCarriageway, Taper, Cuts, Z, 0.0);
+						// Each corner at the freeway's height where it lies, once fitted.
+						const TArray<FVector2D>& Taper = Junction.Tapers[Index];
+						TArray<FVector> Corners;
+						if (Junction.TaperHeights.IsValidIndex(Index) && Junction.TaperHeights[Index].Num() == Taper.Num())
+						{
+							for (int32 Corner = 0; Corner < Taper.Num(); ++Corner)
+							{
+								Corners.Emplace(Taper[Corner], Junction.TaperHeights[Index][Corner]);
+							}
+						}
+						AddGradedRing(IntoCarriageway, Taper, Corners.IsEmpty() ? TConstArrayView<FVector>(Cuts) : TConstArrayView<FVector>(Corners), Z, 0.0);
 					}
 					return;
 				}

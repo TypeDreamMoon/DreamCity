@@ -150,6 +150,10 @@ struct FDreamCityJunction
 	bool bMerge = false;
 	TArray<TArray<FVector2D>> Tapers;
 
+	/** The heights of each taper's corners, cm, one per corner: the freeway's where it lies, so that a taper lies level with
+	 *  the freeway beside it whatever its grade (DreamCity::FitMerges). Empty until fitted. */
+	TArray<TArray<double>> TaperHeights;
+
 	/** One per input leg, in input order. */
 	TArray<FDreamCityJunctionCut> Cuts;
 

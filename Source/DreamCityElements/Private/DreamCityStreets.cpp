@@ -3,6 +3,7 @@
 #include "DreamCityStreets.h"
 
 #include "Algo/Reverse.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityJunctionMerge.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityRoadNetwork.h"
@@ -275,8 +276,179 @@ TArray<TArray<FVector2D>> FDreamCityStreets::RoadSurface(const int32 SubEdge) co
 	return Out;
 }
 
+TArray<TArray<FVector>> FDreamCityStreets::NodeRings(const int32 Node, const double Z) const
+{
+	TArray<TArray<FVector>> Out;
+	const TArray<TArray<FVector2D>> Pieces = NodeSurface(Node);
+	if (!Junctions.IsValidIndex(Node))
+	{
+		return Out;
+	}
+	const FDreamCityJunction& Junction = Junctions[Node];
+	for (int32 Piece = 0; Piece < Pieces.Num(); ++Piece)
+	{
+		// A merge's pieces are its tapers, in order.
+		const TArray<double>* Heights = Junction.bMerge && Junction.TaperHeights.IsValidIndex(Piece) && Junction.TaperHeights[Piece].Num() == Pieces[Piece].Num()
+			? &Junction.TaperHeights[Piece] : nullptr;
+		TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
+		for (int32 Corner = 0; Corner < Pieces[Piece].Num(); ++Corner)
+		{
+			Ring.Emplace(Pieces[Piece][Corner], Heights ? (*Heights)[Corner] : Z);
+		}
+	}
+	return Out;
+}
+
+namespace DreamCityStreetsPrivate
+{
+	/** The middles of a strip's rows, from the end at a node outward: from its first row where the road leaves the node,
+	 *  from its last where it arrives. */
+	TArray<FVector> MiddlesFrom(const FDreamCityRoadStrip& Strip, const bool bLeaves)
+	{
+		TArray<FVector> Middles;
+		for (int32 Row = 0; Row < Strip.Left.Num() && Row < Strip.Right.Num(); ++Row)
+		{
+			Middles.Add((Strip.Left[Row] + Strip.Right[Row]) * 0.5);
+		}
+		if (!bLeaves)
+		{
+			Algo::Reverse(Middles);
+		}
+		return Middles;
+	}
+
+	/** How far along a polyline a point lies, where it comes nearest, and the height there. */
+	double StationOn(const TArray<FVector>& Line, const TArray<double>& Stations, const FVector2D& Point, double* OutZ = nullptr)
+	{
+		const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Line, false);
+		if (Hit.Segment == INDEX_NONE)
+		{
+			if (OutZ)
+			{
+				*OutZ = Line.IsEmpty() ? 0.0 : Line[0].Z;
+			}
+			return 0.0;
+		}
+		if (OutZ)
+		{
+			*OutZ = FMath::Lerp(Line[Hit.Segment].Z, Line[Hit.Segment + 1].Z, Hit.T);
+		}
+		return FMath::Lerp(Stations[Hit.Segment], Stations[Hit.Segment + 1], Hit.T);
+	}
+
+	TArray<double> StationsOf(const TArray<FVector>& Line)
+	{
+		TArray<double> Stations;
+		for (int32 Index = 0; Index < Line.Num(); ++Index)
+		{
+			Stations.Add(Index == 0 ? 0.0 : Stations.Last() + FVector2D::Distance(FVector2D(Line[Index - 1]), FVector2D(Line[Index])));
+		}
+		return Stations;
+	}
+}
+
 namespace DreamCity
 {
+	void FitMerges(const FDreamCityNetwork& Network, FDreamCityStreets& Streets)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num() && Node < Streets.LegLinks.Num(); ++Node)
+		{
+			FDreamCityJunction& Junction = Streets.Junctions[Node];
+			if (!Junction.bMerge)
+			{
+				continue;
+			}
+			// The freeway's middle through the node, the one leg's rows in to it and the other's out; the ramps, cut at their noses.
+			const TArray<int32>& Legs = Streets.LegLinks[Node];
+			TArray<FVector> Freeway;
+			TArray<int32> Ramps;
+			for (int32 Leg = 0; Leg < Legs.Num() && Leg < Junction.Cuts.Num(); ++Leg)
+			{
+				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
+				if (!Streets.Roads.IsValidIndex(Link.SubEdge))
+				{
+					continue;
+				}
+				if (Junction.Cuts[Leg].Setback > 0)
+				{
+					Ramps.Add(Leg);
+					continue;
+				}
+				TArray<FVector> Rows = MiddlesFrom(Streets.Roads[Link.SubEdge].Carriageway, Link.bLeaves);
+				if (Freeway.IsEmpty())
+				{
+					Algo::Reverse(Rows);
+					Freeway = MoveTemp(Rows);
+				}
+				else
+				{
+					Freeway.Append(Rows);
+				}
+			}
+			if (Freeway.Num() < 2)
+			{
+				continue;
+			}
+			const TArray<double> FreewayStations = StationsOf(Freeway);
+			const auto FreewayZ = [&Freeway, &FreewayStations](const FVector2D& Point)
+			{
+				double Z = 0;
+				StationOn(Freeway, FreewayStations, Point, &Z);
+				return Z;
+			};
+			for (const int32 Leg : Ramps)
+			{
+				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
+				FDreamCityRoadSurface& Road = Streets.Roads[Link.SubEdge];
+				const TArray<FVector> Rows = MiddlesFrom(Road.Carriageway, Link.bLeaves);
+				if (Rows.Num() < 2)
+				{
+					continue;
+				}
+				const double Rise = FreewayZ(FVector2D(Rows[0])) - Rows[0].Z;
+				if (FMath::Abs(Rise) < 1.0)
+				{
+					continue;
+				}
+				// The whole rise at the nose, none at the far end, in proportion between.
+				const TArray<double> Stations = StationsOf(Rows);
+				const double Length = FMath::Max(Stations.Last(), 1.0);
+				const auto Lift = [&Rows, &Stations, Length, Rise](TArray<FVector>& Points)
+				{
+					for (FVector& Point : Points)
+					{
+						Point.Z += Rise * FMath::Clamp(1.0 - StationOn(Rows, Stations, FVector2D(Point)) / Length, 0.0, 1.0);
+					}
+				};
+				for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
+					&Road.LeftParking, &Road.RightParking })
+				{
+					Lift(Strip->Left);
+					Lift(Strip->Right);
+				}
+				for (FDreamCityRoadMarking& Marking : Road.Markings)
+				{
+					Lift(Marking.Points);
+				}
+				for (FDreamCityRoadLane& Lane : Road.Lanes)
+				{
+					Lift(Lane.Points);
+				}
+			}
+			Junction.TaperHeights.Reset();
+			for (const TArray<FVector2D>& Taper : Junction.Tapers)
+			{
+				TArray<double>& Heights = Junction.TaperHeights.AddDefaulted_GetRef();
+				for (const FVector2D& Corner : Taper)
+				{
+					Heights.Add(FreewayZ(Corner));
+				}
+			}
+		}
+	}
+
 	FDreamCityStreets ShapeStreets(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings)
 	{
 		using namespace DreamCityStreetsPrivate;
@@ -526,6 +698,7 @@ namespace DreamCity
 				}
 			}
 		}
+		FitMerges(Network, Out);
 		return Out;
 	}
 }

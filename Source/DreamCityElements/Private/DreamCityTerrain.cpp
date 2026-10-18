@@ -31,20 +31,41 @@ namespace DreamCityTerrainPrivate
 		return bIn;
 	}
 
-	/** A piece's height at a point within it: a strip's row by row, the middle of one row to the next's; anything else level. */
-	double HeightIn(const FVector2D& Point, const TArray<FVector>& Ring)
+	/** A piece's height at a point within it: a strip's row by row, the middle of one row to the next's; anything else on the
+	 *  plane through its corners -- level where they are, a taper's sloping with its freeway. */
+	double HeightIn(const FVector2D& Point, const TArray<FVector>& Ring, const bool bStrip)
 	{
-		if (Ring.Num() == 4)
+		if (!bStrip || Ring.Num() != 4)
 		{
-			// Left of one row, left of the next, right of the next, right of the one.
-			const FVector From = (Ring[0] + Ring[3]) * 0.5;
-			const FVector To = (Ring[1] + Ring[2]) * 0.5;
-			const FVector2D Along = FVector2D(To - From);
-			const double Length2 = Along.SizeSquared();
-			const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - FVector2D(From), Along) / Length2, 0.0, 1.0) : 0.0;
-			return FMath::Lerp(From.Z, To.Z, T);
+			// The plane through its first corner and the two that make the widest triangle with it.
+			const FVector& A = Ring[0];
+			double Widest = 0;
+			FVector Normal = FVector::UpVector;
+			for (int32 B = 1; B < Ring.Num(); ++B)
+			{
+				for (int32 C = B + 1; C < Ring.Num(); ++C)
+				{
+					const FVector Cross = FVector::CrossProduct(Ring[B] - A, Ring[C] - A);
+					if (FMath::Abs(Cross.Z) > Widest)
+					{
+						Widest = FMath::Abs(Cross.Z);
+						Normal = Cross;
+					}
+				}
+			}
+			if (Widest < UE_KINDA_SMALL_NUMBER)
+			{
+				return A.Z;
+			}
+			return A.Z - (Normal.X * (Point.X - A.X) + Normal.Y * (Point.Y - A.Y)) / Normal.Z;
 		}
-		return Ring[0].Z;
+		// Left of one row, left of the next, right of the next, right of the one.
+		const FVector From = (Ring[0] + Ring[3]) * 0.5;
+		const FVector To = (Ring[1] + Ring[2]) * 0.5;
+		const FVector2D Along = FVector2D(To - From);
+		const double Length2 = Along.SizeSquared();
+		const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - FVector2D(From), Along) / Length2, 0.0, 1.0) : 0.0;
+		return FMath::Lerp(From.Z, To.Z, T);
 	}
 }
 
@@ -69,7 +90,7 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 		{
 			for (int32 Row = 0; Row + 1 < Strip->Left.Num() && Row + 1 < Strip->Right.Num(); ++Row)
 			{
-				Add({ Strip->Left[Row], Strip->Left[Row + 1], Strip->Right[Row + 1], Strip->Right[Row] });
+				Add({ Strip->Left[Row], Strip->Left[Row + 1], Strip->Right[Row + 1], Strip->Right[Row] }, true);
 			}
 		}
 	}
@@ -88,31 +109,25 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 		{
 			if (Low(Row) && Low(Row + 1))
 			{
-				Add({ Left[Row], Left[Row + 1], Right[Row + 1], Right[Row] });
+				Add({ Left[Row], Left[Row + 1], Right[Row + 1], Right[Row] }, true);
 			}
 		}
 	}
-	// The junctions on the ground, level at their nodes' heights.
+	// The junctions on the ground, at their nodes' heights; a merge's tapers at the freeway's.
 	for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
 	{
 		if (Network.Nodes[Node].Layer != 0)
 		{
 			continue;
 		}
-		const double Z = Network.Nodes[Node].Position.Z;
-		for (const TArray<FVector2D>& Piece : Streets.NodeSurface(Node))
+		for (TArray<FVector>& Ring : Streets.NodeRings(Node, Network.Nodes[Node].Position.Z))
 		{
-			TArray<FVector> Ring;
-			for (const FVector2D& Point : Piece)
-			{
-				Ring.Emplace(Point, Z);
-			}
 			Add(MoveTemp(Ring));
 		}
 	}
 }
 
-void FDreamCityFittedGround::Add(TArray<FVector>&& Ring)
+void FDreamCityFittedGround::Add(TArray<FVector>&& Ring, const bool bStrip)
 {
 	using namespace DreamCityTerrainPrivate;
 	if (Ring.Num() < 3)
@@ -121,6 +136,7 @@ void FDreamCityFittedGround::Add(TArray<FVector>&& Ring)
 	}
 	FPiece& Piece = Pieces.AddDefaulted_GetRef();
 	Piece.Ring = MoveTemp(Ring);
+	Piece.bStrip = bStrip;
 	for (const FVector& Point : Piece.Ring)
 	{
 		Piece.Bounds += FVector2D(Point);
@@ -167,7 +183,7 @@ double FDreamCityFittedGround::At(const FVector2D& Point) const
 		}
 		if (Inside(Point, Piece.Ring))
 		{
-			return HeightIn(Point, Piece.Ring);
+			return HeightIn(Point, Piece.Ring, Piece.bStrip);
 		}
 		for (int32 Edge = 0; Edge < Piece.Ring.Num(); ++Edge)
 		{

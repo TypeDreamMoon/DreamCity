@@ -93,6 +93,9 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 	 *  round each of its corners, each counter-clockwise. The pieces overlap; their union is the surface. */
 	TArray<TArray<FVector2D>> NodeSurface(int32 Node) const;
 
+	/** NodeSurface's pieces at their heights: a face's at Z, its node's height; a taper's corners at the freeway's. */
+	TArray<TArray<FVector>> NodeRings(int32 Node, double Z) const;
+
 	/** Everything paved or walked on along a sub-edge between its junctions: the carriageway and its sidewalks,
 	 *  each counter-clockwise. */
 	TArray<TArray<FVector2D>> RoadSurface(int32 SubEdge) const;
@@ -102,6 +105,15 @@ namespace DreamCity
 {
 	/** Shapes every junction and every road of the network. A pure function of its inputs. */
 	DREAMCITYELEMENTS_API FDreamCityStreets ShapeStreets(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings);
+
+	/**
+	 * Where ramps meet a freeway (FDreamCityJunction::bMerge): brings each ramp to the freeway's height at its nose, easing
+	 * back to its own by its far end -- its surface, its paint and its lanes with it -- and sets the tapers' corners at the
+	 * freeway's heights where they lie. A ramp's heights are drawn from its far end to the node, and its nose lies far short of
+	 * the node, so without it the ramp meets the freeway below it or above. ShapeStreets runs it; run it again whenever the
+	 * roads' heights change after.
+	 */
+	DREAMCITYELEMENTS_API void FitMerges(const FDreamCityNetwork& Network, FDreamCityStreets& Streets);
 
 	/**
 	 * Merges junctions too near each other to be shaped apart, as PlanJunctionMerges plans: each group becomes one
