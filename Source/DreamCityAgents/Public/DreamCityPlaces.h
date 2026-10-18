@@ -54,6 +54,14 @@ struct FDreamCityPlace
 	/** Where a lot's is reached by road: a lane's track, and how far along it; INDEX_NONE where none is near. */
 	int32 Lane = INDEX_NONE;
 	double LaneDistance = 0.0;
+
+	/** A station's way up from the street, on one side of its line: the station (FDreamCityTransit::Stations) and the side,
+	 *  +1 the right of the line's way; Station INDEX_NONE for any other place. Its platform: its middle, at its top, and the
+	 *  way the line runs there. */
+	int32 Station = INDEX_NONE;
+	int32 Side = 0;
+	FVector Platform = FVector::ZeroVector;
+	FVector PlatformDirection = FVector::ForwardVector;
 };
 
 /**
@@ -67,6 +75,9 @@ public:
 	/** How far a place may be from the walkway or the lane it is reached by, cm. */
 	static constexpr double WalkReach = 4000.0;
 	static constexpr double LaneReach = 6000.0;
+
+	/** How far a station's way up may be from the foot of its platform, in plan, cm. */
+	static constexpr double StationReach = 4000.0;
 
 	FDreamCityPlaces(const UDreamCityData& City, const FDreamCityWalkGraph& Walks, const FDreamCityLaneGraph& Lanes);
 
@@ -89,6 +100,10 @@ public:
 
 	/** What a goal names: the ways into the lots for it as a use, else the places with it as a tag. */
 	TConstArrayView<int32> OfGoal(FName Goal) const;
+
+	/** A station's way up on Side, +1 the right of its line's way; INDEX_NONE where it has none there. Either side's, where
+	 *  bEither and it has none on Side. */
+	int32 StationAccess(int32 Station, int32 Side, bool bEither = true) const;
 
 	/** What the lots along a walk edge, or a lane, are for, and the district they are in: none where no lot is along it. */
 	FName UseAlongWalk(int32 Edge) const;
@@ -120,6 +135,9 @@ private:
 	/** Per walk edge and per lane, the lot along it (an index into the asset's lots); INDEX_NONE for none. */
 	TArray<int32> WalkLots;
 	TArray<int32> LaneLots;
+
+	/** The ways up to the stations, by station and side. */
+	TMap<TPair<int32, int32>, int32> Accesses;
 
 	/** Per lot of the asset, what it is for and its district. */
 	TArray<FName> LotUses;

@@ -5,6 +5,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTransit.h"
 
 namespace DreamCityPlacesPrivate
 {
@@ -114,6 +115,70 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		}
 	}
 
+	// A station's ways up: on each side of its line, from the walkway on the ground nearest the foot of its platform, in plan.
+	static const FName StationUse(TEXT("Station"));
+	static const FName StationTag(TEXT("station"));
+	for (int32 Index = 0; Index < City.Transit.Stations.Num(); ++Index)
+	{
+		const FDreamCityStation& Station = City.Transit.Stations[Index];
+		if (!City.Transit.Lines.IsValidIndex(Station.Line))
+		{
+			continue;
+		}
+		const FDreamCityRail& Line = City.Transit.Lines[Station.Line];
+		const double Inner = FMath::Abs(DreamCity::Transit::TrackOffset(Line, 0)) + 160.0;
+		const double Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, Inner + Line.PlatformWidth);
+		for (const int32 Side : { 1, -1 })
+		{
+			FVector Direction = FVector::ForwardVector;
+			const FVector Platform = DreamCity::Transit::OffsetAt(Line, Station.Along, Side * (Inner + Outer) * 0.5, &Direction) + FVector(0.0, 0.0, 110.0);
+			const FVector Foot = DreamCity::Transit::OffsetAt(Line, Station.Along, Side * (Outer + 300.0));
+			int32 Best = INDEX_NONE;
+			double BestAlong = 0.0;
+			double Least = TNumericLimits<double>::Max();
+			for (const int32 Edge : Walks.EdgesNear(Foot, StationReach))
+			{
+				if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
+				{
+					continue;
+				}
+				TArray<FVector> Flat = Edges[Edge].Points;
+				for (FVector& Point : Flat)
+				{
+					Point.Z = Foot.Z;
+				}
+				double Along = 0.0;
+				double Gap = 0.0;
+				NearestOn(Flat, Edges[Edge].Distances, Foot, Along, Gap);
+				if (Gap < Least && Gap <= StationReach)
+				{
+					Least = Gap;
+					Best = Edge;
+					BestAlong = Along;
+				}
+			}
+			if (Best == INDEX_NONE)
+			{
+				continue;
+			}
+			FDreamCityPlace& Place = Places.AddDefaulted_GetRef();
+			Place.Location = Walks.PointAt(Best, BestAlong);
+			Place.Forward = FVector(Side * Direction.Y, -Side * Direction.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+			Place.Tags = { StationTag };
+			Place.Use = StationUse;
+			Place.WalkEdge = Best;
+			Place.WalkDistance = BestAlong;
+			Place.Station = Index;
+			Place.Side = Side;
+			Place.Platform = Platform;
+			Place.PlatformDirection = Direction;
+			const int32 Placed = Places.Num() - 1;
+			ByUse.FindOrAdd(StationUse).Add(Placed);
+			ByTag.FindOrAdd(StationTag).Add(Placed);
+			Accesses.Add(TPair<int32, int32>(Index, Side), Placed);
+		}
+	}
+
 	// The lots along each road: those whose front faces it, by the road it is a piece of.
 	TMap<FDreamCityId, TArray<int32>> Along;
 	for (int32 Index = 0; Index < City.Lots.Num(); ++Index)
@@ -182,6 +247,16 @@ TConstArrayView<int32> FDreamCityPlaces::OfGoal(const FName Goal) const
 {
 	const TConstArrayView<int32> Lots = OfUse(Goal);
 	return Lots.IsEmpty() ? WithTag(Goal) : Lots;
+}
+
+int32 FDreamCityPlaces::StationAccess(const int32 Station, const int32 Side, const bool bEither) const
+{
+	if (const int32* Found = Accesses.Find(TPair<int32, int32>(Station, Side)))
+	{
+		return *Found;
+	}
+	const int32* Other = bEither ? Accesses.Find(TPair<int32, int32>(Station, -Side)) : nullptr;
+	return Other ? *Other : INDEX_NONE;
 }
 
 FName FDreamCityPlaces::UseAlongWalk(const int32 Edge) const
