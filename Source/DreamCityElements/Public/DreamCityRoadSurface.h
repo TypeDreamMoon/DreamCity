@@ -182,6 +182,10 @@ struct FDreamCityRoadSurface
 
 	/** On a raised road, how far apart its piers stand, from its class; 0 for none, and on the ground. */
 	double PierSpacing = 0;
+
+	/** A way for people on foot alone: its carriageway is paving, in steps where it climbs steeply; it has no lanes and no
+	 *  paint, and people walk along its middle. */
+	bool bFoot = false;
 };
 
 /** Builds one road's surface. A pure function of its input. */

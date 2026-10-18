@@ -139,6 +139,9 @@ A road's centreline from its start node to its end node, its profile, and the tw
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,
   and how far back from its end it stops (`StopBack`: the crossing and the gap before the stop line; -1 where it does
   not stop). Lanes going backward come first.
+- A way for people on foot alone (`Foot = true`) has no lanes and no paint, and the bake paves its carriageway as a
+  sidewalk; where it climbs more than `MostRamp` (8 in 100) along its length it is paved in steps -- a level tread and a
+  riser across it, none rising more than `MostRiser` (17 cm) -- and a junction only such ways meet at is paved with them.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
   puts it -- the road bends inside the junction -- is not joined but reported. `ShapeStreets` aims such roads (above),
   so it reports one only where aiming could not settle or the road has no room left for it.
@@ -219,7 +222,10 @@ unless it says `Left`.
 - **Walkways** (`FDreamCityWalkway`, between `WalkNodes`): along the middle of each sidewalk, round each junction's
   corner from the end of one sidewalk to the next, and over each crossing from kerb to kerb, each as wide as what it
   walks on. Where a node has no corner to go round -- a road carrying straight on, a dead end -- the sidewalks join
-  across. A raised road without sidewalks has none.
+  across. A raised road without sidewalks has none. A way for people on foot alone is walked along its middle, as wide
+  as it is, and where an end of it meets no other road, a landing (a `Corner` walkway) steps across from it onto the
+  nearest sidewalk within `LandingReach` (3 m) and `LandingHeight` (1.5 m) above or below it, parting that sidewalk's
+  walkway there: the first part keeps its name, the second is named from it and the way.
 - **Parking** (`FDreamCityParkingSpot`): along each road's parking, a spot every 6 m, kept a metre from the strip's
   ends, centred along it: its middle, the way a car parked there faces -- the way the lanes beside it run -- and its
   size. Named from the road, its side and its ordinal.

@@ -46,6 +46,10 @@ struct FDreamCityStreetClass
 	 *  only merges onto it or leaves it on the kerb's side (Roads.md, What moves along the streets). */
 	bool bControlled = false;
 
+	/** A way for people on foot alone: no lanes and no paint, its carriageway paved and walked along its middle, in steps
+	 *  where it climbs steeply (Roads.md, A pedestrian way). */
+	bool bFoot = false;
+
 	/** Its traffic's speed limit, km/h; 0 takes the limit of its Rank. */
 	double Speed = 0;
 };

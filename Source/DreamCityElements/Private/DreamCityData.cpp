@@ -143,6 +143,52 @@ namespace DreamCityDataPrivate
 		}
 	}
 
+	/** How steep a way for people on foot may climb before it is stepped, and how high a step is at most, cm. */
+	constexpr double MostRamp = 0.08;
+	constexpr double MostRiser = 17.0;
+
+	/** A strip as paving that people walk: a slope where it climbs gently, steps where it climbs steeply -- treads level, each
+	 *  rising MostRiser at most, and a riser between each. */
+	void AddSteps(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift)
+	{
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		for (int32 Row = 0; Row + 1 < Count; ++Row)
+		{
+			const FVector L0 = Strip.Left[Row];
+			const FVector L1 = Strip.Left[Row + 1];
+			const FVector R0 = Strip.Right[Row];
+			const FVector R1 = Strip.Right[Row + 1];
+			const double Rise = ((L1.Z + R1.Z) - (L0.Z + R0.Z)) * 0.5;
+			const double Run = FVector::Dist2D((L0 + R0) * 0.5, (L1 + R1) * 0.5);
+			const FVector Up(0.0, 0.0, Lift);
+			if (Run <= 0.0 || FMath::Abs(Rise) <= MostRamp * Run)
+			{
+				Mesh.AddPolygon({ L0 + Up, R0 + Up, R1 + Up, L1 + Up }, FVector::UpVector);
+				continue;
+			}
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FMath::Abs(Rise) / MostRiser));
+			const FVector2D Along = FVector2D((L1 + R1) - (L0 + R0)).GetSafeNormal();
+			const FVector Riser = FVector(Rise > 0.0 ? -Along : Along, 0.0);
+			const double Bottom = (L0.Z + R0.Z) * 0.5;
+			for (int32 Step = 0; Step < Steps; ++Step)
+			{
+				const double T0 = double(Step) / Steps;
+				const double T1 = double(Step + 1) / Steps;
+				const double Tread = Bottom + Rise * Step / Steps + Lift;
+				const double Next = Bottom + Rise * (Step + 1) / Steps + Lift;
+				const FVector A = FMath::Lerp(L0, L1, T0);
+				const FVector B = FMath::Lerp(R0, R1, T0);
+				const FVector C = FMath::Lerp(R0, R1, T1);
+				const FVector D = FMath::Lerp(L0, L1, T1);
+				Mesh.AddPolygon({ FVector(A.X, A.Y, Tread), FVector(B.X, B.Y, Tread), FVector(C.X, C.Y, Tread), FVector(D.X, D.Y, Tread) }, FVector::UpVector);
+				if (Step + 1 < Steps || !FMath::IsNearlyEqual(Tread, Next))
+				{
+					Mesh.AddPolygon({ FVector(D.X, D.Y, Tread), FVector(C.X, C.Y, Tread), FVector(C.X, C.Y, Next), FVector(D.X, D.Y, Next) }, Riser);
+				}
+			}
+		}
+	}
+
 	/** A ring at one height, made simple first: junction faces and corners can cross themselves where cut short. */
 	void AddRing(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector2D> Ring, const double Z)
 	{
@@ -1307,10 +1353,17 @@ namespace DreamCity
 			}
 		}
 
-		// The roads between their junctions.
+		// The roads between their junctions; a way for people on foot paved, in steps where it climbs steeply.
 		for (const FDreamCityRoadSurface& Road : Streets.Roads)
 		{
-			AddStrip(Carriageway, Road.Carriageway, 0.0f);
+			if (Road.bFoot)
+			{
+				AddSteps(Sidewalk, Road.Carriageway, SidewalkLift);
+			}
+			else
+			{
+				AddStrip(Carriageway, Road.Carriageway, 0.0f);
+			}
 			AddStrip(Sidewalk, Road.LeftSidewalk, SidewalkLift);
 			AddStrip(Sidewalk, Road.RightSidewalk, SidewalkLift);
 			AddStrip(Crossing, Road.StartCrossing, OnCarriagewayLift);
@@ -1357,9 +1410,16 @@ namespace DreamCity
 					AddGradedRing(IntoSidewalk, Ring, Cuts, Z, SidewalkLift);
 				}
 			};
+			// Where ways for people on foot alone meet, the face is paved as they are.
+			bool bFootOnly = !Network.Nodes[Node].Links.IsEmpty();
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				bFootOnly &= Streets.Roads.IsValidIndex(Link.SubEdge) && Streets.Roads[Link.SubEdge].bFoot;
+			}
+			FDreamCitySurfaceMesh& Face = bFootOnly ? Sidewalk : Carriageway;
 			if (!Cache)
 			{
-				AddJunction(Carriageway, Sidewalk);
+				AddJunction(Face, Sidewalk);
 				continue;
 			}
 
@@ -1380,7 +1440,7 @@ namespace DreamCity
 				++Cache->JunctionsMade;
 			}
 			Kept->Bake = Cache->Bake;
-			Carriageway.Append(Kept->Carriageway);
+			Face.Append(Kept->Carriageway);
 			Sidewalk.Append(Kept->Sidewalk);
 		}
 

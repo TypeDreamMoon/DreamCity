@@ -144,6 +144,7 @@ namespace DreamCityLayoutCachePrivate
 		Key.Put(Class.Rank);
 		Key.Put(Class.Parking);
 		Key.Put(Class.bControlled);
+		Key.Put(Class.bFoot);
 		Key.Put(Class.Speed);
 	}
 

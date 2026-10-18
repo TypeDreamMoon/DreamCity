@@ -202,7 +202,7 @@ namespace DreamCityStreetsPrivate
 			Leg.RightSidewalk = Edge.Sidewalk;
 			Leg.CornerRadius = Class.CornerRadius;
 			// A raised road with no sidewalk, a rail, has no pedestrians to cross it, and nobody crosses where a freeway runs.
-			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
+			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && !Class.bFoot && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
 			OutLinks.Add(LinkIndex);
 		}
 	}
@@ -497,6 +497,13 @@ namespace DreamCity
 			FDreamCityRoadSurface& Road = Out.Roads[SubEdge];
 			Road = BuildRoadSurface(Input);
 			Road.PierSpacing = Edge.Layer > 0 ? FMath::Max(Class.PierSpacing, 0.0) : 0.0;
+			if (Class.bFoot)
+			{
+				// No traffic and no paint on a way for people on foot.
+				Road.bFoot = true;
+				Road.Lanes.Reset();
+				Road.Markings.Reset();
+			}
 			for (const FDreamCityRoadIssue& Issue : Road.Issues)
 			{
 				switch (Issue.Kind)

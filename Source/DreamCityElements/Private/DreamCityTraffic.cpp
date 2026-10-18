@@ -9,6 +9,10 @@ namespace DreamCityTrafficPrivate
 {
 	/** How long a parking spot is, and how far the first and last keep from the ends of their strip, cm. */
 	constexpr double ParkingSpot = 600.0;
+
+	/** How near a sidewalk a way for people on foot that ends in nothing has to end to step onto it: in plan, and in height, cm. */
+	constexpr double LandingReach = 300.0;
+	constexpr double LandingHeight = 150.0;
 	constexpr double ParkingMargin = 100.0;
 
 	/** Within this of carrying on, a movement goes straight. */
@@ -437,6 +441,23 @@ namespace DreamCity
 			}
 			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
 			const FDreamCityRoadSurface& Road = Streets.Roads[Edge];
+			// A way for people on foot is walked along its middle, which is both its sides where it meets others.
+			if (Road.bFoot && Road.Carriageway.Left.Num() >= 2 && Road.Carriageway.Left.Num() == Road.Carriageway.Right.Num())
+			{
+				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("path")).Build();
+				Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
+				Walk.SubEdge = Sub.Id;
+				Walk.Width = FVector::Dist2D(Road.Carriageway.Left[0], Road.Carriageway.Right[0]);
+				for (int32 Index = 0; Index < Road.Carriageway.Left.Num(); ++Index)
+				{
+					Walk.Points.Add((Road.Carriageway.Left[Index] + Road.Carriageway.Right[Index]) * 0.5);
+				}
+				Walk.Start = NodeAt(KeyOf(Edge, 0, 0), Walk.Points[0], Walk.Width);
+				Walk.End = NodeAt(KeyOf(Edge, 1, 0), Walk.Points.Last(), Walk.Width);
+				WalkNode[KeyOf(Edge, 0, 1)] = Walk.Start;
+				WalkNode[KeyOf(Edge, 1, 1)] = Walk.End;
+			}
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const FDreamCityRoadStrip& Strip = Side == 0 ? Road.LeftSidewalk : Road.RightSidewalk;
@@ -556,6 +577,76 @@ namespace DreamCity
 				}
 			}
 		}
+		// A way for people on foot that ends in nothing by a sidewalk -- the foot of a footbridge's stairs, a path off a street --
+		// steps onto it: the sidewalk is parted where it comes nearest, and a way laid from the one to the other.
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (!IsRoad(Edge) || !Streets.Roads.IsValidIndex(Edge) || !Streets.Roads[Edge].bFoot)
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			for (int32 End = 0; End < 2; ++End)
+			{
+				const int32 NodeIndex = End == 0 ? Sub.StartNode : Sub.EndNode;
+				const int32 Here = WalkNode[KeyOf(Edge, End, 0)];
+				if (Here == INDEX_NONE || !Network.Nodes.IsValidIndex(NodeIndex) || Network.Nodes[NodeIndex].Links.Num() != 1)
+				{
+					continue;
+				}
+				const FVector Where = Out.WalkNodes[Here];
+				int32 Best = INDEX_NONE;
+				int32 BestSegment = INDEX_NONE;
+				FVector BestPoint = FVector::ZeroVector;
+				double BestDistance = LandingReach;
+				for (int32 Walkway = 0; Walkway < Out.Walkways.Num(); ++Walkway)
+				{
+					const FDreamCityWalkway& Other = Out.Walkways[Walkway];
+					if (Other.Kind != EDreamCityWalkwayKind::Sidewalk || Other.SubEdge == Sub.Id)
+					{
+						continue;
+					}
+					for (int32 Segment = 0; Segment + 1 < Other.Points.Num(); ++Segment)
+					{
+						const FVector Closest = FMath::ClosestPointOnSegment(Where, Other.Points[Segment], Other.Points[Segment + 1]);
+						const double Distance = FVector::Dist2D(Closest, Where);
+						if (Distance < BestDistance && FMath::Abs(Closest.Z - Where.Z) <= LandingHeight)
+						{
+							BestDistance = Distance;
+							Best = Walkway;
+							BestSegment = Segment;
+							BestPoint = Closest;
+						}
+					}
+				}
+				if (Best == INDEX_NONE)
+				{
+					continue;
+				}
+				// The sidewalk parted there: the first part keeps its name, the second is named from it.
+				const int32 Parting = Out.WalkNodes.Add(BestPoint);
+				WalkWidth.Add(Out.Walkways[Best].Width);
+				FDreamCityWalkway After = Out.Walkways[Best];
+				After.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(After.Id).Text(TEXT("parted")).Id(Sub.Id).Int(End).Build();
+				After.Start = Parting;
+				After.Points.RemoveAt(0, BestSegment + 1);
+				After.Points.Insert(BestPoint, 0);
+				FDreamCityWalkway& Before = Out.Walkways[Best];
+				Before.End = Parting;
+				Before.Points.SetNum(BestSegment + 1);
+				Before.Points.Add(BestPoint);
+				Out.Walkways.Add(MoveTemp(After));
+				FDreamCityWalkway& Landing = Out.Walkways.AddDefaulted_GetRef();
+				Landing.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("landing")).Int(End).Build();
+				Landing.Kind = EDreamCityWalkwayKind::Corner;
+				Landing.SubEdge = Sub.Id;
+				Landing.Start = Here;
+				Landing.End = Parting;
+				Landing.Points = { Where, BestPoint };
+				Landing.Width = WalkWidth[Here];
+			}
+		}
+
 		// Where cars park: along each strip by a kerb, a spot every ParkingSpot, facing the way the lanes beside it run -- on a
 		// two-way road the kerb's side of traffic, on a one-way road its way.
 		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
