@@ -186,9 +186,11 @@ as a plaza.
 
 ## A sunken road's structure -- `OpenCuts`, `BakeTunnels`
 
-A road on a layer below the ground is drawn at its own height, and, row by row of its surface, as far below the ground as
-the ground's height there less its middle's -- the land of the block the row lies in, else the ground road nearest it, as a
-pier's foot is (`DreamCityViaducts.h`):
+A road on a layer below the ground is drawn at its own height, and, along it -- at its surface's rows and between them at
+most `SunkenRowStep` (5 m) apart, so a long straight road is measured all along and not only at its ends -- as far below the
+ground as the ground's height there less its middle's: the ground the city gives, else the land of the block the row lies
+in, else the ground road nearest it, as a pier's foot is (`DreamCityViaducts.h`); the lots measure it the same way. Where
+it is:
 
 - **Less than 30 cm** (`LeastCutDepth`): it lies on the ground, and nothing is built.
 - **Open to the sky**, deeper but less than a tunnel's headroom (`TunnelHeadroom`, 5.5 m) and roof (`TunnelRoof`, 1 m): a wall
