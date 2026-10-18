@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgents.h"
+#include "DreamCityAgentsState.h"
 #include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -103,6 +104,16 @@ public:
 	{
 		return Clock;
 	}
+
+	/** What the world's city agents keep over a save, as they are now: the clock, the round, and what each traffic, crowd and
+	 *  trains keeps (IDreamCityAgentsSaved), for a game to keep in a save game of its own. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Save")
+	FDreamCityAgentsState CaptureState() const;
+
+	/** Takes back what was kept: the clock and the round at once, and each traffic, crowd and trains, by its path in the world,
+	 *  made again for it as it next ticks. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Save")
+	void RestoreState(const FDreamCityAgentsState& State);
 
 	/** The city's time a frame of the world's makes: for an agent's step. */
 	double CityDelta(const float WorldSeconds) const

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityAgentsState.h"
 #include "DreamCityBehaviour.h"
 #include "DreamCityDriving.h"
 #include "DreamCityPlaces.h"
@@ -46,6 +47,20 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	FStateTreeReference Behaviour;
 };
 
+/** What a traffic keeps over a save: the car parked in each of the city's spots, by kind, INDEX_NONE for none; and whether it
+ *  is gone, knocked away or taken. */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityTrafficSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TArray<int32> Kinds;
+
+	UPROPERTY(SaveGame)
+	TArray<bool> Gone;
+};
+
 /**
  * A city's traffic, kept going round the players. Add it to a city's actor (its City is then the actor's), or to any actor
  * with City set. Vehicles drive the city's lanes a fixed step at a time, through junctions run by lights; they come where no
@@ -57,7 +72,7 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
  * which way it turns, how it drives, when it stops or leaves are its behaviour's to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Traffic"))
-class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent, public IDreamCityBehaviourHost
+class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityAgentsSaved
 {
 	GENERATED_BODY()
 
@@ -355,6 +370,9 @@ public:
 	 */
 	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
 
+	virtual FInstancedStruct CaptureAgents() const override;
+	virtual void RestoreAgents(const FInstancedStruct& State) override;
+
 	/** The city's places, as the traffic was made; null before. */
 	const FDreamCityPlaces* GetPlaces() const
 	{
@@ -532,6 +550,9 @@ private:
 
 	/** Whether a vehicle's behaviour leaves where it goes to the traffic. */
 	bool LeavesTheWay(const FDreamCityVehicle& Vehicle) const;
+
+	/** What a save gave back, for the traffic as it is made next. */
+	TOptional<FDreamCityTrafficSaved> Restoring;
 
 	/** The trips, by vehicles' Numbers; the first Number not yet seen; and what trips are drawn from. */
 	TMap<uint32, FTrip> TripsByNumber;

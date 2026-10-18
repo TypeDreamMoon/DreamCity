@@ -398,8 +398,40 @@ bool UDreamCityTrafficComponent::Prepare()
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
 	PrepareParked(*Data);
+	if (Restoring.IsSet())
+	{
+		if (Restoring->Kinds.Num() == Parked.Num() && Restoring->Gone.Num() == Parked.Num())
+		{
+			for (int32 Spot = 0; Spot < Parked.Num(); ++Spot)
+			{
+				Parked[Spot].Kind = Restoring->Kinds[Spot] < Sim->GetKinds().Num() ? Restoring->Kinds[Spot] : INDEX_NONE;
+				Parked[Spot].bGone = Restoring->Gone[Spot];
+			}
+		}
+		Restoring.Reset();
+	}
 	++TimesMade;
 	return true;
+}
+
+FInstancedStruct UDreamCityTrafficComponent::CaptureAgents() const
+{
+	FDreamCityTrafficSaved Saved;
+	for (const FParked& Car : Parked)
+	{
+		Saved.Kinds.Add(Car.Kind);
+		Saved.Gone.Add(Car.bGone);
+	}
+	return FInstancedStruct::Make(Saved);
+}
+
+void UDreamCityTrafficComponent::RestoreAgents(const FInstancedStruct& State)
+{
+	if (const FDreamCityTrafficSaved* Saved = State.GetPtr<FDreamCityTrafficSaved>())
+	{
+		Restoring = *Saved;
+	}
+	PreparedRound = INDEX_NONE;
 }
 
 FDreamCityTrafficSettings UDreamCityTrafficComponent::MakeSettings(const UDreamCityData& Data) const

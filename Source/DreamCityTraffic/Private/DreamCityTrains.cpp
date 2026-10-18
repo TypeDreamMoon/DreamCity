@@ -397,6 +397,17 @@ double FDreamCityTrainRuns::TimetableOf(const int32 Number, const double Time) c
 	return StepTime - Run.Delay + (Time - StepTime) * Run.Rate;
 }
 
+bool FDreamCityTrainRuns::SetRun(const int32 Number, const double Delay, const double Rate)
+{
+	if (!Runs.IsValidIndex(Number))
+	{
+		return false;
+	}
+	Runs[Number].Delay = Delay;
+	Runs[Number].Rate = FMath::Clamp(Rate, 0.0, 1.0);
+	return true;
+}
+
 bool FDreamCityTrainRuns::SetOrders(const int32 Number, const FDreamCityTrainOrders& Orders)
 {
 	if (!Runs.IsValidIndex(Number))

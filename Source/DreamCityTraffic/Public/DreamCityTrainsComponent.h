@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
 #include "DreamCityBehaviour.h"
+#include "DreamCityAgentsState.h"
 #include "DreamCityRiders.h"
 #include "DreamCityTrains.h"
 #include "GameFramework/Actor.h"
@@ -44,6 +45,19 @@ struct DREAMCITYTRAFFIC_API FDreamCityLineBehaviour
 	FStateTreeReference Behaviour;
 };
 
+/** What trains keep over a save: how late each runs, and how fast through its timetable, by Number. */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityTrainsSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TArray<double> Delays;
+
+	UPROPERTY(SaveGame)
+	TArray<double> Rates;
+};
+
 /**
  * The trains on a city's rail lines (DreamCityTrains.h). Add it to a city's actor (its City is then the actor's), or to any
  * actor with City set. Each line has as many trains as its round and the headway ask, each of Cars cars of CarMesh, going
@@ -54,7 +68,7 @@ struct DREAMCITYTRAFFIC_API FDreamCityLineBehaviour
  * distance from the one ahead.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Trains"))
-class DREAMCITYTRAFFIC_API UDreamCityTrainsComponent : public USceneComponent, public IDreamCityBehaviourHost
+class DREAMCITYTRAFFIC_API UDreamCityTrainsComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityAgentsSaved
 {
 	GENERATED_BODY()
 
@@ -189,6 +203,9 @@ public:
 		return Passengers;
 	}
 
+	virtual FInstancedStruct CaptureAgents() const override;
+	virtual void RestoreAgents(const FInstancedStruct& State) override;
+
 	/** How many people going by train are in State. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumPassengers(EDreamCityPassengerState State) const;
@@ -287,6 +304,9 @@ private:
 
 	/** How long each train has stood at its station, by Number. */
 	TArray<double> Standing;
+
+	/** What a save gave back, for the trains as they are made next. */
+	TOptional<FDreamCityTrainsSaved> Restoring;
 
 	/** The people going by train, and how many the trains have taken. */
 	TArray<FDreamCityPassenger> Passengers;

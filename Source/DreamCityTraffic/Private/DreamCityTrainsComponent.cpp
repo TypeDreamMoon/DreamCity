@@ -186,6 +186,14 @@ bool UDreamCityTrainsComponent::Prepare()
 		PreparedRound = Agents->GetRound();
 	}
 	Runs.Reset(Lines, Time);
+	if (Restoring.IsSet())
+	{
+		for (int32 Number = 0; Number < Runs.Num() && Number < Restoring->Delays.Num() && Number < Restoring->Rates.Num(); ++Number)
+		{
+			Runs.SetRun(Number, Restoring->Delays[Number], Restoring->Rates[Number]);
+		}
+		Restoring.Reset();
+	}
 	RunClock = FDreamCityFixedStep();
 	RunClock.Step = 1.0 / 30.0;
 	if (HasBehaviours())
@@ -265,6 +273,26 @@ bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FNa
 	Passenger.State = EDreamCityPassengerState::Climbing;
 	Passenger.Until = Time + ClimbTime;
 	return true;
+}
+
+FInstancedStruct UDreamCityTrainsComponent::CaptureAgents() const
+{
+	FDreamCityTrainsSaved Saved;
+	for (int32 Number = 0; Number < Runs.Num(); ++Number)
+	{
+		Saved.Delays.Add(Runs[Number].Delay);
+		Saved.Rates.Add(Runs[Number].Rate);
+	}
+	return FInstancedStruct::Make(Saved);
+}
+
+void UDreamCityTrainsComponent::RestoreAgents(const FInstancedStruct& State)
+{
+	if (const FDreamCityTrainsSaved* Saved = State.GetPtr<FDreamCityTrainsSaved>())
+	{
+		Restoring = *Saved;
+	}
+	PreparedRound = INDEX_NONE;
 }
 
 int32 UDreamCityTrainsComponent::NumPassengers(const EDreamCityPassengerState State) const

@@ -101,6 +101,52 @@ void UDreamCityAgentsSubsystem::ResetRound()
 	Tell(MoveTemp(Reset));
 }
 
+FDreamCityAgentsState UDreamCityAgentsSubsystem::CaptureState() const
+{
+	FDreamCityAgentsState State;
+	State.Time = Clock.Time;
+	State.TimeScale = Clock.TimeScale;
+	State.bPaused = Clock.bPaused;
+	State.StartHour = Clock.StartHour;
+	State.bHourHeld = Clock.bHourHeld;
+	State.HeldHour = Clock.HeldHour;
+	State.Round = Round;
+	for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
+	{
+		const UActorComponent* Component = Each.Get();
+		if (const IDreamCityAgentsSaved* Saved = Cast<IDreamCityAgentsSaved>(Component))
+		{
+			FDreamCityAgentsPart& Part = State.Parts.AddDefaulted_GetRef();
+			Part.Key = Component->GetPathName(GetWorld());
+			Part.State = Saved->CaptureAgents();
+		}
+	}
+	return State;
+}
+
+void UDreamCityAgentsSubsystem::RestoreState(const FDreamCityAgentsState& State)
+{
+	Clock.Time = State.Time;
+	Clock.TimeScale = State.TimeScale;
+	Clock.bPaused = State.bPaused;
+	Clock.StartHour = State.StartHour;
+	Clock.bHourHeld = State.bHourHeld;
+	Clock.HeldHour = State.HeldHour;
+	Round = State.Round;
+	for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
+	{
+		UActorComponent* Component = Each.Get();
+		IDreamCityAgentsSaved* Saved = Cast<IDreamCityAgentsSaved>(Component);
+		if (!Saved)
+		{
+			continue;
+		}
+		const FString Key = Component->GetPathName(GetWorld());
+		const FDreamCityAgentsPart* Part = State.Parts.FindByPredicate([&Key](const FDreamCityAgentsPart& Each) { return Each.Key == Key; });
+		Saved->RestoreAgents(Part ? Part->State : FInstancedStruct());
+	}
+}
+
 void UDreamCityAgentsSubsystem::AddAgents(UActorComponent* InAgents)
 {
 	Agents.RemoveAll([](const TWeakObjectPtr<UActorComponent>& Each) { return !Each.IsValid(); });

@@ -196,6 +196,9 @@ public:
 	/** Tells a train, from the next step on. False when there is none of that Number. */
 	bool SetOrders(int32 Number, const FDreamCityTrainOrders& Orders);
 
+	/** Puts a train Delay behind its timetable, going through it at Rate: one taken back from a save. */
+	bool SetRun(int32 Number, double Delay, double Rate);
+
 	int32 Num() const
 	{
 		return Runs.Num();
