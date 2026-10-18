@@ -289,13 +289,15 @@ block, since only the ground's roads close blocks. A rail drawn at 12 m over a r
 junction with the ring, and no warning of one. A rail line with stations is better drawn as one ([Transit.md](Transit.md)):
 it is a network of its own, not a road.
 
-Two levels meet at one place only: where a road comes down to the ground. An open road on another level joins the
-ground at each of its two ends that lies on a ground road -- within the fuse tolerance of it, at its end or along it --
-and has come down to the height of that road there, within a metre. The ground road is cut there, at a node of the
-ground that both belong to, and the other road starts or ends at that node, at its place and its height. An end in
-the air over a road (more than a metre above it) is no join, nor is one that meets a road of its own level; a closed
-road never joins, and roads on two levels other than the ground never join one another. A junction where a road joins
-is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
+Two levels meet at one place only: where a road comes down (or up) onto a road of a level nearer the ground on its
+side -- the ground for any level, a lower raised level for a raised road, a shallower sunken level for a sunken one. An
+open road on another level than the ground joins such a road at each of its two ends that lies on it -- within the
+fuse tolerance of it, at its end or along it -- and has come to the height of that road there, within a metre. That
+road is cut there, at a node of its level that both belong to, and the other road starts or ends at that node, at its
+place and its height. So a ramp drawn on level 2 leaves a raised road of level 1 and comes down to the ground, and the
+ramps of an interchange that would cross one another are drawn on levels of their own. An end in the air over a road
+(more than a metre above it) is no join, nor is one that meets a road of its own level; a closed road never joins. A
+junction where a road joins is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
 
 A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
 and 3 m either side of it, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities

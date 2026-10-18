@@ -35,17 +35,21 @@ points: a sub-edge's points carry its own road's heights, a node the height of i
 node's own layer.
 
 Roads on different layers never fuse, cross or form a junction, whether one passes over the other, across it or along
-it, and none of them cuts a block or shapes a street of another layer. They meet in one way only, and only the ground
-is met: an open road on another layer than the ground **joins** at each of its two ends that lies within the fuse
-tolerance of a ground road -- at its end, at a node, or along it -- and has come down to within
-`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there. The ground is fused first. Where a
-road joins away from any vertex of the ground road, that road is given one there, on its own line, so that the join is
-a node: a node of the ground layer, of the roads that run through it and the roads that joined, named as any node of
-those roads is (`node(smaller, larger, k)` for two parent edges, `node({edges})` for more). The sub-edge of the road that
-joined ends at that node, taking its position and its height, and the ground road is cut there. An end that meets no
-ground road, or one it has not come down to, or a road of its own layer, is a loose end of its own layer; a closed road
-never joins; roads on two layers other than the ground never join one another. Where a road joined, a junction is
-not merged into another near it (`Roads.md`), the layout leaving it where the join was made.
+it, and none of them cuts a block or shapes a street of another layer. They meet in one way only: an open road on
+another layer than the ground **joins** a layer nearer the ground on its side -- the ground for any layer, a lower
+raised layer for a raised one, a shallower sunken one for a sunken one -- at each of its two ends that lies within the
+fuse tolerance of a road of that layer -- at its end, at a node, or along it -- and has come to within
+`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there; of several such roads the nearest, then the
+smaller identity. The layers are fused the ground first, then each the further from it, so the layer joined is fused
+before the road that joins it. Where a road joins away from any vertex of the road it joins, that road is given one
+there, on its own line, so that the join is a node: a node of the layer joined, of the roads that run through it and
+the roads that joined, named as any node of those roads is (`node(smaller, larger, k)` for two parent edges,
+`node({edges})` for more). The sub-edge of the road that joined ends at that node, taking its position and its height,
+and the road it joined is cut there. An end that meets no road of a layer nearer the ground, or one it has not come to,
+or a road of its own layer, is a loose end of its own layer; a closed road never joins. A ramp on layer 2 so comes down
+onto a raised road of layer 1 as a road of layer 1 comes down onto the ground; two roads of one layer meet only as that
+layer fuses them. Where a road joined, a junction is not merged into another near it (`Roads.md`), the layout leaving it
+where the join was made.
 
 A vertex is a node where the network branches or ends, where one parent edge hands over to another, or where a
 road starts or stops. Bends are geometry. A closed road meeting nothing gets one node where it comes closest to

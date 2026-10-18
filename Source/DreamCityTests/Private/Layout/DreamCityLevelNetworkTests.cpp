@@ -281,4 +281,62 @@ bool FDreamCityLevelsJoinTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLevelsJoinNearerTest, "DreamCity.Layout.Levels.ARoadJoinsAnyLevelNearerTheGroundOnItsSide",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLevelsJoinNearerTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityId G = ParentOf(TEXT("G"));
+	const FDreamCityId F = ParentOf(TEXT("F"));
+	const FDreamCityId R = ParentOf(TEXT("R"));
+
+	// A raised road 7 m up on level 1, over a ground road, and a ramp on level 2 that leaves its middle and comes down to the
+	// ground road: the ramp's foot on F is a node of level 1, its other foot a node of the ground.
+	const FDreamCityRoad Ground = MakeRoad(TEXT("G"), { FVector2D(0, -100), FVector2D(0, 100) });
+	const FDreamCityRoad Freeway = MakeRoad3D(TEXT("F"), { FVector(-200, 0, 7), FVector(200, 0, 7) }, 20.0, 0.0, 1);
+	const FDreamCityRoad Ramp = MakeRoad3D(TEXT("R"), { FVector(-120, 0, 7), FVector(-60, -30, 4), FVector(0, -60, 0) }, 8.0, 0.0, 2);
+	const FDreamCityNetworkResult Joined = Build(*this, { Ground, Freeway, Ramp });
+	const FDreamCityNetwork& Network = Joined.Network;
+	const FDreamCityNode* OnFreeway = NodeNear(Network, FVector2D(-120, 0), 1);
+	if (TestNotNull(TEXT("where the ramp leaves F is a node of F's level"), OnFreeway))
+	{
+		TestTrue(TEXT("of F and the ramp"), OnFreeway->Parents.Num() == 2 && OnFreeway->Parents.Contains(F) && OnFreeway->Parents.Contains(R));
+		TestTrue(TEXT("named as any crossing of the two"), OnFreeway->Id == FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(F < R ? F : R).Id(F < R ? R : F).Int(0).Build());
+		TestEqual(TEXT("at F's height"), OnFreeway->Position.Z, 700.0, 0.01);
+		TestEqual(TEXT("three roads leave it"), OnFreeway->Links.Num(), 3);
+	}
+	TestEqual(TEXT("F is cut in two there, and F and G never meet"), SubEdgesOf(Network, F), 2);
+	TestNotNull(TEXT("its other foot is a node of the ground"), NodeNear(Network, FVector2D(0, -60), 0));
+	TestEqual(TEXT("G is cut there"), SubEdgesOf(Network, G), 2);
+	const FDreamCitySubEdge* Down = FirstSubEdgeOf(Network, R);
+	if (TestNotNull(TEXT("the ramp is one road"), Down) && TestEqual(TEXT("whole"), SubEdgesOf(Network, R), 1))
+	{
+		TestEqual(TEXT("on its own level"), Down->Layer, 2);
+		TestTrue(TEXT("from F's node to the ground's"), Network.Nodes[Down->StartNode].Layer == 1 && Network.Nodes[Down->EndNode].Layer == 0);
+	}
+	const FDreamCityNetworkResult Again = Build(*this, { Ground, Freeway, Ramp });
+	bool bSame = Again.Network.Nodes.Num() == Network.Nodes.Num();
+	for (int32 Index = 0; bSame && Index < Network.Nodes.Num(); ++Index)
+	{
+		bSame = Network.Nodes[Index].Id == Again.Network.Nodes[Index].Id && Network.Nodes[Index].Position == Again.Network.Nodes[Index].Position;
+	}
+	TestTrue(TEXT("the same roads give the same nodes"), bSame);
+
+	// The other way round it does not: a road of level 1 that ends on a road of level 2 at its height has not come down onto
+	// a level nearer the ground, and its end is its own.
+	const FDreamCityNetworkResult Upward = Build(*this, { MakeRoad3D(TEXT("F"), { FVector(-200, 0, 7), FVector(200, 0, 7) }, 20.0, 0.0, 2),
+		MakeRoad3D(TEXT("R"), { FVector(-120, 0, 7), FVector(-60, -30, 4), FVector(0, -60, 0) }, 8.0, 0.0, 1) });
+	TestNull(TEXT("a road does not join a level further from the ground"), NodeNear(Upward.Network, FVector2D(-120, 0), 2));
+	TestEqual(TEXT("and the road it ends on is whole"), SubEdgesOf(Upward.Network, F), 1);
+
+	// Below the ground the same: a sunken road on level -2 comes up onto one on level -1, and a raised one never joins a sunken.
+	const FDreamCityNetworkResult Sunken = Build(*this, { MakeRoad3D(TEXT("F"), { FVector(-200, 0, -8), FVector(200, 0, -8) }, 20.0, 0.0, -1),
+		MakeRoad3D(TEXT("R"), { FVector(-120, 0, -8), FVector(-60, -30, -14), FVector(0, -60, -16) }, 8.0, 0.0, -2) });
+	TestNotNull(TEXT("a deeper road joins a shallower one"), NodeNear(Sunken.Network, FVector2D(-120, 0), -1));
+	const FDreamCityNetworkResult Across = Build(*this, { MakeRoad3D(TEXT("F"), { FVector(-200, 0, -1), FVector(200, 0, -1) }, 20.0, 0.0, -1),
+		MakeRoad3D(TEXT("R"), { FVector(-120, 0, -1), FVector(-60, -30, 4), FVector(0, -60, 7) }, 8.0, 0.0, 2) });
+	TestNull(TEXT("a raised road ending on a sunken one at its height joins nothing"), NodeNear(Across.Network, FVector2D(-120, 0), -1));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

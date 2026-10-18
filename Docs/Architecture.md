@@ -341,6 +341,18 @@ already said, rather than a table kept beside the city. Trips, density and resid
 that says nothing of uses is the city it was: nobody goes anywhere, as before. A save game is the game's: the city gives it
 what to keep, and makes again what moves.
 
+### A level joins any level nearer the ground
+
+The 2026-10-15 rule, that levels meet only where one comes down to the ground, is now its first case: a road joins a road
+of a level nearer the ground on its side -- the ground, a lower raised level, a shallower sunken one -- at an end that lies
+on it and has come to its height, within a metre. The layers are fused in order of how far they are from the ground, so the
+node a road joins at is made, and named, before the road that joins it is.
+
+Why: an interchange's ramps leave one raised road for another or for the ground, and those that would cross one another
+in plan have to be kept apart; levels do that already, one fuse to a layer, so a ramp is drawn on a level above both roads
+it joins. Joining only nearer the ground keeps the order the layers are fused in a line -- no layer waits for one that waits
+for it -- and keeps what the earlier entry kept: a road meets another only where it reaches it.
+
 ## The PCGEx fork
 
 The fork's `main` only mirrors upstream; DreamCity's patches live on its `dreamcity` branch, one commit
