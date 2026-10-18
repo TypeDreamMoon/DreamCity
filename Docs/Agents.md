@@ -51,6 +51,25 @@ drives on until none sees it and goes. Those whose behaviour sends them somewher
 which way they go go as it says (`Behaviour.md`). Whose trip it is, and what it was drawn from, is their own: the same seed
 makes the same trips.
 
+## The people the city knows
+
+Someone a crowd makes along a home -- a lot whose `Use` is `Home` -- is one of its residents (`GetResident`): as many as its
+floors hold, a household to 40 m2 of them, each with looks and a gait of their own drawn from who they are, never two of the
+same out at once. A crowd's **cast** (`Characters`, a `UDreamCityCast` asset, `DreamCityCast.h`) are the people of a story:
+each with a name, a type of the crowd's `People`, a home -- the story of their lot, a plot's `Story` (`City.md`, Plots) -- and
+their day, stops each from an hour to an hour at the lot of a story or the place for a goal nearest them, in it or standing by
+it. They are always somewhere, near the players or not: in their home or wherever their day has them, or out walking there,
+never taken away however far the players go (`FindCastMember`).
+
+## Over a save
+
+`CaptureState` on the city's agents gives what a world's city agents keep over a save (`FDreamCityAgentsState`), for a game to
+keep in a save game of its own: the clock -- its time, how fast it runs, whether it stands or holds the hour -- the round, and,
+by each component's path in the world, what each keeps (`IDreamCityAgentsSaved`): a traffic its parked cars, taken or parked; a
+crowd where its cast are; trains how late each runs. `RestoreState` takes it back: the clock at once, each traffic, crowd and
+trains made again for it as it next ticks. What moves -- the traffic's vehicles, the crowd's people -- is made again round the
+players, as at the start.
+
 ## The city's clock
 
 `UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the

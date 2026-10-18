@@ -32,6 +32,7 @@ with people round the players at once, and keep them as they move.
 | `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
+| `Characters` | the people of a story the crowd keeps, always somewhere (`Agents.md`, The people the city knows) |
 
 Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
 people there walk and come and go, or what is near the players, is taken on at once by the crowd walking, each keeping the
