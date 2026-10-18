@@ -38,6 +38,12 @@ namespace DreamCity::KitMeshes
 		Leaves,
 		/** A street lamp's lens. */
 		Lens,
+		/** A modern city's cladding: a smooth, nearly white ceramic, whatever colour a kit tints it. */
+		Ceramic,
+		/** A modern city's glazing: pale, glossy and a little reflective. */
+		PaleGlass,
+		/** Satin aluminium: frames, fins, rails. */
+		Aluminium,
 		Num,
 	};
 

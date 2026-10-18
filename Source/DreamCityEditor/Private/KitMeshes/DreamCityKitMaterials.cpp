@@ -145,6 +145,17 @@ namespace DreamCity::KitMeshes
 			return Look(FColor(78, 96, 60), 0.9f, 0.0f, 0.14f, 0.12f, 0.2f);
 		case ESurface::Lens:
 			return Look(FColor(226, 220, 204), 0.3f);
+		case ESurface::Ceramic:
+			// Nearly white, so a kit's colours tint it to any pale shade; a faint drift from panel to panel.
+			return Look(FColor(240, 240, 238), 0.5f, 0.0f, 0.03f, 0.04f, 0.02f);
+		case ESurface::PaleGlass:
+		{
+			FSurfaceLook Glass = Look(FColor(132, 146, 156), 0.08f, 0.2f, 0.04f);
+			Glass.Specular = 0.7f;
+			return Glass;
+		}
+		case ESurface::Aluminium:
+			return Look(FColor(186, 190, 194), 0.38f, 0.9f, 0.02f);
 		default:
 			return FSurfaceLook();
 		}
