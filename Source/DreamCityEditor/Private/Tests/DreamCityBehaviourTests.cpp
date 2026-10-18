@@ -5,7 +5,8 @@
 // it goes on as it was; people told never to cross never step onto a road; the same seed and players make the same traffic
 // with behaviours drawing at random; an event sent to every vehicle has their behaviours stop them; trains' behaviours hear
 // them come to stations, are asked at each how long to stand there, and hold them until they are late; a person takes a
-// reaction step by step; and what a behaviour of the city's may not do does not compile.
+// reaction step by step; people and vehicles sent somewhere come there; and what a behaviour of the city's may not do does
+// not compile.
 
 #include "DreamCityAgentNodes.h"
 #include "DreamCityAgentsSubsystem.h"
@@ -95,6 +96,28 @@ namespace DreamCityBehaviourTests
     district Town {
         Fill = none;
         Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT");
+
+	/** A town of homes, shops and offices round four streets, a share of its blocks parks, cars parked along them. */
+	const TCHAR* const UsesText = TEXT(R"DCT(city Uses(Seed = 9)
+{
+    Boundary = rect(Size = (400m, 300m));
+
+    network {
+        West  = line((-100m, -160m), (-100m, 160m), Class = Street);
+        East  = line((100m, -160m), (100m, 160m), Class = Street);
+        South = line((-210m, -60m), (210m, -60m), Class = Street);
+        North = line((-210m, 60m), (210m, 60m), Class = Street);
+        class Street { Width = 12m; Sidewalk = 2m; Lanes = (1, 1); Crossing = 3m; Parking = 2.5m; }
+    }
+
+    district Town {
+        Fill    = none;
+        Lots    = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+        Use     = { Home: 3, Shop: 1, Office: 1 };
+        Reserve = { Park: 15% };
     }
 }
 )DCT");
@@ -610,6 +633,78 @@ bool FDreamCityBehaviourTrainStopsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("every train is held until it is 12 s late"), Late, Trains.NumTrains());
 		TestEqual(TEXT("and then goes on"), Held, 0);
 	});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourGoToTest, "DreamCity.Behaviour.Places.PeopleAndVehiclesSentSomewhereComeThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehaviourGoToTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(Bake(*this, UsesText));
+	// Sent to a park, then waiting there; sent to a shop, then driving on.
+	const FMade Walking = Make(UDreamCityPersonSchema::StaticClass(), [](UStateTreeEditorData&, UStateTreeState& Root)
+	{
+		UStateTreeState& Going = Root.AddChildState(TEXT("Going"));
+		Going.AddTask<FDreamCityGoToTask>().GetInstanceData().Goal = TEXT("Park");
+		UStateTreeState& There = Root.AddChildState(TEXT("There"));
+		There.AddTask<FDreamCityWaitTask>().GetInstanceData().bForever = true;
+		Going.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState, &There);
+		Going.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &There);
+	});
+	const FMade Driving = Make(UDreamCityVehicleSchema::StaticClass(), [](UStateTreeEditorData&, UStateTreeState& Root)
+	{
+		UStateTreeState& Going = Root.AddChildState(TEXT("Going"));
+		Going.AddTask<FDreamCityDriveToTask>().GetInstanceData().Goal = TEXT("Shop");
+		UStateTreeState& There = Root.AddChildState(TEXT("There"));
+		There.AddTask<FDreamCityWaitTask>().GetInstanceData().bForever = true;
+		Going.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState, &There);
+		Going.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &There);
+	});
+	if (!TestTrue(FString::Printf(TEXT("the behaviours compile: %s%s"), *Walking.Said, *Driving.Said), Walking.bCompiled && Driving.bCompiled))
+	{
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	AActor* Holder = World->SpawnActor<AActor>();
+	UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+	Traffic->City = City.Get();
+	Traffic->bActors = false;
+	Traffic->MaxVehicles = 20;
+	Traffic->Behaviour.SetStateTree(Driving.Tree.Get());
+	Traffic->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = City.Get();
+	Crowd->bActors = false;
+	Crowd->MaxPeople = 60;
+	Crowd->Behaviour.SetStateTree(Walking.Tree.Get());
+	Crowd->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+	Holder->SetRootComponent(Traffic);
+	Traffic->RegisterComponent();
+	Crowd->RegisterComponent();
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(Crowd);
+	if (!TestNotNull(TEXT("the world has its city agents"), Agents))
+	{
+		return true;
+	}
+	int32 Came = 0;
+	int32 Drove = 0;
+	const FDelegateHandle Hearing = Agents->OnAgentEvent.AddLambda([&Came, &Drove](const FDreamCityAgentEvent& Event)
+	{
+		Came += Event.Tag == DreamCity::Tags::PersonArrived ? 1 : 0;
+		Drove += Event.Tag == DreamCity::Tags::VehicleArrived ? 1 : 0;
+	});
+	ON_SCOPE_EXIT { Agents->OnAgentEvent.Remove(Hearing); };
+	for (int32 Frame = 0; Frame < 2400; ++Frame)
+	{
+		Traffic->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	}
+	int32 Waiting = 0;
+	Crowd->GetBrains()->ForEach([&Waiting](const FDreamCityBrain& Brain) { Waiting += Brain.Mind.Arrivals > 0 ? 1 : 0; });
+	TestTrue(FString::Printf(TEXT("people sent to a park come there, and their behaviours see them come: %d told, %d seen"), Came, Waiting), Came > 0 && Waiting > 0);
+	TestTrue(FString::Printf(TEXT("vehicles sent to a shop come there: %d"), Drove), Drove > 0);
 	return true;
 }
 

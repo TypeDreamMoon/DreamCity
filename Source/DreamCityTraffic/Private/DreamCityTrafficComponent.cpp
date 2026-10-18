@@ -115,6 +115,27 @@ UDreamCityTrafficComponent::UDreamCityTrafficComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bTickInEditor = false;
+
+	// To work in the morning, about the town by day, home in the evening and at night.
+	struct FWeight
+	{
+		const TCHAR* Goal;
+		float Weight;
+	};
+	const auto Hours = [this](const float From, const float To, std::initializer_list<FWeight> Goals)
+	{
+		FDreamCityTripHours& Each = Trips.AddDefaulted_GetRef();
+		Each.FromHour = From;
+		Each.ToHour = To;
+		for (const FWeight& Goal : Goals)
+		{
+			Each.Goals.Add(Goal.Goal, Goal.Weight);
+		}
+	};
+	Hours(7.0f, 10.0f, { { TEXT("Office"), 3.0f }, { TEXT("Industry"), 2.0f }, { TEXT("Shop"), 1.0f } });
+	Hours(10.0f, 17.0f, { { TEXT("Shop"), 2.0f }, { TEXT("Office"), 1.0f }, { TEXT("Industry"), 1.0f }, { TEXT("Home"), 1.0f } });
+	Hours(17.0f, 21.0f, { { TEXT("Home"), 3.0f }, { TEXT("Shop"), 2.0f } });
+	Hours(21.0f, 7.0f, { { TEXT("Home"), 2.0f }, { TEXT("Shop"), 0.5f } });
 }
 
 UDreamCityData* UDreamCityTrafficComponent::SourceCity() const
@@ -254,6 +275,9 @@ void UDreamCityTrafficComponent::Discard()
 	PreparedCity.Reset();
 	PreparedRevision = INDEX_NONE;
 	bPopulated = false;
+	Places.Reset();
+	TripsByNumber.Reset();
+	NextToSend = 0;
 	Parked.Reset();
 	SpotFrames.Reset();
 	SpotCells.Reset();
@@ -356,6 +380,8 @@ bool UDreamCityTrafficComponent::Prepare()
 
 	const uint64 TrafficSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed));
 	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed);
+	Places = Graphs.Places;
+	TripSeed = DreamCity::SeedFor(TrafficSeed, TEXT("trips"));
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	if (Agents)
 	{
@@ -660,6 +686,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	{
 		Sim->Step(Clock.Step, Viewers);
 		Think(Viewers);
+		TendTrips(Viewers);
 	}
 	if (bActors)
 	{
@@ -1476,17 +1503,269 @@ void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> V
 			Brains.Think(*Brain, Now);
 		}
 	});
-	// What their rules say, from the next step on.
-	Brains.ForEach([this, &Traffic](FDreamCityBrain& Brain)
+	// What their rules say, from the next step on: how they drive, and where they go.
+	struct FGoal
+	{
+		FDreamCityAgentHandle Handle;
+		uint32 Number = 0;
+		int32 Place = INDEX_NONE;
+		bool bPark = false;
+	};
+	TArray<FGoal> Goals;
+	Brains.ForEach([this, &Traffic, &Goals](FDreamCityBrain& Brain)
 	{
 		const int32* Slot = SlotsByNumber.Find(Brain.Agent.Number);
 		if (Slot && Brain.TakeChanges())
 		{
 			Sim->SetOrders(Traffic.HandleOf(*Slot), DreamCity::Traffic::OrdersOf(Brain.Mind));
+			const FDreamCityDriveToRule* Goal = Brain.Mind.FindRule<FDreamCityDriveToRule>();
+			Goals.Add({ Traffic.HandleOf(*Slot), uint32(Brain.Agent.Number), Goal ? Goal->Place : INDEX_NONE, Goal && Goal->bPark });
 		}
 	});
+	for (const FGoal& Each : Goals)
+	{
+		FTrip* Trip = TripsByNumber.Find(Each.Number);
+		if (Each.Place == INDEX_NONE || !Places || !Places->GetPlaces().IsValidIndex(Each.Place))
+		{
+			if (Trip && Trip->bByBehaviour)
+			{
+				Sim->ClearGoal(Each.Handle);
+				TripsByNumber.Remove(Each.Number);
+			}
+			continue;
+		}
+		if (Trip && Trip->bByBehaviour && Trip->Place == Each.Place)
+		{
+			continue;
+		}
+		const FDreamCityPlace& Place = Places->GetPlaces()[Each.Place];
+		FTrip& Made = TripsByNumber.Add(Each.Number);
+		Made.Place = Each.Place;
+		Made.bByBehaviour = true;
+		Made.bPark = Each.bPark;
+		Sim->SetGoal(Each.Handle, Place.Lane, Place.LaneDistance);
+	}
 	TGuardValue<bool> Telling(bFlushing, true);
 	Brains.Flush();
+}
+
+int32 UDreamCityTrafficComponent::ChoosePlace(const FName Goal, const FName Story, const FVector& From, FDreamCityRandom& Random, const double MaxDistance) const
+{
+	if (!Places)
+	{
+		return INDEX_NONE;
+	}
+	if (!Story.IsNone())
+	{
+		return Places->Choose(Places->OfStory(Story), From, Random, true, 0.0, TNumericLimits<double>::Max(), 1);
+	}
+	return Places->Choose(Places->OfGoal(Goal), From, Random, true, 0.0, MaxDistance);
+}
+
+bool UDreamCityTrafficComponent::LeavesTheWay(const FDreamCityVehicle& Vehicle) const
+{
+	const FDreamCityBrain* Brain = Brains.Find(int32(Vehicle.Number));
+	if (!Brain)
+	{
+		return true;
+	}
+	const FDreamCityTurnRule* Turn = Brain->Mind.FindRule<FDreamCityTurnRule>();
+	return !Brain->Mind.FindRule<FDreamCityDriveToRule>() && (!Turn || Turn->Mode == EDreamCityTurnMode::Weighted);
+}
+
+bool UDreamCityTrafficComponent::SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityVehicle& Vehicle, FTrip& Trip)
+{
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const FDreamCityTripHours* Hours = FDreamCityPlaces::HoursAt(Trips, Agents ? Agents->GetHourOfDay() : 12.0);
+	if (!Hours || !Places || !Sim)
+	{
+		return false;
+	}
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d"), Vehicle.Number, Trip.Leg++)));
+	const FName Goal = Places->DrawGoal(*Hours, Random);
+	const FVector Here = Sim->GetGraph().PointAt(Vehicle.Place.Track, Vehicle.Place.Distance);
+	const int32 Place = Goal.IsNone() ? INDEX_NONE : Places->Choose(Places->OfGoal(Goal), Here, Random, true, MinTripDistance, TripDistance);
+	if (Place == INDEX_NONE || !Sim->SetGoal(Handle, Places->GetPlaces()[Place].Lane, Places->GetPlaces()[Place].LaneDistance))
+	{
+		return false;
+	}
+	Trip.Place = Place;
+	return true;
+}
+
+bool UDreamCityTrafficComponent::Park(const FDreamCityAgentHandle& Handle, const FVector& Where, const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	const FDreamCityVehicle* Vehicle = Sim ? Sim->GetVehicles().Find(Handle) : nullptr;
+	if (!Vehicle || Vehicle->bExternal || Parked.IsEmpty())
+	{
+		return false;
+	}
+	const FVector At = Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance);
+	if (DreamCity::Agents::NearestViewer(At, Viewers) < ActorRadius)
+	{
+		return false;
+	}
+	const UDreamCityData* Data = PreparedCity.Get();
+	if (!Data || Data->Traffic.Parking.Num() != Parked.Num())
+	{
+		return false;
+	}
+	int32 Best = INDEX_NONE;
+	double Least = ParkReach;
+	for (int32 Spot = 0; Spot < Parked.Num(); ++Spot)
+	{
+		const bool bFree = Parked[Spot].Kind == INDEX_NONE || Parked[Spot].bGone;
+		const double Distance = FVector::Dist(SpotFrames[Spot].GetLocation(), Where);
+		if (bFree && Distance <= Least && KindSizes.IsValidIndex(Vehicle->Kind) && KindSizes[Vehicle->Kind].X <= Data->Traffic.Parking[Spot].Length
+			&& DreamCity::Agents::NearestViewer(SpotFrames[Spot].GetLocation(), Viewers) >= ActorRadius)
+		{
+			Least = Distance;
+			Best = Spot;
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return false;
+	}
+	FParked& Car = Parked[Best];
+	if (Car.Instance != INDEX_NONE && Car.Kind != INDEX_NONE)
+	{
+		Placed[Car.Kind][Car.Instance] = DreamCityTrafficComponentPrivate::Hidden;
+		Spare[Car.Kind].Add(Car.Instance);
+	}
+	Car = FParked();
+	Car.Kind = Vehicle->Kind;
+	Sim->Remove(Handle);
+	return true;
+}
+
+void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	if (!Sim || !Places || Places->GetPlaces().IsEmpty())
+	{
+		return;
+	}
+	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
+	enum class EDo : uint8
+	{
+		Send,
+		Arrive,
+		Forget,
+	};
+	TArray<TTuple<FDreamCityAgentHandle, uint32, EDo>> Doing;
+	uint32 Newest = NextToSend;
+	Traffic.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		const FDreamCityAgentHandle Handle = Traffic.HandleOf(Slot);
+		const FTrip* Trip = TripsByNumber.Find(Vehicle.Number);
+		if (Vehicle.Number >= NextToSend)
+		{
+			Newest = FMath::Max(Newest, Vehicle.Number + 1);
+			if (!Trip && TripShare > 0.0f && LeavesTheWay(Vehicle))
+			{
+				FDreamCityRandom Draw(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u"), Vehicle.Number)));
+				if (Draw.Fraction() < TripShare)
+				{
+					Doing.Emplace(Handle, Vehicle.Number, EDo::Send);
+				}
+			}
+			return;
+		}
+		if (!Trip || Vehicle.bExternal)
+		{
+			return;
+		}
+		if (Vehicle.bArrived)
+		{
+			Doing.Emplace(Handle, Vehicle.Number, EDo::Arrive);
+		}
+		else if (Vehicle.GoalTrack == INDEX_NONE)
+		{
+			Doing.Emplace(Handle, Vehicle.Number, EDo::Forget);
+		}
+	});
+	NextToSend = Newest;
+
+	for (const TTuple<FDreamCityAgentHandle, uint32, EDo>& Each : Doing)
+	{
+		const FDreamCityAgentHandle& Handle = Each.Get<0>();
+		const uint32 Number = Each.Get<1>();
+		const FDreamCityVehicle* Vehicle = Traffic.Find(Handle);
+		if (!Vehicle)
+		{
+			continue;
+		}
+		switch (Each.Get<2>())
+		{
+		case EDo::Send:
+		{
+			FTrip Trip;
+			if (SendSomewhere(Handle, *Vehicle, Trip))
+			{
+				TripsByNumber.Add(Number, Trip);
+			}
+			break;
+		}
+		case EDo::Forget:
+			TripsByNumber.Remove(Number);
+			break;
+		case EDo::Arrive:
+		{
+			FTrip& Trip = TripsByNumber[Number];
+			const FDreamCityPlace& Place = Places->GetPlaces()[Trip.Place];
+			if (Trip.bByBehaviour)
+			{
+				if (Trip.bTold)
+				{
+					break;
+				}
+				Trip.bTold = true;
+				if (FDreamCityBrain* Brain = Brains.Find(int32(Number)))
+				{
+					++Brain->Mind.Arrivals;
+					Brain->bWoken = true;
+				}
+				if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+				{
+					FDreamCityAgentEvent Event;
+					Event.Tag = DreamCity::Tags::VehicleArrived;
+					Event.Location = Place.Location;
+					Agents->Tell(MoveTemp(Event));
+				}
+				if (Trip.bPark && Park(Handle, Place.Location, Viewers))
+				{
+					TripsByNumber.Remove(Number);
+				}
+				break;
+			}
+			// Parked near, where it can be; else on until no one sees it, and gone.
+			if (!Park(Handle, Place.Location, Viewers))
+			{
+				Sim->ClearGoal(Handle);
+				if (!Brains.Find(int32(Number)))
+				{
+					FDreamCityVehicleOrders Leave = Vehicle->Orders;
+					Leave.bLeave = true;
+					Sim->SetOrders(Handle, Leave);
+				}
+			}
+			TripsByNumber.Remove(Number);
+			break;
+		}
+		}
+	}
+	if (TripsByNumber.Num() > Traffic.Num() * 2)
+	{
+		TSet<uint32> Here;
+		Traffic.ForEach([&Here](const int32, const FDreamCityVehicle& Vehicle) { Here.Add(Vehicle.Number); });
+		for (auto It = TripsByNumber.CreateIterator(); It; ++It)
+		{
+			if (!Here.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 }
 
 void UDreamCityTrafficComponent::HearEvent(const FDreamCityAgentEvent& Event)

@@ -356,4 +356,36 @@ bool FDreamCityCrowdTripsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficTripsTest, "DreamCity.Traffic.Trips.VehiclesDriveWhereTheHourSaysAndParkWhereNoPlayerIsNear",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficTripsTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(BakeUses(*this));
+	const auto Set = [](UDreamCityTrafficComponent& Traffic)
+	{
+		Traffic.MaxVehicles = 40;
+		Traffic.Density = 30.0f;
+		Traffic.SpawnRadius = 15000.0f;
+		Traffic.MinSpawnDistance = 3000.0f;
+		Traffic.DespawnRadius = 18000.0f;
+		Traffic.ActorRadius = 1000.0f;
+		Traffic.MinTripDistance = 3000.0f;
+	};
+	const TCityWorld<UDreamCityTrafficComponent> Roads(*City, Set);
+	Roads.Run(0.2);
+	int32 Vehicles = 0;
+	int32 Sent = 0;
+	Roads.Component->GetSim()->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+	{
+		++Vehicles;
+		Sent += Vehicle.GoalTrack != INDEX_NONE ? 1 : 0;
+	});
+	TestTrue(FString::Printf(TEXT("about half drive somewhere: %d of %d"), Sent, Vehicles), Vehicles > 10 && Sent > Vehicles * 3 / 10 && Sent < Vehicles * 7 / 10);
+	const int32 ParkedBefore = Roads.Component->NumParked();
+	Roads.Run(300.0);
+	TestTrue(FString::Printf(TEXT("and park as they come there: %d parked, %d before"), Roads.Component->NumParked(), ParkedBefore), Roads.Component->NumParked() > ParkedBefore);
+	return true;
+}
+
 #endif

@@ -141,6 +141,43 @@ void FDreamCityHoldTask::ExitState(FStateTreeExecutionContext& Context, const FS
 	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
 }
 
+FDreamCityDriveToTask::FDreamCityDriveToTask()
+{
+	bShouldStateChangeOnReselect = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+}
+
+bool FDreamCityDriveToTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	Linker.LinkExternalData(TrafficHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityDriveToTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
+	FDreamCityRandom Random(Mind.Random.GetUnsignedInt());
+	Data.Place = Context.GetExternalData(TrafficHandle).ChoosePlace(Data.Goal, Data.Story, Data.Agent.Location, Random, Data.MaxDistance);
+	if (Data.Place == INDEX_NONE)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Data.Arrivals = Mind.Arrivals;
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Mind, Data);
+}
+
+EStateTreeRunStatus FDreamCityDriveToTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	return Context.GetExternalData(MindHandle).Arrivals != Context.GetInstanceData(*this).Arrivals ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+}
+
+void FDreamCityDriveToTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
 FDreamCityLeaveTask::FDreamCityLeaveTask()
 {
 	DreamCityVehicleBehaviourPrivate::MakeRuleTask(*this);

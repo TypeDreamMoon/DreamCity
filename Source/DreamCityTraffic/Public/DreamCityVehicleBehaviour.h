@@ -243,6 +243,63 @@ struct DREAMCITYTRAFFIC_API FDreamCityHoldTask : public FDreamCityVehicleTaskBas
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
 };
 
+/**
+ * A vehicle drives to a place by the shortest way: one of the nearest few of those for Goal -- a lot's use, Home or Office, or
+ * a place's tag -- or the way into the lot whose story is Story, chosen as the state is entered; with bPark, it parks in a
+ * free spot near it, where there is one and no player is near, and is gone from the road. Done when it comes there; failed
+ * where there is no such place within MaxDistance. DreamCity.Event.Vehicle.Arrived is told as it comes.
+ */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityDriveToRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Goal;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Story;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bPark = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float MaxDistance = 300000.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+
+	/** The place chosen, of the city's places (FDreamCityPlaces); INDEX_NONE before. */
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Place = INDEX_NONE;
+
+	/** The agent's arrivals as the state was entered. */
+	uint32 Arrivals = 0;
+};
+
+USTRUCT(meta = (DisplayName = "Drive To", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.DriveTo", DreamStateTreeArgs = "Goal,bPark"))
+struct DREAMCITYTRAFFIC_API FDreamCityDriveToTask : public FDreamCityVehicleTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityDriveToRule;
+
+	FDreamCityDriveToTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+	TStateTreeExternalDataHandle<UDreamCityTrafficComponent> TrafficHandle;
+};
+
 /** A vehicle goes, the first step no player sees it, while its state is active. */
 USTRUCT()
 struct DREAMCITYTRAFFIC_API FDreamCityLeaveRule : public FDreamCityRule

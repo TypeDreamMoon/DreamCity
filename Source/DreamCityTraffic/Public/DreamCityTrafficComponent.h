@@ -7,6 +7,7 @@
 #include "DreamCityAgents.h"
 #include "DreamCityBehaviour.h"
 #include "DreamCityDriving.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityTrafficVehicle.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
@@ -245,6 +246,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
 	float FarThinkRate = 1.0f;
 
+	/** Of the vehicles the traffic makes, how many drive somewhere -- an office, a shop, home -- by the shortest way, and park
+	 *  there, rather than wander: a share. Those whose behaviour sends them somewhere, or turns them, go as it says. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
+	float TripShare = 0.5f;
+
+	/** Where vehicles go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
+	 *  hour. A goal the city has no place for is left out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
+	TArray<FDreamCityTripHours> Trips;
+
+	/** How far a vehicle goes at most, and at least, in a straight line. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float TripDistance = 150000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float MinTripDistance = 10000.0f;
+
+	/** Come where it was going, a vehicle parks in a free spot this near, where no player is near; else it drives on until no
+	 *  player sees it, and goes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float ParkReach = 6000.0f;
+
 	/** Of the city's parking spots, the share a car stands parked in; which ones, and what car, the seed says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0", ClampMax = "1"))
 	float ParkedShare = 0.6f;
@@ -325,6 +348,19 @@ public:
 	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
 
 	/** The traffic as numbers; null until it is made. */
+	/**
+	 * A place for a vehicle at From to drive to, of the city's (FDreamCityPlaces): the way into the lot whose story is Story,
+	 * where Story is given; else one of the nearest few for Goal -- a lot's use or a place's tag -- within MaxDistance, drawn
+	 * from Random. INDEX_NONE for none, or none reached by road.
+	 */
+	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
+
+	/** The city's places, as the traffic was made; null before. */
+	const FDreamCityPlaces* GetPlaces() const
+	{
+		return Places.Get();
+	}
+
 	const FDreamCityVehicleSim* GetSim() const
 	{
 		return Sim.Get();
@@ -472,6 +508,36 @@ private:
 
 	/** What happens to the city's agents: what happens to a vehicle near the players its behaviour hears. */
 	void HearEvent(const FDreamCityAgentEvent& Event);
+
+	/** Where a vehicle is going: by its behaviour's rule, or a trip of the traffic's own. */
+	struct FTrip
+	{
+		int32 Place = INDEX_NONE;
+		bool bByBehaviour = false;
+		bool bPark = true;
+		bool bTold = false;
+		int32 Leg = 0;
+	};
+
+	/** Newcomers sent on their trips, and those come where they were going parked, or left to go. After each step's
+	 *  behaviours. */
+	void TendTrips(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Sends a vehicle on a trip of the traffic's own, as the hour says; false where there is nowhere to go. */
+	bool SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityVehicle& Vehicle, FTrip& Trip);
+
+	/** Parks a vehicle in a free spot within ParkReach of Where, where no player is within ActorRadius of it; false where it
+	 *  cannot. */
+	bool Park(const FDreamCityAgentHandle& Handle, const FVector& Where, TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Whether a vehicle's behaviour leaves where it goes to the traffic. */
+	bool LeavesTheWay(const FDreamCityVehicle& Vehicle) const;
+
+	/** The trips, by vehicles' Numbers; the first Number not yet seen; and what trips are drawn from. */
+	TMap<uint32, FTrip> TripsByNumber;
+	uint32 NextToSend = 0;
+	uint64 TripSeed = 0;
+	TSharedPtr<const FDreamCityPlaces> Places;
 
 	/** The vehicles' behaviours. */
 	UPROPERTY(Transient)
