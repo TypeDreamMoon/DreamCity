@@ -1,0 +1,127 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityPlaces.generated.h"
+
+class FDreamCityLaneGraph;
+class FDreamCityWalkGraph;
+class UDreamCityData;
+class FDreamCityRandom;
+
+/** Where people or vehicles go at the hours of the city's clock it holds: what for, by weight. */
+USTRUCT(BlueprintType)
+struct DREAMCITYAGENTS_API FDreamCityTripHours
+{
+	GENERATED_BODY()
+
+	/** From this hour to that one, past midnight where To is the smaller. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", ClampMax = "24"))
+	float FromHour = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", ClampMax = "24"))
+	float ToHour = 24.0f;
+
+	/** What they go to -- a lot's Use, Home or Shop, or a place's tag, seat or stop -- and how often. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TMap<FName, float> Goals;
+};
+
+/** A place of the city's people and vehicles go to (FDreamCityPoint), as they find their way to it. */
+struct FDreamCityPlace
+{
+	/** Its point in the asset (UDreamCityData::Points). */
+	int32 Point = INDEX_NONE;
+
+	FVector Location = FVector::ZeroVector;
+
+	/** The way it faces, level: out of its building. */
+	FVector Forward = FVector::ForwardVector;
+
+	TArray<FName> Tags;
+
+	/** The lot it is on (UDreamCityData::Lots) and what that is for; none for a street's. */
+	int32 Lot = INDEX_NONE;
+	FName Use;
+
+	/** Where it is reached on foot: a walk edge that is not a crossing, and how far along it from its start; INDEX_NONE where
+	 *  none is near. */
+	int32 WalkEdge = INDEX_NONE;
+	double WalkDistance = 0.0;
+
+	/** Where a lot's is reached by road: a lane's track, and how far along it; INDEX_NONE where none is near. */
+	int32 Lane = INDEX_NONE;
+	double LaneDistance = 0.0;
+};
+
+/**
+ * The places of a city's people and vehicles go to: found by what their lot is for, by their tags or by the story their lot
+ * is in, each with where it is reached on foot and by road; and, along each walkway and lane, what the lots there are for
+ * and the district they are in. Built once for a baked city and only read after: share it.
+ */
+class DREAMCITYAGENTS_API FDreamCityPlaces
+{
+public:
+	/** How far a place may be from the walkway or the lane it is reached by, cm. */
+	static constexpr double WalkReach = 4000.0;
+	static constexpr double LaneReach = 6000.0;
+
+	FDreamCityPlaces(const UDreamCityData& City, const FDreamCityWalkGraph& Walks, const FDreamCityLaneGraph& Lanes);
+
+	FDreamCityPlaces(const FDreamCityPlaces&) = delete;
+	FDreamCityPlaces& operator=(const FDreamCityPlaces&) = delete;
+
+	const TArray<FDreamCityPlace>& GetPlaces() const
+	{
+		return Places;
+	}
+
+	/** The ways into the lots for Use. */
+	TConstArrayView<int32> OfUse(FName Use) const;
+
+	/** The places with Tag. */
+	TConstArrayView<int32> WithTag(FName Tag) const;
+
+	/** The ways into the lot whose story is Story. */
+	TConstArrayView<int32> OfStory(FName Story) const;
+
+	/** What a goal names: the ways into the lots for it as a use, else the places with it as a tag. */
+	TConstArrayView<int32> OfGoal(FName Goal) const;
+
+	/** What the lots along a walk edge, or a lane, are for, and the district they are in: none where no lot is along it. */
+	FName UseAlongWalk(int32 Edge) const;
+	FDreamCityId DistrictAlongWalk(int32 Edge) const;
+	FName UseAlongLane(int32 Lane) const;
+	FDreamCityId DistrictAlongLane(int32 Lane) const;
+
+	/**
+	 * One of Candidates for someone at From to go to: of those reached on foot -- by road, bByRoad -- and between MinDistance
+	 * and MaxDistance away in a straight line, the Nearest nearest, one drawn from Random, the nearer the likelier. INDEX_NONE
+	 * for none.
+	 */
+	int32 Choose(TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, bool bByRoad, double MinDistance, double MaxDistance,
+		int32 Nearest = 8) const;
+
+	/** Of Hours, the first that holds Hour; null for none. */
+	static const FDreamCityTripHours* HoursAt(TConstArrayView<FDreamCityTripHours> Hours, double Hour);
+
+	/** A goal drawn from Hours by weight, of those there are places for; none where there are none. In order of the goals'
+	 *  names, whatever order Hours holds them in. */
+	FName DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random) const;
+
+private:
+	TArray<FDreamCityPlace> Places;
+	TMap<FName, TArray<int32>> ByUse;
+	TMap<FName, TArray<int32>> ByTag;
+	TMap<FName, TArray<int32>> ByStory;
+
+	/** Per walk edge and per lane, the lot along it (an index into the asset's lots); INDEX_NONE for none. */
+	TArray<int32> WalkLots;
+	TArray<int32> LaneLots;
+
+	/** Per lot of the asset, what it is for and its district. */
+	TArray<FName> LotUses;
+	TArray<FDreamCityId> LotDistricts;
+};

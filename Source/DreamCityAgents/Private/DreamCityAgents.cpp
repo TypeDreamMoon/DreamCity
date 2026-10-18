@@ -6,6 +6,7 @@
 #include "DreamCityCrossings.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityPlaces.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ObjectKey.h"
@@ -75,6 +76,7 @@ FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
 		Entry.Graphs.Lanes = MakeShared<const FDreamCityLaneGraph>(City.Traffic);
 		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic);
 		Entry.Graphs.Crossings = MakeShared<const FDreamCityCrossings>(City.Traffic, *Entry.Graphs.Lanes, *Entry.Graphs.Walks);
+		Entry.Graphs.Places = MakeShared<const FDreamCityPlaces>(City, *Entry.Graphs.Walks, *Entry.Graphs.Lanes);
 	}
 	return Entry.Graphs;
 }

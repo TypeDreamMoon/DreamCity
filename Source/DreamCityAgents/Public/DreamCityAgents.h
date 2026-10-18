@@ -8,6 +8,7 @@
 
 class FDreamCityCrossings;
 class FDreamCityLaneGraph;
+class FDreamCityPlaces;
 class AActor;
 class FDreamCityWalkGraph;
 class UDreamCityData;
@@ -87,9 +88,12 @@ struct FDreamCityAgentGraphs
 	TSharedPtr<const FDreamCityWalkGraph> Walks;
 	TSharedPtr<const FDreamCityCrossings> Crossings;
 
+	/** The places people and vehicles go to, where they are reached on foot and by road. */
+	TSharedPtr<const FDreamCityPlaces> Places;
+
 	bool IsValid() const
 	{
-		return Lanes.IsValid() && Walks.IsValid() && Crossings.IsValid();
+		return Lanes.IsValid() && Walks.IsValid() && Crossings.IsValid() && Places.IsValid();
 	}
 };
 
