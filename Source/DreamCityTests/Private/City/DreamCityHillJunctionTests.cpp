@@ -4,10 +4,13 @@
 // and only the streets crossing it ease in; and no road climbs faster than its class allows, the ground fitted to it.
 
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
+#include "DreamCitySeams.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -125,6 +128,21 @@ bool FDreamCityHillJunctionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the avenue keeps its grade, through its junction too"), Flattened, 0);
 	TestTrue(TEXT("rows to measure"), Climbs > 40);
 	TestEqual(TEXT("no road steeper than its class allows, up the bank too"), Steep, 0);
+
+	// Baked, nowhere a hole, nor a step nothing stands across: the terraces' walls, the roads and their junctions meet.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCitySeams Seams = DreamCity::FindSeams(Data->Surfaces, { FVector2D(-29900.0, -19900.0), FVector2D(29900.0, -19900.0), FVector2D(29900.0, 19900.0), FVector2D(-29900.0, 19900.0) });
+	TestEqual(TEXT("no hole"), Seams.Holes.Num(), 0);
+	TestEqual(TEXT("no open step"), Seams.Steps.Num(), 0);
+	for (int32 Index = 0; Index < Seams.Steps.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a step at %s, %.0f cm"), *Seams.Steps[Index].ToString(), Seams.Drops[Index]));
+	}
+	for (int32 Index = 0; Index < Seams.Holes.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a hole at %s"), *Seams.Holes[Index].ToString()));
+	}
 	return true;
 }
 

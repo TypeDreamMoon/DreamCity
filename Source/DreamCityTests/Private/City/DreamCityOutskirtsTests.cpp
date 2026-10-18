@@ -7,6 +7,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
+#include "DreamCitySeams.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -108,6 +109,18 @@ bool FDreamCityOutskirtsTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("a barrier across the street at its west end"), West > 0);
 	TestTrue(TEXT("and at its east"), East > 0);
+	// Its lake's edge a quay down into the water: nowhere a hole, nor a step nothing stands across, out to its outskirts.
+	const FDreamCitySeams Seams = DreamCity::FindSeams(Own->Surfaces, { FVector2D(-29000.0, -24000.0), FVector2D(29000.0, -24000.0), FVector2D(29000.0, 24000.0), FVector2D(-29000.0, 24000.0) });
+	TestEqual(TEXT("no hole"), Seams.Holes.Num(), 0);
+	TestEqual(TEXT("no open step"), Seams.Steps.Num(), 0);
+	for (int32 Index = 0; Index < Seams.Steps.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a step at %s, %.0f cm"), *Seams.Steps[Index].ToString(), Seams.Drops[Index]));
+	}
+	for (int32 Index = 0; Index < Seams.Holes.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a hole at %s"), *Seams.Holes[Index].ToString()));
+	}
 
 	// Set into a level of its own, it stops at its boundary.
 	const TStrongObjectPtr<UDreamCityData> Set(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));

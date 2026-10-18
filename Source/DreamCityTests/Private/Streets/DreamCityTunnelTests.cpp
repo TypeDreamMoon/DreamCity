@@ -7,6 +7,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "DreamCitySeams.h"
 #include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -173,6 +174,19 @@ bool FDreamCityTunnelTest::RunTest(const FString& Parameters)
 	};
 	TestFalse(TEXT("no lot over the cutting"), LotAt(FVector2D(0.0, -15000.0)));
 	TestTrue(TEXT("lots beside it"), LotAt(FVector2D(3000.0, -15000.0)) || LotAt(FVector2D(-3000.0, -15000.0)));
+
+	// Nowhere in the city a hole, nor a step nothing stands across.
+	const FDreamCitySeams Seams = DreamCity::FindSeams(Data->Surfaces, { FVector2D(-35000.0, -35000.0), FVector2D(35000.0, -35000.0), FVector2D(35000.0, 35000.0), FVector2D(-35000.0, 35000.0) });
+	TestEqual(TEXT("no hole"), Seams.Holes.Num(), 0);
+	TestEqual(TEXT("no open step"), Seams.Steps.Num(), 0);
+	for (int32 Index = 0; Index < Seams.Steps.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a step at %s, %.0f cm"), *Seams.Steps[Index].ToString(), Seams.Drops[Index]));
+	}
+	for (int32 Index = 0; Index < Seams.Holes.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a hole at %s"), *Seams.Holes[Index].ToString()));
+	}
 	return true;
 }
 

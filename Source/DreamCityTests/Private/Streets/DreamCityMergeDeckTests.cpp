@@ -2,12 +2,14 @@
 
 // Off the ground, roads meet as decks: a ramp merging onto a raised freeway comes up level with it at its nose, its taper
 // lying level with the freeway beside it however it climbs, open to the air along its far edge with a face down to the slab
-// and a parapet, and none along the freeway's kerb it carries on into.
+// and a parapet, and none along the freeway's kerb it carries on into; at its other end it comes down to the street's
+// junction level with it; and nowhere is there a hole or a step nothing stands across.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
+#include "DreamCitySeams.h"
 #include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -150,6 +152,19 @@ bool FDreamCityMergeDeckTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and a parapet on it"), CornersNear(*Viaduct, FarEdge, 150.0, FreewayZ(FarEdge) + 100.0, FreewayZ(FarEdge) + 120.0) > 0);
 	TestEqual(TEXT("no parapet along the freeway's kerb the taper lies against"), CornersNear(*Viaduct, Kerb, 150.0, FreewayZ(Kerb) + 50.0, FreewayZ(Kerb) + 200.0), 0);
 	TestTrue(TEXT("but along it where no taper lies"), CornersNear(*Viaduct, FVector2D(15000.0, -700.0), 300.0, FreewayZ(FVector2D(15000.0, 0.0)) + 100.0, FreewayZ(FVector2D(15000.0, 0.0)) + 120.0) > 0);
+
+	// Nowhere in the city a hole, nor a step nothing stands across.
+	const FDreamCitySeams Seams = DreamCity::FindSeams(Data->Surfaces, { FVector2D(-35000.0, -15000.0), FVector2D(35000.0, -15000.0), FVector2D(35000.0, 15000.0), FVector2D(-35000.0, 15000.0) });
+	TestEqual(TEXT("no hole"), Seams.Holes.Num(), 0);
+	TestEqual(TEXT("no open step"), Seams.Steps.Num(), 0);
+	for (int32 Index = 0; Index < Seams.Steps.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a step at %s, %.0f cm"), *Seams.Steps[Index].ToString(), Seams.Drops[Index]));
+	}
+	for (int32 Index = 0; Index < Seams.Holes.Num() && Index < 5; ++Index)
+	{
+		AddInfo(FString::Printf(TEXT("a hole at %s"), *Seams.Holes[Index].ToString()));
+	}
 	return true;
 }
 
