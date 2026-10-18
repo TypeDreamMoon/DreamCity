@@ -47,6 +47,11 @@ make it again, filled at once, on the next tick.
 actor gives it the people on its crossings, and anyone down in a lane; `GetMovers` lists its vehicles that are actors, and
 those it let go of or a player took, with where each stands, its size and how fast it goes.
 
+Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): to a place for what the hour says (`Trips`), from
+`MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
+`ParkReach` (60 m) where no player is within `ActorRadius`, else drives on until no player sees it, and goes (`Agents.md`,
+Places).
+
 ## The graphs
 
 `DreamCity::Agents::GraphsOf(City)` makes a city's graphs the first time they are asked for at its revision and shares

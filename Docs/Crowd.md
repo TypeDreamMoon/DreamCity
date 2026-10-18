@@ -29,6 +29,9 @@ with people round the players at once, and keep them as they move.
 | `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
 | `AlongWeight`, `CornerWeight`, `CrossingWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner or over the road; 0 for a way never taken where there is another (2, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
+| `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
+| `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
+| `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
 
 Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
 people there walk and come and go, or what is near the players, is taken on at once by the crowd walking, each keeping the
@@ -116,5 +119,4 @@ animates the mesh in step with them.
 
 ## Not yet
 
-- Somewhere to go: people wander; none walks from a door to a door.
 - Crossing away from a crossing, and people on raised or sunken walkways meeting those below.

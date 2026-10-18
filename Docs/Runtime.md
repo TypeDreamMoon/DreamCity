@@ -8,6 +8,12 @@ every piece, for the bake and for everything after it.
 
 ## What the asset keeps
 
+`UDreamCityData::Points` holds the places people and vehicles go to (`FDreamCityPoint`): every point a grammar or a street
+profile marked (`Grammar.md`, Points), on its lot or its road; and, on every lot that is built, or for something, and
+marked no door, a door the bake made in the middle of its front, at the line its building stands back to -- an inner lot's
+on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Each lot keeps what it is
+for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
+
 `UDreamCityData::Expansion` holds, as the bake left them:
 
 - the city's compiled grammars and the kits they are built from (the compiler, `DreamCityCompiler`, is UncookedOnly and

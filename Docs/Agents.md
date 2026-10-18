@@ -31,6 +31,25 @@ for what its behaviour tells it -- to stand longer at a station or pass it by, t
 A vehicle or a person with a behaviour (`Behaviour.md`) has it answer first: where its states set a rule for the decision,
 the rule's answer is the one taken; where none does, the game's policy's, or their own.
 
+## Places
+
+`FDreamCityPlaces` (`DreamCityPlaces.h`), made with the city's graphs (`GraphsOf`), is where people and vehicles go: each
+point of the asset (`Runtime.md`, What the asset keeps) as a place, with the lot it is on and what that is for, where it is
+reached on foot -- the nearest walkway at its level within 40 m that is not a crossing -- and, a lot's, by road -- the
+nearest lane within 60 m. Places are found by what their lot is for (`OfUse`), by tag (`WithTag`), by the story their lot is
+in (`OfStory`), or by a goal, a use or else a tag (`OfGoal`); `Choose` draws one of the nearest few to someone, the nearer
+the likelier, from their own randomness. Along each walkway and lane it knows what the lots there are for and their
+district (`UseAlongWalk`, `DistrictAlongLane`).
+
+Of their own, the crowd and the traffic send a share of the people and vehicles they make somewhere (`TripShare`): to a
+place for what the hour says (`Trips`, by the city's clock: to offices and stations in the morning, shops and parks by day,
+home at night), by the shortest way (`FDreamCityCrowdSim::SetGoal`, `FDreamCityVehicleSim::SetGoal`, on the walk graph's and
+the lane graph's A*). Someone come to a door goes in and is gone; to a seat, a stop or a park, stays a while (`MinStay`,
+`MaxStay`) and goes on somewhere else. A vehicle parks in a free spot near (`ParkReach`) where no player is near, else
+drives on until none sees it and goes. Those whose behaviour sends them somewhere (`Person.GoTo`, `Vehicle.DriveTo`) or says
+which way they go go as it says (`Behaviour.md`). Whose trip it is, and what it was drawn from, is their own: the same seed
+makes the same trips.
+
 ## The city's clock
 
 `UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the

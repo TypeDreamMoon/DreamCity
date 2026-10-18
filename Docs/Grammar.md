@@ -69,6 +69,7 @@ local Z:
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
+| `point(Tags, Place, Offset, Facing)` | any | marks a place people go to: a door, a seat, a stop (Points below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -139,6 +140,16 @@ or one of the kit's palettes, and goes over the piece's first material slot; the
 `H(H(lot seed, instance), "tint")`, its own stream, so the same piece is always the same colour and adding or changing
 colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an error when the kit is known
 (`DCG2070`) and leaves the piece untinted when it is not.
+
+**Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
+foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
+(the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
+scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
+it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
+itself (`FDreamCityPoint`, `DreamCityData.h`), any other is a game's. A point is a terminal: a door with its mesh is two
+successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
+`FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
+(`Project.md`); nothing is drawn.
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round

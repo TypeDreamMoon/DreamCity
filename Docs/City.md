@@ -39,6 +39,11 @@ laid by a fill, takes its widths from it.
 
 Differences between lots of one district belong to the grammar, through `lot.*` in its conditions.
 
+What a lot is **for** -- `Home`, `Shop`, `Office`, `Industry`, any word a game reads -- is its `Use`
+(`FDreamCityLot::Use`): drawn from the district's `Use`, one word or a weighted set as `Grammar` is, from the lot's own stream
+(`".../use"`); a reserved block is for its reservation's name (`Park`, `Market`), a landmark for its own `Use`. A lot nothing
+says anything of is for nothing, and nobody goes to it. People and vehicles go to lots by it (`Agents.md`, Places).
+
 ## Landmarks
 
 `FDreamCityLandmark`: a building placed by hand, its footprint drawn rather than cut. It takes precedence over the
@@ -77,7 +82,8 @@ changes nowhere.
 | `Shape`, `Extent` | a box by default, `Extent` either side of the actor and turned with it; or a closed spline, shaped in the viewport, once `Shape` is switched to one -- it starts as the box was, and switching back forgets it |
 | `Setback` | the landmark's: open ground kept round the footprint |
 | `Grammar`, `Height` | a stand-in building until the real one is made: a grammar the city imports, grown on the lot to `Height` (`lot.height`). None leaves the lot an empty placeholder; a grammar no import holds is said (`DCT2092`) and leaves it empty too |
-| `Story` | a tag such as `home`, shown in the plot's label and found from game code with `ADreamCityPlotActor::FindByStory` |
+| `Use` | what the place is for, `Home` or `Station`: its lot's `Use`, claimed or drawn |
+| `Story` | a tag such as `home`, shown in the plot's label and found from game code with `ADreamCityPlotActor::FindByStory`; its lot keeps it too (`FDreamCityLot::Story`), for people sent there |
 | `City` | the city the plot is for; none is the city actor in the plot's own level |
 
 Its lot is `H(Lot, city, "landmark", Name)` like any landmark's, the name made from the plot's own identity
@@ -111,6 +117,7 @@ ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rul
 | `Setback` | a span for each of `Street`, `Sides` and `Rear`, from which each lot draws its own (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`) | a lot |
 | `Coverage` | a span of percentages, from which each lot draws `lot.coverage` | a lot |
 | `Grammar` | a weighted set of grammars, drawn as a district's is; ticked in and empty, the lots are left without a building | a lot |
+| `Use` | a weighted set of uses, drawn as a district's `Use` is | a lot |
 
 - **Where a zone is heard.** A block is in a zone when the ring takes in its centroid, as `Where` asks a block; a lot,
   when it takes in the lot's centre (the centroid of its footprint). The ring is even-odd: a ring that crosses itself
@@ -260,9 +267,9 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Profile` |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
-| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
+| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
-| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
+| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Use` (a word) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are

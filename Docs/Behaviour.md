@@ -150,6 +150,7 @@ A vehicle's:
 | Hold | rule | stops where it is and stays stopped |
 | Leave | rule | goes the first step no player sees it |
 | Honk | task | tells `DreamCity.Event.Vehicle.Honk`, for a sound. Near the players |
+| Drive To | rule and task | it drives to one of the nearest few places for `Goal`, or the lot whose story is `Story`, by the shortest way; `bPark`, it parks near there where no player is near. Done as it comes |
 | Answer Turn | answer | a movement by `Index`, or below 0 the first that turns as `Turn` |
 | Road | evaluator | `Track`, `bInJunction`, `RoadRank`, `Light` (the light for its way at the junction ahead), `ToStopLine` |
 | Light | condition | the light ahead shows `Light` |
@@ -170,6 +171,7 @@ A person's:
 | Flee | rule and task | they run, going on by the ways away from `From` (`FromActor`'s place, where set), until `Distance` from it; tells `DreamCity.Event.Person.Fled` |
 | Stagger, Fall, Limp, Get Up | task | a step of how they react to a hit, for `Duration` (their own, at 0), pushed by `Push` or by what last hit them. Near the players |
 | Play Animation | task | they stand and play `Animation`, looping or not, for `Duration`. Near the players |
+| Go To | rule and task | they go to one of the nearest few places for `Goal` -- a lot's use or a place's tag -- or the way into the lot whose story is `Story`, by the shortest way, and stand there; `bEnter`, they go in and are gone. Done as they come; `Place` the place chosen |
 | Answer Way, Answer Cross, Answer Hit, Answer Dodge | answer | |
 | Walkway | evaluator | `Edge`, `Kind`, `Place`, `ToEnd` |
 | Walk Place | condition | they are `Waiting` at a kerb, `OnCrossing`, `OnSidewalk`, or `Off` the walkways |
@@ -201,6 +203,10 @@ behaviour hears `DreamCity.Event.Train.Arrived` and `.Departed`.
 
 ## Events
 
+Someone sent somewhere (`Go To`, `Drive To`) is on their way there from the next step, and `DreamCity.Event.Person.Arrived` or
+`.Vehicle.Arrived` is told as they come. A behaviour that sends its agent nowhere and leaves the way to it -- no Way Rule or
+Turn Rule but `Weighted` -- leaves it to the crowd's and the traffic's own trips.
+
 A behaviour hears what happens to its agent near the players: an event of the city's (`Agents.md`) whose `Actor` or `Other`
 is its actor -- a vehicle hit, a person hit or dodging --, a train's coming to and leaving stations; and any event a game
 sends it: `SendToAgent` (one agent, as `FindAgent` finds it by its actor) and `SendToAll` (every agent of a city's, of some
@@ -225,7 +231,3 @@ schema's place in the editor (`UDreamCityAgentEditorSchema`, `DreamCityEditor`);
 | `DCT0002` | a Delay with a random deviation: use Wait. An error |
 | `DCT0003` | a task that does not finish as it starts, in a state that answers a question or under one. An error |
 | `DCT0004` | a task that needs the agent's actor -- `Honk`, the reaction steps, `Play Animation` -- in a state without a Tier condition of Near or up on it or above it. A warning: far off, it fails |
-
-## Not yet
-
-- Destinations: a vehicle driving to a place, a person walking to a door (`Toward` heads for a point, a junction at a time).
