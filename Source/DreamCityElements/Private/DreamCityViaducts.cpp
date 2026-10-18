@@ -3,6 +3,7 @@
 #include "DreamCityViaducts.h"
 
 #include "DreamCityData.h"
+#include "DreamCityDecks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityTransit.h"
@@ -31,6 +32,16 @@ namespace DreamCityViaductsPrivate
 
 	/** A pier stands this far into the ground, cm. */
 	constexpr double Footing = 50.0;
+
+	/** A deck's column is this wide each way, cm. */
+	constexpr double DeckColumn = 80.0;
+
+	/** A parapet is left open this much wider than the way on foot that comes through it, cm. */
+	constexpr double ParapetGap = 50.0;
+
+	/** How near a deck's edge a way on foot has to cross it to come through its parapet, in plan and in height, cm. */
+	constexpr double ParapetReach = 300.0;
+	constexpr double ParapetHeight = 150.0;
 
 	/** A pier whose footprint is covered more than this by lanes stands on them. */
 	constexpr double LaneShare = 0.1;
@@ -529,6 +540,177 @@ namespace DreamCity
 			PiersAlong(Layout, DeckOf(Road), Road.PierSpacing, Edge.Id, Ground, BlockLandZ, Piers);
 		}
 		return Piers;
+	}
+
+	TArray<FDreamCityPier> PlaceDeckColumns(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
+	{
+		using namespace DreamCityViaductsPrivate;
+		TArray<FDreamCityPier> Out;
+		const FGround Ground(Layout, BlockLandZ);
+		for (const FDreamCityDeck& Deck : Layout.Decks)
+		{
+			if (Deck.Outline.Num() < 3 || Deck.Spacing <= 0)
+			{
+				continue;
+			}
+			const FBox2D Bounds(Deck.Outline);
+			const FLanes Lanes(Layout, Bounds);
+			const TArray<FPolygon> Within = DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Deck.Outline) }, -DeckColumn);
+			const FVector2D Size = Bounds.GetSize();
+			const int32 Columns = FMath::Max(1, FMath::RoundToInt32(Size.X / Deck.Spacing));
+			const int32 Rows = FMath::Max(1, FMath::RoundToInt32(Size.Y / Deck.Spacing));
+			for (int32 Row = 0; Row < Rows; ++Row)
+			{
+				for (int32 Column = 0; Column < Columns; ++Column)
+				{
+					const FVector2D At(Bounds.Min.X + Size.X * (Column + 0.5) / Columns, Bounds.Min.Y + Size.Y * (Row + 0.5) / Rows);
+					if (!Within.ContainsByPredicate([&At](const FPolygon& Piece) { return DreamCityGeometry::PointInPolygon(At, Piece); })
+						|| Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(At, FVector2D(1.0, 0.0), DeckColumn, DeckColumn))))
+					{
+						continue;
+					}
+					const double Foot = Ground.At(At);
+					const double Top = Deck.Z - DreamCity::DeckSlab;
+					if (Top - Foot < DreamCity::LeastPierHeight)
+					{
+						continue;
+					}
+					FDreamCityPier& Pier = Out.AddDefaulted_GetRef();
+					Pier.SubEdge = Deck.Id;
+					Pier.Foot = FVector(At, Foot);
+					Pier.Top = Top;
+					Pier.DeckWidth = DeckColumn;
+				}
+			}
+		}
+		return Out;
+	}
+
+	void BakeDecks(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out)
+	{
+		using namespace DreamCityViaductsPrivate;
+		for (const FDreamCityDeck& Deck : Layout.Decks)
+		{
+			const TArray<FVector2D>& Ring = Deck.Outline;
+			const int32 Count = Ring.Num();
+			if (Count < 3)
+			{
+				continue;
+			}
+			const double Top = Deck.Z;
+			const double Bottom = Deck.Z - DreamCity::DeckSlab;
+
+			// Where a way on foot comes across the edge at the deck's height, or ends by it: its middle there, and how wide it is.
+			struct FCrossing
+			{
+				FVector2D Middle;
+				double Width = 0;
+			};
+			TArray<FCrossing> Crossings;
+			for (int32 Index = 0; Index < Layout.Network.SubEdges.Num() && Index < Layout.Streets.Roads.Num(); ++Index)
+			{
+				if (!Layout.Streets.Roads[Index].bFoot)
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& Sub = Layout.Network.SubEdges[Index];
+				if (Sub.Points.Num() < 2)
+				{
+					continue;
+				}
+				for (int32 Point = 0; Point + 1 < Sub.Points.Num(); ++Point)
+				{
+					const FVector& P = Sub.Points[Point];
+					const FVector& Q = Sub.Points[Point + 1];
+					for (int32 Side = 0; Side < Count; ++Side)
+					{
+						FVector Hit;
+						if (FMath::SegmentIntersection2D(FVector(P.X, P.Y, 0.0), FVector(Q.X, Q.Y, 0.0), FVector(Ring[Side], 0.0), FVector(Ring[(Side + 1) % Count], 0.0), Hit))
+						{
+							const double Share = FVector2D::Distance(FVector2D(P), FVector2D(Hit)) / FMath::Max(FVector2D::Distance(FVector2D(P), FVector2D(Q)), UE_DOUBLE_SMALL_NUMBER);
+							if (FMath::Abs(FMath::Lerp(P.Z, Q.Z, Share) - Deck.Z) <= ParapetHeight)
+							{
+								Crossings.Add({ FVector2D(Hit), Sub.Width });
+							}
+						}
+					}
+				}
+				for (const FVector& End : { Sub.Points[0], Sub.Points.Last() })
+				{
+					if (FMath::Abs(End.Z - Deck.Z) > ParapetHeight)
+					{
+						continue;
+					}
+					const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(FVector2D(End), Ring, true);
+					if (Hit.Segment != INDEX_NONE && Hit.Distance <= ParapetReach)
+					{
+						Crossings.Add({ FMath::Lerp(Ring[Hit.Segment], Ring[(Hit.Segment + 1) % Count], Hit.T), Sub.Width });
+					}
+				}
+			}
+
+			// Its underside, and its edge round.
+			TArray<FVector> Under;
+			for (int32 Index = Count - 1; Index >= 0; --Index)
+			{
+				Under.Add(FVector(Ring[Index], Bottom));
+			}
+			Out.AddPolygon(Under, FVector::DownVector);
+			double Station = 0;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const FVector2D& A = Ring[Index];
+				const FVector2D& B = Ring[(Index + 1) % Count];
+				const double Length = FVector2D::Distance(A, B);
+				const FVector2D Along = (B - A).GetSafeNormal();
+				if (Along.IsNearlyZero())
+				{
+					continue;
+				}
+				// Counter-clockwise: the outside of a side is to the right of walking it.
+				const FVector2D Outward(Along.Y, -Along.X);
+				Out.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, FVector(Outward, 0.0),
+					FVector(Along, 0.0), FVector::UpVector, FVector(A, Bottom), FVector2D(Station, 0.0));
+
+				// The parapet along it, in pieces between the ways that come through.
+				TArray<FVector2D> Gaps;
+				for (const FCrossing& Crossing : Crossings)
+				{
+					const double At = FVector2D::DotProduct(Crossing.Middle - A, Along);
+					const double Off = FMath::Abs(FVector2D::DotProduct(Crossing.Middle - A, Outward));
+					if (Off < 1.0 && At >= -1.0 && At <= Length + 1.0)
+					{
+						const double Half = Crossing.Width * 0.5 + ParapetGap;
+						Gaps.Emplace(At - Half, At + Half);
+					}
+				}
+				Gaps.Sort([](const FVector2D& L, const FVector2D& R) { return L.X < R.X; });
+				double From = 0;
+				const auto Piece = [&](const double To)
+				{
+					if (To - From < DreamCity::DeckParapetThickness)
+					{
+						return;
+					}
+					const FVector2D Centre = A + Along * ((From + To) * 0.5) - Outward * (DreamCity::DeckParapetThickness * 0.5);
+					AddBox(Out, Centre, Along, To - From, DreamCity::DeckParapetThickness, Top, Top + DreamCity::DeckParapet, /*bUnderside=*/false);
+					const TArray<FVector2D> Cap = Rectangle(Centre, Along, To - From, DreamCity::DeckParapetThickness);
+					Out.AddPolygon({ FVector(Cap[0], Top + DreamCity::DeckParapet), FVector(Cap[1], Top + DreamCity::DeckParapet),
+						FVector(Cap[2], Top + DreamCity::DeckParapet), FVector(Cap[3], Top + DreamCity::DeckParapet) }, FVector::UpVector);
+				};
+				for (const FVector2D& Gap : Gaps)
+				{
+					Piece(FMath::Min(Gap.X, Length));
+					From = FMath::Max(From, Gap.Y);
+				}
+				Piece(Length);
+				Station += Length;
+			}
+		}
+		for (const FDreamCityPier& Column : PlaceDeckColumns(Layout, BlockLandZ))
+		{
+			AddBox(Out, FVector2D(Column.Foot), Column.Along, DeckColumn, DeckColumn, Column.Foot.Z - Footing, Column.Top, /*bUnderside=*/false);
+		}
 	}
 
 	TArray<FDreamCityPier> PlaceRailPiers(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)

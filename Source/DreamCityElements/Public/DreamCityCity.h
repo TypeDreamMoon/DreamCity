@@ -155,6 +155,28 @@ struct FDreamCityLandmark
 	FDreamCitySourcePosition GrammarPosition;
 };
 
+/** A raised floor for people on foot: `deck Name { Area = ...; Height = ...; }`. The layout keeps it as an FDreamCityDeck, its
+ *  floor Height over the lowest ground under its corners. */
+struct FDreamCityDeckDefinition
+{
+	FName Name;
+
+	/** Counter-clockwise or not, cm. */
+	TArray<FVector2D> Outline;
+
+	/** The ground under it where the city stands on none of its own: the lowest of its points, cm. */
+	double BaseZ = 0;
+
+	/** How high its floor stands over the ground, cm. */
+	double Height = 600.0;
+
+	/** How far apart the columns under it stand, cm. */
+	double Spacing = 1200.0;
+
+	/** Where the .dct declares it. */
+	FDreamCitySourcePosition Position;
+};
+
 /** A river or a lake: water() in a network. */
 struct FDreamCityWater
 {
@@ -337,6 +359,9 @@ struct FDreamCityDefinition
 
 	TArray<FDreamCityLandmark> Landmarks;
 
+	/** Raised floors for people on foot. */
+	TArray<FDreamCityDeckDefinition> Decks;
+
 	/** The rail lines, a network of their own that meets no road, their classes, and their stations. */
 	TArray<FDreamCityRailClass> RailClasses;
 	TArray<FDreamCityRailLine> Rails;
@@ -403,6 +428,9 @@ namespace DreamCity
 
 	/** A landmark's lot: H(Lot, city, "landmark", name). */
 	DREAMCITYELEMENTS_API FDreamCityId LandmarkId(const FDreamCityId& City, FName Name, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
+
+	/** A deck: H(Lot, city, "deck", name). */
+	DREAMCITYELEMENTS_API FDreamCityId DeckId(const FDreamCityId& City, FName Name, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
 
 	/** Gate k of a wall on a road drawn by hand, counted along the road: H(Lot, city, "gate", wall source, road's
 	 *  parent edge, k). Its gatehouse's lot, when the wall has a grammar, takes it. */

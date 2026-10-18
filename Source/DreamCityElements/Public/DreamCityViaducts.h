@@ -79,6 +79,20 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API void BakeTunnels(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
 
+	/**
+	 * The columns under the decks: on a square grid the deck's spacing apart, centred on it, each a column's width and more within
+	 * its edge, kept off the lanes and junction faces of the ground roads under it, and none where the deck's underside is less
+	 * than LeastPierHeight above the ground. SubEdge is the deck; Top the underside of its slab.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityPier> PlaceDeckColumns(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ = TConstArrayView<double>());
+
+	/**
+	 * Draws what holds the decks up into Out, a surface of the Viaduct kind: each deck's slab, its underside and its edge; a
+	 * parapet along the edge, open where a way on foot comes onto the deck across it; and the columns PlaceDeckColumns gives.
+	 * The floor is the bake's to pave.
+	 */
+	DREAMCITYELEMENTS_API void BakeDecks(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
+
 	/** The piers of the raised rail lines, as PlacePiers gives a raised road's, by the line's spacing; SubEdge is the line. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityPier> PlaceRailPiers(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ = TConstArrayView<double>());
 

@@ -177,6 +177,13 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
 
 Sunken roads and roads on the ground have none of this.
 
+A deck stands on columns (`PlaceDeckColumns`): on a square grid its `Spacing` apart, centred on it, a column's width and
+more inside its edge, kept off the lanes and junction faces of the ground roads under it, and left out where the underside
+of its slab (`DeckSlab`, 80 cm) is less than `LeastPierHeight` above the ground. `BakeDecks` draws, into the `Viaduct`
+surface, the slab's underside and edge, the columns, and a parapet `DeckParapet` (1.1 m) high along the edge, in pieces
+between the places a way on foot crosses the edge at the deck's height or ends within 3 m of it; the bake paves the floor
+as a plaza.
+
 ## A sunken road's structure -- `OpenCuts`, `BakeTunnels`
 
 A road on a layer below the ground is drawn at its own height, and, row by row of its surface, as far below the ground as
@@ -225,7 +232,10 @@ unless it says `Left`.
   across. A raised road without sidewalks has none. A way for people on foot alone is walked along its middle, as wide
   as it is, and where an end of it meets no other road, a landing (a `Corner` walkway) steps across from it onto the
   nearest sidewalk within `LandingReach` (3 m) and `LandingHeight` (1.5 m) above or below it, parting that sidewalk's
-  walkway there: the first part keeps its name, the second is named from it and the way.
+  walkway there: the first part keeps its name, the second is named from it and the way. A deck (`FDreamCityDeck`,
+  `DreamCityDecks.h`) is walked round `DeckWalkInset` (2 m) inside its edge, a walkway along each side from corner to
+  corner, `H(Lane, deck, "deck", side)`, its sub-edge the deck's identity; a way on foot whose end lies over a deck within
+  `LandingHeight` of its floor steps onto the nearest of them, however far in.
 - **Parking** (`FDreamCityParkingSpot`): along each road's parking, a spot every 6 m, kept a metre from the strip's
   ends, centred along it: its middle, the way a car parked there faces -- the way the lanes beside it run -- and its
   size. Named from the road, its side and its ordinal.

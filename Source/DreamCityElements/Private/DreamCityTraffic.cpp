@@ -2,6 +2,8 @@
 
 #include "DreamCityTraffic.h"
 
+#include "DreamCityDecks.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 
@@ -111,7 +113,8 @@ namespace DreamCity
 {
 	using namespace DreamCityTrafficPrivate;
 
-	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight, const TConstArrayView<FName> Controlled)
+	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight, const TConstArrayView<FName> Controlled,
+		const TConstArrayView<FDreamCityDeck> Decks)
 	{
 		FDreamCityTrafficResult Result;
 		FDreamCityTraffic& Out = Result.Traffic;
@@ -577,8 +580,52 @@ namespace DreamCity
 				}
 			}
 		}
+		// Each deck is walked round inside its edge, a way along each side of it from corner to corner, named from the deck and
+		// the side.
+		for (const FDreamCityDeck& Deck : Decks)
+		{
+			TArray<FVector2D> Ring;
+			double Largest = 0;
+			for (const DreamCityGeometry::FPolygon& Inside : DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Deck.Outline) }, -DeckWalkInset))
+			{
+				const double Area = FMath::Abs(Inside.GetOuter().SignedArea());
+				if (Area > Largest)
+				{
+					Largest = Area;
+					Ring.Reset();
+					for (const FVector2D& Point : Inside.GetOuter().GetVertices())
+					{
+						Ring.Emplace(Point.X, Point.Y);
+					}
+				}
+			}
+			if (Ring.Num() < 3)
+			{
+				continue;
+			}
+			const int32 First = Out.WalkNodes.Num();
+			for (const FVector2D& Corner : Ring)
+			{
+				Out.WalkNodes.Add(FVector(Corner, Deck.Z));
+				WalkWidth.Add(static_cast<float>(DeckWalkInset));
+			}
+			for (int32 Side = 0; Side < Ring.Num(); ++Side)
+			{
+				const int32 Next = (Side + 1) % Ring.Num();
+				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Deck.Id).Text(TEXT("deck")).Int(Side).Build();
+				Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
+				Walk.SubEdge = Deck.Id;
+				Walk.Start = First + Side;
+				Walk.End = First + Next;
+				Walk.Width = static_cast<float>(DeckWalkInset);
+				Walk.Points = { Out.WalkNodes[Walk.Start], Out.WalkNodes[Walk.End] };
+			}
+		}
+
 		// A way for people on foot that ends in nothing by a sidewalk -- the foot of a footbridge's stairs, a path off a street --
-		// steps onto it: the sidewalk is parted where it comes nearest, and a way laid from the one to the other.
+		// steps onto it: the sidewalk is parted where it comes nearest, and a way laid from the one to the other. One that ends
+		// on a deck steps onto the way round it, however far in.
 		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
 		{
 			if (!IsRoad(Edge) || !Streets.Roads.IsValidIndex(Edge) || !Streets.Roads[Edge].bFoot)
@@ -616,6 +663,26 @@ namespace DreamCity
 							Best = Walkway;
 							BestSegment = Segment;
 							BestPoint = Closest;
+						}
+					}
+				}
+				if (const int32 Deck = Best == INDEX_NONE ? DeckAt(Decks, Where, LandingHeight) : INDEX_NONE; Deck != INDEX_NONE)
+				{
+					BestDistance = TNumericLimits<double>::Max();
+					for (int32 Walkway = 0; Walkway < Out.Walkways.Num(); ++Walkway)
+					{
+						const FDreamCityWalkway& Other = Out.Walkways[Walkway];
+						for (int32 Segment = 0; Other.SubEdge == Decks[Deck].Id && Segment + 1 < Other.Points.Num(); ++Segment)
+						{
+							const FVector Closest = FMath::ClosestPointOnSegment(Where, Other.Points[Segment], Other.Points[Segment + 1]);
+							const double Distance = FVector::Dist2D(Closest, Where);
+							if (Distance < BestDistance)
+							{
+								BestDistance = Distance;
+								Best = Walkway;
+								BestSegment = Segment;
+								BestPoint = Closest;
+							}
 						}
 					}
 				}

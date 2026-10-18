@@ -237,6 +237,7 @@ namespace DreamCity
 		}
 
 		// What moves along the streets: made from them, as they are whether laid now or kept.
+		Layout.Decks = Input.Decks;
 		if (Input.bShapeStreets)
 		{
 			TArray<FName> Controlled;
@@ -247,7 +248,7 @@ namespace DreamCity
 					Controlled.Add(Class.Key);
 				}
 			}
-			FDreamCityTrafficResult Traffic = DreamCity::BuildTraffic(Layout.Network, Layout.Streets, Input.Streets.bKeepRight, Controlled);
+			FDreamCityTrafficResult Traffic = DreamCity::BuildTraffic(Layout.Network, Layout.Streets, Input.Streets.bKeepRight, Controlled, Input.Decks);
 			Layout.Traffic = MoveTemp(Traffic.Traffic);
 			Layout.Diagnostics.Append(MoveTemp(Traffic.Diagnostics));
 		}

@@ -7,6 +7,8 @@
 #include "DreamCityId.h"
 #include "DreamCityTraffic.generated.h"
 
+struct FDreamCityDeck;
+
 struct FDreamCityNetwork;
 struct FDreamCityStreets;
 
@@ -237,8 +239,9 @@ namespace DreamCity
 	/**
 	 * The lanes, movements and walkways of shaped streets. A lane is where its road's markings put it; at a junction each lane
 	 * goes on straight to the lanes facing it, the outermost turning to the kerb's side and the innermost across, and at a dead
-	 * end every lane turns back. Traffic keeps to the right where bKeepRight. A pure function of its inputs.
+	 * end every lane turns back. Traffic keeps to the right where bKeepRight. Each deck is walked round inside its edge, and a
+	 * way on foot ending on it steps onto that way. A pure function of its inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, bool bKeepRight,
-		TConstArrayView<FName> Controlled = TConstArrayView<FName>());
+		TConstArrayView<FName> Controlled = TConstArrayView<FName>(), TConstArrayView<FDreamCityDeck> Decks = TConstArrayView<FDreamCityDeck>());
 }

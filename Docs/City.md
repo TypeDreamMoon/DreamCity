@@ -270,6 +270,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Use` (a word) |
+| `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
@@ -314,6 +315,18 @@ rising more than 17 cm. Where ways on foot alone meet, the junction is paved as 
 crossing. A footbridge is one drawn raised over a street, its stairs coming down at its ends: an end that meets no other
 road, within 3 m of a sidewalk and 1.5 m above or below it, steps onto that sidewalk ([Roads.md](Roads.md#what-moves-along-the-streets----buildtraffic)).
 On the ground a way on foot closes blocks as any road does -- an alley of steps up a hill between two streets.
+
+**Decks.** `deck Podium { Area = rect(Size = (60m, 50m), Center = (40m, -50m)); Height = 6m; }` is a raised floor for
+people on foot, drawn over whatever lies under it -- a block, a street, a junction: flat, its floor `Height` over the
+lowest ground under its corners, `H(Lot, city, "deck", Name)`. No lot takes the ground under it: that is open public ground,
+paved, the lots round it facing it (`Layout.md`, Open ground), and a landmark standing partly under its edge takes the
+underside of its slab as its `lot.clearance`. A landmark whose footprint lies wholly on it stands on it, at its height: it
+keeps no ground below -- the fills lay roads under it as under the deck -- and is not said to stand on a road or in no
+block. A deck is walked round 2 m inside its edge, and a way on foot whose end lies over it, within 1.5 m of its height,
+steps onto that way however far in: its stairs are ways on foot drawn from a sidewalk up onto it. It is baked as a `Plaza`
+floor over a slab 80 cm deep, a parapet 1.1 m high along its edge, left open where a way on foot crosses the edge at its
+height or ends within 3 m of it, and a column every `Spacing` each way, kept off the lanes and junction faces under it and
+left out where the slab is less than 2.5 m over the ground ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
 
 ### Interchanges
 

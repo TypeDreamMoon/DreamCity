@@ -1676,6 +1676,17 @@ namespace DreamCity
 		return Builder.Build();
 	}
 
+	FDreamCityId DeckId(const FDreamCityId& City, const FName Name, const bool bRecordRecipe, FString* OutRecipe)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, City, bRecordRecipe);
+		Builder.Text(TEXT("deck")).Text(Name.ToString());
+		if (OutRecipe)
+		{
+			*OutRecipe = Builder.Recipe();
+		}
+		return Builder.Build();
+	}
+
 	FDreamCityId GateId(const FDreamCityId& City, const FGuid& Wall, const FDreamCityId& Road, const int32 Ordinal, const bool bRecordRecipe, FString* OutRecipe)
 	{
 		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, City, bRecordRecipe);
@@ -1750,6 +1761,31 @@ namespace DreamCity
 			Box = Box.ExpandBy(Over.HalfWidth + Over.Margin);
 		}
 
+		// The decks, each its height over the lowest ground under its corners.
+		TArray<FDreamCityDeck> Decks;
+		TArray<FBox2D> DeckBounds;
+		for (const FDreamCityDeckDefinition& Given : Definition.Decks)
+		{
+			if (Given.Outline.Num() < 3)
+			{
+				continue;
+			}
+			FDreamCityDeck& Deck = Decks.AddDefaulted_GetRef();
+			Deck.Name = Given.Name;
+			Deck.Id = DeckId(City, Given.Name);
+			Deck.Outline = CounterClockwise(Given.Outline);
+			FDreamCityLot Under;
+			Under.Polygon = Deck.Outline;
+			Under.BaseZ = Given.BaseZ;
+			Deck.Z = (LotBaseZ ? LotBaseZ(Under) : Given.BaseZ) + Given.Height;
+			Deck.Spacing = Given.Spacing;
+			DeckBounds.Add(FBox2D(Deck.Outline));
+		}
+		const auto DeckUnder = [&Decks](const TConstArrayView<FVector2D> Ring)
+		{
+			return Decks.IndexOfByPredicate([Ring](const FDreamCityDeck& Deck) { return OnDeck(Deck, Ring); });
+		};
+
 		// Road classes give the roads their cross-sections and the streets what they add.
 		const auto ClassOf = [&Definition](const FName Name) { return Definition.Classes.FindByPredicate([Name](const FDreamCityRoadClass& Class) { return Class.Name == Name; }); };
 		const auto Dress = [&ClassOf](FDreamCityRoad& Road)
@@ -1816,11 +1852,12 @@ namespace DreamCity
 				Note(Wall.Source);
 			}
 		}
-		// Landmarks keep their ground: fills lay no road across them, and lots keep off.
+		// Landmarks keep their ground: fills lay no road across them, and lots keep off. One on a deck keeps none: what runs
+		// under the deck runs under it.
 		TArray<FKeepClear> Clears;
 		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
 		{
-			if (Landmark.Footprint.Num() < 3)
+			if (Landmark.Footprint.Num() < 3 || DeckUnder(Landmark.Footprint) != INDEX_NONE)
 			{
 				continue;
 			}
@@ -2086,6 +2123,7 @@ namespace DreamCity
 		Input.Pipeline = WithDefaultSteps(Definition.Pipeline);
 		Input.FuseTolerance = Definition.FuseTolerance;
 		Input.bRecordRecipes = Definition.bRecordRecipes;
+		Input.Decks = Decks;
 		// Each round of the layout below cuts again only the blocks a dropped road changed, and a build after another
 		// only those its changes reach.
 		Input.LotCache = LotCache;
@@ -2263,6 +2301,14 @@ namespace DreamCity
 						if (BlockBounds.Intersect(DreamCityGeometry::PolygonBounds(Alley)))
 						{
 							BlockRules.KeepOut.Add(Alley.GetOuter().GetVertices());
+						}
+					}
+					// The ground under a deck is the public's, for its columns to stand on and the lots round it to face.
+					for (int32 Deck = 0; Deck < Decks.Num(); ++Deck)
+					{
+						if (BlockBounds.Intersect(DeckBounds[Deck]))
+						{
+							BlockRules.OpenGround.Add({ EDreamCityOpenKind::Plaza, Decks[Deck].Outline });
 						}
 					}
 					for (int32 Over = 0; Over < Overhead.Num(); ++Over)
@@ -2491,6 +2537,7 @@ namespace DreamCity
 		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.
 		TArray<FDreamCityLot> Landmarks;
 		TArray<int32> LandmarkHeights;
+		TArray<int32> LandmarkDecks;
 		for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
 		{
 			const FDreamCityLandmark& Landmark = Definition.Landmarks[Index];
@@ -2505,7 +2552,14 @@ namespace DreamCity
 			Lot.Story = Landmark.Story;
 			LandmarkHeights.Add(Landmark.Height);
 			SetLotBase(Lot);
-			if (!Lot.Face.IsValid())
+			// On a deck, it stands on the deck, whatever runs under it.
+			const int32 Deck = DeckUnder(Landmark.Footprint);
+			LandmarkDecks.Add(Deck);
+			if (Deck != INDEX_NONE)
+			{
+				Lot.BaseZ = Decks[Deck].Z;
+			}
+			if (!Lot.Face.IsValid() && Deck == INDEX_NONE)
 			{
 				Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5303"), FString::Printf(TEXT("landmark %s stands in no block: outside the city, or on a road"), *TitleOf(Landmark)), { Id }));
 			}
@@ -2525,7 +2579,7 @@ namespace DreamCity
 			const FPolygon Footprint = DreamCityGeometry::RingPolygon(Landmark.Footprint);
 			for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
 			{
-				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid())
+				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid() || Deck != INDEX_NONE)
 				{
 					continue;
 				}
@@ -2567,6 +2621,39 @@ namespace DreamCity
 		}
 		WriteClearances(Layout.Network, Landmarks);
 		WriteClearances(Overhead, Landmarks);
+		for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
+		{
+			FDreamCityLot& Lot = Landmarks[Index];
+			if (LandmarkDecks[Index] != INDEX_NONE)
+			{
+				// What passes under its deck is nothing over it.
+				if (const double* Clearance = Lot.Values.Find(LotValues::Clearance); Clearance && *Clearance <= 0)
+				{
+					Lot.Values.Remove(LotValues::Clearance);
+				}
+				continue;
+			}
+			// One standing under a deck's edge reaches the underside of its slab at most.
+			const FPolygon Footprint = DreamCityGeometry::RingPolygon(Lot.Polygon);
+			for (const FDreamCityDeck& Deck : Decks)
+			{
+				if (DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, { DreamCityGeometry::RingPolygon(Deck.Outline) })) > 1.0)
+				{
+					const double Clearance = Deck.Z - DeckSlab - Lot.BaseZ;
+					double& Value = Lot.Values.FindOrAdd(LotValues::Clearance, Clearance);
+					Value = FMath::Min(Value, Clearance);
+				}
+			}
+		}
+		for (const FDreamCityDeck& Deck : Decks)
+		{
+			FString Recipe;
+			DeckId(City, Deck.Name, Definition.bRecordRecipes, &Recipe);
+			FDreamCityIdentityRecord Record;
+			Record.Id = Deck.Id;
+			Record.Recipe = Recipe;
+			Layout.Identities.Insert(MoveTemp(Record), Algo::LowerBound(Layout.Identities, Deck.Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
+		}
 		for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 		{
 			FDreamCityLot& Lot = Landmarks[Index];
@@ -2628,6 +2715,22 @@ namespace DreamCity
 					FDreamCityOpenArea& Open = (Kind == EDreamCityOpenKind::Park ? Layout.Parks : Layout.Plazas).AddDefaulted_GetRef();
 					Open.Block = Of.Id;
 					Open.Area = Area;
+				}
+			}
+			for (int32 Deck = 0; Deck < Decks.Num(); ++Deck)
+			{
+				for (const FDreamCityArea& Area : Of.Shape)
+				{
+					if (!FBox2D(Area.Outer.Points).Intersect(DeckBounds[Deck]))
+					{
+						continue;
+					}
+					for (const FPolygon& Piece : DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Decks[Deck].Outline) }, { DreamCityGeometry::ToPolygon(Area) }))
+					{
+						FDreamCityOpenArea& Open = Layout.Plazas.AddDefaulted_GetRef();
+						Open.Block = Of.Id;
+						Open.Area = DreamCityGeometry::ToArea(Piece);
+					}
 				}
 			}
 			for (FKeepClear& Clear : Clears)

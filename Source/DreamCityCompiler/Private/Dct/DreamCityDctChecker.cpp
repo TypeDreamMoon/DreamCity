@@ -110,6 +110,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> DistrictNames;
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
+			TMap<FString, FSourcePos> DeckNames;
 			TMap<FString, FSourcePos> RailClassNames;
 			TMap<FString, FSourcePos> RailNames;
 			TMap<FString, FSourcePos> StationNames;
@@ -525,6 +526,10 @@ namespace DreamCity::Dct
 					{
 						DeclareName(LandmarkNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("landmark"));
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("deck"))
+					{
+						DeclareName(DeckNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("deck"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("district"))
 					{
 						DeclareName(DistrictNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("district"));
@@ -661,6 +666,10 @@ namespace DreamCity::Dct
 						{
 							CompileLandmark(Statement);
 						}
+						else if (Statement.Keyword == TEXT("deck"))
+						{
+							CompileDeck(Statement);
+						}
 						else if (Statement.Keyword == TEXT("surfaces") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
 						{
 							if (bSurfaces)
@@ -673,7 +682,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks and its surfaces, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks and its surfaces, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -2185,6 +2194,68 @@ namespace DreamCity::Dct
 					OutClasses.AddUnique(FName(Name.Key));
 				}
 				return true;
+			}
+
+			// -------------------------------------------------------------- decks
+
+			void CompileDeck(const FDctStatement& Block)
+			{
+				FDreamCityDeckDefinition Deck;
+				Deck.Name = FName(Block.Name);
+				Deck.Position = PositionOf(Block.Pos);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("deck %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a deck holds Area, Height and Spacing, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Area"))
+					{
+						FShape Shape;
+						if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							Deck.BaseZ = TNumericLimits<double>::Max();
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Deck.Outline.Add(FVector2D(Point));
+								Deck.BaseZ = FMath::Min(Deck.BaseZ, Point.Z);
+							}
+						}
+					}
+					else if (Name == TEXT("Height"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Height"), 1.0, Deck.Height);
+					}
+					else if (Name == TEXT("Spacing"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Spacing"), 100.0, Deck.Spacing);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a deck has no %s; it takes Area, Height and Spacing"), *Name));
+					}
+				}
+				if (!Given.Contains(TEXT("Area")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("deck %s needs an Area, as in Area = rect(Size = (60m, 40m), Center = (0m, 0m));"), *Block.Name));
+				}
+				if (Deck.Outline.IsEmpty())
+				{
+					Deck.BaseZ = 0;
+				}
+				City->Decks.Add(MoveTemp(Deck));
 			}
 
 			// -------------------------------------------------------------- landmarks

@@ -1444,9 +1444,18 @@ namespace DreamCity
 			Sidewalk.Append(Kept->Sidewalk);
 		}
 
-		// What holds the raised roads up, over the land drawn under them; and the raised rail lines, theirs with them. What the
-		// sunken roads run between.
+		// What holds the raised roads and the decks up, over the land drawn under them; and the raised rail lines, theirs with
+		// them. What the sunken roads run between.
 		BakeViaducts(Layout, LandZ, Viaduct);
+		BakeDecks(Layout, LandZ, Viaduct);
+		// A deck's floor is paved as a plaza is.
+		for (const FDreamCityDeck& Deck : Layout.Decks)
+		{
+			if (Deck.Outline.Num() >= 3)
+			{
+				AddFlat(Plaza, DreamCityGeometry::RingPolygon(Deck.Outline), Deck.Z);
+			}
+		}
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk });
 		// Last: a surface added may move those above.
 		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityDecks.h"
 #include "DreamCityId.h"
 #include "DreamCityLayoutCache.h"
 #include "DreamCityLayoutTypes.h"
@@ -56,6 +57,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	/** Road ends closer than this fuse, and a road end this close to another road joins it, cm. */
 	UPROPERTY()
 	double FuseTolerance = 50.0;
+
+	/** Raised floors for people on foot, walked round with the streets. */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Decks;
 
 	/** Record readable recipes for the identity sidecar. */
 	UPROPERTY()
@@ -248,6 +253,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	 *  it, and its piers and cuttings measured from it. Empty for flat ground, and for ground a level actor gives. */
 	UPROPERTY()
 	FDreamCityGroundGrid Ground;
+
+	/** Raised floors for people on foot, as the input gave them. */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Decks;
 
 	UPROPERTY()
 	TArray<FDreamCityGate> Gates;
