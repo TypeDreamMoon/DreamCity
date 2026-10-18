@@ -58,16 +58,22 @@ the road runs before the next junction's share) go in.
   one of them closer than `AcuteAngle`, the node is no junction: the freeway is cut at the node and runs on with no face,
   and each ramp is cut at its nose, where its kerb nearer the freeway meets the freeway's kerb: (the freeway's half
   width there + the ramp's half width × the cosine of the angle) / its sine, 53 m out for a 5.5 m ramp at 15 degrees to
-  a 22 m freeway. Its taper paves what lies outside the freeway's kerb between the nose and where its other kerb meets
-  the freeway's (`FDreamCityJunction::Tapers`), and nothing is said of the acute angle. Where the nose would lie
-  beyond the ramp's room, the node is shaped as any other. A ramp's heights run from its far end to the node, and its
-  nose lies far short of the node, so `FitMerges` (run by `ShapeStreets`, and again once roads on ground of the city's
-  own have their heights) brings each ramp to the freeway's height at its nose, easing back to its own by its far end --
-  its surface, paint and lanes with it -- and sets each taper corner at the freeway's height where it lies
-  (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet level whatever the freeway's grade.
+  a 22 m freeway. Its taper paves what lies outside the freeway's kerb from the nose on past the node, as a lane of its
+  own as wide as the ramp, `AuxiliaryLength` (60 m) along the freeway, then easing into its kerb over `AuxiliaryTaper`
+  (30 m) -- the lane a ramp merging on speeds up in, or one leaving slows down in (`FDreamCityJunction::Tapers`); where
+  the freeway beyond has no room for that, only as far as where the ramp's other kerb meets the freeway's. Nothing is
+  said of the acute angle. Where the nose would lie beyond the ramp's room, the node is shaped as any other. A ramp's
+  heights run from its far end to the node, and its nose lies far short of the node, so `FitMerges` (run by
+  `ShapeStreets`, and again once roads on ground of the city's own have their heights) brings each ramp to the freeway's
+  height at its nose, easing back to its own by its far end -- its surface, paint and lanes with it -- and sets each
+  taper corner at the freeway's height where it lies (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet
+  level whatever the freeway's grade.
 - **Off the ground** a corner between two roads with no sidewalk is rounded `RaisedCornerRadius` (1 m) at most, its
   class's own where that is less: no kerb is walked round there, and a street's fillet would leave a hole in the decks
   where they part.
+- **A raised road coming down to a junction** is cut short of its node, the further the more sharply it meets the others,
+  so it is still up there: `FitLandings` (run where `FitMerges` is) brings each raised or sunken road meeting a junction
+  to the face's height where it is cut, easing back to its own by its far end, surface, paint and lanes with it.
 - Out come the face, each road's cut (kerb ends and street-line ends), and for each corner its kerb and its
   street line. The kerb and street line end exactly on the cuts' points.
 - Issues: an acute approach, a clamped cut, a road with no direction, a face that crosses itself.
@@ -195,6 +201,10 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
 - **Parapets.** Along every edge open to the air, a road's and a node's, a parapet `DeckParapet` (1.1 m) high and
   `DeckParapetThickness` (25 cm) thick, on the slab or on the fill, and none where the edge lies against a face the road
   carries on into.
+- **A junction on the ground a raised road comes down to** rises to meet its cut: along each edge of it no road carries on
+  across, a wall down to the ground, at the heights the junction is drawn at (`JunctionCuts`, `GradedRingHeights`), with
+  a parapet where it stands a metre up. A wall standing on the ground -- a fill's, a cutting's outside, a node's edge --
+  reaches `WallFoot` (50 cm) into it, so it meets the land however finely that is drawn.
 - **On a fill** (`RaisedRows`). Row by row along it -- its surface's rows, and between them at most every 5 m -- a raised
   road whose middle is less than `ElevatedHeight` (8 m) above the ground's own height there, and that a row either side
   passes over no road or junction of the ground, stands on a solid fill instead of a deck: no slab and no pier there, but a

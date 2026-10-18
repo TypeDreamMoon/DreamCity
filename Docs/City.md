@@ -435,7 +435,8 @@ street frontage: what lies inside it is not a block, and no lot reaches into the
 face the water and its promenade, though: their edges there are `Front`, tagged `open`, `water` and `boundary`
 (`Layout.md`, Open ground). Roads drawn by hand of
 the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
-below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
+below the ground and the banks as a promenade, both inside the boundary (out to the outskirts where the city draws them),
+a quay along the water's edge from the bank down a metre into it. A river's identity is its source, as a
 road's.
 
 `Walls = wall(polygon(...) | line(...) | spline("..."), Width = 4m, Height = 9m, Gates = Arterial | { A, B } |
@@ -588,14 +589,25 @@ surface, easing back to its own height within 10 m of their edges -- so the land
 sidewalk lies and never comes up through a road, and a road climbing a hill runs through cuttings and over embankments of
 the ground's own. Each lot is a terrace, level at the height of the fitted ground where its first front meets its street,
 or at its middle where it faces none (`DreamCity::TerraceHeight`); what stands on a deck stays on it. The bake draws the
-blocks' land round the terraces, the plazas, the parks and the alleys over the fitted ground, a point every 10 m within
-each and along its outline, so a hill is drawn as a hill -- a block runs to the middles of its roads, so the surfaces of
+blocks' land round the terraces, the plazas, the parks and the alleys over the fitted ground, a point every 5 m -- the
+ground's own cell -- within each and along its outline, so a hill is drawn as a hill and the walls measured from the
+fitted ground meet it; where a triangulation of a piece of land would lose part of it, a lot touching its outline, it is
+drawn square by square of that grid instead -- a block runs to the middles of its roads, so the surfaces of
 the roads round it and of their junctions are cut out of its land and open ground first, and the land never comes up
 through them; each terrace level; and, along a terrace's edges, a wall where it
 and the land or the terrace beyond part by more than 5 cm -- standing from the lower up to the higher, the higher terrace
-of two standing it, a coping 30 cm wide and 15 cm high along its top on the higher side where it is more than 30 cm
-high -- as a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's `surfaces`
-says.
+of two standing it, reaching half a metre below the lower side, a coping 30 cm wide and 15 cm high along its top on the
+higher side where it is more than 30 cm high -- as a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining`
+unless the city's `surfaces` says. A junction's face leaning across a road can bring a corner's sidewalk over the
+carriageway at a sharp corner; a corner's sidewalk is drawn without the face and the surfaces of the roads meeting there.
+
+### Seams
+
+Where surfaces drawn apart fail to meet, `DreamCity::FindSeams` (`DreamCitySeams.h`) finds them, looking from above on a
+grid inside a ring: a hole, a place nothing is drawn under, and a step, two neighbouring places whose highest floors part
+by more than a kerb all at once -- not over a slope -- with no face standing across it from the higher floor's edge. The
+host's plan tool prints them with `-Seams`, gathered by the 20 m squares they lie in; the tests of raised merges, tunnels,
+hillside junctions and outskirts ask their cities to have none.
 
 ### Outskirts
 
