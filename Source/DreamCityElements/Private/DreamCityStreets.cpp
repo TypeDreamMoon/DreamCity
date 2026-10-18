@@ -123,6 +123,48 @@ namespace DreamCityStreetsPrivate
 		return Out;
 	}
 
+	/**
+	 * A centreline that runs straight from its first point along Direction past Reach: as it is where it already does,
+	 * else straight for Reach and RunOut more, then on as drawn from the first of its points lying further that way. As
+	 * it is where none does.
+	 */
+	TArray<FVector> StraightFrom(const TArray<FVector>& Points, const FVector2D& Direction, const double Reach, const double RunOut)
+	{
+		if (Points.Num() < 2 || Direction.IsNearlyZero() || Reach <= 0)
+		{
+			return Points;
+		}
+		const FVector2D From(Points[0]);
+		double Straight = 0;
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			const FVector2D Span = FVector2D(Points[Index]) - FVector2D(Points[Index - 1]);
+			const double Size = Span.Size();
+			if (Size >= 1.0 && (FVector2D::DotProduct(Span, Direction) <= 0 || FMath::Abs(FVector2D::CrossProduct(Span / Size, Direction)) > 1e-3))
+			{
+				break;
+			}
+			Straight += Size;
+		}
+		if (Straight >= Reach + 1.0)
+		{
+			return Points;
+		}
+		const double Run = Reach + RunOut;
+		int32 Beyond = INDEX_NONE;
+		for (int32 Index = 1; Index < Points.Num() && Beyond == INDEX_NONE; ++Index)
+		{
+			Beyond = FVector2D::DotProduct(FVector2D(Points[Index]) - From, Direction) > Run + 1.0 ? Index : INDEX_NONE;
+		}
+		if (Beyond == INDEX_NONE)
+		{
+			return Points;
+		}
+		TArray<FVector> Out = { Points[0], FVector(From + Direction * Run, PointAlong(Points, Run).Z) };
+		Out.Append(&Points[Beyond], Points.Num() - Beyond);
+		return Out;
+	}
+
 	double Area(const TArray<FVector2D>& Ring)
 	{
 		double Sum = 0;
@@ -680,7 +722,7 @@ namespace DreamCity
 		}
 
 		// Each road between its junctions' cuts.
-		const auto CutOf = [&Network, &Out, &Inputs](const int32 Node, const int32 SubEdge, const bool bLeaves, double& OutCrossing) -> const FDreamCityJunctionCut*
+		const auto CutOf = [&Network, &Out, &Inputs](const int32 Node, const int32 SubEdge, const bool bLeaves, double& OutCrossing, FVector2D& OutDirection) -> const FDreamCityJunctionCut*
 		{
 			const TArray<int32>& Legs = Out.LegLinks[Node];
 			for (int32 Leg = 0; Leg < Legs.Num(); ++Leg)
@@ -689,6 +731,7 @@ namespace DreamCity
 				if (Link.SubEdge == SubEdge && Link.bLeaves == bLeaves)
 				{
 					OutCrossing = Inputs[Node].Legs[Leg].CrossingDepth;
+					OutDirection = Inputs[Node].Legs[Leg].Direction;
 					return &Out.Junctions[Node].Cuts[Leg];
 				}
 			}
@@ -718,8 +761,10 @@ namespace DreamCity
 			Input.Profile.bKeepRight = Settings.bKeepRight;
 			double StartCrossing = 0;
 			double EndCrossing = 0;
-			const FDreamCityJunctionCut* Start = CutOf(Edge.StartNode, SubEdge, true, StartCrossing);
-			const FDreamCityJunctionCut* End = CutOf(Edge.EndNode, SubEdge, false, EndCrossing);
+			FVector2D StartDirection = FVector2D::ZeroVector;
+			FVector2D EndDirection = FVector2D::ZeroVector;
+			const FDreamCityJunctionCut* Start = CutOf(Edge.StartNode, SubEdge, true, StartCrossing, StartDirection);
+			const FDreamCityJunctionCut* End = CutOf(Edge.EndNode, SubEdge, false, EndCrossing, EndDirection);
 			if (!Start || !End)
 			{
 				continue;
@@ -728,6 +773,34 @@ namespace DreamCity
 			Input.End = { *End, EndCrossing, EndCrossing > 0 };
 			FDreamCityRoadSurface& Road = Out.Roads[SubEdge];
 			Road = BuildRoadSurface(Input);
+			// An end its junction cut off its centreline -- its cut and crossing reaching past where the road runs straight from
+			// the node, aimed at a run-out past a cut that grew as its junction was shaped again, a chord short of the bend it
+			// was aimed along -- runs straight on that far the way its junction was shaped for, and a run-out past, as wide as
+			// its side where it has the room: it meets the junction where the junction cut it.
+			const FDreamCityRoadStrip& Drawn = Road.Carriageway;
+			const bool bStartOff = !Drawn.IsEmpty() && (!FVector2D(Drawn.Left[0]).Equals(Start->Left, 0.5) || !FVector2D(Drawn.Right[0]).Equals(Start->Right, 0.5));
+			const bool bEndOff = !Drawn.IsEmpty() && (!FVector2D(Drawn.Left.Last()).Equals(End->Right, 0.5) || !FVector2D(Drawn.Right.Last()).Equals(End->Left, 0.5));
+			if (bStartOff || bEndOff)
+			{
+				const double StartReach = Start->Setback + StartCrossing;
+				const double EndReach = End->Setback + EndCrossing;
+				const double RunOut = FMath::Clamp((Length2D(Input.Centerline) - StartReach - EndReach) * 0.5, 0.0, Edge.Width * 0.5 + Edge.Sidewalk);
+				const TArray<FVector> Was = Input.Centerline;
+				if (bStartOff)
+				{
+					Input.Centerline = StraightFrom(Input.Centerline, StartDirection, StartReach, RunOut);
+				}
+				if (bEndOff)
+				{
+					Algo::Reverse(Input.Centerline);
+					Input.Centerline = StraightFrom(Input.Centerline, EndDirection, EndReach, RunOut);
+					Algo::Reverse(Input.Centerline);
+				}
+				if (Input.Centerline != Was)
+				{
+					Road = BuildRoadSurface(Input);
+				}
+			}
 			Road.PierSpacing = Edge.Layer > 0 ? FMath::Max(Class.PierSpacing, 0.0) : 0.0;
 			if (Class.bFoot)
 			{

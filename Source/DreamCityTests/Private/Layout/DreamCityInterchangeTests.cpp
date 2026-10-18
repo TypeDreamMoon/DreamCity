@@ -236,4 +236,35 @@ bool FDreamCityInterchangeCloverleafTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInterchangeTightLoopsTest, "DreamCity.Layout.Interchange.ATightLoopMeetsItsJunctionsWhereTheyCutIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInterchangeTightLoopsTest::RunTest(const FString& Parameters)
+{
+	// A loop bends hard before the junction's cut where it meets a freeway at a shallow angle: its surface runs straight from
+	// the node as far as the cut and a run-out past it, so it meets the junction where the junction cut it, with no gap
+	// between them and no parapet across it.
+	const FString Tight = FString(CloverleafCity).Replace(TEXT("Radius = 45m;"), TEXT("Radius = 30m; Outer = 195m;"))
+		.Replace(TEXT("class Freeway { Width = 20m;"), TEXT("class Freeway { Width = 22m;")).Replace(TEXT("class Ramp    { Width = 5m;"), TEXT("class Ramp    { Width = 5.5m;"));
+	const FDreamCityCompiledCity City = Compile(*this, TEXT("Cities/Tight.dct"), Tight);
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	int32 CutOff = 0;
+	for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+	{
+		if (Diagnostic.Code == TEXT("DCT5206"))
+		{
+			++CutOff;
+			AddInfo(Diagnostic.ToString());
+		}
+	}
+	TestEqual(TEXT("no road cut off its centreline"), CutOff, 0);
+	int32 RampLanes = 0;
+	int32 Stranded = 0;
+	int32 Across = 0;
+	Count(Layout, RampLanes, Stranded, Across);
+	TestEqual(TEXT("eight ramps, a lane each"), RampLanes, 8);
+	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
+	return true;
+}
+
 #endif
