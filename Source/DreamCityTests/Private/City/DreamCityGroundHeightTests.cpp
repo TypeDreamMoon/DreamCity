@@ -139,4 +139,94 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGroundRoadsTest, "DreamCity.City.Ground.RoadsAreLevelAcrossAndTheirTrafficOnThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGroundRoadsTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Hills.dct"), HillCity);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Hills.dct"), SmallSources(Files));
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const FDreamCityNetwork& Network = Layout.Network;
+
+	// Each road level across, and meeting its junctions at their nodes' heights.
+	int32 Tilted = 0;
+	int32 Stepped = 0;
+	int32 Rows = 0;
+	for (int32 Index = 0; Index < Layout.Streets.Roads.Num() && Index < Network.SubEdges.Num(); ++Index)
+	{
+		const FDreamCitySubEdge& Sub = Network.SubEdges[Index];
+		const FDreamCityRoadStrip& Strip = Layout.Streets.Roads[Index].Carriageway;
+		if (Sub.Layer != 0 || Strip.Left.Num() < 2)
+		{
+			continue;
+		}
+		for (int32 Row = 0; Row < Strip.Left.Num() && Row < Strip.Right.Num(); ++Row)
+		{
+			++Rows;
+			Tilted += FMath::Abs(Strip.Left[Row].Z - Strip.Right[Row].Z) > 1.0 ? 1 : 0;
+		}
+		Stepped += FMath::Abs(Strip.Left[0].Z - Network.Nodes[Sub.StartNode].Position.Z) > 1.0 ? 1 : 0;
+		Stepped += FMath::Abs(Strip.Left.Last().Z - Network.Nodes[Sub.EndNode].Position.Z) > 1.0 ? 1 : 0;
+	}
+	TestTrue(TEXT("there are roads on the ground"), Rows > 100);
+	TestEqual(TEXT("every road level across"), Tilted, 0);
+	TestEqual(TEXT("every road meets its junctions level"), Stepped, 0);
+
+	// Its lanes and walkways on it, where it lies: not at the heights it was drawn at.
+	const auto Near = [&Layout](const FVector& Point, const bool bSidewalks)
+	{
+		double Best = TNumericLimits<double>::Max();
+		double Z = 0;
+		for (const FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+		{
+			for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk })
+			{
+				if (bSidewalks == (Strip == &Road.Carriageway))
+				{
+					continue;
+				}
+				for (int32 Row = 0; Row < Strip->Left.Num() && Row < Strip->Right.Num(); ++Row)
+				{
+					const FVector Middle = (Strip->Left[Row] + Strip->Right[Row]) * 0.5;
+					const double Distance = FVector2D::DistSquared(FVector2D(Middle), FVector2D(Point));
+					if (Distance < Best)
+					{
+						Best = Distance;
+						Z = Middle.Z;
+					}
+				}
+			}
+		}
+		return Z;
+	};
+	int32 Off = 0;
+	int32 Points = 0;
+	for (const FDreamCityLane& Lane : Layout.Traffic.Lanes)
+	{
+		for (const FVector& Point : Lane.Points)
+		{
+			++Points;
+			Off += FMath::Abs(Point.Z - Near(Point, false)) > 50.0 ? 1 : 0;
+		}
+	}
+	TestTrue(TEXT("there is traffic"), Points > 100);
+	TestEqual(TEXT("every lane on its road"), Off, 0);
+	int32 Afloat = 0;
+	for (const FDreamCityWalkway& Walk : Layout.Traffic.Walkways)
+	{
+		if (Walk.Kind == EDreamCityWalkwayKind::Sidewalk)
+		{
+			for (const FVector& Point : Walk.Points)
+			{
+				Afloat += FMath::Abs(Point.Z - Near(Point, true)) > 50.0 ? 1 : 0;
+			}
+		}
+	}
+	TestEqual(TEXT("every walkway on its sidewalk"), Afloat, 0);
+	return true;
+}
+
 #endif

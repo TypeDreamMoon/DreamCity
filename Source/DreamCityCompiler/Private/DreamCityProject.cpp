@@ -335,8 +335,129 @@ namespace DreamCityProjectPrivate
 		}
 	}
 
-	/** A line cut every GroundStep and set on the ground. */
-	void SetOnGround(TArray<FVector>& Line, const IDreamCityGround& Ground)
+	/** How far past where its junction cuts it a road eases from its node's height to the ground's, cm: a junction is level,
+	 *  and the roads meet it level. */
+	constexpr double JunctionEase = 1500.0;
+
+	/**
+	 * The heights along a road on the ground, the one source every part of its surface takes them from. On ground of the
+	 * city's own, which is fitted to the roads after: the ground under its centreline, measured every GroundStep, eased to its
+	 * nodes' heights over JunctionEase past where its junctions cut it, and one height across, the road level from kerb to
+	 * kerb with its sidewalks. On ground a level actor gives, which nothing reshapes: draped, each point at the ground's
+	 * height under it.
+	 */
+	struct FRoadHeights
+	{
+		TArray<FVector2D> Line;
+		TArray<double> Along;
+		TArray<double> Terrain;
+		double StartZ = 0;
+		double EndZ = 0;
+		double StartCut = 0;
+		double EndCut = 0;
+		double Ease = JunctionEase;
+		const IDreamCityGround& Draped;
+		bool bDrape = false;
+
+		FRoadHeights(const TArray<FVector>& Centreline, const double InStartZ, const double InEndZ, const IDreamCityGround& Ground, const bool bInDrape)
+			: StartZ(InStartZ)
+			, EndZ(InEndZ)
+			, Draped(Ground)
+			, bDrape(bInDrape)
+		{
+			for (int32 Index = 0; Index < Centreline.Num(); ++Index)
+			{
+				const FVector2D Point(Centreline[Index]);
+				if (Index > 0)
+				{
+					const FVector2D From(Centreline[Index - 1]);
+					const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(From, Point) / GroundStep));
+					for (int32 Piece = 1; Piece < Pieces; ++Piece)
+					{
+						Add(FMath::Lerp(From, Point, static_cast<double>(Piece) / Pieces), Ground);
+					}
+				}
+				Add(Point, Ground);
+			}
+		}
+
+		void Add(const FVector2D& Point, const IDreamCityGround& Ground)
+		{
+			Along.Add(Line.IsEmpty() ? 0.0 : Along.Last() + FVector2D::Distance(Line.Last(), Point));
+			Line.Add(Point);
+			double Z = 0;
+			Ground.Height(Point, Z);
+			Terrain.Add(Z);
+		}
+
+		/** How far along the centreline a point lies, where it comes nearest. */
+		double Station(const FVector2D& Point) const
+		{
+			double Best = TNumericLimits<double>::Max();
+			double Station = 0;
+			for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+			{
+				const FVector2D Segment = Line[Index + 1] - Line[Index];
+				const double Length2 = Segment.SizeSquared();
+				const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - Line[Index], Segment) / Length2, 0.0, 1.0) : 0.0;
+				const double Distance = FVector2D::DistSquared(Point, Line[Index] + Segment * T);
+				if (Distance < Best)
+				{
+					Best = Distance;
+					Station = FMath::Lerp(Along[Index], Along[Index + 1], T);
+				}
+			}
+			return Station;
+		}
+
+		/** The ground's height at a station, between the samples. */
+		double GroundAt(const double S) const
+		{
+			if (Line.Num() < 2)
+			{
+				return Terrain.IsEmpty() ? StartZ : Terrain[0];
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Terrain[After - 1], Terrain[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** The road's height at a station: its node's at either end, as far as its junction reaches and level with it, easing
+		 *  to the ground's beyond. */
+		double At(const double S) const
+		{
+			const double Reach = FMath::Max(FMath::Min(Ease, (EndCut - StartCut) * 0.5), 1.0);
+			const double FromStart = FMath::SmoothStep(0.0, 1.0, FMath::Clamp((S - StartCut) / Reach, 0.0, 1.0));
+			const double FromEnd = FMath::SmoothStep(0.0, 1.0, FMath::Clamp((EndCut - S) / Reach, 0.0, 1.0));
+			double Z = GroundAt(S);
+			Z = FMath::Lerp(StartZ, Z, FromStart);
+			Z = FMath::Lerp(EndZ, Z, FromEnd);
+			return Z;
+		}
+
+		void Set(FVector& Point) const
+		{
+			if (bDrape)
+			{
+				double Z = Point.Z;
+				Draped.Height(FVector2D(Point), Z);
+				Point.Z = Z;
+				return;
+			}
+			Point.Z = At(Station(FVector2D(Point)));
+		}
+
+		void Set(TArray<FVector>& Points) const
+		{
+			for (FVector& Point : Points)
+			{
+				Set(Point);
+			}
+		}
+	};
+
+	/** A line cut every GroundStep and given the road's heights. */
+	void SetOnRoad(TArray<FVector>& Line, const FRoadHeights& Heights)
 	{
 		TArray<FVector> Cut;
 		for (int32 Index = 0; Index < Line.Num(); ++Index)
@@ -351,16 +472,13 @@ namespace DreamCityProjectPrivate
 			}
 			Cut.Add(Line[Index]);
 		}
-		for (FVector& Point : Cut)
-		{
-			SetOnGround(Point, Ground);
-		}
+		Heights.Set(Cut);
 		Line = MoveTemp(Cut);
 	}
 
-	/** A strip cut across every GroundStep along its longer side, its texture coordinates following, and set on the
-	 *  ground. */
-	void SetOnGround(FDreamCityRoadStrip& Strip, const IDreamCityGround& Ground)
+	/** A strip cut across every GroundStep along its longer side, its texture coordinates following, and given the road's
+	 *  heights. */
+	void SetOnRoad(FDreamCityRoadStrip& Strip, const FRoadHeights& Heights)
 	{
 		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
 		const bool bUVs = Strip.LeftUV.Num() >= Count && Strip.RightUV.Num() >= Count;
@@ -391,13 +509,19 @@ namespace DreamCityProjectPrivate
 				Cut.RightUV.Add(Strip.RightUV[Index]);
 			}
 		}
-		for (FVector& Point : Cut.Left)
+		// Each row level across, at the height of where its middle lies along the road; or draped.
+		if (Heights.bDrape)
 		{
-			SetOnGround(Point, Ground);
+			Heights.Set(Cut.Left);
+			Heights.Set(Cut.Right);
+			Strip = MoveTemp(Cut);
+			return;
 		}
-		for (FVector& Point : Cut.Right)
+		for (int32 Index = 0; Index < Cut.Left.Num() && Index < Cut.Right.Num(); ++Index)
 		{
-			SetOnGround(Point, Ground);
+			const double Z = Heights.At(Heights.Station(FVector2D((Cut.Left[Index] + Cut.Right[Index]) * 0.5)));
+			Cut.Left[Index].Z = Z;
+			Cut.Right[Index].Z = Z;
 		}
 		Strip = MoveTemp(Cut);
 	}
@@ -423,7 +547,7 @@ namespace DreamCityProjectPrivate
 	 * town wall at the lowest ground under its corners. Lots were projected before zoning drew their heights.
 	 * Raised and sunken layers keep their own heights.
 	 */
-	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground)
+	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground, const bool bFitted)
 	{
 		FDreamCityNetwork& Network = Layout.Network;
 		for (FDreamCityNode& Node : Network.Nodes)
@@ -457,19 +581,35 @@ namespace DreamCityProjectPrivate
 				SetOnGround(Point, Ground);
 			}
 		}
-		for (FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+		// Every part of a road's surface takes its heights from the road's one profile.
+		for (int32 Index = 0; Index < Layout.Streets.Roads.Num() && Index < Network.SubEdges.Num(); ++Index)
 		{
-			if (Raised.Contains(Road.SubEdge))
+			FDreamCityRoadSurface& Road = Layout.Streets.Roads[Index];
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Index];
+			if (Raised.Contains(Road.SubEdge) || Sub.Points.Num() < 2 || !Network.Nodes.IsValidIndex(Sub.StartNode) || !Network.Nodes.IsValidIndex(Sub.EndNode))
 			{
 				continue;
 			}
-			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median })
+			FRoadHeights Heights(Sub.Points, Network.Nodes[Sub.StartNode].Position.Z, Network.Nodes[Sub.EndNode].Position.Z, Ground, !bFitted);
+			Heights.EndCut = Heights.Along.IsEmpty() ? 0.0 : Heights.Along.Last();
+			const FDreamCityRoadStrip& Face = Road.Carriageway.Left.IsEmpty() ? Road.LeftSidewalk : Road.Carriageway;
+			if (!Face.Left.IsEmpty() && !Face.Right.IsEmpty())
 			{
-				SetOnGround(*Strip, Ground);
+				Heights.StartCut = Heights.Station(FVector2D((Face.Left[0] + Face.Right[0]) * 0.5));
+				Heights.EndCut = Heights.Station(FVector2D((Face.Left.Last() + Face.Right.Last()) * 0.5));
+			}
+			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
+				&Road.LeftParking, &Road.RightParking })
+			{
+				SetOnRoad(*Strip, Heights);
 			}
 			for (FDreamCityRoadMarking& Marking : Road.Markings)
 			{
-				SetOnGround(Marking.Points, Ground);
+				SetOnRoad(Marking.Points, Heights);
+			}
+			for (FDreamCityRoadLane& Lane : Road.Lanes)
+			{
+				SetOnRoad(Lane.Points, Heights);
 			}
 		}
 		for (FDreamCityWallPiece& Wall : Layout.Walls)
@@ -771,7 +911,18 @@ namespace DreamCity::Project
 		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
 		if (Out.bOnGround)
 		{
-			SetOnGround(Out.Layout, *Ground);
+			SetOnGround(Out.Layout, *Ground, Field.IsSet() && City.Definition.Ground.IsEmpty());
+			// What moves along the streets, made again from them as they now lie: on the ground, not at the heights they were
+			// drawn at.
+			TArray<FName> Controlled;
+			for (const FDreamCityRoadClass& Class : City.Definition.Classes)
+			{
+				if (Class.Street.bControlled)
+				{
+					Controlled.Add(Class.Name);
+				}
+			}
+			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Out.Layout.Decks).Traffic;
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);

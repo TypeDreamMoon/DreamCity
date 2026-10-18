@@ -568,8 +568,11 @@ road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)).
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
-the highest hit), their surfaces and paint cut every 5 m so they follow it, and every lot stands at the lowest ground
-under its corners; lot bases and clearance are set before district and landmark `Height` expressions run. The bake
+the highest hit), and every lot stands at the lowest ground under its corners; lot bases and clearance are set before
+district and landmark `Height` expressions run. Nothing reshapes the actor, so a road's surface is draped on it: its
+carriageway, sidewalks, crossings, median, parking, paint and lanes cut every 5 m and each point set at the ground's height
+under it. Either way the traffic is laid again from the roads as they then lie -- lanes, walkways and parking on the
+ground, not at the heights the roads were drawn at. The bake
 leaves the blocks' land to the ground itself. Raised and sunken roads keep their own heights. It compiles only in the
 level that holds the actor (`DCT8005` otherwise).
 
