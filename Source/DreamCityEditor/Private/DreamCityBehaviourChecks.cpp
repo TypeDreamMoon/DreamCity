@@ -222,6 +222,11 @@ void DreamCityEditor::RegisterBehaviourChecks()
 
 void DreamCityEditor::UnregisterBehaviourChecks()
 {
+	// At exit the classes may be gone already, and the editor's StateTree with them.
+	if (!UObjectInitialized())
+	{
+		return;
+	}
 	if (FStateTreeEditorModule* StateTree = FStateTreeEditorModule::GetModulePtr())
 	{
 		StateTree->UnregisterEditorSchemaClass(UDreamCityVehicleSchema::StaticClass());
