@@ -588,6 +588,14 @@ namespace DreamCity
 	 *  not load. */
 	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
 
+	/** The ends of the roads at a node as its junction is drawn to meet them: each road's carriageway's and sidewalks' corners
+	 *  where it is cut there, at their heights. */
+	DREAMCITYELEMENTS_API TArray<FVector> JunctionCuts(const FDreamCityLayout& Layout, int32 Node);
+
+	/** A ring of a junction at the heights it is drawn at: a corner that is one of Cuts at its height, those between two such
+	 *  graded along the ring between them; with none, each corner on the face, at DefaultAt. */
+	DREAMCITYELEMENTS_API TArray<double> GradedRingHeights(TConstArrayView<FVector2D> Ring, TConstArrayView<FVector> Cuts, TFunctionRef<double(const FVector2D&)> DefaultAt);
+
 	/** A fingerprint of everything surfaces are drawn from: their kinds and materials, their triangles, and what a mesh
 	 *  authored once a surface keeps it. */
 	DREAMCITYELEMENTS_API uint64 SurfacesFingerprint(TConstArrayView<FDreamCitySurfaceMesh> Surfaces);

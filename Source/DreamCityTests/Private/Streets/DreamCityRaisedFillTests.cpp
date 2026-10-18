@@ -133,7 +133,7 @@ bool FDreamCityRaisedFillTest::RunTest(const FString& Parameters)
 			}
 			for (const FVector3f& Point : { A, B, C })
 			{
-				WallFeet += FMath::Abs(Point.X + 10000.0f) < 1500.0f && Point.Z < 10.0f && Point.Z > -50.0f && Point.Y > 5000.0f && Point.Y < 7000.0f ? 1 : 0;
+				WallFeet += FMath::Abs(Point.X + 10000.0f) < 1500.0f && Point.Z < 10.0f && Point.Z > -60.0f && Point.Y > 5000.0f && Point.Y < 7000.0f ? 1 : 0;
 			}
 		}
 		TestTrue(TEXT("walls down to the land along the fill"), WallFeet > 4);
