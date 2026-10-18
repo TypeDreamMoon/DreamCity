@@ -45,7 +45,8 @@ Of their own, the crowd and the traffic send a share of the people and vehicles 
 place for what the hour says (`Trips`, by the city's clock: to offices and stations in the morning, shops and parks by day,
 home at night), by the shortest way (`FDreamCityCrowdSim::SetGoal`, `FDreamCityVehicleSim::SetGoal`, on the walk graph's and
 the lane graph's A*). Someone come to a door goes in and is gone; to a seat, a stop or a park, stays a while (`MinStay`,
-`MaxStay`) and goes on somewhere else. A vehicle parks in a free spot near (`ParkReach`) where no player is near, else
+`MaxStay`) and goes on somewhere else; to a station's way up, goes by train to another station of its line (`Transit.md`).
+A vehicle parks in a free spot near (`ParkReach`) where no player is near, else
 drives on until none sees it and goes. Those whose behaviour sends them somewhere (`Person.GoTo`, `Vehicle.DriveTo`) or says
 which way they go go as it says (`Behaviour.md`). Whose trip it is, and what it was drawn from, is their own: the same seed
 makes the same trips.

@@ -129,7 +129,19 @@ them, holding it at one, passing one by, slowing it or stopping it where it is (
 timetable later -- or, passing a station by, earlier -- and keeps its distance from a later train ahead of it; told nothing,
 it is on its timetable to the instant. `GetDelay` says how late a train is.
 
+## People going by train
+
+Every station has a way up from the street on each side of its line (`FDreamCityPlaces::StationAccess`): on the walkway on the
+ground nearest the foot of its platform, within 40 m in plan, found by the use `Station` and the tag `station` as any place is
+(`Agents.md`, Places). Someone of the crowd come to one, sent there by the hour (`Trips`, `Station`), is handed to the trains
+(`Board`): up the stairs (`ClimbTime`, 20 s) to the platform of the track whose trains go to the station drawn for them the
+shorter way -- round a loop, or towards it on an open line -- where they wait; onto the first train that stands there on that
+track; off at their station, and down to the street on that train's side, back to their crowd (`IDreamCityRiders`), going on
+somewhere else. Nobody comes in `MaxWait` (15 min): they go back down where they are. Those on platforms and in cars within
+`RiderRadius` (200 m) of a player are drawn as their crowd draws them, standing along the platform facing the track, or in
+their car (`GetPassengers`, `NumPassengers`). The stairs themselves are not built: on them, nobody is drawn.
+
 ## Not yet
 
 - Lines on the ground and underground: what a line meets there -- level crossings, portals -- is not laid.
-- Stations' buildings, stairs and ways down to the street; people do not ride the trains.
+- Stations' buildings and stairs: the way up from the street is a place on the walkway, and climbing it takes a while.
