@@ -9,6 +9,7 @@
 
 #include "Dct/DreamCityDctSyntax.h"
 #include "DreamCityData.h"
+#include "DreamCityInterchanges.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 #include "Text/DreamCityTextExpr.h"
@@ -119,6 +120,12 @@ namespace DreamCity::Dct
 			/** Every road and water the network declares, as the lines a tensor fill's field may follow: a road's
 			 *  centreline, a river's middle, a lake's shore. */
 			TMap<FString, TArray<TArray<FVector2D>>> RoadLines;
+
+			/** The first road each road statement drew, by index into City->Roads: what an interchange names. */
+			TMap<FString, int32> FirstRoads;
+
+			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
+			TArray<int32> Interchanges;
 
 			/** A tensor fill's Field that names a road, an area or the boundary, read once the whole city is: the district
 			 *  being compiled leaves it in PendingField, and it is kept against the district's index. */
@@ -488,6 +495,10 @@ namespace DreamCity::Dct
 							{
 								DeclareName(RoadNames, Entry.Name, Entry.NamePos, TEXT("road"));
 							}
+							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("interchange"))
+							{
+								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("interchange"));
+							}
 							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("transit"))
 							{
 								for (const int32 InTransit : Entry.Children)
@@ -675,6 +686,10 @@ namespace DreamCity::Dct
 				if (City->Districts.IsEmpty())
 				{
 					Warning(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("city %s has no district, so no block is zoned and no lot is made"), *Block.Name));
+				}
+				for (const int32 Interchange : Interchanges)
+				{
+					CompileInterchange(StatementAt(Interchange));
 				}
 				ResolveFields();
 				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
@@ -1105,9 +1120,13 @@ namespace DreamCity::Dct
 						bTransit = true;
 						CompileTransit(Statement);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("interchange"))
+					{
+						Interchanges.Add(Child);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, a pipeline and a transit, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
 			}
@@ -1381,6 +1400,7 @@ namespace DreamCity::Dct
 				for (const FDreamCityDctSpline& Spline : Shape.Splines)
 				{
 					Lines.Add(LineOf(Spline.Points, Spline.bClosed));
+					FirstRoads.FindOrAdd(Statement.Name, City->Roads.Num());
 					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
 					Road.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
 					Road.Points = Spline.Points;
@@ -1412,6 +1432,127 @@ namespace DreamCity::Dct
 					Road.Median = Own.bMedian ? FMath::Max(Own.Median, 0.0) : -1.0;
 					Road.Layer = Own.bLevel ? Own.Level : Road.Layer;
 					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+				}
+			}
+
+			/**
+			 * interchange Name { Over = A; Under = B; Type = Diamond | Cloverleaf; Class = Ramp; Reach; Spread; Radius; Outer; }:
+			 * the ramps between a road passing over and one under it, each a road of the ramp class, named Name/<which>, on a
+			 * level of its own above both (DreamCityInterchanges.h).
+			 */
+			void CompileInterchange(const FDctStatement& Block)
+			{
+				FDreamCityInterchangeSpec Spec;
+				Spec.bKeepRight = City->bKeepRight;
+				FString OverName;
+				FString UnderName;
+				FName ClassName;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("an interchange holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Over") || Name == TEXT("Under") || Name == TEXT("Type") || Name == TEXT("Class"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a name, as in %s = %s"), *Name, *Name,
+								Name == TEXT("Type") ? TEXT("Diamond") : Name == TEXT("Class") ? TEXT("Ramp") : TEXT("Avenue")));
+						}
+						else if (Name == TEXT("Over"))
+						{
+							OverName = Word;
+						}
+						else if (Name == TEXT("Under"))
+						{
+							UnderName = Word;
+						}
+						else if (Name == TEXT("Class"))
+						{
+							ClassName = FName(Word);
+						}
+						else if (Word == TEXT("Diamond") || Word == TEXT("Cloverleaf"))
+						{
+							Spec.Type = Word == TEXT("Diamond") ? EDreamCityInterchangeType::Diamond : EDreamCityInterchangeType::Cloverleaf;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Type is Diamond or Cloverleaf"));
+						}
+					}
+					else if (Name == TEXT("Reach") || Name == TEXT("Spread") || Name == TEXT("Radius") || Name == TEXT("Outer"))
+					{
+						double Number = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, *Name, Name == TEXT("Outer") ? 0.0 : 1000.0, Number))
+						{
+							double& Field = Name == TEXT("Reach") ? Spec.Reach : Name == TEXT("Spread") ? Spec.Spread : Name == TEXT("Radius") ? Spec.Radius : Spec.Outer;
+							Field = Number;
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an interchange has no %s; it takes Over, Under, Type, Class, Reach, Spread, Radius and Outer"), *Name));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (OverName.IsEmpty() || UnderName.IsEmpty() || ClassName.IsNone())
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("interchange %s names the road Over, the road Under and the Class of its ramps"), *Block.Name));
+					return;
+				}
+				const int32* OverRoad = FirstRoads.Find(OverName);
+				const int32* UnderRoad = FirstRoads.Find(UnderName);
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == ClassName; });
+				if (!OverRoad || !UnderRoad || !Class)
+				{
+					Error(Codes::UnknownName, At, FString::Printf(TEXT("interchange %s: the city draws no road %s and declares no class %s"), *Block.Name,
+						*(!OverRoad ? OverName : !UnderRoad ? UnderName : FString(TEXT("--"))), *(Class ? FString(TEXT("--")) : ClassName.ToString())));
+					return;
+				}
+				const FDreamCityRoad Over = City->Roads[*OverRoad];
+				const FDreamCityRoad Under = City->Roads[*UnderRoad];
+				if (Over.Layer < 0 || Under.Layer < 0)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("interchange %s: its roads are on the ground or raised, not sunken"), *Block.Name));
+					return;
+				}
+				if (Over.Layer == Under.Layer)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("interchange %s: %s and %s are on one level, where they cross as a junction; draw %s on a level above %s"),
+						*Block.Name, *OverName, *UnderName, *OverName, *UnderName));
+					return;
+				}
+				TArray<FDreamCityRampLine> Ramps;
+				FString Why;
+				if (!DreamCity::MakeInterchange(Over.Points, Under.Points, Spec, Ramps, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("interchange %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				// Each ramp on a level of its own above both roads, so ramps that cross in plan never meet.
+				const int32 Base = FMath::Max(Over.Layer, Under.Layer) + 1;
+				TArray<TArray<FVector2D>>& Lines = RoadLines.FindOrAdd(Block.Name);
+				for (int32 Index = 0; Index < Ramps.Num(); ++Index)
+				{
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(Block.Name + TEXT("/") + Ramps[Index].Label);
+					Road.Points = Ramps[Index].Points;
+					Road.Class = ClassName;
+					Road.Layer = Base + Index;
+					Road.Width = Class->Width;
+					Road.Sidewalk = Class->Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Lines.Add(LineOf(Road.Points, false));
 				}
 			}
 

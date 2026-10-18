@@ -264,7 +264,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Profile` |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
@@ -307,6 +307,27 @@ turns across it, and nothing turns back on it. Ramps are a one-way class of thei
 = 0m; Lanes = 1; Priority = 3; Speed = 60; }`, drawn the way their traffic runs, on a level above the freeway they leave or
 join ([Raised and sunken roads](#raised-and-sunken-roads)). A freeway is drawn raised or sunken: on the ground it closes
 blocks as any road does, and the lots of those blocks face it.
+
+### Interchanges
+
+`interchange Junction9 { Over = Way; Under = Avenue; Type = Diamond; Class = Ramp; }` draws the ramps between two roads of
+the network where the one passes over the other (`DreamCity::MakeInterchange`, `DreamCityInterchanges.h`): roads of the
+ramp class, one way each, named `Junction9/<which>`, each starting on the road its traffic leaves and ending on the one it
+joins, at their heights, climbing or falling evenly between them. Every ramp is on a level of its own above both roads, so
+ramps that cross in plan never meet, and each joins both roads as a road comes down onto a level nearer the ground
+([above](#raised-and-sunken-roads)). Over and Under are the first roads their statements draw; Over is on a level above
+Under's, Under on the ground or raised, and where their lines first cross Over runs 5 m above Under at least. The ramps
+keep to the kerb's side of the traffic they carry, as the city's `Drive` says.
+
+| Property | |
+| --- | --- |
+| `Type` | `Diamond`: four ramps, two for each way along Over -- one leaving it `Reach` before the crossing and coming down to Under `Spread` along it on the kerb's side, one going up from there to join Over `Reach` after it; the two of a side meet Under at one junction, which has lights. `Cloverleaf`: eight ramps, each way along each road turning right onto the other by an outer ramp and left by a loop three quarters round, so that no traffic crosses another's way |
+| `Class` | the ramps' class: one lane, no sidewalk, as `class Ramp { Width = 5m; Sidewalk = 0m; Lanes = 1; }` |
+| `Reach`, `Spread` | a diamond's: how far along Over from the crossing its ramps leave and join it, and along Under where they meet it (220 m, 60 m) |
+| `Radius`, `Outer` | a cloverleaf's: its loops' radius, and its outer ramps' (45 m; six and a half times the loops', so the outer ramps pass outside them) |
+
+A ramp that would leave or join beyond a road's end, roads that do not cross, roads on one level and a class or road the city
+does not have are each said, and the interchange is left out.
 
 A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
 and 3 m either side of it, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities
