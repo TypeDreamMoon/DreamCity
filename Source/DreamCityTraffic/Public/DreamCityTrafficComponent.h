@@ -613,6 +613,9 @@ private:
 	/** Where each kind's instances stand, as last drawn, by instance. */
 	TArray<TArray<FTransform>> Placed;
 
+	/** What each kind's instances were last sent as: only what changed is sent again. */
+	TArray<TArray<FTransform>> Sent;
+
 	/** Each kind's mesh, size -- length, width, height -- and actor class. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMesh>> KindMeshes;

@@ -595,6 +595,10 @@ private:
 	TArray<FDrawn> Drawn;
 	TArray<TArray<int32>> Spare;
 	TArray<TArray<FTransform>> Placed;
+
+	/** What each kind's instances, and their custom data, were last sent as: only what changed is sent again. */
+	TArray<TArray<FTransform>> Sent;
+	TArray<TArray<float>> SentData;
 	TArray<TArray<float>> PlacedData;
 
 	UPROPERTY(Transient)

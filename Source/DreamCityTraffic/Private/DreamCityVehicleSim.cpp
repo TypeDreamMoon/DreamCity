@@ -2,6 +2,7 @@
 
 #include "DreamCityVehicleSim.h"
 
+#include "Async/ParallelFor.h"
 #include "DreamCityLaneGraph.h"
 
 namespace DreamCityVehicleSimPrivate
@@ -777,12 +778,16 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 	TArray<TPair<int32, double>> Accelerations;
 	TArray<double> Clearances;
 	Accelerations.Reserve(Order.Num());
-	Vehicles.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	Vehicles.ForEach([&](const int32 Slot, const FDreamCityVehicle&) { Accelerations.Emplace(Slot, 0.0); });
+	Clearances.SetNumUninitialized(Accelerations.Num());
+	// Each reads only where everything was, and writes its own: the same on any number of threads.
+	ParallelFor(Accelerations.Num(), [&](const int32 Index)
 	{
+		const int32 Slot = Accelerations[Index].Key;
 		const FAhead What = Ahead(Slot);
-		Accelerations.Emplace(Slot, Accelerate(Vehicle, What));
-		Clearances.Add(What.Gap);
-	});
+		Accelerations[Index].Value = Accelerate(Vehicles[Slot], What);
+		Clearances[Index] = What.Gap;
+	}, Accelerations.Num() < 64 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 
 	// Lane changes, from where everything was at the step's start, each into room no other moving over took this step.
 	TArray<double> BySlot;

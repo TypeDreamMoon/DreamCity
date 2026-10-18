@@ -99,6 +99,41 @@ FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
 	return Entry.Graphs;
 }
 
+bool DreamCity::Agents::ChangedRange(const TConstArrayView<FTransform> Now, TArray<FTransform>& Sent, int32& OutFirst, int32& OutLast)
+{
+	OutFirst = INDEX_NONE;
+	OutLast = INDEX_NONE;
+	for (int32 Index = 0; Index < Now.Num(); ++Index)
+	{
+		const bool bSame = Index < Sent.Num() && Now[Index].GetTranslation() == Sent[Index].GetTranslation()
+			&& Now[Index].GetRotation() == Sent[Index].GetRotation() && Now[Index].GetScale3D() == Sent[Index].GetScale3D();
+		if (!bSame)
+		{
+			OutFirst = OutFirst == INDEX_NONE ? Index : OutFirst;
+			OutLast = Index;
+		}
+	}
+	Sent = TArray<FTransform>(Now.GetData(), Now.Num());
+	return OutFirst != INDEX_NONE;
+}
+
+bool DreamCity::Agents::ChangedRange(const TConstArrayView<float> Now, TArray<float>& Sent, const int32 PerInstance, int32& OutFirst, int32& OutLast)
+{
+	OutFirst = INDEX_NONE;
+	OutLast = INDEX_NONE;
+	const int32 Per = FMath::Max(PerInstance, 1);
+	for (int32 Index = 0; Index < Now.Num(); ++Index)
+	{
+		if (Index >= Sent.Num() || Now[Index] != Sent[Index])
+		{
+			OutFirst = OutFirst == INDEX_NONE ? Index / Per : OutFirst;
+			OutLast = Index / Per;
+		}
+	}
+	Sent = TArray<float>(Now.GetData(), Now.Num());
+	return OutFirst != INDEX_NONE;
+}
+
 TArray<FDreamCityViewer> DreamCity::Agents::ViewersOf(const UWorld& World)
 {
 	TArray<FDreamCityViewer> Viewers;

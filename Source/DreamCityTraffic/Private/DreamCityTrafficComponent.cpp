@@ -404,6 +404,7 @@ bool UDreamCityTrafficComponent::Prepare()
 		Meshes.Add(Mesh);
 	}
 	Placed.SetNum(Meshes.Num());
+	Sent.Reset();
 	Spare.SetNum(Meshes.Num());
 
 	const uint64 TrafficSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed));
@@ -1432,9 +1433,13 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 		{
 			Mesh->AddInstance(Hidden, /*bWorldSpace*/ true);
 		}
-		if (!Placed[Kind].IsEmpty())
+		Sent.SetNum(Placed.Num());
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+		if (DreamCity::Agents::ChangedRange(Placed[Kind], Sent[Kind], First, Last))
 		{
-			Mesh->BatchUpdateInstancesTransforms(0, Placed[Kind], /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ false);
+			Mesh->BatchUpdateInstancesTransforms(First, TArrayView<const FTransform>(Placed[Kind].GetData() + First, Last - First + 1), /*bWorldSpace*/ true,
+				/*bMarkRenderStateDirty*/ true, /*bTeleport*/ false);
 		}
 	}
 }

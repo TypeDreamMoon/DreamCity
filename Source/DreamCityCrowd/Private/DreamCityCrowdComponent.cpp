@@ -404,6 +404,8 @@ bool UDreamCityCrowdComponent::Prepare()
 	}
 	Placed.SetNum(Meshes.Num());
 	PlacedData.SetNum(Meshes.Num());
+	Sent.Reset();
+	SentData.Reset();
 	Spare.SetNum(Meshes.Num());
 
 	const uint64 CrowdSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("crowd/%d"), Seed));
@@ -1015,10 +1017,25 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		{
 			Mesh->AddInstance(Hidden, /*bWorldSpace*/ true);
 		}
-		if (!Placed[Kind].IsEmpty())
+		Sent.SetNum(Placed.Num());
+		SentData.SetNum(PlacedData.Num());
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+		const bool bMoved = DreamCity::Agents::ChangedRange(Placed[Kind], Sent[Kind], First, Last);
+		if (bMoved)
 		{
-			Mesh->BatchUpdateInstancesTransforms(0, Placed[Kind], /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ false, /*bTeleport*/ false);
-			Mesh->SetCustomData(0, Placed[Kind].Num() - 1, PlacedData[Kind], /*bMarkRenderStateDirty*/ true);
+			Mesh->BatchUpdateInstancesTransforms(First, TArrayView<const FTransform>(Placed[Kind].GetData() + First, Last - First + 1), /*bWorldSpace*/ true,
+				/*bMarkRenderStateDirty*/ false, /*bTeleport*/ false);
+		}
+		int32 DataFirst = INDEX_NONE;
+		int32 DataLast = INDEX_NONE;
+		if (DreamCity::Agents::ChangedRange(PlacedData[Kind], SentData[Kind], 2, DataFirst, DataLast))
+		{
+			Mesh->SetCustomData(DataFirst, DataLast, TConstArrayView<float>(PlacedData[Kind].GetData() + DataFirst * 2, (DataLast - DataFirst + 1) * 2), /*bMarkRenderStateDirty*/ true);
+		}
+		else if (bMoved)
+		{
+			Mesh->MarkRenderStateDirty();
 		}
 	}
 }
