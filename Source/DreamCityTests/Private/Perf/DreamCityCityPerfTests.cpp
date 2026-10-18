@@ -1,12 +1,14 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What a whole city's agents cost a frame: the project's Xindu, its traffic, crowd and trains round a player walking a loop of
-// its middle, measured frame by frame. Named apart from the DreamCity tests, it runs only when asked for: CityPerf.
+// its middle, measured frame by frame; and where its streets end in nothing. Named apart from the DreamCity tests, they run
+// only when asked for: CityPerf.
 
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "DreamCityRoadNetwork.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityTrainsComponent.h"
 #include "Engine/World.h"
@@ -159,6 +161,100 @@ bool FDreamCityXinduPerfTest::RunTest(const FString& Parameters)
 		AddInfo(Line);
 	}
 	const FString Report = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DreamCityPerf"), TEXT("Xindu.md"));
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Report), true);
+	FFileHelper::SaveStringArrayToFile(Lines, *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityXinduDeadEndsTest, "CityPerf.Xindu.WhereTheStreetsEndInNothing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityXinduDeadEndsTest::RunTest(const FString& Parameters)
+{
+	// The city as the project has it on disk, laid out and built.
+	const FString File = FPaths::Combine(FPaths::ProjectDir(), TEXT("DCity/cities/XinduTokyo.dct"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File);
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityNetwork& Network = Built.Layout.Network;
+	if (!TestTrue(TEXT("the city is laid out"), Network.Nodes.Num() > 0))
+	{
+		return true;
+	}
+
+	// A street ends in nothing where one street alone reaches a node of the ground: loose, or against the boundary, a shore
+	// or a wall, which carry no traffic on.
+	const auto KindOf = [&](const int32 SubEdge)
+	{
+		const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+		return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) ? Network.ParentEdges[Edge.ParentIndex].Kind : EDreamCityRoadKind::Road;
+	};
+	TMap<FString, int32> ByWhere;
+	TMap<FName, int32> ByClass;
+	TArray<FString> Each;
+	int32 Total = 0;
+	for (const FDreamCityNode& Node : Network.Nodes)
+	{
+		if (Node.Layer != 0)
+		{
+			continue;
+		}
+		int32 Streets = 0;
+		int32 Street = INDEX_NONE;
+		const TCHAR* Against = TEXT("loose");
+		for (const FDreamCityNodeLink& Link : Node.Links)
+		{
+			switch (KindOf(Link.SubEdge))
+			{
+			case EDreamCityRoadKind::Road:
+				++Streets;
+				Street = Link.SubEdge;
+				break;
+			case EDreamCityRoadKind::Boundary:
+				Against = TEXT("the boundary");
+				break;
+			case EDreamCityRoadKind::Water:
+				Against = TEXT("a shore");
+				break;
+			case EDreamCityRoadKind::Wall:
+				Against = TEXT("a wall");
+				break;
+			}
+		}
+		if (Streets != 1)
+		{
+			continue;
+		}
+		++Total;
+		const FDreamCitySubEdge& Edge = Network.SubEdges[Street];
+		double Length = 0.0;
+		for (int32 Index = 1; Index < Edge.Points.Num(); ++Index)
+		{
+			Length += FVector::Dist2D(Edge.Points[Index - 1], Edge.Points[Index]);
+		}
+		ByWhere.FindOrAdd(Against)++;
+		ByClass.FindOrAdd(Edge.Class)++;
+		Each.Add(FString::Printf(TEXT("- (%.0f m, %.0f m): %s, %s, %.0f m to the next node"), Node.Position.X / 100.0, Node.Position.Y / 100.0, *Edge.Class.ToString(), Against,
+			Length / 100.0));
+	}
+
+	TArray<FString> Lines;
+	Lines.Add(TEXT("# Xindu: where the streets end in nothing"));
+	Lines.Add(FString::Printf(TEXT("- %d nodes, %d streets' pieces, %d lots; %d ends"), Network.Nodes.Num(), Network.SubEdges.Num(), Built.Layout.Lots.Num(), Total));
+	for (const TPair<FString, int32>& Where : ByWhere)
+	{
+		Lines.Add(FString::Printf(TEXT("- against %s: %d"), *Where.Key, Where.Value));
+	}
+	for (const TPair<FName, int32>& Class : ByClass)
+	{
+		Lines.Add(FString::Printf(TEXT("- %s: %d"), *Class.Key.ToString(), Class.Value));
+	}
+	Lines.Add(TEXT("## Each"));
+	Lines.Append(Each);
+	for (int32 Index = 0; Index < FMath::Min(Lines.Num(), 12); ++Index)
+	{
+		AddInfo(Lines[Index]);
+	}
+	const FString Report = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DreamCityPerf"), TEXT("XinduDeadEnds.md"));
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Report), true);
 	FFileHelper::SaveStringArrayToFile(Lines, *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	return true;
