@@ -351,7 +351,7 @@ struct FDreamCityDefinition
 	TArray<FDreamCityExprNode> Expressions;
 
 	/** The materials kinds of street surface are drawn with, by the kind's name (EDreamCitySurfaceKind: Ground,
-	 *  Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park, Viaduct, Trackbed, Rail); a kind not named is drawn with the plugin's own. */
+	 *  Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park, Viaduct, Trackbed, Rail, Tunnel, Retaining); a kind not named is drawn with the plugin's own. */
 	TMap<FName, FDreamCityStreetMaterial> StreetMaterials;
 
 	/** In declaration order: the first district whose Where holds takes a block. */

@@ -62,6 +62,9 @@ enum class EDreamCitySurfaceKind : uint8
 	/** What a sunken road runs between: the walls of its cutting, a tunnel's walls and roof, and the portals over its mouths
 	 *  (DreamCityViaducts.h). */
 	Tunnel,
+	/** The walls between a city's terraces on ground of its own, where a lot stands above or below the land round it
+	 *  (DreamCityTerrain.h). */
+	Retaining,
 };
 
 /**

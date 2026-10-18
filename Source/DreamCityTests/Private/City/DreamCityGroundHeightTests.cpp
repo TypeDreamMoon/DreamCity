@@ -1,12 +1,13 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// Ground the .dct gives as an expression: the streets on the ground lie on it, each lot stands at the lowest of it under its
-// corners, the layout keeps it as a grid, the land is baked over it point by point within each block and not flat across it,
-// and a raised road's piers stand on it.
+// Ground the .dct gives as an expression: the streets on the ground lie on it, the layout keeps it as a grid, the land is
+// drawn over it fitted to the streets -- meeting each at its height, never through it -- each lot a terrace level with the
+// street before it and walls where terraces part, and a raised road's piers stand on it.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "DreamCityTerrain.h"
 #include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -26,6 +27,7 @@ namespace DreamCityGroundHeightTests
     network {
         Main  = line((-210m, 0m), (210m, 0m), Class = Street);
         Cross = line((0m, -210m), (0m, 210m), Class = Street);
+        Spur  = line((-150m, -40m), (-150m, -85m), Class = Street);
         Deck  = line((-190m, 100m, 45m), (190m, 100m, 45m), Class = Viaduct, Level = 1);
         class Street  { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); Crossing = 3m; }
         class Viaduct { Width = 10m; Sidewalk = 0m; Lanes = (1, 1); Piers = 30m; }
@@ -81,46 +83,158 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 		Off += Node.Layer == 0 && FMath::Abs(Node.Position.Z - Field.At(FVector2D(Node.Position))) > 1.0 ? 1 : 0;
 	}
 	TestEqual(TEXT("every node on the ground lies on it"), Off, 0);
-	int32 Floating = 0;
+	// The sidewalk's height nearest a place, along its edges, kept by the squares of 10 m their points lie in.
+	TMap<FIntPoint, TArray<TPair<FVector, FVector>>> Edges;
+	const auto Square = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / 1000.0), FMath::FloorToInt32(Point.Y / 1000.0)); };
+	for (int32 Index = 0; Index < Built.Layout.Streets.Roads.Num(); ++Index)
+	{
+		const FDreamCityRoadSurface& Road = Built.Layout.Streets.Roads[Index];
+		if (Built.Layout.Network.SubEdges[Index].Layer != 0)
+		{
+			continue;
+		}
+		for (const FDreamCityRoadStrip* Strip : { &Road.LeftSidewalk, &Road.RightSidewalk })
+		{
+			for (const TArray<FVector>* Edge : { &Strip->Left, &Strip->Right })
+			{
+				for (int32 At = 0; At + 1 < Edge->Num(); ++At)
+				{
+					Edges.FindOrAdd(Square(FVector2D((*Edge)[At]))).Emplace((*Edge)[At], (*Edge)[At + 1]);
+				}
+			}
+		}
+	}
+	const auto Sidewalk = [&Edges, &Square](const FVector2D& Point, double& OutDistance)
+	{
+		OutDistance = TNumericLimits<double>::Max();
+		double Z = 0;
+		const FIntPoint Here = Square(Point);
+		for (int32 Y = -1; Y <= 1; ++Y)
+		{
+			for (int32 X = -1; X <= 1; ++X)
+			{
+				for (const TPair<FVector, FVector>& Segment : Edges.FindRef(Here + FIntPoint(X, Y)))
+				{
+					const FVector2D A(Segment.Key);
+					const FVector2D Along = FVector2D(Segment.Value) - A;
+					const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+					const double Distance = FVector2D::Distance(A + Along * T, Point);
+					if (Distance < OutDistance)
+					{
+						OutDistance = Distance;
+						Z = FMath::Lerp(Segment.Key.Z, Segment.Value.Z, T);
+					}
+				}
+			}
+		}
+		return Z;
+	};
+	int32 Terraces = 0;
+	int32 OffTheStreet = 0;
 	for (const FDreamCityLot& Lot : Built.Layout.Lots)
 	{
-		double Under = TNumericLimits<double>::Max();
-		for (const FVector2D& Corner : Lot.Polygon)
+		for (int32 Edge = 0; Edge < Lot.Edges.Num() && Edge < Lot.Polygon.Num(); ++Edge)
 		{
-			Under = FMath::Min(Under, Field.At(Corner));
+			if (Lot.Edges[Edge].Category == EDreamCityEdgeCategory::Front)
+			{
+				double Distance = 0;
+				const double Street = Sidewalk((Lot.Polygon[Edge] + Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()]) * 0.5, Distance);
+				++Terraces;
+				OffTheStreet += Distance < 300.0 && FMath::Abs(Lot.BaseZ - Street) > 30.0 ? 1 : 0;
+				break;
+			}
 		}
-		Floating += FMath::Abs(Lot.BaseZ - Under) > 1.0 ? 1 : 0;
 	}
-	TestTrue(TEXT("there are lots"), Built.Layout.Lots.Num() > 10);
-	TestEqual(TEXT("each lot stands at the lowest of the ground under its corners"), Floating, 0);
+	TestTrue(TEXT("there are lots facing streets"), Terraces > 10);
+	TestEqual(TEXT("each lot a terrace level with the street before it"), OffTheStreet, 0);
 	const FDreamCityGroundGrid& Grid = Built.Layout.Ground;
 	if (TestTrue(TEXT("the layout keeps the ground as a grid"), Grid.IsSet()))
 	{
 		TestEqual(TEXT("its samples are the ground's"), Grid.At(Grid.Origin + FVector2D(Grid.Cell * 7, Grid.Cell * 9)), Field.At(Grid.Origin + FVector2D(Grid.Cell * 7, Grid.Cell * 9)), 0.5);
 	}
 
-	// Baked, the land follows it within each block.
+	// Baked, the land lies on the ground fitted to the streets: at each street line as high as the sidewalk there, and never
+	// above a road; terraces part from it behind walls.
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCityFittedGround Fitted(Built.Layout);
 	const FDreamCitySurfaceMesh* Land = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; });
 	if (TestNotNull(TEXT("the land is drawn"), Land))
 	{
 		int32 Wrong = 0;
+		int32 AtStreets = 0;
+		int32 Through = 0;
 		for (const FVector3f& Point : Land->Positions)
 		{
-			Wrong += FMath::Abs(Point.Z - Grid.At(FVector2D(Point.X, Point.Y))) > 10.0 ? 1 : 0;
-		}
-		TestEqual(TEXT("every point of it on the ground"), Wrong, 0);
-		int32 Outline = 0;
-		for (const FDreamCityBlock& Block : Built.Layout.Blocks)
-		{
-			for (const FDreamCityArea& Area : Block.Shape)
+			double Distance = 0;
+			const double Street = Sidewalk(FVector2D(Point.X, Point.Y), Distance);
+			const bool bTerrace = Built.Layout.Lots.ContainsByPredicate([&Point](const FDreamCityLot& Lot) { return FMath::IsNearlyEqual(Point.Z, float(Lot.BaseZ - 3.0), 1.0f); });
+			Wrong += !bTerrace && FMath::Abs(Point.Z - Fitted.At(FVector2D(Point.X, Point.Y))) > 10.0 ? 1 : 0;
+			if (Distance < 50.0)
 			{
-				Outline += Area.Outer.Points.Num();
+				++AtStreets;
+				Through += !bTerrace && Point.Z > Street + 10.0 ? 1 : 0;
 			}
 		}
-		TestTrue(FString::Printf(TEXT("with points within the blocks, not only round them (%d against %d)"), Land->Positions.Num(), Outline), Land->Positions.Num() > 3 * Outline);
+		TestEqual(TEXT("every point of it on the fitted ground or a terrace"), Wrong, 0);
+		TestTrue(FString::Printf(TEXT("meeting the streets (%d points)"), AtStreets), AtStreets > 50);
+		TestEqual(TEXT("and never above them"), Through, 0);
 	}
+	// Along every road on the ground, nothing of the land above it.
+	if (Land)
+	{
+		TMap<FIntPoint, TArray<int32>> Triangles;
+		const auto Cell = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / 2000.0), FMath::FloorToInt32(Point.Y / 2000.0)); };
+		for (int32 Index = 0; Index + 2 < Land->Indices.Num(); Index += 3)
+		{
+			FBox2D Box(ForceInit);
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				Box += FVector2D(Land->Positions[Land->Indices[Index + Corner]].X, Land->Positions[Land->Indices[Index + Corner]].Y);
+			}
+			for (int32 Y = Cell(Box.Min).Y; Y <= Cell(Box.Max).Y; ++Y)
+			{
+				for (int32 X = Cell(Box.Min).X; X <= Cell(Box.Max).X; ++X)
+				{
+					Triangles.FindOrAdd(FIntPoint(X, Y)).Add(Index);
+				}
+			}
+		}
+		int32 Covered = 0;
+		int32 Samples = 0;
+		for (int32 Road = 0; Road < Built.Layout.Streets.Roads.Num(); ++Road)
+		{
+			const FDreamCityRoadStrip& Strip = Built.Layout.Streets.Roads[Road].Carriageway;
+			if (Built.Layout.Network.SubEdges[Road].Layer != 0)
+			{
+				continue;
+			}
+			for (int32 Row = 0; Row < Strip.Left.Num() && Row < Strip.Right.Num(); ++Row)
+			{
+				const FVector Middle = (Strip.Left[Row] + Strip.Right[Row]) * 0.5;
+				const FVector2D Point(Middle);
+				++Samples;
+				for (const int32 Index : Triangles.FindRef(Cell(Point)))
+				{
+					const FVector3f& A = Land->Positions[Land->Indices[Index]];
+					const FVector3f& B = Land->Positions[Land->Indices[Index + 1]];
+					const FVector3f& C = Land->Positions[Land->Indices[Index + 2]];
+					const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+					const double W0 = Area != 0 ? ((B.X - Point.X) * (C.Y - Point.Y) - (C.X - Point.X) * (B.Y - Point.Y)) / Area : -1.0;
+					const double W1 = Area != 0 ? ((C.X - Point.X) * (A.Y - Point.Y) - (A.X - Point.X) * (C.Y - Point.Y)) / Area : -1.0;
+					if (W0 > 0.01 && W1 > 0.01 && 1.0 - W0 - W1 > 0.01 && W0 * A.Z + W1 * B.Z + (1.0 - W0 - W1) * C.Z > Middle.Z + 5.0)
+					{
+						++Covered;
+						break;
+					}
+				}
+			}
+		}
+		TestTrue(TEXT("roads to look along"), Samples > 100);
+		TestEqual(TEXT("no land above any road"), Covered, 0);
+	}
+	const FDreamCitySurfaceMesh* Walls = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Retaining; });
+	TestTrue(TEXT("walls where terraces part on the hill"), Walls && Walls->Indices.Num() > 30);
 	int32 Piers = 0;
 	int32 Sunk = 0;
 	for (const FDreamCityPier& Pier : DreamCity::PlacePiers(Built.Layout))

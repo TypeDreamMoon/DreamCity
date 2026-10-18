@@ -43,6 +43,8 @@ namespace DreamCityDrawingPrivate
 			return FLinearColor(0.30f, 0.29f, 0.27f);
 		case EDreamCitySurfaceKind::Tunnel:
 			return FLinearColor(0.36f, 0.35f, 0.33f);
+		case EDreamCitySurfaceKind::Retaining:
+			return FLinearColor(0.42f, 0.40f, 0.37f);
 		case EDreamCitySurfaceKind::Building:
 		case EDreamCitySurfaceKind::StreetPiece:
 		{

@@ -182,6 +182,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Viaduct"), Look(FColor(128, 126, 120), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tunnel"), Look(FColor(158, 156, 150), 0.85f, 0.0f, 0.0f, 0.1f, 0.12f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Retaining"), Look(FColor(150, 144, 134), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 		};

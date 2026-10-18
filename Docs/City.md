@@ -264,7 +264,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel` -- as `"path"` or `material("path", Tile = 4m)` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile` |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
@@ -560,11 +560,24 @@ Paint editor mode paints it (`DreamCity.City.Paint.*`).
 expression says there: it asks about a place as a district's `Where` does -- `block.x`, `block.y`, `noise()`, `dist()`,
 `near()`, `inside()`, `outside()`, `east()`, `west()`, `center`, `paint()` -- from the same noise field, and a range in it
 draws from a stream of the place's own, so the same place is always as high (`FDreamCityGroundField`). The city is set on
-it as on a level actor (below), without one: its ground roads and nodes at its height, their surfaces cut every 5 m to
-follow it, each lot at the lowest of it under its corners. The layout keeps it sampled every 5 m
-(`FDreamCityLayout::Ground`), and the bake draws the blocks' land, the plazas, the parks and the alleys over it, a point
-every 10 m within each and along its outline, so a hill is drawn as a hill; a raised road's piers stand on it, and a sunken
-road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)).
+it as on a level actor (below), without one, its ground roads and nodes at its height; but since the city owns this
+ground and fits it to its roads (below), a road's surface takes one profile instead of being draped: the ground under its
+centreline, measured every 5 m, eased over 15 m past where each junction cuts it to its node's height, so a junction is
+level and the roads meet it level; and across, a road is level from kerb to kerb with its sidewalks. Its carriageway,
+sidewalks, crossings, median, parking, paint and lanes all take their heights from that one profile. The layout keeps it sampled every 5 m (`FDreamCityLayout::Ground`); a raised road's piers stand on it,
+and a sunken road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)). The ground is then fitted to
+the streets (`FDreamCityFittedGround`, `DreamCityTerrain.h`): under every road and junction on the ground as high as its
+surface, easing back to its own height within 10 m of their edges -- so the land meets each street line where the
+sidewalk lies and never comes up through a road, and a road climbing a hill runs through cuttings and over embankments of
+the ground's own. Each lot is a terrace, level at the height of the fitted ground where its first front meets its street,
+or at its middle where it faces none (`DreamCity::TerraceHeight`); what stands on a deck stays on it. The bake draws the
+blocks' land round the terraces, the plazas, the parks and the alleys over the fitted ground, a point every 10 m within
+each and along its outline, so a hill is drawn as a hill -- a block runs to the middles of its roads, so the surfaces of
+the roads round it and of their junctions are cut out of its land and open ground first, and the land never comes up
+through them; each terrace level; and, along a terrace's edges, a wall where it
+and the land or the terrace beyond part by more than 5 cm -- standing from the lower up to the higher, the higher terrace
+of two standing it -- as a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's
+`surfaces` says.
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,

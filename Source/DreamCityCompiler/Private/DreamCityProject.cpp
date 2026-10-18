@@ -11,6 +11,7 @@
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadSurface.h"
+#include "DreamCityTerrain.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -923,6 +924,31 @@ namespace DreamCity::Project
 				}
 			}
 			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Out.Layout.Decks).Traffic;
+
+			// On ground of its own, each lot is a terrace, level at the height its street meets it, the ground fitted to the
+			// streets; what stands on a deck stays on it.
+			if (Field.IsSet() && City.Definition.Ground.IsEmpty())
+			{
+				const FDreamCityFittedGround Fitted(Out.Layout);
+				for (FDreamCityLot& Lot : Out.Layout.Lots)
+				{
+					FVector2D Middle = FVector2D::ZeroVector;
+					for (const FVector2D& Corner : Lot.Polygon)
+					{
+						Middle += Corner / FMath::Max(Lot.Polygon.Num(), 1);
+					}
+					if (DreamCity::DeckAt(Out.Layout.Decks, FVector(Middle, Lot.BaseZ), 100.0) != INDEX_NONE)
+					{
+						continue;
+					}
+					const double BaseZ = DreamCity::TerraceHeight(Lot, Fitted);
+					if (double* Clearance = Lot.Values.Find(DreamCity::LotValues::Clearance))
+					{
+						*Clearance += Lot.BaseZ - BaseZ;
+					}
+					Lot.BaseZ = BaseZ;
+				}
+			}
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
