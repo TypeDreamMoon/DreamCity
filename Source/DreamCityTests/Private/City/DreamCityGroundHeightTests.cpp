@@ -263,6 +263,16 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 	}
 	const FDreamCitySurfaceMesh* Walls = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Retaining; });
 	TestTrue(TEXT("walls where terraces part on the hill"), Walls && Walls->Indices.Num() > 30);
+	// Each with a coping along its top: faces turned up.
+	int32 Copings = 0;
+	for (int32 Index = 0; Walls && Index + 2 < Walls->Indices.Num(); Index += 3)
+	{
+		const FVector3f& A = Walls->Positions[Walls->Indices[Index]];
+		const FVector3f& B = Walls->Positions[Walls->Indices[Index + 1]];
+		const FVector3f& C = Walls->Positions[Walls->Indices[Index + 2]];
+		Copings += FVector3f::CrossProduct(B - A, C - A).GetSafeNormal().Z > 0.9f ? 1 : 0;
+	}
+	TestTrue(TEXT("their copings along their tops"), Copings > 10);
 	int32 Piers = 0;
 	int32 Sunk = 0;
 	for (const FDreamCityPier& Pier : DreamCity::PlacePiers(Built.Layout))

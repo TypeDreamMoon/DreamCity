@@ -34,6 +34,11 @@ namespace DreamCityDataPrivate
 	constexpr double TerraceWallStep = 250.0;
 	constexpr double TerraceWallReach = 30.0;
 	constexpr double TerraceWallLeast = 5.0;
+
+	/** A terrace wall more than CopingLeast high has a coping along its top, on its higher side: how wide, how high, cm. */
+	constexpr double CopingLeast = 30.0;
+	constexpr double CopingWidth = 30.0;
+	constexpr double CopingHeight = 15.0;
 	constexpr float OnCarriagewayLift = 2.0f;
 	constexpr float MarkingLift = 3.0f;
 	constexpr float WaterDrop = 60.0f;
@@ -1439,6 +1444,20 @@ namespace DreamCity
 						else
 						{
 							Retaining.AddPolygon({ FVector(Q, Top), FVector(P, Top), FVector(P, FMath::Max(OutP, Top)), FVector(Q, FMath::Max(OutQ, Top)) }, Normal);
+						}
+						// Its coping along its top, on the higher side: its face on, its top and its back, and its ends.
+						if (FMath::Abs(Top - Mean) > CopingLeast)
+						{
+							const FVector2D Back = (bAbove ? -Outward : Outward) * CopingWidth;
+							const FVector Up(0.0, 0.0, CopingHeight);
+							const FVector TopP(P, bAbove ? Top : FMath::Max(OutP, Top));
+							const FVector TopQ(Q, bAbove ? Top : FMath::Max(OutQ, Top));
+							const FVector In(Back, 0.0);
+							Retaining.AddPolygon({ TopP, TopQ, TopQ + Up, TopP + Up }, Normal);
+							Retaining.AddPolygon({ TopP + Up, TopQ + Up, TopQ + Up + In, TopP + Up + In }, FVector::UpVector);
+							Retaining.AddPolygon({ TopQ + In, TopP + In, TopP + In + Up, TopQ + In + Up }, -Normal);
+							Retaining.AddPolygon({ TopP + In, TopP, TopP + Up, TopP + In + Up }, FVector(-Along, 0.0));
+							Retaining.AddPolygon({ TopQ, TopQ + In, TopQ + In + Up, TopQ + Up }, FVector(Along, 0.0));
 						}
 					}
 				}
