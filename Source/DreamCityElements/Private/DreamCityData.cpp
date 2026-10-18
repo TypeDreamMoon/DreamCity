@@ -361,6 +361,10 @@ namespace DreamCityDataPrivate
 			Hash.Update(Points.GetData(), Points.Num() * sizeof(FVector2D));
 		};
 		Ring(Junction.Polygon);
+		for (const TArray<FVector2D>& Taper : Junction.Tapers)
+		{
+			Ring(Taper);
+		}
 		for (const TArray<TArray<FVector2D>>* Rings : { &Junction.Kerbs, &Junction.StreetLines })
 		{
 			Count(Rings->Num());
@@ -1575,6 +1579,15 @@ namespace DreamCity
 			}
 			const auto AddJunction = [&Junction, &Cuts, Z](FDreamCitySurfaceMesh& IntoCarriageway, FDreamCitySurfaceMesh& IntoSidewalk)
 			{
+				// Where ramps meet a freeway, their tapers, and nothing round the corners: the freeway runs on through.
+				if (Junction.bMerge)
+				{
+					for (const TArray<FVector2D>& Taper : Junction.Tapers)
+					{
+						AddGradedRing(IntoCarriageway, Taper, Cuts, Z, 0.0);
+					}
+					return;
+				}
 				AddGradedRing(IntoCarriageway, Junction.Polygon, Cuts, Z, 0.0);
 				for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
 				{

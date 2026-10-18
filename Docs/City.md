@@ -307,8 +307,10 @@ crossing is paved at its junctions, whatever the other roads there have -- and a
 leaves it on the kerb's side: a ramp leaving its outermost lane, or joining it there and giving way to its traffic. Nothing
 turns across it, and nothing turns back on it. Ramps are a one-way class of their own, `class Ramp { Width = 5m; Sidewalk
 = 0m; Lanes = 1; Priority = 3; Speed = 60; }`, drawn the way their traffic runs, on a level above the freeway they leave or
-join ([Raised and sunken roads](#raised-and-sunken-roads)). A freeway is drawn raised or sunken: on the ground it closes
-blocks as any road does, and the lots of those blocks face it.
+join ([Raised and sunken roads](#raised-and-sunken-roads)). Where a ramp meets a freeway it runs along, the freeway runs
+on through and the ramp joins it by a taper from its nose, not by a junction ([Roads.md](Roads.md#shaping-a-junction----shapejunction)).
+A freeway is drawn raised or sunken: on the ground it closes blocks as any road does, and the lots of those blocks face
+it.
 
 **Ways on foot.** `class Stairs { Width = 3m; Sidewalk = 0m; Foot = true; }` is for people on foot alone: no lanes and no
 paint, paved as a sidewalk is and walked along its middle; where it climbs more than 8 in 100 it is paved in steps, none

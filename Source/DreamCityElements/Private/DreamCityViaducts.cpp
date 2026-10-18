@@ -192,7 +192,15 @@ namespace DreamCityViaductsPrivate
 			for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
 			{
 				const FDreamCityJunction& Junction = Streets.Junctions[Node];
-				if (Network.Nodes[Node].Layer != 0 || Junction.Polygon.Num() < 3)
+				if (Network.Nodes[Node].Layer != 0)
+				{
+					continue;
+				}
+				for (const TArray<FVector2D>& Taper : Junction.Tapers)
+				{
+					Add({ DreamCityGeometry::RingPolygon(Taper) });
+				}
+				if (Junction.Polygon.Num() < 3)
 				{
 					continue;
 				}

@@ -315,6 +315,109 @@ FDreamCityJunction ShapeJunction(const FDreamCityJunctionInput& Input)
 		return Out;
 	}
 
+	// Ramps meeting a freeway they run along: two freeway legs carrying straight on, every other leg -- one or two -- at an
+	// acute angle to one of them. The freeway is cut at the node, each ramp at its nose, and each paved by a taper outside
+	// the freeway's kerb.
+	if (NumLegs == 3 || NumLegs == 4)
+	{
+		TArray<int32> Through;
+		for (int32 Index = 0; Index < NumLegs; ++Index)
+		{
+			if (Input.Legs[Legs[Index].Input].bControlled)
+			{
+				Through.Add(Index);
+			}
+		}
+		struct FRamp
+		{
+			int32 Leg = INDEX_NONE;
+			int32 Far = INDEX_NONE;
+			double Nose = 0;
+			FVector2D Taper[3];
+		};
+		TArray<FRamp> Ramps;
+		bool bTaper = Through.Num() == 2 && FVector2D::DotProduct(Legs[Through[0]].D, Legs[Through[1]].D) <= -FMath::Cos(Input.StraightTolerance);
+		for (int32 Index = 0; bTaper && Index < NumLegs; ++Index)
+		{
+			if (Through.Contains(Index))
+			{
+				continue;
+			}
+			const FLeg& R = Legs[Index];
+			// The freeway leg it runs along, and the other.
+			const int32 Along = FVector2D::DotProduct(R.D, Legs[Through[0]].D) > FVector2D::DotProduct(R.D, Legs[Through[1]].D) ? Through[0] : Through[1];
+			const FLeg& T = Legs[Along];
+			const double Sin = FMath::Abs(FVector2D::DotProduct(R.D, T.N));
+			if (FVector2D::DotProduct(R.D, T.D) < FMath::Cos(Input.AcuteAngle) || Sin < UE_KINDA_SMALL_NUMBER)
+			{
+				bTaper = false;
+				break;
+			}
+			// Which side of the freeway it lies on, how far out the freeway's kerb is there, and the ramp's two kerbs as
+			// offsets from its middle: the one nearer the freeway, and the other.
+			const double Side = FVector2D::DotProduct(R.D, T.N) >= 0.0 ? 1.0 : -1.0;
+			const double Kerb = Side > 0 ? T.Hr : T.Hl;
+			const bool bRightNearer = FVector2D::DotProduct(R.N, T.N) * Side < 0.0;
+			const FVector2D Nearer = bRightNearer ? R.N * R.Hr : -R.N * R.Hl;
+			const FVector2D Other = bRightNearer ? -R.N * R.Hl : R.N * R.Hr;
+			// How far out along the ramp each kerb is the freeway's kerb's distance from its middle.
+			FRamp& Ramp = Ramps.AddDefaulted_GetRef();
+			Ramp.Leg = Index;
+			Ramp.Far = Along == Through[0] ? Through[1] : Through[0];
+			Ramp.Nose = (Kerb - Side * FVector2D::DotProduct(Nearer, T.N)) / Sin;
+			const double Enters = FMath::Max((Kerb - Side * FVector2D::DotProduct(Other, T.N)) / Sin, 0.0);
+			if (Ramp.Nose <= Enters || Ramp.Nose > R.Available)
+			{
+				bTaper = false;
+				break;
+			}
+			const FVector2D AtNose = Input.Center + R.D * Ramp.Nose;
+			Ramp.Taper[0] = AtNose + Other;
+			Ramp.Taper[1] = AtNose + Nearer;
+			Ramp.Taper[2] = Input.Center + R.D * Enters + Other;
+		}
+		if (bTaper && !Ramps.IsEmpty())
+		{
+			Out.bMerge = true;
+			for (const int32 Index : Through)
+			{
+				SetCut(Legs[Index], 0, 0, false);
+			}
+			for (const FRamp& Ramp : Ramps)
+			{
+				SetCut(Legs[Ramp.Leg], Ramp.Nose, Ramp.Nose, false);
+				TArray<FVector2D>& Taper = Out.Tapers.Add_GetRef({ Ramp.Taper[0], Ramp.Taper[1], Ramp.Taper[2] });
+				if (SignedArea(Taper) < 0)
+				{
+					Algo::Reverse(Taper);
+				}
+			}
+			// The kerbs between the roads, cut end to cut end; the one round a ramp's far side, between it and the freeway leg
+			// it does not run along, runs by where its other kerb meets the freeway's.
+			Out.Kerbs.SetNum(NumLegs);
+			Out.StreetLines.SetNum(NumLegs);
+			for (int32 K = 0; K < NumLegs; ++K)
+			{
+				const int32 Next = (K + 1) % NumLegs;
+				const FDreamCityJunctionCut& CutI = Out.Cuts[Legs[K].Input];
+				const FDreamCityJunctionCut& CutJ = Out.Cuts[Legs[Next].Input];
+				Out.Kerbs[K] = { CutI.Right };
+				Out.StreetLines[K] = { CutI.StreetRight };
+				for (const FRamp& Ramp : Ramps)
+				{
+					if ((K == Ramp.Leg && Next == Ramp.Far) || (K == Ramp.Far && Next == Ramp.Leg))
+					{
+						Out.Kerbs[K].Add(Ramp.Taper[2]);
+						Out.StreetLines[K].Add(Ramp.Taper[2]);
+					}
+				}
+				Out.Kerbs[K].Add(CutJ.Left);
+				Out.StreetLines[K].Add(CutJ.StreetLeft);
+			}
+			return Out;
+		}
+	}
+
 	// Kerbs[k] lies between Legs[k], on its right, and Legs[k + 1], on its left: Legs[k]'s right kerb meets
 	// Legs[k + 1]'s left kerb there. Behind it, Streets[k]: the same corner for lines pushed out by the sidewalks,
 	// sharp unless asked to be round. Only the kerbs decide the cuts.

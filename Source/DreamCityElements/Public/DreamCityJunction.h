@@ -48,6 +48,11 @@ struct FDreamCityJunctionLeg
 	/** Kerb to street line on each side, cm: the sidewalk the corners carry round to the next road. */
 	double LeftSidewalk = 0;
 	double RightSidewalk = 0;
+
+	/** The road is a freeway: where it carries straight on through a node and every other road there meets it at an acute
+	 *  angle -- ramps merging onto it or leaving it, one each side at most -- the node is no junction but tapers
+	 *  (FDreamCityJunction::bMerge). */
+	bool bControlled = false;
 };
 
 struct FDreamCityJunctionInput
@@ -138,6 +143,12 @@ struct FDreamCityJunction
 	/** The paved face, counter-clockwise (positive signed area in X/Y terms). Empty where the node needs none:
 	 *  a dead end, or a road carrying straight on at the same width. */
 	TArray<FVector2D> Polygon;
+
+	/** Ramps meeting a freeway they run along: the freeway carries straight on, cut at the node, and has no face; each ramp
+	 *  is cut at its nose, where its kerb nearer the freeway meets the freeway's kerb, and paved as far as the freeway's kerb
+	 *  by a taper: from the nose to where its other kerb meets the freeway's, counter-clockwise. */
+	bool bMerge = false;
+	TArray<TArray<FVector2D>> Tapers;
 
 	/** One per input leg, in input order. */
 	TArray<FDreamCityJunctionCut> Cuts;

@@ -201,6 +201,7 @@ namespace DreamCityStreetsPrivate
 			Leg.LeftSidewalk = Edge.Sidewalk;
 			Leg.RightSidewalk = Edge.Sidewalk;
 			Leg.CornerRadius = Class.CornerRadius;
+			Leg.bControlled = Class.bControlled;
 			// A raised road with no sidewalk, a rail, has no pedestrians to cross it, and nobody crosses where a freeway runs.
 			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && !Class.bFoot && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
 			OutLinks.Add(LinkIndex);
@@ -219,6 +220,12 @@ TArray<TArray<FVector2D>> FDreamCityStreets::NodeSurface(const int32 Node) const
 		return Out;
 	}
 	const FDreamCityJunction& Junction = Junctions[Node];
+	// Where ramps meet a freeway, their tapers alone: the freeway runs on through the node.
+	if (Junction.bMerge)
+	{
+		Out.Append(Junction.Tapers);
+		return Out;
+	}
 	// The face as a fan round the node -- each road's mouth and each corner, a piece apiece -- so a face that crosses
 	// itself, where overlapping junctions were cut short, still covers what it should.
 	const FVector2D Center = NodeCenters.IsValidIndex(Node) ? NodeCenters[Node] : FVector2D::ZeroVector;

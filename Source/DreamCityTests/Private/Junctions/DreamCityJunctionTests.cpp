@@ -542,4 +542,54 @@ bool FDreamCityJunctionDrawingsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionMergeTaperTest, "DreamCity.Junctions.ARampMeetingAFreewayIsATaperNotAJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionMergeTaperTest::RunTest(const FString& Parameters)
+{
+	// A freeway 22 m wide along X, and a ramp 5.5 m wide meeting it from behind on its +Y side at 15 degrees.
+	FDreamCityJunctionInput Input;
+	Input.Legs = { Leg(1, 0, 2200), Leg(2, 180, 2200), Leg(3, 165, 550) };
+	Input.Legs[0].bControlled = true;
+	Input.Legs[1].bControlled = true;
+	const FDreamCityJunction Junction = ShapeJunction(Input);
+	TestTrue(TEXT("a taper"), Junction.bMerge);
+	TestFalse(TEXT("no acute approach said"), HasIssue(Junction, EDreamCityJunctionIssue::AcuteApproach));
+	TestEqual(TEXT("the freeway carries on, cut at the node"), Junction.Cuts[0].Setback, 0.0);
+	TestEqual(TEXT("both ways"), Junction.Cuts[1].Setback, 0.0);
+	// Its nearer kerb, 275 cm in, meets the freeway's kerb, 1100 cm out: (1100 + 275 cos 15) / sin 15 along it.
+	const double Sin = FMath::Sin(FMath::DegreesToRadians(15.0));
+	const double Cos = FMath::Cos(FMath::DegreesToRadians(15.0));
+	const double Nose = (1100.0 + 275.0 * Cos) / Sin;
+	TestEqual(TEXT("the ramp cut at its nose"), Junction.Cuts[2].Setback, Nose, 1.0);
+	TestTrue(TEXT("no face across the freeway"), Junction.Polygon.IsEmpty());
+	if (TestEqual(TEXT("one taper"), Junction.Tapers.Num(), 1))
+	{
+		TestEqual(TEXT("a triangle"), Junction.Tapers[0].Num(), 3);
+		TestTrue(TEXT("counter-clockwise"), Area(Junction.Tapers[0]) > 0.0);
+		bool bOutside = true;
+		for (const FVector2D& Vertex : Junction.Tapers[0])
+		{
+			bOutside &= Vertex.Y >= 1100.0 - 1.0;
+		}
+		TestTrue(TEXT("lying outside the freeway's kerb"), bOutside);
+	}
+
+	// Two ramps at one place, one each side -- a diamond's or a cloverleaf's -- each a taper of its own.
+	FDreamCityJunctionInput Both = Input;
+	Both.Legs.Add(Leg(4, 195, 550));
+	const FDreamCityJunction Pair = ShapeJunction(Both);
+	TestTrue(TEXT("both a taper"), Pair.bMerge && Pair.Tapers.Num() == 2);
+	TestEqual(TEXT("the other ramp cut at its nose too"), Pair.Cuts[3].Setback, Nose, 1.0);
+
+	// Without a freeway, the same roads are an acute approach, as before.
+	FDreamCityJunctionInput Plain = Input;
+	Plain.Legs[0].bControlled = false;
+	Plain.Legs[1].bControlled = false;
+	const FDreamCityJunction Y = ShapeJunction(Plain);
+	TestFalse(TEXT("a street is no taper"), Y.bMerge);
+	TestTrue(TEXT("but an acute approach"), HasIssue(Y, EDreamCityJunctionIssue::AcuteApproach));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

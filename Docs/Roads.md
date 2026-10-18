@@ -53,6 +53,14 @@ the road runs before the next junction's share) go in.
   Only where the kerbs themselves meet beyond the cuts does it run straight across from one cut to the other.
 - Degree two: carrying straight on at the same width needs no face; a width change tapers over `TaperRatio`
   times the change. A dead end needs none.
+- **Ramps on a freeway** (`bMerge`). Where two freeway legs (`FDreamCityJunctionLeg::bControlled`) carry straight on and
+  every other leg -- one or two, a ramp merging on or leaving, one each side as a diamond's and a cloverleaf's do -- meets
+  one of them closer than `AcuteAngle`, the node is no junction: the freeway is cut at the node and runs on with no face,
+  and each ramp is cut at its nose, where its kerb nearer the freeway meets the freeway's kerb: (the freeway's half
+  width there + the ramp's half width × the cosine of the angle) / its sine, 53 m out for a 5.5 m ramp at 15 degrees to
+  a 22 m freeway. Its taper paves what lies outside the freeway's kerb between the nose and where its other kerb meets
+  the freeway's (`FDreamCityJunction::Tapers`), and nothing is said of the acute angle. Where the nose would lie
+  beyond the ramp's room, the node is shaped as any other.
 - Out come the face, each road's cut (kerb ends and street-line ends), and for each corner its kerb and its
   street line. The kerb and street line end exactly on the cuts' points.
 - Issues: an acute approach, a clamped cut, a road with no direction, a face that crosses itself.
