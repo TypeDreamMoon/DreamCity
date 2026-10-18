@@ -2327,6 +2327,36 @@ namespace DreamCity
 				const int32 Pick = Random.Weighted(Weights);
 				Lot.Grammar = Pick != INDEX_NONE ? Rules.Grammars[Pick].Key : NAME_None;
 			}
+			// What the lot is for: a reservation's own name, else a zone's use or the district's, drawn as its grammar is.
+			if (!ReservedFor[Block].IsNone())
+			{
+				if (ReservedIds.Contains(Lot.Id))
+				{
+					Lot.Use = ReservedFor[Block];
+				}
+			}
+			else if (const FDreamCityZone* Zone = Zoning.Find(Centre, &FDreamCityZoneRules::bUse))
+			{
+				TArray<double> Weights;
+				for (const FDreamCityZoneUse& Use : Zone->Rules.Uses)
+				{
+					Weights.Add(Use.Weight);
+				}
+				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zone/use")));
+				const int32 Pick = Random.Weighted(Weights);
+				Lot.Use = Pick != INDEX_NONE ? Zone->Rules.Uses[Pick].Name : NAME_None;
+			}
+			else if (!Rules.Uses.IsEmpty())
+			{
+				TArray<double> Weights;
+				for (const TPair<FName, double>& Use : Rules.Uses)
+				{
+					Weights.Add(Use.Value);
+				}
+				FDreamCityRandom Random(SeedFor(Lot.Seed, TEXT("zoning/use")));
+				const int32 Pick = Random.Weighted(Weights);
+				Lot.Use = Pick != INDEX_NONE ? Rules.Uses[Pick].Key : NAME_None;
+			}
 			if (Rules.Fill.Kind == EDreamCityFillKind::Fields && ReservedFor[Block].IsNone())
 			{
 				Lot.Values.Add(LotValues::Field, 1.0);
@@ -2394,6 +2424,8 @@ namespace DreamCity
 			FString Recipe;
 			const FDreamCityId Id = LandmarkId(City, Landmark.Name, Definition.bRecordRecipes, &Recipe);
 			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id));
+			Lot.Use = Landmark.Use;
+			Lot.Story = Landmark.Story;
 			LandmarkHeights.Add(Landmark.Height);
 			SetLotBase(Lot);
 			if (!Lot.Face.IsValid())

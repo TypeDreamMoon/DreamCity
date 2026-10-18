@@ -2012,7 +2012,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height and Setback, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height, Setback and Use, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -2052,9 +2052,21 @@ namespace DreamCity::Dct
 					{
 						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Setback"), 0.0, Landmark.Setback);
 					}
+					else if (Name == TEXT("Use"))
+					{
+						const FString Word = Statement.bSet ? FString() : WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a landmark's Use is what its lot is for, a word, as in Use = Station"));
+						}
+						else
+						{
+							Landmark.Use = FName(Word);
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height and Setback"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback and Use"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Footprint")))
@@ -2085,6 +2097,7 @@ namespace DreamCity::Dct
 					Rules.RearSetback = From.RearSetback;
 					Rules.Coverage = From.Coverage;
 					Rules.Grammars = From.Grammars;
+					Rules.Uses = From.Uses;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
 					Rules.LotsPosition = From.LotsPosition;
@@ -2116,7 +2129,7 @@ namespace DreamCity::Dct
 					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Grammar, Reserve and Party%s, not %s"),
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Grammar, Use, Reserve and Party%s, not %s"),
 							*Block.Keyword, bPatch ? TEXT("") : TEXT(", and patches"), *Describe(Statement)));
 						continue;
 					}
@@ -2169,6 +2182,10 @@ namespace DreamCity::Dct
 						CompileGrammar(Statement, Rules.Grammars);
 						Rules.GrammarPosition = PositionOf(Statement.Pos);
 					}
+					else if (Name == TEXT("Use"))
+					{
+						CompileWeighted(Statement, Rules.Uses, TEXT("Use"), TEXT("use"), TEXT("Use is what the lots are for, as in Home, or a weighted set, as in { Home: 3, Shop: 1 }"));
+					}
 					else if (Name == TEXT("Reserve"))
 					{
 						CompileReserve(Statement, Rules.Reserve, Rules.ReserveScores);
@@ -2203,7 +2220,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Grammar, Reserve%s and Party"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Grammar, Use, Reserve%s and Party"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
@@ -2650,13 +2667,20 @@ namespace DreamCity::Dct
 
 			void CompileGrammar(const FDctStatement& Statement, TArray<TPair<FName, double>>& Grammars)
 			{
+				CompileWeighted(Statement, Grammars, TEXT("Grammar"), TEXT("grammar"), TEXT("Grammar is a grammar's name, or a weighted set, as in { Kyoto: 3, Modern: 1 }"));
+			}
+
+			/** A name, or a weighted set of names, as in { Kyoto: 3, Modern: 1 }: Key's value, each a What; Usage says how it
+			 *  is written. */
+			void CompileWeighted(const FDctStatement& Statement, TArray<TPair<FName, double>>& Grammars, const TCHAR* Key, const TCHAR* What, const TCHAR* Usage)
+			{
 				Grammars.Reset();
 				if (!Statement.bSet)
 				{
 					const FString Word = WordOf(Statement);
 					if (Word.IsEmpty())
 					{
-						Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Grammar is a grammar's name, or a weighted set, as in { Kyoto: 3, Modern: 1 }"));
+						Error(Codes::WrongArgument, Statement.ValuePos, Usage);
 						return;
 					}
 					Grammars.Emplace(FName(Word), 1.0);
@@ -2664,7 +2688,7 @@ namespace DreamCity::Dct
 				}
 				if (Statement.Items.IsEmpty())
 				{
-					Error(Codes::MissingArgument, Statement.ValuePos, TEXT("a weighted set names at least one grammar"));
+					Error(Codes::MissingArgument, Statement.ValuePos, FString::Printf(TEXT("a weighted set names at least one %s"), What));
 					return;
 				}
 				TSet<FString> Seen;

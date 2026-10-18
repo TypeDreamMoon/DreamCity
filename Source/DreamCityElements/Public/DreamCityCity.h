@@ -100,6 +100,9 @@ struct FDreamCityDistrictRules
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;
 
+	/** What its lots are for, by weight, each lot drawing its own (FDreamCityLot::Use); empty says nothing. */
+	TArray<TPair<FName, double>> Uses;
+
 	/** Blocks reserved whole, by share or by merit: a reserved block is one lot whose grammar is the reservation's
 	 *  name. A reservation with a count chooses by the score its expression gives each block (ReserveScores, in the
 	 *  same order; INDEX_NONE for a share). */
@@ -142,6 +145,10 @@ struct FDreamCityLandmark
 
 	/** lot.height, asked of its lot as a district's is; INDEX_NONE leaves it unset. */
 	int32 Height = INDEX_NONE;
+
+	/** What its lot is for, and what the place is in a story (FDreamCityLot::Use, Story); none says nothing. */
+	FName Use;
+	FName Story;
 
 	/** Where the .dct declares the landmark and gives its Grammar. */
 	FDreamCitySourcePosition Position;
@@ -334,6 +341,9 @@ struct FDreamCityDefinition
 	/** Zones laid over the city that say, where they lie, what its districts say (FDreamCityZone). They are in no .dct: the
 	 *  project compile reads them from the level and keeps here those that belong to this city. */
 	TArray<FDreamCityZone> Zones;
+
+	/** What the lots claimed by plots drawn in the level are for, and are in a story, by lot: the plots' Use and Story. */
+	TMap<FDreamCityId, TPair<FName, FName>> ClaimedPlaces;
 
 	double FuseTolerance = 50.0;
 

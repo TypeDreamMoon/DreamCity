@@ -133,6 +133,15 @@ struct DREAMCITYCORE_API FDreamCityLot
 	 *  square centimetres for lengths and areas. */
 	UPROPERTY()
 	TMap<FName, double> Values;
+
+	/** What the lot is for -- Home, Shop, Office, a reservation's name, a landmark's own -- as zoning chose it from its
+	 *  district's or zone's Use; none where nothing says. People and vehicles go to lots by it. */
+	UPROPERTY()
+	FName Use;
+
+	/** What the place is in a story, such as home: its plot's Story, for game code and the cast to find it by. */
+	UPROPERTY()
+	FName Story;
 };
 
 /** The keys of FDreamCityLot::Values that more than one part of DreamCity writes or reads. */

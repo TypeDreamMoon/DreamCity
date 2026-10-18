@@ -28,8 +28,16 @@ FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCity
 		for (const AActor* Actor : Level->Actors)
 		{
 			const ADreamCityPlotActor* Plot = Cast<ADreamCityPlotActor>(Actor);
-			if (!Plot || !IsValid(Plot) || Plot->IsTemplate() || !Plot->PlotId.IsValid() || Plot->IsClaimed() || !Plot->Serves(City))
+			if (!Plot || !IsValid(Plot) || Plot->IsTemplate() || !Plot->PlotId.IsValid() || !Plot->Serves(City))
 			{
+				continue;
+			}
+			if (Plot->IsClaimed())
+			{
+				if (!Plot->Use.IsNone() || !Plot->Story.IsNone())
+				{
+					Claimed.Add(Plot->ClaimedLot, TPair<FName, FName>(Plot->Use, Plot->Story));
+				}
 				continue;
 			}
 			double BaseZ = 0;
@@ -46,6 +54,8 @@ FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCity
 			Landmark.Footprint = MoveTemp(Ring);
 			Landmark.BaseZ = BaseZ;
 			Landmark.Setback = FMath::Max(Plot->Setback, 0.0);
+			Landmark.Use = Plot->Use;
+			Landmark.Story = Plot->Story;
 			if (!Plot->Grammar.IsNone())
 			{
 				Landmark.Grammars = { { Plot->Grammar, 1.0 } };
@@ -76,6 +86,7 @@ FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCity
 void FDreamCityLevelPlots::AddTo(FDreamCityCompiledCity& City) const
 {
 	FDreamCityDefinition& Definition = City.Definition;
+	Definition.ClaimedPlaces.Append(Claimed);
 	for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 	{
 		FDreamCityLandmark Landmark = Landmarks[Index];

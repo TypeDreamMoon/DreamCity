@@ -88,6 +88,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = 0, Units = "cm"))
 	double Height = 1500.0;
 
+	/** What the place is for -- Home, Shop, Station... -- for the people and vehicles that go to it (FDreamCityLot::Use);
+	 *  none says nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName Use;
+
 	/** What the place is for in the story, such as home: shown in the plot's label, and found from game code with
 	 *  FindByStory. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")

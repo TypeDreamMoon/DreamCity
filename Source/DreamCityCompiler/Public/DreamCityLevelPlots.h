@@ -36,6 +36,9 @@ public:
 private:
 	TArray<FDreamCityLandmark> Landmarks;
 
+	/** The lots claimed by plots, and the plots' Use and Story. */
+	TMap<FDreamCityId, TPair<FName, FName>> Claimed;
+
 	/** Per landmark, the height of its stand-in, cm; 0 for none. */
 	TArray<double> Heights;
 };

@@ -316,6 +316,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.BaseZ);
 		Fingerprint.Put(Lot.Grammar);
 		Fingerprint.Put(Lot.Values);
+		Fingerprint.Put(Lot.Use);
+		Fingerprint.Put(Lot.Story);
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();
@@ -782,6 +784,22 @@ namespace DreamCity::Project
 					Lot.Grammar = NAME_None;
 					Lot.Values.Add(DreamCity::LotValues::Height, 0.0);
 					Lot.Values.Add(DreamCity::LotValues::Claimed, 1.0);
+				}
+			}
+		}
+
+		// What the lots plots claimed are for, and are in a story: the plots'.
+		if (!City.Definition.ClaimedPlaces.IsEmpty())
+		{
+			for (FDreamCityLot& Lot : Out.Layout.Lots)
+			{
+				if (const TPair<FName, FName>* Place = City.Definition.ClaimedPlaces.Find(Lot.Id))
+				{
+					if (!Place->Key.IsNone())
+					{
+						Lot.Use = Place->Key;
+					}
+					Lot.Story = Place->Value;
 				}
 			}
 		}

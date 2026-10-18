@@ -89,6 +89,19 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneGrammar
 	double Weight = 1.0;
 };
 
+/** What a zone's lots may be for, and its share of them. */
+USTRUCT(BlueprintType)
+struct DREAMCITYELEMENTS_API FDreamCityZoneUse
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone")
+	FName Name;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (ClampMin = "0"))
+	double Weight = 1.0;
+};
+
 /**
  * What a zone says over the district it lies in, each rule only where its box is ticked. The block rules -- District,
  * Reserve, Party -- are asked of a block by its centroid, the lot rules -- Height, Setback, Coverage, Grammar -- of a
@@ -135,6 +148,13 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneRules
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (EditCondition = "bGrammar"))
 	TArray<FDreamCityZoneGrammar> Grammars;
 
+	/** What the lots are for, by weight, each lot drawing its own: Home, Shop, Office... */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (InlineEditConditionToggle))
+	bool bUse = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (EditCondition = "bUse"))
+	TArray<FDreamCityZoneUse> Uses;
+
 	/** Blocks in the zone are reserved whole as open ground of this kind. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (InlineEditConditionToggle))
 	bool bReserve = false;
@@ -150,7 +170,7 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneRules
 
 	bool IsEmpty() const
 	{
-		return !bDistrict && !bHeight && !bSetback && !bCoverage && !bGrammar && !bReserve && !bParty;
+		return !bDistrict && !bHeight && !bSetback && !bCoverage && !bGrammar && !bUse && !bReserve && !bParty;
 	}
 };
 
