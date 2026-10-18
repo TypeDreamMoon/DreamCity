@@ -4,6 +4,7 @@
 
 #include "DreamCityLayout.h"
 #include "DreamCityLot.h"
+#include "DreamCityViaducts.h"
 
 namespace DreamCityTerrainPrivate
 {
@@ -69,6 +70,25 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 			for (int32 Row = 0; Row + 1 < Strip->Left.Num() && Row + 1 < Strip->Right.Num(); ++Row)
 			{
 				Add({ Strip->Left[Row], Strip->Left[Row + 1], Strip->Right[Row + 1], Strip->Right[Row] });
+			}
+		}
+	}
+	// A raised road low on its fill, the ground rising to it: an embankment.
+	for (const DreamCity::FDreamCityRaisedRows& Raised : DreamCity::RaisedRows(Layout))
+	{
+		const TArray<FVector>& Left = Raised.Left;
+		const TArray<FVector>& Right = Raised.Right;
+		const int32 Rows = FMath::Min(Left.Num(), Right.Num());
+		const auto Low = [&](const int32 Row)
+		{
+			const FVector Middle = (Left[Row] + Right[Row]) * 0.5;
+			return Raised.Solid.IsValidIndex(Row) && Raised.Solid[Row] && Middle.Z - Layout.Ground.At(FVector2D(Middle)) < DreamCity::EmbankmentHeight;
+		};
+		for (int32 Row = 0; Row + 1 < Rows; ++Row)
+		{
+			if (Low(Row) && Low(Row + 1))
+			{
+				Add({ Left[Row], Left[Row + 1], Right[Row + 1], Right[Row] });
 			}
 		}
 	}

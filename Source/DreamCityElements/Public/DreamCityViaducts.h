@@ -39,6 +39,30 @@ namespace DreamCity
 	/** No pier is given where the underside of the deck is less than this above the ground, cm: there the road lies on it. */
 	inline constexpr double LeastPierHeight = 250.0;
 
+	/** A raised road stands on a deck on piers this high above the ground and more, cm; lower, and over no road of the ground,
+	 *  it stands on a solid fill between walls. */
+	inline constexpr double ElevatedHeight = 800.0;
+
+	/** Lower than this over ground of the city's own, a raised road's fill is the ground's: the ground rises to it as an
+	 *  embankment (FDreamCityFittedGround), cm. */
+	inline constexpr double EmbankmentHeight = 400.0;
+
+	/** A raised road's outer edges, street line to street line, row by row at its surface's rows and between them at most
+	 *  SunkenRowStep apart, and what it stands on at each row. */
+	struct FDreamCityRaisedRows
+	{
+		TArray<FVector> Left;
+		TArray<FVector> Right;
+
+		/** On a solid fill: its middle less than ElevatedHeight above the ground's own height there -- the ground the city's
+		 *  .dct gives, else the land of the block, as a pier's foot is -- and the road, a row either side, over no road or
+		 *  junction of the ground, which runs under a deck. Else on a deck. */
+		TArray<bool> Solid;
+	};
+
+	/** For each sub-edge, in the network's order, its rows if it is a raised road; empty for one that is not. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityRaisedRows> RaisedRows(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ = TConstArrayView<double>());
+
 	/**
 	 * The piers of the raised roads, in the order of their sub-edges and along each. A road is given as many as its
 	 * class's spacing asks (FDreamCityStreetClass::PierSpacing), evenly along the stretch of it that is drawn, the first and
@@ -50,7 +74,9 @@ namespace DreamCity
 
 	/**
 	 * Draws what holds the raised roads up into Out, a surface of the Viaduct kind: under each deck its slab, the
-	 * underside and the edges, closed at a loose end, and the piers PlacePiers gives.
+	 * underside and the edges, closed at a loose end, and the piers PlacePiers gives; where a road stands on a solid fill
+	 * (SolidRows), a wall along each edge from the road down to the ground as it is drawn, an abutment across where the fill
+	 * meets a deck, and a wall across a loose end. PlacePiers gives no pier where the road stands on a fill.
 	 */
 	DREAMCITYELEMENTS_API void BakeViaducts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
 

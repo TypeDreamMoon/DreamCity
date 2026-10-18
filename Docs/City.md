@@ -364,6 +364,9 @@ author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.
+Where it is less than 8 m above the ground and no road of the ground runs under it, it stands on a solid fill between
+walls instead, and on ground of the city's own the ground rises to it as an embankment where it is under 4 m: a ramp
+lands on a fill, not on piers down to the street.
 A pier keeps off the lanes of a ground road under the deck where it can, and the road is left alone; a rail without a
 sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and
 has no street profile unless its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).

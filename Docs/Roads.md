@@ -174,6 +174,14 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
 - **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
   unless its class names one: a crossing is paved only on a raised leg that has a sidewalk, there being no
   pedestrians to cross one without.
+- **On a fill** (`RaisedRows`). Row by row along it -- its surface's rows, and between them at most every 5 m -- a raised
+  road whose middle is less than `ElevatedHeight` (8 m) above the ground's own height there, and that a row either side
+  passes over no road or junction of the ground, stands on a solid fill instead of a deck: no slab and no pier there, but a
+  wall along each edge from the road down to the ground as it is drawn, an abutment across under the slab where the fill
+  meets a deck, and a wall across where it ends in the air. Over a road it stays a deck, however low, so the road runs
+  on under it. On ground of the city's own, a fill less than `EmbankmentHeight` (4 m) high is the ground's: the fitted
+  ground (`City.md`, Ground) rises to it as an embankment, and its walls are as high as what is left. So a ramp comes down
+  from its piers onto a walled fill, then an embankment, to the street it lands on.
 
 Sunken roads and roads on the ground have none of this.
 
