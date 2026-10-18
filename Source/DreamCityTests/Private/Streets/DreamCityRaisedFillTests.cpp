@@ -126,7 +126,7 @@ bool FDreamCityRaisedFillTest::RunTest(const FString& Parameters)
 			const FVector3f& C = Structure->Positions[Structure->Indices[Index + 2]];
 			const FVector3f Normal = FVector3f::CrossProduct(B - A, C - A).GetSafeNormal();
 			const FVector3f Middle = (A + B + C) / 3.0f;
-			if (FMath::Abs(Normal.Z) > 0.9f && Middle.Y > 5000.0f && Middle.Y < 7000.0f)
+			if (Normal.Z < -0.9f && Middle.Y > 5000.0f && Middle.Y < 7000.0f)
 			{
 				UndersideOverFill += FMath::Abs(Middle.X) > 3000.0f && Middle.Z < 500.0f ? 1 : 0;
 				UndersideOverStreet += FMath::Abs(Middle.X) < 500.0f ? 1 : 0;

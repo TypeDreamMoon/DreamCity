@@ -176,7 +176,7 @@ bool FDreamCityViaductBakeTest::RunTest(const FString& Parameters)
 		Highest = FMath::Max(Highest, Position.Z);
 	}
 	TestEqual(TEXT("piers stand into the ground a little"), static_cast<double>(Lowest), -50.0, 0.1);
-	TestEqual(TEXT("and the slab's edges reach the surface of the deck"), static_cast<double>(Highest), 1200.0, 0.1);
+	TestEqual(TEXT("and the slab's edges reach the surface of the deck, parapets standing 1.1 m above it"), static_cast<double>(Highest), 1310.0, 0.1);
 
 	// With no piers, the slab alone, its underside 1.2 m below the deck.
 	TArray<FDreamCitySurfaceMesh> Slab;

@@ -76,7 +76,9 @@ namespace DreamCity
 	 * Draws what holds the raised roads up into Out, a surface of the Viaduct kind: under each deck its slab, the
 	 * underside and the edges, closed at a loose end, and the piers PlacePiers gives; where a road stands on a solid fill
 	 * (SolidRows), a wall along each edge from the road down to the ground as it is drawn, an abutment across where the fill
-	 * meets a deck, and a wall across a loose end. PlacePiers gives no pier where the road stands on a fill.
+	 * meets a deck, and a wall across a loose end. PlacePiers gives no pier where the road stands on a fill. Under a raised
+	 * node's face, junction or taper, its underside, and along each of its edges no road carries on across, a face down to the
+	 * underside. A parapet along every edge open to the air, the roads' and the nodes'.
 	 */
 	DREAMCITYELEMENTS_API void BakeViaducts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
 

@@ -44,6 +44,12 @@ namespace DreamCityViaductsPrivate
 	constexpr double ParapetReach = 300.0;
 	constexpr double ParapetHeight = 150.0;
 
+	/** A raised node's edges are looked at in pieces no longer than this, to find where a road carries on along them, cm. */
+	constexpr double EdgePiece = 200.0;
+
+	/** How near a road's edge or end an edge of a raised node's face lies where the road carries on along it, cm. */
+	constexpr double CarriedOn = 5.0;
+
 	/** A pier whose footprint is covered more than this by lanes stands on them. */
 	constexpr double LaneShare = 0.1;
 
@@ -334,6 +340,53 @@ namespace DreamCityViaductsPrivate
 		}
 	}
 
+	/** A parapet on a deck's edge from P to Q, DeckParapet high and DeckParapetThickness thick toward Inward's side of the edge:
+	 *  its outer face, its top and its inner face; and its ends where asked, where the run of it starts or stops. */
+	void AddParapet(FDreamCitySurfaceMesh& Out, const FVector& P, const FVector& Q, const FVector2D& Inward, const bool bCapStart, const bool bCapEnd)
+	{
+		const FVector2D Way = FVector2D(Q - P).GetSafeNormal();
+		if (Way.IsNearlyZero())
+		{
+			return;
+		}
+		// Square to the edge, on Inward's side of it.
+		FVector2D Side(-Way.Y, Way.X);
+		if (FVector2D::DotProduct(Side, Inward) < 0)
+		{
+			Side = -Side;
+		}
+		const FVector In(Side * DreamCity::DeckParapetThickness, 0.0);
+		const FVector Up(0.0, 0.0, DreamCity::DeckParapet);
+		const FVector Along(Way, 0.0);
+		Out.AddPolygon({ P, Q, Q + Up, P + Up }, FVector(-Side, 0.0), Along, FVector::UpVector, P);
+		Out.AddPolygon({ P + Up, Q + Up, Q + Up + In, P + Up + In }, FVector::UpVector, Along, FVector(Side, 0.0), P + Up);
+		Out.AddPolygon({ Q + In, P + In, P + In + Up, Q + In + Up }, FVector(Side, 0.0), -Along, FVector::UpVector, Q + In);
+		if (bCapStart)
+		{
+			Out.AddPolygon({ P + In, P, P + Up, P + In + Up }, -Along);
+		}
+		if (bCapEnd)
+		{
+			Out.AddPolygon({ Q, Q + In, Q + In + Up, Q + Up }, Along);
+		}
+	}
+
+	/** Parapets along a run of edge pieces, each with whether one stands there: a run's ends capped where it starts and stops. */
+	void AddParapets(FDreamCitySurfaceMesh& Out, TConstArrayView<FVector> From, TConstArrayView<FVector> To, TConstArrayView<FVector2D> Inward, TConstArrayView<bool> Stands, const bool bLoop)
+	{
+		const int32 Count = Stands.Num();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (!Stands[Index])
+			{
+				continue;
+			}
+			const bool bBefore = Index > 0 ? Stands[Index - 1] : bLoop && Stands[Count - 1];
+			const bool bAfter = Index + 1 < Count ? Stands[Index + 1] : bLoop && Stands[0];
+			AddParapet(Out, From[Index], To[Index], Inward[Index], !bBefore, !bAfter);
+		}
+	}
+
 	void AddPier(FDreamCitySurfaceMesh& Out, const FDreamCityPier& Pier)
 	{
 		const double Across = FMath::Clamp(Pier.DeckWidth * ColumnShare, ColumnLeast, ColumnMost);
@@ -346,9 +399,10 @@ namespace DreamCityViaductsPrivate
 
 	/** The slab under one raised road's surfaces: its underside, its two edges, and its ends where the road ends there; where
 	 *  it stands on a fill (Solid, row by row), a wall along each edge down to the ground drawn under it, an abutment across
-	 *  where the fill meets the slab, and a wall across an end. */
+	 *  where the fill meets the slab, and a wall across an end. A parapet along each edge, on the slab or on the fill, but
+	 *  where ParapetAt says the edge lies against a face the road carries on into. */
 	void AddSlab(FDreamCitySurfaceMesh& Out, const DreamCity::FDreamCityRaisedRows& Raised, const bool bCloseStart, const bool bCloseEnd,
-		const TFunctionRef<double(const FVector2D&)> GroundAt)
+		const TFunctionRef<double(const FVector2D&)> GroundAt, const TFunctionRef<bool(const FVector2D&)> ParapetAt)
 	{
 		const TArray<FVector>* Left = &Raised.Left;
 		const TArray<FVector>* Right = &Raised.Right;
@@ -371,6 +425,23 @@ namespace DreamCityViaductsPrivate
 			const FVector2D Along = FVector2D(B - A).GetSafeNormal();
 			Out.AddPolygon({ Down(A), Down(B), B, A }, FVector(Facing, 0.0), FVector(Along, 0.0), FVector::UpVector, Down(A));
 		};
+		for (const bool bLeft : { true, false })
+		{
+			const TArray<FVector>& Edge = bLeft ? *Left : *Right;
+			const TArray<FVector>& Opposite = bLeft ? *Right : *Left;
+			TArray<FVector> From;
+			TArray<FVector> To;
+			TArray<FVector2D> Inward;
+			TArray<bool> Stands;
+			for (int32 Row = 0; Row + 1 < Rows; ++Row)
+			{
+				From.Add(Edge[Row]);
+				To.Add(Edge[Row + 1]);
+				Inward.Add(FVector2D(Opposite[Row] - Edge[Row]).GetSafeNormal());
+				Stands.Add(ParapetAt(FVector2D((Edge[Row] + Edge[Row + 1]) * 0.5)));
+			}
+			AddParapets(Out, From, To, Inward, Stands, false);
+		}
 		double Station = 0;
 		for (int32 Row = 0; Row + 1 < Rows; ++Row)
 		{
@@ -434,6 +505,136 @@ namespace DreamCityViaductsPrivate
 
 namespace DreamCityViaductsPrivate
 {
+	/**
+	 * The edges of a raised node's face that are open to the air -- its outline, less where a road it meets carries on: across
+	 * the road's end, or along its edge where a taper lies against it -- each with a face down to the slab's underside, or
+	 * down to the ground where the roads meeting there stand on fills, and a parapet.
+	 */
+	void AddNodeEdges(FDreamCitySurfaceMesh& Out, const FDreamCityLayout& Layout, TConstArrayView<DreamCity::FDreamCityRaisedRows> Raised, const int32 Node,
+		const TArray<TArray<FVector>>& Rings, const TArray<FPolygon>& Pieces, const TFunctionRef<double(const FVector2D&)> GroundAt)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		TArray<TPair<FVector2D, FVector2D>> Carried;
+		bool bSolid = true;
+		int32 Roads = 0;
+		for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+		{
+			if (!Streets.Roads.IsValidIndex(Link.SubEdge) || Streets.Roads[Link.SubEdge].Carriageway.IsEmpty())
+			{
+				continue;
+			}
+			const TArray<FVector>* Left = nullptr;
+			const TArray<FVector>* Right = nullptr;
+			OuterEdges(Streets.Roads[Link.SubEdge], Left, Right);
+			const int32 Rows = FMath::Min(Left->Num(), Right->Num());
+			if (Rows < 1)
+			{
+				continue;
+			}
+			const int32 End = Link.bLeaves ? 0 : Rows - 1;
+			Carried.Emplace(FVector2D((*Left)[End]), FVector2D((*Right)[End]));
+			for (int32 Row = 0; Row + 1 < Rows; ++Row)
+			{
+				Carried.Emplace(FVector2D((*Left)[Row]), FVector2D((*Left)[Row + 1]));
+				Carried.Emplace(FVector2D((*Right)[Row]), FVector2D((*Right)[Row + 1]));
+			}
+			++Roads;
+			const TArray<bool>* Solid = Raised.IsValidIndex(Link.SubEdge) ? &Raised[Link.SubEdge].Solid : nullptr;
+			const int32 RaisedEnd = Link.bLeaves || !Solid ? 0 : Solid->Num() - 1;
+			bSolid &= Solid && Solid->IsValidIndex(RaisedEnd) && (*Solid)[RaisedEnd];
+		}
+		bSolid &= Roads > 0;
+		const auto IsCarried = [&Carried](const FVector2D& Point)
+		{
+			for (const TPair<FVector2D, FVector2D>& Segment : Carried)
+			{
+				double T = 0;
+				if (DreamCityGeometry::DistanceToSegment(Point, Segment.Key, Segment.Value, T) < CarriedOn)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		// The face's height at a point of its outline: the piece's edge nearest it.
+		const auto HeightAt = [&Rings](const FVector2D& Point)
+		{
+			double Closest = TNumericLimits<double>::Max();
+			double Z = 0;
+			for (const TArray<FVector>& Ring : Rings)
+			{
+				for (int32 Index = 0; Index < Ring.Num(); ++Index)
+				{
+					const FVector& A = Ring[Index];
+					const FVector& B = Ring[(Index + 1) % Ring.Num()];
+					double T = 0;
+					const double Distance = DreamCityGeometry::DistanceToSegment(Point, FVector2D(A), FVector2D(B), T);
+					if (Distance < Closest)
+					{
+						Closest = Distance;
+						Z = FMath::Lerp(A.Z, B.Z, T);
+					}
+				}
+			}
+			return Z;
+		};
+		for (const FPolygon& Face : DreamCityGeometry::Union(Pieces))
+		{
+			TArray<TPair<const TArray<FVector2D>*, bool>> Outlines = { { &Face.GetOuter().GetVertices(), false } };
+			for (const UE::Geometry::FPolygon2d& Hole : Face.GetHoles())
+			{
+				Outlines.Emplace(&Hole.GetVertices(), true);
+			}
+			for (const TPair<const TArray<FVector2D>*, bool>& Each : Outlines)
+			{
+				const TArray<FVector2D>& Outline = *Each.Key;
+				// Away from the face: to the right of walking an outline that winds counter-clockwise, or a hole that winds the
+				// other way; else to the left.
+				const bool bRight = (DreamCityGeometry::SignedArea(Outline) > 0) != Each.Value;
+				TArray<FVector> From;
+				TArray<FVector> To;
+				TArray<FVector2D> Inward;
+				TArray<bool> Stands;
+				for (int32 Index = 0; Index < Outline.Num(); ++Index)
+				{
+					const FVector2D A = Outline[Index];
+					const FVector2D B = Outline[(Index + 1) % Outline.Num()];
+					const FVector2D Way = (B - A).GetSafeNormal();
+					if (Way.IsNearlyZero())
+					{
+						continue;
+					}
+					const FVector2D Outward = bRight ? FVector2D(Way.Y, -Way.X) : FVector2D(-Way.Y, Way.X);
+					const int32 Parts = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / EdgePiece));
+					for (int32 Part = 0; Part < Parts; ++Part)
+					{
+						const FVector2D P = FMath::Lerp(A, B, double(Part) / Parts);
+						const FVector2D Q = FMath::Lerp(A, B, double(Part + 1) / Parts);
+						const bool bOpen = !IsCarried((P + Q) * 0.5);
+						const FVector Top0(P, HeightAt(P));
+						const FVector Top1(Q, HeightAt(Q));
+						From.Add(Top0);
+						To.Add(Top1);
+						Inward.Add(-Outward);
+						Stands.Add(bOpen);
+						if (!bOpen)
+						{
+							continue;
+						}
+						const double Bottom0 = bSolid ? FMath::Min(Top0.Z, GroundAt(P)) : Top0.Z - DreamCity::DeckThickness;
+						const double Bottom1 = bSolid ? FMath::Min(Top1.Z, GroundAt(Q)) : Top1.Z - DreamCity::DeckThickness;
+						if (Top0.Z - Bottom0 > 1.0 || Top1.Z - Bottom1 > 1.0)
+						{
+							Out.AddPolygon({ FVector(P, Bottom0), FVector(Q, Bottom1), Top1, Top0 }, FVector(Outward, 0.0), FVector(Way, 0.0), FVector::UpVector, FVector(P, Bottom0));
+						}
+					}
+				}
+				AddParapets(Out, From, To, Inward, Stands, true);
+			}
+		}
+	}
+
 	/** A rail line's deck: its middle walked from its start, a loop's back to it, at the line's own width. */
 	FDeck DeckOf(const FDreamCityRail& Line)
 	{
@@ -1199,6 +1400,35 @@ namespace DreamCity
 		const FDreamCityFittedGround Fitted(Layout);
 		const FGround Land(Layout, BlockLandZ);
 		const auto Drawn = [&Fitted, &Land](const FVector2D& Point) { return Fitted.IsSet() ? Fitted.At(Point) : Land.At(Point); };
+		// Each raised node's face: its pieces at their heights, and the face grown a little, where a road's edge that lies
+		// against it carries on into it and has no parapet.
+		TArray<TArray<TArray<FVector>>> NodeRings;
+		TArray<TArray<FPolygon>> NodePieces;
+		TArray<TArray<FPolygon>> NodeReach;
+		NodeRings.SetNum(Network.Nodes.Num());
+		NodePieces.SetNum(Network.Nodes.Num());
+		NodeReach.SetNum(Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			if (Network.Nodes[Node].Layer <= 0)
+			{
+				continue;
+			}
+			NodeRings[Node] = Streets.NodeRings(Node, Network.Nodes[Node].Position.Z);
+			for (const TArray<FVector>& Ring : NodeRings[Node])
+			{
+				TArray<FVector2D> Flat;
+				for (const FVector& Point : Ring)
+				{
+					Flat.Add(FVector2D(Point));
+				}
+				if (Flat.Num() >= 3)
+				{
+					NodePieces[Node].Add(DreamCityGeometry::RingPolygon(Flat));
+				}
+			}
+			NodeReach[Node] = DreamCityGeometry::Offset(DreamCityGeometry::Union(NodePieces[Node]), CarriedOn);
+		}
 		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
@@ -1206,8 +1436,26 @@ namespace DreamCity
 			{
 				continue;
 			}
+			const auto ParapetAt = [&NodeReach, &Edge](const FVector2D& Point)
+			{
+				for (const int32 Node : { Edge.StartNode, Edge.EndNode })
+				{
+					if (!NodeReach.IsValidIndex(Node))
+					{
+						continue;
+					}
+					for (const FPolygon& Reach : NodeReach[Node])
+					{
+						if (DreamCityGeometry::PointInPolygon(Point, Reach))
+						{
+							return false;
+						}
+					}
+				}
+				return true;
+			};
 			// A road that ends in the air is closed there; where it meets a junction the junction's own underside carries on.
-			AddSlab(Out, Raised[Index], Network.Nodes[Edge.StartNode].Links.Num() == 1, Network.Nodes[Edge.EndNode].Links.Num() == 1, Drawn);
+			AddSlab(Out, Raised[Index], Network.Nodes[Edge.StartNode].Links.Num() == 1, Network.Nodes[Edge.EndNode].Links.Num() == 1, Drawn, ParapetAt);
 		}
 		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
 		{
@@ -1215,15 +1463,16 @@ namespace DreamCity
 			{
 				continue;
 			}
-			for (const TArray<FVector2D>& Piece : Streets.NodeSurface(Node))
+			for (const TArray<FVector>& Ring : NodeRings[Node])
 			{
-				TArray<FVector> Ring;
-				for (const FVector2D& Point : Piece)
+				TArray<FVector> Under = Ring;
+				for (FVector& Point : Under)
 				{
-					Ring.Emplace(Point.X, Point.Y, Network.Nodes[Node].Position.Z - DeckThickness);
+					Point.Z -= DeckThickness;
 				}
-				Out.AddPolygon(Ring, FVector::DownVector);
+				Out.AddPolygon(Under, FVector::DownVector);
 			}
+			AddNodeEdges(Out, Layout, Raised, Node, NodeRings[Node], NodePieces[Node], Drawn);
 		}
 		for (const FDreamCityPier& Pier : PlacePiers(Layout, BlockLandZ))
 		{
