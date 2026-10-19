@@ -1637,16 +1637,34 @@ namespace DreamCity
 						Spans.Emplace(P, Split);
 						Spans.Emplace(Split, Q);
 					}
+					// And where what lies beyond climbs past the terrace along a piece -- below it at one end, above it at the
+					// other -- split again where it passes, each part walled on its own side.
+					const auto OutAt = [&Beyond, &Outward](const FVector2D& Point, int32& OutTerrace) { return Beyond(Point + Outward * TerraceWallReach, OutTerrace); };
+					for (int32 Each = 0; Each < Spans.Num(); ++Each)
+					{
+						const FVector2D P = Spans[Each].Key;
+						const FVector2D Q = Spans[Each].Value;
+						int32 Ignored = INDEX_NONE;
+						const double OutP = OutAt(P + (Q - P) * 0.01, Ignored);
+						const double OutQ = OutAt(Q - (Q - P) * 0.01, Ignored);
+						if ((OutP - Top) * (OutQ - Top) < 0.0 && FMath::Max(FMath::Abs(OutP - Top), FMath::Abs(OutQ - Top)) >= TerraceWallLeast)
+						{
+							const FVector2D Passes = FMath::Lerp(P, Q, FMath::Clamp((Top - OutP) / (OutQ - OutP), 0.02, 0.98));
+							Spans[Each].Value = Passes;
+							Spans.Insert(TPair<FVector2D, FVector2D>(Passes, Q), Each + 1);
+							++Each;
+						}
+					}
 					for (const TPair<FVector2D, FVector2D>& Span : Spans)
 					{
 						const FVector2D P = Span.Key;
 						const FVector2D Q = Span.Value;
 						int32 TerraceP = INDEX_NONE;
 						int32 TerraceQ = INDEX_NONE;
-						const double OutP = Beyond(P + (Q - P) * 0.01 + Outward * TerraceWallReach, TerraceP);
-						const double OutQ = Beyond(Q - (Q - P) * 0.01 + Outward * TerraceWallReach, TerraceQ);
+						const double OutP = OutAt(P + (Q - P) * 0.01, TerraceP);
+						const double OutQ = OutAt(Q - (Q - P) * 0.01, TerraceQ);
 						const double Mean = (OutP + OutQ) * 0.5;
-						if (FMath::Abs(Top - Mean) < TerraceWallLeast || ((TerraceP != INDEX_NONE || TerraceQ != INDEX_NONE) && Mean > Top))
+						if (FMath::Max(FMath::Abs(Top - OutP), FMath::Abs(Top - OutQ)) < TerraceWallLeast || ((TerraceP != INDEX_NONE || TerraceQ != INDEX_NONE) && Mean > Top))
 						{
 							continue;
 						}
