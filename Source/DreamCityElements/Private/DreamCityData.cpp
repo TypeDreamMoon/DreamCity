@@ -210,10 +210,12 @@ namespace DreamCityDataPrivate
 		return Out;
 	}
 
-	/** Land over the ground's grid: its outline every two cells and a point every two cells within it, each at the ground's
-	 *  height there and Lift more, so a hill is drawn as a hill and not as a flat across its block. */
+	/** Land over the ground's grid: a point every two cells within it, and along its outline as often as a terrace's wall has
+	 *  a piece -- so where a wall stands along it, the land meets the wall's top piece by piece -- each at the ground's height
+	 *  there and Lift more, so a hill is drawn as a hill and not as a flat across its block. */
 	void AddTerrain(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Step, const TFunctionRef<double(const FVector2D&)> GroundAt, const double Lift)
 	{
+		const double Along = FMath::Min(Step, TerraceWallStep);
 		UE::Geometry::TConstrainedDelaunay2<double> Triangulation;
 		const auto AddRing = [&Triangulation](const TArray<FVector2D>& Ring, const bool bHole)
 		{
@@ -224,11 +226,11 @@ namespace DreamCityDataPrivate
 			}
 			Triangulation.Add(Loop, bHole);
 		};
-		TArray<TArray<FVector2D>> Rings = { Densified(WithoutSpikes(Polygon.GetOuter().GetVertices()), Step) };
+		TArray<TArray<FVector2D>> Rings = { Densified(WithoutSpikes(Polygon.GetOuter().GetVertices()), Along) };
 		AddRing(Rings[0], false);
 		for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
 		{
-			AddRing(Rings.Add_GetRef(Densified(WithoutSpikes(Hole.GetVertices()), Step)), true);
+			AddRing(Rings.Add_GetRef(Densified(WithoutSpikes(Hole.GetVertices()), Along)), true);
 		}
 		// Points within, none nearer the outline than a quarter step: one nearly on it would leave the triangulation unable
 		// to keep to it.
@@ -1676,9 +1678,9 @@ namespace DreamCity
 						}
 						Spans = MoveTemp(Parts);
 					}
+					const auto OutAt = [&Beyond, &Outward](const FVector2D& Point, int32& OutTerrace) { return Beyond(Point + Outward * TerraceWallReach, OutTerrace); };
 					// And where what lies beyond climbs past the terrace along a piece -- below it at one end, above it at the
 					// other -- split again where it passes, each part walled on its own side.
-					const auto OutAt = [&Beyond, &Outward](const FVector2D& Point, int32& OutTerrace) { return Beyond(Point + Outward * TerraceWallReach, OutTerrace); };
 					for (int32 Each = 0; Each < Spans.Num(); ++Each)
 					{
 						const FVector2D P = Spans[Each].Key;
