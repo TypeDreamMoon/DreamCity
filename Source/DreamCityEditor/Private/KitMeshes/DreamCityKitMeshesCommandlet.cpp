@@ -166,6 +166,12 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Roof.Key), FName(FPackageName::GetShortName(Roof.Key)), RoofMaster, Roof.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
+	// And the street surfaces laid in blocks.
+	for (const TPair<FString, FRoofLook>& Street : StreetPatterns())
+	{
+		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), RoofMaster, Street.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
 
 	TArray<FKitPiece> Pieces = TowerPieces();
 	Pieces.Append(KyotoPieces());

@@ -177,20 +177,64 @@ namespace DreamCity::KitMeshes
 		return {
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Sidewalk"), Look(FColor(150, 146, 138), 0.85f, 0.0f, 0.0f, 0.1f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Crossing"), Look(FColor(200, 198, 188), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Median"), Look(FColor(86, 98, 74), 0.95f, 0.0f, 0.0f, 0.25f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Look(FColor(205, 203, 192), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Plaza"), Look(FColor(176, 168, 152), 0.8f, 0.0f, 0.0f, 0.1f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Viaduct"), Look(FColor(128, 126, 120), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tunnel"), Look(FColor(158, 156, 150), 0.85f, 0.0f, 0.0f, 0.1f, 0.12f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Retaining"), Look(FColor(150, 144, 134), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Lamp"), Lamp },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
+		};
+	}
+
+	TArray<TPair<FString, FRoofLook>> StreetPatterns()
+	{
+		// A retaining wall's coursed stone: blocks 60 cm long in 30 cm courses, broken joint to joint, each block a shade of
+		// its own and dark joints between, as a hillside town's walls are built.
+		FRoofLook Stone;
+		Stone.Surface = Look(FColor(150, 144, 134), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f);
+		Stone.TileWidth = 60.0f;
+		Stone.Course = 30.0f;
+		Stone.CourseLift = 0.0f;
+		Stone.Joint = 1.5f;
+		Stone.bStaggered = true;
+		Stone.LapShade = 0.0f;
+		Stone.JointShade = 0.55f;
+		Stone.TileVariation = 0.14f;
+
+		// A sidewalk's pavers, its steps' treads and risers too: 40 by 20 cm, laid across the way and broken joint to joint,
+		// their joints faint.
+		FRoofLook Pavers;
+		Pavers.Surface = Look(FColor(150, 146, 138), 0.85f, 0.0f, 0.0f, 0.1f, 0.1f);
+		Pavers.TileWidth = 40.0f;
+		Pavers.Course = 20.0f;
+		Pavers.CourseLift = 0.0f;
+		Pavers.Joint = 0.6f;
+		Pavers.bStaggered = true;
+		Pavers.LapShade = 0.0f;
+		Pavers.JointShade = 0.3f;
+		Pavers.TileVariation = 0.06f;
+
+		// A plaza's flags, a deck's floor with them: large slabs 80 by 60 cm, lighter and warmer than the sidewalk's.
+		FRoofLook Flags;
+		Flags.Surface = Look(FColor(176, 168, 152), 0.8f, 0.0f, 0.0f, 0.1f, 0.12f);
+		Flags.TileWidth = 80.0f;
+		Flags.Course = 60.0f;
+		Flags.CourseLift = 0.0f;
+		Flags.Joint = 1.0f;
+		Flags.bStaggered = true;
+		Flags.LapShade = 0.0f;
+		Flags.JointShade = 0.4f;
+		Flags.TileVariation = 0.1f;
+
+		return {
+			{ TEXT("/DreamCity/Materials/Streets/MI_Retaining"), Stone },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Sidewalk"), Pavers },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Plaza"), Flags },
 		};
 	}
 

@@ -70,6 +70,10 @@ namespace DreamCity::KitMeshes
 	/** The streets' surfaces, one per kind of street surface, by their paths under /DreamCity/Materials/Streets. */
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks();
 
+	/** The street surfaces laid in blocks rather than poured: a retaining wall's coursed stone, a sidewalk's pavers, a
+	 *  plaza's flags -- drawn by the roof tiles' master, its tiles their blocks, joints between them and no waves. */
+	TArray<TPair<FString, FRoofLook>> StreetPatterns();
+
 	/**
 	 * An opaque master: a base colour, roughness, metallic and specular, its brightness varied per instance, over the
 	 * world and in a fine grain, by parameters that default to none.
