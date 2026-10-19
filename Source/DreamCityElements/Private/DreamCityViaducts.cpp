@@ -1386,8 +1386,15 @@ namespace DreamCity
 			{
 				continue;
 			}
-			// Each run of stretches open to the sky -- below the ground at either end and covered at neither -- out to its walls.
-			const auto Open = [&Rows](const int32 Stretch) { return (Rows.Below(Stretch) || Rows.Below(Stretch + 1)) && !(Rows.Covered(Stretch) && Rows.Covered(Stretch + 1)); };
+			// Each run of stretches open to the sky -- covered at neither end -- however little below the ground: out to its
+			// walls along a stretch that has them, one below the ground at either end, and elsewhere to its own edges, where
+			// the road comes up level with the ground and has none; stepping from one to the other at the row between.
+			const auto Open = [&Rows](const int32 Stretch) { return !(Rows.Covered(Stretch) && Rows.Covered(Stretch + 1)); };
+			const auto Walled = [&Rows](const int32 Stretch) { return Rows.Below(Stretch) || Rows.Below(Stretch + 1); };
+			const auto Edge = [&Rows](const int32 Row, const bool bLeft, const bool bWalled)
+			{
+				return bWalled ? Rows.Outside(Row, bLeft) : FVector2D(bLeft ? Rows.Left[Row] : Rows.Right[Row]);
+			};
 			for (int32 Start = 0; Start + 1 < Rows.Rows;)
 			{
 				if (!Open(Start))
@@ -1400,14 +1407,27 @@ namespace DreamCity
 				{
 					++End;
 				}
+				// At each row, the side of the stretch it is walked from, then of the one it is walked on to where that differs.
 				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
 				for (int32 Row = Start; Row <= End + 1; ++Row)
 				{
-					Ring.Add(Rows.Outside(Row, true));
+					const bool bFrom = Walled(Row > Start ? Row - 1 : Row);
+					const bool bOn = Walled(Row <= End ? Row : Row - 1);
+					Ring.Add(Edge(Row, true, bFrom));
+					if (bOn != bFrom)
+					{
+						Ring.Add(Edge(Row, true, bOn));
+					}
 				}
 				for (int32 Row = End + 1; Row >= Start; --Row)
 				{
-					Ring.Add(Rows.Outside(Row, false));
+					const bool bFrom = Walled(Row <= End ? Row : Row - 1);
+					const bool bOn = Walled(Row > Start ? Row - 1 : Row);
+					Ring.Add(Edge(Row, false, bFrom));
+					if (bOn != bFrom)
+					{
+						Ring.Add(Edge(Row, false, bOn));
+					}
 				}
 				Start = End + 1;
 			}
@@ -1471,6 +1491,20 @@ namespace DreamCity
 			{
 				if (!Rows.Below(Row) && !Rows.Below(Row + 1))
 				{
+					// Barely below the ground, it has no walls; the ground, cut at its edges, stands over them by its kerb's
+					// height at most, and a face down to it closes that.
+					const FVector2D Across = FVector2D(Right[Row] - Left[Row]).GetSafeNormal();
+					for (const bool bLeft : { true, false })
+					{
+						const FVector A = bLeft ? Left[Row] : Right[Row];
+						const FVector B = bLeft ? Left[Row + 1] : Right[Row + 1];
+						const double GroundA = GroundAt(FVector2D(A));
+						const double GroundB = GroundAt(FVector2D(B));
+						if (GroundA - A.Z > 1.0 || GroundB - B.Z > 1.0)
+						{
+							Out.AddPolygon({ A, B, At(B, FMath::Max(GroundB, B.Z)), At(A, FMath::Max(GroundA, A.Z)) }, FVector(bLeft ? Across : -Across, 0.0));
+						}
+					}
 					continue;
 				}
 				const FVector2D Along = FVector2D((Left[Row + 1] + Right[Row + 1]) - (Left[Row] + Right[Row])).GetSafeNormal();

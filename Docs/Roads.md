@@ -241,12 +241,15 @@ ground as the ground's height there less its middle's: the ground the city gives
 in, else the ground road nearest it, as a pier's foot is (`DreamCityViaducts.h`); the lots measure it the same way. Where
 it is:
 
-- **Less than 30 cm** (`LeastCutDepth`): it lies on the ground, and nothing is built.
+- **Less than 30 cm** (`LeastCutDepth`): it lies on the ground and no wall is built, but the ground is cut along its
+  edges all the same, so the ground never lies over it where it leaves a road on the ground; where the ground beside it
+  stands above its edge, a face from the edge up to the ground closes the step, as a kerb does.
 - **Open to the sky**, deeper but less than a tunnel's headroom (`TunnelHeadroom`, 5.5 m) and roof (`TunnelRoof`, 1 m): a wall
   `TunnelWall` (50 cm) thick along each edge of its surface, sidewalks included, from the road up to the ground beside it --
   never below the road -- its coping running out to where the ground is cut, its outside coming down to the ground where
-  that is lower, and a railing along it where it drops more than a metre to the road. `OpenCuts` gives each run of such
-  stretches as the ring of what it takes, its surface out to the outsides of its walls; the bake draws the ground, the
+  that is lower, and a railing along it where it drops more than a metre to the road. `OpenCuts` gives each run of
+  stretches open to the sky, however shallow, as the ring of what it takes: its surface out to the outsides of its walls
+  where it has them, and to its own edges where it has none, stepping between the two; the bake draws the ground, the
   plazas and the parks without them, and the lots keep off them (`Layout.md`, Lots). The ground here is the ground as
   drawn: on ground of the city's own, fitted to the streets, so the coping meets it.
 - **Covered**, 6.5 m below and more: a tunnel, its walls up to its roof's underside, 5.5 m over the road, closed outside
