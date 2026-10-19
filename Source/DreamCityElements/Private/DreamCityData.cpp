@@ -304,13 +304,16 @@ namespace DreamCityDataPrivate
 	constexpr double MostRamp = 0.08;
 	constexpr double MostRiser = 17.0;
 
-	/** How far below a flight of steps its sides reach, below the slope it climbs and its lowest tread, cm. */
+	/** How far below a flight of steps its sides reach, below the slope it climbs, its lowest tread and what lies beside it,
+	 *  cm; and how far out from a side what lies beside it is looked at. */
 	constexpr double StepSideFoot = 50.0;
+	constexpr double StepBeside = 100.0;
 
 	/** A strip as paving that people walk: a slope where it climbs gently, steps where it climbs steeply -- treads level, each
 	 *  rising MostRiser at most, a riser between each, and along each side of a flight, beside each tread, its side down below
-	 *  the slope it climbs, so nothing shows through under the treads from beside them. */
-	void AddSteps(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift)
+	 *  the slope it climbs and below what lies beside it (GroundAt: the ground fitted to the streets, as high as a junction
+	 *  or a road there), so nothing shows through under the treads from beside them. */
+	void AddSteps(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift, const TFunction<double(const FVector2D&)>& GroundAt = nullptr)
 	{
 		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
 		for (int32 Row = 0; Row + 1 < Count; ++Row)
@@ -361,10 +364,17 @@ namespace DreamCityDataPrivate
 				{
 					Mesh.AddPolygon({ FVector(D.X, D.Y, Tread), FVector(C.X, C.Y, Tread), FVector(C.X, C.Y, Next), FVector(D.X, D.Y, Next) }, Riser);
 				}
-				const double Foot = FMath::Min(Tread, FMath::Min(FMath::Min(A.Z, B.Z), FMath::Min(C.Z, D.Z)) + Lift) - StepSideFoot;
+				const double Low = FMath::Min(Tread, FMath::Min(FMath::Min(A.Z, B.Z), FMath::Min(C.Z, D.Z)) + Lift);
 				const FVector2D Across = FVector2D(B - A).GetSafeNormal();
-				Mesh.AddPolygon({ FVector(A.X, A.Y, Foot), FVector(D.X, D.Y, Foot), FVector(D.X, D.Y, Tread), FVector(A.X, A.Y, Tread) }, FVector(-Across, 0.0));
-				Mesh.AddPolygon({ FVector(B.X, B.Y, Foot), FVector(C.X, C.Y, Foot), FVector(C.X, C.Y, Tread), FVector(B.X, B.Y, Tread) }, FVector(Across, 0.0));
+				const auto FootBeside = [&GroundAt, Low](const FVector& From, const FVector& To, const FVector2D& Out)
+				{
+					const double Beside = GroundAt ? FMath::Min(GroundAt(FVector2D(From) + Out * StepBeside), GroundAt(FVector2D(To) + Out * StepBeside)) : Low;
+					return FMath::Min(Low, Beside) - StepSideFoot;
+				};
+				const double LeftFoot = FootBeside(A, D, -Across);
+				const double RightFoot = FootBeside(B, C, Across);
+				Mesh.AddPolygon({ FVector(A.X, A.Y, LeftFoot), FVector(D.X, D.Y, LeftFoot), FVector(D.X, D.Y, Tread), FVector(A.X, A.Y, Tread) }, FVector(-Across, 0.0));
+				Mesh.AddPolygon({ FVector(B.X, B.Y, RightFoot), FVector(C.X, C.Y, RightFoot), FVector(C.X, C.Y, Tread), FVector(B.X, B.Y, Tread) }, FVector(Across, 0.0));
 				// Where the slope climbs above the tread, the ground beside it does too: its edge, facing the treads, up to the slope.
 				for (const TPair<FVector, FVector>& Side : { TPair<FVector, FVector>(A, D), TPair<FVector, FVector>(B, C) })
 				{
@@ -2001,7 +2011,7 @@ namespace DreamCity
 		{
 			if (Road.bFoot)
 			{
-				AddSteps(Sidewalk, Road.Carriageway, SidewalkLift);
+				AddSteps(Sidewalk, Road.Carriageway, SidewalkLift, Layout.Ground.IsSet() ? TFunction<double(const FVector2D&)>(FittedAt) : nullptr);
 			}
 			else
 			{
