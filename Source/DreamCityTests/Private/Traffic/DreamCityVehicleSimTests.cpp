@@ -56,6 +56,47 @@ namespace DreamCityVehicleSimTests
 
 using namespace DreamCityVehicleSimTests;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimTurnSpeedTest, "DreamCity.Traffic.Sim.ATurnIsTakenNoFasterThanItsTightestBendAllows",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimTurnSpeedTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const FDreamCityTrafficSettings Rules = Settings();
+	const FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Rules, 7);
+	int32 Turns = 0;
+	int32 Slowed = 0;
+	int32 Faster = 0;
+	for (int32 Track = 0; Track < Sim.GetGraph().GetTracks().Num(); ++Track)
+	{
+		const FDreamCityTrack& Way = Sim.GetGraph().GetTrack(Track);
+		if (Way.IsLane() || Way.Turn == EDreamCityTurn::Straight || Way.Turn == EDreamCityTurn::UTurn)
+		{
+			continue;
+		}
+		++Turns;
+		double Tightest = TNumericLimits<double>::Max();
+		for (int32 Index = 1; Index + 1 < Way.Points.Num(); ++Index)
+		{
+			const FVector2D A(Way.Points[Index - 1]);
+			const FVector2D B(Way.Points[Index]);
+			const FVector2D C(Way.Points[Index + 1]);
+			const double Twice = FMath::Abs(FVector2D::CrossProduct(B - A, C - A));
+			if (Twice > UE_KINDA_SMALL_NUMBER)
+			{
+				Tightest = FMath::Min(Tightest, FVector2D::Distance(A, B) * FVector2D::Distance(B, C) * FVector2D::Distance(C, A) / (2.0 * Twice));
+			}
+		}
+		const double Allowed = FMath::Sqrt(Rules.TurnLateral * Tightest);
+		Slowed += Sim.LimitOf(Track) < Rules.TurnSpeed - 1.0 ? 1 : 0;
+		Faster += Sim.LimitOf(Track) > Allowed + 1.0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("turns through the grid's junctions (%d)"), Turns), Turns > 10);
+	TestEqual(TEXT("none taken faster than its tightest bend allows"), Faster, 0);
+	TestTrue(FString::Printf(TEXT("the tight ones slower than a turn's speed (%d)"), Slowed), Slowed > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimDistanceTest, "DreamCity.Traffic.Sim.VehiclesKeepTheirDistanceAndNeverGoBack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

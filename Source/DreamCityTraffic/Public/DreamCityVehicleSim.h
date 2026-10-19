@@ -49,6 +49,10 @@ struct FDreamCityTrafficSettings
 	double TurnSpeed = 700.0;
 	double UTurnSpeed = 300.0;
 
+	/** How hard a turn through a junction pushes a vehicle sideways at most, cm/s²: it takes the turn no faster than its
+	 *  tightest bend allows, the square root of this and the bend's radius. */
+	double TurnLateral = 300.0;
+
 	// Lane changes, as MOBIL has them: a vehicle moves over to a lane beside its own going the same way where it would speed
 	// up more there, by ChangeGain, counting at Politeness what it costs the vehicle it pulls in ahead of, which need brake no
 	// harder than SafeBraking; leaning by KerbBias to the lane by the kerb. Never within NoChangeBeforeEnd of a lane's end.
@@ -417,6 +421,14 @@ private:
 	/** The lanes round the viewers new vehicles may come onto, and the vehicles they ask for. */
 	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
 
+public:
+	/** How fast vehicles may go on a track, cm/s: its road's limit, or a turn's. */
+	double LimitOf(const int32 Track) const
+	{
+		return SpeedLimits.IsValidIndex(Track) ? SpeedLimits[Track] : 0.0;
+	}
+
+private:
 	TSharedRef<const FDreamCityLaneGraph> Graph;
 	TArray<double> SpeedLimits;
 	TArray<FDreamCityVehicleKind> Kinds;

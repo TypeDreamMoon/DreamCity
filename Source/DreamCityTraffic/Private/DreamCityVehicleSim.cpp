@@ -64,6 +64,24 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 		if (!Tracks[Track].IsLane() && Tracks[Track].Turn != EDreamCityTurn::Straight)
 		{
 			Limit = FMath::Min(Limit, Tracks[Track].Turn == EDreamCityTurn::UTurn ? Settings.UTurnSpeed : Settings.TurnSpeed);
+			// And no faster than its tightest bend allows: the radius through each three points in a row.
+			const TArray<FVector>& Points = Tracks[Track].Points;
+			double Tightest = TNumericLimits<double>::Max();
+			for (int32 Index = 1; Index + 1 < Points.Num(); ++Index)
+			{
+				const FVector2D A(Points[Index - 1]);
+				const FVector2D B(Points[Index]);
+				const FVector2D C(Points[Index + 1]);
+				const double Twice = FMath::Abs(FVector2D::CrossProduct(B - A, C - A));
+				if (Twice > UE_KINDA_SMALL_NUMBER)
+				{
+					Tightest = FMath::Min(Tightest, FVector2D::Distance(A, B) * FVector2D::Distance(B, C) * FVector2D::Distance(C, A) / (2.0 * Twice));
+				}
+			}
+			if (Tightest < TNumericLimits<double>::Max() && Settings.TurnLateral > 0.0)
+			{
+				Limit = FMath::Min(Limit, FMath::Sqrt(Settings.TurnLateral * Tightest));
+			}
 		}
 	}
 
