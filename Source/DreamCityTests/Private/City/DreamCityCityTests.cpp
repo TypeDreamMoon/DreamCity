@@ -239,7 +239,8 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no road on its ground or its setback"), Near, 0);
 	TestTrue(TEXT("and streets cut short to reach it"), Cut > 0);
 
-	// The other districts do not notice.
+	// The other districts do not notice, but across the arterials the new town shares with them: a street its grid lays, or
+	// leaves to the street round the tower, meets those where it will, and the lots across them face its junctions.
 	TSet<FDreamCityId> Elsewhere;
 	const FDreamCityId City = DreamCity::CityId(TEXT("Twin"));
 	for (const FDreamCityDistrictRules& Rules : Definition.Districts)
@@ -249,11 +250,16 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 			Elsewhere.Add(DreamCity::DistrictId(City, Rules.Name));
 		}
 	}
+	const auto ByTheArterials = [](const FDreamCityLot& Lot)
+	{
+		// Cross runs along y = 150 m, Spine along x = 200 m.
+		return Lot.Polygon.ContainsByPredicate([](const FVector2D& Point) { return FMath::Abs(Point.Y - 15000.0) < 5000.0 || FMath::Abs(Point.X - 20000.0) < 5000.0; });
+	};
 	int32 Compared = 0;
 	int32 Moved = 0;
 	for (const FDreamCityLot& Before : Without.Lots)
 	{
-		if (!Elsewhere.Contains(Before.District))
+		if (!Elsewhere.Contains(Before.District) || ByTheArterials(Before))
 		{
 			continue;
 		}
@@ -266,9 +272,14 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 		{
 			bMoved = !With.Lots[After].Polygon[Point].Equals(Before.Polygon[Point], 0.1);
 		}
+		if (bMoved)
+		{
+			AddInfo(FString::Printf(TEXT("moved: %s at (%.0f, %.0f)"), *Before.Id.ToString(), Before.Polygon[0].X, Before.Polygon[0].Y));
+		}
 		Moved += bMoved ? 1 : 0;
 	}
-	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot (%d of %d moved by more than a millimetre)"), Moved, Compared), Compared > 0 && Moved == 0);
+	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot away from the arterials (%d of %d moved by more than a millimetre)"), Moved, Compared),
+		Compared > 100 && Moved == 0);
 
 	DrawLayout(*this, TEXT("City_TwinLandmark"), With);
 	return true;

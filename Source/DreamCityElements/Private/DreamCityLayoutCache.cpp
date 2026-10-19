@@ -102,8 +102,6 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Road.Median);
 			Key.Put(Road.Layer);
 			Key.Put(Road.Kind);
-			Key.Put(Road.CutStart);
-			Key.Put(Road.CutEnd);
 		}
 	}
 

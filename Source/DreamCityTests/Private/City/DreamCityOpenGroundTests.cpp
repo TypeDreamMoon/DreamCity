@@ -128,6 +128,8 @@ bool FDreamCityLandmarkGroundLotsTest::RunTest(const FString& Parameters)
 	const FDreamCityId Id = DreamCity::LandmarkId(DreamCity::CityId(TEXT("Twin")), TEXT("Tower"));
 	TestFalse(TEXT("no errors"), With.HasErrors());
 
+	// The new town's grid reaches the tower's ground, and lays a street along it: the lots round it face its ground across
+	// that street, as lots across a street from a plaza do -- fronts of the street, tagged open and plaza.
 	int32 Along = 0;
 	int32 Tagged = 0;
 	for (const FDreamCityLot& Lot : With.Lots)
@@ -141,26 +143,20 @@ bool FDreamCityLandmarkGroundLotsTest::RunTest(const FString& Parameters)
 			const FVector2D& A = Lot.Polygon[Edge];
 			const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
 			const FDreamCityLotEdge& Out = Lot.Edges[Edge];
+			const double Reach = FMath::Max(FromBox(Footprint, A), FromBox(Footprint, B));
 			// Not the plazas and parks reserved elsewhere in the city, whose streets are tagged too.
-			const bool bOpen = Out.Tags.Contains(DreamCity::LotEdgeTags::Open) && Out.Tags.Contains(DreamCity::LotEdgeTags::Plaza) && !Out.Neighbor.IsValid();
-			// The setback ground is the footprint grown by the setback, mitred: its straight sides lie a setback from the box.
-			const bool bOnSide = FMath::Abs(FromBox(Footprint, A) - Setback) < 3.0 && FMath::Abs(FromBox(Footprint, B) - Setback) < 3.0
-				&& FMath::Abs(FromBox(Footprint, (A + B) * 0.5) - Setback) < 3.0;
-			if (bOnSide)
+			if (!Out.Tags.Contains(DreamCity::LotEdgeTags::Open) || Reach > 4000.0)
 			{
-				++Along;
-				TestTrue(FString::Printf(TEXT("%s: an edge along the tower's ground is a front, tagged open and plaza"), *Lot.Id.ToString()),
-					Out.Category == EDreamCityEdgeCategory::Front && bOpen && Out.Tags.Contains(DreamCity::LotEdgeTags::Plaza) && !Out.Neighbor.IsValid());
+				continue;
 			}
-			if (bOpen)
-			{
-				++Tagged;
-				const double Reach = FMath::Max(FromBox(Footprint, A), FromBox(Footprint, B));
-				TestTrue(FString::Printf(TEXT("%s: an open edge lies on the tower's ground (%.0f cm out)"), *Lot.Id.ToString(), Reach), Reach > Setback - 3.0 && Reach < Setback * 1.5);
-			}
+			++Tagged;
+			TestTrue(FString::Printf(TEXT("%s: an edge facing the tower's ground is a front, tagged plaza"), *Lot.Id.ToString()),
+				Out.Category == EDreamCityEdgeCategory::Front && Out.Tags.Contains(DreamCity::LotEdgeTags::Plaza));
+			TestTrue(FString::Printf(TEXT("%s: off its ground (%.0f cm out)"), *Lot.Id.ToString(), Reach), FMath::Min(FromBox(Footprint, A), FromBox(Footprint, B)) > Setback - 3.0);
+			Along += Out.Neighbor.IsValid() ? 1 : 0;
 		}
 	}
-	TestTrue(FString::Printf(TEXT("lots stand along the tower's ground (%d edges, %d open)"), Along, Tagged), Along >= 4 && Tagged >= Along);
+	TestTrue(FString::Printf(TEXT("lots face the tower's ground (%d edges, %d across a street)"), Tagged, Along), Tagged >= 4 && Along >= 4);
 	return true;
 }
 

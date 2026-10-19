@@ -65,12 +65,8 @@ width and sidewalk on every sub-edge, for junction shaping.
 `BuildRoadNetwork`, before near junctions are merged and blocks are found (`FDreamCityLayoutInput::Pipeline`).
 `BuildCity` runs it on the network its patchwork's blocks are found in as well, so patches fill the blocks it leaves.
 
-Before any step, it leaves out the dead ends cuts leave (`EDreamCityRoadCut`): where a fill's road was cut short of
-something it may not cross, it walks back from that loose end through nodes where only that road runs on to where it meets
-the rest. A piece that so meets nothing at all goes whole -- a street cut on both sides of a landmark -- and so does the
-dead end a cut under a road too low to pass under leaves (`Trimmed`); a dead end that reaches a landmark (`Kept`) stays,
-as one a fill laid as a cul-de-sac does -- unless it was joined to another reaching the same landmark nearby
-([City.md](City.md), Landmarks).
+A fill's roads come to it already clear of what its block holds, ending on roads ([Fills.md](Fills.md)): nothing is cut
+after them.
 
 A city runs two steps it need not name: `Conform` before the steps it wrote and `JunctionRoom` after them
 (`DreamCity::WithDefaultSteps`). A city that names either runs it where it wrote it, with its values;

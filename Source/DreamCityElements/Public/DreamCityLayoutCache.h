@@ -69,7 +69,7 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutCache
 
 	/** How many properties FDreamCityRoad has that the keys write. A road that gains one fails the test that compares it
 	 *  with the road's reflection: the key must write it too, or two roads that differ in it would be taken for one. */
-	static constexpr int32 KeyedRoadProperties = 17;
+	static constexpr int32 KeyedRoadProperties = 15;
 
 private:
 	template <typename T>

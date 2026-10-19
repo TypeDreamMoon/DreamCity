@@ -49,16 +49,15 @@ says anything of is for nothing, and nobody goes to it. People and vehicles go t
 `FDreamCityLandmark`: a building placed by hand, its footprint drawn rather than cut. It takes precedence over the
 districts:
 
-- A road a fill lays is cut where its surface would come nearer the footprint than the landmark's `Setback`; the
-  pieces end short of it, as dead ends do, reaching the landmark. A piece cut off so that it meets nothing at all is left
-  out ([Layout.md](Layout.md#the-pipeline)). The first piece keeps the road's identity, piece k after it is
-  `H(Edge, road, "clear", k)`. Two such dead ends of one fill ending within 40 m of each other come round the landmark
-  together: within 10 m of their surfaces meeting, both end half way between; else a street of the first's class runs along
-  the edge of the landmark's ground from the one end to the other, the shorter way round (and not further than 60 m),
-  `H(Edge, first, "join", second)`. The nearest two first, each end once.
+- A fill lays no road nearer the footprint than the landmark's `Setback`: its ground grown by that and by the road's
+  own half width and sidewalk is an obstacle of the block's ([Fills.md](Fills.md)). Where the fill's streets reach it,
+  a street of theirs runs along its edge, all the way round or from the block's road to the block's road, and they end on
+  that; a grid's street running alongside it within half a spacing gives way to it. The block that street closes round
+  the landmark is its ground.
 - The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it. It is open
   public ground (`Layout.md`, Open ground): the lots round it have their edges along it as fronts, tagged `open` and
-  `plaza`, so a tower is not ringed by blank backs. A landmark with no `Setback` keeps no ground.
+  `plaza`, and so do the lots across a street laid along it, so a tower is not ringed by blank backs. A landmark with no
+  `Setback` keeps no ground.
 - The footprint is a lot of its own, `H(Lot, city, "landmark", Name)`, in the block its centre lies in, with no
   district. It draws its grammar from the landmark's weighted set and evaluates the landmark's height as a district's
   lot does; `lot.landmark` is 1. An edge is a front when a ground road's centreline lies outward of its middle within
@@ -363,9 +362,9 @@ Shallower, it is open to the sky between walls, and takes its surface out to its
 piers do, the ground being the height of the ground road nearest it. A landmark stands where it is put, deck or no deck,
 and takes the deck's height over it as its `lot.clearance`. A road a fill lays passes under a raised road, or over a sunken
 one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
-street it lands on, or a road runs into its cutting, the fill's streets stop 3 m short of it, as at a landmark; and since
-nobody goes there, the dead end each leaves goes too, back to where the street meets the rest. Roads drawn by hand are the
-author's.
+street it lands on, or a road runs into its cutting, the fill keeps 3 m clear of it; and since nobody goes there, a street
+reaching it is taken back to where it meets the rest. So too a way for people on foot alone round a block: no street a
+fill lays ends on one, nor crosses its steps. Roads drawn by hand are the author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.

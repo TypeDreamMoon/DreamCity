@@ -5,7 +5,10 @@
 // none ends on nothing; a gap between an obstacle and the block's roads too narrow for a road is kept clear with it; and
 // away from them a fill lays what it laid before.
 
+#include "DreamCityCity.h"
+#include "DreamCityDctCompiler.h"
 #include "DreamCityFills.h"
+#include "DreamCityRoadNetwork.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -333,6 +336,54 @@ bool FDreamCityFillNarrowGapTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("not all round it"), Frontage->bClosed);
 	TestTrue(TEXT("from the block's road round the ground and back to it"), Frontage->Points[0].Y < 1.0 && Frontage->Points.Last().Y < 1.0);
 	TestEqual(TEXT("and nothing in the gap"), Within(Result, Box(FVector2D(11000, 0), FVector2D(19000, 1000)), 1.0), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillFootWayTest, "DreamCity.Fills.Obstacles.NoStreetAFillLaysEndsOnAWayForPeopleOnFoot",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillFootWayTest::RunTest(const FString& Parameters)
+{
+	// A flight of steps across a town its grid fills: no car goes on it, so no street of the grid ends on it or crosses it.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Stepped(Seed = 5)
+{
+    Boundary = rect(Size = (300m, 300m));
+
+    network {
+        Main   = line((-160m, -100m), (160m, -100m), Class = Street);
+        Stairs = line((-160m, 30m), (160m, 30m), Class = Steps);
+        class Street { Width = 8m; Sidewalk = 2m; }
+        class Steps  { Width = 4m; Sidewalk = 0m; Foot = true; }
+    }
+
+    district Town {
+        Fill = grid(Cell = (50m, 40m), Class = Street);
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 25m);
+    }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	TestFalse(TEXT("it builds"), City.HasErrors());
+	const FDreamCityId Stairs = DreamCity::ParentEdgeId(DreamCity::SourceId(DreamCity::Dct::InlineGuid(TEXT("Stairs"))));
+	int32 Laid = 0;
+	int32 OnTheSteps = 0;
+	for (const FDreamCityNode& Node : City.Network.Nodes)
+	{
+		const bool bSteps = Node.Parents.Contains(Stairs);
+		for (const FDreamCityNodeLink& Link : Node.Links)
+		{
+			const FDreamCitySubEdge& SubEdge = City.Network.SubEdges[Link.SubEdge];
+			const bool bLaid = !City.Network.ParentEdges[SubEdge.ParentIndex].Source.IsValid();
+			Laid += bLaid ? 1 : 0;
+			OnTheSteps += bLaid && bSteps ? 1 : 0;
+		}
+	}
+	TestTrue(TEXT("the grid lays streets"), Laid > 10);
+	TestEqual(TEXT("none of them meets the steps"), OnTheSteps, 0);
 	return true;
 }
 
