@@ -304,8 +304,12 @@ namespace DreamCityDataPrivate
 	constexpr double MostRamp = 0.08;
 	constexpr double MostRiser = 17.0;
 
+	/** How far below a flight of steps its sides reach, below the slope it climbs and its lowest tread, cm. */
+	constexpr double StepSideFoot = 50.0;
+
 	/** A strip as paving that people walk: a slope where it climbs gently, steps where it climbs steeply -- treads level, each
-	 *  rising MostRiser at most, and a riser between each. */
+	 *  rising MostRiser at most, a riser between each, and along each side of a flight, beside each tread, its side down below
+	 *  the slope it climbs, so nothing shows through under the treads from beside them. */
 	void AddSteps(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift)
 	{
 		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
@@ -341,6 +345,30 @@ namespace DreamCityDataPrivate
 				if (Step + 1 < Steps || !FMath::IsNearlyEqual(Tread, Next))
 				{
 					Mesh.AddPolygon({ FVector(D.X, D.Y, Tread), FVector(C.X, C.Y, Tread), FVector(C.X, C.Y, Next), FVector(D.X, D.Y, Next) }, Riser);
+				}
+				const double Foot = FMath::Min(Tread, FMath::Min(FMath::Min(A.Z, B.Z), FMath::Min(C.Z, D.Z)) + Lift) - StepSideFoot;
+				const FVector2D Across = FVector2D(B - A).GetSafeNormal();
+				Mesh.AddPolygon({ FVector(A.X, A.Y, Foot), FVector(D.X, D.Y, Foot), FVector(D.X, D.Y, Tread), FVector(A.X, A.Y, Tread) }, FVector(-Across, 0.0));
+				Mesh.AddPolygon({ FVector(B.X, B.Y, Foot), FVector(C.X, C.Y, Foot), FVector(C.X, C.Y, Tread), FVector(B.X, B.Y, Tread) }, FVector(Across, 0.0));
+				// Where the slope climbs above the tread, the ground beside it does too: its edge, facing the treads, up to the slope.
+				for (const TPair<FVector, FVector>& Side : { TPair<FVector, FVector>(A, D), TPair<FVector, FVector>(B, C) })
+				{
+					const double SlopeFrom = Side.Key.Z + Lift;
+					const double SlopeTo = Side.Value.Z + Lift;
+					if (FMath::Max(SlopeFrom, SlopeTo) <= Tread + 1.0)
+					{
+						continue;
+					}
+					TArray<FVector> Edge = { FVector(Side.Key.X, Side.Key.Y, Tread), FVector(Side.Value.X, Side.Value.Y, Tread) };
+					if (SlopeTo > Tread + 1.0)
+					{
+						Edge.Add(FVector(Side.Value.X, Side.Value.Y, SlopeTo));
+					}
+					if (SlopeFrom > Tread + 1.0)
+					{
+						Edge.Add(FVector(Side.Key.X, Side.Key.Y, SlopeFrom));
+					}
+					Mesh.AddPolygon(Edge, FVector(Side.Key == A ? Across : -Across, 0.0));
 				}
 			}
 		}

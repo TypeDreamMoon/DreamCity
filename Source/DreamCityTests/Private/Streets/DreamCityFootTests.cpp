@@ -133,6 +133,18 @@ bool FDreamCityFootTest::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(FString::Printf(TEXT("its stairs climb in steps (%d heights between)"), Treads.Num()), Treads.Num() >= 20);
+		// Along each side of a flight, beside each tread, a side standing down below the slope: taller than any riser.
+		int32 Sides = 0;
+		for (int32 Index = 0; Index + 2 < Paving->Indices.Num(); Index += 3)
+		{
+			const FVector3f A = Paving->Positions[Paving->Indices[Index]];
+			const FVector3f B = Paving->Positions[Paving->Indices[Index + 1]];
+			const FVector3f C = Paving->Positions[Paving->Indices[Index + 2]];
+			const float Low = FMath::Min3(A.Z, B.Z, C.Z);
+			const float High = FMath::Max3(A.Z, B.Z, C.Z);
+			Sides += FMath::Abs(FVector3f::CrossProduct(B - A, C - A).GetSafeNormal().Z) < 0.05f && High - Low > 40.0f ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("its stairs have sides (%d faces)"), Sides), Sides >= 20);
 	}
 	return true;
 }
