@@ -222,7 +222,8 @@ struct DREAMCITYELEMENTS_API FDreamCityTraffic
 	int32 FindLane(const FDreamCityId& Id) const;
 
 	/** The way a movement takes through its junction: from its lane's end to the next lane's start, leaving and joining them
-	 *  along their own directions. */
+	 *  along their own directions -- a turn on along the one, round the widest arc meeting both and on along the other, so it
+	 *  bends no tighter than the junction makes it; anything else a cubic between them. */
 	TArray<FVector> PathOf(const FDreamCityMovement& Movement, int32 Points = 9) const;
 };
 

@@ -89,16 +89,66 @@ TArray<FVector> FDreamCityTraffic::PathOf(const FDreamCityMovement& Movement, co
 	{
 		return Path;
 	}
-	// A cubic leaving the one lane and joining the other along their own directions; a turn back at a dead end swings out a
-	// little to make its loop.
 	const FVector P0 = From.Last();
 	const FVector P3 = To[0];
 	const FVector D0 = (From.Last() - From[From.Num() - 2]).GetSafeNormal();
 	const FVector D3 = (To[1] - To[0]).GetSafeNormal();
+	const int32 Count = FMath::Max(Points, 2);
+
+	// A turn: on along the one lane's way, round the widest arc that meets both ways, and on along the other's to its start --
+	// as wide a turn as the junction leaves room for, so the tightest bend of it is no tighter than it need be.
+	const FVector2D Way0 = FVector2D(D0).GetSafeNormal();
+	const FVector2D Way3 = FVector2D(D3).GetSafeNormal();
+	const double Turning = FMath::Acos(FMath::Clamp(FVector2D::DotProduct(Way0, Way3), -1.0, 1.0));
+	const double Across = FVector2D::CrossProduct(Way0, Way3);
+	if ((Movement.Turn == EDreamCityTurn::Left || Movement.Turn == EDreamCityTurn::Right) && Turning > FMath::DegreesToRadians(10.0)
+		&& Turning < FMath::DegreesToRadians(170.0) && FMath::Abs(Across) > UE_KINDA_SMALL_NUMBER)
+	{
+		// Where the two ways cross: Ahead along the first from its end, Behind back along the second from its start.
+		const FVector2D Gap = FVector2D(P3) - FVector2D(P0);
+		const double Ahead = FVector2D::CrossProduct(Gap, Way3) / Across;
+		const double Behind = FVector2D::CrossProduct(Way0, Gap) / Across;
+		if (Ahead > 0.0 && Behind > 0.0)
+		{
+			const FVector2D Corner = FVector2D(P0) + Way0 * Ahead;
+			const double Tangent = FMath::Min(Ahead, Behind);
+			const double Radius = Tangent / FMath::Tan(Turning * 0.5);
+			const FVector2D Into = Corner - Way0 * Tangent;
+			const double Side = Across > 0.0 ? 1.0 : -1.0;
+			const FVector2D Centre = Into + FVector2D(-Way0.Y, Way0.X) * (Side * Radius);
+			const double Before = Ahead - Tangent;
+			const double Round = Radius * Turning;
+			const double After = Behind - Tangent;
+			const double Total = Before + Round + After;
+			Path.Reserve(Count);
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const double Along = Total * Index / (Count - 1);
+				FVector2D At;
+				if (Along <= Before)
+				{
+					At = FVector2D(P0) + Way0 * Along;
+				}
+				else if (Along <= Before + Round)
+				{
+					At = Centre + (Into - Centre).GetRotated(FMath::RadiansToDegrees(Side * (Along - Before) / Radius));
+				}
+				else
+				{
+					At = Corner + Way3 * (Tangent + Along - Before - Round);
+				}
+				Path.Add(FVector(At, FMath::Lerp(P0.Z, P3.Z, Total > 0.0 ? Along / Total : 0.0)));
+			}
+			Path.Last() = P3;
+			return Path;
+		}
+	}
+
+	// Else a cubic leaving the one lane and joining the other along their own directions; a turn back at a dead end swings out
+	// a little to make its loop.
 	const double Reach = FMath::Max(FVector::Dist(P0, P3), 500.0) / 3.0 * (Movement.Turn == EDreamCityTurn::UTurn ? 2.0 : 1.0);
 	const FVector P1 = P0 + D0 * Reach;
 	const FVector P2 = P3 - D3 * Reach;
-	const int32 Count = FMath::Max(Points, 2);
 	Path.Reserve(Count);
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
