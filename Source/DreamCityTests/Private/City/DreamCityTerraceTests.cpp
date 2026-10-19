@@ -1,0 +1,94 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Terraces on a block's ground, walled where they part from each other and from the land round them: nothing is left open
+// between them -- no shelf of land in a narrow gap between two, no coping by a corner hanging over the terrace below.
+
+#include "DreamCityData.h"
+#include "DreamCityLayout.h"
+#include "DreamCitySeams.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityTerraceTests
+{
+	/** A lot: its ring, and how high it lies. */
+	struct FTerrace
+	{
+		TArray<FVector2D> Ring;
+		double BaseZ = 0;
+	};
+
+	/** Ground as high as Height gives over 60 m square round the middle, one block over 50 m of it, and its lots: each ring
+	 *  at its height. */
+	FDreamCityLayout Terraces(const TFunctionRef<double(const FVector2D&)> Height, const TArray<FTerrace>& Lots)
+	{
+		FDreamCityLayout Layout;
+		Layout.Ground.Origin = FVector2D(-3000.0, -3000.0);
+		Layout.Ground.Cell = 200.0;
+		Layout.Ground.Columns = 31;
+		Layout.Ground.Rows = 31;
+		for (int32 Row = 0; Row < Layout.Ground.Rows; ++Row)
+		{
+			for (int32 Column = 0; Column < Layout.Ground.Columns; ++Column)
+			{
+				Layout.Ground.Heights.Add(float(Height(Layout.Ground.Origin + FVector2D(Column, Row) * Layout.Ground.Cell)));
+			}
+		}
+		FDreamCityBlock& Block = Layout.Blocks.AddDefaulted_GetRef();
+		Block.Id = DreamCity::CityId(TEXT("Terraces"));
+		Block.Shape.AddDefaulted_GetRef().Outer.Points = { FVector2D(-2500.0, -2500.0), FVector2D(2500.0, -2500.0), FVector2D(2500.0, 2500.0), FVector2D(-2500.0, 2500.0) };
+		for (const FTerrace& Each : Lots)
+		{
+			FDreamCityLot& Lot = Layout.Lots.AddDefaulted_GetRef();
+			Lot.Face = Block.Id;
+			Lot.Polygon = Each.Ring;
+			Lot.BaseZ = Each.BaseZ;
+		}
+		return Layout;
+	}
+
+	/** Where, within the block, something is left open. */
+	FDreamCitySeams SeamsOf(const FDreamCityLayout& Layout)
+	{
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		DreamCity::BakeStreets(Layout, Surfaces);
+		return DreamCity::FindSeams(Surfaces, { FVector2D(-2400.0, -2400.0), FVector2D(2400.0, -2400.0), FVector2D(2400.0, 2400.0), FVector2D(-2400.0, 2400.0) }, 10.0);
+	}
+}
+
+using namespace DreamCityTerraceTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTerraceGapsTest, "DreamCity.City.Ground.TerracesLeaveNothingOpenBetweenThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTerraceGapsTest::RunTest(const FString& Parameters)
+{
+	const auto Report = [this](const TCHAR* What, const FDreamCitySeams& Seams)
+	{
+		TestEqual(FString::Printf(TEXT("%s: no hole"), What), Seams.Holes.Num(), 0);
+		TestEqual(FString::Printf(TEXT("%s: no step open"), What), Seams.Steps.Num(), 0);
+		for (int32 Index = 0; Index < Seams.Steps.Num() && Index < 5; ++Index)
+		{
+			AddInfo(FString::Printf(TEXT("%s: open step at (%.0f, %.0f, %.0f)"), What, Seams.Steps[Index].X, Seams.Steps[Index].Y, Seams.Steps[Index].Z));
+		}
+	};
+	// On a slope, a high terrace and a low one 15 cm apart: the land in the gap lies at the slope's height, between theirs.
+	{
+		const FDreamCityLayout Layout = Terraces([](const FVector2D& Point) { return 0.15 * (Point.X + 3000.0); }, {
+			{ { FVector2D(0.0, -1000.0), FVector2D(1000.0, -1000.0), FVector2D(1000.0, 0.0), FVector2D(0.0, 0.0) }, 800.0 },
+			{ { FVector2D(-1000.0, -1000.0), FVector2D(-15.0, -1000.0), FVector2D(-15.0, 0.0), FVector2D(-1000.0, 0.0) }, 300.0 } });
+		Report(TEXT("a narrow gap between two"), SeamsOf(Layout));
+	}
+	// On level ground above both, a low terrace and a higher one meeting at a corner, the higher one's edge turning away from
+	// the low one's: the wall along that edge faces the land in the wedge between them, its coping on that side.
+	{
+		const FDreamCityLayout Layout = Terraces([](const FVector2D&) { return 500.0; }, {
+			{ { FVector2D(0.0, -1000.0), FVector2D(1000.0, -1000.0), FVector2D(1000.0, 0.0), FVector2D(0.0, 0.0) }, 200.0 },
+			{ { FVector2D(-1000.0, 0.0), FVector2D(0.0, 0.0), FVector2D(1000.0, 300.0), FVector2D(1000.0, 1000.0), FVector2D(-1000.0, 1000.0) }, 300.0 } });
+		Report(TEXT("a corner turning away"), SeamsOf(Layout));
+	}
+	return true;
+}
+
+#endif

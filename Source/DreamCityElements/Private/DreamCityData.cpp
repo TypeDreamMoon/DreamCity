@@ -1621,36 +1621,46 @@ namespace DreamCity
 					const FVector2D Along = (B - A).GetSafeNormal();
 					const FVector2D Outward = bCounter ? FVector2D(Along.Y, -Along.X) : FVector2D(-Along.Y, Along.X);
 					// The pieces, each split again where what lies beyond it changes -- another terrace beyond one part of it, the
-					// land beyond the rest -- so each part has its wall, or leaves it to the terrace beyond, by itself.
+					// land beyond the rest -- so each part has its wall, or leaves it to the terrace beyond, by itself; and again
+					// where what lies just beyond its edge changes, so the land in a gap before a terrace is closed part by part.
 					TArray<TPair<FVector2D, FVector2D>> Spans;
 					const int32 Pieces = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / TerraceWallStep));
 					for (int32 Piece = 0; Piece < Pieces; ++Piece)
 					{
-						const FVector2D P = FMath::Lerp(A, B, double(Piece) / Pieces);
-						const FVector2D Q = FMath::Lerp(A, B, double(Piece + 1) / Pieces);
-						const auto BeyondOf = [&](const FVector2D& Point)
+						Spans.Emplace(FMath::Lerp(A, B, double(Piece) / Pieces), FMath::Lerp(A, B, double(Piece + 1) / Pieces));
+					}
+					for (const double Reach : { TerraceWallReach, TerraceWallLeast })
+					{
+						const auto BeyondOf = [&Beyond, &Outward, Reach](const FVector2D& Point)
 						{
 							int32 Terrace = INDEX_NONE;
-							Beyond(Point + Outward * TerraceWallReach, Terrace);
+							Beyond(Point + Outward * Reach, Terrace);
 							return Terrace;
 						};
-						const int32 AtP = BeyondOf(P + (Q - P) * 0.01);
-						const int32 AtQ = BeyondOf(Q - (Q - P) * 0.01);
-						if (AtP == AtQ)
+						TArray<TPair<FVector2D, FVector2D>> Parts;
+						for (const TPair<FVector2D, FVector2D>& Span : Spans)
 						{
-							Spans.Emplace(P, Q);
-							continue;
+							const FVector2D P = Span.Key;
+							const FVector2D Q = Span.Value;
+							const int32 AtP = BeyondOf(P + (Q - P) * 0.01);
+							const int32 AtQ = BeyondOf(Q - (Q - P) * 0.01);
+							if (AtP == AtQ)
+							{
+								Parts.Add(Span);
+								continue;
+							}
+							double From = 0.01;
+							double To = 0.99;
+							while ((To - From) * FVector2D::Distance(P, Q) > TerraceWallSplit)
+							{
+								const double Middle = (From + To) * 0.5;
+								(BeyondOf(FMath::Lerp(P, Q, Middle)) == AtP ? From : To) = Middle;
+							}
+							const FVector2D Split = FMath::Lerp(P, Q, (From + To) * 0.5);
+							Parts.Emplace(P, Split);
+							Parts.Emplace(Split, Q);
 						}
-						double From = 0.01;
-						double To = 0.99;
-						while ((To - From) * FVector2D::Distance(P, Q) > TerraceWallSplit)
-						{
-							const double Middle = (From + To) * 0.5;
-							(BeyondOf(FMath::Lerp(P, Q, Middle)) == AtP ? From : To) = Middle;
-						}
-						const FVector2D Split = FMath::Lerp(P, Q, (From + To) * 0.5);
-						Spans.Emplace(P, Split);
-						Spans.Emplace(Split, Q);
+						Spans = MoveTemp(Parts);
 					}
 					// And where what lies beyond climbs past the terrace along a piece -- below it at one end, above it at the
 					// other -- split again where it passes, each part walled on its own side.
@@ -1679,7 +1689,36 @@ namespace DreamCity
 						const double OutP = OutAt(P + (Q - P) * 0.01, TerraceP);
 						const double OutQ = OutAt(Q - (Q - P) * 0.01, TerraceQ);
 						const double Mean = (OutP + OutQ) * 0.5;
-						if (FMath::Max(FMath::Abs(Top - OutP), FMath::Abs(Top - OutQ)) < TerraceWallLeast || ((TerraceP != INDEX_NONE || TerraceQ != INDEX_NONE) && Mean > Top))
+						// This one stands a wall here unless the terrace beyond is as high, or higher and stands it.
+						const bool bTerraceBeyond = TerraceP != INDEX_NONE || TerraceQ != INDEX_NONE;
+						const bool bLevel = FMath::Max(FMath::Abs(Top - OutP), FMath::Abs(Top - OutQ)) < TerraceWallLeast;
+						const bool bTheirs = bTerraceBeyond && Mean > Top;
+						if (bTerraceBeyond)
+						{
+							// Land left in a gap before the terrace beyond, narrower than the wall looks across, lies at the
+							// ground's height: closed from this one's top up to it -- or down to it -- along this edge where the wall
+							// between the two does not stand over it, so it is no shelf open along a wall's foot. Where the two
+							// meet there is no gap, nor face.
+							const auto EdgeAt = [&Beyond, &Outward, Top](const FVector2D& Point)
+							{
+								int32 Terrace = INDEX_NONE;
+								const double Z = Beyond(Point + Outward * TerraceWallLeast, Terrace);
+								return Terrace != INDEX_NONE ? Top : Z;
+							};
+							const double EdgeP = EdgeAt(P + (Q - P) * 0.01);
+							const double EdgeQ = EdgeAt(Q - (Q - P) * 0.01);
+							const bool bOwn = !bLevel && !bTheirs;
+							if (FMath::Max(EdgeP, EdgeQ) >= Top + TerraceWallLeast)
+							{
+								const double Foot = bOwn ? Top : Top - TerraceWallFoot;
+								Retaining.AddPolygon({ FVector(Q, Foot), FVector(P, Foot), FVector(P, FMath::Max(EdgeP, Top)), FVector(Q, FMath::Max(EdgeQ, Top)) }, FVector(-Outward, 0.0));
+							}
+							else if (!bOwn && FMath::Min(EdgeP, EdgeQ) <= Top - TerraceWallLeast)
+							{
+								Retaining.AddPolygon({ FVector(P, FMath::Min(EdgeP, Top) - TerraceWallFoot), FVector(Q, FMath::Min(EdgeQ, Top) - TerraceWallFoot), FVector(Q, Top), FVector(P, Top) }, FVector(Outward, 0.0));
+							}
+						}
+						if (bLevel || bTheirs)
 						{
 							continue;
 						}

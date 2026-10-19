@@ -7,6 +7,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "DreamCitySeams.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -319,6 +320,11 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 		Copings += FVector3f::CrossProduct(B - A, C - A).GetSafeNormal().Z > 0.9f ? 1 : 0;
 	}
 	TestTrue(TEXT("their copings along their tops"), Copings > 10);
+	// And nothing left open between the terraces, their walls and the land round them: no hole, and no step without a face
+	// across it.
+	const FDreamCitySeams Seams = DreamCity::FindSeams(Data->Surfaces, { FVector2D(-19900.0, -19900.0), FVector2D(19900.0, -19900.0), FVector2D(19900.0, 19900.0), FVector2D(-19900.0, 19900.0) });
+	TestEqual(TEXT("no hole"), Seams.Holes.Num(), 0);
+	TestEqual(TEXT("no step open"), Seams.Steps.Num(), 0);
 	int32 Piers = 0;
 	int32 Sunk = 0;
 	for (const FDreamCityPier& Pier : DreamCity::PlacePiers(Built.Layout))
