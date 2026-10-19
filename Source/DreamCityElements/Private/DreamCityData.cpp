@@ -35,6 +35,10 @@ namespace DreamCityDataPrivate
 	constexpr double TerraceWallReach = 30.0;
 	constexpr double TerraceWallLeast = 5.0;
 
+	/** How far past a terrace's edge what lies just beyond it is looked at: land in a gap wider than this before the terrace
+	 *  beyond is closed along the edge, cm. */
+	constexpr double TerraceGapLeast = 1.0;
+
 	/** Where what lies beyond a terrace wall's piece changes along it, the piece is split there to within this, cm. */
 	constexpr double TerraceWallSplit = 5.0;
 
@@ -1639,7 +1643,7 @@ namespace DreamCity
 					{
 						Spans.Emplace(FMath::Lerp(A, B, double(Piece) / Pieces), FMath::Lerp(A, B, double(Piece + 1) / Pieces));
 					}
-					for (const double Reach : { TerraceWallReach, TerraceWallLeast })
+					for (const double Reach : { TerraceWallReach, TerraceGapLeast })
 					{
 						const auto BeyondOf = [&Beyond, &Outward, Reach](const FVector2D& Point)
 						{
@@ -1712,7 +1716,7 @@ namespace DreamCity
 							const auto EdgeAt = [&Beyond, &Outward, Top](const FVector2D& Point)
 							{
 								int32 Terrace = INDEX_NONE;
-								const double Z = Beyond(Point + Outward * TerraceWallLeast, Terrace);
+								const double Z = Beyond(Point + Outward * TerraceGapLeast, Terrace);
 								return Terrace != INDEX_NONE ? Top : Z;
 							};
 							const double EdgeP = EdgeAt(P + (Q - P) * 0.01);

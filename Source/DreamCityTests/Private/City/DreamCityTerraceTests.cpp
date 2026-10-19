@@ -80,6 +80,13 @@ bool FDreamCityTerraceGapsTest::RunTest(const FString& Parameters)
 			{ { FVector2D(-1000.0, -1000.0), FVector2D(-15.0, -1000.0), FVector2D(-15.0, 0.0), FVector2D(-1000.0, 0.0) }, 300.0 } });
 		Report(TEXT("a narrow gap between two"), SeamsOf(Layout));
 	}
+	// A gap of 3 cm between two terraces cut into a hill above them both: the land in it stands up between them like a fin.
+	{
+		const FDreamCityLayout Layout = Terraces([](const FVector2D&) { return 1000.0; }, {
+			{ { FVector2D(0.0, -1000.0), FVector2D(1000.0, -1000.0), FVector2D(1000.0, 0.0), FVector2D(0.0, 0.0) }, 300.0 },
+			{ { FVector2D(-1000.0, -1000.0), FVector2D(-3.0, -1000.0), FVector2D(-3.0, 0.0), FVector2D(-1000.0, 0.0) }, 200.0 } });
+		Report(TEXT("a gap of a few centimetres"), SeamsOf(Layout));
+	}
 	// On level ground above both, a low terrace and a higher one meeting at a corner, the higher one's edge turning away from
 	// the low one's: the wall along that edge faces the land in the wedge between them, its coping on that side.
 	{
