@@ -440,7 +440,7 @@ namespace DreamCityNetworkPrivate
 	{
 		// A fused vertex may sit up to the fuse tolerance from where it was drawn.
 		const double Tolerance = Settings.FuseTolerance + TieSlack;
-		const FSegmentGrid Grid(Parents, LayerParents, Tolerance);
+		const FSegmentGrid Grid(Parents, LayerParents, 2.0 * Tolerance);
 
 		struct FCandidate
 		{
@@ -458,6 +458,8 @@ namespace DreamCityNetworkPrivate
 		TArray<FFit> Fits;
 		Fits.SetNum(Graph.Edges.Num());
 		int32 Unmatched = 0;
+		FVector2D FirstUnmatchedA = FVector2D::ZeroVector;
+		FVector2D FirstUnmatchedB = FVector2D::ZeroVector;
 
 		const auto Assign = [this, &Grid](FFineEdge& Edge, const FCandidate& Candidate)
 		{
@@ -479,21 +481,34 @@ namespace DreamCityNetworkPrivate
 			const FVector2D U = Graph.Positions[Edge.A];
 			const FVector2D V = Graph.Positions[Edge.B];
 
-			for (const int32 SegmentIndex : Grid.Near(U))
+			// Where points within the tolerance of each other fused in a chain, their vertex may sit further than that from
+			// one of them: an edge that lies on no segment within the tolerance is looked for again within twice it.
+			for (const double Reach : { Tolerance, 2.0 * Tolerance })
 			{
-				const FSegmentGrid::FSegment& Segment = Grid.Segments[SegmentIndex];
-				double TU = 0;
-				double TV = 0;
-				const double DU = DreamCityGeometry::DistanceToSegment(U, Segment.A, Segment.B, TU);
-				const double DV = DreamCityGeometry::DistanceToSegment(V, Segment.A, Segment.B, TV);
-				if (DU <= Tolerance && DV <= Tolerance)
+				for (const int32 SegmentIndex : Grid.Near(U))
 				{
-					Fit.Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
+					const FSegmentGrid::FSegment& Segment = Grid.Segments[SegmentIndex];
+					double TU = 0;
+					double TV = 0;
+					const double DU = DreamCityGeometry::DistanceToSegment(U, Segment.A, Segment.B, TU);
+					const double DV = DreamCityGeometry::DistanceToSegment(V, Segment.A, Segment.B, TV);
+					if (DU <= Reach && DV <= Reach)
+					{
+						Fit.Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
+					}
+				}
+				if (!Fit.Candidates.IsEmpty())
+				{
+					break;
 				}
 			}
 			if (Fit.Candidates.IsEmpty())
 			{
-				++Unmatched;
+				if (Unmatched++ == 0)
+				{
+					FirstUnmatchedA = U;
+					FirstUnmatchedB = V;
+				}
 				continue;
 			}
 
@@ -617,7 +632,8 @@ namespace DreamCityNetworkPrivate
 			FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
 			Diagnostic.Code = TEXT("DCT5102");
-			Diagnostic.Message = FString::Printf(TEXT("%d fused edge(s) on layer %d lie on no authored road segment and were left out."), Unmatched, Layer);
+			Diagnostic.Message = FString::Printf(TEXT("%d fused edge(s) on layer %d lie on no authored road segment and were left out, the first from (%.0f, %.0f) to (%.0f, %.0f) cm."),
+				Unmatched, Layer, FirstUnmatchedA.X, FirstUnmatchedA.Y, FirstUnmatchedB.X, FirstUnmatchedB.Y);
 		}
 	}
 
