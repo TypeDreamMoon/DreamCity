@@ -583,38 +583,20 @@ namespace DreamCity::Polygon
 			return true;
 		}
 
+		// Moving out is mitred however the polygon turns: two edges that run on almost straight at different distances meet
+		// far off, and the half-planes of a convex polygon moved out would reach out to there.
+		if (bAnyOutward)
+		{
+			return MiterOffset(In, Inward, Out);
+		}
 		if (IsConvex(In.Points))
 		{
-			FDreamCityTrackedPolygon Result;
-			if (!bAnyOutward)
-			{
-				// Insetting a convex polygon: cut it by each moved edge's half-plane. Edges that do not move are
-				// never touched, so they keep their exact coordinates.
-				Result = In;
-			}
-			else
-			{
-				// Something moves out: start from a box well beyond everything and cut it by every half-plane.
-				FBox2D Bounds(ForceInit);
-				for (const FVector2D& Point : In.Points)
-				{
-					Bounds += Point;
-				}
-				double Reach = Bounds.GetSize().GetMax();
-				for (const double Distance : Inward)
-				{
-					Reach += FMath::Abs(Distance);
-				}
-				Reach = Reach * 4.0 + 100.0;
-				const FVector2D Center = Bounds.GetCenter();
-				Result.Points = {
-					Center + FVector2D(-Reach, -Reach), Center + FVector2D(Reach, -Reach),
-					Center + FVector2D(Reach, Reach), Center + FVector2D(-Reach, Reach) };
-				Result.Edges = { MIN_int32, MIN_int32, MIN_int32, MIN_int32 };
-			}
+			// Insetting a convex polygon: cut it by each moved edge's half-plane. Edges that do not move are never touched,
+			// so they keep their exact coordinates.
+			FDreamCityTrackedPolygon Result = In;
 			for (int32 Edge = 0; Edge < Count; ++Edge)
 			{
-				if (!bAnyOutward && Inward[Edge] <= 1e-9)
+				if (Inward[Edge] <= 1e-9)
 				{
 					continue;
 				}
@@ -631,7 +613,7 @@ namespace DreamCity::Polygon
 					return false;
 				}
 			}
-			if (Result.Edges.Contains(MIN_int32) || SignedArea(Result.Points) <= 1e-6)
+			if (SignedArea(Result.Points) <= 1e-6)
 			{
 				return false;
 			}

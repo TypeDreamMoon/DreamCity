@@ -57,7 +57,7 @@ local Z:
 
 | Operator | Applies to | Does |
 | --- | --- | --- |
-| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out. On a concave footprint a needle narrower than its two setbacks goes, and two edges at different distances that run on almost straight step rather than meet far off |
+| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out. On a concave footprint a needle narrower than its two setbacks goes, and two edges at different distances that run on almost straight step rather than meet far off -- on any footprint moved out anywhere, convex or not |
 | `offset(D)` | footprint, face, mass | moves every edge out by D (in when negative) |
 | `extrude(H)` | footprint, face | becomes a mass of height H along Z |
 | `translate(x, y, z)` | any | moves the scope along its own axes |

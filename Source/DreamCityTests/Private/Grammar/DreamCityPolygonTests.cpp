@@ -112,6 +112,28 @@ bool FDreamCityPolygonStepTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonConvexOutTest, "DreamCity.Grammar.Polygon.AConvexFootprintGrownStepsWhereItsEdgesRunOnAlmostStraight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonConvexOutTest::RunTest(const FString& Parameters)
+{
+	// A lot 5 m wide and 30 m long a city cut, convex, its long east side bending a little where its two parts meet; a
+	// building's floor plates grown out of it 1.6 m at the front, the back and the upper half of that side and 1.1 m at the
+	// others. The bent side's halves, grown by different distances, would meet 200 m off; they step instead.
+	const FDreamCityTrackedPolygon Lot = Tagged({ FVector2D(-34398, 38948), FVector2D(-34378, 39423), FVector2D(-34900, 39445), FVector2D(-34900, 38890),
+		FVector2D(-34900, 36574), FVector2D(-34510, 36425) });
+	TestTrue(TEXT("the lot winds counter-clockwise"), DreamCity::Polygon::SignedArea(Lot.Points) > 0);
+	TestTrue(TEXT("and is convex"), DreamCity::Polygon::IsConvex(Lot.Points));
+	FDreamCityTrackedPolygon Grown;
+	if (TestTrue(TEXT("grown"), DreamCity::Polygon::Offset(Lot, { -160, -160, -110, -110, -160, -110 }, Grown)))
+	{
+		TestTrue(FString::Printf(TEXT("no further out than twice its furthest edge: %s"), *Describe(Grown)), BoundsOf(Lot.Points).ExpandBy(2.0 * 160.0 + 1.0).IsInside(BoundsOf(Grown.Points)));
+		TestTrue(TEXT("simple"), DreamCity::Polygon::IsSimple(Grown.Points));
+		TestTrue(TEXT("and round the lot"), DreamCity::Polygon::SignedArea(Grown.Points) > DreamCity::Polygon::SignedArea(Lot.Points));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonCornerTest, "DreamCity.Grammar.Polygon.ACornerWhoseOneSideStaysLosesTheMitre",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
