@@ -311,8 +311,10 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 		return A.bForward != B.bForward ? !A.bForward : A.Ordinal < B.Ordinal;
 	});
 
-	const double PaintFrom = From + StartCrossing + FMath::Max(Input.MarkingGap, 0.0);
-	const double PaintTo = To - EndCrossing - FMath::Max(Input.MarkingGap, 0.0);
+	// The paint stops short of a junction; where the road runs straight on into the next one, its cut taking nothing, it
+	// runs on to the end.
+	const double PaintFrom = From + StartCrossing + (StartCut.Setback > UE_KINDA_SMALL_NUMBER ? FMath::Max(Input.MarkingGap, 0.0) : 0.0);
+	const double PaintTo = To - EndCrossing - (EndCut.Setback > UE_KINDA_SMALL_NUMBER ? FMath::Max(Input.MarkingGap, 0.0) : 0.0);
 	if (PaintTo <= PaintFrom || Forward + Backward == 0)
 	{
 		return Out;

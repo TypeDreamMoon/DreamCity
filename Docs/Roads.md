@@ -98,7 +98,8 @@ The network keeps the road's points; only its surface runs straight. Crossings g
 are baked as a zebra: bars 45 cm wide and 45 cm apart along the road, the run of them centred across the carriageway at
 least 25 cm in from its kerbs, each laid on the carriageway's own triangles a little above them, a piece to each
 triangle -- where a road leans one way and climbs another, its quads do not lie flat, and paint on quads of its own
-would sink into them. Each road's length is shared between its ends: each first
+would sink into them. A road's paint -- its lines and median -- stops a metre short of a junction, and runs on to the end
+where the road runs straight on into the next, its cut taking nothing. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
 shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
