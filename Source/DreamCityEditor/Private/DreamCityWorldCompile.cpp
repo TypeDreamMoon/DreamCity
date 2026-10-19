@@ -22,6 +22,7 @@
 #include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "Dom/JsonObject.h"
+#include "Hash/xxhash.h"
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/FileHelper.h"
@@ -287,6 +288,14 @@ namespace DreamCityEditor
 		{
 			Root->SetNumberField(TEXT("blocks"), Built->Layout.Blocks.Num());
 			Root->SetNumberField(TEXT("lots"), Built->Layout.Lots.Num());
+			// Which lots, as one hash of their identities in order: two builds with as many lots may still not have the same.
+			FXxHash64Builder LotIds;
+			for (const FDreamCityLot& Lot : Built->Layout.Lots)
+			{
+				const FString Id = Lot.Id.ToString();
+				LotIds.Update(*Id, Id.Len() * sizeof(TCHAR));
+			}
+			Root->SetStringField(TEXT("lotIds"), FString::Printf(TEXT("%016llx"), LotIds.Finalize().Hash));
 			int32 Pieces = 0;
 			for (const FDreamCityGrammarOutput& Building : Built->Buildings)
 			{

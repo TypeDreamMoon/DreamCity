@@ -47,6 +47,8 @@ namespace DreamCityPlotMapTests
 	{
 		bool bRead = false;
 		int32 Lots = 0;
+		int32 Pieces = 0;
+		FString LotIds;
 		TArray<FString> Codes;
 	};
 
@@ -61,6 +63,8 @@ namespace DreamCityPlotMapTests
 		}
 		Report.bRead = true;
 		Report.Lots = Root->GetIntegerField(TEXT("lots"));
+		Report.Pieces = Root->GetIntegerField(TEXT("pieces"));
+		Report.LotIds = Root->GetStringField(TEXT("lotIds"));
 		const TArray<TSharedPtr<FJsonValue>>* Diagnostics = nullptr;
 		if (Root->TryGetArrayField(TEXT("diagnostics"), Diagnostics))
 		{
@@ -165,7 +169,7 @@ bool FDreamCityPlotMapTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("the plot on the main road is reported as a landmark on a road is"), Read.Codes.Contains(TEXT("DCT5301")));
 	TestFalse(TEXT("a city compiled with no level has no plots to report"), Plain.Codes.Contains(TEXT("DCT5301")));
-	TestNotEqual(TEXT("and the plots change the lots the city is made of"), Read.Lots, Plain.Lots);
+	TestTrue(TEXT("and the plots change the lots the city is made of"), !Read.LotIds.IsEmpty() && Read.LotIds != Plain.LotIds);
 	return true;
 }
 
