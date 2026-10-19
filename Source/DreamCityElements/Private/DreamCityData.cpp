@@ -35,6 +35,9 @@ namespace DreamCityDataPrivate
 	constexpr double TerraceWallReach = 30.0;
 	constexpr double TerraceWallLeast = 5.0;
 
+	/** Where what lies beyond a terrace wall's piece changes along it, the piece is split there to within this, cm. */
+	constexpr double TerraceWallSplit = 5.0;
+
 	/** How far below the lower side a terrace wall stands into the ground, so it meets the land drawn there, cm. */
 	constexpr double TerraceWallFoot = 50.0;
 
@@ -1554,14 +1557,14 @@ namespace DreamCity
 				// higher stands the wall.
 				const TArray<FVector2D>& Ring = Lot.Polygon;
 				const bool bCounter = DreamCityGeometry::SignedArea(Ring) > 0;
-				const auto Beyond = [&Layout, &LotShapes, Lots, Index, &FittedAt](const FVector2D& Point, bool& bTerrace)
+				const auto Beyond = [&Layout, &LotShapes, Lots, Index, &FittedAt](const FVector2D& Point, int32& OutTerrace)
 				{
-					bTerrace = false;
+					OutTerrace = INDEX_NONE;
 					for (const int32 Other : *Lots)
 					{
 						if (Other != Index && DreamCityGeometry::PointInPolygon(Point, LotShapes[Other]))
 						{
-							bTerrace = true;
+							OutTerrace = Other;
 							return Layout.Lots[Other].BaseZ - GroundDrop;
 						}
 					}
@@ -1574,17 +1577,48 @@ namespace DreamCity
 					const FVector2D B = Ring[(Edge + 1) % Ring.Num()];
 					const FVector2D Along = (B - A).GetSafeNormal();
 					const FVector2D Outward = bCounter ? FVector2D(Along.Y, -Along.X) : FVector2D(-Along.Y, Along.X);
+					// The pieces, each split again where what lies beyond it changes -- another terrace beyond one part of it, the
+					// land beyond the rest -- so each part has its wall, or leaves it to the terrace beyond, by itself.
+					TArray<TPair<FVector2D, FVector2D>> Spans;
 					const int32 Pieces = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / TerraceWallStep));
 					for (int32 Piece = 0; Piece < Pieces; ++Piece)
 					{
 						const FVector2D P = FMath::Lerp(A, B, double(Piece) / Pieces);
 						const FVector2D Q = FMath::Lerp(A, B, double(Piece + 1) / Pieces);
-						bool bTerraceP = false;
-						bool bTerraceQ = false;
-						const double OutP = Beyond(P + (Q - P) * 0.01 + Outward * TerraceWallReach, bTerraceP);
-						const double OutQ = Beyond(Q - (Q - P) * 0.01 + Outward * TerraceWallReach, bTerraceQ);
+						const auto BeyondOf = [&](const FVector2D& Point)
+						{
+							int32 Terrace = INDEX_NONE;
+							Beyond(Point + Outward * TerraceWallReach, Terrace);
+							return Terrace;
+						};
+						const int32 AtP = BeyondOf(P + (Q - P) * 0.01);
+						const int32 AtQ = BeyondOf(Q - (Q - P) * 0.01);
+						if (AtP == AtQ)
+						{
+							Spans.Emplace(P, Q);
+							continue;
+						}
+						double From = 0.01;
+						double To = 0.99;
+						while ((To - From) * FVector2D::Distance(P, Q) > TerraceWallSplit)
+						{
+							const double Middle = (From + To) * 0.5;
+							(BeyondOf(FMath::Lerp(P, Q, Middle)) == AtP ? From : To) = Middle;
+						}
+						const FVector2D Split = FMath::Lerp(P, Q, (From + To) * 0.5);
+						Spans.Emplace(P, Split);
+						Spans.Emplace(Split, Q);
+					}
+					for (const TPair<FVector2D, FVector2D>& Span : Spans)
+					{
+						const FVector2D P = Span.Key;
+						const FVector2D Q = Span.Value;
+						int32 TerraceP = INDEX_NONE;
+						int32 TerraceQ = INDEX_NONE;
+						const double OutP = Beyond(P + (Q - P) * 0.01 + Outward * TerraceWallReach, TerraceP);
+						const double OutQ = Beyond(Q - (Q - P) * 0.01 + Outward * TerraceWallReach, TerraceQ);
 						const double Mean = (OutP + OutQ) * 0.5;
-						if (FMath::Abs(Top - Mean) < TerraceWallLeast || ((bTerraceP || bTerraceQ) && Mean > Top))
+						if (FMath::Abs(Top - Mean) < TerraceWallLeast || ((TerraceP != INDEX_NONE || TerraceQ != INDEX_NONE) && Mean > Top))
 						{
 							continue;
 						}
