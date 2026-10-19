@@ -94,7 +94,11 @@ crossing, the run-out as wide as its half width and sidewalk and no more than ha
 between its two ends' asks, and its surface runs straight there from the node and on as it was drawn: the junction
 is shaped for the way the road goes, and the road meets the junction where it was cut. Aiming a road changes what its
 junction asks, so the aims are taken again until none moves, four rounds at most; a road once aimed stays aimed.
-The network keeps the road's points; only its surface runs straight. Crossings go where three roads or more meet. Each road's length is shared between its ends: each first
+The network keeps the road's points; only its surface runs straight. Crossings go where three roads or more meet, and
+are baked as a zebra: bars 45 cm wide and 45 cm apart along the road, the run of them centred across the carriageway at
+least 25 cm in from its kerbs, each laid on the carriageway's own triangles a little above them, a piece to each
+triangle -- where a road leans one way and climbs another, its quads do not lie flat, and paint on quads of its own
+would sink into them. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
 shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still

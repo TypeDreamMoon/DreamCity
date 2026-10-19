@@ -479,6 +479,130 @@ namespace DreamCityDataPrivate
 		}
 	}
 
+	/** A crossing's bars, how wide each and the gap between, and how far in from the kerbs the first and last stay at least,
+	 *  cm. */
+	constexpr double ZebraBar = 45.0;
+	constexpr double ZebraGap = 45.0;
+	constexpr double ZebraKerb = 25.0;
+
+	/**
+	 * A crossing painted on its strip of the carriageway: bars along the road, ZebraBar wide and ZebraGap apart across it,
+	 * the run of them in the middle. Each bar is laid on the carriageway's own triangles, Lift above them, a piece to each
+	 * triangle it lies over: where a road leans one way and climbs another its quads do not lie flat, and paint drawn on
+	 * quads of its own would sink into them.
+	 */
+	void AddZebra(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const FDreamCityRoadStrip& Carriageway, const float Lift)
+	{
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		const int32 Under = FMath::Min(Carriageway.Left.Num(), Carriageway.Right.Num());
+		if (Count < 2 || Under < 2)
+		{
+			return;
+		}
+		double Narrowest = TNumericLimits<double>::Max();
+		FBox2D Reach(ForceInit);
+		for (int32 Row = 0; Row < Count; ++Row)
+		{
+			Narrowest = FMath::Min(Narrowest, FVector::Dist2D(Strip.Left[Row], Strip.Right[Row]));
+			Reach += FVector2D(Strip.Left[Row]);
+			Reach += FVector2D(Strip.Right[Row]);
+		}
+		const int32 Bars = FMath::FloorToInt32((Narrowest - 2.0 * ZebraKerb + ZebraGap) / (ZebraBar + ZebraGap));
+		if (Bars < 1)
+		{
+			return;
+		}
+		// The carriageway's triangles under the crossing, as it draws them (AddStrip).
+		TArray<TStaticArray<FVector, 3>> Triangles;
+		for (int32 Row = 0; Row + 1 < Under; ++Row)
+		{
+			const FVector& L0 = Carriageway.Left[Row];
+			const FVector& R0 = Carriageway.Right[Row];
+			const FVector& L1 = Carriageway.Left[Row + 1];
+			const FVector& R1 = Carriageway.Right[Row + 1];
+			FBox2D Quad(ForceInit);
+			for (const FVector& Point : { L0, R0, L1, R1 })
+			{
+				Quad += FVector2D(Point);
+			}
+			if (!Quad.Intersect(Reach.ExpandBy(1.0)))
+			{
+				continue;
+			}
+			Triangles.Add({ L0, R0, R1 });
+			Triangles.Add({ L0, R1, L1 });
+		}
+		// From the left kerb, where the first bar begins, cm: the bars centred across the narrowest row, and each row's
+		// width shared out as the narrowest's, so the bars run square to the kerbs whatever the crossing's ends lean.
+		const double Inset = (Narrowest - (Bars * (ZebraBar + ZebraGap) - ZebraGap)) * 0.5;
+		const auto Across = [&Strip, Narrowest](const int32 Row, const double At)
+		{
+			const double Width = FMath::Max(FVector::Dist2D(Strip.Left[Row], Strip.Right[Row]), UE_KINDA_SMALL_NUMBER);
+			return FVector2D(FMath::Lerp(Strip.Left[Row], Strip.Right[Row], (At + (Width - Narrowest) * 0.5) / Width));
+		};
+		for (int32 Bar = 0; Bar < Bars; ++Bar)
+		{
+			const double From = Inset + Bar * (ZebraBar + ZebraGap);
+			const double To = From + ZebraBar;
+			for (int32 Row = 0; Row + 1 < Count; ++Row)
+			{
+				const TArray<FVector2D> Piece = { Across(Row, From), Across(Row, To), Across(Row + 1, To), Across(Row + 1, From) };
+				for (const TStaticArray<FVector, 3>& Triangle : Triangles)
+				{
+					// The bar's piece clipped to the triangle in plan, each point at the height of the triangle's plane there.
+					TArray<FVector2D> Clipped = Piece;
+					const double Turn = DreamCityGeometry::SignedArea({ FVector2D(Triangle[0]), FVector2D(Triangle[1]), FVector2D(Triangle[2]) });
+					if (FMath::Abs(Turn) < 1.0)
+					{
+						continue;
+					}
+					for (int32 Side = 0; Side < 3 && Clipped.Num() >= 3; ++Side)
+					{
+						const FVector2D A(Triangle[Side]);
+						const FVector2D B(Triangle[(Side + 1) % 3]);
+						const auto Inside = [&A, &B, Turn](const FVector2D& Point) { return ((B.X - A.X) * (Point.Y - A.Y) - (B.Y - A.Y) * (Point.X - A.X)) * FMath::Sign(Turn); };
+						TArray<FVector2D> Kept;
+						for (int32 Index = 0; Index < Clipped.Num(); ++Index)
+						{
+							const FVector2D& P = Clipped[Index];
+							const FVector2D& Q = Clipped[(Index + 1) % Clipped.Num()];
+							const double SP = Inside(P);
+							const double SQ = Inside(Q);
+							if (SP >= 0.0)
+							{
+								Kept.Add(P);
+							}
+							if ((SP >= 0.0) != (SQ >= 0.0))
+							{
+								Kept.Add(P + (Q - P) * (SP / (SP - SQ)));
+							}
+						}
+						Clipped = MoveTemp(Kept);
+					}
+					if (Clipped.Num() < 3 || FMath::Abs(DreamCityGeometry::SignedArea(Clipped)) < 1.0)
+					{
+						continue;
+					}
+					const FVector Normal = FVector::CrossProduct(Triangle[1] - Triangle[0], Triangle[2] - Triangle[0]).GetSafeNormal();
+					if (FMath::Abs(Normal.Z) < UE_KINDA_SMALL_NUMBER)
+					{
+						continue;
+					}
+					const int32 First = Mesh.Positions.Num();
+					for (const FVector2D& Point : Clipped)
+					{
+						const double Z = Triangle[0].Z - (Normal.X * (Point.X - Triangle[0].X) + Normal.Y * (Point.Y - Triangle[0].Y)) / Normal.Z;
+						AddVertex(Mesh, FVector(Point, Z + Lift), Point);
+					}
+					for (int32 Index = 1; Index + 1 < Clipped.Num(); ++Index)
+					{
+						AddTriangle(Mesh, First, First + Index, First + Index + 1, FVector::UpVector);
+					}
+				}
+			}
+		}
+	}
+
 	/** A line of paint, as a thin strip along it. */
 	void AddLine(FDreamCitySurfaceMesh& Mesh, TConstArrayView<FVector> Points)
 	{
@@ -2031,8 +2155,8 @@ namespace DreamCity
 			}
 			AddStrip(Sidewalk, Road.LeftSidewalk, SidewalkLift);
 			AddStrip(Sidewalk, Road.RightSidewalk, SidewalkLift);
-			AddStrip(Crossing, Road.StartCrossing, OnCarriagewayLift);
-			AddStrip(Crossing, Road.EndCrossing, OnCarriagewayLift);
+			AddZebra(Crossing, Road.StartCrossing, Road.Carriageway, OnCarriagewayLift);
+			AddZebra(Crossing, Road.EndCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddStrip(Median, Road.Median, OnCarriagewayLift);
 			for (const FDreamCityRoadMarking& Line : Road.Markings)
 			{
