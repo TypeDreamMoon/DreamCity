@@ -56,14 +56,15 @@ namespace DreamCity::Polygon
 
 	/**
 	 * Moves each edge along its inward normal by Inward[i] (negative moves it out) and reconnects them. A convex
-	 * polygon moved only in is offset exactly, as the intersection of the moved half-planes, so an edge that shrinks to
-	 * nothing simply disappears. A concave one moved only in loses what each edge sweeps and, at each corner, the mitre
-	 * between its moved edges -- or, where that mitre would lie past twice their distance, only the triangle to their
-	 * moved ends, so a needle narrower than its setbacks goes and two edges at different distances that run on almost
-	 * straight step; of several pieces the largest is kept. Any polygon that moves out anywhere is mitred, with the same
-	 * steps -- two edges at different distances that run on almost straight meet far off, and step instead; an edge that
-	 * turns round is removed and its neighbours met directly, and a result that crosses itself fails. Every edge keeps the
-	 * tag of the edge it was moved from.
+	 * polygon is offset exactly, as the intersection of the moved half-planes, so an edge that shrinks to nothing simply
+	 * disappears -- but where, moved out, a corner of that would lie further from it than twice the furthest distance, two
+	 * of its edges running on almost straight at different distances, it is mitred as a concave one is. A concave one moved
+	 * only in loses what each edge sweeps and, at each corner, the mitre between its moved edges -- or, where that mitre
+	 * would lie past twice their distance, only the triangle to their moved ends, so a needle narrower than its setbacks
+	 * goes and two edges at different distances that run on almost straight step; of several pieces the largest is kept. A
+	 * concave one that moves out anywhere is mitred, with the same steps; an edge of no length goes, an edge that turns round
+	 * is removed and its neighbours met directly, and a result that crosses itself fails. Every edge keeps the tag of the
+	 * edge it was moved from.
 	 */
 	DREAMCITYGRAMMAR_API bool Offset(const FDreamCityTrackedPolygon& In, TArrayView<const double> Inward, FDreamCityTrackedPolygon& Out);
 

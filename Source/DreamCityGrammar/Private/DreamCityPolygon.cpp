@@ -583,20 +583,55 @@ namespace DreamCity::Polygon
 			return true;
 		}
 
-		// Moving out is mitred however the polygon turns: two edges that run on almost straight at different distances meet
-		// far off, and the half-planes of a convex polygon moved out would reach out to there.
-		if (bAnyOutward)
+		// Mitred: an edge of no length has no way to move, so it goes and its neighbours meet.
+		const auto Mitred = [&In, &Inward, Count](FDreamCityTrackedPolygon& Result)
 		{
-			return MiterOffset(In, Inward, Out);
-		}
-		if (IsConvex(In.Points))
-		{
-			// Insetting a convex polygon: cut it by each moved edge's half-plane. Edges that do not move are never touched,
-			// so they keep their exact coordinates.
-			FDreamCityTrackedPolygon Result = In;
+			FDreamCityTrackedPolygon Kept;
+			TArray<double> KeptInward;
 			for (int32 Edge = 0; Edge < Count; ++Edge)
 			{
-				if (Inward[Edge] <= 1e-9)
+				if (FVector2D::DistSquared(In.Points[Edge], In.Points[(Edge + 1) % Count]) > 1e-8)
+				{
+					Kept.Points.Add(In.Points[Edge]);
+					Kept.Edges.Add(In.Edges[Edge]);
+					KeptInward.Add(Inward[Edge]);
+				}
+			}
+			return Kept.Num() >= 3 && MiterOffset(Kept, KeptInward, Result);
+		};
+
+		if (IsConvex(In.Points))
+		{
+			FDreamCityTrackedPolygon Result;
+			if (!bAnyOutward)
+			{
+				// Insetting a convex polygon: cut it by each moved edge's half-plane. Edges that do not move are
+				// never touched, so they keep their exact coordinates.
+				Result = In;
+			}
+			else
+			{
+				// Something moves out: start from a box well beyond everything and cut it by every half-plane.
+				FBox2D Bounds(ForceInit);
+				for (const FVector2D& Point : In.Points)
+				{
+					Bounds += Point;
+				}
+				double Reach = Bounds.GetSize().GetMax();
+				for (const double Distance : Inward)
+				{
+					Reach += FMath::Abs(Distance);
+				}
+				Reach = Reach * 4.0 + 100.0;
+				const FVector2D Center = Bounds.GetCenter();
+				Result.Points = {
+					Center + FVector2D(-Reach, -Reach), Center + FVector2D(Reach, -Reach),
+					Center + FVector2D(Reach, Reach), Center + FVector2D(-Reach, Reach) };
+				Result.Edges = { MIN_int32, MIN_int32, MIN_int32, MIN_int32 };
+			}
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				if (!bAnyOutward && Inward[Edge] <= 1e-9)
 				{
 					continue;
 				}
@@ -613,15 +648,49 @@ namespace DreamCity::Polygon
 					return false;
 				}
 			}
-			if (SignedArea(Result.Points) <= 1e-6)
+			if (Result.Edges.Contains(MIN_int32) || SignedArea(Result.Points) <= 1e-6)
 			{
 				return false;
+			}
+			// Moved out, two edges that run on almost straight at different distances meet far off, and the half-planes
+			// reach out to there: where a corner lies further from the polygon than a mitre may, it is mitred instead, and
+			// steps.
+			if (bAnyOutward)
+			{
+				double Most = 0;
+				for (const double Distance : Inward)
+				{
+					Most = FMath::Max(Most, FMath::Abs(Distance));
+				}
+				const bool bFar = Result.Points.ContainsByPredicate([&In, Count, Most](const FVector2D& Point)
+				{
+					double Nearest = TNumericLimits<double>::Max();
+					for (int32 Edge = 0; Edge < Count; ++Edge)
+					{
+						const FVector2D& A = In.Points[Edge];
+						const FVector2D& B = In.Points[(Edge + 1) % Count];
+						const FVector2D Along = B - A;
+						const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+						Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, A + Along * T));
+					}
+					return Nearest > MiterLimit * Most + 1.0;
+				});
+				FDreamCityTrackedPolygon Stepped;
+				if (bFar && Mitred(Stepped))
+				{
+					Out = MoveTemp(Stepped);
+					return true;
+				}
 			}
 			Out = MoveTemp(Result);
 			return true;
 		}
 
-		return bAnyOutward ? MiterOffset(In, Inward, Out) : BandInset(In, Inward, Out);
+		if (bAnyOutward)
+		{
+			return Mitred(Out);
+		}
+		return BandInset(In, Inward, Out);
 	}
 
 	void Clean(FDreamCityTrackedPolygon& Polygon, const double Tolerance)
