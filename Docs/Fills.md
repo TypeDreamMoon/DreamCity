@@ -31,7 +31,11 @@ it.
 
 Two families of straight streets at right angles, `Cell` apart, turned `Turn` from the axis. Zoning asks a `Turn`
 that is not fixed of each block before the fill runs, `follow()` among it (`City.md`), so the fill itself always gets
-an angle.
+an angle. Where the city gives no `Turn`, the grid runs square to the block's main road: of the directions the
+stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its length
+and its width, street line to street line, a way on foot by nothing -- when the axis runs more than 15 degrees off it;
+nearer, the axis decides, as it always has. A block on an avenue with a slanting road at its back gets streets that meet
+the avenue square, not ones that run off the slant and cut it into triangles.
 
 - Street k of axis U runs along the grid's first direction, k spacings across from the anchor; axis V runs
   across it. A street the outline cuts into pieces, or a merge breaks into runs, gives one road per run:

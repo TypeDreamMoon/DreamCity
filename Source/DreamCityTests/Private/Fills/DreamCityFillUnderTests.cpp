@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A grid's streets under a raised road high enough to pass under: they cross under it, but none runs along under it or
-// beside it nearer than its streets keep apart.
+// beside it nearer than its streets keep apart. And a grid the city gives no turn runs square to its block's main road.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -138,6 +138,73 @@ bool FDreamCityCityUnderTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("the grid lays streets (%d)"), Laid), Laid > 10);
 	TestEqual(TEXT("none along under the raised road"), Along, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridSquareTest, "DreamCity.Fills.Grid.AGridRunsSquareToItsBlocksMainRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridSquareTest::RunTest(const FString& Parameters)
+{
+	// A block on a wide avenue along X, its other sides a narrow street along X and two slanting at 45 degrees: whichever its
+	// axis runs along, its grid's streets run along the avenue or square to it.
+	const FString Source = TEXT(R"DCT(city Square(Seed = 9)
+{
+    Boundary = rect(Size = (700m, 400m));
+
+    network {
+        Front  = line((-300m, -100m), (300m, -100m), Class = Avenue);
+        East   = line((300m, -100m), (150m, 50m), Class = Street);
+        North  = line((150m, 50m), (-150m, 50m), Class = Street);
+        West   = line((-150m, 50m), (-300m, -100m), Class = Street);
+        class Avenue { Width = 24m; Sidewalk = 5m; }
+        class Street { Width = 8m; Sidewalk = 2m; }
+    }
+
+    district Town {
+        Fill = grid(Cell = (45m, 35m)%TURN%, Class = Street);
+    }
+}
+)DCT");
+	const auto Slanting = [this, &Source](const TCHAR* Turn, int32& OutLaid)
+	{
+		const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source.Replace(TEXT("%TURN%"), Turn));
+		OutLaid = 0;
+		if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+		{
+			for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+			{
+				AddInfo(Diagnostic.ToString());
+			}
+			return -1.0;
+		}
+		const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+		// Of the length of the streets laid in the block, its street lines aside, the share that runs slantwise.
+		double Slant = 0;
+		double Length = 0;
+		for (const FDreamCitySubEdge& SubEdge : City.Network.SubEdges)
+		{
+			const FVector2D Middle = FVector2D(SubEdge.Points[0] + SubEdge.Points.Last()) * 0.5;
+			const bool bInside = Middle.Y > -8500.0 && Middle.Y < 4000.0 && FMath::Abs(Middle.X) < 15000.0 + (5000.0 - Middle.Y) - 1500.0;
+			if (City.Network.ParentEdges[SubEdge.ParentIndex].Source.IsValid() || !bInside)
+			{
+				continue;
+			}
+			++OutLaid;
+			const FVector2D Way = FVector2D(SubEdge.Points.Last() - SubEdge.Points[0]);
+			const FVector2D Direction = Way.GetSafeNormal();
+			Length += Way.Size();
+			Slant += FMath::Abs(Direction.X) > 0.02 && FMath::Abs(Direction.Y) > 0.02 ? Way.Size() : 0.0;
+		}
+		return Length > 0 ? Slant / Length : -1.0;
+	};
+	int32 Laid = 0;
+	const double Slant = Slanting(TEXT(""), Laid);
+	TestTrue(FString::Printf(TEXT("the grid lays streets in the block (%d)"), Laid), Laid > 4);
+	// The ends a fill joins where they meet near a slanting side may slant a little; its streets run square.
+	TestTrue(FString::Printf(TEXT("they run along the avenue or square to it (%.0f%% slanting)"), Slant * 100.0), Slant >= 0.0 && Slant < 0.1);
+	int32 Turned = 0;
+	TestTrue(TEXT("a turn the city gives is the grid's own"), Slanting(TEXT(", Turn = 30deg"), Turned) > 0.5);
 	return true;
 }
 

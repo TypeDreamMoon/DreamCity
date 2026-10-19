@@ -119,6 +119,10 @@ struct FDreamCityGridSettings
 	 *  (FDreamCityDefinition::Expressions); INDEX_NONE when Turn says it. */
 	int32 TurnExpr = INDEX_NONE;
 
+	/** Where the city says no turn, the grid runs square to its block's main road instead of along an axis far off it
+	 *  (DreamCity::BuildCity). */
+	bool bSquare = true;
+
 	/** Each street moved sideways by up to this fraction of half its spacing. */
 	double Jitter = 0;
 

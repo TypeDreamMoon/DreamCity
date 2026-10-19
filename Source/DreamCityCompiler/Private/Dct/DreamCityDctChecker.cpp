@@ -2590,6 +2590,8 @@ namespace DreamCity::Dct
 						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a grid's cells are larger than nothing"));
 						return;
 					}
+					// A turn the city gives is the grid's; without one it squares to its block's main road.
+					Grid.bSquare = Bound[1] == nullptr;
 					Fill.Kind = EDreamCityFillKind::Grid;
 				}
 				else if (Call->Name == TEXT("organic"))

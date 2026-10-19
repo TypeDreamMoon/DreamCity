@@ -516,6 +516,64 @@ namespace DreamCityCityPrivate
 		}
 	};
 
+	/** A grid squares to its block's main road where the block's axis runs further off it than this, radians; nearer, the
+	 *  axis decides, as it would anyway, so a block whose roads run square keeps the grid it had. */
+	constexpr double SquareSlack = UE_DOUBLE_PI / 12.0;
+
+	/**
+	 * How far to turn a grid from its block's axis for it to run square to the block's main road: of the directions the
+	 * stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its
+	 * length and its width street line to street line, a way on foot by nothing -- and 0 where the axis runs within
+	 * SquareSlack of that already. A grid's streets then meet the road the block is on square, not slantwise.
+	 */
+	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FVector2D& Axis)
+	{
+		TArray<TPair<double, double>> Stretches;
+		for (const FDreamCityBlockSide& Side : Block.Sides)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			const FDreamCityStreetClass* Class = Streets.Classes.Find(Edge.Class);
+			const double Wide = Class && Class->bFoot ? 0.0 : Edge.Width + 2.0 * FMath::Max(Edge.Sidewalk, 0.0);
+			for (int32 Index = 0; Index + 1 < Edge.Points.Num() && Wide > 0; ++Index)
+			{
+				const FVector2D Way(Edge.Points[Index + 1] - Edge.Points[Index]);
+				if (!Way.IsNearlyZero())
+				{
+					Stretches.Emplace(FMath::Atan2(Way.Y, Way.X), Way.Size() * Wide);
+				}
+			}
+		}
+		// How much of the frontage runs along a direction or square to it: cos 4x is 1 along and square, -1 at 45 degrees.
+		const auto Square = [&Stretches](const double Angle)
+		{
+			double Sum = 0;
+			for (const TPair<double, double>& Stretch : Stretches)
+			{
+				Sum += Stretch.Value * FMath::Cos(4.0 * (Stretch.Key - Angle));
+			}
+			return Sum;
+		};
+		double Best = 0;
+		double Most = TNumericLimits<double>::Lowest();
+		for (const TPair<double, double>& Stretch : Stretches)
+		{
+			const double Here = Square(Stretch.Key);
+			if (Here > Most)
+			{
+				Most = Here;
+				Best = Stretch.Key;
+			}
+		}
+		if (Stretches.IsEmpty() || Axis.IsNearlyZero())
+		{
+			return 0.0;
+		}
+		// From the axis to it, an eighth of a turn either way at most: a grid turned a quarter is the same grid.
+		double Turn = FMath::Fmod(Best - FMath::Atan2(Axis.Y, Axis.X), UE_DOUBLE_HALF_PI);
+		Turn += Turn > UE_DOUBLE_PI * 0.25 ? -UE_DOUBLE_HALF_PI : Turn < -UE_DOUBLE_PI * 0.25 ? UE_DOUBLE_HALF_PI : 0.0;
+		return FMath::Abs(Turn) > SquareSlack ? Turn : 0.0;
+	}
+
 	/** What a block reserved under this name is, when it is open public ground the lots round it face: a plaza or a square is
 	 *  paved, a park is green. A reservation under any other name is built by its grammar, and is no open ground. */
 	bool OpenKindOfReservation(const FName Name, EDreamCityOpenKind& OutKind)
@@ -2076,10 +2134,10 @@ namespace DreamCity
 			switch (Rules.Kind)
 			{
 			case EDreamCityFillKind::Grid:
-				if (Rules.Grid.TurnExpr != INDEX_NONE)
+				if (Rules.Grid.TurnExpr != INDEX_NONE || Rules.Grid.bSquare)
 				{
 					FDreamCityGridSettings Grid = Rules.Grid;
-					Grid.Turn = Ask(Grid.TurnExpr, TEXT("fill/turn"));
+					Grid.Turn = Grid.TurnExpr != INDEX_NONE ? Ask(Grid.TurnExpr, TEXT("fill/turn")) : SquareTurn(Block, Network, Streets, Frame.Axis);
 					Result = FillGrid(Frame, Grid);
 					break;
 				}
