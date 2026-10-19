@@ -372,7 +372,7 @@ Where it is less than 8 m above the ground and no road of the ground runs under 
 walls instead, and on ground of the city's own the ground rises to it as an embankment where it is under 4 m: a ramp
 lands on a fill, not on piers down to the street. A parapet 1.1 m high stands along every edge of a raised road open to the
 air, and along the edges of its junctions and tapers, which have faces down to their slab; two raised roads parting meet
-at a nose, their corner rounded a metre at most.
+at a nose, their corner rounded a metre at most, and the gore between them is one deck out to where it is 3 m wide.
 No pier stands on the lanes of a road under the deck, which the deck spans with a pier each side, and the road is left
 alone; a rail without a
 sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and

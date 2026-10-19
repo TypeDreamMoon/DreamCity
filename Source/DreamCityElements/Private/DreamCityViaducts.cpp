@@ -61,6 +61,13 @@ namespace DreamCityViaductsPrivate
 	/** A junction on the ground that rises to meet a raised road has a parapet where its edge stands this high and more, cm. */
 	constexpr double OnGroundParapet = 100.0;
 
+	/** Two raised roads that leave a node less than GoreAngle apart are one deck out to where the gap between their edges is
+	 *  GoreNose wide, while their edges there lie within GoreRise of each other in height: the gore between them decked over,
+	 *  as a ramp parts from its road, its nose a parapet across. Radians, cm. */
+	constexpr double GoreAngle = UE_DOUBLE_PI / 9.0;
+	constexpr double GoreNose = 300.0;
+	constexpr double GoreRise = 50.0;
+
 	/** A pier whose footprint is covered more than this by lanes stands on them. */
 	constexpr double LaneShare = 0.1;
 
@@ -1604,6 +1611,132 @@ namespace DreamCity
 			}
 			NodeReach[Node] = DreamCityGeometry::Offset(DreamCityGeometry::Union(NodePieces[Node]), CarriedOn);
 		}
+		// Where two raised roads leave a node side by side, the gore between their decks: decked over out to its nose, with a
+		// parapet across the nose; each road's edge along it carries on into it and has none.
+		TArray<TArray<FPolygon>> Gores;
+		Gores.SetNum(Network.SubEdges.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			if (Network.Nodes[Node].Layer <= 0)
+			{
+				continue;
+			}
+			// Each raised road's edges walked out from the node, its left and right as one leaves the node along it.
+			struct FLeg
+			{
+				int32 SubEdge = INDEX_NONE;
+				TArray<FVector> Left;
+				TArray<FVector> Right;
+				FVector2D Way = FVector2D::ZeroVector;
+			};
+			TArray<FLeg> Legs;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				if (!Raised.IsValidIndex(Link.SubEdge) || Network.SubEdges[Link.SubEdge].Layer <= 0)
+				{
+					continue;
+				}
+				const FDreamCityRaisedRows& Rows = Raised[Link.SubEdge];
+				const int32 Count = FMath::Min(Rows.Left.Num(), Rows.Right.Num());
+				if (Count < 2)
+				{
+					continue;
+				}
+				FLeg& Leg = Legs.AddDefaulted_GetRef();
+				Leg.SubEdge = Link.SubEdge;
+				for (int32 Row = 0; Row < Count; ++Row)
+				{
+					Leg.Left.Add(Link.bLeaves ? Rows.Left[Row] : Rows.Right[Count - 1 - Row]);
+					Leg.Right.Add(Link.bLeaves ? Rows.Right[Row] : Rows.Left[Count - 1 - Row]);
+				}
+				const FVector2D Start = FVector2D(Leg.Left[0] + Leg.Right[0]) * 0.5;
+				for (int32 Row = 1; Row < Count && Leg.Way.IsZero(); ++Row)
+				{
+					const FVector2D Middle = FVector2D(Leg.Left[Row] + Leg.Right[Row]) * 0.5;
+					if (FVector2D::Distance(Middle, Start) >= 1000.0 || Row + 1 == Count)
+					{
+						Leg.Way = (Middle - Start).GetSafeNormal();
+					}
+				}
+			}
+			for (int32 First = 0; First < Legs.Num(); ++First)
+			{
+				for (int32 Second = First + 1; Second < Legs.Num(); ++Second)
+				{
+					const FLeg& A = Legs[First];
+					const FLeg& B = Legs[Second];
+					if (A.Way.IsZero() || B.Way.IsZero() || FVector2D::DotProduct(A.Way, B.Way) < FMath::Cos(GoreAngle))
+					{
+						continue;
+					}
+					// The edges that face each other: A's right where B lies to its right -- with X ahead, Y is to the right.
+					const bool bBRight = FVector2D::CrossProduct(A.Way, B.Way) > 0;
+					const TArray<FVector>& Near = bBRight ? A.Right : A.Left;
+					const TArray<FVector>& Far = bBRight ? B.Left : B.Right;
+					// Ribs across the gore, from each point of the near edge to the far edge, out to its nose; none where the two
+					// decks still overlap, by the node.
+					const FVector2D Toward = bBRight ? FVector2D(-A.Way.Y, A.Way.X) : FVector2D(A.Way.Y, -A.Way.X);
+					TArray<FVector> Ribs;
+					TArray<FVector> Across;
+					for (const FVector& Point : Near)
+					{
+						const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(FVector2D(Point), Far, /*bClosed=*/false);
+						FVector Opposite = DreamCityGeometry::PointAtParam(Far, false, Hit.Param());
+						if (Hit.Segment == INDEX_NONE || Hit.Distance >= GoreNose || FMath::Abs(Opposite.Z - Point.Z) > GoreRise)
+						{
+							break;
+						}
+						if (FVector2D::DotProduct(FVector2D(Opposite - Point), Toward) < 0.0)
+						{
+							Opposite = Point;
+						}
+						Ribs.Add(Point);
+						Across.Add(Opposite);
+					}
+					if (Ribs.Num() < 2)
+					{
+						continue;
+					}
+					const FVector Drop(0.0, 0.0, -DreamCity::DeckThickness);
+					TArray<FVector2D> Outline;
+					for (int32 Rib = 0; Rib + 1 < Ribs.Num(); ++Rib)
+					{
+						const FVector& A0 = Ribs[Rib];
+						const FVector& A1 = Ribs[Rib + 1];
+						const FVector& B0 = Across[Rib];
+						const FVector& B1 = Across[Rib + 1];
+						if (FVector2D::Distance(FVector2D(A0), FVector2D(B0)) < 1.0 && FVector2D::Distance(FVector2D(A1), FVector2D(B1)) < 1.0)
+						{
+							continue;
+						}
+						Out.AddPolygon({ A0, A1, B1, B0 }, FVector::UpVector);
+						Out.AddPolygon({ A0 + Drop, B0 + Drop, B1 + Drop, A1 + Drop }, FVector::DownVector);
+					}
+					for (const FVector& Point : Ribs)
+					{
+						Outline.Add(FVector2D(Point));
+					}
+					for (int32 Rib = Across.Num() - 1; Rib >= 0; --Rib)
+					{
+						Outline.Add(FVector2D(Across[Rib]));
+					}
+					// Its nose: the slab's end across, and a parapet on it facing back along the gore.
+					const FVector& NoseA = Ribs.Last();
+					const FVector& NoseB = Across.Last();
+					const FVector2D Back = -(A.Way + B.Way).GetSafeNormal();
+					if (FVector2D::Distance(FVector2D(NoseA), FVector2D(NoseB)) > DreamCity::DeckParapetThickness)
+					{
+						Out.AddPolygon({ NoseA + Drop, NoseB + Drop, NoseB, NoseA }, FVector(-Back, 0.0));
+						AddParapet(Out, NoseA, NoseB, Back, true, true);
+					}
+					for (const FPolygon& Grown : DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Outline) }, CarriedOn))
+					{
+						Gores[A.SubEdge].Add(Grown);
+						Gores[B.SubEdge].Add(Grown);
+					}
+				}
+			}
+		}
 		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
@@ -1611,7 +1744,8 @@ namespace DreamCity
 			{
 				continue;
 			}
-			const auto ParapetAt = [&NodeReach, &Edge](const FVector2D& Point)
+			const TArray<FPolygon>& Gore = Gores[Index];
+			const auto ParapetAt = [&NodeReach, &Edge, &Gore](const FVector2D& Point)
 			{
 				for (const int32 Node : { Edge.StartNode, Edge.EndNode })
 				{
@@ -1627,7 +1761,7 @@ namespace DreamCity
 						}
 					}
 				}
-				return true;
+				return !Gore.ContainsByPredicate([&Point](const FPolygon& Piece) { return DreamCityGeometry::PointInPolygon(Point, Piece); });
 			};
 			// A road that ends in the air is closed there; where it meets a junction the junction's own underside carries on.
 			AddSlab(Out, Raised[Index], Network.Nodes[Edge.StartNode].Links.Num() == 1, Network.Nodes[Edge.EndNode].Links.Num() == 1, Drawn, ParapetAt);

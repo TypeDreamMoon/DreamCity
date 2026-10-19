@@ -230,6 +230,58 @@ bool FDreamCityViaductBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityViaductGoreTest, "DreamCity.Streets.Viaduct.ARampPartsFromItsRoadAsOneDeckOutToTheGoresNose",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityViaductGoreTest::RunTest(const FString& Parameters)
+{
+	// Two raised roads 16 m wide leaving a node at x = 100 m, one on along X, the other parting from it 9.5 degrees to the
+	// left: their facing edges are 3 m apart at x = 215 m and meet at x = 197 m. Between, the gore is decked over at the
+	// decks' height; past its nose, the gap between them is open.
+	const TArray<FDreamCityRoad> Roads = { RailRoad(TEXT("Main"), { FVector(0, 0, 12), FVector(100, 0, 12), FVector(300, 0, 12) }, 1),
+		RailRoad(TEXT("Ramp"), { FVector(100, 0, 12), FVector(250, 25, 12) }, 1) };
+	const FDreamCityLayout Layout = RunLayout(*this, RailInput(Roads, 0.0), /*bAllowErrors=*/true);
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	DreamCity::BakeStreets(Layout, Surfaces);
+	const FDreamCitySurfaceMesh* Viaduct = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; });
+	if (!TestNotNull(TEXT("a surface of the viaduct kind"), Viaduct))
+	{
+		return false;
+	}
+	// The highest face up over a point, cm; -1 where none is.
+	const auto TopAt = [Viaduct](const FVector2D& Point)
+	{
+		double Top = -1.0;
+		for (int32 Index = 0; Index + 2 < Viaduct->Indices.Num(); Index += 3)
+		{
+			const FVector A(Viaduct->Positions[Viaduct->Indices[Index]]);
+			const FVector B(Viaduct->Positions[Viaduct->Indices[Index + 1]]);
+			const FVector C(Viaduct->Positions[Viaduct->Indices[Index + 2]]);
+			const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+			if (FMath::Abs(Area) < 1e-6 || FVector::CrossProduct(B - A, C - A).GetSafeNormal().Z < 0.9)
+			{
+				continue;
+			}
+			const double W0 = ((B.X - Point.X) * (C.Y - Point.Y) - (C.X - Point.X) * (B.Y - Point.Y)) / Area;
+			const double W1 = ((C.X - Point.X) * (A.Y - Point.Y) - (A.X - Point.X) * (C.Y - Point.Y)) / Area;
+			if (W0 >= -1e-6 && W1 >= -1e-6 && 1.0 - W0 - W1 >= -1e-6)
+			{
+				Top = FMath::Max(Top, W0 * A.Z + W1 * B.Z + (1.0 - W0 - W1) * C.Z);
+			}
+		}
+		return Top;
+	};
+	// Halfway across the gap between the two edges, where it is about 1.4 m wide, and where it is 5 m wide.
+	const auto Gap = [](const double X)
+	{
+		const double Ramp = (X - 10000.0) * 25.0 / 150.0 - 800.0 / FMath::Cos(FMath::Atan(25.0 / 150.0));
+		return FVector2D(X, (800.0 + Ramp) * 0.5);
+	};
+	TestTrue(FString::Printf(TEXT("the gore is decked over at the decks' height (%.0f cm)"), TopAt(Gap(20600.0))), FMath::IsNearlyEqual(TopAt(Gap(20600.0)), 1200.0, 2.0));
+	TestEqual(TEXT("and open past its nose"), TopAt(Gap(22500.0)), -1.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityViaductBendTest, "DreamCity.Streets.Viaduct.ABendsParapetsShowNothingThroughWhereTheyMeet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

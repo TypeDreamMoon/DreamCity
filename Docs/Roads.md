@@ -197,6 +197,11 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   fits, and none where it does not; along the rest the piers stand evenly, the spacing apart at most. A median wide
   enough for a column is clear ground. A deck nothing passes under keeps its piers where it would anyway, half a span
   in from its ends.
+- **The gore.** Where two raised roads leave a node less than 20 degrees apart -- a ramp parting from its freeway, or
+  joining it -- the gap between their facing edges is decked over, at the decks' height, out to where it is 3 m wide
+  (`GoreNose`) and while the two edges lie within 50 cm of each other in height: a slab top and underside rib by rib
+  from each point of the one edge to the other, the slab's end across the nose with a parapet on it, and no parapet
+  along either edge where the gore runs. A ramp parts from its road as one deck, not two with a slit between.
 - **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
   unless its class names one: a crossing is paved only on a raised leg that has a sidewalk, there being no
   pedestrians to cross one without.
