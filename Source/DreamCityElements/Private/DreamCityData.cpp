@@ -331,6 +331,21 @@ namespace DreamCityDataPrivate
 			const FVector2D Along = FVector2D((L1 + R1) - (L0 + R0)).GetSafeNormal();
 			const FVector Riser = FVector(Rise > 0.0 ? -Along : Along, 0.0);
 			const double Bottom = (L0.Z + R0.Z) * 0.5;
+			// Where the flight starts and ends, between its level tread and the row there -- which falls across the strip as the
+			// road does -- a face each way, so what meets it there meets it whole.
+			const auto Close = [&Mesh, &Along](const FVector& Left, const FVector& Right, const double LeftTread, const double RightTread)
+			{
+				if (FMath::Abs(Left.Z - LeftTread) < 1.0 && FMath::Abs(Right.Z - RightTread) < 1.0)
+				{
+					return;
+				}
+				const TArray<FVector> Face = { FVector(Left.X, Left.Y, FMath::Min(Left.Z, LeftTread)), FVector(Right.X, Right.Y, FMath::Min(Right.Z, RightTread)),
+					FVector(Right.X, Right.Y, FMath::Max(Right.Z, RightTread)), FVector(Left.X, Left.Y, FMath::Max(Left.Z, LeftTread)) };
+				Mesh.AddPolygon(Face, FVector(Along, 0.0));
+				Mesh.AddPolygon(Face, FVector(-Along, 0.0));
+			};
+			Close(L0 + Up, R0 + Up, Bottom + Lift, Bottom + Lift);
+			Close(L1 + Up, R1 + Up, Bottom + Rise + Lift, Bottom + Rise + Lift);
 			for (int32 Step = 0; Step < Steps; ++Step)
 			{
 				const double T0 = double(Step) / Steps;
