@@ -55,7 +55,8 @@ namespace DreamCityViaductsPrivate
 	/** A raised node's edges are looked at in pieces no longer than this, to find where a road carries on along them, cm. */
 	constexpr double EdgePiece = 200.0;
 
-	/** How near a road's edge or end an edge of a raised node's face lies where the road carries on along it, cm. */
+	/** How near a road's edge or end an edge of a raised node's face lies where the road carries on along it, and how far
+	 *  beyond an edge the face's own pieces reach where the face carries on across it, cm. */
 	constexpr double CarriedOn = 5.0;
 
 	/** A junction on the ground that rises to meet a raised road has a parapet where its edge stands this high and more, cm. */
@@ -554,7 +555,8 @@ namespace DreamCityViaductsPrivate
 {
 	/**
 	 * The edges of a raised node's face that are open to the air -- its outline, less where a road it meets carries on: across
-	 * the road's end, or along its edge where a taper lies against it -- each with a face down to the slab's underside, or
+	 * the road's end, or along its edge where a taper lies against it; and less where the face's own pieces carry on across
+	 * what its outline gives as an edge -- each with a face down to the slab's underside, or
 	 * down to the ground where the roads meeting there stand on fills, and a parapet.
 	 */
 	void AddNodeEdges(FDreamCitySurfaceMesh& Out, const FDreamCityLayout& Layout, TConstArrayView<DreamCity::FDreamCityRaisedRows> Raised, const int32 Node,
@@ -626,6 +628,12 @@ namespace DreamCityViaductsPrivate
 			}
 			return Z;
 		};
+		// Whether the face itself carries on just beyond a point of its outline: the union of its pieces, a fan round the node,
+		// can come back as two outlines touching along an edge the pieces share, and that edge is no edge of the face.
+		const auto IsFaceBeyond = [&Pieces](const FVector2D& Point)
+		{
+			return Pieces.ContainsByPredicate([&Point](const FPolygon& Piece) { return DreamCityGeometry::PointInPolygon(Point, Piece); });
+		};
 		for (const FPolygon& Face : DreamCityGeometry::Union(Pieces))
 		{
 			TArray<TPair<const TArray<FVector2D>*, bool>> Outlines = { { &Face.GetOuter().GetVertices(), false } };
@@ -658,7 +666,7 @@ namespace DreamCityViaductsPrivate
 					{
 						const FVector2D P = FMath::Lerp(A, B, double(Part) / Parts);
 						const FVector2D Q = FMath::Lerp(A, B, double(Part + 1) / Parts);
-						const bool bOpen = !IsCarried((P + Q) * 0.5);
+						const bool bOpen = !IsCarried((P + Q) * 0.5) && !IsFaceBeyond((P + Q) * 0.5 + Outward * CarriedOn);
 						const FVector Top0(P, HeightAt(P));
 						const FVector Top1(Q, HeightAt(Q));
 						const double Bottom0 = bSolid ? FMath::Min(Top0.Z, GroundAt(P)) : Top0.Z - DreamCity::DeckThickness;
