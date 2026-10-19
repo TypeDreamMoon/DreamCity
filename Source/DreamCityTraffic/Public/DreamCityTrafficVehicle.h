@@ -69,4 +69,10 @@ public:
 	{
 		return 270.0;
 	}
+
+	/** The furthest its wheels turn, degrees, for steering: the driver's full lock. */
+	virtual double GetTrafficMaxSteerAngle() const
+	{
+		return 35.0;
+	}
 };

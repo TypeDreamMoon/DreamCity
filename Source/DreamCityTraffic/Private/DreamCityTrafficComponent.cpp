@@ -1126,6 +1126,7 @@ void UDreamCityTrafficComponent::PlaceAndDrive(const double Alpha, const float D
 			Sim->WayAhead(Sim->GetVehicles().HandleOf(Slot), FMath::Max(1500.0, State.Speed * 2.5), 100.0, Way);
 			FDreamCityDriverSettings Settings;
 			Settings.WheelBase = Vehicle->GetTrafficWheelBase();
+			Settings.MaxSteerAngle = Vehicle->GetTrafficMaxSteerAngle();
 			Settings.LookAheadTime = SteerLookAhead;
 			Settings.MinLookAhead = MinSteerLookAhead;
 			Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, DeltaTime));

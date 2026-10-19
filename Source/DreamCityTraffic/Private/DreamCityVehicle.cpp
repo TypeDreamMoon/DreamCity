@@ -70,6 +70,11 @@ double ADreamCityVehicle::GetTrafficWheelBase() const
 	return WheelBase;
 }
 
+double ADreamCityVehicle::GetTrafficMaxSteerAngle() const
+{
+	return MaxSteerAngle;
+}
+
 void ADreamCityVehicle::SetTrafficLook(UStaticMesh* Mesh, const FTransform& Placement, const FVector& Size)
 {
 	Body->SetBoxExtent(Size * 0.5);

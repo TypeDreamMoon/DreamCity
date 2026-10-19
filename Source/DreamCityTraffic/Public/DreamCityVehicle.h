@@ -106,6 +106,7 @@ public:
 	virtual FTransform GetTrafficOffset() const override;
 	virtual void SetTrafficLook(UStaticMesh* Mesh, const FTransform& Placement, const FVector& Size) override;
 	virtual double GetTrafficWheelBase() const override;
+	virtual double GetTrafficMaxSteerAngle() const override;
 
 private:
 	FDreamCityDriveInputs Inputs;
