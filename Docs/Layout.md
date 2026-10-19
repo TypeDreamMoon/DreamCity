@@ -69,7 +69,8 @@ Before any step, it leaves out the dead ends cuts leave (`EDreamCityRoadCut`): w
 something it may not cross, it walks back from that loose end through nodes where only that road runs on to where it meets
 the rest. A piece that so meets nothing at all goes whole -- a street cut on both sides of a landmark -- and so does the
 dead end a cut under a road too low to pass under leaves (`Trimmed`); a dead end that reaches a landmark (`Kept`) stays,
-as one a fill laid as a cul-de-sac does.
+as one a fill laid as a cul-de-sac does -- unless it was joined to another reaching the same landmark nearby
+([City.md](City.md), Landmarks).
 
 A city runs two steps it need not name: `Conform` before the steps it wrote and `JunctionRoom` after them
 (`DreamCity::WithDefaultSteps`). A city that names either runs it where it wrote it, with its values;

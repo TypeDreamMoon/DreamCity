@@ -687,6 +687,212 @@ namespace DreamCityCityPrivate
 		return Pieces;
 	}
 
+	/** Two dead ends a landmark left are joined when they end this near each other at its ground, cm; nearer than their two
+	 *  surfaces and KeptMeetRoom more, they meet half way rather than by a street between, which would leave two bends too
+	 *  near each other for their junctions. */
+	constexpr double KeptJoinReach = 4000.0;
+	constexpr double KeptMeetRoom = 1000.0;
+
+	/**
+	 * Where two dead ends a fill's roads were left with at a landmark's ground (EDreamCityRoadCut::Kept) end near each other
+	 * -- within KeptJoinReach -- they come round the landmark together instead of each to an end of its own: so near that
+	 * their surfaces all but meet, both end where they meet, half way; else a street along the edge of the landmark's ground joins
+	 * them, as the first of the two, its identity H(Edge, first, "join", second). The nearest two first, each end once.
+	 * Roads from First on are the ones looked at.
+	 */
+	void JoinKeptEnds(TArray<FDreamCityRoad>& Roads, const int32 First, TArray<FKeepClear>& Clears, const bool bRecordRecipes)
+	{
+		struct FKeptEnd
+		{
+			int32 Road = INDEX_NONE;
+			bool bStart = false;
+			int32 Clear = INDEX_NONE;
+		};
+		const auto PointOf = [&Roads](const FKeptEnd& End) -> FVector& { return End.bStart ? Roads[End.Road].Points[0] : Roads[End.Road].Points.Last(); };
+		const auto Margin = [&Roads](const int32 Road) { return Roads[Road].Width * 0.5 + Roads[Road].Sidewalk; };
+		// The outline of a landmark's ground grown by Reach nearest Point, and where on it Point comes nearest.
+		const auto Outline = [&Clears](const int32 Clear, const double Reach, const FVector2D& Point, int32& OutSide, double& OutAlong, double& OutDistance) -> const TArray<FVector2D>*
+		{
+			const TArray<FVector2D>* Best = nullptr;
+			OutDistance = TNumericLimits<double>::Max();
+			for (const FPolygon& Grown : Clears[Clear].GrownBy(Reach))
+			{
+				const TArray<FVector2D>& Ring = Grown.GetOuter().GetVertices();
+				for (int32 Side = 0; Side < Ring.Num(); ++Side)
+				{
+					double T = 0;
+					const double Distance = DreamCityGeometry::DistanceToSegment(Point, Ring[Side], Ring[(Side + 1) % Ring.Num()], T);
+					if (Distance < OutDistance)
+					{
+						OutDistance = Distance;
+						OutSide = Side;
+						OutAlong = T;
+						Best = &Ring;
+					}
+				}
+			}
+			return Best;
+		};
+		TArray<FKeptEnd> Ends;
+		for (int32 Road = First; Road < Roads.Num(); ++Road)
+		{
+			for (const bool bStart : { true, false })
+			{
+				if ((bStart ? Roads[Road].CutStart : Roads[Road].CutEnd) != EDreamCityRoadCut::Kept || Roads[Road].Points.Num() < 2)
+				{
+					continue;
+				}
+				FKeptEnd End{ Road, bStart, INDEX_NONE };
+				const FVector2D At(PointOf(End));
+				for (int32 Clear = 0; Clear < Clears.Num() && End.Clear == INDEX_NONE; ++Clear)
+				{
+					int32 Side = 0;
+					double Along = 0;
+					double Distance = 0;
+					if (Clears[Clear].Bounds.ExpandBy(Clears[Clear].Setback + Margin(Road) + 100.0).IsInside(At)
+						&& Outline(Clear, Clears[Clear].Setback + Margin(Road), At, Side, Along, Distance) && Distance < 10.0)
+					{
+						End.Clear = Clear;
+					}
+				}
+				if (End.Clear != INDEX_NONE)
+				{
+					Ends.Add(End);
+				}
+			}
+		}
+		struct FPair
+		{
+			int32 A = INDEX_NONE;
+			int32 B = INDEX_NONE;
+			double Distance = 0;
+		};
+		TArray<FPair> Pairs;
+		for (int32 A = 0; A < Ends.Num(); ++A)
+		{
+			for (int32 B = A + 1; B < Ends.Num(); ++B)
+			{
+				const double Distance = FVector2D::Distance(FVector2D(PointOf(Ends[A])), FVector2D(PointOf(Ends[B])));
+				if (Ends[A].Clear == Ends[B].Clear && Ends[A].Road != Ends[B].Road && Distance < KeptJoinReach)
+				{
+					Pairs.Add({ A, B, Distance });
+				}
+			}
+		}
+		Pairs.StableSort([](const FPair& X, const FPair& Y) { return X.Distance < Y.Distance; });
+		TArray<bool> Used;
+		Used.Init(false, Ends.Num());
+		TArray<FDreamCityRoad> Joins;
+		const auto LengthOf = [](const TArray<FVector2D>& Path)
+		{
+			double Length = 0;
+			for (int32 Index = 1; Index < Path.Num(); ++Index)
+			{
+				Length += FVector2D::Distance(Path[Index - 1], Path[Index]);
+			}
+			return Length;
+		};
+		for (const FPair& Pair : Pairs)
+		{
+			if (Used[Pair.A] || Used[Pair.B])
+			{
+				continue;
+			}
+			const FKeptEnd& EndA = Ends[Pair.A];
+			const FKeptEnd& EndB = Ends[Pair.B];
+			FVector& A = PointOf(EndA);
+			FVector& B = PointOf(EndB);
+			if (Pair.Distance < Margin(EndA.Road) + Margin(EndB.Road) + KeptMeetRoom)
+			{
+				Used[Pair.A] = Used[Pair.B] = true;
+				(EndA.bStart ? Roads[EndA.Road].CutStart : Roads[EndA.Road].CutEnd) = EDreamCityRoadCut::None;
+				(EndB.bStart ? Roads[EndB.Road].CutStart : Roads[EndB.Road].CutEnd) = EDreamCityRoadCut::None;
+				const FVector Middle = (A + B) * 0.5;
+				A = Middle;
+				B = Middle;
+				continue;
+			}
+			// Along the edge of the landmark's ground, the shorter way round, from the one end to the other.
+			const double Reach = Clears[EndA.Clear].Setback + FMath::Max(Margin(EndA.Road), Margin(EndB.Road));
+			int32 SideA = 0;
+			int32 SideB = 0;
+			double AlongA = 0;
+			double AlongB = 0;
+			double DistanceA = 0;
+			double DistanceB = 0;
+			const TArray<FVector2D>* RingA = Outline(EndA.Clear, Reach, FVector2D(A), SideA, AlongA, DistanceA);
+			const TArray<FVector2D>* RingB = Outline(EndA.Clear, Reach, FVector2D(B), SideB, AlongB, DistanceB);
+			if (!RingA || RingA != RingB)
+			{
+				continue;
+			}
+			const TArray<FVector2D>& Ring = *RingA;
+			const int32 Count = Ring.Num();
+			const auto OnRing = [&Ring, Count](const int32 Side, const double T) { return FMath::Lerp(Ring[Side], Ring[(Side + 1) % Count], T); };
+			// From A's place to B's, forward along the ring or back.
+			const auto Walk = [&](const bool bForward)
+			{
+				TArray<FVector2D> Path = { OnRing(SideA, AlongA) };
+				if (SideA == SideB && (bForward ? AlongB >= AlongA : AlongB <= AlongA))
+				{
+					Path.Add(OnRing(SideB, AlongB));
+					return Path;
+				}
+				int32 Side = SideA;
+				for (int32 Step = 0; Step <= Count; ++Step)
+				{
+					Path.Add(bForward ? Ring[(Side + 1) % Count] : Ring[Side]);
+					Side = bForward ? (Side + 1) % Count : (Side + Count - 1) % Count;
+					if (Side == SideB)
+					{
+						break;
+					}
+				}
+				Path.Add(OnRing(SideB, AlongB));
+				return Path;
+			};
+			const TArray<FVector2D> Forward = Walk(true);
+			const TArray<FVector2D> Backward = Walk(false);
+			const TArray<FVector2D>& Path = LengthOf(Forward) <= LengthOf(Backward) ? Forward : Backward;
+			// Only round a corner or along a side: not so far round the landmark's ground that the two would be better left.
+			if (LengthOf(Path) > KeptJoinReach * 1.5)
+			{
+				continue;
+			}
+			Used[Pair.A] = Used[Pair.B] = true;
+			(EndA.bStart ? Roads[EndA.Road].CutStart : Roads[EndA.Road].CutEnd) = EDreamCityRoadCut::None;
+			(EndB.bStart ? Roads[EndB.Road].CutStart : Roads[EndB.Road].CutEnd) = EDreamCityRoadCut::None;
+			FDreamCityRoad& Join = Joins.Add_GetRef(Roads[EndA.Road]);
+			FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Roads[EndA.Road].ParentEdge, bRecordRecipes);
+			Builder.Text(TEXT("join")).Id(Roads[EndB.Road].ParentEdge);
+			Join.ParentEdge = Builder.Build();
+			Join.ParentRecipe = Builder.Recipe();
+			Join.bClosed = false;
+			Join.CutStart = EDreamCityRoadCut::None;
+			Join.CutEnd = EDreamCityRoadCut::None;
+			Join.Points = { A };
+			const double Total = FMath::Max(LengthOf(Path), 1.0);
+			double Walked = 0;
+			for (int32 Index = 0; Index < Path.Num(); ++Index)
+			{
+				Walked += Index > 0 ? FVector2D::Distance(Path[Index - 1], Path[Index]) : 0.0;
+				if (FVector2D::Distance(Path[Index], FVector2D(Join.Points.Last())) > 1.0)
+				{
+					Join.Points.Add(FVector(Path[Index], FMath::Lerp(A.Z, B.Z, Walked / Total)));
+				}
+			}
+			if (FVector2D::Distance(FVector2D(B), FVector2D(Join.Points.Last())) > 1.0)
+			{
+				Join.Points.Add(B);
+			}
+			else
+			{
+				Join.Points.Last() = B;
+			}
+		}
+		Roads.Append(Joins);
+	}
+
 	/** The source of piece k of a road drawn by hand and cut at the boundary: 128-bit XXH3 of "<source>/edge/<k>". */
 	FGuid PieceSource(const FGuid& Source, const int32 Piece)
 	{
@@ -2108,6 +2314,7 @@ namespace DreamCity
 					Out.Append(KeepClear(Dry));
 				}
 			}
+			JoinKeptEnds(Out, First, Clears, Definition.bRecordRecipes);
 			for (const FDreamCityFillAlley& Alley : Result.Alleys)
 			{
 				// Taken a little past its ends, so it parts the land cleanly where it meets the block's edge.

@@ -52,7 +52,10 @@ districts:
 - A road a fill lays is cut where its surface would come nearer the footprint than the landmark's `Setback`; the
   pieces end short of it, as dead ends do, reaching the landmark. A piece cut off so that it meets nothing at all is left
   out ([Layout.md](Layout.md#the-pipeline)). The first piece keeps the road's identity, piece k after it is
-  `H(Edge, road, "clear", k)`.
+  `H(Edge, road, "clear", k)`. Two such dead ends of one fill ending within 40 m of each other come round the landmark
+  together: within 10 m of their surfaces meeting, both end half way between; else a street of the first's class runs along
+  the edge of the landmark's ground from the one end to the other, the shorter way round (and not further than 60 m),
+  `H(Edge, first, "join", second)`. The nearest two first, each end once.
 - The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it. It is open
   public ground (`Layout.md`, Open ground): the lots round it have their edges along it as fronts, tagged `open` and
   `plaza`, so a tower is not ringed by blank backs. A landmark with no `Setback` keeps no ground.
