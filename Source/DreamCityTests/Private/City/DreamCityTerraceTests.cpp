@@ -88,6 +88,14 @@ bool FDreamCityTerraceGapsTest::RunTest(const FString& Parameters)
 			{ { FVector2D(-1000.0, 0.0), FVector2D(0.0, 0.0), FVector2D(1000.0, 300.0), FVector2D(1000.0, 1000.0), FVector2D(-1000.0, 1000.0) }, 300.0 } });
 		Report(TEXT("a corner turning away"), SeamsOf(Layout));
 	}
+	// A high terrace with a sharp corner, over a low one along one side and the land along the other: neither wall's coping
+	// hangs past the corner, over the low terrace or the land.
+	{
+		const FDreamCityLayout Layout = Terraces([](const FVector2D&) { return 500.0; }, {
+			{ { FVector2D(0.0, 0.0), FVector2D(1000.0, 0.0), FVector2D(1000.0, 200.0) }, 800.0 },
+			{ { FVector2D(0.0, -1000.0), FVector2D(1000.0, -1000.0), FVector2D(1000.0, 0.0), FVector2D(0.0, 0.0) }, 200.0 } });
+		Report(TEXT("a sharp corner"), SeamsOf(Layout));
+	}
 	return true;
 }
 

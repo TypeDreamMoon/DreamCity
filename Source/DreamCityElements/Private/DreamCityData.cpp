@@ -1738,8 +1738,40 @@ namespace DreamCity
 						{
 							const FVector2D Back = (bAbove ? -Outward : Outward) * CopingWidth;
 							const FVector Up(0.0, 0.0, CopingHeight);
-							const FVector TopP(P, bAbove ? Top : FMath::Max(OutP, Top));
-							const FVector TopQ(Q, bAbove ? Top : FMath::Max(OutQ, Top));
+							const FVector WallP(P, bAbove ? Top : FMath::Max(OutP, Top));
+							const FVector WallQ(Q, bAbove ? Top : FMath::Max(OutQ, Top));
+							// Only as far along it as nothing well below its top lies under its back -- this terrace, another, the
+							// land or a road: by a corner where the next wall turns away, or a sharp one of its own, something may,
+							// and there it stops short instead of hanging over it.
+							const FPolygon& Own = LotShapes[Index];
+							const auto Held = [&Beyond, &Own, &P, &Q, &Back, &WallP, &WallQ, Top](const double T)
+							{
+								const FVector2D Point = FMath::Lerp(P, Q, T) + Back * 0.95;
+								int32 Terrace = INDEX_NONE;
+								const double Z = DreamCityGeometry::PointInPolygon(Point, Own) ? Top : Beyond(Point, Terrace);
+								return Z >= FMath::Lerp(WallP.Z, WallQ.Z, T) - CopingLeast;
+							};
+							// From where it is not held to where it is, the last place held.
+							const auto HeldFrom = [&Held](double Off, double On)
+							{
+								while (FMath::Abs(On - Off) > 0.01)
+								{
+									const double Middle = (Off + On) * 0.5;
+									(Held(Middle) ? On : Off) = Middle;
+								}
+								return On;
+							};
+							const bool bHeldP = Held(0.01);
+							const bool bHeldQ = Held(0.99);
+							const bool bHeldAnywhere = bHeldP || bHeldQ || Held(0.5);
+							if (!bHeldAnywhere)
+							{
+								continue;
+							}
+							const double From = bHeldP ? 0.0 : HeldFrom(0.01, bHeldQ ? 0.99 : 0.5);
+							const double To = bHeldQ ? 1.0 : HeldFrom(0.99, bHeldP ? 0.01 : 0.5);
+							const FVector TopP = FMath::Lerp(WallP, WallQ, From);
+							const FVector TopQ = FMath::Lerp(WallP, WallQ, To);
 							const FVector In(Back, 0.0);
 							Retaining.AddPolygon({ TopP, TopQ, TopQ + Up, TopP + Up }, Normal);
 							Retaining.AddPolygon({ TopP + Up, TopQ + Up, TopQ + Up + In, TopP + Up + In }, FVector::UpVector);
