@@ -446,9 +446,10 @@ namespace DreamCityGrammarVMPrivate
 				return MoveTemp(Output);
 			}
 			MeasureLot();
-			if (!Section)
+			if (!Section && !ApplyEnvelope(Root.Geo))
 			{
-				ApplyEnvelope(Root.Geo);
+				// A lot its district placed a building on too narrow to hold one: left open.
+				return MoveTemp(Output);
 			}
 
 			if (Section && Grammar.MinWidth > 0 && Section->Width < Grammar.MinWidth)
@@ -746,15 +747,19 @@ namespace DreamCityGrammarVMPrivate
 		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
 		static constexpr double SmallestEnvelope = 0.1;
 
+		/** Narrower than this, cm, a district's building is no building but a wall: its footprint holds no circle this wide. */
+		static constexpr double LeastWidth = 500.0;
+
 		/**
 		 * The footprint a grammar starts from, as its district places the building on the lot (lot.street_setback,
 		 * lot.side_setback, lot.rear_setback and lot.coverage, which zoning keeps on the lot): back from the lot's street
 		 * edges, its open sides and its back by those -- a side built against a neighbour stays on the line -- and, while
-		 * it would cover more of the lot than its coverage, its back and open sides further in, the street line kept. A lot
-		 * too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to its
-		 * lines. Without any of those values the footprint is the lot's.
+		 * it would cover more of the lot than its coverage, its back and open sides further in, the street line kept; never
+		 * narrower than LeastWidth. A lot too small for its setbacks takes half of them, then a quarter, and one too small
+		 * even for that is built to its lines -- or, narrower than LeastWidth itself, not built on at all: false. Without any
+		 * of those values the footprint is the lot's.
 		 */
-		void ApplyEnvelope(FGeometry& Geo)
+		bool ApplyEnvelope(FGeometry& Geo)
 		{
 			const double* Street = Lot.Values.Find(NameStreetSetback);
 			const double* Sides = Lot.Values.Find(NameSideSetback);
@@ -762,7 +767,7 @@ namespace DreamCityGrammarVMPrivate
 			const double* CoverageValue = Lot.Values.Find(NameCoverage);
 			if (!Street && !Sides && !Rear && !CoverageValue)
 			{
-				return;
+				return true;
 			}
 			const double StreetDistance = Street ? FMath::Max(0.0, *Street) : 0.0;
 			const double SideDistance = Sides ? FMath::Max(0.0, *Sides) : 0.0;
@@ -798,10 +803,18 @@ namespace DreamCityGrammarVMPrivate
 				}
 				return Distances;
 			};
+			// Whether a footprint holds a circle LeastWidth across: whether it is left anything moved in by half that.
+			const auto Wide = [](const FDreamCityTrackedPolygon& Footprint)
+			{
+				TArray<double> Half;
+				Half.Init(LeastWidth * 0.5, Footprint.Num());
+				FDreamCityTrackedPolygon Core;
+				return DreamCity::Polygon::Offset(Footprint, Half, Core) && Core.Num() >= 3;
+			};
 			const auto Place = [&](const double Scale, const double Extra, FDreamCityTrackedPolygon& Out)
 			{
 				return DreamCity::Polygon::Offset(In, Inward(Scale, Extra), Out) && Out.Num() >= 3
-					&& DreamCity::Polygon::SignedArea(Out.Points) >= Whole * SmallestEnvelope;
+					&& DreamCity::Polygon::SignedArea(Out.Points) >= Whole * SmallestEnvelope && Wide(Out);
 			};
 
 			FDreamCityTrackedPolygon Placed;
@@ -816,7 +829,7 @@ namespace DreamCityGrammarVMPrivate
 			}
 			if (Scale == 0.0)
 			{
-				return;
+				return Wide(In);
 			}
 			const double Most = Whole * Coverage;
 			if (DreamCity::Polygon::SignedArea(Placed.Points) > Most + 1.0)
@@ -853,6 +866,7 @@ namespace DreamCityGrammarVMPrivate
 			Geo.Polygon = MoveTemp(Placed.Points);
 			Geo.Edges = MoveTemp(Placed.Edges);
 			NormalizeBounds(Geo);
+			return true;
 		}
 
 		EDreamCityFaceCategory CategoryOfLotEdge(const int32 LotEdge) const

@@ -540,8 +540,11 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   building would cover more, its back and its open sides come in further, its street line kept.
   Zoning keeps both on the lot (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`, `lot.coverage`), and the
   grammar starts from the footprint they leave -- in the bake, in a lot grown at run time and in the PCG nodes alike.
-  A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to its
-  lines; what the building leaves of the lot stays open ground. A grammar's own `setback()` comes on top.
+  A building is never narrower than 5 m: its footprint holds a circle that wide, setbacks and coverage stopping short of
+  less. A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to
+  its lines -- or, narrower than 5 m itself, not built on at all, a sliver left by a raised road's clearance or a lot as
+  deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. A grammar's
+  own `setback()` comes on top.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
   blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written

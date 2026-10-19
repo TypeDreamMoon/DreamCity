@@ -187,13 +187,31 @@ bool FDreamCityEnvelopePlaceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its street line is where the setback put it"), Box.Min.Y, 300.0, 0.01);
 	TestTrue(TEXT("it stays centred between its sides"), FMath::IsNearlyEqual(Box.Min.X, 2000.0 - Box.Max.X, 0.01));
 
-	// A lot too small for its setbacks takes half of them.
-	FDreamCityLot Small = MakeRectLot(TEXT("Small"), FVector2D(0, 0), 0, 600, 600, 900);
-	Small.Values.Add(StreetSetback, 300.0);
-	Small.Values.Add(SideSetback, 300.0);
-	Small.Values.Add(RearSetback, 300.0);
-	Box = FootprintOf(ExpandForTest(Small, Foot, Kit), Built);
-	TestTrue(FString::Printf(TEXT("a 6 m lot with 3 m setbacks keeps 1.5 m of each (%s)"), *Box.ToString()), BoxIs(Box, FVector2D(150, 150), FVector2D(450, 450)));
+	// A lot too small for its setbacks -- a building on it narrower than 5 m -- takes half of them.
+	const auto Setback = [](FDreamCityLot Lot)
+	{
+		Lot.Values.Add(StreetSetback, 300.0);
+		Lot.Values.Add(SideSetback, 300.0);
+		Lot.Values.Add(RearSetback, 300.0);
+		return Lot;
+	};
+	Box = FootprintOf(ExpandForTest(Setback(MakeRectLot(TEXT("Small"), FVector2D(0, 0), 0, 1000, 1000, 900)), Foot, Kit), Built);
+	TestTrue(FString::Printf(TEXT("a 10 m lot with 3 m setbacks keeps 1.5 m of each (%s)"), *Box.ToString()), BoxIs(Box, FVector2D(150, 150), FVector2D(850, 850)));
+
+	// One too small for even a quarter of them is built to its lines; one narrower than 5 m is not built on at all.
+	Box = FootprintOf(ExpandForTest(Setback(MakeRectLot(TEXT("Smaller"), FVector2D(0, 0), 0, 600, 600, 900)), Foot, Kit), Built);
+	TestTrue(FString::Printf(TEXT("a 6 m lot with 3 m setbacks is built to its lines (%s)"), *Box.ToString()), BoxIs(Box, FVector2D(0, 0), FVector2D(600, 600)));
+	const FDreamCityGrammarOutput Strip = ExpandForTest(Setback(MakeRectLot(TEXT("Strip"), FVector2D(0, 0), 0, 3000, 400, 900)), Foot, Kit);
+	TestEqual(TEXT("a lot 4 m deep, though 30 m long, has no building"), Strip.Polygons.Num(), 0);
+	TestFalse(TEXT("and says nothing of it"), Strip.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity >= EDreamCityDiagnosticSeverity::Warning; }));
+
+	// A lot 30 m by 8 m, 3 m from its street and 5 m from its back: half of those leaves 4 m, a quarter 6 m.
+	FDreamCityLot Deep = MakeRectLot(TEXT("Deep"), FVector2D(0, 0), 0, 3000, 800, 900);
+	Deep.Values.Add(StreetSetback, 300.0);
+	Deep.Values.Add(SideSetback, 300.0);
+	Deep.Values.Add(RearSetback, 500.0);
+	Box = FootprintOf(ExpandForTest(Deep, Foot, Kit), Built);
+	TestTrue(FString::Printf(TEXT("a building on it is no thinner than 5 m (%s)"), *Box.ToString()), Box.bIsValid && Box.GetSize().GetMin() >= 500.0 - 0.01);
 	return true;
 }
 
