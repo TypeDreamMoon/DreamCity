@@ -1877,6 +1877,14 @@ namespace DreamCity::Dct
 							Field = Number;
 						}
 					}
+					else if (Name == TEXT("Clearance"))
+					{
+						// How far past its sidewalks the lots keep from a raised road of the class.
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Clearance"), 0.0, Number))
+						{
+							Class.Clearance = Number;
+						}
+					}
 					else if (Name == TEXT("Piers"))
 					{
 						// How far apart the piers of a raised road of the class stand: 0 for none.
@@ -1920,7 +1928,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Priority, Access, Speed, Foot and Profile"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Priority, Access, Speed, Foot and Profile"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.

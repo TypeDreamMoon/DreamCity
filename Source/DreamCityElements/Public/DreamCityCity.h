@@ -33,6 +33,10 @@ struct FDreamCityRoadClass
 	double Width = 1000;
 	double Sidewalk = 200;
 
+	/** How far past its sidewalks the ground under a raised road of the class is kept clear of lots, for its piers and the
+	 *  light round it, cm. */
+	double Clearance = 300;
+
 	FDreamCityStreetClass Street;
 
 	/** The street profile the class's roads are dressed with, by name: a profile the city imports, laid along each road

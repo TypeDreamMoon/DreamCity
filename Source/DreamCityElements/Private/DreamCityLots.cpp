@@ -1030,8 +1030,8 @@ namespace DreamCityLotsPrivate
 		}
 
 		/**
-		 * The ground under a raised road that reaches into the block: its deck, sidewalks included, grown by
-		 * OverpassMargin on each side, is kept open for its piers. The lots are cut as they would be and the open ground
+		 * The ground under a raised road that reaches into the block: its deck, sidewalks included, grown by its class's
+		 * clearance (FDreamCityLotRules::RaisedClearance), OverpassMargin unless it says, on each side, is kept open for its piers. The lots are cut as they would be and the open ground
 		 * carved out of them afterwards, as a dead end's surface is, so they keep their identities.
 		 */
 		void GatherOverpass(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
@@ -1045,7 +1045,8 @@ namespace DreamCityLotsPrivate
 				GatherCutting(SubEdge, BlockBounds);
 				return;
 			}
-			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + OverpassMargin;
+			const double* Clearance = Rules.RaisedClearance.Find(SubEdge.Class);
+			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + (Clearance ? *Clearance : OverpassMargin);
 			TArray<FVector2D> Centreline;
 			FBox2D Bounds(ForceInit);
 			for (const FVector& Point : SubEdge.Points)

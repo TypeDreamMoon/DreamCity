@@ -2388,6 +2388,10 @@ namespace DreamCity
 							BlockRules.Overhead.Add(Overhead[Over]);
 						}
 					}
+					for (const FDreamCityRoadClass& Class : Definition.Classes)
+					{
+						BlockRules.RaisedClearance.Add(Class.Name, Class.Clearance);
+					}
 					// A plaza, a square or a park lying across a street from the block.
 					for (const FDreamCityBlockSide& Side : Partial.Blocks[Index].Sides)
 					{

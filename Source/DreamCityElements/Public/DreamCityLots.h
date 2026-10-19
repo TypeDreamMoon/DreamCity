@@ -152,6 +152,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	 *  the lots once they are cut, as under a raised road. Zoning fills it; it is not saved. */
 	TArray<FDreamCityOverhead> Overhead;
 
+	/** How far past its sidewalks the ground under a raised road is kept open, by the road's class, cm; 3 m for a class not
+	 *  here. Zoning fills it; it is not saved. */
+	TMap<FName, double> RaisedClearance;
+
 	UPROPERTY()
 	FDreamCityId District;
 };
