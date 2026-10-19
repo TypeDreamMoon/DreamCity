@@ -89,7 +89,7 @@ namespace DreamCityPipelineTests
 			{
 				for (const TCHAR* Name : { TEXT("Through"), TEXT("Stub"), TEXT("Long"), TEXT("Stem"), TEXT("BranchA"), TEXT("BranchB"), TEXT("L1"), TEXT("L2"), TEXT("L3"),
 					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet"), TEXT("S100"), TEXT("N100"), TEXT("S120"), TEXT("N120"), TEXT("Bendable"), TEXT("Square"),
-					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul") })
+					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul"), TEXT("Converging"), TEXT("Beside") })
 				{
 					if (LaidRoadId(Name) == Road.ParentEdge)
 					{
@@ -1082,6 +1082,29 @@ bool FDreamCityPipelineConformAnglesTest::RunTest(const FString& Parameters)
 	FDreamCityNetwork Left = Before;
 	DreamCity::RefineNetwork(Left, OneStep(Off), StreetClasses());
 	TestEqual(TEXT("with no angle, no clearance and no stub length it changes nothing"), DumpNetwork(Left), DumpNetwork(Before));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformConvergingTest, "DreamCity.Layout.Pipeline.ConformLeavesOutALaidDeadEndRunningIntoAnotherLaidRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineConformConvergingTest::RunTest(const FString& Parameters)
+{
+	// Across the square a laid road from the west road to the east; off the east road two laid dead ends running back along it
+	// at 6 degrees, one coming within its surface -- 12 m apart at the east road, 4 m at its end -- and one 17 m from it all
+	// along: their surfaces never meet, though they lie within Clearance of each other.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	Roads.Add(LaidRoad(TEXT("Through"), { FVector2D(0, 100), FVector2D(200, 100) }));
+	Roads.Add(LaidRoad(TEXT("Converging"), { FVector2D(200, 112), FVector2D(120, 104) }));
+	Roads.Add(LaidRoad(TEXT("Beside"), { FVector2D(200, 83), FVector2D(120, 83) }));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	FDreamCityNetwork After = Before;
+	FDreamCityPipelineStep Step = ConformStep();
+	Step.Clearance = 800.0;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("the dead end running into the road across goes; the road across and the one beside it stay"), LaidGone(After, Roads), TArray<FString>{ TEXT("Converging") });
+	TestEqual(TEXT("one sub-edge removed"), Result.Removed, 1);
+	CheckKept(*this, Before, After);
 	return true;
 }
 

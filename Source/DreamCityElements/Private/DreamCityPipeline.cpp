@@ -1420,7 +1420,9 @@ namespace DreamCityPipelinePrivate
 
 	/**
 	 * Conform's second half: a road a fill laid goes when it runs nearly parallel to a road drawn by hand -- within MinAngle
-	 * less MaxTurn of its direction -- nearer than the two surfaces and Clearance more, for MinAlongside or more of its length.
+	 * less MaxTurn of its direction -- nearer than the two surfaces and Clearance more, for MinAlongside or more of its length;
+	 * and so does a dead end a fill laid that runs so along another road a fill laid, their surfaces meeting -- one of two
+	 * fills' streets come together, which neither crosses nor joins. With no Clearance, none goes.
 	 */
 	void KeepClear(const FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, TArray<bool>& Gone, FDreamCityPipelineResult& Result)
 	{
@@ -1436,6 +1438,8 @@ namespace DreamCityPipelinePrivate
 			FVector2D Direction = FVector2D::ZeroVector;
 			double Half = 0;
 			int32 Layer = 0;
+			int32 SubEdge = INDEX_NONE;
+			bool bLaid = false;
 		};
 		const auto CellOf = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell)); };
 		TArray<FHost> Hosts;
@@ -1444,7 +1448,7 @@ namespace DreamCityPipelinePrivate
 		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
-			if (Gone[Index] || !IsRoad(Network, Index) || IsLaid(Network, Index))
+			if (Gone[Index] || !IsRoad(Network, Index))
 			{
 				continue;
 			}
@@ -1456,6 +1460,8 @@ namespace DreamCityPipelinePrivate
 				Host.Direction = (Host.B - Host.A).GetSafeNormal();
 				Host.Half = Edge.Width * 0.5 + Edge.Sidewalk;
 				Host.Layer = Edge.Layer;
+				Host.SubEdge = Index;
+				Host.bLaid = IsLaid(Network, Index);
 				LargestHalf = FMath::Max(LargestHalf, Host.Half);
 				const FIntPoint Min = CellOf(FVector2D(FMath::Min(Host.A.X, Host.B.X), FMath::Min(Host.A.Y, Host.B.Y)));
 				const FIntPoint Max = CellOf(FVector2D(FMath::Max(Host.A.X, Host.B.X), FMath::Max(Host.A.Y, Host.B.Y)));
@@ -1473,6 +1479,15 @@ namespace DreamCityPipelinePrivate
 			return;
 		}
 		const double SineLimit = FMath::Sin(FMath::Max(Step.MinAngle - Step.MaxTurn, 0.0));
+		const auto RoadsAt = [&Network, &Gone](const int32 Node)
+		{
+			int32 Roads = 0;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				Roads += !Gone[Link.SubEdge] && IsRoad(Network, Link.SubEdge) ? 1 : 0;
+			}
+			return Roads;
+		};
 		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Index];
@@ -1480,6 +1495,7 @@ namespace DreamCityPipelinePrivate
 			{
 				continue;
 			}
+			const bool bDeadEnd = Edge.StartNode != Edge.EndNode && (RoadsAt(Edge.StartNode) == 1 || RoadsAt(Edge.EndNode) == 1);
 			const double Half = Edge.Width * 0.5 + Edge.Sidewalk;
 			const double Reach = Half + LargestHalf + Step.Clearance;
 			double Alongside = 0;
@@ -1508,13 +1524,14 @@ namespace DreamCityPipelinePrivate
 							for (int32 Candidate = 0; Near && Candidate < Near->Num() && !bAlongside; ++Candidate)
 							{
 								const FHost& Host = Hosts[(*Near)[Candidate]];
-								if (Host.Layer != Edge.Layer || FMath::Abs(Cross(Direction, Host.Direction)) > SineLimit)
+								if (Host.Layer != Edge.Layer || FMath::Abs(Cross(Direction, Host.Direction)) > SineLimit || Host.SubEdge == Index || Gone[Host.SubEdge]
+									|| (Host.bLaid && !bDeadEnd))
 								{
 									continue;
 								}
 								const FVector2D Along = Host.B - Host.A;
 								const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(At - Host.A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
-								bAlongside = FVector2D::Distance(At, Host.A + Along * T) < Half + Host.Half + Step.Clearance;
+								bAlongside = FVector2D::Distance(At, Host.A + Along * T) < Half + Host.Half + (Host.bLaid ? 0.0 : Step.Clearance);
 							}
 						}
 					}
