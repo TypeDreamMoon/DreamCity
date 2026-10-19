@@ -28,16 +28,21 @@ public:
 	double At(const FVector2D& Point) const;
 
 private:
-	/** A piece of street surface: a ring, its points at the surface's heights; a strip's four corners, row to row, or anything
-	 *  else, on the plane through its corners. */
+	/** A piece of street surface: a ring, its points at the surface's heights; a strip's four corners, row to row; a corner's
+	 *  sidewalk, as high as its outline where it comes nearest, as it is drawn; or anything else, on the plane through its
+	 *  corners. */
 	struct FPiece
 	{
 		TArray<FVector> Ring;
 		FBox2D Bounds = FBox2D(ForceInit);
 		bool bStrip = false;
+		bool bOutline = false;
 	};
 
-	void Add(TArray<FVector>&& Ring, bool bStrip = false);
+	void Add(TArray<FVector>&& Ring, bool bStrip = false, bool bOutline = false);
+
+	/** A ground junction's corners' sidewalks, each its kerb and its street line, at the heights it is drawn at. */
+	TArray<TArray<FVector>> CornerRings(int32 Node) const;
 
 	const FDreamCityLayout& Layout;
 	TArray<FPiece> Pieces;

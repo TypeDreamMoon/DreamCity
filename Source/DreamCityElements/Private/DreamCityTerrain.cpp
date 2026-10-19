@@ -2,6 +2,7 @@
 
 #include "DreamCityTerrain.h"
 
+#include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLot.h"
 #include "DreamCityViaducts.h"
@@ -120,6 +121,12 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 		{
 			continue;
 		}
+		// Its corners' sidewalks first, graded along their outlines from the cuts as they are drawn -- not on the face's plane,
+		// as the node's own rings have them -- so what stands against them, a terrace's wall, meets them.
+		for (TArray<FVector>& Ring : CornerRings(Node))
+		{
+			Add(MoveTemp(Ring), false, true);
+		}
 		for (TArray<FVector>& Ring : Streets.NodeRings(Node, Network.Nodes[Node].Position.Z))
 		{
 			Add(MoveTemp(Ring));
@@ -127,7 +134,45 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 	}
 }
 
-void FDreamCityFittedGround::Add(TArray<FVector>&& Ring, const bool bStrip)
+TArray<TArray<FVector>> FDreamCityFittedGround::CornerRings(const int32 Node) const
+{
+	TArray<TArray<FVector>> Out;
+	const FDreamCityNetwork& Network = Layout.Network;
+	const FDreamCityStreets& Streets = Layout.Streets;
+	if (!Streets.Junctions.IsValidIndex(Node) || !Network.Nodes.IsValidIndex(Node))
+	{
+		return Out;
+	}
+	const FDreamCityJunction& Junction = Streets.Junctions[Node];
+	if (Junction.bMerge)
+	{
+		return Out;
+	}
+	const TArray<FVector> Cuts = DreamCity::JunctionCuts(Layout, Node);
+	const double Z = Network.Nodes[Node].Position.Z;
+	const auto FaceAt = [&Streets, Node, Z](const FVector2D& Point) { return Streets.FaceHeight(Node, Z, Point); };
+	for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
+	{
+		TArray<FVector2D> Outline = Junction.Kerbs[Corner];
+		for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+		{
+			Outline.Add(Junction.StreetLines[Corner][Index]);
+		}
+		if (Outline.Num() < 3)
+		{
+			continue;
+		}
+		const TArray<double> Heights = DreamCity::GradedRingHeights(Outline, Cuts, FaceAt);
+		TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
+		for (int32 Index = 0; Index < Outline.Num(); ++Index)
+		{
+			Ring.Emplace(Outline[Index], Heights[Index]);
+		}
+	}
+	return Out;
+}
+
+void FDreamCityFittedGround::Add(TArray<FVector>&& Ring, const bool bStrip, const bool bOutline)
 {
 	using namespace DreamCityTerrainPrivate;
 	if (Ring.Num() < 3)
@@ -137,6 +182,7 @@ void FDreamCityFittedGround::Add(TArray<FVector>&& Ring, const bool bStrip)
 	FPiece& Piece = Pieces.AddDefaulted_GetRef();
 	Piece.Ring = MoveTemp(Ring);
 	Piece.bStrip = bStrip;
+	Piece.bOutline = bOutline;
 	for (const FVector& Point : Piece.Ring)
 	{
 		Piece.Bounds += FVector2D(Point);
@@ -183,7 +229,28 @@ double FDreamCityFittedGround::At(const FVector2D& Point) const
 		}
 		if (Inside(Point, Piece.Ring))
 		{
-			return HeightIn(Point, Piece.Ring, Piece.bStrip);
+			if (!Piece.bOutline)
+			{
+				return HeightIn(Point, Piece.Ring, Piece.bStrip);
+			}
+			// As high as its outline where it comes nearest.
+			double Closest = TNumericLimits<double>::Max();
+			double Height = Piece.Ring[0].Z;
+			for (int32 Edge = 0; Edge < Piece.Ring.Num(); ++Edge)
+			{
+				const FVector& A = Piece.Ring[Edge];
+				const FVector& B = Piece.Ring[(Edge + 1) % Piece.Ring.Num()];
+				const FVector2D Segment = FVector2D(B - A);
+				const double Length2 = Segment.SizeSquared();
+				const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - FVector2D(A), Segment) / Length2, 0.0, 1.0) : 0.0;
+				const double Distance = FVector2D::Distance(Point, FVector2D(A) + Segment * T);
+				if (Distance < Closest)
+				{
+					Closest = Distance;
+					Height = FMath::Lerp(A.Z, B.Z, T);
+				}
+			}
+			return Height;
 		}
 		for (int32 Edge = 0; Edge < Piece.Ring.Num(); ++Edge)
 		{

@@ -186,6 +186,52 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	const FDreamCityFittedGround Fitted(Built.Layout);
+	// Over a junction's corner sidewalk the fitted ground is as high as the corner is drawn -- graded along its outline from
+	// the cuts, not on the face's plane -- so a terrace's wall standing against its street line meets it.
+	{
+		const FDreamCityLayout& Layout = Built.Layout;
+		int32 Corners = 0;
+		int32 Unlike = 0;
+		for (int32 Node = 0; Node < Layout.Network.Nodes.Num() && Node < Layout.Streets.Junctions.Num(); ++Node)
+		{
+			const FDreamCityJunction& Junction = Layout.Streets.Junctions[Node];
+			if (Layout.Network.Nodes[Node].Layer != 0 || Junction.bMerge)
+			{
+				continue;
+			}
+			const TArray<FVector> Cuts = DreamCity::JunctionCuts(Layout, Node);
+			const double Z = Layout.Network.Nodes[Node].Position.Z;
+			const auto FaceAt = [&Layout, Node, Z](const FVector2D& Point) { return Layout.Streets.FaceHeight(Node, Z, Point); };
+			for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
+			{
+				TArray<FVector2D> Ring = Junction.Kerbs[Corner];
+				const int32 Kerb = Ring.Num();
+				for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+				{
+					Ring.Add(Junction.StreetLines[Corner][Index]);
+				}
+				const TArray<double> Heights = DreamCity::GradedRingHeights(Ring, Cuts, FaceAt);
+				FVector2D Middle = FVector2D::ZeroVector;
+				for (const FVector2D& Point : Ring)
+				{
+					Middle += Point / Ring.Num();
+				}
+				for (int32 Index = Kerb; Index + 1 < Ring.Num(); ++Index)
+				{
+					if (FVector2D::Distance(Ring[Index], Ring[Index + 1]) < 100.0)
+					{
+						continue;
+					}
+					const FVector2D On = (Ring[Index] + Ring[Index + 1]) * 0.5;
+					const FVector2D Within = On + (Middle - On).GetSafeNormal() * 10.0;
+					++Corners;
+					Unlike += FMath::Abs(Fitted.At(Within) - (Heights[Index] + Heights[Index + 1]) * 0.5) > 5.0 ? 1 : 0;
+				}
+			}
+		}
+		TestTrue(FString::Printf(TEXT("corners' street lines looked at (%d)"), Corners), Corners > 10);
+		TestEqual(TEXT("and the fitted ground as high as each is drawn there"), Unlike, 0);
+	}
 	const FDreamCitySurfaceMesh* Land = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; });
 	if (TestNotNull(TEXT("the land is drawn"), Land))
 	{
