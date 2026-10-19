@@ -588,7 +588,8 @@ leans across it, it leans with it at its cut and less as it eases away. Its carr
 parking, paint and lanes all take their heights from that one profile. The layout keeps it sampled every 5 m (`FDreamCityLayout::Ground`); a raised road's piers stand on it,
 and a sunken road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)). The ground is then fitted to
 the streets (`FDreamCityFittedGround`, `DreamCityTerrain.h`): under every road and junction on the ground as high as its
-surface, easing back to its own height within 10 m of their edges -- so the land meets each street line where the
+surface -- over a junction's corner sidewalk as high as the corner is drawn, graded along its outline from where the roads
+are cut, not on the face's plane -- easing back to its own height within 10 m of their edges -- so the land meets each street line where the
 sidewalk lies and never comes up through a road, and a road climbing a hill runs through cuttings and over embankments of
 the ground's own. Each lot is a terrace, level at the height of the fitted ground where its first front meets its street,
 or at its middle where it faces none (`DreamCity::TerraceHeight`); what stands on a deck stays on it. The bake draws the
@@ -598,19 +599,26 @@ fitted ground meet it; where a triangulation of a piece of land would lose any o
 drawn square by square of that grid instead -- a block runs to the middles of its roads, so the surfaces of
 the roads round it and of their junctions are cut out of its land and open ground first, and the land never comes up
 through them; each terrace level; and, along a terrace's edges, a wall where it
-and the land or the terrace beyond part by more than 5 cm -- standing from the lower up to the higher, the higher terrace
-of two standing it, reaching half a metre below the lower side, a coping 30 cm wide and 15 cm high along its top on the
-higher side where it is more than 30 cm high -- as a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining`
-unless the city's `surfaces` says. A junction's face leaning across a road can bring a corner's sidewalk over the
+and the land or the terrace beyond part by more than 5 cm -- looked at 30 cm out, in pieces of at most 2.5 m, each split
+again where what lies there changes, from another terrace to the land, and where the land there passes the terrace's
+height, so each part is walled on its own side -- standing from the lower up to the higher, the higher terrace of two
+standing it, reaching half a metre below the lower side, a coping 30 cm wide and 15 cm high along its top on the higher
+side where it is more than 30 cm high, stopping short where what lies under its back -- the terrace, another, the land
+or a road -- is more than 30 cm below its top, as by a corner where the next wall turns away or at a sharp one. Land left
+in a gap between two terraces narrower than the 30 cm a wall looks across lies at the ground's height: each terrace
+closes it along its own edge, up or down from its top, where the wall between the two does not stand over it. All of it
+is a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's `surfaces` says. A junction's face leaning across a road can bring a corner's sidewalk over the
 carriageway at a sharp corner; a corner's sidewalk is drawn without the face and the surfaces of the roads meeting there.
 
 ### Seams
 
 Where surfaces drawn apart fail to meet, `DreamCity::FindSeams` (`DreamCitySeams.h`) finds them, looking from above on a
 grid inside a ring: a hole, a place nothing is drawn under, and a step, two neighbouring places whose highest floors part
-by more than a kerb all at once -- not over a slope -- with no face standing across it from the higher floor's edge. The
+by more than a kerb all at once -- not over a slope -- with no face standing across it from the higher floor's edge, at
+least half a metre down or the whole drop. Faces standing one over another there -- a sloping wall drawn as triangles, a
+parapet over the wall under it -- stand across it together, each taken as high as it stands where the step crosses it. The
 host's plan tool prints them with `-Seams`, gathered by the 20 m squares they lie in; the tests of raised merges, tunnels,
-hillside junctions and outskirts ask their cities to have none.
+hillside junctions, terraces and outskirts ask their cities to have none.
 
 ### Outskirts
 
