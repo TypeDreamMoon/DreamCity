@@ -12,7 +12,12 @@ namespace DreamCityVehiclePrivate
 {
 	/** How far below its body a vehicle looks for the road, beyond its own half height, cm. */
 	constexpr double GroundReach = 40.0;
+
+	/** The share of its speed the air takes a second, on its wheels. */
+	constexpr float BodyDamping = 0.05f;
 }
+
+using DreamCityVehiclePrivate::BodyDamping;
 
 ADreamCityVehicle::ADreamCityVehicle()
 {
@@ -25,7 +30,7 @@ ADreamCityVehicle::ADreamCityVehicle()
 	Body->SetBoxExtent(FVector(225.0, 90.0, 75.0));
 	Body->SetCollisionProfileName(UCollisionProfile::Vehicle_ProfileName);
 	Body->SetNotifyRigidBodyCollision(true);
-	Body->SetLinearDamping(0.05f);
+	Body->SetLinearDamping(DreamCityVehiclePrivate::BodyDamping);
 	Body->SetAngularDamping(1.0f);
 	Body->SetCanEverAffectNavigation(false);
 	Body->SetMobility(EComponentMobility::Movable);
@@ -109,6 +114,10 @@ void ADreamCityVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const
 		}
 		Body->SetSimulatePhysics(true);
 		Body->SetMassOverrideInKg(NAME_None, Mass, true);
+		// A body that begins to move lying in another is pushed out of it slowly, and a fast one is not let through.
+		Body->SetMaxDepenetrationVelocity(NAME_None, MaxPushOut);
+		Body->SetUseCCD(true);
+		Body->SetLinearDamping(BodyDamping);
 		Body->SetPhysicsLinearVelocity(Velocity);
 		Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
 		SetActorTickEnabled(true);
@@ -137,7 +146,14 @@ bool ADreamCityVehicle::IsOnItsWheels() const
 void ADreamCityVehicle::Drive(const float DeltaSeconds)
 {
 	using namespace DreamCityVehiclePrivate;
-	if (Mode != EDreamCityVehicleMode::Physics || !Body->IsSimulatingPhysics() || DeltaSeconds <= 0.0f || !IsOnItsWheels())
+	if (Mode != EDreamCityVehicleMode::Physics || !Body->IsSimulatingPhysics() || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+	// Off its wheels no road holds it, and its body slides on nothing: it is slowed as if dragged.
+	const bool bOnWheels = IsOnItsWheels();
+	Body->SetLinearDamping(bOnWheels ? BodyDamping : OffWheelsDamping);
+	if (!bOnWheels)
 	{
 		return;
 	}

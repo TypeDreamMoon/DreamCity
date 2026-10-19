@@ -65,6 +65,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Driving", meta = (ClampMin = "0"))
 	float MaxTurnChange = 6.0f;
 
+	/** How fast it is pushed out of what it lies in when it begins to move on its own -- bumped while a car's body overlaps
+	 *  it, taken in a crossing's paint -- cm/s: slowly, not thrown. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Driving", meta = (Units = "cm/s", ClampMin = "0"))
+	float MaxPushOut = 150.0f;
+
+	/** The share of its speed it loses a second off its wheels -- on its side, on its roof, in the air -- where no road
+	 *  holds it: it comes to rest instead of sliding on as on ice. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Driving", meta = (ClampMin = "0"))
+	float OffWheelsDamping = 1.5f;
+
 	/** What its driver does with it: a player's controller, or the traffic's. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	void SetInputs(const FDreamCityDriveInputs& InInputs);
