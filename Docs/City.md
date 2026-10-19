@@ -373,7 +373,8 @@ walls instead, and on ground of the city's own the ground rises to it as an emba
 lands on a fill, not on piers down to the street. A parapet 1.1 m high stands along every edge of a raised road open to the
 air, and along the edges of its junctions and tapers, which have faces down to their slab; two raised roads parting meet
 at a nose, their corner rounded a metre at most.
-A pier keeps off the lanes of a ground road under the deck where it can, and the road is left alone; a rail without a
+No pier stands on the lanes of a road under the deck, which the deck spans with a pier each side, and the road is left
+alone; a rail without a
 sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and
 has no street profile unless its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
 

@@ -189,11 +189,14 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   its width, closes the column's top. A pier stands in the ground drawn under it, half a metre in: the land of the
   block it stands in, else the ground road nearest it, else 0. Where the deck's underside is less than 2.5 m above the
   ground there is no pier: the road lies on the ground there, as a ramp does at its foot.
-- **Over a road.** What a deck passes over is left as it is, the roads and the ground round them. A pier whose
-  footprint would stand on the lanes of a ground road -- its carriageway less its median, and the faces of its
-  junctions -- is moved along the deck, by a sixteenth of its span and up to four of them either way, to the nearest
-  place clear of them, a median being room enough for a column; where there is none it stands where it should, and
-  the road under it is left alone.
+- **Over a road.** What a deck passes over is left as it is, the roads and the ground round them. No pier stands on
+  the lanes of a road under the deck -- a ground road's carriageway less its median and the faces of its junctions, and
+  a raised road on a lower layer whole -- nor within half a metre of them: the deck is walked every 50 cm for where a
+  column may stand, and spans each stretch it may not. A pier stands each side of such a stretch, at its edge; between
+  two that lie nearer than half the spacing, one stands in the middle of the clear ground between, where its column
+  fits, and none where it does not; along the rest the piers stand evenly, the spacing apart at most. A median wide
+  enough for a column is clear ground. A deck nothing passes under keeps its piers where it would anyway, half a span
+  in from its ends.
 - **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
   unless its class names one: a crossing is paved only on a raised leg that has a sidewalk, there being no
   pedestrians to cross one without.

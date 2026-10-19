@@ -14,10 +14,11 @@ namespace DreamCityViaductsPrivate
 {
 	using DreamCityGeometry::FPolygon;
 
-	/** A pier is moved along its road, in steps of this share of its span and up to ShiftSteps of them either way, to clear
-	 *  the lanes of a road under it. */
-	constexpr double ShiftShare = 1.0 / 16.0;
-	constexpr int32 ShiftSteps = 4;
+	/** A deck is walked this finely for where its piers may stand, cm. */
+	constexpr double PierStep = 50.0;
+
+	/** A pier's column stands at least this far off the lanes under its deck, cm. */
+	constexpr double PierMargin = 50.0;
 
 	/** A pier's column is this long along the road, cm; across it, this share of the deck's width, within these limits. */
 	constexpr double ColumnLength = 200.0;
@@ -156,25 +157,28 @@ namespace DreamCityViaductsPrivate
 		return { Centre - Along - Over, Centre + Along - Over, Centre + Along + Over, Centre - Along + Over };
 	}
 
-	/** The lanes of the ground roads near a raised one, and the faces of the junctions there: where a pier is kept off. A
-	 *  median is no lane. bWhole takes each road whole, street line to street line, median and sidewalks with it: what a fill
-	 *  may not stand on. */
+	/** The lanes of the roads near a raised one on the ground and on the layers below Below, and the faces of the
+	 *  junctions there: where a pier is kept off. A median is no lane. bWhole takes each road whole, street line to street
+	 *  line, median and sidewalks with it: what a fill may not stand on. */
 	class FLanes
 	{
 	public:
-		FLanes(const FDreamCityLayout& Layout, const FBox2D& Reach, const bool bWhole = false)
+		FLanes(const FDreamCityLayout& Layout, const FBox2D& Reach, const bool bWhole = false, const int32 Below = 1)
 		{
 			const FDreamCityNetwork& Network = Layout.Network;
 			const FDreamCityStreets& Streets = Layout.Streets;
+			const auto Under = [Below](const int32 Layer) { return Layer >= 0 && Layer < Below; };
 			for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
 			{
 				const FDreamCityRoadSurface& Road = Streets.Roads[Index];
-				if (Network.SubEdges[Index].Layer != 0 || Road.Carriageway.IsEmpty())
+				if (!Under(Network.SubEdges[Index].Layer) || Road.Carriageway.IsEmpty())
 				{
 					continue;
 				}
+				// A raised road below is kept off whole: a pier through its median would go through its deck.
+				const bool bRoadWhole = bWhole || Network.SubEdges[Index].Layer > 0;
 				TArray<FVector2D> Ring = Outline(Road.Carriageway);
-				if (bWhole)
+				if (bRoadWhole)
 				{
 					const TArray<FVector>* Left = nullptr;
 					const TArray<FVector>* Right = nullptr;
@@ -199,7 +203,7 @@ namespace DreamCityViaductsPrivate
 					continue;
 				}
 				TArray<FPolygon> Lanes = { DreamCityGeometry::RingPolygon(Ring) };
-				if (!bWhole && !Road.Median.IsEmpty())
+				if (!bRoadWhole && !Road.Median.IsEmpty())
 				{
 					Lanes = DreamCityGeometry::Difference(Lanes, { DreamCityGeometry::RingPolygon(Outline(Road.Median)) });
 				}
@@ -208,7 +212,7 @@ namespace DreamCityViaductsPrivate
 			for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
 			{
 				const FDreamCityJunction& Junction = Streets.Junctions[Node];
-				if (Network.Nodes[Node].Layer != 0)
+				if (!Under(Network.Nodes[Node].Layer))
 				{
 					continue;
 				}
@@ -696,9 +700,13 @@ namespace DreamCityViaductsPrivate
 		return Deck;
 	}
 
-	/** Piers along a deck, Spacing apart at most, evenly, the first and last half a span from its ends, each kept off the
-	 *  lanes of the ground roads under it where it can be. */
-	void PiersAlong(const FDreamCityLayout& Layout, const FDeck& Deck, const double Spacing, const FDreamCityId& Of, TOptional<FGround>& Ground,
+	/**
+	 * Piers along a deck: never on the lanes of a road under it -- on the ground, or raised below Below -- which the deck
+	 * spans, and elsewhere Spacing apart at most, evenly. Where nothing is under it they stand half a span in from its ends,
+	 * as the piers of the deck it carries on from do; over a road, one stands each side of its lanes, clear of them; and
+	 * between two roads too near for a pier each side, one in the middle, where its column fits.
+	 */
+	void PiersAlong(const FDreamCityLayout& Layout, const FDeck& Deck, const double Spacing, const int32 Below, const FDreamCityId& Of, TOptional<FGround>& Ground,
 		const TConstArrayView<double> BlockLandZ, TArray<FDreamCityPier>& Piers)
 	{
 		if (Spacing <= 0 || Deck.Centre.Num() < 2 || Deck.Length() <= 0)
@@ -709,51 +717,86 @@ namespace DreamCityViaductsPrivate
 		{
 			Ground.Emplace(Layout, BlockLandZ);
 		}
-		const int32 Count = FMath::Max(1, FMath::CeilToInt32(Deck.Length() / Spacing));
-		const double Span = Deck.Length() / Count;
+		const double Length = Deck.Length();
+		const int32 Count = FMath::Max(1, FMath::CeilToInt32(Length / Spacing));
+		const double Span = Length / Count;
 		FBox2D Reach(ForceInit);
 		for (const FVector& Point : Deck.Centre)
 		{
 			Reach += FVector2D(Point);
 		}
-		const FLanes Lanes(Layout, Reach.ExpandBy(Span * ShiftShare * ShiftSteps + 1000.0));
-		for (int32 Pier = 0; Pier < Count; ++Pier)
+		const FLanes Lanes(Layout, Reach.ExpandBy(ColumnMost + PierMargin + 1000.0), /*bWhole=*/ false, Below);
+		// Whether a column standing at a station along the deck keeps its margin off the lanes under it.
+		const auto Clear = [&Lanes, &Deck](const double At)
 		{
-			const double Nominal = Span * (Pier + 0.5);
 			FVector2D Along = FVector2D::ZeroVector;
 			double Width = 0;
-			FVector Centre = Deck.At(Nominal, Along, Width);
-			// The nearest place to where it should stand, within a quarter of a span, that is clear of the lanes under
-			// the deck; where there is none it stands where it should, and the road under it is left alone.
-			const auto Clear = [&Lanes, &Deck](const double At, FVector2D& OutAlong, double& OutWidth, FVector& OutCentre)
+			const FVector Centre = Deck.At(At, Along, Width);
+			const double Across = FMath::Clamp(Width * ColumnShare, ColumnLeast, ColumnMost);
+			return !Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(FVector2D(Centre), Along, ColumnLength + 2.0 * PierMargin, Across + 2.0 * PierMargin)));
+		};
+		// The deck walked, PierStep at a time: the runs of stations a column may stand at, first to last.
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / PierStep));
+		const double Step = Length / Steps;
+		TArray<TPair<int32, int32>> Runs;
+		for (int32 Index = 0; Index <= Steps; ++Index)
+		{
+			if (!Clear(Index * Step))
 			{
-				OutCentre = Deck.At(FMath::Clamp(At, 0.0, Deck.Length()), OutAlong, OutWidth);
-				return !Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(FVector2D(OutCentre), OutAlong, ColumnLength, FMath::Clamp(OutWidth * ColumnShare, ColumnLeast, ColumnMost))));
-			};
-			if (!Clear(Nominal, Along, Width, Centre))
-			{
-				const FVector2D NominalAlong = Along;
-				const double NominalWidth = Width;
-				const FVector NominalCentre = Centre;
-				bool bMoved = false;
-				for (int32 Step = 1; Step <= ShiftSteps && !bMoved; ++Step)
-				{
-					for (const double Sign : { 1.0, -1.0 })
-					{
-						if (Clear(Nominal + Sign * Step * Span * ShiftShare, Along, Width, Centre))
-						{
-							bMoved = true;
-							break;
-						}
-					}
-				}
-				if (!bMoved)
-				{
-					Along = NominalAlong;
-					Width = NominalWidth;
-					Centre = NominalCentre;
-				}
+				continue;
 			}
+			if (!Runs.IsEmpty() && Runs.Last().Value == Index - 1)
+			{
+				Runs.Last().Value = Index;
+			}
+			else
+			{
+				Runs.Emplace(Index, Index);
+			}
+		}
+		TArray<double> Stations;
+		const bool bAllClear = Runs.Num() == 1 && Runs[0].Key == 0 && Runs[0].Value == Steps;
+		if (bAllClear)
+		{
+			for (int32 Pier = 0; Pier < Count; ++Pier)
+			{
+				Stations.Add(Span * (Pier + 0.5));
+			}
+		}
+		for (int32 Run = 0; Run < Runs.Num() && !bAllClear; ++Run)
+		{
+			// What carries the deck at the ends of a run: a pier at an end by a road, or, at the deck's own end, the pier of
+			// the deck it carries on from, half a span past it.
+			const bool bFromStart = Runs[Run].Key == 0;
+			const bool bToEnd = Runs[Run].Value == Steps;
+			const double First = Runs[Run].Key * Step;
+			const double Last = Runs[Run].Value * Step;
+			if (!bFromStart && !bToEnd && Last - First < Spacing * 0.5)
+			{
+				Stations.Add(((Runs[Run].Key + Runs[Run].Value) / 2) * Step);
+				continue;
+			}
+			const double From = bFromStart ? -Span * 0.5 : First;
+			const double To = bToEnd ? Length + Span * 0.5 : Last;
+			if (!bFromStart)
+			{
+				Stations.Add(First);
+			}
+			const int32 Spans = FMath::Max(1, FMath::CeilToInt32((To - From) / Spacing - UE_KINDA_SMALL_NUMBER));
+			for (int32 Pier = 1; Pier < Spans; ++Pier)
+			{
+				Stations.Add(From + (To - From) * Pier / Spans);
+			}
+			if (!bToEnd)
+			{
+				Stations.Add(Last);
+			}
+		}
+		for (const double Station : Stations)
+		{
+			FVector2D Along = FVector2D::ZeroVector;
+			double Width = 0;
+			const FVector Centre = Deck.At(FMath::Clamp(Station, 0.0, Length), Along, Width);
 			FDreamCityPier Made;
 			Made.SubEdge = Of;
 			Made.Foot = FVector(Centre.X, Centre.Y, Ground->At(FVector2D(Centre)));
@@ -846,7 +889,7 @@ namespace DreamCity
 				continue;
 			}
 			const int32 First = Piers.Num();
-			PiersAlong(Layout, DeckOf(Road), Road.PierSpacing, Edge.Id, Ground, BlockLandZ, Piers);
+			PiersAlong(Layout, DeckOf(Road), Road.PierSpacing, Edge.Layer, Edge.Id, Ground, BlockLandZ, Piers);
 			// None where the road stands on a fill: by its row nearest.
 			const FDreamCityRaisedRows& Rows = Raised[Index];
 			for (int32 Pier = Piers.Num() - 1; Pier >= First && !Rows.Solid.IsEmpty(); --Pier)
@@ -1116,7 +1159,7 @@ namespace DreamCity
 		{
 			if (Line.Layer > 0)
 			{
-				PiersAlong(Layout, DeckOf(Line), Line.PierSpacing, Line.Id, Ground, BlockLandZ, Piers);
+				PiersAlong(Layout, DeckOf(Line), Line.PierSpacing, /*Below=*/ 1, Line.Id, Ground, BlockLandZ, Piers);
 			}
 		}
 		return Piers;

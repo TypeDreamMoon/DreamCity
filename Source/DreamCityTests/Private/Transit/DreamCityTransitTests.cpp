@@ -229,11 +229,11 @@ bool FDreamCityTransitBakedTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("its rails' tops 12 m and a little up: %.0f cm"), RailTop), Rails > 0 && FMath::IsNearlyEqual(RailTop, 1200.0 + DreamCity::RailTop, 0.5));
 	TestTrue(TEXT("a deck under them"), Viaducts > 0);
 
-	// Piers along the loop, 30 m apart at most, and along the spur.
+	// Piers along the loop, 30 m apart at most, one more each side of a road under it, and along the spur.
 	const TArray<FDreamCityPier> Piers = DreamCity::PlaceRailPiers(Built.Layout);
 	const int32 OnLoop = Piers.FilterByPredicate([&Built](const FDreamCityPier& Pier) { return Pier.SubEdge == Built.Layout.Transit.Lines[0].Id; }).Num();
 	const int32 Wanted = FMath::CeilToInt32(DreamCity::Transit::LengthOf(Built.Layout.Transit.Lines[0]) / 3000.0);
-	TestEqual(TEXT("as many piers round the loop as its spacing asks"), OnLoop, Wanted);
+	TestTrue(FString::Printf(TEXT("at least as many piers round the loop as its spacing asks (%d of %d)"), OnLoop, Wanted), OnLoop >= Wanted && OnLoop <= Wanted * 2);
 	TestTrue(TEXT("each from the ground up to the deck's underside"), Piers.ContainsByPredicate([](const FDreamCityPier& Pier) { return Pier.Foot.Z < 100.0 && Pier.Top > 1000.0; }));
 
 	// The platforms: paved, above the deck, at the north station.

@@ -112,39 +112,68 @@ bool FDreamCityPiersSpacingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersLanesTest, "DreamCity.Streets.Viaduct.APierKeepsOffTheLanesOfARoadUnderTheDeckWhereItCan",
+namespace DreamCityViaductTests
+{
+	/** The piers' feet along the rail, x in cm, in order. */
+	TArray<double> PierXs(const FDreamCityLayout& Layout)
+	{
+		TArray<double> Xs;
+		for (const FDreamCityPier& Pier : DreamCity::PlacePiers(Layout))
+		{
+			Xs.Add(Pier.Foot.X);
+		}
+		Xs.Sort();
+		return Xs;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersLanesTest, "DreamCity.Streets.Viaduct.APierNeverStandsOnTheLanesOfARoadUnderTheDeck",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityPiersLanesTest::RunTest(const FString& Parameters)
 {
-	// A rail 300 m long has piers at 15, 45, ..., 135, ...; a street 8 m wide across it at x = 135 lies under the fifth, so
-	// that one moves along the rail to stand beside the street's carriageway, a few metres off.
-	const FDreamCityRoad Street = MakeRoad(TEXT("Street"), { FVector2D(135, -100), FVector2D(135, 100) }, 8.0, 2.0);
+	// A rail 300 m long, piers at most 30 m apart, and a street 8 m wide across it at x = 135 m: its carriageway is 4 m either
+	// side of that, and a pier's column 2 m long along the rail.
 	const FDreamCityRoad Rail = RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 1);
-	const FDreamCityLayout Layout = RunLayout(*this, RailInput({ Street, Rail }), /*bAllowErrors=*/true);
-	const TArray<FDreamCityPier> Piers = DreamCity::PlacePiers(Layout);
-	const int32 SubEdge = RaisedSubEdge(Layout);
-	if (!TestTrue(TEXT("the rail is a road"), SubEdge != INDEX_NONE))
+	const auto Clear = [this](const TArray<double>& Xs, const double Middle, const double Half, const TCHAR* What)
 	{
-		return false;
-	}
-	const double Length = DeckLength(Layout, SubEdge);
-	TestEqual(TEXT("it has as many piers as it would have over open ground"), Piers.Num(), FMath::CeilToInt32(Length / 3000.0));
-	int32 Moved = 0;
-	for (const FDreamCityPier& Pier : Piers)
+		for (const double X : Xs)
+		{
+			TestTrue(FString::Printf(TEXT("no pier on %s (x = %.0f)"), What, X), FMath::Abs(X - Middle) >= Half + 100.0 - 1.0);
+		}
+	};
+	const auto Spaced = [this](const TArray<double>& Xs, const double Under, const double Over, const TCHAR* What)
 	{
-		// The street's carriageway is 4 m either side of x = 135 m, and a pier 2 m long along the rail.
-		TestTrue(FString::Printf(TEXT("a pier is not on the street's carriageway (x = %.0f)"), Pier.Foot.X), FMath::Abs(Pier.Foot.X - 13500.0) >= 500.0 - 1.0);
-		const double Span = Length / Piers.Num();
-		const double Nominal = FMath::RoundToDouble((Pier.Foot.X - Span * 0.5) / Span) * Span + Span * 0.5;
-		Moved += FMath::Abs(Pier.Foot.X - Nominal) > 100.0 ? 1 : 0;
-	}
-	TestTrue(TEXT("and a pier moved to clear it"), Moved >= 1);
+		for (int32 Index = 1; Index < Xs.Num(); ++Index)
+		{
+			const bool bSpans = Xs[Index - 1] < Under && Xs[Index] > Over;
+			TestTrue(FString::Printf(TEXT("%s: piers at most 30 m apart but where the deck spans the road (%.0f to %.0f)"), What, Xs[Index - 1], Xs[Index]),
+				bSpans || Xs[Index] - Xs[Index - 1] <= 3000.0 + 1.0);
+		}
+	};
+	const FDreamCityRoad Street = MakeRoad(TEXT("Street"), { FVector2D(135, -100), FVector2D(135, 100) }, 8.0, 2.0);
+	const TArray<double> OverStreet = PierXs(RunLayout(*this, RailInput({ Street, Rail }), /*bAllowErrors=*/true));
+	Clear(OverStreet, 13500.0, 400.0, TEXT("the street's carriageway"));
+	Spaced(OverStreet, 13500.0, 13500.0, TEXT("over a street"));
+	TestTrue(TEXT("one stands each side of the street, by its carriageway"), OverStreet.ContainsByPredicate([](const double X) { return X < 13500.0 && X > 13500.0 - 800.0; })
+		&& OverStreet.ContainsByPredicate([](const double X) { return X > 13500.0 && X < 13500.0 + 800.0; }));
 
-	// Where nothing can be cleared, a pier stands where it should.
+	// An avenue 120 m wide: the deck spans it, a pier at each side.
 	const FDreamCityRoad Avenue = MakeRoad(TEXT("Avenue"), { FVector2D(135, -100), FVector2D(135, 100) }, 120.0, 2.0);
-	const FDreamCityLayout Wide = RunLayout(*this, RailInput({ Avenue, Rail }), /*bAllowErrors=*/true);
-	TestEqual(TEXT("under an avenue as wide as the shifts reach, it has them all the same"), DreamCity::PlacePiers(Wide).Num(), FMath::CeilToInt32(DeckLength(Wide, RaisedSubEdge(Wide)) / 3000.0));
+	const TArray<double> OverAvenue = PierXs(RunLayout(*this, RailInput({ Avenue, Rail }), /*bAllowErrors=*/true));
+	Clear(OverAvenue, 13500.0, 6000.0, TEXT("the avenue's carriageway"));
+	Spaced(OverAvenue, 13500.0, 13500.0, TEXT("over an avenue"));
+	TestTrue(TEXT("one stands each side of the avenue"), OverAvenue.ContainsByPredicate([](const double X) { return X < 7500.0 && X > 6500.0; })
+		&& OverAvenue.ContainsByPredicate([](const double X) { return X > 19500.0 && X < 20500.0; }));
+
+	// Two streets 15 m apart, their carriageways 7 m apart: too near for a pier each side, one between.
+	const FDreamCityRoad West = MakeRoad(TEXT("West"), { FVector2D(130, -100), FVector2D(130, 100) }, 8.0, 0.0);
+	const FDreamCityRoad East = MakeRoad(TEXT("East"), { FVector2D(145, -100), FVector2D(145, 100) }, 8.0, 0.0);
+	const TArray<double> OverTwo = PierXs(RunLayout(*this, RailInput({ West, East, Rail }), /*bAllowErrors=*/true));
+	Clear(OverTwo, 13000.0, 400.0, TEXT("the west street"));
+	Clear(OverTwo, 14500.0, 400.0, TEXT("the east street"));
+	TestEqual(TEXT("one pier between the two"), OverTwo.FilterByPredicate([](const double X) { return X > 13400.0 && X < 14100.0; }).Num(), 1);
+	Spaced(OverTwo, 13000.0, 14500.0, TEXT("over two streets"));
 	return true;
 }
 
