@@ -142,7 +142,7 @@ namespace DreamCityLayoutPrivate
 			// What the round said of the merges, the blocks and the streets is said again of the network without them.
 			Layout.Diagnostics.SetNum(DiagnosticsBefore);
 			Layout.Identities.SetNum(IdentitiesBeforeBlocks);
-			DreamCity::RemoveSubEdges(Layout.Network, Overlapping, Room->Reach * 2.0);
+			DreamCity::RemoveSubEdges(Layout.Network, Overlapping);
 			DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
 		}
 		return true;

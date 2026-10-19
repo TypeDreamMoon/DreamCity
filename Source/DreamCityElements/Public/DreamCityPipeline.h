@@ -133,11 +133,11 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FDreamCityPipelineStep DefaultConform();
 
 	/**
-	 * Leaves out the sub-edges named, indices into the network's, and the dead ends a fill laid that leaves, each shorter than
-	 * MaxSpur; the nodes and parent edges left with no sub-edge go with them, and every node keeps the identity it had.
-	 * Returns how many sub-edges went.
+	 * Leaves out the sub-edges named, indices into the network's, and every dead end a fill laid that leaves; the nodes and
+	 * parent edges left with no sub-edge go with them, and every node keeps the identity it had. Returns how many sub-edges
+	 * went.
 	 */
-	DREAMCITYELEMENTS_API int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges, double MaxSpur);
+	DREAMCITYELEMENTS_API int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges);
 
 	/**
 	 * Whether two sub-edges cross anywhere but at a node both end at, a polyline's bends and either one's other ends

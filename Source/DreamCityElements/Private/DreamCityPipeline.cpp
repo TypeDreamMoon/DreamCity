@@ -1164,10 +1164,10 @@ namespace DreamCityPipelinePrivate
 
 	/**
 	 * Nodes that lost a road to Gone and are now the end of a dead end: each such dead end a fill laid, walked back from its
-	 * loose end through the nodes only it runs through, goes too when it is shorter than MaxLength. A dead end that was one
-	 * before is left as it was.
+	 * loose end through the nodes only it runs through, goes too, however long: a street the fill laid to run on to what is
+	 * gone now leads nowhere. A dead end that was one before is left as it was.
 	 */
-	void DropSpurs(const FDreamCityNetwork& Network, TArray<bool>& Gone, const double MaxLength, FDreamCityPipelineResult& Result)
+	void DropSpurs(const FDreamCityNetwork& Network, TArray<bool>& Gone, FDreamCityPipelineResult& Result)
 	{
 		const auto Live = [&Network, &Gone](const int32 Node)
 		{
@@ -1194,13 +1194,11 @@ namespace DreamCityPipelinePrivate
 				continue;
 			}
 			TArray<int32> Chain;
-			double Length = 0;
 			FDreamCityNodeLink Via = Here[0];
 			while (IsLaid(Network, Via.SubEdge) && !Chain.Contains(Via.SubEdge))
 			{
 				const FDreamCitySubEdge& Edge = Network.SubEdges[Via.SubEdge];
 				Chain.Add(Via.SubEdge);
-				Length += Length2D(Edge.Points);
 				const int32 Next = OtherEnd(Edge, Via);
 				const TArray<FDreamCityNodeLink> Onward = Live(Next);
 				if (Next == Leaf || Onward.Num() != 2 || !IsFree(Network, Next))
@@ -1209,7 +1207,7 @@ namespace DreamCityPipelinePrivate
 				}
 				Via = Onward[0].SubEdge == Via.SubEdge ? Onward[1] : Onward[0];
 			}
-			if (Chain.IsEmpty() || Length >= MaxLength)
+			if (Chain.IsEmpty())
 			{
 				continue;
 			}
@@ -1512,7 +1510,7 @@ namespace DreamCityPipelinePrivate
 			MeetSquarer(Network, Step, Streets, Gone, Result);
 		}
 		KeepClear(Network, Step, Gone, Result);
-		DropSpurs(Network, Gone, Step.Reach * 2.0, Result);
+		DropSpurs(Network, Gone, Result);
 		if (Step.MinLength > 0)
 		{
 			DropStubs(Network, Step.MinLength, Gone, Result);
@@ -1534,7 +1532,7 @@ namespace DreamCityPipelinePrivate
 			{
 				break;
 			}
-			Result.Removed += DreamCity::RemoveSubEdges(Network, Victims, Step.Reach * 2.0);
+			Result.Removed += DreamCity::RemoveSubEdges(Network, Victims);
 		}
 	}
 }
@@ -1585,7 +1583,7 @@ namespace DreamCity
 		return Result;
 	}
 
-	int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges, const double MaxSpur)
+	int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges)
 	{
 		using namespace DreamCityPipelinePrivate;
 
@@ -1597,7 +1595,7 @@ namespace DreamCity
 		}
 		FDreamCityPipelineResult Result;
 		Result.Removed = SubEdges.Num();
-		DropSpurs(Network, Gone, MaxSpur, Result);
+		DropSpurs(Network, Gone, Result);
 		Compact(Network, Gone);
 		return Result.Removed;
 	}
