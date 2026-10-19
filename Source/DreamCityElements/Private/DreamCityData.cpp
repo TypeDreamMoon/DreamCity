@@ -76,10 +76,59 @@ namespace DreamCityDataPrivate
 		return Mesh.Positions.Num() - 1;
 	}
 
-	/** Constrained Delaunay, which also copes with a ring that touches itself. Evaluate height before positions are
-	 *  stored as floats: reprojecting rounded X/Y can move a sloping cut away from its road's original Z. */
-	void AddHeightField(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, TFunctionRef<double(const FVector2D&)> HeightAt)
+	/** How much of a piece of land its triangulation may lose before it is drawn another way, cm2: one that keeps to the
+	 *  outline loses none, and a sliver lost by one that does not leaves a hole however large the land round it. */
+	constexpr double LostLand = 100.0;
+
+	/** Where a triangulation of a piece of ground loses part of it, the piece is drawn square by square of a grid this wide,
+	 *  cm, unless it is land over the ground's own grid. */
+	constexpr double LostLandSquare = 500.0;
+
+	/** A ring without a point repeating the one before it or a spike going back on itself -- what a clipped polygon can be left
+	 *  with where it was cut along an edge of its own, and a triangulation loses the land beside. */
+	TArray<FVector2D> WithoutSpikes(const TArray<FVector2D>& Ring)
 	{
+		TArray<FVector2D> Out = Ring;
+		for (bool bChanged = true; bChanged && Out.Num() >= 3;)
+		{
+			bChanged = false;
+			for (int32 Index = 0; Index < Out.Num() && Out.Num() >= 3; ++Index)
+			{
+				const FVector2D& Before = Out[(Index + Out.Num() - 1) % Out.Num()];
+				const FVector2D& After = Out[(Index + 1) % Out.Num()];
+				const FVector2D In = Out[Index] - Before;
+				const FVector2D On = After - Out[Index];
+				const bool bRepeat = In.SizeSquared() < 1e-4;
+				const bool bSpike = FMath::Abs(FVector2D::CrossProduct(In, On)) <= 1e-6 * In.Size() * On.Size() && FVector2D::DotProduct(In, On) < 0;
+				if (bRepeat || bSpike)
+				{
+					Out.RemoveAt(Index);
+					bChanged = true;
+					break;
+				}
+			}
+		}
+		return Out;
+	}
+
+	/** Constrained Delaunay, which also copes with a ring that touches itself; the area it covers, cm2. Evaluate height before
+	 *  positions are stored as floats: reprojecting rounded X/Y can move a sloping cut away from its road's original Z. */
+	double AddTriangulated(FDreamCitySurfaceMesh& Mesh, const FPolygon& Shape, TFunctionRef<double(const FVector2D&)> HeightAt)
+	{
+		const TArray<FVector2D> Outer = WithoutSpikes(Shape.GetOuter().GetVertices());
+		if (Outer.Num() < 3)
+		{
+			return 0.0;
+		}
+		FPolygon Polygon{ UE::Geometry::FPolygon2d(Outer) };
+		for (const UE::Geometry::FPolygon2d& Hole : Shape.GetHoles())
+		{
+			const TArray<FVector2D> Kept = WithoutSpikes(Hole.GetVertices());
+			if (Kept.Num() >= 3)
+			{
+				Polygon.AddHole(UE::Geometry::FPolygon2d(Kept), false, false);
+			}
+		}
 		TArray<UE::Geometry::TVector2<double>> Vertices;
 		const TArray<UE::Geometry::FIndex3i> Triangles = UE::Geometry::ConstrainedDelaunayTriangulateWithVertices<double>(Polygon, Vertices);
 		const int32 First = Mesh.Positions.Num();
@@ -88,19 +137,54 @@ namespace DreamCityDataPrivate
 			const FVector2D Point(Vertex.X, Vertex.Y);
 			AddVertex(Mesh, FVector(Point, HeightAt(Point)), Point);
 		}
+		double Covered = 0;
 		for (const UE::Geometry::FIndex3i& Triangle : Triangles)
 		{
 			AddTriangle(Mesh, First + Triangle.A, First + Triangle.B, First + Triangle.C, FVector::UpVector);
+			const FVector2D A(Vertices[Triangle.A].X, Vertices[Triangle.A].Y);
+			Covered += FMath::Abs(FVector2D::CrossProduct(FVector2D(Vertices[Triangle.B].X, Vertices[Triangle.B].Y) - A, FVector2D(Vertices[Triangle.C].X, Vertices[Triangle.C].Y) - A)) * 0.5;
 		}
+		return Covered;
+	}
+
+	/** Square by square of a grid Step wide, each piece of the polygon within a square triangulated by itself, by a
+	 *  triangulation that copes with a hole touching the outline or another hole: whole. */
+	void AddSquareBySquare(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Step, TFunctionRef<double(const FVector2D&)> HeightAt)
+	{
+		const FBox2D Box = DreamCityGeometry::PolygonBounds(Polygon);
+		const FBox2D Frame = Box.ExpandBy(Step);
+		for (double Y = FMath::FloorToDouble(Box.Min.Y / Step) * Step; Y < Box.Max.Y; Y += Step)
+		{
+			for (double X = FMath::FloorToDouble(Box.Min.X / Step) * Step; X < Box.Max.X; X += Step)
+			{
+				const FPolygon Square = DreamCityGeometry::RingPolygon({ FVector2D(X, Y), FVector2D(X + Step, Y), FVector2D(X + Step, Y + Step), FVector2D(X, Y + Step) });
+				for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Polygon }, { Square }, Frame))
+				{
+					AddTriangulated(Mesh, Piece, HeightAt);
+				}
+			}
+		}
+	}
+
+	/** The polygon triangulated whole, or, where its triangulation loses part of it, square by square. */
+	void AddHeightField(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, TFunctionRef<double(const FVector2D&)> HeightAt)
+	{
+		const int32 FirstVertex = Mesh.Positions.Num();
+		const int32 FirstIndex = Mesh.Indices.Num();
+		if (AddTriangulated(Mesh, Polygon, HeightAt) >= DreamCityGeometry::PolygonArea(Polygon) - LostLand)
+		{
+			return;
+		}
+		Mesh.Positions.SetNum(FirstVertex);
+		Mesh.UVs.SetNum(FirstVertex);
+		Mesh.Indices.SetNum(FirstIndex);
+		AddSquareBySquare(Mesh, Polygon, LostLandSquare, HeightAt);
 	}
 
 	void AddFlat(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
 	{
 		AddHeightField(Mesh, Polygon, [Z](const FVector2D&) { return Z; });
 	}
-
-	/** How much of a piece of land its triangulation may lose before it is drawn another way, a share of its area. */
-	constexpr double LostLand = 0.001;
 
 	/** A ring with a point at most Step apart along each side. */
 	TArray<FVector2D> Densified(const TArray<FVector2D>& Ring, const double Step)
@@ -133,11 +217,11 @@ namespace DreamCityDataPrivate
 			}
 			Triangulation.Add(Loop, bHole);
 		};
-		TArray<TArray<FVector2D>> Rings = { Densified(Polygon.GetOuter().GetVertices(), Step) };
+		TArray<TArray<FVector2D>> Rings = { Densified(WithoutSpikes(Polygon.GetOuter().GetVertices()), Step) };
 		AddRing(Rings[0], false);
 		for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
 		{
-			AddRing(Rings.Add_GetRef(Densified(Hole.GetVertices(), Step)), true);
+			AddRing(Rings.Add_GetRef(Densified(WithoutSpikes(Hole.GetVertices()), Step)), true);
 		}
 		// Points within, none nearer the outline than a quarter step: one nearly on it would leave the triangulation unable
 		// to keep to it.
@@ -170,23 +254,10 @@ namespace DreamCityDataPrivate
 				}
 			}
 		}
-		// Square by square of the grid instead, each piece of the land within a square triangulated by itself, by a
-		// triangulation that copes with a hole touching the outline or another hole: as fine, and whole.
+		// Square by square of the grid instead: as fine, and whole.
 		const auto SquareBySquare = [&Mesh, &Polygon, &GroundAt, Lift, Step]()
 		{
-			const FBox2D Box = DreamCityGeometry::PolygonBounds(Polygon);
-			const FBox2D Frame = Box.ExpandBy(Step);
-			for (double Y = FMath::FloorToDouble(Box.Min.Y / Step) * Step; Y < Box.Max.Y; Y += Step)
-			{
-				for (double X = FMath::FloorToDouble(Box.Min.X / Step) * Step; X < Box.Max.X; X += Step)
-				{
-					const FPolygon Square = DreamCityGeometry::RingPolygon({ FVector2D(X, Y), FVector2D(X + Step, Y), FVector2D(X + Step, Y + Step), FVector2D(X, Y + Step) });
-					for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Polygon }, { Square }, Frame))
-					{
-						AddHeightField(Mesh, Piece, [&GroundAt, Lift](const FVector2D& Point) { return GroundAt(Point) + Lift; });
-					}
-				}
-			}
+			AddSquareBySquare(Mesh, Polygon, Step, [&GroundAt, Lift](const FVector2D& Point) { return GroundAt(Point) + Lift; });
 		};
 		if (!Triangulation.Triangulate())
 		{
@@ -209,7 +280,7 @@ namespace DreamCityDataPrivate
 				Kept += FMath::Abs(FVector2D::CrossProduct(B - A, C - A)) * 0.5;
 			}
 		}
-		if (Kept < DreamCityGeometry::PolygonArea(Polygon) * (1.0 - LostLand) - 1.0)
+		if (Kept < DreamCityGeometry::PolygonArea(Polygon) - LostLand)
 		{
 			SquareBySquare();
 			return;

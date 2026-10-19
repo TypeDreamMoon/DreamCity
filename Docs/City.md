@@ -591,7 +591,7 @@ the ground's own. Each lot is a terrace, level at the height of the fitted groun
 or at its middle where it faces none (`DreamCity::TerraceHeight`); what stands on a deck stays on it. The bake draws the
 blocks' land round the terraces, the plazas, the parks and the alleys over the fitted ground, a point every 5 m -- the
 ground's own cell -- within each and along its outline, so a hill is drawn as a hill and the walls measured from the
-fitted ground meet it; where a triangulation of a piece of land would lose part of it, a lot touching its outline, it is
+fitted ground meet it; where a triangulation of a piece of land would lose any of it, a lot touching its outline, it is
 drawn square by square of that grid instead -- a block runs to the middles of its roads, so the surfaces of
 the roads round it and of their junctions are cut out of its land and open ground first, and the land never comes up
 through them; each terrace level; and, along a terrace's edges, a wall where it
