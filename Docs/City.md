@@ -183,7 +183,7 @@ city's names, measured at the block's or patch's centroid, or the lot's:
 | `block.area`, `block.x`, `block.y` | the block's (or patch's) area, cm2, and centroid, cm |
 | `lot.<name>` | the lot's values: area, frontage, depth, corner, ... |
 | `noise(Scale, Octaves, Seed)` | the city's noise field there, in [0, 1] |
-| `dist(Name)` | cm to the nearest road of that class, or to the named line or area |
+| `dist(Name)` | cm to the nearest road of that class in plan, raised, sunken or on the ground, or to the named line or area |
 | `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |

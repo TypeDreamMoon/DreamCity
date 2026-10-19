@@ -131,15 +131,21 @@ namespace DreamCityCityPrivate
 			HighestZ = TNumericLimits<double>::Lowest();
 			for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
 			{
-				if (SubEdge.Layer != 0 || SubEdge.Width <= 0)
+				if (SubEdge.Width <= 0)
 				{
 					continue;
 				}
+				// How far a place is from a road is how far in plan, whatever its level: a raised freeway passes over it as
+				// near as one on the ground. How high the streets are is the ground's.
 				TArray<FVector2D>& Line = RoadsByClass.FindOrAdd(SubEdge.Class).AddDefaulted_GetRef();
 				for (int32 Index = 0; Index < SubEdge.Points.Num(); ++Index)
 				{
 					const FVector& Point = SubEdge.Points[Index];
 					Line.Add(FVector2D(Point));
+					if (SubEdge.Layer != 0)
+					{
+						continue;
+					}
 					const FVector& Next = SubEdge.Points[FMath::Min(Index + 1, SubEdge.Points.Num() - 1)];
 					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(FVector2D(Point), FVector2D(Next)) / HeightStep));
 					for (int32 Step = 0; Step < (Index + 1 < SubEdge.Points.Num() ? Steps : 1); ++Step)
