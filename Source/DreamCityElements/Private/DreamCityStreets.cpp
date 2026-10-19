@@ -516,6 +516,7 @@ namespace DreamCity
 				StationOn(Freeway, FreewayStations, Point, &Z);
 				return Z;
 			};
+			const auto FreewayStation = [&Freeway, &FreewayStations](const FVector2D& Point) { return StationOn(Freeway, FreewayStations, Point); };
 			for (const int32 Leg : Ramps)
 			{
 				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
@@ -532,9 +533,40 @@ namespace DreamCity
 					LiftRoad(Road, Rows, Rise);
 				}
 			}
+			// Each taper's outline a point wherever along it the freeway has a row, each at the freeway's height where it
+			// lies: a taper runs along the freeway for 90 m, over which its profile bends, and drawn from its corners alone it
+			// would cut straight across that, standing above the deck where the freeway crests and sinking below it where it
+			// sags. Points anywhere else would still miss each bend by a little, and open a crack along the kerb they share.
 			Junction.TaperHeights.Reset();
-			for (const TArray<FVector2D>& Taper : Junction.Tapers)
+			for (TArray<FVector2D>& Taper : Junction.Tapers)
 			{
+				TArray<FVector2D> Dense;
+				for (int32 Corner = 0; Corner < Taper.Num(); ++Corner)
+				{
+					const FVector2D& A = Taper[Corner];
+					const FVector2D& B = Taper[(Corner + 1) % Taper.Num()];
+					Dense.Add(A);
+					const double FromA = FreewayStation(A);
+					const double FromB = FreewayStation(B);
+					if (FMath::Abs(FromB - FromA) < 1.0)
+					{
+						continue;
+					}
+					// The two freeway roads meet in a row each at the node, one station twice.
+					const bool bOnward = FromB > FromA;
+					double Last = FromA;
+					for (int32 Row = 0; Row < FreewayStations.Num(); ++Row)
+					{
+						const double Station = FreewayStations[bOnward ? Row : FreewayStations.Num() - 1 - Row];
+						const double T = (Station - FromA) / (FromB - FromA);
+						if (T > 0.0 && T < 1.0 && FMath::Abs(Station - Last) >= 1.0 && FMath::Abs(Station - FromB) >= 1.0)
+						{
+							Dense.Add(FMath::Lerp(A, B, T));
+							Last = Station;
+						}
+					}
+				}
+				Taper = MoveTemp(Dense);
 				TArray<double>& Heights = Junction.TaperHeights.AddDefaulted_GetRef();
 				for (const FVector2D& Corner : Taper)
 				{

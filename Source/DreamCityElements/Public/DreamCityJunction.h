@@ -159,7 +159,8 @@ struct FDreamCityJunction
 	TArray<TArray<FVector2D>> Tapers;
 
 	/** The heights of each taper's corners, cm, one per corner: the freeway's where it lies, so that a taper lies level with
-	 *  the freeway beside it whatever its grade (DreamCity::FitMerges). Empty until fitted. */
+	 *  the freeway beside it whatever its grade (DreamCity::FitMerges, which also gives each taper a corner beside each of
+	 *  the freeway's rows, so that it bends where the freeway's grade does). Empty until fitted. */
 	TArray<TArray<double>> TaperHeights;
 
 	/** How the face leans, cm up per cm along X and along Y, through its node's height at its node: on ground of the city's

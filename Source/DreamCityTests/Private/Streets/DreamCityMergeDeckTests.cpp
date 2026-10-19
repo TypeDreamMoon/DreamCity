@@ -146,19 +146,35 @@ bool FDreamCityMergeDeckTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	// The taper's corners on the freeway's kerb, 7 m out, and those out beside it: its far edge runs between the latter.
+	// The taper's outline on the freeway's kerb, 7 m out, and its far edge, as far out as it reaches: the middle of each.
 	TArray<FVector2D> OnKerb;
-	TArray<FVector2D> Beside;
+	double Outmost = 0.0;
 	for (const FVector2D& Corner : Taper)
 	{
-		(FMath::Abs(FMath::Abs(Corner.Y) - 700.0) < 50.0 ? OnKerb : Beside).Add(Corner);
+		Outmost = FMath::Max(Outmost, FMath::Abs(Corner.Y));
+		if (FMath::Abs(FMath::Abs(Corner.Y) - 700.0) < 50.0)
+		{
+			OnKerb.Add(Corner);
+		}
 	}
-	if (!TestEqual(TEXT("two corners on the freeway's kerb"), OnKerb.Num(), 2) || !TestEqual(TEXT("two beside it"), Beside.Num(), 2))
+	const TArray<FVector2D> Far = Taper.FilterByPredicate([Outmost](const FVector2D& Corner) { return FMath::Abs(Corner.Y) > Outmost - 50.0; });
+	if (!TestTrue(TEXT("the taper lies on the freeway's kerb"), OnKerb.Num() >= 2) || !TestTrue(TEXT("and runs out beside it"), Far.Num() >= 2 && Outmost > 900.0))
 	{
 		return true;
 	}
-	const FVector2D FarEdge = (Beside[0] + Beside[1]) * 0.5;
-	const FVector2D Kerb = (OnKerb[0] + OnKerb[1]) * 0.5;
+	const auto Middle = [](const TArray<FVector2D>& Points)
+	{
+		FVector2D West = Points[0];
+		FVector2D East = Points[0];
+		for (const FVector2D& Point : Points)
+		{
+			West = Point.X < West.X ? Point : West;
+			East = Point.X > East.X ? Point : East;
+		}
+		return (West + East) * 0.5;
+	};
+	const FVector2D FarEdge = Middle(Far);
+	const FVector2D Kerb = Middle(OnKerb);
 	TestTrue(TEXT("a face down the taper's far edge"), CornersNear(*Viaduct, FarEdge, 150.0, FreewayZ(FarEdge) - DreamCity::DeckThickness - 5.0, FreewayZ(FarEdge) - DreamCity::DeckThickness + 5.0) > 0);
 	TestTrue(TEXT("and a parapet on it"), CornersNear(*Viaduct, FarEdge, 150.0, FreewayZ(FarEdge) + 100.0, FreewayZ(FarEdge) + 120.0) > 0);
 	TestEqual(TEXT("no parapet along the freeway's kerb the taper lies against"), CornersNear(*Viaduct, Kerb, 150.0, FreewayZ(Kerb) + 50.0, FreewayZ(Kerb) + 200.0), 0);
@@ -176,6 +192,83 @@ bool FDreamCityMergeDeckTest::RunTest(const FString& Parameters)
 	{
 		AddInfo(FString::Printf(TEXT("a hole at %s"), *Seams.Holes[Index].ToString()));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeBendTest, "DreamCity.Streets.Merge.ATaperFollowsItsFreewayWhereItsProfileBends",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMergeBendTest::RunTest(const FString& Parameters)
+{
+	// The freeway level at 16 m on past the node at x = 0 to x = 25 m, then climbing 4%: the taper runs 90 m on past the node
+	// beside it, and drawn from its corners alone would cut across the bend, a metre and more above the deck there.
+	FDreamCityCompiledCity City;
+	const FDreamCityBuiltCity Built = Build(*this, TEXT("Bend"), FString(MergeCity).Replace(TEXT("line((-300m, 0m, 10m), (300m, 0m, 22m)"), TEXT("line((-300m, 0m, 16m), (0m, 0m, 16m), (25m, 0m, 16m), (300m, 0m, 27m)")), City);
+	const auto FreewayZ = [](const double X) { return X <= 2500.0 ? 1600.0 : 1600.0 + 0.04 * (X - 2500.0); };
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCitySurfaceMesh* Carriageway = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Carriageway; });
+	if (!TestNotNull(TEXT("the carriageway"), Carriageway))
+	{
+		return true;
+	}
+	// The highest face up over a point, cm; -1 where none is.
+	const auto TopAt = [Carriageway](const FVector2D& Point)
+	{
+		double Top = -1.0;
+		for (int32 Index = 0; Index + 2 < Carriageway->Indices.Num(); Index += 3)
+		{
+			const FVector A(Carriageway->Positions[Carriageway->Indices[Index]]);
+			const FVector B(Carriageway->Positions[Carriageway->Indices[Index + 1]]);
+			const FVector C(Carriageway->Positions[Carriageway->Indices[Index + 2]]);
+			const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+			if (FMath::Abs(Area) < 1e-6)
+			{
+				continue;
+			}
+			const double W0 = ((B.X - Point.X) * (C.Y - Point.Y) - (C.X - Point.X) * (B.Y - Point.Y)) / Area;
+			const double W1 = ((C.X - Point.X) * (A.Y - Point.Y) - (A.X - Point.X) * (C.Y - Point.Y)) / Area;
+			if (W0 >= -1e-6 && W1 >= -1e-6 && 1.0 - W0 - W1 >= -1e-6)
+			{
+				Top = FMath::Max(Top, W0 * A.Z + W1 * B.Z + (1.0 - W0 - W1) * C.Z);
+			}
+		}
+		return Top;
+	};
+	// The taper's lane, 9.5 m south of the freeway's middle, from the node on.
+	int32 Over = 0;
+	for (const double X : { 0.0, 2000.0, 4000.0, 6000.0 })
+	{
+		const double Top = TopAt(FVector2D(X, -950.0));
+		if (Top < 0.0)
+		{
+			continue;
+		}
+		++Over;
+		TestEqual(FString::Printf(TEXT("the taper at x = %.0f m level with the freeway beside it"), X / 100.0), Top, FreewayZ(X), 10.0);
+	}
+	TestTrue(FString::Printf(TEXT("the taper paves the lane beside the freeway (%d of 4 places)"), Over), Over >= 3);
+	// And no crack along the kerb the two share, bend or none: just inside it the freeway, just outside the taper.
+	double Worst = 0.0;
+	double WorstX = 0.0;
+	int32 Across = 0;
+	for (double X = -1000.0; X <= 9000.0; X += 50.0)
+	{
+		const double Freeway = TopAt(FVector2D(X, -690.0));
+		const double Taper = TopAt(FVector2D(X, -710.0));
+		if (Freeway < 0.0 || Taper < 0.0)
+		{
+			continue;
+		}
+		++Across;
+		if (FMath::Abs(Freeway - Taper) > Worst)
+		{
+			Worst = FMath::Abs(Freeway - Taper);
+			WorstX = X;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the kerb crossed in places (%d)"), Across), Across > 100);
+	TestTrue(FString::Printf(TEXT("the taper level with the freeway across their kerb (worst %.1f cm at x = %.1f m)"), Worst, WorstX / 100.0), Worst < 1.0);
 	return true;
 }
 

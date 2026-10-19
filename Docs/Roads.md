@@ -65,9 +65,10 @@ the road runs before the next junction's share) go in.
   said of the acute angle. Where the nose would lie beyond the ramp's room, the node is shaped as any other. A ramp's
   heights run from its far end to the node, and its nose lies far short of the node, so `FitMerges` (run by
   `ShapeStreets`, and again once roads on ground of the city's own have their heights) brings each ramp to the freeway's
-  height at its nose, easing back to its own by its far end -- its surface, paint and lanes with it -- and sets each
-  taper corner at the freeway's height where it lies (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet
-  level whatever the freeway's grade.
+  height at its nose, easing back to its own by its far end -- its surface, paint and lanes with it -- and gives each
+  taper's outline a point beside each of the freeway's rows, every point at the freeway's height where it lies
+  (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet level whatever the freeway's grade, and where its
+  grade changes beside a taper the taper bends with it there, with no crack along the kerb they share.
 - **Off the ground** a corner between two roads with no sidewalk is rounded `RaisedCornerRadius` (1 m) at most, its
   class's own where that is less: no kerb is walked round there, and a street's fillet would leave a hole in the decks
   where they part.
