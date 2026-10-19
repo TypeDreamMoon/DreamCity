@@ -17,9 +17,15 @@ roads go back into the layout as `FDreamCityRoad`s carrying the identity the fil
 `ParentRecipe` when recipes are recorded) instead of a source GUID; the network keeps that identity for their
 parent edges and cuts them into sub-edges like any other road.
 
-A fill lays its roads across the holes of its block, so a loop of road lying loose in it is joined to the rest; but
-zoning cuts them where they would enter water or a town wall lying loose in the block, and what it encloses: the first
-piece keeps the road's identity, piece k after it is `H(Edge, road, "hole", k)`.
+A fill lays its roads only where they may run (`FDreamCityFillFrame::Holes`, `Obstacles`): inside the block and outside
+its holes -- the roads round a block lying in it, water or a town wall lying loose in it -- which its roads end on as on
+the block's outline; and clear of what the city tells it the block holds: a landmark's ground, the strip under a raised
+road too low to pass under, a way for people on foot alone along the block's edge, each grown by how far the fill's
+roads keep off it and their own half width and sidewalk. Where those cut the block, a gap left between them and the
+block's roads narrower than a road of the fill and the widest of the block's need side by side (`Room`) is kept clear
+with them. A generator counts what it lays as before: a grid's piece is its run between the edges of where it may run, a
+field's track its run along the cut, the parts after the first that a hole or an obstacle breaks it into numbered after
+it.
 
 ## Grid -- `FillGrid`
 
@@ -110,15 +116,31 @@ Streets that follow a field: curved where the roads round the block curve, strai
 
 ## The roads a fill meets
 
-A fill lays its roads from the block's outline alone: it knows nothing of the width of what it meets, nor of the junctions
-already on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
-outline bends away from, or stop where a short border was dropped, the layout puts them right in two places.
+A fill knows the block's roads only as the centrelines round it: not the width of what it meets, nor the junctions already
+on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
+outline bends away from, or stop where a short border was dropped, it and the layout put them right.
+
+A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
+than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots. And a
+street of a grid ends only where another runs on, or at the edge: one that would end at a crossing the street across left
+out on both sides is left out back to the crossing before.
 
 `DreamCity::JoinFillEnds(Frame, Result, Reach = 8 m)` runs on each fill's roads before they are laid out. An end that touches
 neither the outline nor another road of the fill, and lies within `Reach` of one of them, moves to the nearest point of it,
 unless the piece it adds would cross another road. A patchwork or an organic fill drops borders shorter than `MinRoad`, and
-the border that ran into them is left ending where they began, a few metres short of the outline: it ends on it now. A road
-keeps its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are.
+the border that ran into them is left ending where they began, a few metres short of the outline: it ends on it now. Ends
+on the block's roads nearer each other than `Room` -- two streets crossing just beyond the outline -- meet at one place on
+it, half way between, the nearest two first, so they make one junction there and not two whose surfaces run into each
+other; not two that would come to it side by side, within 30 degrees of each other, nor a road no longer than the room. A
+road keeps its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are.
+
+`DreamCity::MeetObstacles(Frame, Result)` runs after it, so that no road a fill lays ends on nothing. Each stretch of an
+obstacle's edge with a frontage -- a landmark's ground -- that the fill's roads reach gets a street along all of it, from
+the block's road to the block's road, or all the way round: of the class of the first road reaching it by identity,
+`H(Edge, district, "frontage", face, obstacle, first road)`. The block it closes round the landmark is its ground, open for
+the lots across the street to face. A road reaching an obstacle with none -- a ramp's strip, a way on foot -- is taken back
+to the nearest road that crosses it or ends on it, or left out where none does; and a road that ended on one taken back or
+left out is in turn.
 
 The steps `Conform` and `JunctionRoom` run on the network the roads fuse into, unless a city names them (`Layout.md`, the
 pipeline). What they ask of a fill's roads, each only of a road a fill laid, never of one drawn by hand:

@@ -6,7 +6,8 @@
 #include "DreamCityId.h"
 
 // Fills: the roads a district lays inside a block the authored roads closed. Each fill is a pure function of
-// the block's outline, an anchor and an axis the block's identity fixes, its parameters and a seed; what comes
+// the block's outline, its holes and what it holds, an anchor and an axis the block's identity fixes, its parameters
+// and a seed; what comes
 // out is roads, each with its parent edge identity, for the layout to planarize with the roads around them.
 //
 // Identities never depend on positions. They count from the block's anchor -- the corner node with the smallest
@@ -15,8 +16,26 @@
 // dragged. Jitter and every other random value are drawn after identities are assigned, from streams seeded by
 // those identities.
 //
-// Roads run between points on the outline: they end on the roads around the block, where planarizing joins
-// them.
+// A fill lays its roads only where they may run: inside the block, outside its holes, and clear of what the block
+// holds that no road crosses -- a landmark's ground, the strip under a ramp too low to pass under. Roads run between
+// points on the edge of that: on the roads around the block and round its holes they end where planarizing joins them;
+// at what they keep clear of, they are joined by a street along it or taken back to the last street they cross
+// (DreamCity::MeetObstacles), so no road a fill lays ends on nothing.
+
+/** What a fill keeps its roads clear of inside its block. */
+struct FDreamCityFillObstacle
+{
+	/** Its identity: the parent of a street a fill lays along it. */
+	FDreamCityId Id;
+
+	/** Where no centreline of the fill's roads may run, counter-clockwise, cm: the ground itself, grown by how far the
+	 *  roads keep off it and by their own half width and sidewalk. */
+	TArray<FVector2D> Ring;
+
+	/** Whether the fill's roads that reach it are joined by a street along its edge, as round a landmark's ground the
+	 *  lots face; else each is taken back to the last street it crosses, as from a ramp nothing reaches. */
+	bool bFrontage = false;
+};
 
 /** Where a fill counts from. */
 struct FDreamCityFillFrame
@@ -27,6 +46,18 @@ struct FDreamCityFillFrame
 
 	/** The block along its roads' centrelines, counter-clockwise, cm. */
 	TArray<FVector2D> Polygon;
+
+	/** Its holes along roads' centrelines: the roads round a block inside it, water or a wall lying in it. Its roads end on
+	 *  them as on its outline. */
+	TArray<TArray<FVector2D>> Holes;
+
+	/** What its roads keep clear of. */
+	TArray<FDreamCityFillObstacle> Obstacles;
+
+	/** How far apart a road of the fill and one of the block's own need their centrelines to run side by side, cm: a gap
+	 *  narrower than this between the block's roads and what the fill keeps clear of holds no road, and is kept clear
+	 *  with it, so the street along an obstacle there runs on to the block's road instead. */
+	double Room = 0;
 
 	/** The block's anchor node and the direction of its axis. */
 	FVector2D Anchor = FVector2D::ZeroVector;
@@ -51,6 +82,12 @@ struct FDreamCityFillRoad
 
 	/** Ends on the block's outline, or at a crossing where a merge took the rest away. */
 	TArray<FVector2D> Points;
+
+	/** A street all round an obstacle the block holds: its last point runs back to its first. */
+	bool bClosed = false;
+
+	/** The obstacle a street along one runs along (DreamCity::MeetObstacles); none for any other road. */
+	FDreamCityId Along;
 };
 
 /** A grid: two families of straight streets crossing at right angles. */
@@ -262,10 +299,10 @@ struct FDreamCityBlock;
 namespace DreamCity
 {
 	/**
-	 * The frame a fill counts from in a block: the block's outer outline, its anchor -- the node on its boundary
-	 * with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the road with
-	 * the smallest parent edge identity among those that do. The seed is H(seed, district seed, block). Holes are
-	 * not part of the outline: a fill lays its roads across them.
+	 * The frame a fill counts from in a block: the block's outer outline and its other rings, its anchor -- the node on
+	 * its boundary with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the
+	 * road with the smallest parent edge identity among those that do. The seed is H(seed, district seed, block). It
+	 * keeps clear of nothing: what the block holds is the caller's to add (FDreamCityFillFrame::Obstacles).
 	 */
 	DREAMCITYELEMENTS_API FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District,
 		uint64 DistrictSeed, bool bRecordRecipes = false);
@@ -278,4 +315,15 @@ namespace DreamCity
 	 * fill gives the same result.
 	 */
 	DREAMCITYELEMENTS_API void JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result, double Reach = 800.0);
+
+	/**
+	 * Where a fill's roads end at an obstacle (FDreamCityFillObstacle), so that none ends on nothing. Each stretch of an
+	 * obstacle with a frontage that the fill's roads reach -- its edge between two of the block's roads, or all the way
+	 * round -- gets a street along all of it, of the class of the first road reaching it: H(Edge, district, "frontage",
+	 * face, obstacle, first road), the first by identity. A road reaching an obstacle without one is taken back to the
+	 * last road it crosses or that meets it, or left out where none does; and a road that ended on one taken back or left
+	 * out is in turn, until none is left ending on nothing. Roads keep their identities, and the same fill gives the same
+	 * result.
+	 */
+	DREAMCITYELEMENTS_API void MeetObstacles(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result);
 }
