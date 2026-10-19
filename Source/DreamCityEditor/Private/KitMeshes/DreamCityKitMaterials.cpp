@@ -170,9 +170,10 @@ namespace DreamCity::KitMeshes
 		// track's ballast a brown-grey, and its rails a dull steel.
 		FSurfaceLook Water = Look(FColor(46, 56, 64), 0.08f, 0.0f, 0.0f, 0.12f);
 		Water.Specular = 0.65f;
-		// A tunnel lamp's panel, a warm white giving light of its own.
+		// A tunnel lamp's panel, a warm white giving light of its own: bright against the tunnel's walls, but not so bright that,
+		// the eye opened up for the dark, each one blooms over the roof round it.
 		FSurfaceLook Lamp = Look(FColor(255, 236, 206), 0.5f);
-		Lamp.Emissive = 30.0f;
+		Lamp.Emissive = 8.0f;
 		return {
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
