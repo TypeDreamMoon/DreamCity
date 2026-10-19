@@ -52,6 +52,19 @@ bool FDreamCitySeamFinderTest::RunTest(const FString& Parameters)
 		Wall.AddPolygon({ FVector(1000.0, 0.0, 0.0), FVector(1000.0, 1000.0, 0.0), FVector(1000.0, 1000.0, 100.0), FVector(1000.0, 0.0, 100.0) }, FVector(-1.0, 0.0, 0.0));
 		const FDreamCitySeams Closed = DreamCity::FindSeams({ Floors, Wall }, Within, 50.0);
 		TestEqual(TEXT("closed by a wall between them"), Closed.Steps.Num(), 0);
+		// Faces one over the other close it together -- a parapet on a wall, a wall drawn in bands -- where neither alone
+		// stands over all of it; with a gap between them they don't.
+		const auto Band = [](const double Low, const double High)
+		{
+			FDreamCitySurfaceMesh Out;
+			Out.Kind = EDreamCitySurfaceKind::Retaining;
+			Out.AddPolygon({ FVector(1000.0, 0.0, Low), FVector(1000.0, 1000.0, Low), FVector(1000.0, 1000.0, High), FVector(1000.0, 0.0, High) }, FVector(-1.0, 0.0, 0.0));
+			return Out;
+		};
+		const FDreamCitySeams Banded = DreamCity::FindSeams({ Floors, Band(0.0, 60.0), Band(60.0, 100.0) }, Within, 50.0);
+		TestEqual(TEXT("closed by two bands one over the other"), Banded.Steps.Num(), 0);
+		const FDreamCitySeams Parted = DreamCity::FindSeams({ Floors, Band(0.0, 40.0), Band(60.0, 100.0) }, Within, 50.0);
+		TestTrue(TEXT("but not with a gap between them"), Parted.Steps.Num() >= 15);
 	}
 	// A gap between them: holes; what a grammar builds over it is no floor.
 	{

@@ -42,14 +42,56 @@ namespace DreamCitySeamsPrivate
 		EDreamCitySurfaceKind Kind = EDreamCitySurfaceKind::Ground;
 	};
 
-	/** A face standing up, as its footprint in plan -- the two of its corners furthest apart there -- and how high it stands. */
+	/** A face standing up, as its footprint in plan -- the two of its corners furthest apart there -- and how high it stands;
+	 *  and its corners. */
 	struct FFace
 	{
 		FVector2D P;
 		FVector2D Q;
 		double Low = 0;
 		double High = 0;
+		FVector Corners[3];
 	};
+
+	/** How high a standing face stands over the point of its footprint nearest Point, from and to: a sloping wall drawn as two
+	 *  triangles stands lower at one end of each than at the other. False where it stands over none of it. */
+	bool StandsAt(const FFace& Face, const FVector2D& Point, double& OutLow, double& OutHigh)
+	{
+		const FVector2D Along = Face.Q - Face.P;
+		const double Length2 = Along.SizeSquared();
+		if (Length2 <= 0)
+		{
+			return false;
+		}
+		const auto ParamOf = [&Face, &Along, Length2](const FVector2D& At) { return FVector2D::DotProduct(At - Face.P, Along) / Length2; };
+		const double T = FMath::Clamp(ParamOf(Point), 0.0, 1.0);
+		OutLow = TNumericLimits<double>::Max();
+		OutHigh = TNumericLimits<double>::Lowest();
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const FVector& A = Face.Corners[Corner];
+			const FVector& B = Face.Corners[(Corner + 1) % 3];
+			const double TA = ParamOf(FVector2D(A));
+			const double TB = ParamOf(FVector2D(B));
+			if (FMath::Abs(TA - TB) < 1e-6)
+			{
+				if (FMath::Abs(TA - T) < 1e-4)
+				{
+					OutLow = FMath::Min3(OutLow, A.Z, B.Z);
+					OutHigh = FMath::Max3(OutHigh, A.Z, B.Z);
+				}
+				continue;
+			}
+			const double S = (T - TA) / (TB - TA);
+			if (S >= -1e-4 && S <= 1.0 + 1e-4)
+			{
+				const double Z = FMath::Lerp(A.Z, B.Z, FMath::Clamp(S, 0.0, 1.0));
+				OutLow = FMath::Min(OutLow, Z);
+				OutHigh = FMath::Max(OutHigh, Z);
+			}
+		}
+		return OutLow <= OutHigh;
+	}
 
 	/** A floor's height at a point over it, if it is over it. */
 	bool HeightOver(const FFloor& Floor, const FVector2D& Point, double& OutZ)
@@ -173,6 +215,9 @@ namespace DreamCity
 					}
 					Face.Low = FMath::Min3(A.Z, B.Z, C.Z);
 					Face.High = FMath::Max3(A.Z, B.Z, C.Z);
+					Face.Corners[0] = A;
+					Face.Corners[1] = B;
+					Face.Corners[2] = C;
 					Keep(FacesIn, Box.ExpandBy(1.0), Faces.Num() - 1);
 				}
 			}
@@ -247,6 +292,10 @@ namespace DreamCity
 		// all at once between two looks at it, not over a slope.
 		const auto Closed = [&Faces, &FacesIn](const FVector2D& From, const FVector2D& To, const double Low, const double High)
 		{
+			// What the faces passing there stand over the drop, each where it passes, joined where they meet: one sloping wall
+			// drawn as triangles, or a parapet over the wall under it.
+			TArray<TPair<double, double>> Spans;
+			const FVector2D Middle = (From + To) * 0.5;
 			TSet<int32> Seen;
 			for (const FVector2D& End : { From, To })
 			{
@@ -265,10 +314,34 @@ namespace DreamCity
 					// Hanging from the higher floor's edge, down at least half a metre or the whole drop: a deck's edge, a
 					// cutting's wall, a portal over a tunnel's mouth.
 					const FFace& Face = Faces[Index];
-					if (Face.High >= High - HangReach && Face.Low <= High - FMath::Min(High - Low, LeastHang) && Apart(From, To, Face.P, Face.Q) <= FaceReach)
+					if (Apart(From, To, Face.P, Face.Q) > FaceReach)
+					{
+						continue;
+					}
+					if (Face.High >= High - HangReach && Face.Low <= High - FMath::Min(High - Low, LeastHang))
 					{
 						return true;
 					}
+					double SpanLow = 0;
+					double SpanHigh = 0;
+					if (StandsAt(Face, Middle, SpanLow, SpanHigh))
+					{
+						Spans.Emplace(SpanLow, SpanHigh);
+					}
+				}
+			}
+			Spans.Sort([](const TPair<double, double>& X, const TPair<double, double>& Y) { return X.Key < Y.Key; });
+			for (int32 Index = 0; Index < Spans.Num(); ++Index)
+			{
+				double SpanLow = Spans[Index].Key;
+				double SpanHigh = Spans[Index].Value;
+				while (Index + 1 < Spans.Num() && Spans[Index + 1].Key <= SpanHigh + 2.0)
+				{
+					SpanHigh = FMath::Max(SpanHigh, Spans[++Index].Value);
+				}
+				if (SpanHigh >= High - HangReach && SpanLow <= High - FMath::Min(High - Low, LeastHang))
+				{
+					return true;
 				}
 			}
 			return false;
