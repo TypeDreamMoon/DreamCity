@@ -577,10 +577,16 @@ void FDreamCitySurfaceMesh::AddPolygon(const TConstArrayView<FVector> Points, co
 	const bool bAxes = !UAxis.IsNearlyZero() && !VAxis.IsNearlyZero();
 	TArray<UE::Geometry::FIndex3i> Triangles;
 	PolygonTriangulation::TriangulateSimplePolygon<double>(Flat, Triangles, false);
+	// A face standing up -- a wall, a riser, a step's side -- is textured as it stands: across, left to right as one faces
+	// it, and down, so what is drawn on it runs level and upright, as on a wall given its axes.
+	const FVector Facing = Normal.GetSafeNormal();
+	const bool bStanding = !bAxes && FMath::Abs(Facing.Z) < 0.7;
+	const FVector Across = bStanding ? FVector::CrossProduct(FVector(Facing.X, Facing.Y, 0.0), FVector::UpVector).GetSafeNormal() : FVector::ZeroVector;
 	const int32 First = Positions.Num();
 	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
 		const FVector2D UV = bAxes ? FVector2D(FVector::DotProduct(Points[Index] - UVOrigin, UAxis), FVector::DotProduct(Points[Index] - UVOrigin, VAxis)) + UVOffset
+			: bStanding ? FVector2D(FVector::DotProduct(Points[Index], Across), -Points[Index].Z)
 			: FVector2D(Flat[Index].X, Flat[Index].Y);
 		AddVertex(*this, Points[Index], UV);
 	}
