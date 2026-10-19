@@ -1877,6 +1877,8 @@ namespace DreamCity
 		// A road a fill lays passes under a raised road, or over a sunken one, only where the two are UnderpassHeight apart
 		// in height or more: where a ramp comes down to the street it lands on, the fill keeps clear of it.
 		TArray<FKeepClear> Underpasses;
+		// Where a raised road runs higher than that, the fill's roads pass under it, and none runs along under it.
+		TArray<TPair<FDreamCityFillOverhead, FBox2D>> Overheads;
 		for (const FDreamCityRoad& Road : Definition.Roads)
 		{
 			if (Road.Layer == 0 || Road.Kind != EDreamCityRoadKind::Road || Road.Points.Num() < 2)
@@ -1939,10 +1941,41 @@ namespace DreamCity
 				}
 			}
 			Flush();
+			// Its stretches high over the ground, out to the ground kept open under it (FDreamCityRoadClass::Clearance).
+			if (Road.Layer < 0)
+			{
+				continue;
+			}
+			const FDreamCityRoadClass* Class = Definition.Classes.FindByPredicate([&Road](const FDreamCityRoadClass& Each) { return Each.Name == Road.Class; });
+			const double HalfWidth = Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0) + (Class ? Class->Clearance : FDreamCityRoadClass().Clearance);
+			TArray<FVector2D> High;
+			const auto FlushHigh = [&High, &Overheads, HalfWidth]()
+			{
+				if (High.Num() >= 2)
+				{
+					TPair<FDreamCityFillOverhead, FBox2D>& Over = Overheads.Emplace_GetRef(FDreamCityFillOverhead(), FBox2D(High));
+					Over.Key.Line = High;
+					Over.Key.HalfWidth = HalfWidth;
+					Over.Value = Over.Value.ExpandBy(HalfWidth);
+				}
+				High.Reset();
+			};
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				if (FMath::Abs(Points[Index].Z - GroundAt(FVector2D(Points[Index]))) >= UnderpassHeight)
+				{
+					High.Add(FVector2D(Points[Index]));
+				}
+				else
+				{
+					FlushHigh();
+				}
+			}
+			FlushHigh();
 		}
 		// The streets a fill laid along a landmark's ground, and whose: the block they close round it is its ground.
 		TMap<FDreamCityId, FDreamCityId> Frontages;
-		const auto Fill = [&Laid, &Clears, &Underpasses, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins](const int32 District, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network,
+		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins](const int32 District, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network,
 			const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
 			const FDreamCityFillRules& Rules = Definition.Districts[District].Fill;
@@ -1997,6 +2030,16 @@ namespace DreamCity
 			};
 			KeepClearOf(Clears, true);
 			KeepClearOf(Underpasses, false);
+			// And the raised roads high over it: its roads cross under them, but none runs along under one, nor beside it as near
+			// as the fill keeps its streets apart -- by their own half width and sidewalk more.
+			for (const TPair<FDreamCityFillOverhead, FBox2D>& Over : Overheads)
+			{
+				if (Over.Value.ExpandBy(Margin).Intersect(Bounds))
+				{
+					FDreamCityFillOverhead& Added = Frame.Overheads.Add_GetRef(Over.Key);
+					Added.HalfWidth += Margin;
+				}
+			}
 			// And the ways for people on foot alone round the block: no street of its ends on one, which no car goes on, nor
 			// crosses its steps; it is taken back from one as from a ramp.
 			for (const FDreamCityBlockSide& Side : Block.Sides)

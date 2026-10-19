@@ -1,0 +1,144 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A grid's streets under a raised road high enough to pass under: they cross under it, but none runs along under it or
+// beside it nearer than its streets keep apart.
+
+#include "DreamCityCity.h"
+#include "DreamCityDctCompiler.h"
+#include "DreamCityFills.h"
+#include "DreamCityRoadNetwork.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityFillUnderTests
+{
+	/** A block 300 m by 240 m, its axis along X from its corner at the origin. */
+	FDreamCityFillFrame Block()
+	{
+		FDreamCityFillFrame Frame;
+		Frame.District = FDreamCityId(EDreamCityIdKind::District, 0xD158);
+		Frame.Face = FDreamCityId(EDreamCityIdKind::Face, 0xFACF);
+		Frame.Polygon = { FVector2D(0, 0), FVector2D(30000, 0), FVector2D(30000, 24000), FVector2D(0, 24000) };
+		Frame.Anchor = FVector2D(0, 0);
+		Frame.Axis = FVector2D(1, 0);
+		Frame.Seed = 4242;
+		return Frame;
+	}
+
+	/** Streets along X, by the middle of each of their stretches: how far from y = 120 m the nearest one runs, cm. */
+	double NearestAlong(const FDreamCityFillResult& Result)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FDreamCityFillRoad& Road : Result.Roads)
+		{
+			for (int32 Index = 0; Index + 1 < Road.Points.Num(); ++Index)
+			{
+				const FVector2D Way = (Road.Points[Index + 1] - Road.Points[Index]).GetSafeNormal();
+				if (FMath::Abs(Way.X) > UE_DOUBLE_HALF_SQRT_2)
+				{
+					Nearest = FMath::Min(Nearest, FMath::Abs((Road.Points[Index].Y + Road.Points[Index + 1].Y) * 0.5 - 12000.0));
+				}
+			}
+		}
+		return Nearest;
+	}
+
+	/** Streets that run from south of y = 120 m to north of it. */
+	int32 CrossingUnder(const FDreamCityFillResult& Result)
+	{
+		int32 Count = 0;
+		for (const FDreamCityFillRoad& Road : Result.Roads)
+		{
+			const bool bSouth = Road.Points.ContainsByPredicate([](const FVector2D& Point) { return Point.Y < 12000.0 - 100.0; });
+			const bool bNorth = Road.Points.ContainsByPredicate([](const FVector2D& Point) { return Point.Y > 12000.0 + 100.0; });
+			Count += bSouth && bNorth ? 1 : 0;
+		}
+		return Count;
+	}
+}
+
+using namespace DreamCityFillUnderTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillUnderTest, "DreamCity.Fills.Overheads.AGridsStreetsCrossUnderARaisedRoadButNoneRunsAlongIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillUnderTest::RunTest(const FString& Parameters)
+{
+	// Streets 40 m apart across the block, one of them at y = 120 m; a raised road along X there, the ground under it open
+	// 15 m either side of its middle, a street's own half width and sidewalk with it.
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(6000, 4000);
+	Grid.Class = TEXT("Street");
+	const FDreamCityFillFrame Plain = Block();
+	const FDreamCityFillResult Before = FillGrid(Plain, Grid);
+	TestTrue(FString::Printf(TEXT("without it a street runs along y = 120 m (%.0f cm off)"), NearestAlong(Before)), NearestAlong(Before) < 100.0);
+
+	FDreamCityFillFrame Under = Block();
+	FDreamCityFillOverhead& Over = Under.Overheads.AddDefaulted_GetRef();
+	Over.Line = { FVector2D(-5000, 12000), FVector2D(35000, 12000) };
+	Over.HalfWidth = 1500.0;
+	const FDreamCityFillResult After = FillGrid(Under, Grid);
+	TestTrue(FString::Printf(TEXT("with it none runs along it nearer than half the spacing past the open ground (%.0f cm off)"), NearestAlong(After)),
+		NearestAlong(After) >= 1500.0 + 2000.0 - 1.0);
+	TestTrue(TEXT("streets still run along the block beyond that"), NearestAlong(After) < 5000.0);
+	TestTrue(FString::Printf(TEXT("and streets cross under it (%d)"), CrossingUnder(After)), CrossingUnder(After) >= 3);
+	TestEqual(TEXT("as many as crossed where it was not"), CrossingUnder(After), CrossingUnder(Before));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCityUnderTest, "DreamCity.Fills.Overheads.ACitysGridLaysNoStreetAlongUnderItsRaisedRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCityUnderTest::RunTest(const FString& Parameters)
+{
+	// A raised road along X at y = 40 m, rising from the ground at its west end as a freeway off a coast does; a grid of
+	// streets 40 m apart under it. Its deck 6 m either side of its middle, 3 m clear past that, a street's 6 m more: no
+	// street of the grid runs along it within 35 m of its middle, past where it rises above the street's headroom.
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(TEXT(R"DCT(city Under(Seed = 21)
+{
+    Boundary = rect(Size = (400m, 300m));
+
+    network {
+        Main = line((-210m, -140m), (210m, -140m), Class = Street);
+        Side = line((0m, -160m), (0m, 160m), Class = Street);
+        Deck = line((-210m, 40m, 0m), (-150m, 40m, 12m), (210m, 40m, 12m), Class = Freeway, Level = 1);
+        class Street  { Width = 8m; Sidewalk = 2m; }
+        class Freeway { Width = 12m; Sidewalk = 0m; Piers = 30m; }
+    }
+
+    district Town {
+        Fill = grid(Cell = (50m, 40m), Class = Street);
+    }
+}
+)DCT"));
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	int32 Laid = 0;
+	int32 Along = 0;
+	for (const FDreamCitySubEdge& SubEdge : City.Network.SubEdges)
+	{
+		if (City.Network.ParentEdges[SubEdge.ParentIndex].Source.IsValid())
+		{
+			continue;
+		}
+		++Laid;
+		const FVector2D From(SubEdge.Points[0]);
+		const FVector2D To(SubEdge.Points.Last());
+		const FVector2D Middle = (From + To) * 0.5;
+		const bool bAlong = FMath::Abs((To - From).GetSafeNormal().X) > UE_DOUBLE_HALF_SQRT_2;
+		if (bAlong && Middle.X > -13000.0 && FMath::Abs(Middle.Y - 4000.0) < 3500.0)
+		{
+			++Along;
+			AddInfo(FString::Printf(TEXT("along it: %s to %s"), *From.ToString(), *To.ToString()));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the grid lays streets (%d)"), Laid), Laid > 10);
+	TestEqual(TEXT("none along under the raised road"), Along, 0);
+	return true;
+}
+
+#endif

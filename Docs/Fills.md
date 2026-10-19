@@ -121,7 +121,12 @@ on it. Where its streets cross the outline at whatever angle the grid's turn giv
 outline bends away from, or stop where a short border was dropped, it and the layout put them right.
 
 A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
-than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots. And a
+than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots. A
+raised road high enough to pass under (5.7 m and more over the ground) is no obstacle: the grid's streets cross under it,
+but one that would run along it -- within 45 degrees of it, square to a stretch of its middle -- nearer than half its
+spacing past the ground its class keeps open under it (its deck, sidewalks and `Clearance` either side, and the street's
+own half width and sidewalk) is left out the same way: no street runs under a freeway's edge, nor in the slip of land
+beside it the lots then keep off (`FDreamCityFillFrame::Overheads`). And a
 street of a grid ends only where another runs on, or at the edge: one that would end at a crossing the street across left
 out on both sides is left out back to the crossing before.
 

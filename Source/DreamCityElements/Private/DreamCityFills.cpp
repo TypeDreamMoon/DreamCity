@@ -143,6 +143,9 @@ namespace DreamCityFillsPrivate
 		TArray<TArray<FVector2D>> Rings;
 		TArray<TArray<int32>> Along;
 
+		/** The raised roads the fill's roads pass under (FDreamCityFillFrame::Overheads). */
+		TArray<FDreamCityFillOverhead> Overheads;
+
 		/** Nothing but the block's outline: what a fill lays is what it laid before it knew of holes and obstacles. */
 		bool IsPlain() const
 		{
@@ -189,6 +192,28 @@ namespace DreamCityFillsPrivate
 			}
 			return Best;
 		}
+
+		/** How far a point is from the ground kept open under a raised road it lies along -- square to a stretch of the
+		 *  road's middle, which runs within 45 degrees of Direction, either way -- and 0 under it. */
+		double Under(const FVector2D& Point, const FVector2D& Direction) const
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (const FDreamCityFillOverhead& Over : Overheads)
+			{
+				for (int32 Index = 0; Index + 1 < Over.Line.Num(); ++Index)
+				{
+					const FVector2D& A = Over.Line[Index];
+					const FVector2D Stretch = Over.Line[Index + 1] - A;
+					const double Along2 = Stretch.SizeSquared();
+					const double T = Along2 > 0 ? FVector2D::DotProduct(Point - A, Stretch) / Along2 : -1.0;
+					if (T >= 0.0 && T <= 1.0 && FMath::Abs(FVector2D::DotProduct(Stretch.GetSafeNormal(), Direction.GetSafeNormal())) >= UE_DOUBLE_HALF_SQRT_2)
+					{
+						Best = FMath::Min(Best, FMath::Max(FVector2D::Distance(Point, A + Stretch * T) - Over.HalfWidth, 0.0));
+					}
+				}
+			}
+			return Best;
+		}
 	};
 
 	/** An edge of the region this near an obstacle's ring runs along it, cm. */
@@ -197,6 +222,7 @@ namespace DreamCityFillsPrivate
 	FFillRegion RegionOf(const FDreamCityFillFrame& Frame)
 	{
 		FFillRegion Region;
+		Region.Overheads = Frame.Overheads;
 		Region.Rings.Add(Frame.Polygon);
 		for (const TArray<FVector2D>& Hole : Frame.Holes)
 		{
@@ -558,9 +584,9 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		}
 	}
 
-	// Stretches between crossings; a merge leaves some out, and so does running alongside an obstacle, or crossing a street
-	// beside one, nearer than half the spacing: the street along it is the street nearest it, and the land between them
-	// takes lots.
+	// Stretches between crossings; a merge leaves some out, and so does running alongside an obstacle or under a raised road,
+	// or crossing a street beside one, nearer than half the spacing: the street along an obstacle is the street nearest it,
+	// the ground under a raised road is open, and the land between them takes lots.
 	const auto StopsOf = [](const FPiece& Piece)
 	{
 		TArray<double> Stops = { 0.0 };
@@ -577,10 +603,12 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 			FDreamCityRandom Random(DreamCity::SeedFor(DreamCity::SeedFor(Frame.Seed, Piece.LineId), FString::Printf(TEXT("%d/%d"), Piece.Piece, Stretch)));
 			const auto Near = [&Region, &Piece, Spacing](const double At)
 			{
-				return Region.Beside(FMath::Lerp(Piece.Start, Piece.End, At), Piece.End - Piece.Start) < 0.5 * Spacing;
+				const FVector2D Point = FMath::Lerp(Piece.Start, Piece.End, At);
+				return (!Region.IsPlain() && Region.Beside(Point, Piece.End - Piece.Start) < 0.5 * Spacing) || Region.Under(Point, Piece.End - Piece.Start) < 0.5 * Spacing;
 			};
-			const bool bAlongside = !Region.IsPlain() && (Near((Stops[Stretch] + Stops[Stretch + 1]) * 0.5)
-				|| (Stretch > 0 && Near(Stops[Stretch])) || (Stretch + 2 < Stops.Num() && Near(Stops[Stretch + 1])));
+			const bool bAlongside = Near((Stops[Stretch] + Stops[Stretch + 1]) * 0.5)
+				|| (Stretch > 0 && Near(Stops[Stretch])) || (Stretch + 2 < Stops.Num() && Near(Stops[Stretch + 1]));
+
 			Piece.Kept.Add(Random.Fraction() >= Settings.Merge && !bAlongside);
 		}
 	}

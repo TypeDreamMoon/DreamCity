@@ -20,7 +20,8 @@
 // holds that no road crosses -- a landmark's ground, the strip under a ramp too low to pass under. Roads run between
 // points on the edge of that: on the roads around the block and round its holes they end where planarizing joins them;
 // at what they keep clear of, they are joined by a street along it or taken back to the last street they cross
-// (DreamCity::MeetObstacles), so no road a fill lays ends on nothing.
+// (DreamCity::MeetObstacles), so no road a fill lays ends on nothing. Under a raised road high enough to pass under they
+// cross, but a grid lays none along it there or beside it, as near as its streets keep apart (FDreamCityFillOverhead).
 
 /** What a fill keeps its roads clear of inside its block. */
 struct FDreamCityFillObstacle
@@ -35,6 +36,18 @@ struct FDreamCityFillObstacle
 	/** Whether the fill's roads that reach it are joined by a street along its edge, as round a landmark's ground the
 	 *  lots face; else each is taken back to the last street it crosses, as from a ramp nothing reaches. */
 	bool bFrontage = false;
+};
+
+/** A raised road high enough over the block for its roads to pass under: they may cross under it, but none runs along
+ *  under it or beside it, as near as it keeps its other streets apart. */
+struct FDreamCityFillOverhead
+{
+	/** Its middle, in plan, cm. */
+	TArray<FVector2D> Line;
+
+	/** How far out from its middle the ground under it is kept open, and a road of the fill's half width and sidewalk
+	 *  more, cm. */
+	double HalfWidth = 0;
 };
 
 /** Where a fill counts from. */
@@ -53,6 +66,9 @@ struct FDreamCityFillFrame
 
 	/** What its roads keep clear of. */
 	TArray<FDreamCityFillObstacle> Obstacles;
+
+	/** The raised roads its roads pass under. */
+	TArray<FDreamCityFillOverhead> Overheads;
 
 	/** How far apart a road of the fill and one of the block's own need their centrelines to run side by side, cm: a gap
 	 *  narrower than this between the block's roads and what the fill keeps clear of holds no road, and is kept clear
