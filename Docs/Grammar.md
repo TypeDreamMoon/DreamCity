@@ -332,7 +332,8 @@ the city's material for it or the plugin's near-black `MI_Cable`.
 // A utility pole every 15 m or so on the right sidewalk, two lines on it, the power above the telephone.
     RightVerge(Size = 60cm) -> split(Y) "[Gap, Pole]*[Gap]"
     Gap(Size = 15m, Scalable) -> nil
-    Pole(Size = auto) -> mesh(Kit.Pole, Fit = None, Place = 0.5) Power Phone
+    Pole(Size = 30cm) -> Post Power Phone
+    Post -> mesh(Kit.Pole, Fit = None, Place = 0.5)
     Power -> point(("wire", "power"), Offset = (0, 0, 8.5m))
     Phone -> point(("wire", "phone"), Offset = (0, 0, 6.5m))
 ```
