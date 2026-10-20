@@ -55,6 +55,8 @@ baked ones to the bit: through the Expand Building PCG node, or cell by cell aro
   rules they set and the questions they answer, what they can use, the events they hear and tell, and what does not compile.
 - [Docs/Transit.md](Docs/Transit.md): rail lines and stations -- writing them, laying and baking them, moving a station
   by hand, and the trains that run on them by a timetable.
+- [Docs/Environment.md](Docs/Environment.md): what a city is to what grows round it -- where it built, how far from it
+  and from its edge, its ground -- the City Environment PCG node, and writing the city into a landscape.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the two repositories, the fork, tests, goldens and commits.
 
 ## Modules

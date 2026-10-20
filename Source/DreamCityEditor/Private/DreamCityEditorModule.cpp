@@ -5,6 +5,7 @@
 #include "DreamCityCellBake.h"
 #include "DreamCityHandEditsTab.h"
 #include "DreamCityIdentityTools.h"
+#include "DreamCityLandscapeWrite.h"
 #include "DreamCityLevelWatch.h"
 #include "DreamCityPanel.h"
 #include "DreamCityPlotClaims.h"
@@ -36,6 +37,7 @@ public:
 		MessageLog.RegisterLogListing(TEXT("DreamCity"), LOCTEXT("Log", "Dream City"), Options);
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
+		ADreamCityActor::LandscapeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::WriteActorToLandscape(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
 		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
 		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
@@ -79,6 +81,7 @@ public:
 		FEditorModeRegistry::Get().UnregisterMode(FDreamCityPaintMode::Id);
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
+		ADreamCityActor::LandscapeHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();
 		DreamCityEditor::ShutdownCellBake();

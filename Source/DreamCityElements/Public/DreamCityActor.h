@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "DreamCityEnvironment.h"
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
@@ -150,6 +151,24 @@ public:
 	/** What Compile and BakeIntoCells do; the editor module sets them. */
 	static TFunction<void(ADreamCityActor&)> CompileHandler;
 	static TFunction<void(ADreamCityActor&)> BakeHandler;
+
+	/** Writes the baked city into Landscape as LandscapeWrite says, in an edit layer of its own: the landscape under the
+	 *  city's ground lies just under it, eases back to its own height beyond it, and is painted where the city has built.
+	 *  What is said goes to the Dream City message log (Environment.md). */
+	UFUNCTION(CallInEditor, Category = "Dream City|Landscape")
+	void WriteToLandscape();
+
+	/** What WriteToLandscape does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> LandscapeHandler;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/** The landscape WriteToLandscape writes the city into. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Landscape", meta = (AllowedClasses = "/Script/Landscape.Landscape"))
+	TObjectPtr<AActor> Landscape;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City|Landscape")
+	FDreamCityLandscapeWrite LandscapeWrite;
 #endif
 
 	virtual void PostRegisterAllComponents() override;

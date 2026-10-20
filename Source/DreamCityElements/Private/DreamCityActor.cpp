@@ -59,6 +59,16 @@ void ADreamCityActor::BakeIntoCells()
 	}
 }
 
+TFunction<void(ADreamCityActor&)> ADreamCityActor::LandscapeHandler;
+
+void ADreamCityActor::WriteToLandscape()
+{
+	if (LandscapeHandler)
+	{
+		LandscapeHandler(*this);
+	}
+}
+
 namespace DreamCityActorEditing
 {
 	/**

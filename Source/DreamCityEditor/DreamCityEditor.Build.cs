@@ -50,6 +50,7 @@ public class DreamCityEditor : ModuleRules
 			"DreamCityAgents",
 			"DreamCityTraffic",
 			"DreamCityCrowd",
+			"Landscape",
 		});
 	}
 }

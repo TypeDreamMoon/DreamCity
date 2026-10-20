@@ -92,8 +92,52 @@ struct DREAMCITYELEMENTS_API FDreamCityEnvironment
 	FBox2D Area() const;
 };
 
+/** How a city is written into a landscape (ADreamCityActor::WriteToLandscape). */
+USTRUCT(BlueprintType)
+struct DREAMCITYELEMENTS_API FDreamCityLandscapeWrite
+{
+	GENERATED_BODY()
+
+	/** The landscape's edit layer the city is written into, made where it has none: one of the city's own, so the landscape's
+	 *  other layers stay as they are, the city is written again over what it wrote before, and taking the layer away takes
+	 *  the city out. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName EditLayer = TEXT("DreamCity");
+
+	/** How far under the city's ground the landscape lies there, cm: the city draws its own ground over it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Units = "cm"))
+	float Sink = 20.0f;
+
+	/** Over how far beyond the city's ground the landscape eases back to its own height, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Units = "cm", ClampMin = "0"))
+	float Blend = 3000.0f;
+
+	/** A layer of the landscape's to paint where the city has built -- its roads, its lots -- as much as it has; none to
+	 *  paint nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName PaintLayer;
+};
+
+/** The city's ground reached out from over an environment's grid: for each cell how far it is from the nearest where the
+ *  city draws ground, cm, and how high that ground is. */
+struct DREAMCITYELEMENTS_API FDreamCityGroundReach
+{
+	TArray<float> Distance;
+	TArray<float> Height;
+};
+
 namespace DreamCity
 {
+	/** How far each cell of an environment is from the city's ground, along the grid, and that ground's height. */
+	DREAMCITYELEMENTS_API FDreamCityGroundReach ReachOfGround(const FDreamCityEnvironment& Environment);
+
+	/**
+	 * The height a landscape should have at a point whose own height is Own (cm, world): Sink under the city's ground where
+	 * the city draws it, easing back to Own over Blend beyond it, Own further off.
+	 */
+	DREAMCITYELEMENTS_API double LandscapeHeightAt(const FDreamCityEnvironment& Environment, const FDreamCityGroundReach& Reach, const FVector2D& Point, double Own,
+		const FDreamCityLandscapeWrite& Write);
+
 	/** How wide an environment's cells are unless asked otherwise, cm. */
 	inline constexpr double EnvironmentCell = 400.0;
 

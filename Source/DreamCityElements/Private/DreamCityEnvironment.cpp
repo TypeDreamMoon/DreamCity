@@ -217,6 +217,116 @@ FDreamCityEnvironmentSample FDreamCityEnvironment::Sample(const FVector2D& Point
 
 namespace DreamCity
 {
+	FDreamCityGroundReach ReachOfGround(const FDreamCityEnvironment& Environment)
+	{
+		FDreamCityGroundReach Reach;
+		if (!Environment.IsSet())
+		{
+			return Reach;
+		}
+		const int32 Columns = Environment.Columns;
+		const int32 Rows = Environment.Rows;
+		const int32 Count = Columns * Rows;
+		Reach.Distance.Init(TNumericLimits<float>::Max(), Count);
+		Reach.Height.Init(0.0f, Count);
+		// Out from every cell with ground at once, nearest first, along the grid's eight ways: each cell takes the height of
+		// the ground it was first reached from.
+		struct FFront
+		{
+			float Distance;
+			int32 Index;
+			bool operator<(const FFront& Other) const { return Distance < Other.Distance; }
+		};
+		TArray<FFront> Heap;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (Environment.Ground[Index])
+			{
+				Reach.Distance[Index] = 0.0f;
+				Reach.Height[Index] = Environment.Height[Index];
+				Heap.HeapPush({ 0.0f, Index });
+			}
+		}
+		const float Straight = static_cast<float>(Environment.Cell);
+		const float Diagonal = static_cast<float>(Environment.Cell * UE_DOUBLE_SQRT_2);
+		while (!Heap.IsEmpty())
+		{
+			FFront Front;
+			Heap.HeapPop(Front, EAllowShrinking::No);
+			if (Front.Distance > Reach.Distance[Front.Index])
+			{
+				continue;
+			}
+			const int32 Column = Front.Index % Columns;
+			const int32 Row = Front.Index / Columns;
+			for (int32 Down = -1; Down <= 1; ++Down)
+			{
+				for (int32 Across = -1; Across <= 1; ++Across)
+				{
+					const int32 C = Column + Across;
+					const int32 R = Row + Down;
+					if ((Down == 0 && Across == 0) || C < 0 || R < 0 || C >= Columns || R >= Rows)
+					{
+						continue;
+					}
+					const int32 Next = R * Columns + C;
+					const float Distance = Front.Distance + (Down != 0 && Across != 0 ? Diagonal : Straight);
+					if (Distance < Reach.Distance[Next])
+					{
+						Reach.Distance[Next] = Distance;
+						Reach.Height[Next] = Reach.Height[Front.Index];
+						Heap.HeapPush({ Distance, Next });
+					}
+				}
+			}
+		}
+		return Reach;
+	}
+
+	double LandscapeHeightAt(const FDreamCityEnvironment& Environment, const FDreamCityGroundReach& Reach, const FVector2D& Point, const double Own,
+		const FDreamCityLandscapeWrite& Write)
+	{
+		const int32 Count = Environment.Columns * Environment.Rows;
+		if (!Environment.IsSet() || Reach.Distance.Num() != Count || Reach.Height.Num() != Count)
+		{
+			return Own;
+		}
+		const double U = (Point.X - Environment.Origin.X) / Environment.Cell;
+		const double V = (Point.Y - Environment.Origin.Y) / Environment.Cell;
+		const double ClampedU = FMath::Clamp(U, 0.0, double(Environment.Columns - 1));
+		const double ClampedV = FMath::Clamp(V, 0.0, double(Environment.Rows - 1));
+		const double Beyond = FVector2D(U - ClampedU, V - ClampedV).Size() * Environment.Cell;
+		const int32 C0 = FMath::Min(FMath::FloorToInt32(ClampedU), FMath::Max(Environment.Columns - 2, 0));
+		const int32 R0 = FMath::Min(FMath::FloorToInt32(ClampedV), FMath::Max(Environment.Rows - 2, 0));
+		const int32 C1 = FMath::Min(C0 + 1, Environment.Columns - 1);
+		const int32 R1 = FMath::Min(R0 + 1, Environment.Rows - 1);
+		const double S = FMath::Clamp(ClampedU - C0, 0.0, 1.0);
+		const double T = FMath::Clamp(ClampedV - R0, 0.0, 1.0);
+		const int32 Corners[4] = { R0 * Environment.Columns + C0, R0 * Environment.Columns + C1, R1 * Environment.Columns + C0, R1 * Environment.Columns + C1 };
+		const double Weights[4] = { (1.0 - S) * (1.0 - T), S * (1.0 - T), (1.0 - S) * T, S * T };
+		double Distance = Beyond;
+		double Ground = 0.0;
+		double Reached = 0.0;
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			const float Far = Reach.Distance[Corners[Corner]];
+			if (Far == TNumericLimits<float>::Max())
+			{
+				// No ground anywhere: the landscape stays as it is.
+				return Own;
+			}
+			Distance += Weights[Corner] * Far;
+			Ground += Weights[Corner] * Reach.Height[Corners[Corner]];
+			Reached += Weights[Corner];
+		}
+		if (Reached <= 0.0)
+		{
+			return Own;
+		}
+		const double Under = Ground / Reached - Write.Sink;
+		const double Away = Write.Blend > 0.0f ? FMath::SmoothStep(0.0, 1.0, FMath::Clamp(Distance / Write.Blend, 0.0, 1.0)) : (Distance > 0.0 ? 1.0 : 0.0);
+		return FMath::Lerp(Under, Own, Away);
+	}
 	FDreamCityEnvironment MakeEnvironment(const UDreamCityData& City, double Cell)
 	{
 		using namespace DreamCityEnvironmentPrivate;

@@ -89,6 +89,15 @@ bool FDreamCityEnvironmentTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("a texel a cell"), Texture->GetSizeX() == Data->Environment.Columns && Texture->GetSizeY() == Data->Environment.Rows);
 	}
+	// Written into a landscape 5 m up: under the city's ground 20 cm below it, its own far off, between at the city's edge.
+	const FDreamCityGroundReach Reach = DreamCity::ReachOfGround(Data->Environment);
+	FDreamCityLandscapeWrite Write;
+	const double OnAvenue = DreamCity::LandscapeHeightAt(Data->Environment, Reach, FVector2D(1000.0, 0.0), 500.0, Write);
+	TestTrue(FString::Printf(TEXT("under the avenue, just under it (%.0f cm)"), OnAvenue), FMath::IsNearlyEqual(OnAvenue, -20.0, 5.0));
+	TestEqual(TEXT("far off, as it was"), DreamCity::LandscapeHeightAt(Data->Environment, Reach, FVector2D(0.0, 40000.0), 500.0, Write), 500.0, 1.0);
+	const double AtEdge = DreamCity::LandscapeHeightAt(Data->Environment, Reach, FVector2D(0.0, 16500.0), 500.0, Write);
+	TestTrue(FString::Printf(TEXT("15 m beyond the city's ground, on its way back (%.0f cm)"), AtEdge), AtEdge > 0.0 && AtEdge < 480.0);
+
 	FVector2D Min;
 	FVector2D Size;
 	Data->GetEnvironmentArea(Min, Size);

@@ -3,7 +3,7 @@
 What a city is to what grows and lies round it -- trees and grass, a PCG ecology, a landscape -- so that the city sits in
 its world rather than on it: where it has built, how far a place is from what it built and from its edge, and how high
 the ground it draws is. The city does not grow the world round it; it says these things, and the tools that do -- PCG,
-a landscape's grass and material -- read them, needing nothing of DreamCity but its asset.
+a landscape's grass and material, a landscape itself -- read them, needing nothing of DreamCity but its asset.
 
 ## What a bake keeps
 
@@ -41,3 +41,20 @@ and `CityGroundHeight` (cm, 0 where the city draws none); then, as it is asked:
 
 It runs at run time too, on any thread, the environment taken from the asset as it was when the graph started: a city
 baked again while the graph runs does not change under it.
+
+## The landscape under it: Write To Landscape
+
+A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves
+a step at the city's edge where it is lower. **Write To Landscape**, on a city actor (Dream City|Landscape), writes the
+city into its `Landscape` as `LandscapeWrite` says (`FDreamCityLandscapeWrite`), into an edit layer of the city's own --
+`EditLayer`, "DreamCity" -- made where the landscape has none:
+
+- under the city's ground the landscape lies `Sink` under it (20 cm), so it never comes up through it;
+- beyond it, over `Blend` (30 m), it eases back to its own height, smoothly, from the height of the city's ground nearest;
+- further off it is as it was;
+- and where `PaintLayer` names one of the landscape's layers, that layer is painted as much as the city has built.
+
+The layer holds what the city changes against the landscape's other visible layers, added up as the landscape adds them,
+so writing again after the city is baked again writes it afresh, the landscape's own layers stay as they were, and taking
+the layer away takes the city out. It can be undone, and what is said goes to the Dream City message log. In C++,
+`DreamCityEditor::WriteCityToLandscape`; `DreamCity::LandscapeHeightAt` says the height it gives a point.
