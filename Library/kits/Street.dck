@@ -1,8 +1,9 @@
 // The street kit: what stands along a modern city's streets -- a lamp post whose arm leans over the carriageway, a
-// street tree in its grate, a bollard, a bench, a kerb stone and a traffic light. Its meshes (/DreamCity/Kits/Street)
-// fill exactly the sizes given here, X across the road, Y along it and Z up: every piece is modelled standing on the
-// ground, and its pivot is where a street profile bends it onto the road -- a post's foot, a tree's trunk. The paint is
-// drawn once per road from the palette, so a street's lamps, bollards and benches are one colour and the streets differ.
+// street tree in its grate, a bollard, a bench, a kerb stone, a vending machine -- its back on the street line, its
+// front to the road -- and a traffic light. Its meshes (/DreamCity/Kits/Street) fill exactly the sizes given here, X
+// across the road, Y along it and Z up: every piece is modelled standing on the ground, and its pivot is where a street
+// profile bends it onto the road -- a post's foot, a tree's trunk. The paint is drawn once per road from the palette, so a
+// street's lamps, bollards and benches are one colour and the streets differ.
 kit "@dreamcity/kits/Street"
 {
     palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
@@ -12,6 +13,7 @@ kit "@dreamcity/kits/Street"
     Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm);   Pivot = (12cm, 12cm, 0);   Up = Y; Materials = ("", Paint); }
     Bench   { Mesh = "/DreamCity/Kits/Street/SM_Bench";   Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); }
     Kerb    { Mesh = "/DreamCity/Kits/Street/SM_Kerb";    Size = (30cm, 100cm, 12cm);   Pivot = (15cm, 0, 0);      Up = Y; }
+    Vending { Mesh = "/DreamCity/Kits/Street/SM_Vending"; Size = (77cm, 100cm, 183cm);  Pivot = (38.5cm, 50cm, 0); Up = Y; }
 
     // A traffic light on a post, its arm reaching 4 m along X over the carriageway and its head of three lenses across the
     // arm's end: SignalStart's facing back along -Y, for traffic coming along +Y -- by a corner's start -- and SignalEnd's

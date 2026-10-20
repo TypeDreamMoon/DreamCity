@@ -389,14 +389,15 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
   up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
-- The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone and a traffic light -- is modelled as a street
+- The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine and a traffic light -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
   onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
   mesh is cut at every joint of the road, so one with few triangles follows a curve as well as one with many. The lamp's arm reaches
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
   they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
-  green, drawn once per road.
+  green, drawn once per road. The vending machine stands with its back on the street line, X = 0, and its front to the
+  road; its cabinet, its first material slot, is the ceramic a kit recolours.
 - The street kit's traffic lights, `SignalStart` and `SignalEnd`, stand at a corner's start and end as a corner profile
   has its axes (X from the street line to the kerb, Y along it): a post, an arm reaching 4 m along +X over the
   carriageway, and a head of three dark lenses across its end, facing -Y and +Y -- back at the traffic coming in by

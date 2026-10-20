@@ -1,10 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The street kit: what stands along a modern city's streets -- a lamp post whose arm leans over the carriageway, a street
-// tree in its grate, a bollard, a bench, a kerb stone and a traffic light, with the lamp the traffic lights in it. Every
-// piece stands on the ground and is modelled in its slot's
-// axes as a street profile's section has them -- X across the road, Y along it, Z up -- filling the box its slot gives,
-// its origin at the slot's pivot: where a profile bends the piece onto a curved road, so a post turns about itself.
+// tree in its grate, a bollard, a bench, a kerb stone, a vending machine and a traffic light, with the lamp the traffic
+// lights in it. Every piece stands on the ground and is modelled in its slot's axes as a street profile's section has them
+// -- X across the road, Y along it, Z up -- filling the box its slot gives, its origin at the slot's pivot: where a profile
+// bends the piece onto a curved road, so a post turns about itself.
 
 #include "KitMeshes/DreamCityKitPieces.h"
 
@@ -129,6 +129,21 @@ namespace DreamCity::KitMeshes
 			B.Prism(Ring(12, 12, 12, 12), FVector::YAxisVector, FVector::ZAxisVector, FVector::XAxisVector, 0.0, 1.0, ESurface::Lens);
 		}
 
+		/**
+		 * A vending machine, its back on the street line (X = 0) and its front towards the road (+X): a cabinet, and on its
+		 * front a lit sign at the top, a display window of what it sells, a row of buttons, a coin panel and the slot it drops
+		 * them into.
+		 */
+		void Vending(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(72, 100, 183), ESurface::Ceramic);
+			B.Box(FVector(72, 8, 170), FVector(75, 92, 178), ESurface::Lens, 0);
+			B.Box(FVector(72, 8, 92), FVector(75, 92, 166), ESurface::PaleGlass, 0);
+			B.Box(FVector(72, 10, 80), FVector(74, 90, 88), ESurface::Trim, 0);
+			B.Box(FVector(72, 76, 42), FVector(75, 92, 76), ESurface::Aluminium, 0);
+			B.Box(FVector(72, 10, 14), FVector(77, 66, 38), ESurface::Shadow, 0);
+		}
+
 		/** A kerb stone along Y, its top edges chamfered. */
 		void Kerb(FPieceBuilder& B)
 		{
@@ -162,6 +177,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("SignalStart"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalStart),
 			StreetPiece(TEXT("SignalEnd"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalEnd),
 			StreetPiece(TEXT("SignalLamp"), FVector(1, 24, 24), FVector(0.5, 12, 12), &StreetMeshes::SignalLamp),
+			StreetPiece(TEXT("Vending"), FVector(77, 100, 183), FVector(38.5, 50, 0), &StreetMeshes::Vending),
 		};
 	}
 }
