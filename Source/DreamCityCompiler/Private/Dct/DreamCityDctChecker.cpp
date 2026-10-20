@@ -2683,7 +2683,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height, Setback and Use, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height, Setback, Arch and Use, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -2723,6 +2723,22 @@ namespace DreamCity::Dct
 					{
 						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Setback"), 0.0, Landmark.Setback);
 					}
+					else if (Name == TEXT("Arch"))
+					{
+						// High enough over the streets under it to walk under, and no higher than 100 m.
+						double Arch = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Arch"), 300.0, Arch))
+						{
+							if (Arch > 10000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a landmark's Arch is how high it stands over the streets under it, from 3m to 100m"));
+							}
+							else
+							{
+								Landmark.Arch = Arch;
+							}
+						}
+					}
 					else if (Name == TEXT("Use"))
 					{
 						const FString Word = Statement.bSet ? FString() : WordOf(Statement);
@@ -2737,7 +2753,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback and Use"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback, Arch and Use"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Footprint")))

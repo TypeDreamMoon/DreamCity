@@ -71,7 +71,9 @@ namespace DreamCity
 	/**
 	 * Builds the pieces of the buildings the ways pass through, once the lots are zoned and on their ground. Every piece
 	 * (FDreamCityLot::Building) takes its building's grammar, use, height and setbacks, and no piece of a building, nor the
-	 * building's own lot, covers less than its whole lot. A piece under a way (lot.through) stands up to ThroughGap under the
+	 * building's own lot, covers less than its whole lot. A piece over the roads a landmark arches over (lot.over, from
+	 * CutLandmark) stands from its floor to the building's top, and is left out where that is less than LeastPiece. A piece
+	 * under a way (lot.through) stands up to ThroughGap under the
 	 * underside of the way's deck where it is lowest over the piece, and is left out where that is less than LeastPiece; over
 	 * it, from TunnelHeadroom over the way where it is highest to the building's top, if that is LeastPiece or more, stands
 	 * another piece, H(Lot, piece, "over"): its floor's height over the piece under it is lot.over, it is for nothing, and it
@@ -79,6 +81,21 @@ namespace DreamCity
 	 * the piece over the way beside it. New identities go to Identities, sorted.
 	 */
 	DREAMCITYELEMENTS_API void BuildThrough(TArray<FDreamCityLot>& Lots, TConstArrayView<FDreamCityThroughWay> Ways, TArray<FDreamCityIdentityRecord>& Identities, bool bRecord);
+
+	/**
+	 * Cuts a landmark's lot, as the blocks' lots are cut, where the ways pass through it, and -- for one that arches over the
+	 * streets, Arch over them -- where the roads on the ground pass under it, their surfaces out to their street lines: into
+	 * its pieces beside them, its pieces under the ways (lot.through), and its pieces over the roads, from Arch over the
+	 * highest of them under it (lot.through, and lot.over Arch), drawn as BuildThrough draws the pieces over the ways. The
+	 * landmark keeps its identity on its largest piece beside them -- under them, over them, where none is -- and the rest are
+	 * pieces of it, H(Lot, landmark, "piece", k), those beside first, then under, then over, each kind numbered from its
+	 * middles to the metre. An edge of a piece along the landmark's own keeps what that edge faces; one between two pieces is
+	 * a wall they share, the piece beside building it; any other edge is a side. Only the pieces under the ways keep the
+	 * landmark's clearance. The lot alone, unchanged, where nothing passes through or under it. New identities go to
+	 * Identities, sorted.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityLot> CutLandmark(const FDreamCityLot& Landmark, double Arch, const FDreamCityNetwork& Network, TConstArrayView<FDreamCityThroughWay> Ways,
+		uint64 SeedRoot, TArray<FDreamCityIdentityRecord>& Identities, bool bRecord);
 
 	/**
 	 * The pieces of buildings over the streets the layout's lots ask for, as RulesOf says each lot's district joins them

@@ -1634,7 +1634,12 @@ namespace DreamCityCityPrivate
 			}
 		}
 		const FVector2D Centre = DreamCityGeometry::Centroid(Rotated);
-		const int32 Block = BlockAt(Layout.Blocks, Centre);
+		int32 Block = BlockAt(Layout.Blocks, Centre);
+		// One arching over a street may have its middle over it: the block a corner of it stands in, a metre in.
+		for (int32 Corner = 0; Block == INDEX_NONE && Landmark.Arch > 0.0 && Corner < Count; ++Corner)
+		{
+			Block = BlockAt(Layout.Blocks, Rotated[Corner] + (Centre - Rotated[Corner]).GetSafeNormal() * 100.0);
+		}
 		Lot.Face = Block != INDEX_NONE ? Layout.Blocks[Block].Id : FDreamCityId();
 		Lot.Values.Add(DreamCity::LotValues::Area, DreamCityGeometry::SignedArea(Rotated));
 		Lot.Values.Add(DreamCity::LotValues::Frontage, Frontage);
@@ -2798,28 +2803,22 @@ namespace DreamCity
 				Lot.Values.Add(LotValues::Coverage, Zone->Rules.Coverage.Draw(Random));
 			}
 		}
-		// The buildings the raised ways of the classes that say Through pass through: each piece built as its building is, under
-		// the way and over it.
+		// The raised ways of the classes that say Through, which pass through the buildings along them.
+		TMap<FName, double> ThroughClasses;
+		for (const FDreamCityRoadClass& Class : Definition.Classes)
 		{
-			TMap<FName, double> Through;
-			for (const FDreamCityRoadClass& Class : Definition.Classes)
+			if (Class.bThrough)
 			{
-				if (Class.bThrough)
-				{
-					Through.Add(Class.Name, Class.Clearance);
-				}
-			}
-			const TArray<FDreamCityThroughWay> Ways = DreamCity::ThroughWays(Layout.Network, Through, Transit.Transit);
-			if (!Ways.IsEmpty())
-			{
-				DreamCity::BuildThrough(Layout.Lots, Ways, Layout.Identities, Definition.bRecordRecipes);
+				ThroughClasses.Add(Class.Name, Class.Clearance);
 			}
 		}
+		const TArray<FDreamCityThroughWay> Ways = DreamCity::ThroughWays(Layout.Network, ThroughClasses, Transit.Transit);
 
 		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.
 		TArray<FDreamCityLot> Landmarks;
 		TArray<int32> LandmarkHeights;
 		TArray<int32> LandmarkDecks;
+		TArray<double> LandmarkArches;
 		for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
 		{
 			const FDreamCityLandmark& Landmark = Definition.Landmarks[Index];
@@ -2833,6 +2832,7 @@ namespace DreamCity
 			Lot.Use = Landmark.Use;
 			Lot.Story = Landmark.Story;
 			LandmarkHeights.Add(Landmark.Height);
+			LandmarkArches.Add(Landmark.Arch);
 			SetLotBase(Lot);
 			// On a deck, it stands on the deck, whatever runs under it.
 			const int32 Deck = DeckUnder(Landmark.Footprint);
@@ -2861,7 +2861,8 @@ namespace DreamCity
 			const FPolygon Footprint = DreamCityGeometry::RingPolygon(Landmark.Footprint);
 			for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
 			{
-				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid() || Deck != INDEX_NONE)
+				// One that arches over the streets stands over them.
+				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid() || Deck != INDEX_NONE || Landmark.Arch > 0.0)
 				{
 					continue;
 				}
@@ -2946,9 +2947,17 @@ namespace DreamCity
 				FHost Host(Measures, DreamCityGeometry::Centroid(Lot.Polygon), Block != INDEX_NONE ? Layout.Blocks[Block].Area : 0.0, &Lot, SeedFor(Lot.Seed, TEXT("zoning/height")));
 				Lot.Values.Add(LotValues::Height, Evaluate(Expressions, LandmarkHeights[Index], Host));
 			}
-			const int32 At = Algo::LowerBound(Layout.Lots, Lot.Id, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; });
-			Layout.Lots.Insert(MoveTemp(Lot), At);
+			// Cut where the ways pass through it and the streets under it, into the pieces of its building.
+			for (FDreamCityLot& Piece : DreamCity::CutLandmark(Lot, LandmarkArches[Index], Layout.Network, Ways, Layout.SeedRoot, Layout.Identities, Definition.bRecordRecipes))
+			{
+				const FDreamCityId PieceId = Piece.Id;
+				Layout.Lots.Insert(MoveTemp(Piece), Algo::LowerBound(Layout.Lots, PieceId, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
+			}
 		}
+
+		// The buildings the ways pass through and the streets pass under: each piece built as its building is, under the way and
+		// over it.
+		DreamCity::BuildThrough(Layout.Lots, Ways, Layout.Identities, Definition.bRecordRecipes);
 
 		ResolvePartyTops(Layout.Lots);
 		Layout.Diagnostics.Append(Early);

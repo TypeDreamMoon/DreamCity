@@ -64,7 +64,16 @@ districts:
   the setback, the road's half width and sidewalk, and two metres more; the polygon starts at the front facing the
   road with the smallest identity.
 
-Roads drawn by hand are the author's: a landmark on one, or within its setback of one, is reported, not moved.
+Roads drawn by hand are the author's: a landmark on one, or within its setback of one, is reported, not moved -- unless it
+arches over the streets: `Arch = 8m`, 3 m to 100 m, stands it that high over the roads on the ground under it, their
+surfaces out to their street lines, the streets passing under (`DreamCity::CutLandmark`). Its lot is cut there into the
+pieces of its building: beside the streets from the ground, and over them from `Arch` over the highest of them to its top,
+for nothing, `lot.over` its floor's height over the landmark's base and its underside the roof over the street; a piece
+over them lower than 2.5 m is left out. Its block is the one its middle stands in, or, its middle over a street, the one
+a corner of it does. A raised way that passes through buildings passes through a landmark too, its lot cut as a block's
+lots are ([below](#ways-through-buildings)). The landmark keeps its identity on its largest piece beside them, the rest
+H(Lot, landmark, "piece", k); an edge of a piece along the footprint keeps what that edge faces, and one between two pieces
+is a wall they share, which the piece beside builds.
 
 | Code | | |
 | --- | --- | --- |
@@ -272,7 +281,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
-| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Use` (a word) |
+| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,

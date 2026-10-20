@@ -162,6 +162,10 @@ struct FDreamCityLandmark
 	/** Open ground kept round the footprint: road surfaces and other lots stay this far away, cm. */
 	double Setback = 0;
 
+	/** Over the streets on the ground it stands on, how high it stands from them, cm, the streets passing under it
+	 *  (DreamCity::CutLandmark); 0 for one that stands on no street. */
+	double Arch = 0;
+
 	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
 	TArray<TPair<FName, double>> Grammars;
 

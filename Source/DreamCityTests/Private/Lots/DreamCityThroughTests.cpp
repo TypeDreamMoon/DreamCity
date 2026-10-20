@@ -368,6 +368,89 @@ bool FDreamCityThroughSpansTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityThroughLandmarkTest, "DreamCity.Lots.Through.ALandmarkArchesOverItsStreetAndAWayPassesThroughAnother",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityThroughLandmarkTest::RunTest(const FString& Parameters)
+{
+	FDreamCityCompiledCity City;
+	FDreamCityBuiltCity Built;
+	const FString Text = FString(Town).Replace(TEXT("    district All"),
+		TEXT("    landmark Gate { Footprint = rect(Size = (20m, 30m), Center = (60m, 60m)); Grammar = Box; Height = 30m; Arch = 7m; }\n")
+		TEXT("    landmark Tower { Footprint = rect(Size = (20m, 20m), Center = (-20m, 10m)); Grammar = Box; Height = 40m; }\n")
+		TEXT("    district All"));
+	if (!Build(*this, Text, City, Built))
+	{
+		return false;
+	}
+	const TArray<FDreamCityLot>& Lots = Built.Layout.Lots;
+	const auto Within = [](const FDreamCityLot& Lot, const FBox2D& Box)
+	{
+		return !Lot.Polygon.ContainsByPredicate([&Box](const FVector2D& Corner) { return !Box.ExpandBy(1.0).IsInside(Corner); });
+	};
+	const FBox2D Gate(FVector2D(5000.0, 4500.0), FVector2D(7000.0, 7500.0));
+	const FBox2D Tower(FVector2D(-3000.0, 0.0), FVector2D(-1000.0, 2000.0));
+	int32 GateBeside = 0;
+	int32 GateOver = 0;
+	int32 TowerUnder = 0;
+	int32 TowerOver = 0;
+	int32 Wrong = 0;
+	const auto Flag = [this, &Wrong](const bool bBad, const TCHAR* What, const FDreamCityLot& Lot)
+	{
+		if (bBad)
+		{
+			++Wrong;
+			AddError(FString::Printf(TEXT("%s: lot %s at %.0f, %.0f high"), What, *Lot.Id.ToString(), Lot.BaseZ, Lot.Values.FindRef(DreamCity::LotValues::Height)));
+		}
+	};
+	for (const FDreamCityLot& Lot : Lots)
+	{
+		const double Height = Lot.Values.FindRef(DreamCity::LotValues::Height);
+		const FDreamCityLot* Building = Lot.Building.IsValid() ? LotOf(Lots, Lot.Building) : nullptr;
+		if (Within(Lot, Gate) && Lot.Values.Contains(DreamCity::LotValues::Landmark))
+		{
+			if (Lot.Values.Contains(DreamCity::LotValues::Over))
+			{
+				// Over the street, 7 m up, to the gate's top; for nothing.
+				++GateOver;
+				Flag(!FMath::IsNearlyEqual(Lot.BaseZ, 700.0, 1.0) || !FMath::IsNearlyEqual(Lot.BaseZ + Height, 3000.0, 1.0) || !Lot.Use.IsNone() || !Building, TEXT("the gate over its street"), Lot);
+				const FBox2D Box(Lot.Polygon);
+				Flag(Box.Min.Y > 5200.0 || Box.Max.Y < 6800.0, TEXT("not over the whole street"), Lot);
+			}
+			else
+			{
+				++GateBeside;
+				Flag(!FMath::IsNearlyEqual(Height, 3000.0) || Lot.Values.Contains(DreamCity::LotValues::Through), TEXT("the gate beside its street"), Lot);
+			}
+		}
+		if (Within(Lot, Tower) && Lot.Values.Contains(DreamCity::LotValues::Landmark))
+		{
+			if (Lot.Values.Contains(DreamCity::LotValues::Over))
+			{
+				++TowerOver;
+				Flag(Lot.BaseZ < 1400.0 + DreamCity::TunnelHeadroom - 1.0 || !FMath::IsNearlyEqual(Lot.BaseZ + Height, 4000.0, 1.0), TEXT("the tower over the way"), Lot);
+			}
+			else if (Lot.Values.Contains(DreamCity::LotValues::Through))
+			{
+				++TowerUnder;
+				Flag(Lot.BaseZ + Height > 1400.0 - DreamCity::DeckThickness - DreamCity::ThroughGap + 1.0, TEXT("the tower under the way"), Lot);
+			}
+			else
+			{
+				Flag(!FMath::IsNearlyEqual(Height, 4000.0), TEXT("the tower beside the way"), Lot);
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the gate beside its street (%d) and over it (%d)"), GateBeside, GateOver), GateBeside == 2 && GateOver == 1);
+	TestTrue(FString::Printf(TEXT("the tower under the way (%d) and over it (%d)"), TowerUnder, TowerOver), TowerUnder == 1 && TowerOver == 1);
+	TestEqual(TEXT("each as it should be"), Wrong, 0);
+	TestFalse(TEXT("the gate is not said to stand on its street, nor in no block"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5301") || Diagnostic.Code == TEXT("DCT5303");
+	}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityThroughWrongTest, "DreamCity.Lots.Through.TheDctSaysThroughIsTrueOrFalse",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -377,6 +460,13 @@ bool FDreamCityThroughWrongTest::RunTest(const FString& Parameters)
 	const FString Text = FString(Town).Replace(TEXT("Through = true; "), TEXT("")).Replace(TEXT("        class Street"), Rails);
 	TestFalse(TEXT("a rail class's too"), DreamCity::Dct::Compile(Text).HasErrors());
 	TestTrue(TEXT("and nothing else"), DreamCity::Dct::Compile(Text.Replace(TEXT("Through = true;"), TEXT("Through = 2m;"))).HasErrors());
+
+	// A landmark arches 3 m to 100 m over its streets.
+	for (const TPair<const TCHAR*, bool> Arch : { TPair<const TCHAR*, bool>(TEXT("7m"), false), TPair<const TCHAR*, bool>(TEXT("1m"), true), TPair<const TCHAR*, bool>(TEXT("120m"), true) })
+	{
+		const FString Landmark = FString::Printf(TEXT("    landmark Gate { Footprint = rect(Size = (20m, 30m), Center = (60m, 60m)); Height = 30m; Arch = %s; }\n    district All"), Arch.Key);
+		TestEqual(FString::Printf(TEXT("Arch = %s"), Arch.Key), DreamCity::Dct::Compile(FString(Town).Replace(TEXT("    district All"), *Landmark)).HasErrors(), Arch.Value);
+	}
 
 	// Spans are spans(...) or none.
 	const TCHAR* const Asked = TEXT("Spans = spans(Chance = 100%, Floors = 2..2, Width = 10m, Spacing = 30m);");
