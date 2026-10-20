@@ -693,6 +693,19 @@ namespace DreamCity
 			Ask();
 		}
 
+		// Whether a node is where a road only passes something that is not a street -- a wall's face at its gate, a shore: two
+		// roads meet there and nothing else does but what is not a road.
+		const auto PassesThrough = [&Network](const int32 Node)
+		{
+			int32 Roads = 0;
+			int32 Others = 0;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				++(IsRoad(Network, Link.SubEdge) ? Roads : Others);
+			}
+			return Roads == 2 && Others > 0;
+		};
+
 		// Share each road between its ends.
 		TArray<double> RoomStart;
 		TArray<double> RoomEnd;
@@ -725,6 +738,12 @@ namespace DreamCity
 			const double Share = A + B > 0 ? Length / (A + B) : 0.0;
 			RoomStart[SubEdge] = A * Share;
 			RoomEnd[SubEdge] = B * Share;
+			// A junction that reaches a node where its road only passes through a wall's gate or over a shore -- two roads there
+			// and nothing else of the streets -- is cut short against it: there is nothing there to merge it with or move it from.
+			if (PassesThrough(Edge.StartNode) || PassesThrough(Edge.EndNode))
+			{
+				continue;
+			}
 			Out.Overlaps[SubEdge] = A + B - Length;
 			Out.Diagnostics.Add(Diagnostic(TEXT("DCT5201"), EDreamCityDiagnosticSeverity::Warning,
 				FString::Printf(TEXT("The junctions at the ends of road %s need %.0f cm of its %.0f cm: they overlap, and belong merged or moved apart."),

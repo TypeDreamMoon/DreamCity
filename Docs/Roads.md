@@ -109,7 +109,7 @@ covers what it should.
 
 | Code | Severity | |
 | --- | --- | --- |
-| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart |
+| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart. Not said where one end is a node at which the road only passes a wall's gate or a shore -- two roads meet there and nothing else of the streets: the junction at the other end is cut short against it, as it has to be |
 | `DCT5202` | Warning | a junction's face crosses itself, usually where overlapping junctions were cut short |
 | `DCT5203` | Info | two roads meet at an acute angle |
 | `DCT5204` | Error | a road leaves a node in no direction |
