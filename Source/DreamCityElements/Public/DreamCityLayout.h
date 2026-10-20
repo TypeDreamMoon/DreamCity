@@ -11,6 +11,7 @@
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
 #include "DreamCityPipeline.h"
+#include "DreamCitySkybridges.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 #include "DreamCityTraffic.h"
@@ -261,6 +262,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** Raised floors for people on foot, as the input gave them. */
 	UPROPERTY()
 	TArray<FDreamCityDeck> Decks;
+
+	/** The bridges between buildings across their streets, as their districts asked (DreamCitySkybridges.h). */
+	UPROPERTY()
+	TArray<FDreamCitySkybridge> Skybridges;
 
 	UPROPERTY()
 	TArray<FDreamCityGate> Gates;

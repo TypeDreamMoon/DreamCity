@@ -112,11 +112,11 @@ namespace DreamCity::Text
 		{
 			return EDim::Area;
 		}
-		if (Is({ TEXT("frontage"), TEXT("depth"), TEXT("height"), TEXT("clearance"), TEXT("hedge"), TEXT("opening") }))
+		if (Is({ TEXT("frontage"), TEXT("depth"), TEXT("height"), TEXT("clearance"), TEXT("hedge"), TEXT("opening"), TEXT("bridge_floor") }))
 		{
 			return EDim::Length;
 		}
-		if (Is({ TEXT("floors"), TEXT("seed") }))
+		if (Is({ TEXT("floors"), TEXT("seed"), TEXT("bridges") }))
 		{
 			return EDim::Scalar;
 		}

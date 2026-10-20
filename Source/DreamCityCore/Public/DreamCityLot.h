@@ -210,6 +210,11 @@ namespace DreamCity::LotValues
 
 	/** 1 for a tower's lot on a town wall. Written by zoning. */
 	inline const FName Tower = TEXT("tower");
+
+	/** How many bridges reach the building across its streets (DreamCitySkybridges.h), and the lowest one's floor over the
+	 *  lot's base, cm, for its grammar to open a door there. Written by zoning. */
+	inline const FName Bridges = TEXT("bridges");
+	inline const FName BridgeFloor = TEXT("bridge_floor");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

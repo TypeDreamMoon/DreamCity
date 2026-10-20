@@ -2929,6 +2929,35 @@ namespace DreamCity
 		ResolvePartyTops(Layout.Lots);
 		Layout.Diagnostics.Append(Early);
 
+		// Bridges between the buildings either side of a street, where their districts ask for them; each building told how
+		// many reach it, and the lowest one's floor, for its grammar to open a door there.
+		Layout.Skybridges = DreamCity::PlaceSkybridges(Layout, [&Layout, &DistrictOfBlock, &Definition](const FDreamCityLot& Lot) -> const FDreamCitySkybridgeRules*
+		{
+			const int32 Block = Layout.FindBlock(Lot.Face);
+			if (!DistrictOfBlock.IsValidIndex(Block) || !Definition.Districts.IsValidIndex(DistrictOfBlock[Block]))
+			{
+				return nullptr;
+			}
+			const FDreamCitySkybridgeRules& Rules = Definition.Districts[DistrictOfBlock[Block]].Skybridges;
+			return Rules.IsSet() ? &Rules : nullptr;
+		});
+		for (const FDreamCitySkybridge& Bridge : Layout.Skybridges)
+		{
+			for (const FDreamCityId& Reached : { Bridge.FromLot, Bridge.ToLot })
+			{
+				const int32 Index = Layout.FindLot(Reached);
+				if (Index == INDEX_NONE)
+				{
+					continue;
+				}
+				FDreamCityLot& Lot = Layout.Lots[Index];
+				Lot.Values.FindOrAdd(LotValues::Bridges) += 1.0;
+				const double Floor = Bridge.From.Z - Lot.BaseZ;
+				double& Lowest = Lot.Values.FindOrAdd(LotValues::BridgeFloor, Floor);
+				Lowest = FMath::Min(Lowest, Floor);
+			}
+		}
+
 		// The water and its banks, and the back alleys, inside the boundary, for the streets to be drawn with.
 		TArray<FPolygon> Land;
 		for (const FDreamCityRoad& Road : Definition.Roads)

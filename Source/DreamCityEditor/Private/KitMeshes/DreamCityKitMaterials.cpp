@@ -217,6 +217,9 @@ namespace DreamCity::KitMeshes
 		// the eye opened up for the dark, each one blooms over the roof round it.
 		FSurfaceLook Lamp = Look(FColor(255, 236, 206), 0.5f);
 		Lamp.Emissive = 8.0f;
+		// A bridge's glass between buildings: the offices' pale glazing, every one lit inside at night.
+		FSurfaceLook Glazing = LookOf(ESurface::PaleGlass);
+		Glazing.NightShare = 1.0f;
 		// A traffic light's lamps lit, drawn over their dark lenses as the traffic runs (DreamCityTrafficComponent.h): bright
 		// enough to read at noon from a block away, the go lamp the blue-green a city's lights have.
 		const auto Signal = [](const FColor& Colour)
@@ -242,6 +245,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Lamp"), Lamp },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Cable"), Look(FColor(26, 26, 28), 0.55f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Kerb"), Look(FColor(150, 148, 142), 0.8f, 0.0f, 0.0f, 0.08f, 0.1f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Glazing"), Glazing },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 		};

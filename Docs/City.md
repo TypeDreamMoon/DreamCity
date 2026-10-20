@@ -266,11 +266,11 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | Where | What it takes |
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp` -- as `"path"` or `material("path", Tile = 4m)` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
-| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
+| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
@@ -650,6 +650,27 @@ least half a metre down or the whole drop. Faces standing one over another there
 parapet over the wall under it -- stand across it together, each taken as high as it stands where the step crosses it. The
 host's plan tool prints them with `-Seams`, gathered by the 20 m squares they lie in; the tests of raised merges, tunnels,
 hillside junctions, terraces and outskirts ask their cities to have none.
+
+### Skybridges
+
+A district whose buildings are joined across their streets says so: `Skybridges = bridges(Chance = 20%, Floors = 2..6,
+FloorHeight = 3.5m, Width = 4m, Spacing = 60m);`, each value optional (those are the defaults), or `none`; a patch takes
+its district's unless it says. The city finds the pairs (`DreamCity::PlaceSkybridges`, `DreamCitySkybridges.h`): two lots
+fronting one street on the ground that cars use, from either side, their fronts facing each other across it, 4 m to 60 m
+apart, and overlapping along it by the bridge's width and a metre either side, both in districts that bridge their lots.
+Each pair draws from its own stream whether it is bridged, at its `Chance`, and at which floor, from `Floors` -- counted
+up from the ground floor, 0, `FloorHeight` each, over the higher lot's base -- with the rules of the lot whose identity is
+the lesser; its floor is lowered while either building would not rise a metre over its roof, and the pair is left out
+where no floor is left or the bridge would stand less than 5 m over the street. Along each street, a bridge nearer than
+its `Spacing` to one kept before it is left out. A bridge runs straight across the street at the middle of the overlap,
+from one lot's street line to the other's and on into each by its `lot.street_setback` and half a metre, to meet its
+building; its identity is H(Lot, "skybridge", the two lots' identities). Each lot it reaches is told: `lot.bridges` how
+many, and `lot.bridge_floor` the lowest one's floor over its base, for its grammar to open a door there.
+
+The bake draws a bridge 4 m wide inside its glass (`Width`) as a walk 3.2 m high: its floor paved as a plaza, a slab 60 cm
+deep under it and a roof 30 cm deep over it as a viaduct's, and glass along both sides, seen from the street and from
+the walk, a surface of the kind `Glazing` (`MI_Glazing`, the offices' pale glass, every bridge lit inside at night).
+Nobody walks them yet.
 
 ### Kerb
 

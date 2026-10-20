@@ -1,0 +1,336 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCitySkybridges.h"
+
+#include "DreamCityData.h"
+#include "DreamCityLayout.h"
+#include "DreamCityLot.h"
+#include "DreamCityRandom.h"
+
+namespace DreamCitySkybridgesPrivate
+{
+	/** How far across a street two lots' fronts may face each other, cm: from a lane between them to a boulevard. */
+	constexpr double LeastAcross = 400.0;
+	constexpr double MostAcross = 6000.0;
+
+	/** How square two fronts face each other at least: the cosine of the angle between them, 20 degrees. */
+	constexpr double Facing = 0.94;
+
+	/** How far past the bridge's walls each front reaches along the street at least, cm. */
+	constexpr double OverlapMargin = 100.0;
+
+	/** The squares the lots' fronts are kept by, to find those across a street from one another, cm. */
+	constexpr double Square = 4000.0;
+
+	/** One edge of a lot that fronts a street: from A to B, as the lot winds; Out, away from the lot. */
+	struct FFront
+	{
+		int32 Lot = INDEX_NONE;
+		FVector2D A = FVector2D::ZeroVector;
+		FVector2D B = FVector2D::ZeroVector;
+		FVector2D Along = FVector2D::ZeroVector;
+		FVector2D Out = FVector2D::ZeroVector;
+		double Length = 0.0;
+	};
+
+	/** A pair of lots facing each other across a street, where a bridge between them would stand. */
+	struct FCandidate
+	{
+		int32 First = INDEX_NONE;
+		int32 Second = INDEX_NONE;
+		int32 Road = INDEX_NONE;
+		double Station = 0.0;
+		double Overlap = 0.0;
+		FVector2D OnFirst = FVector2D::ZeroVector;
+		FVector2D OnSecond = FVector2D::ZeroVector;
+		FVector2D FirstOut = FVector2D::ZeroVector;
+		FVector2D SecondOut = FVector2D::ZeroVector;
+		double RoadZ = 0.0;
+	};
+
+	FIntPoint SquareOf(const FVector2D& Point)
+	{
+		return FIntPoint(FMath::FloorToInt32(Point.X / Square), FMath::FloorToInt32(Point.Y / Square));
+	}
+
+	/** Where the road's centreline passes nearest Point: how far from it in plan, how far along it, and its height there. */
+	double NearestOnLine(TConstArrayView<FVector> Line, const FVector2D& Point, double& OutStation, double& OutZ)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		double Along = 0.0;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D Segment = FVector2D(Line[Index + 1]) - A;
+			const double LengthSquared = Segment.SizeSquared();
+			const double T = LengthSquared > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Segment) / LengthSquared, 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::Distance(A + Segment * T, Point);
+			if (Distance < Nearest)
+			{
+				Nearest = Distance;
+				OutStation = Along + FMath::Sqrt(LengthSquared) * T;
+				OutZ = FMath::Lerp(Line[Index].Z, Line[Index + 1].Z, T);
+			}
+			Along += FMath::Sqrt(LengthSquared);
+		}
+		return Nearest;
+	}
+}
+
+namespace DreamCity
+{
+	using namespace DreamCitySkybridgesPrivate;
+
+	TArray<FDreamCitySkybridge> PlaceSkybridges(const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCitySkybridgeRules*(const FDreamCityLot&)> RulesOf)
+	{
+		// The lots that may be bridged, and their fronts, by the squares they lie in.
+		TArray<const FDreamCitySkybridgeRules*> Rules;
+		TArray<FFront> Fronts;
+		TMap<FIntPoint, TArray<int32>> FrontsIn;
+		for (int32 Lot = 0; Lot < Layout.Lots.Num(); ++Lot)
+		{
+			const FDreamCityLot& Each = Layout.Lots[Lot];
+			const FDreamCitySkybridgeRules* Asked = Each.bInner || Each.Values.FindRef(LotValues::Height) <= 0.0 ? nullptr : RulesOf(Each);
+			Rules.Add(Asked && Asked->IsSet() ? Asked : nullptr);
+			if (!Rules.Last())
+			{
+				continue;
+			}
+			for (int32 Edge = 0; Edge < Each.Edges.Num() && Edge < Each.Polygon.Num(); ++Edge)
+			{
+				if (Each.Edges[Edge].Category != EDreamCityEdgeCategory::Front)
+				{
+					continue;
+				}
+				FFront Front;
+				Front.Lot = Lot;
+				Front.A = Each.Polygon[Edge];
+				Front.B = Each.Polygon[(Edge + 1) % Each.Polygon.Num()];
+				Front.Length = FVector2D::Distance(Front.A, Front.B);
+				if (Front.Length <= KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+				// The footprint winds with its inside on the left of each edge: out is on its right.
+				Front.Along = (Front.B - Front.A) / Front.Length;
+				Front.Out = FVector2D(Front.Along.Y, -Front.Along.X);
+				FrontsIn.FindOrAdd(SquareOf((Front.A + Front.B) * 0.5)).Add(Fronts.Add(Front));
+			}
+		}
+
+		// The streets a bridge may cross: on the ground, for cars; their centrelines by the squares they pass through.
+		const FDreamCityNetwork& Network = Layout.Network;
+		TMap<FIntPoint, TArray<int32>> RoadsIn;
+		TArray<double> HalfWidths;
+		HalfWidths.Init(0.0, Network.SubEdges.Num());
+		for (int32 Road = 0; Road < Network.SubEdges.Num() && Road < Layout.Streets.Roads.Num(); ++Road)
+		{
+			const FDreamCityRoadSurface& Surface = Layout.Streets.Roads[Road];
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Road];
+			if (Edge.Layer != 0 || Surface.bFoot || Surface.Carriageway.Left.IsEmpty() || Surface.Carriageway.Right.IsEmpty())
+			{
+				continue;
+			}
+			HalfWidths[Road] = FVector::Dist2D(Surface.Carriageway.Left[0], Surface.Carriageway.Right[0]) * 0.5;
+			TSet<FIntPoint> Squares;
+			for (int32 Index = 0; Index + 1 < Edge.Points.Num(); ++Index)
+			{
+				const FVector2D A(Edge.Points[Index]);
+				const FVector2D B(Edge.Points[Index + 1]);
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / (Square * 0.5)));
+				for (int32 Step = 0; Step <= Steps; ++Step)
+				{
+					Squares.Add(SquareOf(FMath::Lerp(A, B, double(Step) / Steps)));
+				}
+			}
+			for (const FIntPoint& Each : Squares)
+			{
+				RoadsIn.FindOrAdd(Each).Add(Road);
+			}
+		}
+
+		// Each pair of fronts facing each other across a street, overlapping enough along it: one candidate a pair of lots,
+		// the one that overlaps most.
+		TMap<TPair<int32, int32>, FCandidate> Pairs;
+		for (const FFront& Front : Fronts)
+		{
+			const FDreamCitySkybridgeRules& Own = *Rules[Front.Lot];
+			const FIntPoint Home = SquareOf((Front.A + Front.B) * 0.5);
+			for (int32 Y = -2; Y <= 2; ++Y)
+			{
+				for (int32 X = -2; X <= 2; ++X)
+				{
+					for (const int32 Index : FrontsIn.FindRef(Home + FIntPoint(X, Y)))
+					{
+						const FFront& Other = Fronts[Index];
+						const FDreamCityLot& Mine = Layout.Lots[Front.Lot];
+						const FDreamCityLot& Theirs = Layout.Lots[Other.Lot];
+						// Each pair once, from the lot with the lesser identity.
+						if (!(Mine.Id < Theirs.Id) || FVector2D::DotProduct(Front.Out, Other.Out) > -Facing)
+						{
+							continue;
+						}
+						const double Across = FVector2D::DotProduct((Other.A + Other.B) * 0.5 - (Front.A + Front.B) * 0.5, Front.Out);
+						if (Across < LeastAcross || Across > MostAcross)
+						{
+							continue;
+						}
+						// Where the other front lies along this one.
+						const double OtherFrom = FVector2D::DotProduct(Other.A - Front.A, Front.Along);
+						const double OtherTo = FVector2D::DotProduct(Other.B - Front.A, Front.Along);
+						const double Low = FMath::Max(0.0, FMath::Min(OtherFrom, OtherTo));
+						const double High = FMath::Min(Front.Length, FMath::Max(OtherFrom, OtherTo));
+						const double Width = FMath::Max(Own.Width, Rules[Other.Lot]->Width);
+						if (High - Low < Width + 2.0 * OverlapMargin)
+						{
+							continue;
+						}
+						const FVector2D OnFirst = Front.A + Front.Along * ((Low + High) * 0.5);
+						// Straight across to the other front's line.
+						const double Facing2 = FVector2D::DotProduct(Front.Out, Other.Out);
+						const double Reach = FVector2D::DotProduct(Other.A - OnFirst, Other.Out) / Facing2;
+						const FVector2D OnSecond = OnFirst + Front.Out * Reach;
+						const FVector2D Middle = (OnFirst + OnSecond) * 0.5;
+						// The street between them: the centreline nearest the middle, which runs within its carriageway.
+						int32 Road = INDEX_NONE;
+						double Station = 0.0;
+						double RoadZ = 0.0;
+						double Best = TNumericLimits<double>::Max();
+						for (const int32 Candidate : RoadsIn.FindRef(SquareOf(Middle)))
+						{
+							double At = 0.0;
+							double Z = 0.0;
+							const double Distance = NearestOnLine(Network.SubEdges[Candidate].Points, Middle, At, Z);
+							if (Distance <= HalfWidths[Candidate] + 100.0 && Distance < Best)
+							{
+								Best = Distance;
+								Road = Candidate;
+								Station = At;
+								RoadZ = Z;
+							}
+						}
+						if (Road == INDEX_NONE)
+						{
+							continue;
+						}
+						const TPair<int32, int32> Key(Front.Lot, Other.Lot);
+						FCandidate* Kept = Pairs.Find(Key);
+						if (!Kept || Kept->Overlap < High - Low)
+						{
+							FCandidate& Pair = Pairs.Add(Key);
+							Pair.First = Front.Lot;
+							Pair.Second = Other.Lot;
+							Pair.Road = Road;
+							Pair.Station = Station;
+							Pair.Overlap = High - Low;
+							Pair.OnFirst = OnFirst;
+							Pair.OnSecond = OnSecond;
+							Pair.FirstOut = Front.Out;
+							Pair.SecondOut = Other.Out;
+							Pair.RoadZ = RoadZ;
+						}
+					}
+				}
+			}
+		}
+
+		// Each drawn, along each street in turn, those too near one kept before it left out.
+		TArray<FCandidate> Candidates;
+		Pairs.GenerateValueArray(Candidates);
+		Candidates.Sort([&Network](const FCandidate& A, const FCandidate& B)
+		{
+			if (A.Road != B.Road)
+			{
+				return Network.SubEdges[A.Road].Id < Network.SubEdges[B.Road].Id;
+			}
+			return A.Station < B.Station || (A.Station == B.Station && A.First < B.First);
+		});
+		TArray<FDreamCitySkybridge> Out;
+		int32 LastRoad = INDEX_NONE;
+		double LastStation = 0.0;
+		for (const FCandidate& Pair : Candidates)
+		{
+			const FDreamCityLot& First = Layout.Lots[Pair.First];
+			const FDreamCityLot& Second = Layout.Lots[Pair.Second];
+			const FDreamCitySkybridgeRules& Asked = *Rules[Pair.First];
+			FDreamCitySkybridge Bridge;
+			Bridge.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("skybridge")).Id(First.Id).Id(Second.Id).Build();
+			FDreamCityRandom Random(SeedFor(Layout.SeedRoot, Bridge.Id));
+			if (Random.Fraction() >= Asked.Chance)
+			{
+				continue;
+			}
+			// Its floor, lowered while either building would not rise over its roof.
+			const double Base = FMath::Max(First.BaseZ, Second.BaseZ);
+			const double Top = FMath::Min(First.BaseZ + First.Values.FindRef(LotValues::Height), Second.BaseZ + Second.Values.FindRef(LotValues::Height));
+			int32 Floor = Random.RangeInt(Asked.MinFloor, FMath::Max(Asked.MinFloor, Asked.MaxFloor));
+			while (Floor >= Asked.MinFloor && Base + Floor * Asked.FloorHeight + SkybridgeHeadroom + SkybridgeRoof + SkybridgeAbove > Top)
+			{
+				--Floor;
+			}
+			const double FloorZ = Base + Floor * Asked.FloorHeight;
+			if (Floor < Asked.MinFloor || FloorZ - SkybridgeSlab - Pair.RoadZ < SkybridgeClearance)
+			{
+				continue;
+			}
+			if (Pair.Road == LastRoad && Pair.Station - LastStation < Asked.Spacing)
+			{
+				continue;
+			}
+			LastRoad = Pair.Road;
+			LastStation = Pair.Station;
+			Bridge.FromLot = First.Id;
+			Bridge.ToLot = Second.Id;
+			Bridge.Road = Network.SubEdges[Pair.Road].Id;
+			Bridge.Width = Asked.Width;
+			Bridge.Floor = Floor;
+			// On into each building past its street line, by its setback.
+			const FVector2D From = Pair.OnFirst - Pair.FirstOut * (First.Values.FindRef(LotValues::StreetSetback) + SkybridgeEmbed);
+			const FVector2D To = Pair.OnSecond - Pair.SecondOut * (Second.Values.FindRef(LotValues::StreetSetback) + SkybridgeEmbed);
+			Bridge.From = FVector(From, FloorZ);
+			Bridge.To = FVector(To, FloorZ);
+			Out.Add(Bridge);
+		}
+		return Out;
+	}
+
+	void BakeSkybridges(const TConstArrayView<FDreamCitySkybridge> Bridges, FDreamCitySurfaceMesh& Structure, FDreamCitySurfaceMesh& Floor, FDreamCitySurfaceMesh& Glazing)
+	{
+		for (const FDreamCitySkybridge& Bridge : Bridges)
+		{
+			const FVector2D Way = FVector2D(Bridge.To - Bridge.From).GetSafeNormal();
+			if (Way.IsNearlyZero())
+			{
+				continue;
+			}
+			const FVector Side(-Way.Y, Way.X, 0.0);
+			const FVector Half = Side * (Bridge.Width * 0.5);
+			const FVector Up = FVector::UpVector;
+			const double Z = Bridge.From.Z;
+			const auto At = [&Bridge](const bool bTo, const FVector& Across, const double Height)
+			{
+				const FVector End = bTo ? Bridge.To : Bridge.From;
+				return FVector(End.X, End.Y, Height) + Across;
+			};
+			// The floor, and the slab under it: its underside and its two edges along the street's way.
+			Floor.AddPolygon({ At(false, -Half, Z), At(true, -Half, Z), At(true, Half, Z), At(false, Half, Z) }, Up);
+			const double Under = Z - SkybridgeSlab;
+			Structure.AddPolygon({ At(false, -Half, Under), At(true, -Half, Under), At(true, Half, Under), At(false, Half, Under) }, -Up);
+			// The roof over the walk, its ceiling and its edges.
+			const double Ceiling = Z + SkybridgeHeadroom;
+			const double RoofTop = Ceiling + SkybridgeRoof;
+			Structure.AddPolygon({ At(false, -Half, RoofTop), At(true, -Half, RoofTop), At(true, Half, RoofTop), At(false, Half, RoofTop) }, Up);
+			Structure.AddPolygon({ At(false, -Half, Ceiling), At(true, -Half, Ceiling), At(true, Half, Ceiling), At(false, Half, Ceiling) }, -Up);
+			for (const double Sign : { -1.0, 1.0 })
+			{
+				const FVector Edge = Half * Sign;
+				Structure.AddPolygon({ At(false, Edge, Under), At(true, Edge, Under), At(true, Edge, Z), At(false, Edge, Z) }, Side * Sign);
+				Structure.AddPolygon({ At(false, Edge, Ceiling), At(true, Edge, Ceiling), At(true, Edge, RoofTop), At(false, Edge, RoofTop) }, Side * Sign);
+				// The glass between, seen from the street and from the walk.
+				const TArray<FVector> Pane = { At(false, Edge, Z), At(true, Edge, Z), At(true, Edge, Ceiling), At(false, Edge, Ceiling) };
+				Glazing.AddPolygon(Pane, Side * Sign);
+				Glazing.AddPolygon(Pane, -Side * Sign);
+			}
+		}
+	}
+}

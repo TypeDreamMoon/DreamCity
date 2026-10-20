@@ -40,6 +40,7 @@ namespace DreamCityEnvironmentPrivate
 		case EDreamCitySurfaceKind::Trackbed:
 		case EDreamCitySurfaceKind::Rail:
 		case EDreamCitySurfaceKind::Retaining:
+		case EDreamCitySurfaceKind::Glazing:
 		case EDreamCitySurfaceKind::StreetPiece:
 		case EDreamCitySurfaceKind::Building:
 			return { false, false, true };

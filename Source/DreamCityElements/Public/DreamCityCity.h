@@ -107,6 +107,9 @@ struct FDreamCityDistrictRules
 	/** The most of its lot a building covers (lot.coverage), 0 to 1, asked of each lot; INDEX_NONE sets no limit. */
 	int32 Coverage = INDEX_NONE;
 
+	/** Whether and how its lots are bridged to those across their streets (DreamCitySkybridges.h); unset for none. */
+	FDreamCitySkybridgeRules Skybridges;
+
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;
 

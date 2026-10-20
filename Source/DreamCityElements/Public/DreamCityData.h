@@ -74,6 +74,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Cable,
 	/** A kerb's face, where the carriageway meets the sidewalk or the block that stands above it (FDreamCityStreets::Kerb). */
 	Kerb,
+	/** The glass along a bridge between buildings (DreamCitySkybridges.h). */
+	Glazing,
 };
 
 /**

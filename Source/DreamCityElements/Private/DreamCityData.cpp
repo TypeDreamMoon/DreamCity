@@ -14,6 +14,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
+#include "DreamCitySkybridges.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityViaducts.h"
@@ -924,8 +925,10 @@ namespace DreamCityDataVersion
 		Wires = 18,
 		/** Sidewalks a kerb above their roads, and the kerbs' faces. */
 		Kerbs = 19,
+		/** The bridges between buildings across their streets, and their glass. */
+		Skybridges = 20,
 
-		Latest = Kerbs,
+		Latest = Skybridges,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1769,6 +1772,7 @@ namespace DreamCity
 		const int32 RetainingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Retaining);
 		const int32 LampAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Lamp);
 		const int32 KerbAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Kerb);
+		const int32 GlazingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Glazing);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -2561,7 +2565,7 @@ namespace DreamCity
 		// them. What the sunken roads run between.
 		BakeViaducts(Layout, LandZ, Viaduct);
 		BakeDecks(Layout, LandZ, Viaduct);
-		// A deck's floor is paved as a plaza is.
+		// A deck's floor is paved as a plaza is, and so is a bridge's between buildings, its slab and roof as a viaduct's.
 		for (const FDreamCityDeck& Deck : Layout.Decks)
 		{
 			if (Deck.Outline.Num() >= 3)
@@ -2569,6 +2573,7 @@ namespace DreamCity
 				AddFlat(Plaza, DreamCityGeometry::RingPolygon(Deck.Outline), Deck.Z);
 			}
 		}
+		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk });
 		// Last: a surface added may move those above.
 		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);

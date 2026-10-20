@@ -2411,6 +2411,7 @@ namespace DreamCity::Dct
 					Rules.SideSetback = From.SideSetback;
 					Rules.RearSetback = From.RearSetback;
 					Rules.Coverage = From.Coverage;
+					Rules.Skybridges = From.Skybridges;
 					Rules.Grammars = From.Grammars;
 					Rules.Uses = From.Uses;
 					Rules.Reserve = From.Reserve;
@@ -2444,7 +2445,7 @@ namespace DreamCity::Dct
 					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Grammar, Use, Reserve and Party%s, not %s"),
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Grammar, Use, Reserve and Party%s, not %s"),
 							*Block.Keyword, bPatch ? TEXT("") : TEXT(", and patches"), *Describe(Statement)));
 						continue;
 					}
@@ -2491,6 +2492,10 @@ namespace DreamCity::Dct
 						Allowed.Where = HeightAllows;
 						const int32 Value = ExprOf(Statement, TEXT("a share"));
 						Rules.Coverage = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Scalar, TEXT("Coverage"));
+					}
+					else if (Name == TEXT("Skybridges"))
+					{
+						CompileSkybridges(Statement, Rules.Skybridges);
 					}
 					else if (Name == TEXT("Grammar"))
 					{
@@ -2838,6 +2843,73 @@ namespace DreamCity::Dct
 			}
 
 			/** Setback = 3m, all round, or setback(Street = 3m, Sides = 2m, Rear = 6m): each a length asked of each lot. */
+			/** Skybridges = bridges(Chance, Floors, FloorHeight, Width, Spacing): every value fixed, Floors a span of whole floors;
+			 *  none at all for a district whose lots are not bridged. */
+			void CompileSkybridges(const FDctStatement& Statement, FDreamCitySkybridgeRules& Bridges)
+			{
+				Bridges = FDreamCitySkybridgeRules();
+				if (WordOf(Statement) == TEXT("none"))
+				{
+					return;
+				}
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("bridges"))
+				{
+					Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Skybridges is bridges(Chance = 20%, Floors = 2..6, Width = 4m, Spacing = 60m), or none"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Chance"), TEXT("Floors"), TEXT("FloorHeight"), TEXT("Width"), TEXT("Spacing") }, Bound))
+				{
+					return;
+				}
+				FDreamCitySkybridgeRules Read;
+				Read.Chance = 0.2;
+				bool bGood = true;
+				if (Bound[0])
+				{
+					bGood &= ReadBetween(Bound[0], EDim::Scalar, TEXT("Chance"), 0, 1, Read.Chance);
+				}
+				if (Bound[1])
+				{
+					double Low = 0;
+					double High = 0;
+					if (ReadSpan(Bound[1], EDim::Scalar, TEXT("Floors"), Low, High, nullptr))
+					{
+						if (Low < 1 || Low != FMath::RoundToDouble(Low) || High != FMath::RoundToDouble(High) || High > 200)
+						{
+							Error(Codes::WrongArgument, Bound[1]->Pos, TEXT("a bridge's Floors are whole floors over the ground floor, from 1 up to 200, as in 2..6"));
+							bGood = false;
+						}
+						else
+						{
+							Read.MinFloor = static_cast<int32>(Low);
+							Read.MaxFloor = static_cast<int32>(High);
+						}
+					}
+					else
+					{
+						bGood = false;
+					}
+				}
+				if (Bound[2])
+				{
+					bGood &= ReadBetween(Bound[2], EDim::Length, TEXT("FloorHeight"), 250, 1000, Read.FloorHeight);
+				}
+				if (Bound[3])
+				{
+					bGood &= ReadBetween(Bound[3], EDim::Length, TEXT("Width"), 150, 2000, Read.Width);
+				}
+				if (Bound[4])
+				{
+					bGood &= ReadBetween(Bound[4], EDim::Length, TEXT("Spacing"), 0, TNumericLimits<double>::Max(), Read.Spacing);
+				}
+				if (bGood)
+				{
+					Bridges = Read;
+				}
+			}
+
 			void CompileSetback(const FDctStatement& Statement, FDreamCityDistrictRules& Rules)
 			{
 				FAllowed Allowed;
