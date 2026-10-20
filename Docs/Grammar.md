@@ -310,6 +310,12 @@ section narrower than `MinWidth` is skipped with DCG5001, said at `Section`. Its
 building's hang off its lot: scope id = H(Scope, sub-edge, path), its paths starting `Section/...`, instance id =
 H(Instance, scope), scope seed = H(seed, piece's seed, path); each palette is drawn once per piece.
 
+What a profile lays on a sidewalk stands on it. Where the city's kerb (`Kerb`, `City.md`) raises the sidewalks above the
+carriageway, a piece or a point laid in a box whose middle lies off the carriageway is lifted by it
+(`FDreamCityRoadSection::Kerb`, between `RoadFrom` and `RoadTo` across the section the carriageway) -- a traffic light and
+the lens marked 3.6 m out from it over the road alike, both laid in the same box -- while what is laid on the carriageway,
+a drain in the gutter or a manhole, stays on the road. A corner's section is sidewalk all across.
+
 ### Overhead wires
 
 A street or corner profile hangs overhead wires by marking where each hangs: `point(("wire", "power"), Offset = (0, 0,

@@ -655,8 +655,9 @@ hillside junctions, terraces and outskirts ask their cities to have none.
 
 How high the sidewalks stand above the carriageways: `Kerb = 15cm;`, which is what a city that does not say has, from 0
 to 30 cm (DCT2006 past that). The blocks whose roads have sidewalks stand as high, their lots, land, alleys, plazas and parks
-with them, and the bake draws a kerb's face where the carriageway meets them (`Roads.md`, A road's surface).
-`Kerb = 0cm;` lays the streets flush.
+with them, and the bake draws a kerb's face where the carriageway meets them; what a street or corner profile lays on a
+sidewalk stands on it (`Roads.md`, A road's surface; `Grammar.md`, Street profiles). `Kerb = 0cm;` lays the streets
+flush.
 
 ### Outskirts
 

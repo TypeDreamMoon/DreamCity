@@ -114,6 +114,13 @@ struct FDreamCityRoadSection
 	 *  one that runs straight and level, Deform is Stretch. */
 	FDreamCityDeformCurve Road;
 	double Right = 0;
+
+	/** How high a sidewalk stands above the carriageway, cm, and where across the section the carriageway lies, from RoadFrom
+	 *  to RoadTo: what a profile lays in a box whose middle is off the carriageway stands on a sidewalk, Kerb higher -- a
+	 *  piece and the points laid with it alike. A corner's section is sidewalk all across, and has no carriageway. */
+	double Kerb = 0;
+	double RoadFrom = 0;
+	double RoadTo = 0;
 };
 
 namespace DreamCity::Grammar

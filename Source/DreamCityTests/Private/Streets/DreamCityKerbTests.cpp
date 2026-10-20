@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The kerb: a city's sidewalks stand a kerb above their roads, and the blocks behind them with all that stands in them; the
-// bake draws a kerb's face where the carriageway meets them. People walk along the sidewalks at their height and step down
-// to cross. A city may have its streets flush, and no kerb higher than 30 cm.
+// bake draws a kerb's face where the carriageway meets them, and what a street profile lays on a sidewalk stands on it --
+// a piece and the points laid with it alike -- while what it lays on the carriageway stays on the road. People walk along
+// the sidewalks at their height and step down to cross. A city may have its streets flush, and no kerb higher than 30 cm.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
@@ -180,6 +181,11 @@ bool FDreamCityKerbStandsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("in the plugin's kerb material"), DreamCity::SurfaceMaterialPath(*Kerb), FString(TEXT("/DreamCity/Materials/Streets/MI_Kerb")));
 	TestTrue(TEXT("the land raised behind the sidewalks"), AtHeight(*Ground, 12.0f) > 0);
 	TestTrue(TEXT("and at the road's height under the roads"), AtHeight(*Ground, -3.0f) > 0);
+
+	// A profile's pieces and marks on a sidewalk stand on it; its marks on the carriageway lie on the road.
+	TestTrue(TEXT("the posts on the sidewalks"), AllNear(PieceHeights(Built), 15.0));
+	TestTrue(TEXT("their lenses lifted with them, though they reach out over the road"), AllNear(PointHeights(Built, TEXT("lens")), 515.0));
+	TestTrue(TEXT("the carriageway's marks on the road"), AllNear(PointHeights(Built, TEXT("road")), 0.0));
 	return true;
 }
 
@@ -196,6 +202,7 @@ bool FDreamCityKerbFlushTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("no kerb"), Built.Layout.Streets.Kerb, 0.0);
 	TestFalse(TEXT("the lots on the road's level"), Built.Layout.Lots.ContainsByPredicate([](const FDreamCityLot& Lot) { return !FMath::IsNearlyEqual(Lot.BaseZ, 0.0, 0.1); }));
+	TestTrue(TEXT("the posts too"), AllNear(PieceHeights(Built), 0.0));
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	TestNull(TEXT("no kerb's face"), SurfaceOf(*Data, EDreamCitySurfaceKind::Kerb));

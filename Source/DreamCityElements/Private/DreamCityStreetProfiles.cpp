@@ -180,6 +180,12 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Median, Class.Street.Median);
 		Section.Values.Add(RoadValues::Length, Length);
 		Section.Values.Add(RoadValues::Layer, Edge.Layer);
+		// The carriageway across the section, its sidewalks a kerb above it.
+		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
+		const double LeftKerb = bReverse ? -Carriageway.RightUV[0].Y : Carriageway.LeftUV[0].Y;
+		Section.Kerb = FMath::Max(Layout.Streets.KerbOf(SubEdge, false), Layout.Streets.KerbOf(SubEdge, true));
+		Section.RoadFrom = Piece.Right - RightKerb;
+		Section.RoadTo = Piece.Right - LeftKerb;
 		OutPiece = MoveTemp(Piece);
 		return true;
 	}
@@ -371,6 +377,7 @@ namespace DreamCity
 				Section.Length = Length;
 				Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
 				Section.Right = Sidewalk;
+				Section.Kerb = Layout.Streets.CornerKerb(Network, Node);
 				Section.Values.Add(CornerValues::Length, Length);
 				Section.Values.Add(CornerValues::Sidewalk, Sidewalk);
 				Section.Values.Add(CornerValues::Legs, Junction.Cuts.Num());

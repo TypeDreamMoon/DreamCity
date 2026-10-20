@@ -2357,6 +2357,18 @@ namespace DreamCityGrammarVMPrivate
 				}
 				break;
 			}
+			// Along a road, what stands off its carriageway stands on a sidewalk, a kerb above it.
+			if (Section && Section->Kerb > 0.0)
+			{
+				for (FTarget& Target : Targets)
+				{
+					const double Middle = Target.Frame.ToWorld(Target.Size * 0.5).X;
+					if (!(Middle > Section->RoadFrom && Middle < Section->RoadTo))
+					{
+						Target.Frame.Origin.Z += Section->Kerb;
+					}
+				}
+			}
 			return Targets;
 		}
 
