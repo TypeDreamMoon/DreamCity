@@ -2578,7 +2578,7 @@ namespace DreamCity
 		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
-		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt]);
+		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}
 }

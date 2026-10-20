@@ -721,7 +721,7 @@ over it, with nothing on its roof nor rising over it, and is left out where that
 5.5 m over it where it is highest up to the building's top, if that is 2.5 m or more, stands another piece, H(Lot, piece
 under, "over"): its floor's height over the piece under it is `lot.over`, it is for nothing, and it builds none of the
 walls it shares, so the pieces beside the way build theirs whole -- what the way passes through is walled with their
-faces, windows and all. Its underside is the roof over the way, drawn as a `Tunnel` surface. `FDreamCityLot::Building`
+faces, windows and all. Its underside is the roof over the way, drawn as a `Tunnel` surface, a lamp under it every 8 m in rows along its longest edge (`Lamp`, lit at night). `FDreamCityLot::Building`
 names the lot whose identity the building keeps; on ground of its own, the pieces under and over a way stay where the way
 leaves them room.
 

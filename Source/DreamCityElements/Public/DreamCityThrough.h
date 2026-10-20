@@ -112,7 +112,14 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API TArray<FDreamCityLot> PlaceSpans(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCitySpanRules*(const FDreamCityLot&)> RulesOf,
 		TArray<FDreamCityIdentityRecord>& Identities, bool bRecord);
 
+	/** How far apart the lamps under the roof over a way through a building stand, along its longest edge and across, and how
+	 *  long and wide each is, cm. */
+	inline constexpr double ThroughLampSpacing = 800.0;
+	inline constexpr double ThroughLampLength = 150.0;
+	inline constexpr double ThroughLampWidth = 30.0;
+
 	/** Draws the underside of every piece of a building over a way passing through it (lot.over), facing down, into Out: the
-	 *  roof of what the way passes through. */
-	DREAMCITYELEMENTS_API void BakeThrough(TConstArrayView<FDreamCityLot> Lots, FDreamCitySurfaceMesh& Out);
+	 *  roof of what the way passes through; and into Lamps, a lamp under it every ThroughLampSpacing in rows along its
+	 *  longest edge, those that lie wholly under it, a few centimetres down. */
+	DREAMCITYELEMENTS_API void BakeThrough(TConstArrayView<FDreamCityLot> Lots, FDreamCitySurfaceMesh& Out, FDreamCitySurfaceMesh& Lamps);
 }

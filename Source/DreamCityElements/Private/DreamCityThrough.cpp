@@ -560,20 +560,59 @@ namespace DreamCity
 		return Out;
 	}
 
-	void BakeThrough(const TConstArrayView<FDreamCityLot> Lots, FDreamCitySurfaceMesh& Out)
+	void BakeThrough(const TConstArrayView<FDreamCityLot> Lots, FDreamCitySurfaceMesh& Out, FDreamCitySurfaceMesh& Lamps)
 	{
+		constexpr double Drop = 5.0;
 		for (const FDreamCityLot& Lot : Lots)
 		{
-			if (!Lot.Values.Contains(LotValues::Over) || Lot.Polygon.Num() < 3)
+			const int32 Count = Lot.Polygon.Num();
+			if (!Lot.Values.Contains(LotValues::Over) || Count < 3)
 			{
 				continue;
 			}
 			TArray<FVector> Underside;
-			for (int32 Index = Lot.Polygon.Num() - 1; Index >= 0; --Index)
+			for (int32 Index = Count - 1; Index >= 0; --Index)
 			{
 				Underside.Emplace(Lot.Polygon[Index], Lot.BaseZ);
 			}
 			Out.AddPolygon(Underside, FVector::DownVector);
+
+			// Its lamps, in rows along its longest edge, from the corner of the box that holds it that way.
+			int32 Longest = 0;
+			for (int32 Edge = 1; Edge < Count; ++Edge)
+			{
+				if (FVector2D::DistSquared(Lot.Polygon[Edge], Lot.Polygon[(Edge + 1) % Count]) > FVector2D::DistSquared(Lot.Polygon[Longest], Lot.Polygon[(Longest + 1) % Count]))
+				{
+					Longest = Edge;
+				}
+			}
+			const FVector2D Along = (Lot.Polygon[(Longest + 1) % Count] - Lot.Polygon[Longest]).GetSafeNormal();
+			const FVector2D Across(-Along.Y, Along.X);
+			FBox2D Box(ForceInit);
+			for (const FVector2D& Corner : Lot.Polygon)
+			{
+				Box += FVector2D(FVector2D::DotProduct(Corner, Along), FVector2D::DotProduct(Corner, Across));
+			}
+			const FVector2D HalfAlong = Along * (ThroughLampLength * 0.5);
+			const FVector2D HalfAcross = Across * (ThroughLampWidth * 0.5);
+			const double Z = Lot.BaseZ - Drop;
+			for (double U = Box.Min.X + ThroughLampSpacing * 0.5; U < Box.Max.X; U += ThroughLampSpacing)
+			{
+				for (double V = Box.Min.Y + ThroughLampSpacing * 0.5; V < Box.Max.Y; V += ThroughLampSpacing)
+				{
+					const FVector2D Middle = Along * U + Across * V;
+					const FVector2D Corners[] = { Middle - HalfAlong - HalfAcross, Middle + HalfAlong - HalfAcross, Middle + HalfAlong + HalfAcross, Middle - HalfAlong + HalfAcross };
+					bool bUnder = true;
+					for (const FVector2D& Corner : Corners)
+					{
+						bUnder &= DreamCityGeometry::PointInRing(Corner, Lot.Polygon);
+					}
+					if (bUnder)
+					{
+						Lamps.AddPolygon({ FVector(Corners[0], Z), FVector(Corners[1], Z), FVector(Corners[2], Z), FVector(Corners[3], Z) }, FVector::DownVector);
+					}
+				}
+			}
 		}
 	}
 }

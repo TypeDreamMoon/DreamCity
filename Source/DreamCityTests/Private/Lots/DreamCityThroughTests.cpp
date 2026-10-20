@@ -365,6 +365,16 @@ bool FDreamCityThroughSpansTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(FString::Printf(TEXT("their undersides (%d)"), Roofs), Roofs >= Spans);
+	// And lamps under them.
+	int32 Lamps = 0;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		for (int32 Index = 0; Surface.Kind == EDreamCitySurfaceKind::Lamp && Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			Lamps += FMath::Abs(Surface.Positions[Surface.Indices[Index]].Z - 710.0f) < 2.0f ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("lamps under them (%d)"), Lamps), Lamps >= Spans);
 	return true;
 }
 
