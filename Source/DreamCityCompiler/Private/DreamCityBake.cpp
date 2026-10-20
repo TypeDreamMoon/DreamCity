@@ -546,6 +546,8 @@ namespace DreamCity::Project
 		{
 			Reach(Detached.Surfaces, Detached.Instances);
 		}
+		// What it is to what grows and lies round it.
+		Out.Environment = DreamCity::MakeEnvironment(Out);
 		++Out.Revision;
 	}
 }

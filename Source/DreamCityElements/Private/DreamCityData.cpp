@@ -6,6 +6,8 @@
 #include "CompGeom/PolygonTriangulation.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityGeometry.h"
@@ -834,8 +836,10 @@ namespace DreamCityDataVersion
 		Terraces = 14,
 		/** The lamps along a tunnel's roof. */
 		Lamps = 15,
+		/** What the city is to what grows and lies round it. */
+		Environment = 16,
 
-		Latest = Lamps,
+		Latest = Environment,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -863,6 +867,52 @@ namespace DreamCityDataVersion
 			Id.Kind = static_cast<EDreamCityIdKind>(Kind);
 		}
 	}
+}
+
+FDreamCityEnvironmentSample UDreamCityData::SampleEnvironment(const FVector Location) const
+{
+	return Environment.Sample(FVector2D(Location));
+}
+
+UTexture2D* UDreamCityData::MakeEnvironmentTexture(const float Range) const
+{
+	if (!Environment.IsSet())
+	{
+		return nullptr;
+	}
+	UTexture2D* Texture = UTexture2D::CreateTransient(Environment.Columns, Environment.Rows, PF_B8G8R8A8);
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	Texture->Filter = TF_Bilinear;
+	Texture->AddressX = TA_Clamp;
+	Texture->AddressY = TA_Clamp;
+	Texture->SRGB = false;
+	Texture->CompressionSettings = TC_VectorDisplacementmap;
+	const double Reach = FMath::Max(static_cast<double>(Range), 1.0);
+	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+	FColor* Texels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	for (int32 Index = 0; Index < Environment.Columns * Environment.Rows; ++Index)
+	{
+		const double ToBuilt = Environment.ToBuilt[Index] * 10.0;
+		const double ToEdge = Environment.ToEdge[Index] * 10.0;
+		Texels[Index] = FColor(
+			Environment.Occupancy[Index],
+			static_cast<uint8>(FMath::RoundToInt32(255.0 * FMath::Clamp(ToBuilt / Reach, 0.0, 1.0))),
+			static_cast<uint8>(FMath::RoundToInt32(255.0 * FMath::Clamp(0.5 + ToEdge / (2.0 * Reach), 0.0, 1.0))),
+			Environment.Ground[Index] ? 255 : 0);
+	}
+	Mip.BulkData.Unlock();
+	Texture->UpdateResource();
+	return Texture;
+}
+
+void UDreamCityData::GetEnvironmentArea(FVector2D& Min, FVector2D& Size) const
+{
+	const FBox2D Area = Environment.IsSet() ? Environment.Area() : FBox2D(FVector2D::ZeroVector, FVector2D::ZeroVector);
+	Min = Area.Min;
+	Size = Area.GetSize();
 }
 
 int32 UDreamCityData::SavedVersion() const

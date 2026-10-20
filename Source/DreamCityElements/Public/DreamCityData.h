@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityDeform.h"
+#include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
@@ -16,6 +17,7 @@
 #include "DreamCityData.generated.h"
 
 class FObjectPreSaveContext;
+class UTexture2D;
 class UInstancedStaticMeshComponent;
 class UMeshComponent;
 struct FDreamCityBakeCache;
@@ -530,6 +532,29 @@ public:
 	/** Bumped by every bake, so an actor knows to draw again. */
 	UPROPERTY()
 	int32 Revision = 0;
+
+	/** What the city is to what grows and lies round it: where it has built, how far from that and from its edge a place is,
+	 *  and the ground it draws (DreamCityEnvironment.h). */
+	UPROPERTY()
+	FDreamCityEnvironment Environment;
+
+	/** The city's environment at a place: how built it is, how far from what is built and from the city's edge, the ground
+	 *  the city draws there. Nothing built, and far, where the city was baked with none. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dream City|Environment")
+	FDreamCityEnvironmentSample SampleEnvironment(FVector Location) const;
+
+	/**
+	 * The environment as a texture, for a material -- a landscape's, its grass's -- to read: red how built a place is, green
+	 * how far from what is built as a share of Range, blue how far from the city's edge, 0.5 on it, less inside and more
+	 * outside, as a share of twice Range, alpha whether the city draws ground. Its texture coordinates over the world are
+	 * (X, Y) less Min, over Size (GetEnvironmentArea). None where the city was baked with no environment.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Environment")
+	UTexture2D* MakeEnvironmentTexture(float Range = 10000.0f) const;
+
+	/** The rectangle the environment covers, cm. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dream City|Environment")
+	void GetEnvironmentArea(FVector2D& Min, FVector2D& Size) const;
 
 	int32 InstanceCount() const;
 

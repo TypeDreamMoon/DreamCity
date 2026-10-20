@@ -1,0 +1,43 @@
+# Environment
+
+What a city is to what grows and lies round it -- trees and grass, a PCG ecology, a landscape -- so that the city sits in
+its world rather than on it: where it has built, how far a place is from what it built and from its edge, and how high
+the ground it draws is. The city does not grow the world round it; it says these things, and the tools that do -- PCG,
+a landscape's grass and material -- read them, needing nothing of DreamCity but its asset.
+
+## What a bake keeps
+
+Every bake keeps the city's environment in its asset, `UDreamCityData::Environment` (`FDreamCityEnvironment`,
+`DreamCityEnvironment.h`): a square grid over what the city drew, 200 m beyond it each way, its cells 4 m wide -- wider
+where the city is more than 4096 cells across -- a sample at each cell's middle:
+
+| | |
+| --- | --- |
+| Occupancy | how much of the cell the city has built on, 0 to 1, counted from four samples: its carriageways, sidewalks, crossings and medians, its plazas, its lots -- whether or not their buildings are drawn yet, as a city grown at run time draws them only then -- its walls, the decks and piers of its raised roads, its rail lines, its retaining walls and street pieces. Parks, open ground and water are not built |
+| Distance to built | how far the cell's middle is from the nearest cell built on at all, cm: 0 on it |
+| Distance to edge | how far it is from the edge of the city's land -- its blocks, which run out to the middles of the roads round them -- cm, negative inside and positive outside |
+| Ground | whether the city draws ground there, and how high: the land of its blocks, parks and plazas, the lowest of them, and where it draws no land, the lowest of its streets -- so under a raised road the land under it, over a tunnel the land over it, in an open cutting the road at its bottom |
+
+`SampleEnvironment(Location)` gives it at any point, between the four cells round it; beyond the grid nothing is built,
+there is no ground of the city's, and the distances go on growing. `MakeEnvironmentTexture(Range)` makes a texture of
+it for a material: red how built a place is, green how far from what is built as a share of `Range` (100 m), blue how far
+from the city's edge -- 0.5 on it, less inside and more outside, as a share of twice `Range` -- and alpha whether the city
+draws ground; `GetEnvironmentArea` the rectangle it covers, so a material's coordinates are (X, Y) less its corner over
+its size. A city baked before there was an environment has none, and `dcc status` says to bake it again.
+
+## What grows round it: City Environment
+
+The PCG node **City Environment** (`UDreamCityEnvironmentSettings`, `DreamCityEnvironmentPCG.h`) takes points -- what a
+graph scatters, trees, grass, rocks -- and gives each the city's environment where it stands, as the attributes
+`CityOccupancy`, `CityDistance` (from what is built, cm), `CityEdgeDistance` (from the city's edge, cm, negative inside)
+and `CityGroundHeight` (cm, 0 where the city draws none); then, as it is asked:
+
+| | |
+| --- | --- |
+| `bRemoveOnBuilt`, `BuiltShare` | a point where more than this of the place is built goes (on, half) |
+| `Clearance` | a point nearer what is built than this goes (0) |
+| `ThinOut` | beyond `Clearance`, over this much more, a point's density rises from nothing to its own, so what grows thins out towards the city; 0 for none |
+| `bOnCityGround` | a point where the city draws ground stands on it: in its parks, on its verges |
+
+It runs at run time too, on any thread, the environment taken from the asset as it was when the graph started: a city
+baked again while the graph runs does not change under it.
