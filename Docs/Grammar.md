@@ -349,11 +349,11 @@ takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reve
 ```text
 // The library's (@dreamcity/grammars/Streets.dcg), but for its bollards: a traffic light by each end of a
 // corner the traffic comes in by, where the junction has lights, the middle lens of its head marked.
-profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.5m)
+profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.3m)
 {
-    Section -> split(X) "[Path][Verge][Kerb]"
-    Path(Size = 1m, Scalable) -> nil
-    Kerb(Size = 30cm) -> nil
+    Section -> split(X) "[Path][Verge][Edge]"
+    Path(Size = 40cm, Scalable) -> nil
+    Edge(Size = 30cm) -> nil
     Verge(Size = 60cm) -> split(Y) "[Start][Middle][End]"
     Middle(Size = 1m, Scalable) -> nil
     Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
