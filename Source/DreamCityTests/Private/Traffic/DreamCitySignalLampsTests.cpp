@@ -34,16 +34,16 @@ city Lit(Seed = 3)
     network {
         Main  = line((-160m, 0m), (160m, 0m), Class = Avenue);
         Cross = line((0m, -160m), (0m, 160m), Class = Avenue);
-        class Avenue { Width = 12m; Sidewalk = 4m; Lanes = (1, 1); Corner = 6m; Crossing = 4m; Corners = StreetCorner; }
+        class Avenue { Width = 12m; Sidewalk = 4m; Lanes = (1, 1); Corner = 6m; Crossing = 4m; Corners = {Corners}; }
     }
     district All { Fill = none; }
 }
 )DCT");
 
-	UDreamCityData* Bake(FAutomationTestBase& Test, const TCHAR* Drive)
+	UDreamCityData* Bake(FAutomationTestBase& Test, const TCHAR* Drive, const TCHAR* Corners = TEXT("StreetCorner"))
 	{
 		DreamCityTests::FFileTable Files;
-		Files.Texts.Add(TEXT("Cities/Lit.dct"), FString(Crossing).Replace(TEXT("{Drive}"), Drive, ESearchCase::CaseSensitive));
+		Files.Texts.Add(TEXT("Cities/Lit.dct"), FString(Crossing).Replace(TEXT("{Drive}"), Drive, ESearchCase::CaseSensitive).Replace(TEXT("{Corners}"), Corners, ESearchCase::CaseSensitive));
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
 		for (const TCHAR* Library : { TEXT("grammars/Streets.dcg"), TEXT("kits/Street.dck") })
 		{
@@ -174,10 +174,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignalLensesTest, "DreamCity.Traffic.
 
 bool FDreamCitySignalLensesTest::RunTest(const FString& Parameters)
 {
-	for (const TCHAR* Drive : { TEXT("Right"), TEXT("Left") })
+	// The library's two corner profiles stand their traffic lights alike, with kerb stones round the corner or without.
+	for (const TCHAR* Corners : { TEXT("StreetCorner"), TEXT("CornerSignals") })
 	{
-		const TStrongObjectPtr<UDreamCityData> City(Bake(*this, Drive));
-		CheckLenses(*this, *City, Drive);
+		for (const TCHAR* Drive : { TEXT("Right"), TEXT("Left") })
+		{
+			const TStrongObjectPtr<UDreamCityData> City(Bake(*this, Drive, Corners));
+			CheckLenses(*this, *City, Drive);
+		}
 	}
 	return true;
 }

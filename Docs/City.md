@@ -436,7 +436,7 @@ shaped, and the project build does so for every road whose class names one it ho
 The library's island dresses its arterials as boulevards and its collectors as streets
 (`@dreamcity/grammars/Streets.dcg`, `Grammar.md`): `class Arterial { ...; Profile = Boulevard; }`. Their junctions'
 corners take the library's corner profile, `Corners = StreetCorner`: kerb stones round each, and a traffic light by each
-corner the traffic comes in by where the junction has lights.
+corner the traffic comes in by where the junction has lights. Its `CornerSignals` stands the traffic lights alone, for a city whose roads have no profile to carry kerb stones on round the corner.
 
 A class's `Corners = Corner_City` names the corner profile the corners of its junctions are dressed with: the signal
 posts, signs and bollards that stand where a sidewalk turns from one road to the next (`Grammar.md`, Corner profiles).
