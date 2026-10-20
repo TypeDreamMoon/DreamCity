@@ -46,6 +46,12 @@ struct FDreamCityRoadClass
 	/** Where the .dct names the profile, for a compile that finds no such profile to say so. */
 	int32 ProfileLine = 0;
 	int32 ProfileColumn = 0;
+
+	/** The corner profile the corners of the class's junctions are dressed with, by name: each corner by the profile of the
+	 *  higher-ranked of the two roads it lies between (DreamCity::DressCorners). */
+	FName Corners;
+	int32 CornersLine = 0;
+	int32 CornersColumn = 0;
 };
 
 enum class EDreamCityFillKind : uint8

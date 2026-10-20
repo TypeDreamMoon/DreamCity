@@ -5,8 +5,10 @@
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTraffic.h"
 
 namespace DreamCityStreetProfilesPrivate
 {
@@ -44,6 +46,33 @@ namespace DreamCityStreetProfilesPrivate
 		const double Span = Stations[Segment + 1] - Stations[Segment];
 		const double T = Span > 0 ? FMath::Clamp((Station - Stations[Segment]) / Span, 0.0, 1.0) : 0.0;
 		return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
+	}
+
+	/** What a profile placed in a piece's straightened frame, bent onto it; each point kept level, facing the way it was
+	 *  turned. */
+	void BendOnto(const FDreamCityStreetPiece& Piece, FDreamCityGrammarOutput& Output)
+	{
+		for (FDreamCityGrammarInstance& Instance : Output.Instances)
+		{
+			Instance.Transform = Piece.Bend(Instance.Transform);
+		}
+		for (FDreamCityGrammarPoint& Point : Output.Points)
+		{
+			const FTransform Bent = Piece.Bend(Point.Transform);
+			FVector Level = Bent.GetUnitAxis(EAxis::X) * FVector(1.0, 1.0, 0.0);
+			Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector), FVector::UpVector).ToQuat(), Bent.GetLocation());
+		}
+	}
+
+	/** The class a sub-edge's road was built with; null for the city boundary, or a class the city does not declare. */
+	const FDreamCityRoadClass* ClassOf(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityRoadClass> Classes, const int32 SubEdge)
+	{
+		if (!Network.SubEdges.IsValidIndex(SubEdge))
+		{
+			return nullptr;
+		}
+		const FName Name = Network.SubEdges[SubEdge].Class;
+		return Classes.FindByPredicate([Name](const FDreamCityRoadClass& Each) { return Each.Name == Name; });
 	}
 }
 
@@ -158,16 +187,7 @@ namespace DreamCity
 	FDreamCityGrammarOutput DressStreet(const FDreamCityStreetPiece& Piece, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
 	{
 		FDreamCityGrammarOutput Output = Grammar::ExpandProfile(Piece.Section, Profile, Kit, Options);
-		for (FDreamCityGrammarInstance& Instance : Output.Instances)
-		{
-			Instance.Transform = Piece.Bend(Instance.Transform);
-		}
-		for (FDreamCityGrammarPoint& Point : Output.Points)
-		{
-			const FTransform Bent = Piece.Bend(Point.Transform);
-			FVector Level = Bent.GetUnitAxis(EAxis::X) * FVector(1.0, 1.0, 0.0);
-			Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector), FVector::UpVector).ToQuat(), Bent.GetLocation());
-		}
+		BendOnto(Piece, Output);
 		return Output;
 	}
 
@@ -190,7 +210,7 @@ namespace DreamCity
 			const FName ClassName = Layout.Network.SubEdges[SubEdge].Class;
 			const FDreamCityRoadClass* Class = Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Each) { return Each.Name == ClassName; });
 			const FDreamCityGrammarIR* Profile = Class && !Class->Profile.IsNone() ? ProfileOf(Class->Profile) : nullptr;
-			if (Profile && Profile->bProfile)
+			if (Profile && Profile->bProfile && !Profile->bCorner)
 			{
 				const FDreamCityKit* Kit = KitOf(Profile->Kit);
 				Work.Add({ SubEdge, Class, Profile, Kit ? Kit : &NoKit });
@@ -211,6 +231,236 @@ namespace DreamCity
 			}
 		});
 		Dressed.RemoveAll([](const FDreamCityDressedStreet& Street) { return Street.SubEdge == INDEX_NONE; });
+		return Dressed;
+	}
+
+	TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes, const TMap<int32, TArray<int32>>& Signalled)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityStreets& Streets = Layout.Streets;
+
+		// Each road's lanes, by its sub-edge: those arriving by a corner tell where traffic comes in beside it.
+		TMap<FDreamCityId, TArray<int32>> LanesOf;
+		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+		{
+			LanesOf.FindOrAdd(Layout.Traffic.Lanes[Lane].SubEdge).Add(Lane);
+		}
+		// The lanes of a road that come into the node and end nearer the corner's kerb than the road's other kerb.
+		const auto ArrivingBy = [&](const int32 SubEdge, const int32 Node, const FVector2D& Near, const FVector2D& Far)
+		{
+			int32 Count = 0;
+			if (const TArray<int32>* Lanes = LanesOf.Find(Network.SubEdges[SubEdge].Id))
+			{
+				for (const int32 Index : *Lanes)
+				{
+					const FDreamCityLane& Lane = Layout.Traffic.Lanes[Index];
+					if (Lane.ToNode == Node && !Lane.Points.IsEmpty())
+					{
+						const FVector2D End(Lane.Points.Last());
+						Count += FVector2D::DistSquared(End, Near) < FVector2D::DistSquared(End, Far) ? 1 : 0;
+					}
+				}
+			}
+			return Count;
+		};
+		const auto RankOf = [&Network, &Classes](const int32 SubEdge)
+		{
+			const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge);
+			return Class ? Class->Street.Rank : 1;
+		};
+
+		TArray<FDreamCityCornerPiece> Out;
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
+		{
+			const FDreamCityJunction& Junction = Streets.Junctions[Node];
+			const TArray<int32>* LegLinks = Streets.LegLinks.IsValidIndex(Node) ? &Streets.LegLinks[Node] : nullptr;
+			if (Junction.bMerge || Junction.Kerbs.IsEmpty() || !LegLinks)
+			{
+				continue;
+			}
+			const FDreamCityNode& At = Network.Nodes[Node];
+			const double Z = At.Position.Z;
+			const TArray<FVector> Cuts = JunctionCuts(Layout, Node);
+			const auto FaceAt = [&Streets, Node, Z](const FVector2D& Point) { return Streets.FaceHeight(Node, Z, Point); };
+			for (int32 Kerb = 0; Kerb < Junction.Kerbs.Num(); ++Kerb)
+			{
+				const TArray<FVector2D>& Line = Junction.Kerbs[Kerb];
+				if (Line.Num() < 2)
+				{
+					continue;
+				}
+				// The kerb runs from one road's right cut end to the next road's left, with the face, counter-clockwise.
+				const int32 LegI = Junction.Cuts.IndexOfByPredicate([&Line](const FDreamCityJunctionCut& Cut) { return Cut.Right.Equals(Line[0], 1e-3); });
+				const int32 LegJ = Junction.Cuts.IndexOfByPredicate([&Line](const FDreamCityJunctionCut& Cut) { return Cut.Left.Equals(Line.Last(), 1e-3); });
+				if (!LegLinks->IsValidIndex(LegI) || !LegLinks->IsValidIndex(LegJ))
+				{
+					continue;
+				}
+				const FDreamCityNodeLink& LinkI = At.Links[(*LegLinks)[LegI]];
+				const FDreamCityNodeLink& LinkJ = At.Links[(*LegLinks)[LegJ]];
+				if (!Network.SubEdges.IsValidIndex(LinkI.SubEdge) || !Network.SubEdges.IsValidIndex(LinkJ.SubEdge))
+				{
+					continue;
+				}
+
+				// At the heights its sidewalk is drawn at: the corner's ring, kerb and street line, graded between the cuts.
+				TArray<FVector2D> Ring = Line;
+				if (Junction.StreetLines.IsValidIndex(Kerb))
+				{
+					for (int32 Index = Junction.StreetLines[Kerb].Num() - 1; Index >= 0; --Index)
+					{
+						Ring.Add(Junction.StreetLines[Kerb][Index]);
+					}
+				}
+				TArray<double> Heights;
+				if (Ring.Num() >= 3)
+				{
+					Heights = GradedRingHeights(Ring, Cuts, FaceAt);
+				}
+				for (int32 Index = Heights.Num(); Index < Line.Num(); ++Index)
+				{
+					Heights.Add(FaceAt(Line[Index]));
+				}
+
+				// Run the other way, from the next road's cut back to the first's: the face is then on its left and the sidewalk on
+				// its right, as a street piece's right sidewalk is.
+				FDreamCityCornerPiece Corner;
+				Corner.Node = Node;
+				Corner.Corner = Kerb;
+				Corner.First = LinkJ.SubEdge;
+				Corner.Last = LinkI.SubEdge;
+				FDreamCityStreetPiece& Piece = Corner.Piece;
+				Piece.SubEdge = Corner.First;
+				for (int32 Index = Line.Num() - 1; Index >= 0; --Index)
+				{
+					const FVector Point(Line[Index], Heights[Index]);
+					const double Station = Piece.Points.IsEmpty() ? 0.0 : Piece.Stations.Last() + FVector2D::Distance(FVector2D(Piece.Points.Last()), Line[Index]);
+					if (!Piece.Points.IsEmpty() && Station - Piece.Stations.Last() <= SameStation)
+					{
+						continue;
+					}
+					Piece.Points.Add(Point);
+					Piece.Stations.Add(Station);
+				}
+				const double Length = Piece.Stations.Last();
+				if (Piece.Points.Num() < 2 || Length <= SameStation)
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& First = Network.SubEdges[Corner.First];
+				const FDreamCitySubEdge& Last = Network.SubEdges[Corner.Last];
+				const double Sidewalk = FMath::Max(FMath::Min(First.Sidewalk, Last.Sidewalk), 0.0);
+				Piece.Right = Sidewalk;
+
+				// How wide the corner opens between its roads, by the ways they leave the node, as the junction measured it from
+				// the kerb's one road round to the next; all the way round a dead end.
+				double Opening = FMath::Fmod(LinkJ.Angle - LinkI.Angle + 4.0 * UE_DOUBLE_PI, 2.0 * UE_DOUBLE_PI);
+				Opening = LegI == LegJ || Opening <= UE_DOUBLE_KINDA_SMALL_NUMBER ? 2.0 * UE_DOUBLE_PI : Opening;
+
+				FDreamCityRoadSection& Section = Piece.Section;
+				Section.Id = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(At.Id).Text(TEXT("corner")).Id(First.Id).Id(Last.Id).Build();
+				Section.Seed = SeedFor(Layout.SeedRoot, Section.Id);
+				Section.Width = Sidewalk;
+				Section.Length = Length;
+				Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
+				Section.Right = Sidewalk;
+				Section.Values.Add(CornerValues::Length, Length);
+				Section.Values.Add(CornerValues::Sidewalk, Sidewalk);
+				Section.Values.Add(CornerValues::Legs, Junction.Cuts.Num());
+				Section.Values.Add(CornerValues::Signals, Signalled.Contains(Node) ? 1.0 : 0.0);
+				Section.Values.Add(CornerValues::Angle, FMath::RadiansToDegrees(Opening));
+				Section.Values.Add(CornerValues::FirstRank, RankOf(Corner.First));
+				Section.Values.Add(CornerValues::LastRank, RankOf(Corner.Last));
+				const FDreamCityJunctionCut& CutI = Junction.Cuts[LegI];
+				const FDreamCityJunctionCut& CutJ = Junction.Cuts[LegJ];
+				Section.Values.Add(CornerValues::FirstIn, ArrivingBy(Corner.First, Node, CutJ.Left, CutJ.Right));
+				Section.Values.Add(CornerValues::LastIn, ArrivingBy(Corner.Last, Node, CutI.Right, CutI.Left));
+				Out.Add(MoveTemp(Corner));
+			}
+		}
+		return Out;
+	}
+
+	TArray<FDreamCityDressedStreet> DressCorners(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
+	{
+		static const FDreamCityKit NoKit;
+		const FDreamCityNetwork& Network = Layout.Network;
+
+		// The corner profile a class names, if the city holds it.
+		const auto CornersOf = [&ProfileOf](const FDreamCityRoadClass* Class) -> const FDreamCityGrammarIR*
+		{
+			const FDreamCityGrammarIR* Profile = Class && !Class->Corners.IsNone() ? ProfileOf(Class->Corners) : nullptr;
+			return Profile && Profile->bProfile && Profile->bCorner ? Profile : nullptr;
+		};
+		bool bAny = false;
+		for (const FDreamCityRoadClass& Class : Classes)
+		{
+			bAny |= CornersOf(&Class) != nullptr;
+		}
+		if (!bAny)
+		{
+			return {};
+		}
+
+		// Where the lights are, as the traffic will find them: a freeway's lanes by their classes.
+		TArray<bool> Controlled;
+		Controlled.Init(false, Layout.Traffic.Lanes.Num());
+		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+		{
+			const FDreamCityRoadClass* Class = ClassOf(Network, Classes, Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge));
+			Controlled[Lane] = Class && Class->Street.bControlled;
+		}
+		const TArray<FDreamCityCornerPiece> Corners = CornerPieces(Layout, Classes, SignalledJunctions(Layout.Traffic, Controlled));
+
+		// What dresses each corner, found here, so the corners can be dressed on any thread: the higher-ranked road's class's
+		// profile, of those that name one.
+		struct FWork
+		{
+			int32 Corner = INDEX_NONE;
+			const FDreamCityGrammarIR* Profile = nullptr;
+			const FDreamCityKit* Kit = nullptr;
+		};
+		TArray<FWork> Work;
+		for (int32 Index = 0; Index < Corners.Num(); ++Index)
+		{
+			const FDreamCityRoadClass* Chosen = nullptr;
+			for (const int32 SubEdge : { Corners[Index].First, Corners[Index].Last })
+			{
+				const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge);
+				if (CornersOf(Class) && (!Chosen || Class->Street.Rank > Chosen->Street.Rank
+					|| (Class->Street.Rank == Chosen->Street.Rank && Class->Name.ToString() < Chosen->Name.ToString())))
+				{
+					Chosen = Class;
+				}
+			}
+			if (const FDreamCityGrammarIR* Profile = CornersOf(Chosen))
+			{
+				const FDreamCityKit* Kit = KitOf(Profile->Kit);
+				Work.Add({ Index, Profile, Kit ? Kit : &NoKit });
+			}
+		}
+
+		TArray<FDreamCityDressedStreet> Dressed;
+		Dressed.SetNum(Work.Num());
+		ParallelFor(Work.Num(), [&Corners, &Work, &Dressed, &Options](const int32 Index)
+		{
+			const FWork& Each = Work[Index];
+			const FDreamCityCornerPiece& Corner = Corners[Each.Corner];
+			FDreamCityDressedStreet& Street = Dressed[Index];
+			Street.SubEdge = Corner.First;
+			Street.Node = Corner.Node;
+			Street.LastSubEdge = Corner.Last;
+			Street.Profile = Each.Profile->Name;
+			Street.Output = Grammar::ExpandProfile(Corner.Piece.Section, *Each.Profile, *Each.Kit, Options);
+			// Each point by the road whose end it stands nearer, along the kerb, before it is bent round the corner.
+			const double Half = Corner.Piece.Section.Length * 0.5;
+			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				Street.PointRoads.Add(Point.Transform.GetLocation().Y < Half ? Corner.First : Corner.Last);
+			}
+			BendOnto(Corner.Piece, Street.Output);
+		});
 		return Dressed;
 	}
 }

@@ -397,6 +397,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	UPROPERTY()
 	bool bReverse = false;
 
+	/** Profiles: it dresses the corners of junctions, the sidewalk round each from one road to the next, and reads corner.*
+	 *  where a street profile reads road.*. */
+	UPROPERTY()
+	bool bCorner = false;
+
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()
 	FString Kit;

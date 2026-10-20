@@ -1187,23 +1187,30 @@ namespace DreamCity::Project
 			}
 		}
 
-		// The profiles the road classes name, said where each class names it.
+		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile
+		// for its corners.
 		for (const FDreamCityRoadClass& Class : Out.Definition.Classes)
 		{
-			const FDreamCityGrammarIR* Profile = Class.Profile.IsNone() ? nullptr : Out.Grammars.Find(Class.Profile);
-			if (Class.Profile.IsNone() || (Profile && Profile->bProfile))
+			for (const bool bCorners : { false, true })
 			{
-				continue;
+				const FName Name = bCorners ? Class.Corners : Class.Profile;
+				const FDreamCityGrammarIR* Profile = Name.IsNone() ? nullptr : Out.Grammars.Find(Name);
+				if (Name.IsNone() || (Profile && Profile->bProfile && Profile->bCorner == bCorners))
+				{
+					continue;
+				}
+				const TCHAR* Kind = bCorners ? TEXT("corner profile") : TEXT("street profile");
+				FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
+				Diagnostic.Code = ProfileNotFound;
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+				Diagnostic.File = File;
+				Diagnostic.Line = bCorners ? Class.CornersLine : Class.ProfileLine;
+				Diagnostic.Column = bCorners ? Class.CornersColumn : Class.ProfileColumn;
+				Diagnostic.Message = !Profile ? FString::Printf(TEXT("no import holds %s %s, which class %s names"), Kind, *Name.ToString(), *Class.Name.ToString())
+					: !Profile->bProfile ? FString::Printf(TEXT("%s is a grammar, not a %s: class %s cannot be dressed with it"), *Name.ToString(), Kind, *Class.Name.ToString())
+					: bCorners ? FString::Printf(TEXT("%s dresses roads, not corners: class %s names it as its Corners; a corner profile says Corner = true"), *Name.ToString(), *Class.Name.ToString())
+					: FString::Printf(TEXT("%s dresses corners, not roads: class %s names it as its Profile, and its Corners would take it"), *Name.ToString(), *Class.Name.ToString());
 			}
-			FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
-			Diagnostic.Code = ProfileNotFound;
-			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
-			Diagnostic.File = File;
-			Diagnostic.Line = Class.ProfileLine;
-			Diagnostic.Column = Class.ProfileColumn;
-			Diagnostic.Message = Profile
-				? FString::Printf(TEXT("%s is a grammar, not a street profile: class %s cannot be dressed with it"), *Class.Profile.ToString(), *Class.Name.ToString())
-				: FString::Printf(TEXT("no import holds street profile %s, which class %s names"), *Class.Profile.ToString(), *Class.Name.ToString());
 		}
 
 		// The zones the level lays over it.
@@ -1462,11 +1469,12 @@ namespace DreamCity::Project
 		Out.BuildingsSeconds = FPlatformTime::Seconds() - Started;
 		Started = FPlatformTime::Seconds();
 
-		// Every road whose class's profile the city holds, each a pure function of its piece of street, the profile and
-		// the kit.
-		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes,
-			[&City](const FName Profile) { return City.Grammars.Find(Profile); },
-			[&City](const FString& Kit) { return City.Kits.Find(Kit); });
+		// Every road whose class's profile the city holds, and every corner whose roads' classes name a corner profile it
+		// holds, each a pure function of its piece of street, the profile and the kit.
+		const auto ProfileOf = [&City](const FName Profile) { return City.Grammars.Find(Profile); };
+		const auto KitOf = [&City](const FString& Kit) { return City.Kits.Find(Kit); };
+		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf);
+		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf));
 		Out.StreetsSeconds = FPlatformTime::Seconds() - Started;
 
 		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on
@@ -1509,7 +1517,14 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
 			{
-				Say(Diagnostic, Profile, Out.Layout.Network.SubEdges[Street.SubEdge].Id, TEXT("roads"));
+				if (Street.IsCorner())
+				{
+					Say(Diagnostic, Profile, Out.Layout.Network.Nodes[Street.Node].Id, TEXT("corners"));
+				}
+				else
+				{
+					Say(Diagnostic, Profile, Out.Layout.Network.SubEdges[Street.SubEdge].Id, TEXT("roads"));
+				}
 			}
 		}
 		for (int32 Index = First; Index < Out.Diagnostics.Num(); ++Index)

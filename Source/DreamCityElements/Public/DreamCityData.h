@@ -426,9 +426,13 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	UPROPERTY()
 	FDreamCityId Lot;
 
-	/** A street profile's: the road's sub-edge it was placed along. */
+	/** A street profile's: the road's sub-edge it was placed along; a corner profile's, the road whose end it stands nearer. */
 	UPROPERTY()
 	FDreamCityId Road;
+
+	/** A corner profile's: the node of the junction whose corner it stands on. */
+	UPROPERTY()
+	FDreamCityId Junction;
 
 	/** Made by the bake where none was marked. */
 	UPROPERTY()

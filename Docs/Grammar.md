@@ -309,6 +309,45 @@ section narrower than `MinWidth` is skipped with DCG5001, said at `Section`. Its
 building's hang off its lot: scope id = H(Scope, sub-edge, path), its paths starting `Section/...`, instance id =
 H(Instance, scope), scope seed = H(seed, piece's seed, path); each palette is drawn once per piece.
 
+### Corner profiles
+
+A profile whose header says `Corner = true` dresses the corners of junctions instead of roads: the sidewalk round each
+corner, from where one road's kerb meets the junction to where the next road's does. A road class names it with
+`Corners = Name` (`City.md`). Its piece is the corner's sidewalk straightened as a street profile's right sidewalk is: X
+from the street line, 0, to the kerb, `corner.sidewalk`; Y along the kerb, the junction on its left; Z up. Its
+expressions read the corner, and neither `road.*` nor `lot.*` (DCG2040), nor can a street profile read `corner.*`; it
+takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reversed.
+
+```text
+// A signal post by each end of a corner where the junction has lights, a bollard in the middle of one where it has none.
+profile Corner_City(Kit = "@dreamcity/kits/Street", Corner = true)
+{
+    Section -> split(X) "[Back][Edge]"
+    Back(Size = 1m, Scalable) -> nil
+    Edge(Size = 60cm) when corner.signals > 0 -> split(Y) "[Signal][Middle][Signal]"
+    Edge -> split(Y) "[Middle][Stop][Middle]"
+    Middle(Size = 1m, Scalable) -> nil
+    Signal(Size = 40cm) -> Post Light
+    Post -> mesh(Kit.Signal, Fit = Center, Place = 0.5)
+    Light -> point("signal")
+    Stop(Size = 30cm) -> mesh(Kit.Bollard, Fit = Center, Place = 0.5)
+}
+```
+
+| | |
+| --- | --- |
+| `corner.length` | along the kerb, from the first road's cut to the last's, cm |
+| `corner.sidewalk` | kerb to street line: the narrower of the two roads' sidewalks, cm |
+| `corner.legs` | how many roads meet at the junction |
+| `corner.signals` | 1 where the junction has traffic lights, else 0 |
+| `corner.angle` | how wide the corner opens between its roads: 90 at a square corner, more than 180 outside a bend, 360 round a dead end |
+| `corner.first_rank`, `corner.last_rank` | the two roads' classes' `Priority` |
+| `corner.first_in`, `corner.last_in` | the lanes on the corner's side of each road that come into the junction: where traffic arrives by the corner -- by its start where traffic keeps right, by its end where it keeps left |
+
+Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
+marks is kept with the road whose end of the corner it stands nearer and the junction (`City.md`): `point("signal")` is
+where a traffic light shows that road's light.
+
 ## Diagnostics
 
 Each has a code, a severity, a message, and the line and column of the source it concerns (expansion reports the

@@ -115,7 +115,8 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** One per lot, in the layout's order; empty for a lot with no grammar to expand. */
 	TArray<FDreamCityGrammarOutput> Buildings;
 
-	/** Every road whose class's profile the city holds, dressed with it, in the network's order. */
+	/** Every road whose class's profile the city holds, dressed with it, in the network's order; then every corner whose roads'
+	 *  classes name a corner profile it holds, by junction and kerb (FDreamCityDressedStreet::IsCorner). */
 	TArray<FDreamCityDressedStreet> Streets;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first

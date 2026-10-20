@@ -44,16 +44,48 @@ struct DREAMCITYELEMENTS_API FDreamCityStreetPiece
 	FTransform Bend(const FTransform& Straight) const;
 };
 
-/** One road dressed by its class's profile. */
+/**
+ * One corner of a junction as a corner profile dresses it: the sidewalk round it, between two roads that meet there. It runs
+ * along the kerb from where the first road's kerb meets the junction to where the last road's does, the junction on its left
+ * and the sidewalk on its right -- a street piece whose centreline is the kerb and whose right street line is the corner's,
+ * so its section's X runs from the street line, 0, to the kerb, the sidewalk's width, and its Y along the kerb.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityCornerPiece
+{
+	/** The junction, by its index in the network's nodes, and the corner, by its index in the junction's kerbs. */
+	int32 Node = INDEX_NONE;
+	int32 Corner = INDEX_NONE;
+
+	/** The roads it runs from and to, by their indices in the network's sub-edges; the same road round a dead end. */
+	int32 First = INDEX_NONE;
+	int32 Last = INDEX_NONE;
+
+	/** The kerb straightened, with the corner's values (DreamCity::CornerValues); its sub-edge the first road's. */
+	FDreamCityStreetPiece Piece;
+};
+
+/** One road dressed by its class's profile, or one corner of a junction by its corner profile. */
 struct FDreamCityDressedStreet
 {
-	/** The sub-edge, by its index in the layout's network. */
+	/** The sub-edge, by its index in the layout's network: the road, or a corner's first road. */
 	int32 SubEdge = INDEX_NONE;
+
+	/** A corner's: its junction, by its index in the network's nodes, and the road it ends by; INDEX_NONE for a road. */
+	int32 Node = INDEX_NONE;
+	int32 LastSubEdge = INDEX_NONE;
 
 	FName Profile;
 
-	/** What the profile placed, bent onto the road. */
+	/** What the profile placed, bent onto the road or round the corner. */
 	FDreamCityGrammarOutput Output;
+
+	/** A corner's: for each point it marked, the sub-edge of the road whose end it stands nearer, by the kerb. */
+	TArray<int32> PointRoads;
+
+	bool IsCorner() const
+	{
+		return Node != INDEX_NONE;
+	}
 };
 
 namespace DreamCity
@@ -77,6 +109,25 @@ namespace DreamCity
 	 * out. ProfileOf answers profiles only.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressStreets(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
+		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/**
+	 * Every corner of the layout's junctions: the kerb between each two neighbouring roads, at the heights its sidewalk is
+	 * drawn at, with what a corner profile reads of it. Its identity is H(Node, junction, "corner", first road, last road), its
+	 * seed H(seed, city seed root, identity). Where ramps meet a freeway there are none: the freeway runs on through. Signalled
+	 * is SignalledJunctions of the layout's traffic. By junction, then by kerb.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
+		const TMap<int32, TArray<int32>>& Signalled);
+
+	/**
+	 * Every corner of the layout's junctions whose roads' classes name a corner profile ProfileOf knows, dressed with it as
+	 * DressStreet dresses a road: each corner by the profile of the higher-ranked of its two roads' classes that names one (of
+	 * two as high, the class whose name sorts first), the corners in parallel. By junction, then by kerb; corners with nothing
+	 * to dress left out.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressCorners(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 }

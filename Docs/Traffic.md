@@ -82,8 +82,9 @@ in a game. Each step:
 
 - **The lights.** A junction where three roads or more come in is run by lights, one road in at a time, each in turn
   green, yellow, then red for all while the junction clears; each junction starts its cycle somewhere of its own. A
-  junction a freeway runs through (`Access = Controlled`, `City.md`) has none. `LightOf` tells what a road's light shows
-  and for how many seconds more.
+  junction a freeway runs through (`Access = Controlled`, `City.md`) has none -- the rule `DreamCity::SignalledJunctions`
+  keeps, which the bake reads too for the corners it dresses (`City.md`). `LightOf` tells what a road's light shows and
+  for how many seconds more.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and

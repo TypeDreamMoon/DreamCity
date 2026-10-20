@@ -1831,7 +1831,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Access") || Name == TEXT("Foot") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -1929,9 +1929,23 @@ namespace DreamCity::Dct
 							Class.ProfileColumn = Statement.ValuePos.Column;
 						}
 					}
+					else if (Name == TEXT("Corners"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Corners is the name of a corner profile, as in Corners = Corner_City"));
+						}
+						else
+						{
+							Class.Corners = FName(Word);
+							Class.CornersLine = Statement.ValuePos.Line;
+							Class.CornersColumn = Statement.ValuePos.Column;
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Priority, Access, Speed, Foot and Profile"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Priority, Access, Speed, Foot, Profile and Corners"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.

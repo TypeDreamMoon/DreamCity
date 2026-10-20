@@ -461,9 +461,13 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			const FDreamCityKit* Kit = Profile ? City.Kits.Find(Profile->Kit) : nullptr;
 			const FDreamCityId& Road = Layout.Network.SubEdges[Street.SubEdge].Id;
-			for (const FDreamCityGrammarPoint& Marked : Street.Output.Points)
+			// A corner's points each by the road whose end it stands nearer, and its junction: a traffic light shows that road's
+			// light at that junction.
+			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)
 			{
-				Out.Points.Add_GetRef(PointOf(Marked)).Road = Road;
+				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Street.Output.Points[Index]));
+				Point.Road = Street.PointRoads.IsValidIndex(Index) ? Layout.Network.SubEdges[Street.PointRoads[Index]].Id : Road;
+				Point.Junction = Street.IsCorner() ? Layout.Network.Nodes[Street.Node].Id : FDreamCityId();
 			}
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Street.Output.Deforms))
 			{

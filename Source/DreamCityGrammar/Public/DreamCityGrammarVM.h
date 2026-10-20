@@ -57,6 +57,38 @@ namespace DreamCity::RoadValues
 }
 
 /**
+ * What a corner profile reads of the corner it dresses, as corner.<name>: centimetres for lengths, degrees for angles. A
+ * corner runs along its kerb from where the first road's kerb meets the junction to where the last road's does, the junction
+ * on its left and the sidewalk on its right (FDreamCityCornerPiece).
+ */
+namespace DreamCity::CornerValues
+{
+	/** Along the kerb, from the first road's cut to the last's. */
+	inline const FName Length = TEXT("length");
+
+	/** Kerb to street line: the narrower of the two roads' sidewalks. */
+	inline const FName Sidewalk = TEXT("sidewalk");
+
+	/** How many roads meet at the junction. */
+	inline const FName Legs = TEXT("legs");
+
+	/** 1 where the junction has traffic lights, else 0. */
+	inline const FName Signals = TEXT("signals");
+
+	/** How wide the corner opens between its two roads: 90 at a square corner, more than 180 outside a bend, 360 round a
+	 *  dead end. */
+	inline const FName Angle = TEXT("angle");
+
+	/** The two roads' classes' ranks. */
+	inline const FName FirstRank = TEXT("first_rank");
+	inline const FName LastRank = TEXT("last_rank");
+
+	/** The lanes on the corner's side of each road that run into the junction: where traffic arrives by the corner. */
+	inline const FName FirstIn = TEXT("first_in");
+	inline const FName LastIn = TEXT("last_in");
+}
+
+/**
  * A piece of road as a street profile sees it, straightened: a footprint scope with X across the road, from the street
  * line on a driver's right to the one on the left, Y along it from where the piece starts, and Z up; its origin where X
  * and Y start. Whoever lays the profile along the road bends what it places back onto the road's centreline.
@@ -73,7 +105,7 @@ struct FDreamCityRoadSection
 	double Width = 0;
 	double Length = 0;
 
-	/** road.<name>, by the names DreamCity::RoadValues gives. */
+	/** road.<name>, by the names DreamCity::RoadValues gives; for a corner, corner.<name>, by DreamCity::CornerValues. */
 	TMap<FName, double> Values;
 
 	/** The road the section is laid along, world space: its centreline from the section's start to its end, a joint to

@@ -838,8 +838,10 @@ namespace DreamCityDataVersion
 		Lamps = 15,
 		/** What the city is to what grows and lies round it. */
 		Environment = 16,
+		/** What corner profiles placed round the junctions, their points each with its junction. */
+		Corners = 17,
 
-		Latest = Environment,
+		Latest = Corners,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

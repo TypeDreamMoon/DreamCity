@@ -268,7 +268,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile` |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
@@ -435,6 +435,27 @@ shaped, and the project build does so for every road whose class names one it ho
 
 The library's island dresses its arterials as boulevards and its collectors as streets
 (`@dreamcity/grammars/Streets.dcg`, `Grammar.md`): `class Arterial { ...; Profile = Boulevard; }`.
+
+A class's `Corners = Corner_City` names the corner profile the corners of its junctions are dressed with: the signal
+posts, signs and bollards that stand where a sidewalk turns from one road to the next (`Grammar.md`, Corner profiles).
+Each corner lies between two roads, and takes the profile of the higher-ranked of their classes that names one (of two
+as high, the class whose name sorts first); a corner profile no import holds, a grammar or a street profile named in its
+place -- or a corner profile named as a class's `Profile` -- is an error where the class names it (`DCT2093`).
+`DreamCity::DressCorners` (`DreamCityStreetProfiles.h`) lays them, and the project build adds what they place to the
+roads' (`FDreamCityBuiltCity::Streets`, each marked a corner):
+
+- A corner runs along its kerb from where the first road's kerb meets the junction to where the last road's does, the
+  junction on its left and its sidewalk on its right, at the heights its sidewalk is drawn at; the section is the
+  sidewalk straightened as a street piece's right sidewalk is, X from the street line to the kerb, as wide as the
+  narrower of the two roads' sidewalks, Y along the kerb. Where ramps meet a freeway there are no corners.
+- A piece's identity hangs off the corner, H(Node, junction, "corner", first road, last road), and its draws come from
+  H(seed, city seed root, that identity).
+- What it places is baked with what the street profiles placed, each piece under the corner's first road; each point it
+  marks goes with the road whose end of the corner it stands nearer (`FDreamCityPoint::Road`) and its junction
+  (`FDreamCityPoint::Junction`), so a signal post's lamp shows that road's light at that junction (`Traffic.md`).
+- Whether a junction has lights is decided once, by `DreamCity::SignalledJunctions` (`DreamCityTraffic.h`), for its
+  corners as for the traffic that stops at them: every junction three roads or more come into, but those a freeway runs
+  through.
 
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
