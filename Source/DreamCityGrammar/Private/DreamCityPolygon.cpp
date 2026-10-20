@@ -35,6 +35,64 @@ namespace DreamCityPolygonPrivate
 		return Cross(B - A, C - A);
 	}
 
+	/** How nearly straight back an edge must run along the one before for the corner between them to be a spike's tip, as
+	 *  a sine; and how short an edge is none, cm. */
+	constexpr double SpikeSine = 1e-6;
+	constexpr double NoLength = 1e-3;
+
+	/**
+	 * Takes the spikes out of a polygon -- an edge running straight back along the one before encloses nothing -- and the
+	 * edges of no length: at a spike's tip the corner goes, and the edge from the corner before to the one after runs the
+	 * way the longer of the two did, with its tag and, where Distances is given, its distance. Whether any went.
+	 */
+	bool RemoveSpikes(FDreamCityTrackedPolygon& Polygon, TArray<double>* Distances)
+	{
+		bool bAny = false;
+		bool bChanged = true;
+		while (bChanged && Polygon.Num() >= 3)
+		{
+			bChanged = false;
+			const int32 Count = Polygon.Num();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const int32 Before = (Index + Count - 1) % Count;
+				const FVector2D In = Polygon.Points[Index] - Polygon.Points[Before];
+				const FVector2D Out = Polygon.Points[(Index + 1) % Count] - Polygon.Points[Index];
+				const double InLength = In.Size();
+				const double OutLength = Out.Size();
+				const bool bNone = OutLength <= NoLength;
+				const bool bTip = !bNone && InLength > NoLength && FVector2D::DotProduct(In, Out) < 0.0 && FMath::Abs(Cross(In, Out)) <= SpikeSine * InLength * OutLength;
+				if (!bNone && !bTip)
+				{
+					continue;
+				}
+				// The edge before now runs on to the corner after; where it ran back the shorter way, it takes the other's place.
+				if (bTip && OutLength > InLength)
+				{
+					Polygon.Edges[Before] = Polygon.Edges[Index];
+					if (Distances)
+					{
+						(*Distances)[Before] = (*Distances)[Index];
+					}
+				}
+				Polygon.Points.RemoveAt(Index);
+				Polygon.Edges.RemoveAt(Index);
+				if (Distances)
+				{
+					Distances->RemoveAt(Index);
+				}
+				bAny = bChanged = true;
+				break;
+			}
+		}
+		if (Polygon.Num() < 3)
+		{
+			Polygon.Points.Reset();
+			Polygon.Edges.Reset();
+		}
+		return bAny;
+	}
+
 	bool OnSegment(const FVector2D& A, const FVector2D& B, const FVector2D& P)
 	{
 		return FMath::Min(A.X, B.X) - ClipEpsilon <= P.X && P.X <= FMath::Max(A.X, B.X) + ClipEpsilon
@@ -566,6 +624,20 @@ namespace DreamCity::Polygon
 		{
 			return false;
 		}
+		// A spike encloses nothing and no edge of it can move: its tip goes first, and what is moved is what is left.
+		{
+			FDreamCityTrackedPolygon Unspiked = In;
+			TArray<double> UnspikedInward(Inward.GetData(), Inward.Num());
+			if (DreamCityPolygonPrivate::RemoveSpikes(Unspiked, &UnspikedInward))
+			{
+				return Unspiked.Num() >= 3 && Offset(Unspiked, UnspikedInward, Out);
+			}
+		}
+		const auto Finish = [&Out]()
+		{
+			DreamCityPolygonPrivate::RemoveSpikes(Out, nullptr);
+			return Out.Num() >= 3;
+		};
 		bool bAnyMove = false;
 		bool bAnyOutward = false;
 		for (const double Distance : Inward)
@@ -679,18 +751,18 @@ namespace DreamCity::Polygon
 				if (bFar && Mitred(Stepped))
 				{
 					Out = MoveTemp(Stepped);
-					return true;
+					return Finish();
 				}
 			}
 			Out = MoveTemp(Result);
-			return true;
+			return Finish();
 		}
 
 		if (bAnyOutward)
 		{
-			return Mitred(Out);
+			return Mitred(Out) && Finish();
 		}
-		return BandInset(In, Inward, Out);
+		return BandInset(In, Inward, Out) && Finish();
 	}
 
 	void Clean(FDreamCityTrackedPolygon& Polygon, const double Tolerance)

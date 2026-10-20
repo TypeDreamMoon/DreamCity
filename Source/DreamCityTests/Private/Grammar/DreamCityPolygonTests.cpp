@@ -161,4 +161,52 @@ bool FDreamCityPolygonCornerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonSpikeTest, "DreamCity.Grammar.Polygon.ASpikeEnclosesNothingAndIsTakenOutOfAnOffset",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonSpikeTest::RunTest(const FString& Parameters)
+{
+	// A roof a city's flats were given: its front 1.9 m in from its lot's, but its east side running on straight back down to
+	// the lot's front and up again -- a spike. Grown 1.2 m for an eave, it was left with nothing.
+	const FDreamCityTrackedPolygon Roof = Tagged({ FVector2D(0.0, 193.5071), FVector2D(1439.3409, 193.5071), FVector2D(1439.3409, 0.0),
+		FVector2D(1439.3409, 2295.7394), FVector2D(1296.0853, 2363.4290), FVector2D(0.0, 2363.4290) });
+	const auto Spiked = [](const FDreamCityTrackedPolygon& Polygon)
+	{
+		for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+		{
+			const FVector2D In = Polygon.Points[Index] - Polygon.Points[(Index + Polygon.Num() - 1) % Polygon.Num()];
+			const FVector2D Out = Polygon.Points[(Index + 1) % Polygon.Num()] - Polygon.Points[Index];
+			if (FVector2D::DotProduct(In, Out) < 0.0 && FMath::Abs(In.X * Out.Y - In.Y * Out.X) <= 1e-6 * In.Size() * Out.Size())
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	FDreamCityTrackedPolygon Eave;
+	if (TestTrue(TEXT("grown"), DreamCity::Polygon::Offset(Roof, { -120, -120, -120, -120, -120, -120 }, Eave)))
+	{
+		TestFalse(FString::Printf(TEXT("with no spike: %s"), *Describe(Eave)), Spiked(Eave));
+		TestTrue(TEXT("round the roof, not round its spike"), FMath::IsNearlyEqual(BoundsOf(Eave.Points).Min.Y, 193.5071 - 120.0, 1.0));
+		TestTrue(TEXT("simple"), DreamCity::Polygon::IsSimple(Eave.Points));
+		TestTrue(TEXT("its east side keeps the tag of the edge that ran on"), Eave.Edges.Contains(2));
+	}
+	FDreamCityTrackedPolygon Set;
+	if (TestTrue(TEXT("set back"), DreamCity::Polygon::Offset(Roof, { 100, 100, 100, 100, 100, 100 }, Set)))
+	{
+		TestFalse(FString::Printf(TEXT("with no spike: %s"), *Describe(Set)), Spiked(Set));
+		TestTrue(TEXT("a metre in from the roof's front"), FMath::IsNearlyEqual(BoundsOf(Set.Points).Min.Y, 193.5071 + 100.0, 1.0));
+	}
+
+	// Its lot, the front set back 1.9 m and the stretch of its east side shared with the next lot, as long, not at all: what
+	// is set back has no spike either.
+	const FDreamCityTrackedPolygon Lot = Tagged({ FVector2D(0.0, 0.0), FVector2D(1439.3409, 0.0), FVector2D(1439.3409, 193.5071),
+		FVector2D(1439.3409, 2295.7394), FVector2D(1296.0853, 2363.4290), FVector2D(0.0, 2363.4290) });
+	FDreamCityTrackedPolygon Footprint;
+	if (TestTrue(TEXT("the lot set back"), DreamCity::Polygon::Offset(Lot, { 193.5071, 0, 2, 2, 2, 2 }, Footprint)))
+	{
+		TestFalse(FString::Printf(TEXT("with no spike: %s"), *Describe(Footprint)), Spiked(Footprint));
+	}
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS
