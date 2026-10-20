@@ -402,6 +402,8 @@ namespace DreamCity::PointTags
 	/** Where a street profile hangs an overhead wire: the bake hangs a cable from it to the next point of its line, and keeps
 	 *  no point there (DreamCity::HangWires). */
 	inline const FName Wire(TEXT("wire"));
+	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
+	inline const FName Light(TEXT("light"));
 }
 
 /**

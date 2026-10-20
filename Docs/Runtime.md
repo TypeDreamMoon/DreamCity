@@ -182,6 +182,21 @@ dropping a cell took 22.2 ms.
 hundredths of a millisecond, the total by up to one -- and are printed every run (`LogDreamCity`), so they can be read
 again on other hardware.
 
+## By night
+
+The library's materials read the time of day from one collection of parameters, `/DreamCity/Materials/MPC_DreamCity`:
+its `Night` is 0 by day and 1 at night, between at dusk and dawn, and what gives light at night gives it as it darkens
+(`Kits.md`, The library's meshes). A city's actor sets it with its `UDreamCityNightComponent` (`DreamCityNight.h`): from
+the level's sun -- its directional light that is the atmosphere's sun, else its first -- light with the sun 4 degrees up
+and dark from 6 degrees under the horizon, smoothly between (`DreamCity::Night::FromSunElevation`), or as its `Night`
+says with `bFollowSun` off; a level whose own day and night sets the collection turns `bSetMaterials` off.
+
+A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
+place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. While it is dark the component
+stands a light of its own at each of the `MaxLights` street lights nearest the view (32), within `Reach` (120 m): point
+lights without shadows, `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
+as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit by their lenses alone.
+
 ## Not yet
 
 - Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself. In the

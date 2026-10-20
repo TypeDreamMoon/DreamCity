@@ -1,0 +1,81 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A city by night: how dark it is from how high the sun stands, and the street lights nearest the view, those that
+// shed light.
+
+#include "DreamCityData.h"
+#include "DreamCityDckCompiler.h"
+#include "DreamCityNight.h"
+#include "DreamCityProject.h"
+#include "DreamCityStreetProfiles.h"
+#include "Engine/StaticMesh.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityNightTests
+{
+	FString LibraryFile(const TCHAR* Package, const TCHAR* Extension)
+	{
+		FString File;
+		FDreamCityPackages::Default().Resolve(Package, Extension, File);
+		return File;
+	}
+
+	/** Mesh bounds from the assets. */
+	class FAssetMeshes final : public IDreamCityDckMeshes
+	{
+	public:
+		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
+		{
+			const FString Object = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Mesh)
+			{
+				OutBounds = Mesh->GetBoundingBox();
+			}
+			return Mesh != nullptr;
+		}
+	};
+
+	float NightGlowOf(const TCHAR* Path)
+	{
+		const FString Object = FString(Path) + TEXT(".") + FPackageName::GetShortName(Path);
+		const UMaterialInstance* Material = LoadObject<UMaterialInstance>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		float Glow = -1.0f;
+		if (Material && !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), Glow))
+		{
+			Glow = 0.0f;
+		}
+		return Glow;
+	}
+}
+
+using namespace DreamCityNightTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightSunTest, "DreamCity.Night.ItIsDarkAsTheSunSinksAndTheNearestLightsShine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightSunTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Night;
+	TestEqual(TEXT("day with the sun high"), FromSunElevation(40.0), 0.0);
+	TestEqual(TEXT("and still at 4 degrees"), FromSunElevation(4.0), 0.0);
+	TestEqual(TEXT("night 6 degrees under the horizon"), FromSunElevation(-6.0), 1.0);
+	TestEqual(TEXT("and with the sun gone"), FromSunElevation(-60.0), 1.0);
+	TestEqual(TEXT("halfway at dusk"), FromSunElevation(-1.0), 0.5, 1e-9);
+	TestTrue(TEXT("darker as it sinks"), FromSunElevation(-3.0) > FromSunElevation(0.0) && FromSunElevation(0.0) > FromSunElevation(2.0));
+
+	const TArray<FVector> Lamps = { FVector(0, 0, 0), FVector(3000, 0, 0), FVector(1000, 0, 0), FVector(20000, 0, 0), FVector(-2000, 0, 0) };
+	TestTrue(TEXT("the nearest first, no farther than it reaches"), Nearest(Lamps, FVector(0, 0, 0), 10, 10000.0) == TArray<int32>({ 0, 2, 4, 1 }));
+	TestTrue(TEXT("as many as asked"), Nearest(Lamps, FVector(2900, 0, 0), 2, 10000.0) == TArray<int32>({ 1, 2 }));
+	TestEqual(TEXT("none asked, none"), Nearest(Lamps, FVector(0, 0, 0), 0, 10000.0).Num(), 0);
+	return true;
+}
+
+#endif

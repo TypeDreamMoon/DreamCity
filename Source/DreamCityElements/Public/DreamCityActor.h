@@ -10,6 +10,7 @@
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityNightComponent;
 class UDreamCityOverrides;
 class UDreamCityTrafficDrawingComponent;
 class UDynamicMeshComponent;
@@ -88,6 +89,10 @@ public:
 	/** What hands changed, kept by identity across compiles; made when a hand edit is first adopted. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	TObjectPtr<UDreamCityOverrides> Overrides;
+
+	/** Lights the city at night: its materials' Night, and lights at the street lights near the view (DreamCityNight.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityNightComponent> Night;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
