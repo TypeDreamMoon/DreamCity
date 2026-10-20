@@ -3,6 +3,7 @@
 #include "DreamCityUnderground.h"
 
 #include "DreamCityGeometry.h"
+#include "DreamCityWalkedLine.h"
 
 namespace DreamCityUndergroundPrivate
 {
@@ -15,63 +16,6 @@ namespace DreamCityUndergroundPrivate
 
 	/** How far behind the street line a stair's top stands, cm. */
 	constexpr double TopBehind = 50.0;
-
-	/** A line walked by its length: its points, and how far along it each lies. */
-	struct FWalked
-	{
-		TArray<FVector> Points;
-		TArray<double> Stations;
-
-		explicit FWalked(TConstArrayView<FVector> InPoints)
-		{
-			double Along = 0.0;
-			for (int32 Index = 0; Index < InPoints.Num(); ++Index)
-			{
-				if (Index > 0)
-				{
-					const double Length = FVector::Dist2D(InPoints[Index - 1], InPoints[Index]);
-					if (Length <= KINDA_SMALL_NUMBER)
-					{
-						continue;
-					}
-					Along += Length;
-				}
-				Points.Add(InPoints[Index]);
-				Stations.Add(Along);
-			}
-		}
-
-		double Length() const
-		{
-			return Stations.IsEmpty() ? 0.0 : Stations.Last();
-		}
-
-		/** Where it is At along it, and which way it runs there in plan. */
-		FVector At(const double Station, FVector2D& OutWay) const
-		{
-			const int32 Last = Points.Num() - 1;
-			int32 Segment = 0;
-			while (Segment + 1 < Last && Stations[Segment + 1] < Station)
-			{
-				++Segment;
-			}
-			const double Span = Stations[Segment + 1] - Stations[Segment];
-			const double T = Span > 0.0 ? FMath::Clamp((Station - Stations[Segment]) / Span, 0.0, 1.0) : 0.0;
-			OutWay = FVector2D(Points[Segment + 1] - Points[Segment]).GetSafeNormal();
-			return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
-		}
-	};
-
-	double DistanceToLine(TConstArrayView<FVector> Line, const FVector2D& Point)
-	{
-		double Nearest = TNumericLimits<double>::Max();
-		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
-		{
-			double T = 0.0;
-			Nearest = FMath::Min(Nearest, DreamCityGeometry::DistanceToSegment(Point, FVector2D(Line[Index]), FVector2D(Line[Index + 1]), T));
-		}
-		return Nearest;
-	}
 }
 
 namespace DreamCity
@@ -81,43 +25,21 @@ namespace DreamCity
 	bool MakeUnderground(const TConstArrayView<FVector> Street, const FDreamCityUndergroundSpec& Spec, TArray<FDreamCityUndergroundLine>& OutLines, FString& OutError)
 	{
 		OutLines.Reset();
-		const FWalked Walked(Street);
+		const FDreamCityWalkedLine Walked(Street);
 		if (Walked.Points.Num() < 2)
 		{
 			OutError = TEXT("its street has no length");
 			return false;
 		}
-		const bool bBounded = Spec.Boundary.Num() >= 3;
-		const auto Inside = [&Spec, bBounded](const FVector2D& Point)
+		const auto Inside = [&Spec](const FVector2D& Point)
 		{
-			return !bBounded || DreamCityGeometry::PointInRing(Point, Spec.Boundary);
+			return Spec.Boundary.Num() < 3 || DreamCityGeometry::PointInRing(Point, Spec.Boundary);
 		};
 
 		// The longest stretch of the street inside the boundary, less the insets.
 		double BestFrom = 0.0;
-		double BestTo = -1.0;
-		double RunFrom = -1.0;
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Walked.Length() / Step));
-		for (int32 Index = 0; Index <= Steps; ++Index)
-		{
-			const double Station = Walked.Length() * Index / Steps;
-			FVector2D Way;
-			const bool bIn = Inside(FVector2D(Walked.At(Station, Way)));
-			if (bIn && RunFrom < 0.0)
-			{
-				RunFrom = Station;
-			}
-			if ((!bIn || Index == Steps) && RunFrom >= 0.0)
-			{
-				const double RunTo = bIn ? Station : Walked.Length() * (Index - 1) / Steps;
-				if (RunTo - RunFrom > BestTo - BestFrom)
-				{
-					BestFrom = RunFrom;
-					BestTo = RunTo;
-				}
-				RunFrom = -1.0;
-			}
-		}
+		double BestTo = 0.0;
+		Walked.LongestInside(Spec.Boundary, Step, BestFrom, BestTo);
 		const double From = BestFrom + Spec.Inset;
 		const double To = BestTo - Spec.Inset;
 		if (To - From <= Step)
@@ -132,12 +54,9 @@ namespace DreamCity
 		const FVector Down(0.0, 0.0, -Spec.Depth);
 		FVector2D Ignored;
 		Way.Points.Add(Walked.At(From, Ignored) + Down);
-		for (int32 Index = 0; Index < Walked.Points.Num(); ++Index)
+		for (const FVector& Point : Walked.Between(From, To))
 		{
-			if (Walked.Stations[Index] > From + 1.0 && Walked.Stations[Index] < To - 1.0)
-			{
-				Way.Points.Add(Walked.Points[Index] + Down);
-			}
+			Way.Points.Add(Point + Down);
 		}
 		Way.Points.Add(Walked.At(To, Ignored) + Down);
 
