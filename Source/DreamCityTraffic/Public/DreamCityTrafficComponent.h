@@ -12,12 +12,14 @@
 #include "DreamCityTrafficVehicle.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
+#include "DreamCitySignalLamps.h"
 #include "DreamCityVehicleSim.h"
 #include "DreamCityTrafficComponent.generated.h"
 
 class FDreamCityRandom;
 class UDreamCityData;
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
 class UPrimitiveComponent;
 class UStaticMesh;
 struct FHitResult;
@@ -135,6 +137,29 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float AllRed = 2.0f;
+
+	/** Whether the lamps of the city's traffic lights are lit as their junctions' lights change: the lamp each shows drawn over
+	 *  the lens a corner profile marked (DreamCitySignalLamps.h). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	bool bSignalLamps = true;
+
+	/** What a lamp lit is drawn with, facing +X about its middle; unset, the plugin's disc. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UStaticMesh> SignalLamp;
+
+	/** What it is lit in for green, yellow and red; unset, the plugin's. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UMaterialInterface> GreenLamp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UMaterialInterface> YellowLamp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UMaterialInterface> RedLamp;
+
+	/** How far apart a head's lamps are, middle to middle: the plugin's traffic lights' 32 cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals", meta = (Units = "cm", ClampMin = "0"))
+	float SignalLampSpacing = 32.0f;
 
 	/** Merging onto a freeway, a vehicle gives way to whoever on it would reach where it joins before it, or within this long
 	 *  after. */
@@ -431,6 +456,18 @@ public:
 		return Meshes;
 	}
 
+	/** The city's traffic lights the traffic lights the lamps of; and the lamps lit, green, yellow and red, an instance of each
+	 *  per head, by head: the one a head shows where it is, the others hidden. Empty without bSignalLamps, or lights. */
+	const TArray<FDreamCitySignalHead>& GetSignalHeads() const
+	{
+		return SignalHeads;
+	}
+
+	const TArray<TObjectPtr<UInstancedStaticMeshComponent>>& GetSignalLamps() const
+	{
+		return LampMeshes;
+	}
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
@@ -450,6 +487,11 @@ private:
 
 	/** Puts every vehicle's instance where it stands, Alpha of the way into the next step. */
 	void Draw(double Alpha);
+
+	/** Finds the city's traffic lights and makes their lamps, all hidden; and lights each head's lamp for what it shows now,
+	 *  where that changed. */
+	void PrepareSignals(const UDreamCityData& Data);
+	void DrawSignals();
 
 	void Discard();
 
@@ -497,6 +539,15 @@ private:
 	/** The instances there are, all taken away. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
+
+	/** The traffic lights, the lamps lit -- green, yellow, red -- and what each head shows, as last drawn. */
+	TArray<FDreamCitySignalHead> SignalHeads;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> LampMeshes;
+
+	TArray<EDreamCitySignal> SignalsShown;
+	bool bKeepRight = true;
 
 	TUniquePtr<FDreamCityVehicleSim> Sim;
 	TSharedPtr<IDreamCityTrafficPolicy> Policy;

@@ -23,6 +23,7 @@ round the players at once, and keep it as they move.
 | `SpeedLimits` | a road's limit, km/h, by its class's rank: the first for rank 0 and 1, the next for 2, and so on, the last for every rank beyond (30, 30, 40, 50, 60) |
 | `Green`, `Yellow`, `AllRed` | how long each road into a junction with lights has green and then yellow, and how long all wait between one road and the next (15 s, 3 s, 2 s) |
 | `YieldTime` | merging onto a freeway, how long after it whoever on the freeway would reach the join still has the way (3 s) |
+| `bSignalLamps`, `SignalLamp`, `GreenLamp`, `YellowLamp`, `RedLamp`, `SignalLampSpacing` | whether the city's traffic lights' lamps are lit as their lights change, what a lamp lit is drawn with, in what for each colour, and how far apart a head's lamps are (on, the street kit's disc, the plugin's lit materials, 32 cm: below) |
 | `Seed` | with the city's seed, what the traffic's randomness is drawn from |
 | `StepRate` | steps a second (30) |
 | `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
@@ -172,6 +173,25 @@ lights, the vehicles as numbers -- is the same every run for the same seed and p
 Each kind is drawn with instances of its mesh, one instance a vehicle for as long as it lives; one whose vehicle went is
 hidden and kept for the next. A vehicle is drawn between where it was a step ago and where it is, so it moves smoothly
 however the frames fall against the steps; it faces from its back to its front, round a bend as it takes it.
+
+## The lamps
+
+A traffic light is a kit piece a corner profile stands by a corner, its head over the lanes coming in by it; the profile
+marks the front of its head's middle lens with `point("signal")`, facing the traffic it is for, and the bake keeps the
+point with its junction and the road whose end of the corner it stands nearer (`City.md`, Corner profiles;
+`Grammar.md`). The library's street kit has two, `SignalStart` and `SignalEnd`, and its corner profile `StreetCorner`
+stands one by each corner the traffic comes in by at a junction with lights, which the island's arterials and collectors
+use.
+
+When the traffic is made it finds every such point whose junction it runs by lights and whose road comes into it there
+(`DreamCity::Signals::HeadsOf`, `DreamCitySignalLamps.h`) and draws, for each, the lamp its road's light shows -- green,
+yellow or red, as `LightOf` says -- just in front of the lens, and nothing over the others, which stay dark: three
+instanced meshes, one a colour, an instance a head, the one not shown hidden. Only a head whose light changed is drawn
+again. The lamps are in a row across the head, red nearest the road's middle -- on the left of a driver facing it where
+traffic keeps right, on the right where it keeps left -- `SignalLampSpacing` apart; a point tagged `upright` too has them
+one above another, red at the top. `DreamCity::Signals::LampOf` says where each goes. The plugin's lamps are the street
+kit's 24 cm disc in `MI_SignalGreen`, `MI_SignalYellow` and `MI_SignalRed`, lit brightly enough to read in daylight; a
+game's own traffic lights mark their lenses the same way and name their own lamp and materials.
 
 ## Not yet
 

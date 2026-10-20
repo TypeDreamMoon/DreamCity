@@ -18,6 +18,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -30,6 +31,15 @@ namespace DreamCityTrafficComponentPrivate
 
 	/** Where an instance drawing nothing waits: far below, too small to see. */
 	const FTransform Hidden(FQuat::Identity, FVector(0.0, 0.0, -1.0e7), FVector(0.001));
+
+	/** What a traffic light's lamp lit is drawn with when the traffic names nothing: the street kit's disc, in the plugin's
+	 *  lit green, yellow and red. */
+	const TCHAR* const LampMesh = TEXT("/DreamCity/Kits/Street/SM_SignalLamp.SM_SignalLamp");
+	const TCHAR* const LampMaterials[] = {
+		TEXT("/DreamCity/Materials/Streets/MI_SignalGreen.MI_SignalGreen"),
+		TEXT("/DreamCity/Materials/Streets/MI_SignalYellow.MI_SignalYellow"),
+		TEXT("/DreamCity/Materials/Streets/MI_SignalRed.MI_SignalRed"),
+	};
 
 	/** km/h to cm/s. */
 	double PerSecond(const double KilometresAnHour)
@@ -293,6 +303,16 @@ void UDreamCityTrafficComponent::Discard()
 		}
 	}
 	Meshes.Reset();
+	for (UInstancedStaticMeshComponent* Lamps : LampMeshes)
+	{
+		if (IsValid(Lamps))
+		{
+			Lamps->DestroyComponent();
+		}
+	}
+	LampMeshes.Reset();
+	SignalHeads.Reset();
+	SignalsShown.Reset();
 	MeshPlacements.Reset();
 	Placed.Reset();
 	Drawn.Reset();
@@ -431,6 +451,7 @@ bool UDreamCityTrafficComponent::Prepare()
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
 	PrepareParked(*Data);
+	PrepareSignals(*Data);
 	if (Restoring.IsSet())
 	{
 		if (Restoring->Kinds.Num() == Parked.Num() && Restoring->Gone.Num() == Parked.Num())
@@ -830,6 +851,93 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 
 	PlaceAndDrive(Clock.Alpha(), DeltaTime);
 	Draw(Clock.Alpha());
+	DrawSignals();
+}
+
+void UDreamCityTrafficComponent::PrepareSignals(const UDreamCityData& Data)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	bKeepRight = Data.bKeepRight;
+	if (!bSignalLamps || !Sim)
+	{
+		return;
+	}
+	SignalHeads = DreamCity::Signals::HeadsOf(Data, *Sim);
+	UStaticMesh* Lamp = SignalLamp ? SignalLamp.Get() : LoadObject<UStaticMesh>(nullptr, LampMesh);
+	if (SignalHeads.IsEmpty() || !Lamp)
+	{
+		SignalHeads.Reset();
+		return;
+	}
+	// A lamp of each colour for every head, all hidden until its head shows it.
+	TArray<FTransform> AllHidden;
+	AllHidden.Init(Hidden, SignalHeads.Num());
+	const TCHAR* const* Path = LampMaterials;
+	for (UMaterialInterface* Given : { GreenLamp.Get(), YellowLamp.Get(), RedLamp.Get() })
+	{
+		UMaterialInterface* Material = Given ? Given : LoadObject<UMaterialInterface>(nullptr, *Path);
+		++Path;
+		UInstancedStaticMeshComponent* Lamps = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+		Lamps->SetupAttachment(this);
+		Lamps->SetAbsolute(true, true, true);
+		Lamps->SetWorldTransform(FTransform::Identity);
+		Lamps->SetMobility(EComponentMobility::Movable);
+		Lamps->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Lamps->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Lamps->SetCanEverAffectNavigation(false);
+		Lamps->SetCastShadow(false);
+		Lamps->SetStaticMesh(Lamp);
+		if (Material)
+		{
+			Lamps->SetMaterial(0, Material);
+		}
+		Lamps->RegisterComponent();
+		Lamps->AddInstances(AllHidden, false, true);
+		LampMeshes.Add(Lamps);
+	}
+	SignalsShown.Init(EDreamCitySignal::None, SignalHeads.Num());
+	DrawSignals();
+}
+
+void UDreamCityTrafficComponent::DrawSignals()
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (!Sim || LampMeshes.Num() != 3 || SignalsShown.Num() != SignalHeads.Num())
+	{
+		return;
+	}
+	// Only the heads whose light changed: a lamp hidden, another lit.
+	TArray<bool> Changed;
+	Changed.Init(false, LampMeshes.Num());
+	const auto Put = [this, &Changed](const EDreamCitySignal Signal, const int32 Head, const FTransform& Where)
+	{
+		const int32 Colour = static_cast<int32>(Signal) - 1;
+		if (LampMeshes.IsValidIndex(Colour) && IsValid(LampMeshes[Colour]))
+		{
+			LampMeshes[Colour]->UpdateInstanceTransform(Head, Where, true, false, true);
+			Changed[Colour] = true;
+		}
+	};
+	for (int32 Head = 0; Head < SignalHeads.Num(); ++Head)
+	{
+		const FDreamCitySignalHead& Each = SignalHeads[Head];
+		EDreamCitySignal Signal = EDreamCitySignal::None;
+		double For = 0.0;
+		if (!Sim->LightOf(Each.Node, Each.Road, Signal, For) || Signal == SignalsShown[Head])
+		{
+			continue;
+		}
+		Put(SignalsShown[Head], Head, Hidden);
+		Put(Signal, Head, DreamCity::Signals::LampOf(Each, Signal, SignalLampSpacing, bKeepRight));
+		SignalsShown[Head] = Signal;
+	}
+	for (int32 Colour = 0; Colour < LampMeshes.Num(); ++Colour)
+	{
+		if (Changed[Colour] && IsValid(LampMeshes[Colour]))
+		{
+			LampMeshes[Colour]->MarkRenderStateDirty();
+		}
+	}
 }
 
 FTransform UDreamCityTrafficComponent::GroundOf(const AActor& Actor)
