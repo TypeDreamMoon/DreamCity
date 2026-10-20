@@ -226,8 +226,9 @@ namespace DreamCity::LotValues
 	 *  sidewalk (DreamCityWalkways.h) -- for its grammar to face it with a shop or a door. Written by zoning. */
 	inline const FName Walkway = TEXT("walkway");
 
-	/** 1 for a piece of a building under or over a way passing through it (DreamCityThrough.h): its base and height are where
-	 *  the way leaves room. Written by the layout. */
+	/** 1 for a piece of a building under or over a way passing through it (DreamCityThrough.h), and for a megastructure's
+	 *  podium under the deck that is its roof (DreamCityMegastructures.h): its base and height are where the way or the deck
+	 *  leaves room, and a piece with nothing over it but the way or the deck has nothing on its roof. Written by the layout. */
 	inline const FName Through = TEXT("through");
 
 	/** For the piece of a building over a way passing through it, how high its floor stands over the base of the piece under
