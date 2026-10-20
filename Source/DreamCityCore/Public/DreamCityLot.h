@@ -215,6 +215,10 @@ namespace DreamCity::LotValues
 	 *  lot's base, cm, for its grammar to open a door there. Written by zoning. */
 	inline const FName Bridges = TEXT("bridges");
 	inline const FName BridgeFloor = TEXT("bridge_floor");
+
+	/** How high a raised way for people on foot runs along the lot's front over its base, cm -- a walkway over the street's
+	 *  sidewalk (DreamCityWalkways.h) -- for its grammar to face it with a shop or a door. Written by zoning. */
+	inline const FName Walkway = TEXT("walkway");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

@@ -11,6 +11,7 @@
 #include "DreamCityData.h"
 #include "DreamCityInterchanges.h"
 #include "DreamCityUnderground.h"
+#include "DreamCityWalkways.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 #include "Text/DreamCityTextExpr.h"
@@ -126,11 +127,15 @@ namespace DreamCity::Dct
 			/** The first road each road statement drew, by index into City->Roads: what an interchange names. */
 			TMap<FString, int32> FirstRoads;
 
+			/** The classes that say their own Clearance. */
+			TSet<FName> ClearanceSaid;
+
 			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
 			TArray<int32> Interchanges;
 
-			/** The network's underground streets, made once the whole city is read, after the interchanges. */
+			/** The network's underground streets and walkways, made once the whole city is read, after the interchanges. */
 			TArray<int32> Undergrounds;
+			TArray<int32> Walkways;
 
 			/** A tensor fill's Field that names a road, an area or the boundary, read once the whole city is: the district
 			 *  being compiled leaves it in PendingField, and it is kept against the district's index. */
@@ -504,9 +509,9 @@ namespace DreamCity::Dct
 							{
 								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("interchange"));
 							}
-							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("underground"))
+							else if (Entry.Kind == EDctStatement::Block && (Entry.Keyword == TEXT("underground") || Entry.Keyword == TEXT("walkway")))
 							{
-								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("underground"));
+								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, *Entry.Keyword);
 							}
 							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("transit"))
 							{
@@ -738,6 +743,10 @@ namespace DreamCity::Dct
 				for (const int32 Underground : Undergrounds)
 				{
 					CompileUnderground(StatementAt(Underground));
+				}
+				for (const int32 Walkway : Walkways)
+				{
+					CompileWalkway(StatementAt(Walkway));
 				}
 				ResolveFields();
 				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
@@ -1196,9 +1205,13 @@ namespace DreamCity::Dct
 					{
 						Undergrounds.Add(Child);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("walkway"))
+					{
+						Walkways.Add(Child);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, a pipeline and a transit, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, walkways, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
 			}
@@ -1774,6 +1787,164 @@ namespace DreamCity::Dct
 				}
 			}
 
+			/**
+			 * walkway Name { Over = A; Class = Deck; Stairs = Stair; Height = 6m; Entrances = 80m; Crossings = 120m; }: walkways
+			 * over both of the street A's sidewalks, stairs down from them and bridges across between them, each a road of its
+			 * class, raised, on a level of its own above every other (DreamCityWalkways.h).
+			 */
+			void CompileWalkway(const FDctStatement& Block)
+			{
+				FDreamCityWalkwaySpec Spec;
+				FString OverName;
+				FName ClassName;
+				FName StairsName;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a walkway holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Over") || Name == TEXT("Class") || Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a name, as in %s = %s"), *Name, *Name,
+								Name == TEXT("Over") ? TEXT("Avenue") : Name == TEXT("Class") ? TEXT("Deck") : TEXT("Stair")));
+						}
+						else if (Name == TEXT("Over"))
+						{
+							OverName = Word;
+						}
+						else if (Name == TEXT("Class"))
+						{
+							ClassName = FName(Word);
+						}
+						else
+						{
+							StairsName = FName(Word);
+						}
+					}
+					else if (Name == TEXT("Height"))
+					{
+						// High enough to walk under, and no higher than 20 m.
+						double Height = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Height"), 300.0, Height))
+						{
+							if (Height > 2000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a walkway's Height is from 3m, high enough to walk under, to 20m"));
+							}
+							else
+							{
+								Spec.Height = Height;
+							}
+						}
+					}
+					else if (Name == TEXT("Entrances"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 3000.0, Spec.Entrances);
+					}
+					else if (Name == TEXT("Crossings"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Crossings"), 0.0, Spec.Crossings);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a walkway has no %s; it takes Over, Class, Stairs, Height, Entrances and Crossings"), *Name));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (OverName.IsEmpty() || ClassName.IsNone() || StairsName.IsNone())
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("walkway %s names the street it is Over, the Class of its walkways and the class of its Stairs"), *Block.Name));
+					return;
+				}
+				const int32* OverRoad = FirstRoads.Find(OverName);
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == ClassName; });
+				const FDreamCityRoadClass* Stairs = City->Classes.FindByPredicate([StairsName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == StairsName; });
+				if (!OverRoad || !Class || !Stairs)
+				{
+					Error(Codes::UnknownName, At, FString::Printf(TEXT("walkway %s: the city draws no road %s or declares no class %s"), *Block.Name,
+						*(!OverRoad ? OverName : FString(TEXT("--"))), *(!Class ? ClassName.ToString() : !Stairs ? StairsName.ToString() : FString(TEXT("--")))));
+					return;
+				}
+				if (!Class->Street.bFoot || !Stairs->Street.bFoot)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("walkway %s: its walkways and its stairs are for people on foot: classes %s and %s say Foot = true"),
+						*Block.Name, *ClassName.ToString(), *StairsName.ToString()));
+					return;
+				}
+				const FDreamCityRoad Over = City->Roads[*OverRoad];
+				if (Over.Layer != 0 || Over.Sidewalk <= 0.0)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("walkway %s: %s is not a street on the ground with sidewalks"), *Block.Name, *OverName));
+					return;
+				}
+				// Above every level the city draws on, so it meets nothing but itself.
+				int32 Level = 0;
+				for (const FDreamCityRoad& Road : City->Roads)
+				{
+					if (Road.Kind == EDreamCityRoadKind::Boundary)
+					{
+						for (const FVector& Point : Road.Points)
+						{
+							Spec.Boundary.Add(FVector2D(Point));
+						}
+						continue;
+					}
+					Level = FMath::Max(Level, Road.Layer);
+					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Source != Over.Source)
+					{
+						Spec.Others.Add(Road.Points);
+						Spec.OtherHalfWidths.Add(Road.Width * 0.5 + Road.Sidewalk);
+					}
+				}
+				Spec.HalfWidth = Over.Width * 0.5;
+				Spec.Sidewalk = Over.Sidewalk;
+				Spec.Kerb = City->Kerb;
+				Spec.WalkwayWidth = Class->Width;
+				Spec.StairWidth = Stairs->Width;
+				TArray<FDreamCityWalkwayLine> Lines;
+				FString Why;
+				if (!DreamCity::MakeWalkways(Over.Points, Spec, Lines, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("walkway %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				// Their piers stand on the sidewalk under them: the buildings along stand against them, keeping no ground clear,
+				// unless their classes say a Clearance.
+				for (FDreamCityRoadClass& Each : City->Classes)
+				{
+					if ((Each.Name == ClassName || Each.Name == StairsName) && !ClearanceSaid.Contains(Each.Name))
+					{
+						Each.Clearance = 0.0;
+					}
+				}
+				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
+				for (const FDreamCityWalkwayLine& Line : Lines)
+				{
+					const FDreamCityRoadClass& Of = Line.Kind == EDreamCityWalkwayLine::Stair ? *Stairs : *Class;
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(Block.Name + TEXT("/") + Line.Label);
+					Road.Points = Line.Points;
+					Road.Class = Of.Name;
+					Road.Layer = Level + 1;
+					Road.Width = Of.Width;
+					Road.Sidewalk = Of.Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Drawn.Add(LineOf(Road.Points, false));
+				}
+			}
+
 			/** River = water(spline("...") | line(...) | polygon(...), Width = 40m, Bank = 8m, Bridges = Arterial | { A, B }). */
 			void CompileWater(const FDctStatement& Statement, const FAstCall& Call)
 			{
@@ -2139,6 +2310,10 @@ namespace DreamCity::Dct
 						Error(Codes::WrongArgument, At ? At->ValuePos : Block.NamePos, FString::Printf(TEXT("Parking on both sides of class %s leaves its %d lanes %.0f cm in all; each lane keeps 2m at least"),
 							*Block.Name, Lanes, FMath::Max(Room, 0.0)));
 					}
+				}
+				if (Given.Contains(TEXT("Clearance")))
+				{
+					ClearanceSaid.Add(Class.Name);
 				}
 				City->Classes.Add(MoveTemp(Class));
 			}

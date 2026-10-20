@@ -13,6 +13,7 @@
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityWalkways.h"
 #include "DreamCityZoning.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
@@ -2928,6 +2929,10 @@ namespace DreamCity
 
 		ResolvePartyTops(Layout.Lots);
 		Layout.Diagnostics.Append(Early);
+
+		// A raised way for people on foot running along a lot's front -- a walkway over its street's sidewalk -- the lot told how
+		// high it runs over its base, for its grammar to face it.
+		DreamCity::MarkWalkways(Layout);
 
 		// Bridges between the buildings either side of a street, where their districts ask for them; each building told how
 		// many reach it, and the lowest one's floor, for its grammar to open a door there.
