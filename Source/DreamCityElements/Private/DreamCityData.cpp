@@ -9,6 +9,7 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "ConstrainedDelaunay2.h"
+#include "DreamCityArrows.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
@@ -120,9 +121,10 @@ namespace DreamCityDataPrivate
 		return Out;
 	}
 
-	/** Constrained Delaunay, which also copes with a ring that touches itself; the area it covers, cm2. Evaluate height before
-	 *  positions are stored as floats: reprojecting rounded X/Y can move a sloping cut away from its road's original Z. */
-	double AddTriangulated(FDreamCitySurfaceMesh& Mesh, const FPolygon& Shape, TFunctionRef<double(const FVector2D&)> HeightAt)
+	/** Constrained Delaunay, which also copes with a ring that touches itself, each vertex put where Place says; the area it
+	 *  covers, cm2, as the shape lies. Place before positions are stored as floats: reprojecting rounded X/Y can move a
+	 *  sloping cut away from its road's original Z. */
+	double AddPlaced(FDreamCitySurfaceMesh& Mesh, const FPolygon& Shape, TFunctionRef<FVector(const FVector2D&)> Place)
 	{
 		const TArray<FVector2D> Outer = WithoutSpikes(Shape.GetOuter().GetVertices());
 		if (Outer.Num() < 3)
@@ -143,8 +145,8 @@ namespace DreamCityDataPrivate
 		const int32 First = Mesh.Positions.Num();
 		for (const UE::Geometry::TVector2<double>& Vertex : Vertices)
 		{
-			const FVector2D Point(Vertex.X, Vertex.Y);
-			AddVertex(Mesh, FVector(Point, HeightAt(Point)), Point);
+			const FVector Placed = Place(FVector2D(Vertex.X, Vertex.Y));
+			AddVertex(Mesh, Placed, FVector2D(Placed));
 		}
 		double Covered = 0;
 		for (const UE::Geometry::FIndex3i& Triangle : Triangles)
@@ -154,6 +156,34 @@ namespace DreamCityDataPrivate
 			Covered += FMath::Abs(FVector2D::CrossProduct(FVector2D(Vertices[Triangle.B].X, Vertices[Triangle.B].Y) - A, FVector2D(Vertices[Triangle.C].X, Vertices[Triangle.C].Y) - A)) * 0.5;
 		}
 		return Covered;
+	}
+
+	/** The same where the shape lies: each vertex where it is, at the height HeightAt gives it. */
+	double AddTriangulated(FDreamCitySurfaceMesh& Mesh, const FPolygon& Shape, TFunctionRef<double(const FVector2D&)> HeightAt)
+	{
+		return AddPlaced(Mesh, Shape, [&HeightAt](const FVector2D& Point) { return FVector(Point, HeightAt(Point)); });
+	}
+
+	/** The lanes' turn arrows, each drawn in its own frame and laid along its lane, on the carriageway as its lane lies. */
+	void AddTurnArrows(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout)
+	{
+		using namespace DreamCity::Arrows;
+		for (const FDreamCityTurnArrow& Arrow : TurnArrows(Layout))
+		{
+			const FDreamCityLane& Lane = Layout.Traffic.Lanes[Arrow.Lane];
+			TArray<FPolygon> Pieces;
+			for (const TArray<FVector2D>& Ring : Glyph(Arrow.bStraight, Arrow.bLeft, Arrow.bRight, Arrow.Squeeze))
+			{
+				Pieces.Add(DreamCityGeometry::RingPolygon(Ring));
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Union(Pieces))
+			{
+				AddPlaced(Mesh, Piece, [&Lane, &Arrow](const FVector2D& Point)
+				{
+					return OnLane(Lane, Arrow.Tail + Point.X, Point.Y) + FVector(0.0, 0.0, MarkingLift);
+				});
+			}
+		}
 	}
 
 	/** Square by square of a grid Step wide, each piece of the polygon within a square triangulated by itself, by a
@@ -2215,6 +2245,8 @@ namespace DreamCity
 				AddLine(Marking, Line.Points);
 			}
 		}
+		// Which ways each lane coming into a junction goes on.
+		AddTurnArrows(Marking, Layout);
 
 		// Junctions meet the actual cuts of their roads, including slopes and terrain crossfalls.
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)

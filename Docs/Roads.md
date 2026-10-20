@@ -172,6 +172,12 @@ A road's centreline from its start node to its end node, its profile, and the tw
   riser across it, none rising more than `MostRiser` (17 cm), its sides faced from its treads down to half a metre below
   the slope it climbs and below what lies beside it -- a junction, a road, the land -- and faced where a level tread at either end meets the way falling away across it -- and a junction
   only such ways meet at is paved with them.
+- Turn arrows (`DreamCityArrows.h`): where a road brings two lanes or more into a junction of three roads or more and
+  they stop there, each lane is painted with an arrow saying which ways it goes on -- straight, left, right or a mix, as
+  its movements through the junction do -- 5 m long, its tip 3 m before the stop line, and a second 30 m before
+  it where the approach is long enough. An arrow is drawn in its own frame, X along the lane and Y to its right, and laid
+  along the lane's middle, bending with it and at its height; a narrow lane narrows it. A road of one lane each way has
+  none, as most cities paint them. `DreamCity::Arrows::TurnArrows` says where they are, and the bake paints them.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
   puts it -- the road bends inside the junction -- is not joined but reported. `ShapeStreets` aims such roads (above),
   so it reports one only where aiming could not settle or the road has no room left for it.
