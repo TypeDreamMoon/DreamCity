@@ -1773,6 +1773,7 @@ namespace DreamCity
 		const int32 LampAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Lamp);
 		const int32 KerbAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Kerb);
 		const int32 GlazingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Glazing);
+		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -2574,9 +2575,7 @@ namespace DreamCity
 			}
 		}
 		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
-		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk });
-		// Last: a surface added may move those above.
-		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
+		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}

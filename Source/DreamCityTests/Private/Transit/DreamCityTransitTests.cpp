@@ -4,7 +4,8 @@
 // is; laid out, each line takes its class's tracks, and each station stands where it says -- a share of its line, a
 // distance along it, the point nearest a point -- its platforms held on an open line and said where they meet another's;
 // no lot stands under a raised line's deck; baked, a raised line is a deck on piers with each track's bed and rails on
-// it and its stations' platforms along it, and the asset keeps the lines and stations; and a station moved by hand stands where the hand put it, an override of a
+// it and its stations' platforms along it, and the asset keeps the lines and stations; an underground line runs in a tunnel
+// on no piers, its stations' platforms in halls; and a station moved by hand stands where the hand put it, an override of a
 // station the city no longer has said.
 
 #include "DreamCityCity.h"
@@ -252,6 +253,68 @@ bool FDreamCityTransitBakedTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("a platform at the station, a little above the deck"), bPaved);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTransitUndergroundTest, "DreamCity.Transit.AnUndergroundLineRunsInATunnelItsStationsInHalls",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTransitUndergroundTest::RunTest(const FString& Parameters)
+{
+	// A line 15 m down along the north, a station at its middle.
+	const FDreamCityCompiledCity City = Compile(*this, TEXT("Deep = line((-280m, 150m, -15m), (280m, 150m, -15m), Class = Metro, Level = -1); station Below { Line = Deep; At = 50%; }"));
+	if (!TestFalse(TEXT("an underground line compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const int32 Deep = Built.Layout.Transit.Lines.IndexOfByPredicate([](const FDreamCityRail& Line) { return Line.Name == TEXT("Deep"); });
+	if (!TestTrue(TEXT("laid, below the ground"), Deep != INDEX_NONE && Built.Layout.Transit.Lines[Deep].Layer < 0))
+	{
+		return false;
+	}
+	const FDreamCityId DeepId = Built.Layout.Transit.Lines[Deep].Id;
+	TestFalse(TEXT("on no piers"), DreamCity::PlaceRailPiers(Built.Layout).ContainsByPredicate([&DeepId](const FDreamCityPier& Pier) { return Pier.SubEdge == DeepId; }));
+
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	// What is drawn along it, in a band 20 m either side of its middle: its tunnel's floor and roof, its lamps, its rails and the
+	// station's platforms.
+	int32 Floor = 0;
+	int32 Roof = 0;
+	int32 Lamps = 0;
+	int32 Rails = 0;
+	int32 Platforms = 0;
+	double Widest = 0.0;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		for (const FVector3f& Position : Surface.Positions)
+		{
+			if (FMath::Abs(Position.Y - 15000.0f) > 2000.0f || Position.Z > 0.0f)
+			{
+				continue;
+			}
+			const double Z = Position.Z;
+			Floor += Surface.Kind == EDreamCitySurfaceKind::Tunnel && FMath::IsNearlyEqual(Z, -1500.0, 1.0) ? 1 : 0;
+			Roof += Surface.Kind == EDreamCitySurfaceKind::Tunnel && FMath::IsNearlyEqual(Z, -1500.0 + DreamCity::TunnelHeadroom, 1.0) ? 1 : 0;
+			Lamps += Surface.Kind == EDreamCitySurfaceKind::Lamp && Z < -800.0 ? 1 : 0;
+			Rails += Surface.Kind == EDreamCitySurfaceKind::Rail && FMath::IsNearlyEqual(Z, -1500.0 + DreamCity::RailTop, 0.5) ? 1 : 0;
+			Platforms += Surface.Kind == EDreamCitySurfaceKind::Sidewalk && FMath::IsNearlyEqual(Z, -1500.0 + 110.0, 1.0) ? 1 : 0;
+			if (Surface.Kind == EDreamCitySurfaceKind::Tunnel)
+			{
+				Widest = FMath::Max(Widest, FMath::Abs(double(Position.Y) - 15000.0));
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a tunnel round it, floor (%d) and roof (%d)"), Floor, Roof), Floor > 0 && Roof > 0);
+	TestTrue(FString::Printf(TEXT("lamps along its roof (%d)"), Lamps), Lamps > 0);
+	TestTrue(FString::Printf(TEXT("its rails on its floor (%d)"), Rails), Rails > 0);
+	TestTrue(FString::Printf(TEXT("a platform at its station (%d)"), Platforms), Platforms > 0);
+	const FDreamCityRail& Line = Built.Layout.Transit.Lines[Deep];
+	TestTrue(FString::Printf(TEXT("the tunnel widened into a hall round the platforms: %.0f cm out"), Widest), Widest > Line.Width * 0.5 + Line.PlatformWidth - 1.0);
+
+	// A line on the ground is not laid yet.
+	TestTrue(TEXT("a line on the ground is refused"), Compile(*this, TEXT("Flat = line((-280m, 120m), (280m, 120m), Class = Metro, Level = 0);"), false).HasErrors());
 	return true;
 }
 

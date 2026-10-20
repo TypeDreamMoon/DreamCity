@@ -1183,24 +1183,137 @@ namespace DreamCity
 		return Piers;
 	}
 
+	/**
+	 * An underground line's tunnel: a floor at the line, a wall along either side TunnelHeadroom high and a roof over it,
+	 * widened round each station's platforms into a hall, a wall across where the hall meets the tunnel; closed at an open
+	 * line's ends; and a lamp along the middle of its roof every LampSpacing.
+	 */
+	void BakeRailTunnel(const FDreamCityTransit& Transit, const int32 LineIndex, FDreamCitySurfaceMesh& Out, FDreamCitySurfaceMesh& Lamps)
+	{
+		using namespace DreamCityViaductsPrivate;
+		using namespace DreamCity::Transit;
+		const FDreamCityRail& Line = Transit.Lines[LineIndex];
+		const double Length = LengthOf(Line);
+		const double Half = Line.Width * 0.5;
+		// The halls round its stations' platforms, along it, and how wide each is either side of its middle.
+		TArray<TPair<double, double>> Halls;
+		double Outer = Half;
+		for (const FDreamCityStation& Station : Transit.Stations)
+		{
+			if (Station.Line == LineIndex)
+			{
+				Halls.Emplace(FMath::Max(0.0, Station.Along - Line.Platform * 0.5), FMath::Min(Length, Station.Along + Line.Platform * 0.5));
+				Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, FMath::Abs(TrackOffset(Line, 0)) + PlatformEdge + Line.PlatformWidth);
+			}
+		}
+		TArray<double> Rows = RowsBetween(Line, 0.0, Length);
+		for (const TPair<double, double>& Hall : Halls)
+		{
+			Rows.Add(Hall.Key);
+			Rows.Add(Hall.Value);
+		}
+		Rows.Sort();
+		const auto InHall = [&Halls](const double Along)
+		{
+			return Halls.ContainsByPredicate([Along](const TPair<double, double>& Hall) { return Along > Hall.Key && Along < Hall.Value; });
+		};
+		const FVector Up(0.0, 0.0, TunnelHeadroom);
+		for (int32 Row = 0; Row + 1 < Rows.Num(); ++Row)
+		{
+			const double A = Rows[Row];
+			const double B = Rows[Row + 1];
+			if (B - A < SameRow)
+			{
+				continue;
+			}
+			const double Width = InHall((A + B) * 0.5) ? Outer : Half;
+			FVector Way;
+			PointAt(Line, (A + B) * 0.5, &Way);
+			const FVector Along = Way.GetSafeNormal2D();
+			const FVector Right(-Along.Y, Along.X, 0.0);
+			const FVector L0 = OffsetAt(Line, A, -Width);
+			const FVector L1 = OffsetAt(Line, B, -Width);
+			const FVector R0 = OffsetAt(Line, A, Width);
+			const FVector R1 = OffsetAt(Line, B, Width);
+			// Its floor, its roof's underside, and its walls, each facing in.
+			Out.AddPolygon({ L0, R0, R1, L1 }, FVector::UpVector);
+			Out.AddPolygon({ L0 + Up, R0 + Up, R1 + Up, L1 + Up }, FVector::DownVector);
+			Out.AddPolygon({ L0, L1, L1 + Up, L0 + Up }, Right);
+			Out.AddPolygon({ R0, R1, R1 + Up, R0 + Up }, -Right);
+		}
+		// Where a hall meets the tunnel, a wall across from the tunnel's side out to the hall's, facing into the hall.
+		for (const TPair<double, double>& Hall : Halls)
+		{
+			for (const double End : { Hall.Key, Hall.Value })
+			{
+				if (End <= 0.0 || End >= Length)
+				{
+					continue;
+				}
+				FVector Way;
+				PointAt(Line, End, &Way);
+				const FVector Into = (End == Hall.Key ? Way : -Way).GetSafeNormal2D();
+				for (const double Sign : { -1.0, 1.0 })
+				{
+					const FVector Inner = OffsetAt(Line, End, Sign * Half);
+					const FVector Edge = OffsetAt(Line, End, Sign * Outer);
+					Out.AddPolygon({ Inner, Edge, Edge + Up, Inner + Up }, Into);
+				}
+			}
+		}
+		// An open line's ends, closed.
+		if (!Line.bLoop)
+		{
+			for (const double End : { 0.0, Length })
+			{
+				FVector Way;
+				PointAt(Line, End, &Way);
+				const double Width = InHall(End == 0.0 ? 1.0 : Length - 1.0) ? Outer : Half;
+				const FVector Into = (End == 0.0 ? Way : -Way).GetSafeNormal2D();
+				const FVector L = OffsetAt(Line, End, -Width);
+				const FVector R = OffsetAt(Line, End, Width);
+				Out.AddPolygon({ L, R, R + Up, L + Up }, Into);
+			}
+		}
+		// Its lamps, along the middle of its roof.
+		for (double Lamp = LampSpacing * 0.5; Lamp < Length; Lamp += LampSpacing)
+		{
+			FVector Way;
+			const FVector Middle = PointAt(Line, Lamp, &Way);
+			const FVector2D Along = FVector2D(Way.GetSafeNormal2D()) * (LampLength * 0.5);
+			const FVector2D Across = FVector2D(-Along.Y, Along.X).GetSafeNormal() * (LampWidth * 0.5);
+			const double Z = Middle.Z + TunnelHeadroom - LampDrop;
+			const FVector2D At(Middle);
+			Lamps.AddPolygon({ FVector(At - Along - Across, Z), FVector(At + Along - Across, Z), FVector(At + Along + Across, Z), FVector(At - Along + Across, Z) }, FVector::DownVector);
+		}
+	}
+
 	void BakeRails(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, const FDreamCityRailSurfaces& Out)
 	{
 		using namespace DreamCityViaductsPrivate;
 		using namespace DreamCity::Transit;
 		const FDreamCityTransit& Transit = Layout.Transit;
-		for (const FDreamCityRail& Line : Transit.Lines)
+		for (int32 Index = 0; Index < Transit.Lines.Num(); ++Index)
 		{
+			const FDreamCityRail& Line = Transit.Lines[Index];
 			const double Length = LengthOf(Line);
-			if (Line.Layer <= 0 || Line.Points.Num() < 2 || Length <= 0.0)
+			if (Line.Layer == 0 || Line.Points.Num() < 2 || Length <= 0.0)
 			{
 				continue;
 			}
 			const TArray<double> Rows = RowsBetween(Line, 0.0, Length);
 			const double Half = Line.Width * 0.5;
+			if (Line.Layer < 0)
+			{
+				BakeRailTunnel(Transit, Index, Out.Tunnel, Out.Lamp);
+			}
 			// The deck: its top, its edges and its underside, closed at the ends of an open line.
-			AddBand(Out.Viaduct, &Out.Viaduct, Line, Rows, -Half, Half, 0.0, -DeckThickness);
-			AddBand(Out.Viaduct, nullptr, Line, Rows, -Half, Half, -DeckThickness, -DeckThickness, /*bDown*/ true);
-			if (!Line.bLoop)
+			if (Line.Layer > 0)
+			{
+				AddBand(Out.Viaduct, &Out.Viaduct, Line, Rows, -Half, Half, 0.0, -DeckThickness);
+				AddBand(Out.Viaduct, nullptr, Line, Rows, -Half, Half, -DeckThickness, -DeckThickness, /*bDown*/ true);
+			}
+			if (Line.Layer > 0 && !Line.bLoop)
 			{
 				for (const double End : { 0.0, Length })
 				{
@@ -1229,7 +1342,7 @@ namespace DreamCity
 		// The stations' platforms, along both sides of their decks: paved on top, their sides down to the deck's underside.
 		for (const FDreamCityStation& Station : Transit.Stations)
 		{
-			if (!Transit.Lines.IsValidIndex(Station.Line) || Transit.Lines[Station.Line].Layer <= 0)
+			if (!Transit.Lines.IsValidIndex(Station.Line) || Transit.Lines[Station.Line].Layer == 0)
 			{
 				continue;
 			}

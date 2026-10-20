@@ -150,6 +150,10 @@ namespace DreamCity
 
 		/** The stations' platforms' paving. */
 		FDreamCitySurfaceMesh& Platform;
+
+		/** An underground line's tunnel, and the lamps along its roof. */
+		FDreamCitySurfaceMesh& Tunnel;
+		FDreamCitySurfaceMesh& Lamp;
 	};
 
 	/**

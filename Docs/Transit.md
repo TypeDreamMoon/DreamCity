@@ -1,7 +1,7 @@
 # Transit
 
-A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers, and the
-trains that run on them at run time. A line meets no road, cuts no block and has no lanes; what it changes of the city is
+A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers or run in
+tunnels under them, and the trains that run on them at run time. A line meets no road, cuts no block and has no lanes; what it changes of the city is
 the ground under it, which it keeps open as a raised road does.
 
 ## Writing it
@@ -37,8 +37,10 @@ A rail **class** says what its lines are built as, every value optional:
 | `Speed` | how fast its trains go at most, km/h (70) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
-its heights its points' own, the middle of its deck's top. A closed shape, or a line drawn back to its start, is a loop.
-`splines("...")` is not a line, nor is a level below 1: only raised lines are laid yet (`DCT2006`). A line's name is
+its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
+drawn back to its start, is a loop. `splines("...")` is not a line, nor is level 0: lines are raised (`Level = 1` or more)
+or underground (`Level = -1` or less), not yet on the ground (`DCT2006`). An underground line is drawn deep enough to be
+roofed over, 6.5 m below the ground and more. A line's name is
 measured from as a road's is -- `dist(Loop)`, `near(Loop, 200m)`, `follow(Loop)` -- and is one of the network's names, so
 a road, a class or an area of the same name is an error (`DCT2002`).
 
@@ -60,7 +62,8 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   the line: it stands at least half a platform from either end (`DCT5701`), at the middle of a line shorter than one
   (`DCT5704`). Two stations whose platforms meet are said (`DCT5702`) and stand where they are asked.
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
-  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads). A landmark stands
+  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads). Over an
+  underground line the lots stand as they would. A landmark stands
   where it is put and takes the deck's height over it as its `lot.clearance`.
 
 | Code | | |
@@ -83,6 +86,12 @@ on piers (`BakeRails`, `DreamCityViaducts.h`):
   `PlatformWidth`, `Platform` long and 1.1 m above the deck (`Sidewalk`, their sides `Viaduct`);
 - a pier down to the ground at most every `Piers` along it, kept off the lanes of a ground road under it where it can, as
   a raised road's (`PlaceRailPiers`).
+
+An underground line has no deck and no piers: its tracks lie on the floor of a tunnel (`Tunnel`, as a sunken road's), the
+floor at the line, a wall along either side half its `Width` out and a roof over it a sunken road's headroom up, 5.5 m,
+closed at an open line's ends, and a lamp along the middle of its roof every 6 m (`Lamp`). Round each station's platforms
+the tunnel widens into a hall out to their outer edges, a wall across where the hall meets the tunnel; the platforms are
+drawn as a raised line's.
 
 `surfaces { Trackbed = "..."; Rail = "..."; }` gives them the city's own materials; the plugin's are
 `/DreamCity/Materials/Streets/MI_Trackbed` and `MI_Rail`.
@@ -143,5 +152,6 @@ their car (`GetPassengers`, `NumPassengers`). The stairs themselves are not buil
 
 ## Not yet
 
-- Lines on the ground and underground: what a line meets there -- level crossings, portals -- is not laid.
+- Lines on the ground: what a line meets there -- level crossings, portals -- is not laid; an underground line meets no
+  portal either, and runs where it is drawn, under whatever stands over it.
 - Stations' buildings and stairs: the way up from the street is a place on the walkway, and climbing it takes a while.

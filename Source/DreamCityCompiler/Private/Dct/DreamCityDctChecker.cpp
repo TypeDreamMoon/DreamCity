@@ -1329,9 +1329,9 @@ namespace DreamCity::Dct
 					return;
 				}
 				const FDreamCityDctSpline& Spline = Shape.Splines[0];
-				if (Shape.Level < 1)
+				if (Shape.Level == 0)
 				{
-					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("rail line %s lies on level %d: only raised lines are laid yet, give it Level = 1 or more"), *Statement.Name, Shape.Level));
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("rail line %s lies on the ground: only raised and underground lines are laid yet, give it Level = 1 or more, or -1 or less"), *Statement.Name));
 					return;
 				}
 				FDreamCityRailLine& Line = City->Rails.AddDefaulted_GetRef();
