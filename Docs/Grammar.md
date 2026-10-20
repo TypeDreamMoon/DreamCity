@@ -146,7 +146,8 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), any other is a game's. A point is a terminal: a door with its mesh is two
+itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal` and `wire` too (Corner profiles, Overhead wires, below),
+any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
@@ -308,6 +309,26 @@ along; a section without one leaves `Deform` as `Stretch`. A
 section narrower than `MinWidth` is skipped with DCG5001, said at `Section`. Its scopes hang off the road where a
 building's hang off its lot: scope id = H(Scope, sub-edge, path), its paths starting `Section/...`, instance id =
 H(Instance, scope), scope seed = H(seed, piece's seed, path); each palette is drawn once per piece.
+
+### Overhead wires
+
+A street or corner profile hangs overhead wires by marking where each hangs: `point(("wire", "power"), Offset = (0, 0,
+7m))` on a pole's top, `wire` and the line's name -- the point's other tags -- so that a pole can carry several lines.
+The bake keeps no place there; it hangs a wire from each such point to the next of its line along the piece, of the
+points that stand as far across it to within a metre -- a line on each sidewalk -- and, where two pieces meet at a
+junction, from an end of a line on one to the nearest end of the same line on the other, each end once: round each corner
+from one road's last pole to the next road's first. No span is longer than 40 m, and each sags at its middle by 2.5% of
+it (`DreamCity::HangWires`, `DreamCityStreetProfiles.h`). It is drawn as a thin tube, a surface of the kind `Cable`, in
+the city's material for it or the plugin's near-black `MI_Cable`.
+
+```text
+// A utility pole every 15 m or so on the right sidewalk, two lines on it, the power above the telephone.
+    RightVerge(Size = 60cm) -> split(Y) "[Gap, Pole]*[Gap]"
+    Gap(Size = 15m, Scalable) -> nil
+    Pole(Size = auto) -> mesh(Kit.Pole, Fit = None, Place = 0.5) Power Phone
+    Power -> point(("wire", "power"), Offset = (0, 0, 8.5m))
+    Phone -> point(("wire", "phone"), Offset = (0, 0, 6.5m))
+```
 
 ### Corner profiles
 

@@ -225,9 +225,16 @@ namespace DreamCity
 			FDreamCityStreetPiece Piece;
 			if (StreetPiece(Layout, Each.SubEdge, *Each.Class, Each.Profile->bReverse, Piece))
 			{
-				Dressed[Index].SubEdge = Each.SubEdge;
-				Dressed[Index].Profile = Each.Profile->Name;
-				Dressed[Index].Output = DressStreet(Piece, *Each.Profile, *Each.Kit, Options);
+				FDreamCityDressedStreet& Street = Dressed[Index];
+				Street.SubEdge = Each.SubEdge;
+				Street.Profile = Each.Profile->Name;
+				Street.Output = Grammar::ExpandProfile(Piece.Section, *Each.Profile, *Each.Kit, Options);
+				for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+				{
+					Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+					Street.PointAcross.Add(Point.Transform.GetLocation().X);
+				}
+				BendOnto(Piece, Street.Output);
 			}
 		});
 		Dressed.RemoveAll([](const FDreamCityDressedStreet& Street) { return Street.SubEdge == INDEX_NONE; });
@@ -458,9 +465,167 @@ namespace DreamCity
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
 				Street.PointRoads.Add(Point.Transform.GetLocation().Y < Half ? Corner.First : Corner.Last);
+				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+				Street.PointAcross.Add(Point.Transform.GetLocation().X);
 			}
 			BendOnto(Corner.Piece, Street.Output);
 		});
 		return Dressed;
+	}
+
+	TArray<FDreamCityWire> HangWires(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityDressedStreet> Streets)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+
+		// Each piece's lines: the points tagged as a wire's, by the rest of their tags and by the metre across the piece they
+		// stand at, in the order they stand along it.
+		struct FLine
+		{
+			int32 Piece = INDEX_NONE;
+			FName Name;
+			TArray<TPair<double, FVector>> Points;
+		};
+		TArray<FLine> Lines;
+		TMap<TTuple<int32, FName, int32>, int32> LineOf;
+		for (int32 Piece = 0; Piece < Streets.Num(); ++Piece)
+		{
+			const FDreamCityDressedStreet& Street = Streets[Piece];
+			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)
+			{
+				const FDreamCityGrammarPoint& Point = Street.Output.Points[Index];
+				if (!Point.Tags.Contains(PointTags::Wire))
+				{
+					continue;
+				}
+				TArray<FString> Others;
+				for (const FName& Tag : Point.Tags)
+				{
+					if (Tag != PointTags::Wire)
+					{
+						Others.Add(Tag.ToString());
+					}
+				}
+				Others.Sort();
+				const FName Name(FString::Join(Others, TEXT(" ")));
+				const int32 Across = Street.PointAcross.IsValidIndex(Index) ? FMath::RoundToInt32(Street.PointAcross[Index] / 100.0) : 0;
+				const TTuple<int32, FName, int32> Key(Piece, Name, Across);
+				const int32* Found = LineOf.Find(Key);
+				const int32 Line = Found ? *Found : Lines.Num();
+				if (!Found)
+				{
+					LineOf.Add(Key, Line);
+					Lines.Add({ Piece, Name, {} });
+				}
+				Lines[Line].Points.Emplace(Street.PointAlong.IsValidIndex(Index) ? Street.PointAlong[Index] : 0.0, Point.Transform.GetLocation());
+			}
+		}
+
+		TArray<FDreamCityWire> Out;
+		const auto Hang = [&Out](const FVector& From, const FVector& To, const FName Line)
+		{
+			const double Span = FVector::Dist(From, To);
+			if (Span <= 1.0 || Span > Wires::MaxSpan)
+			{
+				return false;
+			}
+			FDreamCityWire& Wire = Out.AddDefaulted_GetRef();
+			Wire.From = From;
+			Wire.To = To;
+			Wire.Line = Line;
+			Wire.Sag = Span * Wires::Sag;
+			return true;
+		};
+
+		// Along each piece, one point to the next.
+		for (FLine& Line : Lines)
+		{
+			Line.Points.StableSort([](const TPair<double, FVector>& A, const TPair<double, FVector>& B) { return A.Key < B.Key; });
+			for (int32 Index = 0; Index + 1 < Line.Points.Num(); ++Index)
+			{
+				Hang(Line.Points[Index].Value, Line.Points[Index + 1].Value, Line.Name);
+			}
+		}
+
+		// Each line's ends, each at the junction it lies towards: a road's first end at the node nearer it than the last, a
+		// corner's both at its own.
+		struct FEnd
+		{
+			int32 Line = INDEX_NONE;
+			int32 Node = INDEX_NONE;
+			FVector Where = FVector::ZeroVector;
+		};
+		TArray<FEnd> Ends;
+		const auto NodeAt = [&Network](const int32 Node)
+		{
+			return FVector2D(Network.Nodes[Node].Position);
+		};
+		for (int32 Index = 0; Index < Lines.Num(); ++Index)
+		{
+			const FLine& Line = Lines[Index];
+			const FDreamCityDressedStreet& Street = Streets[Line.Piece];
+			const FVector First = Line.Points[0].Value;
+			const FVector Last = Line.Points.Last().Value;
+			if (Street.IsCorner())
+			{
+				Ends.Add({ Index, Street.Node, First });
+				Ends.Add({ Index, Street.Node, Last });
+				continue;
+			}
+			if (!Network.SubEdges.IsValidIndex(Street.SubEdge))
+			{
+				continue;
+			}
+			int32 A = Network.SubEdges[Street.SubEdge].StartNode;
+			int32 B = Network.SubEdges[Street.SubEdge].EndNode;
+			if (!Network.Nodes.IsValidIndex(A) || !Network.Nodes.IsValidIndex(B))
+			{
+				continue;
+			}
+			if (FVector2D::Distance(FVector2D(First), NodeAt(A)) + FVector2D::Distance(FVector2D(Last), NodeAt(B))
+				> FVector2D::Distance(FVector2D(First), NodeAt(B)) + FVector2D::Distance(FVector2D(Last), NodeAt(A)))
+			{
+				Swap(A, B);
+			}
+			Ends.Add({ Index, A, First });
+			Ends.Add({ Index, B, Last });
+		}
+
+		// Across each junction, the nearest ends of a line on two pieces that meet there, each end once.
+		struct FJoin
+		{
+			int32 A = INDEX_NONE;
+			int32 B = INDEX_NONE;
+			double Distance = 0.0;
+		};
+		TArray<FJoin> Joins;
+		for (int32 A = 0; A < Ends.Num(); ++A)
+		{
+			for (int32 B = A + 1; B < Ends.Num(); ++B)
+			{
+				const FLine& LineA = Lines[Ends[A].Line];
+				const FLine& LineB = Lines[Ends[B].Line];
+				if (Ends[A].Node != Ends[B].Node || LineA.Piece == LineB.Piece || LineA.Name != LineB.Name)
+				{
+					continue;
+				}
+				const double Distance = FVector::Dist(Ends[A].Where, Ends[B].Where);
+				if (Distance <= Wires::MaxSpan)
+				{
+					Joins.Add({ A, B, Distance });
+				}
+			}
+		}
+		Joins.StableSort([](const FJoin& A, const FJoin& B) { return A.Distance < B.Distance; });
+		TArray<bool> Used;
+		Used.Init(false, Ends.Num());
+		for (const FJoin& Join : Joins)
+		{
+			if (!Used[Join.A] && !Used[Join.B] && Hang(Ends[Join.A].Where, Ends[Join.B].Where, Lines[Ends[Join.A].Line].Name))
+			{
+				Used[Join.A] = true;
+				Used[Join.B] = true;
+			}
+		}
+		return Out;
 	}
 }

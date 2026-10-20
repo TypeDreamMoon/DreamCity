@@ -14,6 +14,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
+#include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityViaducts.h"
 #include "Hash/xxhash.h"
@@ -870,8 +871,10 @@ namespace DreamCityDataVersion
 		Environment = 16,
 		/** What corner profiles placed round the junctions, their points each with its junction. */
 		Corners = 17,
+		/** The overhead wires the street profiles hang. */
+		Wires = 18,
 
-		Latest = Corners,
+		Latest = Wires,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1542,6 +1545,50 @@ namespace DreamCity
 			Component.SetCustomData(Index, MakeArrayView(Floats), false);
 		}
 		Component.MarkRenderStateDirty();
+	}
+
+	void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire)
+	{
+		using namespace DreamCityDataPrivate;
+		const double Span = FVector::Dist(Wire.From, Wire.To);
+		if (Span <= UE_KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+		// A ring of corners round the curve at each joint, square to the line between its ends, and the faces between.
+		const int32 Joints = FMath::Clamp(FMath::CeilToInt32(Span / WireJoint), 2, 64);
+		const FVector Along = (Wire.To - Wire.From) / Span;
+		const FVector Side = FVector::CrossProduct(Along, FVector::UpVector).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
+		const FVector Up = FVector::CrossProduct(Side, Along);
+		const int32 First = Mesh.Positions.Num();
+		const double Round = 2.0 * UE_DOUBLE_PI * WireRadius;
+		for (int32 Joint = 0; Joint <= Joints; ++Joint)
+		{
+			const double T = double(Joint) / Joints;
+			const FVector Middle = Wire.At(T);
+			for (int32 Corner = 0; Corner <= WireSides; ++Corner)
+			{
+				const double Angle = 2.0 * UE_DOUBLE_PI * Corner / WireSides;
+				const FVector Out = (Side * FMath::Cos(Angle) + Up * FMath::Sin(Angle)) * WireRadius;
+				AddVertex(Mesh, Middle + Out, FVector2D(T * Span, Round * Corner / WireSides));
+			}
+		}
+		const int32 Row = WireSides + 1;
+		for (int32 Joint = 0; Joint < Joints; ++Joint)
+		{
+			const FVector Middle = Wire.At((Joint + 0.5) / Joints);
+			for (int32 Corner = 0; Corner < WireSides; ++Corner)
+			{
+				const int32 A = First + Joint * Row + Corner;
+				const int32 B = A + 1;
+				const int32 C = A + Row;
+				const int32 D = C + 1;
+				// Faced away from the wire's middle.
+				const FVector Out = FVector(Mesh.Positions[A] + Mesh.Positions[D]) * 0.5 - Middle;
+				AddTriangle(Mesh, A, B, D, Out);
+				AddTriangle(Mesh, A, D, C, Out);
+			}
+		}
 	}
 
 	TArray<FVector> JunctionCuts(const FDreamCityLayout& Layout, const int32 Node)

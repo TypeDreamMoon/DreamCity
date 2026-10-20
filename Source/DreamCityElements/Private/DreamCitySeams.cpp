@@ -172,7 +172,7 @@ namespace DreamCity
 		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
 		{
 			if (Surface.Kind == EDreamCitySurfaceKind::Building || Surface.Kind == EDreamCitySurfaceKind::StreetPiece || Surface.Kind == EDreamCitySurfaceKind::Marking
-				|| Surface.Kind == EDreamCitySurfaceKind::Lamp)
+				|| Surface.Kind == EDreamCitySurfaceKind::Lamp || Surface.Kind == EDreamCitySurfaceKind::Cable)
 			{
 				continue;
 			}

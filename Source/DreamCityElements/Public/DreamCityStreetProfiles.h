@@ -64,6 +64,25 @@ struct DREAMCITYELEMENTS_API FDreamCityCornerPiece
 	FDreamCityStreetPiece Piece;
 };
 
+/** An overhead wire hung between two points of a line: where it hangs from and to, and the line it is of. */
+struct FDreamCityWire
+{
+	FVector From = FVector::ZeroVector;
+	FVector To = FVector::ZeroVector;
+
+	/** The tags of its points but "wire", joined. */
+	FName Line;
+
+	/** How far below the straight line between its ends it hangs at its middle, cm. */
+	double Sag = 0.0;
+
+	/** Where it hangs at T of the way along: a parabola through its ends, Sag down at its middle. */
+	FVector At(const double T) const
+	{
+		return FMath::Lerp(From, To, T) - FVector(0.0, 0.0, 4.0 * Sag * T * (1.0 - T));
+	}
+};
+
 /** One road dressed by its class's profile, or one corner of a junction by its corner profile. */
 struct FDreamCityDressedStreet
 {
@@ -81,6 +100,11 @@ struct FDreamCityDressedStreet
 
 	/** A corner's: for each point it marked, the sub-edge of the road whose end it stands nearer, by the kerb. */
 	TArray<int32> PointRoads;
+
+	/** For each point it marked, how far along the piece it stands and how far across, cm: its Y and X in the section,
+	 *  before it was bent on. */
+	TArray<double> PointAlong;
+	TArray<double> PointAcross;
 
 	bool IsCorner() const
 	{
@@ -130,4 +154,20 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressCorners(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/**
+	 * The overhead wires the dressed streets hang: every point a profile tagged "wire" is where a wire hangs, its other tags
+	 * the line it is of. Along each piece the points of a line that stand as far across it, to within a metre -- a line on
+	 * each sidewalk -- are hung one to the next, in the order they stand along it;
+	 * and where two pieces meet at a junction, an end of a line on one is hung to an end of the same line on the other, the
+	 * nearest ends first, each end once. No span is longer than MaxSpan. Each wire sags by Sag of its span at its middle.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWire> HangWires(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets);
+
+	namespace Wires
+	{
+		/** The longest span a wire is hung across, cm; how much it sags at its middle, as a share of its span. */
+		inline constexpr double MaxSpan = 4000.0;
+		inline constexpr double Sag = 0.025;
+	}
 }

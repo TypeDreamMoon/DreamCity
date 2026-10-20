@@ -22,6 +22,7 @@ class UInstancedStaticMeshComponent;
 class UMeshComponent;
 struct FDreamCityBakeCache;
 struct FDreamCityLayout;
+struct FDreamCityWire;
 
 // A compiled city, as an asset: its layout -- network, blocks, lots, each with its identity -- and what a bake made of
 // it: the streets and the grammars' polygons as triangles, the kit pieces as instances grouped by mesh, and what the
@@ -69,6 +70,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Retaining,
 	/** What gives light of its own: the lamps along a tunnel's roof (DreamCityViaducts.h). */
 	Lamp,
+	/** Overhead wires a street profile hangs from point to point (DreamCityStreetProfiles.h). */
+	Cable,
 };
 
 /**
@@ -394,6 +397,9 @@ namespace DreamCity::PointTags
 	inline const FName Seat(TEXT("seat"));
 	/** Somewhere to wait for a bus or a tram. */
 	inline const FName Stop(TEXT("stop"));
+	/** Where a street profile hangs an overhead wire: the bake hangs a cable from it to the next point of its line, and keeps
+	 *  no point there (DreamCity::HangWires). */
+	inline const FName Wire(TEXT("wire"));
 }
 
 /**
@@ -620,6 +626,14 @@ namespace DreamCity
 	/** The ends of the roads at a node as its junction is drawn to meet them: each road's carriageway's and sidewalks' corners
 	 *  where it is cut there, at their heights. */
 	DREAMCITYELEMENTS_API TArray<FVector> JunctionCuts(const FDreamCityLayout& Layout, int32 Node);
+
+	/** How thick an overhead wire is drawn, cm, round how many sides, and how far apart its joints are along it at most. */
+	inline constexpr double WireRadius = 1.5;
+	inline constexpr int32 WireSides = 6;
+	inline constexpr double WireJoint = 100.0;
+
+	/** An overhead wire drawn as a thin tube along the curve it hangs in, its texture running along it in centimetres. */
+	DREAMCITYELEMENTS_API void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire);
 
 	/** A ring of a junction at the heights it is drawn at: a corner that is one of Cuts at its height, those between two such
 	 *  graded along the ring between them; with none, each corner on the face, at DefaultAt. */

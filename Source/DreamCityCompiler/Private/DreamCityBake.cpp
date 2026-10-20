@@ -282,7 +282,7 @@ namespace DreamCity::Project
 		DreamCity::BakeStreets(Layout, Out.Surfaces, Baked);
 		// A kind the city gives a material of its own: its texture coordinates, drawn in metres, in repeats of the
 		// material's tile.
-		for (FDreamCitySurfaceMesh& Surface : Out.Surfaces)
+		const auto GiveCityMaterial = [&City](FDreamCitySurfaceMesh& Surface)
 		{
 			const FName Kind(StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByValue(static_cast<int64>(Surface.Kind)));
 			if (const FDreamCityStreetMaterial* Street = City.Definition.StreetMaterials.Find(Kind))
@@ -293,6 +293,10 @@ namespace DreamCity::Project
 					UV *= static_cast<float>(100.0 / Street->Tile);
 				}
 			}
+		};
+		for (FDreamCitySurfaceMesh& Surface : Out.Surfaces)
+		{
+			GiveCityMaterial(Surface);
 		}
 		if (Built.bOnGround && !Built.Layout.Ground.IsSet())
 		{
@@ -465,6 +469,11 @@ namespace DreamCity::Project
 			// light at that junction.
 			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)
 			{
+				// Where a wire hangs is no place to go to: the wires are hung below.
+				if (Street.Output.Points[Index].Tags.Contains(DreamCity::PointTags::Wire))
+				{
+					continue;
+				}
 				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Street.Output.Points[Index]));
 				Point.Road = Street.PointRoads.IsValidIndex(Index) ? Layout.Network.SubEdges[Street.PointRoads[Index]].Id : Road;
 				Point.Junction = Street.IsCorner() ? Layout.Network.Nodes[Street.Node].Id : FDreamCityId();
@@ -479,6 +488,18 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
+		// The overhead wires the profiles hang, one point of a line to the next.
+		const TArray<FDreamCityWire> Wires = DreamCity::HangWires(Layout, Built.Streets);
+		if (!Wires.IsEmpty())
+		{
+			FDreamCitySurfaceMesh& Cables = Out.Surfaces.AddDefaulted_GetRef();
+			Cables.Kind = EDreamCitySurfaceKind::Cable;
+			for (const FDreamCityWire& Wire : Wires)
+			{
+				DreamCity::AddWire(Cables, Wire);
+			}
+			GiveCityMaterial(Cables);
+		}
 
 		// What growing the lots again needs: the grammars and kits, the pieces hands changed, the meshes not found. The
 		// street profiles, whose pieces are baked, and the kits only they name stay out.
