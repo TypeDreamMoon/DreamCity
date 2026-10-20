@@ -142,7 +142,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
 	FName Platform;
 
-	/** Its people's types: People, then what Population makes. A kind of the crowd's names its type by its index here. */
+	/** Its people's types: People, then what Population makes, on Platform -- what is left out of the population said in the
+	 *  log. A kind of the crowd's names its type by its index here. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|People")
 	TArray<FDreamCityPersonType> PersonTypes() const;
 
 	/** How many people there may be at once, round all players together. */
