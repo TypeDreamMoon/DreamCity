@@ -76,8 +76,38 @@ struct DREAMCITYELEMENTS_API FDreamCitySkybridge
 	int32 Floor = 0;
 };
 
+/** Two lots facing each other across a street, where something joining them over it would stand. */
+struct FDreamCityLotsAcross
+{
+	/** The two lots, by index into the layout's, the lesser identity first. */
+	int32 First = INDEX_NONE;
+	int32 Second = INDEX_NONE;
+
+	/** The street between them, by sub-edge; how far along its centreline the middle between them lies, and its height
+	 *  there. */
+	int32 Road = INDEX_NONE;
+	double Station = 0.0;
+	double RoadZ = 0.0;
+
+	/** How far their fronts overlap along the street; the middle of the overlap on each front's line, and each front's way
+	 *  out of its lot. */
+	double Overlap = 0.0;
+	FVector2D OnFirst = FVector2D::ZeroVector;
+	FVector2D OnSecond = FVector2D::ZeroVector;
+	FVector2D FirstOut = FVector2D::ZeroVector;
+	FVector2D SecondOut = FVector2D::ZeroVector;
+};
+
 namespace DreamCity
 {
+	/**
+	 * Every pair of lots facing each other across a street on the ground that cars use: lots that front a street and have a
+	 * height, both asked -- WidthOf says how wide what would join a lot is, 0 for one that asks for nothing -- their fronts
+	 * facing each other within 20 degrees, 4 m to 60 m apart, overlapping along the street by the wider of their widths and
+	 * a metre either side; for a pair of lots, the fronts that overlap most. By street, then along it.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityLotsAcross> LotsAcross(const FDreamCityLayout& Layout, TFunctionRef<double(const FDreamCityLot&)> WidthOf);
+
 	/** A bridge's section, cm: its slab under the floor, its glass from the floor to its roof, and the roof. */
 	inline constexpr double SkybridgeSlab = 60.0;
 	inline constexpr double SkybridgeHeadroom = 320.0;
@@ -91,9 +121,8 @@ namespace DreamCity
 	inline constexpr double SkybridgeEmbed = 50.0;
 
 	/**
-	 * The bridges the layout's lots ask for, as RulesOf says each lot's district bridges them (null for none): for each
-	 * street on the ground that cars use, each pair of lots fronting it from either side, their fronts facing each other
-	 * across it and overlapping along it by the bridge's width and a metre either side, both bridged by their districts.
+	 * The bridges the layout's lots ask for, as RulesOf says each lot's district bridges them (null for none): each pair of
+	 * lots across a street from each other (LotsAcross), both bridged by their districts, as wide as their bridges.
 	 * Each pair draws, from its own stream, whether it is bridged and at which floor -- the one with the lesser identity's
 	 * rules -- lowered while either building would not rise SkybridgeAbove over its roof, and skipped where none is left or
 	 * its floor stands less than SkybridgeClearance over the street; then, along each street, a bridge nearer than its

@@ -33,21 +33,6 @@ namespace DreamCitySkybridgesPrivate
 		double Length = 0.0;
 	};
 
-	/** A pair of lots facing each other across a street, where a bridge between them would stand. */
-	struct FCandidate
-	{
-		int32 First = INDEX_NONE;
-		int32 Second = INDEX_NONE;
-		int32 Road = INDEX_NONE;
-		double Station = 0.0;
-		double Overlap = 0.0;
-		FVector2D OnFirst = FVector2D::ZeroVector;
-		FVector2D OnSecond = FVector2D::ZeroVector;
-		FVector2D FirstOut = FVector2D::ZeroVector;
-		FVector2D SecondOut = FVector2D::ZeroVector;
-		double RoadZ = 0.0;
-	};
-
 	FIntPoint SquareOf(const FVector2D& Point)
 	{
 		return FIntPoint(FMath::FloorToInt32(Point.X / Square), FMath::FloorToInt32(Point.Y / Square));
@@ -81,18 +66,17 @@ namespace DreamCity
 {
 	using namespace DreamCitySkybridgesPrivate;
 
-	TArray<FDreamCitySkybridge> PlaceSkybridges(const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCitySkybridgeRules*(const FDreamCityLot&)> RulesOf)
+	TArray<FDreamCityLotsAcross> LotsAcross(const FDreamCityLayout& Layout, const TFunctionRef<double(const FDreamCityLot&)> WidthOf)
 	{
-		// The lots that may be bridged, and their fronts, by the squares they lie in.
-		TArray<const FDreamCitySkybridgeRules*> Rules;
+		// The lots that ask, and their fronts, by the squares they lie in.
+		TArray<double> Widths;
 		TArray<FFront> Fronts;
 		TMap<FIntPoint, TArray<int32>> FrontsIn;
 		for (int32 Lot = 0; Lot < Layout.Lots.Num(); ++Lot)
 		{
 			const FDreamCityLot& Each = Layout.Lots[Lot];
-			const FDreamCitySkybridgeRules* Asked = Each.bInner || Each.Values.FindRef(LotValues::Height) <= 0.0 ? nullptr : RulesOf(Each);
-			Rules.Add(Asked && Asked->IsSet() ? Asked : nullptr);
-			if (!Rules.Last())
+			Widths.Add(Each.bInner || Each.Values.FindRef(LotValues::Height) <= 0.0 ? 0.0 : WidthOf(Each));
+			if (Widths.Last() <= 0.0)
 			{
 				continue;
 			}
@@ -151,10 +135,9 @@ namespace DreamCity
 
 		// Each pair of fronts facing each other across a street, overlapping enough along it: one candidate a pair of lots,
 		// the one that overlaps most.
-		TMap<TPair<int32, int32>, FCandidate> Pairs;
+		TMap<TPair<int32, int32>, FDreamCityLotsAcross> Pairs;
 		for (const FFront& Front : Fronts)
 		{
-			const FDreamCitySkybridgeRules& Own = *Rules[Front.Lot];
 			const FIntPoint Home = SquareOf((Front.A + Front.B) * 0.5);
 			for (int32 Y = -2; Y <= 2; ++Y)
 			{
@@ -180,7 +163,7 @@ namespace DreamCity
 						const double OtherTo = FVector2D::DotProduct(Other.B - Front.A, Front.Along);
 						const double Low = FMath::Max(0.0, FMath::Min(OtherFrom, OtherTo));
 						const double High = FMath::Min(Front.Length, FMath::Max(OtherFrom, OtherTo));
-						const double Width = FMath::Max(Own.Width, Rules[Other.Lot]->Width);
+						const double Width = FMath::Max(Widths[Front.Lot], Widths[Other.Lot]);
 						if (High - Low < Width + 2.0 * OverlapMargin)
 						{
 							continue;
@@ -214,10 +197,10 @@ namespace DreamCity
 							continue;
 						}
 						const TPair<int32, int32> Key(Front.Lot, Other.Lot);
-						FCandidate* Kept = Pairs.Find(Key);
+						FDreamCityLotsAcross* Kept = Pairs.Find(Key);
 						if (!Kept || Kept->Overlap < High - Low)
 						{
-							FCandidate& Pair = Pairs.Add(Key);
+							FDreamCityLotsAcross& Pair = Pairs.Add(Key);
 							Pair.First = Front.Lot;
 							Pair.Second = Other.Lot;
 							Pair.Road = Road;
@@ -234,10 +217,9 @@ namespace DreamCity
 			}
 		}
 
-		// Each drawn, along each street in turn, those too near one kept before it left out.
-		TArray<FCandidate> Candidates;
-		Pairs.GenerateValueArray(Candidates);
-		Candidates.Sort([&Network](const FCandidate& A, const FCandidate& B)
+		TArray<FDreamCityLotsAcross> Across;
+		Pairs.GenerateValueArray(Across);
+		Across.Sort([&Network](const FDreamCityLotsAcross& A, const FDreamCityLotsAcross& B)
 		{
 			if (A.Road != B.Road)
 			{
@@ -245,10 +227,29 @@ namespace DreamCity
 			}
 			return A.Station < B.Station || (A.Station == B.Station && A.First < B.First);
 		});
+		return Across;
+	}
+
+	TArray<FDreamCitySkybridge> PlaceSkybridges(const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCitySkybridgeRules*(const FDreamCityLot&)> RulesOf)
+	{
+		TArray<const FDreamCitySkybridgeRules*> Rules;
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			const FDreamCitySkybridgeRules* Asked = Lot.bInner || Lot.Values.FindRef(LotValues::Height) <= 0.0 ? nullptr : RulesOf(Lot);
+			Rules.Add(Asked && Asked->IsSet() ? Asked : nullptr);
+		}
+		const FDreamCityNetwork& Network = Layout.Network;
+		const TArray<FDreamCityLotsAcross> Candidates = LotsAcross(Layout, [&Layout, &Rules](const FDreamCityLot& Lot)
+		{
+			const FDreamCitySkybridgeRules* Asked = Rules[&Lot - Layout.Lots.GetData()];
+			return Asked ? Asked->Width : 0.0;
+		});
+
+		// Each drawn, along each street in turn, those too near one kept before it left out.
 		TArray<FDreamCitySkybridge> Out;
 		int32 LastRoad = INDEX_NONE;
 		double LastStation = 0.0;
-		for (const FCandidate& Pair : Candidates)
+		for (const FDreamCityLotsAcross& Pair : Candidates)
 		{
 			const FDreamCityLot& First = Layout.Lots[Pair.First];
 			const FDreamCityLot& Second = Layout.Lots[Pair.Second];
