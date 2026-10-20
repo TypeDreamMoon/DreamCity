@@ -44,6 +44,8 @@ namespace DreamCity::KitMeshes
 		PaleGlass,
 		/** Satin aluminium: frames, fins, rails. */
 		Aluminium,
+		/** A traffic light's lens unlit: a smoked glass, nearly black; what is lit is drawn over it as the traffic runs. */
+		SignalLens,
 		Num,
 	};
 

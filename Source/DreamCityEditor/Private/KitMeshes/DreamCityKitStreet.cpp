@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The street kit: what stands along a modern city's streets -- a lamp post whose arm leans over the carriageway, a street
-// tree in its grate, a bollard, a bench and a kerb stone. Every piece stands on the ground and is modelled in its slot's
+// tree in its grate, a bollard, a bench, a kerb stone and a traffic light, with the lamp the traffic lights in it. Every
+// piece stands on the ground and is modelled in its slot's
 // axes as a street profile's section has them -- X across the road, Y along it, Z up -- filling the box its slot gives,
 // its origin at the slot's pivot: where a profile bends the piece onto a curved road, so a post turns about itself.
 
@@ -85,6 +86,49 @@ namespace DreamCity::KitMeshes
 			}
 		}
 
+		/**
+		 * A traffic light: a post at (20, 20) on a plinth, an arm from its top reaching 4 m along X over the carriageway, and
+		 * hung under the arm's end a head across it, three lenses in a row with a visor over each, their middle 3.4 m out from
+		 * the post and 5.4 m up -- FacingY -1 on the head's -Y face, for traffic coming along +Y, or +1 on its +Y face. The
+		 * lenses are dark, their fronts 12 cm from the post along Y; the traffic draws the one lit over them, where the profile
+		 * that stands it marks the middle lens with point("signal") (Traffic.md, The lamps).
+		 */
+		void Signal(FPieceBuilder& B, const double FacingY)
+		{
+			B.Box(FVector(0, 0, 0), FVector(40, 40, 20), ESurface::Paint);
+			Column(B, 20, 20, 10, 20, 600, ESurface::Paint);
+			Column(B, 20, 20, 11, 600, 606, ESurface::Paint);
+			B.Box(FVector(28, 15, 562), FVector(420, 25, 572), ESurface::Paint, 0);
+			// The head: 120 cm across, 40 high, 20 deep, about the arm's line; its visors reach to the box's side.
+			B.Box(FVector(300, 10, 520), FVector(420, 30, 560), ESurface::Paint, 0);
+			B.Box(FVector(356, 15, 560), FVector(364, 25, 562), ESurface::Paint, 0);
+			const double Face = FacingY < 0 ? 10.0 : 30.0;
+			for (const double X : { 328.0, 360.0, 392.0 })
+			{
+				const double Out = FacingY < 0 ? Face - 2.0 : Face + 2.0;
+				B.Prism(Ring(X, 540, 12, 8), FVector::XAxisVector, FVector::ZAxisVector, FVector::YAxisVector, FMath::Min(Face, Out), FMath::Max(Face, Out), ESurface::SignalLens);
+				const double Visor = FacingY < 0 ? Face - 10.0 : Face + 10.0;
+				B.Box(FVector(X - 14, FMath::Min(Face, Visor), 553), FVector(X + 14, FMath::Max(Face, Visor), 556), ESurface::Paint, 0);
+			}
+		}
+
+		void SignalStart(FPieceBuilder& B)
+		{
+			Signal(B, -1.0);
+		}
+
+		void SignalEnd(FPieceBuilder& B)
+		{
+			Signal(B, 1.0);
+		}
+
+		/** A traffic light's lamp lit, drawn by the traffic over a lens: a disc 24 cm across facing +X, 1 cm thick, its
+		 *  pivot in its middle. */
+		void SignalLamp(FPieceBuilder& B)
+		{
+			B.Prism(Ring(12, 12, 12, 12), FVector::YAxisVector, FVector::ZAxisVector, FVector::XAxisVector, 0.0, 1.0, ESurface::Lens);
+		}
+
 		/** A kerb stone along Y, its top edges chamfered. */
 		void Kerb(FPieceBuilder& B)
 		{
@@ -115,6 +159,9 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("Bollard"), FVector(24, 24, 100), FVector(12, 12, 0), &StreetMeshes::Bollard),
 			StreetPiece(TEXT("Bench"), FVector(70, 180, 80), FVector(35, 90, 0), &StreetMeshes::Bench),
 			StreetPiece(TEXT("Kerb"), FVector(30, 100, 12), FVector(15, 0, 0), &StreetMeshes::Kerb),
+			StreetPiece(TEXT("SignalStart"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalStart),
+			StreetPiece(TEXT("SignalEnd"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalEnd),
+			StreetPiece(TEXT("SignalLamp"), FVector(1, 24, 24), FVector(0.5, 12, 12), &StreetMeshes::SignalLamp),
 		};
 	}
 }

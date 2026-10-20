@@ -157,6 +157,12 @@ namespace DreamCity::KitMeshes
 		}
 		case ESurface::Aluminium:
 			return Look(FColor(186, 190, 194), 0.38f, 0.9f, 0.02f);
+		case ESurface::SignalLens:
+		{
+			FSurfaceLook Lens = Look(FColor(22, 24, 26), 0.12f);
+			Lens.Specular = 0.6f;
+			return Lens;
+		}
 		default:
 			return FSurfaceLook();
 		}
@@ -174,7 +180,18 @@ namespace DreamCity::KitMeshes
 		// the eye opened up for the dark, each one blooms over the roof round it.
 		FSurfaceLook Lamp = Look(FColor(255, 236, 206), 0.5f);
 		Lamp.Emissive = 8.0f;
+		// A traffic light's lamps lit, drawn over their dark lenses as the traffic runs (DreamCityTrafficComponent.h): bright
+		// enough to read at noon from a block away, the go lamp the blue-green a city's lights have.
+		const auto Signal = [](const FColor& Colour)
+		{
+			FSurfaceLook Lit = Look(Colour, 0.4f);
+			Lit.Emissive = 40.0f;
+			return Lit;
+		};
 		return {
+			{ TEXT("/DreamCity/Materials/Streets/MI_SignalRed"), Signal(FColor(255, 48, 36)) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_SignalYellow"), Signal(FColor(255, 166, 24)) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_SignalGreen"), Signal(FColor(40, 214, 150)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Crossing"), Look(FColor(200, 198, 188), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },

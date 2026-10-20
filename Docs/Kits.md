@@ -389,7 +389,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
   up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
-- The street kit -- a lamp post, a street tree, a bollard, a bench and a kerb stone -- is modelled as a street
+- The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone and a traffic light -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
   onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
@@ -397,6 +397,11 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
   they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
   green, drawn once per road.
+- The street kit's traffic lights, `SignalStart` and `SignalEnd`, stand at a corner's start and end as a corner profile
+  has its axes (X from the street line to the kerb, Y along it): a post, an arm reaching 4 m along +X over the
+  carriageway, and a head of three dark lenses across its end, facing -Y and +Y -- back at the traffic coming in by
+  the corner's start, and by its end. The traffic draws the lamp lit over a lens (`Traffic.md`, The lamps), the kit's
+  `SM_SignalLamp`, a 24 cm disc facing +X about its middle, in `MI_SignalGreen`, `MI_SignalYellow` or `MI_SignalRed`.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

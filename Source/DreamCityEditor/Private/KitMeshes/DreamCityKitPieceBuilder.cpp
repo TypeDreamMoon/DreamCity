@@ -58,6 +58,8 @@ namespace DreamCity::KitMeshes
 			return TEXT("PaleGlass");
 		case ESurface::Aluminium:
 			return TEXT("Aluminium");
+		case ESurface::SignalLens:
+			return TEXT("SignalLens");
 		default:
 			return TEXT("Surface");
 		}
