@@ -1571,6 +1571,9 @@ namespace DreamCity::Dct
 						*Block.Name, *OverName, *UnderName, *OverName, *UnderName));
 					return;
 				}
+				Spec.OverHalfWidth = Over.Width * 0.5;
+				Spec.UnderHalfWidth = Under.Width * 0.5;
+				Spec.RampHalfWidth = Class->Width * 0.5;
 				TArray<FDreamCityRampLine> Ramps;
 				FString Why;
 				if (!DreamCity::MakeInterchange(Over.Points, Under.Points, Spec, Ramps, Why))

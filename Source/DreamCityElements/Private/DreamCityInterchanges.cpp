@@ -13,6 +13,46 @@ namespace DreamCityInterchangesPrivate
 	/** Where a ramp leaves or joins, it turns this much off the road's way: a tangent of about 15 degrees. */
 	constexpr double Lean = 0.27;
 
+	/** A loop leaves its road and joins the other along a straight this far off their ways, radians: a taper, under the 30
+	 *  degrees a junction takes a ramp along a freeway at as one (FDreamCityJunctionInput::AcuteAngle). */
+	constexpr double LoopAngle = UE_DOUBLE_PI * 25.0 / 180.0;
+
+	/** How far a loop's deck keeps from either road's, and an outer ramp's from a loop's, cm. */
+	constexpr double LoopGap = 200.0;
+
+	/** How near the crossing an outer ramp passes, its middle, as a share of how far from it it leaves and joins its roads:
+	 *  the cubic of a quarter circle leaning in at Lean at both ends, about half. */
+	constexpr double OuterNearest = 0.5;
+
+	/**
+	 * Where a straight leaves a road to touch a circle Along from the crossing along the road and Off from its line, of
+	 * radius Radius, on the side the straight turns to: at LoopAngle, At from the crossing; or, where that would be nearer
+	 * the crossing than Least, at Least, as steep as it then has to be.
+	 */
+	void TouchFrom(const double Along, const double Off, const double Radius, const double Least, double& OutAngle, double& OutAt)
+	{
+		OutAngle = LoopAngle;
+		OutAt = Along - (Off * FMath::Cos(LoopAngle) - Radius) / FMath::Sin(LoopAngle);
+		if (OutAt < Least)
+		{
+			// (Along - Least) sin a - Off cos a = -Radius.
+			const double Run = Along - Least;
+			OutAt = Least;
+			OutAngle = FMath::Atan2(Off, Run) - FMath::Asin(FMath::Min(Radius / FMath::Sqrt(Run * Run + Off * Off), 1.0));
+		}
+	}
+
+	/** Points on to To from where Points ends, at most Spacing apart. */
+	void StraightTo(TArray<FVector2D>& Points, const FVector2D& To, const double Spacing)
+	{
+		const FVector2D From = Points.Last();
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / FMath::Max(Spacing, 100.0)));
+		for (int32 Step = 1; Step <= Steps; ++Step)
+		{
+			Points.Add(FMath::Lerp(From, To, double(Step) / Steps));
+		}
+	}
+
 	/** Where on a line: a segment and how far along it. */
 	struct FOnLine
 	{
@@ -156,7 +196,6 @@ namespace DreamCity
 			OutError = FString::Printf(TEXT("where they cross the road over runs %.1f m above the road under; it has to be 5 m above it at least"), (OverAt.Z - UnderAt.Z) / 100.0);
 			return false;
 		}
-		const FVector2D Crossing(OverAt);
 
 		// The kerb's side of a way: its right where traffic keeps right.
 		const auto Kerb = [&Spec](const FVector2D& Way) { return Spec.bKeepRight ? FVector2D(-Way.Y, Way.X) : FVector2D(Way.Y, -Way.X); };
@@ -190,10 +229,9 @@ namespace DreamCity
 			OutTangent = TangentOf(Road.Line, Where);
 		};
 
-		// A ramp from Start to End, along cubic pieces, climbing or falling between their heights, easing in and out.
-		const auto Ramp = [&](const FString& Label, const bool bFromOver, const TArray<FVector2D>& Controls, const double FromZ, const double ToZ)
+		// A ramp along a line in plan, climbing or falling between its ends' heights, easing in and out.
+		const auto Ramp = [&](const FString& Label, const bool bFromOver, const TArray<FVector2D>& Plan, const double FromZ, const double ToZ)
 		{
-			const TArray<FVector2D> Plan = Lay(Controls, Spec.Spacing);
 			TArray<double> Run;
 			Run.Add(0.0);
 			for (int32 Index = 1; Index < Plan.Num(); ++Index)
@@ -211,6 +249,17 @@ namespace DreamCity
 		};
 
 		const bool bDiamond = Spec.Type == EDreamCityInterchangeType::Diamond;
+		// A cloverleaf's loops reach as far from the crossing as their circles' centres, clear of both roads, and their
+		// radius; its outer ramps pass round them, a ramp's width and a gap further out where they pass nearest.
+		const double Loop = Spec.Radius;
+		const double LoopReach = FMath::Sqrt(FMath::Square(Loop + Spec.RampHalfWidth + Spec.OverHalfWidth + LoopGap) + FMath::Square(Loop + Spec.RampHalfWidth + Spec.UnderHalfWidth + LoopGap)) + Loop;
+		const double LeastOuter = (LoopReach + 2.0 * Spec.RampHalfWidth + LoopGap) / OuterNearest;
+		const double Wide = Spec.Outer > 0.0 ? Spec.Outer : FMath::Max(6.5 * Loop, LeastOuter);
+		if (!bDiamond && Wide < LeastOuter)
+		{
+			OutError = FString::Printf(TEXT("outer ramps %.0f m out would run into the loops; Outer has to be %.0f m at least"), Wide / 100.0, FMath::CeilToDouble(LeastOuter / 100.0));
+			return false;
+		}
 		for (int32 Which = 0; Which < (bDiamond ? 1 : 2); ++Which)
 		{
 			const FRoad& X = Roads[Which];
@@ -220,7 +269,6 @@ namespace DreamCity
 				// Traffic along X one way, and the half of Y on its kerb's side.
 				const FVector2D Way = X.Tangent * Sign;
 				const double Side = FVector2D::DotProduct(Y.Tangent, Kerb(Way)) >= 0.0 ? 1.0 : -1.0;
-				const FVector2D Aside = Y.Tangent * Side;
 				const FString Ways = FString::Printf(TEXT("%s%s"), Which == 0 ? TEXT("Over") : TEXT("Under"), Sign > 0.0 ? TEXT("+") : TEXT("-"));
 				FVector Leave;
 				FVector2D LeaveTangent;
@@ -241,37 +289,80 @@ namespace DreamCity
 					const FVector2D JoinWay = JoinTangent * Sign;
 					const double OffRun = FVector2D::Distance(From, Terminal);
 					const double OnRun = FVector2D::Distance(Terminal, To);
-					Ramp(Ways + TEXT(".Off"), true, { From, From + (LeaveWay + Kerb(LeaveWay) * Lean).GetSafeNormal() * (0.45 * OffRun), Terminal - Way * (0.4 * OffRun), Terminal },
-						Leave.Z, Meet.Z);
-					Ramp(Ways + TEXT(".On"), false, { Terminal, Terminal + Way * (0.4 * OnRun), To - (JoinWay - Kerb(JoinWay) * Lean).GetSafeNormal() * (0.45 * OnRun), To },
-						Meet.Z, Join.Z);
+					Ramp(Ways + TEXT(".Off"), true, Lay({ From, From + (LeaveWay + Kerb(LeaveWay) * Lean).GetSafeNormal() * (0.45 * OffRun), Terminal - Way * (0.4 * OffRun), Terminal },
+						Spec.Spacing), Leave.Z, Meet.Z);
+					Ramp(Ways + TEXT(".On"), false, Lay({ Terminal, Terminal + Way * (0.4 * OnRun), To - (JoinWay - Kerb(JoinWay) * Lean).GetSafeNormal() * (0.45 * OnRun), To },
+						Spec.Spacing), Meet.Z, Join.Z);
 					continue;
 				}
 
 				// Right: an outer ramp leaving before the crossing and joining Y on the far side of it, round the outside of the loop.
-				const double Loop = Spec.Radius;
-				const double Wide = Spec.Outer > 0.0 ? Spec.Outer : 6.5 * Loop;
 				{
 					On(X, -Sign * Wide, Leave, LeaveTangent);
 					On(Y, Side * Wide, Meet, MeetTangent);
 					const FVector2D LeaveWay = LeaveTangent * Sign;
 					const FVector2D MeetWay = MeetTangent * Side;
 					const double Arm = QuarterArm * Wide;
-					Ramp(Ways + TEXT(".Right"), Which == 0, { FVector2D(Leave), FVector2D(Leave) + (LeaveWay + Kerb(LeaveWay) * Lean).GetSafeNormal() * Arm,
-						FVector2D(Meet) - (MeetWay - Kerb(MeetWay) * Lean).GetSafeNormal() * Arm, FVector2D(Meet) }, Leave.Z, Meet.Z);
+					Ramp(Ways + TEXT(".Right"), Which == 0, Lay({ FVector2D(Leave), FVector2D(Leave) + (LeaveWay + Kerb(LeaveWay) * Lean).GetSafeNormal() * Arm,
+						FVector2D(Meet) - (MeetWay - Kerb(MeetWay) * Lean).GetSafeNormal() * Arm, FVector2D(Meet) }, Spec.Spacing), Leave.Z, Meet.Z);
 				}
-				// Left: a loop leaving after the crossing, three quarters round, joining Y on its near side going the other way.
+				// Left: a loop leaving after the crossing along a straight LoopAngle off X's way, as far as its nose and on, round a
+				// circle of its radius clear of both roads' decks, and along a straight LoopAngle off Y's way onto it on its near
+				// side, going the other way: a taper where it leaves and where it joins, not a junction.
 				{
-					On(X, Sign * Loop, Leave, LeaveTangent);
-					On(Y, Side * Loop, Meet, MeetTangent);
+					const double Hx = Which == 0 ? Spec.OverHalfWidth : Spec.UnderHalfWidth;
+					const double Hy = Which == 0 ? Spec.UnderHalfWidth : Spec.OverHalfWidth;
+					const double OffX = Loop + Spec.RampHalfWidth + Hx + LoopGap;
+					const double OffY = Loop + Spec.RampHalfWidth + Hy + LoopGap;
+					// Each straight meets its road past the other road's deck.
+					double LeaveAngle = 0;
+					double LeaveAt = 0;
+					double MeetAngle = 0;
+					double MeetAt = 0;
+					TouchFrom(OffY, OffX, Loop, Hy + Spec.RampHalfWidth, LeaveAngle, LeaveAt);
+					TouchFrom(OffX, OffY, Loop, Hx + Spec.RampHalfWidth, MeetAngle, MeetAt);
+					On(X, Sign * LeaveAt, Leave, LeaveTangent);
+					On(Y, Side * MeetAt, Meet, MeetTangent);
 					const FVector2D LeaveWay = LeaveTangent * Sign;
 					const FVector2D MeetWay = -MeetTangent * Side;
-					const double Arm = QuarterArm * Loop;
-					const FVector2D Far = Crossing + Way * (2.0 * Loop) + Aside * Loop;
-					const FVector2D Top = Crossing + Way * Loop + Aside * (2.0 * Loop);
-					Ramp(Ways + TEXT(".Left"), Which == 0, { FVector2D(Leave), FVector2D(Leave) + (LeaveWay + Kerb(LeaveWay) * Lean).GetSafeNormal() * Arm, Far - Aside * Arm, Far,
-						Far + Aside * Arm, Top + Way * Arm, Top,
-						Top - Way * Arm, FVector2D(Meet) - (MeetWay - Kerb(MeetWay) * Lean).GetSafeNormal() * Arm, FVector2D(Meet) }, Leave.Z, Meet.Z);
+					const FVector2D Out = LeaveWay * FMath::Cos(LeaveAngle) + Kerb(LeaveWay) * FMath::Sin(LeaveAngle);
+					const FVector2D In = MeetWay * FMath::Cos(MeetAngle) - Kerb(MeetWay) * FMath::Sin(MeetAngle);
+					// The circle's centre, its radius to the kerb's side of both straights: Leave + Out t and Meet - In u, each moved
+					// out that far, meet there.
+					const FVector2D Moved = FVector2D(Meet) + Kerb(In) * Loop - (FVector2D(Leave) + Kerb(Out) * Loop);
+					const double Den = FVector2D::CrossProduct(Out, In);
+					const double T = FMath::Abs(Den) > UE_SMALL_NUMBER ? FVector2D::CrossProduct(Moved, In) / Den : -1.0;
+					const double U = FMath::Abs(Den) > UE_SMALL_NUMBER ? FVector2D::CrossProduct(Out, Moved) / Den : -1.0;
+					if (T <= 0.0 || U <= 0.0)
+					{
+						if (bFits)
+						{
+							OutError = FString::Printf(TEXT("the roads cross too sharply for loops of radius %.0f m to turn round between them"), Loop / 100.0);
+						}
+						bFits = false;
+						continue;
+					}
+					const FVector2D Centre = FVector2D(Leave) + Kerb(Out) * Loop + Out * T;
+					const FVector2D First = FVector2D(Leave) + Out * T;
+					const FVector2D Last = FVector2D(Meet) - In * U;
+					// Round the circle the way the loop turns, from where it touches the one straight to where it touches the other.
+					const double Turn = FVector2D::CrossProduct(First - Centre, Out) >= 0.0 ? 1.0 : -1.0;
+					const double From = FMath::Atan2(First.Y - Centre.Y, First.X - Centre.X);
+					double Sweep = (FMath::Atan2(Last.Y - Centre.Y, Last.X - Centre.X) - From) * Turn;
+					while (Sweep <= 0.0)
+					{
+						Sweep += 2.0 * UE_DOUBLE_PI;
+					}
+					TArray<FVector2D> Plan = { FVector2D(Leave) };
+					StraightTo(Plan, First, Spec.Spacing);
+					const int32 Steps = FMath::Max(2, FMath::CeilToInt32(Sweep * Loop / FMath::Max(Spec.Spacing, 100.0)));
+					for (int32 Step = 1; Step <= Steps; ++Step)
+					{
+						const double Angle = From + Turn * Sweep * Step / Steps;
+						Plan.Add(Centre + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Loop);
+					}
+					StraightTo(Plan, FVector2D(Meet), Spec.Spacing);
+					Ramp(Ways + TEXT(".Left"), Which == 0, Plan, Leave.Z, Meet.Z);
 				}
 			}
 		}

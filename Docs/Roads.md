@@ -61,7 +61,8 @@ the road runs before the next junction's share) go in.
   a 22 m freeway. Its taper paves what lies outside the freeway's kerb from the nose on past the node, as a lane of its
   own as wide as the ramp, `AuxiliaryLength` (60 m) along the freeway, then easing into its kerb over `AuxiliaryTaper`
   (30 m) -- the lane a ramp merging on speeds up in, or one leaving slows down in (`FDreamCityJunction::Tapers`); where
-  the freeway beyond has no room for that, only as far as where the ramp's other kerb meets the freeway's. Nothing is
+  the freeway beyond has no room for that, only as far as where the ramp's other kerb meets the freeway's. A freeway
+  between two such nodes is shared between their lanes, half each, so a ramp's lane never lies over another's. Nothing is
   said of the acute angle. Where the nose would lie beyond the ramp's room, the node is shaped as any other. A ramp's
   heights run from its far end to the node, and its nose lies far short of the node, so `FitMerges` (run by
   `ShapeStreets`, and again once roads on ground of the city's own have their heights) brings each ramp to the freeway's

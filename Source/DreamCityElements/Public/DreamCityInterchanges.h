@@ -17,7 +17,9 @@ enum class EDreamCityInterchangeType : uint8
 	Diamond,
 
 	/** Eight ramps between two roads that pass over one another, each way along each turning right onto the other by an outer
-	 *  ramp and left by a loop: no traffic ever crosses another's way. */
+	 *  ramp and left by a loop: no traffic ever crosses another's way. A loop leaves its road and joins the other along a
+	 *  straight at a shallow angle, as far as its nose and on, so both are tapers (Roads.md), and turns round between them on a
+	 *  circle of its radius, clear of both roads' decks. */
 	Cloverleaf,
 };
 
@@ -36,6 +38,12 @@ struct FDreamCityInterchangeSpec
 	/** A cloverleaf's: the radius of its loops, and of its outer ramps (0: six and a half times the loops'), cm. */
 	double Radius = 4500.0;
 	double Outer = 0.0;
+
+	/** Half the width of the road over, of the road under and of a ramp, cm: a cloverleaf's loops keep clear of both roads'
+	 *  decks, and leave and join them where their noses clear the other road. */
+	double OverHalfWidth = 1000.0;
+	double UnderHalfWidth = 1000.0;
+	double RampHalfWidth = 250.0;
 
 	/** How far apart the points of a ramp's line are, cm at most. */
 	double Spacing = 1000.0;
@@ -57,7 +65,8 @@ namespace DreamCity
 	 * The ramps of an interchange between Over, the road passing over, and Under, where their lines first cross in plan (cm,
 	 * heights kept). Each ramp starts on the road its traffic leaves and ends on the road it joins, on their lines, at their
 	 * heights there, and climbs or falls between them evenly, easing in and out. False, with OutError said, when the lines do
-	 * not cross, Over is not 5 m above Under there, or a ramp would leave or join beyond the end of a road.
+	 * not cross, Over is not 5 m above Under there, a ramp would leave or join beyond the end of a road, or the roads cross too
+	 * sharply for a cloverleaf's loops to turn round between them.
 	 */
 	DREAMCITYELEMENTS_API bool MakeInterchange(TConstArrayView<FVector> Over, TConstArrayView<FVector> Under, const FDreamCityInterchangeSpec& Spec,
 		TArray<FDreamCityRampLine>& OutRamps, FString& OutError);

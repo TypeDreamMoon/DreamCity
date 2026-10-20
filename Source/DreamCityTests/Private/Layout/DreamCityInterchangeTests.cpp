@@ -155,12 +155,24 @@ bool FDreamCityInterchangeLinesTest::RunTest(const FString& Parameters)
 			const TArray<FVector>& From = Ramp.bFromOver ? High : Over;
 			const TArray<FVector>& To = Ramp.bFromOver ? Over : High;
 			TestTrue(FString::Printf(TEXT("%s starts and ends on its roads, at their heights"), *Ramp.Label), OnLine(From, Ramp.Points[0]) && OnLine(To, Ramp.Points.Last()));
-			// A loop turns three quarters round: it leaves one way and joins going the other way across it.
+			// A loop leaves its road and joins the other less than 30 degrees off their ways, tapers both, and turns more than
+			// half round between them.
 			if (Ramp.Label.EndsWith(TEXT(".Left")))
 			{
 				const FVector2D Leaving = FVector2D(Ramp.Points[1] - Ramp.Points[0]).GetSafeNormal();
 				const FVector2D Joining = FVector2D(Ramp.Points.Last() - Ramp.Points[Ramp.Points.Num() - 2]).GetSafeNormal();
-				TestTrue(FString::Printf(TEXT("%s turns three quarters round"), *Ramp.Label), FMath::Abs(FVector2D::DotProduct(Leaving, Joining)) < 0.75);
+				const FVector2D FromWay = FVector2D(From.Last() - From[0]).GetSafeNormal();
+				const FVector2D ToWay = FVector2D(To.Last() - To[0]).GetSafeNormal();
+				TestTrue(FString::Printf(TEXT("%s leaves its road at a taper"), *Ramp.Label), FMath::Abs(FVector2D::DotProduct(Leaving, FromWay)) > FMath::Cos(FMath::DegreesToRadians(30.0)));
+				TestTrue(FString::Printf(TEXT("%s joins the other at a taper"), *Ramp.Label), FMath::Abs(FVector2D::DotProduct(Joining, ToWay)) > FMath::Cos(FMath::DegreesToRadians(30.0)));
+				double Turned = 0.0;
+				for (int32 Index = 1; Index + 1 < Ramp.Points.Num(); ++Index)
+				{
+					const FVector2D A = FVector2D(Ramp.Points[Index] - Ramp.Points[Index - 1]).GetSafeNormal();
+					const FVector2D B = FVector2D(Ramp.Points[Index + 1] - Ramp.Points[Index]).GetSafeNormal();
+					Turned += FMath::Atan2(FVector2D::CrossProduct(A, B), FVector2D::DotProduct(A, B));
+				}
+				TestTrue(FString::Printf(TEXT("%s turns more than half round (%.0f degrees)"), *Ramp.Label, FMath::RadiansToDegrees(Turned)), FMath::Abs(Turned) > UE_DOUBLE_PI);
 			}
 		}
 	}
@@ -175,6 +187,12 @@ bool FDreamCityInterchangeLinesTest::RunTest(const FString& Parameters)
 	Far.Reach = 90000.0;
 	TestFalse(TEXT("ramps beyond a road's end make none"), DreamCity::MakeInterchange(Over, Under, Far, Ramps, Why));
 	TestTrue(TEXT("and say so"), Why.Contains(TEXT("beyond its end")));
+	// Outer ramps would run into loops that reach further out than they pass.
+	FDreamCityInterchangeSpec Crowded;
+	Crowded.Type = EDreamCityInterchangeType::Cloverleaf;
+	Crowded.Outer = 15000.0;
+	TestFalse(TEXT("outer ramps too near the loops make none"), DreamCity::MakeInterchange(High, Over, Crowded, Ramps, Why));
+	TestTrue(FString::Printf(TEXT("and say how far out they have to be (%s)"), *Why), Why.Contains(TEXT("Outer has to be")));
 	return true;
 }
 
@@ -226,6 +244,64 @@ bool FDreamCityInterchangeCloverleafTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("eight ramps, a lane each"), RampLanes, 8);
 	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
 	TestEqual(TEXT("onto and off the freeways only on the kerb's side"), Across, 0);
+	// Each ramp, loops too, leaves and joins a freeway by a taper, never at a junction with a face across the freeway.
+	int32 Meets = 0;
+	int32 Tapers = 0;
+	for (int32 Node = 0; Node < Layout.Network.Nodes.Num() && Node < Layout.Streets.Junctions.Num(); ++Node)
+	{
+		if (Layout.Network.Nodes[Node].Links.Num() >= 3)
+		{
+			++Meets;
+			Tapers += Layout.Streets.Junctions[Node].bMerge ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the ramps meet the freeways (%d places)"), Meets), Meets >= 8);
+	TestEqual(TEXT("everywhere by a taper"), Tapers, Meets);
+	// Between two of those places on a freeway, the lanes their ramps speed up and slow down in share it: no taper reaches
+	// into another's.
+	const auto Inside = [](const FVector2D& Point, const TArray<FVector2D>& Ring)
+	{
+		bool bIn = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bIn = !bIn;
+			}
+		}
+		return bIn;
+	};
+	int32 Overlaps = 0;
+	for (int32 First = 0; First < Layout.Streets.Junctions.Num(); ++First)
+	{
+		for (int32 Second = 0; Second < Layout.Streets.Junctions.Num(); ++Second)
+		{
+			if (First == Second)
+			{
+				continue;
+			}
+			for (const TArray<FVector2D>& Taper : Layout.Streets.Junctions[First].Tapers)
+			{
+				for (const TArray<FVector2D>& Other : Layout.Streets.Junctions[Second].Tapers)
+				{
+					// The middle of each edge of the one, a little in: in the other, it overlaps.
+					for (int32 Corner = 0; Corner < Taper.Num(); ++Corner)
+					{
+						const FVector2D Middle = (Taper[Corner] + Taper[(Corner + 1) % Taper.Num()]) * 0.5;
+						FVector2D Centre = FVector2D::ZeroVector;
+						for (const FVector2D& Point : Taper)
+						{
+							Centre += Point / Taper.Num();
+						}
+						Overlaps += Inside(FMath::Lerp(Middle, Centre, 0.05), Other) ? 1 : 0;
+					}
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("no taper lies over another"), Overlaps, 0);
 
 	// What cannot be built is said: two roads on one level, a ramp class not declared, a road not drawn.
 	const FString OneLevel = FString(CloverleafCity).Replace(TEXT("Class = Freeway, Level = 2"), TEXT("Class = Freeway, Level = 1"));
@@ -244,7 +320,7 @@ bool FDreamCityInterchangeTightLoopsTest::RunTest(const FString& Parameters)
 	// A loop bends hard before the junction's cut where it meets a freeway at a shallow angle: its surface runs straight from
 	// the node as far as the cut and a run-out past it, so it meets the junction where the junction cut it, with no gap
 	// between them and no parapet across it.
-	const FString Tight = FString(CloverleafCity).Replace(TEXT("Radius = 45m;"), TEXT("Radius = 30m; Outer = 195m;"))
+	const FString Tight = FString(CloverleafCity).Replace(TEXT("Radius = 45m;"), TEXT("Radius = 30m; Outer = 210m;"))
 		.Replace(TEXT("class Freeway { Width = 20m;"), TEXT("class Freeway { Width = 22m;")).Replace(TEXT("class Ramp    { Width = 5m;"), TEXT("class Ramp    { Width = 5.5m;"));
 	const FDreamCityCompiledCity City = Compile(*this, TEXT("Cities/Tight.dct"), Tight);
 	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);

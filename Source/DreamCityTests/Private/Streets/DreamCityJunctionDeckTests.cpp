@@ -16,8 +16,9 @@ namespace DreamCityJunctionDeckTests
 {
 	using namespace DreamCityTests;
 
-	// A freeway 18 m up north to south over one 10 m up east to west, a cloverleaf between them: each loop leaves the upper
-	// one at a junction 30 m from the crossing, at 19 degrees to it, its deck parting from the freeway's.
+	// A road 18 m up north to south over one 10 m up east to west, a cloverleaf between them. They are not freeways, so a loop
+	// meets each at a junction, not by a taper: a raised junction whose face is a fan of pieces round its node, a loop's deck
+	// parting from the road's at a shallow angle.
 	const TCHAR* const CloverCity = TEXT(R"DCT(city Clover(Seed = 4096)
 {
     Boundary = rect(Size = (1800m, 1200m), Center = (0m, 0m));
@@ -25,8 +26,8 @@ namespace DreamCityJunctionDeckTests
     network {
         WestX   = line((-545m, 570m, 0m), (-545m, 350m, 18m), (-545m, -110m, 18m), (-545m, -330m, 0m), Class = Freeway, Level = 2);
         Central = line((-870m, 100m, 0m), (-760m, 100m, 10m), (-340m, 100m, 10m), (-210m, 100m, 0m), Class = Freeway, Level = 1);
-        interchange WestJunction { Over = WestX; Under = Central; Type = Cloverleaf; Class = Ramp; Radius = 30m; Outer = 195m; }
-        class Freeway { Width = 22m; Sidewalk = 0m; Lanes = (3, 3); Median = 2m; Access = Controlled; Speed = 100; Piers = 30m; Clearance = 12m; }
+        interchange WestJunction { Over = WestX; Under = Central; Type = Cloverleaf; Class = Ramp; Radius = 30m; Outer = 210m; }
+        class Freeway { Width = 22m; Sidewalk = 0m; Lanes = (3, 3); Median = 2m; Speed = 80; Piers = 30m; Clearance = 12m; }
         class Ramp    { Width = 6.5m; Sidewalk = 0m; Lanes = 1; Speed = 50; Piers = 25m; Clearance = 6m; }
     }
 

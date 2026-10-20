@@ -607,6 +607,8 @@ namespace DreamCity
 		AskEnd.Init(0.0, NumEdges);
 		TArray<bool> bToAsk;
 		bToAsk.Init(true, NumNodes);
+		TArray<bool> bMergeAt;
+		bMergeAt.Init(false, NumNodes);
 		const auto Ask = [&]()
 		{
 			for (int32 Node = 0; Node < NumNodes; ++Node)
@@ -617,6 +619,7 @@ namespace DreamCity
 				}
 				bToAsk[Node] = false;
 				const FDreamCityJunction Free = ShapeJunction(Inputs[Node]);
+				bMergeAt[Node] = Free.bMerge;
 				for (int32 Leg = 0; Leg < Inputs[Node].Legs.Num(); ++Leg)
 				{
 					const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Out.LegLinks[Node][Leg]];
@@ -705,6 +708,14 @@ namespace DreamCity
 			const double Length = Length2D(Edge.Points);
 			const double A = AskStart[SubEdge];
 			const double B = AskEnd[SubEdge];
+			// A freeway between two merges, cut at neither: the lanes the ramps at each end speed up or slow down in run along
+			// it from both ends, and each has half of it, so they never lie over one another.
+			if (Settings.ClassOf(Edge.Class).bControlled && bMergeAt[Edge.StartNode] && bMergeAt[Edge.EndNode] && Edge.StartNode != Edge.EndNode && A + B <= Length)
+			{
+				RoomStart[SubEdge] = FMath::Max(Length * 0.5, A);
+				RoomEnd[SubEdge] = FMath::Max(Length * 0.5, B);
+				continue;
+			}
 			if (A + B <= Length)
 			{
 				RoomStart[SubEdge] = Length - B;
