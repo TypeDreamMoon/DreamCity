@@ -7,6 +7,8 @@
 #include "DreamCityCrowdPerson.generated.h"
 
 class UAnimSequenceBase;
+class UPhysicsAsset;
+class USkeletalMesh;
 class UStaticMesh;
 
 /** What a person actor is to the crowd at a moment. */
@@ -98,6 +100,12 @@ public:
 
 	/** Looks like a kind of the crowd's people: Mesh drawn with Placement from its feet. One that draws itself has nothing to do. */
 	virtual void SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement)
+	{
+	}
+
+	/** Wears the skinned body of a kind of the crowd's people, before its look: Body, limp by Physics, walking by Walk and
+	 *  standing by Idle; any of them none, its own. One with a body of its own has nothing to do. */
+	virtual void SetCrowdBody(USkeletalMesh* Body, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle)
 	{
 	}
 

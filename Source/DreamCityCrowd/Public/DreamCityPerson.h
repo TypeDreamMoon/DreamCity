@@ -149,6 +149,7 @@ public:
 	virtual bool IsReacting() const override;
 	virtual FTransform GetCrowdFeet() const override;
 	virtual void SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement) override;
+	virtual void SetCrowdBody(USkeletalMesh* InBody, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle) override;
 	virtual bool React(const FDreamCityReaction& Reaction) override;
 	virtual void SetCrowdAnimation(UAnimSequenceBase* Animation, bool bLoop) override;
 

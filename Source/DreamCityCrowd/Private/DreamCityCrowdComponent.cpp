@@ -13,11 +13,13 @@
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
+#include "DreamCityPopulation.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/DataAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "VisualLogger/VisualLogger.h"
@@ -211,6 +213,21 @@ UDreamCityTrafficComponent* UDreamCityCrowdComponent::FindTraffic() const
 	return Agents && Data ? Agents->FindAgents<UDreamCityTrafficComponent>([Data](const UDreamCityTrafficComponent& Traffic) { return Traffic.GetCity() == Data; }) : nullptr;
 }
 
+TArray<FDreamCityPersonType> UDreamCityCrowdComponent::PersonTypes() const
+{
+	TArray<FDreamCityPersonType> All = People;
+	if (Population)
+	{
+		TArray<FString> Said;
+		All.Append(DreamCity::ReadPopulation(Population, Platform, &Said));
+		for (const FString& Each : Said)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Dream City Crowd %s: %s"), *GetPathName(), *Each);
+		}
+	}
+	return All;
+}
+
 int32 UDreamCityCrowdComponent::NumPeople() const
 {
 	return Sim ? Sim->GetPeople().Num() : 0;
@@ -294,6 +311,7 @@ void UDreamCityCrowdComponent::Discard()
 	SlotsByNumber.Reset();
 	Unstarted.Reset();
 	KindTypes.Reset();
+	Types.Reset();
 	ThinkSteps = 0;
 	for (AActor* Made : MadeActors)
 	{
@@ -352,9 +370,10 @@ bool UDreamCityCrowdComponent::Prepare()
 
 	// The kinds, each stood on its feet by its mesh's bounds, as wide as it is the room it takes; a figure when none is named.
 	TArray<FDreamCityPersonKind> Kinds;
-	for (int32 TypeIndex = 0; TypeIndex < People.Num(); ++TypeIndex)
+	Types = PersonTypes();
+	for (int32 TypeIndex = 0; TypeIndex < Types.Num(); ++TypeIndex)
 	{
-		const FDreamCityPersonType& Type = People[TypeIndex];
+		const FDreamCityPersonType& Type = Types[TypeIndex];
 		if (!Type.Mesh || Type.Weight <= 0.0f)
 		{
 			continue;
@@ -663,6 +682,10 @@ AActor* UDreamCityCrowdComponent::Acquire(const int32 Kind)
 			Actor->Destroy();
 		}
 		return nullptr;
+	}
+	if (const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE; Types.IsValidIndex(Type))
+	{
+		Person->SetCrowdBody(Types[Type].Body, Types[Type].PhysicsAsset, Types[Type].WalkAnimation, Types[Type].IdleAnimation);
 	}
 	Person->SetCrowdLook(KindMeshes[Kind], MeshPlacements[Kind]);
 	MadeActors.Add(Actor);
@@ -1086,9 +1109,9 @@ bool UDreamCityCrowdComponent::HasBehaviours() const
 const FStateTreeReference* UDreamCityCrowdComponent::BehaviourOf(const int32 Kind) const
 {
 	const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE;
-	if (People.IsValidIndex(Type) && People[Type].Behaviour.IsValid())
+	if (Types.IsValidIndex(Type) && Types[Type].Behaviour.IsValid())
 	{
-		return &People[Type].Behaviour;
+		return &Types[Type].Behaviour;
 	}
 	return Behaviour.IsValid() ? &Behaviour : nullptr;
 }

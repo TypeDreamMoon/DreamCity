@@ -447,6 +447,22 @@ FTransform ADreamCityPerson::GetCrowdFeet() const
 	return FTransform(FRotator(0.0, GetActorRotation().Yaw, 0.0), GetActorLocation() - FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight()));
 }
 
+void ADreamCityPerson::SetCrowdBody(USkeletalMesh* InBody, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle)
+{
+	if (InBody)
+	{
+		Body->SetSkeletalMeshAsset(InBody);
+		Body->SetHiddenInGame(false);
+		Playing = nullptr;
+	}
+	if (Physics)
+	{
+		Body->SetPhysicsAsset(Physics);
+	}
+	WalkAnimation = Walk ? Walk : WalkAnimation.Get();
+	IdleAnimation = Idle ? Idle : IdleAnimation.Get();
+}
+
 void ADreamCityPerson::SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement)
 {
 	if (HasBody())

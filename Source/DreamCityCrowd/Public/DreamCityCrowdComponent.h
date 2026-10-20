@@ -24,6 +24,10 @@ struct FDreamCityObstacle;
 enum class EDreamCityWalkPlace : uint8;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
+class USkeletalMesh;
+class UPhysicsAsset;
+class UAnimSequenceBase;
+class UDataAsset;
 class UDreamCityCast;
 
 /** A kind of person the crowd is made of. */
@@ -52,6 +56,24 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 	 *  Behaviour. Unset, the crowd's. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityCrowd.DreamCityPersonSchema"))
 	FStateTreeReference Behaviour;
+
+	/** What they are called, for what is said of them: a population's variant's id. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	FName Name;
+
+	/** Their skinned body near the players, which a Dream City Person wears: walking by WalkAnimation and IdleAnimation,
+	 *  limp by PhysicsAsset. Unset, the person's own; each of the others unset, the person's, or the body's own. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	TObjectPtr<USkeletalMesh> Body;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	TObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	TObjectPtr<UAnimSequenceBase> WalkAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	TObjectPtr<UAnimSequenceBase> IdleAnimation;
 };
 
 /** Where someone of the cast was, kept over a save: in a place (FDreamCityPlaces), or out walking at Location. */
@@ -106,9 +128,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityData> City;
 
-	/** The people it is made of; with none, plain figures. */
+	/** The people it is made of; with none, and no Population, plain figures. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
 	TArray<FDreamCityPersonType> People;
+
+	/** People made by another tool, after People: a population asset -- DreamVEd's DA_<crowd> -- whose Variants each become a
+	 *  type, read by its properties' names, so neither depends on the other (DreamCityPopulation.h). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
+	TObjectPtr<UDataAsset> Population;
+
+	/** The platform the game runs on, as the population names them -- PC_High, PC_Low: a variant whose meshes are over its
+	 *  budget there is left out. None leaves none out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
+	FName Platform;
+
+	/** Its people's types: People, then what Population makes. A kind of the crowd's names its type by its index here. */
+	TArray<FDreamCityPersonType> PersonTypes() const;
 
 	/** How many people there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
@@ -565,7 +600,10 @@ private:
 	UPROPERTY(Transient)
 	FDreamCityBrains Brains;
 
-	/** Each kind's index among People; INDEX_NONE for the figure the crowd makes when it names none. */
+	/** Its people's types as it was prepared (PersonTypes), and each kind's index among them; INDEX_NONE for the figure the
+	 *  crowd makes when it names none. */
+	UPROPERTY(Transient)
+	TArray<FDreamCityPersonType> Types;
 	TArray<int32> KindTypes;
 
 	/** Each person's slot, by their Number, as the behaviours last ran; and those whose behaviour would not start. */
