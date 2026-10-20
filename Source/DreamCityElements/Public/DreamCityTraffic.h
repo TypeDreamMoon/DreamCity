@@ -235,6 +235,17 @@ struct FDreamCityTrafficResult
 	TArray<FDreamCityDiagnostic> Diagnostics;
 };
 
+/** A movement through a junction, as the rule for where traffic lights stand reads it. */
+struct FDreamCitySignalMovement
+{
+	/** The junction it goes through, and the one the lane it comes from leaves: indices into the network's nodes. */
+	int32 Node = INDEX_NONE;
+	int32 FromNode = INDEX_NONE;
+
+	/** It leaves a freeway's lane or joins one. */
+	bool bFreeway = false;
+};
+
 namespace DreamCity
 {
 	/**
@@ -245,4 +256,14 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, bool bKeepRight,
 		TConstArrayView<FName> Controlled = TConstArrayView<FName>(), TConstArrayView<FDreamCityDeck> Decks = TConstArrayView<FDreamCityDeck>());
+
+	/**
+	 * The junctions traffic lights stand at, by node, ascending, each with the roads coming into it told apart by the junction
+	 * each comes from, ascending: every junction three roads or more come into, but those a freeway runs through -- where a
+	 * movement leaves a freeway's lane or joins one, traffic merges and nothing stops it.
+	 */
+	DREAMCITYELEMENTS_API TMap<int32, TArray<int32>> SignalledJunctions(TConstArrayView<FDreamCitySignalMovement> Movements);
+
+	/** The same for a city's traffic, Controlled saying lane by lane which are a freeway's (none where it is empty). */
+	DREAMCITYELEMENTS_API TMap<int32, TArray<int32>> SignalledJunctions(const FDreamCityTraffic& Traffic, TConstArrayView<bool> Controlled);
 }

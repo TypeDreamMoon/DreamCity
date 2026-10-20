@@ -820,4 +820,48 @@ namespace DreamCity
 		}
 		return Result;
 	}
+
+	TMap<int32, TArray<int32>> SignalledJunctions(const TConstArrayView<FDreamCitySignalMovement> Movements)
+	{
+		TMap<int32, TArray<int32>> Roads;
+		TSet<int32> FreeFlowing;
+		for (const FDreamCitySignalMovement& Movement : Movements)
+		{
+			if (Movement.Node == INDEX_NONE)
+			{
+				continue;
+			}
+			Roads.FindOrAdd(Movement.Node).AddUnique(Movement.FromNode);
+			if (Movement.bFreeway)
+			{
+				FreeFlowing.Add(Movement.Node);
+			}
+		}
+		for (auto It = Roads.CreateIterator(); It; ++It)
+		{
+			if (It.Value().Num() < 3 || FreeFlowing.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+			It.Value().Sort();
+		}
+		Roads.KeySort([](const int32 A, const int32 B) { return A < B; });
+		return Roads;
+	}
+
+	TMap<int32, TArray<int32>> SignalledJunctions(const FDreamCityTraffic& Traffic, const TConstArrayView<bool> Controlled)
+	{
+		TArray<FDreamCitySignalMovement> Movements;
+		Movements.Reserve(Traffic.Movements.Num());
+		const auto IsFreeway = [&Controlled](const int32 Lane) { return Controlled.IsValidIndex(Lane) && Controlled[Lane]; };
+		for (const FDreamCityMovement& Movement : Traffic.Movements)
+		{
+			if (Traffic.Lanes.IsValidIndex(Movement.From))
+			{
+				Movements.Add({ Movement.Node, Traffic.Lanes[Movement.From].FromNode, IsFreeway(Movement.From) || IsFreeway(Movement.To) });
+			}
+		}
+		return SignalledJunctions(Movements);
+	}
 }

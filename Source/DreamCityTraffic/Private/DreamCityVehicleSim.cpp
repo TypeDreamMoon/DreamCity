@@ -88,7 +88,7 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 	// A freeway's lanes: a movement onto one from a lane that is not gives way, and no junction one runs through has lights.
 	InControlled.SetNumZeroed(Graph->NumLanes());
 	Yields.Init(false, Tracks.Num());
-	TSet<int32> FreeFlowing;
+	TArray<FDreamCitySignalMovement> Movements;
 	for (int32 Track = Graph->NumLanes(); Track < Tracks.Num(); ++Track)
 	{
 		const TConstArrayView<int32> From = Graph->PreviousOf(Track);
@@ -96,37 +96,24 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 		const bool bFromControlled = !From.IsEmpty() && InControlled[From[0]];
 		const bool bToControlled = !To.IsEmpty() && InControlled[To[0]];
 		Yields[Track] = bToControlled && !bFromControlled;
-		if ((bFromControlled || bToControlled) && Tracks[Track].Node != INDEX_NONE)
+		if (!From.IsEmpty())
 		{
-			FreeFlowing.Add(Tracks[Track].Node);
+			Movements.Add({ Tracks[Track].Node, Tracks[From[0]].FromNode, bFromControlled || bToControlled });
 		}
 	}
 
-	// The junctions with three roads or more coming in, each road in by the junction it comes from, in order.
+	// The junctions with lights, as the bake that dressed their corners found them: each road in by the junction it comes
+	// from, in order.
+	Legs = DreamCity::SignalledJunctions(Movements);
 	LegOf.Init(INDEX_NONE, Tracks.Num());
-	for (int32 Track = Graph->NumLanes(); Track < Tracks.Num(); ++Track)
+	for (const TPair<int32, TArray<int32>>& Junction : Legs)
 	{
-		const TConstArrayView<int32> From = Graph->PreviousOf(Track);
-		if (!From.IsEmpty() && Tracks[Track].Node != INDEX_NONE)
-		{
-			Legs.FindOrAdd(Tracks[Track].Node).AddUnique(Tracks[From[0]].FromNode);
-		}
-	}
-	for (auto It = Legs.CreateIterator(); It; ++It)
-	{
-		if (It.Value().Num() < 3 || FreeFlowing.Contains(It.Key()))
-		{
-			It.RemoveCurrent();
-			continue;
-		}
-		It.Value().Sort();
 		// Each junction starts its cycle somewhere of its own, drawn from the city's seed and the junction: not every light in
 		// the city turns at once.
-		FDreamCityRandom Offset(DreamCity::SeedFor(Seed, *FString::Printf(TEXT("signal/%d"), It.Key())));
-		const double Cycle = It.Value().Num() * (Settings.Green + Settings.Yellow + Settings.AllRed);
-		Offsets.Add(It.Key(), Offset.Fraction() * Cycle);
+		FDreamCityRandom Offset(DreamCity::SeedFor(Seed, *FString::Printf(TEXT("signal/%d"), Junction.Key)));
+		const double Cycle = Junction.Value.Num() * (Settings.Green + Settings.Yellow + Settings.AllRed);
+		Offsets.Add(Junction.Key, Offset.Fraction() * Cycle);
 	}
-	Legs.KeySort([](const int32 A, const int32 B) { return A < B; });
 	for (int32 Track = Graph->NumLanes(); Track < Tracks.Num(); ++Track)
 	{
 		const TConstArrayView<int32> From = Graph->PreviousOf(Track);
