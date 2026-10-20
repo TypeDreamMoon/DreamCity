@@ -250,7 +250,7 @@ bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each by the library's corner profile"), CornersWrong, 0);
 	TestTrue(FString::Printf(TEXT("traffic lights stand at the corners (%d)"), Signals), Signals > 0);
 	TestEqual(TEXT("each with its middle lens marked"), SignalPoints, Signals);
-	for (const TCHAR* Slot : { TEXT("Lamp"), TEXT("Tree"), TEXT("Bollard"), TEXT("Bench"), TEXT("Kerb") })
+	for (const TCHAR* Slot : { TEXT("Lamp"), TEXT("Tree"), TEXT("Bollard"), TEXT("Bench") })
 	{
 		TestTrue(FString::Printf(TEXT("%ss stand along them (%d)"), Slot, Slots.FindRef(Slot)), Slots.FindRef(Slot) > 0);
 	}
@@ -261,9 +261,8 @@ bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
 			AddError(Diagnostic.ToString());
 		}
 	}
-	AddInfo(FString::Printf(TEXT("%d arterials and %d collectors dressed: %d lamps, %d trees, %d bollards, %d benches, %d kerb stones"), Dressed.FindRef(TEXT("Arterial")),
-		Dressed.FindRef(TEXT("Collector")), Slots.FindRef(TEXT("Lamp")), Slots.FindRef(TEXT("Tree")), Slots.FindRef(TEXT("Bollard")), Slots.FindRef(TEXT("Bench")),
-		Slots.FindRef(TEXT("Kerb"))));
+	AddInfo(FString::Printf(TEXT("%d arterials and %d collectors dressed: %d lamps, %d trees, %d bollards, %d benches"), Dressed.FindRef(TEXT("Arterial")),
+		Dressed.FindRef(TEXT("Collector")), Slots.FindRef(TEXT("Lamp")), Slots.FindRef(TEXT("Tree")), Slots.FindRef(TEXT("Bollard")), Slots.FindRef(TEXT("Bench"))));
 	return true;
 }
 

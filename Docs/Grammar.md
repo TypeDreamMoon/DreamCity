@@ -294,7 +294,7 @@ a grammar's read the lot:
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
-what runs along the road -- a kerb, a hedge -- is split along Y into short pieces, or says `Fit = Deform` and has its
+what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its
 mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds two profiles over `@dreamcity/kits/Street`, `Boulevard` and
 `Street` (`@dreamcity/grammars/Streets.dcg`).
 
@@ -314,7 +314,8 @@ What a profile lays on a sidewalk stands on it. Where the city's kerb (`Kerb`, `
 carriageway, a piece or a point laid in a box whose middle lies off the carriageway is lifted by it
 (`FDreamCityRoadSection::Kerb`, between `RoadFrom` and `RoadTo` across the section the carriageway) -- a traffic light and
 the lens marked 3.6 m out from it over the road alike, both laid in the same box -- while what is laid on the carriageway,
-a drain in the gutter or a manhole, stays on the road. A corner's section is sidewalk all across.
+a drain in the gutter or a manhole, stays on the road. A corner's section is sidewalk all across. The kerb itself is the
+bake's (`Roads.md`), so a profile keeps a strip clear by it rather than laying stones there.
 
 ### Overhead wires
 
@@ -346,7 +347,7 @@ expressions read the corner, and neither `road.*` nor `lot.*` (DCG2040), nor can
 takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reversed.
 
 ```text
-// The library's (@dreamcity/grammars/Streets.dcg), but for its bollards and kerb stones: a traffic light by each end of a
+// The library's (@dreamcity/grammars/Streets.dcg), but for its bollards: a traffic light by each end of a
 // corner the traffic comes in by, where the junction has lights, the middle lens of its head marked.
 profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.5m)
 {

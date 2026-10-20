@@ -2,16 +2,18 @@
 // street line on a driver's right to the one on the left, so each sidewalk is written from its own side: the right one
 // from the street line to the kerb, the left one from the kerb to the street line, its lamps and benches mirrored to
 // face the road. A lamp's box is flush with the kerb's side of its verge and moved 1.4 m out, the arm's reach past the
-// post, so the post stands 20 cm from the verge's edge and the arm leans over the carriageway.
+// post, so the post stands 20 cm from the verge's edge and the arm leans over the carriageway. The kerb is the city's
+// (Kerb in its .dct): a strip by it is kept clear.
 
-// An arterial's: on each sidewalk a footpath, a verge of lamps and trees in turn with three bollards by the crossing at
-// either end, and a kerb.
+// An arterial's: on each sidewalk a footpath, and a verge of lamps and trees in turn with three bollards by the crossing
+// at either end.
 profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
     Road(Size = road.width, Scalable) -> nil
-    RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Kerb]"
-    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftVerge][Path]"
+    RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
+    Edge(Size = 30cm) -> nil
     Path(Size = 1m, Scalable) -> nil
 
     RightVerge(Size = 1.2m) when road.length > 18m -> split(Y) "[RightGuard][RightRow][RightGuard]"
@@ -31,19 +33,16 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
     RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
     LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
     Tree(Size = auto) -> mesh(Kit.Tree, Fit = None, Place = 0.5)
-
-    // Kerb stones 2 m long or so, short enough to follow a bend.
-    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
-    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb)
 }
 
-// A collector's: on each sidewalk a footpath with a bench every 30 m or so, a verge of lamps, and a kerb.
+// A collector's: on each sidewalk a footpath with a bench every 30 m or so, and a verge of lamps.
 profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
     Road(Size = road.width, Scalable) -> nil
-    RightWalk(Size = road.sidewalk) -> split(X) "[RightPath][RightVerge][Kerb]"
-    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftVerge][LeftPath]"
+    RightWalk(Size = road.sidewalk) -> split(X) "[RightPath][RightVerge][Edge]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][LeftPath]"
+    Edge(Size = 30cm) -> nil
 
     RightPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[Rest, RightBench]*[Rest]"
     RightPath -> nil
@@ -60,19 +59,16 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Gap(Size = 10m, Scalable) -> nil
     RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
     LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
-
-    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
-    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb)
 }
 
-// A junction's corners, the boulevards' and the streets' alike: kerb stones bent round each; where the junction has
-// lights, a traffic light by each end of a corner the traffic comes in by -- its arm over the lanes coming in, the middle
-// lens of its head marked for the traffic to light -- and a bollard by the kerb in the middle of a long corner; nothing
-// but the kerb on a corner too short for them.
+// A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each
+// end of a corner the traffic comes in by -- its arm over the lanes coming in, the middle lens of its head marked for the
+// traffic to light -- and a bollard by the kerb in the middle of a long corner; nothing on a corner too short for them.
 profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.5m)
 {
-    Section -> split(X) "[Path][Verge][Kerb]"
+    Section -> split(X) "[Path][Verge][Edge]"
     Path(Size = 1m, Scalable) -> nil
+    Edge(Size = 30cm) -> nil
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
 
@@ -89,13 +85,10 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     Middle -> nil
     Space(Size = 1m, Scalable) -> nil
     Bollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
-
-    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
-    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb, Fit = Deform)
 }
 
-// The traffic lights alone, for a city whose roads have no profile of their own -- no kerb stones to go on round the
-// corner: a traffic light by each end of a corner the traffic comes in by, where the junction has lights.
+// The traffic lights alone, for a city whose roads have no profile of their own -- no bollards to go with them: a traffic
+// light by each end of a corner the traffic comes in by, where the junction has lights.
 profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.5m)
 {
     Section -> split(X) "[Path][Verge][Edge]"
