@@ -146,8 +146,8 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal` and `wire` too (Corner profiles, Overhead wires, below),
-any other is a game's. A point is a terminal: a door with its mesh is two
+itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire` and `light` too (Corner profiles, Overhead wires,
+below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.

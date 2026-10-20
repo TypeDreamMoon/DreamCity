@@ -30,8 +30,13 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
     RightRow(Size = 1m, Scalable) -> split(Y) "[Gap, RightLamp, Gap, Tree]*[Gap, RightLamp, Gap]"
     LeftRow(Size = 1m, Scalable)  -> split(Y) "[Gap, LeftLamp, Gap, Tree]*[Gap, LeftLamp, Gap]"
     Gap(Size = 5m, Scalable) -> nil
-    RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
-    LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    RightLamp(Size = 40cm) -> RightPost RightGlow
+    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    // Where its lamp sheds light at night: under its lens, at the arm's end.
+    RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
+    LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
     Tree(Size = auto) -> mesh(Kit.Tree, Fit = None, Place = 0.5)
 }
 
@@ -57,8 +62,13 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
     LeftVerge -> nil
     Gap(Size = 10m, Scalable) -> nil
-    RightLamp(Size = auto) -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
-    LeftLamp(Size = auto)  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    RightLamp(Size = 40cm) -> RightPost RightGlow
+    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    // Where its lamp sheds light at night: under its lens, at the arm's end.
+    RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
+    LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 }
 
 // A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each

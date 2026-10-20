@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those that shed light;
-// and the library's materials reading the time of day from one collection, its lamps, windows and neon lit at night.
+// the library's lamps each marked where its light falls from, and those marks kept by the bake; and the library's
+// materials reading the time of day from one collection, its lamps, windows and neon lit at night.
 
 #include "DreamCityData.h"
 #include "DreamCityDckCompiler.h"
@@ -75,6 +76,67 @@ bool FDreamCityNightSunTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the nearest first, no farther than it reaches"), Nearest(Lamps, FVector(0, 0, 0), 10, 10000.0) == TArray<int32>({ 0, 2, 4, 1 }));
 	TestTrue(TEXT("as many as asked"), Nearest(Lamps, FVector(2900, 0, 0), 2, 10000.0) == TArray<int32>({ 1, 2 }));
 	TestEqual(TEXT("none asked, none"), Nearest(Lamps, FVector(0, 0, 0), 0, 10000.0).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLampsTest, "DreamCity.Night.TheLibrarysLampsAreMarkedWhereTheirLightFalls",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLampsTest::RunTest(const FString& Parameters)
+{
+	const FAssetMeshes Meshes;
+	FDreamCityProjectSources Sources;
+	Sources.Meshes = &Meshes;
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(LibraryFile(TEXT("@dreamcity/cities/Island"), TEXT(".dct")), Sources);
+	if (!TestFalse(TEXT("the island compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+
+	// On each street piece, a light for every lamp, under its lens: 1.29 m out from its post, 8.3 m up.
+	int32 Lamps = 0;
+	int32 Lights = 0;
+	int32 Astray = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		TArray<FVector> Posts;
+		for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+		{
+			if (Instance.Slot == TEXT("Lamp"))
+			{
+				Posts.Add(Instance.Transform.GetLocation());
+			}
+		}
+		Lamps += Posts.Num();
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			if (!Point.Tags.Contains(DreamCity::PointTags::Light))
+			{
+				continue;
+			}
+			++Lights;
+			const FVector At = Point.Transform.GetLocation();
+			const bool bUnder = Posts.ContainsByPredicate([&At](const FVector& Post)
+			{
+				return FMath::IsNearlyEqual(FVector::Dist2D(Post, At), 129.0, 5.0) && FMath::IsNearlyEqual(At.Z - Post.Z, 830.0, 5.0);
+			});
+			Astray += bUnder ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("lamps (%d)"), Lamps), Lamps > 20);
+	TestEqual(TEXT("a light for each"), Lights, Lamps);
+	TestEqual(TEXT("each under a lamp's lens"), Astray, 0);
+
+	// Kept by the bake, where the night component reads them.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	int32 Kept = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		Kept += Point.HasTag(DreamCity::PointTags::Light) ? 1 : 0;
+	}
+	TestEqual(TEXT("every light kept"), Kept, Lights);
 	return true;
 }
 
