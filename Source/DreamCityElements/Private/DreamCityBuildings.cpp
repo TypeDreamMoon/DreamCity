@@ -61,7 +61,17 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 			MaterialOfMesh.Add(Polygon.Mesh, Material);
 		}
 	}
-	SurfaceFor(Material).AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin, Polygon.UVOffset);
+	// White, and in its corners' alpha a random of its own, from its identity, as an instanced piece has one: of the
+	// windows a material lights at night, which are lit (Kits.md).
+	FDreamCitySurfaceLayout Coloured;
+	Coloured.bColors = true;
+	FDreamCitySurfaceMesh& Surface = SurfaceFor(Material, Coloured);
+	Surface.AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin, Polygon.UVOffset);
+	const FColor Shade(255, 255, 255, static_cast<uint8>((Polygon.Instance.Value >> 24) & 0xFF));
+	while (Surface.Colors.Num() < Surface.Positions.Num())
+	{
+		Surface.Colors.Add(Shade);
+	}
 }
 
 void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
@@ -76,8 +86,8 @@ void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const F
 
 FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout)
 {
-	// A surface keeps one layout: what a mesh authored is not made up for a polygon, and a mesh without colours is not
-	// given them. The key adds the layout to the material by a character no path has.
+	// A surface keeps one layout: what a mesh authored is not made up for a polygon, a polygon's colour is its own, and a
+	// mesh without colours is not given them. The key adds the layout to the material by a character no path has.
 	const FString Key = Layout.IsPlain() ? Material : Material + TEXT('|') + Layout.Key();
 	int32* Found = SurfaceOf.Find(Key);
 	if (!Found)

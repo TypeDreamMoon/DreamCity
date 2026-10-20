@@ -2,9 +2,11 @@
 
 #include "KitMeshes/DreamCityKitMaterials.h"
 
+#include "DreamCityNight.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
@@ -14,7 +16,9 @@
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameterCollection.h"
 
 namespace DreamCity::KitMeshes
 {
@@ -40,6 +44,17 @@ namespace DreamCity::KitMeshes
 		const FName WorldVariationName(TEXT("WorldVariation"));
 		const FName GrainName(TEXT("Grain"));
 		const FName EmissiveName(TEXT("Emissive"));
+		const FName NightGlowName(TEXT("NightGlow"));
+		const FName NightShareName(TEXT("NightShare"));
+		const FName NightColourName(TEXT("NightColour"));
+
+		// How lit a piece is at night, as Night darkens: lit or not at random by its instance -- a grammar's polygon by the
+		// random its corners carry in their colour's alpha, an instanced piece's colour white -- Share of them lit, and where
+		// not all are, each a little brighter or dimmer than the next.
+		const TCHAR* const NightLit = TEXT(
+			"float r = frac(Random + Shade);\n"
+			"if (r >= Share) { return 0.0; }\n"
+			"return Night * (Share < 1.0 ? 0.6 + 0.8 * frac(r * 7.31) : 1.0);\n");
 
 		// A roof's tiles, as FRoofLook says them.
 		const FName TileWidthName(TEXT("TileWidth"));
@@ -108,8 +123,12 @@ namespace DreamCity::KitMeshes
 			return Look(FColor(198, 192, 180), 0.7f, 0.0f, 0.0f, 0.08f, 0.04f);
 		case ESurface::Glass:
 		{
+			// At night two windows in five lit, a warm lamplight behind them.
 			FSurfaceLook Glass = Look(FColor(36, 44, 52), 0.06f, 0.4f, 0.45f, 0.1f);
 			Glass.Specular = 0.6f;
+			Glass.NightGlow = 2.5f;
+			Glass.NightShare = 0.4f;
+			Glass.NightColour = FColor(255, 204, 148);
 			return Glass;
 		}
 		case ESurface::Metal:
@@ -121,7 +140,14 @@ namespace DreamCity::KitMeshes
 		case ESurface::Plaster:
 			return Look(FColor(212, 204, 186), 0.9f, 0.0f, 0.0f, 0.1f, 0.05f);
 		case ESurface::Shoji:
-			return Look(FColor(222, 216, 198), 0.85f);
+		{
+			// Half the rooms behind them lit at night, the paper glowing with it.
+			FSurfaceLook Shoji = Look(FColor(222, 216, 198), 0.85f);
+			Shoji.NightGlow = 1.2f;
+			Shoji.NightShare = 0.5f;
+			Shoji.NightColour = FColor(255, 200, 140);
+			return Shoji;
+		}
 		case ESurface::Noren:
 			return Look(FColor(52, 62, 84), 0.95f, 0.0f, 0.1f);
 		case ESurface::RoofTile:
@@ -145,14 +171,24 @@ namespace DreamCity::KitMeshes
 		case ESurface::Leaves:
 			return Look(FColor(78, 96, 60), 0.9f, 0.0f, 0.14f, 0.12f, 0.2f);
 		case ESurface::Lens:
-			return Look(FColor(226, 220, 204), 0.3f);
+		{
+			// Every lamp lit at night.
+			FSurfaceLook Lens = Look(FColor(226, 220, 204), 0.3f);
+			Lens.NightGlow = 25.0f;
+			Lens.NightColour = FColor(255, 226, 184);
+			return Lens;
+		}
 		case ESurface::Ceramic:
 			// Nearly white, so a kit's colours tint it to any pale shade; a faint drift from panel to panel.
 			return Look(FColor(240, 240, 238), 0.5f, 0.0f, 0.03f, 0.04f, 0.02f);
 		case ESurface::PaleGlass:
 		{
+			// Offices: nearly half lit at night, a cooler white.
 			FSurfaceLook Glass = Look(FColor(132, 146, 156), 0.08f, 0.2f, 0.04f);
 			Glass.Specular = 0.7f;
+			Glass.NightGlow = 2.0f;
+			Glass.NightShare = 0.45f;
+			Glass.NightColour = FColor(236, 238, 244);
 			return Glass;
 		}
 		case ESurface::Aluminium:
@@ -208,6 +244,27 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Kerb"), Look(FColor(150, 148, 142), 0.8f, 0.0f, 0.0f, 0.08f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
+		};
+	}
+
+	TArray<TPair<FString, FSurfaceLook>> SignLooks()
+	{
+		// A sign's letters, a painted acrylic by day and lit neon by night: red, amber, teal, pink and white, each its own
+		// colour lit, a little softer than a sign's full glare.
+		const auto Neon = [](const FColor& Colour)
+		{
+			FSurfaceLook Lit = Look(Colour, 0.35f);
+			Lit.Specular = 0.6f;
+			Lit.NightGlow = 12.0f;
+			Lit.NightColour = Colour;
+			return Lit;
+		};
+		return {
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), Neon(FColor(228, 96, 156)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), Neon(FColor(240, 236, 226)) },
 		};
 	}
 
@@ -303,7 +360,17 @@ namespace DreamCity::KitMeshes
 		};
 	}
 
-	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles)
+	UMaterialParameterCollection* CreateParameters(UObject* Outer, const FName Name)
+	{
+		UMaterialParameterCollection* Parameters = NewObject<UMaterialParameterCollection>(Outer, Name, RF_Public | RF_Standalone);
+		FCollectionScalarParameter& Night = Parameters->ScalarParameters.AddDefaulted_GetRef();
+		Night.ParameterName = DreamCity::Night::Parameter;
+		Night.DefaultValue = 0.0f;
+		Parameters->PostEditChange();
+		return Parameters;
+	}
+
+	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -405,8 +472,39 @@ namespace DreamCity::KitMeshes
 			UMaterialEditingLibrary::ConnectMaterialProperty(Custom(FString(RoofPlace) + RoofNormal, CMOT_Float3, TEXT("Tile normal")), FString(), MP_Normal);
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(BaseColour, FString(), MP_BaseColor);
-		// Light of its own, a lamp's: its colour times Emissive, none by default.
-		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Scalar(EmissiveName, 0.0f)), FString(), MP_EmissiveColor);
+		// Light of its own, a lamp's: its colour times Emissive, none by default; and at night, as the collection's Night
+		// says, NightColour times NightGlow where the piece is lit.
+		UMaterialExpression* Glow = Product(Colour, Scalar(EmissiveName, 0.0f));
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Night->Collection = Parameters;
+			Night->ParameterName = DreamCity::Night::Parameter;
+			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			UMaterialExpressionCustom* Lit = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Lit->Code = NightLit;
+			Lit->OutputType = CMOT_Float1;
+			Lit->Description = TEXT("Lit at night");
+			Lit->Inputs.Reset();
+			const TPair<FName, UMaterialExpression*> Inputs[] = {
+				{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
+				{ TEXT("Shade"), Make(UMaterialExpressionVertexColor::StaticClass()) },
+				{ TEXT("Share"), Scalar(NightShareName, 1.0f) },
+				{ TEXT("Night"), Night },
+			};
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Added = Lit->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				// The vertex colour's alpha is its fifth output.
+				Added.Input.Connect(Input.Key == TEXT("Shade") ? 4 : 0, Input.Value);
+			}
+			UMaterialExpressionVectorParameter* NightColour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+			NightColour->ParameterName = NightColourName;
+			NightColour->DefaultValue = FLinearColor::White;
+			Glow = Sum(Glow, Product(Product(NightColour, Scalar(NightGlowName, 0.0f)), Lit));
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
@@ -421,14 +519,14 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateMaster(UObject* Outer, const FName Name)
+	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
 	{
-		return MakeMaster(Outer, Name, false);
+		return MakeMaster(Outer, Name, false, Parameters);
 	}
 
-	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name)
+	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
 	{
-		return MakeMaster(Outer, Name, true);
+		return MakeMaster(Outer, Name, true, Parameters);
 	}
 
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)
@@ -461,6 +559,12 @@ namespace DreamCity::KitMeshes
 		if (Look.Emissive > 0.0f)
 		{
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(EmissiveName), Look.Emissive);
+		}
+		if (Look.NightGlow > 0.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightGlowName), Look.NightGlow);
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightShareName), Look.NightShare);
+			Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(NightColourName), FLinearColor::FromSRGBColor(Look.NightColour));
 		}
 		Instance->PostEditChange();
 		return Instance;

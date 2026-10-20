@@ -2,7 +2,7 @@
 
 // What a surface drawn from the triangles of a mesh keeps of each vertex besides its position and first texture
 // coordinate: its normal, tangent, colour and the other texture coordinates, as the mesh authored them. A surface of
-// polygons keeps none and is as small as it was; a surface with some is kept apart from one with others; it is written
+// polygons keeps only a colour of its own; a surface with some is kept apart from one with others; it is written
 // and read back, a cell takes the attributes of the vertices it uses, and data written before reads as it was.
 
 #include "DreamCityBuildings.h"
@@ -120,9 +120,13 @@ bool FDreamCitySurfaceAttributesGatherTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the first texture coordinate is cm, as the surfaces keep it"), Mesh.UVs[1].Equals(FVector2f(100.0f, 0.0f), 1e-6f));
 	TestEqual(TEXT("wound as given"), Mesh.Indices.Num(), 9);
 
-	// Polygons keep nothing.
+	// Polygons keep nothing but a colour of their own: white, and a random from their identity in its alpha.
 	const FDreamCitySurfaceMesh& Plain = Surfaces[1];
-	TestTrue(TEXT("a polygon's surface keeps no attribute"), Plain.Layout().IsPlain() && Plain.Normals.IsEmpty() && Plain.Tangents.IsEmpty() && Plain.Colors.IsEmpty() && Plain.ExtraUVs.IsEmpty());
+	FDreamCitySurfaceLayout Coloured;
+	Coloured.bColors = true;
+	TestTrue(TEXT("a polygon's surface keeps only its colour"), Plain.Layout() == Coloured && Plain.Normals.IsEmpty() && Plain.Tangents.IsEmpty() && Plain.ExtraUVs.IsEmpty());
+	TestTrue(TEXT("one to each corner, white"), Plain.Colors.Num() == Plain.Positions.Num() && Plain.Colors[0].R == 255 && Plain.Colors[0].G == 255 && Plain.Colors[0].B == 255);
+	TestEqual(TEXT("its alpha its identity's"), Plain.Colors[0].A, static_cast<uint8>((Polygon.Instance.Value >> 24) & 0xFF));
 	TestEqual(TEXT("or channel"), Plain.ExtraUVChannels, 0);
 	TestTrue(TEXT("the one with normals only keeps those"), Surfaces[2].Layout() == Normals && Surfaces[2].Tangents.IsEmpty());
 	return true;
@@ -213,8 +217,10 @@ bool FDreamCitySurfaceAttributesCellsTest::RunTest(const FString& Parameters)
 	}
 	for (const FDreamCityCell& Cell : Cells)
 	{
-		const FDreamCitySurfaceMesh* Mesh = Cell.Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Each) { return !Each.Layout().IsPlain(); });
-		const FDreamCitySurfaceMesh* Plain = Cell.Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Each) { return Each.Layout().IsPlain(); });
+		FDreamCitySurfaceLayout Coloured;
+		Coloured.bColors = true;
+		const FDreamCitySurfaceMesh* Mesh = Cell.Surfaces.FindByPredicate([&Layout](const FDreamCitySurfaceMesh& Each) { return Each.Layout() == Layout; });
+		const FDreamCitySurfaceMesh* Plain = Cell.Surfaces.FindByPredicate([&Coloured](const FDreamCitySurfaceMesh& Each) { return Each.Layout() == Coloured; });
 		if (!TestNotNull(TEXT("the surface drawn from a mesh in the cell"), Mesh))
 		{
 			continue;
@@ -231,9 +237,9 @@ bool FDreamCitySurfaceAttributesCellsTest::RunTest(const FString& Parameters)
 				&& Mesh->ExtraUVs[Index * 2 + 1].Equals(FVector2f(Want.Carried[Layout.ExtraUVAt(1)], Want.Carried[Layout.ExtraUVAt(1) + 1]), 1e-6f);
 		}
 		TestTrue(TEXT("each attribute with the vertex it was authored at"), bAttributesGoWithTheirVertices);
-		if (Plain && Cell.Cell == FIntPoint(0, 0))
+		if (Cell.Cell == FIntPoint(0, 0) && TestNotNull(TEXT("a polygon's surface in the same cell"), Plain))
 		{
-			TestTrue(TEXT("a polygon's surface in the same cell keeps none"), Plain->Normals.IsEmpty() && Plain->Colors.IsEmpty() && Plain->ExtraUVChannels == 0);
+			TestTrue(TEXT("keeps only its colour"), Plain->Normals.IsEmpty() && Plain->Colors.Num() == Plain->Positions.Num() && Plain->ExtraUVChannels == 0);
 		}
 	}
 	return true;

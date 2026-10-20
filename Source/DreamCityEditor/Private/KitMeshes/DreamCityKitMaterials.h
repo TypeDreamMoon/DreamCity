@@ -8,6 +8,7 @@
 class UMaterial;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
+class UMaterialParameterCollection;
 
 namespace DreamCity::KitMeshes
 {
@@ -27,10 +28,19 @@ namespace DreamCity::KitMeshes
 		float Grain = 0.0f;
 		/** How brightly it gives light of its own, its colour times this; 0 for none. */
 		float Emissive = 0.0f;
+		/** How brightly it gives light at night (DreamCity::Night), NightColour times this; 0 for none. Of the pieces drawn in
+		 *  it, NightShare are lit, at random -- a lit window here and a dark one there -- each a little brighter or dimmer
+		 *  than the next where not all are. */
+		float NightGlow = 0.0f;
+		float NightShare = 1.0f;
+		FColor NightColour = FColor(255, 214, 160);
 	};
 
 	/** The master every library material instance is made from. */
 	constexpr const TCHAR* MasterPath = TEXT("/DreamCity/Materials/M_Surface");
+
+	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
+	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
 
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
@@ -70,19 +80,24 @@ namespace DreamCity::KitMeshes
 	/** The streets' surfaces, one per kind of street surface, by their paths under /DreamCity/Materials/Streets. */
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks();
 
+	/** The letters and panels of signs, by their paths under /DreamCity/Kits/Materials: a colour each, painted by day and
+	 *  lit by night as neon is. */
+	TArray<TPair<FString, FSurfaceLook>> SignLooks();
+
 	/** The street surfaces laid in blocks rather than poured: a retaining wall's coursed stone, a sidewalk's pavers, a
 	 *  plaza's flags -- drawn by the roof tiles' master, its tiles their blocks, joints between them and no waves. */
 	TArray<TPair<FString, FRoofLook>> StreetPatterns();
 
 	/**
 	 * An opaque master: a base colour, roughness, metallic and specular, its brightness varied per instance, over the
-	 * world and in a fine grain, by parameters that default to none.
+	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
+	 * Night says, none by default.
 	 */
-	UMaterial* CreateMaster(UObject* Outer, FName Name);
+	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
-	UMaterial* CreateRoofMaster(UObject* Outer, FName Name);
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);

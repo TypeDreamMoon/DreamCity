@@ -415,6 +415,15 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them. Texture
   coordinates are positions projected along a face's main axis, in metres.
+- Both masters give light of their own as `Emissive` says -- a traffic light's lamps, a tunnel's -- and at night as
+  `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`
+  times `NightGlow`, in `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
+  all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
+  gives its corners, from its identity, in their colour's alpha -- white otherwise. A street lamp's `Lens` lights at night, every one; two windows in five
+  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
+  materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
+  `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
+  name for a sign's letters.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

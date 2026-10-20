@@ -3,11 +3,13 @@
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
 #include "DreamCityLog.h"
+#include "DreamCityNight.h"
 #include "Engine/StaticMesh.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "KitMeshes/DreamCityKitPieces.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/PackageName.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
@@ -140,7 +142,11 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
-	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)));
+	// The time of day every material reads, then the masters reading it.
+	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
+	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
+	Failed += Save(Parameters) ? 0 : 1;
+	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters);
 	Failed += Save(Master) ? 0 : 1;
 
 	TMap<ESurface, UMaterialInterface*> Materials;
@@ -152,14 +158,16 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;
 	}
-	for (const TPair<FString, FSurfaceLook>& Street : StreetLooks())
+	TArray<TPair<FString, FSurfaceLook>> Looks = StreetLooks();
+	Looks.Append(SignLooks());
+	for (const TPair<FString, FSurfaceLook>& Each : Looks)
 	{
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), Master, Street.Value);
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Master, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 
 	// The tiled roofs a game draws flat (the kits' Flat materials).
-	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)));
+	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters);
 	Failed += Save(RoofMaster) ? 0 : 1;
 	for (const TPair<FString, FRoofLook>& Roof : RoofLooks())
 	{

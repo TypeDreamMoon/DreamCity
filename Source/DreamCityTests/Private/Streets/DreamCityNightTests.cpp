@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A city by night: how dark it is from how high the sun stands, and the street lights nearest the view, those that
-// shed light.
+// A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those that shed light;
+// and the library's materials reading the time of day from one collection, its lamps, windows and neon lit at night.
 
 #include "DreamCityData.h"
 #include "DreamCityDckCompiler.h"
@@ -75,6 +75,27 @@ bool FDreamCityNightSunTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the nearest first, no farther than it reaches"), Nearest(Lamps, FVector(0, 0, 0), 10, 10000.0) == TArray<int32>({ 0, 2, 4, 1 }));
 	TestTrue(TEXT("as many as asked"), Nearest(Lamps, FVector(2900, 0, 0), 2, 10000.0) == TArray<int32>({ 1, 2 }));
 	TestEqual(TEXT("none asked, none"), Nearest(Lamps, FVector(0, 0, 0), 0, 10000.0).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightMaterialsTest, "DreamCity.Night.TheLibrarysMaterialsGiveLightAtNight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
+{
+	const UMaterialParameterCollection* Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (TestNotNull(TEXT("the collection the materials read"), Collection))
+	{
+		const FCollectionScalarParameter* Night = Collection->GetScalarParameterByName(DreamCity::Night::Parameter);
+		TestTrue(TEXT("its Night, day unless set"), Night && Night->DefaultValue == 0.0f);
+	}
+	for (const TCHAR* Lit : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_Glass"), TEXT("/DreamCity/Kits/Materials/MI_PaleGlass"),
+		TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"),
+		TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite") })
+	{
+		TestTrue(FString::Printf(TEXT("%s gives light at night"), Lit), NightGlowOf(Lit) > 0.0f);
+	}
+	TestEqual(TEXT("a wall gives none"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_Wall")), 0.0f);
 	return true;
 }
 
