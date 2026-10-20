@@ -64,3 +64,32 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Kerb(Size = 30cm) -> split(Y) "[Stone]*"
     Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb)
 }
+
+// A junction's corners, the boulevards' and the streets' alike: kerb stones bent round each; where the junction has
+// lights, a traffic light by each end of a corner the traffic comes in by -- its arm over the lanes coming in, the middle
+// lens of its head marked for the traffic to light -- and a bollard by the kerb in the middle of a long corner; nothing
+// but the kerb on a corner too short for them.
+profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.5m)
+{
+    Section -> split(X) "[Path][Verge][Kerb]"
+    Path(Size = 1m, Scalable) -> nil
+    Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
+    Verge -> nil
+
+    Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
+    Start -> nil
+    End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
+    End -> nil
+    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
+    StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
+    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
+    EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
+
+    Middle(Size = 1m, Scalable) when corner.length > 8m -> split(Y) "[Space][Bollard][Space]"
+    Middle -> nil
+    Space(Size = 1m, Scalable) -> nil
+    Bollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
+
+    Kerb(Size = 30cm) -> split(Y) "[Stone]*"
+    Stone(Size = 2m, Scalable) -> mesh(Kit.Kerb, Fit = Deform)
+}

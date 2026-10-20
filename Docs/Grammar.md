@@ -319,18 +319,23 @@ expressions read the corner, and neither `road.*` nor `lot.*` (DCG2040), nor can
 takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reversed.
 
 ```text
-// A signal post by each end of a corner where the junction has lights, a bollard in the middle of one where it has none.
-profile Corner_City(Kit = "@dreamcity/kits/Street", Corner = true)
+// The library's (@dreamcity/grammars/Streets.dcg), but for its bollards and kerb stones: a traffic light by each end of a
+// corner the traffic comes in by, where the junction has lights, the middle lens of its head marked.
+profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.5m)
 {
-    Section -> split(X) "[Back][Edge]"
-    Back(Size = 1m, Scalable) -> nil
-    Edge(Size = 60cm) when corner.signals > 0 -> split(Y) "[Signal][Middle][Signal]"
-    Edge -> split(Y) "[Middle][Stop][Middle]"
+    Section -> split(X) "[Path][Verge][Kerb]"
+    Path(Size = 1m, Scalable) -> nil
+    Kerb(Size = 30cm) -> nil
+    Verge(Size = 60cm) -> split(Y) "[Start][Middle][End]"
     Middle(Size = 1m, Scalable) -> nil
-    Signal(Size = 40cm) -> Post Light
-    Post -> mesh(Kit.Signal, Fit = Center, Place = 0.5)
-    Light -> point("signal")
-    Stop(Size = 30cm) -> mesh(Kit.Bollard, Fit = Center, Place = 0.5)
+    Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
+    Start -> nil
+    End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
+    End -> nil
+    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
+    StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
+    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
+    EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
 }
 ```
 
@@ -346,7 +351,9 @@ profile Corner_City(Kit = "@dreamcity/kits/Street", Corner = true)
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
 marks is kept with the road whose end of the corner it stands nearer and the junction (`City.md`): `point("signal")` is
-where a traffic light shows that road's light.
+where a traffic light shows that road's light -- the middle lamp of its head, facing the traffic it is for
+(`Traffic.md`, The lamps). The street kit's `SignalStart` and `SignalEnd` are traffic lights whose middle lens stands
+where the profile above marks it.
 
 ## Diagnostics
 

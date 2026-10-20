@@ -68,8 +68,8 @@ city Island(Seed = 7)
             Class = Arterial);
         C = line((-340m, -60m), (200m, 330m), Class = Arterial);
 
-        class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; Profile = Boulevard; }
-        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; Profile = Street; }
+        class Arterial  { Width = 18m; Sidewalk = 4m; Lanes = 4; Median = 2m; Priority = 3; Corner = 9m;   Crossing = 4m; Profile = Boulevard; Corners = StreetCorner; }
+        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m;   Crossing = 3m; Profile = Street; Corners = StreetCorner; }
         class Local     { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
 
         // Where a quarter's streets run nearly along the road beside them, the lesser one goes; where one leaves a
