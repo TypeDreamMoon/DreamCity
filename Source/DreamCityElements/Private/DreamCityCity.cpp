@@ -516,6 +516,82 @@ namespace DreamCityCityPrivate
 		}
 	};
 
+	/** How long a vertical curve rounds a change of grade on a raised or sunken road, cm for each unit the grade changes by
+	 *  (10 m for each 1%); how short a curve is not drawn, cm; and how often a curve has a point, cm. */
+	constexpr double CurvePerGrade = 100000.0;
+	constexpr double LeastCurve = 100.0;
+	constexpr double CurveStep = 500.0;
+
+	/** A point on to a line, unless it lies where the line already ends: two curves that meet, end to beginning. */
+	void AddCurvePoint(TArray<FVector>& Line, const FVector& Point)
+	{
+		if (Line.IsEmpty() || !FVector2D(Line.Last()).Equals(FVector2D(Point), 1.0))
+		{
+			Line.Add(Point);
+		}
+	}
+
+	/**
+	 * A raised or sunken road's line drawn with its grade changes rounded: each point between its ends where its grade
+	 * changes is replaced by a vertical curve -- a parabola from the grade before to the grade after, CurvePerGrade long for
+	 * each unit of change, but no longer than either stretch it joins, so two curves never meet -- a point every CurveStep
+	 * along it, in plan where the line ran. Its ends keep their heights, so it meets what it meets where it was drawn to.
+	 */
+	TArray<FVector> RoundGrades(const TArray<FVector>& Points)
+	{
+		if (Points.Num() < 3)
+		{
+			return Points;
+		}
+		TArray<double> Stations = { 0.0 };
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Stations.Add(Stations.Last() + FVector::Dist2D(Points[Index - 1], Points[Index]));
+		}
+		TArray<FVector> Out = { Points[0] };
+		for (int32 Index = 1; Index + 1 < Points.Num(); ++Index)
+		{
+			const double Before = Stations[Index] - Stations[Index - 1];
+			const double After = Stations[Index + 1] - Stations[Index];
+			if (Before < LeastCurve || After < LeastCurve)
+			{
+				AddCurvePoint(Out, Points[Index]);
+				continue;
+			}
+			const double GradeIn = (Points[Index].Z - Points[Index - 1].Z) / Before;
+			const double GradeOut = (Points[Index + 1].Z - Points[Index].Z) / After;
+			const double Length = FMath::Min3(CurvePerGrade * FMath::Abs(GradeOut - GradeIn), Before, After);
+			if (Length < LeastCurve)
+			{
+				AddCurvePoint(Out, Points[Index]);
+				continue;
+			}
+			// From where the curve begins, Length / 2 before the point, to where it ends as far after: z = the point's + the
+			// grade in times how far from the point + the change over twice the length times how far from the beginning squared.
+			const auto Curve = [&](const double Station)
+			{
+				const double FromPoint = Station - Stations[Index];
+				const double FromStart = Station - (Stations[Index] - Length * 0.5);
+				return Points[Index].Z + GradeIn * FromPoint + (GradeOut - GradeIn) / (2.0 * Length) * FromStart * FromStart;
+			};
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length * 0.5 / CurveStep));
+			for (int32 Step = 0; Step <= Steps; ++Step)
+			{
+				const double Share = 1.0 - 0.5 * Length / Before * (1.0 - double(Step) / Steps);
+				const FVector2D Plan = FMath::Lerp(FVector2D(Points[Index - 1]), FVector2D(Points[Index]), Share);
+				AddCurvePoint(Out, FVector(Plan, Curve(Stations[Index] - 0.5 * Length * (1.0 - double(Step) / Steps))));
+			}
+			for (int32 Step = 1; Step <= Steps; ++Step)
+			{
+				const double Share = 0.5 * Length / After * double(Step) / Steps;
+				const FVector2D Plan = FMath::Lerp(FVector2D(Points[Index]), FVector2D(Points[Index + 1]), Share);
+				AddCurvePoint(Out, FVector(Plan, Curve(Stations[Index] + 0.5 * Length * double(Step) / Steps)));
+			}
+		}
+		AddCurvePoint(Out, Points.Last());
+		return Out;
+	}
+
 	/** A grid squares to its block's main road where the block's axis runs further off it than this, radians; nearer, the
 	 *  axis decides, as it would anyway, so a block whose roads run square keeps the grid it had. */
 	constexpr double SquareSlack = UE_DOUBLE_PI / 12.0;
@@ -1812,6 +1888,12 @@ namespace DreamCity
 		for (FDreamCityRoad& Road : Roads)
 		{
 			Dress(Road);
+			// A raised or sunken road's grade changes rounded, as a road is built; a way on foot climbs in steps instead.
+			const FDreamCityRoadClass* Class = Road.Kind == EDreamCityRoadKind::Road ? ClassOf(Road.Class) : nullptr;
+			if (Road.Layer != 0 && !Road.bClosed && Road.Kind == EDreamCityRoadKind::Road && !(Class && Class->Street.bFoot))
+			{
+				Road.Points = RoundGrades(Road.Points);
+			}
 		}
 		TArray<FDreamCityDiagnostic> Early;
 		const TArray<FWaterShape> Waters = LayWater(Definition, Roads);

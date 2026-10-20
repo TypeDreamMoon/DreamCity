@@ -354,6 +354,11 @@ keep to the kerb's side of the traffic they carry, as the city's `Drive` says.
 A ramp that would leave or join beyond a road's end, roads that do not cross, roads on one level and a class or road the city
 does not have are each said, and the interchange is left out.
 
+A raised or sunken road climbs as its points are drawn, straight between them, and where its grade changes at a point
+between its ends it is built round a vertical curve: a parabola from the grade before to the grade after, 10 m long for each
+1% the grade changes by, but no longer than either stretch it joins, a point every 5 m along it. Its ends keep the heights
+they are drawn at, so it meets what it was drawn to meet; a way on foot is not rounded, since it climbs in steps.
+
 A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
 and its class's `Clearance` either side of it, 3 m unless it says, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities
 they would have had; one cut apart keeps its larger part and one wholly under the road is gone. A sunken road deep enough
