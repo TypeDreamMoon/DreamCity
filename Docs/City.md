@@ -267,7 +267,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
@@ -650,6 +650,23 @@ least half a metre down or the whole drop. Faces standing one over another there
 parapet over the wall under it -- stand across it together, each taken as high as it stands where the step crosses it. The
 host's plan tool prints them with `-Seams`, gathered by the 20 m squares they lie in; the tests of raised merges, tunnels,
 hillside junctions, terraces and outskirts ask their cities to have none.
+
+### Underground streets
+
+`underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Depth = 7m; Entrances = 80m; }` lays a way for people
+on foot under a street the network draws on the ground, and stairs down to it from its sidewalks (`DreamCity::MakeUnderground`,
+`DreamCityUnderground.h`). `Class` and `Stairs` name the classes they are drawn as, each `Foot = true`; `Depth`, from 6.5 m --
+deep enough to be roofed over -- to 30 m (7 m), is how far the way's floor lies under the street's middle; `Entrances`, 30 m
+or more (80 m), how far apart the stairs stand along it. The way runs under the street's middle along as much of it as lies
+inside the boundary, 15 m short of either end. Every `Entrances` along it, starting half that in, a stair, each on the other
+side from the last kept, right first as the street runs: from a landing level with the sidewalk, half a metre behind the
+street line -- so people step onto it from the sidewalk -- back to the stair's line, its width behind the street line, along it
+the landing's width, then down along the street, two of run to one of depth, and on under the sidewalk and the street to
+the way's middle. A stair that would leave the boundary or come within 3 m of another street drawn on the ground is left out.
+Each is a road of its class, named `Mall/way` and `Mall/stair/k`, on a level of its own below every other the city draws on,
+so it meets nothing but its own: the city builds it as it builds any sunken road -- the stairs open to the sky between walls
+where they are shallow, in steps, the rest roofed over as a tunnel with its lamps ([Roads.md](Roads.md#a-sunken-roads-structure----opencuts-baketunnels)) --
+and lots keep off where it is open. A profile on its class dresses the way as any road's.
 
 ### Skybridges
 

@@ -10,6 +10,7 @@
 #include "Dct/DreamCityDctSyntax.h"
 #include "DreamCityData.h"
 #include "DreamCityInterchanges.h"
+#include "DreamCityUnderground.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 #include "Text/DreamCityTextExpr.h"
@@ -127,6 +128,9 @@ namespace DreamCity::Dct
 
 			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
 			TArray<int32> Interchanges;
+
+			/** The network's underground streets, made once the whole city is read, after the interchanges. */
+			TArray<int32> Undergrounds;
 
 			/** A tensor fill's Field that names a road, an area or the boundary, read once the whole city is: the district
 			 *  being compiled leaves it in PendingField, and it is kept against the district's index. */
@@ -500,6 +504,10 @@ namespace DreamCity::Dct
 							{
 								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("interchange"));
 							}
+							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("underground"))
+							{
+								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("underground"));
+							}
 							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("transit"))
 							{
 								for (const int32 InTransit : Entry.Children)
@@ -726,6 +734,10 @@ namespace DreamCity::Dct
 				for (const int32 Interchange : Interchanges)
 				{
 					CompileInterchange(StatementAt(Interchange));
+				}
+				for (const int32 Underground : Undergrounds)
+				{
+					CompileUnderground(StatementAt(Underground));
 				}
 				ResolveFields();
 				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
@@ -1180,9 +1192,13 @@ namespace DreamCity::Dct
 					{
 						Interchanges.Add(Child);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("underground"))
+					{
+						Undergrounds.Add(Child);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, a pipeline and a transit, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
 			}
@@ -1612,6 +1628,149 @@ namespace DreamCity::Dct
 					Road.Sidewalk = Class->Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
 					Lines.Add(LineOf(Road.Points, false));
+				}
+			}
+
+			/**
+			 * underground Name { Under = A; Class = Concourse; Stairs = Stair; Depth = 7m; Entrances = 80m; }: a way for people on
+			 * foot under the street A, and stairs down to it from its sidewalks, each a road of its class, sunken, on a level of
+			 * its own below every other (DreamCityUnderground.h).
+			 */
+			void CompileUnderground(const FDctStatement& Block)
+			{
+				FDreamCityUndergroundSpec Spec;
+				FString UnderName;
+				FName ClassName;
+				FName StairsName;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("an underground holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Under") || Name == TEXT("Class") || Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a name, as in %s = %s"), *Name, *Name,
+								Name == TEXT("Under") ? TEXT("Avenue") : Name == TEXT("Class") ? TEXT("Concourse") : TEXT("Stair")));
+						}
+						else if (Name == TEXT("Under"))
+						{
+							UnderName = Word;
+						}
+						else if (Name == TEXT("Class"))
+						{
+							ClassName = FName(Word);
+						}
+						else
+						{
+							StairsName = FName(Word);
+						}
+					}
+					else if (Name == TEXT("Depth"))
+					{
+						// Deep enough to be roofed over as a tunnel, and no deeper than 30 m.
+						double Depth = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Depth"), 650.0, Depth))
+						{
+							if (Depth > 3000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("an underground's Depth is from 6.5m, deep enough to be roofed over, to 30m"));
+							}
+							else
+							{
+								Spec.Depth = Depth;
+							}
+						}
+					}
+					else if (Name == TEXT("Entrances"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 3000.0, Spec.Entrances);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an underground has no %s; it takes Under, Class, Stairs, Depth and Entrances"), *Name));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (UnderName.IsEmpty() || ClassName.IsNone() || StairsName.IsNone())
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("underground %s names the street it is Under, the Class of its way and the class of its Stairs"), *Block.Name));
+					return;
+				}
+				const int32* UnderRoad = FirstRoads.Find(UnderName);
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == ClassName; });
+				const FDreamCityRoadClass* Stairs = City->Classes.FindByPredicate([StairsName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == StairsName; });
+				if (!UnderRoad || !Class || !Stairs)
+				{
+					Error(Codes::UnknownName, At, FString::Printf(TEXT("underground %s: the city draws no road %s or declares no class %s"), *Block.Name,
+						*(!UnderRoad ? UnderName : FString(TEXT("--"))), *(!Class ? ClassName.ToString() : !Stairs ? StairsName.ToString() : FString(TEXT("--")))));
+					return;
+				}
+				if (!Class->Street.bFoot || !Stairs->Street.bFoot)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("underground %s: its way and its stairs are for people on foot: classes %s and %s say Foot = true"),
+						*Block.Name, *ClassName.ToString(), *StairsName.ToString()));
+					return;
+				}
+				const FDreamCityRoad Under = City->Roads[*UnderRoad];
+				if (Under.Layer != 0)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("underground %s: %s is not on the ground"), *Block.Name, *UnderName));
+					return;
+				}
+				// Below every level the city draws on, so it meets nothing but itself.
+				int32 Level = 0;
+				for (const FDreamCityRoad& Road : City->Roads)
+				{
+					if (Road.Kind == EDreamCityRoadKind::Boundary)
+					{
+						for (const FVector& Point : Road.Points)
+						{
+							Spec.Boundary.Add(FVector2D(Point));
+						}
+						continue;
+					}
+					Level = FMath::Min(Level, Road.Layer);
+					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Source != Under.Source)
+					{
+						Spec.Others.Add(Road.Points);
+						Spec.OtherHalfWidths.Add(Road.Width * 0.5 + Road.Sidewalk);
+					}
+				}
+				Spec.StreetHalfWidth = Under.Width * 0.5 + Under.Sidewalk;
+				Spec.Kerb = Under.Sidewalk > 0.0 ? City->Kerb : 0.0;
+				Spec.StairWidth = Stairs->Width;
+				TArray<FDreamCityUndergroundLine> Lines;
+				FString Why;
+				if (!DreamCity::MakeUnderground(Under.Points, Spec, Lines, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("underground %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
+				for (const FDreamCityUndergroundLine& Line : Lines)
+				{
+					const FDreamCityRoadClass& Of = Line.bStair ? *Stairs : *Class;
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(Block.Name + TEXT("/") + Line.Label);
+					Road.Points = Line.Points;
+					Road.Class = Of.Name;
+					Road.Layer = Level - 1;
+					Road.Width = Of.Width;
+					Road.Sidewalk = Of.Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
 
