@@ -230,6 +230,22 @@ bool FDreamCityCornerPiecesTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("two corners by the lane"), LaneCorners, 2);
 
+	// A lane with no sidewalk leaves the corners by it none to stand on: they are not laid, and nothing is said of them.
+	const FDreamCityDctResult Bare = DreamCity::Dct::Compile(FString(Town).Replace(TEXT("class Lane   { Width = 6m; Sidewalk = 2m;"), TEXT("class Lane   { Width = 6m; Sidewalk = 0m;")));
+	if (TestFalse(TEXT("a city whose lane has no sidewalk"), Bare.HasErrors()))
+	{
+		const FDreamCityLayout BareLayout = DreamCity::BuildCity(Bare.City);
+		int32 ByTheLane = 0;
+		int32 Others = 0;
+		for (const FDreamCityCornerPiece& Corner : DreamCity::CornerPieces(BareLayout, Bare.City.Classes, Signalled))
+		{
+			const bool bLane = BareLayout.Network.SubEdges[Corner.First].Class == TEXT("Lane") || BareLayout.Network.SubEdges[Corner.Last].Class == TEXT("Lane");
+			++(bLane ? ByTheLane : Others);
+		}
+		TestEqual(TEXT("no corner by the bare lane"), ByTheLane, 0);
+		TestTrue(FString::Printf(TEXT("the avenues' still (%d)"), Others), Others >= 4);
+	}
+
 	// Where traffic keeps left, it comes in by the other end of each corner.
 	const FDreamCityDctResult Left = DreamCity::Dct::Compile(FString(Town).Replace(TEXT("city Cornered(Seed = 4)\n{"), TEXT("city Cornered(Seed = 4)\n{\n    Drive = Left;")));
 	if (TestFalse(TEXT("a city that keeps left"), Left.HasErrors()) && TestFalse(TEXT("keeps left"), Left.City.bKeepRight))

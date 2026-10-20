@@ -139,8 +139,9 @@ namespace DreamCity
 	/**
 	 * Every corner of the layout's junctions: the kerb between each two neighbouring roads, at the heights its sidewalk is
 	 * drawn at, with what a corner profile reads of it. Its identity is H(Node, junction, "corner", first road, last road), its
-	 * seed H(seed, city seed root, identity). Where ramps meet a freeway there are none: the freeway runs on through. Signalled
-	 * is SignalledJunctions of the layout's traffic. By junction, then by kerb.
+	 * seed H(seed, city seed root, identity). Where ramps meet a freeway there are none: the freeway runs on through; nor by a
+	 * road with no sidewalk, which leaves the corner none to stand on. Signalled is SignalledJunctions of the layout's traffic.
+	 * By junction, then by kerb.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
 		const TMap<int32, TArray<int32>>& Signalled);

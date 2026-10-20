@@ -362,7 +362,12 @@ namespace DreamCity
 				}
 				const FDreamCitySubEdge& First = Network.SubEdges[Corner.First];
 				const FDreamCitySubEdge& Last = Network.SubEdges[Corner.Last];
+				// A corner by a road with no sidewalk on it has nothing to stand on.
 				const double Sidewalk = FMath::Max(FMath::Min(First.Sidewalk, Last.Sidewalk), 0.0);
+				if (Sidewalk <= 0.0)
+				{
+					continue;
+				}
 				Piece.Right = Sidewalk;
 
 				// How wide the corner opens between its roads, by the ways they leave the node, as the junction measured it from
