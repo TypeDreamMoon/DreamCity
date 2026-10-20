@@ -9,7 +9,11 @@
 
 #include "Dct/DreamCityDctSyntax.h"
 #include "DreamCityData.h"
+#include "DreamCityDecks.h"
 #include "DreamCityInterchanges.h"
+#include "DreamCityMegastructures.h"
+#include "DreamCityRandom.h"
+#include "DreamCityThrough.h"
 #include "DreamCityUnderground.h"
 #include "DreamCityWalkways.h"
 #include "Hash/xxhash.h"
@@ -539,9 +543,10 @@ namespace DreamCity::Dct
 					{
 						DeclareName(LandmarkNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("landmark"));
 					}
-					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("deck"))
+					else if (Statement.Kind == EDctStatement::Block && (Statement.Keyword == TEXT("deck") || Statement.Keyword == TEXT("megastructure")))
 					{
-						DeclareName(DeckNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("deck"));
+						// A megastructure's roof is a deck of its name.
+						DeclareName(DeckNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, *Statement.Keyword);
 					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("district"))
 					{
@@ -621,6 +626,7 @@ namespace DreamCity::Dct
 				TSet<FString> Given;
 				bool bNetwork = false;
 				bool bSurfaces = false;
+				TArray<int32> Megastructures;
 				for (const int32 Child : Block.Children)
 				{
 					const FDctStatement& Statement = StatementAt(Child);
@@ -710,6 +716,11 @@ namespace DreamCity::Dct
 						{
 							CompileDeck(Statement);
 						}
+						else if (Statement.Keyword == TEXT("megastructure"))
+						{
+							// Once the network is read: its stairs climb from the streets.
+							Megastructures.Add(Child);
+						}
 						else if (Statement.Keyword == TEXT("surfaces") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
 						{
 							if (bSurfaces)
@@ -722,7 +733,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks and its surfaces, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures and its surfaces, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -747,6 +758,10 @@ namespace DreamCity::Dct
 				for (const int32 Walkway : Walkways)
 				{
 					CompileWalkway(StatementAt(Walkway));
+				}
+				for (const int32 Megastructure : Megastructures)
+				{
+					CompileMegastructure(StatementAt(Megastructure));
 				}
 				ResolveFields();
 				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
@@ -2664,6 +2679,256 @@ namespace DreamCity::Dct
 					Deck.BaseZ = 0;
 				}
 				City->Decks.Add(MoveTemp(Deck));
+			}
+
+			// -------------------------------------------------------------- megastructures
+
+			/**
+			 * megastructure Name { Footprint; Podium; Arch; Grammar; Towers = towers(Count, Size, Height, Grammar) | none; Stairs;
+			 * Entrances; Use; }: a deck of its name, Podium over the ground, the podium's roof; the podium, landmark Name/podium,
+			 * under it and arching Arch over the streets under it; its towers, landmarks Name/tower/k, standing on the deck; and
+			 * its stairs, ways on foot of the Stairs class from the sidewalks up onto the deck, Name/stair/k, on a level of their
+			 * own above every other (DreamCityMegastructures.h).
+			 */
+			void CompileMegastructure(const FDctStatement& Block)
+			{
+				FDreamCityMegastructureSpec Spec;
+				FDreamCityLandmark Podium;
+				Podium.Name = FName(Block.Name + TEXT("/podium"));
+				Podium.Position = PositionOf(Block.Pos);
+				Podium.Arch = 800.0;
+				Podium.bUnderDeck = true;
+				TArray<TPair<FName, double>> TowerGrammars;
+				int32 TowerHeight = INDEX_NONE;
+				FName StairsName;
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("megastructure %s takes its values in braces"), *Block.Name));
+				}
+				const TCHAR* const Takes = TEXT("Footprint, Podium, Arch, Grammar, Towers, Stairs, Entrances and Use");
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a megastructure holds %s, not %s"), Takes, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Footprint"))
+					{
+						FShape Shape;
+						if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							Spec.BaseZ = TNumericLimits<double>::Max();
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Spec.Footprint.Add(FVector2D(Point));
+								Spec.BaseZ = FMath::Min(Spec.BaseZ, Point.Z);
+							}
+						}
+					}
+					else if (Name == TEXT("Podium"))
+					{
+						double Height = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Podium"), 600.0, Height))
+						{
+							if (Height > 8000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a megastructure's Podium is how high its roof stands, from 6m to 80m"));
+							}
+							else
+							{
+								Spec.Podium = Height;
+							}
+						}
+					}
+					else if (Name == TEXT("Arch"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Arch"), 300.0, Podium.Arch);
+					}
+					else if (Name == TEXT("Grammar"))
+					{
+						CompileGrammar(Statement, Podium.Grammars);
+						Podium.GrammarPosition = PositionOf(Statement.Pos);
+					}
+					else if (Name == TEXT("Towers"))
+					{
+						if (WordOf(Statement) == TEXT("none"))
+						{
+							continue;
+						}
+						const FAstCall* Call = CallOf(Statement);
+						TArray<const FAstArg*> Bound;
+						if (!Call || Call->Name != TEXT("towers"))
+						{
+							Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Towers is towers(Count = 2, Size = 24m..32m, Height = 60m..120m, Grammar = Office), or none"));
+							continue;
+						}
+						if (!Bind(*Call, { TEXT("Count"), TEXT("Size"), TEXT("Height"), TEXT("Grammar") }, Bound))
+						{
+							continue;
+						}
+						Spec.Towers = 2;
+						if (Bound[0])
+						{
+							int64 Count = 0;
+							if (ReadWhole(ArgExpr(*Bound[0], TEXT("Count")), TEXT("Count"), 1, Count, 20))
+							{
+								Spec.Towers = static_cast<int32>(Count);
+							}
+						}
+						if (Bound[1] && !ReadSpan(Bound[1], EDim::Length, TEXT("Size"), Spec.MinSize, Spec.MaxSize, nullptr))
+						{
+							continue;
+						}
+						if (Spec.MinSize < 800.0)
+						{
+							Error(Codes::WrongArgument, Bound[1]->Pos, TEXT("a tower is 8m wide or more"));
+						}
+						if (Bound[2])
+						{
+							FAllowed Allowed;
+							Allowed.bPlace = true;
+							Allowed.bLot = true;
+							Allowed.bRandom = true;
+							Allowed.Where = HeightAllows;
+							const int32 Value = ArgExpr(*Bound[2], TEXT("Height"));
+							TowerHeight = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, TEXT("Height"));
+						}
+						if (Bound[3])
+						{
+							const int32 Value = ArgExpr(*Bound[3], TEXT("Grammar"));
+							if (Value != INDEX_NONE && ExprAt(Value).Kind == EAstExpr::Name)
+							{
+								TowerGrammars.Emplace(FName(ExprAt(Value).Text), 1.0);
+							}
+							else if (Value != INDEX_NONE)
+							{
+								Error(Codes::WrongArgument, ExprAt(Value).Pos, TEXT("a tower's Grammar is a grammar's name"));
+							}
+						}
+					}
+					else if (Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stairs is the class of its stairs, a way on foot, as in Stairs = Stair"));
+						}
+						StairsName = FName(Word);
+					}
+					else if (Name == TEXT("Entrances"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 2000.0, Spec.Entrances);
+					}
+					else if (Name == TEXT("Use"))
+					{
+						const FString Word = Statement.bSet ? FString() : WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a megastructure's Use is what its podium is for, a word, as in Use = Shop"));
+						}
+						else
+						{
+							Podium.Use = FName(Word);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a megastructure has no %s; it takes %s"), *Name, Takes));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (Spec.Footprint.Num() < 3)
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("megastructure %s needs a Footprint, as in Footprint = rect(Size = (160m, 120m), Center = (0m, 0m));"), *Block.Name));
+					return;
+				}
+				if (Podium.Arch + LeastPiece + DeckSlab > Spec.Podium)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s arches %.1f m over its streets under a roof %.1f m up: its Podium stands 3.3 m over its Arch at least"),
+						*Block.Name, Podium.Arch / 100.0, Spec.Podium / 100.0));
+					return;
+				}
+				const FDreamCityRoadClass* Stairs = nullptr;
+				if (!StairsName.IsNone())
+				{
+					Stairs = City->Classes.FindByPredicate([StairsName](const FDreamCityRoadClass& Class) { return Class.Name == StairsName; });
+					if (!Stairs || !Stairs->Street.bFoot)
+					{
+						Error(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s: its Stairs are ways on foot: a class %s that says Foot = true"), *Block.Name, *StairsName.ToString()));
+						return;
+					}
+					Spec.StairWidth = Stairs->Width;
+				}
+
+				// Its roof, a deck; the podium under it; the towers on it.
+				FDreamCityDeckDefinition Deck;
+				Deck.Name = FName(Block.Name);
+				Deck.Outline = Spec.Footprint;
+				Deck.BaseZ = Spec.BaseZ;
+				Deck.Height = Spec.Podium;
+				Deck.Position = PositionOf(Block.Pos);
+				City->Decks.Add(MoveTemp(Deck));
+				Podium.Footprint = Spec.Footprint;
+				Podium.BaseZ = Spec.BaseZ;
+				Spec.Seed = DreamCity::SeedFor(static_cast<uint64>(City->Seed), FString(TEXT("megastructure/")) + Block.Name);
+				int32 Level = 0;
+				for (const FDreamCityRoad& Road : City->Roads)
+				{
+					Level = FMath::Max(Level, Road.Layer);
+					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Sidewalk > 0.0)
+					{
+						Spec.Streets.Add(Road.Points);
+						Spec.HalfWidths.Add(Road.Width * 0.5);
+						Spec.Sidewalks.Add(Road.Sidewalk);
+					}
+				}
+				Spec.Kerb = City->Kerb;
+				FDreamCityMegastructurePlan Plan;
+				FString Why;
+				if (!DreamCity::MakeMegastructure(Spec, Plan, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				for (int32 Index = 0; Index < Plan.Towers.Num(); ++Index)
+				{
+					FDreamCityLandmark& Tower = City->Landmarks.AddDefaulted_GetRef();
+					Tower.Name = FName(FString::Printf(TEXT("%s/tower/%d"), *Block.Name, Index));
+					Tower.Position = PositionOf(Block.Pos);
+					Tower.Footprint = Plan.Towers[Index];
+					Tower.BaseZ = Spec.BaseZ;
+					Tower.Grammars = TowerGrammars.IsEmpty() ? Podium.Grammars : TowerGrammars;
+					Tower.GrammarPosition = Podium.GrammarPosition;
+					Tower.Height = TowerHeight;
+				}
+				if (Plan.Towers.Num() < Spec.Towers)
+				{
+					Warning(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s has room on its roof for %d of its %d towers"), *Block.Name, Plan.Towers.Num(), Spec.Towers));
+				}
+				City->Landmarks.Add(MoveTemp(Podium));
+
+				// Its stairs, on a level of their own above every other.
+				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
+				for (int32 Index = 0; Stairs && Index < Plan.Stairs.Num(); ++Index)
+				{
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
+					Road.Points = Plan.Stairs[Index];
+					Road.Class = Stairs->Name;
+					Road.Layer = Level + 1;
+					Road.Width = Stairs->Width;
+					Road.Sidewalk = Stairs->Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Drawn.Add(LineOf(Road.Points, false));
+				}
 			}
 
 			// -------------------------------------------------------------- landmarks

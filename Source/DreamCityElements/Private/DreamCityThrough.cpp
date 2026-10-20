@@ -281,6 +281,9 @@ namespace DreamCity
 			double Area = 0.0;
 			FVector2D Centroid = FVector2D::ZeroVector;
 			FDreamCityId Id;
+
+			/** Over the streets: the street it spans, the one nearest its middle. */
+			FDreamCityId Spans;
 		};
 		TArray<FPiece> Pieces;
 		TArray<FPolygon> Passing = Through;
@@ -348,6 +351,21 @@ namespace DreamCity
 			Identities.Insert(DreamCityIds::Record(Made, Landmark.Id), Algo::LowerBound(Identities, Made.Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
 		}
 
+		// The street each piece over the streets spans.
+		for (FPiece& Piece : Pieces)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (const FDreamCitySubEdge* Road : Roads)
+			{
+				const double Distance = Piece.Kind == EKind::Arch ? DreamCityGeometry::ClosestOnPolyline(Piece.Centroid, Road->Points, false).Distance : Nearest;
+				if (Distance < Nearest)
+				{
+					Nearest = Distance;
+					Piece.Spans = Network.ParentEdges[Road->ParentIndex].Id;
+				}
+			}
+		}
+
 		// A corner of one piece in the middle of another's edge splits that edge, so every edge has one thing across.
 		constexpr double Tolerance = 1.0;
 		for (FPiece& Piece : Pieces)
@@ -400,6 +418,7 @@ namespace DreamCity
 			{
 				Lot.Values.Add(LotValues::Through, 1.0);
 			}
+			const FDreamCityId& Spanned = Piece.Spans;
 			if (Piece.Kind == EKind::Arch)
 			{
 				// Over the highest road under it.
@@ -435,14 +454,16 @@ namespace DreamCity
 					const FVector2D Q = Landmark.Polygon[(Original + 1) % Landmark.Polygon.Num()];
 					if (DreamCityGeometry::DistanceToSegment(A, P, Q, T) <= Tolerance && DreamCityGeometry::DistanceToSegment(B, P, Q, T) <= Tolerance)
 					{
+						// A piece over the streets faces, there, the street it spans, running out under it.
 						const FDreamCityLotEdge& Was = Landmark.Edges[Original];
-						Facing.Category = Was.Category;
-						Facing.Neighbor = Was.Neighbor;
+						Facing.Category = Spanned.IsValid() ? EDreamCityEdgeCategory::Front : Was.Category;
+						Facing.Neighbor = Spanned.IsValid() ? Spanned : Was.Neighbor;
 						Facing.Tags = Was.Tags;
 						bFound = true;
 					}
 				}
-				// Between two pieces: a wall they share, named from the lesser by its edge, the piece beside building it.
+				// Between two pieces: a wall they share, named from the lesser by its edge, the piece beside building it -- or, from
+				// beside a piece over the streets, the street under it, which the piece beside faces whole.
 				for (int32 Other = 0; !bFound && Other < Pieces.Num(); ++Other)
 				{
 					const TArray<FVector2D>& Ring = Pieces[Other].Ring;
@@ -450,6 +471,13 @@ namespace DreamCity
 					{
 						if (FVector2D::Distance(Ring[Step], B) > Tolerance || FVector2D::Distance(Ring[(Step + 1) % Ring.Num()], A) > Tolerance)
 						{
+							continue;
+						}
+						if (Piece.Kind == EKind::Beside && Pieces[Other].Kind == EKind::Arch && Pieces[Other].Spans.IsValid())
+						{
+							Facing.Category = EDreamCityEdgeCategory::Front;
+							Facing.Neighbor = Pieces[Other].Spans;
+							bFound = true;
 							continue;
 						}
 						const FDreamCityId& Across = Pieces[Other].Id;

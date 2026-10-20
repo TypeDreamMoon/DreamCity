@@ -2819,6 +2819,7 @@ namespace DreamCity
 		TArray<int32> LandmarkHeights;
 		TArray<int32> LandmarkDecks;
 		TArray<double> LandmarkArches;
+		TArray<bool> LandmarkUnderDeck;
 		for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
 		{
 			const FDreamCityLandmark& Landmark = Definition.Landmarks[Index];
@@ -2833,9 +2834,15 @@ namespace DreamCity
 			Lot.Story = Landmark.Story;
 			LandmarkHeights.Add(Landmark.Height);
 			LandmarkArches.Add(Landmark.Arch);
+			LandmarkUnderDeck.Add(Landmark.bUnderDeck);
 			SetLotBase(Lot);
-			// On a deck, it stands on the deck, whatever runs under it.
-			const int32 Deck = DeckUnder(Landmark.Footprint);
+			// On a deck, it stands on the deck, whatever runs under it; one under the deck its roof is stands under it, nothing on
+			// its roof.
+			const int32 Deck = Landmark.bUnderDeck ? INDEX_NONE : DeckUnder(Landmark.Footprint);
+			if (Landmark.bUnderDeck)
+			{
+				Lot.Values.Add(LotValues::Through, 1.0);
+			}
 			LandmarkDecks.Add(Deck);
 			if (Deck != INDEX_NONE)
 			{
@@ -2890,7 +2897,10 @@ namespace DreamCity
 			for (int32 Other = 0; Other < Index; ++Other)
 			{
 				const FDreamCityLandmark& Earlier = Definition.Landmarks[Other];
-				if (Earlier.Footprint.Num() >= 3
+				// One under a deck and one on it do not meet.
+				const bool bApart = (Earlier.bUnderDeck && DeckUnder(Landmark.Footprint) != INDEX_NONE && !Landmark.bUnderDeck)
+					|| (Landmark.bUnderDeck && DeckUnder(Earlier.Footprint) != INDEX_NONE && !Earlier.bUnderDeck);
+				if (!bApart && Earlier.Footprint.Num() >= 3
 					&& DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, { DreamCityGeometry::RingPolygon(Earlier.Footprint) })) > 1.0)
 				{
 					Layout.Diagnostics.Add(LandmarkDiagnostic(TEXT("DCT5302"), FString::Printf(TEXT("landmarks %s and %s overlap"), *TitleOf(Earlier), *TitleOf(Landmark)),
@@ -2941,6 +2951,14 @@ namespace DreamCity
 		for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 		{
 			FDreamCityLot& Lot = Landmarks[Index];
+			// One under a deck stands up to the underside of its slab, unless it says how high.
+			if (LandmarkHeights[Index] == INDEX_NONE && LandmarkUnderDeck[Index])
+			{
+				if (const double* Clearance = Lot.Values.Find(LotValues::Clearance))
+				{
+					Lot.Values.Add(LotValues::Height, *Clearance);
+				}
+			}
 			if (LandmarkHeights[Index] != INDEX_NONE)
 			{
 				const int32 Block = Layout.FindBlock(Lot.Face);

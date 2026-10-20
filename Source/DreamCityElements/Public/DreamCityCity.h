@@ -166,6 +166,10 @@ struct FDreamCityLandmark
 	 *  (DreamCity::CutLandmark); 0 for one that stands on no street. */
 	double Arch = 0;
 
+	/** It stands under the deck its footprint lies on, from the ground up to the underside of the deck's slab, its roof
+	 *  that deck -- a megastructure's podium (DreamCityMegastructures.h) -- instead of on it. */
+	bool bUnderDeck = false;
+
 	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
 	TArray<TPair<FName, double>> Grammars;
 

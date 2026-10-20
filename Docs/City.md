@@ -72,8 +72,9 @@ for nothing, `lot.over` its floor's height over the landmark's base and its unde
 over them lower than 2.5 m is left out. Its block is the one its middle stands in, or, its middle over a street, the one
 a corner of it does. A raised way that passes through buildings passes through a landmark too, its lot cut as a block's
 lots are ([below](#ways-through-buildings)). The landmark keeps its identity on its largest piece beside them, the rest
-H(Lot, landmark, "piece", k); an edge of a piece along the footprint keeps what that edge faces, and one between two pieces
-is a wall they share, which the piece beside builds.
+H(Lot, landmark, "piece", k); an edge of a piece along the footprint keeps what that edge faces -- a piece over the streets faces there the street it spans, running out under it -- and one between two pieces
+is a wall they share, which the piece beside builds; but beside a piece over the streets, the piece beside faces the
+street under it there, its front as high as it is, shopfronts along the street passing through.
 
 | Code | | |
 | --- | --- | --- |
@@ -283,6 +284,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
+| `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
@@ -739,6 +741,34 @@ street and straight across it at the middle of the overlap, from one building's 
 each by its `lot.street_setback` and half a metre, from its floor to the lower building's top: it builds none of the
 walls it shares with the two, its sides face along the street, `lot.over` is its floor's height over the lesser lot's
 base, and its underside is the roof the street passes under. The lots it joins are bridged no more.
+
+### Megastructures
+
+`megastructure Hive { Footprint = rect(Size = (120m, 126m), Center = (0m, 0m)); Podium = 18m; Arch = 8m; Grammar = Shops;
+Towers = towers(Count = 3, Size = 24m..32m, Height = 60m..110m, Grammar = Office); Stairs = Stair; Entrances = 50m; }`
+is one building across several blocks and the streets between them, made of what the city already builds
+(`DreamCityMegastructures.h`):
+
+- Its roof is a deck of its name over the whole footprint, `Podium` (6 m to 80 m) over the ground -- walked, its parapet
+  along its edge, its columns down through the podium and onto the sidewalks of the streets under it.
+- Its podium is a landmark, `Name/podium`, of its `Grammar` and `Use`, standing under that deck -- not on it -- up to the
+  underside of its slab, with nothing on its roof (`lot.through`), and arching `Arch` (8 m) over the streets on the ground
+  under it ([Landmarks](#landmarks)): they run through it, its shopfronts along them, its roof over them lit. `Podium`
+  stands 3.3 m over `Arch` at least.
+- Its towers, `Name/tower/k`, `Count` of them (2 unless it says), are landmarks standing on the deck: squares as wide as
+  each draws from `Size` (24 m to 32 m), turned to the footprint's longest edge, each in turn drawn over it, H(seed,
+  city seed, "megastructure/Name"), until it lies 8 m in from the footprint's edge and half its width from every tower
+  before it -- left out after 200 draws, which is said. Each draws its height from `Height` as a landmark does, and grows
+  its tower's `Grammar` or the podium's.
+- Its stairs, `Name/stair/k`, ways on foot of the `Stairs` class on a level of their own above every other: along each
+  edge of the footprint that fronts a street -- one running along it on its outside, within 20 degrees, the edge within
+  2 m of its street line -- whose sidewalk holds the stair and 25 cm, every `Entrances` (60 m) starting half that in, a
+  stair beside the edge on the sidewalk, from the sidewalk up to the roof, two of run for each of height, and on 2 m onto
+  the roof. One that would run off the edge or within 3 m of another street's line is left out. People step from the
+  sidewalks onto them and from them onto the deck.
+
+So a megastructure is entered from the streets through it and along it, and from its roof, a floor up, where its towers
+stand. Landmarks under and on one deck are not said to overlap.
 
 ### Skybridges
 
