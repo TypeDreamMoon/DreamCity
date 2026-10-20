@@ -52,6 +52,9 @@ namespace DreamCityViaductsPrivate
 	 *  so it meets the land however finely that is drawn, cm. */
 	constexpr double WallFoot = 50.0;
 
+	/** How far a road's paving stands over its surface's points, cm: a sidewalk's, a way's for people on foot. */
+	constexpr double PavingLift = 1.0;
+
 	/** A raised node's edges are looked at in pieces no longer than this, to find where a road carries on along them, cm. */
 	constexpr double EdgePiece = 200.0;
 
@@ -1500,7 +1503,8 @@ namespace DreamCity
 				if (!Rows.Below(Row) && !Rows.Below(Row + 1))
 				{
 					// Barely below the ground, it has no walls; the ground, cut at its edges, stands over them by its kerb's
-					// height at most, and a face down to it closes that.
+					// height at most, and a face down to it closes that -- or, where the road stands over the ground beside it, a
+					// stair's landing level with the sidewalk over land a little lower, a face from the ground up to its paving.
 					const FVector2D Across = FVector2D(Right[Row] - Left[Row]).GetSafeNormal();
 					for (const bool bLeft : { true, false })
 					{
@@ -1511,6 +1515,11 @@ namespace DreamCity
 						if (GroundA - A.Z > 1.0 || GroundB - B.Z > 1.0)
 						{
 							Out.AddPolygon({ A, B, At(B, FMath::Max(GroundB, B.Z)), At(A, FMath::Max(GroundA, A.Z)) }, FVector(bLeft ? Across : -Across, 0.0));
+						}
+						else if (A.Z - GroundA > 1.0 || B.Z - GroundB > 1.0)
+						{
+							Out.AddPolygon({ At(A, FMath::Min(GroundA, A.Z)), At(B, FMath::Min(GroundB, B.Z)), At(B, B.Z + PavingLift), At(A, A.Z + PavingLift) },
+								FVector(bLeft ? -Across : Across, 0.0));
 						}
 					}
 					continue;

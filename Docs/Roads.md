@@ -267,7 +267,8 @@ it is:
 
 - **Less than 30 cm** (`LeastCutDepth`): it lies on the ground and no wall is built, but the ground is cut along its
   edges all the same, so the ground never lies over it where it leaves a road on the ground; where the ground beside it
-  stands above its edge, a face from the edge up to the ground closes the step, as a kerb does.
+  stands above its edge, a face from the edge up to the ground closes the step, as a kerb does, and where its paving stands
+  above the ground -- an underground street's landing, level with the sidewalk -- a face from the ground up to it.
 - **Open to the sky**, deeper but less than a tunnel's headroom (`TunnelHeadroom`, 5.5 m) and roof (`TunnelRoof`, 1 m): a wall
   `TunnelWall` (50 cm) thick along each edge of its surface, sidewalks included, from the road up to the ground beside it --
   never below the road -- its coping running out to where the ground is cut, its outside coming down to the ground where
