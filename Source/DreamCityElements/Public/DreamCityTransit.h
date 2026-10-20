@@ -66,6 +66,10 @@ struct DREAMCITYELEMENTS_API FDreamCityRail
 	/** How fast its trains go at most, cm/s. */
 	UPROPERTY()
 	float Speed = 1944.4f;
+
+	/** Raised, it passes through the buildings of the blocks it crosses (FDreamCityRailClass::bThrough). */
+	UPROPERTY()
+	bool bThrough = false;
 };
 
 /** A station: where its middle is along its line. */

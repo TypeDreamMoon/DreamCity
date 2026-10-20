@@ -108,6 +108,12 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	uint64 Seed = 0;
 
+	/** Where a way passes through a building, the building stands on several lots, each a piece of it: the lot it was cut
+	 *  from, whose identity the building keeps and whose seed every piece draws from. Invalid for a lot that is a building
+	 *  of its own, and for that lot itself. */
+	UPROPERTY()
+	FDreamCityId Building;
+
 	/**
 	 * The footprint, in centimetres, world X and Y, wound with a positive signed area (counter-clockwise with X
 	 * to the right and Y up). Polygon[0] is where the front anchor edge starts -- the front edge whose road has
@@ -219,6 +225,14 @@ namespace DreamCity::LotValues
 	/** How high a raised way for people on foot runs along the lot's front over its base, cm -- a walkway over the street's
 	 *  sidewalk (DreamCityWalkways.h) -- for its grammar to face it with a shop or a door. Written by zoning. */
 	inline const FName Walkway = TEXT("walkway");
+
+	/** 1 for a piece of a building under or over a way passing through it (DreamCityThrough.h): its base and height are where
+	 *  the way leaves room. Written by the layout. */
+	inline const FName Through = TEXT("through");
+
+	/** For the piece of a building over a way passing through it, how high its floor stands over the base of the piece under
+	 *  the way, cm, for its grammar to know it starts in the air. Written by zoning. */
+	inline const FName Over = TEXT("over");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

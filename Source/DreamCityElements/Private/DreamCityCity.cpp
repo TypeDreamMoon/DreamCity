@@ -13,6 +13,7 @@
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityThrough.h"
 #include "DreamCityWalkways.h"
 #include "DreamCityZoning.h"
 #include "Hash/xxhash.h"
@@ -2576,6 +2577,10 @@ namespace DreamCity
 					for (const FDreamCityRoadClass& Class : Definition.Classes)
 					{
 						BlockRules.RaisedClearance.Add(Class.Name, Class.Clearance);
+						if (Class.bThrough)
+						{
+							BlockRules.Through.Add(Class.Name);
+						}
 					}
 					// A plaza, a square or a park lying across a street from the block.
 					for (const FDreamCityBlockSide& Side : Partial.Blocks[Index].Sides)
@@ -2793,6 +2798,24 @@ namespace DreamCity
 				Lot.Values.Add(LotValues::Coverage, Zone->Rules.Coverage.Draw(Random));
 			}
 		}
+		// The buildings the raised ways of the classes that say Through pass through: each piece built as its building is, under
+		// the way and over it.
+		{
+			TMap<FName, double> Through;
+			for (const FDreamCityRoadClass& Class : Definition.Classes)
+			{
+				if (Class.bThrough)
+				{
+					Through.Add(Class.Name, Class.Clearance);
+				}
+			}
+			const TArray<FDreamCityThroughWay> Ways = DreamCity::ThroughWays(Layout.Network, Through, Transit.Transit);
+			if (!Ways.IsEmpty())
+			{
+				DreamCity::BuildThrough(Layout.Lots, Ways, Layout.Identities, Definition.bRecordRecipes);
+			}
+		}
+
 		// Landmarks: each a lot of its own on its footprint, with the grammar and height it was given.
 		TArray<FDreamCityLot> Landmarks;
 		TArray<int32> LandmarkHeights;

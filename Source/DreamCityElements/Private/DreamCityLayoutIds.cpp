@@ -90,6 +90,16 @@ namespace DreamCityIds
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Face).Text(TEXT("inner")).Int(Ordinal));
 	}
 
+	FMade LotPiece(const FDreamCityId& Building, const int32 Ordinal, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Building).Text(TEXT("piece")).Int(Ordinal));
+	}
+
+	FMade LotOver(const FDreamCityId& Piece, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Piece).Text(TEXT("over")));
+	}
+
 	FMade Party(const FDreamCityId& A, const FDreamCityId& B, const int32 Ordinal, const bool bRecord)
 	{
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Party, FDreamCityId(), bRecord).Id(Smaller(A, B)).Id(Larger(A, B)).Int(Ordinal));

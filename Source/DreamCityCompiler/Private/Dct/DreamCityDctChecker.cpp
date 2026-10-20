@@ -1274,7 +1274,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Through") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Tracks"))
 					{
@@ -1315,9 +1315,20 @@ namespace DreamCity::Dct
 							Class.Speed = Number / 3.6 * 100.0;
 						}
 					}
+					else if (Name == TEXT("Through"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.bThrough = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Through is true, a raised line that passes through the buildings along it, or false"));
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth and Speed"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed and Through"), *Name));
 					}
 				}
 				// The deck holds its tracks: their spacing, and a rail's width either side.
@@ -2178,7 +2189,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2216,6 +2227,17 @@ namespace DreamCity::Dct
 						else
 						{
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Foot is true, a way for people on foot alone, or false"));
+						}
+					}
+					else if (Name == TEXT("Through"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.bThrough = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Through is true, a raised road that passes through the buildings along it, or false"));
 						}
 					}
 					else if (Name == TEXT("Sidewalk") || Name == TEXT("Median") || Name == TEXT("Corner") || Name == TEXT("Crossing") || Name == TEXT("Parking"))
@@ -2292,7 +2314,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Priority, Access, Speed, Foot, Profile and Corners"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Foot, Profile and Corners"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.

@@ -209,7 +209,9 @@ out of the lots they cross, which keep their identities (a lot carved away entir
 raised road: a road on a layer above the ground that reaches into the block keeps its deck, sidewalks included, and its
 class's clearance either side of it (3 m unless the class says) open, for its piers (`Roads.md`, A raised road's structure). The lots are cut as if it were not there
 and what it keeps open is carved out of them afterwards, a lot cut apart keeping its larger part; a sunken road keeps
-nothing open. What is left of the
+nothing open. A raised road or rail line whose class passes through buildings keeps nothing open either: the lots it lies
+in are cut, at that ground, into the pieces of their buildings beside it and under it (`City.md`, Ways through buildings),
+each piece under it frozen against tidying. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
 corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
 stays open ground otherwise; the lot keeps its identity.

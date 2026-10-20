@@ -2991,7 +2991,19 @@ namespace DreamCity::Grammar
 	FDreamCityGrammarOutput Expand(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
 	{
 		DreamCityGrammarVMPrivate::FExpander Expander(Lot, Grammar, Kit, Options);
-		return Expander.Run();
+		FDreamCityGrammarOutput Output = Expander.Run();
+		// The piece of a building under a way passing through it has the way over its roof: nothing stands on it, nor rises
+		// over it.
+		if (Lot.Values.Contains(DreamCity::LotValues::Through) && !Lot.Values.Contains(DreamCity::LotValues::Over))
+		{
+			const double Top = Lot.BaseZ + Lot.Values.FindRef(DreamCity::LotValues::Height);
+			const auto Over = [Top](const FVector& Point) { return Point.Z > Top + 1.0; };
+			Output.Instances.RemoveAll([Top](const FDreamCityGrammarInstance& Instance) { return Instance.Transform.GetLocation().Z >= Top - 1.0; });
+			Output.Polygons.RemoveAll([&Over](const FDreamCityGrammarPolygon& Polygon) { return Polygon.Points.ContainsByPredicate(Over); });
+			Output.Points.RemoveAll([Top](const FDreamCityGrammarPoint& Point) { return Point.Transform.GetLocation().Z >= Top - 1.0; });
+			Output.RoofLines.RemoveAll([&Over](const FDreamCityGrammarRoofLine& Line) { return Over(Line.A) || Over(Line.B); });
+		}
+		return Output;
 	}
 
 	FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)

@@ -206,7 +206,7 @@ bool FDreamCityGrowCacheFieldsTest::RunTest(const FString& Parameters)
 		}
 		return Count;
 	};
-	TestEqual(TEXT("the fields of a lot"), CountFields(FDreamCityLot::StaticStruct()), 15);
+	TestEqual(TEXT("the fields of a lot"), CountFields(FDreamCityLot::StaticStruct()), 16);
 	TestEqual(TEXT("the fields of an edge of a lot"), CountFields(FDreamCityLotEdge::StaticStruct()), 8);
 	return true;
 }

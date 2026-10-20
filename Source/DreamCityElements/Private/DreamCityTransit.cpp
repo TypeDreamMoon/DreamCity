@@ -229,6 +229,7 @@ namespace DreamCity
 				// The platforms reach out from the deck at the stations: the deck and both platforms along all of it.
 				Over.HalfWidth = Line.Width * 0.5 + Line.PlatformWidth;
 				Over.Margin = RailMargin;
+				Over.bThrough = Line.bThrough;
 			}
 			return Out;
 		}
@@ -269,6 +270,7 @@ namespace DreamCity
 			Line.Platform = float(Class.Platform);
 			Line.PlatformWidth = float(Class.PlatformWidth);
 			Line.Speed = float(Class.Speed);
+			Line.bThrough = Class.bThrough;
 			const double Length = Transit::LengthOf(Line);
 			if (Length < Line.Platform)
 			{

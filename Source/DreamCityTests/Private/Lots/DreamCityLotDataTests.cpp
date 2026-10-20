@@ -36,6 +36,7 @@ namespace DreamCityLotDataTests
 		Lot.Ordinal = 3;
 		Lot.bPositionAnchored = true;
 		Lot.Seed = 0xFEDCBA9876543210ull;
+		Lot.Building = FDreamCityId(EDreamCityIdKind::Lot, 0x8000000000000777ull);
 		Lot.Polygon = { FVector2D(0, 0), FVector2D(1200, 0), FVector2D(1400, 900), FVector2D(600, 1500), FVector2D(-100, 800) };
 		Lot.Edges = {
 			MakeEdge(EDreamCityEdgeCategory::Front, FDreamCityId(EDreamCityIdKind::Edge, 0xE1)),
@@ -95,6 +96,7 @@ bool FDreamCityLotDataRoundTripTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("identities"), Back.Id == Lot.Id && Back.Face == Lot.Face && Back.District == Lot.District && Back.FrontageEdge == Lot.FrontageEdge);
 	TestTrue(TEXT("ordinal and marks"), Back.Ordinal == Lot.Ordinal && Back.bInner == Lot.bInner && Back.bPositionAnchored == Lot.bPositionAnchored);
 	TestEqual(TEXT("seed, all 64 bits"), Back.Seed, Lot.Seed);
+	TestTrue(TEXT("the building it is a piece of"), Back.Building == Lot.Building);
 	TestEqual(TEXT("footprint"), Back.Polygon, Lot.Polygon);
 	TestEqual(TEXT("base"), Back.BaseZ, Lot.BaseZ);
 	TestEqual(TEXT("grammar"), Back.Grammar, Lot.Grammar);

@@ -268,7 +268,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
@@ -692,6 +692,29 @@ classes, unless a class says its own `Clearance`.
 A lot a raised way for people on foot runs along -- out in front of one of its fronts, within 10 m of the front's middle,
 passing in front of it within 20 degrees of its way -- is told how high the nearest such way runs there over its base,
 `lot.walkway`, the highest of its fronts' (`DreamCity::MarkWalkways`), for its grammar to face it with a shop or a door.
+
+### Ways through buildings
+
+A raised road of a class that says `Through = true` -- `class Skyway { Width = 12m; Sidewalk = 0m; Clearance = 1m; Through
+= true; }` -- or a raised rail line of a class that says so ([Transit.md](Transit.md)) passes through the buildings of the
+blocks it crosses, instead of the lots keeping off the ground under it (`DreamCityThrough.h`). Its deck, sidewalks and
+platforms and its clearance either side are cut out of every lot they lie in once the block is cut, and the lot stands in
+pieces of one building: beside the way, built as the building is, and under it, the piece of the building that stands
+under the way and over it. A piece beside it smaller than the district's `MinArea` or thinner than its `MinWidth` joins
+the piece under it that it touches. The lot's largest piece beside the way keeps its identity -- the largest under it,
+where none is beside -- and the rest are pieces of its building, H(Lot, building, "piece", k), numbered from the frame's
+corner by their middles to the metre, those beside first. Every piece draws from the building's seed and takes its
+grammar, use, height and setbacks; no piece, nor the building's own lot, covers less than its whole lot. The walls between
+the pieces of one building are shared walls, whatever the district says ([Grammar.md](Grammar.md), Shared walls).
+
+A piece under the way (`lot.through`) stands up to half a metre under the underside of the way's deck where it is lowest
+over it, with nothing on its roof nor rising over it, and is left out where that is less than 2.5 m. Over the way, from
+5.5 m over it where it is highest up to the building's top, if that is 2.5 m or more, stands another piece, H(Lot, piece
+under, "over"): its floor's height over the piece under it is `lot.over`, it is for nothing, and it builds none of the
+walls it shares, so the pieces beside the way build theirs whole -- what the way passes through is walled with their
+faces, windows and all. Its underside is the roof over the way, drawn as a `Tunnel` surface. `FDreamCityLot::Building`
+names the lot whose identity the building keeps; on ground of its own, the pieces under and over a way stay where the way
+leaves them room.
 
 ### Skybridges
 

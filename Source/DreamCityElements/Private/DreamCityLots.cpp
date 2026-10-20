@@ -6,6 +6,7 @@
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityFootprint.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityLotTidy.h"
@@ -638,6 +639,13 @@ namespace DreamCityLotsPrivate
 		int32 Ordinal = 0;
 		FVector2D Centroid = FVector2D::ZeroVector;
 
+		/** A piece of a building a way passes through, other than the piece that keeps the lot's identity: the lot it was cut
+		 *  from (FDreamCityLot::Building). */
+		FDreamCityId Building;
+
+		/** The piece under the way, which stands under it and over it. */
+		bool bColumn = false;
+
 		// Per edge of Ring, once the lots are final.
 		TArray<int32> NeighborLot;
 		TArray<int32> NeighborEdge;
@@ -991,6 +999,14 @@ namespace DreamCityLotsPrivate
 			Street.bCorridor = !Block.Spikes.Contains(Street.SubEdge) && (SpikeNodes.Contains(Edge.StartNode) || SpikeNodes.Contains(Edge.EndNode));
 		}
 
+		/** Whether two lots build the wall between them once, a shared wall: where the district builds its lots against each
+		 *  other, and always between the pieces of one building. */
+		bool SharesWall(const int32 A, const int32 B) const
+		{
+			const auto BuildingOf = [](const FWorkLot& Lot) -> const FDreamCityId& { return Lot.Building.IsValid() ? Lot.Building : Lot.Id; };
+			return Rules.bPartyWalls || BuildingOf(Lots[A]) == BuildingOf(Lots[B]);
+		}
+
 		/** Whether any edge of a ring runs along a street a lot can face. */
 		bool FacesFrontage(const TArray<FVector2D>& Ring) const
 		{
@@ -1032,7 +1048,9 @@ namespace DreamCityLotsPrivate
 		/**
 		 * The ground under a raised road that reaches into the block: its deck, sidewalks included, grown by its class's
 		 * clearance (FDreamCityLotRules::RaisedClearance), OverpassMargin unless it says, on each side, is kept open for its piers. The lots are cut as they would be and the open ground
-		 * carved out of them afterwards, as a dead end's surface is, so they keep their identities.
+		 * carved out of them afterwards, as a dead end's surface is, so they keep their identities. A road of a class that
+		 * passes through the buildings (FDreamCityLotRules::Through) keeps that ground for the pieces of the buildings it
+		 * passes through instead.
 		 */
 		void GatherOverpass(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
 		{
@@ -1056,7 +1074,7 @@ namespace DreamCityLotsPrivate
 			}
 			if (Bounds.ExpandBy(Radius).Intersect(BlockBounds))
 			{
-				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, /*bClosed=*/false, Radius));
+				(Rules.Through.Contains(SubEdge.Class) ? Throughs : Overpasses).Append(DreamCityGeometry::Buffer(Centreline, /*bClosed=*/false, Radius));
 			}
 		}
 
@@ -1156,6 +1174,7 @@ namespace DreamCityLotsPrivate
 		TArray<FPolygon> SpikeSurfaces() const;
 		void AssignIdentities(FDreamCityLotsResult& Result);
 		void Carve();
+		void PassThrough(FDreamCityLotsResult& Result);
 		void Conform();
 		void Tidy();
 		void Classify(FDreamCityLotsResult& Result);
@@ -1180,6 +1199,10 @@ namespace DreamCityLotsPrivate
 
 		/** The ground under the raised roads that reach into the block, cut to the frame: carved out of the lots afterwards. */
 		TArray<FPolygon> Overpasses;
+
+		/** The ground under the raised ways that pass through the buildings of the block, out to their clearance, cut to the
+		 *  frame: the lots it lies in are cut into the pieces of their buildings beside it and under it afterwards. */
+		TArray<FPolygon> Throughs;
 
 		TArray<FWorkLot> Lots;
 		double Depth = 0;
@@ -1220,7 +1243,7 @@ namespace DreamCityLotsPrivate
 			const double Radius = Over.HalfWidth + Over.Margin;
 			if (Centreline.Num() >= 2 && Bounds.ExpandBy(Radius).Intersect(BlockBounds))
 			{
-				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, Over.bClosed, Radius));
+				(Over.bThrough ? Throughs : Overpasses).Append(DreamCityGeometry::Buffer(Centreline, Over.bClosed, Radius));
 			}
 		}
 		for (int32 SubEdgeIndex = 0; SubEdgeIndex < Network.SubEdges.Num(); ++SubEdgeIndex)
@@ -1269,16 +1292,20 @@ namespace DreamCityLotsPrivate
 		}
 		Depth = Rules.MaxDepth > 0 ? Rules.MaxDepth : BlockBounds.GetSize().Size() + 1.0;
 		Frame = BlockBounds.ExpandBy(Depth + 10000.0);
-		if (!Overpasses.IsEmpty())
+		for (TArray<FPolygon>* Corridors : { &Overpasses, &Throughs })
 		{
+			if (Corridors->IsEmpty())
+			{
+				continue;
+			}
 			// Cut to the frame, so every boolean of the block snaps alike.
 			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 			TArray<FPolygon> Clipped;
-			for (const FPolygon& Corridor : Overpasses)
+			for (const FPolygon& Corridor : *Corridors)
 			{
 				Clipped.Append(DreamCityGeometry::Intersection({ Corridor }, { FrameBox }, Frame));
 			}
-			Overpasses = MoveTemp(Clipped);
+			*Corridors = MoveTemp(Clipped);
 		}
 	}
 
@@ -1815,6 +1842,140 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::PassThrough(FDreamCityLotsResult& Result)
+	{
+		if (Throughs.IsEmpty())
+		{
+			return;
+		}
+		TArray<FBox2D> Reaches;
+		for (const FPolygon& Through : Throughs)
+		{
+			Reaches.Add(DreamCityGeometry::PolygonBounds(Through));
+		}
+		const auto PartsOf = [this](const TArray<FPolygon>& Pieces)
+		{
+			TArray<FPolygon> Parts;
+			for (const FPolygon& Piece : Pieces)
+			{
+				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+				{
+					// Hairlines the booleans leave along the way's edge are no piece.
+					if (DreamCityGeometry::PolygonArea(Part) >= ScrapMinArea)
+					{
+						Parts.Add(Part);
+					}
+				}
+			}
+			return Parts;
+		};
+		const int32 Cut = Lots.Num();
+		for (int32 Index = 0; Index < Cut; ++Index)
+		{
+			const FBox2D Bounds = RingBounds(Lots[Index].Ring);
+			if (!Reaches.ContainsByPredicate([&Bounds](const FBox2D& Reach) { return Reach.Intersect(Bounds); }))
+			{
+				continue;
+			}
+			const FPolygon Ring = DreamCityGeometry::RingPolygon(Lots[Index].Ring);
+			TArray<FPolygon> Under = PartsOf(DreamCityGeometry::Intersection({ Ring }, Throughs, Frame));
+			if (Under.IsEmpty())
+			{
+				continue;
+			}
+			// A piece beside the way too small or too thin to be built on is the building's under the way: it joins the piece
+			// under the way it touches.
+			TArray<FPolygon> Beside;
+			for (const FPolygon& Part : PartsOf(DreamCityGeometry::Difference({ Ring }, Throughs, Frame)))
+			{
+				if (DreamCityGeometry::PolygonArea(Part) >= Rules.MinArea && (Rules.MinWidth <= 0.0 || DreamCity::FootprintWidth(OuterRing(Part)) >= Rules.MinWidth))
+				{
+					Beside.Add(Part);
+					continue;
+				}
+				bool bJoined = false;
+				for (FPolygon& Column : Under)
+				{
+					const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Column, Part }, Frame);
+					if (Joined.Num() == 1 && Joined[0].GetHoles().IsEmpty())
+					{
+						Column = Joined[0];
+						bJoined = true;
+						break;
+					}
+				}
+				if (!bJoined)
+				{
+					Beside.Add(Part);
+				}
+			}
+
+			// The lot keeps its identity on its largest piece beside the way, or under it where none is beside; the rest are
+			// pieces of its building, numbered from the frame's corner by their middles to the metre, those beside first.
+			struct FPart
+			{
+				TArray<FVector2D> Ring;
+				bool bColumn = false;
+				double Area = 0.0;
+				FVector2D Centroid = FVector2D::ZeroVector;
+			};
+			TArray<FPart> Parts;
+			for (const TArray<FPolygon>* Group : { &Beside, &Under })
+			{
+				for (const FPolygon& Part : *Group)
+				{
+					FPart& Each = Parts.AddDefaulted_GetRef();
+					Each.Ring = OuterRing(Part);
+					Each.bColumn = Group == &Under;
+					Each.Area = DreamCityGeometry::PolygonArea(Part);
+					Each.Centroid = DreamCityGeometry::Centroid(Each.Ring);
+				}
+			}
+			int32 Kept = INDEX_NONE;
+			for (int32 Part = 0; Part < Parts.Num(); ++Part)
+			{
+				if (Kept == INDEX_NONE || (Parts[Kept].bColumn && !Parts[Part].bColumn) || (Parts[Kept].bColumn == Parts[Part].bColumn && Parts[Part].Area > Parts[Kept].Area))
+				{
+					Kept = Part;
+				}
+			}
+			const FPart Keep = Parts[Kept];
+			Parts.RemoveAt(Kept);
+			Parts.Sort([](const FPart& A, const FPart& B)
+			{
+				if (A.bColumn != B.bColumn)
+				{
+					return !A.bColumn;
+				}
+				const int64 AX = FMath::RoundToInt64(A.Centroid.X / TieQuantum);
+				const int64 BX = FMath::RoundToInt64(B.Centroid.X / TieQuantum);
+				if (AX != BX)
+				{
+					return AX < BX;
+				}
+				const int64 AY = FMath::RoundToInt64(A.Centroid.Y / TieQuantum);
+				const int64 BY = FMath::RoundToInt64(B.Centroid.Y / TieQuantum);
+				return AY != BY ? AY < BY : (A.Centroid.X != B.Centroid.X ? A.Centroid.X < B.Centroid.X : A.Centroid.Y < B.Centroid.Y);
+			});
+			Lots[Index].Ring = Keep.Ring;
+			Lots[Index].bColumn = Keep.bColumn;
+			Lots[Index].Centroid = Keep.Centroid;
+			const FWorkLot Whole = Lots[Index];
+			for (int32 Piece = 0; Piece < Parts.Num(); ++Piece)
+			{
+				FWorkLot& Made = Lots.Add_GetRef(Whole);
+				Made.Ring = Parts[Piece].Ring;
+				Made.bColumn = Parts[Piece].bColumn;
+				Made.bFlag = false;
+				Made.Building = Whole.Id;
+				Made.Centroid = Parts[Piece].Centroid;
+				const DreamCityIds::FMade Id = DreamCityIds::LotPiece(Whole.Id, Piece, bRecord);
+				Made.Id = Id.Id;
+				Result.Identities.Add(DreamCityIds::Record(Id, Whole.Id));
+			}
+		}
+	}
+
 	void FBlockCutter::Conform()
 	{
 		for (FWorkLot& Lot : Lots)
@@ -1911,8 +2072,9 @@ namespace DreamCityLotsPrivate
 				Item.Ring = Lot.Ring;
 				Item.Id = Lot.Id;
 				Item.Street = Lot.bInner ? INDEX_NONE : Lot.FrontageParent;
-				// A flag lot is a pole and a body, and its pole is no sliver.
-				Item.bFrozen = Lot.bFlag;
+				// A flag lot is a pole and a body, and its pole is no sliver; the piece of a building under a way is where the way
+				// passes, and nothing else takes it.
+				Item.bFrozen = Lot.bFlag || Lot.bColumn;
 			}
 		};
 		const auto Store = [this, &Items]()
@@ -2116,7 +2278,13 @@ namespace DreamCityLotsPrivate
 			Lot.Ordinal = Work.Ordinal;
 			Lot.bPositionAnchored = Work.bInner;
 			Lot.FrontageEdge = Work.bInner ? FDreamCityId() : Work.FrontageEdge;
-			Lot.Seed = DreamCity::SeedFor(SeedRoot, Work.Id);
+			// The pieces of a building draw from its seed, so they are built alike.
+			Lot.Building = Work.Building;
+			Lot.Seed = DreamCity::SeedFor(SeedRoot, Work.Building.IsValid() ? Work.Building : Work.Id);
+			if (Work.bColumn)
+			{
+				Lot.Values.Add(DreamCity::LotValues::Through, 1.0);
+			}
 			for (int32 Step = 0; Step < Count; ++Step)
 			{
 				Lot.Polygon.Add(Work.Ring[(Shift + Step) % Count]);
@@ -2144,7 +2312,7 @@ namespace DreamCityLotsPrivate
 				if (Work.NeighborLot[Edge] != INDEX_NONE)
 				{
 					Out.Neighbor = Lots[Work.NeighborLot[Edge]].Id;
-					Out.Category = Rules.bPartyWalls ? EDreamCityEdgeCategory::Party : (bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side);
+					Out.Category = SharesWall(Index, Work.NeighborLot[Edge]) ? EDreamCityEdgeCategory::Party : (bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side);
 				}
 				else if (Work.Street[Edge] != INDEX_NONE && Faced[Work.Street[Edge]].bFrontage)
 				{
@@ -2220,7 +2388,6 @@ namespace DreamCityLotsPrivate
 
 		// Shared walls: named from the smaller lot, numbered along its boundary from its Polygon[0], and built
 		// by it.
-		if (Rules.bPartyWalls)
 		{
 			for (int32 Index = 0; Index < Lots.Num(); ++Index)
 			{
@@ -2231,7 +2398,7 @@ namespace DreamCityLotsPrivate
 				{
 					const int32 Edge = (Rotation[Index] + Step) % Count;
 					const int32 Other = Lots[Index].NeighborLot[Edge];
-					if (Other == INDEX_NONE || !(Lot.Id < Lots[Other].Id))
+					if (Other == INDEX_NONE || !(Lot.Id < Lots[Other].Id) || !SharesWall(Index, Other))
 					{
 						continue;
 					}
@@ -2335,11 +2502,14 @@ namespace DreamCityLotsPrivate
 			Id(Entry.Key);
 			Value(Entry.Value);
 		}
-		Value(Overpasses.Num());
-		for (const FPolygon& Overpass : Overpasses)
+		for (const TArray<FPolygon>* Corridors : { &Overpasses, &Throughs })
 		{
-			Ring(Overpass.GetOuter().GetVertices());
-			Value(Overpass.GetHoles().Num());
+			Value(Corridors->Num());
+			for (const FPolygon& Corridor : *Corridors)
+			{
+				Ring(Corridor.GetOuter().GetVertices());
+				Value(Corridor.GetHoles().Num());
+			}
 		}
 		Value(SeedRoot);
 		Value(bRecord);
@@ -2455,6 +2625,7 @@ namespace DreamCityLotsPrivate
 			}
 			AssignIdentities(Result);
 			Carve();
+			PassThrough(Result);
 			AbsorbLeftovers();
 			Conform();
 			Classify(Result);
@@ -2493,6 +2664,8 @@ namespace DreamCityLotsPrivate
 
 		AssignIdentities(Result);
 		Carve();
+		// The lots a way passes through, cut into the pieces of their buildings beside it and under it.
+		PassThrough(Result);
 		// The scraps too small to be lots join the lot they share the most boundary with, so no sliver of open ground
 		// is left between lots and streets.
 		AbsorbLeftovers();

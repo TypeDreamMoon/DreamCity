@@ -49,6 +49,11 @@ namespace DreamCityIds
 	/** H(Lot, face, "inner", k). */
 	FMade InnerLot(const FDreamCityId& Face, int32 Ordinal, bool bRecord);
 
+	/** H(Lot, building, "piece", k): a piece of a building a way passes through, cut from its lot; and H(Lot, piece, "over"),
+	 *  the piece over the way of the piece under it. */
+	FMade LotPiece(const FDreamCityId& Building, int32 Ordinal, bool bRecord);
+	FMade LotOver(const FDreamCityId& Piece, bool bRecord);
+
 	/** H(Party, smaller lot, larger lot, k). */
 	FMade Party(const FDreamCityId& A, const FDreamCityId& B, int32 Ordinal, bool bRecord);
 

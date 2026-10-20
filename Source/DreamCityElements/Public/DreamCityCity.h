@@ -37,6 +37,10 @@ struct FDreamCityRoadClass
 	 *  light round it, cm. */
 	double Clearance = 300;
 
+	/** A raised road of the class passes through the buildings of the blocks it crosses, Clearance off its deck, instead of
+	 *  the lots keeping off the ground under it (DreamCityThrough.h). */
+	bool bThrough = false;
+
 	FDreamCityStreetClass Street;
 
 	/** The street profile the class's roads are dressed with, by name: a profile the city imports, laid along each road
@@ -280,6 +284,10 @@ struct FDreamCityRailClass
 
 	/** How fast its trains go at most, cm/s. */
 	double Speed = 70.0 / 3.6 * 100.0;
+
+	/** A raised line of the class passes through the buildings of the blocks it crosses, RailMargin off its deck and
+	 *  platforms, instead of the lots keeping off the ground under it (DreamCityThrough.h). */
+	bool bThrough = false;
 };
 
 /** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */

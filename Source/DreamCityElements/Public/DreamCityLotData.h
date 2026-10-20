@@ -30,6 +30,7 @@ namespace DreamCity::LotAttributes
 	inline const FName Inner = TEXT("DC/Inner");
 	inline const FName PositionAnchored = TEXT("DC/PositionAnchored");
 	inline const FName Seed = TEXT("DC/Seed");
+	inline const FName BuildingId = TEXT("DC/BuildingId");
 	inline const FName Grammar = TEXT("DC/Grammar");
 	inline const TCHAR* const ValuePrefix = TEXT("DC/Lot/");
 

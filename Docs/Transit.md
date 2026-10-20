@@ -35,6 +35,7 @@ A rail **class** says what its lines are built as, every value optional:
 | `Piers` | how far apart a raised line's piers stand at most, 5 m or more, or `0m` for none (30 m) |
 | `Platform`, `PlatformWidth` | a station's platforms, how long and how wide (90 m, 3.5 m) |
 | `Speed` | how fast its trains go at most, km/h (70) |
+| `Through` | `true`: a raised line of the class passes through the buildings along it, as a road can (`City.md`, Ways through buildings) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
 its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
@@ -62,7 +63,8 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   the line: it stands at least half a platform from either end (`DCT5701`), at the middle of a line shorter than one
   (`DCT5704`). Two stations whose platforms meet are said (`DCT5702`) and stand where they are asked.
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
-  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads). Over an
+  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- unless
+  its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
   underground line the lots stand as they would. A landmark stands
   where it is put and takes the deck's height over it as its `lot.clearance`.
 

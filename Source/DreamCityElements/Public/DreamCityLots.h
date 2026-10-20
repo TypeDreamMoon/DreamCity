@@ -36,13 +36,15 @@ enum class EDreamCityOpenKind : uint8
 };
 
 /** Something raised over the ground that the lots keep from under: a rail line's deck, its middle at its own heights, open or
- *  a loop, half its width, and how much further either side the ground is kept open for its piers, cm. */
+ *  a loop, half its width, and how much further either side the ground is kept open for its piers, cm. One that passes
+ *  through the buildings instead keeps that much off their walls (DreamCityThrough.h). */
 struct DREAMCITYELEMENTS_API FDreamCityOverhead
 {
 	TArray<FVector> Line;
 	bool bClosed = false;
 	double HalfWidth = 0.0;
 	double Margin = 0.0;
+	bool bThrough = false;
 };
 
 /** Open public ground inside a block that no lot may take, as a ring, cm. */
@@ -155,6 +157,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	/** How far past its sidewalks the ground under a raised road is kept open, by the road's class, cm; 3 m for a class not
 	 *  here. Zoning fills it; it is not saved. */
 	TMap<FName, double> RaisedClearance;
+
+	/** The classes of the raised roads that pass through the buildings of the block instead, their clearance off the walls
+	 *  (FDreamCityRoadClass::bThrough). Zoning fills it; it is not saved. */
+	TSet<FName> Through;
 
 	UPROPERTY()
 	FDreamCityId District;

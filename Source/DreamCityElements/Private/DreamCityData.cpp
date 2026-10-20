@@ -17,6 +17,7 @@
 #include "DreamCitySkybridges.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
+#include "DreamCityThrough.h"
 #include "DreamCityViaducts.h"
 #include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
@@ -2577,6 +2578,7 @@ namespace DreamCity
 		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
+		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt]);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 	}
 }

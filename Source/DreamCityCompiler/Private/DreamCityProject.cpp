@@ -302,6 +302,7 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.bInner);
 		Fingerprint.Put(Lot.bPositionAnchored);
 		Fingerprint.Put(Lot.Seed);
+		Fingerprint.Put(Lot.Building);
 		Fingerprint.Put(Lot.Polygon);
 		Fingerprint.Put(Lot.Edges.Num());
 		for (const FDreamCityLotEdge& Edge : Lot.Edges)
@@ -1276,7 +1277,8 @@ namespace DreamCity::Project
 			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Out.Layout.Decks).Traffic;
 
 			// On ground of its own, each lot is a terrace, level at the height its street meets it, the ground fitted to the
-			// streets; what stands on a deck stays on it.
+			// streets; what stands on a deck stays on it, and the pieces of a building under and over a way through it where
+			// the way leaves room.
 			if (Field.IsSet() && City.Definition.Ground.IsEmpty())
 			{
 				const FDreamCityFittedGround Fitted(Out.Layout);
@@ -1287,7 +1289,7 @@ namespace DreamCity::Project
 					{
 						Middle += Corner / FMath::Max(Lot.Polygon.Num(), 1);
 					}
-					if (DreamCity::DeckAt(Out.Layout.Decks, FVector(Middle, Lot.BaseZ), 100.0) != INDEX_NONE)
+					if (DreamCity::DeckAt(Out.Layout.Decks, FVector(Middle, Lot.BaseZ), 100.0) != INDEX_NONE || Lot.Values.Contains(DreamCity::LotValues::Through))
 					{
 						continue;
 					}

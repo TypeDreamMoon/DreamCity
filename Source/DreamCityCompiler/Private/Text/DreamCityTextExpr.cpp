@@ -112,7 +112,7 @@ namespace DreamCity::Text
 		{
 			return EDim::Area;
 		}
-		if (Is({ TEXT("frontage"), TEXT("depth"), TEXT("height"), TEXT("clearance"), TEXT("hedge"), TEXT("opening"), TEXT("bridge_floor"), TEXT("walkway") }))
+		if (Is({ TEXT("frontage"), TEXT("depth"), TEXT("height"), TEXT("clearance"), TEXT("hedge"), TEXT("opening"), TEXT("bridge_floor"), TEXT("walkway"), TEXT("over") }))
 		{
 			return EDim::Length;
 		}
@@ -120,7 +120,7 @@ namespace DreamCity::Text
 		{
 			return EDim::Scalar;
 		}
-		if (Is({ TEXT("corner"), TEXT("inner"), TEXT("reserved"), TEXT("field"), TEXT("wall"), TEXT("gate") }))
+		if (Is({ TEXT("corner"), TEXT("inner"), TEXT("reserved"), TEXT("field"), TEXT("wall"), TEXT("gate"), TEXT("through") }))
 		{
 			return EDim::Bool;
 		}
