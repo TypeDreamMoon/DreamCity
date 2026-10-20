@@ -12,7 +12,7 @@ namespace DreamCityLayoutCachePrivate
 	// then the size here.
 	static_assert(sizeof(FDreamCityPipelineStep) == 112, "write the new field of FDreamCityPipelineStep in PutPipeline");
 	static_assert(sizeof(FDreamCityStreetClass) == 64, "write the new field of FDreamCityStreetClass in PutStreetClass");
-	static_assert(sizeof(FDreamCityStreetSettings) == 152, "write the new field of FDreamCityStreetSettings in PutStreets");
+	static_assert(sizeof(FDreamCityStreetSettings) == 160, "write the new field of FDreamCityStreetSettings in PutStreets");
 	static_assert(sizeof(FDreamCityNetworkSettings) == 24, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
 	static_assert(sizeof(FVector) == 3 * sizeof(double), "points are written as they lie in memory");
 
@@ -162,6 +162,7 @@ namespace DreamCityLayoutCachePrivate
 		}
 		PutStreetClass(Key, Settings.Default);
 		Key.Put(Settings.bKeepRight);
+		Key.Put(Settings.Kerb);
 	}
 
 	uint64 HashOf(const TArray<uint8>& Bytes)

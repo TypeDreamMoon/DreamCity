@@ -33,6 +33,7 @@ namespace DreamCityEnvironmentPrivate
 		case EDreamCitySurfaceKind::Sidewalk:
 		case EDreamCitySurfaceKind::Crossing:
 		case EDreamCitySurfaceKind::Median:
+		case EDreamCitySurfaceKind::Kerb:
 			return { false, true, true };
 		case EDreamCitySurfaceKind::Wall:
 		case EDreamCitySurfaceKind::Viaduct:

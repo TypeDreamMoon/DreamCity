@@ -340,6 +340,10 @@ struct FDreamCityDefinition
 	TArray<FDreamCityRoadClass> Classes;
 	bool bKeepRight = true;
 
+	/** How high a kerb stands above the carriageway, cm: the sidewalks, and the blocks behind them, are this much above their
+	 *  roads (FDreamCityStreets::Kerb). 0 for streets flush from wall to wall. */
+	double Kerb = 15.0;
+
 	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
 	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
 	 *  goes on round it. */

@@ -640,9 +640,26 @@ namespace DreamCity::Dct
 								City->Outskirts = Outskirts;
 							}
 						}
+						else if (Statement.Name == TEXT("Kerb"))
+						{
+							// How high the sidewalks stand above the carriageways: up to a step's height.
+							const int32 Value = ExprOf(Statement, TEXT("a length"));
+							double Kerb = 0;
+							if (Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, TEXT("Kerb"), 0.0, Kerb))
+							{
+								if (Kerb > 30.0)
+								{
+									Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Kerb is how high a sidewalk stands above its road, from 0 to 30cm"));
+								}
+								else
+								{
+									City->Kerb = Kerb;
+								}
+							}
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts and Drive"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive and Kerb"), *Statement.Name));
 						}
 						break;
 

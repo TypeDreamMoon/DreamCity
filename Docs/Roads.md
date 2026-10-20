@@ -167,6 +167,17 @@ A road's centreline from its start node to its end node, its profile, and the tw
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,
   and how far back from its end it stops (`StopBack`: the crossing and the gap before the stop line; -1 where it does
   not stop). Lanes going backward come first.
+- The kerb (`FDreamCityStreets::Kerb`, the city's `Kerb`, 15 cm unless it says): a road's strips lie at the carriageway's
+  height, and each sidewalk stands the kerb above it (`KerbOf`) -- a corner's sidewalk too, round a junction's face
+  (`CornerKerb`), but where ways for people on foot alone meet -- and so does a block whose roads have sidewalks on its
+  side, with its lots, its land, its alleys, plazas and parks (`BlockKerb`). The bake draws a kerb's face, a surface of the
+  kind `Kerb` (`MI_Kerb`, a pale concrete grey, unless the city's `surfaces` says), along each edge of a carriageway with a
+  sidewalk, round each corner of a junction with one, and, on flat ground, where a raised block meets a road with no
+  sidewalk on its side: from 5 cm below the road to a stone's top 15 cm wide standing a centimetre proud of the paving
+  behind. On flat ground the land under the roads stays at their height, the block's land cut round them a kerb above; on
+  ground of its own the land is fitted to the sidewalks' heights. The walkways along the sidewalks lie on them, and a
+  crossing steps down from the kerb's top to the road. `Kerb = 0cm` lays the streets flush, the sidewalks a centimetre
+  above the road as they always were. A city on a level actor's ground leaves its lots where the ground puts them.
 - A way for people on foot alone (`Foot = true`) has no lanes and no paint, and the bake paves its carriageway as a
   sidewalk; where it climbs more than `MostRamp` (8 in 100) along its length it is paved in steps -- a level tread and a
   riser across it, none rising more than `MostRiser` (17 cm), its sides faced from its treads down to half a metre below

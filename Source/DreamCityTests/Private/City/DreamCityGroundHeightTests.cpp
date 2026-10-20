@@ -112,7 +112,8 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("every node on the ground lies on it, but where a street there is too steep"), Off, 0);
-	// The sidewalk's height nearest a place, along its edges, kept by the squares of 10 m their points lie in.
+	// The sidewalk's height nearest a place, along its edges as it is drawn, a kerb above its road, kept by the squares of
+	// 10 m their points lie in.
 	TMap<FIntPoint, TArray<TPair<FVector, FVector>>> Edges;
 	const auto Square = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / 1000.0), FMath::FloorToInt32(Point.Y / 1000.0)); };
 	for (int32 Index = 0; Index < Built.Layout.Streets.Roads.Num(); ++Index)
@@ -124,11 +125,12 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 		}
 		for (const FDreamCityRoadStrip* Strip : { &Road.LeftSidewalk, &Road.RightSidewalk })
 		{
+			const FVector Up(0.0, 0.0, Built.Layout.Streets.KerbOf(Index, Strip == &Road.RightSidewalk));
 			for (const TArray<FVector>* Edge : { &Strip->Left, &Strip->Right })
 			{
 				for (int32 At = 0; At + 1 < Edge->Num(); ++At)
 				{
-					Edges.FindOrAdd(Square(FVector2D((*Edge)[At]))).Emplace((*Edge)[At], (*Edge)[At + 1]);
+					Edges.FindOrAdd(Square(FVector2D((*Edge)[At]))).Emplace((*Edge)[At] + Up, (*Edge)[At + 1] + Up);
 				}
 			}
 		}
@@ -188,7 +190,7 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	const FDreamCityFittedGround Fitted(Built.Layout);
 	// Over a junction's corner sidewalk the fitted ground is as high as the corner is drawn -- graded along its outline from
-	// the cuts, not on the face's plane -- so a terrace's wall standing against its street line meets it.
+	// the cuts, not on the face's plane, a kerb above it -- so a terrace's wall standing against its street line meets it.
 	{
 		const FDreamCityLayout& Layout = Built.Layout;
 		int32 Corners = 0;
@@ -212,6 +214,7 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 					Ring.Add(Junction.StreetLines[Corner][Index]);
 				}
 				const TArray<double> Heights = DreamCity::GradedRingHeights(Ring, Cuts, FaceAt);
+				const double Raised = Layout.Streets.CornerKerb(Layout.Network, Node);
 				FVector2D Middle = FVector2D::ZeroVector;
 				for (const FVector2D& Point : Ring)
 				{
@@ -226,7 +229,7 @@ bool FDreamCityGroundHeightTest::RunTest(const FString& Parameters)
 					const FVector2D On = (Ring[Index] + Ring[Index + 1]) * 0.5;
 					const FVector2D Within = On + (Middle - On).GetSafeNormal() * 10.0;
 					++Corners;
-					Unlike += FMath::Abs(Fitted.At(Within) - (Heights[Index] + Heights[Index + 1]) * 0.5) > 5.0 ? 1 : 0;
+					Unlike += FMath::Abs(Fitted.At(Within) - (Heights[Index] + Heights[Index + 1]) * 0.5 - Raised) > 5.0 ? 1 : 0;
 				}
 			}
 		}

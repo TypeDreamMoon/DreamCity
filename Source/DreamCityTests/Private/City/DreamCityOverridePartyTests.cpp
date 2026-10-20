@@ -84,8 +84,10 @@ bool FDreamCityOverridePartyHeightTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// Heights above the lot's base, which stands a kerb above the street.
 	const auto CheckWall = [&](const int32 Index, const FName Material, const double Bottom, const double Top)
 	{
+		const double Base = Built.Layout.Lots[Index].BaseZ;
 		int32 Count = 0;
 		for (const FDreamCityGrammarPolygon& Polygon : Built.Buildings[Index].Polygons)
 		{
@@ -105,8 +107,8 @@ bool FDreamCityOverridePartyHeightTest::RunTest(const FString& Parameters)
 			if (bOnEdge)
 			{
 				++Count;
-				TestEqual(TEXT("the wall starts at the shared interval boundary"), Bounds.Min.Z, Bottom, 0.1);
-				TestEqual(TEXT("the wall reaches its building's height"), Bounds.Max.Z, Top, 0.1);
+				TestEqual(TEXT("the wall starts at the shared interval boundary"), Bounds.Min.Z - Base, Bottom, 0.1);
+				TestEqual(TEXT("the wall reaches its building's height"), Bounds.Max.Z - Base, Top, 0.1);
 			}
 		}
 		return Count;

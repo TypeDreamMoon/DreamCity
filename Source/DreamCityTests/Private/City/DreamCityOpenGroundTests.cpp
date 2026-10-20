@@ -245,7 +245,9 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 {
 	// The tower's 6 m of ground, paved: its footprint grown by the setback, 52 m by 42 m, wholly in its block.
 	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
+	// Its streets flush: open ground lies over the whole of its block, the roads drawn over it.
 	FDreamCityDefinition Definition = TwinTowns();
+	Definition.Kerb = 0.0;
 	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
 	Tower.Name = TEXT("Tower");
 	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), Footprint.Max, FVector2D(Footprint.Min.X, Footprint.Max.Y) };
@@ -302,6 +304,7 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 	for (const TCHAR* Name : { TEXT("Plaza"), TEXT("Square") })
 	{
 		FDreamCityDefinition Reserved = TwinTowns();
+		Reserved.Kerb = 0.0;
 		Reserved.Districts[NewDistrict].Reserve[0].Name = Name;
 		const FDreamCityLayout Paved = DreamCity::BuildCity(Reserved);
 		TArray<FDreamCitySurfaceMesh> Bare;
@@ -312,6 +315,23 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 		if (Paving)
 		{
 			TestEqual(TEXT("all of it"), AreaOf(*Paving, Down), AreaOf(Paved.Plazas), AreaOf(Paved.Plazas) * 0.001);
+		}
+	}
+
+	// A kerb above its roads, it is cut round them, as high as the land round it: none of it under a road.
+	{
+		FDreamCityDefinition Reserved = TwinTowns();
+		Reserved.Districts[NewDistrict].Reserve[0].Name = TEXT("Plaza");
+		const FDreamCityLayout Paved = DreamCity::BuildCity(Reserved);
+		TArray<FDreamCitySurfaceMesh> Bare;
+		DreamCity::BakeStreets(Paved, Bare);
+		const FDreamCitySurfaceMesh* Paving = SurfaceOf(Bare, EDreamCitySurfaceKind::Plaza);
+		if (TestNotNull(TEXT("kerbed, the plaza is paved"), Paving))
+		{
+			const double Whole = AreaOf(Paved.Plazas);
+			const double Area = AreaOf(*Paving, Down);
+			TestTrue(FString::Printf(TEXT("off the roads round it (%.0f of %.0f m2)"), Area / 1e4, Whole / 1e4), Area < Whole * 0.95 && Area > Whole * 0.4);
+			TestFalse(TEXT("a kerb above them"), Paving->Positions.ContainsByPredicate([](const FVector3f& Point) { return !FMath::IsNearlyEqual(Point.Z, 13.0f, 0.5f); }));
 		}
 	}
 

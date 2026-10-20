@@ -265,7 +265,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
@@ -650,6 +650,13 @@ least half a metre down or the whole drop. Faces standing one over another there
 parapet over the wall under it -- stand across it together, each taken as high as it stands where the step crosses it. The
 host's plan tool prints them with `-Seams`, gathered by the 20 m squares they lie in; the tests of raised merges, tunnels,
 hillside junctions, terraces and outskirts ask their cities to have none.
+
+### Kerb
+
+How high the sidewalks stand above the carriageways: `Kerb = 15cm;`, which is what a city that does not say has, from 0
+to 30 cm (DCT2006 past that). The blocks whose roads have sidewalks stand as high, their lots, land, alleys, plazas and parks
+with them, and the bake draws a kerb's face where the carriageway meets them (`Roads.md`, A road's surface).
+`Kerb = 0cm;` lays the streets flush.
 
 ### Outskirts
 

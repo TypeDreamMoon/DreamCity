@@ -89,9 +89,11 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 		const FDreamCityRoadSurface& Road = Streets.Roads[Index];
 		for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.Median, &Road.StartCrossing, &Road.EndCrossing })
 		{
+			// A sidewalk a kerb above its road.
+			const FVector Up(0.0, 0.0, Strip == &Road.LeftSidewalk ? Streets.KerbOf(Index, false) : Strip == &Road.RightSidewalk ? Streets.KerbOf(Index, true) : 0.0);
 			for (int32 Row = 0; Row + 1 < Strip->Left.Num() && Row + 1 < Strip->Right.Num(); ++Row)
 			{
-				Add({ Strip->Left[Row], Strip->Left[Row + 1], Strip->Right[Row + 1], Strip->Right[Row] }, true);
+				Add({ Strip->Left[Row] + Up, Strip->Left[Row + 1] + Up, Strip->Right[Row + 1] + Up, Strip->Right[Row] + Up }, true);
 			}
 		}
 	}
@@ -151,6 +153,7 @@ TArray<TArray<FVector>> FDreamCityFittedGround::CornerRings(const int32 Node) co
 	const TArray<FVector> Cuts = DreamCity::JunctionCuts(Layout, Node);
 	const double Z = Network.Nodes[Node].Position.Z;
 	const auto FaceAt = [&Streets, Node, Z](const FVector2D& Point) { return Streets.FaceHeight(Node, Z, Point); };
+	const double Kerb = Streets.CornerKerb(Network, Node);
 	for (int32 Corner = 0; Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
 	{
 		TArray<FVector2D> Outline = Junction.Kerbs[Corner];
@@ -162,11 +165,12 @@ TArray<TArray<FVector>> FDreamCityFittedGround::CornerRings(const int32 Node) co
 		{
 			continue;
 		}
+		// A kerb above the face, as it is drawn.
 		const TArray<double> Heights = DreamCity::GradedRingHeights(Outline, Cuts, FaceAt);
 		TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
 		for (int32 Index = 0; Index < Outline.Num(); ++Index)
 		{
-			Ring.Emplace(Outline[Index], Heights[Index]);
+			Ring.Emplace(Outline[Index], Heights[Index] + Kerb);
 		}
 	}
 	return Out;

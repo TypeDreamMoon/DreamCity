@@ -3,6 +3,7 @@
 #include "DreamCityStreets.h"
 
 #include "Algo/Reverse.h"
+#include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityJunctionMerge.h"
 #include "DreamCityLayoutIds.h"
@@ -283,10 +284,10 @@ TArray<TArray<FVector2D>> FDreamCityStreets::NodeSurface(const int32 Node) const
 		{
 			AddCounterClockwise(Out, { Center, Cut.Left, Cut.Right });
 		}
-		for (const TArray<FVector2D>& Kerb : Junction.Kerbs)
+		for (const TArray<FVector2D>& Line : Junction.Kerbs)
 		{
 			TArray<FVector2D> Piece = { Center };
-			Piece.Append(Kerb);
+			Piece.Append(Line);
 			AddCounterClockwise(Out, MoveTemp(Piece));
 		}
 	}
@@ -353,6 +354,44 @@ double FDreamCityStreets::FaceHeight(const int32 Node, const double Z, const FVe
 		return Z;
 	}
 	return Z + FVector2D::DotProduct(Junctions[Node].Tilt, Point - NodeCenters[Node]);
+}
+
+double FDreamCityStreets::KerbOf(const int32 SubEdge, const bool bRight) const
+{
+	if (!Roads.IsValidIndex(SubEdge) || Roads[SubEdge].bFoot)
+	{
+		return 0.0;
+	}
+	const FDreamCityRoadStrip& Sidewalk = bRight ? Roads[SubEdge].RightSidewalk : Roads[SubEdge].LeftSidewalk;
+	return Sidewalk.IsEmpty() ? 0.0 : Kerb;
+}
+
+double FDreamCityStreets::BlockKerb(const FDreamCityBlock& Block) const
+{
+	for (const FDreamCityBlockSide& Side : Block.Sides)
+	{
+		if (KerbOf(Side.SubEdge, Side.bRight) > 0.0)
+		{
+			return Kerb;
+		}
+	}
+	return 0.0;
+}
+
+double FDreamCityStreets::CornerKerb(const FDreamCityNetwork& Network, const int32 Node) const
+{
+	if (!Network.Nodes.IsValidIndex(Node))
+	{
+		return 0.0;
+	}
+	for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+	{
+		if (!Roads.IsValidIndex(Link.SubEdge) || !Roads[Link.SubEdge].bFoot)
+		{
+			return Kerb;
+		}
+	}
+	return 0.0;
 }
 
 namespace DreamCityStreetsPrivate
@@ -581,6 +620,7 @@ namespace DreamCity
 		using namespace DreamCityStreetsPrivate;
 
 		FDreamCityStreets Out;
+		Out.Kerb = FMath::Max(Settings.Kerb, 0.0);
 		const int32 NumNodes = Network.Nodes.Num();
 		const int32 NumEdges = Network.SubEdges.Num();
 		Out.Junctions.SetNum(NumNodes);

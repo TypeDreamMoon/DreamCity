@@ -72,6 +72,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Lamp,
 	/** Overhead wires a street profile hangs from point to point (DreamCityStreetProfiles.h). */
 	Cable,
+	/** A kerb's face, where the carriageway meets the sidewalk or the block that stands above it (FDreamCityStreets::Kerb). */
+	Kerb,
 };
 
 /**

@@ -1951,6 +1951,7 @@ namespace DreamCity
 
 		FDreamCityStreetSettings Streets;
 		Streets.bKeepRight = Definition.bKeepRight;
+		Streets.Kerb = Definition.Kerb;
 		for (const FDreamCityRoadClass& Class : Definition.Classes)
 		{
 			Streets.Classes.Add(Class.Name, Class.Street);

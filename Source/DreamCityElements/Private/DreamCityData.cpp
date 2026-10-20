@@ -654,9 +654,10 @@ namespace DreamCityDataPrivate
 		AddStrip(Mesh, Strip, MarkingLift);
 	}
 
-	/** A junction as the bake reads it -- its face, its kerbs and the street lines behind them, the height of its node and
-	 *  the cuts its roads make in it -- boiled down to 64 bits. Not the cuts' bookkeeping, which the bake does not read. */
-	uint64 JunctionFingerprint(const FDreamCityJunction& Junction, const double Z, TConstArrayView<FVector> Cuts, TConstArrayView<FPolygon> Clips)
+	/** A junction as the bake reads it -- its face, its kerbs and the street lines behind them, the height of its node, how
+	 *  high its sidewalks stand and the cuts its roads make in it -- boiled down to 64 bits. Not the cuts' bookkeeping, which
+	 *  the bake does not read. */
+	uint64 JunctionFingerprint(const FDreamCityJunction& Junction, const double Z, const double Lift, TConstArrayView<FVector> Cuts, TConstArrayView<FPolygon> Clips)
 	{
 		FXxHash64Builder Hash;
 		const auto Count = [&Hash](const int32 Num)
@@ -688,6 +689,7 @@ namespace DreamCityDataPrivate
 			}
 		}
 		Hash.Update(&Z, sizeof(Z));
+		Hash.Update(&Lift, sizeof(Lift));
 		Count(Cuts.Num());
 		Hash.Update(Cuts.GetData(), Cuts.Num() * sizeof(FVector));
 		Count(Clips.Num());
@@ -696,6 +698,53 @@ namespace DreamCityDataPrivate
 			Ring(Clip.GetOuter().GetVertices());
 		}
 		return Hash.Finalize().Hash;
+	}
+
+	/** How far below the carriageway a kerb's face reaches, so it meets the road wherever the road is drawn a little lower. */
+	constexpr double KerbFoot = 5.0;
+
+	/** A kerb stone's top: how wide, back from its face, and how far it stands proud of the paving behind it, cm. */
+	constexpr double KerbTop = 15.0;
+	constexpr double KerbProud = 1.0;
+
+	/** How far to either side of a junction's kerb, cm, to tell its face from what lies beyond. */
+	constexpr double CornerProbe = 20.0;
+
+	/** How much ground, cm^2, a sidewalk round a junction's corner covers at the least; a corner with less has none. */
+	constexpr double CornerLeast = 5000.0;
+
+	/**
+	 * A kerb along a line on the carriageway's edge: its face, from KerbFoot below the line up to Height above it and a
+	 * little proud, facing the carriageway -- on the right of the line's way (+Y of a line along +X) where Toward is +1, on
+	 * its left where it is -1 -- and the stone's top behind it, KerbTop wide.
+	 */
+	void AddKerbFace(FDreamCitySurfaceMesh& Mesh, const TConstArrayView<FVector> Line, const double Height, const double Toward)
+	{
+		if (Height <= 0.0 || Line.Num() < 2)
+		{
+			return;
+		}
+		const FVector Foot(0.0, 0.0, -KerbFoot);
+		const FVector Top(0.0, 0.0, Height + KerbProud);
+		// Back from the face at each point, along the bisector of the pieces either side of it.
+		TArray<FVector> Back;
+		for (int32 Index = 0; Index < Line.Num(); ++Index)
+		{
+			const FVector2D Way = FVector2D(Line[FMath::Min(Index + 1, Line.Num() - 1)] - Line[FMath::Max(Index - 1, 0)]).GetSafeNormal();
+			Back.Add(FVector(Way.Y, -Way.X, 0.0) * (Toward * KerbTop));
+		}
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector& A = Line[Index];
+			const FVector& B = Line[Index + 1];
+			const FVector2D Along = FVector2D(B - A).GetSafeNormal();
+			if (Along.IsNearlyZero())
+			{
+				continue;
+			}
+			Mesh.AddPolygon({ A + Foot, B + Foot, B + Top, A + Top }, FVector(-Along.Y, Along.X, 0.0) * Toward);
+			Mesh.AddPolygon({ A + Top, B + Top, B + Top + Back[Index + 1], A + Top + Back[Index] }, FVector::UpVector);
+		}
 	}
 
 	int32 SurfaceFor(TArray<FDreamCitySurfaceMesh>& Surfaces, const EDreamCitySurfaceKind Kind)
@@ -873,8 +922,10 @@ namespace DreamCityDataVersion
 		Corners = 17,
 		/** The overhead wires the street profiles hang. */
 		Wires = 18,
+		/** Sidewalks a kerb above their roads, and the kerbs' faces. */
+		Kerbs = 19,
 
-		Latest = Wires,
+		Latest = Kerbs,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1717,6 +1768,7 @@ namespace DreamCity
 		const int32 RailAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Rail);
 		const int32 RetainingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Retaining);
 		const int32 LampAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Lamp);
+		const int32 KerbAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Kerb);
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -1728,9 +1780,13 @@ namespace DreamCity
 		FDreamCitySurfaceMesh& Plaza = OutSurfaces[PlazaAt];
 		FDreamCitySurfaceMesh& Park = OutSurfaces[ParkAt];
 		FDreamCitySurfaceMesh& Viaduct = OutSurfaces[ViaductAt];
+		FDreamCitySurfaceMesh& Kerbs = OutSurfaces[KerbAt];
+		// How high a sidewalk stands above its road: a kerb, or where the city has none, a little.
+		const auto WalkLift = [](const double Kerb) { return static_cast<float>(Kerb > 0.0 ? Kerb : SidewalkLift); };
 
-		// The blocks' land, at the mean height of the roads round each.
+		// The blocks' land, at the mean height of the roads round each, and a kerb above it where they have sidewalks.
 		TArray<double> LandZ;
+		TArray<double> BlockKerbs;
 		for (const FDreamCityBlock& Block : Layout.Blocks)
 		{
 			double Sum = 0;
@@ -1746,7 +1802,8 @@ namespace DreamCity
 					}
 				}
 			}
-			LandZ.Add((Samples > 0 ? Sum / Samples : 0.0) - GroundDrop);
+			BlockKerbs.Add(Streets.BlockKerb(Block));
+			LandZ.Add((Samples > 0 ? Sum / Samples : 0.0) + BlockKerbs.Last() - GroundDrop);
 		}
 		// Drawn without where a sunken road is open to the sky.
 		TArray<FPolygon> Cuttings;
@@ -1784,12 +1841,16 @@ namespace DreamCity
 			}
 		};
 		// A block runs to the middles of the roads round it, and round a dead end within it: flat, its land and open ground lie
-		// under them. Over ground of its own, the roads' surfaces and their junctions' are cut out of them, so the land drawn
-		// round them never comes up through them.
+		// under them. Over ground of its own, or flat a kerb above them, the roads' surfaces and their junctions' are cut out of
+		// them, so the land drawn round them never comes up through them.
 		TArray<TArray<FPolygon>> RoadShapes;
 		RoadShapes.SetNum(Layout.Blocks.Num());
-		for (int32 Block = 0; Layout.Ground.IsSet() && Block < Layout.Blocks.Num(); ++Block)
+		for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
 		{
+			if (!Layout.Ground.IsSet() && BlockKerbs[Block] <= 0.0)
+			{
+				continue;
+			}
 			TArray<int32> Roads;
 			for (const FDreamCityBlockSide& Side : Layout.Blocks[Block].Sides)
 			{
@@ -1863,6 +1924,14 @@ namespace DreamCity
 				for (const FPolygon& Land : Taken.IsEmpty() ? TArray<FPolygon>{ DreamCityGeometry::ToPolygon(Area) } : DreamCityGeometry::Difference({ DreamCityGeometry::ToPolygon(Area) }, Taken))
 				{
 					AddLand(Ground, Land, LandZ[Block], -GroundDrop);
+				}
+				// Flat, a kerb above its roads: under them, its land at their height still.
+				if (!Layout.Ground.IsSet() && BlockKerbs[Block] > 0.0)
+				{
+					for (const FPolygon& Under : DreamCityGeometry::Intersection({ DreamCityGeometry::ToPolygon(Area) }, RoadShapes[Block]))
+					{
+						AddFlat(Ground, Under, LandZ[Block] - BlockKerbs[Block]);
+					}
 				}
 			}
 			for (const int32 Index : Lots ? *Lots : TArray<int32>())
@@ -2065,17 +2134,27 @@ namespace DreamCity
 			const FPolygon Alley = DreamCityGeometry::ToPolygon(Area);
 			const FVector2D Middle = DreamCityGeometry::Centroid(Area.Outer.Points);
 			double Z = -GroundDrop;
+			int32 In = INDEX_NONE;
 			for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
 			{
 				if (Layout.Blocks[Block].Shape.ContainsByPredicate([&Middle](const FDreamCityArea& Part) { return DreamCityGeometry::PointInPolygon(Middle, DreamCityGeometry::ToPolygon(Part)); }))
 				{
 					Z = LandZ[Block];
+					In = Block;
 					break;
 				}
 			}
 			if (Layout.Ground.IsSet())
 			{
 				AddTerrain(Sidewalk, Alley, TerrainStep, FittedAt, SidewalkLift);
+			}
+			else if (In != INDEX_NONE && !RoadShapes[In].IsEmpty())
+			{
+				// A kerb above the roads it runs out to, and off them.
+				for (const FPolygon& Piece : DreamCityGeometry::Difference({ Alley }, RoadShapes[In]))
+				{
+					AddFlat(Sidewalk, Piece, Z + SidewalkLift);
+				}
 			}
 			else
 			{
@@ -2271,9 +2350,11 @@ namespace DreamCity
 			}
 		}
 
-		// The roads between their junctions; a way for people on foot paved, in steps where it climbs steeply.
-		for (const FDreamCityRoadSurface& Road : Streets.Roads)
+		// The roads between their junctions; a way for people on foot paved, in steps where it climbs steeply. Each sidewalk a
+		// kerb above its carriageway, the kerb's face along the carriageway's edge.
+		for (int32 Index = 0; Index < Streets.Roads.Num(); ++Index)
 		{
+			const FDreamCityRoadSurface& Road = Streets.Roads[Index];
 			if (Road.bFoot)
 			{
 				AddSteps(Sidewalk, Road.Carriageway, SidewalkLift, Layout.Ground.IsSet() ? TFunction<double(const FVector2D&)>(FittedAt) : nullptr);
@@ -2282,8 +2363,12 @@ namespace DreamCity
 			{
 				AddStrip(Carriageway, Road.Carriageway, 0.0f);
 			}
-			AddStrip(Sidewalk, Road.LeftSidewalk, SidewalkLift);
-			AddStrip(Sidewalk, Road.RightSidewalk, SidewalkLift);
+			const double LeftKerb = Streets.KerbOf(Index, false);
+			const double RightKerb = Streets.KerbOf(Index, true);
+			AddStrip(Sidewalk, Road.LeftSidewalk, WalkLift(LeftKerb));
+			AddStrip(Sidewalk, Road.RightSidewalk, WalkLift(RightKerb));
+			AddKerbFace(Kerbs, Road.Carriageway.Left, LeftKerb, 1.0);
+			AddKerbFace(Kerbs, Road.Carriageway.Right, RightKerb, -1.0);
 			AddZebra(Crossing, Road.StartCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddZebra(Crossing, Road.EndCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddStrip(Median, Road.Median, OnCarriagewayLift);
@@ -2292,8 +2377,58 @@ namespace DreamCity
 				AddLine(Marking, Line.Points);
 			}
 		}
+		// Flat, where a block stands a kerb above a road with no sidewalk on its side, its land meets the carriageway: a kerb's
+		// face there too. Over ground of its own the land is fitted to the carriageway's edge, and meets it.
+		for (int32 Block = 0; !Layout.Ground.IsSet() && Block < Layout.Blocks.Num(); ++Block)
+		{
+			if (BlockKerbs[Block] <= 0.0)
+			{
+				continue;
+			}
+			TArray<FDreamCityBlockSide> Sides = Layout.Blocks[Block].Sides;
+			for (const int32 Spike : Layout.Blocks[Block].Spikes)
+			{
+				for (const bool bRight : { false, true })
+				{
+					FDreamCityBlockSide& Both = Sides.AddDefaulted_GetRef();
+					Both.SubEdge = Spike;
+					Both.bRight = bRight;
+				}
+			}
+			for (const FDreamCityBlockSide& Side : Sides)
+			{
+				if (Streets.Roads.IsValidIndex(Side.SubEdge) && Streets.KerbOf(Side.SubEdge, Side.bRight) <= 0.0)
+				{
+					const FDreamCityRoadStrip& Edge = Streets.Roads[Side.SubEdge].Carriageway;
+					AddKerbFace(Kerbs, Side.bRight ? Edge.Right : Edge.Left, BlockKerbs[Block], Side.bRight ? -1.0 : 1.0);
+				}
+			}
+		}
 		// Which ways each lane coming into a junction goes on.
 		AddTurnArrows(Marking, Layout);
+
+		// Flat, the blocks that stand a kerb above their roads, for the corners of junctions with no sidewalk round them.
+		TArray<TPair<FPolygon, double>> RaisedLand;
+		TArray<FBox2D> RaisedBounds;
+		for (int32 Block = 0; !Layout.Ground.IsSet() && Block < Layout.Blocks.Num(); ++Block)
+		{
+			for (const FDreamCityArea& Area : BlockKerbs[Block] > 0.0 ? Layout.Blocks[Block].Shape : TArray<FDreamCityArea>())
+			{
+				RaisedLand.Emplace(DreamCityGeometry::ToPolygon(Area), BlockKerbs[Block]);
+				RaisedBounds.Add(DreamCityGeometry::PolygonBounds(RaisedLand.Last().Key));
+			}
+		}
+		const auto RaisedAt = [&RaisedLand, &RaisedBounds](const FVector2D& Point)
+		{
+			for (int32 Index = 0; Index < RaisedLand.Num(); ++Index)
+			{
+				if (RaisedBounds[Index].IsInside(Point) && DreamCityGeometry::PointInPolygon(Point, RaisedLand[Index].Key))
+				{
+					return RaisedLand[Index].Value;
+				}
+			}
+			return 0.0;
+		};
 
 		// Junctions meet the actual cuts of their roads, including slopes and terrain crossfalls.
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
@@ -2316,7 +2451,15 @@ namespace DreamCity
 			}
 			// Its face on its plane, leaning where it leans with the ground.
 			const auto FaceAt = [&Streets, Node, Z](const FVector2D& Point) { return Streets.FaceHeight(Node, Z, Point); };
-			const auto AddJunction = [&Junction, &Cuts, &FaceAt, &Clips](FDreamCitySurfaceMesh& IntoCarriageway, FDreamCitySurfaceMesh& IntoSidewalk)
+			// Where ways for people on foot alone meet, the face is paved as they are, and its corners not raised.
+			bool bFootOnly = !Network.Nodes[Node].Links.IsEmpty();
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				bFootOnly &= Streets.Roads.IsValidIndex(Link.SubEdge) && Streets.Roads[Link.SubEdge].bFoot;
+			}
+			const double CornerKerb = Streets.CornerKerb(Network, Node);
+			const float CornerLift = WalkLift(CornerKerb);
+			const auto AddJunction = [&Junction, &Cuts, &FaceAt, &Clips, CornerLift](FDreamCitySurfaceMesh& IntoCarriageway, FDreamCitySurfaceMesh& IntoSidewalk)
 			{
 				// Where ramps meet a freeway, their tapers, and nothing round the corners: the freeway runs on through.
 				if (Junction.bMerge)
@@ -2345,14 +2488,46 @@ namespace DreamCity
 					{
 						Ring.Add(Junction.StreetLines[Corner][Index]);
 					}
-					AddGradedRing(IntoSidewalk, Ring, Cuts, FaceAt, SidewalkLift, Clips);
+					AddGradedRing(IntoSidewalk, Ring, Cuts, FaceAt, CornerLift, Clips);
 				}
 			};
-			// Where ways for people on foot alone meet, the face is paved as they are.
-			bool bFootOnly = !Network.Nodes[Node].Links.IsEmpty();
-			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			// The kerbs round its corners: a kerb's face along each, facing the face, where a sidewalk stands round the corner
+			// above it -- or flat, where the block beyond it does.
+			for (int32 Corner = 0; CornerKerb > 0.0 && !Junction.bMerge && Corner < Junction.Kerbs.Num() && Corner < Junction.StreetLines.Num(); ++Corner)
 			{
-				bFootOnly &= Streets.Roads.IsValidIndex(Link.SubEdge) && Streets.Roads[Link.SubEdge].bFoot;
+				const TArray<FVector2D>& Kerb = Junction.Kerbs[Corner];
+				// The face, Clips' first, where it has one.
+				if (Kerb.Num() < 2 || Junction.Polygon.Num() < 3)
+				{
+					continue;
+				}
+				TArray<FVector2D> Ring = Kerb;
+				for (int32 Index = Junction.StreetLines[Corner].Num() - 1; Index >= 0; --Index)
+				{
+					Ring.Add(Junction.StreetLines[Corner][Index]);
+				}
+				// Which side of it the face lies on, by its longest piece.
+				int32 Longest = 0;
+				for (int32 Index = 1; Index + 1 < Kerb.Num(); ++Index)
+				{
+					Longest = FVector2D::DistSquared(Kerb[Index], Kerb[Index + 1]) > FVector2D::DistSquared(Kerb[Longest], Kerb[Longest + 1]) ? Index : Longest;
+				}
+				const FVector2D Along = (Kerb[Longest + 1] - Kerb[Longest]).GetSafeNormal();
+				const FVector2D Middle = (Kerb[Longest] + Kerb[Longest + 1]) * 0.5;
+				const FVector2D Right(-Along.Y, Along.X);
+				const double Toward = DreamCityGeometry::PointInPolygon(Middle + Right * CornerProbe, Clips[0]) ? 1.0 : -1.0;
+				const double Height = FMath::Abs(DreamCityGeometry::SignedArea(Ring)) > CornerLeast ? CornerKerb : RaisedAt(Middle - Right * (Toward * CornerProbe));
+				if (Height <= 0.0)
+				{
+					continue;
+				}
+				const TArray<double> Heights = DreamCity::GradedRingHeights(Ring, Cuts, FaceAt);
+				TArray<FVector> Line;
+				for (int32 Index = 0; Index < Kerb.Num(); ++Index)
+				{
+					Line.Emplace(Kerb[Index], Heights[Index]);
+				}
+				AddKerbFace(Kerbs, Line, Height, Toward);
 			}
 			FDreamCitySurfaceMesh& Face = bFootOnly ? Sidewalk : Carriageway;
 			if (!Cache)
@@ -2363,7 +2538,7 @@ namespace DreamCity
 
 			// A junction whose face, kerbs, street lines, height and cuts are as they were makes the same triangles, at
 			// indices counted from its own first vertex.
-			const uint64 Fingerprint = JunctionFingerprint(Junction, Z, Cuts, Clips);
+			const uint64 Fingerprint = JunctionFingerprint(Junction, Z, CornerLift, Cuts, Clips);
 			FDreamCityBakeCache::FJunction* Kept = Cache->Junctions.Find(Network.Nodes[Node].Id);
 			if (Kept && Kept->Fingerprint == Fingerprint)
 			{

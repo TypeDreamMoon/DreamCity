@@ -524,9 +524,11 @@ namespace DreamCity
 				Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
 				Walk.SubEdge = Sub.Id;
 				Walk.Width = FVector::Dist2D(Strip.Left[0], Strip.Right[0]);
+				// On the sidewalk, a kerb above its road; a crossing steps down from it to the road and up again.
+				const FVector Up(0.0, 0.0, Streets.KerbOf(Edge, Side == 1));
 				for (int32 Index = 0; Index < Strip.Left.Num(); ++Index)
 				{
-					Walk.Points.Add((Strip.Left[Index] + Strip.Right[Index]) * 0.5);
+					Walk.Points.Add((Strip.Left[Index] + Strip.Right[Index]) * 0.5 + Up);
 				}
 				Walk.Start = NodeAt(KeyOf(Edge, 0, Side), Walk.Points[0], Walk.Width);
 				Walk.End = NodeAt(KeyOf(Edge, 1, Side), Walk.Points.Last(), Walk.Width);

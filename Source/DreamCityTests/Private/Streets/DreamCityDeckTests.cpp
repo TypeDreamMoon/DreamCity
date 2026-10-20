@@ -186,7 +186,8 @@ bool FDreamCityDeckTest::RunTest(const FString& Parameters)
 				++Parapet;
 				InTheOpening += FMath::Abs(Point.Y + 2500.0f) < 50.0f && FMath::Abs(Point.X - 4000.0f) < 190.0f ? 1 : 0;
 			}
-			Feet += Point.Z < -40.0f && Point.Z > -100.0f ? 1 : 0;
+			// Their footings half a metre into the land, which stands a kerb above the road.
+			Feet += Point.Z < -30.0f && Point.Z > -100.0f ? 1 : 0;
 		}
 		TestTrue(TEXT("a parapet round it"), Parapet >= 16);
 		TestEqual(TEXT("open where the stairs come through"), InTheOpening, 0);

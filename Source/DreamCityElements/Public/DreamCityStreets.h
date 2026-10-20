@@ -7,6 +7,7 @@
 #include "DreamCityJunction.h"
 #include "DreamCityRoadSurface.h"
 
+struct FDreamCityBlock;
 struct FDreamCityIdentityRecord;
 struct FDreamCityNetwork;
 
@@ -62,6 +63,9 @@ struct FDreamCityStreetSettings
 
 	bool bKeepRight = true;
 
+	/** How high a kerb stands above the carriageway, cm (FDreamCityStreets::Kerb). */
+	double Kerb = 0;
+
 	const FDreamCityStreetClass& ClassOf(FName Class) const
 	{
 		const FDreamCityStreetClass* Found = Classes.Find(Class);
@@ -86,6 +90,24 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 
 	/** One per sub-edge: how much more of it, cm, the junctions at its two ends asked for than it has (DCT5201); 0 where they fit. */
 	TArray<double> Overlaps;
+
+	/**
+	 * How high a kerb stands above the carriageway, cm. A road's strips and a junction's face and kerbs lie at the
+	 * carriageway's height; a sidewalk -- a road's, or round a junction's corner -- stands Kerb above it, as does a block
+	 * whose roads have sidewalks, with what lies in it: its land, its lots, its alleys, plazas and parks. Where the
+	 * carriageway meets what stands above it, a kerb's face. 0: flush from wall to wall.
+	 */
+	double Kerb = 0;
+
+	/** How high a road's sidewalk on one side stands above its carriageway: Kerb where it has one, else 0. */
+	double KerbOf(int32 SubEdge, bool bRight) const;
+
+	/** How high a block stands above its roads: Kerb where a road round it has a sidewalk on its side, else 0. */
+	double BlockKerb(const FDreamCityBlock& Block) const;
+
+	/** How high the sidewalks round a node's corners stand above its face: Kerb, but where ways for people on foot alone
+	 *  meet, whose face is paved as they are. */
+	double CornerKerb(const FDreamCityNetwork& Network, int32 Node) const;
 
 	TArray<FDreamCityDiagnostic> Diagnostics;
 

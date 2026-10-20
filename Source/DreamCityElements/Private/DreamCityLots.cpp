@@ -2582,8 +2582,15 @@ namespace DreamCity
 			Entry.Build = Cache->Build;
 			++(Kept[Index] ? Cache->Kept : Cache->Cut);
 		}
-		for (FDreamCityLotsResult& Block : Cut)
+		for (int32 Index = 0; Index < Cut.Num(); ++Index)
 		{
+			FDreamCityLotsResult& Block = Cut[Index];
+			// A block whose roads have sidewalks stands a kerb above them, its lots with it.
+			const double Kerb = Streets ? Streets->BlockKerb(Blocks[Index]) : 0.0;
+			for (FDreamCityLot& Lot : Block.Lots)
+			{
+				Lot.BaseZ += Kerb;
+			}
 			Result.Lots.Append(MoveTemp(Block.Lots));
 			Result.Diagnostics.Append(MoveTemp(Block.Diagnostics));
 			Result.Identities.Append(MoveTemp(Block.Identities));
