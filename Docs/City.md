@@ -270,7 +270,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
-| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
+| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
@@ -715,6 +715,21 @@ walls it shares, so the pieces beside the way build theirs whole -- what the way
 faces, windows and all. Its underside is the roof over the way, drawn as a `Tunnel` surface. `FDreamCityLot::Building`
 names the lot whose identity the building keeps; on ground of its own, the pieces under and over a way stay where the way
 leaves them room.
+
+A street passes under a building too, where a district says its buildings are joined over their streets: `Spans =
+spans(Chance = 10%, Floors = 2..4, FloorHeight = 3.5m, Width = 12m, Spacing = 80m);`, each value optional (those are
+the defaults), or `none`; a patch takes its district's unless it says (`DreamCity::PlaceSpans`). The pairs are the
+skybridges' -- two lots across a street on the ground that cars use from each other, overlapping along it by `Width`
+and a metre either side ([below](#skybridges)) -- neither of them a piece of a building a way passes through. Each pair
+draws from its own stream, H(Lot, "span", the two lots' identities), whether it is joined, at its `Chance`, and from
+which floor, from `Floors` over the higher lot's base, with the rules of the lot whose identity is the lesser; that floor
+is raised while it would stand less than 5.5 m over the street, and the pair is left out where it passes the highest of
+`Floors` or less than two floors are left under the lower building's top; along each street, one nearer than its
+`Spacing` to one kept before it is left out. What joins them is a piece of the lesser lot's building, `Width` along the
+street and straight across it at the middle of the overlap, from one building's street line to the other's and on into
+each by its `lot.street_setback` and half a metre, from its floor to the lower building's top: it builds none of the
+walls it shares with the two, its sides face along the street, `lot.over` is its floor's height over the lesser lot's
+base, and its underside is the roof the street passes under. The lots it joins are bridged no more.
 
 ### Skybridges
 

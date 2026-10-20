@@ -2768,6 +2768,7 @@ namespace DreamCity::Dct
 					Rules.RearSetback = From.RearSetback;
 					Rules.Coverage = From.Coverage;
 					Rules.Skybridges = From.Skybridges;
+					Rules.Spans = From.Spans;
 					Rules.Grammars = From.Grammars;
 					Rules.Uses = From.Uses;
 					Rules.Reserve = From.Reserve;
@@ -2801,7 +2802,7 @@ namespace DreamCity::Dct
 					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Grammar, Use, Reserve and Party%s, not %s"),
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Reserve and Party%s, not %s"),
 							*Block.Keyword, bPatch ? TEXT("") : TEXT(", and patches"), *Describe(Statement)));
 						continue;
 					}
@@ -2853,6 +2854,10 @@ namespace DreamCity::Dct
 					{
 						CompileSkybridges(Statement, Rules.Skybridges);
 					}
+					else if (Name == TEXT("Spans"))
+					{
+						CompileSpans(Statement, Rules.Spans);
+					}
 					else if (Name == TEXT("Grammar"))
 					{
 						CompileGrammar(Statement, Rules.Grammars);
@@ -2896,7 +2901,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Grammar, Use, Reserve%s and Party"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Reserve%s and Party"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
@@ -3263,6 +3268,73 @@ namespace DreamCity::Dct
 				if (bGood)
 				{
 					Bridges = Read;
+				}
+			}
+
+			/** Spans = spans(Chance, Floors, FloorHeight, Width, Spacing): every value fixed, Floors a span of whole floors; none at
+			 *  all for a district whose buildings are not joined over their streets. */
+			void CompileSpans(const FDctStatement& Statement, FDreamCitySpanRules& Spans)
+			{
+				Spans = FDreamCitySpanRules();
+				if (WordOf(Statement) == TEXT("none"))
+				{
+					return;
+				}
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("spans"))
+				{
+					Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Spans is spans(Chance = 10%, Floors = 2..4, Width = 12m, Spacing = 80m), or none"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Chance"), TEXT("Floors"), TEXT("FloorHeight"), TEXT("Width"), TEXT("Spacing") }, Bound))
+				{
+					return;
+				}
+				FDreamCitySpanRules Read;
+				Read.Chance = 0.1;
+				bool bGood = true;
+				if (Bound[0])
+				{
+					bGood &= ReadBetween(Bound[0], EDim::Scalar, TEXT("Chance"), 0, 1, Read.Chance);
+				}
+				if (Bound[1])
+				{
+					double Low = 0;
+					double High = 0;
+					if (ReadSpan(Bound[1], EDim::Scalar, TEXT("Floors"), Low, High, nullptr))
+					{
+						if (Low < 1 || Low != FMath::RoundToDouble(Low) || High != FMath::RoundToDouble(High) || High > 200)
+						{
+							Error(Codes::WrongArgument, Bound[1]->Pos, TEXT("the Floors a building over a street stands from are whole floors over the ground floor, from 1 up to 200, as in 2..4"));
+							bGood = false;
+						}
+						else
+						{
+							Read.MinFloor = static_cast<int32>(Low);
+							Read.MaxFloor = static_cast<int32>(High);
+						}
+					}
+					else
+					{
+						bGood = false;
+					}
+				}
+				if (Bound[2])
+				{
+					bGood &= ReadBetween(Bound[2], EDim::Length, TEXT("FloorHeight"), 250, 1000, Read.FloorHeight);
+				}
+				if (Bound[3])
+				{
+					bGood &= ReadBetween(Bound[3], EDim::Length, TEXT("Width"), 300, 10000, Read.Width);
+				}
+				if (Bound[4])
+				{
+					bGood &= ReadBetween(Bound[4], EDim::Length, TEXT("Spacing"), 0, TNumericLimits<double>::Max(), Read.Spacing);
+				}
+				if (bGood)
+				{
+					Spans = Read;
 				}
 			}
 

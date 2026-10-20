@@ -5,8 +5,11 @@
 #include "Algo/BinarySearch.h"
 #include "DreamCityData.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityLayout.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityLayoutTypes.h"
+#include "DreamCityRandom.h"
+#include "DreamCitySkybridges.h"
 #include "DreamCityTransit.h"
 #include "DreamCityViaducts.h"
 
@@ -198,6 +201,95 @@ namespace DreamCity
 			const FDreamCityId Id = Piece.Id;
 			Lots.Insert(MoveTemp(Piece), Algo::LowerBound(Lots, Id, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
 		}
+	}
+
+	TArray<FDreamCityLot> PlaceSpans(const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCitySpanRules*(const FDreamCityLot&)> RulesOf,
+		TArray<FDreamCityIdentityRecord>& Identities, const bool bRecord)
+	{
+		TArray<const FDreamCitySpanRules*> Rules;
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			const FDreamCitySpanRules* Asked = RulesOf(Lot);
+			Rules.Add(Asked && Asked->IsSet() ? Asked : nullptr);
+		}
+		const TArray<FDreamCityLotsAcross> Across = LotsAcross(Layout, [&Layout, &Rules](const FDreamCityLot& Lot)
+		{
+			const FDreamCitySpanRules* Asked = Rules[&Lot - Layout.Lots.GetData()];
+			return Asked ? Asked->Width : 0.0;
+		});
+
+		// Each drawn, along each street in turn, those too near one kept before it left out.
+		TArray<FDreamCityLot> Out;
+		int32 LastRoad = INDEX_NONE;
+		double LastStation = 0.0;
+		for (const FDreamCityLotsAcross& Pair : Across)
+		{
+			const FDreamCityLot& First = Layout.Lots[Pair.First];
+			const FDreamCityLot& Second = Layout.Lots[Pair.Second];
+			const FDreamCitySpanRules& Asked = *Rules[Pair.First];
+			const DreamCityIds::FMade Id = DreamCityIds::LotSpan(First.Id, Second.Id, bRecord);
+			FDreamCityRandom Random(SeedFor(Layout.SeedRoot, Id.Id));
+			if (Random.Fraction() >= Asked.Chance)
+			{
+				continue;
+			}
+			// Its floor, raised while the street would not pass under it.
+			const double Base = FMath::Max(First.BaseZ, Second.BaseZ);
+			const double Top = FMath::Min(First.BaseZ + First.Values.FindRef(LotValues::Height), Second.BaseZ + Second.Values.FindRef(LotValues::Height));
+			int32 Floor = Random.RangeInt(Asked.MinFloor, FMath::Max(Asked.MinFloor, Asked.MaxFloor));
+			while (Floor <= Asked.MaxFloor && Base + Floor * Asked.FloorHeight - Pair.RoadZ < TunnelHeadroom)
+			{
+				++Floor;
+			}
+			const double FloorZ = Base + Floor * Asked.FloorHeight;
+			if (Floor > FMath::Max(Asked.MinFloor, Asked.MaxFloor) || Top - FloorZ < 2.0 * Asked.FloorHeight)
+			{
+				continue;
+			}
+			if (Pair.Road == LastRoad && Pair.Station - LastStation < Asked.Spacing)
+			{
+				continue;
+			}
+			LastRoad = Pair.Road;
+			LastStation = Pair.Station;
+
+			// Across the street, on into each building past its street line by its setback.
+			const FVector2D From = Pair.OnFirst - Pair.FirstOut * (First.Values.FindRef(LotValues::StreetSetback) + SkybridgeEmbed);
+			const FVector2D To = Pair.OnSecond - Pair.SecondOut * (Second.Values.FindRef(LotValues::StreetSetback) + SkybridgeEmbed);
+			const FVector2D Way = (To - From).GetSafeNormal();
+			const FVector2D Half = FVector2D(-Way.Y, Way.X) * (Asked.Width * 0.5);
+			FDreamCityLot& Span = Out.AddDefaulted_GetRef();
+			Span.Id = Id.Id;
+			Span.Face = First.Face;
+			Span.District = First.District;
+			Span.FrontageEdge = First.FrontageEdge;
+			Span.Building = First.Id;
+			Span.Seed = First.Seed;
+			Span.Grammar = First.Grammar;
+			Span.BaseZ = FloorZ;
+			// Along the street on its right, across into the second building, back along it, and across into the first.
+			Span.Polygon = { From - Half, To - Half, To + Half, From + Half };
+			Span.Edges.SetNum(4);
+			for (const TPair<int32, const FDreamCityLot*> End : { TPair<int32, const FDreamCityLot*>(1, &Second), TPair<int32, const FDreamCityLot*>(3, &First) })
+			{
+				FDreamCityLotEdge& Edge = Span.Edges[End.Key];
+				const DreamCityIds::FMade Wall = DreamCityIds::Party(Span.Id, End.Value->Id, 0, bRecord);
+				Edge.Category = EDreamCityEdgeCategory::Party;
+				Edge.Neighbor = End.Value->Id;
+				Edge.Party = Wall.Id;
+				Edge.PartySeed = SeedFor(Layout.SeedRoot, Wall.Id);
+				Edge.bOwnsParty = false;
+				Identities.Insert(DreamCityIds::Record(Wall), Algo::LowerBound(Identities, Wall.Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
+			}
+			Span.Values.Add(LotValues::Height, Top - FloorZ);
+			Span.Values.Add(LotValues::Through, 1.0);
+			Span.Values.Add(LotValues::Over, FloorZ - First.BaseZ);
+			Span.Values.Add(LotValues::Area, Asked.Width * FVector2D::Distance(From, To));
+			Span.Values.Add(LotValues::Frontage, Asked.Width);
+			Span.Values.Add(LotValues::Depth, FVector2D::Distance(From, To));
+			Identities.Insert(DreamCityIds::Record(Id, First.Id), Algo::LowerBound(Identities, Id.Id, [](const FDreamCityIdentityRecord& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
+		}
+		return Out;
 	}
 
 	void BakeThrough(const TConstArrayView<FDreamCityLot> Lots, FDreamCitySurfaceMesh& Out)

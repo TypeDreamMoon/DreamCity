@@ -54,6 +54,9 @@ namespace DreamCityIds
 	FMade LotPiece(const FDreamCityId& Building, int32 Ordinal, bool bRecord);
 	FMade LotOver(const FDreamCityId& Piece, bool bRecord);
 
+	/** H(Lot, "span", smaller lot, larger lot): the piece of a building over a street, joining two lots across it. */
+	FMade LotSpan(const FDreamCityId& A, const FDreamCityId& B, bool bRecord);
+
 	/** H(Party, smaller lot, larger lot, k). */
 	FMade Party(const FDreamCityId& A, const FDreamCityId& B, int32 Ordinal, bool bRecord);
 

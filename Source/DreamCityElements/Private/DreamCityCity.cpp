@@ -2957,17 +2957,38 @@ namespace DreamCity
 		// high it runs over its base, for its grammar to face it.
 		DreamCity::MarkWalkways(Layout);
 
-		// Bridges between the buildings either side of a street, where their districts ask for them; each building told how
-		// many reach it, and the lowest one's floor, for its grammar to open a door there.
-		Layout.Skybridges = DreamCity::PlaceSkybridges(Layout, [&Layout, &DistrictOfBlock, &Definition](const FDreamCityLot& Lot) -> const FDreamCitySkybridgeRules*
+		// Buildings joined over their streets, where their districts ask for it: each a piece of one of the two, the street
+		// passing under it. The pieces of a building a way passes through join nothing.
+		const auto DistrictOf = [&Layout, &DistrictOfBlock, &Definition](const FDreamCityLot& Lot) -> const FDreamCityDistrictRules*
 		{
 			const int32 Block = Layout.FindBlock(Lot.Face);
-			if (!DistrictOfBlock.IsValidIndex(Block) || !Definition.Districts.IsValidIndex(DistrictOfBlock[Block]))
+			return DistrictOfBlock.IsValidIndex(Block) && Definition.Districts.IsValidIndex(DistrictOfBlock[Block]) ? &Definition.Districts[DistrictOfBlock[Block]] : nullptr;
+		};
+		TSet<FDreamCityId> Spanned;
+		for (FDreamCityLot& Span : DreamCity::PlaceSpans(Layout, [&DistrictOf](const FDreamCityLot& Lot) -> const FDreamCitySpanRules*
 			{
-				return nullptr;
+				const FDreamCityDistrictRules* District = Lot.Values.Contains(LotValues::Through) ? nullptr : DistrictOf(Lot);
+				return District && District->Spans.IsSet() ? &District->Spans : nullptr;
+			}, Layout.Identities, Definition.bRecordRecipes))
+		{
+			for (const FDreamCityLotEdge& Edge : Span.Edges)
+			{
+				if (Edge.Neighbor.IsValid())
+				{
+					Spanned.Add(Edge.Neighbor);
+				}
 			}
-			const FDreamCitySkybridgeRules& Rules = Definition.Districts[DistrictOfBlock[Block]].Skybridges;
-			return Rules.IsSet() ? &Rules : nullptr;
+			const FDreamCityId Id = Span.Id;
+			Layout.Lots.Insert(MoveTemp(Span), Algo::LowerBound(Layout.Lots, Id, [](const FDreamCityLot& Item, const FDreamCityId& Value) { return Item.Id < Value; }));
+		}
+
+		// Bridges between the buildings either side of a street, where their districts ask for them; each building told how
+		// many reach it, and the lowest one's floor, for its grammar to open a door there. Those a building over the street
+		// joins are not bridged.
+		Layout.Skybridges = DreamCity::PlaceSkybridges(Layout, [&DistrictOf, &Spanned](const FDreamCityLot& Lot) -> const FDreamCitySkybridgeRules*
+		{
+			const FDreamCityDistrictRules* District = Spanned.Contains(Lot.Id) || Lot.Values.Contains(LotValues::Through) ? nullptr : DistrictOf(Lot);
+			return District && District->Skybridges.IsSet() ? &District->Skybridges : nullptr;
 		});
 		for (const FDreamCitySkybridge& Bridge : Layout.Skybridges)
 		{

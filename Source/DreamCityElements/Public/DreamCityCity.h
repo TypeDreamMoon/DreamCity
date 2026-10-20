@@ -8,6 +8,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
+#include "DreamCityThrough.h"
 #include "DreamCityZones.h"
 
 class FDreamCityPCGRunner;
@@ -113,6 +114,10 @@ struct FDreamCityDistrictRules
 
 	/** Whether and how its lots are bridged to those across their streets (DreamCitySkybridges.h); unset for none. */
 	FDreamCitySkybridgeRules Skybridges;
+
+	/** Whether and how its buildings are joined over their streets by a piece of one of them (DreamCityThrough.h); unset for
+	 *  none. */
+	FDreamCitySpanRules Spans;
 
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;

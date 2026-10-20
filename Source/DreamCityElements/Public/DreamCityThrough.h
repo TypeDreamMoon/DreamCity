@@ -6,6 +6,7 @@
 #include "DreamCityLot.h"
 
 struct FDreamCityIdentityRecord;
+struct FDreamCityLayout;
 struct FDreamCityNetwork;
 struct FDreamCitySurfaceMesh;
 struct FDreamCityTransit;
@@ -16,6 +17,34 @@ struct FDreamCityTransit;
 // built up to the underside of its deck and again from its headroom over it to the building's top. The building keeps the
 // lot's identity and every piece draws from its seed; what the way passes through is open, its walls the faces of the
 // pieces beside it, its roof the underside of the piece over it.
+
+// So too a street through a building over it: where a district asks, two buildings facing each other across a street are
+// joined over it by a piece of the one with the lesser identity, from a floor of theirs high enough over the street to the
+// lower one's top -- the street passing under the building.
+
+/** How a district's lots are joined over their streets: `Spans = spans(Chance, Floors, FloorHeight, Width, Spacing)`. */
+struct FDreamCitySpanRules
+{
+	/** The chance a pair of lots facing each other across a street is joined over it, each pair drawing its own; 0 for none. */
+	double Chance = 0.0;
+
+	/** The floor of theirs the piece over the street stands from, drawn from MinFloor to MaxFloor, counted up from the ground
+	 *  floor, 0; each FloorHeight high, cm. */
+	int32 MinFloor = 2;
+	int32 MaxFloor = 4;
+	double FloorHeight = 350.0;
+
+	/** How wide it is along the street, cm. */
+	double Width = 1200.0;
+
+	/** How far apart along one street they stand at least, cm. */
+	double Spacing = 8000.0;
+
+	bool IsSet() const
+	{
+		return Chance > 0.0;
+	}
+};
 
 /** A way through buildings: its middle at its own heights -- the top of its deck -- open or a loop; half its width, its
  *  deck, sidewalks and platforms; and how far its clearance keeps the buildings off it either side, cm. */
@@ -50,6 +79,21 @@ namespace DreamCity
 	 * the piece over the way beside it. New identities go to Identities, sorted.
 	 */
 	DREAMCITYELEMENTS_API void BuildThrough(TArray<FDreamCityLot>& Lots, TConstArrayView<FDreamCityThroughWay> Ways, TArray<FDreamCityIdentityRecord>& Identities, bool bRecord);
+
+	/**
+	 * The pieces of buildings over the streets the layout's lots ask for, as RulesOf says each lot's district joins them
+	 * (null for none): each pair of lots across a street from each other (DreamCity::LotsAcross), both joined by their
+	 * districts, as wide as what joins them, draws from its own stream, H(Lot, "span", the two lots' identities), whether it
+	 * is joined and from which floor -- the one with the lesser identity's rules -- raised while it would stand less than
+	 * TunnelHeadroom over the street; it is left out where that passes MaxFloor, or less than two floors are left under the
+	 * lower building's top, and along each street where it stands nearer than its Spacing to one kept before it. Each is a
+	 * piece of the lesser lot's building: Width wide, straight across the street at the middle of the overlap, from one
+	 * building's street line to the other's and on into each by its street setback and SkybridgeEmbed, from its floor to
+	 * the lower top; its ends are walls it shares with the two buildings and builds none of, its sides face along the
+	 * street; lot.through, and lot.over its floor's height over the lesser lot's base. New identities go to Identities, sorted.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityLot> PlaceSpans(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCitySpanRules*(const FDreamCityLot&)> RulesOf,
+		TArray<FDreamCityIdentityRecord>& Identities, bool bRecord);
 
 	/** Draws the underside of every piece of a building over a way passing through it (lot.over), facing down, into Out: the
 	 *  roof of what the way passes through. */
