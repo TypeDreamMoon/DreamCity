@@ -6,7 +6,9 @@
 #include "DreamCityCellBake.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
+#include "DreamCityLayout.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
@@ -48,6 +50,51 @@ namespace DreamCityCompileCommandletPrivate
 		Values.AllowAudioPlayback(false);
 		Values.CreatePhysicsScene(true);
 		return Values;
+	}
+
+	/** Says what lot has its middle nearest Point, cm -- where a diagnostic says it was met: its identity, grammar and base,
+	 *  each value, and its footprint, each corner with the category and tags of the edge leaving it. */
+	void SayLotAt(const FDreamCityLayout& Layout, const FVector2D& Point)
+	{
+		const FDreamCityLot* Found = nullptr;
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			if (Lot.Polygon.Num() < 3)
+			{
+				continue;
+			}
+			const double Distance = FVector2D::Distance(DreamCity::Polygon::Centroid(Lot.Polygon), Point);
+			if (Distance < Nearest)
+			{
+				Nearest = Distance;
+				Found = &Lot;
+			}
+		}
+		if (!Found)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("No lot at (%.0f m, %.0f m)"), Point.X / 100.0, Point.Y / 100.0);
+			return;
+		}
+		UE_LOG(LogDreamCity, Display, TEXT("Lot %s at (%.0f m, %.0f m): grammar %s, base %.1f cm"), *Found->Id.ToString(), Point.X / 100.0, Point.Y / 100.0, *Found->Grammar.ToString(), Found->BaseZ);
+		TArray<FName> Keys;
+		Found->Values.GetKeys(Keys);
+		Keys.Sort(FNameLexicalLess());
+		for (const FName& Key : Keys)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("  lot.%s = %g"), *Key.ToString(), Found->Values.FindRef(Key));
+		}
+		for (int32 Index = 0; Index < Found->Polygon.Num(); ++Index)
+		{
+			const FDreamCityLotEdge* Edge = Found->Edges.IsValidIndex(Index) ? &Found->Edges[Index] : nullptr;
+			TArray<FString> Tags;
+			for (const FName& Tag : Edge ? Edge->Tags : TArray<FName>())
+			{
+				Tags.Add(Tag.ToString());
+			}
+			UE_LOG(LogDreamCity, Display, TEXT("  (%.2f, %.2f) %s %s"), Found->Polygon[Index].X, Found->Polygon[Index].Y,
+				Edge ? *StaticEnum<EDreamCityEdgeCategory>()->GetNameStringByValue(static_cast<int64>(Edge->Category)) : TEXT("?"), *FString::Join(Tags, TEXT(" ")));
+		}
 	}
 
 	/** A new partitioned map, with a sun and a sky. */
@@ -127,7 +174,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>], or -Status -All"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -270,6 +317,14 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
+	// -At=x,y says what lot has its middle there, in metres: where a diagnostic says it was met, to look at.
+	FString At;
+	FString AtX;
+	FString AtY;
+	if (FParse::Value(*Params, TEXT("At="), At, /*bShouldStopOnSeparator=*/ false) && At.Split(TEXT(","), &AtX, &AtY))
+	{
+		SayLotAt(Built.Layout, FVector2D(FCString::Atod(*AtX), FCString::Atod(*AtY)) * 100.0);
+	}
 	if (!ReportPath.IsEmpty() && !DreamCityEditor::WriteReport(ReportPath, CityArgument, File, City.Sources, Diagnostics, &Built))
 	{
 		return 1;

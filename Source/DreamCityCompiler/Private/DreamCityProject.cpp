@@ -12,6 +12,7 @@
 #include "DreamCityLevelZones.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
 #include "DreamCityTerrain.h"
 #include "Hash/xxhash.h"
@@ -1507,12 +1508,13 @@ namespace DreamCity::Project
 		Out.StreetsSeconds = FPlatformTime::Seconds() - Started;
 
 		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on
-		// many lots or roads is said once, counting them all and naming every one.
+		// many lots or roads is said once, counting them all and naming every one, and saying where the first is.
 		TMap<FString, int32> Said;
 		TArray<int32> HowMany;
 		TArray<const TCHAR*> What;
 		const int32 First = Out.Diagnostics.Num();
-		const auto Say = [&Said, &HowMany, &What, &Out, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things)
+		const auto Say = [&Said, &HowMany, &What, &Out, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things,
+			const FVector2D& Where)
 		{
 			Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
 			const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity));
@@ -1528,6 +1530,7 @@ namespace DreamCity::Project
 				return;
 			}
 			Diagnostic.Ids.AddUnique(About);
+			Diagnostic.Message += FString::Printf(TEXT(" (near %.0f m, %.0f m)"), Where.X / 100.0, Where.Y / 100.0);
 			Said.Add(Key, Out.Diagnostics.Num());
 			HowMany.Add(1);
 			What.Add(Things);
@@ -1538,7 +1541,7 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 			for (const FDreamCityDiagnostic& Diagnostic : Out.Buildings[Index].Diagnostics)
 			{
-				Say(Diagnostic, Grammar, Lots[Index].Id, TEXT("lots"));
+				Say(Diagnostic, Grammar, Lots[Index].Id, TEXT("lots"), DreamCity::Polygon::Centroid(Lots[Index].Polygon));
 			}
 		}
 		for (const FDreamCityDressedStreet& Street : Out.Streets)
@@ -1548,11 +1551,13 @@ namespace DreamCity::Project
 			{
 				if (Street.IsCorner())
 				{
-					Say(Diagnostic, Profile, Out.Layout.Network.Nodes[Street.Node].Id, TEXT("corners"));
+					const FDreamCityNode& Node = Out.Layout.Network.Nodes[Street.Node];
+					Say(Diagnostic, Profile, Node.Id, TEXT("corners"), FVector2D(Node.Position));
 				}
 				else
 				{
-					Say(Diagnostic, Profile, Out.Layout.Network.SubEdges[Street.SubEdge].Id, TEXT("roads"));
+					const FDreamCitySubEdge& Road = Out.Layout.Network.SubEdges[Street.SubEdge];
+					Say(Diagnostic, Profile, Road.Id, TEXT("roads"), Road.Points.IsEmpty() ? FVector2D::ZeroVector : FVector2D(Road.Points[Road.Points.Num() / 2]));
 				}
 			}
 		}
