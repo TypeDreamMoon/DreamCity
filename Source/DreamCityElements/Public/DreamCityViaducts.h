@@ -127,7 +127,7 @@ namespace DreamCity
 	 * where OpenCuts cut it, its outside down to the ground where the ground is lower, a railing along it where it drops to
 	 * the road -- and up to a roof where it is covered, closed outside; the roof's underside and its top; a portal over each
 	 * mouth, from the roof up to the ground; a wall across where a road ends below the ground; and the roof over a covered
-	 * junction. Into Lamps, where given, a surface of the Lamp kind: a row of lamps along the middle of each covered roof.
+	 * junction and a wall round each of its corners, from the floor up to the roof. Into Lamps, where given, a surface of the Lamp kind: a row of lamps along the middle of each covered roof.
 	 */
 	DREAMCITYELEMENTS_API void BakeTunnels(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out,
 		FDreamCitySurfaceMesh* Lamps = nullptr);

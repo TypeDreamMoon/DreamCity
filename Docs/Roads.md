@@ -286,8 +286,9 @@ it is:
   stretch is open at one end and covered at the other, a portal stands over the mouth, from the roof up to the ground on
   each side, facing the cutting.
 
-A wall closes the road across where it ends below the ground, and a covered junction is roofed over its face. What is built
-is a surface of the `Tunnel` kind, `/DreamCity/Materials/Streets/MI_Tunnel` unless the city's `surfaces` says. A city
+A wall closes the road across where it ends below the ground, and a covered junction is roofed over its face and walled
+round its corners, from one road's wall to the next's. What is built is a surface of the `Tunnel` kind,
+`/DreamCity/Materials/Streets/MI_Tunnel` unless the city's `surfaces` says. A city
 standing on a ground of its own (`Ground = Project`) draws no ground of its own to open, so its cuttings are the ground's to
 leave.
 

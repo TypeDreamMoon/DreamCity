@@ -13,6 +13,7 @@
 #include "DreamCityProject.h"
 #include "DreamCitySeams.h"
 #include "DreamCityUnderground.h"
+#include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -204,6 +205,42 @@ bool FDreamCityUndergroundCityTest::RunTest(const FString& Parameters)
 	{
 		AddInfo(FString::Printf(TEXT("a step at %s"), *Step.ToString()));
 	}
+
+	// Each covered junction below the ground, of the way and a stair, is walled round its corners from its floor to its roof:
+	// nothing looks out of it into the ground.
+	const FDreamCitySurfaceMesh* Tunnel = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Tunnel; });
+	int32 Corners = 0;
+	int32 Unwalled = 0;
+	for (int32 Node = 0; Tunnel && Node < Layout.Network.Nodes.Num() && Node < Layout.Streets.Junctions.Num(); ++Node)
+	{
+		const FDreamCityNode& Here = Layout.Network.Nodes[Node];
+		if (Here.Layer >= 0 || -Here.Position.Z < DreamCity::TunnelHeadroom + DreamCity::TunnelRoof)
+		{
+			continue;
+		}
+		for (const TArray<FVector2D>& Kerb : Layout.Streets.Junctions[Node].Kerbs)
+		{
+			for (int32 Index = 0; Index + 1 < Kerb.Num(); ++Index)
+			{
+				if (FVector2D::Distance(Kerb[Index], Kerb[Index + 1]) < 50.0)
+				{
+					continue;
+				}
+				++Corners;
+				const FVector Middle(FVector2D((Kerb[Index] + Kerb[Index + 1]) * 0.5), Here.Position.Z + DreamCity::TunnelHeadroom * 0.5);
+				bool bWalled = false;
+				for (int32 Triangle = 0; !bWalled && Triangle + 2 < Tunnel->Indices.Num(); Triangle += 3)
+				{
+					const FVector Closest = FMath::ClosestPointOnTriangleToPoint(Middle, FVector(Tunnel->Positions[Tunnel->Indices[Triangle]]),
+						FVector(Tunnel->Positions[Tunnel->Indices[Triangle + 1]]), FVector(Tunnel->Positions[Tunnel->Indices[Triangle + 2]]));
+					bWalled = FVector::Distance(Closest, Middle) < 2.0;
+				}
+				Unwalled += bWalled ? 0 : 1;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("covered junctions below the ground (%d corners)"), Corners), Corners > 0);
+	TestEqual(TEXT("each walled round its corners"), Unwalled, 0);
 	return true;
 }
 

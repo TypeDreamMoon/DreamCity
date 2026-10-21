@@ -1722,7 +1722,8 @@ namespace DreamCity
 				Out.AddPolygon({ Left[Row], Right[Row], At(Right[Row], Rows.Top(Row)), At(Left[Row], Rows.Top(Row)) }, FVector(Facing, 0.0));
 			}
 		}
-		// The roof over a junction below the ground, covered.
+		// The roof over a junction below the ground, covered, and its walls round its corners, from one road's wall to the next's,
+		// up to the roof.
 		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
 		{
 			const FDreamCityNode& Here = Network.Nodes[Node];
@@ -1746,6 +1747,23 @@ namespace DreamCity
 					Ring.Emplace(Point.X, Point.Y, Here.Position.Z + TunnelHeadroom);
 				}
 				Out.AddPolygon(Ring, FVector::DownVector);
+			}
+			const double Floor = Here.Position.Z;
+			const double Top = Floor + TunnelHeadroom;
+			for (const TArray<FVector2D>& Kerb : Streets.Junctions[Node].Kerbs)
+			{
+				for (int32 Index = 0; Index + 1 < Kerb.Num(); ++Index)
+				{
+					const FVector2D& A = Kerb[Index];
+					const FVector2D& B = Kerb[Index + 1];
+					if (FVector2D::Distance(A, B) < 1.0)
+					{
+						continue;
+					}
+					// The face lies on a corner's left, its kerb running counter-clockwise round it: the wall faces it.
+					const FVector2D Along = (B - A).GetSafeNormal();
+					Out.AddPolygon({ FVector(A, Floor), FVector(B, Floor), FVector(B, Top), FVector(A, Top) }, FVector(-Along.Y, Along.X, 0.0));
+				}
 			}
 		}
 	}
