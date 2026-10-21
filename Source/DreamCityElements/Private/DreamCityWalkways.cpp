@@ -235,4 +235,115 @@ namespace DreamCity
 			}
 		}
 	}
+
+	TArray<FDreamCityWalkwayFront> WalkwayFronts(const FDreamCityLayout& Layout)
+	{
+		// The floors of the raised ways for people on foot: each one's middle and half its width.
+		struct FWay
+		{
+			const TArray<FVector>* Line = nullptr;
+			double Half = 0.0;
+			FBox2D Bounds = FBox2D(ForceInit);
+		};
+		const FDreamCityNetwork& Network = Layout.Network;
+		TArray<FWay> Ways;
+		for (int32 Edge = 0; Edge < Network.SubEdges.Num() && Edge < Layout.Streets.Roads.Num(); ++Edge)
+		{
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
+			if (Sub.Layer <= 0 || !Layout.Streets.Roads[Edge].bFoot || Sub.Points.Num() < 2)
+			{
+				continue;
+			}
+			FWay& Way = Ways.AddDefaulted_GetRef();
+			Way.Line = &Sub.Points;
+			Way.Half = FMath::Max(Sub.Width, 0.0) * 0.5 + FMath::Max(Sub.Sidewalk, 0.0);
+			for (const FVector& Point : Sub.Points)
+			{
+				Way.Bounds += FVector2D(Point);
+			}
+			Way.Bounds = Way.Bounds.ExpandBy(Way.Half);
+		}
+		// Whether a way's floor lies at Point, Floor high.
+		const auto Floored = [&Ways](const FVector2D& Point, const double Floor)
+		{
+			return Ways.ContainsByPredicate([&Point, Floor](const FWay& Way)
+			{
+				if (!Way.Bounds.IsInside(Point))
+				{
+					return false;
+				}
+				const TArray<FVector>& Line = *Way.Line;
+				for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+				{
+					double T = 0.0;
+					const double Distance = DreamCityGeometry::DistanceToSegment(Point, FVector2D(Line[Index]), FVector2D(Line[Index + 1]), T);
+					if (Distance <= Way.Half && FMath::Abs(FMath::Lerp(Line[Index].Z, Line[Index + 1].Z, T) - Floor) <= WalkwayFrontRise)
+					{
+						return true;
+					}
+				}
+				return false;
+			});
+		};
+
+		TArray<FDreamCityWalkwayFront> Fronts;
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			const double* Walkway = Lot.Values.Find(LotValues::Walkway);
+			if (!Walkway)
+			{
+				continue;
+			}
+			const double Floor = Lot.BaseZ + *Walkway;
+			const double Depth = FMath::Max(Lot.Values.FindRef(LotValues::StreetSetback), 0.0);
+			for (int32 Edge = 0; Edge < Lot.Edges.Num() && Edge < Lot.Polygon.Num(); ++Edge)
+			{
+				if (Lot.Edges[Edge].Category != EDreamCityEdgeCategory::Front)
+				{
+					continue;
+				}
+				const FVector2D A = Lot.Polygon[Edge];
+				const FVector2D B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
+				const double Length = FVector2D::Distance(A, B);
+				if (Length <= WalkwayFrontStep)
+				{
+					continue;
+				}
+				// The footprint winds with its inside on the left of each edge: out is on its right.
+				const FVector2D Way = (B - A) / Length;
+				const FVector2D Out(Way.Y, -Way.X);
+				const int32 Steps = FMath::CeilToInt32(Length / WalkwayFrontStep);
+				int32 Start = INDEX_NONE;
+				for (int32 Sample = 0; Sample <= Steps; ++Sample)
+				{
+					const bool bAgainst = Sample < Steps && Floored(FMath::Lerp(A, B, (Sample + 0.5) / Steps) + Out * WalkwayFrontReach, Floor);
+					if (bAgainst && Start == INDEX_NONE)
+					{
+						Start = Sample;
+					}
+					else if (!bAgainst && Start != INDEX_NONE)
+					{
+						FDreamCityWalkwayFront& Front = Fronts.AddDefaulted_GetRef();
+						Front.From = FMath::Lerp(A, B, double(Start) / Steps);
+						Front.To = FMath::Lerp(A, B, double(Sample) / Steps);
+						Front.Inward = -Out;
+						Front.Depth = Depth;
+						Front.Floor = Floor;
+						Start = INDEX_NONE;
+					}
+				}
+			}
+		}
+		return Fronts;
+	}
+
+	bool AgainstWalkwayFront(const TConstArrayView<FDreamCityWalkwayFront> Fronts, const FVector& Point)
+	{
+		const FVector2D At(Point);
+		return Fronts.ContainsByPredicate([&At, &Point](const FDreamCityWalkwayFront& Front)
+		{
+			double T = 0.0;
+			return DreamCityGeometry::DistanceToSegment(At, Front.From, Front.To, T) <= WalkwayFrontReach && FMath::Abs(Point.Z - Front.Floor) <= WalkwayFrontRise;
+		});
+	}
 }

@@ -9,6 +9,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityTransit.h"
+#include "DreamCityWalkways.h"
 #include "Misc/Optional.h"
 
 namespace DreamCityViaductsPrivate
@@ -453,7 +454,7 @@ namespace DreamCityViaductsPrivate
 	 *  where the fill meets the slab, and a wall across an end. A parapet along each edge, on the slab or on the fill, but
 	 *  where ParapetAt says the edge lies against a face the road carries on into. */
 	void AddSlab(FDreamCitySurfaceMesh& Out, const DreamCity::FDreamCityRaisedRows& Raised, const bool bCloseStart, const bool bCloseEnd,
-		const TFunctionRef<double(const FVector2D&)> GroundAt, const TFunctionRef<bool(const FVector2D&)> ParapetAt)
+		const TFunctionRef<double(const FVector2D&)> GroundAt, const TFunctionRef<bool(const FVector&)> ParapetAt)
 	{
 		const TArray<FVector>* Left = &Raised.Left;
 		const TArray<FVector>* Right = &Raised.Right;
@@ -490,7 +491,7 @@ namespace DreamCityViaductsPrivate
 				From.Add(Edge[Row]);
 				To.Add(Edge[Row + 1]);
 				Inward.Add(FVector2D(Opposite[Row] - Edge[Row]).GetSafeNormal());
-				Stands.Add(ParapetAt(FVector2D((Edge[Row] + Edge[Row + 1]) * 0.5)));
+				Stands.Add(ParapetAt((Edge[Row] + Edge[Row + 1]) * 0.5));
 			}
 			AddParapets(Out, From, To, Inward, Stands, false);
 		}
@@ -561,10 +562,12 @@ namespace DreamCityViaductsPrivate
 	 * The edges of a raised node's face that are open to the air -- its outline, less where a road it meets carries on: across
 	 * the road's end, or along its edge where a taper lies against it; and less where the face's own pieces carry on across
 	 * what its outline gives as an edge -- each with a face down to the slab's underside, or
-	 * down to the ground where the roads meeting there stand on fills, and a parapet.
+	 * down to the ground where the roads meeting there stand on fills, and a parapet -- but where it runs against a building
+	 * that opens onto it (Fronts).
 	 */
 	void AddNodeEdges(FDreamCitySurfaceMesh& Out, const FDreamCityLayout& Layout, TConstArrayView<DreamCity::FDreamCityRaisedRows> Raised, const int32 Node,
-		const TArray<TArray<FVector>>& Rings, const TArray<FPolygon>& Pieces, const TFunctionRef<double(const FVector2D&)> GroundAt, const bool bOnGround = false)
+		const TArray<TArray<FVector>>& Rings, const TArray<FPolygon>& Pieces, const TFunctionRef<double(const FVector2D&)> GroundAt, const bool bOnGround = false,
+		const TConstArrayView<FDreamCityWalkwayFront> Fronts = TConstArrayView<FDreamCityWalkwayFront>())
 	{
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityStreets& Streets = Layout.Streets;
@@ -680,7 +683,7 @@ namespace DreamCityViaductsPrivate
 						To.Add(Top1);
 						Inward.Add(-Outward);
 						// On the ground, a parapet only where the face stands a metre up and more.
-						Stands.Add(bOpen && (!bOnGround || FMath::Min(Top0.Z - Bottom0, Top1.Z - Bottom1) > OnGroundParapet));
+						Stands.Add(bOpen && (!bOnGround || FMath::Min(Top0.Z - Bottom0, Top1.Z - Bottom1) > OnGroundParapet) && !DreamCity::AgainstWalkwayFront(Fronts, (Top0 + Top1) * 0.5));
 						if (!bOpen)
 						{
 							continue;
@@ -1747,6 +1750,8 @@ namespace DreamCity
 		// The ground as drawn under a fill: fitted to the streets on ground of the city's own, else the land of the blocks.
 		const FDrawnGround Ground(Layout, BlockLandZ);
 		const auto Drawn = [&Ground](const FVector2D& Point) { return Ground.At(Point); };
+		// Where a walkway runs against the buildings that open onto it.
+		const TArray<FDreamCityWalkwayFront> Fronts = WalkwayFronts(Layout);
 		// Each raised node's face: its pieces at their heights, and the face grown a little, where a road's edge that lies
 		// against it carries on into it and has no parapet.
 		TArray<TArray<TArray<FVector>>> NodeRings;
@@ -1910,8 +1915,14 @@ namespace DreamCity
 				continue;
 			}
 			const TArray<FPolygon>& Gore = Gores[Index];
-			const auto ParapetAt = [&NodeReach, &Edge, &Gore](const FVector2D& Point)
+			const auto ParapetAt = [&NodeReach, &Edge, &Gore, &Fronts](const FVector& Edged)
 			{
+				// Where it runs against a building that opens onto it, the building's front stands in its place.
+				if (AgainstWalkwayFront(Fronts, Edged))
+				{
+					return false;
+				}
+				const FVector2D Point(Edged);
 				for (const int32 Node : { Edge.StartNode, Edge.EndNode })
 				{
 					if (!NodeReach.IsValidIndex(Node))
@@ -1946,7 +1957,7 @@ namespace DreamCity
 				}
 				Out.AddPolygon(Under, FVector::DownVector);
 			}
-			AddNodeEdges(Out, Layout, Raised, Node, NodeRings[Node], NodePieces[Node], Drawn);
+			AddNodeEdges(Out, Layout, Raised, Node, NodeRings[Node], NodePieces[Node], Drawn, false, Fronts);
 		}
 		// A junction on the ground that a raised road comes down to rises to meet its cut: along each edge no road carries on
 		// across, a wall down to the ground, at the heights the junction is drawn at.

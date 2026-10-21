@@ -706,6 +706,10 @@ classes, unless a class says its own `Clearance`.
 A lot a raised way for people on foot runs along -- out in front of one of its fronts, within 10 m of the front's middle,
 passing in front of it within 20 degrees of its way -- is told how high the nearest such way runs there over its base,
 `lot.walkway`, the highest of its fronts' (`DreamCity::MarkWalkways`), for its grammar to face it with a shop or a door.
+Where such a way's floor lies just out of a front of a lot told so, as high, the building opens onto it there
+(`DreamCity::WalkwayFronts`): the way's parapet on that side stands aside, and the strip the lot stands back from its front
+across -- its street setback -- is floored at the way's height, paved as the way is, a slab under it and a parapet across an
+end the next lot's strip does not carry on from; under it, along the street, the strip is a covered walk.
 
 ### Ways through buildings
 

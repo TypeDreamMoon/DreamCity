@@ -52,6 +52,17 @@ enum class EDreamCityWalkwayLine : uint8
 	Crossing,
 };
 
+/** Where a raised way for people on foot runs against a lot it is along (lot.walkway): from From to To along the lot's front,
+ *  the way's floor Floor high; the lot stands back from that front Depth -- its street setback -- toward Inward. */
+struct FDreamCityWalkwayFront
+{
+	FVector2D From = FVector2D::ZeroVector;
+	FVector2D To = FVector2D::ZeroVector;
+	FVector2D Inward = FVector2D::ZeroVector;
+	double Depth = 0.0;
+	double Floor = 0.0;
+};
+
 /** One line of the walkways: a walkway along a side, a stair down from it, or a bridge across; its points' heights kept. */
 struct FDreamCityWalkwayLine
 {
@@ -88,4 +99,21 @@ namespace DreamCity
 	 * front of each front runs there over the lot's base (lot.walkway), the highest of its fronts'; leaves the others be.
 	 */
 	DREAMCITYELEMENTS_API void MarkWalkways(FDreamCityLayout& Layout);
+
+	/** How far out of a lot's front a raised way's floor must lie to run against it, and how far from the height the lot was
+	 *  told, cm; and how finely a front is walked to find where. */
+	inline constexpr double WalkwayFrontReach = 60.0;
+	inline constexpr double WalkwayFrontRise = 50.0;
+	inline constexpr double WalkwayFrontStep = 50.0;
+
+	/**
+	 * Where the raised ways for people on foot run against the lots along them: along each front of each lot told how high one
+	 * runs (lot.walkway), the stretches with such a way's floor WalkwayFrontReach out of it, as high as the lot was told. There
+	 * the building opens onto the way at that floor: the way's parapet on that side stands aside, and the strip the lot stands
+	 * back from its front across is floored at the way's height.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWalkwayFront> WalkwayFronts(const FDreamCityLayout& Layout);
+
+	/** Whether a point of a raised way's edge lies against one of Fronts: by it in plan, as high. */
+	DREAMCITYELEMENTS_API bool AgainstWalkwayFront(TConstArrayView<FDreamCityWalkwayFront> Fronts, const FVector& Point);
 }

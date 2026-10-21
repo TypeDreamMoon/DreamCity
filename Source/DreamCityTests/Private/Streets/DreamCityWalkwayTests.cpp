@@ -4,7 +4,7 @@
 // the sidewalks by the kerb, each side its own; bridges across between them, never across a stair. The .dct draws them as
 // raised ways for people on foot of the classes it names, on a level of their own, and says what is wrong with a walkway it
 // cannot take; people climb the stairs from the sidewalks to them; the buildings along them stand against them, told how
-// high they run; and what the bake draws meets, with no hole and no step.
+// high they run, and open onto them at their floor; and what the bake draws meets, with no hole and no step.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
@@ -210,6 +210,71 @@ bool FDreamCityWalkwayCityTest::RunTest(const FString& Parameters)
 	{
 		AddInfo(FString::Printf(TEXT("a step at %s, %.0f cm"), *Seams.Steps[Index].ToString(), Seams.Drops[Index]));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWalkwayFrontsTest, "DreamCity.Streets.Walkways.TheBuildingsAlongThemOpenOntoThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWalkwayFrontsTest::RunTest(const FString& Parameters)
+{
+	// The buildings along the avenue stand 2 m back from its street lines, which the walkways run against.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Over.dct"), FString(Town).Replace(TEXT("Height = 12m; Grammar = Box; }"), TEXT("Height = 12m; Grammar = Box; Setback = setback(Street = 2m); }")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Over.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		AddError(Diagnostic.ToString());
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+
+	// Where a walkway runs against a lot along it: on its street line, at the walkway's floor, the lot standing 2 m back.
+	const TArray<FDreamCityWalkwayFront> Fronts = DreamCity::WalkwayFronts(Built.Layout);
+	TestTrue(FString::Printf(TEXT("the walkways run against the lots along them (%d)"), Fronts.Num()), Fronts.Num() > 6);
+	int32 Wrong = 0;
+	for (const FDreamCityWalkwayFront& Front : Fronts)
+	{
+		Wrong += !FMath::IsNearlyEqual(FMath::Abs(Front.From.Y), 1200.0, 2.0) || !FMath::IsNearlyEqual(FMath::Abs(Front.To.Y), 1200.0, 2.0)
+			|| !FMath::IsNearlyEqual(Front.Floor, 615.0, 1.0) || !FMath::IsNearlyEqual(Front.Depth, 200.0, 1.0) || !FMath::IsNearlyEqual(FMath::Abs(Front.Inward.Y), 1.0, 1e-3) ? 1 : 0;
+	}
+	TestEqual(TEXT("each on the street line, at the walkway's floor, 2 m deep"), Wrong, 0);
+
+	// Baked: the strip each stands back across is floored at the walkway's height, and the walkway's parapet on the buildings'
+	// side stands aside in front of them, while the one on the street's side stands.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	double Floored = 0.0;
+	int32 BuildingSide = 0;
+	int32 StreetSide = 0;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			const FVector3f A = Surface.Positions[Surface.Indices[Index]];
+			const FVector3f B = Surface.Positions[Surface.Indices[Index + 1]];
+			const FVector3f C = Surface.Positions[Surface.Indices[Index + 2]];
+			const FVector3f Middle = (A + B + C) / 3.0f;
+			const FVector3f Normal = FVector3f::CrossProduct(B - A, C - A);
+			if (Surface.Kind == EDreamCitySurfaceKind::Sidewalk && FMath::Abs(Middle.Z - 615.0f) < 2.0f && FMath::Abs(Middle.Y) > 1205.0f && FMath::Abs(Middle.Y) < 1395.0f)
+			{
+				Floored += Normal.Size() * 0.5;
+			}
+			// A parapet's face along the avenue, a walkway's floor up: on its edge by the buildings, or by the street.
+			if (Surface.Kind == EDreamCitySurfaceKind::Viaduct && FMath::Abs(Middle.X) < 6000.0 && Middle.Z > 620.0f && Middle.Z < 615.0f + DreamCity::DeckParapet
+				&& FMath::Abs(Normal.GetSafeNormal().Y) > 0.9f)
+			{
+				BuildingSide += FMath::Abs(FMath::Abs(Middle.Y) - 1200.0f) < 40.0f ? 1 : 0;
+				StreetSide += FMath::Abs(FMath::Abs(Middle.Y) - 950.0f) < 40.0f ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the strips floored: %.0f m2"), Floored / 1e4), Floored > 100.0 * 1e4);
+	TestTrue(FString::Printf(TEXT("the parapet stands by the street (%d faces)"), StreetSide), StreetSide > 10);
+	TestEqual(TEXT("and aside by the buildings, at the stairs' landings too"), BuildingSide, 0);
 	return true;
 }
 

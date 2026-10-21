@@ -19,6 +19,7 @@
 #include "DreamCityTerrain.h"
 #include "DreamCityThrough.h"
 #include "DreamCityViaducts.h"
+#include "DreamCityWalkways.h"
 #include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -221,6 +222,66 @@ namespace DreamCityDataPrivate
 		Mesh.UVs.SetNum(FirstVertex);
 		Mesh.Indices.SetNum(FirstIndex);
 		AddSquareBySquare(Mesh, Polygon, LostLandSquare, HeightAt);
+	}
+
+	/**
+	 * Where a walkway runs against a building that opens onto it, the strip the building stands back across, floored at the
+	 * walkway's height: its floor into Floor; into Slab, the slab under it, DeckThickness deep, and at each end the next strip
+	 * does not carry on from, the slab's end and a parapet across the strip, DeckParapet high, on the strip's side of its end.
+	 */
+	void AddWalkwayFronts(FDreamCitySurfaceMesh& Floor, FDreamCitySurfaceMesh& Slab, const TConstArrayView<FDreamCityWalkwayFront> Fronts)
+	{
+		const auto CarriedOn = [&Fronts](const int32 Index, const bool bAtFrom)
+		{
+			const FDreamCityWalkwayFront& Here = Fronts[Index];
+			const FVector2D End = bAtFrom ? Here.From : Here.To;
+			for (int32 Other = 0; Other < Fronts.Num(); ++Other)
+			{
+				const FDreamCityWalkwayFront& There = Fronts[Other];
+				if (Other != Index && FVector2D::Distance(bAtFrom ? There.To : There.From, End) <= 10.0
+					&& FMath::Abs(There.Floor - Here.Floor) <= DreamCity::WalkwayFrontRise && There.Depth > 1.0)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		const FVector Up(0.0, 0.0, DreamCity::DeckParapet);
+		for (int32 Index = 0; Index < Fronts.Num(); ++Index)
+		{
+			const FDreamCityWalkwayFront& Front = Fronts[Index];
+			const FVector2D Way = (Front.To - Front.From).GetSafeNormal();
+			if (Front.Depth <= 1.0 || Way.IsNearlyZero())
+			{
+				continue;
+			}
+			const FVector2D Back = Front.Inward * Front.Depth;
+			const double Top = Front.Floor;
+			const double Under = Top - DreamCity::DeckThickness;
+			const FVector2D A = Front.From;
+			const FVector2D B = Front.To;
+			const FVector2D C = B + Back;
+			const FVector2D D = A + Back;
+			Floor.AddPolygon({ FVector(A, Top), FVector(B, Top), FVector(C, Top), FVector(D, Top) }, FVector::UpVector, FVector(Way, 0.0), FVector(Front.Inward, 0.0), FVector(A, Top));
+			Slab.AddPolygon({ FVector(D, Under), FVector(C, Under), FVector(B, Under), FVector(A, Under) }, FVector::DownVector);
+			for (const bool bAtFrom : { true, false })
+			{
+				if (CarriedOn(Index, bAtFrom))
+				{
+					continue;
+				}
+				// The end across the strip, from the street line back to the building, facing out of the strip.
+				const FVector2D P = bAtFrom ? A : B;
+				const FVector2D Q = bAtFrom ? D : C;
+				const FVector2D Out = bAtFrom ? -Way : Way;
+				const FVector2D Thick = -Out * DreamCity::DeckParapetThickness;
+				Slab.AddPolygon({ FVector(P, Under), FVector(Q, Under), FVector(Q, Top), FVector(P, Top) }, FVector(Out, 0.0));
+				Slab.AddPolygon({ FVector(P, Top), FVector(Q, Top), FVector(Q, Top) + Up, FVector(P, Top) + Up }, FVector(Out, 0.0));
+				Slab.AddPolygon({ FVector(Q + Thick, Top), FVector(P + Thick, Top), FVector(P + Thick, Top) + Up, FVector(Q + Thick, Top) + Up }, FVector(-Out, 0.0));
+				Slab.AddPolygon({ FVector(P, Top) + Up, FVector(Q, Top) + Up, FVector(Q + Thick, Top) + Up, FVector(P + Thick, Top) + Up }, FVector::UpVector);
+				Slab.AddPolygon({ FVector(P + Thick, Top), FVector(P, Top), FVector(P, Top) + Up, FVector(P + Thick, Top) + Up }, FVector(-Front.Inward, 0.0));
+			}
+		}
 	}
 
 	void AddFlat(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
@@ -2578,6 +2639,8 @@ namespace DreamCity
 		// them. What the sunken roads run between.
 		BakeViaducts(Layout, LandZ, Viaduct);
 		BakeDecks(Layout, LandZ, Viaduct);
+		// The walkways floored on to the buildings that open onto them, across what they stand back.
+		AddWalkwayFronts(Sidewalk, Viaduct, WalkwayFronts(Layout));
 		// A deck's floor is paved as a plaza is, and so is a bridge's between buildings, its slab and roof as a viaduct's.
 		for (const FDreamCityDeck& Deck : Layout.Decks)
 		{
