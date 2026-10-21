@@ -760,7 +760,33 @@ namespace DreamCity::Polygon
 
 		if (bAnyOutward)
 		{
-			return Mitred(Out) && Finish();
+			if (Mitred(Out))
+			{
+				return Finish();
+			}
+			// Crossing itself: what moves out first, by itself, then what moves in, by the distance of the edge it came from.
+			TArray<double> Outward;
+			TMap<int32, double> InwardOf;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				Outward.Add(FMath::Min(Inward[Edge], 0.0));
+				if (Inward[Edge] > 1e-9)
+				{
+					double& Distance = InwardOf.FindOrAdd(In.Edges[Edge], 0.0);
+					Distance = FMath::Max(Distance, Inward[Edge]);
+				}
+			}
+			FDreamCityTrackedPolygon Grown;
+			if (InwardOf.IsEmpty() || !Offset(In, Outward, Grown))
+			{
+				return false;
+			}
+			TArray<double> Then;
+			for (const int32 Tag : Grown.Edges)
+			{
+				Then.Add(InwardOf.FindRef(Tag));
+			}
+			return Offset(Grown, Then, Out);
 		}
 		return BandInset(In, Inward, Out) && Finish();
 	}

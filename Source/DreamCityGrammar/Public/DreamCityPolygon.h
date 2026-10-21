@@ -44,6 +44,7 @@ namespace DreamCity::Polygon
 	/** Even-odd containment. */
 	DREAMCITYGRAMMAR_API bool Contains(TArrayView<const FVector2D> Points, const FVector2D& Point);
 
+
 	/** What of a polygon lies inside an axis-aligned box: each piece counter-clockwise, none where the two do not meet. */
 	DREAMCITYGRAMMAR_API TArray<TArray<FVector2D>> InsideBox(TArrayView<const FVector2D> Points, const FBox2D& Box);
 
@@ -63,8 +64,9 @@ namespace DreamCity::Polygon
 	 * would lie past twice their distance, only the triangle to their moved ends, so a needle narrower than its setbacks
 	 * goes and two edges at different distances that run on almost straight step; of several pieces the largest is kept. A
 	 * concave one that moves out anywhere is mitred, with the same steps; an edge of no length goes, an edge that turns round
-	 * is removed and its neighbours met directly, and a result that crosses itself fails. Every edge keeps the tag of the
-	 * edge it was moved from.
+	 * is removed and its neighbours met directly. Where that crosses itself -- an edge moved in across a neck narrower than
+	 * its distance -- the edges that move out are moved first, alone, and then those that move in, each by the distance of
+	 * the edge it was moved from, as an inset takes them. Every edge keeps the tag of the edge it was moved from.
 	 */
 	DREAMCITYGRAMMAR_API bool Offset(const FDreamCityTrackedPolygon& In, TArrayView<const double> Inward, FDreamCityTrackedPolygon& Out);
 

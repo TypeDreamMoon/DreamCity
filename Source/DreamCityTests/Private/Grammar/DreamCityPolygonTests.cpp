@@ -4,7 +4,9 @@
 // different distances that run on almost straight step, a corner whose one side stays still loses the mitre the other
 // side's distance reaches to, and every edge of the result keeps the tag of the edge it was moved from.
 
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityPolygon.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -209,4 +211,73 @@ bool FDreamCityPolygonSpikeTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonNeckTest, "DreamCity.Grammar.Polygon.GrownAtTheFrontAndSetInAcrossANeckItKeepsItsLargerPart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonNeckTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	using ECategory = EDreamCityEdgeCategory;
+	// A lot a city laid out, a notch in from its back reaching to within 2 cm of its side; a canopy grown out of it 2.4 m at
+	// the front and set in 2 cm at its sides and back, which cuts it in two there. It used to be left with nothing.
+	const TCHAR* const Source = TEXT(R"DCG(grammar Canopy
+{
+    Lot    -> Base Canopy
+    Base   -> poly(Material = "base")
+    Canopy -> setback(Street = -2.4m, Sides = 2cm, Rear = 2cm) poly(Material = "canopy")
+}
+)DCG");
+	FDreamCityLot Lot = MakeLot(TEXT("Canopy"), { FVector2D(-110011.86, -10105.71), FVector2D(-109849.32, -11345.92), FVector2D(-107271.36, -11008.05),
+		FVector2D(-107391.83, -10088.93), FVector2D(-108670.08, -10940.72), FVector2D(-109289.58, -10011.04) }, { ECategory::Front, ECategory::Side,
+		ECategory::Back, ECategory::Side, ECategory::Back, ECategory::Side }, 1979.39);
+	Lot.Values.Add(TEXT("street_setback"), 200);
+	Lot.Values.Add(TEXT("side_setback"), 150);
+	Lot.Values.Add(TEXT("rear_setback"), 400);
+	Lot.Values.Add(TEXT("coverage"), 0.573874);
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, Source, TEXT("Canopy"), Grammar))
+	{
+		return false;
+	}
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	TestEqual(FString::Printf(TEXT("no diagnostics: %s"), *DescribeDiagnostics(Output.Diagnostics)), Output.Diagnostics.Num(), 0);
+	const auto Find = [&Output](const TCHAR* Material)
+	{
+		TArray<FVector2D> Points;
+		for (const FDreamCityGrammarPolygon& Polygon : Output.Polygons)
+		{
+			for (const FVector& Point : Polygon.Material == Material ? Polygon.Points : TArray<FVector>())
+			{
+				Points.Emplace(Point);
+			}
+		}
+		return Points;
+	};
+	const TArray<FVector2D> Base = Find(TEXT("base"));
+	const TArray<FVector2D> Canopy = Find(TEXT("canopy"));
+	if (!TestTrue(TEXT("a canopy"), Canopy.Num() >= 3 && Base.Num() >= 3))
+	{
+		return false;
+	}
+	TestTrue(TEXT("simple"), DreamCity::Polygon::IsSimple(Canopy));
+	// The larger part, the one along the street, its front grown 2.4 m out of the footprint's.
+	const double Area = FMath::Abs(DreamCity::Polygon::SignedArea(Canopy));
+	TestTrue(FString::Printf(TEXT("the larger part, grown: %.1f m2 of the footprint's %.1f m2"), Area / 1e4, FMath::Abs(DreamCity::Polygon::SignedArea(Base)) / 1e4),
+		Area > 60e4 && Area < FMath::Abs(DreamCity::Polygon::SignedArea(Base)));
+	const FVector2D Front = (FVector2D(-109849.32, -11345.92) - FVector2D(-110011.86, -10105.71)).GetSafeNormal();
+	const FVector2D Inward(-Front.Y, Front.X);
+	const auto Nearest = [&Inward](const TArray<FVector2D>& Points)
+	{
+		double Least = TNumericLimits<double>::Max();
+		for (const FVector2D& Point : Points)
+		{
+			Least = FMath::Min(Least, FVector2D::DotProduct(Point - FVector2D(-110011.86, -10105.71), Inward));
+		}
+		return Least;
+	};
+	TestTrue(FString::Printf(TEXT("its front 2.4 m out of the footprint's: %.1f cm"), Nearest(Base) - Nearest(Canopy)), FMath::IsNearlyEqual(Nearest(Base) - Nearest(Canopy), 240.0, 1.0));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
