@@ -106,4 +106,47 @@ bool FDreamCityTerraceGapsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTerraceCopingSidesTest, "DreamCity.City.Ground.ACopingStopsWhereItsWallChangesSides",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTerraceCopingSidesTest::RunTest(const FString& Parameters)
+{
+	// A terrace on a slope rising steeply north, the land passing its height 6.25 m up its east side, half way along a piece of
+	// its wall: the wall holds the terrace up south of there and the land back north of it, its coping on the terrace's side
+	// and then on the land's. Each stops short of where the land passes, where the wall is low -- they do not meet there
+	// 30 cm apart across it.
+	const FDreamCityLayout Layout = Terraces([](const FVector2D& Point) { return 0.6 * (Point.Y + 3000.0); }, {
+		{ { FVector2D(0.0, -1000.0), FVector2D(1000.0, -1000.0), FVector2D(1000.0, 0.0), FVector2D(0.0, 0.0) }, 1428.0 } });
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	DreamCity::BakeStreets(Layout, Surfaces);
+	const FDreamCitySurfaceMesh* Walls = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Retaining; });
+	if (!TestNotNull(TEXT("walls"), Walls))
+	{
+		return false;
+	}
+	int32 Inside = 0;
+	int32 Outside = 0;
+	int32 Near = 0;
+	for (int32 Index = 0; Index + 2 < Walls->Indices.Num(); Index += 3)
+	{
+		const FVector3f A = Walls->Positions[Walls->Indices[Index]];
+		const FVector3f B = Walls->Positions[Walls->Indices[Index + 1]];
+		const FVector3f C = Walls->Positions[Walls->Indices[Index + 2]];
+		const FVector3f Middle = (A + B + C) / 3.0f;
+		if (FVector3f::CrossProduct(B - A, C - A).GetSafeNormal().Z < 0.7f || FMath::Abs(Middle.X - 1000.0f) > 40.0f || Middle.Y < -990.0f || Middle.Y > -10.0f)
+		{
+			continue;
+		}
+		// A coping's top along the east side, level or sloping with the land: on the terrace's side, or the land's.
+		(Middle.X < 1000.0f ? Inside : Outside) += 1;
+		for (const FVector3f& Corner : { A, B, C })
+		{
+			Near += FMath::Abs(Corner.Y + 625.0f) < 40.0f ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a coping on the terrace's side (%d) and on the land's (%d)"), Inside, Outside), Inside > 0 && Outside > 0);
+	TestEqual(TEXT("none where the wall changes sides"), Near, 0);
+	return true;
+}
+
 #endif

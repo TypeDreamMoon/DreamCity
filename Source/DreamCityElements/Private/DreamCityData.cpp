@@ -2118,8 +2118,19 @@ namespace DreamCity
 							{
 								continue;
 							}
-							const double From = bHeldP ? 0.0 : HeldFrom(0.01, bHeldQ ? 0.99 : 0.5);
-							const double To = bHeldQ ? 1.0 : HeldFrom(0.99, bHeldP ? 0.01 : 0.5);
+							// And only as far as the wall stands CopingLeast high: where what lies beyond passes the terrace's height,
+							// the wall's higher side changes, and the copings either side stop short of it, not meeting across the wall.
+							const double HighP = FMath::Abs(Top - OutP);
+							const double HighQ = FMath::Abs(Top - OutQ);
+							const double Tall = (Top - OutP) * (Top - OutQ) < 0.0 || FMath::Abs(HighQ - HighP) < UE_SMALL_NUMBER ? -1.0 : (CopingLeast - HighP) / (HighQ - HighP);
+							const double TallFrom = HighP >= CopingLeast || Tall < 0.0 ? 0.0 : Tall;
+							const double TallTo = HighQ >= CopingLeast || Tall < 0.0 ? 1.0 : Tall;
+							const double From = FMath::Max(bHeldP ? 0.0 : HeldFrom(0.01, bHeldQ ? 0.99 : 0.5), TallFrom);
+							const double To = FMath::Min(bHeldQ ? 1.0 : HeldFrom(0.99, bHeldP ? 0.01 : 0.5), TallTo);
+							if (To - From < UE_KINDA_SMALL_NUMBER)
+							{
+								continue;
+							}
 							const FVector TopP = FMath::Lerp(WallP, WallQ, From);
 							const FVector TopQ = FMath::Lerp(WallP, WallQ, To);
 							const FVector In(Back, 0.0);
