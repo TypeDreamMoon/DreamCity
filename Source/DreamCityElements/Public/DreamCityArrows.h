@@ -6,6 +6,7 @@
 
 struct FDreamCityLane;
 struct FDreamCityLayout;
+struct FDreamCitySurfaceMesh;
 
 // The arrows painted on the lanes coming into a junction, saying which ways each lane goes on: straight, left, right or a
 // mix, as its movements through the junction do. Painted where a road brings two lanes or more into a junction of three
@@ -52,4 +53,20 @@ namespace DreamCity::Arrows
 	/** Where a point of an arrow's frame lies on its lane: Along from the lane's start, Across to its right, at the height
 	 *  of the lane's middle there. */
 	DREAMCITYELEMENTS_API FVector OnLane(const FDreamCityLane& Lane, double Along, double Across);
+
+	/** A stop word's letters: how high they stand -- the font's em -- before they are drawn out along the lane, and how far
+	 *  out; how far before the stop line it ends, past the arrows where the lane has them; and how far it keeps inside the
+	 *  lane's edges, cm. */
+	inline constexpr double WordHeight = 100.0;
+	inline constexpr double WordStretch = 2.5;
+	inline constexpr double WordBeforeStop = 200.0;
+	inline constexpr double WordMargin = 30.0;
+
+	/**
+	 * Word painted on each of Lanes before its stop line, as a lane where its road stops before a junction has it: in Font,
+	 * read by a driver coming up to it -- its letters' tops away from the driver -- drawn out along the lane WordStretch times,
+	 * as wide as the lane less WordMargin either side at most, ending WordBeforeStop before the stop line, or that far before
+	 * the arrow furthest back there. A lane with no stop line has none.
+	 */
+	DREAMCITYELEMENTS_API void AddStopWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, TConstArrayView<int32> Lanes, const FString& Word, const FString& Font);
 }

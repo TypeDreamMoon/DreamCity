@@ -7,6 +7,7 @@
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityKit.h"
+#include "DreamCityTraffic.h"
 
 struct FDreamCityLayout;
 struct FDreamCityRoadClass;
@@ -149,11 +150,19 @@ namespace DreamCity
 	 * Every corner of the layout's junctions: the kerb between each two neighbouring roads, at the heights its sidewalk is
 	 * drawn at, with what a corner profile reads of it. Its identity is H(Node, junction, "corner", first road, last road), its
 	 * seed H(seed, city seed root, identity). Where ramps meet a freeway there are none: the freeway runs on through; nor by a
-	 * road with no sidewalk, which leaves the corner none to stand on. Signalled is SignalledJunctions of the layout's traffic.
-	 * By junction, then by kerb.
+	 * road with no sidewalk, which leaves the corner none to stand on. Rules are JunctionRules of the layout's traffic. By
+	 * junction, then by kerb.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
+		const FDreamCityJunctionRules& Rules);
+
+	/** The same where only the lights are known: Signalled is SignalledJunctions of the layout's traffic, every other road on its
+	 *  way. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
 		const TMap<int32, TArray<int32>>& Signalled);
+
+	/** How the layout's junctions are run, as its roads' classes and the junctions it was told of say (DreamCity::JunctionRules). */
+	DREAMCITYELEMENTS_API FDreamCityJunctionRules JunctionRulesOf(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes);
 
 	/**
 	 * Every corner of the layout's junctions whose roads' classes name a corner profile ProfileOf knows, dressed with it as

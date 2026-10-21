@@ -390,6 +390,10 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	/** Its speed limit, km/h; 0 takes its Rank's. */
 	UPROPERTY()
 	double Speed = 0;
+
+	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
+	UPROPERTY()
+	EDreamCityControl Control = EDreamCityControl::Auto;
 };
 
 /** The tags of FDreamCityPoint the city itself reads. */
@@ -476,6 +480,10 @@ public:
 	/** The classes the roads of Network were built with, as the .dct declares them. */
 	UPROPERTY()
 	TArray<FDreamCityBakedRoadClass> RoadClasses;
+
+	/** The junctions the .dct runs as it says, over their roads' classes, by node: indices into Network's nodes. */
+	UPROPERTY()
+	TMap<int32, EDreamCityControl> JunctionControls;
 
 	/** Whether traffic keeps to the right (Drive = Right): a road's forward lanes lie on the right of the way it is drawn. */
 	UPROPERTY()

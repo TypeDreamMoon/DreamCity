@@ -7,6 +7,22 @@
 #include "DreamCityId.h"
 #include "DreamCityLayoutTypes.generated.h"
 
+/** How the traffic coming into a junction by a road is run (DreamCity::JunctionRules). */
+UENUM()
+enum class EDreamCityControl : uint8
+{
+	/** As the city's rule has it: lights where three roads or more come in and no freeway runs through. */
+	Auto,
+	/** Traffic lights. */
+	Signals,
+	/** A stop sign: stop at the line, then go when the way is clear. */
+	Stop,
+	/** A give-way sign: go when the way is clear. */
+	Yield,
+	/** Nothing: the way is the road's. */
+	None,
+};
+
 UENUM()
 enum class EDreamCityRoadKind : uint8
 {

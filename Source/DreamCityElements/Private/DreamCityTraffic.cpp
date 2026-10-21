@@ -2,6 +2,7 @@
 
 #include "DreamCityTraffic.h"
 
+#include "DreamCityCity.h"
 #include "DreamCityDecks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityRoadNetwork.h"
@@ -823,9 +824,15 @@ namespace DreamCity
 		return Result;
 	}
 
-	TMap<int32, TArray<int32>> SignalledJunctions(const TConstArrayView<FDreamCitySignalMovement> Movements)
+	FDreamCityJunctionRules JunctionRules(const TConstArrayView<FDreamCitySignalMovement> Movements, const TMap<int32, EDreamCityControl>& NodeControls)
 	{
-		TMap<int32, TArray<int32>> Roads;
+		// Each junction's roads in, by the junction each comes from, with what its class says.
+		struct FRoadIn
+		{
+			EDreamCityControl Control = EDreamCityControl::Auto;
+			int32 Rank = 1;
+		};
+		TMap<int32, TMap<int32, FRoadIn>> Roads;
 		TSet<int32> FreeFlowing;
 		for (const FDreamCitySignalMovement& Movement : Movements)
 		{
@@ -833,37 +840,141 @@ namespace DreamCity
 			{
 				continue;
 			}
-			Roads.FindOrAdd(Movement.Node).AddUnique(Movement.FromNode);
+			Roads.FindOrAdd(Movement.Node).FindOrAdd(Movement.FromNode, { Movement.Control, Movement.Rank });
 			if (Movement.bFreeway)
 			{
 				FreeFlowing.Add(Movement.Node);
 			}
 		}
-		for (auto It = Roads.CreateIterator(); It; ++It)
+		FDreamCityJunctionRules Rules;
+		for (const TPair<int32, TMap<int32, FRoadIn>>& Junction : Roads)
 		{
-			if (It.Value().Num() < 3 || FreeFlowing.Contains(It.Key()))
+			if (Junction.Value.Num() < 3 || FreeFlowing.Contains(Junction.Key))
 			{
-				It.RemoveCurrent();
 				continue;
 			}
-			It.Value().Sort();
+			const EDreamCityControl* Drawn = NodeControls.Find(Junction.Key);
+			bool bSignals = false;
+			if (Drawn && *Drawn != EDreamCityControl::Auto)
+			{
+				bSignals = *Drawn == EDreamCityControl::Signals;
+			}
+			else
+			{
+				bool bAllAuto = true;
+				for (const TPair<int32, FRoadIn>& Road : Junction.Value)
+				{
+					bSignals |= Road.Value.Control == EDreamCityControl::Signals;
+					bAllAuto &= Road.Value.Control == EDreamCityControl::Auto;
+				}
+				bSignals |= bAllAuto;
+			}
+			if (bSignals)
+			{
+				TArray<int32>& Signalled = Rules.Signalled.Add(Junction.Key);
+				Junction.Value.GetKeys(Signalled);
+				Signalled.Sort();
+				continue;
+			}
+			int32 Highest = TNumericLimits<int32>::Lowest();
+			for (const TPair<int32, FRoadIn>& Road : Junction.Value)
+			{
+				Highest = FMath::Max(Highest, Road.Value.Rank);
+			}
+			TMap<int32, EDreamCityApproach>& Approaches = Rules.Approaches.Add(Junction.Key);
+			for (const TPair<int32, FRoadIn>& Road : Junction.Value)
+			{
+				const EDreamCityControl Says = Drawn && *Drawn != EDreamCityControl::Auto ? *Drawn : Road.Value.Control;
+				EDreamCityApproach& Approach = Approaches.Add(Road.Key);
+				switch (Says)
+				{
+				case EDreamCityControl::Stop: Approach = EDreamCityApproach::Stop; break;
+				case EDreamCityControl::Yield: Approach = EDreamCityApproach::Yield; break;
+				case EDreamCityControl::None: Approach = EDreamCityApproach::Free; break;
+				default: Approach = Road.Value.Rank >= Highest ? EDreamCityApproach::Free : EDreamCityApproach::Yield; break;
+				}
+			}
+			Approaches.KeySort([](const int32 A, const int32 B) { return A < B; });
 		}
-		Roads.KeySort([](const int32 A, const int32 B) { return A < B; });
-		return Roads;
+		Rules.Signalled.KeySort([](const int32 A, const int32 B) { return A < B; });
+		Rules.Approaches.KeySort([](const int32 A, const int32 B) { return A < B; });
+		return Rules;
 	}
 
-	TMap<int32, TArray<int32>> SignalledJunctions(const FDreamCityTraffic& Traffic, const TConstArrayView<bool> Controlled)
+	FDreamCityJunctionRules JunctionRules(const FDreamCityTraffic& Traffic, const TConstArrayView<FDreamCityLaneRule> Lanes, const TMap<int32, EDreamCityControl>& NodeControls)
 	{
 		TArray<FDreamCitySignalMovement> Movements;
 		Movements.Reserve(Traffic.Movements.Num());
-		const auto IsFreeway = [&Controlled](const int32 Lane) { return Controlled.IsValidIndex(Lane) && Controlled[Lane]; };
+		const FDreamCityLaneRule Default;
+		const auto RuleOf = [&Lanes, &Default](const int32 Lane) -> const FDreamCityLaneRule& { return Lanes.IsValidIndex(Lane) ? Lanes[Lane] : Default; };
 		for (const FDreamCityMovement& Movement : Traffic.Movements)
 		{
 			if (Traffic.Lanes.IsValidIndex(Movement.From))
 			{
-				Movements.Add({ Movement.Node, Traffic.Lanes[Movement.From].FromNode, IsFreeway(Movement.From) || IsFreeway(Movement.To) });
+				const FDreamCityLaneRule& From = RuleOf(Movement.From);
+				Movements.Add({ Movement.Node, Traffic.Lanes[Movement.From].FromNode, From.bFreeway || RuleOf(Movement.To).bFreeway, From.Control, From.Rank });
 			}
 		}
-		return SignalledJunctions(Movements);
+		return JunctionRules(Movements, NodeControls);
+	}
+
+	TMap<int32, TArray<int32>> SignalledJunctions(const TConstArrayView<FDreamCitySignalMovement> Movements)
+	{
+		return JunctionRules(Movements).Signalled;
+	}
+
+	TMap<int32, TArray<int32>> SignalledJunctions(const FDreamCityTraffic& Traffic, const TConstArrayView<bool> Controlled)
+	{
+		TArray<FDreamCityLaneRule> Lanes;
+		Lanes.SetNum(Controlled.Num());
+		for (int32 Lane = 0; Lane < Controlled.Num(); ++Lane)
+		{
+			Lanes[Lane].bFreeway = Controlled[Lane];
+		}
+		return JunctionRules(Traffic, Lanes).Signalled;
+	}
+
+	TMap<int32, EDreamCityControl> ResolveJunctionControls(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityJunctionControl> Controls,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	{
+		TMap<int32, EDreamCityControl> Out;
+		for (const FDreamCityJunctionControl& Control : Controls)
+		{
+			int32 Nearest = INDEX_NONE;
+			double NearestDistance = JunctionReach;
+			for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+			{
+				const FDreamCityNode& Here = Network.Nodes[Node];
+				if (Here.Layer != 0)
+				{
+					continue;
+				}
+				int32 Roads = 0;
+				for (const FDreamCityNodeLink& Link : Here.Links)
+				{
+					const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+					Roads += Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road ? 1 : 0;
+				}
+				const double Distance = FVector2D::Distance(FVector2D(Here.Position), Control.At);
+				if (Roads >= 3 && Distance < NearestDistance)
+				{
+					Nearest = Node;
+					NearestDistance = Distance;
+				}
+			}
+			if (Nearest == INDEX_NONE)
+			{
+				FDreamCityDiagnostic& Diagnostic = OutDiagnostics.AddDefaulted_GetRef();
+				Diagnostic.Code = TEXT("DCT5503");
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Diagnostic.Line = Control.Position.Line;
+				Diagnostic.Column = Control.Position.Column;
+				Diagnostic.Message = FString::Printf(TEXT("junction %s: no junction of three roads or more lies within %.0f m of (%.0f m, %.0f m), and it is left out"),
+					*Control.Name.ToString(), JunctionReach / 100.0, Control.At.X / 100.0, Control.At.Y / 100.0);
+				continue;
+			}
+			Out.Add(Nearest, Control.Control);
+		}
+		return Out;
 	}
 }

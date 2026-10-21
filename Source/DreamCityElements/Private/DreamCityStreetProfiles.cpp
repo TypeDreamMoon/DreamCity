@@ -302,6 +302,31 @@ namespace DreamCity
 
 	TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes, const TMap<int32, TArray<int32>>& Signalled)
 	{
+		FDreamCityJunctionRules Rules;
+		Rules.Signalled = Signalled;
+		return CornerPieces(Layout, Classes, Rules);
+	}
+
+	FDreamCityJunctionRules JunctionRulesOf(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		TArray<FDreamCityLaneRule> Lanes;
+		Lanes.SetNum(Layout.Traffic.Lanes.Num());
+		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+		{
+			if (const FDreamCityRoadClass* Class = ClassOf(Network, Classes, Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge)))
+			{
+				Lanes[Lane].bFreeway = Class->Street.bControlled;
+				Lanes[Lane].Control = Class->Street.Control;
+				Lanes[Lane].Rank = Class->Street.Rank;
+			}
+		}
+		return JunctionRules(Layout.Traffic, Lanes, Layout.JunctionControls);
+	}
+
+	TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes, const FDreamCityJunctionRules& Rules)
+	{
+		const TMap<int32, TArray<int32>>& Signalled = Rules.Signalled;
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityStreets& Streets = Layout.Streets;
 
@@ -453,6 +478,23 @@ namespace DreamCity
 				};
 				Section.Values.Add(CornerValues::FirstTitled, Titled(First));
 				Section.Values.Add(CornerValues::LastTitled, Titled(Last));
+				// How each road comes in: by lights, else as the junction's rule has it, by the junction it comes from.
+				const auto ControlOf = [&Rules, &Signalled, Node](const FDreamCitySubEdge& Road)
+				{
+					if (Signalled.Contains(Node))
+					{
+						return 3.0;
+					}
+					const int32 From = Road.StartNode == Node ? Road.EndNode : Road.StartNode;
+					switch (Rules.ApproachOf(Node, From))
+					{
+					case EDreamCityApproach::Stop: return 2.0;
+					case EDreamCityApproach::Yield: return 1.0;
+					default: return 0.0;
+					}
+				};
+				Section.Values.Add(CornerValues::FirstControl, ControlOf(First));
+				Section.Values.Add(CornerValues::LastControl, ControlOf(Last));
 				Out.Add(MoveTemp(Corner));
 			}
 		}
@@ -481,15 +523,8 @@ namespace DreamCity
 			return {};
 		}
 
-		// Where the lights are, as the traffic will find them: a freeway's lanes by their classes.
-		TArray<bool> Controlled;
-		Controlled.Init(false, Layout.Traffic.Lanes.Num());
-		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
-		{
-			const FDreamCityRoadClass* Class = ClassOf(Network, Classes, Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge));
-			Controlled[Lane] = Class && Class->Street.bControlled;
-		}
-		const TArray<FDreamCityCornerPiece> Corners = CornerPieces(Layout, Classes, SignalledJunctions(Layout.Traffic, Controlled));
+		// How the junctions are run, as the traffic will find them: lights, and where there are none who gives way.
+		const TArray<FDreamCityCornerPiece> Corners = CornerPieces(Layout, Classes, JunctionRulesOf(Layout, Classes));
 
 		// What dresses each corner, found here, so the corners can be dressed on any thread: the higher-ranked road's class's
 		// profile, of those that name one.

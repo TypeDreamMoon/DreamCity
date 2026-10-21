@@ -230,6 +230,18 @@ struct FDreamCitySkybridgeDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** How a junction is run, drawn by hand: `junction Name { At = (x, y); Control = Stop; }`, over what its roads' classes say,
+ *  for the junction nearest At within JunctionReach (DreamCity::ResolveJunctionControls). */
+struct FDreamCityJunctionControl
+{
+	FName Name;
+	FVector2D At = FVector2D::ZeroVector;
+	EDreamCityControl Control = EDreamCityControl::Auto;
+
+	/** Where the .dct declares it. */
+	FDreamCitySourcePosition Position;
+};
+
 /** A river or a lake: water() in a network. */
 struct FDreamCityWater
 {
@@ -391,6 +403,9 @@ struct FDreamCityDefinition
 	 *  roads (FDreamCityStreets::Kerb). 0 for streets flush from wall to wall. */
 	double Kerb = 15.0;
 
+	/** What is painted on a lane before a stop line where its road stops before a junction (StopWord). */
+	FString StopWord = TEXT("STOP");
+
 	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
 	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
 	 *  goes on round it. */
@@ -430,6 +445,9 @@ struct FDreamCityDefinition
 
 	/** The bridges between buildings drawn by hand. */
 	TArray<FDreamCitySkybridgeDefinition> Skybridges;
+
+	/** The junctions run as the .dct says, over their roads' classes. */
+	TArray<FDreamCityJunctionControl> JunctionControls;
 
 	/** The rail lines, a network of their own that meets no road, their classes, and their stations. */
 	TArray<FDreamCityRailClass> RailClasses;

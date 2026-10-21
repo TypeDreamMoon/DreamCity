@@ -267,6 +267,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	TArray<FDreamCitySkybridge> Skybridges;
 
+	/** The junctions the .dct runs as it says, over their roads' classes, by node (DreamCity::ResolveJunctionControls). */
+	UPROPERTY()
+	TMap<int32, EDreamCityControl> JunctionControls;
+
 	UPROPERTY()
 	TArray<FDreamCityGate> Gates;
 

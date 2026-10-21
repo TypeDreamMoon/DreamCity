@@ -3090,6 +3090,8 @@ namespace DreamCity
 		});
 		// And those drawn by hand, in place of one the districts would put between the same two buildings.
 		const TArray<FDreamCitySkybridge> Drawn = DreamCity::PlaceDrawnSkybridges(Layout, Definition.Skybridges, Layout.Diagnostics);
+		// The junctions the .dct runs as it says.
+		Layout.JunctionControls = DreamCity::ResolveJunctionControls(Layout.Network, Definition.JunctionControls, Layout.Diagnostics);
 		Layout.Skybridges.RemoveAll([&Drawn](const FDreamCitySkybridge& Placed)
 		{
 			return Drawn.ContainsByPredicate([&Placed](const FDreamCitySkybridge& Hand)

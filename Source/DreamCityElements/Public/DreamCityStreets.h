@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityDiagnostic.h"
 #include "DreamCityJunction.h"
+#include "DreamCityLayoutTypes.h"
 #include "DreamCityRoadSurface.h"
 
 struct FDreamCityBlock;
@@ -50,6 +51,9 @@ struct FDreamCityStreetClass
 	/** A way for people on foot alone: no lanes and no paint, its carriageway paved and walked along its middle, in steps
 	 *  where it climbs steeply (Roads.md, A pedestrian way). */
 	bool bFoot = false;
+
+	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
+	EDreamCityControl Control = EDreamCityControl::Auto;
 
 	/** Its traffic's speed limit, km/h; 0 takes the limit of its Rank. */
 	double Speed = 0;

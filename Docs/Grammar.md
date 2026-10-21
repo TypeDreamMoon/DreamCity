@@ -390,6 +390,7 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 | `corner.first_rank`, `corner.last_rank` | the two roads' classes' `Priority` |
 | `corner.first_in`, `corner.last_in` | the lanes on the corner's side of each road that come into the junction: where traffic arrives by the corner -- by its start where traffic keeps right, by its end where it keeps left |
 | `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
+| `corner.first_control`, `corner.last_control` | how each road comes into the junction (`City.md`, Junctions): 0 on its way, 1 giving way, 2 stopping first, 3 by lights |
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
 marks is kept with the road whose end of the corner it stands nearer and the junction (`City.md`): `point("signal")` is

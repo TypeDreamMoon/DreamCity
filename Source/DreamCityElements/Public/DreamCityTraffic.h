@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "DreamCityDiagnostic.h"
 #include "DreamCityId.h"
+#include "DreamCityLayoutTypes.h"
 #include "DreamCityTraffic.generated.h"
 
 struct FDreamCityDeck;
 
+struct FDreamCityJunctionControl;
 struct FDreamCityNetwork;
 struct FDreamCityStreets;
 
@@ -247,6 +249,47 @@ struct FDreamCitySignalMovement
 
 	/** It leaves a freeway's lane or joins one. */
 	bool bFreeway = false;
+
+	/** How the road it comes in by is run, and its rank: its class's. */
+	EDreamCityControl Control = EDreamCityControl::Auto;
+	int32 Rank = 1;
+};
+
+/** How a road comes into a junction no lights run: on its way, giving way, or stopping first and then giving way. */
+enum class EDreamCityApproach : uint8
+{
+	Free,
+	Yield,
+	Stop,
+};
+
+/** How each junction is run (DreamCity::JunctionRules). */
+struct FDreamCityJunctionRules
+{
+	/** The junctions traffic lights stand at, by node, ascending, each with the roads coming into it told apart by the junction
+	 *  each comes from, ascending. */
+	TMap<int32, TArray<int32>> Signalled;
+
+	/** Every other junction three roads or more come into and no freeway runs through, by node: how each road comes in, by the
+	 *  junction it comes from. */
+	TMap<int32, TMap<int32, EDreamCityApproach>> Approaches;
+
+	/** How a road coming from FromNode comes into Node where no lights stand: Free where nothing says otherwise. */
+	EDreamCityApproach ApproachOf(const int32 Node, const int32 FromNode) const
+	{
+		const TMap<int32, EDreamCityApproach>* Roads = Approaches.Find(Node);
+		const EDreamCityApproach* Approach = Roads ? Roads->Find(FromNode) : nullptr;
+		return Approach ? *Approach : EDreamCityApproach::Free;
+	}
+};
+
+/** What a lane's road says of how it is run, for JunctionRules: whether it is a freeway's, how it comes into a junction, and
+ *  its rank. */
+struct FDreamCityLaneRule
+{
+	bool bFreeway = false;
+	EDreamCityControl Control = EDreamCityControl::Auto;
+	int32 Rank = 1;
 };
 
 namespace DreamCity
@@ -269,4 +312,29 @@ namespace DreamCity
 
 	/** The same for a city's traffic, Controlled saying lane by lane which are a freeway's (none where it is empty). */
 	DREAMCITYELEMENTS_API TMap<int32, TArray<int32>> SignalledJunctions(const FDreamCityTraffic& Traffic, TConstArrayView<bool> Controlled);
+
+	/**
+	 * How each junction three roads or more come into is run. One a freeway runs through has no lights and no rule: traffic
+	 * merges. Of the others, one NodeControls names is run as it says -- Signals by lights, Stop with every road stopping,
+	 * Yield with every road giving way, None with every road on its way -- unless Auto; and otherwise as its roads' classes
+	 * say: lights where any road says Signals or every road says Auto; else each road comes in as its class says -- Stop,
+	 * Yield, or None on its way -- and one that says Auto is on its way where its rank is the highest of the junction's roads,
+	 * and gives way where it is not.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityJunctionRules JunctionRules(TConstArrayView<FDreamCitySignalMovement> Movements,
+		const TMap<int32, EDreamCityControl>& NodeControls = TMap<int32, EDreamCityControl>());
+
+	/** The same for a city's traffic, Lanes saying lane by lane what its road says (Auto, rank 1, where it is empty). */
+	DREAMCITYELEMENTS_API FDreamCityJunctionRules JunctionRules(const FDreamCityTraffic& Traffic, TConstArrayView<FDreamCityLaneRule> Lanes,
+		const TMap<int32, EDreamCityControl>& NodeControls = TMap<int32, EDreamCityControl>());
+
+	/** How near At a junction drawn by hand must be, cm. */
+	inline constexpr double JunctionReach = 3000.0;
+
+	/**
+	 * The junctions the .dct runs as it says, by node: for each, the node of the network nearest At within JunctionReach that
+	 * three roads or more on the ground meet at; one with none is said, DCT5503, and left out.
+	 */
+	DREAMCITYELEMENTS_API TMap<int32, EDreamCityControl> ResolveJunctionControls(const FDreamCityNetwork& Network,
+		TConstArrayView<FDreamCityJunctionControl> Controls, TArray<FDreamCityDiagnostic>& OutDiagnostics);
 }

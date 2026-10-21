@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "Async/ParallelFor.h"
+#include "DreamCityArrows.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityBakeSource.h"
 #include "DreamCityBuildings.h"
@@ -265,7 +266,9 @@ namespace DreamCity::Project
 			Kept.Parking = Class.Street.Parking;
 			Kept.bControlled = Class.Street.bControlled;
 			Kept.Speed = Class.Street.Speed;
+			Kept.Control = Class.Street.Control;
 		}
+		Out.JunctionControls = Layout.JunctionControls;
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.SeedRoot = Layout.SeedRoot;
 		Out.Traffic = Layout.Traffic;
@@ -540,6 +543,30 @@ namespace DreamCity::Project
 				DreamCity::AddWire(Cables, Wire);
 			}
 			GiveCityMaterial(Cables);
+		}
+		// The word before the stop line of each lane whose road stops before the junction it comes to.
+		{
+			const FDreamCityJunctionRules Rules = DreamCity::JunctionRulesOf(Layout, City.Definition.Classes);
+			TArray<int32> Stopping;
+			for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+			{
+				const FDreamCityLane& Each = Layout.Traffic.Lanes[Lane];
+				if (Rules.Approaches.Contains(Each.ToNode) && Rules.ApproachOf(Each.ToNode, Each.FromNode) == EDreamCityApproach::Stop)
+				{
+					Stopping.Add(Lane);
+				}
+			}
+			if (!Stopping.IsEmpty())
+			{
+				FDreamCitySurfaceMesh Words;
+				Words.Kind = EDreamCitySurfaceKind::Marking;
+				DreamCity::Arrows::AddStopWords(Words, Layout, Stopping, City.Definition.StopWord, DreamCity::Lettering::DefaultFont());
+				if (!Words.Indices.IsEmpty())
+				{
+					GiveCityMaterial(Words);
+					Out.Surfaces.Add(MoveTemp(Words));
+				}
+			}
 		}
 
 		// What growing the lots again needs: the grammars and kits, the pieces hands changed, the meshes not found. The

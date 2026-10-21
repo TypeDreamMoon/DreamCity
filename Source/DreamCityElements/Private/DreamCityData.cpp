@@ -991,8 +991,10 @@ namespace DreamCityDataVersion
 		Skybridges = 20,
 		/** The roads' titles, and the lettering the bake writes with them on the name plates. */
 		Lettering = 21,
+		/** How the classes' roads come into junctions, the junctions the .dct runs, and the words before stop lines. */
+		JunctionControls = 22,
 
-		Latest = Lettering,
+		Latest = JunctionControls,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

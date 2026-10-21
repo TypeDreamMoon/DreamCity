@@ -714,9 +714,21 @@ namespace DreamCity::Dct
 								}
 							}
 						}
+						else if (Statement.Name == TEXT("StopWord"))
+						{
+							// What is painted before a stop line: STOP, or a city's own word for it.
+							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String && !ExprAt(Statement.Value).Text.IsEmpty())
+							{
+								City->StopWord = ExprAt(Statement.Value).Text;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("StopWord is what is painted before a stop line, as in StopWord = \"STOP\";"));
+							}
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive and Kerb"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb and StopWord"), *Statement.Name));
 						}
 						break;
 
@@ -1296,11 +1308,79 @@ namespace DreamCity::Dct
 					{
 						Walkways.Add(Child);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("junction"))
+					{
+						CompileJunction(Statement);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, walkways, a pipeline and a transit, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, walkways, junctions, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
+			}
+
+			/** A control's word: Signals, Stop, Yield, None or Auto; false, said, for any other. */
+			bool ReadControl(const FDctStatement& Statement, EDreamCityControl& OutControl)
+			{
+				const FString Word = WordOf(Statement);
+				const TPair<const TCHAR*, EDreamCityControl> Words[] = {
+					{ TEXT("Auto"), EDreamCityControl::Auto }, { TEXT("Signals"), EDreamCityControl::Signals }, { TEXT("Stop"), EDreamCityControl::Stop },
+					{ TEXT("Yield"), EDreamCityControl::Yield }, { TEXT("None"), EDreamCityControl::None },
+				};
+				for (const TPair<const TCHAR*, EDreamCityControl>& Each : Words)
+				{
+					if (Word == Each.Key)
+					{
+						OutControl = Each.Value;
+						return true;
+					}
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Control is Signals, Stop, Yield, None or Auto"));
+				return false;
+			}
+
+			/** junction Name { At = (x, y); Control = Stop; }: the junction nearest At run as Control says, over its roads' classes. */
+			void CompileJunction(const FDctStatement& Block)
+			{
+				FDreamCityJunctionControl Junction;
+				Junction.Name = FName(Block.Name);
+				Junction.Position = PositionOf(Block.Name.IsEmpty() ? Block.Pos : Block.NamePos);
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a junction holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					if (Statement.Name == TEXT("At"))
+					{
+						FVector Point = FVector::ZeroVector;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("At"), Point))
+						{
+							Junction.At = FVector2D(Point);
+						}
+					}
+					else if (Statement.Name == TEXT("Control"))
+					{
+						ReadControl(Statement, Junction.Control);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a junction has no %s; it takes At and Control"), *Statement.Name));
+					}
+				}
+				if (!Given.Contains(TEXT("At")) || !Given.Contains(TEXT("Control")))
+				{
+					Error(Codes::MissingArgument, Block.Name.IsEmpty() ? Block.Pos : Block.NamePos, FString::Printf(TEXT("junction %s says where it is, At = (x, y), and how it is run, Control = Stop"), *Block.Name));
+					return;
+				}
+				City->JunctionControls.Add(Junction);
 			}
 
 			// -------------------------------------------------------------- the transit
@@ -2285,7 +2365,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2408,9 +2488,13 @@ namespace DreamCity::Dct
 							Class.CornersColumn = Statement.ValuePos.Column;
 						}
 					}
+					else if (Name == TEXT("Control"))
+					{
+						ReadControl(Statement, Class.Street.Control);
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Foot, Profile and Corners"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, Foot, Profile and Corners"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.

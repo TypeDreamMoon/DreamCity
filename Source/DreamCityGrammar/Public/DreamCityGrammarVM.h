@@ -93,6 +93,11 @@ namespace DreamCity::CornerValues
 	/** 1 where each of the two roads has a title to write on its name plates, else 0. */
 	inline const FName FirstTitled = TEXT("first_titled");
 	inline const FName LastTitled = TEXT("last_titled");
+
+	/** How each of the two roads comes into the junction (DreamCity::JunctionRules): 0 on its way, 1 giving way, 2 stopping
+	 *  first, 3 by lights. */
+	inline const FName FirstControl = TEXT("first_control");
+	inline const FName LastControl = TEXT("last_control");
 }
 
 /**
