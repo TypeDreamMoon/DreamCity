@@ -1830,9 +1830,13 @@ namespace DreamCity
 		const uint64 Root = SeedRoot(City, Definition.Seed);
 		const TArray<FDreamCityExprNode>& Expressions = Definition.Expressions;
 
-		// The rail lines meet no road: laid first, their decks are what the lots under them keep from.
+		// The ground, where the city gives it as an expression.
+		const FDreamCityGroundField GroundField(Definition);
+
+		// The rail lines meet no road: laid first, their decks and what of them is open to the sky are what the lots keep from.
 		FDreamCityTransitResult Transit = BuildTransit(Definition, City);
-		const TArray<FDreamCityOverhead> Overhead = DreamCity::Transit::OverheadOf(Transit.Transit);
+		const auto FieldAt = [&GroundField](const FVector2D& Point) { return GroundField.At(Point); };
+		const TArray<FDreamCityOverhead> Overhead = DreamCity::Transit::OverheadOf(Transit.Transit, FieldAt);
 		TArray<FBox2D> OverheadBounds;
 		for (const FDreamCityOverhead& Over : Overhead)
 		{
@@ -1992,8 +1996,6 @@ namespace DreamCity
 		Measures.Areas = &Definition.Areas;
 		Measures.Lines = &Definition.Lines;
 		Measures.Paint = &Definition.Paint;
-		// The ground, where the city gives it as an expression.
-		const FDreamCityGroundField GroundField(Definition);
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 
@@ -2129,24 +2131,23 @@ namespace DreamCity
 			}
 			FlushHigh();
 		}
-		// And of a rail line on the ground, out to its walls: a fill lays no street across one.
+		// And of a rail line on the ground or coming up to it, out to its walls: a fill lays no street across one.
 		for (const FDreamCityRail& Line : Transit.Transit.Lines)
 		{
-			if (Line.Layer != 0 || Line.Points.Num() < 2)
+			for (const TArray<FVector>& Stretch : DreamCity::Transit::OpenStretches(Line, FieldAt))
 			{
-				continue;
-			}
-			TArray<FVector2D> Middle;
-			for (const FVector& Point : Line.Points)
-			{
-				Middle.Add(FVector2D(Point));
-			}
-			for (const FPolygon& Piece : DreamCityGeometry::Buffer(Middle, Line.bLoop, DreamCity::Transit::CorridorHalfWidth(Line)))
-			{
-				FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
-				Clear.Footprint = Piece;
-				Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
-				Clear.Setback = UnderpassMargin;
+				TArray<FVector2D> Middle;
+				for (const FVector& Point : Stretch)
+				{
+					Middle.Add(FVector2D(Point));
+				}
+				for (const FPolygon& Piece : DreamCityGeometry::Buffer(Middle, /*bClosed*/ false, DreamCity::Transit::CorridorHalfWidth(Line)))
+				{
+					FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
+					Clear.Footprint = Piece;
+					Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
+					Clear.Setback = UnderpassMargin;
+				}
 			}
 		}
 

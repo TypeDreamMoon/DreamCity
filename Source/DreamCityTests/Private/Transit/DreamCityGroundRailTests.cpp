@@ -2,7 +2,8 @@
 
 // A rail line on the ground: laid between walls, the lots keeping off it and no street a fill lays crossing it; where a road
 // drawn on the ground crosses it, a level crossing, the rails flush in the road and the beds and walls broken there. A train
-// closes a crossing from short of it until its tail is past, and the traffic waits at it.
+// closes a crossing from short of it until its tail is past, and the traffic waits at it. An underground line comes up
+// through a portal into a cutting, the ground cut over it, and onto the ground between a ground line's walls.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
@@ -13,6 +14,7 @@
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityTransit.h"
 #include "DreamCityVehicleSim.h"
+#include "DreamCityViaducts.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -36,6 +38,27 @@ city Grade(Seed = 31)
             class Tram { Tracks = 2; Spacing = 4m; Width = 8m; Platform = 40m; PlatformWidth = 3m; Speed = 40; }
             Line = line((-60m, -160m, 0m), (-60m, 160m, 0m), Class = Tram, Level = 0);
             station Mid { Line = Line; At = 30%; }
+        }
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+        class Local  { Width = 8m; Sidewalk = 2m; }
+    }
+    district Town { Fill = grid(Cell = (50m, 40m), Class = Local); Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Height = 10m; Grammar = Box; }
+}
+)DCT");
+
+	/** An avenue, and a metro line 15 m under it coming up north of it, at x = -60 m: through a portal 17 m north of the
+	 *  avenue into a cutting, onto the ground 58 m north of it, and on to the north edge; a station in its tunnel. */
+	const TCHAR* const Rise = TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
+
+city Rise(Seed = 32)
+{
+    Boundary = rect(Size = (400m, 300m));
+    network {
+        Main = line((-210m, 0m), (210m, 0m), Class = Avenue);
+        transit {
+            class Metro { Tracks = 2; Spacing = 4m; Width = 9m; Platform = 40m; PlatformWidth = 3m; }
+            Line = line((-60m, -160m, -15m), (-60m, -40m, -15m), (-60m, 60m, 0m), (-60m, 160m, 0m), Class = Metro, Level = -1);
+            station Deep { Line = Line; At = 15%; }
         }
         class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
         class Local  { Width = 8m; Sidewalk = 2m; }
@@ -310,6 +333,137 @@ bool FDreamCityCrossingTrafficTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("open some of the time (%d frames)"), OpenFrames), OpenFrames > 0);
 	TestEqual(TEXT("nothing goes over a closed crossing's line"), Ran, 0);
 	TestTrue(FString::Printf(TEXT("traffic waits at the gates (%d vehicle frames)"), Waiting), Waiting > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPortalTest, "DreamCity.Transit.Ground.AnUndergroundLineComesUpThroughAPortal",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPortalTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Rise.dct"), Rise);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Rise.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	if (!TestEqual(TEXT("one line, under the ground"), Layout.Transit.Lines.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityRail& Line = Layout.Transit.Lines[0];
+	const double Corridor = DreamCity::Transit::CorridorHalfWidth(Line);
+
+	// Open to the sky from its portal on: the lots keep off it there and no street the grid laid crosses it; over its tunnel
+	// they may stand.
+	const TArray<TArray<FVector>> Open = DreamCity::Transit::OpenStretches(Line, [](const FVector2D&) { return 0.0; });
+	if (!TestEqual(TEXT("one stretch open to the sky"), Open.Num(), 1))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("from its portal, 17 m north of the avenue (%.0f cm)"), Open[0][0].Y), FMath::Abs(Open[0][0].Y - 1667.0) < 600.0);
+	TestTrue(TEXT("to its end"), FMath::IsNearlyEqual(Open[0].Last().Y, 16000.0, 1.0));
+	int32 OnIt = 0;
+	for (const FDreamCityLot& Lot : Layout.Lots)
+	{
+		for (const FVector2D& Point : Lot.Polygon)
+		{
+			OnIt += FMath::Abs(Point.X - -6000.0) < Corridor - 1.0 && Point.Y > 2500.0 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("no lot over its cutting or by it on the ground"), OnIt, 0);
+	int32 Crossed = 0;
+	for (const FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
+	{
+		for (int32 Index = 0; Edge.Class == TEXT("Local") && Index + 1 < Edge.Points.Num(); ++Index)
+		{
+			const FVector& A = Edge.Points[Index];
+			const FVector& B = Edge.Points[Index + 1];
+			const double T = FMath::IsNearlyEqual(A.X, B.X) ? -1.0 : (-6000.0 - A.X) / (B.X - A.X);
+			Crossed += T > 0.0 && T < 1.0 && FMath::Lerp(A.Y, B.Y, T) > 2500.0 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("no street the grid laid crosses it where it is open"), Crossed, 0);
+
+	// Baked: its tunnel roofed over south of the portal, a portal over the mouth, a cutting's walls up to the ground, the
+	// ground cut over it, and a ground line's walls where it is on the ground.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const auto Count = [&Data](const EDreamCitySurfaceKind Kind, TFunctionRef<bool(const FVector&)> Where)
+	{
+		int32 Found = 0;
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			for (int32 Index = 0; Surface.Kind == Kind && Index < Surface.Positions.Num(); ++Index)
+			{
+				Found += Where(FVector(Surface.Positions[Index])) ? 1 : 0;
+			}
+		}
+		return Found;
+	};
+	const auto LineZ = [](const double Y) { return Y <= -4000.0 ? -1500.0 : Y >= 6000.0 ? 0.0 : -1500.0 + 1500.0 * (Y + 4000.0) / 10000.0; };
+	const double Half = Line.Width * 0.5;
+	// Its roof's underside, its headroom over the line -- looked for past the portal where the cutting's railings stand lower.
+	const auto RoofUnderside = [&](const FVector& Point)
+	{
+		return FMath::Abs(Point.X - -6000.0) < Half + 1.0 && FMath::IsNearlyEqual(Point.Z, LineZ(Point.Y) + DreamCity::TunnelHeadroom, 2.0);
+	};
+	TestTrue(TEXT("its roof over it under the avenue"), Count(EDreamCitySurfaceKind::Tunnel, [&](const FVector& Point) { return RoofUnderside(Point) && Point.Y < 1000.0; }) > 0);
+	TestEqual(TEXT("and none past its portal"), Count(EDreamCitySurfaceKind::Tunnel, [&](const FVector& Point) { return RoofUnderside(Point) && Point.Y > 4500.0; }), 0);
+	const double Outside = Half + DreamCity::TunnelWall;
+	TestTrue(TEXT("a portal over its mouth, up to the ground"), Count(EDreamCitySurfaceKind::Tunnel, [&](const FVector& Point)
+	{
+		return FMath::Abs(FMath::Abs(Point.X - -6000.0) - Outside) < 1.0 && Point.Y > 1000.0 && Point.Y < 2500.0 && Point.Z > -60.0;
+	}) > 0);
+	TestTrue(TEXT("its cutting's coping by the ground"), Count(EDreamCitySurfaceKind::Tunnel, [&](const FVector& Point)
+	{
+		return FMath::Abs(FMath::Abs(Point.X - -6000.0) - Outside) < 1.0 && Point.Y > 3000.0 && Point.Y < 5000.0 && FMath::Abs(Point.Z) < 60.0;
+	}) > 0);
+	TestTrue(TEXT("a railing along it"), Count(EDreamCitySurfaceKind::Tunnel, [&](const FVector& Point)
+	{
+		return FMath::Abs(Point.X - -6000.0) < Outside + 50.0 && Point.Y > 2500.0 && Point.Y < 4500.0 && Point.Z > 50.0;
+	}) > 0);
+	TestTrue(TEXT("a ground line's walls on the ground"), Count(EDreamCitySurfaceKind::Viaduct, [&](const FVector& Point)
+	{
+		return FMath::Abs(Point.X - -6000.0) < Corridor + 1.0 && Point.Y > 7000.0 && FMath::IsNearlyEqual(Point.Z, DreamCity::CorridorWallHeight, 1.0);
+	}) > 0);
+	TestEqual(TEXT("and none by its cutting"), Count(EDreamCitySurfaceKind::Viaduct, [&](const FVector& Point)
+	{
+		return FMath::Abs(Point.X - -6000.0) < Corridor + 1.0 && Point.Y > 2500.0 && Point.Y < 5000.0 && FMath::IsNearlyEqual(Point.Z, DreamCity::CorridorWallHeight, 1.0);
+	}), 0);
+	// The ground has a hole over the cutting: no triangle of it covers the line's middle there; one does over the tunnel.
+	const auto Covers = [&Data](const FVector2D& Where)
+	{
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			for (int32 Index = 0; Surface.Kind == EDreamCitySurfaceKind::Ground && Index + 2 < Surface.Indices.Num(); Index += 3)
+			{
+				const FVector2D A(Surface.Positions[Surface.Indices[Index]].X, Surface.Positions[Surface.Indices[Index]].Y);
+				const FVector2D B(Surface.Positions[Surface.Indices[Index + 1]].X, Surface.Positions[Surface.Indices[Index + 1]].Y);
+				const FVector2D C(Surface.Positions[Surface.Indices[Index + 2]].X, Surface.Positions[Surface.Indices[Index + 2]].Y);
+				const double D1 = FVector2D::CrossProduct(B - A, Where - A);
+				const double D2 = FVector2D::CrossProduct(C - B, Where - B);
+				const double D3 = FVector2D::CrossProduct(A - C, Where - C);
+				if ((D1 >= 0.0 && D2 >= 0.0 && D3 >= 0.0) || (D1 <= 0.0 && D2 <= 0.0 && D3 <= 0.0))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	TestFalse(TEXT("no ground over its cutting"), Covers(FVector2D(-6000.0, 4000.0)));
+	TestTrue(TEXT("ground over its tunnel"), Covers(FVector2D(-6000.0, -2000.0)));
 	return true;
 }
 

@@ -7,6 +7,7 @@
 
 #include "DreamCityCity.h"
 #include "DreamCityLots.h"
+#include "DreamCityViaducts.h"
 
 namespace DreamCityTransitPrivate
 {
@@ -307,13 +308,72 @@ namespace DreamCity
 			return FMath::Abs(At - Along) < 1.0;
 		}
 
-		TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit)
+		TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, const TFunctionRef<double(const FVector2D&)> GroundAt)
+		{
+			TArray<TArray<FVector>> Out;
+			if (Line.Layer > 0 || Line.Points.Num() < 2)
+			{
+				return Out;
+			}
+			const TArray<FVector> Points = DreamCityTransitPrivate::Walked(Line);
+			if (Line.Layer == 0)
+			{
+				Out.Add(Points);
+				return Out;
+			}
+			// Its rows, and whether each is covered over.
+			TArray<FVector> Rows;
+			for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+			{
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector::Dist(Points[Index], Points[Index + 1]) / SunkenRowStep));
+				for (int32 Step = 0; Step < Steps; ++Step)
+				{
+					Rows.Add(FMath::Lerp(Points[Index], Points[Index + 1], double(Step) / Steps));
+				}
+			}
+			Rows.Add(Points.Last());
+			const auto Covered = [&GroundAt](const FVector& Row) { return GroundAt(FVector2D(Row)) - Row.Z >= TunnelHeadroom + TunnelRoof; };
+			TArray<bool> Over;
+			for (const FVector& Row : Rows)
+			{
+				Over.Add(Covered(Row));
+			}
+			// Each run of stretches covered at neither end... or at one: from the mouth on.
+			for (int32 Row = 0; Row + 1 < Rows.Num();)
+			{
+				if (Over[Row] && Over[Row + 1])
+				{
+					++Row;
+					continue;
+				}
+				TArray<FVector>& Stretch = Out.AddDefaulted_GetRef();
+				Stretch.Add(Rows[Row]);
+				while (Row + 1 < Rows.Num() && !(Over[Row] && Over[Row + 1]))
+				{
+					Stretch.Add(Rows[++Row]);
+				}
+			}
+			return Out;
+		}
+
+		TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit, const TFunctionRef<double(const FVector2D&)> GroundAt)
 		{
 			TArray<FDreamCityOverhead> Out;
 			for (const FDreamCityRail& Line : Transit.Lines)
 			{
-				if (Line.Layer < 0 || Line.Points.Num() < 2)
+				if (Line.Points.Num() < 2)
 				{
+					continue;
+				}
+				if (Line.Layer < 0)
+				{
+					for (TArray<FVector>& Stretch : OpenStretches(Line, GroundAt))
+					{
+						FDreamCityOverhead& Over = Out.AddDefaulted_GetRef();
+						Over.Line = MoveTemp(Stretch);
+						Over.HalfWidth = CorridorHalfWidth(Line);
+						Over.Margin = CorridorMargin;
+					}
 					continue;
 				}
 				FDreamCityOverhead& Over = Out.AddDefaulted_GetRef();

@@ -1200,21 +1200,73 @@ namespace DreamCity
 		return Piers;
 	}
 
-	/**
-	 * An underground line's tunnel: a floor at the line, a wall along either side TunnelHeadroom high and a roof over it,
-	 * widened round each station's platforms into a hall, a wall across where the hall meets the tunnel; closed at an open
-	 * line's ends; and a lamp along the middle of its roof every LampSpacing.
-	 */
-	void BakeRailTunnel(const FDreamCityTransit& Transit, const int32 LineIndex, FDreamCitySurfaceMesh& Out, FDreamCitySurfaceMesh& Lamps)
+	/** The ground as drawn: fitted to the streets on ground of the city's own, else the land of the blocks. */
+	class FDrawnGround
+	{
+	public:
+		FDrawnGround(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
+			: Fitted(Layout)
+			, Land(Layout, BlockLandZ)
+		{
+		}
+
+		double At(const FVector2D& Point) const
+		{
+			return Fitted.IsSet() ? Fitted.At(Point) : Land.At(Point);
+		}
+
+	private:
+		FDreamCityFittedGround Fitted;
+		DreamCityViaductsPrivate::FGround Land;
+	};
+
+	/** An underground line along its rows -- at its points, at its stations' halls' ends, and at most SunkenRowStep apart --
+	 *  the ground over each and how far below it its middle is there; and how far out either side of its middle its walls
+	 *  stand from each row to the next: half its width, or round a station's platforms, its hall's. */
+	struct FRailRows
+	{
+		TArray<double> Along;
+		TArray<double> Ground;
+		TArray<double> Depth;
+		TArray<double> Half;
+
+		int32 Num() const
+		{
+			return Along.Num();
+		}
+
+		bool Covered(const int32 Row) const
+		{
+			return Depth[Row] >= TunnelHeadroom + TunnelRoof;
+		}
+
+		bool Below(const int32 Row) const
+		{
+			return Depth[Row] > LeastCutDepth;
+		}
+
+		/** A stretch from a row to the next: roofed over; or open to the sky, between walls down to it where it is below the
+		 *  ground at either end -- a cutting -- else on the ground. */
+		bool Roofed(const int32 Row) const
+		{
+			return Covered(Row) && Covered(Row + 1);
+		}
+
+		bool Cut(const int32 Row) const
+		{
+			return !Roofed(Row) && (Below(Row) || Below(Row + 1));
+		}
+	};
+
+	FRailRows RailRows(const FDreamCityTransit& Transit, const int32 LineIndex, const TFunctionRef<double(const FVector2D&)> GroundAt)
 	{
 		using namespace DreamCityViaductsPrivate;
 		using namespace DreamCity::Transit;
 		const FDreamCityRail& Line = Transit.Lines[LineIndex];
 		const double Length = LengthOf(Line);
-		const double Half = Line.Width * 0.5;
 		// The halls round its stations' platforms, along it, and how wide each is either side of its middle.
 		TArray<TPair<double, double>> Halls;
-		double Outer = Half;
+		double Outer = Line.Width * 0.5;
 		for (const FDreamCityStation& Station : Transit.Stations)
 		{
 			if (Station.Line == LineIndex)
@@ -1223,85 +1275,198 @@ namespace DreamCity
 				Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, FMath::Abs(TrackOffset(Line, 0)) + PlatformEdge + Line.PlatformWidth);
 			}
 		}
-		TArray<double> Rows = RowsBetween(Line, 0.0, Length);
+		TArray<double> Marks = RowsBetween(Line, 0.0, Length);
 		for (const TPair<double, double>& Hall : Halls)
 		{
-			Rows.Add(Hall.Key);
-			Rows.Add(Hall.Value);
+			Marks.Add(Hall.Key);
+			Marks.Add(Hall.Value);
 		}
-		Rows.Sort();
-		const auto InHall = [&Halls](const double Along)
+		Marks.Sort();
+		FRailRows Out;
+		for (const double Mark : Marks)
 		{
-			return Halls.ContainsByPredicate([Along](const TPair<double, double>& Hall) { return Along > Hall.Key && Along < Hall.Value; });
-		};
+			if (!Out.Along.IsEmpty())
+			{
+				const double From = Out.Along.Last();
+				const double Gap = Mark - From;
+				if (Gap < SameRow)
+				{
+					continue;
+				}
+				const int32 Steps = FMath::CeilToInt32(Gap / SunkenRowStep);
+				for (int32 Step = 1; Step < Steps; ++Step)
+				{
+					Out.Along.Add(From + Gap * Step / Steps);
+				}
+			}
+			Out.Along.Add(Mark);
+		}
+		for (const double Along : Out.Along)
+		{
+			const FVector Middle = PointAt(Line, Along);
+			Out.Ground.Add(GroundAt(FVector2D(Middle)));
+			Out.Depth.Add(Out.Ground.Last() - Middle.Z);
+		}
+		for (int32 Row = 0; Row + 1 < Out.Num(); ++Row)
+		{
+			const double Middle = (Out.Along[Row] + Out.Along[Row + 1]) * 0.5;
+			const bool bInHall = Halls.ContainsByPredicate([Middle](const TPair<double, double>& Hall) { return Middle > Hall.Key && Middle < Hall.Value; });
+			Out.Half.Add(bInHall ? Outer : Line.Width * 0.5);
+		}
+		return Out;
+	}
+
+	/**
+	 * An underground line's tunnel, where it is roofed over: a floor at the line, a wall along either side TunnelHeadroom high
+	 * and a roof over it, widened round each station's platforms into a hall, a wall across where the hall meets the tunnel,
+	 * and a lamp along the middle of its roof every LampSpacing. Where it comes up, a portal over the mouth from the roof up to
+	 * the ground, and on to where it reaches the ground a cutting: its floor, and a wall along either side TunnelWall thick up
+	 * to the ground beside it, its coping out to where the ground is cut (OpenCuts) and a railing along it where it drops to
+	 * the line. On the ground its walls are a ground line's (BakeRails). Closed at an open line's ends below the ground.
+	 */
+	void BakeRailTunnel(const FDreamCityTransit& Transit, const int32 LineIndex, const TFunctionRef<double(const FVector2D&)> GroundAt, FDreamCitySurfaceMesh& Out,
+		FDreamCitySurfaceMesh& Lamps)
+	{
+		using namespace DreamCityViaductsPrivate;
+		using namespace DreamCity::Transit;
+		const FDreamCityRail& Line = Transit.Lines[LineIndex];
+		const FRailRows Rows = RailRows(Transit, LineIndex, GroundAt);
 		const FVector Up(0.0, 0.0, TunnelHeadroom);
+		const auto At = [](const FVector& Point, const double Z) { return FVector(Point.X, Point.Y, Z); };
+		const auto Side = [&Line, &Rows](const int32 Row, const double Across) { return OffsetAt(Line, Rows.Along[Row], Across); };
+		// How high a cutting's wall stands at a row: up to the ground just outside it, never below the line.
+		const auto CutTop = [&Side, &GroundAt](const int32 Row, const double Across)
+		{
+			const double Outside = Across + FMath::Sign(Across) * TunnelWall;
+			return FMath::Max(GroundAt(FVector2D(Side(Row, Outside))), Side(Row, Across).Z);
+		};
+		// How high a wall across it stands at a row: to the roof where it is covered, to the ground where it is cut; none on it.
+		const auto AcrossTop = [&Rows, &CutTop](const int32 Row, const double Across, const double Z)
+		{
+			return Rows.Covered(Row) ? Z + TunnelHeadroom : Rows.Below(Row) ? CutTop(Row, Across) : Z;
+		};
+		const auto Railed = [&Rows, &Side, &CutTop](const int32 Row, const double Sign)
+		{
+			if (Row < 0 || Row + 1 >= Rows.Num() || !Rows.Cut(Row))
+			{
+				return false;
+			}
+			const double Edge = Sign * Rows.Half[Row];
+			return FMath::Min(CutTop(Row, Edge) - Side(Row, Edge).Z, CutTop(Row + 1, Edge) - Side(Row + 1, Edge).Z) > RailingDrop;
+		};
 		for (int32 Row = 0; Row + 1 < Rows.Num(); ++Row)
 		{
-			const double A = Rows[Row];
-			const double B = Rows[Row + 1];
-			if (B - A < SameRow)
+			if (!Rows.Roofed(Row) && !Rows.Cut(Row))
 			{
 				continue;
 			}
-			const double Width = InHall((A + B) * 0.5) ? Outer : Half;
+			const double Width = Rows.Half[Row];
 			FVector Way;
-			PointAt(Line, (A + B) * 0.5, &Way);
+			PointAt(Line, (Rows.Along[Row] + Rows.Along[Row + 1]) * 0.5, &Way);
 			const FVector Along = Way.GetSafeNormal2D();
 			const FVector Right(-Along.Y, Along.X, 0.0);
-			const FVector L0 = OffsetAt(Line, A, -Width);
-			const FVector L1 = OffsetAt(Line, B, -Width);
-			const FVector R0 = OffsetAt(Line, A, Width);
-			const FVector R1 = OffsetAt(Line, B, Width);
-			// Its floor, its roof's underside, and its walls, each facing in.
+			const FVector L0 = Side(Row, -Width);
+			const FVector L1 = Side(Row + 1, -Width);
+			const FVector R0 = Side(Row, Width);
+			const FVector R1 = Side(Row + 1, Width);
 			Out.AddPolygon({ L0, R0, R1, L1 }, FVector::UpVector);
-			Out.AddPolygon({ L0 + Up, R0 + Up, R1 + Up, L1 + Up }, FVector::DownVector);
-			Out.AddPolygon({ L0, L1, L1 + Up, L0 + Up }, Right);
-			Out.AddPolygon({ R0, R1, R1 + Up, R0 + Up }, -Right);
-		}
-		// Where a hall meets the tunnel, a wall across from the tunnel's side out to the hall's, facing into the hall.
-		for (const TPair<double, double>& Hall : Halls)
-		{
-			for (const double End : { Hall.Key, Hall.Value })
+			if (Rows.Roofed(Row))
 			{
-				if (End <= 0.0 || End >= Length)
+				// Its roof's underside, and its walls, each facing in.
+				Out.AddPolygon({ L0 + Up, R0 + Up, R1 + Up, L1 + Up }, FVector::DownVector);
+				Out.AddPolygon({ L0, L1, L1 + Up, L0 + Up }, Right);
+				Out.AddPolygon({ R0, R1, R1 + Up, R0 + Up }, -Right);
+				continue;
+			}
+			// A cutting: its walls up to the ground, their coping, and a railing where they drop to the line.
+			for (const double Sign : { -1.0, 1.0 })
+			{
+				const double Edge = Sign * Width;
+				const FVector Facing = Sign < 0.0 ? Right : -Right;
+				const FVector P = Side(Row, Edge);
+				const FVector Q = Side(Row + 1, Edge);
+				const double TopP = CutTop(Row, Edge);
+				const double TopQ = CutTop(Row + 1, Edge);
+				Out.AddPolygon({ P, Q, At(Q, TopQ), At(P, TopP) }, Facing);
+				const FVector OutP = Side(Row, Edge + Sign * TunnelWall);
+				const FVector OutQ = Side(Row + 1, Edge + Sign * TunnelWall);
+				Out.AddPolygon({ At(P, TopP), At(Q, TopQ), At(OutQ, TopQ), At(OutP, TopP) }, FVector::UpVector);
+				if (Railed(Row, Sign))
+				{
+					AddParapet(Out, At(P, TopP), At(Q, TopQ), FVector2D(-Facing), !Railed(Row - 1, Sign), !Railed(Row + 1, Sign));
+				}
+			}
+			// A portal over its mouth, from the roof up to the ground, facing the cutting.
+			if (Rows.Covered(Row) != Rows.Covered(Row + 1))
+			{
+				const int32 Mouth = Rows.Covered(Row) ? Row : Row + 1;
+				const FVector Facing = Rows.Covered(Row) ? Along : -Along;
+				const double Roof = PointAt(Line, Rows.Along[Mouth]).Z + TunnelHeadroom;
+				const FVector Left = Side(Mouth, -(Width + TunnelWall));
+				const FVector RightSide = Side(Mouth, Width + TunnelWall);
+				const double OverLeft = FMath::Max(GroundAt(FVector2D(Left)), Roof + TunnelRoof);
+				const double OverRight = FMath::Max(GroundAt(FVector2D(RightSide)), Roof + TunnelRoof);
+				Out.AddPolygon({ At(Left, Roof), At(RightSide, Roof), At(RightSide, OverRight), At(Left, OverLeft) }, Facing);
+			}
+		}
+		// Where a hall meets the tunnel or the cutting, a wall across from the narrower side out to the wider, facing the wider.
+		for (int32 Row = 1; Row + 1 < Rows.Num(); ++Row)
+		{
+			if (FMath::IsNearlyEqual(Rows.Half[Row - 1], Rows.Half[Row]) || (!Rows.Below(Row) && !Rows.Covered(Row)))
+			{
+				continue;
+			}
+			FVector Way;
+			const FVector Middle = PointAt(Line, Rows.Along[Row], &Way);
+			const FVector Into = (Rows.Half[Row] > Rows.Half[Row - 1] ? Way : -Way).GetSafeNormal2D();
+			const double Inner = FMath::Min(Rows.Half[Row - 1], Rows.Half[Row]);
+			const double Wider = FMath::Max(Rows.Half[Row - 1], Rows.Half[Row]);
+			for (const double Sign : { -1.0, 1.0 })
+			{
+				const FVector A = Side(Row, Sign * Inner);
+				const FVector B = Side(Row, Sign * Wider);
+				const double Top = AcrossTop(Row, Sign * Wider, Middle.Z);
+				Out.AddPolygon({ A, B, At(B, Top), At(A, Top) }, Into);
+			}
+		}
+		// An open line's ends, closed where they are below the ground.
+		if (!Line.bLoop && Rows.Num() > 1)
+		{
+			for (const int32 Row : { 0, Rows.Num() - 1 })
+			{
+				if (!Rows.Below(Row))
 				{
 					continue;
 				}
 				FVector Way;
-				PointAt(Line, End, &Way);
-				const FVector Into = (End == Hall.Key ? Way : -Way).GetSafeNormal2D();
-				for (const double Sign : { -1.0, 1.0 })
-				{
-					const FVector Inner = OffsetAt(Line, End, Sign * Half);
-					const FVector Edge = OffsetAt(Line, End, Sign * Outer);
-					Out.AddPolygon({ Inner, Edge, Edge + Up, Inner + Up }, Into);
-				}
+				const FVector Middle = PointAt(Line, Rows.Along[Row], &Way);
+				const double Width = Rows.Half[Row == 0 ? 0 : Row - 1];
+				const FVector Into = (Row == 0 ? Way : -Way).GetSafeNormal2D();
+				const FVector L = Side(Row, -Width);
+				const FVector R = Side(Row, Width);
+				const double Top = AcrossTop(Row, Width, Middle.Z);
+				Out.AddPolygon({ L, R, At(R, Top), At(L, Top) }, Into);
 			}
 		}
-		// An open line's ends, closed.
-		if (!Line.bLoop)
+		// Its lamps, along the middle of its roof where it is roofed over.
+		int32 Stretch = 0;
+		for (double Lamp = LampSpacing * 0.5; Lamp < LengthOf(Line); Lamp += LampSpacing)
 		{
-			for (const double End : { 0.0, Length })
+			while (Stretch + 2 < Rows.Num() && Rows.Along[Stretch + 1] < Lamp)
 			{
-				FVector Way;
-				PointAt(Line, End, &Way);
-				const double Width = InHall(End == 0.0 ? 1.0 : Length - 1.0) ? Outer : Half;
-				const FVector Into = (End == 0.0 ? Way : -Way).GetSafeNormal2D();
-				const FVector L = OffsetAt(Line, End, -Width);
-				const FVector R = OffsetAt(Line, End, Width);
-				Out.AddPolygon({ L, R, R + Up, L + Up }, Into);
+				++Stretch;
 			}
-		}
-		// Its lamps, along the middle of its roof.
-		for (double Lamp = LampSpacing * 0.5; Lamp < Length; Lamp += LampSpacing)
-		{
+			if (Rows.Num() < 2 || !Rows.Roofed(Stretch))
+			{
+				continue;
+			}
 			FVector Way;
 			const FVector Middle = PointAt(Line, Lamp, &Way);
 			const FVector2D Along = FVector2D(Way.GetSafeNormal2D()) * (LampLength * 0.5);
 			const FVector2D Across = FVector2D(-Along.Y, Along.X).GetSafeNormal() * (LampWidth * 0.5);
 			const double Z = Middle.Z + TunnelHeadroom - LampDrop;
-			const FVector2D At(Middle);
-			Lamps.AddPolygon({ FVector(At - Along - Across, Z), FVector(At + Along - Across, Z), FVector(At + Along + Across, Z), FVector(At - Along + Across, Z) }, FVector::DownVector);
+			const FVector2D Here(Middle);
+			Lamps.AddPolygon({ FVector(Here - Along - Across, Z), FVector(Here + Along - Across, Z), FVector(Here + Along + Across, Z), FVector(Here - Along + Across, Z) }, FVector::DownVector);
 		}
 	}
 
@@ -1310,6 +1475,8 @@ namespace DreamCity
 		using namespace DreamCityViaductsPrivate;
 		using namespace DreamCity::Transit;
 		const FDreamCityTransit& Transit = Layout.Transit;
+		TOptional<FDrawnGround> Ground;
+		const auto GroundAt = [&Ground](const FVector2D& Point) { return Ground->At(Point); };
 		for (int32 Index = 0; Index < Transit.Lines.Num(); ++Index)
 		{
 			const FDreamCityRail& Line = Transit.Lines[Index];
@@ -1318,6 +1485,34 @@ namespace DreamCity
 			{
 				continue;
 			}
+			if (Line.Layer < 0 && !Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			// Along stretches of it on the ground, its walls, either side outside its platforms' reach, closed at each end.
+			const auto CorridorWalls = [&Line, &Out](const TConstArrayView<TPair<double, double>> Stretches)
+			{
+				const double WallAt = CorridorHalfWidth(Line) - CorridorWallThickness * 0.5;
+				for (const TPair<double, double>& Stretch : Stretches)
+				{
+					const TArray<double> Along = RowsBetween(Line, Stretch.Key, Stretch.Value);
+					for (const double Side : { -1.0, 1.0 })
+					{
+						const double Inner = Side * WallAt - CorridorWallThickness * 0.5;
+						const double Outer = Side * WallAt + CorridorWallThickness * 0.5;
+						AddBand(Out.Viaduct, &Out.Viaduct, Line, Along, Inner, Outer, CorridorWallHeight, 0.0);
+						for (const double End : { Stretch.Key, Stretch.Value })
+						{
+							FVector Way;
+							PointAt(Line, End, &Way);
+							const FVector Facing = (End == Stretch.Key ? -Way : Way).GetSafeNormal2D();
+							const FVector A = OffsetAt(Line, End, Inner);
+							const FVector B = OffsetAt(Line, End, Outer);
+							Out.Viaduct.AddPolygon({ A, B, B + FVector(0, 0, CorridorWallHeight), A + FVector(0, 0, CorridorWallHeight) }, Facing);
+						}
+					}
+				}
+			};
 			const TArray<double> Rows = RowsBetween(Line, 0.0, Length);
 			const double Half = Line.Width * 0.5;
 			// On the ground, the stretches between the roads that cross it, which its beds and walls run along; across a road the
@@ -1356,31 +1551,30 @@ namespace DreamCity
 				{
 					Open.Emplace(Was, Length);
 				}
-				// Its walls, either side outside its platforms' reach, closed at each end.
-				const double WallAt = CorridorHalfWidth(Line) - CorridorWallThickness * 0.5;
-				for (const TPair<double, double>& Stretch : Open)
-				{
-					const TArray<double> Along = RowsBetween(Line, Stretch.Key, Stretch.Value);
-					for (const double Side : { -1.0, 1.0 })
-					{
-						const double Inner = Side * WallAt - CorridorWallThickness * 0.5;
-						const double Outer = Side * WallAt + CorridorWallThickness * 0.5;
-						AddBand(Out.Viaduct, &Out.Viaduct, Line, Along, Inner, Outer, CorridorWallHeight, 0.0);
-						for (const double End : { Stretch.Key, Stretch.Value })
-						{
-							FVector Way;
-							PointAt(Line, End, &Way);
-							const FVector Facing = (End == Stretch.Key ? -Way : Way).GetSafeNormal2D();
-							const FVector A = OffsetAt(Line, End, Inner);
-							const FVector B = OffsetAt(Line, End, Outer);
-							Out.Viaduct.AddPolygon({ A, B, B + FVector(0, 0, CorridorWallHeight), A + FVector(0, 0, CorridorWallHeight) }, Facing);
-						}
-					}
-				}
+				CorridorWalls(Open);
 			}
 			if (Line.Layer < 0)
 			{
-				BakeRailTunnel(Transit, Index, Out.Tunnel, Out.Lamp);
+				BakeRailTunnel(Transit, Index, GroundAt, Out.Tunnel, Out.Lamp);
+				// Where it has come up onto the ground, a ground line's walls.
+				const FRailRows Under = RailRows(Transit, Index, GroundAt);
+				TArray<TPair<double, double>> OnGround;
+				for (int32 Row = 0; Row + 1 < Under.Num(); ++Row)
+				{
+					if (Under.Roofed(Row) || Under.Cut(Row))
+					{
+						continue;
+					}
+					if (!OnGround.IsEmpty() && FMath::IsNearlyEqual(OnGround.Last().Value, Under.Along[Row]))
+					{
+						OnGround.Last().Value = Under.Along[Row + 1];
+					}
+					else
+					{
+						OnGround.Emplace(Under.Along[Row], Under.Along[Row + 1]);
+					}
+				}
+				CorridorWalls(OnGround);
 			}
 			// The deck: its top, its edges and its underside, closed at the ends of an open line.
 			if (Line.Layer > 0)
@@ -1561,26 +1755,6 @@ namespace DreamCity
 		return true;
 	}
 
-	/** The ground as drawn: fitted to the streets on ground of the city's own, else the land of the blocks. */
-	class FDrawnGround
-	{
-	public:
-		FDrawnGround(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
-			: Fitted(Layout)
-			, Land(Layout, BlockLandZ)
-		{
-		}
-
-		double At(const FVector2D& Point) const
-		{
-			return Fitted.IsSet() ? Fitted.At(Point) : Land.At(Point);
-		}
-
-	private:
-		FDreamCityFittedGround Fitted;
-		DreamCityViaductsPrivate::FGround Land;
-	};
-
 	TArray<TArray<FVector2D>> OpenCuts(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
 	{
 		using namespace DreamCityViaductsPrivate;
@@ -1644,6 +1818,60 @@ namespace DreamCity
 					if (bOn != bFrom)
 					{
 						Ring.Add(Edge(Row, false, bOn));
+					}
+				}
+				Start = End + 1;
+			}
+		}
+		// And where an underground line comes up through a cutting, out to the outsides of its walls, stepping out round a
+		// station's hall.
+		for (int32 Index = 0; Index < Layout.Transit.Lines.Num(); ++Index)
+		{
+			const FDreamCityRail& Line = Layout.Transit.Lines[Index];
+			if (Line.Layer >= 0 || Line.Points.Num() < 2)
+			{
+				continue;
+			}
+			if (!Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			const FRailRows Rows = RailRows(Layout.Transit, Index, [&Ground](const FVector2D& Point) { return Ground->At(Point); });
+			const auto Edge = [&Line, &Rows](const int32 Row, const double Sign, const double Half)
+			{
+				return FVector2D(DreamCity::Transit::OffsetAt(Line, Rows.Along[Row], Sign * (Half + TunnelWall)));
+			};
+			for (int32 Start = 0; Start + 1 < Rows.Num();)
+			{
+				if (!Rows.Cut(Start))
+				{
+					++Start;
+					continue;
+				}
+				int32 End = Start;
+				while (End + 2 < Rows.Num() && Rows.Cut(End + 1))
+				{
+					++End;
+				}
+				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
+				for (int32 Row = Start; Row <= End + 1; ++Row)
+				{
+					const double From = Rows.Half[Row > Start ? Row - 1 : Row];
+					const double On = Rows.Half[Row <= End ? Row : Row - 1];
+					Ring.Add(Edge(Row, -1.0, From));
+					if (!FMath::IsNearlyEqual(On, From))
+					{
+						Ring.Add(Edge(Row, -1.0, On));
+					}
+				}
+				for (int32 Row = End + 1; Row >= Start; --Row)
+				{
+					const double From = Rows.Half[Row <= End ? Row : Row - 1];
+					const double On = Rows.Half[Row > Start ? Row - 1 : Row];
+					Ring.Add(Edge(Row, 1.0, From));
+					if (!FMath::IsNearlyEqual(On, From))
+					{
+						Ring.Add(Edge(Row, 1.0, On));
 					}
 				}
 				Start = End + 1;

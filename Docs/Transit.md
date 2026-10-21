@@ -41,7 +41,7 @@ A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `
 its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
 drawn back to its start, is a loop. `splines("...")` is not a line. A line is raised (`Level = 1` or more), on the ground
 (`Level = 0`) or underground (`Level = -1` or less). An underground line is drawn deep enough to be
-roofed over, 6.5 m below the ground and more. A line's name is
+roofed over, 6.5 m below the ground and more; drawn rising to the ground, it comes up through a portal. A line's name is
 measured from as a road's is -- `dist(Loop)`, `near(Loop, 200m)`, `follow(Loop)` -- and is one of the network's names, so
 a road, a class or an area of the same name is an error (`DCT2002`).
 
@@ -70,7 +70,9 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
   all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- unless
   its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
-  underground line the lots stand as they would. A landmark stands
+  underground line the lots stand as they would where it is roofed over; where it comes up -- less than a tunnel's headroom
+  and roof, 6.5 m, below the ground -- they keep off it out to a ground line's walls, and no street a fill lays crosses it
+  (`DreamCity::Transit::OpenStretches`). A landmark stands
   where it is put and takes the deck's height over it as its `lot.clearance`.
 
 | Code | | |
@@ -103,6 +105,11 @@ floor at the line, a wall along either side half its `Width` out and a roof over
 closed at an open line's ends, and a lamp along the middle of its roof every 6 m (`Lamp`). Round each station's platforms
 the tunnel widens into a hall out to their outer edges, a wall across where the hall meets the tunnel; the platforms are
 drawn as a raised line's.
+
+Where an underground line comes up, its tunnel ends in a portal over the mouth, from the roof up to the ground, as a sunken
+road's does; on from it a cutting: its floor, a wall along either side 50 cm thick up to the ground beside it, its coping out
+to where the ground is cut, and a railing along it where it drops more than a metre to the line, the ground drawn without it
+(`OpenCuts`). Where it has reached the ground, a ground line's walls; closed at an open line's end only below the ground.
 
 `surfaces { Trackbed = "..."; Rail = "..."; }` gives them the city's own materials; the plugin's are
 `/DreamCity/Materials/Streets/MI_Trackbed` and `MI_Rail`.
@@ -170,6 +177,6 @@ their car (`GetPassengers`, `NumPassengers`). The stairs themselves are not buil
 
 ## Not yet
 
-- Portals: a line on the ground and an underground line do not meet; an underground line runs where it is drawn, under
-  whatever stands over it. The crowd does not wait at a closed crossing.
+- A line keeps its level as drawn: a line on the ground stays on it, and where an underground line has come up onto the
+  ground no road crosses it at a level crossing. The crowd does not wait at a closed crossing.
 - Stations' buildings and stairs: the way up from the street is a place on the walkway, and climbing it takes a while.

@@ -995,8 +995,10 @@ namespace DreamCityDataVersion
 		JunctionControls = 22,
 		/** The rail lines on the ground, and where they cross the roads on the ground. */
 		LevelCrossings = 23,
+		/** Where the underground lines come up: their portals, cuttings and walls on the ground. */
+		Portals = 24,
 
-		Latest = LevelCrossings,
+		Latest = Portals,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

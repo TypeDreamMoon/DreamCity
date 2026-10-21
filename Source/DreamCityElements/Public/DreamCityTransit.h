@@ -220,7 +220,14 @@ namespace DreamCity
 		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
 		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
 
-		/** The decks of the raised lines, for the lots under them to keep from. */
-		DREAMCITYELEMENTS_API TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit);
+		/**
+		 * The stretches of a line open to the sky, each as its middle's points: all of a line on the ground; of an underground
+		 * line, where it is less than a tunnel's headroom and roof below the ground (GroundAt) -- out of a portal into a cutting,
+		 * or up onto the ground; none of a raised line. Measured at its points and at most SunkenRowStep apart between.
+		 */
+		DREAMCITYELEMENTS_API TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, TFunctionRef<double(const FVector2D&)> GroundAt);
+
+		/** What the lots keep from: the decks of the raised lines, and the open stretches of the others out to their walls. */
+		DREAMCITYELEMENTS_API TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit, TFunctionRef<double(const FVector2D&)> GroundAt);
 	}
 }
