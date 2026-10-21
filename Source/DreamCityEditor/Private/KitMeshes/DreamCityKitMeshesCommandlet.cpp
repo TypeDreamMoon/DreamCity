@@ -148,13 +148,15 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Parameters) ? 0 : 1;
 	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters);
 	Failed += Save(Master) ? 0 : 1;
+	UMaterial* StainMaster = CreateStainMaster(PackageFor(StainMasterPath), FName(FPackageName::GetShortName(StainMasterPath)));
+	Failed += Save(StainMaster) ? 0 : 1;
 
 	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)
 	{
 		const ESurface Surface = static_cast<ESurface>(Index);
 		const FString Path = SurfaceMaterialPath(Surface);
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Master, LookOf(Surface));
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Surface == ESurface::Stain ? StainMaster : Master, LookOf(Surface));
 		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;
 	}
@@ -163,6 +165,11 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	for (const TPair<FString, FSurfaceLook>& Each : Looks)
 	{
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Master, Each.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
+	for (const TPair<FString, FSurfaceLook>& Each : StainLooks())
+	{
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), StainMaster, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 

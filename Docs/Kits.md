@@ -389,7 +389,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
   up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
-- The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine and a traffic light -- is modelled as a street
+- The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
+  street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
   onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
@@ -403,6 +404,13 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   carriageway, and a head of three dark lenses across its end, facing -Y and +Y -- back at the traffic coming in by
   the corner's start, and by its end. The traffic draws the lamp lit over a lens (`Traffic.md`, The lamps), the kit's
   `SM_SignalLamp`, a 24 cm disc facing +X about its middle, in `MI_SignalGreen`, `MI_SignalYellow` or `MI_SignalRed`.
+- Its `NamePlate` is a slender post with a plate on its top, 90 cm along Y, 24 cm high and 2 cm thick about the post's
+  axis, a dark blue-grey enamel (`MI_SignPlate`): its faces lie 1 cm either side of the axis, their middles 2.64 m up,
+  where a profile marks them with `point("name")` for the bake to write the road's title on (`Grammar.md`, Name plates).
+  Its `Stain` is a slab a metre square and a centimetre thick, in the palette `Grime` -- oil, nearly black and a little
+  glossy, or a dull brown-grey grime -- drawn by the masked master `/DreamCity/Materials/M_Stain`: solid at the
+  middle, fading to nothing at the edge, which a coarser noise over the world makes ragged and a dither, moving from
+  frame to frame, softens. Stretched to any size, a piece stays a stain.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

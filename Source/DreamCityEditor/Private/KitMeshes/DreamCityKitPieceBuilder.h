@@ -46,6 +46,11 @@ namespace DreamCity::KitMeshes
 		Aluminium,
 		/** A traffic light's lens unlit: a smoked glass, nearly black; what is lit is drawn over it as the traffic runs. */
 		SignalLens,
+		/** A street sign's plate: a dark blue-grey enamel, the bake writing its words over it. */
+		SignPlate,
+		/** A stain on the ground, oil dark and glossy, drawn by the stain master (CreateStainMaster): solid at the piece's middle,
+		 *  ragged towards its edge and gone at it. */
+		Stain,
 		Num,
 	};
 

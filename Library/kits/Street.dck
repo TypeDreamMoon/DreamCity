@@ -1,12 +1,13 @@
 // The street kit: what stands along a modern city's streets -- a lamp post whose arm leans over the carriageway, a
 // street tree in its grate, a bollard, a bench, a kerb stone, a vending machine -- its back on the street line, its
-// front to the road -- and a traffic light. Its meshes (/DreamCity/Kits/Street) fill exactly the sizes given here, X
+// front to the road -- a traffic light, a street name plate, and a stain on the ground. Its meshes (/DreamCity/Kits/Street) fill exactly the sizes given here, X
 // across the road, Y along it and Z up: every piece is modelled standing on the ground, and its pivot is where a street
 // profile bends it onto the road -- a post's foot, a tree's trunk. The paint is drawn once per road from the palette, so a
 // street's lamps, bollards and benches are one colour and the streets differ.
 kit "@dreamcity/kits/Street"
 {
     palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
+    palette Grime = { "/DreamCity/Kits/Materials/MI_Stain": 2, "/DreamCity/Kits/Materials/MI_StainGrime": 3 };
 
     Lamp    { Mesh = "/DreamCity/Kits/Street/SM_Lamp";    Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; }
     Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree";    Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; }
@@ -20,4 +21,12 @@ kit "@dreamcity/kits/Street"
     // along +Y, by a corner's end. The middle lens's front is 3.4 m out along X from the post, 12 cm along Y and 5.4 m up.
     SignalStart { Mesh = "/DreamCity/Kits/Street/SM_SignalStart"; Size = (420cm, 40cm, 606cm); Pivot = (20cm, 20cm, 0); Up = Y; Material = Paint; }
     SignalEnd   { Mesh = "/DreamCity/Kits/Street/SM_SignalEnd";   Size = (420cm, 40cm, 606cm); Pivot = (20cm, 20cm, 0); Up = Y; Material = Paint; }
+
+    // A street name plate on its pole, the plate along Y about the pole's axis, its faces 1 cm either side of it and their
+    // middles 2.64 m up: where a profile marks them with point("name"), the bake writes the road's title.
+    NamePlate { Mesh = "/DreamCity/Kits/Street/SM_NamePlate"; Size = (8cm, 92cm, 277cm); Pivot = (4cm, 46cm, 0); Up = Y; Material = Paint; }
+
+    // A stain on the ground, a slab a metre square and a centimetre thick, solid at its middle and ragged to nothing at its edge: oil or
+    // grime, drawn once per road. Stretch it to the size of the stain.
+    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; }
 }

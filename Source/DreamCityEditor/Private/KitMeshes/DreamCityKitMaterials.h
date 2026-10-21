@@ -45,6 +45,9 @@ namespace DreamCity::KitMeshes
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
 
+	/** The stains' master (CreateStainMaster). */
+	constexpr const TCHAR* StainMasterPath = TEXT("/DreamCity/Materials/M_Stain");
+
 	/**
 	 * How a roof's tiles are drawn into a flat surface whose texture runs along its eaves (U) and up its slope (V), in
 	 * cm: courses Course high, each falling CourseLift from its lower edge to the next, and lapped by it; tiles
@@ -84,6 +87,9 @@ namespace DreamCity::KitMeshes
 	 *  lit by night as neon is. */
 	TArray<TPair<FString, FSurfaceLook>> SignLooks();
 
+	/** The stains but the oil's (ESurface::Stain), by their paths under /DreamCity/Kits/Materials: instances of the stain master. */
+	TArray<TPair<FString, FSurfaceLook>> StainLooks();
+
 	/** The street surfaces laid in blocks rather than poured: a retaining wall's coursed stone, a sidewalk's pavers, a
 	 *  plaza's flags -- drawn by the roof tiles' master, its tiles their blocks, joints between them and no waves. */
 	TArray<TPair<FString, FRoofLook>> StreetPatterns();
@@ -98,6 +104,14 @@ namespace DreamCity::KitMeshes
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
 	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * A masked master for a stain on the ground: the base colour, mottled finely over the world by Grain, its roughness and
+	 * specular; solid at the middle of a piece modelled a metre across from its corner -- its texture running a unit to the
+	 * metre, so its middle is at (0.5, -0.5) -- fading to nothing half a unit out, its edge made ragged by a coarser noise over
+	 * the world and dithered, so the frames between soften it.
+	 */
+	UMaterial* CreateStainMaster(UObject* Outer, FName Name);
 
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);

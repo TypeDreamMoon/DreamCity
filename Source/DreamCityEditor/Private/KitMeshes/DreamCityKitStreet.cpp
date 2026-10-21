@@ -144,6 +144,27 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(72, 10, 14), FVector(77, 66, 38), ESurface::Shadow, 0);
 		}
 
+		/**
+		 * A street name plate on its pole: a slender pole at (4, 46) and on its top a plate along Y, 90 cm long, 24 cm high
+		 * and 2 cm thick about the pole's axis, its faces at X 3 and 5, a painted strip along its top and its foot -- the
+		 * profile that stands it marks each face's middle, 2.64 m up, with point("name"), and the bake writes the road's
+		 * title there (DreamCity::Lettering).
+		 */
+		void NamePlate(FPieceBuilder& B)
+		{
+			Column(B, 4, 46, 4, 0, 254, ESurface::Paint);
+			B.Box(FVector(3, 1, 252), FVector(5, 91, 276), ESurface::SignPlate);
+			B.Box(FVector(2, 0, 251), FVector(6, 92, 252), ESurface::Paint);
+			B.Box(FVector(2, 0, 276), FVector(6, 92, 277), ESurface::Paint);
+		}
+
+		/** A stain on the ground: a slab a metre square and a centimetre thick, its top a centimetre up; the stain master
+		 *  draws the stain in it, and nothing at its edges. */
+		void Stain(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(100, 100, 1), ESurface::Stain);
+		}
+
 		/** A kerb stone along Y, its top edges chamfered. */
 		void Kerb(FPieceBuilder& B)
 		{
@@ -178,6 +199,8 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("SignalEnd"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalEnd),
 			StreetPiece(TEXT("SignalLamp"), FVector(1, 24, 24), FVector(0.5, 12, 12), &StreetMeshes::SignalLamp),
 			StreetPiece(TEXT("Vending"), FVector(77, 100, 183), FVector(38.5, 50, 0), &StreetMeshes::Vending),
+			StreetPiece(TEXT("NamePlate"), FVector(8, 92, 277), FVector(4, 46, 0), &StreetMeshes::NamePlate),
+			StreetPiece(TEXT("Stain"), FVector(100, 100, 1), FVector(50, 50, 0), &StreetMeshes::Stain),
 		};
 	}
 }

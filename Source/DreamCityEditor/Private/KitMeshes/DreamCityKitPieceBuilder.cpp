@@ -60,6 +60,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("Aluminium");
 		case ESurface::SignalLens:
 			return TEXT("SignalLens");
+		case ESurface::SignPlate:
+			return TEXT("SignPlate");
+		case ESurface::Stain:
+			return TEXT("Stain");
 		default:
 			return TEXT("Surface");
 		}

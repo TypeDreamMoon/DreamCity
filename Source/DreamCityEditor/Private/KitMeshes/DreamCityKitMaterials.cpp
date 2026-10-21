@@ -7,11 +7,15 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDistance.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
+#include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -199,6 +203,15 @@ namespace DreamCity::KitMeshes
 			Lens.Specular = 0.6f;
 			return Lens;
 		}
+		case ESurface::SignPlate:
+			return Look(FColor(40, 56, 74), 0.4f, 0.0f, 0.0f, 0.0f, 0.02f);
+		case ESurface::Stain:
+		{
+			// Oil: nearly black, and a little glossier than the asphalt under it.
+			FSurfaceLook Oil = Look(FColor(20, 20, 21), 0.32f, 0.0f, 0.0f, 0.0f, 0.15f);
+			Oil.Specular = 0.55f;
+			return Oil;
+		}
 		default:
 			return FSurfaceLook();
 		}
@@ -246,8 +259,18 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Cable"), Look(FColor(26, 26, 28), 0.55f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Kerb"), Look(FColor(150, 148, 142), 0.8f, 0.0f, 0.0f, 0.08f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Glazing"), Glazing },
+			// A name plate's words, an off-white enamel over its dark plate.
+			{ TEXT("/DreamCity/Materials/Streets/MI_Lettering"), Look(FColor(232, 232, 226), 0.45f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
+		};
+	}
+
+	TArray<TPair<FString, FSurfaceLook>> StainLooks()
+	{
+		// Grime: a dull brown-grey, as rough as the ground it lies on.
+		return {
+			{ TEXT("/DreamCity/Kits/Materials/MI_StainGrime"), Look(FColor(54, 50, 44), 0.9f, 0.0f, 0.0f, 0.0f, 0.2f) },
 		};
 	}
 
@@ -516,6 +539,102 @@ namespace DreamCity::KitMeshes
 
 		// What draws it: kit pieces are instanced and Nanite. A game cannot add a usage to a material it loads, and
 		// draws the default material instead.
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateStainMaster(UObject* Outer, const FName Name)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		Material->BlendMode = BLEND_Masked;
+		Material->OpacityMaskClipValue = 0.5f;
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Constant = [&Make](const float Value)
+		{
+			UMaterialExpressionConstant* Expression = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Expression->R = Value;
+			return Expression;
+		};
+		const auto Connect = [](UMaterialExpression* From, UMaterialExpression* To, const TCHAR* Input)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(From, FString(), To, Input);
+		};
+		const auto Product = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionMultiply::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Sum = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionAdd::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Noise = [&Make](const float Scale, const int32 Levels)
+		{
+			UMaterialExpressionNoise* Expression = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+			Expression->Scale = Scale;
+			Expression->Levels = Levels;
+			Expression->NoiseFunction = NOISEFUNCTION_GradientTex;
+			Expression->OutputMin = -1.0f;
+			Expression->OutputMax = 1.0f;
+			return Expression;
+		};
+
+		// Its colour, mottled finely over the world.
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = BaseColorName;
+		Colour->DefaultValue = FLinearColor(0.01f, 0.01f, 0.01f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.0f)))), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.4f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
+
+		// How much of it is there: solid at the middle of the piece, gone half a unit out, ragged between by a coarser noise.
+		UMaterialExpressionConstant2Vector* Middle = CastChecked<UMaterialExpressionConstant2Vector>(Make(UMaterialExpressionConstant2Vector::StaticClass()));
+		Middle->R = 0.5f;
+		Middle->G = -0.5f;
+		UMaterialExpression* Out = Make(UMaterialExpressionDistance::StaticClass());
+		Connect(Make(UMaterialExpressionTextureCoordinate::StaticClass()), Out, TEXT("A"));
+		Connect(Middle, Out, TEXT("B"));
+		UMaterialExpression* Fade = Sum(Constant(1.0f), Product(Out, Constant(-2.0f)));
+		UMaterialExpression* Ragged = Product(Noise(0.012f, 2), Scalar(TEXT("Ragged"), 0.55f));
+		UMaterialExpression* Alpha = Make(UMaterialExpressionSaturate::StaticClass());
+		Connect(Sum(Product(Fade, Scalar(TEXT("Edge"), 2.4f)), Ragged), Alpha, TEXT(""));
+		// Dithered against the clip value, the pattern moving from frame to frame, so temporal anti-aliasing softens the edge.
+		UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Dither->OutputType = CMOT_Float1;
+		Dither->Code = TEXT(
+			"float2 p = Parameters.SvPosition.xy + float(View.StateFrameIndexMod8) * float2(32.665, 11.815);\n"
+			"float n = frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));\n"
+			"return saturate(Alpha * Strength) + 0.5 - n;\n");
+		Dither->Description = TEXT("Dithered edge");
+		Dither->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Alpha"), Alpha },
+			{ TEXT("Strength"), Scalar(TEXT("Strength"), 1.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Dither->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Dither, FString(), MP_OpacityMask);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
 		Material->PreEditChange(nullptr);
