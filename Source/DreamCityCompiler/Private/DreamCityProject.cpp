@@ -14,6 +14,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
+#include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
@@ -1475,6 +1476,9 @@ namespace DreamCity::Project
 
 		// Every road whose class's profile the city holds, and every corner whose roads' classes name a corner profile it
 		// holds, each a pure function of its piece of street, the profile and the kit.
+		// The bridges between buildings, walked across: from a door at one end to the door at the other.
+		DreamCity::WalkSkybridges(Out.Layout.Traffic, Out.Layout.Skybridges);
+
 		const auto ProfileOf = [&City](const FName Profile) { return City.Grammars.Find(Profile); };
 		const auto KitOf = [&City](const FString& Kit) { return City.Kits.Find(Kit); };
 		// Dressed with their paths, so that what reaches something over a street goes with what stands with it; the paths are

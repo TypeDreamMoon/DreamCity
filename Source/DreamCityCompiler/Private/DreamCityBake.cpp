@@ -9,6 +9,7 @@
 #include "DreamCityGrammarVM.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
+#include "DreamCitySkybridges.h"
 #include "Misc/ScopeExit.h"
 
 namespace DreamCityBakePrivate
@@ -454,6 +455,8 @@ namespace DreamCity::Project
 				MakeDoors(Lot, Out.Points);
 			}
 		}
+		// And the doors the bridges between buildings come to, a floor up or more.
+		DreamCity::SkybridgeDoors(Layout.Skybridges, Out.Points);
 
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
 		// each under its road; hands do not change them. A piece bent along its road is surface of its own kind, which

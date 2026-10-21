@@ -796,7 +796,9 @@ many, and `lot.bridge_floor` the lowest one's floor over its base, for its gramm
 The bake draws a bridge 4 m wide inside its glass (`Width`) as a walk 3.2 m high: its floor paved as a plaza, a slab 60 cm
 deep under it and a roof 30 cm deep over it as a viaduct's, and glass along both sides, seen from the street and from
 the walk, a surface of the kind `Glazing` (`MI_Glazing`, the offices' pale glass, every bridge lit inside at night).
-Nobody walks them yet.
+People walk them: each is a way on foot of its own along the middle of its floor (a `Bridge` walkway,
+`DreamCity::WalkSkybridges`), from a door into the building at one end to a door into the building at the other, both
+made by the bake at its floor (`DreamCity::SkybridgeDoors`) -- so a grammar need not mark them.
 
 ### Kerb
 

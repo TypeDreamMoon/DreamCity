@@ -129,6 +129,9 @@ enum class EDreamCityWalkwayKind : uint8
 
 	/** Over a road at a junction, on its crossing. */
 	Crossing,
+
+	/** Across a street between two buildings, on the bridge that joins them a floor up or more (DreamCitySkybridges.h). */
+	Bridge,
 };
 
 /** A way people walk, between two walk nodes. Walkways have no direction. */

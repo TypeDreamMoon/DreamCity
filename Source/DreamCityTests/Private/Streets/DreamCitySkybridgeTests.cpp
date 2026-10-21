@@ -9,6 +9,8 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
 #include "DreamCitySkybridges.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -164,6 +166,34 @@ bool FDreamCitySkybridgePlaceTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("two panes a side, each seen from both"), Glass->Indices.Num() / 3, Bridges.Num() * 2 * 2 * 2);
 		TestEqual(TEXT("in the plugin's glazing"), DreamCity::SurfaceMaterialPath(*Glass), FString(TEXT("/DreamCity/Materials/Streets/MI_Glazing")));
 	}
+
+	// Walked across, each from its end at the one building to its end at the other, at its floor.
+	int32 Walked = 0;
+	for (const FDreamCitySkybridge& Bridge : Bridges)
+	{
+		Walked += Built.Layout.Traffic.Walkways.ContainsByPredicate([&Bridge](const FDreamCityWalkway& Walk)
+		{
+			return Walk.Kind == EDreamCityWalkwayKind::Bridge && Walk.Points.Num() == 2 && Walk.Points[0].Equals(Bridge.From, 0.1) && Walk.Points[1].Equals(Bridge.To, 0.1);
+		}) ? 1 : 0;
+	}
+	TestEqual(TEXT("each bridge walked across, end to end, at its floor"), Walked, Bridges.Num());
+	// A door into each building at each end, which people come to across the bridge.
+	const FDreamCityWalkGraph Walks(Built.Layout.Traffic);
+	const FDreamCityLaneGraph Lanes(Built.Layout.Traffic);
+	const FDreamCityPlaces Places(*Data, Walks, Lanes);
+	int32 Doors = 0;
+	int32 Reached = 0;
+	for (const FDreamCityPlace& Place : Places.GetPlaces())
+	{
+		const bool bAtBridge = Place.Tags.Contains(DreamCity::PointTags::Door) && Bridges.ContainsByPredicate([&Place](const FDreamCitySkybridge& Bridge)
+		{
+			return Place.Location.Equals(Bridge.From, 0.1) || Place.Location.Equals(Bridge.To, 0.1);
+		});
+		Doors += bAtBridge ? 1 : 0;
+		Reached += bAtBridge && Walks.GetEdges().IsValidIndex(Place.WalkEdge) && Walks.GetEdges()[Place.WalkEdge].Kind == EDreamCityWalkwayKind::Bridge ? 1 : 0;
+	}
+	TestEqual(TEXT("a door at each end of each"), Doors, Bridges.Num() * 2);
+	TestEqual(TEXT("each reached across its bridge"), Reached, Doors);
 	return true;
 }
 

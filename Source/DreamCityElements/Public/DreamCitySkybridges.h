@@ -6,6 +6,8 @@
 #include "DreamCityId.h"
 #include "DreamCitySkybridges.generated.h"
 
+struct FDreamCityPoint;
+struct FDreamCityTraffic;
 struct FDreamCityLayout;
 struct FDreamCityLot;
 struct FDreamCitySurfaceMesh;
@@ -135,4 +137,13 @@ namespace DreamCity
 	/** Draws the bridges: each one's slab -- its underside and edges -- and its roof into Structure, its floor into Floor,
 	 *  and the glass along its sides into Glazing. */
 	DREAMCITYELEMENTS_API void BakeSkybridges(TConstArrayView<FDreamCitySkybridge> Bridges, FDreamCitySurfaceMesh& Structure, FDreamCitySurfaceMesh& Floor, FDreamCitySurfaceMesh& Glazing);
+
+	/** Walks the bridges: across each, from its end at the one building to its end at the other along the middle of its floor,
+	 *  a way on foot of the kind Bridge, H(Lane, bridge, "walk"), its two ends walk nodes of their own -- what people cross
+	 *  by, from a door at one end to the door at the other. */
+	DREAMCITYELEMENTS_API void WalkSkybridges(FDreamCityTraffic& Traffic, TConstArrayView<FDreamCitySkybridge> Bridges);
+
+	/** The doors the bridges come to, into Out: at each end of each, at the middle of its floor, into the building there and
+	 *  of its lot, H(Instance, scope "door[0]" or "door[1]" of the bridge). */
+	DREAMCITYELEMENTS_API void SkybridgeDoors(TConstArrayView<FDreamCitySkybridge> Bridges, TArray<FDreamCityPoint>& Out);
 }

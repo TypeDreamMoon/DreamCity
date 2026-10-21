@@ -6,6 +6,8 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLot.h"
 #include "DreamCityRandom.h"
+#include "DreamCityGrammarVM.h"
+#include "DreamCityTraffic.h"
 
 namespace DreamCitySkybridgesPrivate
 {
@@ -331,6 +333,50 @@ namespace DreamCity
 				const TArray<FVector> Pane = { At(false, Edge, Z), At(true, Edge, Z), At(true, Edge, Ceiling), At(false, Edge, Ceiling) };
 				Glazing.AddPolygon(Pane, Side * Sign);
 				Glazing.AddPolygon(Pane, -Side * Sign);
+			}
+		}
+	}
+}
+
+namespace DreamCity
+{
+	void WalkSkybridges(FDreamCityTraffic& Traffic, const TConstArrayView<FDreamCitySkybridge> Bridges)
+	{
+		for (const FDreamCitySkybridge& Bridge : Bridges)
+		{
+			if (FVector2D::Distance(FVector2D(Bridge.From), FVector2D(Bridge.To)) <= 1.0)
+			{
+				continue;
+			}
+			FDreamCityWalkway& Walk = Traffic.Walkways.AddDefaulted_GetRef();
+			Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Bridge.Id).Text(TEXT("walk")).Build();
+			Walk.Kind = EDreamCityWalkwayKind::Bridge;
+			Walk.SubEdge = Bridge.Road;
+			Walk.Start = Traffic.WalkNodes.Add(Bridge.From);
+			Walk.End = Traffic.WalkNodes.Add(Bridge.To);
+			Walk.Width = static_cast<float>(Bridge.Width);
+			Walk.Points = { Bridge.From, Bridge.To };
+		}
+	}
+
+	void SkybridgeDoors(const TConstArrayView<FDreamCitySkybridge> Bridges, TArray<FDreamCityPoint>& Out)
+	{
+		for (const FDreamCitySkybridge& Bridge : Bridges)
+		{
+			const FVector Way = FVector(FVector2D(Bridge.To - Bridge.From).GetSafeNormal(), 0.0);
+			if (Way.IsNearlyZero())
+			{
+				continue;
+			}
+			for (int32 End = 0; End < 2; ++End)
+			{
+				FDreamCityPoint& Door = Out.AddDefaulted_GetRef();
+				Door.Id = Grammar::InstanceId(Grammar::ScopeId(Bridge.Id, FString::Printf(TEXT("door[%d]"), End)));
+				Door.Tags = { PointTags::Door };
+				Door.Location = End == 0 ? Bridge.From : Bridge.To;
+				Door.Forward = End == 0 ? -Way : Way;
+				Door.Lot = End == 0 ? Bridge.FromLot : Bridge.ToLot;
+				Door.bMade = true;
 			}
 		}
 	}

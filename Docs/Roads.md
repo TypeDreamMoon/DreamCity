@@ -317,7 +317,8 @@ game may run its own on it instead. Traffic keeps to the side the city's `Drive`
   across. A raised road without sidewalks has none. A way for people on foot alone is walked along its middle, as wide
   as it is, and where an end of it meets no other road, a landing (a `Corner` walkway) steps across from it onto the
   nearest sidewalk within `LandingReach` (3 m) and `LandingHeight` (1.5 m) above or below it, parting that sidewalk's
-  walkway there: the first part keeps its name, the second is named from it and the way. A deck (`FDreamCityDeck`,
+  walkway there: the first part keeps its name, the second is named from it and the way. A bridge between buildings is
+  walked across its floor from the door at one end to the door at the other (a `Bridge` walkway, City.md, Skybridges). A deck (`FDreamCityDeck`,
   `DreamCityDecks.h`) is walked round `DeckWalkInset` (2 m) inside its edge, a walkway along each side from corner to
   corner, `H(Lane, deck, "deck", side)`, its sub-edge the deck's identity; a way on foot whose end lies over a deck within
   `LandingHeight` of its floor steps onto the nearest of them, however far in.
