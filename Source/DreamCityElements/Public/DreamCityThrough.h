@@ -64,6 +64,10 @@ namespace DreamCity
 	/** A piece of a building under or over a way lower than this is not built, cm. */
 	inline constexpr double LeastPiece = 250.0;
 
+	/** A piece of a landmark narrower than this all along -- the sliver left where its edge runs just over a street line --
+	 *  is no piece, cm. */
+	inline constexpr double LeastPieceWidth = 100.0;
+
 	/** The ways through buildings: the raised roads of the classes Clearances names, each with its class's clearance, and the
 	 *  raised rail lines that say so, each with RailMargin. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityThroughWay> ThroughWays(const FDreamCityNetwork& Network, const TMap<FName, double>& Clearances, const FDreamCityTransit& Transit);
@@ -88,7 +92,8 @@ namespace DreamCity
 	 * its pieces beside them, its pieces under the ways (lot.through), and its pieces over the roads, from Arch over the
 	 * highest of them under it (lot.through, and lot.over Arch), drawn as BuildThrough draws the pieces over the ways. The
 	 * landmark keeps its identity on its largest piece beside them -- under them, over them, where none is -- and the rest are
-	 * pieces of it, H(Lot, landmark, "piece", k), those beside first, then under, then over, each kind numbered from its
+	 * pieces of it -- none narrower than LeastPieceWidth, each with no corner nearer another than a centimetre --,
+	 * H(Lot, landmark, "piece", k), those beside first, then under, then over, each kind numbered from its
 	 * middles to the metre. An edge of a piece along the landmark's own keeps what that edge faces -- a piece over the streets
 	 * faces there the street it spans, the one nearest its middle; one between two pieces is a wall they share, the piece
 	 * beside building it, except that a piece beside one over the streets faces there the street under it, a front as high

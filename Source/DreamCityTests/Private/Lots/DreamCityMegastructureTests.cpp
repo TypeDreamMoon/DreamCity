@@ -8,6 +8,7 @@
 #include "DreamCityDctCompiler.h"
 #include "DreamCityDecks.h"
 #include "DreamCityLayout.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -162,6 +163,43 @@ bool FDreamCityMegastructureTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(FString::Printf(TEXT("lamps over the avenue through it (%d)"), Lamps), Lamps > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureSliverTest, "DreamCity.Lots.Megastructure.AnEdgeJustOverAStreetLineLeavesNoSliver",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMegastructureSliverTest::RunTest(const FString& Parameters)
+{
+	// Its north and south edges 10 cm over the street lines of the streets along it.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Mega.dct"), FString(Town).Replace(TEXT("rect(Size = (100m, 106m)"), TEXT("rect(Size = (100m, 106.2m)")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Mega.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	int32 Pieces = 0;
+	int32 Thin = 0;
+	for (const FDreamCityLot& Lot : Built.Layout.Lots)
+	{
+		if (!Lot.Values.Contains(DreamCity::LotValues::Landmark) || FMath::IsNearlyEqual(Lot.BaseZ, 1500.0, 1.0))
+		{
+			continue;
+		}
+		++Pieces;
+		Thin += DreamCity::Polygon::Inradius(Lot.Polygon) < 50.0 ? 1 : 0;
+	}
+	TestEqual(TEXT("its podium beside the avenue and over it, as with its edges on the street lines"), Pieces, 3);
+	TestEqual(TEXT("no sliver over the streets along it"), Thin, 0);
 	return true;
 }
 

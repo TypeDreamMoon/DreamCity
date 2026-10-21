@@ -9,6 +9,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityLayoutTypes.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityRandom.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTransit.h"
@@ -297,8 +298,15 @@ namespace DreamCity
 				{
 					continue;
 				}
+				// Clean, as a block's lots are: no corner nearer the next than a centimetre, none that is no corner; and the
+				// sliver the booleans leave where the landmark's edge runs just over a street line is no piece.
+				TArray<FVector2D> Ring = DreamCityGeometry::RemoveCracks(DreamCityGeometry::SimplifyRing(Part.GetOuter().GetVertices(), 1.0, 0.05), 1.0);
+				if (Ring.Num() < 3 || DreamCity::Polygon::Inradius(Ring) < LeastPieceWidth * 0.5)
+				{
+					continue;
+				}
 				FPiece& Piece = Pieces.AddDefaulted_GetRef();
-				Piece.Ring = Part.GetOuter().GetVertices();
+				Piece.Ring = MoveTemp(Ring);
 				if (DreamCityGeometry::SignedArea(Piece.Ring) < 0.0)
 				{
 					Algo::Reverse(Piece.Ring);
