@@ -248,7 +248,9 @@ weighted pick, but no identity above one.
 A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled
 into the same `FDreamCityGrammarIR` (with `bProfile`) and run by the same interpreter. A road class names one with
 `Profile = Name` (`City.md`), and the city imports the `.dcg` that holds it as it imports its grammars; grammars and
-profiles share one set of names.
+profiles share one set of names. A bridge between buildings may name one too, for its floor: its section is the walk inside
+its glass, all of it sidewalk with no kerb -- `road.width` its width, `road.sidewalk` 0 -- X across from its right side as one
+walks from its first building to its second, Y along it (`DreamCity::DressSkybridges`).
 
 ```text
 // The library's collectors (@dreamcity/grammars/Streets.dcg), but for their benches. X runs from the street line on a

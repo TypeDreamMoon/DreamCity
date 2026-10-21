@@ -37,6 +37,9 @@ struct FDreamCitySkybridgeRules
 	/** How far apart bridges over one street stand at least, cm. */
 	double Spacing = 6000.0;
 
+	/** The street profile its floor is dressed with, none for bare (DreamCity::DressSkybridges). */
+	FName Profile;
+
 	bool IsSet() const
 	{
 		return Chance > 0.0;
@@ -78,6 +81,10 @@ struct DREAMCITYELEMENTS_API FDreamCitySkybridge
 	/** Its floor above the ground floor of each building, 0 for the ground floor. */
 	UPROPERTY()
 	int32 Floor = 0;
+
+	/** The street profile its floor is dressed with; none for bare. */
+	UPROPERTY()
+	FName Profile;
 };
 
 /** Two lots facing each other across a street, where something joining them over it would stand. */

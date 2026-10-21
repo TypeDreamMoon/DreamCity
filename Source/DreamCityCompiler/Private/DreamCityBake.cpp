@@ -467,7 +467,9 @@ namespace DreamCity::Project
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			const FDreamCityKit* Kit = Profile ? City.Kits.Find(Profile->Kit) : nullptr;
-			const FDreamCityId& Road = Layout.Network.SubEdges[Street.SubEdge].Id;
+			// A bridge's under the street it crosses, or itself where it crosses none.
+			const FDreamCitySkybridge* Bridge = Street.IsBridge() ? &Layout.Skybridges[Street.Bridge] : nullptr;
+			const FDreamCityId Road = !Bridge ? Layout.Network.SubEdges[Street.SubEdge].Id : Bridge->Road.IsValid() ? Bridge->Road : Bridge->Id;
 			// A corner's points each by the road whose end it stands nearer, and its junction: a traffic light shows that road's
 			// light at that junction.
 			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)

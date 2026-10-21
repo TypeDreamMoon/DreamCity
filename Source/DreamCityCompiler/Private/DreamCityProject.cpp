@@ -1217,6 +1217,32 @@ namespace DreamCity::Project
 			}
 		}
 
+		// The profiles the bridges between buildings name, a district's and one drawn by hand: a street profile each.
+		const auto BridgeProfile = [&Out, &File](const FName Name, const FDreamCitySourcePosition& Where, const FString& Whose)
+		{
+			const FDreamCityGrammarIR* Profile = Name.IsNone() ? nullptr : Out.Grammars.Find(Name);
+			if (Name.IsNone() || (Profile && Profile->bProfile && !Profile->bCorner))
+			{
+				return;
+			}
+			FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
+			Diagnostic.Code = ProfileNotFound;
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+			Diagnostic.File = File;
+			Diagnostic.Line = Where.Line;
+			Diagnostic.Column = Where.Column;
+			Diagnostic.Message = !Profile ? FString::Printf(TEXT("no import holds street profile %s, which %s names"), *Name.ToString(), *Whose)
+				: FString::Printf(TEXT("%s is no street profile: %s cannot be dressed with it"), *Name.ToString(), *Whose);
+		};
+		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+		{
+			BridgeProfile(District.Skybridges.Profile, District.Position, FString::Printf(TEXT("the bridges of district %s"), *District.Name.ToString()));
+		}
+		for (const FDreamCitySkybridgeDefinition& Bridge : Out.Definition.Skybridges)
+		{
+			BridgeProfile(Bridge.Profile, Bridge.Position, FString::Printf(TEXT("skybridge %s"), *Bridge.Name.ToString()));
+		}
+
 		// The zones the level lays over it.
 		if (Sources.Zones)
 		{
@@ -1487,6 +1513,7 @@ namespace DreamCity::Project
 		Dressing.bRecordPaths = true;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
+		Out.Streets.Append(DreamCity::DressSkybridges(Out.Layout, ProfileOf, KitOf, Dressing));
 		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, DreamCity::Ceilings(Out.Layout), [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
 		{
 			const FDreamCityGrammarIR* Grammar = ProfileOf(Profile);
@@ -1553,7 +1580,12 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
 			{
-				if (Street.IsCorner())
+				if (Street.IsBridge())
+				{
+					const FDreamCitySkybridge& Bridge = Out.Layout.Skybridges[Street.Bridge];
+					Say(Diagnostic, Profile, Bridge.Id, TEXT("bridges"), FVector2D((Bridge.From + Bridge.To) * 0.5));
+				}
+				else if (Street.IsCorner())
 				{
 					const FDreamCityNode& Node = Out.Layout.Network.Nodes[Street.Node];
 					Say(Diagnostic, Profile, Node.Id, TEXT("corners"), FVector2D(Node.Position));

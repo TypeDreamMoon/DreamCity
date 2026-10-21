@@ -286,7 +286,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 | `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
-| `skybridge Name` | `From = (x, y)` and `To = (x, y)`, a point in each of the two buildings' lots it joins; `Floor` (2), `FloorHeight` (3.5 m), `Width` (4 m) ([below](#skybridges)) |
+| `skybridge Name` | `From = (x, y)` and `To = (x, y)`, a point in each of the two buildings' lots it joins; `Floor` (2), `FloorHeight` (3.5 m), `Width` (4 m), `Profile` (a street profile its floor is dressed with) ([below](#skybridges)) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
@@ -782,8 +782,9 @@ stand. Landmarks under and on one deck are not said to overlap.
 ### Skybridges
 
 A district whose buildings are joined across their streets says so: `Skybridges = bridges(Chance = 20%, Floors = 2..6,
-FloorHeight = 3.5m, Width = 4m, Spacing = 60m);`, each value optional (those are the defaults), or `none`; a patch takes
-its district's unless it says. The city finds the pairs (`DreamCity::PlaceSkybridges`, `DreamCitySkybridges.h`): two lots
+FloorHeight = 3.5m, Width = 4m, Spacing = 60m, Profile = BridgeWalk);`, each value optional (those are the defaults, and
+no `Profile`), or `none`; a patch takes its district's unless it says. `Profile` names a street profile the bridge's floor is
+dressed with, as a road is ([Grammar.md](Grammar.md#street-profiles)). The city finds the pairs (`DreamCity::PlaceSkybridges`, `DreamCitySkybridges.h`): two lots
 fronting one street on the ground that cars use, from either side, their fronts facing each other across it, 4 m to 60 m
 apart, and overlapping along it by the bridge's width and a metre either side, both in districts that bridge their lots.
 Each pair draws from its own stream whether it is bridged, at its `Chance`, and at which floor, from `Floors` -- counted

@@ -289,6 +289,7 @@ namespace DreamCity
 			Bridge.Road = Network.SubEdges[Pair.Road].Id;
 			Bridge.Width = Asked.Width;
 			Bridge.Floor = Floor;
+			Bridge.Profile = Asked.Profile;
 			// On into each building past its street line, by its setback.
 			const FVector2D From = Pair.OnFirst - Pair.FirstOut * (First.Values.FindRef(LotValues::StreetSetback) + SkybridgeEmbed);
 			const FVector2D To = Pair.OnSecond - Pair.SecondOut * (Second.Values.FindRef(LotValues::StreetSetback) + SkybridgeEmbed);
@@ -445,6 +446,7 @@ namespace DreamCity
 			Made.ToLot = B.Id;
 			Made.Width = Bridge.Width;
 			Made.Floor = Bridge.Floor;
+			Made.Profile = Bridge.Profile;
 			Made.From = FVector(Out1 - Way * (SetbackA + SkybridgeEmbed), FloorZ);
 			Made.To = FVector(In2 + Way * (SetbackB + SkybridgeEmbed), FloorZ);
 			// The street it crosses: the road on the ground whose middle the line between the buildings crosses nearest the middle.

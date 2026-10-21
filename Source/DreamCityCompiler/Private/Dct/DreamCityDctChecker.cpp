@@ -2722,7 +2722,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a skybridge holds From, To, Floor, FloorHeight and Width, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a skybridge holds From, To, Floor, FloorHeight, Width and Profile, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -2754,9 +2754,18 @@ namespace DreamCity::Dct
 					{
 						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Width"), 100.0, Bridge.Width);
 					}
+					else if (Name == TEXT("Profile"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a skybridge's Profile is the name of a street profile, as in Profile = BridgeWalk;"));
+						}
+						Bridge.Profile = Word.IsEmpty() ? NAME_None : FName(Word);
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a skybridge has no %s; it takes From, To, Floor, FloorHeight and Width"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a skybridge has no %s; it takes From, To, Floor, FloorHeight, Width and Profile"), *Name));
 					}
 				}
 				for (const TCHAR* Needed : { TEXT("From"), TEXT("To") })
@@ -3573,8 +3582,8 @@ namespace DreamCity::Dct
 			}
 
 			/** Setback = 3m, all round, or setback(Street = 3m, Sides = 2m, Rear = 6m): each a length asked of each lot. */
-			/** Skybridges = bridges(Chance, Floors, FloorHeight, Width, Spacing): every value fixed, Floors a span of whole floors;
-			 *  none at all for a district whose lots are not bridged. */
+			/** Skybridges = bridges(Chance, Floors, FloorHeight, Width, Spacing, Profile): every value fixed, Floors a span of whole
+			 *  floors, Profile a street profile's name; none at all for a district whose lots are not bridged. */
 			void CompileSkybridges(const FDctStatement& Statement, FDreamCitySkybridgeRules& Bridges)
 			{
 				Bridges = FDreamCitySkybridgeRules();
@@ -3589,7 +3598,7 @@ namespace DreamCity::Dct
 					return;
 				}
 				TArray<const FAstArg*> Bound;
-				if (!Bind(*Call, { TEXT("Chance"), TEXT("Floors"), TEXT("FloorHeight"), TEXT("Width"), TEXT("Spacing") }, Bound))
+				if (!Bind(*Call, { TEXT("Chance"), TEXT("Floors"), TEXT("FloorHeight"), TEXT("Width"), TEXT("Spacing"), TEXT("Profile") }, Bound))
 				{
 					return;
 				}
@@ -3633,6 +3642,19 @@ namespace DreamCity::Dct
 				if (Bound[4])
 				{
 					bGood &= ReadBetween(Bound[4], EDim::Length, TEXT("Spacing"), 0, TNumericLimits<double>::Max(), Read.Spacing);
+				}
+				if (Bound[5])
+				{
+					const int32 Value = ArgExpr(*Bound[5], TEXT("Profile"));
+					if (Value != INDEX_NONE && ExprAt(Value).Kind == EAstExpr::Name)
+					{
+						Read.Profile = FName(ExprAt(Value).Text);
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a bridge's Profile is the name of a street profile, as in Profile = BridgeWalk"));
+						bGood = false;
+					}
 				}
 				if (bGood)
 				{

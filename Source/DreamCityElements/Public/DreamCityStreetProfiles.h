@@ -93,6 +93,10 @@ struct FDreamCityDressedStreet
 	int32 Node = INDEX_NONE;
 	int32 LastSubEdge = INDEX_NONE;
 
+	/** A bridge's between buildings: by its index in the layout's skybridges, its SubEdge none; INDEX_NONE for a road or a
+	 *  corner. */
+	int32 Bridge = INDEX_NONE;
+
 	FName Profile;
 
 	/** What the profile placed, bent onto the road or round the corner. */
@@ -109,6 +113,11 @@ struct FDreamCityDressedStreet
 	bool IsCorner() const
 	{
 		return Node != INDEX_NONE;
+	}
+
+	bool IsBridge() const
+	{
+		return Bridge != INDEX_NONE;
 	}
 };
 
@@ -165,6 +174,16 @@ namespace DreamCity
 	 * within CeilingRoom under it (DreamCityCeilings.h), as measured every CeilingStep along it. Each wire sags by Sag of its
 	 * span at its middle.
 	 */
+	/**
+	 * Every bridge between buildings that names a profile ProfileOf knows (FDreamCitySkybridge::Profile), its floor dressed with
+	 * it as a road is: straightened, X across from its right side -- walking from its first building to its second -- and Y
+	 * along it from its first end, the section as wide as its walk inside the glass and as long as the bridge, all of it a
+	 * sidewalk with no kerb, road.width its width and road.sidewalk 0; what the profile places laid back onto the floor. Its
+	 * identity is the bridge's, its seed H(seed, city seed root, bridge). In the order of the bridges.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressSkybridges(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf,
+		TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
 	DREAMCITYELEMENTS_API TArray<FDreamCityWire> HangWires(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets);
 
 	namespace Wires

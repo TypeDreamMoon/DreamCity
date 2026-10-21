@@ -223,11 +223,15 @@ bool FDreamCitySkybridgeDrawnTest::RunTest(const FString& Parameters)
 	const FVector2D InSecond = Across[0].OnSecond - Across[0].SecondOut * 300.0;
 	const auto Point = [](const FVector2D& At) { return FString::Printf(TEXT("(%.3fcm, %.3fcm)"), At.X, At.Y); };
 
-	// Drawn between them, a bridge at the third floor; and one with an end in no lot.
+	// Drawn between them, a bridge at the third floor, a post every 2 m or so down the middle of its floor; and one with an
+	// end in no lot.
 	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Lib/grammars/BridgeWalk.dcg"), TEXT("profile BridgeWalk(Kit = \"@dreamcity/kits/Street\")\n{\n    Section -> split(Y) \"[Gap, Post]*[Gap]\"\n    Gap(Size = 2m, Scalable) -> nil\n    Post(Size = auto) -> mesh(Kit.Post, Fit = Center, Place = 0.5)\n}\n"));
+	Files.Texts.Add(TEXT("Lib/kits/Street.dck"), DreamCityTests::StreetKit);
 	FString& Text = Files.Texts[TEXT("Cities/Small.dct")];
+	Text = Text.Replace(TEXT("import \"@dreamcity/grammars/Box.dcg\";"), TEXT("import \"@dreamcity/grammars/Box.dcg\";\nimport \"@dreamcity/grammars/BridgeWalk.dcg\";"));
 	Text = Text.Replace(TEXT("Height  = 9m .. 15m;"), TEXT("Height  = 30m;"));
-	Text = Text.Replace(TEXT("    district All {"), *FString::Printf(TEXT("    skybridge Hand { From = %s; To = %s; Floor = 3; Width = 3m; }\n    skybridge Nowhere { From = (-500m, -500m); To = %s; }\n    district All {"),
+	Text = Text.Replace(TEXT("    district All {"), *FString::Printf(TEXT("    skybridge Hand { From = %s; To = %s; Floor = 3; Width = 3m; Profile = BridgeWalk; }\n    skybridge Nowhere { From = (-500m, -500m); To = %s; }\n    district All {"),
 		*Point(InFirst), *Point(InSecond), *Point(InSecond)));
 	const FDreamCityCompiledCity Drawn = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
 	for (const FDreamCityDiagnostic& Diagnostic : Drawn.Diagnostics)
@@ -258,6 +262,23 @@ bool FDreamCitySkybridgeDrawnTest::RunTest(const FString& Parameters)
 	{
 		return Walk.Kind == EDreamCityWalkwayKind::Bridge && Walk.Points.Num() == 2 && Walk.Points[0].Equals(Hand->From, 0.1);
 	}));
+	// Its floor dressed: posts down its middle, standing on it, along it from end to end.
+	const int32 HandIndex = static_cast<int32>(Hand - Bridged.Layout.Skybridges.GetData());
+	const FDreamCityDressedStreet* Dressed = Bridged.Streets.FindByPredicate([HandIndex](const FDreamCityDressedStreet& Street) { return Street.Bridge == HandIndex; });
+	if (TestNotNull(TEXT("its floor dressed"), Dressed))
+	{
+		const double Length = FVector::Dist(Hand->From, Hand->To);
+		int32 Off = 0;
+		for (const FDreamCityGrammarInstance& Post : Dressed->Output.Instances)
+		{
+			const FVector At = Post.Transform.TransformPosition(FVector(15.0, 15.0, 0.0));
+			Off += FMath::PointDistToSegment(At, Hand->From, Hand->To) > 5.0 || !FMath::IsNearlyEqual(At.Z, Hand->From.Z, 1.0) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("a post every 2 m or so (%d over %.0f m)"), Dressed->Output.Instances.Num(), Length / 100.0),
+			FMath::Abs(Dressed->Output.Instances.Num() - FMath::FloorToInt32(Length / 230.0)) <= 1);
+		TestEqual(TEXT("each down the middle of its floor"), Off, 0);
+	}
+
 	// The one with an end in no lot: left out, and said.
 	TestEqual(TEXT("only the one that can be built"), Bridged.Layout.Skybridges.Num(), 1);
 	TestTrue(TEXT("the other said"), Bridged.Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
@@ -267,7 +288,7 @@ bool FDreamCitySkybridgeDrawnTest::RunTest(const FString& Parameters)
 
 	// What the .dct must say of one.
 	for (const TCHAR* Wrong : { TEXT("    skybridge Half { From = (1m, 1m); }\n"), TEXT("    skybridge Odd { From = (1m, 1m); To = (2m, 2m); Floor = 0; }\n"),
-		TEXT("    skybridge Odd { From = (1m, 1m); To = (2m, 2m); Height = 3m; }\n") })
+		TEXT("    skybridge Odd { From = (1m, 1m); To = (2m, 2m); Height = 3m; }\n"), TEXT("    skybridge Odd { From = (1m, 1m); To = (2m, 2m); Profile = Nothing; }\n") })
 	{
 		DreamCityTests::FFileTable Bad = DreamCityTests::SmallFiles();
 		Bad.Texts[TEXT("Cities/Small.dct")] = Bad.Texts[TEXT("Cities/Small.dct")].Replace(TEXT("    district All {"), *(FString(Wrong) + TEXT("    district All {")));

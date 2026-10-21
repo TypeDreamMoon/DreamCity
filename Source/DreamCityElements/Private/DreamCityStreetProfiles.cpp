@@ -9,6 +9,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityRandom.h"
+#include "DreamCitySkybridges.h"
 #include "DreamCityTraffic.h"
 
 namespace DreamCityStreetProfilesPrivate
@@ -245,6 +246,55 @@ namespace DreamCity
 			}
 		});
 		Dressed.RemoveAll([](const FDreamCityDressedStreet& Street) { return Street.SubEdge == INDEX_NONE; });
+		return Dressed;
+	}
+
+	TArray<FDreamCityDressedStreet> DressSkybridges(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf,
+		TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
+	{
+		static const FDreamCityKit NoKit;
+		TArray<FDreamCityDressedStreet> Dressed;
+		for (int32 Index = 0; Index < Layout.Skybridges.Num(); ++Index)
+		{
+			const FDreamCitySkybridge& Bridge = Layout.Skybridges[Index];
+			const FDreamCityGrammarIR* Profile = Bridge.Profile.IsNone() ? nullptr : ProfileOf(Bridge.Profile);
+			const double Length = FVector::Dist(Bridge.From, Bridge.To);
+			if (!Profile || !Profile->bProfile || Profile->bCorner || Length <= SameStation)
+			{
+				continue;
+			}
+			const FDreamCityKit* Kit = KitOf(Profile->Kit);
+			// The floor straightened: from the first end to the second, its walk all of it, no kerb.
+			FDreamCityStreetPiece Piece;
+			Piece.Points = { Bridge.From, Bridge.To };
+			Piece.Stations = { 0.0, Length };
+			Piece.Right = Bridge.Width * 0.5;
+			FDreamCityRoadSection& Section = Piece.Section;
+			Section.Id = Bridge.Id;
+			Section.Seed = SeedFor(Layout.SeedRoot, Bridge.Id);
+			Section.Width = Bridge.Width;
+			Section.Length = Length;
+			Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
+			Section.Right = Piece.Right;
+			Section.Values.Add(RoadValues::Width, Bridge.Width);
+			Section.Values.Add(RoadValues::Sidewalk, 0.0);
+			Section.Values.Add(RoadValues::Lanes, 0.0);
+			Section.Values.Add(RoadValues::Forward, 0.0);
+			Section.Values.Add(RoadValues::Backward, 0.0);
+			Section.Values.Add(RoadValues::Median, 0.0);
+			Section.Values.Add(RoadValues::Length, Length);
+			Section.Values.Add(RoadValues::Layer, 1.0);
+			FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
+			Street.Bridge = Index;
+			Street.Profile = Profile->Name;
+			Street.Output = Grammar::ExpandProfile(Section, *Profile, Kit ? *Kit : NoKit, Options);
+			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+				Street.PointAcross.Add(Point.Transform.GetLocation().X);
+			}
+			BendOnto(Piece, Street.Output);
+		}
 		return Dressed;
 	}
 

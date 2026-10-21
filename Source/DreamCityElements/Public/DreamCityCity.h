@@ -223,6 +223,9 @@ struct FDreamCitySkybridgeDefinition
 	double FloorHeight = 350.0;
 	double Width = 400.0;
 
+	/** The street profile its floor is dressed with, none for bare. */
+	FName Profile;
+
 	/** Where the .dct declares it. */
 	FDreamCitySourcePosition Position;
 };
