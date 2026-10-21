@@ -1,0 +1,40 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+struct FDreamCitySurfaceMesh;
+
+// Words drawn as the filled outlines of their glyphs, flat: a road's title on its name plates. The glyphs come from a
+// TrueType or OpenType font read with FreeType -- the engine's DroidSansFallback unless another is named, which holds
+// Chinese, Japanese and Korean as well as Latin -- each curve of an outline drawn as straight pieces, the outlines filled
+// as the font fills them, and each glyph drawn once a font and kept.
+
+namespace DreamCity::Lettering
+{
+	/** How high a name plate's letters stand -- the font's em -- and how wide its words may run, cm: longer ones are drawn
+	 *  smaller to fit; and how far in front of the place marked for them they stand, off the plate's face. */
+	inline constexpr double NameHeight = 14.0;
+	inline constexpr double NameWidth = 80.0;
+	inline constexpr double NameLift = 0.4;
+
+	/** The font the city letters with unless it names another: the engine's DroidSansFallback. */
+	DREAMCITYELEMENTS_API FString DefaultFont();
+
+	/**
+	 * The triangles of Text written in a plane, X to the right and Y up, three corners each wound counter-clockwise: the
+	 * middle of the line of text -- of its advance across and of the font's ascent and descent up -- at the origin, the em
+	 * Height high, all of it drawn smaller where it would run wider than Width. Characters the font has no glyph for are
+	 * left as a space and gathered in OutMissing. False where the font cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool Shape(const FString& Text, const FString& FontFile, double Height, double Width, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+
+	/**
+	 * Adds Text to Mesh as Shape writes it, standing upright and facing Forward made level, its middle Lift in front of
+	 * Location: read from in front, it runs left to right. False, adding nothing, where Forward is upright or the font
+	 * cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool AddLettering(FDreamCitySurfaceMesh& Mesh, const FString& Text, const FVector& Location, const FVector& Forward, double Height, double Width,
+		double Lift, const FString& FontFile, FString* OutMissing = nullptr);
+}

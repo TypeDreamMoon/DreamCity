@@ -7,6 +7,8 @@
 #include "DreamCityData.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityLettering.h"
+#include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "DreamCitySkybridges.h"
@@ -463,6 +465,12 @@ namespace DreamCity::Project
 		// goes in with the city's: a city grown at run time grows its buildings again, and draws the streets as baked.
 		TArray<FDreamCitySurfaceMesh> StreetSurfaces;
 		FDreamCityBuildingTarget Streets(StreetSurfaces, Out.StreetPieces, EDreamCitySurfaceKind::StreetPiece);
+		// The name plates' words: the title of the road each face is kept with, written on it.
+		FDreamCitySurfaceMesh Lettering;
+		Lettering.Kind = EDreamCitySurfaceKind::Lettering;
+		const FString Font = DreamCity::Lettering::DefaultFont();
+		FString Missing;
+		bool bFontRead = true;
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
@@ -475,8 +483,23 @@ namespace DreamCity::Project
 			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)
 			{
 				// Where a wire hangs is no place to go to: the wires are hung below.
-				if (Street.Output.Points[Index].Tags.Contains(DreamCity::PointTags::Wire))
+				const FDreamCityGrammarPoint& Marked = Street.Output.Points[Index];
+				if (Marked.Tags.Contains(DreamCity::PointTags::Wire))
 				{
+					continue;
+				}
+				// Nor is a name plate's face: the road's title is written on it, where the road has one.
+				if (Marked.Tags.Contains(DreamCity::PointTags::Name))
+				{
+					const int32 SubEdge = Street.PointRoads.IsValidIndex(Index) ? Street.PointRoads[Index] : Bridge ? INDEX_NONE : Street.SubEdge;
+					const int32 Parent = Layout.Network.SubEdges.IsValidIndex(SubEdge) ? Layout.Network.SubEdges[SubEdge].ParentIndex : INDEX_NONE;
+					const FString* Title = Layout.Network.ParentEdges.IsValidIndex(Parent) ? &Layout.Network.ParentEdges[Parent].Title : nullptr;
+					if (Title && !Title->IsEmpty() && bFontRead)
+					{
+						const FDreamCityPoint Face = PointOf(Marked);
+						bFontRead = DreamCity::Lettering::AddLettering(Lettering, *Title, Face.Location, Face.Forward, DreamCity::Lettering::NameHeight,
+							DreamCity::Lettering::NameWidth, DreamCity::Lettering::NameLift, Font, &Missing) || FVector(Face.Forward.X, Face.Forward.Y, 0.0).IsNearlyZero();
+					}
 					continue;
 				}
 				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Street.Output.Points[Index]));
@@ -493,6 +516,19 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
+		if (!bFontRead)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("No name plate is lettered: the font %s cannot be read."), *Font);
+		}
+		if (!Missing.IsEmpty())
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("The font %s has no glyph for some of the roads' titles' characters (%s): they are left as spaces."), *Font, *Missing.Left(64));
+		}
+		if (!Lettering.Indices.IsEmpty())
+		{
+			GiveCityMaterial(Lettering);
+			Out.Surfaces.Add(MoveTemp(Lettering));
+		}
 		// The overhead wires the profiles hang, one point of a line to the next.
 		const TArray<FDreamCityWire> Wires = DreamCity::HangWires(Layout, Built.Streets);
 		if (!Wires.IsEmpty())

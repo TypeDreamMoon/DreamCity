@@ -76,6 +76,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Kerb,
 	/** The glass along a bridge between buildings (DreamCitySkybridges.h). */
 	Glazing,
+	/** Words written on what a profile placed: a road's title on its name plates (DreamCityLettering.h). */
+	Lettering,
 };
 
 /**
@@ -406,6 +408,9 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
+	 *  and keeps no point there (DreamCity::Lettering). */
+	inline const FName Name(TEXT("name"));
 }
 
 /**

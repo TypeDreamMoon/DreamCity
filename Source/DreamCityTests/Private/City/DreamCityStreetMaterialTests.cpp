@@ -152,7 +152,7 @@ bool FDreamCityStreetMaterialProblemsTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("a kind that is not"), Said))
 	{
 		TestTrue(FString::Printf(TEXT("names every kind: %s"), *Said->Message), Said->Message.Contains(TEXT("Ground, Carriageway")) && Said->Message.Contains(TEXT("Cable"))
-			&& Said->Message.Contains(TEXT("Kerb")) && Said->Message.EndsWith(TEXT(" or Glazing")) && !Said->Message.Contains(TEXT("Building")) && !Said->Message.Contains(TEXT("StreetPiece")));
+			&& Said->Message.Contains(TEXT("Kerb")) && Said->Message.EndsWith(TEXT(" or Lettering")) && !Said->Message.Contains(TEXT("Building")) && !Said->Message.Contains(TEXT("StreetPiece")));
 	}
 	return true;
 }

@@ -40,5 +40,8 @@ public class DreamCityElements : ModuleRules
 			"GeometryAlgorithms",
 			"GeometryFramework",
 		});
+
+		// Glyph outlines for the lettering the bake writes (DreamCityLettering.h); FreeType links the PNG and zlib it reads with.
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "FreeType2", "zlib", "UElibPNG");
 	}
 }

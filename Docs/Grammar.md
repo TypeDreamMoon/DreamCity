@@ -146,8 +146,8 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire` and `light` too (Corner profiles, Overhead wires,
-below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
+itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light` and `name` too (Corner profiles, Overhead
+wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
@@ -396,6 +396,28 @@ marks is kept with the road whose end of the corner it stands nearer and the jun
 where a traffic light shows that road's light -- the middle lamp of its head, facing the traffic it is for
 (`Traffic.md`, The lamps). The street kit's `SignalStart` and `SignalEnd` are traffic lights whose middle lens stands
 where the profile above marks it.
+
+### Name plates
+
+A street or corner profile stands a road's name plates by marking each face of a plate with `point("name", Facing = ...)`:
+the bake writes the title of the road the point is kept with -- a corner's by the road whose end it stands nearer, a
+street's by its own -- on the face, standing upright and facing the way the point faces, in the font's em
+`DreamCity::Lettering::NameHeight` (14 cm) high, centred on the point 4 mm in front of it, and drawn smaller where it
+would run wider than `NameWidth` (80 cm); a road with no `Title` (`City.md`) gets nothing written, and the point is kept
+as no place (`DreamCityLettering.h`). The words are the filled outlines of the font's glyphs -- the engine's
+DroidSansFallback, which holds Chinese, Japanese and Korean as well as Latin -- each curve drawn as straight pieces; a
+character it has no glyph for is left as a space, which the bake says. They are a surface of the kind `Lettering`, in
+the city's material for it or the plugin's off-white `MI_Lettering`. `road.titled` and `corner.first_titled` /
+`corner.last_titled` say where there is something to write, for a profile to stand plates only there. The street kit's
+`NamePlate` has its faces where the library's corner profiles mark them:
+
+```text
+    FirstName(Size = 1m) when corner.first_titled > 0 -> NamePlate NameFront NameBack
+    FirstName -> nil
+    NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
+    NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
+    NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
+```
 
 ## Diagnostics
 

@@ -989,8 +989,10 @@ namespace DreamCityDataVersion
 		Kerbs = 19,
 		/** The bridges between buildings across their streets, and their glass. */
 		Skybridges = 20,
+		/** The roads' titles, and the lettering the bake writes with them on the name plates. */
+		Lettering = 21,
 
-		Latest = Skybridges,
+		Latest = Lettering,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
