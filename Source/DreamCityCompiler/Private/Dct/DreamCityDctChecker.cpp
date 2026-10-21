@@ -850,7 +850,20 @@ namespace DreamCity::Dct
 					const int64 Kind = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Statement.Name, EGetByNameFlags::CaseSensitive);
 					if (Kind == INDEX_NONE || Kind == static_cast<int64>(EDreamCitySurfaceKind::Building) || Kind == static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: Ground, Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park, Viaduct, Trackbed, Rail, Tunnel, Retaining or Lamp"), *Statement.Name));
+						// Every kind there is, but a building's and what the street profiles place, which are drawn in their own.
+						const UEnum* Kinds = StaticEnum<EDreamCitySurfaceKind>();
+						TArray<FString> Names;
+						for (int32 Each = 0; Each < Kinds->NumEnums() - (Kinds->ContainsExistingMax() ? 1 : 0); ++Each)
+						{
+							const int64 Value = Kinds->GetValueByIndex(Each);
+							if (Value != static_cast<int64>(EDreamCitySurfaceKind::Building) && Value != static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
+							{
+								Names.Add(Kinds->GetNameStringByIndex(Each));
+							}
+						}
+						const FString Last = Names.Num() > 1 ? Names.Pop() : FString();
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: %s%s%s"), *Statement.Name,
+							*FString::Join(Names, TEXT(", ")), Last.IsEmpty() ? TEXT("") : TEXT(" or "), *Last));
 						continue;
 					}
 					FDreamCityStreetMaterial Street;
