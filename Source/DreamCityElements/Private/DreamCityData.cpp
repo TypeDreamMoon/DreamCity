@@ -226,7 +226,7 @@ namespace DreamCityDataPrivate
 
 	/**
 	 * Where a walkway runs against a building that opens onto it, the strip the building stands back across, floored at the
-	 * walkway's height: its floor into Floor; into Slab, the slab under it, DeckThickness deep, and at each end the next strip
+	 * walkway's height: its floor into Floor; into Slab, the slab under it, FootDeckThickness deep, and at each end the next strip
 	 * does not carry on from, the slab's end and a parapet across the strip, DeckParapet high, on the strip's side of its end.
 	 */
 	void AddWalkwayFronts(FDreamCitySurfaceMesh& Floor, FDreamCitySurfaceMesh& Slab, const TConstArrayView<FDreamCityWalkwayFront> Fronts)
@@ -257,7 +257,7 @@ namespace DreamCityDataPrivate
 			}
 			const FVector2D Back = Front.Inward * Front.Depth;
 			const double Top = Front.Floor;
-			const double Under = Top - DreamCity::DeckThickness;
+			const double Under = Top - DreamCity::FootDeckThickness;
 			const FVector2D A = Front.From;
 			const FVector2D B = Front.To;
 			const FVector2D C = B + Back;

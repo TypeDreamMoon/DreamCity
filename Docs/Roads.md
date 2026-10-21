@@ -213,6 +213,9 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   its width, closes the column's top. A pier stands in the ground drawn under it, half a metre in: the land of the
   block it stands in, else the ground road nearest it, else 0. Where the deck's underside is less than 2.5 m above the
   ground there is no pier: the road lies on the ground there, as a ramp does at its foot.
+- **A way on foot**, a class that says `Foot = true` -- a walkway, a stair, a bridge across a street -- is lighter: its
+  slab 60 cm deep, a junction where only such ways meet too, and its piers slender columns 40 cm square up to the slab,
+  with no cap (`FootDeckThickness`, `FootColumn`).
 - **Over a road.** What a deck passes over is left as it is, the roads and the ground round them. No pier stands on
   the lanes of a road under the deck -- a ground road's carriageway less its median and the faces of its junctions, and
   a raised road on a lower layer whole -- nor within half a metre of them: the deck is walked every 50 cm for where a

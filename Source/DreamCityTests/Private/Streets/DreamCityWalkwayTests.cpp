@@ -12,6 +12,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
 #include "DreamCitySeams.h"
+#include "DreamCityViaducts.h"
 #include "DreamCityWalkways.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -198,6 +199,22 @@ bool FDreamCityWalkwayCityTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("from a sidewalk up a stair to the walkways"), bUp);
+
+	// What holds them up is lighter than a road's: slender columns under a slab FootDeckThickness deep.
+	int32 Columns = 0;
+	int32 Heavy = 0;
+	for (const FDreamCityPier& Pier : DreamCity::PlacePiers(Layout))
+	{
+		const FDreamCitySubEdge* Edge = Layout.Network.SubEdges.FindByPredicate([&Pier](const FDreamCitySubEdge& Each) { return Each.Id == Pier.SubEdge; });
+		if (!Edge || (Edge->Class != TEXT("Deck") && Edge->Class != TEXT("Stair")))
+		{
+			continue;
+		}
+		++Columns;
+		Heavy += !Pier.bFoot ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("the walkways stand on columns (%d)"), Columns), Columns > 4);
+	TestEqual(TEXT("slender ones, none a road's pier"), Heavy, 0);
 
 	// Baked, it meets.
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));

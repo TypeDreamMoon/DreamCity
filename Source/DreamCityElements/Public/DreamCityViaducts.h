@@ -30,12 +30,29 @@ struct DREAMCITYELEMENTS_API FDreamCityPier
 
 	/** The deck's width there, from street line to street line, cm. */
 	double DeckWidth = 0;
+
+	/** A way's for people on foot alone: a slender column, FootColumn square, and no cap. */
+	bool bFoot = false;
 };
 
 namespace DreamCity
 {
 	/** How deep the slab under a raised road's surfaces is, cm. */
 	inline constexpr double DeckThickness = 120.0;
+
+	/** A raised way for people on foot alone -- a walkway, a stair, a bridge across a street -- is lighter: its slab this deep,
+	 *  and it stands on columns this wide, square, cm. */
+	inline constexpr double FootDeckThickness = 60.0;
+	inline constexpr double FootColumn = 40.0;
+
+	/** How deep the slab under a raised way is: a way on foot's, or a road's. */
+	inline double DeckThicknessOf(const bool bFoot)
+	{
+		return bFoot ? FootDeckThickness : DeckThickness;
+	}
+
+	/** Whether every road that meets at a node is a way for people on foot alone, so its face stands as theirs do. */
+	DREAMCITYELEMENTS_API bool OnFootOnly(const FDreamCityLayout& Layout, int32 Node);
 
 	/** No pier is given where the underside of the deck is less than this above the ground, cm: there the road lies on it. */
 	inline constexpr double LeastPierHeight = 250.0;
