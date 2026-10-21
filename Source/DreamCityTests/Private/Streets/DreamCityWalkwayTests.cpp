@@ -124,6 +124,22 @@ bool FDreamCityWalkwayLinesTest::RunTest(const FString& Parameters)
 	FDreamCityWalkwaySpec Narrow = Spec;
 	Narrow.Sidewalk = 300.0;
 	TestFalse(TEXT("none on a sidewalk too narrow"), DreamCity::MakeWalkways(Street, Narrow, Lines, Why));
+
+	// Along a stretch of the street: the walkways keep to it, and their stairs and bridges with them.
+	FDreamCityWalkwaySpec Stretch = Spec;
+	Stretch.AlongFrom = 22000.0;
+	Stretch.AlongTo = 30000.0;
+	if (TestTrue(TEXT("walkways along a stretch of the street"), DreamCity::MakeWalkways(Street, Stretch, Lines, Why)))
+	{
+		TestFalse(TEXT("all of them within it"), Lines.ContainsByPredicate([](const FDreamCityWalkwayLine& Line)
+			{
+				return Line.Points.ContainsByPredicate([](const FVector& Point) { return Point.X < 2000.0 - 1.0 || Point.X > 10000.0 + 1.0; });
+			}));
+		TestTrue(TEXT("from where it starts"), FMath::IsNearlyEqual(Lines[0].Points[0].X, 2000.0, 1.0));
+	}
+	Stretch.AlongFrom = 0.0;
+	Stretch.AlongTo = 4000.0;
+	TestFalse(TEXT("none along a stretch outside the city"), DreamCity::MakeWalkways(Street, Stretch, Lines, Why));
 	return true;
 }
 
@@ -306,7 +322,8 @@ bool FDreamCityWalkwayWrongTest::RunTest(const FString& Parameters)
 		TEXT("walkway Upper { Over = Avenue; Class = Deck; Stairs = Stair; Height = 2m; }"),
 		TEXT("walkway Upper { Over = Avenue; Class = Deck; }"),
 		TEXT("walkway Upper { Over = West; Class = Deck; Stairs = Stair; }"),
-		TEXT("walkway Upper { Over = Avenue; Class = Deck; Stairs = Stair; Width = 3m; }") })
+		TEXT("walkway Upper { Over = Avenue; Class = Deck; Stairs = Stair; Width = 3m; }"),
+		TEXT("walkway Upper { Over = Avenue; Class = Deck; Stairs = Stair; Along = 0m .. 0m; }") })
 	{
 		const FDreamCityDctResult Result = DreamCity::Dct::Compile(FString(Town).Replace(Walkway, Wrong));
 		TestTrue(FString::Printf(TEXT("refused: %s"), Wrong), Result.HasErrors());

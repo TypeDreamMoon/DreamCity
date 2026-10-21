@@ -32,13 +32,14 @@ namespace DreamCity
 		const FDreamCityWalkedLine Walked(Street);
 		double From = 0.0;
 		double To = 0.0;
-		if (Walked.Points.Num() < 2 || !Walked.LongestInside(Spec.Boundary, Step, From, To) || (To - Spec.Inset) - (From + Spec.Inset) <= Step)
+		const bool bInside = Walked.Points.Num() >= 2 && Walked.LongestInside(Spec.Boundary, Step, From, To);
+		From = FMath::Max(From + Spec.Inset, Spec.AlongFrom);
+		To = FMath::Min(To - Spec.Inset, Spec.AlongTo);
+		if (!bInside || To - From <= Step)
 		{
 			OutError = TEXT("too little of its street lies inside the city for walkways over it");
 			return false;
 		}
-		From += Spec.Inset;
-		To -= Spec.Inset;
 
 		// Where a point Across the street's middle lies at a station along it, Up over the street there (a driver's right, in
 		// Unreal's world: along +X, +Y).

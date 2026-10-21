@@ -21,6 +21,11 @@ struct FDreamCityUndergroundSpec
 	/** How far from where the street on the ground leaves the city, or ends, the way stops short, cm. */
 	double Inset = 1500.0;
 
+	/** The stretch of the street the way keeps to, from and to how far along it from its first point, cm: all of it unless
+	 *  it says. */
+	double AlongFrom = 0.0;
+	double AlongTo = TNumericLimits<double>::Max();
+
 	/** The street on the ground: how far its street lines are from its middle (half its width and a sidewalk), and how high
 	 *  its sidewalks stand over it (FDreamCityStreets::Kerb), cm: a stair starts down from the sidewalk's height. */
 	double StreetHalfWidth = 1300.0;
@@ -51,7 +56,8 @@ namespace DreamCity
 {
 	/**
 	 * The lines of an underground street under Street (its middle, cm, heights kept): the way, Depth under the street's
-	 * middle, along the stretch of it inside the boundary less Inset at either end; and every Entrances along it, starting
+	 * middle, along the stretch of it inside the boundary less Inset at either end and between AlongFrom and AlongTo; and
+	 * every Entrances along it, starting
 	 * half that in, a stair, each on the other side from the last, right first as the street runs. A stair starts from a landing level with the
 	 * sidewalk, from half a metre behind the street line -- so its end lies by the sidewalk -- back to where it goes down
 	 * along the street, its width behind the line, StairRun for each centimetre of the depth; then it turns and runs under

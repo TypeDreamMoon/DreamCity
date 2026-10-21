@@ -673,8 +673,9 @@ hillside junctions, terraces and outskirts ask their cities to have none.
 on foot under a street the network draws on the ground, and stairs down to it from its sidewalks (`DreamCity::MakeUnderground`,
 `DreamCityUnderground.h`). `Class` and `Stairs` name the classes they are drawn as, each `Foot = true`; `Depth`, from 6.5 m --
 deep enough to be roofed over -- to 30 m (7 m), is how far the way's floor lies under the street's middle; `Entrances`, 30 m
-or more (80 m), how far apart the stairs stand along it. The way runs under the street's middle along as much of it as lies
-inside the boundary, 15 m short of either end. Every `Entrances` along it, starting half that in, a stair, each on the other
+or more (80 m), how far apart the stairs stand along it; `Along`, `a .. b`, the stretch of the street it keeps to, from `a`
+to `b` along it from its first point (all of it unless it says). The way runs under the street's middle along as much of
+that as lies inside the boundary, 15 m short of either end. Every `Entrances` along it, starting half that in, a stair, each on the other
 side from the last kept, right first as the street runs: from a landing level with the sidewalk, half a metre behind the
 street line -- so people step onto it from the sidewalk -- back to the stair's line, its width behind the street line, along it
 the landing's width, then down along the street, two of run to one of depth, and on under the sidewalk and the street to
@@ -692,9 +693,10 @@ each side, stairs down from them onto the sidewalks, and bridges across between 
 `DreamCityWalkways.h`). `Class` and `Stairs` name the classes they are drawn as, each `Foot = true`, a walkway as wide as
 `Class`, a stair as `Stairs`; the two side by side, and 25 cm by the kerb, must fit on the sidewalk. `Height`, 3 m to 20 m
 (6 m), is how high the walkways' floors stand over the sidewalk; `Entrances`, 30 m or more (80 m), how far apart the stairs
-stand along each side; `Crossings` (120 m) how far apart the bridges across, `0m` for none. Each walkway runs against its
-street line, its middle half its width in, along as much of the street as lies inside the boundary, 15 m short of either
-end. Every `Entrances` along each side, starting half that in on the right and a whole one on the left, a stair: across
+stand along each side; `Crossings` (120 m) how far apart the bridges across, `0m` for none; `Along`, `a .. b`, the stretch
+of the street they keep to, from `a` to `b` along it from its first point (all of it unless it says). Each walkway runs
+against its street line, its middle half its width in, along as much of that as lies inside the boundary, 15 m short of
+either end. Every `Entrances` along each side, starting half that in on the right and a whole one on the left, a stair: across
 from the walkway's middle to the stair's, 25 cm and half its width from the kerb, along the street a landing its width,
 then down along it, two of run to one of height, onto the sidewalk. A stair that would leave the boundary or come within
 3 m of another street drawn on the ground is left out. Every `Crossings` along the street, starting half that in, a bridge

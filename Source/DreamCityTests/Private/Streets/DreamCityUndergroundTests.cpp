@@ -109,6 +109,23 @@ bool FDreamCityUndergroundLinesTest::RunTest(const FString& Parameters)
 	FDreamCityUndergroundSpec Outside = Spec;
 	Outside.Boundary = { FVector2D(30000.0, 30000.0), FVector2D(31000.0, 30000.0), FVector2D(31000.0, 31000.0) };
 	TestFalse(TEXT("no way where its street lies outside the city"), DreamCity::MakeUnderground(Street, Outside, Lines, Why));
+
+	// Along a stretch of the street: the way keeps to it, inside the city still, and so do its stairs.
+	FDreamCityUndergroundSpec Stretch = Spec;
+	Stretch.AlongFrom = 10000.0;
+	Stretch.AlongTo = 20000.0;
+	if (TestTrue(TEXT("a way along a stretch of the street"), DreamCity::MakeUnderground(Street, Stretch, Lines, Why)))
+	{
+		TestEqual(TEXT("from where the stretch starts"), Lines[0].Points[0].X, -10000.0, 1.0);
+		TestEqual(TEXT("to where it ends"), Lines[0].Points.Last().X, 0.0, 1.0);
+		TestFalse(TEXT("its stairs within it"), Lines.ContainsByPredicate([](const FDreamCityUndergroundLine& Line)
+			{
+				return Line.Points.ContainsByPredicate([](const FVector& Point) { return Point.X > 1.0; });
+			}));
+	}
+	Stretch.AlongFrom = 35000.0;
+	Stretch.AlongTo = 40000.0;
+	TestFalse(TEXT("none along a stretch outside the city"), DreamCity::MakeUnderground(Street, Stretch, Lines, Why));
 	return true;
 }
 
@@ -200,7 +217,9 @@ bool FDreamCityUndergroundWrongTest::RunTest(const FString& Parameters)
 		TEXT("underground Mall { Under = Nowhere; Class = Concourse; Stairs = Stair; }"),
 		TEXT("underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Depth = 3m; }"),
 		TEXT("underground Mall { Under = Avenue; Class = Concourse; }"),
-		TEXT("underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Width = 8m; }") })
+		TEXT("underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Width = 8m; }"),
+		TEXT("underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Along = 100m .. 50m; }"),
+		TEXT("underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Along = 100m; }") })
 	{
 		const FDreamCityDctResult Result = DreamCity::Dct::Compile(TownWith(Wrong));
 		TestTrue(FString::Printf(TEXT("refused: %s"), Wrong), Result.HasErrors());

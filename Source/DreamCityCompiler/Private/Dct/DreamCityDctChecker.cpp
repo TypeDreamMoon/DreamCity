@@ -398,6 +398,36 @@ namespace DreamCity::Dct
 				return true;
 			}
 
+			/** Along = a .. b: the stretch of a street, from and to how far along it from its first point, a way under or over it
+			 *  keeps to. */
+			bool ReadAlong(const int32 AstIndex, double& OutFrom, double& OutTo)
+			{
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Span = ExprAt(AstIndex);
+				if (Span.Kind != EAstExpr::Range || Span.Children.Num() != 2)
+				{
+					Error(Codes::WrongArgument, Span.Pos, TEXT("Along is a stretch of the street from its first point, as in Along = 200m .. 600m"));
+					return false;
+				}
+				double Low = 0;
+				double High = 0;
+				if (!ReadFixed(Span.Children[0], EDim::Length, TEXT("Along"), Low) || !ReadFixed(Span.Children[1], EDim::Length, TEXT("Along"), High))
+				{
+					return false;
+				}
+				if (Low < 0.0 || High <= Low)
+				{
+					Error(Codes::WrongArgument, Span.Pos, TEXT("Along runs from low to high, from 0m"));
+					return false;
+				}
+				OutFrom = Low;
+				OutTo = High;
+				return true;
+			}
+
 			/** A road class's name. */
 			/** true or false. */
 			bool ReadBool(const FAstArg* Arg, const TCHAR* What, bool& OutValue)
@@ -1693,9 +1723,9 @@ namespace DreamCity::Dct
 			}
 
 			/**
-			 * underground Name { Under = A; Class = Concourse; Stairs = Stair; Depth = 7m; Entrances = 80m; }: a way for people on
-			 * foot under the street A, and stairs down to it from its sidewalks, each a road of its class, sunken, on a level of
-			 * its own below every other (DreamCityUnderground.h).
+			 * underground Name { Under = A; Class = Concourse; Stairs = Stair; Depth = 7m; Entrances = 80m; Along = 0m .. 400m; }:
+			 * a way for people on foot under the street A, and stairs down to it from its sidewalks, each a road of its class,
+			 * sunken, on a level of its own below every other (DreamCityUnderground.h).
 			 */
 			void CompileUnderground(const FDctStatement& Block)
 			{
@@ -1758,9 +1788,13 @@ namespace DreamCity::Dct
 					{
 						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 3000.0, Spec.Entrances);
 					}
+					else if (Name == TEXT("Along"))
+					{
+						ReadAlong(ExprOf(Statement, TEXT("a stretch")), Spec.AlongFrom, Spec.AlongTo);
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an underground has no %s; it takes Under, Class, Stairs, Depth and Entrances"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an underground has no %s; it takes Under, Class, Stairs, Depth, Entrances and Along"), *Name));
 					}
 				}
 				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
@@ -1836,9 +1870,9 @@ namespace DreamCity::Dct
 			}
 
 			/**
-			 * walkway Name { Over = A; Class = Deck; Stairs = Stair; Height = 6m; Entrances = 80m; Crossings = 120m; }: walkways
-			 * over both of the street A's sidewalks, stairs down from them and bridges across between them, each a road of its
-			 * class, raised, on a level of its own above every other (DreamCityWalkways.h).
+			 * walkway Name { Over = A; Class = Deck; Stairs = Stair; Height = 6m; Entrances = 80m; Crossings = 120m; Along = 0m ..
+			 * 400m; }: walkways over both of the street A's sidewalks, stairs down from them and bridges across between them, each
+			 * a road of its class, raised, on a level of its own above every other (DreamCityWalkways.h).
 			 */
 			void CompileWalkway(const FDctStatement& Block)
 			{
@@ -1905,9 +1939,13 @@ namespace DreamCity::Dct
 					{
 						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Crossings"), 0.0, Spec.Crossings);
 					}
+					else if (Name == TEXT("Along"))
+					{
+						ReadAlong(ExprOf(Statement, TEXT("a stretch")), Spec.AlongFrom, Spec.AlongTo);
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a walkway has no %s; it takes Over, Class, Stairs, Height, Entrances and Crossings"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a walkway has no %s; it takes Over, Class, Stairs, Height, Entrances, Crossings and Along"), *Name));
 					}
 				}
 				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;

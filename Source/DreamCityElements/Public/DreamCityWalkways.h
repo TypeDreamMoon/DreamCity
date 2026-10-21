@@ -25,6 +25,11 @@ struct FDreamCityWalkwaySpec
 	/** How far from where the street on the ground leaves the city, or ends, the walkways stop short, cm. */
 	double Inset = 1500.0;
 
+	/** The stretch of the street the walkways keep to, from and to how far along it from its first point, cm: all of it unless
+	 *  it says. */
+	double AlongFrom = 0.0;
+	double AlongTo = TNumericLimits<double>::Max();
+
 	/** The street on the ground: half its width, its sidewalks' width and how high they stand over it (FDreamCityStreets::Kerb),
 	 *  cm. */
 	double HalfWidth = 900.0;
@@ -79,7 +84,7 @@ namespace DreamCity
 	/**
 	 * The walkways over Street (its middle, cm, heights kept): along each side, against the street line -- their middles half
 	 * a walkway in from it -- Height over the sidewalk, along the stretch of the street inside the boundary less Inset at
-	 * either end; every Entrances along each, starting half that in on the right and a whole one in on the left, a stair
+	 * either end and between AlongFrom and AlongTo; every Entrances along each, starting half that in on the right and a whole one in on the left, a stair
 	 * down from it: a landing across from the walkway's middle to the stair's, by the kerb, along the street the stair's
 	 * width, then down along it, StairRun for each centimetre, onto the sidewalk; and every Crossings along the street,
 	 * starting half that in, a bridge straight across from one walkway's middle to the other's, moved on past a stair it would

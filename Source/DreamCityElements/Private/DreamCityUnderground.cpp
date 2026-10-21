@@ -36,12 +36,12 @@ namespace DreamCity
 			return Spec.Boundary.Num() < 3 || DreamCityGeometry::PointInRing(Point, Spec.Boundary);
 		};
 
-		// The longest stretch of the street inside the boundary, less the insets.
+		// The longest stretch of the street inside the boundary, less the insets, within the stretch it keeps to.
 		double BestFrom = 0.0;
 		double BestTo = 0.0;
 		Walked.LongestInside(Spec.Boundary, Step, BestFrom, BestTo);
-		const double From = BestFrom + Spec.Inset;
-		const double To = BestTo - Spec.Inset;
+		const double From = FMath::Max(BestFrom + Spec.Inset, Spec.AlongFrom);
+		const double To = FMath::Min(BestTo - Spec.Inset, Spec.AlongTo);
 		if (To - From <= Step)
 		{
 			OutError = TEXT("too little of its street lies inside the city for a way under it");
