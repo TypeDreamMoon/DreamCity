@@ -82,7 +82,8 @@ Every road edge carries a layer -- 0 for the ground, positive for elevated level
 in the network data, in `UDreamCityData` and in the PCG attributes (`DC/Layer`). Planarization connects only
 edges of the same layer; blocks are the faces of the ground layer alone; an elevated road's footprint reaches
 the lots below it only as a value (`lot.clearance`). Spline heights are kept, not flattened on the way in. The
-first version only produces layer 0.
+first version only produced layer 0; raised and sunken roads, interchanges and decks came on 2026-10-18 ([City.md](City.md),
+Raised and sunken roads).
 
 The layer is a value, not part of any identity: parent edges, sub-edges, nodes, blocks and lots keep the
 recipes they have. A road changed from ground to elevated changes identities exactly as the topology changes
@@ -211,7 +212,8 @@ of one class under a rail and the roads of another over a river would each want 
 
 ### Traffic is planned on what the asset keeps
 
-Traffic -- vehicles and people moving along the generated streets -- is not built yet; what it will need that a baked
+Traffic -- vehicles and people moving along the generated streets -- was not built yet (it was the same day: below, and
+[Traffic.md](Traffic.md), [Crowd.md](Crowd.md)); what it would need that a baked
 city would otherwise lack is kept now. The asset keeps the road classes its roads were built with
 (`UDreamCityData::RoadClasses`: lanes each way, median, corners, crossings, rank), the side traffic keeps to
 (`bKeepRight`) and the seed root (`SeedRoot`), at data version 7. The identity kinds `Lane` and `Movement` are reserved
@@ -224,8 +226,8 @@ for what traffic will say.
 Why: the asset is all a game has, and its sub-edges already carry the network; but a road whose lanes are its class's
 says -1, and without the classes and the side traffic keeps to no lane can be placed from the asset alone. Keeping them
 now spares a migration later -- baking again is the migration, and a version bump says which assets need it. The lane
-graph itself waits on choices not yet made: a simulator of DreamCity's own or Mass and ZoneGraph, how a `.dct` says
-speeds and signals, how far people walking go.
+graph itself waited on choices made the same day, below: a simulator of DreamCity's own rather than Mass and ZoneGraph,
+speeds and signals on the road classes, people walking the sidewalks, crossings and ways on foot.
 
 ### The traffic graph is DreamCity's own, and baked
 

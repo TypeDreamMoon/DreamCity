@@ -281,7 +281,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
-| `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
+| `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 | `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
@@ -575,7 +575,10 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   `setback(Street = 3m, Sides = 2m .. 4m, Rear = 6m)`, each asked of each lot as `Height` is -- from its street edges,
   from its sides that no neighbour builds against, and from its back. A side shared with a neighbour (`Party = Shared`)
   stays on the line; with `Party = None` both neighbours keep their sides, so two buildings stand twice it apart.
-- **Coverage** is the most of its lot a building covers, a share asked of each lot (`Coverage = 50% .. 70%`): while the
+  `setback(...)` sets only what it names: `setback(Street = 3m)` leaves the sides and the back as they were -- none in a
+  district, its district's in a patch. A negative length is no setback.
+- **Coverage** is the most of its lot a building covers, a share asked of each lot (`Coverage = 50% .. 70%`), held to 0%
+  to 100% where it is used: while the
   building would cover more, its back and its open sides come in further, its street line kept.
   Zoning keeps both on the lot (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`, `lot.coverage`), and the
   grammar starts from the footprint they leave -- in the bake, in a lot grown at run time and in the PCG nodes alike.

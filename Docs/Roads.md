@@ -292,9 +292,9 @@ leave.
 
 From the network and its shaped streets the layout builds the city's traffic graph (`FDreamCityTraffic`,
 `DreamCityTraffic.h`), and the bake keeps it in the asset (`UDreamCityData::Traffic`, data version 9; which classes are
-freeways and their limits, `FDreamCityBakedRoadClass::bControlled` and `Speed`, version 12). It is a graph,
-not a simulation: what drives or walks on it is the game's. Traffic keeps to the side the city's `Drive` says, right
-unless it says `Left`.
+freeways and their limits, `FDreamCityBakedRoadClass::bControlled` and `Speed`, version 12). It is a graph, not a
+simulation: DreamCity's own traffic and crowd drive and walk it ([Traffic.md](Traffic.md), [Crowd.md](Crowd.md)), and a
+game may run its own on it instead. Traffic keeps to the side the city's `Drive` says, right unless it says `Left`.
 
 - **Lanes** (`FDreamCityLane`): each road's lanes as its surface gives them (above), with the node each comes from and
   goes to, the lanes beside it on its left and right going the same way, whether it comes in or leaves through the
