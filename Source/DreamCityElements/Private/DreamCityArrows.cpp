@@ -60,6 +60,42 @@ namespace DreamCityArrowsPrivate
 	}
 }
 
+namespace DreamCityArrowsPrivate
+{
+	/** The height of the strip at a point in plan, each pair of its rows taken as two triangles; false off it. */
+	bool StripHeightAt(const FDreamCityRoadStrip& Strip, const FVector2D& At, double& OutZ)
+	{
+		const int32 Rows = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		for (int32 Row = 0; Row + 1 < Rows; ++Row)
+		{
+			const FVector* Triangles[2][3] = {
+				{ &Strip.Left[Row], &Strip.Right[Row], &Strip.Right[Row + 1] },
+				{ &Strip.Left[Row], &Strip.Right[Row + 1], &Strip.Left[Row + 1] },
+			};
+			for (const auto& Corners : Triangles)
+			{
+				const FVector2D A(*Corners[0]);
+				const FVector2D B(*Corners[1]);
+				const FVector2D C(*Corners[2]);
+				const double Area = FVector2D::CrossProduct(B - A, C - A);
+				if (FMath::Abs(Area) < 1.0)
+				{
+					continue;
+				}
+				const double OfA = FVector2D::CrossProduct(B - At, C - At) / Area;
+				const double OfB = FVector2D::CrossProduct(C - At, A - At) / Area;
+				const double OfC = 1.0 - OfA - OfB;
+				if (OfA >= -1e-6 && OfB >= -1e-6 && OfC >= -1e-6)
+				{
+					OutZ = OfA * Corners[0]->Z + OfB * Corners[1]->Z + OfC * Corners[2]->Z;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+}
+
 namespace DreamCity::Arrows
 {
 	using namespace DreamCityArrowsPrivate;
@@ -139,6 +175,18 @@ namespace DreamCity::Arrows
 		return Middle + FVector(-Ahead.Y, Ahead.X, 0.0) * Across;
 	}
 
+	FVector OnCarriageway(const FDreamCityLayout& Layout, const FDreamCityLane& Lane, const double Along, const double Across)
+	{
+		FVector Point = OnLane(Lane, Along, Across);
+		const int32 SubEdge = Layout.Network.FindSubEdge(Lane.SubEdge);
+		double Z = 0.0;
+		if (Layout.Streets.Roads.IsValidIndex(SubEdge) && DreamCityArrowsPrivate::StripHeightAt(Layout.Streets.Roads[SubEdge].Carriageway, FVector2D(Point), Z))
+		{
+			Point.Z = Z;
+		}
+		return Point;
+	}
+
 	void AddStopWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const TConstArrayView<int32> Lanes, const FString& Word, const FString& Font)
 	{
 		// As high over the lane as its markings are.
@@ -198,7 +246,7 @@ namespace DreamCity::Arrows
 				for (int32 Each = 0; Each < 3; ++Each)
 				{
 					const FVector2D& Flat = Corners[Corner + Each];
-					Placed[Each] = OnLane(Lane, Far + (Flat.Y - Bounds.Min.Y) * WordStretch, Flat.X) + FVector(0.0, 0.0, Lift);
+					Placed[Each] = OnCarriageway(Layout, Lane, Far + (Flat.Y - Bounds.Min.Y) * WordStretch, Flat.X) + FVector(0.0, 0.0, Lift);
 				}
 				// Each faced up.
 				if (FVector::CrossProduct(Placed[1] - Placed[0], Placed[2] - Placed[0]).Z < 0.0)

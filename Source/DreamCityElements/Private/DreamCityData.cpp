@@ -168,7 +168,7 @@ namespace DreamCityDataPrivate
 		return AddPlaced(Mesh, Shape, [&HeightAt](const FVector2D& Point) { return FVector(Point, HeightAt(Point)); });
 	}
 
-	/** The lanes' turn arrows, each drawn in its own frame and laid along its lane, on the carriageway as its lane lies. */
+	/** The lanes' turn arrows, each drawn in its own frame and laid along its lane, on its road's carriageway. */
 	void AddTurnArrows(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout)
 	{
 		using namespace DreamCity::Arrows;
@@ -182,9 +182,9 @@ namespace DreamCityDataPrivate
 			}
 			for (const FPolygon& Piece : DreamCityGeometry::Union(Pieces))
 			{
-				AddPlaced(Mesh, Piece, [&Lane, &Arrow](const FVector2D& Point)
+				AddPlaced(Mesh, Piece, [&Layout, &Lane, &Arrow](const FVector2D& Point)
 				{
-					return OnLane(Lane, Arrow.Tail + Point.X, Point.Y) + FVector(0.0, 0.0, MarkingLift);
+					return OnCarriageway(Layout, Lane, Arrow.Tail + Point.X, Point.Y) + FVector(0.0, 0.0, MarkingLift);
 				});
 			}
 		}

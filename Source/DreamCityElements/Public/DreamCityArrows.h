@@ -54,6 +54,10 @@ namespace DreamCity::Arrows
 	 *  of the lane's middle there. */
 	DREAMCITYELEMENTS_API FVector OnLane(const FDreamCityLane& Lane, double Along, double Across);
 
+	/** The same, at the height of its road's carriageway there -- across a road laid on a slope as well as along it -- or of
+	 *  the lane's middle where the carriageway has no surface. What is painted on a lane lies on it so. */
+	DREAMCITYELEMENTS_API FVector OnCarriageway(const FDreamCityLayout& Layout, const FDreamCityLane& Lane, double Along, double Across);
+
 	/** A stop word's letters: how high they stand -- the font's em -- before they are drawn out along the lane, and how far
 	 *  out; how far before the stop line it ends, past the arrows where the lane has them; and how far it keeps inside the
 	 *  lane's edges, cm. */
