@@ -145,6 +145,12 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 			Light->SetLightColor(LightColour);
 			Light->SetIntensity(Intensity * Night);
 			Light->SetAttenuationRadius(Radius);
+			// The nearest cast shadows, as many as asked: Nearest gives them nearest first.
+			const bool bShadow = Index < ShadowedLights;
+			if (Light->CastShadows != bShadow)
+			{
+				Light->SetCastShadows(bShadow);
+			}
 		}
 		Light->SetVisibility(bOn);
 	}

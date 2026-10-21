@@ -193,8 +193,9 @@ says with `bFollowSun` off; a level whose own day and night sets the collection 
 
 A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
 place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. While it is dark the component
-stands a light of its own at each of the `MaxLights` street lights nearest the view (32), within `Reach` (120 m): point
-lights without shadows, `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
+stands a light of its own at each of the `MaxLights` street lights nearest the view (32, up to 256), within `Reach`
+(120 m): point lights, the `ShadowedLights` nearest of them casting shadows (none unless asked: each costs a shadow of its
+own), `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
 as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit by their lenses alone.
 
 ## Not yet

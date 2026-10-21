@@ -4,12 +4,16 @@
 // the library's lamps each marked where its light falls from, and those marks kept by the bake; and the library's
 // materials reading the time of day from one collection, its lamps, windows and neon lit at night.
 
+#include "DreamCityActor.h"
+#include "Components/PointLightComponent.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
 #include "DreamCityData.h"
 #include "DreamCityDckCompiler.h"
 #include "DreamCityNight.h"
 #include "DreamCityProject.h"
 #include "DreamCityStreetProfiles.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -158,6 +162,59 @@ bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s gives light at night"), Lit), NightGlowOf(Lit) > 0.0f);
 	}
 	TestEqual(TEXT("a wall gives none"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_Wall")), 0.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightShadowsTest, "DreamCity.Night.TheNearestStreetLightsCastShadowsAsAsked",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
+{
+	// Six street lights 10 m apart along a street; at night, the four nearest the view shine, the two nearest casting shadows.
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		FDreamCityPoint& Point = Data->Points.AddDefaulted_GetRef();
+		Point.Tags = { DreamCity::PointTags::Light };
+		Point.Location = FVector(1000.0 * Index, 0.0, 800.0);
+	}
+	ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
+	if (!TestNotNull(TEXT("a city"), City) || !TestNotNull(TEXT("its night"), City->Night.Get()))
+	{
+		return false;
+	}
+	City->City = Data;
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.bFollowSun = false;
+	Night.bSetMaterials = false;
+	Night.Night = 1.0f;
+	Night.MaxLights = 4;
+	Night.ShadowedLights = 2;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	TArray<UPointLightComponent*> Lights;
+	City->GetComponents(Lights);
+	TArray<double> Shadowed;
+	int32 Shining = 0;
+	for (const UPointLightComponent* Light : Lights)
+	{
+		if (Light->IsVisible())
+		{
+			++Shining;
+			if (Light->CastShadows)
+			{
+				Shadowed.Add(Light->GetComponentLocation().X);
+			}
+		}
+	}
+	Shadowed.Sort();
+	TestEqual(TEXT("the four nearest shine"), Shining, 4);
+	TestTrue(FString::Printf(TEXT("the two nearest cast shadows (%d)"), Shadowed.Num()), Shadowed.Num() == 2 && FMath::IsNearlyEqual(Shadowed[0], 0.0, 1.0) && FMath::IsNearlyEqual(Shadowed[1], 1000.0, 1.0));
+
+	// None, as the city has them by default.
+	Night.ShadowedLights = 0;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	TestFalse(TEXT("by default none"), Lights.ContainsByPredicate([](const UPointLightComponent* Light) { return Light->IsVisible() && Light->CastShadows; }));
 	return true;
 }
 

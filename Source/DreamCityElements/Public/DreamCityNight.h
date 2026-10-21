@@ -62,6 +62,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 256))
 	int32 MaxLights = 32;
 
+	/** How many of those, the nearest the view, cast shadows; 0 for none. Each that does costs a shadow of its own. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 64))
+	int32 ShadowedLights = 0;
+
 	/** How far from the view a street light sheds light, cm. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
 	float Reach = 12000.0f;
