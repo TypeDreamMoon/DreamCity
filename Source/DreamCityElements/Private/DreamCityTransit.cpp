@@ -167,7 +167,7 @@ namespace DreamCity
 			return Line.Width * 0.5 + Line.PlatformWidth + CorridorWallThickness;
 		}
 
-		TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network)
+		TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network, const TFunctionRef<double(const FVector2D&)> GroundAt)
 		{
 			// The sharpest a road may cross a line at before its street lines are taken as that far along it.
 			const double LeastSine = FMath::Sin(UE_DOUBLE_PI / 8.0);
@@ -175,7 +175,7 @@ namespace DreamCity
 			for (int32 Index = 0; Index < Transit.Lines.Num(); ++Index)
 			{
 				const FDreamCityRail& Line = Transit.Lines[Index];
-				if (Line.Layer != 0 || Line.Points.Num() < 2)
+				if (Line.Layer > 0 || Line.Points.Num() < 2)
 				{
 					continue;
 				}
@@ -210,6 +210,12 @@ namespace DreamCity
 							const FVector Q1(Edge.Points[B + 1].X, Edge.Points[B + 1].Y, 0.0);
 							FVector Hit;
 							if (!FMath::SegmentIntersection2D(P0, P1, Q0, Q1, Hit))
+							{
+								continue;
+							}
+							// An underground line meets a road at the ground only where it has come up onto it.
+							const double Share = FVector2D::Distance(FVector2D(P0), FVector2D(Hit)) / FMath::Max(FVector2D::Distance(FVector2D(P0), FVector2D(P1)), UE_DOUBLE_SMALL_NUMBER);
+							if (Line.Layer < 0 && GroundAt(FVector2D(Hit)) - FMath::Lerp(Points[A].Z, Points[A + 1].Z, Share) > LeastCutDepth)
 							{
 								continue;
 							}
@@ -308,7 +314,7 @@ namespace DreamCity
 			return FMath::Abs(At - Along) < 1.0;
 		}
 
-		TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, const TFunctionRef<double(const FVector2D&)> GroundAt)
+		TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, const TFunctionRef<double(const FVector2D&)> GroundAt, const EOpen Which)
 		{
 			TArray<TArray<FVector>> Out;
 			if (Line.Layer > 0 || Line.Points.Num() < 2)
@@ -318,7 +324,10 @@ namespace DreamCity
 			const TArray<FVector> Points = DreamCityTransitPrivate::Walked(Line);
 			if (Line.Layer == 0)
 			{
-				Out.Add(Points);
+				if (EnumHasAnyFlags(Which, EOpen::Ground))
+				{
+					Out.Add(Points);
+				}
 				return Out;
 			}
 			// Its rows, and whether each is covered over.
@@ -332,23 +341,33 @@ namespace DreamCity
 				}
 			}
 			Rows.Add(Points.Last());
-			const auto Covered = [&GroundAt](const FVector& Row) { return GroundAt(FVector2D(Row)) - Row.Z >= TunnelHeadroom + TunnelRoof; };
-			TArray<bool> Over;
+			// Each stretch from a row to the next: roofed over where it is covered at both ends, in a cutting where it is below the
+			// ground at either, else on the ground.
+			TArray<double> Depth;
 			for (const FVector& Row : Rows)
 			{
-				Over.Add(Covered(Row));
+				Depth.Add(GroundAt(FVector2D(Row)) - Row.Z);
 			}
-			// Each run of stretches covered at neither end... or at one: from the mouth on.
+			const auto KindOf = [&Depth](const int32 Row)
+			{
+				if (Depth[Row] >= TunnelHeadroom + TunnelRoof && Depth[Row + 1] >= TunnelHeadroom + TunnelRoof)
+				{
+					return EOpen(0);
+				}
+				return Depth[Row] > LeastCutDepth || Depth[Row + 1] > LeastCutDepth ? EOpen::Cutting : EOpen::Ground;
+			};
+			// Each run of stretches of a kind asked for.
 			for (int32 Row = 0; Row + 1 < Rows.Num();)
 			{
-				if (Over[Row] && Over[Row + 1])
+				const EOpen Kind = KindOf(Row);
+				if (!EnumHasAnyFlags(Which, Kind))
 				{
 					++Row;
 					continue;
 				}
 				TArray<FVector>& Stretch = Out.AddDefaulted_GetRef();
 				Stretch.Add(Rows[Row]);
-				while (Row + 1 < Rows.Num() && !(Over[Row] && Over[Row + 1]))
+				while (Row + 1 < Rows.Num() && EnumHasAnyFlags(Which, KindOf(Row)))
 				{
 					Stretch.Add(Rows[++Row]);
 				}

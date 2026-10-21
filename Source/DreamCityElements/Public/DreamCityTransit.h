@@ -195,11 +195,13 @@ namespace DreamCity
 		DREAMCITYELEMENTS_API int32 ForwardTrack(const FDreamCityTransit& Transit, const FDreamCityRail& Line);
 
 		/**
-		 * Where the lines on the ground cross the roads on the ground: every meeting of a line's middle with the middle of a
-		 * road's sub-edge, the road's street lines along the line as far from it as the angle between the two makes them --
-		 * no further than a quarter of a right angle would. By line, then along it.
+		 * Where the lines cross the roads on the ground at the ground: every meeting of the middle of a line on the ground --
+		 * or of an underground line where it has come up onto the ground, no more than LeastCutDepth below GroundAt -- with the
+		 * middle of a road's sub-edge, the road's street lines along the line as far from it as the angle between the two makes
+		 * them, no further than a quarter of a right angle would. By line, then along it.
 		 */
-		DREAMCITYELEMENTS_API TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network);
+		DREAMCITYELEMENTS_API TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network,
+			TFunctionRef<double(const FVector2D&)> GroundAt);
 
 		/** How far a line on the ground keeps out from its middle to the outside of its walls: its deck's half width, its
 		 *  platforms' and a wall's. */
@@ -220,12 +222,22 @@ namespace DreamCity
 		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
 		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
 
+		/** Which of a line's stretches open to the sky: in a cutting, on the ground, or either. */
+		enum class EOpen : uint8
+		{
+			Cutting = 1,
+			Ground = 2,
+			Any = Cutting | Ground,
+		};
+		ENUM_CLASS_FLAGS(EOpen)
+
 		/**
 		 * The stretches of a line open to the sky, each as its middle's points: all of a line on the ground; of an underground
 		 * line, where it is less than a tunnel's headroom and roof below the ground (GroundAt) -- out of a portal into a cutting,
-		 * or up onto the ground; none of a raised line. Measured at its points and at most SunkenRowStep apart between.
+		 * below the ground by more than LeastCutDepth at either end of a stretch, then on the ground; none of a raised line. Those
+		 * Which asks for, measured at its points and at most SunkenRowStep apart between.
 		 */
-		DREAMCITYELEMENTS_API TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, TFunctionRef<double(const FVector2D&)> GroundAt);
+		DREAMCITYELEMENTS_API TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, TFunctionRef<double(const FVector2D&)> GroundAt, EOpen Which = EOpen::Any);
 
 		/** What the lots keep from: the decks of the raised lines, and the open stretches of the others out to their walls. */
 		DREAMCITYELEMENTS_API TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit, TFunctionRef<double(const FVector2D&)> GroundAt);

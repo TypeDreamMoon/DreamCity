@@ -2131,17 +2131,32 @@ namespace DreamCity
 			}
 			FlushHigh();
 		}
-		// And of a rail line on the ground or coming up to it, out to its walls: a fill lays no street across one.
+		// And of a rail line open to the sky, out to its walls: a fill's streets cross one on the ground at level crossings, but
+		// none runs along it; none crosses its cutting, too shallow for a bridge over its trains.
 		for (const FDreamCityRail& Line : Transit.Transit.Lines)
 		{
-			for (const TArray<FVector>& Stretch : DreamCity::Transit::OpenStretches(Line, FieldAt))
+			using DreamCity::Transit::EOpen;
+			const double HalfWidth = DreamCity::Transit::CorridorHalfWidth(Line);
+			for (const TArray<FVector>& Stretch : DreamCity::Transit::OpenStretches(Line, FieldAt, EOpen::Ground))
 			{
 				TArray<FVector2D> Middle;
 				for (const FVector& Point : Stretch)
 				{
 					Middle.Add(FVector2D(Point));
 				}
-				for (const FPolygon& Piece : DreamCityGeometry::Buffer(Middle, /*bClosed*/ false, DreamCity::Transit::CorridorHalfWidth(Line)))
+				TPair<FDreamCityFillOverhead, FBox2D>& Over = Overheads.Emplace_GetRef(FDreamCityFillOverhead(), FBox2D(Middle));
+				Over.Key.Line = MoveTemp(Middle);
+				Over.Key.HalfWidth = HalfWidth;
+				Over.Value = Over.Value.ExpandBy(HalfWidth);
+			}
+			for (const TArray<FVector>& Stretch : DreamCity::Transit::OpenStretches(Line, FieldAt, EOpen::Cutting))
+			{
+				TArray<FVector2D> Middle;
+				for (const FVector& Point : Stretch)
+				{
+					Middle.Add(FVector2D(Point));
+				}
+				for (const FPolygon& Piece : DreamCityGeometry::Buffer(Middle, /*bClosed*/ false, HalfWidth))
 				{
 					FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
 					Clear.Footprint = Piece;
@@ -3375,7 +3390,7 @@ namespace DreamCity
 			AddIdentity(Gate.Gate.Id, Gate.Recipe);
 		}
 		// Where the roads on the ground cross the lines on the ground.
-		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network);
+		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network, FieldAt);
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 

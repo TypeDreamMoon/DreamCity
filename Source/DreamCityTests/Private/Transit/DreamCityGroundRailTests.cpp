@@ -1,9 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A rail line on the ground: laid between walls, the lots keeping off it and no street a fill lays crossing it; where a road
-// drawn on the ground crosses it, a level crossing, the rails flush in the road and the beds and walls broken there. A train
+// A rail line on the ground: laid between walls, the lots keeping off it and no street a fill lays running along it; where a
+// road crosses it, a level crossing, the rails flush in the road and the beds and walls broken there. A train
 // closes a crossing from short of it until its tail is past, and the traffic waits at it. An underground line comes up
-// through a portal into a cutting, the ground cut over it, and onto the ground between a ground line's walls.
+// through a portal into a cutting no street crosses, the ground cut over it, and onto the ground between a ground line's walls,
+// crossed there at level crossings.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
@@ -66,6 +67,28 @@ city Rise(Seed = 32)
     district Town { Fill = grid(Cell = (50m, 40m), Class = Local); Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Height = 10m; Grammar = Box; }
 }
 )DCT");
+
+	/** How many times the grid's streets cross x = X where Where says of the y they cross at, and how many of their pieces
+	 *  run along it within a corridor's reach. */
+	TPair<int32, int32> GridStreetsAcross(const FDreamCityLayout& Layout, const double X, TFunctionRef<bool(double)> Where)
+	{
+		TPair<int32, int32> Out(0, 0);
+		const double Reach = DreamCity::Transit::CorridorHalfWidth(Layout.Transit.Lines[0]);
+		for (const FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
+		{
+			for (int32 Index = 0; Edge.Class == TEXT("Local") && Index + 1 < Edge.Points.Num(); ++Index)
+			{
+				const FVector& A = Edge.Points[Index];
+				const FVector& B = Edge.Points[Index + 1];
+				if ((A.X - X) * (B.X - X) < 0.0)
+				{
+					Out.Key += Where(FMath::Lerp(A.Y, B.Y, (X - A.X) / (B.X - A.X))) ? 1 : 0;
+				}
+				Out.Value += FMath::Abs(A.X - X) < Reach && FMath::Abs(B.X - X) < Reach && FVector::Dist2D(A, B) > 100.0 && Where((A.Y + B.Y) * 0.5) ? 1 : 0;
+			}
+		}
+		return Out;
+	}
 }
 
 using namespace DreamCityGroundRailTests;
@@ -107,22 +130,11 @@ bool FDreamCityGroundRailTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("a level crossing at each avenue"), OnAvenues, 2);
 
-	// No street the grid laid crosses it, and the lots keep off it out to its walls.
-	int32 Crossed = 0;
-	for (const FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
-	{
-		if (Edge.Class != TEXT("Local"))
-		{
-			continue;
-		}
-		for (int32 Index = 0; Index + 1 < Edge.Points.Num(); ++Index)
-		{
-			const double X0 = Edge.Points[Index].X;
-			const double X1 = Edge.Points[Index + 1].X;
-			Crossed += (X0 - -6000.0) * (X1 - -6000.0) < 0.0 ? 1 : 0;
-		}
-	}
-	TestEqual(TEXT("no street the grid laid crosses it"), Crossed, 0);
+	// The grid's streets cross it, each at a level crossing, and none runs along it; the lots keep off it out to its walls.
+	const auto Streets = DreamCityGroundRailTests::GridStreetsAcross(Layout, -6000.0, [](double) { return true; });
+	TestTrue(FString::Printf(TEXT("the grid's streets cross it (%d)"), Streets.Key), Streets.Key > 0);
+	TestEqual(TEXT("each at a level crossing"), Layout.Transit.Crossings.Num(), Streets.Key + 2);
+	TestEqual(TEXT("none runs along it"), Streets.Value, 0);
 	int32 OnIt = 0;
 	for (const FDreamCityLot& Lot : Layout.Lots)
 	{
@@ -225,7 +237,7 @@ bool FDreamCityCrossingTrafficTest::RunTest(const FString& Parameters)
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
-	if (!TestEqual(TEXT("two crossings"), Data->Transit.Crossings.Num(), 2))
+	if (!TestTrue(TEXT("the avenues' crossings and the grid's"), Data->Transit.Crossings.Num() > 2))
 	{
 		return false;
 	}
@@ -289,7 +301,7 @@ bool FDreamCityCrossingTrafficTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
-	TestEqual(TEXT("both ways of both avenues"), StopLines.Num(), 4);
+	TestEqual(TEXT("both ways of every road crossing it"), StopLines.Num(), 2 * Data->Transit.Crossings.Num());
 
 	// Two minutes: closed and open in turn; while it is, nothing that was short of its line goes over it, and some wait at it.
 	TArray<bool> WasClosed;
@@ -382,18 +394,12 @@ bool FDreamCityPortalTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("no lot over its cutting or by it on the ground"), OnIt, 0);
-	int32 Crossed = 0;
-	for (const FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
-	{
-		for (int32 Index = 0; Edge.Class == TEXT("Local") && Index + 1 < Edge.Points.Num(); ++Index)
-		{
-			const FVector& A = Edge.Points[Index];
-			const FVector& B = Edge.Points[Index + 1];
-			const double T = FMath::IsNearlyEqual(A.X, B.X) ? -1.0 : (-6000.0 - A.X) / (B.X - A.X);
-			Crossed += T > 0.0 && T < 1.0 && FMath::Lerp(A.Y, B.Y, T) > 2500.0 ? 1 : 0;
-		}
-	}
-	TestEqual(TEXT("no street the grid laid crosses it where it is open"), Crossed, 0);
+	const auto Cutting = DreamCityGroundRailTests::GridStreetsAcross(Layout, -6000.0, [](const double Y) { return Y > 1000.0 && Y < 5500.0; });
+	TestEqual(TEXT("no street the grid laid crosses its cutting"), Cutting.Key, 0);
+	const auto OnGround = DreamCityGroundRailTests::GridStreetsAcross(Layout, -6000.0, [](const double Y) { return Y > 6000.0; });
+	TestTrue(FString::Printf(TEXT("the grid's streets cross it on the ground (%d)"), OnGround.Key), OnGround.Key > 0);
+	TestEqual(TEXT("each at a level crossing"), Layout.Transit.Crossings.Num(), OnGround.Key);
+	TestEqual(TEXT("none runs along it there"), OnGround.Value, 0);
 
 	// Baked: its tunnel roofed over south of the portal, a portal over the mouth, a cutting's walls up to the ground, the
 	// ground cut over it, and a ground line's walls where it is on the ground.

@@ -1515,42 +1515,54 @@ namespace DreamCity
 			};
 			const TArray<double> Rows = RowsBetween(Line, 0.0, Length);
 			const double Half = Line.Width * 0.5;
-			// On the ground, the stretches between the roads that cross it, which its beds and walls run along; across a road the
-			// rails lie flush in it.
-			TArray<TPair<double, double>> Open = { { 0.0, Length } };
+			// At the ground, the roads that cross it at level crossings, along it: its beds and walls run between them, and across
+			// a road its rails lie flush in it.
 			TArray<TPair<double, double>> Crossed;
+			for (const FDreamCityLevelCrossing& Crossing : Transit.Crossings)
+			{
+				if (Crossing.Line == Index && Crossing.To > 0.0 && Crossing.From < Length)
+				{
+					Crossed.Emplace(FMath::Max<double>(Crossing.From, 0.0), FMath::Min<double>(Crossing.To, Length));
+				}
+			}
+			Crossed.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+			for (int32 Each = Crossed.Num() - 1; Each > 0; --Each)
+			{
+				if (Crossed[Each].Key <= Crossed[Each - 1].Value)
+				{
+					Crossed[Each - 1].Value = FMath::Max(Crossed[Each - 1].Value, Crossed[Each].Value);
+					Crossed.RemoveAt(Each);
+				}
+			}
+			const auto Between = [&Crossed](const TConstArrayView<TPair<double, double>> Stretches)
+			{
+				TArray<TPair<double, double>> Kept;
+				for (const TPair<double, double>& Stretch : Stretches)
+				{
+					double Was = Stretch.Key;
+					for (const TPair<double, double>& Road : Crossed)
+					{
+						if (Road.Value <= Was || Road.Key >= Stretch.Value)
+						{
+							continue;
+						}
+						if (Road.Key > Was + SameRow)
+						{
+							Kept.Emplace(Was, Road.Key);
+						}
+						Was = FMath::Max(Was, Road.Value);
+					}
+					if (Stretch.Value > Was + SameRow)
+					{
+						Kept.Emplace(Was, Stretch.Value);
+					}
+				}
+				return Kept;
+			};
+			const TArray<TPair<double, double>> Whole = { { 0.0, Length } };
+			const TArray<TPair<double, double>> Open = Between(Whole);
 			if (Line.Layer == 0)
 			{
-				for (const FDreamCityLevelCrossing& Crossing : Transit.Crossings)
-				{
-					if (Crossing.Line == Index && Crossing.To > 0.0 && Crossing.From < Length)
-					{
-						Crossed.Emplace(FMath::Max<double>(Crossing.From, 0.0), FMath::Min<double>(Crossing.To, Length));
-					}
-				}
-				Crossed.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
-				for (int32 Each = Crossed.Num() - 1; Each > 0; --Each)
-				{
-					if (Crossed[Each].Key <= Crossed[Each - 1].Value)
-					{
-						Crossed[Each - 1].Value = FMath::Max(Crossed[Each - 1].Value, Crossed[Each].Value);
-						Crossed.RemoveAt(Each);
-					}
-				}
-				Open.Reset();
-				double Was = 0.0;
-				for (const TPair<double, double>& Road : Crossed)
-				{
-					if (Road.Key > Was + SameRow)
-					{
-						Open.Emplace(Was, Road.Key);
-					}
-					Was = Road.Value;
-				}
-				if (Length > Was + SameRow)
-				{
-					Open.Emplace(Was, Length);
-				}
 				CorridorWalls(Open);
 			}
 			if (Line.Layer < 0)
@@ -1574,7 +1586,7 @@ namespace DreamCity
 						OnGround.Emplace(Under.Along[Row], Under.Along[Row + 1]);
 					}
 				}
-				CorridorWalls(OnGround);
+				CorridorWalls(Between(OnGround));
 			}
 			// The deck: its top, its edges and its underside, closed at the ends of an open line.
 			if (Line.Layer > 0)

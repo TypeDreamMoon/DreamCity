@@ -63,16 +63,17 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   the line: it stands at least half a platform from either end (`DCT5701`), at the middle of a line shorter than one
   (`DCT5704`). Two stations whose platforms meet are said (`DCT5702`) and stand where they are asked.
 - A line on the ground keeps its ground between walls (`DreamCity::Transit::CorridorHalfWidth`): its deck's half width, its
-  platforms' and a wall's either side of its middle. The lots keep off it and a metre more, and no street a fill lays crosses
-  it; a road drawn on the ground that crosses it does so at a level crossing (`FDreamCityLevelCrossing`,
+  platforms' and a wall's either side of its middle. The lots keep off it and a metre more; a fill's streets cross it but
+  none runs along it, and a road on the ground that crosses it does so at a level crossing (`FDreamCityLevelCrossing`,
   `DreamCity::Transit::LevelCrossings`): where the road's middle meets the line's, from one of its street lines to the other
   along the line -- as far as the angle between them makes that, no further than an eighth of a turn would.
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
   all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- unless
   its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
   underground line the lots stand as they would where it is roofed over; where it comes up -- less than a tunnel's headroom
-  and roof, 6.5 m, below the ground -- they keep off it out to a ground line's walls, and no street a fill lays crosses it
-  (`DreamCity::Transit::OpenStretches`). A landmark stands
+  and roof, 6.5 m, below the ground -- they keep off it out to a ground line's walls (`DreamCity::Transit::OpenStretches`).
+  No street a fill lays crosses its cutting, too shallow for a bridge over its trains; where it has come up onto the
+  ground, the fill's streets cross it at level crossings, as a ground line's. A landmark stands
   where it is put and takes the deck's height over it as its `lot.clearance`.
 
 | Code | | |
@@ -177,6 +178,6 @@ their car (`GetPassengers`, `NumPassengers`). The stairs themselves are not buil
 
 ## Not yet
 
-- A line keeps its level as drawn: a line on the ground stays on it, and where an underground line has come up onto the
-  ground no road crosses it at a level crossing. The crowd does not wait at a closed crossing.
+- A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
+  not wait at a closed crossing.
 - Stations' buildings and stairs: the way up from the street is a place on the walkway, and climbing it takes a while.
