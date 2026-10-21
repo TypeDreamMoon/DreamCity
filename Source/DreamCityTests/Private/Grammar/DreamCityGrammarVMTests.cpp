@@ -133,6 +133,12 @@ grammar Elevation
     Face when scope.elevation > 3m -> mesh(Kit.Cap)
     Face -> mesh(Kit.Panel)
 }
+
+grammar Marks
+{
+    Lot when lot.over > 0 || lot.walkway > 0 -> poly(Material = "raised")
+    Lot -> poly(Material = "ground")
+}
 )DCG");
 
 	/** A straight piece of road 30 m long: a 12 m carriageway between two 4 m sidewalks. */
@@ -357,6 +363,19 @@ bool FDreamCityVMConditionsTest::RunTest(const FString& Parameters)
 			}
 			TestEqual(FString::Printf(TEXT("the face on the ground and the one 4 m up, the lot at %.0f"), Base), FString::Join(Slots, TEXT(" ")), FString(TEXT("Panel Cap")));
 		}
+	}
+
+	// What the city marks only some lots with is 0 on the rest, and nothing is said of it.
+	FDreamCityGrammarIR Marks;
+	if (CompileOperators(*this, TEXT("Marks"), Marks))
+	{
+		FDreamCityLot Lot = MakeRectLot(TEXT("Marks"), FVector2D(0, 0), 0, 500, 500, 1000);
+		const FDreamCityGrammarOutput Plain = ExpandForTest(Lot, Marks, FDreamCityKit());
+		TestTrue(TEXT("a lot of no mark is on the ground"), Plain.Polygons.Num() == 1 && Plain.Polygons[0].Material == TEXT("ground"));
+		TestEqual(FString::Printf(TEXT("and nothing is said: %s"), *DescribeDiagnostics(Plain.Diagnostics)), Plain.Diagnostics.Num(), 0);
+		Lot.Values.Add(DreamCity::LotValues::Over, 700.0);
+		const FDreamCityGrammarOutput Raised = ExpandForTest(Lot, Marks, FDreamCityKit());
+		TestTrue(TEXT("a piece over a way is told"), Raised.Polygons.Num() == 1 && Raised.Polygons[0].Material == TEXT("raised"));
 	}
 	return true;
 }

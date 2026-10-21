@@ -727,6 +727,18 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return Lot.bInner ? 1.0 : 0.0;
 			}
+			// What the city marks only the lots it is so of with -- a piece over a way, a lot along a walkway or a bridge, a
+			// field, a gate -- is 0 on every other: no lot need say it is not.
+			namespace Values = DreamCity::LotValues;
+			static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
+				Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag };
+			for (const FName& Mark : Marks)
+			{
+				if (Name == Mark)
+				{
+					return 0;
+				}
+			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column,
 				FString::Printf(TEXT("lot.%s is not set on lot %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
 			return 0;
