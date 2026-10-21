@@ -541,6 +541,77 @@ namespace DreamCity::Polygon
 		return bInside;
 	}
 
+	double Inradius(const TArrayView<const FVector2D> Points, const double Precision)
+	{
+		const int32 Count = Points.Num();
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& Point : Points)
+		{
+			Bounds += Point;
+		}
+		const FVector2D Size = Count >= 3 ? Bounds.GetSize() : FVector2D::ZeroVector;
+		if (Size.X <= 0.0 || Size.Y <= 0.0)
+		{
+			return 0.0;
+		}
+		// How far a point is from the polygon's edges, inside it; negative outside.
+		const auto Reach = [&Points, Count](const FVector2D& Point)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, FMath::ClosestPointOnSegment2D(Point, Points[Index], Points[(Index + 1) % Count])));
+			}
+			return Contains(Points, Point) ? Nearest : -Nearest;
+		};
+		// Square cells, the most promising -- the furthest a point in it could be inside -- looked into first, each split in four
+		// until none could beat the best found by more than Precision.
+		struct FCell
+		{
+			FVector2D Middle;
+			double Half = 0.0;
+			double Here = 0.0;
+			double Most = 0.0;
+		};
+		const auto Make = [&Reach](const FVector2D& Middle, const double Half)
+		{
+			const double Here = Reach(Middle);
+			return FCell{ Middle, Half, Here, Here + Half * UE_SQRT_2 };
+		};
+		const auto Promising = [](const FCell& A, const FCell& B) { return A.Most > B.Most; };
+		TArray<FCell> Heap;
+		const double Side = FMath::Min(Size.X, Size.Y);
+		for (double X = Bounds.Min.X; X < Bounds.Max.X; X += Side)
+		{
+			for (double Y = Bounds.Min.Y; Y < Bounds.Max.Y; Y += Side)
+			{
+				Heap.HeapPush(Make(FVector2D(X, Y) + FVector2D(Side, Side) * 0.5, Side * 0.5), Promising);
+			}
+		}
+		FCell Best = Make(Centroid(Points), 0.0);
+		const FCell Middle = Make(Bounds.GetCenter(), 0.0);
+		Best = Middle.Here > Best.Here ? Middle : Best;
+		while (!Heap.IsEmpty())
+		{
+			FCell Cell;
+			Heap.HeapPop(Cell, Promising);
+			if (Cell.Here > Best.Here)
+			{
+				Best = Cell;
+			}
+			if (Cell.Most - Best.Here <= FMath::Max(Precision, 1e-3))
+			{
+				continue;
+			}
+			const double Quarter = Cell.Half * 0.5;
+			for (const FVector2D Step : { FVector2D(-1, -1), FVector2D(1, -1), FVector2D(-1, 1), FVector2D(1, 1) })
+			{
+				Heap.HeapPush(Make(Cell.Middle + Step * Quarter, Quarter), Promising);
+			}
+		}
+		return FMath::Max(Best.Here, 0.0);
+	}
+
 	TArray<TArray<FVector2D>> InsideBox(const TArrayView<const FVector2D> Points, const FBox2D& Box)
 	{
 		TArray<TArray<FVector2D>> Out;

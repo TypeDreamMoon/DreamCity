@@ -339,12 +339,17 @@ namespace DreamCity::Dcg
 							Op = EDreamCityExprOp::ScopeElevation;
 							Dim = EDim::Length;
 						}
+						else if (Name.Equals(TEXT("inradius"), ESearchCase::CaseSensitive))
+						{
+							Op = EDreamCityExprOp::ScopeInradius;
+							Dim = EDim::Length;
+						}
 						if (Op != EDreamCityExprOp::Constant)
 						{
 							return Emit(Op);
 						}
 					}
-					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last and elevation"), *Joined));
+					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last, elevation and inradius"), *Joined));
 					return INDEX_NONE;
 				}
 

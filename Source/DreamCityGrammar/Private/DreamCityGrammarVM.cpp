@@ -961,6 +961,8 @@ namespace DreamCityGrammarVMPrivate
 						const FVector& Size = Scope->Geo.Size;
 						return Frame.Origin.Z + FMath::Min(0.0, Frame.X.Z * Size.X) + FMath::Min(0.0, Frame.Y.Z * Size.Y) + FMath::Min(0.0, Frame.Z.Z * Size.Z) - Self.Lot.BaseZ;
 					}
+					case EDreamCityExprOp::ScopeInradius:
+						return Scope ? DreamCity::Polygon::Inradius(Scope->Geo.Polygon) : 0.0;
 					case EDreamCityExprOp::EdgeTag:
 						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeCategory:

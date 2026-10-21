@@ -44,6 +44,9 @@ namespace DreamCity::Polygon
 	/** Even-odd containment. */
 	DREAMCITYGRAMMAR_API bool Contains(TArrayView<const FVector2D> Points, const FVector2D& Point);
 
+	/** How far into a polygon its inside reaches from its edges at most: the radius of the largest circle it holds, to within
+	 *  Precision. Set in by that much or more all round, nothing of it is left. */
+	DREAMCITYGRAMMAR_API double Inradius(TArrayView<const FVector2D> Points, double Precision = 1.0);
 
 	/** What of a polygon lies inside an axis-aligned box: each piece counter-clockwise, none where the two do not meet. */
 	DREAMCITYGRAMMAR_API TArray<TArray<FVector2D>> InsideBox(TArrayView<const FVector2D> Points, const FBox2D& Box);

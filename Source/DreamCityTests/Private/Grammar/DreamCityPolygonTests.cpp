@@ -280,4 +280,68 @@ bool FDreamCityPolygonNeckTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPolygonInradiusTest, "DreamCity.Grammar.Polygon.TheInradiusIsTheLargestCircleAPolygonHolds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPolygonInradiusTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	const auto Near = [this](const TCHAR* What, const double Got, const double Expected)
+	{
+		TestTrue(FString::Printf(TEXT("%s: %.2f, not %.2f"), What, Got, Expected), FMath::IsNearlyEqual(Got, Expected, 1.0));
+	};
+	Near(TEXT("a rectangle 10 m by 6 m"), DreamCity::Polygon::Inradius({ FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 600), FVector2D(0, 600) }), 300.0);
+	// An L, its arms 4 m wide: in its corner, a circle touching both outer sides and the inner corner.
+	Near(TEXT("an L"), DreamCity::Polygon::Inradius({ FVector2D(0, 0), FVector2D(2000, 0), FVector2D(2000, 400), FVector2D(400, 400), FVector2D(400, 2000),
+		FVector2D(0, 2000) }), 400.0 / (2.0 + UE_SQRT_2) * 2.0);
+	Near(TEXT("a triangle 3, 4, 5 m"), DreamCity::Polygon::Inradius({ FVector2D(0, 0), FVector2D(400, 0), FVector2D(0, 300) }), 100.0);
+
+	// A city's footprint, bent round its neighbour, 26 m and more across its box and nowhere wide: a tower 4 m in from it
+	// leaves nothing, as a grammar that asks can tell.
+	const TArray<FVector2D> Bent = { FVector2D(41503.42, 18729.15), FVector2D(42131.57, 17453.06), FVector2D(42579.17, 16134.43), FVector2D(43063.21, 16513.51),
+		FVector2D(41853.08, 18058.68), FVector2D(43790.36, 19575.90), FVector2D(44124.24, 19149.58), FVector2D(43994.83, 19463.88), FVector2D(44179.39, 19539.87),
+		FVector2D(43969.25, 19942.95), FVector2D(42722.28, 19329.13) };
+	const double Room = DreamCity::Polygon::Inradius(Bent);
+	TestTrue(FString::Printf(TEXT("no room for a tower 4 m in: %.1f cm"), Room), Room > 200.0 && Room < 400.0);
+	FDreamCityTrackedPolygon Footprint;
+	Footprint.Points = Bent;
+	for (int32 Index = 0; Index < Bent.Num(); ++Index)
+	{
+		Footprint.Edges.Add(Index);
+	}
+	FDreamCityTrackedPolygon Tower;
+	TArray<double> In;
+	In.Init(Room + 5.0, Bent.Num());
+	TestFalse(TEXT("set in a little more than that, nothing is left"), DreamCity::Polygon::Offset(Footprint, In, Tower));
+	In.Init(Room - 5.0, Bent.Num());
+	TestTrue(TEXT("a little less, something is"), DreamCity::Polygon::Offset(Footprint, In, Tower));
+
+	const TCHAR* const Source = TEXT(R"DCG(grammar Tower
+{
+    Lot  -> extrude(70m) Mass
+    Mass when scope.inradius > 4m -> offset(-4m) comp(Faces) { Top: Cap }
+    Mass -> comp(Faces) { Top: Cap }
+    Cap  -> poly(Material = "roof")
+}
+)DCG");
+	FDreamCityGrammarIR Grammar;
+	if (CompileGrammar(*this, Source, TEXT("Tower"), Grammar))
+	{
+		const FDreamCityGrammarOutput Narrow = ExpandForTest(MakeLot(TEXT("Narrow"), Bent, {}, 7000.0), Grammar, FDreamCityKit());
+		TestEqual(FString::Printf(TEXT("the bent lot asks and builds no tower: %s"), *DescribeDiagnostics(Narrow.Diagnostics)), Narrow.Diagnostics.Num(), 0);
+		TestEqual(TEXT("its roof whole"), Narrow.Polygons.Num(), 1);
+		const FDreamCityGrammarOutput Wide = ExpandForTest(MakeRectLot(TEXT("Wide"), FVector2D(0, 0), 0, 3000, 3000, 7000), Grammar, FDreamCityKit());
+		if (TestEqual(TEXT("a wide lot builds its tower"), Wide.Polygons.Num(), 1))
+		{
+			FBox2D Roof(ForceInit);
+			for (const FVector& Point : Wide.Polygons[0].Points)
+			{
+				Roof += FVector2D(Point);
+			}
+			TestTrue(FString::Printf(TEXT("4 m in: %s"), *Roof.ToString()), FMath::IsNearlyEqual(Roof.GetSize().X, 2200.0, 1.0));
+		}
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

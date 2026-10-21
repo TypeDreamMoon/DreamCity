@@ -95,6 +95,8 @@ enum class EDreamCityExprOp : uint8
 	Paint,
 	/** How high the bottom of the scope's box stands over the lot's base -- in a street profile, over the road. */
 	ScopeElevation,
+	/** How far the scope's polygon reaches in from its edges at most: the radius of the largest circle it holds. */
+	ScopeInradius,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */
