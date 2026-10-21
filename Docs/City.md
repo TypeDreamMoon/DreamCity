@@ -764,7 +764,7 @@ is one building across several blocks and the streets between them, made of what
   along its edge, its columns down through the podium and onto the sidewalks of the streets under it.
 - Its podium is a landmark, `Name/podium`, of its `Grammar` and `Use`, standing under that deck -- not on it -- up to the
   underside of its slab, with nothing on its roof (`lot.through`), and arching `Arch` (8 m) over the streets on the ground
-  under it ([Landmarks](#landmarks)): they run through it, its shopfronts along them, its roof over them lit. `Podium`
+  under it, drawn or laid by a fill -- it keeps no ground from one ([Landmarks](#landmarks)): they run through it, its shopfronts along them, its roof over them lit. `Podium`
   stands 3.3 m over `Arch` at least.
 - Its towers, `Name/tower/k`, `Count` of them (2 unless it says), are landmarks standing on the deck: squares as wide as
   each draws from `Size` (24 m to 32 m), turned to the footprint's longest edge, each in turn drawn over it, H(seed,

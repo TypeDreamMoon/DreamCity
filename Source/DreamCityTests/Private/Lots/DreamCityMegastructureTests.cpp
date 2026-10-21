@@ -166,6 +166,54 @@ bool FDreamCityMegastructureTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureFillTest, "DreamCity.Lots.Megastructure.TheStreetsAFillLaysRunUnderIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMegastructureFillTest::RunTest(const FString& Parameters)
+{
+	// A grid laid across a block a megastructure stands over the middle of: its streets run under the podium, which arches
+	// over them, as under a drawn one.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/MegaFill.dct"), TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
+
+city MegaFill(Seed = 3)
+{
+    Boundary = rect(Size = (300m, 200m), Center = (0m, 0m));
+    network {
+        North = line((-160m, 90m), (160m, 90m), Class = Lane);
+        South = line((-160m, -90m), (160m, -90m), Class = Lane);
+        West  = line((-140m, -110m), (-140m, 110m), Class = Lane);
+        East  = line((140m, -110m), (140m, 110m), Class = Lane);
+        class Lane  { Width = 8m; Sidewalk = 3m; }
+        class Stair { Width = 1.6m; Sidewalk = 0m; Foot = true; Piers = 12m; }
+    }
+    megastructure Hive { Footprint = rect(Size = (100m, 80m), Center = (0m, 0m)); Podium = 15m; Arch = 7m; Grammar = Box; Towers = none; Stairs = Stair; }
+    district All { Fill = grid(Cell = (45m, 45m), Class = Lane); Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m, MinArea = 60m2); Height = 12m; Grammar = Box; }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/MegaFill.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		AddError(Diagnostic.ToString());
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FBox2D Inside(FVector2D(-4500.0, -3500.0), FVector2D(4500.0, 3500.0));
+	const bool bUnder = Built.Layout.Network.SubEdges.ContainsByPredicate([&Inside](const FDreamCitySubEdge& Edge)
+	{
+		return Edge.Layer == 0 && Edge.Points.ContainsByPredicate([&Inside](const FVector& Point) { return Inside.IsInside(FVector2D(Point)); });
+	});
+	TestTrue(TEXT("a street the grid laid runs under it"), bUnder);
+	TestTrue(TEXT("and its podium arches over it"), Built.Layout.Lots.ContainsByPredicate([](const FDreamCityLot& Lot)
+	{
+		return Lot.Values.Contains(DreamCity::LotValues::Landmark) && Lot.Values.Contains(DreamCity::LotValues::Over);
+	}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureSliverTest, "DreamCity.Lots.Megastructure.AnEdgeJustOverAStreetLineLeavesNoSliver",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

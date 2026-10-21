@@ -1937,12 +1937,12 @@ namespace DreamCity
 				Note(Wall.Source);
 			}
 		}
-		// Landmarks keep their ground: fills lay no road across them, and lots keep off. One on a deck keeps none: what runs
-		// under the deck runs under it.
+		// Landmarks keep their ground: fills lay no road across them, and lots keep off. One on a deck keeps none, nor one
+		// standing under a deck -- a megastructure's podium, its edge the deck's: what runs under the deck runs under it.
 		TArray<FKeepClear> Clears;
 		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
 		{
-			if (Landmark.Footprint.Num() < 3 || DeckUnder(Landmark.Footprint) != INDEX_NONE)
+			if (Landmark.Footprint.Num() < 3 || Landmark.bUnderDeck || DeckUnder(Landmark.Footprint) != INDEX_NONE)
 			{
 				continue;
 			}
