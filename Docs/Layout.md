@@ -147,6 +147,7 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Landmark lot | `lot("landmark", name)` | a plot drawn in the level (`City.md`, Plots) is named `Plot-<its PlotId>`, so that moving or reshaping it keeps its lot |
 | Lot | `lot(face, frontage edge, k)` | frontage edge = the smallest street the lot faces; k counts along it in its direction |
 | Inner lot | `lot(face, "inner", k)` | k by centroid quantised to 1 m: position-anchored |
+| Part of a block taken whole | `lot(face, "whole", frontage edge, k)`, or `lot(face, "whole", "inner", k)` facing no street | a block reserved for one grammar, or a field: never the identity of a lot the block cut into lots would have, so that what was said of one -- a claim, an override -- does not fall on the park or the field made of it |
 | Shared wall | `party(smaller lot, larger lot, k)` | k counts the pair's walls along the smaller lot from its `Polygon[0]` |
 
 Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is

@@ -1711,7 +1711,9 @@ namespace DreamCityLotsPrivate
 		{
 			FWorkLot& Lot = Lots[FrontLots[Rank]];
 			Lot.Ordinal = Rank > 0 && Lots[FrontLots[Rank - 1]].FrontageEdge == Lot.FrontageEdge ? Lots[FrontLots[Rank - 1]].Ordinal + 1 : 0;
-			const DreamCityIds::FMade Made = DreamCityIds::FrontageLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord);
+			// A block taken whole is no block cut into lots: its parts are named apart from the lots a cut would make there.
+			const DreamCityIds::FMade Made = Rules.bWhole ? DreamCityIds::WholeLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord)
+				: DreamCityIds::FrontageLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord);
 			Lot.Id = Made.Id;
 			Result.Identities.Add(DreamCityIds::Record(Made, Block.Id));
 		}
@@ -1738,7 +1740,7 @@ namespace DreamCityLotsPrivate
 		{
 			FWorkLot& Lot = Lots[InnerLots[Rank]];
 			Lot.Ordinal = Rank;
-			const DreamCityIds::FMade Made = DreamCityIds::InnerLot(Block.Id, Rank, bRecord);
+			const DreamCityIds::FMade Made = Rules.bWhole ? DreamCityIds::WholeLot(Block.Id, FDreamCityId(), Rank, bRecord) : DreamCityIds::InnerLot(Block.Id, Rank, bRecord);
 			Lot.Id = Made.Id;
 			Result.Identities.Add(DreamCityIds::Record(Made, Block.Id, /*bPositionAnchored=*/true));
 		}

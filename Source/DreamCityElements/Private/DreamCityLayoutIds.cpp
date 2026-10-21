@@ -90,6 +90,21 @@ namespace DreamCityIds
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Face).Text(TEXT("inner")).Int(Ordinal));
 	}
 
+	FMade WholeLot(const FDreamCityId& Face, const FDreamCityId& Edge, const int32 Ordinal, const bool bRecord)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord);
+		Builder.Id(Face).Text(TEXT("whole"));
+		if (Edge.IsValid())
+		{
+			Builder.Id(Edge);
+		}
+		else
+		{
+			Builder.Text(TEXT("inner"));
+		}
+		return Make(Builder.Int(Ordinal));
+	}
+
 	FMade LotPiece(const FDreamCityId& Building, const int32 Ordinal, const bool bRecord)
 	{
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Building).Text(TEXT("piece")).Int(Ordinal));
