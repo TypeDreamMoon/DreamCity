@@ -117,6 +117,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
 			TMap<FString, FSourcePos> DeckNames;
+			TMap<FString, FSourcePos> SkybridgeNames;
 			TMap<FString, FSourcePos> RailClassNames;
 			TMap<FString, FSourcePos> RailNames;
 			TMap<FString, FSourcePos> StationNames;
@@ -543,6 +544,10 @@ namespace DreamCity::Dct
 					{
 						DeclareName(LandmarkNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("landmark"));
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("skybridge"))
+					{
+						DeclareName(SkybridgeNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("skybridge"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && (Statement.Keyword == TEXT("deck") || Statement.Keyword == TEXT("megastructure")))
 					{
 						// A megastructure's roof is a deck of its name.
@@ -716,6 +721,10 @@ namespace DreamCity::Dct
 						{
 							CompileDeck(Statement);
 						}
+						else if (Statement.Keyword == TEXT("skybridge"))
+						{
+							CompileSkybridge(Statement);
+						}
 						else if (Statement.Keyword == TEXT("megastructure"))
 						{
 							// Once the network is read: its stairs climb from the streets.
@@ -733,7 +742,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures and its surfaces, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges and its surfaces, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -2692,6 +2701,72 @@ namespace DreamCity::Dct
 					Deck.BaseZ = 0;
 				}
 				City->Decks.Add(MoveTemp(Deck));
+			}
+
+			/**
+			 * skybridge Name { From = (x, y); To = (x, y); Floor; FloorHeight; Width; }: a bridge drawn by hand between the two
+			 * buildings whose lots hold its ends (DreamCity::PlaceDrawnSkybridges).
+			 */
+			void CompileSkybridge(const FDctStatement& Block)
+			{
+				FDreamCitySkybridgeDefinition Bridge;
+				Bridge.Name = FName(Block.Name);
+				Bridge.Position = PositionOf(Block.Pos);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("skybridge %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a skybridge holds From, To, Floor, FloorHeight and Width, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					FVector Point = FVector::ZeroVector;
+					int64 Floor = 0;
+					if (Name == TEXT("From") || Name == TEXT("To"))
+					{
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), *Name, Point))
+						{
+							(Name == TEXT("From") ? Bridge.From : Bridge.To) = FVector2D(Point);
+						}
+					}
+					else if (Name == TEXT("Floor"))
+					{
+						if (ReadWhole(ExprOf(Statement, TEXT("a whole number")), TEXT("Floor"), 1, Floor, 200))
+						{
+							Bridge.Floor = static_cast<int32>(Floor);
+						}
+					}
+					else if (Name == TEXT("FloorHeight"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("FloorHeight"), 200.0, Bridge.FloorHeight);
+					}
+					else if (Name == TEXT("Width"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Width"), 100.0, Bridge.Width);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a skybridge has no %s; it takes From, To, Floor, FloorHeight and Width"), *Name));
+					}
+				}
+				for (const TCHAR* Needed : { TEXT("From"), TEXT("To") })
+				{
+					if (!Given.Contains(Needed))
+					{
+						Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("skybridge %s needs %s, a point in a building's lot, as in %s = (40m, -12m);"), *Block.Name, Needed, Needed));
+					}
+				}
+				City->Skybridges.Add(MoveTemp(Bridge));
 			}
 
 			// -------------------------------------------------------------- megastructures

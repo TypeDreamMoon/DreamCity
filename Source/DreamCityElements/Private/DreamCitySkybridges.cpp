@@ -2,7 +2,9 @@
 
 #include "DreamCitySkybridges.h"
 
+#include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLot.h"
 #include "DreamCityRandom.h"
@@ -340,6 +342,135 @@ namespace DreamCity
 
 namespace DreamCity
 {
+	TArray<FDreamCitySkybridge> PlaceDrawnSkybridges(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCitySkybridgeDefinition> Drawn,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	{
+		TArray<FDreamCitySkybridge> Out;
+		const auto Say = [&OutDiagnostics](const FDreamCitySkybridgeDefinition& Bridge, const FString& Why)
+		{
+			FDreamCityDiagnostic& Diagnostic = OutDiagnostics.AddDefaulted_GetRef();
+			Diagnostic.Code = TEXT("DCT5305");
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Diagnostic.Line = Bridge.Position.Line;
+			Diagnostic.Column = Bridge.Position.Column;
+			Diagnostic.Message = FString::Printf(TEXT("skybridge %s %s, and is left out"), *Bridge.Name.ToString(), *Why);
+		};
+		// The lot built on that holds a point.
+		const auto LotAt = [&Layout](const FVector2D& Point)
+		{
+			for (int32 Index = 0; Index < Layout.Lots.Num(); ++Index)
+			{
+				const FDreamCityLot& Lot = Layout.Lots[Index];
+				if (Lot.Polygon.Num() >= 3 && Lot.Values.FindRef(LotValues::Height) > 0.0 && FBox2D(Lot.Polygon).IsInside(Point)
+					&& DreamCityGeometry::PointInRing(Point, Lot.Polygon))
+				{
+					return Index;
+				}
+			}
+			return int32(INDEX_NONE);
+		};
+		// Where along From to To the line crosses a lot's outline, the last time or the first, and the setback of the edge it
+		// crosses there; false where it crosses none.
+		const auto Crossing = [](const FDreamCityLot& Lot, const FVector2D& From, const FVector2D& To, const bool bLast, double& OutT, double& OutSetback)
+		{
+			bool bFound = false;
+			const int32 Count = Lot.Polygon.Num();
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				const FVector2D A = Lot.Polygon[Edge];
+				const FVector2D B = Lot.Polygon[(Edge + 1) % Count];
+				const FVector2D Way = To - From;
+				const FVector2D Side = B - A;
+				const double Denominator = FVector2D::CrossProduct(Way, Side);
+				if (FMath::Abs(Denominator) < UE_SMALL_NUMBER)
+				{
+					continue;
+				}
+				const double T = FVector2D::CrossProduct(A - From, Side) / Denominator;
+				const double U = FVector2D::CrossProduct(A - From, Way) / Denominator;
+				if (T < 0.0 || T > 1.0 || U < 0.0 || U > 1.0 || (bFound && (bLast ? T <= OutT : T >= OutT)))
+				{
+					continue;
+				}
+				bFound = true;
+				OutT = T;
+				const EDreamCityEdgeCategory Category = Lot.Edges.IsValidIndex(Edge) ? Lot.Edges[Edge].Category : EDreamCityEdgeCategory::Side;
+				OutSetback = FMath::Max(0.0, Category == EDreamCityEdgeCategory::Front ? Lot.Values.FindRef(LotValues::StreetSetback)
+					: Category == EDreamCityEdgeCategory::Back ? Lot.Values.FindRef(LotValues::RearSetback)
+					: Category == EDreamCityEdgeCategory::Party ? 0.0 : Lot.Values.FindRef(LotValues::SideSetback));
+			}
+			return bFound;
+		};
+		const FDreamCityNetwork& Network = Layout.Network;
+		for (const FDreamCitySkybridgeDefinition& Bridge : Drawn)
+		{
+			const int32 First = LotAt(Bridge.From);
+			const int32 Second = LotAt(Bridge.To);
+			if (First == INDEX_NONE || Second == INDEX_NONE)
+			{
+				Say(Bridge, FString::Printf(TEXT("has its %s in no lot with a building on it"), First == INDEX_NONE ? TEXT("From") : TEXT("To")));
+				continue;
+			}
+			if (First == Second)
+			{
+				Say(Bridge, TEXT("has both its ends in one lot"));
+				continue;
+			}
+			const FDreamCityLot& A = Layout.Lots[First];
+			const FDreamCityLot& B = Layout.Lots[Second];
+			double Leaves = 0.0;
+			double Reaches = 1.0;
+			double SetbackA = 0.0;
+			double SetbackB = 0.0;
+			if (!Crossing(A, Bridge.From, Bridge.To, true, Leaves, SetbackA) || !Crossing(B, Bridge.From, Bridge.To, false, Reaches, SetbackB) || Reaches - Leaves <= UE_KINDA_SMALL_NUMBER)
+			{
+				Say(Bridge, TEXT("joins two lots that touch where it would cross between them"));
+				continue;
+			}
+			// Its floor, which both buildings rise over.
+			const double Base = FMath::Max(A.BaseZ, B.BaseZ);
+			const double Top = FMath::Min(A.BaseZ + A.Values.FindRef(LotValues::Height), B.BaseZ + B.Values.FindRef(LotValues::Height));
+			const double FloorZ = Base + Bridge.Floor * Bridge.FloorHeight;
+			if (FloorZ + SkybridgeHeadroom + SkybridgeRoof + SkybridgeAbove > Top)
+			{
+				Say(Bridge, FString::Printf(TEXT("at floor %d is too high for the lower building, %.0f m tall"), Bridge.Floor, (Top - Base) / 100.0));
+				continue;
+			}
+			const FVector2D Way = (Bridge.To - Bridge.From).GetSafeNormal();
+			const FVector2D Out1 = FMath::Lerp(Bridge.From, Bridge.To, Leaves);
+			const FVector2D In2 = FMath::Lerp(Bridge.From, Bridge.To, Reaches);
+			FDreamCitySkybridge& Made = Out.AddDefaulted_GetRef();
+			Made.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("skybridge")).Text(Bridge.Name.ToString()).Build();
+			Made.FromLot = A.Id;
+			Made.ToLot = B.Id;
+			Made.Width = Bridge.Width;
+			Made.Floor = Bridge.Floor;
+			Made.From = FVector(Out1 - Way * (SetbackA + SkybridgeEmbed), FloorZ);
+			Made.To = FVector(In2 + Way * (SetbackB + SkybridgeEmbed), FloorZ);
+			// The street it crosses: the road on the ground whose middle the line between the buildings crosses nearest the middle.
+			double Nearest = TNumericLimits<double>::Max();
+			const FVector2D Middle = (Out1 + In2) * 0.5;
+			for (const FDreamCitySubEdge& Sub : Network.SubEdges)
+			{
+				if (Sub.Layer != 0)
+				{
+					continue;
+				}
+				for (int32 Index = 0; Index + 1 < Sub.Points.Num(); ++Index)
+				{
+					FVector Hit;
+					if (FMath::SegmentIntersection2D(FVector(Out1, 0.0), FVector(In2, 0.0), FVector(FVector2D(Sub.Points[Index]), 0.0), FVector(FVector2D(Sub.Points[Index + 1]), 0.0), Hit)
+						&& FVector2D::Distance(FVector2D(Hit), Middle) < Nearest)
+					{
+						Nearest = FVector2D::Distance(FVector2D(Hit), Middle);
+						Made.Road = Sub.Id;
+					}
+				}
+			}
+		}
+		return Out;
+	}
+
 	void WalkSkybridges(FDreamCityTraffic& Traffic, const TConstArrayView<FDreamCitySkybridge> Bridges)
 	{
 		for (const FDreamCitySkybridge& Bridge : Bridges)

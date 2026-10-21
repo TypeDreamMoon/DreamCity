@@ -207,6 +207,26 @@ struct FDreamCityDeckDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** A bridge between two buildings drawn by hand: `skybridge Name { From = (x, y); To = (x, y); Floor = 2; FloorHeight = 3.5m;
+ *  Width = 4m; }`, joining the buildings whose lots hold its two ends (DreamCity::PlaceDrawnSkybridges). */
+struct FDreamCitySkybridgeDefinition
+{
+	FName Name;
+
+	/** A point in each of the two lots it joins, cm. */
+	FVector2D From = FVector2D::ZeroVector;
+	FVector2D To = FVector2D::ZeroVector;
+
+	/** Its floor, counted up from the ground floor of the higher of the two, 0, each FloorHeight high; how wide its walk is
+	 *  inside its glass, cm. */
+	int32 Floor = 2;
+	double FloorHeight = 350.0;
+	double Width = 400.0;
+
+	/** Where the .dct declares it. */
+	FDreamCitySourcePosition Position;
+};
+
 /** A river or a lake: water() in a network. */
 struct FDreamCityWater
 {
@@ -404,6 +424,9 @@ struct FDreamCityDefinition
 
 	/** Raised floors for people on foot. */
 	TArray<FDreamCityDeckDefinition> Decks;
+
+	/** The bridges between buildings drawn by hand. */
+	TArray<FDreamCitySkybridgeDefinition> Skybridges;
 
 	/** The rail lines, a network of their own that meets no road, their classes, and their stations. */
 	TArray<FDreamCityRailClass> RailClasses;

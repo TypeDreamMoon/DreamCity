@@ -82,6 +82,7 @@ street under it there, its front as high as it is, shopfronts along the street p
 | `DCT5302` | Warning | two landmarks overlap |
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
 | `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
+| `DCT5305` | Warning | a bridge drawn by hand has an end in no lot with a building, both ends in one lot, its two lots touching where it would cross, or a floor too high for the lower building, and is left out |
 
 ## Plots
 
@@ -285,6 +286,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 | `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
+| `skybridge Name` | `From = (x, y)` and `To = (x, y)`, a point in each of the two buildings' lots it joins; `Floor` (2), `FloorHeight` (3.5 m), `Width` (4 m) ([below](#skybridges)) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
@@ -796,6 +798,13 @@ many, and `lot.bridge_floor` the lowest one's floor over its base, for its gramm
 The bake draws a bridge 4 m wide inside its glass (`Width`) as a walk 3.2 m high: its floor paved as a plaza, a slab 60 cm
 deep under it and a roof 30 cm deep over it as a viaduct's, and glass along both sides, seen from the street and from
 the walk, a surface of the kind `Glazing` (`MI_Glazing`, the offices' pale glass, every bridge lit inside at night).
+A bridge may also be drawn by hand, between any two buildings -- across a street, a courtyard or a gap:
+`skybridge Link { From = (40m, -12m); To = (40m, 18m); Floor = 3; }` joins the building whose lot holds `From` to the one
+whose lot holds `To`, straight from the one to the other at `Floor` (counted from the ground floor of the higher of the
+two, each `FloorHeight` high), from where the line between its ends leaves the first lot to where it reaches the second and
+on into each by the setback of the edge it crosses and 50 cm (`DreamCity::PlaceDrawnSkybridges`); one the districts would
+have put between the same two buildings gives way to it. One that cannot be built is left out with `DCT5305`.
+
 People walk them: each is a way on foot of its own along the middle of its floor (a `Bridge` walkway,
 `DreamCity::WalkSkybridges`), from a door into the building at one end to a door into the building at the other, both
 made by the bake at its floor (`DreamCity::SkybridgeDoors`) -- so a grammar need not mark them.

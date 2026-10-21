@@ -3017,6 +3017,16 @@ namespace DreamCity
 			const FDreamCityDistrictRules* District = Spanned.Contains(Lot.Id) || Lot.Values.Contains(LotValues::Through) ? nullptr : DistrictOf(Lot);
 			return District && District->Skybridges.IsSet() ? &District->Skybridges : nullptr;
 		});
+		// And those drawn by hand, in place of one the districts would put between the same two buildings.
+		const TArray<FDreamCitySkybridge> Drawn = DreamCity::PlaceDrawnSkybridges(Layout, Definition.Skybridges, Layout.Diagnostics);
+		Layout.Skybridges.RemoveAll([&Drawn](const FDreamCitySkybridge& Placed)
+		{
+			return Drawn.ContainsByPredicate([&Placed](const FDreamCitySkybridge& Hand)
+			{
+				return (Hand.FromLot == Placed.FromLot && Hand.ToLot == Placed.ToLot) || (Hand.FromLot == Placed.ToLot && Hand.ToLot == Placed.FromLot);
+			});
+		});
+		Layout.Skybridges.Append(Drawn);
 		for (const FDreamCitySkybridge& Bridge : Layout.Skybridges)
 		{
 			for (const FDreamCityId& Reached : { Bridge.FromLot, Bridge.ToLot })

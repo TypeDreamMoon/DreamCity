@@ -11,6 +11,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPlaces.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
 #include "DreamCitySkybridges.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -194,6 +195,84 @@ bool FDreamCitySkybridgePlaceTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("a door at each end of each"), Doors, Bridges.Num() * 2);
 	TestEqual(TEXT("each reached across its bridge"), Reached, Doors);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySkybridgeDrawnTest, "DreamCity.Streets.Skybridges.ABridgeDrawnByHandJoinsTheBuildingsItsEndsAreIn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySkybridgeDrawnTest::RunTest(const FString& Parameters)
+{
+	// Two buildings facing each other across a street, in a town whose districts bridge nothing.
+	FDreamCityCompiledCity City;
+	FDreamCityBuiltCity Built;
+	if (!Make(*this, TEXT("30m"), TEXT(""), City, Built))
+	{
+		return false;
+	}
+	TestEqual(TEXT("nothing bridged by the districts"), Built.Layout.Skybridges.Num(), 0);
+	const TArray<FDreamCityLotsAcross> Across = DreamCity::LotsAcross(Built.Layout, [](const FDreamCityLot&) { return 400.0; });
+	if (!TestTrue(TEXT("two buildings across a street"), !Across.IsEmpty()))
+	{
+		return false;
+	}
+	const FDreamCityLot& First = Built.Layout.Lots[Across[0].First];
+	const FDreamCityLot& Second = Built.Layout.Lots[Across[0].Second];
+	// A point a little in from each one's front.
+	const FVector2D InFirst = Across[0].OnFirst - Across[0].FirstOut * 300.0;
+	const FVector2D InSecond = Across[0].OnSecond - Across[0].SecondOut * 300.0;
+	const auto Point = [](const FVector2D& At) { return FString::Printf(TEXT("(%.3fcm, %.3fcm)"), At.X, At.Y); };
+
+	// Drawn between them, a bridge at the third floor; and one with an end in no lot.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	FString& Text = Files.Texts[TEXT("Cities/Small.dct")];
+	Text = Text.Replace(TEXT("Height  = 9m .. 15m;"), TEXT("Height  = 30m;"));
+	Text = Text.Replace(TEXT("    district All {"), *FString::Printf(TEXT("    skybridge Hand { From = %s; To = %s; Floor = 3; Width = 3m; }\n    skybridge Nowhere { From = (-500m, -500m); To = %s; }\n    district All {"),
+		*Point(InFirst), *Point(InSecond), *Point(InSecond)));
+	const FDreamCityCompiledCity Drawn = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : Drawn.Diagnostics)
+	{
+		AddError(Diagnostic.ToString());
+	}
+	if (Drawn.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Bridged = DreamCity::Project::BuildCity(Drawn);
+	const FDreamCitySkybridge* Hand = Bridged.Layout.Skybridges.FindByPredicate([](const FDreamCitySkybridge& Bridge)
+	{
+		return Bridge.Id == FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("skybridge")).Text(TEXT("Hand")).Build();
+	});
+	if (!TestNotNull(TEXT("the bridge drawn"), Hand))
+	{
+		return false;
+	}
+	TestTrue(TEXT("between the two buildings"), Hand->FromLot == First.Id && Hand->ToLot == Second.Id);
+	const double Floor = FMath::Max(First.BaseZ, Second.BaseZ) + 3.0 * 350.0;
+	TestTrue(FString::Printf(TEXT("at the third floor: %.1f, not %.1f"), Hand->From.Z, Floor), FMath::IsNearlyEqual(Hand->From.Z, Floor, 0.1) && FMath::IsNearlyEqual(Hand->To.Z, Floor, 0.1));
+	TestEqual(TEXT("as wide as drawn"), Hand->Width, 300.0);
+	// Its ends in the buildings, past their street lines by their setbacks, and over the street between them.
+	TestTrue(TEXT("from inside the one"), DreamCity::Polygon::Contains(First.Polygon, FVector2D(Hand->From)) && DreamCity::Polygon::Contains(Second.Polygon, FVector2D(Hand->To)));
+	TestTrue(TEXT("over the street"), Hand->Road == Built.Layout.Network.SubEdges[Across[0].Road].Id);
+	TestTrue(TEXT("and walked"), Bridged.Layout.Traffic.Walkways.ContainsByPredicate([Hand](const FDreamCityWalkway& Walk)
+	{
+		return Walk.Kind == EDreamCityWalkwayKind::Bridge && Walk.Points.Num() == 2 && Walk.Points[0].Equals(Hand->From, 0.1);
+	}));
+	// The one with an end in no lot: left out, and said.
+	TestEqual(TEXT("only the one that can be built"), Bridged.Layout.Skybridges.Num(), 1);
+	TestTrue(TEXT("the other said"), Bridged.Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5305") && Diagnostic.Message.Contains(TEXT("Nowhere"));
+	}));
+
+	// What the .dct must say of one.
+	for (const TCHAR* Wrong : { TEXT("    skybridge Half { From = (1m, 1m); }\n"), TEXT("    skybridge Odd { From = (1m, 1m); To = (2m, 2m); Floor = 0; }\n"),
+		TEXT("    skybridge Odd { From = (1m, 1m); To = (2m, 2m); Height = 3m; }\n") })
+	{
+		DreamCityTests::FFileTable Bad = DreamCityTests::SmallFiles();
+		Bad.Texts[TEXT("Cities/Small.dct")] = Bad.Texts[TEXT("Cities/Small.dct")].Replace(TEXT("    district All {"), *(FString(Wrong) + TEXT("    district All {")));
+		TestTrue(FString::Printf(TEXT("wrong: %s"), Wrong), DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Bad)).HasErrors());
+	}
 	return true;
 }
 

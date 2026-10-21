@@ -8,6 +8,8 @@
 
 struct FDreamCityPoint;
 struct FDreamCityTraffic;
+struct FDreamCitySkybridgeDefinition;
+struct FDreamCityDiagnostic;
 struct FDreamCityLayout;
 struct FDreamCityLot;
 struct FDreamCitySurfaceMesh;
@@ -137,6 +139,17 @@ namespace DreamCity
 	/** Draws the bridges: each one's slab -- its underside and edges -- and its roof into Structure, its floor into Floor,
 	 *  and the glass along its sides into Glazing. */
 	DREAMCITYELEMENTS_API void BakeSkybridges(TConstArrayView<FDreamCitySkybridge> Bridges, FDreamCitySurfaceMesh& Structure, FDreamCitySurfaceMesh& Floor, FDreamCitySurfaceMesh& Glazing);
+
+	/**
+	 * The bridges drawn by hand: each between the lot that holds its From and the one that holds its To, two lots built on,
+	 * straight from the one to the other -- from where the line between its ends leaves the first lot to where it reaches the
+	 * second, and on into each by the setback of the edge it crosses and SkybridgeEmbed -- at its Floor over the higher lot's
+	 * base, as wide as it says; H(Lot, "skybridge", name), over the street it crosses where it crosses one. One whose ends lie
+	 * in no lot built on, or in one lot, or in two that touch where it would cross, or whose floor would leave either building
+	 * less than SkybridgeAbove over its roof, is left out, and said (DCT5305).
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCitySkybridge> PlaceDrawnSkybridges(const FDreamCityLayout& Layout, TConstArrayView<FDreamCitySkybridgeDefinition> Drawn,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics);
 
 	/** Walks the bridges: across each, from its end at the one building to its end at the other along the middle of its floor,
 	 *  a way on foot of the kind Bridge, H(Lane, bridge, "walk"), its two ends walk nodes of their own -- what people cross
