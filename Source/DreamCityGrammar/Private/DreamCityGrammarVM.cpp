@@ -950,6 +950,17 @@ namespace DreamCityGrammarVMPrivate
 						return Scope && Scope->bLast ? 1.0 : 0.0;
 					case EDreamCityExprOp::ScopeLevel:
 						return Scope ? Scope->Level : 0.0;
+					case EDreamCityExprOp::ScopeElevation:
+					{
+						if (!Scope)
+						{
+							return 0.0;
+						}
+						// The lowest corner of its box.
+						const FFrame& Frame = Scope->Geo.Frame;
+						const FVector& Size = Scope->Geo.Size;
+						return Frame.Origin.Z + FMath::Min(0.0, Frame.X.Z * Size.X) + FMath::Min(0.0, Frame.Y.Z * Size.Y) + FMath::Min(0.0, Frame.Z.Z * Size.Z) - Self.Lot.BaseZ;
+					}
 					case EDreamCityExprOp::EdgeTag:
 						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeCategory:

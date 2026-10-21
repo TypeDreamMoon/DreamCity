@@ -334,12 +334,17 @@ namespace DreamCity::Dcg
 							Op = EDreamCityExprOp::ScopeLast;
 							Dim = EDim::Bool;
 						}
+						else if (Name.Equals(TEXT("elevation"), ESearchCase::CaseSensitive))
+						{
+							Op = EDreamCityExprOp::ScopeElevation;
+							Dim = EDim::Length;
+						}
 						if (Op != EDreamCityExprOp::Constant)
 						{
 							return Emit(Op);
 						}
 					}
-					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first and last"), *Joined));
+					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last and elevation"), *Joined));
 					return INDEX_NONE;
 				}
 

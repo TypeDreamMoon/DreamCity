@@ -93,6 +93,8 @@ enum class EDreamCityExprOp : uint8
 	RoadValue,
 	/** Name: how much of the city's paint layer of that name lies where it is evaluated, from 0 to 1. */
 	Paint,
+	/** How high the bottom of the scope's box stands over the lot's base -- in a street profile, over the road. */
+	ScopeElevation,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */
