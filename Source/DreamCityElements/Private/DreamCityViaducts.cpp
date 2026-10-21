@@ -89,6 +89,9 @@ namespace DreamCityViaductsPrivate
 	constexpr double PlatformEdge = 160.0;
 	constexpr double PlatformHeight = 110.0;
 
+	/** How far over the road a rail laid flush in it at a level crossing stands, cm. */
+	constexpr double FlushRail = 1.0;
+
 	/** The outer edges of a road's surface, street line to street line, row by row; the carriageway's where it has no sidewalk. */
 	void OuterEdges(const FDreamCityRoadSurface& Road, const TArray<FVector>*& OutLeft, const TArray<FVector>*& OutRight)
 	{
@@ -1311,12 +1314,70 @@ namespace DreamCity
 		{
 			const FDreamCityRail& Line = Transit.Lines[Index];
 			const double Length = LengthOf(Line);
-			if (Line.Layer == 0 || Line.Points.Num() < 2 || Length <= 0.0)
+			if (Line.Points.Num() < 2 || Length <= 0.0)
 			{
 				continue;
 			}
 			const TArray<double> Rows = RowsBetween(Line, 0.0, Length);
 			const double Half = Line.Width * 0.5;
+			// On the ground, the stretches between the roads that cross it, which its beds and walls run along; across a road the
+			// rails lie flush in it.
+			TArray<TPair<double, double>> Open = { { 0.0, Length } };
+			TArray<TPair<double, double>> Crossed;
+			if (Line.Layer == 0)
+			{
+				for (const FDreamCityLevelCrossing& Crossing : Transit.Crossings)
+				{
+					if (Crossing.Line == Index && Crossing.To > 0.0 && Crossing.From < Length)
+					{
+						Crossed.Emplace(FMath::Max<double>(Crossing.From, 0.0), FMath::Min<double>(Crossing.To, Length));
+					}
+				}
+				Crossed.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+				for (int32 Each = Crossed.Num() - 1; Each > 0; --Each)
+				{
+					if (Crossed[Each].Key <= Crossed[Each - 1].Value)
+					{
+						Crossed[Each - 1].Value = FMath::Max(Crossed[Each - 1].Value, Crossed[Each].Value);
+						Crossed.RemoveAt(Each);
+					}
+				}
+				Open.Reset();
+				double Was = 0.0;
+				for (const TPair<double, double>& Road : Crossed)
+				{
+					if (Road.Key > Was + SameRow)
+					{
+						Open.Emplace(Was, Road.Key);
+					}
+					Was = Road.Value;
+				}
+				if (Length > Was + SameRow)
+				{
+					Open.Emplace(Was, Length);
+				}
+				// Its walls, either side outside its platforms' reach, closed at each end.
+				const double WallAt = CorridorHalfWidth(Line) - CorridorWallThickness * 0.5;
+				for (const TPair<double, double>& Stretch : Open)
+				{
+					const TArray<double> Along = RowsBetween(Line, Stretch.Key, Stretch.Value);
+					for (const double Side : { -1.0, 1.0 })
+					{
+						const double Inner = Side * WallAt - CorridorWallThickness * 0.5;
+						const double Outer = Side * WallAt + CorridorWallThickness * 0.5;
+						AddBand(Out.Viaduct, &Out.Viaduct, Line, Along, Inner, Outer, CorridorWallHeight, 0.0);
+						for (const double End : { Stretch.Key, Stretch.Value })
+						{
+							FVector Way;
+							PointAt(Line, End, &Way);
+							const FVector Facing = (End == Stretch.Key ? -Way : Way).GetSafeNormal2D();
+							const FVector A = OffsetAt(Line, End, Inner);
+							const FVector B = OffsetAt(Line, End, Outer);
+							Out.Viaduct.AddPolygon({ A, B, B + FVector(0, 0, CorridorWallHeight), A + FVector(0, 0, CorridorWallHeight) }, Facing);
+						}
+					}
+				}
+			}
 			if (Line.Layer < 0)
 			{
 				BakeRailTunnel(Transit, Index, Out.Tunnel, Out.Lamp);
@@ -1339,16 +1400,29 @@ namespace DreamCity
 					Out.Viaduct.AddPolygon({ L, L - FVector(0, 0, DeckThickness), R - FVector(0, 0, DeckThickness), R }, Outward);
 				}
 			}
-			// Each track: its bed, and its two rails on it.
+			// Each track: its bed, and its two rails on it; across a road, its rails flush in it.
 			for (int32 Track = 0; Track < Line.Tracks; ++Track)
 			{
 				const double Middle = TrackOffset(Line, Track);
 				const double Bed = FMath::Min(RailBedWidth * 0.5, Line.Tracks > 1 ? Line.Spacing * 0.5 - 10.0 : Half);
-				AddBand(Out.Trackbed, &Out.Trackbed, Line, Rows, Middle - Bed, Middle + Bed, RailBedHeight, 0.0);
-				for (const double Side : { -0.5, 0.5 })
+				for (const TPair<double, double>& Stretch : Open)
 				{
-					const double At = Middle + Side * Line.Gauge;
-					AddBand(Out.Rail, &Out.Rail, Line, Rows, At - RailHalfWidth, At + RailHalfWidth, DreamCity::RailTop, RailBedHeight);
+					const TArray<double> Along = RowsBetween(Line, Stretch.Key, Stretch.Value);
+					AddBand(Out.Trackbed, &Out.Trackbed, Line, Along, Middle - Bed, Middle + Bed, RailBedHeight, 0.0);
+					for (const double Side : { -0.5, 0.5 })
+					{
+						const double At = Middle + Side * Line.Gauge;
+						AddBand(Out.Rail, &Out.Rail, Line, Along, At - RailHalfWidth, At + RailHalfWidth, DreamCity::RailTop, RailBedHeight);
+					}
+				}
+				for (const TPair<double, double>& Road : Crossed)
+				{
+					const TArray<double> Along = RowsBetween(Line, Road.Key, Road.Value);
+					for (const double Side : { -0.5, 0.5 })
+					{
+						const double At = Middle + Side * Line.Gauge;
+						AddBand(Out.Rail, nullptr, Line, Along, At - RailHalfWidth, At + RailHalfWidth, FlushRail, FlushRail);
+					}
 				}
 			}
 		}
@@ -1356,11 +1430,13 @@ namespace DreamCity
 		// The stations' platforms, along both sides of their decks: paved on top, their sides down to the deck's underside.
 		for (const FDreamCityStation& Station : Transit.Stations)
 		{
-			if (!Transit.Lines.IsValidIndex(Station.Line) || Transit.Lines[Station.Line].Layer == 0)
+			if (!Transit.Lines.IsValidIndex(Station.Line))
 			{
 				continue;
 			}
 			const FDreamCityRail& Line = Transit.Lines[Station.Line];
+			// On the ground a platform stands on the ground; raised or under it, on the deck's underside.
+			const double Foot = Line.Layer == 0 ? 0.0 : -DeckThickness;
 			const double From = Station.Along - Line.Platform * 0.5;
 			const double To = Station.Along + Line.Platform * 0.5;
 			const TArray<double> Rows = RowsBetween(Line, From, To);
@@ -1370,8 +1446,11 @@ namespace DreamCity
 			{
 				const double Inner = FMath::Min(Sign * Edge, Sign * Outer);
 				const double Outward = FMath::Max(Sign * Edge, Sign * Outer);
-				AddBand(Out.Platform, &Out.Viaduct, Line, Rows, Inner, Outward, PlatformHeight, -DeckThickness);
-				AddBand(Out.Viaduct, nullptr, Line, Rows, Inner, Outward, -DeckThickness, -DeckThickness, /*bDown*/ true);
+				AddBand(Out.Platform, &Out.Viaduct, Line, Rows, Inner, Outward, PlatformHeight, Foot);
+				if (Line.Layer != 0)
+				{
+					AddBand(Out.Viaduct, nullptr, Line, Rows, Inner, Outward, -DeckThickness, -DeckThickness, /*bDown*/ true);
+				}
 				for (const double End : { From, To })
 				{
 					FVector Way;
@@ -1379,7 +1458,7 @@ namespace DreamCity
 					const FVector Facing = (End == From ? -Way : Way).GetSafeNormal2D();
 					const FVector A = OffsetAt(Line, End, Inner);
 					const FVector B = OffsetAt(Line, End, Outward);
-					Out.Viaduct.AddPolygon({ A - FVector(0, 0, DeckThickness), B - FVector(0, 0, DeckThickness), B + FVector(0, 0, PlatformHeight), A + FVector(0, 0, PlatformHeight) }, Facing);
+					Out.Viaduct.AddPolygon({ A + FVector(0, 0, Foot), B + FVector(0, 0, Foot), B + FVector(0, 0, PlatformHeight), A + FVector(0, 0, PlatformHeight) }, Facing);
 				}
 			}
 		}

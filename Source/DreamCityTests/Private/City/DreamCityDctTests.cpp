@@ -809,7 +809,7 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  network { pipeline { Straighten(MaxTurn = 60deg); } }\n}"), WrongArgument, 2, 35, Error },
 		{ TEXT("city A {\n  network { pipeline { Fuse(MinAngle = 3m); } }\n}"), Dimension, 2, 40, Error },
 		{ TEXT("city A {\n  network { class L { Profile = 3m; } }\n}"), WrongArgument, 2, 33, Error },
-		{ TEXT("city A {\n  network { transit { class M { } L = circle(Radius = 50m, Class = M); } }\n}"), WrongArgument, 2, 39, Error },
+		{ TEXT("city A {\n  network { transit { class M { } L = splines(\"Rails\", Class = M); } }\n}"), WrongArgument, 2, 39, Error },
 		{ TEXT("city A {\n  network { transit { L = circle(Radius = 50m, Class = Q, Level = 1); } }\n}"), UnknownName, 2, 56, Error },
 		{ TEXT("city A {\n  network { transit { class M { Width = 2m; } } }\n}"), WrongArgument, 2, 29, Error },
 		{ TEXT("city A {\n  network { transit { class M { Tracks = 3; } } }\n}"), WrongArgument, 2, 42, Error },

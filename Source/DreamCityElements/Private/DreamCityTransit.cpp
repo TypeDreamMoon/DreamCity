@@ -2,6 +2,9 @@
 
 #include "DreamCityTransit.h"
 
+#include "Algo/Sort.h"
+#include "DreamCityRoadNetwork.h"
+
 #include "DreamCityCity.h"
 #include "DreamCityLots.h"
 
@@ -142,6 +145,80 @@ namespace DreamCity
 			return BestAlong;
 		}
 
+		double CorridorHalfWidth(const FDreamCityRail& Line)
+		{
+			return Line.Width * 0.5 + Line.PlatformWidth + CorridorWallThickness;
+		}
+
+		TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network)
+		{
+			// The sharpest a road may cross a line at before its street lines are taken as that far along it.
+			const double LeastSine = FMath::Sin(UE_DOUBLE_PI / 8.0);
+			TArray<FDreamCityLevelCrossing> Out;
+			for (int32 Index = 0; Index < Transit.Lines.Num(); ++Index)
+			{
+				const FDreamCityRail& Line = Transit.Lines[Index];
+				if (Line.Layer != 0 || Line.Points.Num() < 2)
+				{
+					continue;
+				}
+				// The line's segments, a loop's way back too, each with how far along the line it starts.
+				TArray<FVector> Points = Line.Points;
+				if (Line.bLoop)
+				{
+					Points.Add(Line.Points[0]);
+				}
+				TArray<double> Starts;
+				double Walked = 0.0;
+				for (int32 Point = 0; Point < Points.Num(); ++Point)
+				{
+					Starts.Add(Walked);
+					Walked += Point + 1 < Points.Num() ? FVector::Dist(Points[Point], Points[Point + 1]) : 0.0;
+				}
+				const int32 First = Out.Num();
+				for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+				{
+					if (Edge.Layer != 0 || Edge.Width <= 0.0 || Edge.Points.Num() < 2 || !Network.ParentEdges.IsValidIndex(Edge.ParentIndex)
+						|| Network.ParentEdges[Edge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+					{
+						continue;
+					}
+					for (int32 A = 0; A + 1 < Points.Num(); ++A)
+					{
+						for (int32 B = 0; B + 1 < Edge.Points.Num(); ++B)
+						{
+							const FVector P0(Points[A].X, Points[A].Y, 0.0);
+							const FVector P1(Points[A + 1].X, Points[A + 1].Y, 0.0);
+							const FVector Q0(Edge.Points[B].X, Edge.Points[B].Y, 0.0);
+							const FVector Q1(Edge.Points[B + 1].X, Edge.Points[B + 1].Y, 0.0);
+							FVector Hit;
+							if (!FMath::SegmentIntersection2D(P0, P1, Q0, Q1, Hit))
+							{
+								continue;
+							}
+							const FVector2D LineWay = FVector2D(P1 - P0).GetSafeNormal();
+							const FVector2D RoadWay = FVector2D(Q1 - Q0).GetSafeNormal();
+							const double Sine = FMath::Max(FMath::Abs(FVector2D::CrossProduct(LineWay, RoadWay)), LeastSine);
+							const double Half = (Edge.Width * 0.5 + FMath::Max(Edge.Sidewalk, 0.0)) / Sine;
+							const double RoadShare = FVector2D::Distance(FVector2D(Q0), FVector2D(Hit)) / FMath::Max(FVector2D::Distance(FVector2D(Q0), FVector2D(Q1)), UE_DOUBLE_SMALL_NUMBER);
+							FDreamCityLevelCrossing& Crossing = Out.AddDefaulted_GetRef();
+							Crossing.Line = Index;
+							Crossing.Along = static_cast<float>(Starts[A] + FVector2D::Distance(FVector2D(P0), FVector2D(Hit)));
+							Crossing.From = static_cast<float>(Crossing.Along - Half);
+							Crossing.To = static_cast<float>(Crossing.Along + Half);
+							Crossing.Road = Edge.Id;
+							Crossing.Point = FVector(Hit.X, Hit.Y, FMath::Lerp(Edge.Points[B].Z, Edge.Points[B + 1].Z, RoadShare));
+						}
+					}
+				}
+				Algo::Sort(MakeArrayView(Out.GetData() + First, Out.Num() - First), [](const FDreamCityLevelCrossing& A, const FDreamCityLevelCrossing& B)
+				{
+					return A.Along != B.Along ? A.Along < B.Along : A.Road < B.Road;
+				});
+			}
+			return Out;
+		}
+
 		FVector OffsetAt(const FDreamCityRail& Line, double Along, const double Across, FVector* OutDirection)
 		{
 			using namespace DreamCityTransitPrivate;
@@ -219,17 +296,18 @@ namespace DreamCity
 			TArray<FDreamCityOverhead> Out;
 			for (const FDreamCityRail& Line : Transit.Lines)
 			{
-				if (Line.Layer <= 0 || Line.Points.Num() < 2)
+				if (Line.Layer < 0 || Line.Points.Num() < 2)
 				{
 					continue;
 				}
 				FDreamCityOverhead& Over = Out.AddDefaulted_GetRef();
 				Over.Line = Line.Points;
 				Over.bClosed = Line.bLoop;
-				// The platforms reach out from the deck at the stations: the deck and both platforms along all of it.
-				Over.HalfWidth = Line.Width * 0.5 + Line.PlatformWidth;
-				Over.Margin = RailMargin;
-				Over.bThrough = Line.bThrough;
+				// The platforms reach out from the deck at the stations: the deck and both platforms along all of it; on the ground,
+				// out to its walls.
+				Over.HalfWidth = Line.Layer == 0 ? CorridorHalfWidth(Line) : Line.Width * 0.5 + Line.PlatformWidth;
+				Over.Margin = Line.Layer == 0 ? CorridorMargin : RailMargin;
+				Over.bThrough = Line.bThrough && Line.Layer > 0;
 			}
 			return Out;
 		}

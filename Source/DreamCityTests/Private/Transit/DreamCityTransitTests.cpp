@@ -313,8 +313,8 @@ bool FDreamCityTransitUndergroundTest::RunTest(const FString& Parameters)
 	const FDreamCityRail& Line = Built.Layout.Transit.Lines[Deep];
 	TestTrue(FString::Printf(TEXT("the tunnel widened into a hall round the platforms: %.0f cm out"), Widest), Widest > Line.Width * 0.5 + Line.PlatformWidth - 1.0);
 
-	// A line on the ground is not laid yet.
-	TestTrue(TEXT("a line on the ground is refused"), Compile(*this, TEXT("Flat = line((-280m, 120m), (280m, 120m), Class = Metro, Level = 0);"), false).HasErrors());
+	// A line on the ground is laid too (DreamCityGroundRailTests.cpp).
+	TestFalse(TEXT("a line on the ground is taken"), Compile(*this, TEXT("Flat = line((-280m, 120m), (280m, 120m), Class = Metro, Level = 0);"), false).HasErrors());
 	return true;
 }
 

@@ -2129,6 +2129,27 @@ namespace DreamCity
 			}
 			FlushHigh();
 		}
+		// And of a rail line on the ground, out to its walls: a fill lays no street across one.
+		for (const FDreamCityRail& Line : Transit.Transit.Lines)
+		{
+			if (Line.Layer != 0 || Line.Points.Num() < 2)
+			{
+				continue;
+			}
+			TArray<FVector2D> Middle;
+			for (const FVector& Point : Line.Points)
+			{
+				Middle.Add(FVector2D(Point));
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Buffer(Middle, Line.bLoop, DreamCity::Transit::CorridorHalfWidth(Line)))
+			{
+				FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
+				Clear.Footprint = Piece;
+				Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
+				Clear.Setback = UnderpassMargin;
+			}
+		}
+
 		// The streets a fill laid along a landmark's ground, and whose: the block they close round it is its ground.
 		TMap<FDreamCityId, FDreamCityId> Frontages;
 		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins](const int32 District, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network,
@@ -3352,6 +3373,8 @@ namespace DreamCity
 			Layout.Gates.Add(Gate.Gate);
 			AddIdentity(Gate.Gate.Id, Gate.Recipe);
 		}
+		// Where the roads on the ground cross the lines on the ground.
+		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network);
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 
