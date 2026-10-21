@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "DreamCityCeilings.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
@@ -1475,8 +1476,34 @@ namespace DreamCity::Project
 		// holds, each a pure function of its piece of street, the profile and the kit.
 		const auto ProfileOf = [&City](const FName Profile) { return City.Grammars.Find(Profile); };
 		const auto KitOf = [&City](const FString& Kit) { return City.Kits.Find(Kit); };
-		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf);
-		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf));
+		// Dressed with their paths, so that what reaches something over a street goes with what stands with it; the paths are
+		// let go once that is done.
+		FDreamCityExpandOptions Dressing;
+		Dressing.bRecordPaths = true;
+		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
+		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
+		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, DreamCity::Ceilings(Out.Layout), [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
+		{
+			const FDreamCityGrammarIR* Grammar = ProfileOf(Profile);
+			const FDreamCityKit* Kit = Grammar ? KitOf(Grammar->Kit) : nullptr;
+			const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
+			return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
+		});
+		for (FDreamCityDressedStreet& Street : Out.Streets)
+		{
+			for (FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				Instance.Path.Empty();
+			}
+			for (FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				Point.Path.Empty();
+			}
+			for (FDreamCityGrammarPolygon& Polygon : Street.Output.Polygons)
+			{
+				Polygon.Path.Empty();
+			}
+		}
 		Out.StreetsSeconds = FPlatformTime::Seconds() - Started;
 
 		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on

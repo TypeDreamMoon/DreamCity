@@ -317,6 +317,14 @@ the lens marked 3.6 m out from it over the road alike, both laid in the same box
 a drain in the gutter or a manhole, stays on the road. A corner's section is sidewalk all across. The kerb itself is the
 bake's (`Roads.md`), so a profile keeps a strip clear by it rather than laying stones there.
 
+What a profile lays under something over the street keeps clear of it: under a building over the street or over a way
+through it (`lot.over`, `Lots.md`), a raised road's or rail line's deck, a raised junction, a station's platform, a deck for
+people on foot, a bridge between buildings, or a tunnel's roof (`DreamCityCeilings.h`). A piece whose box rises from below
+one to within 50 cm of it is left out, and so is a point marked as high over the street there; and with either goes
+everything laid in the same cell of a split -- a pole, the lamp on its arm and the light and the wires marked on it go
+together, as a cell `Pole(Size = 60cm) -> Post Arm Glow Wire` lays them. What stands on the raised road's own deck is
+not under it, and stays (`DreamCity::KeepUnderCeilings`).
+
 ### Overhead wires
 
 A street or corner profile hangs overhead wires by marking where each hangs: `point(("wire", "power"), Offset = (0, 0,
@@ -324,8 +332,9 @@ A street or corner profile hangs overhead wires by marking where each hangs: `po
 The bake keeps no place there; it hangs a wire from each such point to the next of its line along the piece, of the
 points that stand as far across it to within a metre -- a line on each sidewalk -- and, where two pieces meet at a
 junction, from an end of a line on one to the nearest end of the same line on the other, each end once: round each corner
-from one road's last pole to the next road's first. No span is longer than 40 m, and each sags at its middle by 2.5% of
-it (`DreamCity::HangWires`, `DreamCityStreetProfiles.h`). It is drawn as a thin tube, a surface of the kind `Cable`, in
+from one road's last pole to the next road's first. No span is longer than 40 m, none passes through something over the
+street or within 50 cm under it, and each sags at its middle by 2.5% of it (`DreamCity::HangWires`,
+`DreamCityStreetProfiles.h`). It is drawn as a thin tube, a surface of the kind `Cable`, in
 the city's material for it or the plugin's near-black `MI_Cable`.
 
 ```text

@@ -161,7 +161,9 @@ namespace DreamCity
 	 * the line it is of. Along each piece the points of a line that stand as far across it, to within a metre -- a line on
 	 * each sidewalk -- are hung one to the next, in the order they stand along it;
 	 * and where two pieces meet at a junction, an end of a line on one is hung to an end of the same line on the other, the
-	 * nearest ends first, each end once. No span is longer than MaxSpan. Each wire sags by Sag of its span at its middle.
+	 * nearest ends first, each end once. No span is longer than MaxSpan, and none passes through what is over the street, or
+	 * within CeilingRoom under it (DreamCityCeilings.h), as measured every CeilingStep along it. Each wire sags by Sag of its
+	 * span at its middle.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityWire> HangWires(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets);
 
@@ -170,5 +172,8 @@ namespace DreamCity
 		/** The longest span a wire is hung across, cm; how much it sags at its middle, as a share of its span. */
 		inline constexpr double MaxSpan = 4000.0;
 		inline constexpr double Sag = 0.025;
+
+		/** How far apart along a wire it is measured against what is over the street, cm. */
+		inline constexpr double CeilingStep = 100.0;
 	}
 }

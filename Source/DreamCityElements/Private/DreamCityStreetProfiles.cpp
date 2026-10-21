@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "DreamCityCeilings.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
@@ -533,18 +534,29 @@ namespace DreamCity
 		}
 
 		TArray<FDreamCityWire> Out;
-		const auto Hang = [&Out](const FVector& From, const FVector& To, const FName Line)
+		const FDreamCityCeilings Ceilings = DreamCity::Ceilings(Layout);
+		const auto Hang = [&Out, &Ceilings](const FVector& From, const FVector& To, const FName Line)
 		{
 			const double Span = FVector::Dist(From, To);
 			if (Span <= 1.0 || Span > Wires::MaxSpan)
 			{
 				return false;
 			}
-			FDreamCityWire& Wire = Out.AddDefaulted_GetRef();
+			FDreamCityWire Wire;
 			Wire.From = From;
 			Wire.To = To;
 			Wire.Line = Line;
 			Wire.Sag = Span * Wires::Sag;
+			// None through what is over the street, or just under it.
+			const int32 Steps = FMath::CeilToInt32(Span / Wires::CeilingStep);
+			for (int32 Step = 0; !Ceilings.IsEmpty() && Step <= Steps; ++Step)
+			{
+				if (Ceilings.Holds(Wire.At(double(Step) / Steps)))
+				{
+					return false;
+				}
+			}
+			Out.Add(Wire);
 			return true;
 		};
 

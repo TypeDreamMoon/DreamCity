@@ -2,6 +2,7 @@
 
 #include "DreamCityViaducts.h"
 
+#include "DreamCityCeilings.h"
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
 #include "DreamCityGeometry.h"
@@ -1990,6 +1991,122 @@ namespace DreamCity
 		for (const FDreamCityPier& Pier : PlacePiers(Layout, BlockLandZ))
 		{
 			AddPier(Out, Pier);
+		}
+	}
+}
+
+namespace DreamCity
+{
+	void AddCeilings(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, TArray<FDreamCityCeiling>& Out)
+	{
+		using namespace DreamCityViaductsPrivate;
+
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		// The raised roads' decks, row to row, and their raised nodes' faces.
+		for (const FDreamCityRaisedRows& Rows : RaisedRows(Layout, BlockLandZ))
+		{
+			for (int32 Row = 0; Row + 1 < Rows.Left.Num() && Row + 1 < Rows.Right.Num(); ++Row)
+			{
+				Out.Add(FDreamCityCeiling::Stretch(Rows.Left[Row], Rows.Right[Row], Rows.Right[Row + 1], Rows.Left[Row + 1], -DeckThickness, DeckThickness));
+			}
+		}
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			if (Network.Nodes[Node].Layer <= 0)
+			{
+				continue;
+			}
+			for (const TArray<FVector>& Ring : Streets.NodeRings(Node, Network.Nodes[Node].Position.Z))
+			{
+				TArray<FVector2D> Flat;
+				double Lowest = TNumericLimits<double>::Max();
+				for (const FVector& Point : Ring)
+				{
+					Flat.Add(FVector2D(Point));
+					Lowest = FMath::Min(Lowest, Point.Z);
+				}
+				if (Flat.Num() >= 3)
+				{
+					Out.Add(FDreamCityCeiling::Level(MoveTemp(Flat), Lowest - DeckThickness, DeckThickness));
+				}
+			}
+		}
+
+		// The raised rail lines' decks and their stations' platforms.
+		const FDreamCityTransit& Rails = Layout.Transit;
+		const auto Band = [&Out](const FDreamCityRail& Line, const TArray<double>& Rows, const double From, const double To)
+		{
+			for (int32 Row = 0; Row + 1 < Rows.Num(); ++Row)
+			{
+				Out.Add(FDreamCityCeiling::Stretch(Transit::OffsetAt(Line, Rows[Row], From), Transit::OffsetAt(Line, Rows[Row], To),
+					Transit::OffsetAt(Line, Rows[Row + 1], To), Transit::OffsetAt(Line, Rows[Row + 1], From), -DeckThickness, DeckThickness));
+			}
+		};
+		for (const FDreamCityRail& Line : Rails.Lines)
+		{
+			const double Length = Transit::LengthOf(Line);
+			if (Line.Layer > 0 && Line.Points.Num() >= 2 && Length > 0.0)
+			{
+				Band(Line, RowsBetween(Line, 0.0, Length), -Line.Width * 0.5, Line.Width * 0.5);
+			}
+		}
+		for (const FDreamCityStation& Station : Rails.Stations)
+		{
+			if (!Rails.Lines.IsValidIndex(Station.Line) || Rails.Lines[Station.Line].Layer <= 0)
+			{
+				continue;
+			}
+			const FDreamCityRail& Line = Rails.Lines[Station.Line];
+			const double Edge = FMath::Abs(Transit::TrackOffset(Line, 0)) + PlatformEdge;
+			const double Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, Edge + Line.PlatformWidth);
+			Band(Line, RowsBetween(Line, Station.Along - Line.Platform * 0.5, Station.Along + Line.Platform * 0.5), -Outer, Outer);
+		}
+
+		// The tunnels' roofs, where they are covered, and the roofs over the covered junctions.
+		TOptional<FDrawnGround> Ground;
+		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Streets.Roads.Num(); ++Index)
+		{
+			if (Network.SubEdges[Index].Layer >= 0 || Streets.Roads[Index].Carriageway.IsEmpty())
+			{
+				continue;
+			}
+			if (!Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			FSunkenRows Rows;
+			if (!SunkenRows(Streets.Roads[Index], [&Ground](const FVector2D& Point) { return Ground->At(Point); }, Rows))
+			{
+				continue;
+			}
+			for (int32 Row = 0; Row + 1 < Rows.Rows; ++Row)
+			{
+				if (Rows.Covered(Row) && Rows.Covered(Row + 1))
+				{
+					Out.Add(FDreamCityCeiling::Stretch(Rows.Left[Row], Rows.Right[Row], Rows.Right[Row + 1], Rows.Left[Row + 1], TunnelHeadroom, TunnelRoof));
+				}
+			}
+		}
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			const FDreamCityNode& Here = Network.Nodes[Node];
+			if (Here.Layer >= 0)
+			{
+				continue;
+			}
+			if (!Ground.IsSet())
+			{
+				Ground.Emplace(Layout, BlockLandZ);
+			}
+			if (Ground->At(FVector2D(Here.Position)) - Here.Position.Z < TunnelHeadroom + TunnelRoof)
+			{
+				continue;
+			}
+			for (const TArray<FVector2D>& Piece : Streets.NodeSurface(Node))
+			{
+				Out.Add(FDreamCityCeiling::Level(Piece, Here.Position.Z + TunnelHeadroom, TunnelRoof));
+			}
 		}
 	}
 }

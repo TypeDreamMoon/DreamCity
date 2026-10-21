@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
 
+struct FDreamCityCeiling;
 struct FDreamCityLayout;
 struct FDreamCitySurfaceMesh;
 
@@ -162,4 +163,12 @@ namespace DreamCity
 	 * deck; and the piers PlaceRailPiers gives.
 	 */
 	DREAMCITYELEMENTS_API void BakeRails(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, const FDreamCityRailSurfaces& Out);
+
+	/**
+	 * Into Out, what the raised ways and the tunnels make over the streets (DreamCityCeilings.h): each raised road's deck,
+	 * row to row, DeckThickness deep under its surface, and each piece of a raised node's face under its lowest corner; each
+	 * raised rail line's deck and its stations' platforms, likewise under the line's middle; and each tunnel's roof where it
+	 * is covered, TunnelRoof deep from TunnelHeadroom over the road, a covered junction's too. BlockLandZ as BakeTunnels has it.
+	 */
+	DREAMCITYELEMENTS_API void AddCeilings(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, TArray<FDreamCityCeiling>& Out);
 }
