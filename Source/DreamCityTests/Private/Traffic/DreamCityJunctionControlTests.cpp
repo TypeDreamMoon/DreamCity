@@ -1,0 +1,351 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// How a junction is run: by lights where three roads or more come in, unless a road's class or the .dct says otherwise --
+// a road that stops before it, one that gives way, one on its way. Where no lights stand, a vehicle from a road that stops
+// stands at its line first, and gives way to whoever has the way over it; nobody goes onto a way through the junction that
+// crosses one somebody is on. The corners read how each road comes in, and the bake paints the city's stop word before the
+// line.
+
+#include "DreamCityArrows.h"
+#include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityDctCompiler.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityLayout.h"
+#include "DreamCityLettering.h"
+#include "DreamCityProject.h"
+#include "DreamCityStreetProfiles.h"
+#include "DreamCityVehicleSim.h"
+#include "Fixtures/DreamCityProjectFixture.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityJunctionControlTests
+{
+	using namespace DreamCityTests;
+
+	/** An avenue, and a lane that stops before it, meeting it at a T. */
+	const TCHAR* const Town = TEXT(R"DCT(city Stops(Seed = 21)
+{
+    Boundary = rect(Size = (400m, 300m));
+    StopWord = "STOP";
+    network {
+        Main = line((-210m, 0m), (210m, 0m), Class = Avenue);
+        Side = line((0m, 0m), (0m, 160m), Class = Lane);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Priority = 3; Crossing = 3m; }
+        class Lane   { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); Priority = 1; Crossing = 3m; Control = Stop; }
+    }
+    district Town { Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); }
+}
+)DCT");
+
+	FDreamCityCompiledCity Compile(FAutomationTestBase& Test, const FString& Text)
+	{
+		FFileTable Files = SmallFiles();
+		Files.Texts.Add(TEXT("Cities/Stops.dct"), Text);
+		FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Stops.dct"), SmallSources(Files));
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				Test.AddError(Diagnostic.ToString());
+			}
+		}
+		return City;
+	}
+
+	FName ClassOfLane(const FDreamCityLayout& Layout, const int32 Lane)
+	{
+		const int32 SubEdge = Layout.Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge);
+		return SubEdge == INDEX_NONE ? NAME_None : Layout.Network.SubEdges[SubEdge].Class;
+	}
+
+	/** The node where the lane meets the avenue. */
+	int32 TeeOf(const FDreamCityLayout& Layout)
+	{
+		for (int32 Node = 0; Node < Layout.Network.Nodes.Num(); ++Node)
+		{
+			if (FVector2D(Layout.Network.Nodes[Node].Position).Equals(FVector2D::ZeroVector, 100.0))
+			{
+				return Node;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** What each lane's road says, as a sim is told it. */
+	TArray<FDreamCityLaneRule> RulesOf(const FDreamCityLayout& Layout, const FDreamCityDefinition& Definition)
+	{
+		TArray<FDreamCityLaneRule> Rules;
+		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+		{
+			FDreamCityLaneRule& Rule = Rules.AddDefaulted_GetRef();
+			const FName Class = ClassOfLane(Layout, Lane);
+			if (const FDreamCityRoadClass* Of = Definition.Classes.FindByPredicate([Class](const FDreamCityRoadClass& Each) { return Each.Name == Class; }))
+			{
+				Rule.Control = Of->Street.Control;
+				Rule.Rank = Of->Street.Rank;
+			}
+		}
+		return Rules;
+	}
+}
+
+using namespace DreamCityJunctionControlTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionRulesTest, "DreamCity.Traffic.JunctionControl.HowEachJunctionIsRun",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionRulesTest::RunTest(const FString& Parameters)
+{
+	// A junction, 0, four roads in from 1 to 4; 1 and 3 an avenue, rank 3, and 2 and 4 a lane, rank 1.
+	const auto Junction = [](const EDreamCityControl Avenue, const EDreamCityControl Lane)
+	{
+		TArray<FDreamCitySignalMovement> Movements;
+		for (const int32 From : { 1, 2, 3, 4 })
+		{
+			const bool bAvenue = From % 2 == 1;
+			Movements.Add({ 0, From, false, bAvenue ? Avenue : Lane, bAvenue ? 3 : 1 });
+		}
+		return Movements;
+	};
+	using EC = EDreamCityControl;
+	using EA = EDreamCityApproach;
+	TestTrue(TEXT("every road Auto: lights"), DreamCity::JunctionRules(Junction(EC::Auto, EC::Auto)).Signalled.Contains(0));
+	TestTrue(TEXT("one road Signals: lights"), DreamCity::JunctionRules(Junction(EC::Signals, EC::Stop)).Signalled.Contains(0));
+	const FDreamCityJunctionRules Stopping = DreamCity::JunctionRules(Junction(EC::Auto, EC::Stop));
+	TestFalse(TEXT("a lane that stops: no lights"), Stopping.Signalled.Contains(0));
+	TestTrue(TEXT("the avenue on its way, the lane stopping"), Stopping.ApproachOf(0, 1) == EA::Free && Stopping.ApproachOf(0, 3) == EA::Free
+		&& Stopping.ApproachOf(0, 2) == EA::Stop && Stopping.ApproachOf(0, 4) == EA::Stop);
+	const FDreamCityJunctionRules Lower = DreamCity::JunctionRules(Junction(EC::Stop, EC::Auto));
+	TestTrue(TEXT("an Auto road of a lower rank gives way"), Lower.ApproachOf(0, 2) == EA::Yield && Lower.ApproachOf(0, 1) == EA::Stop);
+	const FDreamCityJunctionRules Open = DreamCity::JunctionRules(Junction(EC::None, EC::Yield));
+	TestTrue(TEXT("None on its way, Yield giving way"), Open.ApproachOf(0, 1) == EA::Free && Open.ApproachOf(0, 2) == EA::Yield);
+
+	// What the .dct says of the junction over its roads.
+	const TMap<int32, EDreamCityControl> AllStop = { { 0, EC::Stop } };
+	const FDreamCityJunctionRules FourWay = DreamCity::JunctionRules(Junction(EC::Auto, EC::Auto), AllStop);
+	TestTrue(TEXT("a junction told Stop: every road stops"), !FourWay.Signalled.Contains(0) && FourWay.ApproachOf(0, 1) == EA::Stop && FourWay.ApproachOf(0, 4) == EA::Stop);
+	const TMap<int32, EDreamCityControl> Lit = { { 0, EC::Signals } };
+	TestTrue(TEXT("a junction told Signals: lights"), DreamCity::JunctionRules(Junction(EC::Stop, EC::Stop), Lit).Signalled.Contains(0));
+	const TMap<int32, EDreamCityControl> Nothing = { { 0, EC::None } };
+	const FDreamCityJunctionRules Free = DreamCity::JunctionRules(Junction(EC::Auto, EC::Stop), Nothing);
+	TestTrue(TEXT("a junction told None: every road on its way"), !Free.Signalled.Contains(0) && Free.ApproachOf(0, 2) == EA::Free);
+
+	// A freeway through it: no rule at all.
+	TArray<FDreamCitySignalMovement> Freeway = Junction(EC::Auto, EC::Stop);
+	Freeway[0].bFreeway = true;
+	const FDreamCityJunctionRules Merging = DreamCity::JunctionRules(Freeway);
+	TestTrue(TEXT("a freeway runs through: no lights and no rule"), Merging.Signalled.IsEmpty() && Merging.Approaches.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionControlCityTest, "DreamCity.Traffic.JunctionControl.TheDctTheCornersAndTheBakeSayIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionControlCityTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, Town);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityRoadClass* Lane = City.Definition.Classes.FindByPredicate([](const FDreamCityRoadClass& Each) { return Each.Name == TEXT("Lane"); });
+	TestTrue(TEXT("the lane's class stops"), Lane && Lane->Street.Control == EDreamCityControl::Stop);
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const int32 Tee = TeeOf(Layout);
+	if (!TestTrue(TEXT("the T"), Tee != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityJunctionRules Rules = DreamCity::JunctionRulesOf(Layout, City.Definition.Classes);
+	TestFalse(TEXT("no lights at the T"), Rules.Signalled.Contains(Tee));
+
+	// Its corners: by the lane's end, stopping; by the avenue's, on its way.
+	int32 Corners = 0;
+	int32 Wrong = 0;
+	for (const FDreamCityCornerPiece& Corner : DreamCity::CornerPieces(Layout, City.Definition.Classes, Rules))
+	{
+		if (Corner.Node != Tee)
+		{
+			continue;
+		}
+		++Corners;
+		const auto Expect = [&Layout](const int32 SubEdge) { return Layout.Network.SubEdges[SubEdge].Class == TEXT("Lane") ? 2.0 : 0.0; };
+		const TMap<FName, double>& Values = Corner.Piece.Section.Values;
+		Wrong += Values.FindRef(DreamCity::CornerValues::FirstControl) != Expect(Corner.First) || Values.FindRef(DreamCity::CornerValues::LastControl) != Expect(Corner.Last)
+			|| Values.FindRef(DreamCity::CornerValues::Signals) != 0.0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("corners at the T (%d)"), Corners), Corners >= 2);
+	TestEqual(TEXT("each reads how its roads come in"), Wrong, 0);
+
+	// The stop word before the lane's line: on the lane, before the line, facing up.
+	int32 Stopping = INDEX_NONE;
+	for (int32 Index = 0; Index < Layout.Traffic.Lanes.Num(); ++Index)
+	{
+		if (ClassOfLane(Layout, Index) == TEXT("Lane") && Layout.Traffic.Lanes[Index].ToNode == Tee)
+		{
+			Stopping = Index;
+		}
+	}
+	if (TestTrue(TEXT("the lane coming to the T"), Stopping != INDEX_NONE))
+	{
+		const FDreamCityLane& Coming = Layout.Traffic.Lanes[Stopping];
+		FDreamCitySurfaceMesh Words;
+		DreamCity::Arrows::AddStopWords(Words, Layout, { Stopping }, TEXT("STOP"), DreamCity::Lettering::DefaultFont());
+		bool bOnLane = Words.Indices.Num() > 0;
+		const FVector2D End(Coming.Points.Last());
+		for (int32 Index = 0; Index + 2 < Words.Indices.Num(); Index += 3)
+		{
+			const FVector A(Words.Positions[Words.Indices[Index]]);
+			const FVector B(Words.Positions[Words.Indices[Index + 1]]);
+			const FVector C(Words.Positions[Words.Indices[Index + 2]]);
+			bOnLane &= FVector::CrossProduct(B - A, C - A).Z > 0.0 && FMath::Abs(A.X - Coming.Points.Last().X) < Coming.Width * 0.5
+				&& FVector2D::Distance(FVector2D(A), End) > Coming.StopBack + DreamCity::Arrows::WordBeforeStop - 1.0;
+		}
+		TestTrue(TEXT("the stop word on the lane before its line, facing up"), bOnLane);
+	}
+
+	// Baked: the classes keep it, and a junction told otherwise is kept.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCityBakedRoadClass* Kept = Data->FindRoadClass(TEXT("Lane"));
+	TestTrue(TEXT("the baked class stops"), Kept && Kept->Control == EDreamCityControl::Stop);
+	const FDreamCityCompiledCity Told = Compile(*this, FString(Town).Replace(TEXT("class Avenue"), TEXT("junction Tee { At = (2m, -3m); Control = Signals; }\n        class Avenue")));
+	const FDreamCityBuiltCity ToldBuilt = DreamCity::Project::BuildCity(Told);
+	TestTrue(TEXT("the junction told Signals is found"), ToldBuilt.Layout.JunctionControls.FindRef(TeeOf(ToldBuilt.Layout)) == EDreamCityControl::Signals);
+	TestTrue(TEXT("and has lights"), DreamCity::JunctionRulesOf(ToldBuilt.Layout, Told.Definition.Classes).Signalled.Contains(TeeOf(ToldBuilt.Layout)));
+	const FDreamCityCompiledCity Far = Compile(*this, FString(Town).Replace(TEXT("class Avenue"), TEXT("junction Lost { At = (150m, 120m); Control = Stop; }\n        class Avenue")));
+	TestTrue(TEXT("one with no junction near is said"), DreamCity::Project::BuildCity(Far).Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5503");
+	}));
+
+	// What the .dct cannot take.
+	for (const FString& Wrong2 : {
+		FString(Town).Replace(TEXT("Control = Stop;"), TEXT("Control = Maybe;")),
+		FString(Town).Replace(TEXT("StopWord = \"STOP\";"), TEXT("StopWord = 5m;")),
+		FString(Town).Replace(TEXT("class Avenue"), TEXT("junction Tee { Control = Stop; }\n        class Avenue")),
+		FString(Town).Replace(TEXT("class Avenue"), TEXT("junction Tee { At = (0m, 0m); Control = Stop; Width = 2m; }\n        class Avenue")) })
+	{
+		TestTrue(TEXT("refused"), DreamCity::Dct::Compile(Wrong2).HasErrors());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionControlSimTest, "DreamCity.Traffic.JunctionControl.AtAStopSignTrafficStandsThenTakesItsTurn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionControlSimTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, Town);
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const int32 Tee = TeeOf(Layout);
+	if (!TestTrue(TEXT("the T"), Tee != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityTrafficSettings Settings;
+	Settings.Density = 15.0;
+	Settings.MaxVehicles = 40;
+	Settings.SpawnRadius = 20000.0;
+	Settings.MinSpawnDistance = 3000.0;
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings, 9, TArray<bool>(), RulesOf(Layout, City.Definition));
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	TestFalse(TEXT("no lights at the T"), Sim.GetSignalled().Contains(Tee));
+
+	// The ways through the T that cross, as the test finds them: from different roads, crossing in plan or ending on one lane.
+	TArray<int32> Through;
+	for (int32 Track = Graph.NumLanes(); Track < Graph.GetTracks().Num(); ++Track)
+	{
+		if (Graph.GetTrack(Track).Node == Tee && !Graph.PreviousOf(Track).IsEmpty())
+		{
+			Through.Add(Track);
+		}
+	}
+	const auto Crossing = [&Graph](const int32 A, const int32 B)
+	{
+		if (Graph.GetTrack(Graph.PreviousOf(A)[0]).FromNode == Graph.GetTrack(Graph.PreviousOf(B)[0]).FromNode)
+		{
+			return false;
+		}
+		if (!Graph.NextOf(A).IsEmpty() && !Graph.NextOf(B).IsEmpty() && Graph.NextOf(A)[0] == Graph.NextOf(B)[0])
+		{
+			return true;
+		}
+		const TArray<FVector>& P = Graph.GetTrack(A).Points;
+		const TArray<FVector>& Q = Graph.GetTrack(B).Points;
+		for (int32 I = 0; I + 1 < P.Num(); ++I)
+		{
+			for (int32 J = 0; J + 1 < Q.Num(); ++J)
+			{
+				FVector Hit;
+				if (FMath::SegmentIntersection2D(FVector(FVector2D(P[I]), 0.0), FVector(FVector2D(P[I + 1]), 0.0), FVector(FVector2D(Q[J]), 0.0), FVector(FVector2D(Q[J + 1]), 0.0), Hit))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	// Watched from high over the T, looking up, so traffic comes and goes round it.
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 5000.0);
+	Viewer.Forward = FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+	const double Step = 1.0 / 30.0;
+	TMap<uint32, double> StoodAtLine;
+	int32 FromTheLane = 0;
+	int32 Unstopped = 0;
+	int32 Clashes = 0;
+	TMap<uint32, int32> WasOn;
+	for (int32 Round = 0; Round < 30 * 240; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		TMap<int32, int32> OnWay;
+		Sim.GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+		{
+			const FDreamCityTrack& Track = Graph.GetTrack(Vehicle.Place.Track);
+			const bool bLaneIn = Track.IsLane() && Track.Node == Tee && ClassOfLane(Layout, Vehicle.Place.Track) == TEXT("Lane");
+			if (bLaneIn && Track.StopAt >= 0.0 && Track.StopAt - Vehicle.Place.Distance < 500.0)
+			{
+				double& Stood = StoodAtLine.FindOrAdd(Vehicle.Number, 0.0);
+				Stood = FMath::Max(Stood, Vehicle.Standing);
+			}
+			// Off the lane onto a way through the T: it had stood at the line.
+			const int32* Before = WasOn.Find(Vehicle.Number);
+			if (Before && *Before != Vehicle.Place.Track && Through.Contains(Vehicle.Place.Track))
+			{
+				const FDreamCityTrack& Came = Graph.GetTrack(*Before);
+				if (Came.IsLane() && Came.Node == Tee && ClassOfLane(Layout, *Before) == TEXT("Lane"))
+				{
+					++FromTheLane;
+					Unstopped += StoodAtLine.FindRef(Vehicle.Number) < Settings.StopTime - Step ? 1 : 0;
+				}
+			}
+			WasOn.Add(Vehicle.Number, Vehicle.Place.Track);
+			if (Through.Contains(Vehicle.Place.Track))
+			{
+				OnWay.Add(Vehicle.Place.Track, Slot);
+			}
+		});
+		// Never two vehicles on ways through the T that cross.
+		for (const TPair<int32, int32>& A : OnWay)
+		{
+			for (const TPair<int32, int32>& B : OnWay)
+			{
+				Clashes += A.Key < B.Key && Crossing(A.Key, B.Key) ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("traffic came out of the lane onto the avenue (%d)"), FromTheLane), FromTheLane >= 3);
+	TestEqual(TEXT("every one stood at the line first"), Unstopped, 0);
+	TestEqual(TEXT("never two on ways that cross"), Clashes, 0);
+	return true;
+}
+
+#endif

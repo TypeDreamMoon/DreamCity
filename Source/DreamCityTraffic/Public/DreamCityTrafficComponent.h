@@ -162,9 +162,13 @@ public:
 	float SignalLampSpacing = 32.0f;
 
 	/** Merging onto a freeway, a vehicle gives way to whoever on it would reach where it joins before it, or within this long
-	 *  after. */
+	 *  after; and so where no lights stand, to whoever has the way over it (Traffic.md, Junctions without lights). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float YieldTime = 3.0f;
+
+	/** At a stop sign, how long a vehicle stands at the line before it goes on when the way is clear. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
+	float StopTime = 1.0f;
 
 	/** How fast vehicles take a turn through a junction, and turn back at a dead end. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "km/h", ClampMin = "1"))

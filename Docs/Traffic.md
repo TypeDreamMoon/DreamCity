@@ -83,9 +83,16 @@ in a game. Each step:
 
 - **The lights.** A junction where three roads or more come in is run by lights, one road in at a time, each in turn
   green, yellow, then red for all while the junction clears; each junction starts its cycle somewhere of its own. A
-  junction a freeway runs through (`Access = Controlled`, `City.md`) has none -- the rule `DreamCity::SignalledJunctions`
-  keeps, which the bake reads too for the corners it dresses (`City.md`). `LightOf` tells what a road's light shows and
-  for how many seconds more.
+  junction a freeway runs through (`Access = Controlled`, `City.md`) has none, nor one its roads' classes or the `.dct`
+  say otherwise of (`Control`, `City.md`, Junctions) -- the rule `DreamCity::JunctionRules` keeps, which the bake reads too
+  for the corners it dresses. `LightOf` tells what a road's light shows and for how many seconds more.
+- **Junctions without lights.** Where no lights run a junction its rule says how each road comes in -- on its way, giving
+  way, or stopping first -- and the first vehicle of a lane holds at its stop line, or where none is drawn the lane's end:
+  coming by a stop sign until it has stood there `StopTime` (1 s); for whoever is on a way through the junction that
+  crosses its own, or ends on the lane its own ends on; for whoever comes up to such a way with the way over its own --
+  a road on its way, not turning across one on its way that does not -- and would be there before it or within
+  `YieldTime` (3 s) after; and, of those with no more way than its own, for one that has stood waiting longer, or is there
+  sooner, or was made first. A vehicle from a stop sign that has still to stop comes after.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and

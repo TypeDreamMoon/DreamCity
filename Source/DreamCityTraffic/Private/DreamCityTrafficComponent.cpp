@@ -356,6 +356,9 @@ bool UDreamCityTrafficComponent::Prepare()
 	TrackRanks.Init(1, Graph.GetTracks().Num());
 	TArray<bool> Controlled;
 	Controlled.Init(false, Graph.NumLanes());
+	// And how each comes into a junction, for the junctions no lights run.
+	TArray<FDreamCityLaneRule> LaneRules;
+	LaneRules.SetNum(Graph.NumLanes());
 	for (int32 Track = 0; Track < Graph.NumLanes(); ++Track)
 	{
 		const int32 SubEdge = Data->Network.FindSubEdge(Data->Traffic.Lanes[Track].SubEdge);
@@ -364,6 +367,9 @@ bool UDreamCityTrafficComponent::Prepare()
 		// A class's own limit, a freeway's, over its rank's.
 		Limits[Track] = Class && Class->Speed > 0.0 ? PerSecond(Class->Speed) : LimitOfRank(TrackRanks[Track]);
 		Controlled[Track] = Class && Class->bControlled;
+		LaneRules[Track].bFreeway = Controlled[Track];
+		LaneRules[Track].Control = Class ? Class->Control : EDreamCityControl::Auto;
+		LaneRules[Track].Rank = TrackRanks[Track];
 	}
 	for (int32 Track = Graph.NumLanes(); Track < Graph.GetTracks().Num(); ++Track)
 	{
@@ -432,7 +438,8 @@ bool UDreamCityTrafficComponent::Prepare()
 	Spare.SetNum(Meshes.Num());
 
 	const uint64 TrafficSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed));
-	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed, MoveTemp(Controlled));
+	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed, MoveTemp(Controlled),
+		MoveTemp(LaneRules), Data->JunctionControls);
 	Places = Graphs.Places;
 	TripSeed = DreamCity::SeedFor(TrafficSeed, TEXT("trips"));
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
@@ -553,6 +560,7 @@ FDreamCityTrafficSettings UDreamCityTrafficComponent::MakeSettings(const UDreamC
 	Settings.Yellow = Yellow;
 	Settings.AllRed = AllRed;
 	Settings.YieldTime = YieldTime;
+	Settings.StopTime = StopTime;
 	Settings.MaxVehicles = MaxVehicles;
 	Settings.Density = Density;
 	Settings.SpawnRadius = SpawnRadius;
