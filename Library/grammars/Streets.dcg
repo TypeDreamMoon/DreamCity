@@ -85,7 +85,7 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 }
 
 // A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each
-// end of a corner the traffic comes in by -- its arm over the lanes coming in, the middle lens of its head marked for the
+// end of a corner the traffic comes in by, and where a road stops or gives way instead, a stop or a give-way sign there -- its arm over the lanes coming in, the middle lens of its head marked for the
 // traffic to light -- and a bollard by the kerb in the middle of a long corner; nothing on a corner too short for them.
 profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.3m)
 {
@@ -96,8 +96,12 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     Verge -> nil
 
     Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
+    Start when corner.first_control == 2 && corner.first_in > 0 -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    Start when corner.first_control == 1 && corner.first_in > 0 -> mesh(Kit.YieldStart, Fit = None, Place = 0.5)
     Start -> nil
     End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
+    End when corner.last_control == 2 && corner.last_in > 0 -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
+    End when corner.last_control == 1 && corner.last_in > 0 -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
     End -> nil
     StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
@@ -142,8 +146,12 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
 
     Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
+    Start when corner.first_control == 2 && corner.first_in > 0 -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    Start when corner.first_control == 1 && corner.first_in > 0 -> mesh(Kit.YieldStart, Fit = None, Place = 0.5)
     Start -> nil
     End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
+    End when corner.last_control == 2 && corner.last_in > 0 -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
+    End when corner.last_control == 1 && corner.last_in > 0 -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
     End -> nil
     StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))

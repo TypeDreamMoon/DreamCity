@@ -205,6 +205,11 @@ namespace DreamCity::KitMeshes
 		}
 		case ESurface::SignPlate:
 			return Look(FColor(40, 56, 74), 0.4f, 0.0f, 0.0f, 0.0f, 0.02f);
+		case ESurface::SignRed:
+			// A red that reads as a sign's, a little worn.
+			return Look(FColor(162, 40, 36), 0.45f, 0.0f, 0.0f, 0.0f, 0.03f);
+		case ESurface::SignWhite:
+			return Look(FColor(232, 232, 226), 0.45f);
 		case ESurface::Stain:
 		{
 			// Oil: nearly black, and a little glossier than the asphalt under it.

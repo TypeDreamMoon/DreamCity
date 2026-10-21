@@ -411,6 +411,11 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   glossy, or a dull brown-grey grime -- drawn by the masked master `/DreamCity/Materials/M_Stain`: solid at the
   middle, fading to nothing at the edge, which a coarser noise over the world makes ragged and a dither, moving from
   frame to frame, softens. Stretched to any size, a piece stays a stain.
+- Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
+  start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats with STOP across it in
+  white letters drawn from the font the name plates use; `YieldStart` and `YieldEnd`, a triangle point down 60 cm along
+  each side, red round a white middle; each on a post, its face 3 mm behind the front of its box (`MI_SignRed`,
+  `MI_SignWhite`).
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

@@ -62,6 +62,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("SignalLens");
 		case ESurface::SignPlate:
 			return TEXT("SignPlate");
+		case ESurface::SignRed:
+			return TEXT("SignRed");
+		case ESurface::SignWhite:
+			return TEXT("SignWhite");
 		case ESurface::Stain:
 			return TEXT("Stain");
 		default:

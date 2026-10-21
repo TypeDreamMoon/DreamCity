@@ -48,6 +48,10 @@ namespace DreamCity::KitMeshes
 		SignalLens,
 		/** A street sign's plate: a dark blue-grey enamel, the bake writing its words over it. */
 		SignPlate,
+		/** A traffic sign's red enamel: a stop sign's, a give-way sign's border. */
+		SignRed,
+		/** A traffic sign's white enamel: its letters, a give-way sign's middle. */
+		SignWhite,
 		/** A stain on the ground, oil dark and glossy, drawn by the stain master (CreateStainMaster): solid at the piece's middle,
 		 *  ragged towards its edge and gone at it. */
 		Stain,

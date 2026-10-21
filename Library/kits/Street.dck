@@ -29,4 +29,12 @@ kit "@dreamcity/kits/Street"
     // A stain on the ground, a slab a metre square and a centimetre thick, solid at its middle and ragged to nothing at its edge: oil or
     // grime, drawn once per road. Stretch it to the size of the stain.
     Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; }
+
+    // Traffic signs on their posts, as the traffic lights face: a stop sign, an octagon with STOP across it, and a give-way
+    // sign, a triangle point down -- Start's facing back along -Y, for traffic coming along +Y by a corner's start, and
+    // End's along +Y by its end.
+    StopStart  { Mesh = "/DreamCity/Kits/Street/SM_StopStart";  Size = (60cm, 9cm, 255cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; }
+    StopEnd    { Mesh = "/DreamCity/Kits/Street/SM_StopEnd";    Size = (60cm, 9cm, 255cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; }
+    YieldStart { Mesh = "/DreamCity/Kits/Street/SM_YieldStart"; Size = (60cm, 9cm, 240cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; }
+    YieldEnd   { Mesh = "/DreamCity/Kits/Street/SM_YieldEnd";   Size = (60cm, 9cm, 240cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; }
 }

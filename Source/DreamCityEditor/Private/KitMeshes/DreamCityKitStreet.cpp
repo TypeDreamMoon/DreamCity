@@ -6,6 +6,7 @@
 // -- X across the road, Y along it, Z up -- filling the box its slot gives, its origin at the slot's pivot: where a profile
 // bends the piece onto a curved road, so a post turns about itself.
 
+#include "DreamCityLettering.h"
 #include "KitMeshes/DreamCityKitPieces.h"
 
 namespace DreamCity::KitMeshes
@@ -158,6 +159,101 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(2, 0, 276), FVector(6, 92, 277), ESurface::Paint);
 		}
 
+		/**
+		 * A traffic sign on a post: the post at (Half, 5) -- FacingY -1, its plate's face towards -Y, for traffic coming along
+		 * +Y by a corner's start -- or at (Half, 4), FacingY +1, by a corner's end; the plate, Plate's corners in the X-Z plane
+		 * about (Half, Middle), 2 cm thick in red, its face 3 mm behind the front of the piece, Y = 0 or 9; and on the front,
+		 * Inner in white where it has corners, and Word in white letters, Height its em, as wide as Width at most, read from in
+		 * front.
+		 */
+		void Sign(FPieceBuilder& B, const double Half, const double Middle, const TConstArrayView<FVector2D> Plate, const TConstArrayView<FVector2D> Inner,
+			const TCHAR* Word, const double Height, const double Width, const double FacingY)
+		{
+			const double PostY = FacingY < 0 ? 5.0 : 4.0;
+			Column(B, Half, PostY, 4, 0, Middle, ESurface::Paint);
+			const double Front = FacingY < 0 ? 0.0 : 9.0;
+			const double Face = Front - FacingY * 0.3;
+			TArray<FVector2D> Around;
+			for (const FVector2D& Corner : Plate)
+			{
+				Around.Add(FVector2D(Half + Corner.X, Middle + Corner.Y));
+			}
+			B.Prism(Around, FVector::XAxisVector, FVector::ZAxisVector, FVector::YAxisVector, FMath::Min(Face, Face - FacingY * 2.0), FMath::Max(Face, Face - FacingY * 2.0), ESurface::SignRed);
+			const FVector Out(0.0, FacingY, 0.0);
+			if (Inner.Num() >= 3)
+			{
+				TArray<FVector> Middled;
+				for (const FVector2D& Corner : Inner)
+				{
+					Middled.Add(FVector(Half + Corner.X, Front, Middle + Corner.Y));
+				}
+				B.Polygon(Middled, Out, ESurface::SignWhite);
+			}
+			// Read from in front: facing -Y the reader's right is -X, facing +Y it is +X.
+			TArray<FVector2D> Letters;
+			if (Word && DreamCity::Lettering::Shape(Word, DreamCity::Lettering::DefaultFont(), Height, Width, Letters))
+			{
+				for (int32 Index = 0; Index + 2 < Letters.Num(); Index += 3)
+				{
+					const FVector Corners[] = {
+						FVector(Half + FacingY * Letters[Index].X, Front, Middle + Letters[Index].Y),
+						FVector(Half + FacingY * Letters[Index + 1].X, Front, Middle + Letters[Index + 1].Y),
+						FVector(Half + FacingY * Letters[Index + 2].X, Front, Middle + Letters[Index + 2].Y),
+					};
+					B.Polygon(Corners, Out, ESurface::SignWhite);
+				}
+			}
+		}
+
+		/** A stop sign: an octagon 60 cm across its flats, its middle 2.25 m up, STOP across it. */
+		void StopSign(FPieceBuilder& B, const double FacingY)
+		{
+			TArray<FVector2D> Octagon;
+			const double Radius = 30.0 / FMath::Cos(UE_DOUBLE_PI / 8.0);
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const double Angle = UE_DOUBLE_PI / 8.0 + UE_DOUBLE_PI / 4.0 * Corner;
+				Octagon.Add(FVector2D(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle)));
+			}
+			Sign(B, 30.0, 225.0, Octagon, {}, TEXT("STOP"), 18.0, 44.0, FacingY);
+		}
+
+		void StopSignStart(FPieceBuilder& B)
+		{
+			StopSign(B, -1.0);
+		}
+
+		void StopSignEnd(FPieceBuilder& B)
+		{
+			StopSign(B, 1.0);
+		}
+
+		/** A give-way sign: a triangle point down, 60 cm along each side, its top 2.4 m up, red round a white middle. */
+		void GiveWaySign(FPieceBuilder& B, const double FacingY)
+		{
+			const double Radius = 60.0 / FMath::Sqrt(3.0);
+			const double Middle = 240.0 - Radius * 0.5;
+			TArray<FVector2D> Triangle;
+			TArray<FVector2D> Inside;
+			for (const double Degrees : { 270.0, 30.0, 150.0 })
+			{
+				const FVector2D Way(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees)));
+				Triangle.Add(Way * Radius);
+				Inside.Add(Way * Radius * 0.55);
+			}
+			Sign(B, 30.0, Middle, Triangle, Inside, nullptr, 0.0, 0.0, FacingY);
+		}
+
+		void GiveWayStart(FPieceBuilder& B)
+		{
+			GiveWaySign(B, -1.0);
+		}
+
+		void GiveWayEnd(FPieceBuilder& B)
+		{
+			GiveWaySign(B, 1.0);
+		}
+
 		/** A stain on the ground: a slab a metre square and a centimetre thick, its top a centimetre up; the stain master
 		 *  draws the stain in it, and nothing at its edges. */
 		void Stain(FPieceBuilder& B)
@@ -201,6 +297,10 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("Vending"), FVector(77, 100, 183), FVector(38.5, 50, 0), &StreetMeshes::Vending),
 			StreetPiece(TEXT("NamePlate"), FVector(8, 92, 277), FVector(4, 46, 0), &StreetMeshes::NamePlate),
 			StreetPiece(TEXT("Stain"), FVector(100, 100, 1), FVector(50, 50, 0), &StreetMeshes::Stain),
+			StreetPiece(TEXT("StopStart"), FVector(60, 9, 255), FVector(30, 5, 0), &StreetMeshes::StopSignStart),
+			StreetPiece(TEXT("StopEnd"), FVector(60, 9, 255), FVector(30, 4, 0), &StreetMeshes::StopSignEnd),
+			StreetPiece(TEXT("YieldStart"), FVector(60, 9, 240), FVector(30, 5, 0), &StreetMeshes::GiveWayStart),
+			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
 		};
 	}
 }
