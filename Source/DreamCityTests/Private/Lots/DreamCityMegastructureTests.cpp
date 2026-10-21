@@ -171,8 +171,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureFillTest, "DreamCity.Lot
 
 bool FDreamCityMegastructureFillTest::RunTest(const FString& Parameters)
 {
-	// A grid laid across a block a megastructure stands over the middle of: its streets run under the podium, which arches
-	// over them, as under a drawn one.
+	// A grid laid across a block a megastructure stands over the middle of, from one street's line to the other's: its streets
+	// run under the podium, which arches over them, as under a drawn one; and its stairs on those streets' sidewalks give way to
+	// the grid's streets.
 	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 	Files.Texts.Add(TEXT("Cities/MegaFill.dct"), TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
 
@@ -187,7 +188,7 @@ city MegaFill(Seed = 3)
         class Lane  { Width = 8m; Sidewalk = 3m; }
         class Stair { Width = 1.6m; Sidewalk = 0m; Foot = true; Piers = 12m; }
     }
-    megastructure Hive { Footprint = rect(Size = (100m, 80m), Center = (0m, 0m)); Podium = 15m; Arch = 7m; Grammar = Box; Towers = none; Stairs = Stair; }
+    megastructure Hive { Footprint = rect(Size = (100m, 166m), Center = (0m, 0m)); Podium = 15m; Arch = 7m; Grammar = Box; Towers = none; Stairs = Stair; Entrances = 30m; }
     district All { Fill = grid(Cell = (45m, 45m), Class = Lane); Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m, MinArea = 60m2); Height = 12m; Grammar = Box; }
 }
 )DCT"));
@@ -211,6 +212,70 @@ city MegaFill(Seed = 3)
 	{
 		return Lot.Values.Contains(DreamCity::LotValues::Landmark) && Lot.Values.Contains(DreamCity::LotValues::Over);
 	}));
+
+	// Its stairs give way to the grid's streets: one is kept where no street the grid laid comes within 3 m of it near the
+	// ground, and only there.
+	// The grid's streets: the lanes but the four drawn round the block.
+	TArray<const FDreamCityParentEdge*> Grid;
+	for (const FDreamCityParentEdge& Street : Built.Layout.Network.ParentEdges)
+	{
+		const bool bDrawn = !Street.Points.ContainsByPredicate([](const FVector& Point) { return !FMath::IsNearlyEqual(FMath::Abs(Point.Y), 9000.0, 1.0); })
+			|| !Street.Points.ContainsByPredicate([](const FVector& Point) { return !FMath::IsNearlyEqual(FMath::Abs(Point.X), 14000.0, 1.0); });
+		if (Street.Class == TEXT("Lane") && !bDrawn && Street.Points.Num() >= 2)
+		{
+			Grid.Add(&Street);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a grid laid (%d streets)"), Grid.Num()), Grid.Num() > 0);
+	const auto NearAStreet = [&Grid](const FDreamCityRoad& Stair)
+	{
+		for (int32 Index = 0; Index + 1 < Stair.Points.Num(); ++Index)
+		{
+			for (int32 Step = 0; Step <= 20; ++Step)
+			{
+				const FVector Point = FMath::Lerp(Stair.Points[Index], Stair.Points[Index + 1], Step / 20.0);
+				if (Point.Z >= 570.0)
+				{
+					continue;
+				}
+				for (const FDreamCityParentEdge* Street : Grid)
+				{
+					for (int32 Along = 0; Along + 1 < Street->Points.Num(); ++Along)
+					{
+						const FVector Closest = FMath::ClosestPointOnSegment(FVector(FVector2D(Point), 0.0), FVector(FVector2D(Street->Points[Along]), 0.0), FVector(FVector2D(Street->Points[Along + 1]), 0.0));
+						if (FVector2D::Distance(FVector2D(Closest), FVector2D(Point)) < 400.0 + 300.0 + 300.0 + Stair.Width * 0.5)
+						{
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	};
+	int32 Stairs = 0;
+	int32 Wrong = 0;
+	for (const FDreamCityRoad& Stair : City.Definition.Roads)
+	{
+		if (Stair.Class != TEXT("Stair"))
+		{
+			continue;
+		}
+		++Stairs;
+		const bool bKept = Built.Layout.Network.ParentEdges.ContainsByPredicate([&Stair](const FDreamCityParentEdge& Edge)
+		{
+			return Edge.Points.Num() > 0 && Edge.Points[0].Equals(Stair.Points[0], 1.0);
+		});
+		const bool bNear = NearAStreet(Stair);
+		if (bKept == bNear)
+		{
+			++Wrong;
+			AddInfo(FString::Printf(TEXT("stair from %s to %s %s, %s a street"), *Stair.Points[0].ToString(), *Stair.Points.Last().ToString(),
+				bKept ? TEXT("kept") : TEXT("left out"), bNear ? TEXT("near") : TEXT("clear of")));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("stairs up to its roof on the streets' sidewalks (%d)"), Stairs), Stairs > 0);
+	TestEqual(TEXT("each kept where no street the grid laid is in its way, and only there"), Wrong, 0);
 	return true;
 }
 

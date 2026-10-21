@@ -382,7 +382,10 @@ and takes the deck's height over it as its `lot.clearance`. A road a fill lays p
 one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
 street it lands on, or a road runs into its cutting, the fill keeps 3 m clear of it; and since nobody goes there, a street
 reaching it is taken back to where it meets the rest. So too a way for people on foot alone round a block: no street a
-fill lays ends on one, nor crosses its steps. Roads drawn by hand are the author's.
+fill lays ends on one, nor crosses its steps. A way on foot alone that runs near the ground off it -- a stair up to a
+walkway or a megastructure's roof, or down to an underground street -- is not kept clear of: where a street a fill lays
+comes within 3 m of it there, the way is left out, as one the `.dct` draws keeps off a street drawn there. Roads drawn by
+hand are the author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.

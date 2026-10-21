@@ -494,6 +494,9 @@ namespace DreamCityCityPrivate
 	/** A road a fill lays passes under a raised road, or over a sunken one, only where the two are this far apart in height:
 	 *  4.5 m of headroom under a deck's slab, cm; and keeps this far off where they are nearer. */
 	constexpr double UnderpassHeight = 570.0;
+
+	/** How far a stair keeps from the line of a street a fill lays, cm: as one the .dct draws keeps from a street drawn. */
+	constexpr double FootClear = 300.0;
 	constexpr double UnderpassMargin = 300.0;
 
 	/** A raised or sunken road is looked at this often along its length for where it comes near the ground, cm. */
@@ -2056,10 +2059,13 @@ namespace DreamCity
 				}
 				Points.Add(Road.Points[Index]);
 			}
+			// A way on foot alone near the ground -- a stair -- is not kept clear of: it gives way to a street laid across it (below).
+			const FDreamCityStreetClass* WayClass = Streets.Classes.Find(Road.Class);
+			const bool bFoot = WayClass && WayClass->bFoot;
 			TArray<FVector2D> Run;
-			const auto Flush = [&Run, &Underpasses, &Road]()
+			const auto Flush = [&Run, &Underpasses, &Road, bFoot]()
 			{
-				if (Run.Num() >= 2)
+				if (Run.Num() >= 2 && !bFoot)
 				{
 					for (const FPolygon& Piece : DreamCityGeometry::Buffer(Run, /*bClosed=*/false, Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0)))
 					{
@@ -2612,6 +2618,65 @@ namespace DreamCity
 			const FDreamCityRoadClass* Found = ClassOf(Class);
 			return Found ? Found->Street.Rank : 0;
 		};
+		// A way on foot alone that a street a fill laid crosses near the ground -- a stair, coming within FootClear of the street's
+		// line where it runs less than UnderpassHeight off the ground -- is left out: the street goes on, as a stair the .dct
+		// draws keeps off a street drawn there. Whether any was.
+		const auto LeaveOutStairsInTheWay = [&Streets, &GroundField, &LotBaseZ](TArray<FDreamCityRoad>& Laying)
+		{
+			TArray<TArray<FVector2D>> FillLines;
+			TArray<double> FillReach;
+			for (const FDreamCityRoad& Road : Laying)
+			{
+				if (!Road.Source.IsValid() && Road.Layer == 0 && Road.Kind == EDreamCityRoadKind::Road && Road.Points.Num() >= 2)
+				{
+					TArray<FVector2D>& Line = FillLines.AddDefaulted_GetRef();
+					for (const FVector& Point : Road.Points)
+					{
+						Line.Add(FVector2D(Point));
+					}
+					FillReach.Add(Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0) + FootClear);
+				}
+			}
+			const auto GroundAt = [&GroundField, &LotBaseZ](const FVector2D& Point)
+			{
+				if (GroundField.IsSet())
+				{
+					return GroundField.At(Point);
+				}
+				FDreamCityLot Spot;
+				Spot.Polygon = { Point };
+				return LotBaseZ ? LotBaseZ(Spot) : 0.0;
+			};
+			return Laying.RemoveAll([&FillLines, &FillReach, &Streets, &GroundAt](const FDreamCityRoad& Road)
+			{
+				const FDreamCityStreetClass* Class = Streets.Classes.Find(Road.Class);
+				if (FillLines.IsEmpty() || !Class || !Class->bFoot || Road.Layer == 0 || !Road.Source.IsValid() || Road.Points.Num() < 2)
+				{
+					return false;
+				}
+				for (int32 Index = 0; Index + 1 < Road.Points.Num(); ++Index)
+				{
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(FVector2D(Road.Points[Index]), FVector2D(Road.Points[Index + 1])) / UnderpassStep));
+					for (int32 Step = 0; Step <= Steps; ++Step)
+					{
+						const FVector Point = FMath::Lerp(Road.Points[Index], Road.Points[Index + 1], double(Step) / Steps);
+						if (FMath::Abs(Point.Z - GroundAt(FVector2D(Point))) >= UnderpassHeight)
+						{
+							continue;
+						}
+						for (int32 Line = 0; Line < FillLines.Num(); ++Line)
+						{
+							if (DreamCityGeometry::ClosestOnPolyline(FVector2D(Point), FillLines[Line], /*bClosed=*/false).Distance < FillReach[Line] + Road.Width * 0.5)
+							{
+								return true;
+							}
+						}
+					}
+				}
+				return false;
+			});
+		};
+
 		for (int32 Round = 0; Round < 3; ++Round)
 		{
 			FRoadDrops Drops;
@@ -2622,6 +2687,10 @@ namespace DreamCity
 				break;
 			}
 			Input.Roads = DropFromRoads(Input.Roads, Drops, Definition.bRecordRecipes, OutOrigins ? &OutOrigins->Laid : nullptr);
+			Layout = MakeLayout();
+		}
+		if (LeaveOutStairsInTheWay(Input.Roads) > 0)
+		{
 			Layout = MakeLayout();
 		}
 		// The district each block is zoned, as the roads a fill laid were noted with theirs.
