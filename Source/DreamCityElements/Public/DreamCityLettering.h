@@ -20,6 +20,11 @@ namespace DreamCity::Lettering
 	inline constexpr double NameWidth = 80.0;
 	inline constexpr double NameLift = 0.4;
 
+	/** A stop sign's word: its em, the widest it runs, and how far in front of the face it stands, cm. */
+	inline constexpr double SignHeight = 26.0;
+	inline constexpr double SignWidth = 44.0;
+	inline constexpr double SignLift = 0.4;
+
 	/** The font the city letters with unless it names another: the engine's DroidSansFallback. */
 	DREAMCITYELEMENTS_API FString DefaultFont();
 

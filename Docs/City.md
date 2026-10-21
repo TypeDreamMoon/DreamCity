@@ -342,7 +342,8 @@ giving way; `None`, every road on its way; `Signals`, lights; `Auto`, as its roa
 near is said, `DCT5503`, and left out. How the traffic takes it is `Traffic.md`'s; a corner profile reads how each of its
 roads comes in (`corner.first_control`, `Grammar.md`); and before the stop line of each lane that stops the bake paints
 the city's `StopWord`, `STOP` unless it says (`StopWord = "..."`), drawn out along the lane for the driver coming up to it,
-ending 2 m before the line or before the arrows there (`DreamCity::Arrows::AddStopWords`).
+ending 2 m before the line or before the arrows there (`DreamCity::Arrows::AddStopWords`) -- and on the face of each stop
+sign a profile stands there (`Grammar.md`, Name plates).
 
 **Ways on foot.** `class Stairs { Width = 3m; Sidewalk = 0m; Foot = true; }` is for people on foot alone: no lanes and no
 paint, paved as a sidewalk is and walked along its middle; where it climbs more than 8 in 100 it is paved in steps, none

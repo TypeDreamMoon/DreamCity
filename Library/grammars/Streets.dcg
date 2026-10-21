@@ -96,17 +96,23 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     Verge -> nil
 
     Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
-    Start when corner.first_control == 2 && corner.first_in > 0 -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord
     Start when corner.first_control == 1 && corner.first_in > 0 -> mesh(Kit.YieldStart, Fit = None, Place = 0.5)
     Start -> nil
     End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
-    End when corner.last_control == 2 && corner.last_in > 0 -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
+    End when corner.last_control == 2 && corner.last_in > 0 -> StopEnd StopEndWord
     End when corner.last_control == 1 && corner.last_in > 0 -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
     End -> nil
     StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
     EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
     EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
+    // A stop sign's face, where the bake writes the city's stop word: the sign stands at the start of its 40 cm, a start's
+    // face at its front, an end's 9 cm on; the point is marked from the middle.
+    StopStart -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    StopStartWord -> point("word", Offset = (0, -20.1cm, 2.25m), Facing = (0, -1, 0))
+    StopEnd -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
+    StopEndWord -> point("word", Offset = (0, -10.9cm, 2.25m), Facing = (0, 1, 0))
 
     Middle(Size = 1m, Scalable) when corner.length > 8m -> split(Y) "[FirstName][Space][Bollard][Space][LastName]"
     Middle -> nil
@@ -146,15 +152,21 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
 
     Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
-    Start when corner.first_control == 2 && corner.first_in > 0 -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord
     Start when corner.first_control == 1 && corner.first_in > 0 -> mesh(Kit.YieldStart, Fit = None, Place = 0.5)
     Start -> nil
     End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
-    End when corner.last_control == 2 && corner.last_in > 0 -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
+    End when corner.last_control == 2 && corner.last_in > 0 -> StopEnd StopEndWord
     End when corner.last_control == 1 && corner.last_in > 0 -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
     End -> nil
     StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
     EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
     EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
+    // A stop sign's face, where the bake writes the city's stop word: the sign stands at the start of its 40 cm, a start's
+    // face at its front, an end's 9 cm on; the point is marked from the middle.
+    StopStart -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    StopStartWord -> point("word", Offset = (0, -20.1cm, 2.25m), Facing = (0, -1, 0))
+    StopEnd -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
+    StopEndWord -> point("word", Offset = (0, -10.9cm, 2.25m), Facing = (0, 1, 0))
 }

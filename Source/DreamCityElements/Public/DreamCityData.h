@@ -415,6 +415,8 @@ namespace DreamCity::PointTags
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
+	/** The face of a stop sign: the bake writes the city's stop word on it, facing its way, and keeps no point there. */
+	inline const FName Word(TEXT("word"));
 }
 
 /**

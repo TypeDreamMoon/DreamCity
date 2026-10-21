@@ -162,7 +162,7 @@ namespace DreamCity::KitMeshes
 		/**
 		 * A traffic sign on a post: the post at (Half, 5) -- FacingY -1, its plate's face towards -Y, for traffic coming along
 		 * +Y by a corner's start -- or at (Half, 4), FacingY +1, by a corner's end; the plate, Plate's corners in the X-Z plane
-		 * about (Half, Middle), 2 cm thick in red, its face 3 mm behind the front of the piece, Y = 0 or 9; and on the front,
+		 * about (Half, Middle), 2 cm thick in red, its face 3 mm behind the front of the piece, Y = 0 or 9 -- at it, blank; and on the front,
 		 * Inner in white where it has corners, and Word in white letters, Height its em, as wide as Width at most, read from in
 		 * front.
 		 */
@@ -172,7 +172,8 @@ namespace DreamCity::KitMeshes
 			const double PostY = FacingY < 0 ? 5.0 : 4.0;
 			Column(B, Half, PostY, 4, 0, Middle, ESurface::Paint);
 			const double Front = FacingY < 0 ? 0.0 : 9.0;
-			const double Face = Front - FacingY * 0.3;
+			// Behind what is drawn on its front; a blank plate's face is the front.
+			const double Face = Front - FacingY * (Inner.Num() >= 3 || Word ? 0.3 : 0.0);
 			TArray<FVector2D> Around;
 			for (const FVector2D& Corner : Plate)
 			{
@@ -205,7 +206,8 @@ namespace DreamCity::KitMeshes
 			}
 		}
 
-		/** A stop sign: an octagon 60 cm across its flats, its middle 2.25 m up, STOP across it. */
+		/** A stop sign: an octagon 60 cm across its flats, its middle 2.25 m up, blank: the profile that stands it marks its
+		 *  face's middle with point("word"), and the bake writes the city's stop word there (DreamCity::Lettering). */
 		void StopSign(FPieceBuilder& B, const double FacingY)
 		{
 			TArray<FVector2D> Octagon;
@@ -215,7 +217,7 @@ namespace DreamCity::KitMeshes
 				const double Angle = UE_DOUBLE_PI / 8.0 + UE_DOUBLE_PI / 4.0 * Corner;
 				Octagon.Add(FVector2D(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle)));
 			}
-			Sign(B, 30.0, 225.0, Octagon, {}, TEXT("STOP"), 18.0, 44.0, FacingY);
+			Sign(B, 30.0, 225.0, Octagon, {}, nullptr, 0.0, 0.0, FacingY);
 		}
 
 		void StopSignStart(FPieceBuilder& B)

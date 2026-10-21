@@ -412,9 +412,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   middle, fading to nothing at the edge, which a coarser noise over the world makes ragged and a dither, moving from
   frame to frame, softens. Stretched to any size, a piece stays a stain.
 - Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
-  start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats with STOP across it in
-  white letters drawn from the font the name plates use; `YieldStart` and `YieldEnd`, a triangle point down 60 cm along
-  each side, red round a white middle; each on a post, its face 3 mm behind the front of its box (`MI_SignRed`,
+  start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats, blank -- the library's
+  corner profiles mark its face with `point("word")` and the bake writes the city's `StopWord` on it in the name plates'
+  lettering (`Grammar.md`, Name plates); `YieldStart` and `YieldEnd`, a triangle point down 60 cm along
+  each side, red round a white middle; each on a post, its face 3 mm behind the front of its box -- a blank one's at it (`MI_SignRed`,
   `MI_SignWhite`).
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per

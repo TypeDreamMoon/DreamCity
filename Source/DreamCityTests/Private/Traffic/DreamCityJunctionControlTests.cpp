@@ -16,6 +16,9 @@
 #include "DreamCityProject.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityVehicleSim.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -345,6 +348,176 @@ bool FDreamCityJunctionControlSimTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("traffic came out of the lane onto the avenue (%d)"), FromTheLane), FromTheLane >= 3);
 	TestEqual(TEXT("every one stood at the line first"), Unstopped, 0);
 	TestEqual(TEXT("never two on ways that cross"), Clashes, 0);
+	return true;
+}
+
+
+namespace DreamCityJunctionControlTests
+{
+	/** A corner profile standing a stop sign by each end whose road stops, its face marked. */
+	const TCHAR* const Signs = TEXT(R"DCG(profile Signs(Kit = "@dreamcity/kits/Signs", Corner = true)
+{
+    Section -> split(X) "[Back][Verge]"
+    Back(Size = 1m, Scalable) -> nil
+    Verge(Size = 60cm) -> split(Y) "[Start][Middle][End]"
+    Middle(Size = 1m, Scalable) -> nil
+    Start(Size = 40cm) when corner.first_control == 2 && corner.first_in > 0 -> point("word", Offset = (0, -5.1cm, 2.25m), Facing = (0, -1, 0))
+    Start -> nil
+    End(Size = 40cm) when corner.last_control == 2 && corner.last_in > 0 -> point("word", Offset = (0, 5.1cm, 2.25m), Facing = (0, 1, 0))
+    End -> nil
+}
+)DCG");
+
+	const TCHAR* const SignsKit = TEXT(R"DCK(kit "@dreamcity/kits/Signs"
+{
+    Post { Mesh = "/Test/SM_Post"; Size = (10cm, 10cm, 100cm); }
+}
+)DCK");
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopSignWordTest, "DreamCity.Traffic.JunctionControl.AStopSignSaysTheCitysStopWord",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStopSignWordTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityJunctionControlTests;
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Lib/grammars/Signs.dcg"), Signs);
+	Files.Texts.Add(TEXT("Lib/kits/Signs.dck"), SignsKit);
+	Files.Texts.Add(TEXT("Cities/Stops.dct"), FString(TEXT("import \"@dreamcity/grammars/Signs.dcg\";\n")) + FString(Town)
+		.Replace(TEXT("StopWord = \"STOP\";"), TEXT("StopWord = \"\u505C\";"))
+		.Replace(TEXT("Control = Stop; }"), TEXT("Control = Stop; Corners = Signs; }"))
+		.Replace(TEXT("Priority = 3; Crossing = 3m; }"), TEXT("Priority = 3; Crossing = 3m; Corners = Signs; }")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Stops.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	int32 Faces = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			Faces += Point.Tags.Contains(DreamCity::PointTags::Word) ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("a sign on the right of the lane coming to the T"), Faces, 1);
+
+	// Baked: the city's word on each face, up where the faces are, none kept as a place.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCitySurfaceMesh* Lettering = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Lettering; });
+	if (!TestNotNull(TEXT("lettering"), Lettering))
+	{
+		return false;
+	}
+	const int32 Triangles = Lettering->Indices.Num() / 3;
+	TestTrue(FString::Printf(TEXT("the same word on each face (%d triangles)"), Triangles), Triangles > 0 && Triangles % Faces == 0);
+	bool bUp = true;
+	for (const FVector3f& Position : Lettering->Positions)
+	{
+		// 2.25 m over the sidewalk, a kerb up.
+		bUp &= Position.Z > 225.0f - DreamCity::Lettering::SignHeight && Position.Z < 225.0f + 30.0f + DreamCity::Lettering::SignHeight;
+	}
+	TestTrue(TEXT("up where the faces are"), bUp);
+	TestFalse(TEXT("no place kept where a sign is"), Data->Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Word); }));
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryStopSignTest, "DreamCity.Traffic.JunctionControl.TheLibrarysStopSignsSayTheCitysStopWord",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryStopSignTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityJunctionControlTests;
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+	for (const TCHAR* Library : { TEXT("grammars/Streets.dcg"), TEXT("kits/Street.dck") })
+	{
+		FString Text;
+		TestTrue(FString::Printf(TEXT("the library's %s"), Library), Plugin.IsValid() && FFileHelper::LoadFileToString(Text, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), Library)));
+		Files.Texts.Add(FString(TEXT("Lib/")) + Library, Text);
+	}
+	Files.Texts.Add(TEXT("Cities/Stops.dct"), FString(TEXT("import \"@dreamcity/grammars/Streets.dcg\";\n")) + FString(Town)
+		.Replace(TEXT("StopWord = \"STOP\";"), TEXT("StopWord = \"\u505C\";"))
+		.Replace(TEXT("Control = Stop; }"), TEXT("Control = Stop; Corner = 4m; Corners = CornerSignals; }"))
+		.Replace(TEXT("Priority = 3; Crossing = 3m; }"), TEXT("Priority = 3; Crossing = 3m; Corner = 6m; Corners = CornerSignals; }")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Stops.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	int32 Faces = 0;
+	FVector Face = FVector::ZeroVector;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			if (Point.Tags.Contains(DreamCity::PointTags::Word))
+			{
+				++Faces;
+				Face = Point.Transform.GetLocation();
+			}
+		}
+	}
+	if (!TestEqual(TEXT("the library's corner stands a sign on the right of the lane coming to the T, its face marked"), Faces, 1))
+	{
+		return false;
+	}
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Path) { return Path.Contains(TEXT("SM_Stop")); });
+	const FDreamCitySurfaceMesh* Lettering = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Lettering; });
+	// The sign as placed: its plate's middle and the way its face looks, from the piece's own axes -- the plate 2.25 m up,
+	// its face at the front of the piece, a start's looking back along -Y and an end's along +Y.
+	const FDreamCityInstanceGroup* Placings = Data->StreetPieces.FindByPredicate([](const FDreamCityInstanceGroup& Group)
+	{
+		return Group.Mesh.Contains(TEXT("SM_StopStart")) || Group.Mesh.Contains(TEXT("SM_StopEnd"));
+	});
+	if (!TestTrue(TEXT("the sign stands"), Placings && Placings->Transforms.Num() == 1) || !TestNotNull(TEXT("lettering"), Lettering))
+	{
+		return false;
+	}
+	const double FacingY = Placings->Mesh.Contains(TEXT("SM_StopStart")) ? -1.0 : 1.0;
+	const FTransform& Placed = Placings->Transforms[0];
+	const FVector Middle = Placed.TransformPosition(FVector(0.0, FacingY * 5.0, 225.0));
+	const FVector Looks = Placed.TransformVectorNoScale(FVector(0.0, FacingY, 0.0)).GetSafeNormal();
+	FVector Centre = FVector::ZeroVector;
+	int32 Triangles = 0;
+	int32 Facing = 0;
+	for (int32 Index = 0; Index + 2 < Lettering->Indices.Num(); Index += 3)
+	{
+		const FVector A(Lettering->Positions[Lettering->Indices[Index]]);
+		const FVector B(Lettering->Positions[Lettering->Indices[Index + 1]]);
+		const FVector C(Lettering->Positions[Lettering->Indices[Index + 2]]);
+		if (FVector::Dist(A, Middle) > 100.0)
+		{
+			continue;
+		}
+		++Triangles;
+		Centre += (A + B + C) / 3.0;
+		Facing += FVector::DotProduct(FVector::CrossProduct(B - A, C - A).GetSafeNormal(), Looks) > 0.9 ? 1 : 0;
+	}
+	Centre /= FMath::Max(Triangles, 1);
+	TestTrue(FString::Printf(TEXT("the word on the plate's face (%d triangles about %s, the plate's middle %s, the point %s)"), Triangles, *Centre.ToString(), *Middle.ToString(), *Face.ToString()),
+		Triangles > 0 && FVector::Dist2D(Centre, Middle) < 5.0 && FMath::Abs(Centre.Z - Middle.Z) < 10.0);
+	TestEqual(TEXT("facing the way the plate does"), Facing, Triangles);
 	return true;
 }
 

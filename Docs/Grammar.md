@@ -146,7 +146,7 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light` and `name` too (Corner profiles, Overhead
+itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light`, `name` and `word` too (Corner profiles, Overhead
 wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
@@ -418,6 +418,16 @@ the city's material for it or the plugin's off-white `MI_Lettering`. `road.title
     NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
     NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
+```
+
+A stop sign's face is marked the same way with `point("word")`: the bake writes the city's `StopWord` (`City.md`,
+Junctions) there, `SignHeight` (26 cm) high at most and no wider than `SignWidth` (44 cm), and keeps no point. The street
+kit's `StopStart` and `StopEnd` are blank, their faces where the library's corner profiles mark them:
+
+```text
+    Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord
+    StopStart -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    StopStartWord -> point("word", Offset = (0, -20.1cm, 2.25m), Facing = (0, -1, 0))
 ```
 
 ## Diagnostics
