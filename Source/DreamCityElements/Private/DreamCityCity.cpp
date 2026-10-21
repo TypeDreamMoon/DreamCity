@@ -1354,10 +1354,11 @@ namespace DreamCityCityPrivate
 	/**
 	 * Blocks of a district that came out with no lot -- paved over by their streets, or too small to cut -- each give
 	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those. Blocks a
-	 * landmark stands in keep theirs. The sides given up go into Drops.
+	 * landmark stands in keep theirs, and so do those under a deck, their ground left open for its columns and the people
+	 * under it -- a megastructure's, whose streets run under its podium. The sides given up go into Drops.
 	 */
 	void UnbuiltBlockDrops(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
-		TConstArrayView<FKeepClear> Clears, FRoadDrops& Drops)
+		TConstArrayView<FKeepClear> Clears, TConstArrayView<FDreamCityDeck> Decks, FRoadDrops& Drops)
 	{
 		const FDreamCityNetwork& Network = Layout.Network;
 		TArray<int32> LotsPerBlock;
@@ -1382,7 +1383,8 @@ namespace DreamCityCityPrivate
 			{
 				Bounds += FBox2D(Area.Outer.Points);
 			}
-			if (Algo::AnyOf(Clears, [&Bounds](const FKeepClear& Clear) { return Bounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)); }))
+			if (Algo::AnyOf(Clears, [&Bounds](const FKeepClear& Clear) { return Bounds.Intersect(Clear.Bounds.ExpandBy(Clear.Setback)); })
+				|| Algo::AnyOf(Decks, [&Block](const FDreamCityDeck& Deck) { return Deck.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Block.Centroid, Deck.Outline); }))
 			{
 				continue;
 			}
@@ -2681,7 +2683,7 @@ namespace DreamCity
 		{
 			FRoadDrops Drops;
 			SwallowedStubDrops(Layout, Input.Roads, Streets, Drops);
-			UnbuiltBlockDrops(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Drops);
+			UnbuiltBlockDrops(Layout, DistrictOfBlock, Input.Roads, RankOf, Clears, Decks, Drops);
 			if (Drops.IsEmpty())
 			{
 				break;

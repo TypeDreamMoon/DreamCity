@@ -171,9 +171,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureFillTest, "DreamCity.Lot
 
 bool FDreamCityMegastructureFillTest::RunTest(const FString& Parameters)
 {
-	// A grid laid across a block a megastructure stands over the middle of, from one street's line to the other's: its streets
-	// run under the podium, which arches over them, as under a drawn one; and its stairs on those streets' sidewalks give way to
-	// the grid's streets.
+	// A grid laid across a block a megastructure stands over the whole of, from its streets' lines: its streets run under the
+	// podium, which arches over them, as under a drawn one -- the blocks they leave under the deck, open ground with no lot, keep
+	// them -- and its stairs on the streets' sidewalks round it give way to the grid's streets.
 	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 	Files.Texts.Add(TEXT("Cities/MegaFill.dct"), TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
 
@@ -188,7 +188,7 @@ city MegaFill(Seed = 3)
         class Lane  { Width = 8m; Sidewalk = 3m; }
         class Stair { Width = 1.6m; Sidewalk = 0m; Foot = true; Piers = 12m; }
     }
-    megastructure Hive { Footprint = rect(Size = (100m, 166m), Center = (0m, 0m)); Podium = 15m; Arch = 7m; Grammar = Box; Towers = none; Stairs = Stair; Entrances = 30m; }
+    megastructure Hive { Footprint = rect(Size = (266m, 166m), Center = (0m, 0m)); Podium = 15m; Arch = 7m; Grammar = Box; Towers = none; Stairs = Stair; Entrances = 30m; }
     district All { Fill = grid(Cell = (45m, 45m), Class = Lane); Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m, MinArea = 60m2); Height = 12m; Grammar = Box; }
 }
 )DCT"));
