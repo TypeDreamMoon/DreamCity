@@ -10,7 +10,14 @@
 profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
-    Road(Size = road.width, Scalable) -> nil
+    Road(Size = road.width, Scalable) when road.length > 16m -> split(Y) "[Clean, Grime]*[Clean]"
+    Road -> nil
+    Clean(Size = 9m, Scalable) -> nil
+    Grime(Size = 2.4m) -> { RightGrime: 1, LeftGrime: 1, Bare: 3 }
+    Bare -> nil
+    RightGrime -> translate(0.8m .. max(0.8m, (road.width - road.median) * 0.5 - 2.4m), 0, 0) size(1m .. 1.6m, 1.2m .. 2.4m, 1cm) Stain
+    LeftGrime  -> translate(min(road.width - 2.4m, (road.width + road.median) * 0.5 + 0.8m) .. road.width - 2.4m, 0, 0) size(1m .. 1.6m, 1.2m .. 2.4m, 1cm) Stain
+    Stain -> mesh(Kit.Stain, Fit = Deform)
     RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
     Edge(Size = 30cm) -> nil
@@ -44,7 +51,13 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
 profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
-    Road(Size = road.width, Scalable) -> nil
+    Road(Size = road.width, Scalable) when road.length > 16m -> split(Y) "[Clean, Grime]*[Clean]"
+    Road -> nil
+    Clean(Size = 12m, Scalable) -> nil
+    Grime(Size = 2.4m) -> { Spot: 1, Bare: 3 }
+    Bare -> nil
+    Spot -> translate(0.6m .. max(0.6m, road.width - 2.2m), 0, 0) size(0.8m .. 1.4m, 1m .. 2.2m, 1cm) Stain
+    Stain -> mesh(Kit.Stain, Fit = Deform)
     RightWalk(Size = road.sidewalk) -> split(X) "[RightPath][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][LeftPath]"
     Edge(Size = 30cm) -> nil
@@ -91,10 +104,19 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
     EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
 
-    Middle(Size = 1m, Scalable) when corner.length > 8m -> split(Y) "[Space][Bollard][Space]"
+    Middle(Size = 1m, Scalable) when corner.length > 8m -> split(Y) "[FirstName][Space][Bollard][Space][LastName]"
     Middle -> nil
     Space(Size = 1m, Scalable) -> nil
     Bollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
+
+    // A name plate by either end, for the road that comes in there where it has a title, written on both its faces.
+    FirstName(Size = 1m) when corner.first_titled > 0 -> NamePlate NameFront NameBack
+    FirstName -> nil
+    LastName(Size = 1m) when corner.last_titled > 0 -> NamePlate NameFront NameBack
+    LastName -> nil
+    NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
+    NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
+    NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
 }
 
 // The traffic lights alone, for a city whose roads have no profile of their own -- no bollards to go with them: a traffic
@@ -106,7 +128,18 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     Edge(Size = 30cm) -> nil
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
-    Middle(Size = 1m, Scalable) -> nil
+    Middle(Size = 1m, Scalable) when corner.length > 6m -> split(Y) "[FirstName][Space][LastName]"
+    Middle -> nil
+    Space(Size = 1m, Scalable) -> nil
+
+    // A name plate by either end, for the road that comes in there where it has a title, written on both its faces.
+    FirstName(Size = 1m) when corner.first_titled > 0 -> NamePlate NameFront NameBack
+    FirstName -> nil
+    LastName(Size = 1m) when corner.last_titled > 0 -> NamePlate NameFront NameBack
+    LastName -> nil
+    NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
+    NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
+    NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
 
     Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
     Start -> nil
