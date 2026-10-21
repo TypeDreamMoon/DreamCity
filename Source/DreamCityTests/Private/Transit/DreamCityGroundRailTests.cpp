@@ -135,6 +135,12 @@ bool FDreamCityGroundRailTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the grid's streets cross it (%d)"), Streets.Key), Streets.Key > 0);
 	TestEqual(TEXT("each at a level crossing"), Layout.Transit.Crossings.Num(), Streets.Key + 2);
 	TestEqual(TEXT("none runs along it"), Streets.Value, 0);
+	// Nor across its station's platforms: 30% along, 64 m south of the avenue, 40 m long.
+	const double Station = -16000.0 + 0.3 * 32000.0;
+	TestEqual(TEXT("no street the grid laid crosses its station's platforms"),
+		DreamCityGroundRailTests::GridStreetsAcross(Layout, -6000.0, [Station](const double Y) { return FMath::Abs(Y - Station) < 2100.0; }).Key, 0);
+	TestFalse(TEXT("nor is a road drawn across them"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5705"); })
+		|| Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5705"); }));
 	int32 OnIt = 0;
 	for (const FDreamCityLot& Lot : Layout.Lots)
 	{
@@ -177,6 +183,16 @@ bool FDreamCityGroundRailTest::RunTest(const FString& Parameters)
 		return NearLine(Point) && (FMath::Abs(Point.Y) < 850.0 || FMath::Abs(Point.Y - 10000.0) < 850.0) && FMath::IsNearlyEqual(Point.Z, DreamCity::CorridorWallHeight, 1.0);
 	}), 0);
 	TestEqual(TEXT("the bake keeps the crossings"), Data->Transit.Crossings.Num(), Layout.Transit.Crossings.Num());
+
+	// Its station moved halfway along, onto the south avenue: said.
+	DreamCityTests::FFileTable Moved = DreamCityTests::SmallFiles();
+	Moved.Texts.Add(TEXT("Cities/Grade.dct"), FString(Town).Replace(TEXT("At = 30%"), TEXT("At = 50%")));
+	const FDreamCityCompiledCity Across = DreamCity::Project::CompileCity(TEXT("Cities/Grade.dct"), DreamCityTests::SmallSources(Moved));
+	const FDreamCityBuiltCity AcrossBuilt = DreamCity::Project::BuildCity(Across);
+	TestTrue(TEXT("a road drawn across a station's platforms on the ground is said"), AcrossBuilt.Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == TEXT("DCT5705");
+	}));
 	return true;
 }
 

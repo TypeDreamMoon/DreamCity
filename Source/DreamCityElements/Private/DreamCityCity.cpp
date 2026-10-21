@@ -2165,6 +2165,22 @@ namespace DreamCity
 				}
 			}
 		}
+		// Nor across a station's platforms open to the sky.
+		for (const TPair<int32, TArray<FVector>>& Platform : DreamCity::Transit::OpenPlatforms(Transit.Transit, FieldAt))
+		{
+			TArray<FVector2D> Middle;
+			for (const FVector& Point : Platform.Value)
+			{
+				Middle.Add(FVector2D(Point));
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Buffer(Middle, /*bClosed*/ false, DreamCity::Transit::CorridorHalfWidth(Transit.Transit.Lines[Platform.Key])))
+			{
+				FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
+				Clear.Footprint = Piece;
+				Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
+				Clear.Setback = UnderpassMargin;
+			}
+		}
 
 		// The streets a fill laid along a landmark's ground, and whose: the block they close round it is its ground.
 		TMap<FDreamCityId, FDreamCityId> Frontages;
@@ -3391,6 +3407,7 @@ namespace DreamCity
 		}
 		// Where the roads on the ground cross the lines on the ground.
 		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network, FieldAt);
+		Transit.Diagnostics.Append(DreamCity::Transit::CrossingsAtStations(Transit.Transit));
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 

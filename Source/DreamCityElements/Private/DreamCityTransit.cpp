@@ -375,6 +375,54 @@ namespace DreamCity
 			return Out;
 		}
 
+		TArray<TPair<int32, TArray<FVector>>> OpenPlatforms(const FDreamCityTransit& Transit, const TFunctionRef<double(const FVector2D&)> GroundAt)
+		{
+			TArray<TPair<int32, TArray<FVector>>> Out;
+			for (const FDreamCityStation& Station : Transit.Stations)
+			{
+				if (!Transit.Lines.IsValidIndex(Station.Line))
+				{
+					continue;
+				}
+				const FDreamCityRail& Line = Transit.Lines[Station.Line];
+				const FVector Middle = PointAt(Line, Station.Along);
+				if (Line.Layer > 0 || (Line.Layer < 0 && GroundAt(FVector2D(Middle)) - Middle.Z >= TunnelHeadroom + TunnelRoof))
+				{
+					continue;
+				}
+				TPair<int32, TArray<FVector>>& Platform = Out.Emplace_GetRef(Station.Line, TArray<FVector>());
+				const double From = Station.Along - Line.Platform * 0.5;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Line.Platform / SunkenRowStep));
+				for (int32 Step = 0; Step <= Steps; ++Step)
+				{
+					Platform.Value.Add(PointAt(Line, From + Line.Platform * Step / Steps));
+				}
+			}
+			return Out;
+		}
+
+		TArray<FDreamCityDiagnostic> CrossingsAtStations(const FDreamCityTransit& Transit)
+		{
+			TArray<FDreamCityDiagnostic> Out;
+			for (const FDreamCityLevelCrossing& Crossing : Transit.Crossings)
+			{
+				for (const FDreamCityStation& Station : Transit.Stations)
+				{
+					if (Station.Line != Crossing.Line || !Transit.Lines.IsValidIndex(Station.Line))
+					{
+						continue;
+					}
+					const FDreamCityRail& Line = Transit.Lines[Station.Line];
+					if (Crossing.To > Station.Along - Line.Platform * 0.5 && Crossing.From < Station.Along + Line.Platform * 0.5)
+					{
+						Out.Add(DreamCityTransitPrivate::Warning(TEXT("DCT5705"), FString::Printf(TEXT("a road crosses station %s's platforms on the ground, %.0f m along line %s: move the station or the road"),
+							*Station.Name.ToString(), Crossing.Along / 100.0, *Line.Name.ToString()), { Station.Id, Crossing.Road }));
+					}
+				}
+			}
+			return Out;
+		}
+
 		TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit, const TFunctionRef<double(const FVector2D&)> GroundAt)
 		{
 			TArray<FDreamCityOverhead> Out;

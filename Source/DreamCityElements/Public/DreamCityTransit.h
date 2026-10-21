@@ -222,6 +222,15 @@ namespace DreamCity
 		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
 		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
 
+		/**
+		 * The platforms of the stations not roofed over -- on the ground, or in a cutting: each as the index of its line and
+		 * its middle's points along it, a platform long, at most SunkenRowStep apart. No street a fill lays crosses them.
+		 */
+		DREAMCITYELEMENTS_API TArray<TPair<int32, TArray<FVector>>> OpenPlatforms(const FDreamCityTransit& Transit, TFunctionRef<double(const FVector2D&)> GroundAt);
+
+		/** A road crossing a station's platforms on the ground, at each of the level crossings that does (DCT5705). */
+		DREAMCITYELEMENTS_API TArray<FDreamCityDiagnostic> CrossingsAtStations(const FDreamCityTransit& Transit);
+
 		/** Which of a line's stretches open to the sky: in a cutting, on the ground, or either. */
 		enum class EOpen : uint8
 		{

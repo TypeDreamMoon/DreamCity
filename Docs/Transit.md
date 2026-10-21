@@ -67,6 +67,7 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   none runs along it, and a road on the ground that crosses it does so at a level crossing (`FDreamCityLevelCrossing`,
   `DreamCity::Transit::LevelCrossings`): where the road's middle meets the line's, from one of its street lines to the other
   along the line -- as far as the angle between them makes that, no further than an eighth of a turn would.
+  No street a fill lays crosses a station's platforms on the ground; a road drawn across them is said (`DCT5705`).
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
   all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- unless
   its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
@@ -82,6 +83,7 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
 | `DCT5702` | Warning | two stations on a line stand closer than a platform's length |
 | `DCT5703` | Warning | a station is asked for more than 50 m from its line |
 | `DCT5704` | Warning | a line is shorter than a platform of its class: its stations stand at its middle |
+| `DCT5705` | Warning | a road crosses a station's platforms on the ground: move the station or the road |
 
 ## Baked
 
