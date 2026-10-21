@@ -18,6 +18,8 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     // A doorway and shop fronts or walls on the ground floor; storeys of framed panels above it, each jettied out. A
     // front too narrow for a doorway and a wall beside it is built as a side is.
     Facade when scope.size.x < 2.4m -> Flank
+    // A front that starts in the air -- a piece of the house over a street -- has no doorway: its framed storeys.
+    Facade when lot.over > 0 || scope.elevation > 50cm -> Flank
     Facade -> split(Y) "[GroundFloor][Upper]*"
     GroundFloor(Size = Ground, Scalable) -> split(X) "[Door]{GroundWall: 3, Shop: 1}+"
     Upper(Size = Storey, Scalable) -> translate(0, 0, 25cm) split(X) "{PanelWindow: 2, Panel: 1}+"
@@ -31,7 +33,7 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     // The sides and backs: a footed ground floor, framed storeys above; what of a side rises above a lower neighbour's
     // shared wall is framed panels, and a sliver of it daub.
     Flank when scope.size.y < 1m     -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
-    Flank when scope.size.y < Ground -> mesh(Kit.Panel, Fit = Tile)
+    Flank when scope.size.y < Ground || lot.over > 0 || scope.elevation > 50cm -> mesh(Kit.Panel, Fit = Tile)
     Flank -> split(Y) "[FlankGround][FlankUpper]*"
     FlankGround(Size = Ground, Scalable) -> mesh(Kit.GroundWall, Fit = Tile)
     FlankUpper(Size = Storey, Scalable)  -> mesh(Kit.Panel, Fit = Tile)

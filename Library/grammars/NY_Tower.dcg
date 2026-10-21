@@ -8,7 +8,12 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat }
 
     // One slot per level; L06 and L09 repeat to fill the height. A building too low for every level keeps its ground
-    // floor and parapet, and a cornice once it is tall enough for one; L06 fills what is left.
+    // floor and parapet, and a cornice once it is tall enough for one; L06 fills what is left. A wall that starts in the
+    // air -- a piece of the building over a street or a way, or the part of a shared wall above a lower neighbour -- has
+    // no ground floor: window levels to its parapet, and one too low for a level and its parapet is windows tiled.
+    Wall when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < 4.8m -> mesh(Kit.L06_Window_01, Fit = Tile)
+    Wall when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < 13.2m -> split(Y) "[L06]*[L20]"
+    Wall when lot.over > 0 || scope.elevation > 50cm -> split(Y) "[L06]*[L10][L20]"
     Wall when scope.size.y < 13.2m -> split(Y) "[L00][L06]*[L20]"
     Wall when scope.size.y < 34.8m -> split(Y) "[L00][L01][L06]*[L10][L20]"
     Wall -> split(Y) "[L00][L01][L02][L03][L04][L05][L06]*[L07][L08][L09]*[L10][L20]"
