@@ -21,8 +21,10 @@ namespace DreamCityLetteringPrivate
 {
 	using DreamCityGeometry::FPolygon;
 
-	/** How many straight pieces each curve of an outline is drawn with. */
-	constexpr int32 CurveSteps = 6;
+	/** How far a curve of an outline may stand off the straight pieces it is drawn with, as a share of the em; and the most
+	 *  pieces one is cut into. */
+	constexpr double CurveTolerance = 1.0 / 300.0;
+	constexpr int32 MostCurveSteps = 8;
 
 	/** A glyph as drawn: its triangles' corners, three each, counter-clockwise, and how far it moves the pen on, in the font's
 	 *  units, Y up. */
@@ -37,6 +39,15 @@ namespace DreamCityLetteringPrivate
 	{
 		TArray<TArray<FVector2D>> Contours;
 		FVector2D Pen = FVector2D::ZeroVector;
+
+		/** How far a curve may stand off its pieces, in the font's units. */
+		double Tolerance = 1.0;
+
+		/** As few pieces as keep a curve that bows Bow off its chord within Tolerance: the bow falls as the square of the pieces. */
+		int32 StepsFor(const double Bow) const
+		{
+			return FMath::Clamp(FMath::CeilToInt32(FMath::Sqrt(Bow / FMath::Max(Tolerance, UE_DOUBLE_SMALL_NUMBER))), 1, MostCurveSteps);
+		}
 
 		static FVector2D At(const FT_Vector* Point)
 		{
@@ -68,9 +79,11 @@ namespace DreamCityLetteringPrivate
 			const FVector2D From = Walk.Pen;
 			const FVector2D C = At(Control);
 			const FVector2D End = At(To);
-			for (int32 Step = 1; Step <= CurveSteps && !Walk.Contours.IsEmpty(); ++Step)
+			// A quadratic curve bows half as far off its chord as its control point stands off the chord's middle.
+			const int32 Steps = Walk.StepsFor(FVector2D::Distance(C, (From + End) * 0.5) * 0.5);
+			for (int32 Step = 1; Step <= Steps && !Walk.Contours.IsEmpty(); ++Step)
 			{
-				const double T = double(Step) / CurveSteps;
+				const double T = double(Step) / Steps;
 				const double S = 1.0 - T;
 				Walk.Contours.Last().Add(From * (S * S) + C * (2.0 * S * T) + End * (T * T));
 			}
@@ -85,9 +98,12 @@ namespace DreamCityLetteringPrivate
 			const FVector2D C1 = At(Control1);
 			const FVector2D C2 = At(Control2);
 			const FVector2D End = At(To);
-			for (int32 Step = 1; Step <= CurveSteps && !Walk.Contours.IsEmpty(); ++Step)
+			// A cubic curve bows no more than three quarters as far as its control points stand off the chord.
+			const double Off = FMath::Max(FVector2D::Distance(C1, FMath::Lerp(From, End, 1.0 / 3.0)), FVector2D::Distance(C2, FMath::Lerp(From, End, 2.0 / 3.0)));
+			const int32 Steps = Walk.StepsFor(Off * 0.75);
+			for (int32 Step = 1; Step <= Steps && !Walk.Contours.IsEmpty(); ++Step)
 			{
-				const double T = double(Step) / CurveSteps;
+				const double T = double(Step) / Steps;
 				const double S = 1.0 - T;
 				Walk.Contours.Last().Add(From * (S * S * S) + C1 * (3.0 * S * S * T) + C2 * (3.0 * S * T * T) + End * (T * T * T));
 			}
@@ -211,6 +227,7 @@ namespace DreamCityLetteringPrivate
 			Funcs.shift = 0;
 			Funcs.delta = 0;
 			FWalk Walk;
+			Walk.Tolerance = Em() * CurveTolerance;
 			if (FT_Outline_Decompose(&Outline, &Funcs, &Walk) != 0)
 			{
 				return &Glyph;

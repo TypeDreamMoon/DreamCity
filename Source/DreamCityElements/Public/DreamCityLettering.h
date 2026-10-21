@@ -8,8 +8,9 @@ struct FDreamCitySurfaceMesh;
 
 // Words drawn as the filled outlines of their glyphs, flat: a road's title on its name plates. The glyphs come from a
 // TrueType or OpenType font read with FreeType -- the engine's DroidSansFallback unless another is named, which holds
-// Chinese, Japanese and Korean as well as Latin -- each curve of an outline drawn as straight pieces, the outlines filled
-// as the font fills them, and each glyph drawn once a font and kept.
+// Chinese, Japanese and Korean as well as Latin -- each curve of an outline drawn as the fewest straight pieces that keep
+// within a three-hundredth of the em of it, the outlines filled as the font fills them, and each glyph drawn once a font
+// and kept.
 
 namespace DreamCity::Lettering
 {
