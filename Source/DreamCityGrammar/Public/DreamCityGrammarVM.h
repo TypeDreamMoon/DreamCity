@@ -54,6 +54,9 @@ namespace DreamCity::RoadValues
 
 	/** 0 on the ground, above it for raised roads, below for sunken ones. */
 	inline const FName Layer = TEXT("layer");
+
+	/** 1 where the road has a title to write on its name plates, else 0. */
+	inline const FName Titled = TEXT("titled");
 }
 
 /**
@@ -86,6 +89,10 @@ namespace DreamCity::CornerValues
 	/** The lanes on the corner's side of each road that run into the junction: where traffic arrives by the corner. */
 	inline const FName FirstIn = TEXT("first_in");
 	inline const FName LastIn = TEXT("last_in");
+
+	/** 1 where each of the two roads has a title to write on its name plates, else 0. */
+	inline const FName FirstTitled = TEXT("first_titled");
+	inline const FName LastTitled = TEXT("last_titled");
 }
 
 /**

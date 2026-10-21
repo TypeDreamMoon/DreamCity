@@ -182,6 +182,7 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Median, Class.Street.Median);
 		Section.Values.Add(RoadValues::Length, Length);
 		Section.Values.Add(RoadValues::Layer, Edge.Layer);
+		Section.Values.Add(RoadValues::Titled, Layout.Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && !Layout.Network.ParentEdges[Edge.ParentIndex].Title.IsEmpty() ? 1.0 : 0.0);
 		// The carriageway across the section, its sidewalks a kerb above it.
 		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
 		const double LeftKerb = bReverse ? -Carriageway.RightUV[0].Y : Carriageway.LeftUV[0].Y;
@@ -284,6 +285,7 @@ namespace DreamCity
 			Section.Values.Add(RoadValues::Median, 0.0);
 			Section.Values.Add(RoadValues::Length, Length);
 			Section.Values.Add(RoadValues::Layer, 1.0);
+			Section.Values.Add(RoadValues::Titled, 0.0);
 			FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
 			Street.Bridge = Index;
 			Street.Profile = Profile->Name;
@@ -445,6 +447,12 @@ namespace DreamCity
 				const FDreamCityJunctionCut& CutJ = Junction.Cuts[LegJ];
 				Section.Values.Add(CornerValues::FirstIn, ArrivingBy(Corner.First, Node, CutJ.Left, CutJ.Right));
 				Section.Values.Add(CornerValues::LastIn, ArrivingBy(Corner.Last, Node, CutI.Right, CutI.Left));
+				const auto Titled = [&Network](const FDreamCitySubEdge& Road)
+				{
+					return Network.ParentEdges.IsValidIndex(Road.ParentIndex) && !Network.ParentEdges[Road.ParentIndex].Title.IsEmpty() ? 1.0 : 0.0;
+				};
+				Section.Values.Add(CornerValues::FirstTitled, Titled(First));
+				Section.Values.Add(CornerValues::LastTitled, Titled(Last));
 				Out.Add(MoveTemp(Corner));
 			}
 		}

@@ -379,6 +379,7 @@ namespace DreamCity
 			SetData<int32>(Domain, BackwardLanes, Parent.BackwardLanes);
 			SetData<double>(Domain, Median, Parent.Median);
 			SetData<int32>(Domain, Layer, Parent.Layer);
+			SetData<FString>(Domain, Title, Parent.Title);
 			Out.Roads.Add(Path);
 		}
 		return Out;
@@ -419,6 +420,7 @@ namespace DreamCity
 			Parent.BackwardLanes = Domain->GetConstTypedAttribute<int32>(BackwardLanes) ? GetData<int32>(*Domain, BackwardLanes) : -1;
 			Parent.Median = Domain->GetConstTypedAttribute<double>(Median) ? GetData<double>(*Domain, Median) : -1.0;
 			Parent.Layer = GetData<int32>(*Domain, Layer);
+			Parent.Title = Domain->GetConstTypedAttribute<FString>(Title) ? GetData<FString>(*Domain, Title) : FString();
 			Parent.bClosed = PCGExPaths::Helpers::GetClosedLoop(Path);
 			for (const FTransform& Transform : Path->GetConstTransformValueRange())
 			{

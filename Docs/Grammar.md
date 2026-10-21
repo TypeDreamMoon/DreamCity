@@ -292,6 +292,7 @@ a grammar's read the lot:
 | `road.median` | the raised strip between the two directions, cm; 0 for a painted line |
 | `road.length` | the piece of road dressed, along its centreline, cm |
 | `road.layer` | 0 on the ground, above it for raised roads, below for sunken ones |
+| `road.titled` | 1 where the road has a `Title` to write on its name plates (`City.md`), else 0 |
 
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
@@ -388,6 +389,7 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 | `corner.angle` | how wide the corner opens between its roads: 90 at a square corner, more than 180 outside a bend, 360 round a dead end |
 | `corner.first_rank`, `corner.last_rank` | the two roads' classes' `Priority` |
 | `corner.first_in`, `corner.last_in` | the lanes on the corner's side of each road that come into the junction: where traffic arrives by the corner -- by its start where traffic keeps right, by its end where it keeps left |
+| `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
 marks is kept with the road whose end of the corner it stands nearer and the junction (`City.md`): `point("signal")` is

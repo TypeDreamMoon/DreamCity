@@ -53,6 +53,7 @@ namespace DreamCity::NetworkAttributes
 	inline const FName SourceId = TEXT("DC/SourceId");
 	inline const FName Road = TEXT("DC/Road");
 	inline const FName RoadKind = TEXT("DC/RoadKind");
+	inline const FName Title = TEXT("DC/Title");
 
 	// On edges and paths both.
 	inline const FName ParentEdgeId = TEXT("DC/ParentEdgeId");

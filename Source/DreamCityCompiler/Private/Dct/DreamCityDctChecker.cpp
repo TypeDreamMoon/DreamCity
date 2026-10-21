@@ -52,6 +52,9 @@ namespace DreamCity::Dct
 			bool bInline = false;
 			FName Class;
 			int32 Level = 0;
+
+			/** A road's title, for its name plates. */
+			FString Title;
 		};
 
 		const TCHAR* const WhereAllows = TEXT("in a Where, which asks about a block: block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
@@ -991,7 +994,7 @@ namespace DreamCity::Dct
 
 			/**
 			 * line(points...) and polygon(points...), circle(Radius, Center, Segments), rect(Size, Center), spline("path")
-			 * and splines("path"); roads also take a Class and a Level.
+			 * and splines("path"); roads also take a Class and a Level, and a road -- not a rail line -- a Title.
 			 */
 			bool ReadShape(const FDctStatement& Statement, const EShapeUse Use, FShape& Out, const FAstCall* Inner = nullptr)
 			{
@@ -1012,6 +1015,7 @@ namespace DreamCity::Dct
 				const FString& Kind = Call->Name;
 				const FAstArg* ClassArg = nullptr;
 				const FAstArg* LevelArg = nullptr;
+				const FAstArg* TitleArg = nullptr;
 
 				if (Kind == TEXT("line") || Kind == TEXT("polygon"))
 				{
@@ -1034,10 +1038,11 @@ namespace DreamCity::Dct
 							Drawn.Points.Add(Point);
 							continue;
 						}
-						const FAstArg** Slot = bRoad && Arg.Name == TEXT("Class") ? &ClassArg : bRoad && Arg.Name == TEXT("Level") ? &LevelArg : nullptr;
+						const FAstArg** Slot = bRoad && Arg.Name == TEXT("Class") ? &ClassArg : bRoad && Arg.Name == TEXT("Level") ? &LevelArg
+							: bRoad && Arg.Name == TEXT("Title") ? &TitleArg : nullptr;
 						if (!Slot)
 						{
-							Error(Codes::UnknownArgument, Arg.Pos, FString::Printf(TEXT("%s() takes points%s, not %s"), *Kind, bRoad ? TEXT(", a Class and a Level") : TEXT(""), *Arg.Name));
+							Error(Codes::UnknownArgument, Arg.Pos, FString::Printf(TEXT("%s() takes points%s, not %s"), *Kind, bRoad ? TEXT(", a Class, a Level and a Title") : TEXT(""), *Arg.Name));
 							return false;
 						}
 						if (*Slot)
@@ -1059,12 +1064,12 @@ namespace DreamCity::Dct
 				else if (Kind == TEXT("circle"))
 				{
 					TArray<const FAstArg*> Bound;
-					if (!(bRoad ? Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments"), TEXT("Class"), TEXT("Level") }, Bound)
+					if (!(bRoad ? Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments"), TEXT("Class"), TEXT("Level"), TEXT("Title") }, Bound)
 						: Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments") }, Bound)))
 					{
 						return false;
 					}
-					Bound.SetNumZeroed(5);
+					Bound.SetNumZeroed(6);
 					double Radius = 0;
 					FVector Center = FVector::ZeroVector;
 					int64 Segments = 64;
@@ -1095,16 +1100,17 @@ namespace DreamCity::Dct
 					Out.bInline = true;
 					ClassArg = Bound[3];
 					LevelArg = Bound[4];
+					TitleArg = Bound[5];
 				}
 				else if (Kind == TEXT("rect"))
 				{
 					TArray<const FAstArg*> Bound;
-					if (!(bRoad ? Bind(*Call, { TEXT("Size"), TEXT("Center"), TEXT("Class"), TEXT("Level") }, Bound)
+					if (!(bRoad ? Bind(*Call, { TEXT("Size"), TEXT("Center"), TEXT("Class"), TEXT("Level"), TEXT("Title") }, Bound)
 						: Bind(*Call, { TEXT("Size"), TEXT("Center") }, Bound)))
 					{
 						return false;
 					}
-					Bound.SetNumZeroed(4);
+					Bound.SetNumZeroed(5);
 					FVector2D Size = FVector2D::ZeroVector;
 					FVector Center = FVector::ZeroVector;
 					if (!Bound[0])
@@ -1129,15 +1135,16 @@ namespace DreamCity::Dct
 					Out.bInline = true;
 					ClassArg = Bound[2];
 					LevelArg = Bound[3];
+					TitleArg = Bound[4];
 				}
 				else if (Kind == TEXT("spline") || Kind == TEXT("splines"))
 				{
 					TArray<const FAstArg*> Bound;
-					if (!(bRoad ? Bind(*Call, { TEXT("Path"), TEXT("Class"), TEXT("Level") }, Bound) : Bind(*Call, { TEXT("Path") }, Bound)))
+					if (!(bRoad ? Bind(*Call, { TEXT("Path"), TEXT("Class"), TEXT("Level"), TEXT("Title") }, Bound) : Bind(*Call, { TEXT("Path") }, Bound)))
 					{
 						return false;
 					}
-					Bound.SetNumZeroed(3);
+					Bound.SetNumZeroed(4);
 					FString Path;
 					if (!Bound[0])
 					{
@@ -1193,6 +1200,7 @@ namespace DreamCity::Dct
 					Out.Splines = MoveTemp(Read);
 					ClassArg = Bound[1];
 					LevelArg = Bound[2];
+					TitleArg = Bound[3];
 				}
 				else
 				{
@@ -1215,6 +1223,18 @@ namespace DreamCity::Dct
 					return false;
 				}
 				Out.Level = static_cast<int32>(Level);
+				if (TitleArg)
+				{
+					if (bRail)
+					{
+						Error(Codes::UnknownArgument, TitleArg->Pos, FString::Printf(TEXT("rail line %s takes no Title: a road's is written on its name plates"), *Statement.Name));
+						return false;
+					}
+					if (!ReadString(TitleArg, TEXT("the Title"), Out.Title))
+					{
+						return false;
+					}
+				}
 				return true;
 			}
 
@@ -1570,6 +1590,7 @@ namespace DreamCity::Dct
 					Road.bClosed = Spline.bClosed;
 					Road.Class = Shape.Class;
 					Road.Layer = Shape.Level;
+					Road.Title = Shape.Title;
 
 					// What the spline says of itself, over the statement and the class.
 					const FDreamCityRoadOverrides& Own = Spline.Road;

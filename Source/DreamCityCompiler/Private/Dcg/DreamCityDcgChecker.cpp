@@ -246,14 +246,14 @@ namespace DreamCity::Dcg
 					}
 					using namespace DreamCity::RoadValues;
 					const FName Lengths[] = { Width, Sidewalk, Median, Length };
-					const FName Counts[] = { Lanes, Forward, Backward, Layer };
+					const FName Counts[] = { Lanes, Forward, Backward, Layer, Titled };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
 					{
 						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length and layer"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length, layer and titled"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
@@ -272,14 +272,14 @@ namespace DreamCity::Dcg
 					using namespace DreamCity::CornerValues;
 					const FName Lengths[] = { Length, Sidewalk };
 					const FName Angles[] = { Angle };
-					const FName Counts[] = { Legs, Signals, FirstRank, LastRank, FirstIn, LastIn };
+					const FName Counts[] = { Legs, Signals, FirstRank, LastRank, FirstIn, LastIn, FirstTitled, LastTitled };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
 					{
 						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, signals, angle, first_rank, last_rank, first_in and last_in"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, signals, angle, first_rank, last_rank, first_in, last_in, first_titled and last_titled"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;

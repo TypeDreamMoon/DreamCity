@@ -1171,6 +1171,7 @@ namespace DreamCity
 			Parent.Median = bEdge ? -1.0 : Road.Median;
 			Parent.Layer = bEdge ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
+			Parent.Title = bEdge ? FString() : Road.Title;
 			Parent.Points = Road.Points;
 			if (!bLaid)
 			{

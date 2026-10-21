@@ -154,6 +154,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 
 	UPROPERTY()
 	EDreamCityRoadKind Kind = EDreamCityRoadKind::Road;
+
+	/** What the road is called where it is written up -- its name plates (DreamCity::Lettering); empty for none. A value, never
+	 *  part of an identity. */
+	UPROPERTY()
+	FString Title;
 };
 
 /** One line of the identity sidecar: how an identity was made. */
