@@ -47,7 +47,9 @@ make it again, filled at once, on the next tick.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
 `SetOtherObstacles` gives it something else in its lanes to stop behind, until told again -- a Dream City Crowd on the same
 actor gives it the people on its crossings, and anyone down in a lane; `GetMovers` lists its vehicles that are actors, and
-those it let go of or a player took, with where each stands, its size and how fast it goes.
+those it let go of or a player took, with where each stands, its size and how fast it goes. Where a rail line on the ground crosses a
+road, the Dream City Trains of the same city close it: the traffic stops a metre short of the walls until it opens
+(`Transit.md`, Trains).
 
 Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): to a place for what the hour says (`Trips`), from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within

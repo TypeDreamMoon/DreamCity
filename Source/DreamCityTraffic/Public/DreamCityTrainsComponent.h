@@ -98,6 +98,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (Units = "s", ClampMin = "0"))
 	float Dwell = 25.0f;
 
+	/** How long before a train reaches a level crossing its gates are down, s: 30 m short of it at the least, and until its
+	 *  tail is past (DreamCity::Transit::CrossingClosed). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Crossings", meta = (Units = "s", ClampMin = "0"))
+	float CrossingWarning = 20.0f;
+
+	/** Whether the level crossing of Index in the city's crossings is closed now: a train coming up to it or over it. */
+	bool IsCrossingClosed(int32 Index) const;
+
 	/** How fast trains speed up and slow down, cm/s²; how fast they go at most is their line's class's. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trains", meta = (ClampMin = "1"))
 	float Acceleration = 100.0f;
@@ -252,6 +260,25 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> Mesh;
+
+	/** The level crossings' gates: a post on each side of each road where it comes up to the line, and a boom from it over the
+	 *  lanes coming up there -- up, or across them while the crossing is closed; two red lamps on each post, facing the lanes,
+	 *  lit by turns while it is closed; and which are closed. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Gates;
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Lamps;
+	TArray<FTransform> BoomsUp;
+	TArray<FTransform> BoomsDown;
+	TArray<int32> BoomCrossings;
+	int32 FirstBoom = 0;
+	TArray<FTransform> LampsLit;
+	int32 LampPhase = INDEX_NONE;
+	TArray<bool> CrossingsClosed;
+
+	/** Makes the gates; and every tick, closes and opens them. */
+	void MakeGates(const UDreamCityData& Data);
+	void TendGates();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> CarLook;

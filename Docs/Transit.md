@@ -149,6 +149,13 @@ them, holding it at one, passing one by, slowing it or stopping it where it is (
 timetable later -- or, passing a station by, earlier -- and keeps its distance from a later train ahead of it; told nothing,
 it is on its timetable to the instant. `GetDelay` says how late a train is.
 
+At a level crossing the trains close the road: from `CrossingWarning` (20 s) before a train reaches it at its line's speed
+-- 30 m short of it at the least -- until its tail is 3 m past (`DreamCity::Transit::CrossingClosed`, `IsCrossingClosed`). A
+gate stands on each side of the road, at the kerb a metre and a half outside the walls, its red boom up or, while the
+crossing is closed, down across the lanes coming up to it, and over it two red lamps facing them that flash by turns
+while it is closed. The traffic of the same city (`Traffic.md`) holds the road's
+lanes a metre short of the walls while it is closed; what is past that line when it closes goes on over.
+
 ## People going by train
 
 Every station has a way up from the street on each side of its line (`FDreamCityPlaces::StationAccess`): on the walkway on the
@@ -164,6 +171,5 @@ their car (`GetPassengers`, `NumPassengers`). The stairs themselves are not buil
 ## Not yet
 
 - Portals: a line on the ground and an underground line do not meet; an underground line runs where it is drawn, under
-  whatever stands over it.
-- Level crossings at run time: no gate closes one, and nothing waits at one for a train.
+  whatever stands over it. The crowd does not wait at a closed crossing.
 - Stations' buildings and stairs: the way up from the street is a place on the walkway, and climbing it takes a while.

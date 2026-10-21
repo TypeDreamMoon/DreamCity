@@ -11,6 +11,8 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTrainsComponent.h"
+#include "DreamCityTransit.h"
 #include "DreamCityVehicle.h"
 #include "DreamCityVehicleBehaviour.h"
 #include "DreamCityVehicleSim.h"
@@ -440,6 +442,50 @@ bool UDreamCityTrafficComponent::Prepare()
 	const uint64 TrafficSeed = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("traffic/%d"), Seed));
 	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed, MoveTemp(Controlled),
 		MoveTemp(LaneRules), Data->JunctionControls);
+
+	// Where each lane of a road crosses a rail line on the ground, the line it stops at while the crossing is closed: a metre
+	// short of the corridor's near wall, as far along the lane as the angle between them makes that. What is past it when
+	// the crossing closes goes on over.
+	CrossingStops.Reset();
+	for (int32 Index = 0; Index < Data->Transit.Crossings.Num(); ++Index)
+	{
+		const FDreamCityLevelCrossing& Crossing = Data->Transit.Crossings[Index];
+		if (!Data->Transit.Lines.IsValidIndex(Crossing.Line))
+		{
+			continue;
+		}
+		const FDreamCityRail& Rail = Data->Transit.Lines[Crossing.Line];
+		FVector LineWay;
+		DreamCity::Transit::PointAt(Rail, Crossing.Along, &LineWay);
+		for (int32 Track = 0; Track < Graph.NumLanes(); ++Track)
+		{
+			if (Data->Traffic.Lanes[Track].SubEdge != Crossing.Road)
+			{
+				continue;
+			}
+			const FDreamCityTrack& Lane = Graph.GetTrack(Track);
+			double Best = TNumericLimits<double>::Max();
+			double At = 0.0;
+			FVector2D Way = FVector2D::UnitX();
+			for (int32 Point = 0; Point + 1 < Lane.Points.Num(); ++Point)
+			{
+				const FVector Closest = FMath::ClosestPointOnSegment(Crossing.Point, Lane.Points[Point], Lane.Points[Point + 1]);
+				if (FVector::DistSquared2D(Closest, Crossing.Point) < Best)
+				{
+					Best = FVector::DistSquared2D(Closest, Crossing.Point);
+					At = Lane.Distances[Point] + FVector::Dist(Lane.Points[Point], Closest);
+					Way = FVector2D(Lane.Points[Point + 1] - Lane.Points[Point]).GetSafeNormal();
+				}
+			}
+			const double Sine = FMath::Max(FMath::Abs(FVector2D::CrossProduct(Way, FVector2D(LineWay).GetSafeNormal())), FMath::Sin(UE_DOUBLE_PI / 8.0));
+			const double Half = DreamCity::Transit::CorridorHalfWidth(Rail) / Sine;
+			FCrossingStop& Stop = CrossingStops.AddDefaulted_GetRef();
+			Stop.Crossing = Index;
+			Stop.Track = Track;
+			Stop.Distance = At - Half - 100.0;
+			Stop.Length = 10.0;
+		}
+	}
 	Places = Graphs.Places;
 	TripSeed = DreamCity::SeedFor(TrafficSeed, TEXT("trips"));
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
@@ -818,6 +864,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		Obstacles = GatherObstacles();
 	}
 	Obstacles.Append(OtherObstacles);
+	Obstacles.Append(CrossingObstacles());
 	Sim->SetObstacles(MoveTemp(Obstacles));
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
@@ -1074,6 +1121,37 @@ void UDreamCityTrafficComponent::SyncBodies()
 			Lose(Slot);
 		}
 	}
+}
+
+TArray<FDreamCityObstacle> UDreamCityTrafficComponent::CrossingObstacles() const
+{
+	TArray<FDreamCityObstacle> Out;
+	if (CrossingStops.IsEmpty())
+	{
+		return Out;
+	}
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	const UDreamCityTrainsComponent* Trains = Agents && Data ? Agents->FindAgents<UDreamCityTrainsComponent>([Data](const UDreamCityTrainsComponent& Each) { return Each.GetAgentsCity() == Data; }) : nullptr;
+	if (!Trains)
+	{
+		return Out;
+	}
+	TMap<int32, bool> Closed;
+	for (const FCrossingStop& Stop : CrossingStops)
+	{
+		bool* Known = Closed.Find(Stop.Crossing);
+		const bool bClosed = Known ? *Known : Closed.Add(Stop.Crossing, Trains->IsCrossingClosed(Stop.Crossing));
+		if (bClosed)
+		{
+			FDreamCityObstacle& Obstacle = Out.AddDefaulted_GetRef();
+			Obstacle.Track = Stop.Track;
+			Obstacle.Distance = Stop.Distance;
+			Obstacle.Length = Stop.Length;
+			Obstacle.Speed = 0.0;
+		}
+	}
+	return Out;
 }
 
 TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const

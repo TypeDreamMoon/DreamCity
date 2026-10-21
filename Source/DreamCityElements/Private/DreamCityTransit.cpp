@@ -145,6 +145,22 @@ namespace DreamCity
 			return BestAlong;
 		}
 
+		bool CrossingClosed(const FDreamCityRail& Line, const FDreamCityLevelCrossing& Crossing, const double Along, const int32 Direction,
+			const double TrainLength, const double Speed, const double WarnTime)
+		{
+			const double Warning = FMath::Max(Speed * WarnTime, CrossingLeastWarning);
+			const double Behind = (Crossing.To - Crossing.From) + TrainLength + CrossingClearance;
+			// How far the front is short of the crossing's near edge, the way it runs: less than nothing once over it.
+			double Short = Direction >= 0 ? Crossing.From - Along : Along - Crossing.To;
+			const double Length = Line.bLoop ? LengthOf(Line) : 0.0;
+			if (Length > 0.0)
+			{
+				Short = FMath::Fmod(Short + Behind, Length);
+				Short = (Short < 0.0 ? Short + Length : Short) - Behind;
+			}
+			return Short <= Warning && Short >= -Behind;
+		}
+
 		double CorridorHalfWidth(const FDreamCityRail& Line)
 		{
 			return Line.Width * 0.5 + Line.PlatformWidth + CorridorWallThickness;

@@ -505,6 +505,20 @@ private:
 	/** What is in the lanes besides the traffic: the players, and the bodies the traffic let go of or a player took. */
 	TArray<FDreamCityObstacle> GatherObstacles() const;
 
+	/** Where each lane of a road crosses a rail line on the ground, the line a closed crossing holds it at: the crossing, the
+	 *  lane, how far along it the line is, and how thick, cm. */
+	struct FCrossingStop
+	{
+		int32 Crossing = INDEX_NONE;
+		int32 Track = INDEX_NONE;
+		double Distance = 0.0;
+		double Length = 0.0;
+	};
+	TArray<FCrossingStop> CrossingStops;
+
+	/** The level crossings the trains have closed, as obstacles in the lanes that cross them. */
+	TArray<FDreamCityObstacle> CrossingObstacles() const;
+
 	/** Each vehicle made what its tier says: drawn, an actor, a body. */
 	void UpdateTiers(TConstArrayView<FDreamCityViewer> Viewers);
 

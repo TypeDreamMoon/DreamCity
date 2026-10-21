@@ -205,6 +205,18 @@ namespace DreamCity
 		 *  platforms' and a wall's. */
 		DREAMCITYELEMENTS_API double CorridorHalfWidth(const FDreamCityRail& Line);
 
+		/** How far short of a level crossing a train closes it at the least, and how far past it its tail is before it opens, cm. */
+		inline constexpr double CrossingLeastWarning = 3000.0;
+		inline constexpr double CrossingClearance = 300.0;
+
+		/**
+		 * Whether a level crossing is closed for a train whose front is Along its line, running Direction (1 the way the line
+		 * is drawn, -1 the other), TrainLength long, at Speed, cm/s: from WarnTime short of the crossing at that speed --
+		 * CrossingLeastWarning at the least -- until its tail is CrossingClearance past it; round a loop, coming round to it.
+		 */
+		DREAMCITYELEMENTS_API bool CrossingClosed(const FDreamCityRail& Line, const FDreamCityLevelCrossing& Crossing, double Along, int32 Direction,
+			double TrainLength, double Speed, double WarnTime);
+
 		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
 		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
 

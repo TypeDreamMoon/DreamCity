@@ -102,6 +102,22 @@ void UDreamCityTrainsComponent::Discard()
 		Mesh->DestroyComponent();
 	}
 	Mesh = nullptr;
+	if (IsValid(Gates))
+	{
+		Gates->DestroyComponent();
+	}
+	Gates = nullptr;
+	if (IsValid(Lamps))
+	{
+		Lamps->DestroyComponent();
+	}
+	Lamps = nullptr;
+	LampsLit.Reset();
+	LampPhase = INDEX_NONE;
+	BoomsUp.Reset();
+	BoomsDown.Reset();
+	BoomCrossings.Reset();
+	CrossingsClosed.Reset();
 	CarLook = nullptr;
 	for (const TPair<TObjectPtr<UStaticMesh>, TObjectPtr<UInstancedStaticMeshComponent>>& Riders : RiderMeshes)
 	{
@@ -177,6 +193,7 @@ bool UDreamCityTrainsComponent::Prepare()
 	Mesh->SetCanEverAffectNavigation(false);
 	Mesh->SetStaticMesh(CarLook);
 	Mesh->RegisterComponent();
+	MakeGates(*Data);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
 	// On the city's clock: where the timetable has the trains is where they are in its round.
@@ -240,6 +257,193 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 	Place(Viewers, bTeleport);
 	DrawPassengers(Viewers);
 	TellStations();
+	TendGates();
+}
+
+bool UDreamCityTrainsComponent::IsCrossingClosed(const int32 Index) const
+{
+	const UDreamCityData* Data = PreparedCity.Get();
+	if (!Data || !Data->Transit.Crossings.IsValidIndex(Index))
+	{
+		return false;
+	}
+	const FDreamCityLevelCrossing& Crossing = Data->Transit.Crossings[Index];
+	if (!Lines.IsValidIndex(Crossing.Line) || !Data->Transit.Lines.IsValidIndex(Crossing.Line))
+	{
+		return false;
+	}
+	// The trains are counted over every line's, in order.
+	int32 Number = 0;
+	for (int32 Line = 0; Line < Crossing.Line; ++Line)
+	{
+		Number += Lines[Line].NumTrains();
+	}
+	const FDreamCityTrainLine& Trains = Lines[Crossing.Line];
+	const FDreamCityRail& Rail = Data->Transit.Lines[Crossing.Line];
+	for (int32 Train = 0; Train < Trains.NumTrains(); ++Train)
+	{
+		FDreamCityTrainPlace Place;
+		int32 LineOf = INDEX_NONE;
+		int32 TrainOf = INDEX_NONE;
+		// As fast as its line lets it, for how far short it closes: one standing nearby will be off soon.
+		if (PlaceOfTrain(Number + Train, Place, LineOf, TrainOf)
+			&& DreamCity::Transit::CrossingClosed(Rail, Crossing, Place.Along, Place.Direction, Trains.GetSettings().TrainLength(), FMath::Max<double>(Place.Speed, Rail.Speed), CrossingWarning))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UDreamCityTrainsComponent::MakeGates(const UDreamCityData& Data)
+{
+	using namespace DreamCity::Transit;
+	if (Data.Transit.Crossings.IsEmpty())
+	{
+		return;
+	}
+	// The post with the lamps at its top, the boom turning on it lower down.
+	constexpr double PostHeight = 220.0;
+	constexpr double PostWidth = 16.0;
+	constexpr double BoomHeight = 110.0;
+	constexpr double BoomThickness = 10.0;
+	constexpr double LampHeight = 190.0;
+	constexpr double LampSize = 22.0;
+	constexpr double LampApart = 50.0;
+	TArray<FTransform> Posts;
+	for (int32 Index = 0; Index < Data.Transit.Crossings.Num(); ++Index)
+	{
+		const FDreamCityLevelCrossing& Crossing = Data.Transit.Crossings[Index];
+		const int32 SubEdge = Data.Network.FindSubEdge(Crossing.Road);
+		if (SubEdge == INDEX_NONE || !Data.Transit.Lines.IsValidIndex(Crossing.Line))
+		{
+			continue;
+		}
+		const FDreamCitySubEdge& Road = Data.Network.SubEdges[SubEdge];
+		// The road's way at the crossing, and the line's.
+		FVector2D RoadWay = FVector2D::UnitX();
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Point = 0; Point + 1 < Road.Points.Num(); ++Point)
+		{
+			const FVector Closest = FMath::ClosestPointOnSegment(Crossing.Point, Road.Points[Point], Road.Points[Point + 1]);
+			if (FVector::DistSquared2D(Closest, Crossing.Point) < Nearest)
+			{
+				Nearest = FVector::DistSquared2D(Closest, Crossing.Point);
+				RoadWay = FVector2D(Road.Points[Point + 1] - Road.Points[Point]).GetSafeNormal();
+			}
+		}
+		FVector LineWay;
+		PointAt(Data.Transit.Lines[Crossing.Line], Crossing.Along, &LineWay);
+		const double Sine = FMath::Max(FMath::Abs(FVector2D::CrossProduct(RoadWay, FVector2D(LineWay).GetSafeNormal())), FMath::Sin(UE_DOUBLE_PI / 8.0));
+		const double Out = (CorridorHalfWidth(Data.Transit.Lines[Crossing.Line]) + 150.0) / Sine;
+		const double Half = Road.Width * 0.5;
+		// Either side of the line, a gate for the lanes coming up to it there, on their kerb's side.
+		for (const double Side : { -1.0, 1.0 })
+		{
+			const FVector2D Coming = RoadWay * -Side;
+			const FVector2D Right(-Coming.Y, Coming.X);
+			const FVector2D Kerb = Data.bKeepRight ? Right : -Right;
+			const FVector2D Foot = FVector2D(Crossing.Point) + RoadWay * Side * Out + Kerb * (Half + 40.0);
+			const FVector Top(Foot, Crossing.Point.Z + BoomHeight);
+			Posts.Add(FTransform(FQuat::Identity, FVector(Foot, Crossing.Point.Z + PostHeight * 0.5), FVector(PostWidth, PostWidth, PostHeight) / 100.0));
+			const FQuat Facing = FRotationMatrix::MakeFromX(FVector(-Coming, 0.0)).ToQuat();
+			for (const double Each : { -0.5, 0.5 })
+			{
+				const FVector2D At = Foot + Kerb * (Each * LampApart) - Coming * (PostWidth * 0.5 + LampSize * 0.5);
+				LampsLit.Add(FTransform(Facing, FVector(At, Crossing.Point.Z + LampHeight), FVector(LampSize * 0.5, LampSize, LampSize) / 100.0));
+			}
+			// From the post to just short of the road's middle.
+			const double Length = FMath::Max(Half + 10.0, 100.0);
+			const FQuat Across = FRotationMatrix::MakeFromX(FVector(-Kerb, 0.0)).ToQuat();
+			BoomsDown.Add(FTransform(Across, Top + FVector(-Kerb * Length * 0.5, 0.0), FVector(Length, BoomThickness, BoomThickness) / 100.0));
+			BoomsUp.Add(FTransform(FRotationMatrix::MakeFromX(FVector::UpVector).ToQuat(), Top + FVector(0.0, 0.0, Length * 0.5), FVector(Length, BoomThickness, BoomThickness) / 100.0));
+			BoomCrossings.Add(Index);
+		}
+	}
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, DreamCityTrainsComponentPrivate::BoxMesh);
+	Gates = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+	Gates->SetupAttachment(this);
+	Gates->SetAbsolute(true, true, true);
+	Gates->SetWorldTransform(FTransform::Identity);
+	Gates->SetMobility(EComponentMobility::Movable);
+	Gates->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Gates->SetCanEverAffectNavigation(false);
+	Gates->SetStaticMesh(Cube);
+	if (UMaterialInterface* Red = LoadObject<UMaterialInterface>(nullptr, TEXT("/DreamCity/Kits/Materials/MI_SignRed.MI_SignRed")))
+	{
+		Gates->SetMaterial(0, Red);
+	}
+	Gates->RegisterComponent();
+	Gates->AddInstances(Posts, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+	FirstBoom = Posts.Num();
+	Gates->AddInstances(BoomsUp, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+	Lamps = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+	Lamps->SetupAttachment(this);
+	Lamps->SetAbsolute(true, true, true);
+	Lamps->SetWorldTransform(FTransform::Identity);
+	Lamps->SetMobility(EComponentMobility::Movable);
+	Lamps->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lamps->SetCanEverAffectNavigation(false);
+	Lamps->SetCastShadow(false);
+	Lamps->SetStaticMesh(Cube);
+	if (UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/DreamCity/Kits/Materials/MI_NeonRed.MI_NeonRed")))
+	{
+		Lamps->SetMaterial(0, Lit);
+	}
+	Lamps->RegisterComponent();
+	// Dark until a crossing closes.
+	TArray<FTransform> Dark = LampsLit;
+	for (FTransform& Lamp : Dark)
+	{
+		Lamp.SetScale3D(FVector::ZeroVector);
+	}
+	Lamps->AddInstances(Dark, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+	CrossingsClosed.Init(false, Data.Transit.Crossings.Num());
+}
+
+void UDreamCityTrainsComponent::TendGates()
+{
+	if (!IsValid(Gates) || CrossingsClosed.IsEmpty())
+	{
+		return;
+	}
+	bool bChanged = false;
+	for (int32 Index = 0; Index < CrossingsClosed.Num(); ++Index)
+	{
+		const bool bClosed = IsCrossingClosed(Index);
+		if (bClosed == CrossingsClosed[Index])
+		{
+			continue;
+		}
+		CrossingsClosed[Index] = bClosed;
+		for (int32 Boom = 0; Boom < BoomCrossings.Num(); ++Boom)
+		{
+			if (BoomCrossings[Boom] == Index)
+			{
+				Gates->UpdateInstanceTransform(FirstBoom + Boom, bClosed ? BoomsDown[Boom] : BoomsUp[Boom], /*bWorldSpace=*/true, /*bMarkRenderStateDirty=*/false);
+				bChanged = true;
+			}
+		}
+	}
+	if (bChanged)
+	{
+		Gates->MarkRenderStateDirty();
+	}
+	// The lamps of a closed crossing lit one of each pair at a time, by turns every half second.
+	const int32 Phase = FMath::FloorToInt(Time * 2.0) & 1;
+	if (!IsValid(Lamps) || (!bChanged && (Phase == LampPhase || !CrossingsClosed.Contains(true))))
+	{
+		return;
+	}
+	LampPhase = Phase;
+	for (int32 Lamp = 0; Lamp < LampsLit.Num(); ++Lamp)
+	{
+		const bool bLit = CrossingsClosed[BoomCrossings[Lamp / 2]] && (Lamp & 1) == Phase;
+		FTransform Shown = LampsLit[Lamp];
+		Shown.SetScale3D(bLit ? Shown.GetScale3D() : FVector::ZeroVector);
+		Lamps->UpdateInstanceTransform(Lamp, Shown, /*bWorldSpace=*/true, /*bMarkRenderStateDirty=*/false);
+	}
+	Lamps->MarkRenderStateDirty();
 }
 
 bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FName Who, const int32 Station, const int32 Destination)
