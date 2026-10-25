@@ -557,8 +557,13 @@ bool FDreamCitySgdCornersTest::RunTest(const FString& Parameters)
 		Rule.Modules.Add(MeshModule(TEXT("C_CE"), TEXT("/Game/Test/SM_BLDG_T_L01_A_CornerCe_01_N1"), 160));
 	}, Kit);
 	TestTrue(TEXT("C_CE when there is no C_E"), HasRule(Centre, TEXT("L01_FC"), *Corner(TEXT("L01_CornerCe_01"))));
+	// An inside corner, C_I, where the face begins at one -- and the outside one everywhere else, where the rule has one.
 	const FString Inside = Grammar([](FDreamCitySgdRule& Rule) { Rule.Modules[0].Symbol = TEXT("C_I"); }, Kit);
-	TestTrue(TEXT("an inside corner is not placed"), HasRule(Inside, TEXT("L01_FC"), TEXT("(Size = 0.1cm) -> nil")));
+	TestTrue(TEXT("an inside corner where the face begins at one"), HasRule(Inside, TEXT("L01_FC"), TEXT("(Size = 0.1cm) when edge.start_turn < 0deg -> mesh(Kit.L01_CornerEx_01, Fit = None, Place = 0)")));
+	TestTrue(TEXT("and nothing at an outside one without C_E"), HasRule(Inside, TEXT("L01_FC"), TEXT("-> nil")));
+	const FString BothCorners = Grammar([](FDreamCitySgdRule& Rule) { Rule.Modules.Add(MeshModule(TEXT("C_I"), TEXT("/Game/Test/SM_BLDG_T_L01_A_CornerIn_01_N1"), 160)); }, Kit);
+	TestTrue(TEXT("both: the inside one first"), HasRule(BothCorners, TEXT("L01_FC"), TEXT("(Size = 0.1cm) when edge.start_turn < 0deg -> mesh(Kit.L01_CornerIn_01, Fit = None, Place = 0)")));
+	TestTrue(TEXT("then the outside one"), HasRule(BothCorners, TEXT("L01_FC"), TEXT("-> mesh(Kit.L01_CornerEx_01, Fit = None, Place = 0)")));
 	const FString Gap = Grammar([](FDreamCitySgdRule& Rule) { Rule.Modules[0].Mesh.Empty(); }, Kit);
 	TestTrue(TEXT("nor is a corner that places nothing"), HasRule(Gap, TEXT("L01_FC"), TEXT("(Size = 0.1cm) -> nil")));
 	const FString Mirrored = [this]()

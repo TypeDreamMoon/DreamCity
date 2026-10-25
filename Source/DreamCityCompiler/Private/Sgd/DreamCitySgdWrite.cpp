@@ -415,6 +415,16 @@ namespace DreamCity::Sgd
 			return Symbol.Equals(TEXT("C_CE"), ESearchCase::IgnoreCase) ? 1 : INDEX_NONE;
 		}
 
+		/** The same of its inside corners: C_I, else C_CI. */
+		int32 InsideCornerRank(const FString& Symbol)
+		{
+			if (Symbol.Equals(TEXT("C_I"), ESearchCase::IgnoreCase))
+			{
+				return 0;
+			}
+			return Symbol.Equals(TEXT("C_CI"), ESearchCase::IgnoreCase) ? 1 : INDEX_NONE;
+		}
+
 		/** One slot of the kit: a mesh as one or more modules place it. */
 		struct FKitSlot
 		{
@@ -436,6 +446,9 @@ namespace DreamCity::Sgd
 			FString Symbol;
 			FString Arguments;
 			FString Tail;
+			/** A level's first corner where its face begins at an inside corner: written as a rule of its own before this
+			 *  one, taking the arguments, when edge.start_turn < 0deg. */
+			FString InsideTail;
 		};
 
 		/** One level's rules: the level's own, then its modules'. */
@@ -466,7 +479,13 @@ namespace DreamCity::Sgd
 				{
 					Head += FString::ChrN(SymbolWidth - Line.Symbol.Len(), TEXT(' ')) + Line.Arguments;
 				}
-				Out += TEXT("    ") + Head + FString::ChrN(HeadWidth - Head.Len(), TEXT(' ')) + TEXT(" -> ") + Line.Tail + Break;
+				if (!Line.InsideTail.IsEmpty())
+				{
+					// The inside corner first, then the rule for every other: the arguments are the first's.
+					Out += TEXT("    ") + Head + TEXT(" when edge.start_turn < 0deg -> ") + Line.InsideTail + Break;
+					Head = Line.Symbol;
+				}
+				Out += TEXT("    ") + Head + FString::ChrN(FMath::Max(HeadWidth - Head.Len(), 0), TEXT(' ')) + TEXT(" -> ") + Line.Tail + Break;
 			}
 		}
 
@@ -858,6 +877,8 @@ namespace DreamCity::Sgd
 				// The rule's outside corner, as the terminal that places it: the first corner of the row is that piece.
 				int32 CornerRank = INDEX_NONE;
 				FString CornerTail;
+				int32 InsideRank = INDEX_NONE;
+				FString InsideTail;
 				for (const FDreamCitySgdModule& Module : Rule.Modules)
 				{
 					if (Seen.ContainsByPredicate([&Module](const FString& Symbol) { return Symbol.Equals(Module.Symbol, ESearchCase::IgnoreCase); }))
@@ -994,6 +1015,12 @@ namespace DreamCity::Sgd
 							CornerRank = Rank;
 							CornerTail = FString::Printf(TEXT("mesh(Kit.%s, Fit = None, Place = 0%s)"), *KitSlot.Name, Slot.bMirror ? TEXT(", Mirror = true") : TEXT(""));
 						}
+						const int32 Inner = InsideCornerRank(Module.Symbol);
+						if (Inner != INDEX_NONE && (InsideRank == INDEX_NONE || Inner < InsideRank))
+						{
+							InsideRank = Inner;
+							InsideTail = FString::Printf(TEXT("mesh(Kit.%s, Fit = None, Place = 0%s)"), *KitSlot.Name, Slot.bMirror ? TEXT(", Mirror = true") : TEXT(""));
+						}
 					}
 					if (bInString)
 					{
@@ -1002,7 +1029,8 @@ namespace DreamCity::Sgd
 				}
 				// A level's first corner is where City Sample places the footprint's corner there: one face begins at each, so one
 				// piece each, and the last corner stays a gap. A slot's second rule grows over the same face and leaves it be.
-				if (!CornerTail.IsEmpty() && Part == 0)
+				// Where the face begins at an inside corner, the rule's inside corner piece instead, where it has one.
+				if ((!CornerTail.IsEmpty() || !InsideTail.IsEmpty()) && Part == 0)
 				{
 					FRuleLine* FirstCorner = Block.Terminals.FindByPredicate([&Rename](const FRuleLine& Line)
 					{
@@ -1010,7 +1038,8 @@ namespace DreamCity::Sgd
 					});
 					if (FirstCorner)
 					{
-						FirstCorner->Tail = CornerTail;
+						FirstCorner->Tail = CornerTail.IsEmpty() ? FirstCorner->Tail : CornerTail;
+						FirstCorner->InsideTail = InsideTail;
 					}
 				}
 				for (const FString& Symbol : Row.Symbols)

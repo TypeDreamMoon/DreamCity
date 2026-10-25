@@ -380,8 +380,10 @@ ranges, offset, scale and spline meshes, and a definition that runs its spline r
   module with a mesh, or else a `C_CE`, writes its `FC` as that piece, unscaled, starting at the face's start, its
   origin where the module puts it (`FC(Size = 0.1cm) -> mesh(Kit.L01_CornerEx_01, Fit = None, Place = 0)`), mirrored
   when the slot is. A footprint's corner is where one face begins, so each gets the piece once and `LC` stays a gap.
-  The inside corners, halves and variants are in the kit and nothing places them: a corner that turns the other way,
-  or by another angle, gets the outside piece too.
+  Where the face begins at an inside corner, a level whose rule has a `C_I` module with a mesh, or else a `C_CI`,
+  places that piece instead, as a rule of its own before the outside one (`FC(Size = 0.1cm) when edge.start_turn < 0deg
+  -> mesh(Kit.L01_CornerIn_01, ...)`). The halves and variants at other angles are in the kit and nothing places them: a
+  corner turning by another angle takes the outside or the inside piece, as it turns.
 - **Narrow faces.** A level whose string needs more than its face has places nothing there (`DCG5021`), and some of
   City Sample's strings need faces over 30 m wide. The grammar says, above the levels, which level needs the widest
   face and how wide, and so does the import; give such a grammar lots that wide and deep.
