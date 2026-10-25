@@ -65,17 +65,22 @@ the road runs before the next junction's share) go in.
   between two such nodes is shared between their lanes, half each, so a ramp's lane never lies over another's. Nothing is
   said of the acute angle. Where the nose would lie beyond the ramp's room, the node is shaped as any other. A ramp's
   heights run from its far end to the node, and its nose lies far short of the node, so `FitMerges` (run by
-  `ShapeStreets`, and again once roads on ground of the city's own have their heights) brings each ramp to the freeway's
-  height at its nose, easing back to its own by its far end -- its surface, paint and lanes with it -- and gives each
-  taper's outline a point beside each of the freeway's rows, every point at the freeway's height where it lies
-  (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet level whatever the freeway's grade, and where its
-  grade changes beside a taper the taper bends with it there, with no crack along the kerb they share.
+  `ShapeStreets`, and again once roads on ground of the city's own have their heights) keeps each ramp level with the
+  freeway from its nose out past its gore's nose -- to its first row where its kerb is 3 m clear of the freeway's
+  (`GoreNose`), so its surface turns at a row, and at most half its length out -- its grade the freeway's there, and from there eases the rise that brought it level back to its
+  own heights by its far end -- by where its far end keeps level with a freeway it merges with, for a ramp between two
+  -- its surface, paint and lanes with it. A ramp meeting a freeway is given a row at least every 5 m (`MergeRowStep`)
+  for it. And it gives each taper's outline a point beside each of the freeway's rows, every point at the freeway's
+  height where it lies (`FDreamCityJunction::TaperHeights`): ramp, taper and freeway meet level whatever the freeway's
+  grade, and where its grade changes beside a taper the taper bends with it there, with no crack along the kerb they
+  share. The gore between them lies level across.
 - **Off the ground** a corner between two roads with no sidewalk is rounded `RaisedCornerRadius` (1 m) at most, its
   class's own where that is less: no kerb is walked round there, and a street's fillet would leave a hole in the decks
   where they part.
 - **A raised road coming down to a junction** is cut short of its node, the further the more sharply it meets the others,
   so it is still up there: `FitLandings` (run where `FitMerges` is) brings each raised or sunken road meeting a junction
-  to the face's height where it is cut, easing back to its own by its far end, surface, paint and lanes with it.
+  to the face's height where it is cut, easing back to its own by its far end -- by where it keeps level with a freeway
+  its far end merges with, for a ramp -- surface, paint and lanes with it.
 - Out come the face, each road's cut (kerb ends and street-line ends), and for each corner its kerb and its
   street line. The kerb and street line end exactly on the cuts' points.
 - Issues: an acute approach, a clamped cut, a road with no direction, a face that crosses itself.
@@ -198,6 +203,26 @@ For an elevated road, the lots' `clearance` covers its sidewalks as well as its 
 lowest height above each lot's base as a conservative limit. Only a lot that stands where it is put, a landmark, has
 one: the ground under an elevated road is kept open to the lots of a block ([Layout.md](Layout.md#lots)).
 
+## The gore -- `Gores`
+
+Where two roads leave a node side by side, the wedge between their facing edges -- each road's outer edge, its street
+line or its kerb where it has no sidewalk, at its rows and between them at most 5 m apart -- from where they part out to
+where they are `GoreNose` (3 m) apart is a gore (`FDreamCityGore`): between two raised roads leaving a node less than
+`GoreAngle` (20 degrees) apart, and on the ground or below it where ramps meet a freeway (`FDreamCityJunction::bMerge`);
+not between two streets that part on the ground, whose sliver of block between them is ground. It is walked rib by rib
+from each point of the one edge across to the other -- either's, as gives a gore: a ramp's edge starts at its nose, far
+out from the node its freeway's starts at -- beginning where the two edges cross or last meet, none where they still
+overlap by the node, and ending at a rib of its own where they are 3 m apart, its nose, while they lie within
+`GoreRise` (50 cm) of each other in height. Its sides are named as one looks out along it; its nose is faced
+(`bFaced`) where the lane of either road nearest it runs out along it, towards the nose -- a ramp parting from its
+road -- and not where the two join.
+
+The bake paves it as the carriageways, rib by rib between its sides -- at the decks' height on a deck, over the land on
+the ground, a block's that stands a kerb above its roads at that height -- and paints it: a line 15 cm wide just within
+each side, and a chevron every 3 m back from its nose while it is 1 m wide there, two bars 45 cm wide at right angles
+meeting on its middle, their point towards where it begins, clipped to within the lines
+(`DreamCity.Streets.Gores.AGoreIsPavedLinedAndHatchedWithChevrons`).
+
 ## A raised road's structure -- `PlacePiers`, `BakeViaducts`
 
 A road on a layer above the ground is drawn as a deck: its carriageway and sidewalks at its own height, as any road's
@@ -227,9 +252,10 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   in from its ends.
 - **The gore.** Where two raised roads leave a node less than 20 degrees apart -- a ramp parting from its freeway, or
   joining it -- the gap between their facing edges is decked over, at the decks' height, out to where it is 3 m wide
-  (`GoreNose`) and while the two edges lie within 50 cm of each other in height: a slab top and underside rib by rib
-  from each point of the one edge to the other, the slab's end across the nose with a parapet on it, and no parapet
-  along either edge where the gore runs. A ramp parts from its road as one deck, not two with a slit between.
+  (`GoreNose`) and while the two edges lie within 50 cm of each other in height (`DreamCity::Gores`,
+  `DreamCityGores.h`): its paving and paint are the streets' ([above](#the-gore----gores)); under them the slab's underside rib
+  by rib from each point of the one edge to the other, the slab's end across the nose with a parapet on it, and no
+  parapet along either edge where the gore runs. A ramp parts from its road as one deck, not two with a slit between.
 - **No sidewalk.** A raised road whose class gives it none has no sidewalk or kerb surface, and no street profile
   unless its class names one: a crossing is paved only on a raised leg that has a sidewalk, there being no
   pedestrians to cross one without.

@@ -14,6 +14,7 @@
 #include "DreamCityBakeCache.h"
 #include "DreamCityBinarySchema.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
@@ -717,6 +718,87 @@ namespace DreamCityDataPrivate
 			Strip.RightUV.Emplace(Along, MarkingHalfWidth);
 		}
 		AddStrip(Mesh, Strip, MarkingLift);
+	}
+
+	/** A gore's paint: a line along each side, within it, and a chevron across it every ChevronStep back from its nose while it
+	 *  is ChevronLeast wide there, its bars ChevronBar wide, a V pointing back to where it starts and clipped to within the
+	 *  lines, cm. */
+	constexpr double GoreLine = 2.0 * MarkingHalfWidth;
+	constexpr double ChevronStep = 300.0;
+	constexpr double ChevronLeast = 100.0;
+	constexpr double ChevronBar = 45.0;
+
+	/** A gore paved rib by rib between its sides, Lift over them, and painted. */
+	void AddGore(FDreamCitySurfaceMesh& Paving, FDreamCitySurfaceMesh& Paint, const FDreamCityGore& Gore, const double Lift)
+	{
+		const int32 Ribs = FMath::Min(Gore.Right.Num(), Gore.Left.Num());
+		const FVector Up(0.0, 0.0, Lift);
+		for (int32 Rib = 0; Rib + 1 < Ribs; ++Rib)
+		{
+			const int32 First = Paving.Positions.Num();
+			for (const FVector& Corner : { Gore.Right[Rib], Gore.Right[Rib + 1], Gore.Left[Rib + 1], Gore.Left[Rib] })
+			{
+				AddVertex(Paving, Corner + Up, FVector2D(Corner));
+			}
+			if (FVector::Dist2D(Gore.Right[Rib + 1], Gore.Left[Rib + 1]) >= 1.0)
+			{
+				AddTriangle(Paving, First, First + 1, First + 2, FVector::UpVector);
+			}
+			if (FVector::Dist2D(Gore.Right[Rib], Gore.Left[Rib]) >= 1.0)
+			{
+				AddTriangle(Paving, First, First + 2, First + 3, FVector::UpVector);
+			}
+		}
+
+		// A line just within each side, rib by rib, narrowing to the middle where the gore is narrower than two.
+		const TArray<FVector> Middle = Gore.Middle();
+		for (const TArray<FVector>* Side : { &Gore.Right, &Gore.Left })
+		{
+			FDreamCityRoadStrip Line;
+			for (int32 Rib = 0; Rib < Ribs; ++Rib)
+			{
+				const FVector2D Inward = FVector2D(Middle[Rib] - (*Side)[Rib]);
+				const FVector2D Within = FVector2D((*Side)[Rib]) + Inward.GetSafeNormal() * FMath::Min(GoreLine, Inward.Size());
+				Line.Left.Add((*Side)[Rib]);
+				Line.Right.Add(FVector(Within, Gore.HeightAt(Within)));
+			}
+			AddStrip(Paint, Line, static_cast<float>(Lift) + MarkingLift);
+		}
+
+		// The chevrons within the lines, each a V of two bars.
+		const TArray<FPolygon> Inside = DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Gore.Outline()) }, -GoreLine);
+		const TArray<double> Stations = Gore.Stations();
+		for (double At = Stations.Last() - ChevronStep * 0.5; At > 0.0; At -= ChevronStep)
+		{
+			int32 Segment = 0;
+			while (Segment + 2 < Stations.Num() && Stations[Segment + 1] < At)
+			{
+				++Segment;
+			}
+			const double T = (At - Stations[Segment]) / FMath::Max(Stations[Segment + 1] - Stations[Segment], UE_DOUBLE_KINDA_SMALL_NUMBER);
+			const double Wide = FMath::Lerp(FVector::Dist2D(Gore.Right[Segment], Gore.Left[Segment]), FVector::Dist2D(Gore.Right[Segment + 1], Gore.Left[Segment + 1]), T);
+			if (Wide < ChevronLeast)
+			{
+				break;
+			}
+			const FVector2D Apex(FMath::Lerp(Middle[Segment], Middle[Segment + 1], T));
+			const FVector2D Out = FVector2D(Middle[Segment + 1] - Middle[Segment]).GetSafeNormal();
+			const FVector2D Side(-Out.Y, Out.X);
+			TArray<FPolygon> Bars;
+			for (const double Hand : { 1.0, -1.0 })
+			{
+				// Each bar from just behind the apex out past the side it runs to, the lines clipping it.
+				const FVector2D Arm = (Out + Side * Hand).GetSafeNormal();
+				const FVector2D Across = FVector2D(-Arm.Y, Arm.X) * (ChevronBar * 0.5);
+				const FVector2D From = Apex - Arm * (ChevronBar * 0.5);
+				const FVector2D To = Apex + Arm * Wide;
+				Bars.Add(DreamCityGeometry::RingPolygon({ From - Across, To - Across, To + Across, From + Across }));
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Intersection(DreamCityGeometry::Union(Bars), Inside))
+			{
+				AddPlaced(Paint, Piece, [&Gore, Lift](const FVector2D& Point) { return FVector(Point, Gore.HeightAt(Point) + Lift + MarkingLift); });
+			}
+		}
 	}
 
 	/** A junction as the bake reads it -- its face, its kerbs and the street lines behind them, the height of its node, how
@@ -2881,6 +2963,16 @@ namespace DreamCity
 			}
 			return 0.0;
 		};
+
+		// The gores where roads part (DreamCity::Gores), paved as their carriageways are and painted. One on a deck lies at the
+		// decks' height, its slab under it (BakeViaducts); one on the ground over the land there, a block's that stands a kerb
+		// above its roads at that height.
+		for (const FDreamCityGore& Gore : DreamCity::Gores(Layout))
+		{
+			const TArray<FVector> Middle = Gore.Middle();
+			const double Lift = Gore.bDecked ? 0.0 : OnCarriagewayLift + RaisedAt(FVector2D(Middle[Middle.Num() / 2]));
+			AddGore(Carriageway, Marking, Gore, Lift);
+		}
 
 		// Junctions meet the actual cuts of their roads, including slopes and terrain crossfalls.
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)

@@ -7,6 +7,7 @@
 
 struct FDreamCityCeiling;
 struct FDreamCityLayout;
+struct FDreamCityRoadSurface;
 struct FDreamCitySurfaceMesh;
 
 // What holds a raised road up. A raised road is drawn as a deck: its surfaces at its own height, a slab under them, and
@@ -65,8 +66,11 @@ namespace DreamCity
 	 *  embankment (FDreamCityFittedGround), cm. */
 	inline constexpr double EmbankmentHeight = 400.0;
 
-	/** A raised road's outer edges, street line to street line, row by row at its surface's rows and between them at most
-	 *  SunkenRowStep apart, and what it stands on at each row. */
+	/** A road's outer edges -- its street lines, or its kerbs where it has no sidewalk -- row by row at its surface's rows and
+	 *  between them at most SunkenRowStep apart. */
+	DREAMCITYELEMENTS_API void OuterRows(const FDreamCityRoadSurface& Road, TArray<FVector>& OutLeft, TArray<FVector>& OutRight);
+
+	/** A raised road's outer edges, as OuterRows gives them, and what it stands on at each row. */
 	struct FDreamCityRaisedRows
 	{
 		TArray<FVector> Left;

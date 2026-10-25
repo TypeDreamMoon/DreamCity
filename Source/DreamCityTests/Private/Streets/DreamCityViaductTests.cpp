@@ -6,6 +6,7 @@
 #include "Algo/MinElement.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityLayoutFixture.h"
@@ -236,29 +237,30 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityViaductGoreTest, "DreamCity.Streets.V
 bool FDreamCityViaductGoreTest::RunTest(const FString& Parameters)
 {
 	// Two raised roads 16 m wide leaving a node at x = 100 m, one on along X, the other parting from it 9.5 degrees to the
-	// left: their facing edges are 3 m apart at x = 215 m and meet at x = 197 m. Between, the gore is decked over at the
-	// decks' height; past its nose, the gap between them is open.
+	// left: their facing edges are 3 m apart at x = 215 m and meet at x = 197 m. Between, the gore is paved at the decks'
+	// height, its slab under it; past its nose, the gap between them is open.
 	const TArray<FDreamCityRoad> Roads = { RailRoad(TEXT("Main"), { FVector(0, 0, 12), FVector(100, 0, 12), FVector(300, 0, 12) }, 1),
 		RailRoad(TEXT("Ramp"), { FVector(100, 0, 12), FVector(250, 25, 12) }, 1) };
 	const FDreamCityLayout Layout = RunLayout(*this, RailInput(Roads, 0.0), /*bAllowErrors=*/true);
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 	DreamCity::BakeStreets(Layout, Surfaces);
 	const FDreamCitySurfaceMesh* Viaduct = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Viaduct; });
-	if (!TestNotNull(TEXT("a surface of the viaduct kind"), Viaduct))
+	const FDreamCitySurfaceMesh* Carriageway = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Carriageway; });
+	if (!TestNotNull(TEXT("a surface of the viaduct kind"), Viaduct) || !TestNotNull(TEXT("a carriageway"), Carriageway))
 	{
 		return false;
 	}
-	// The highest face up over a point, cm; -1 where none is.
-	const auto TopAt = [Viaduct](const FVector2D& Point)
+	// The highest face of a surface facing Way over a point, cm; -1 where none is.
+	const auto FaceAt = [](const FDreamCitySurfaceMesh& Surface, const FVector2D& Point, const double Way)
 	{
 		double Top = -1.0;
-		for (int32 Index = 0; Index + 2 < Viaduct->Indices.Num(); Index += 3)
+		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
 		{
-			const FVector A(Viaduct->Positions[Viaduct->Indices[Index]]);
-			const FVector B(Viaduct->Positions[Viaduct->Indices[Index + 1]]);
-			const FVector C(Viaduct->Positions[Viaduct->Indices[Index + 2]]);
+			const FVector A(Surface.Positions[Surface.Indices[Index]]);
+			const FVector B(Surface.Positions[Surface.Indices[Index + 1]]);
+			const FVector C(Surface.Positions[Surface.Indices[Index + 2]]);
 			const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
-			if (FMath::Abs(Area) < 1e-6 || FVector::CrossProduct(B - A, C - A).GetSafeNormal().Z < 0.9)
+			if (FMath::Abs(Area) < 1e-6 || FVector::CrossProduct(B - A, C - A).GetSafeNormal().Z * Way < 0.9)
 			{
 				continue;
 			}
@@ -277,8 +279,17 @@ bool FDreamCityViaductGoreTest::RunTest(const FString& Parameters)
 		const double Ramp = (X - 10000.0) * 25.0 / 150.0 - 800.0 / FMath::Cos(FMath::Atan(25.0 / 150.0));
 		return FVector2D(X, (800.0 + Ramp) * 0.5);
 	};
-	TestTrue(FString::Printf(TEXT("the gore is decked over at the decks' height (%.0f cm)"), TopAt(Gap(20600.0))), FMath::IsNearlyEqual(TopAt(Gap(20600.0)), 1200.0, 2.0));
-	TestEqual(TEXT("and open past its nose"), TopAt(Gap(22500.0)), -1.0);
+	const double Paved = FaceAt(*Carriageway, Gap(20600.0), 1.0);
+	TestTrue(FString::Printf(TEXT("the gore is paved at the decks' height (%.0f cm)"), Paved), FMath::IsNearlyEqual(Paved, 1200.0, 2.0));
+	const double Under = FaceAt(*Viaduct, Gap(20600.0), -1.0);
+	TestTrue(FString::Printf(TEXT("its slab under it (%.0f cm)"), Under), FMath::IsNearlyEqual(Under, 1200.0 - DreamCity::DeckThickness, 2.0));
+	TestEqual(TEXT("and open past its nose"), FaceAt(*Carriageway, Gap(22500.0), 1.0), -1.0);
+	TestEqual(TEXT("nothing under it there"), FaceAt(*Viaduct, Gap(22500.0), -1.0), -1.0);
+
+	// The same two roads on the ground: a street forking, the sliver between them the block's ground, no gore.
+	const TArray<FDreamCityRoad> Streets = { RailRoad(TEXT("Main"), { FVector(0, 0, 0), FVector(100, 0, 0), FVector(300, 0, 0) }, 0),
+		RailRoad(TEXT("Ramp"), { FVector(100, 0, 0), FVector(250, 25, 0) }, 0) };
+	TestEqual(TEXT("no gore where two streets part"), DreamCity::Gores(RunLayout(*this, RailInput(Streets, 0.0), /*bAllowErrors=*/true)).Num(), 0);
 	return true;
 }
 

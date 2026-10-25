@@ -5,6 +5,7 @@
 #include "Algo/Reverse.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityGores.h"
 #include "DreamCityJunctionMerge.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityRoadNetwork.h"
@@ -441,17 +442,40 @@ namespace DreamCityStreetsPrivate
 		return Stations;
 	}
 
-	/** Raises a road by Rise at the end Rows starts from -- its rows' middles from that end -- none at its far end, in
-	 *  proportion between: its surface, its paint and its lanes. */
-	void LiftRoad(FDreamCityRoadSurface& Road, const TArray<FVector>& Rows, const double Rise)
+	/** A ramp that meets a freeway (FDreamCityJunction::bMerge) is given a point of its centreline at least this often, cm, so
+	 *  that its surface has the rows to keep level with the freeway out to its gore's nose and ease off it from there
+	 *  (DreamCity::FitMerges). */
+	constexpr double MergeRowStep = 500.0;
+
+	/** Line with a point at least every Step between its own, in plan. */
+	TArray<FVector> Densified(const TArray<FVector>& Line, const double Step)
+	{
+		TArray<FVector> Out;
+		for (int32 Index = 0; Index < Line.Num(); ++Index)
+		{
+			if (Index > 0)
+			{
+				const int32 Steps = FMath::CeilToInt32(FVector::Dist2D(Line[Index - 1], Line[Index]) / Step);
+				for (int32 Each = 1; Each < Steps; ++Each)
+				{
+					Out.Add(FMath::Lerp(Line[Index - 1], Line[Index], double(Each) / Steps));
+				}
+			}
+			Out.Add(Line[Index]);
+		}
+		return Out;
+	}
+
+	/** Raises a road as RiseAt says at each station along Rows -- its rows' middles from the end they start from -- its
+	 *  surface, its paint and its lanes. */
+	void LiftRoad(FDreamCityRoadSurface& Road, const TArray<FVector>& Rows, TFunctionRef<double(double Station)> RiseAt)
 	{
 		const TArray<double> Stations = StationsOf(Rows);
-		const double Length = FMath::Max(Stations.Last(), 1.0);
-		const auto Lift = [&Rows, &Stations, Length, Rise](TArray<FVector>& Points)
+		const auto Lift = [&Rows, &Stations, &RiseAt](TArray<FVector>& Points)
 		{
 			for (FVector& Point : Points)
 			{
-				Point.Z += Rise * FMath::Clamp(1.0 - StationOn(Rows, Stations, FVector2D(Point)) / Length, 0.0, 1.0);
+				Point.Z += RiseAt(StationOn(Rows, Stations, FVector2D(Point)));
 			}
 		};
 		for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
@@ -468,6 +492,100 @@ namespace DreamCityStreetsPrivate
 		{
 			Lift(Lane.Points);
 		}
+	}
+}
+
+namespace DreamCityStreetsPrivate
+{
+	/** A merge's freeway through its node: the middles of its rows in along one leg and out along the other, and half its
+	 *  width, kerb to kerb, where it comes into the node. False where it has none. */
+	bool MergeFreeway(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const int32 Node, TArray<FVector>& OutFreeway, double& OutHalf)
+	{
+		const FDreamCityJunction& Junction = Streets.Junctions[Node];
+		const TArray<int32>& Legs = Streets.LegLinks[Node];
+		OutFreeway.Reset();
+		OutHalf = 0.0;
+		for (int32 Leg = 0; Leg < Legs.Num() && Leg < Junction.Cuts.Num(); ++Leg)
+		{
+			const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
+			if (!Streets.Roads.IsValidIndex(Link.SubEdge) || Junction.Cuts[Leg].Setback > 0)
+			{
+				continue;
+			}
+			const FDreamCityRoadStrip& Carriageway = Streets.Roads[Link.SubEdge].Carriageway;
+			TArray<FVector> Rows = MiddlesFrom(Carriageway, Link.bLeaves);
+			if (OutFreeway.IsEmpty())
+			{
+				Algo::Reverse(Rows);
+				OutFreeway = MoveTemp(Rows);
+				OutHalf = Carriageway.Left.IsEmpty() || Carriageway.Right.IsEmpty() ? 0.0 : FVector2D::Distance(FVector2D(Carriageway.Left[0]), FVector2D(Carriageway.Right[0])) * 0.5;
+			}
+			else
+			{
+				OutFreeway.Append(Rows);
+			}
+		}
+		return OutFreeway.Num() >= 2;
+	}
+
+	/**
+	 * How far out from its nose a ramp keeps level with the freeway it meets at Node, along Rows -- its rows' middles from the
+	 * nose: to its first row past the gore's nose, where its kerb is GoreNose clear of the freeway's, its own profile from
+	 * there, as a ramp's is -- a row, so that its surface turns there and not across the stretch the gore's nose lies in --
+	 * and no further than half its length. 0 for a road that is no ramp at a merge there.
+	 */
+	double HeldOut(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const int32 Node, const int32 SubEdge, const TArray<FVector>& Rows)
+	{
+		if (!Streets.Junctions.IsValidIndex(Node) || !Streets.Junctions[Node].bMerge || Rows.Num() < 2)
+		{
+			return 0.0;
+		}
+		const FDreamCityJunction& Junction = Streets.Junctions[Node];
+		const TArray<int32>& Legs = Streets.LegLinks[Node];
+		const int32 Leg = Legs.IndexOfByPredicate([&Network, Node, SubEdge](const int32 Link) { return Network.Nodes[Node].Links[Link].SubEdge == SubEdge; });
+		TArray<FVector> Freeway;
+		double FreewayHalf = 0.0;
+		if (!Junction.Cuts.IsValidIndex(Leg) || Junction.Cuts[Leg].Setback <= 0 || !MergeFreeway(Network, Streets, Node, Freeway, FreewayHalf))
+		{
+			return 0.0;
+		}
+		const FDreamCityRoadStrip& Carriageway = Streets.Roads[SubEdge].Carriageway;
+		const double RampHalf = FVector2D::Distance(FVector2D(Carriageway.Left[0]), FVector2D(Carriageway.Right[0])) * 0.5;
+		const TArray<double> Stations = StationsOf(Rows);
+		const auto Clear = [&Freeway, FreewayHalf, RampHalf](const FVector& Row)
+		{
+			return DreamCityGeometry::ClosestOnPolyline(FVector2D(Row), Freeway, false).Distance - FreewayHalf - RampHalf;
+		};
+		double Held = 0.0;
+		for (int32 Row = 1; Row < Rows.Num() && Stations[Row] <= Stations.Last() * 0.5; ++Row)
+		{
+			Held = Stations[Row];
+			if (Clear(Rows[Row]) >= DreamCity::GoreNose)
+			{
+				break;
+			}
+		}
+		return Held;
+	}
+
+	/** How far in from its far end -- the end at its other node -- a road keeps level with a freeway it meets there as a ramp:
+	 *  where a rise at this end eases out by. */
+	double HeldAtFarEnd(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const FDreamCityNodeLink& Link)
+	{
+		const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+		return HeldOut(Network, Streets, Link.bLeaves ? Edge.EndNode : Edge.StartNode, Link.SubEdge, MiddlesFrom(Streets.Roads[Link.SubEdge].Carriageway, !Link.bLeaves));
+	}
+
+	/** The middle of a road's rows a station along them, by straight lines between. */
+	FVector RowAt(const TArray<FVector>& Rows, const TArray<double>& Stations, const double Station)
+	{
+		int32 Segment = 0;
+		while (Segment + 2 < Stations.Num() && Stations[Segment + 1] < Station)
+		{
+			++Segment;
+		}
+		const double Span = Stations[Segment + 1] - Stations[Segment];
+		return FMath::Lerp(Rows[Segment], Rows[Segment + 1], Span > 0.0 ? FMath::Clamp((Station - Stations[Segment]) / Span, 0.0, 1.0) : 0.0);
 	}
 }
 
@@ -500,7 +618,10 @@ namespace DreamCity
 				const double Rise = Streets.FaceHeight(Node, Z, FVector2D(Rows[0])) - Rows[0].Z;
 				if (FMath::Abs(Rise) >= 1.0)
 				{
-					LiftRoad(Road, Rows, Rise);
+					// The whole rise at the cut, none where the road's far end keeps level with a freeway it merges with -- at its far
+					// end where it does not -- in proportion between.
+					const double Reach = FMath::Max(StationsOf(Rows).Last() - HeldAtFarEnd(Network, Streets, Link), 1.0);
+					LiftRoad(Road, Rows, [Rise, Reach](const double Station) { return Rise * FMath::Clamp(1.0 - Station / Reach, 0.0, 1.0); });
 				}
 			}
 		}
@@ -513,41 +634,13 @@ namespace DreamCity
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num() && Node < Streets.LegLinks.Num(); ++Node)
 		{
 			FDreamCityJunction& Junction = Streets.Junctions[Node];
-			if (!Junction.bMerge)
-			{
-				continue;
-			}
-			// The freeway's middle through the node, the one leg's rows in to it and the other's out; the ramps, cut at their noses.
-			const TArray<int32>& Legs = Streets.LegLinks[Node];
 			TArray<FVector> Freeway;
-			TArray<int32> Ramps;
-			for (int32 Leg = 0; Leg < Legs.Num() && Leg < Junction.Cuts.Num(); ++Leg)
-			{
-				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
-				if (!Streets.Roads.IsValidIndex(Link.SubEdge))
-				{
-					continue;
-				}
-				if (Junction.Cuts[Leg].Setback > 0)
-				{
-					Ramps.Add(Leg);
-					continue;
-				}
-				TArray<FVector> Rows = MiddlesFrom(Streets.Roads[Link.SubEdge].Carriageway, Link.bLeaves);
-				if (Freeway.IsEmpty())
-				{
-					Algo::Reverse(Rows);
-					Freeway = MoveTemp(Rows);
-				}
-				else
-				{
-					Freeway.Append(Rows);
-				}
-			}
-			if (Freeway.Num() < 2)
+			double FreewayHalf = 0.0;
+			if (!Junction.bMerge || !MergeFreeway(Network, Streets, Node, Freeway, FreewayHalf))
 			{
 				continue;
 			}
+			const TArray<int32>& Legs = Streets.LegLinks[Node];
 			const TArray<double> FreewayStations = StationsOf(Freeway);
 			const auto FreewayZ = [&Freeway, &FreewayStations](const FVector2D& Point)
 			{
@@ -556,21 +649,35 @@ namespace DreamCity
 				return Z;
 			};
 			const auto FreewayStation = [&Freeway, &FreewayStations](const FVector2D& Point) { return StationOn(Freeway, FreewayStations, Point); };
-			for (const int32 Leg : Ramps)
+			// Each ramp, cut at its nose: level with the freeway, its grade the freeway's, out to its gore's nose; from there the
+			// rise that brought it level easing out to none where its far end keeps level with a freeway it merges with -- at its
+			// far end where it does not -- in proportion between.
+			for (int32 Leg = 0; Leg < Legs.Num() && Leg < Junction.Cuts.Num(); ++Leg)
 			{
 				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Legs[Leg]];
+				if (Junction.Cuts[Leg].Setback <= 0 || !Streets.Roads.IsValidIndex(Link.SubEdge))
+				{
+					continue;
+				}
 				FDreamCityRoadSurface& Road = Streets.Roads[Link.SubEdge];
 				const TArray<FVector> Rows = MiddlesFrom(Road.Carriageway, Link.bLeaves);
 				if (Rows.Num() < 2)
 				{
 					continue;
 				}
-				// The whole rise at the nose, none at the far end, in proportion between.
-				const double Rise = FreewayZ(FVector2D(Rows[0])) - Rows[0].Z;
-				if (FMath::Abs(Rise) >= 1.0)
+				const TArray<double> Stations = StationsOf(Rows);
+				const double Held = HeldOut(Network, Streets, Node, Link.SubEdge, Rows);
+				const double Reach = FMath::Max(Stations.Last() - HeldAtFarEnd(Network, Streets, Link), Held + 1.0);
+				const auto Level = [&Rows, &Stations, &FreewayZ](const double Station)
 				{
-					LiftRoad(Road, Rows, Rise);
-				}
+					const FVector Row = RowAt(Rows, Stations, Station);
+					return FreewayZ(FVector2D(Row)) - Row.Z;
+				};
+				const double AtHeld = Level(Held);
+				LiftRoad(Road, Rows, [&Level, Held, AtHeld, Reach](const double Station)
+				{
+					return Station <= Held ? Level(Station) : AtHeld * FMath::Clamp(1.0 - (Station - Held) / (Reach - Held), 0.0, 1.0);
+				});
 			}
 			// Each taper's outline a point wherever along it the freeway has a row, each at the freeway's height where it
 			// lies: a taper runs along the freeway for 90 m, over which its profile bends, and drawn from its corners alone it
@@ -876,6 +983,10 @@ namespace DreamCity
 			}
 			Input.Start = { *Start, StartCrossing, StartCrossing > 0 };
 			Input.End = { *End, EndCrossing, EndCrossing > 0 };
+			if ((Out.Junctions[Edge.StartNode].bMerge && Start->Setback > 0) || (Out.Junctions[Edge.EndNode].bMerge && End->Setback > 0))
+			{
+				Input.Centerline = Densified(Input.Centerline, MergeRowStep);
+			}
 			FDreamCityRoadSurface& Road = Out.Roads[SubEdge];
 			Road = BuildRoadSurface(Input);
 			// An end its junction cut off its centreline -- its cut and crossing reaching past where the road runs straight from
