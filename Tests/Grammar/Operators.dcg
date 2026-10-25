@@ -5,7 +5,7 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     const Storey = Kit.Wall.Size.y;
 
     Lot when lot.corner -> setback(Street = 1m, Sides = 50cm, Rear = 2m) extrude(lot.height) Tower
-    Lot                 -> offset(-1m) extrude(lot.height) Mass
+    Lot                 -> offset(-1m) fillet(1m) extrude(lot.height) Mass
 
     Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: nil }
     Mass  -> comp(Faces) { Front: Facade  Side: Plain  Back: Back  Top: Hipped }

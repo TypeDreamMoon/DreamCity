@@ -18,7 +18,7 @@ namespace DreamCity::Dcg
 
 	namespace
 	{
-		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof") };
+		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof"), TEXT("fillet") };
 		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("geoscript") };
 		/** A switch, and the words of its cases. */
 		const TCHAR* const SwitchWords[] = { TEXT("switch"), TEXT("case"), TEXT("else") };

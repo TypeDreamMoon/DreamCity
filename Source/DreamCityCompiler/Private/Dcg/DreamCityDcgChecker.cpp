@@ -804,11 +804,12 @@ namespace DreamCity::Dcg
 					}
 					return true;
 				}
-				if (Name == TEXT("extrude") || Name == TEXT("offset") || Name == TEXT("taper"))
+				if (Name == TEXT("extrude") || Name == TEXT("offset") || Name == TEXT("taper") || Name == TEXT("fillet"))
 				{
 					const bool bTaper = Name == TEXT("taper");
-					Op.Kind = Name == TEXT("extrude") ? EDreamCityOpKind::Extrude : Name == TEXT("offset") ? EDreamCityOpKind::Offset : EDreamCityOpKind::Taper;
-					const TCHAR* Param = Name == TEXT("extrude") ? TEXT("Height") : Name == TEXT("offset") ? TEXT("Distance") : TEXT("Top");
+					Op.Kind = Name == TEXT("extrude") ? EDreamCityOpKind::Extrude : Name == TEXT("offset") ? EDreamCityOpKind::Offset
+						: Name == TEXT("fillet") ? EDreamCityOpKind::Fillet : EDreamCityOpKind::Taper;
+					const TCHAR* Param = Name == TEXT("extrude") ? TEXT("Height") : Name == TEXT("offset") ? TEXT("Distance") : Name == TEXT("fillet") ? TEXT("Radius") : TEXT("Top");
 					if (!Bind(Call, { Param }, Bound))
 					{
 						return false;

@@ -1290,7 +1290,97 @@ namespace DreamCityGrammarVMPrivate
 
 			case EDreamCityOpKind::Roof:
 				return ApplyRoof(Op, Scope);
+
+			case EDreamCityOpKind::Fillet:
+				return ApplyFillet(Op, Scope);
 			}
+			return true;
+		}
+
+		/** fillet(Radius) rounds a corner in steps that turn by no more than this, degrees: less than comp(Faces)'s Bend, so
+		 *  a face runs on round it. */
+		static constexpr double FilletStep = 10.0;
+
+		/**
+		 * fillet(Radius): each convex corner of a footprint or an untapered mass rounded to an arc of Radius -- less where
+		 * the arc would take more than half of either edge -- in steps of at most FilletStep, the arc's first half its
+		 * incoming edge's and its second half its outgoing edge's, so each face runs on round its half of the corner. A
+		 * concave corner, and one that hardly turns, is left as it is.
+		 */
+		bool ApplyFillet(const FDreamCityGrammarOp& Op, FScope& Scope)
+		{
+			FGeometry& Geo = Scope.Geo;
+			if ((Geo.Shape != EShape::Footprint && Geo.Shape != EShape::Mass) || (Geo.Shape == EShape::Mass && Geo.Taper != 1.0))
+			{
+				NotApplicable(Scope, TEXT("fillet"), Op.Line, Op.Column);
+				return false;
+			}
+			const double Radius = EvalArg(Op, 0, Scope, EdgeOf(Scope), 0.0);
+			const int32 Count = Geo.Polygon.Num();
+			if (Radius <= Tiny || Count < 3)
+			{
+				return true;
+			}
+			FDreamCityTrackedPolygon Out;
+			for (int32 Corner = 0; Corner < Count; ++Corner)
+			{
+				const FVector2D& Before = Geo.Polygon[(Corner + Count - 1) % Count];
+				const FVector2D& At = Geo.Polygon[Corner];
+				const FVector2D& After = Geo.Polygon[(Corner + 1) % Count];
+				const int32 In = Geo.Edges.IsValidIndex((Corner + Count - 1) % Count) ? Geo.Edges[(Corner + Count - 1) % Count] : INDEX_NONE;
+				const int32 OutEdge = Geo.Edges.IsValidIndex(Corner) ? Geo.Edges[Corner] : INDEX_NONE;
+				const FVector2D Incoming = At - Before;
+				const FVector2D Outgoing = After - At;
+				const double InLength = Incoming.Size();
+				const double OutLength = Outgoing.Size();
+				const FVector2D InWay = Incoming.GetSafeNormal();
+				const FVector2D OutWay = Outgoing.GetSafeNormal();
+				// The turn, counter-clockwise; a convex corner of a counter-clockwise polygon turns left.
+				const double Turn = FMath::Atan2(FVector2D::CrossProduct(InWay, OutWay), FVector2D::DotProduct(InWay, OutWay));
+				if (Turn <= FMath::DegreesToRadians(1.0) || InLength <= Tiny || OutLength <= Tiny)
+				{
+					Out.Points.Add(At);
+					Out.Edges.Add(OutEdge);
+					continue;
+				}
+				const double Half = FMath::Tan(Turn * 0.5);
+				const double Reach = FMath::Min(Radius * Half, 0.5 * FMath::Min(InLength, OutLength));
+				const double Bent = Reach / Half;
+				const FVector2D Start = At - InWay * Reach;
+				const FVector2D Centre = Start + FVector2D(-InWay.Y, InWay.X) * Bent;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FMath::RadiansToDegrees(Turn) / FilletStep - 1e-6));
+				for (int32 Step = 0; Step <= Steps; ++Step)
+				{
+					const double Angle = Turn * Step / Steps;
+					const FVector2D From = Start - Centre;
+					const double Cos = FMath::Cos(Angle);
+					const double Sin = FMath::Sin(Angle);
+					const FVector2D Point = Centre + FVector2D(From.X * Cos - From.Y * Sin, From.X * Sin + From.Y * Cos);
+					// The arc's steps: the first half the incoming edge's, the rest the outgoing's; from its end, the outgoing edge.
+					const int32 Tag = Step < Steps && 2 * Step < Steps ? In : OutEdge;
+					// Where two arcs each took half an edge they meet: one point.
+					if (!Out.Points.IsEmpty() && FVector2D::Distance(Out.Points.Last(), Point) <= Tiny)
+					{
+						Out.Edges.Last() = Tag;
+						continue;
+					}
+					Out.Points.Add(Point);
+					Out.Edges.Add(Tag);
+				}
+			}
+			if (Out.Points.Num() > 1 && FVector2D::Distance(Out.Points.Last(), Out.Points[0]) <= Tiny)
+			{
+				Out.Points.Pop();
+				Out.Edges.Pop();
+			}
+			DreamCity::Polygon::StartAtSmallestTag(Out);
+			Geo.Polygon = MoveTemp(Out.Points);
+			Geo.Edges = MoveTemp(Out.Edges);
+			if (Geo.Shape == EShape::Mass)
+			{
+				Geo.TaperCenter = DreamCity::Polygon::Centroid(Geo.Polygon);
+			}
+			NormalizeBounds(Geo);
 			return true;
 		}
 

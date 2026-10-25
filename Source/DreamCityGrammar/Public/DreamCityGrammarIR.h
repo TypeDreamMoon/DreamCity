@@ -67,6 +67,8 @@ enum class EDreamCityOpKind : uint8
 	Rotate,
 	/** Args: Pitch, Overhang, each evaluated per edge; Flags: the gable categories, bit per EDreamCityFaceCategory. */
 	Roof,
+	/** Args: Radius. Rounds each convex corner of a footprint or a mass to an arc, each half of it its edge's. */
+	Fillet,
 };
 
 /** An operator applied to the scope before the rule's successors run. */
