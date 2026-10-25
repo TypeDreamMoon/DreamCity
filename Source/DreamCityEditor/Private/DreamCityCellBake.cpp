@@ -10,6 +10,7 @@
 #include "DreamCityData.h"
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
+#include "DreamCityUnusedMeshes.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -758,6 +759,10 @@ namespace DreamCityEditor
 		}
 		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed, %d unchanged)%s"), *Data.City, Result.Cells, Result.Added, Result.Removed, Result.Unchanged,
 			Result.LetGo > 0 ? *FString::Printf(TEXT("; %d lots let go of"), Result.LetGo) : TEXT(""));
+
+		// The city's meshes no map uses any more go: an older bake's shared ones once every map using them was baked again
+		// and saved, and those of maps gone or saved under another name.
+		RemoveUnusedMeshes(CityPath);
 	}
 }
 

@@ -164,9 +164,12 @@ that keep their GUID, and however deep the map lies, the paths stay short enough
 city's content mount even before the map is saved. In a partitioned world a bake loads only its own city's cell and lot actors, whose
 descriptors name their city (`DreamCityCity`); actors saved before descriptors did are loaded to be read until they
 are saved again. Rebaking an older map moves its cells off the shared `<asset>_Cells` meshes. Those legacy meshes,
-legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are retained because another map may still
-reference them. Existing detached lot actors remain untouched. Unreferenced old meshes can be removed separately
-after checking their referencers.
+legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are kept while another map may still use them.
+Existing detached lot actors remain untouched. Once no map uses one of those meshes any more -- it is on disk, no
+package the asset registry knows of refers to it, and nothing has it loaded, as an unsaved map's are -- a bake of the
+city removes it (`DreamCityEditor::RemoveUnusedMeshes`): so the old shared meshes go once every map that drew them has
+been baked again and saved. In the editor nothing goes while the registry is still finding assets; a commandlet's bake
+searches them all first.
 
 ## In the editor
 

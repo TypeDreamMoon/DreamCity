@@ -68,9 +68,11 @@ namespace DreamCityEditor
 	 * go of gets an ADreamCityLotActor of its own (Lots/SM_Lot_<id> under the same root) the first
 	 * time, and is left alone after. In a partitioned world the city's cell and lot actors are loaded first, and stay
 	 * loaded while Result lives; other cities' stay unloaded unless their descriptors predate naming their city.
-	 * Legacy <asset>_Cells and <asset>_Lots meshes are never retired or overwritten: another map may still use them.
+	 * Legacy <asset>_Cells and <asset>_Lots meshes are never retired or overwritten while another map may still use them.
 	 * Rebaking updates existing cells to the new paths; existing detached lot actors stay untouched.
 	 * Saving a map under a new path also leaves its previous mesh namespace intact for maps that still reference it.
+	 * Once no map uses one of those meshes -- no package refers to it, nothing has it loaded -- a bake removes it
+	 * (DreamCityUnusedMeshes.h).
 	 */
 	void BakeCells(UWorld& World, UDreamCityData& Data, const FDreamCityBakeOptions& Options, FDreamCityBakeResult& Result);
 
