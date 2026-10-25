@@ -222,7 +222,5 @@ as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit b
 
 ## Not yet
 
-- Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself. In the
-  graph editor the node says how many polygons the lots it grew made and left out.
 - Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
   city's cells have those.
