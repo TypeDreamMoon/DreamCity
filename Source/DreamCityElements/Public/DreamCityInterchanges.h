@@ -21,6 +21,13 @@ enum class EDreamCityInterchangeType : uint8
 	 *  straight at a shallow angle, as far as its nose and on, so both are tapers (Roads.md), and turns round between them on a
 	 *  circle of its radius, clear of both roads' decks. */
 	Cloverleaf,
+
+	/** Eight ramps between two roads that pass over one another, each way along each turning right onto the other by an outer
+	 *  ramp, as a cloverleaf's, and left by a flyover: leaving its road Reach before the crossing on the kerb's side, sweeping
+	 *  over both roads close by the crossing, and joining the other road Reach beyond it on the kerb's side of the way it now
+	 *  goes. The flyovers off the road over run a tier above both roads, those off the road under a tier above them, so the
+	 *  four that cross pass over one another: no loops, no weaving. */
+	Stack,
 };
 
 struct FDreamCityInterchangeSpec
@@ -31,13 +38,17 @@ struct FDreamCityInterchangeSpec
 	bool bKeepRight = true;
 
 	/** A diamond's: how far along the upper road from the crossing its ramps leave and join it, and along the street from it
-	 *  where they meet it, cm. */
+	 *  where they meet it, cm. A stack's flyovers leave and join their roads Reach from the crossing too. */
 	double Reach = 22000.0;
 	double Spread = 6000.0;
 
-	/** A cloverleaf's: the radius of its loops, and of its outer ramps (0: six and a half times the loops'), cm. */
+	/** A cloverleaf's: the radius of its loops, and of its outer ramps (0: six and a half times the loops'), cm. A stack's
+	 *  outer ramps reach Outer from the crossing too (0: a quarter further than its Reach), round the outside of its flyovers. */
 	double Radius = 4500.0;
 	double Outer = 0.0;
+
+	/** How steeply a ramp that has to pass over or under a road or another ramp may climb, cm per cm. */
+	double Grade = 0.06;
 
 	/** Half the width of the road over, of the road under and of a ramp, cm: a cloverleaf's loops keep clear of both roads'
 	 *  decks, and leave and join them where their noses clear the other road. */
@@ -64,9 +75,11 @@ namespace DreamCity
 	/**
 	 * The ramps of an interchange between Over, the road passing over, and Under, where their lines first cross in plan (cm,
 	 * heights kept). Each ramp starts on the road its traffic leaves and ends on the road it joins, on their lines, at their
-	 * heights there, and climbs or falls between them evenly, easing in and out. False, with OutError said, when the lines do
-	 * not cross, Over is not 5 m above Under there, a ramp would leave or join beyond the end of a road, or the roads cross too
-	 * sharply for a cloverleaf's loops to turn round between them.
+	 * heights there, and climbs or falls between them evenly, easing in and out -- but where, in plan, it crosses either road or
+	 * another ramp away from its ends, it passes 5 m clear of it, over or under, the higher by their heights there going over,
+	 * never below the lower road, climbing no more steeply than Grade. False, with OutError said, when the lines do not cross,
+	 * Over is not 5 m above Under there, a ramp would leave or join beyond the end of a road, the roads cross too sharply for a
+	 * cloverleaf's loops to turn round between them, or a ramp cannot pass clear of what it crosses within its length.
 	 */
 	DREAMCITYELEMENTS_API bool MakeInterchange(TConstArrayView<FVector> Over, TConstArrayView<FVector> Under, const FDreamCityInterchangeSpec& Spec,
 		TArray<FDreamCityRampLine>& OutRamps, FString& OutError);

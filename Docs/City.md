@@ -380,21 +380,26 @@ last 10 m short of its arrows or its stop line (`DreamCity::Arrows::AddBusWords`
 `interchange Junction9 { Over = Way; Under = Avenue; Type = Diamond; Class = Ramp; }` draws the ramps between two roads of
 the network where the one passes over the other (`DreamCity::MakeInterchange`, `DreamCityInterchanges.h`): roads of the
 ramp class, one way each, named `Junction9/<which>`, each starting on the road its traffic leaves and ending on the one it
-joins, at their heights, climbing or falling evenly between them. Every ramp is on a level of its own above both roads, so
-ramps that cross in plan never meet, and each joins both roads as a road comes down onto a level nearer the ground
+joins, at their heights, climbing or falling evenly between them -- but where, in plan, a ramp crosses either road or
+another ramp away from its ends, it passes 5.5 m clear of it, over or under: over a road it runs higher than, or cannot get
+under, never below the lower road; of two ramps, the higher by those even lines over, unless only the other can be, the
+gap between them as near the middle of their heights there as the roads they pass over and under let them climb to;
+climbing no more steeply than 6 %. Every ramp is on a level of its own above both roads, so ramps that cross in plan never
+meet, and each joins both roads as a road comes down onto a level nearer the ground
 ([above](#raised-and-sunken-roads)). Over and Under are the first roads their statements draw; Over is on a level above
 Under's, Under on the ground or raised, and where their lines first cross Over runs 5 m above Under at least. The ramps
 keep to the kerb's side of the traffic they carry, as the city's `Drive` says.
 
 | Property | |
 | --- | --- |
-| `Type` | `Diamond`: four ramps, two for each way along Over -- one leaving it `Reach` before the crossing and coming down to Under `Spread` along it on the kerb's side, one going up from there to join Over `Reach` after it; the two of a side meet Under at one junction, which has lights. `Cloverleaf`: eight ramps, each way along each road turning right onto the other by an outer ramp and left by a loop three quarters round, so that no traffic crosses another's way. A loop leaves its road after the crossing along a straight 25 degrees off its way, on past its nose, turns round on a circle of its radius kept 2 m clear of both roads' decks, and joins the other road along a straight 25 degrees off its way -- steeper where 25 degrees would meet a road on the other's deck -- so each of its ends is a taper, not a junction; the stretch of a freeway between two of its tapers is shared between their lanes, half each |
+| `Type` | `Diamond`: four ramps, two for each way along Over -- one leaving it `Reach` before the crossing and coming down to Under `Spread` along it on the kerb's side, one going up from there to join Over `Reach` after it; the two of a side meet Under at one junction, which has lights. `Cloverleaf`: eight ramps, each way along each road turning right onto the other by an outer ramp and left by a loop three quarters round, so that no traffic crosses another's way. A loop leaves its road after the crossing along a straight 25 degrees off its way, on past its nose, turns round on a circle of its radius kept 2 m clear of both roads' decks, and joins the other road along a straight 25 degrees off its way -- steeper where 25 degrees would meet a road on the other's deck -- so each of its ends is a taper, not a junction; the stretch of a freeway between two of its tapers is shared between their lanes, half each. `Stack`: eight ramps, each way along each road turning right onto the other by an outer ramp, as a cloverleaf's, and left by a flyover -- leaving its road `Reach` before the crossing on the kerb's side, sweeping over both roads a few tens of metres from the crossing, and joining the other road `Reach` beyond it on the kerb's side of the way it now goes. The flyovers off Over run 5.5 m above the higher of the two roads, those off Under 5.5 m above them, climbing to it at 6 % and down again, so the four that cross pass over one another: no loops, no weaving |
 | `Class` | the ramps' class: one lane, no sidewalk, as `class Ramp { Width = 5m; Sidewalk = 0m; Lanes = 1; }` |
-| `Reach`, `Spread` | a diamond's: how far along Over from the crossing its ramps leave and join it, and along Under where they meet it (220 m, 60 m) |
-| `Radius`, `Outer` | a cloverleaf's: its loops' radius, and its outer ramps' (45 m; six and a half times the loops', so the outer ramps pass outside them) |
+| `Reach`, `Spread` | a diamond's: how far along Over from the crossing its ramps leave and join it, and along Under where they meet it (220 m, 60 m). A stack's flyovers leave and join their roads `Reach` from the crossing (400 m: room to climb two tiers) |
+| `Radius`, `Outer` | a cloverleaf's: its loops' radius, and its outer ramps' (45 m; six and a half times the loops', so the outer ramps pass outside them). A stack's outer ramps leave and join `Outer` from the crossing (a quarter further than `Reach`, so they pass round the outside of the flyovers; at least as far as leaves them a ramp's width and 2 m off the road where the flyovers leave) |
 
-A ramp that would leave or join beyond a road's end, roads that do not cross, roads on one level and a class or road the city
-does not have are each said, and the interchange is left out.
+A ramp that would leave or join beyond a road's end, roads that do not cross, roads on one level, a ramp that cannot pass
+clear of what it crosses within its length and a class or road the city does not have are each said, and the interchange is
+left out.
 
 A raised or sunken road climbs as its points are drawn, straight between them, and where its grade changes at a point
 between its ends it is built round a vertical curve: a parabola from the grade before to the grade after, 10 m long for each

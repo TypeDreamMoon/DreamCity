@@ -31,6 +31,9 @@ namespace DreamCity::Dct
 		/** A text circle cannot allocate an unbounded number of points before layout budgets apply. */
 		constexpr int64 MaxCircleSegments = 4096;
 
+		/** How far from the crossing a stack's flyovers leave and join their roads unless told, cm: room to climb two tiers. */
+		constexpr double StackReach = 40000.0;
+
 		/** What a shape is read for: the boundary and areas are closed and have no class; roads have one. */
 		enum class EShapeUse : uint8
 		{
@@ -1832,9 +1835,9 @@ namespace DreamCity::Dct
 			}
 
 			/**
-			 * interchange Name { Over = A; Under = B; Type = Diamond | Cloverleaf; Class = Ramp; Reach; Spread; Radius; Outer; }:
+			 * interchange Name { Over = A; Under = B; Type = Diamond | Cloverleaf | Stack; Class = Ramp; Reach; Spread; Radius; Outer; }:
 			 * the ramps between a road passing over and one under it, each a road of the ramp class, named Name/<which>, on a
-			 * level of its own above both (DreamCityInterchanges.h).
+			 * level of its own above both (DreamCityInterchanges.h). A stack reaches 400 m unless told.
 			 */
 			void CompileInterchange(const FDctStatement& Block)
 			{
@@ -1877,13 +1880,14 @@ namespace DreamCity::Dct
 						{
 							ClassName = FName(Word);
 						}
-						else if (Word == TEXT("Diamond") || Word == TEXT("Cloverleaf"))
+						else if (Word == TEXT("Diamond") || Word == TEXT("Cloverleaf") || Word == TEXT("Stack"))
 						{
-							Spec.Type = Word == TEXT("Diamond") ? EDreamCityInterchangeType::Diamond : EDreamCityInterchangeType::Cloverleaf;
+							Spec.Type = Word == TEXT("Diamond") ? EDreamCityInterchangeType::Diamond
+								: Word == TEXT("Cloverleaf") ? EDreamCityInterchangeType::Cloverleaf : EDreamCityInterchangeType::Stack;
 						}
 						else
 						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Type is Diamond or Cloverleaf"));
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Type is Diamond, Cloverleaf or Stack"));
 						}
 					}
 					else if (Name == TEXT("Reach") || Name == TEXT("Spread") || Name == TEXT("Radius") || Name == TEXT("Outer"))
@@ -1899,6 +1903,10 @@ namespace DreamCity::Dct
 					{
 						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an interchange has no %s; it takes Over, Under, Type, Class, Reach, Spread, Radius and Outer"), *Name));
 					}
+				}
+				if (Spec.Type == EDreamCityInterchangeType::Stack && !Given.Contains(TEXT("Reach")))
+				{
+					Spec.Reach = StackReach;
 				}
 				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
 				if (OverName.IsEmpty() || UnderName.IsEmpty() || ClassName.IsNone())

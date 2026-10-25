@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// Interchanges: the ramps of a diamond and a cloverleaf start and end on the roads they leave and join, at their heights,
-// each on a level of its own; laid out, every ramp's lane is reached and leads on, onto and off the freeways on the kerb's
-// side; and what cannot be built is said.
+// Interchanges: the ramps of a diamond, a cloverleaf and a stack start and end on the roads they leave and join, at their
+// heights, each on a level of its own; a stack's flyovers pass 5 m clear of the roads and of one another where they cross,
+// climbing no more steeply than they may; laid out, every ramp's lane is reached and leads on, onto and off the freeways on
+// the kerb's side; and what cannot be built is said.
 
 #include "DreamCityCity.h"
 #include "DreamCityInterchanges.h"
@@ -69,6 +70,74 @@ namespace DreamCityInterchangeTests
 			}
 		}
 		return City;
+	}
+
+	const TCHAR* const StackCity = TEXT(R"DCT(city Stack(Seed = 18)
+{
+    Boundary = rect(Size = (1600m, 1600m));
+
+    network {
+        EastWest   = line((-790m, 0m, 8m), (790m, 0m, 8m), Class = Freeway, Level = 1);
+        NorthSouth = line((0m, -790m, 16m), (0m, 790m, 16m), Class = Freeway, Level = 2);
+        interchange Stack { Over = NorthSouth; Under = EastWest; Type = Stack; Class = Ramp; }
+        class Freeway { Width = 20m; Sidewalk = 0m; Lanes = (2, 2); Median = 2m; Priority = 5; Access = Controlled; Speed = 100; }
+        class Ramp    { Width = 5m; Sidewalk = 0m; Lanes = 1; Priority = 3; Speed = 60; }
+    }
+
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT");
+
+	/** Points along a line no further apart than Step, heights kept. */
+	TArray<FVector> Dense(const TArray<FVector>& Line, const double Step)
+	{
+		TArray<FVector> Out;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const int32 Count = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(FVector2D(Line[Index]), FVector2D(Line[Index + 1])) / Step));
+			for (int32 Part = 0; Part < Count; ++Part)
+			{
+				Out.Add(FMath::Lerp(Line[Index], Line[Index + 1], double(Part) / Count));
+			}
+		}
+		Out.Add(Line.Last());
+		return Out;
+	}
+
+	/** Where two lines, each a deck HalfA and HalfB wide either side, lie over one another in plan less than Least apart in
+	 *  height, away from Ends (cm) of either's ends: how many such places, and the nearest in height of them. */
+	int32 TooClose(const TArray<FVector>& A, const double HalfA, const TArray<FVector>& B, const double HalfB, const double Least, const double Ends, double& OutNearest)
+	{
+		const TArray<FVector> PointsA = Dense(A, 100.0);
+		const TArray<FVector> PointsB = Dense(B, 100.0);
+		const FVector2D EndsOf[4] = { FVector2D(A[0]), FVector2D(A.Last()), FVector2D(B[0]), FVector2D(B.Last()) };
+		int32 Found = 0;
+		for (const FVector& Point : PointsA)
+		{
+			const FVector2D Plan(Point);
+			bool bNearEnd = false;
+			for (const FVector2D& End : EndsOf)
+			{
+				bNearEnd |= FVector2D::Distance(Plan, End) < Ends;
+			}
+			if (bNearEnd)
+			{
+				continue;
+			}
+			for (const FVector& Other : PointsB)
+			{
+				if (FVector2D::Distance(Plan, FVector2D(Other)) < HalfA + HalfB && FMath::Abs(Point.Z - Other.Z) < Least)
+				{
+					++Found;
+					OutNearest = FMath::Min(OutNearest, FMath::Abs(Point.Z - Other.Z));
+					break;
+				}
+			}
+		}
+		return Found;
 	}
 
 	FName ClassOfLane(const FDreamCityLayout& Layout, const int32 Lane)
@@ -177,6 +246,25 @@ bool FDreamCityInterchangeLinesTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// Crossing nothing, a cloverleaf's ramps ease evenly between their ends' heights.
+	for (const FDreamCityRampLine& Ramp : Ramps)
+	{
+		double Run = 0.0;
+		double Length = 0.0;
+		for (int32 Index = 1; Index < Ramp.Points.Num(); ++Index)
+		{
+			Length += FVector2D::Distance(FVector2D(Ramp.Points[Index - 1]), FVector2D(Ramp.Points[Index]));
+		}
+		double Off = 0.0;
+		for (int32 Index = 0; Index < Ramp.Points.Num(); ++Index)
+		{
+			Run += Index > 0 ? FVector2D::Distance(FVector2D(Ramp.Points[Index - 1]), FVector2D(Ramp.Points[Index])) : 0.0;
+			const double U = Run / Length;
+			Off = FMath::Max(Off, FMath::Abs(Ramp.Points[Index].Z - FMath::Lerp(Ramp.Points[0].Z, Ramp.Points.Last().Z, U * U * (3.0 - 2.0 * U))));
+		}
+		TestTrue(FString::Printf(TEXT("%s eases evenly (%.2f cm off)"), *Ramp.Label, Off), Off < 0.01);
+	}
+
 	TestFalse(TEXT("roads that do not cross make none"), DreamCity::MakeInterchange(Over, { FVector(0, 1000, 0), FVector(0, 40000, 0) }, Spec, Ramps, Why));
 	TestTrue(TEXT("and say so"), Why.Contains(TEXT("do not cross")));
 	TArray<FVector> Low = Over;
@@ -193,6 +281,129 @@ bool FDreamCityInterchangeLinesTest::RunTest(const FString& Parameters)
 	Crowded.Outer = 15000.0;
 	TestFalse(TEXT("outer ramps too near the loops make none"), DreamCity::MakeInterchange(High, Over, Crowded, Ramps, Why));
 	TestTrue(FString::Printf(TEXT("and say how far out they have to be (%s)"), *Why), Why.Contains(TEXT("Outer has to be")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInterchangeStackLinesTest, "DreamCity.Layout.Interchange.AStacksFlyoversPassClearOfTheRoadsAndOfOneAnother",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInterchangeStackLinesTest::RunTest(const FString& Parameters)
+{
+	// A road 16 m up along Y over one 8 m up along X.
+	const TArray<FVector> High = { FVector(0, -90000, 1600), FVector(0, 90000, 1600) };
+	const TArray<FVector> Low = { FVector(-90000, 0, 800), FVector(90000, 0, 800) };
+	FDreamCityInterchangeSpec Spec;
+	Spec.Type = EDreamCityInterchangeType::Stack;
+	Spec.Reach = 40000.0;
+	TArray<FDreamCityRampLine> Ramps;
+	FString Why;
+	if (!TestTrue(FString::Printf(TEXT("a stack is made (%s)"), *Why), DreamCity::MakeInterchange(High, Low, Spec, Ramps, Why)) || !TestEqual(TEXT("of eight ramps"), Ramps.Num(), 8))
+	{
+		return true;
+	}
+	for (const FDreamCityRampLine& Ramp : Ramps)
+	{
+		const TArray<FVector>& From = Ramp.bFromOver ? High : Low;
+		const TArray<FVector>& To = Ramp.bFromOver ? Low : High;
+		TestTrue(FString::Printf(TEXT("%s starts and ends on its roads, at their heights"), *Ramp.Label),
+			FMath::Abs(Ramp.Points[0].Z - From[0].Z) < 1.0 && FMath::Abs(Ramp.Points.Last().Z - To[0].Z) < 1.0
+			&& FMath::Abs(FVector2D(Ramp.Points[0]).X * (Ramp.bFromOver ? 1.0 : 0.0) + FVector2D(Ramp.Points[0]).Y * (Ramp.bFromOver ? 0.0 : 1.0)) < 1.0);
+		// It climbs and falls no more steeply than it may.
+		double Steepest = 0.0;
+		for (int32 Index = 1; Index < Ramp.Points.Num(); ++Index)
+		{
+			const double Run = FVector2D::Distance(FVector2D(Ramp.Points[Index - 1]), FVector2D(Ramp.Points[Index]));
+			Steepest = Run > 1.0 ? FMath::Max(Steepest, FMath::Abs(Ramp.Points[Index].Z - Ramp.Points[Index - 1].Z) / Run) : Steepest;
+		}
+		TestTrue(FString::Printf(TEXT("%s climbs at %.1f%% at most"), *Ramp.Label, Steepest * 100.0), Steepest <= Spec.Grade + 0.001);
+		// A flyover passes over both roads close by the crossing; an outer ramp keeps round the outside of the flyovers.
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FVector& Point : Ramp.Points)
+		{
+			Nearest = FMath::Min(Nearest, FVector2D(Point).Size());
+		}
+		if (Ramp.Label.EndsWith(TEXT(".Left")))
+		{
+			TestTrue(FString::Printf(TEXT("%s sweeps close by the crossing (%.0f m)"), *Ramp.Label, Nearest / 100.0), Nearest < 0.2 * Spec.Reach);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s keeps out (%.0f m)"), *Ramp.Label, Nearest / 100.0), Nearest > 0.4 * Spec.Reach);
+		}
+	}
+	// Wherever a ramp lies over a road or another ramp, away from where it leaves and joins, it is 5 m above or below it.
+	const double Ends = 8000.0;
+	double Nearest = TNumericLimits<double>::Max();
+	int32 Close = 0;
+	for (int32 First = 0; First < Ramps.Num(); ++First)
+	{
+		Close += TooClose(Ramps[First].Points, Spec.RampHalfWidth, High, Spec.OverHalfWidth, 500.0, Ends, Nearest);
+		Close += TooClose(Ramps[First].Points, Spec.RampHalfWidth, Low, Spec.UnderHalfWidth, 500.0, Ends, Nearest);
+		for (int32 Second = First + 1; Second < Ramps.Num(); ++Second)
+		{
+			Close += TooClose(Ramps[First].Points, Spec.RampHalfWidth, Ramps[Second].Points, Spec.RampHalfWidth, 500.0, Ends, Nearest);
+		}
+	}
+	TestEqual(FString::Printf(TEXT("no deck within 5 m over or under another (nearest %.0f cm)"), Close ? Nearest : 0.0), Close, 0);
+	// The four flyovers cross one another, two tiers of them.
+	int32 Crossings = 0;
+	for (int32 First = 0; First < Ramps.Num(); ++First)
+	{
+		for (int32 Second = First + 1; Second < Ramps.Num(); ++Second)
+		{
+			double Unused = TNumericLimits<double>::Max();
+			Crossings += Ramps[First].Label.EndsWith(TEXT(".Left")) && Ramps[Second].Label.EndsWith(TEXT(".Left"))
+				&& TooClose(Ramps[First].Points, Spec.RampHalfWidth, Ramps[Second].Points, Spec.RampHalfWidth, 100000.0, Ends, Unused) > 0 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("each flyover over or under the two of the other tier"), Crossings, 4);
+
+	// What cannot be built is said: outer ramps among the flyovers, flyovers too short to climb over one another.
+	FDreamCityInterchangeSpec Crowded = Spec;
+	Crowded.Outer = Spec.Reach;
+	TestFalse(TEXT("outer ramps among the flyovers make none"), DreamCity::MakeInterchange(High, Low, Crowded, Ramps, Why));
+	TestTrue(FString::Printf(TEXT("and say how far out they have to be (%s)"), *Why), Why.Contains(TEXT("Outer has to be")));
+	FDreamCityInterchangeSpec Short = Spec;
+	Short.Reach = 8000.0;
+	Short.Outer = 20000.0;
+	TestFalse(TEXT("flyovers too short to climb make none"), DreamCity::MakeInterchange(High, Low, Short, Ramps, Why));
+	TestTrue(FString::Printf(TEXT("and say so (%s)"), *Why), Why.Contains(TEXT("cannot pass")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInterchangeStackTest, "DreamCity.Layout.Interchange.AStackTakesEveryWayOntoTheOtherOnTheKerbsSide",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInterchangeStackTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, TEXT("Cities/Stack.dct"), StackCity);
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	int32 RampLanes = 0;
+	int32 Stranded = 0;
+	int32 Across = 0;
+	Count(Layout, RampLanes, Stranded, Across);
+	TestEqual(TEXT("eight ramps, a lane each"), RampLanes, 8);
+	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
+	TestEqual(TEXT("onto and off the freeways only on the kerb's side"), Across, 0);
+	int32 Meets = 0;
+	int32 Tapers = 0;
+	for (int32 Node = 0; Node < Layout.Network.Nodes.Num() && Node < Layout.Streets.Junctions.Num(); ++Node)
+	{
+		if (Layout.Network.Nodes[Node].Links.Num() >= 3)
+		{
+			++Meets;
+			Tapers += Layout.Streets.Junctions[Node].bMerge ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the ramps meet the freeways (%d places)"), Meets), Meets >= 8);
+	TestEqual(TEXT("everywhere by a taper"), Tapers, Meets);
+	int32 CutOff = 0;
+	for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+		CutOff += Diagnostic.Code == TEXT("DCT5206") ? 1 : 0;
+	}
+	TestEqual(TEXT("no road cut off its centreline"), CutOff, 0);
 	return true;
 }
 
