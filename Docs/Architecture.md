@@ -341,7 +341,8 @@ is given, and what a save keeps is gathered by the city's agents from each compo
 Why: a grammar knows where its doors are and a district what its lots are for; one word and one terminal say it where it is
 already said, rather than a table kept beside the city. Trips, density and residents all read the same places, so a city
 that says nothing of uses is the city it was: nobody goes anywhere, as before. A save game is the game's: the city gives it
-what to keep, and makes again what moves.
+what to keep -- what moves written as the simulations hold it, slot by slot, for them to go on as they would have; only the
+behaviours, whose StateTrees keep nothing over a save, start again.
 
 ### A level joins any level nearer the ground
 

@@ -115,6 +115,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Save")
 	void RestoreState(const FDreamCityAgentsState& State);
 
+	/** What a save calls agents -- their path in the world -- and the agents of the world it calls so; null for none. */
+	FString KeyOf(const UObject& Agents) const;
+	UActorComponent* FindByKey(const FString& Key) const;
+
 	/** The city's time a frame of the world's makes: for an agent's step. */
 	double CityDelta(const float WorldSeconds) const
 	{

@@ -45,7 +45,7 @@ struct DREAMCITYTRAFFIC_API FDreamCityLineBehaviour
 	FStateTreeReference Behaviour;
 };
 
-/** What trains keep over a save: how late each runs, and how fast through its timetable, by Number. */
+/** What trains keep over a save: how late each runs, and how fast through its timetable, by Number. And who goes by them. */
 USTRUCT()
 struct DREAMCITYTRAFFIC_API FDreamCityTrainsSaved
 {
@@ -56,6 +56,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityTrainsSaved
 
 	UPROPERTY(SaveGame)
 	TArray<double> Rates;
+
+	/** The people going by train -- on the stairs, on the platforms, in the cars -- and how long each train has stood where it
+	 *  stands: for the trains to go on from there. Empty, or written for other lines, none are on them. */
+	UPROPERTY(SaveGame)
+	TArray<uint8> Moving;
 };
 
 /**
@@ -343,6 +348,10 @@ private:
 
 	/** What a save gave back, for the trains as they are made next. */
 	TOptional<FDreamCityTrainsSaved> Restoring;
+
+	/** Writes who goes by train to Ar, as they are; or, the trains just made, takes them back from one: false, and none on
+	 *  them, where it was written for other lines or stations, or any of it is amiss. */
+	bool SerializeMoving(FArchive& Ar);
 
 	/** The people going by train, and how many the trains have taken. */
 	TArray<FDreamCityPassenger> Passengers;

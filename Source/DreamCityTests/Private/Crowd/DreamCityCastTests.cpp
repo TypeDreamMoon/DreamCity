@@ -2,7 +2,8 @@
 
 // The people the city keeps: someone come along a home is one of its residents, no two of them out at once; someone of the
 // cast is at home, out to where their day has them and in there, and home again, however far the players are; and what the
-// city's agents keep over a save -- the clock, the parked cars, where the cast are -- comes back as it was.
+// city's agents keep over a save -- the clock, the parked cars, where the cast are -- comes back as it was, the cars and
+// people on the roads going on from there as they would have.
 
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCast.h"
@@ -276,6 +277,57 @@ bool FDreamCitySaveTest::RunTest(const FString& Parameters)
 	FVector Now = FVector::ZeroVector;
 	Town.Crowd->FindCastMember(TEXT("Rin"), Now, bInside, Actor);
 	TestTrue(FString::Printf(TEXT("Rin is out where she was: %s against %s"), *Now.ToString(), *Was.ToString()), !bInside && FVector::Dist2D(Now, Was) < 300.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySaveMovingTest, "DreamCity.Agents.Save.CarsAndPeopleOnTheRoadsGoOnFromWhereTheyWere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySaveMovingTest::RunTest(const FString& Parameters)
+{
+	// The town's traffic and crowd run a while and are saved, Rin out walking, then run on. Later, elsewhere, the save given
+	// back: every second after it the same vehicles and people as after the save, and Rin where she was then.
+	const TStrongObjectPtr<UDreamCityData> City(BakeTown(*this));
+	const TStrongObjectPtr<UDreamCityCast> Cast(MakeCast());
+	const FTown Town(*City, Cast.Get(), FVector(0.0, 0.0, 1000.0));
+	if (!TestNotNull(TEXT("the world has its city agents"), Town.Agents))
+	{
+		return true;
+	}
+	Town.Agents->SetHourOfDay(9.0f);
+	Town.Run(5.0);
+	FVector Was = FVector::ZeroVector;
+	bool bInside = true;
+	AActor* Actor = nullptr;
+	Town.Crowd->FindCastMember(TEXT("Rin"), Was, bInside, Actor);
+	TestFalse(TEXT("Rin is out as the save is taken"), bInside);
+	const FDreamCityAgentsState Kept = Town.Agents->CaptureState();
+	const int32 Vehicles = Town.Traffic->NumVehicles();
+	const int32 People = Town.Crowd->NumPeople();
+	const auto Watch = [&Town]()
+	{
+		TArray<uint32> Digests;
+		for (int32 Second = 0; Second < 20; ++Second)
+		{
+			Town.Run(1.0);
+			Digests.Add(HashCombine(Town.Traffic->GetSim()->Digest(), Town.Crowd->GetSim()->Digest()));
+		}
+		return Digests;
+	};
+	const TArray<uint32> After = Watch();
+	Town.Crowd->FindCastMember(TEXT("Rin"), Was, bInside, Actor);
+	const bool bWasInside = bInside;
+
+	Town.Agents->SetHourOfDay(15.0f);
+	Town.Run(120.0);
+	Town.Agents->RestoreState(Kept);
+	TestEqual(TEXT("a save taken before the agents are made again is the one given"), Town.Agents->CaptureState().Parts.Num(), Kept.Parts.Num());
+	const TArray<uint32> Again = Watch();
+	TestTrue(FString::Printf(TEXT("vehicles and people about: %d, %d"), Vehicles, People), Vehicles > 5 && People > 20);
+	TestEqual(TEXT("every second after the load, the same vehicles and people as after the save"), Again, After);
+	FVector Now = FVector::ZeroVector;
+	Town.Crowd->FindCastMember(TEXT("Rin"), Now, bInside, Actor);
+	TestTrue(FString::Printf(TEXT("Rin is where she was then: %s against %s"), *Now.ToString(), *Was.ToString()), bInside == bWasInside && FVector::Dist(Now, Was) < 1.0);
 	return true;
 }
 

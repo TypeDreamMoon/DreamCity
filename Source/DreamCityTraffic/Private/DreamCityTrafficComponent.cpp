@@ -24,9 +24,14 @@
 #include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace DreamCityTrafficComponentPrivate
 {
+	/** What the traffic's own part of a save is: as it is written changes, so does this. */
+	constexpr int32 MovingVersion = 1;
+
 	/** What a vehicle is drawn with when the traffic names none: the engine's cube, stretched to a car. */
 	const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
 	const FVector BoxSize(450.0, 180.0, 150.0);
@@ -555,6 +560,12 @@ bool UDreamCityTrafficComponent::Prepare()
 				Parked[Spot].bGone = Restoring->Gone[Spot];
 			}
 		}
+		// What moved, going on from where it was; else made again round the players.
+		if (!Restoring->Moving.IsEmpty())
+		{
+			FMemoryReader Ar(Restoring->Moving);
+			bPopulated = SerializeMoving(Ar);
+		}
 		Restoring.Reset();
 	}
 	++TimesMade;
@@ -603,13 +614,201 @@ bool UDreamCityTrafficComponent::DescribeAgent(const AActor& Actor, TArray<FStri
 
 FInstancedStruct UDreamCityTrafficComponent::CaptureAgents() const
 {
+	// Given back and not yet made: what was given, as it was.
+	if (Restoring.IsSet())
+	{
+		return FInstancedStruct::Make(*Restoring);
+	}
 	FDreamCityTrafficSaved Saved;
 	for (const FParked& Car : Parked)
 	{
 		Saved.Kinds.Add(Car.Kind);
 		Saved.Gone.Add(Car.bGone);
 	}
+	if (Sim)
+	{
+		// Writing changes nothing.
+		FMemoryWriter Ar(Saved.Moving);
+		if (!const_cast<UDreamCityTrafficComponent*>(this)->SerializeMoving(Ar))
+		{
+			Saved.Moving.Reset();
+		}
+	}
 	return FInstancedStruct::Make(Saved);
+}
+
+bool UDreamCityTrafficComponent::SerializeMoving(FArchive& Ar)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	const UDreamCityData* Data = PreparedCity.Get();
+	if (!Sim || !Data)
+	{
+		return false;
+	}
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const bool bLoading = Ar.IsLoading();
+	// What it was written for: as many places and lines as the city has.
+	int32 Version = MovingVersion;
+	int32 NumPlaces = Places ? Places->GetPlaces().Num() : 0;
+	int32 NumLines = Data->Traffic.Lines.Num();
+	Ar << Version << NumPlaces << NumLines;
+	if (bLoading && (Ar.IsError() || Version != MovingVersion || NumPlaces != (Places ? Places->GetPlaces().Num() : 0) || NumLines != Data->Traffic.Lines.Num()))
+	{
+		return false;
+	}
+
+	// Loading, all of it read aside first, the vehicles last: none of it taken where any is amiss.
+	double Pending = Clock.Pending;
+	int64 Taken = Clock.Taken;
+	Ar << Pending << Taken;
+	TArray<uint32> Numbers;
+	TripsByNumber.GetKeys(Numbers);
+	Numbers.Sort();
+	int32 NumTrips = Numbers.Num();
+	Ar << NumTrips;
+	TMap<uint32, FTrip> TripsRead;
+	for (int32 Index = 0; Index < NumTrips && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Numbers[Index];
+		FTrip Trip = bLoading ? FTrip() : TripsByNumber[Number];
+		Ar << Number << Trip.Place << Trip.bByBehaviour << Trip.bPark << Trip.bTold << Trip.Leg;
+		if (bLoading && Trip.Place != INDEX_NONE && !(Places && Places->GetPlaces().IsValidIndex(Trip.Place)))
+		{
+			Ar.SetError();
+		}
+		TripsRead.Add(Number, Trip);
+	}
+	uint32 Next = NextToSend;
+	int64 Steps = ThinkSteps;
+	int32 Rider = NextRider;
+	int32 Done = Carried;
+	Ar << Next << Steps << Rider << Done;
+
+	TArray<FDreamCityLineVehicle> Running = bLoading ? TArray<FDreamCityLineVehicle>() : LineVehicles;
+	int32 NumRunning = Running.Num();
+	Ar << NumRunning;
+	if (bLoading)
+	{
+		Running.SetNum(NumRunning < 0 || NumRunning > 4096 ? 0 : NumRunning);
+		if (Running.Num() != NumRunning)
+		{
+			Ar.SetError();
+		}
+	}
+	for (FDreamCityLineVehicle& Each : Running)
+	{
+		if (Ar.IsError())
+		{
+			break;
+		}
+		Ar << Each.Line << Each.Stop << Each.Kind << Each.Handle.Index << Each.Handle.Serial << Each.Standing;
+		int32 NumRiders = Each.Riders.Num();
+		Ar << NumRiders;
+		if (bLoading)
+		{
+			if (NumRiders < 0 || NumRiders > 4096 || !Data->Traffic.Lines.IsValidIndex(Each.Line) || !Data->Traffic.Lines[Each.Line].Stops.IsValidIndex(Each.Stop)
+				|| !Sim->GetKinds().IsValidIndex(Each.Kind))
+			{
+				Ar.SetError();
+				break;
+			}
+			Each.Riders.SetNum(NumRiders);
+		}
+		for (FDreamCityPassenger& Passenger : Each.Riders)
+		{
+			DreamCity::Riders::Serialize(Ar, Passenger, Agents);
+		}
+	}
+
+	// What else is in the lanes, as last told: the crowd's people on its crossings, a game's own.
+	TArray<FDreamCityObstacle> Others = bLoading ? TArray<FDreamCityObstacle>() : OtherObstacles;
+	int32 NumOthers = Others.Num();
+	Ar << NumOthers;
+	if (bLoading)
+	{
+		Others.SetNum(NumOthers < 0 || NumOthers > 65536 ? 0 : NumOthers);
+	}
+	for (FDreamCityObstacle& Other : Others)
+	{
+		Ar << Other.Track << Other.Distance << Other.Length << Other.Speed;
+	}
+
+	// The cars knocked loose where they lie; those a player took are the game's to keep.
+	TArray<TPair<int32, FTransform>> Lying;
+	if (!bLoading)
+	{
+		for (const FLoose& Body : Loose)
+		{
+			if (!Body.bTaken && Body.Actor.IsValid())
+			{
+				Lying.Emplace(Body.Kind, Body.Actor->GetActorTransform());
+			}
+		}
+	}
+	int32 NumLying = Lying.Num();
+	Ar << NumLying;
+	if (bLoading)
+	{
+		Lying.SetNum(NumLying < 0 || NumLying > 4096 ? 0 : NumLying);
+	}
+	for (TPair<int32, FTransform>& Body : Lying)
+	{
+		Ar << Body.Key << Body.Value;
+	}
+
+	// The vehicles themselves.
+	if (!bLoading)
+	{
+		return Sim->Serialize(Ar) && !Ar.IsError();
+	}
+	if (Ar.IsError() || NumOthers != Others.Num() || NumLying != Lying.Num() || !Sim->Serialize(Ar))
+	{
+		return false;
+	}
+	Clock.Pending = Pending;
+	Clock.Taken = Taken;
+	TripsByNumber = MoveTemp(TripsRead);
+	NextToSend = Next;
+	ThinkSteps = Steps;
+	NextRider = Rider;
+	Carried = Done;
+	LineVehicles = MoveTemp(Running);
+	OtherObstacles = MoveTemp(Others);
+	// None is a body yet: each is the traffic's to move until it is made one again near the players.
+	TArray<FDreamCityAgentHandle> Bodies;
+	Sim->GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		if (Vehicle.bExternal)
+		{
+			Bodies.Add(Sim->GetVehicles().HandleOf(Slot));
+		}
+	});
+	for (const FDreamCityAgentHandle& Body : Bodies)
+	{
+		Sim->SetExternal(Body, false);
+	}
+	for (const TPair<int32, FTransform>& Body : Lying)
+	{
+		if (!bActors || !Pool.IsValidIndex(Body.Key))
+		{
+			continue;
+		}
+		AActor* Actor = Acquire(Body.Key);
+		IDreamCityTrafficVehicle* Vehicle = AsVehicle(Actor);
+		if (!Vehicle)
+		{
+			continue;
+		}
+		Actor->SetActorTransform(Body.Value, false, nullptr, ETeleportType::TeleportPhysics);
+		Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+		FDreamCityDriveInputs Stop;
+		Stop.Brake = 1.0f;
+		Vehicle->SetDriveInputs(Stop);
+		FLoose& Let = Loose.AddDefaulted_GetRef();
+		Let.Actor = Actor;
+		Let.Kind = Body.Key;
+	}
+	return true;
 }
 
 void UDreamCityTrafficComponent::RestoreAgents(const FInstancedStruct& State)

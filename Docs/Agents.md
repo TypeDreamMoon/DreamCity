@@ -76,9 +76,17 @@ never taken away however far the players go (`FindCastMember`).
 `CaptureState` on the city's agents gives what a world's city agents keep over a save (`FDreamCityAgentsState`), for a game to
 keep in a save game of its own: the clock -- its time, how fast it runs, whether it stands or holds the hour -- the round, and,
 by each component's path in the world, what each keeps (`IDreamCityAgentsSaved`): a traffic its parked cars, taken or parked; a
-crowd where its cast are; trains how late each runs. `RestoreState` takes it back: the clock at once, each traffic, crowd and
-trains made again for it as it next ticks. What moves -- the traffic's vehicles, the crowd's people -- is made again round the
-players, as at the start.
+crowd where its cast are; trains how late each runs. And what moves, written as it is: a traffic's vehicles on the roads,
+where each is going, the buses and trams and who rides them, the cars knocked loose where they lie; a crowd's people, the cast
+and the residents among them; the people on the trains' stairs, platforms and cars. `RestoreState` takes it back: the clock at
+once, each traffic, crowd and trains made again for it as it next ticks, and what moved going on from where it was -- where
+no behaviours run, every step after a load the step there was after the save. A crowd ticks after the traffic beside it, so that it crosses by where
+the traffic's vehicles are that frame, given back by a save or not.
+
+What a save does not keep: behaviours start again from their beginning, and what was an actor near the players is made one
+again -- someone knocked down is back on their feet, a car driven as a body back on its lane; a car a player took is the
+game's to keep. A save written for other roads, walkways, places or lines -- the city baked again since -- makes what moves
+again round the players, as at the start; one taken before what it gave back is made is the one given.
 
 ## What they cost
 

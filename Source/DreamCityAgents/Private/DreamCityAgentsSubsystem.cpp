@@ -117,7 +117,7 @@ FDreamCityAgentsState UDreamCityAgentsSubsystem::CaptureState() const
 		if (const IDreamCityAgentsSaved* Saved = Cast<IDreamCityAgentsSaved>(Component))
 		{
 			FDreamCityAgentsPart& Part = State.Parts.AddDefaulted_GetRef();
-			Part.Key = Component->GetPathName(GetWorld());
+			Part.Key = KeyOf(*Component);
 			Part.State = Saved->CaptureAgents();
 		}
 	}
@@ -141,10 +141,28 @@ void UDreamCityAgentsSubsystem::RestoreState(const FDreamCityAgentsState& State)
 		{
 			continue;
 		}
-		const FString Key = Component->GetPathName(GetWorld());
+		const FString Key = KeyOf(*Component);
 		const FDreamCityAgentsPart* Part = State.Parts.FindByPredicate([&Key](const FDreamCityAgentsPart& Each) { return Each.Key == Key; });
 		Saved->RestoreAgents(Part ? Part->State : FInstancedStruct());
 	}
+}
+
+FString UDreamCityAgentsSubsystem::KeyOf(const UObject& InAgents) const
+{
+	return InAgents.GetPathName(GetWorld());
+}
+
+UActorComponent* UDreamCityAgentsSubsystem::FindByKey(const FString& Key) const
+{
+	for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
+	{
+		UActorComponent* Component = Each.Get();
+		if (Component && KeyOf(*Component) == Key)
+		{
+			return Component;
+		}
+	}
+	return nullptr;
 }
 
 void UDreamCityAgentsSubsystem::AddAgents(UActorComponent* InAgents)

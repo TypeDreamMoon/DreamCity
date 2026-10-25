@@ -79,6 +79,15 @@ struct DREAMCITYTRAFFIC_API FDreamCityPassenger
 	double Until = 0.0;
 };
 
+class UDreamCityAgentsSubsystem;
+
+namespace DreamCity::Riders
+{
+	/** Writes someone going by train, bus or tram to Ar, the crowd they came from by what a save calls it; or reads them back,
+	 *  that crowd found again among Agents'. */
+	DREAMCITYTRAFFIC_API void Serialize(FArchive& Ar, FDreamCityPassenger& Passenger, const UDreamCityAgentsSubsystem* Agents);
+}
+
 UINTERFACE(MinimalAPI)
 class UDreamCityRiders : public UInterface
 {

@@ -70,7 +70,7 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 };
 
 /** What a traffic keeps over a save: the car parked in each of the city's spots, by kind, INDEX_NONE for none; and whether it
- *  is gone, knocked away or taken. */
+ *  is gone, knocked away or taken. And what moves, written as it is. */
 USTRUCT()
 struct DREAMCITYTRAFFIC_API FDreamCityTrafficSaved
 {
@@ -81,6 +81,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityTrafficSaved
 
 	UPROPERTY(SaveGame)
 	TArray<bool> Gone;
+
+	/** The vehicles on the roads, where each is going, the buses and trams and who rides them, the cars knocked loose where
+	 *  they lie: for the traffic to go on from there. Empty, or written for other roads, they are made again round the players. */
+	UPROPERTY(SaveGame)
+	TArray<uint8> Moving;
 };
 
 /** A bus or tram running one of the city's lines. */
@@ -726,6 +731,10 @@ private:
 
 	/** What a save gave back, for the traffic as it is made next. */
 	TOptional<FDreamCityTrafficSaved> Restoring;
+
+	/** Writes what moves to Ar, as it is; or, the traffic just made, takes it back from one: false, and the traffic as it was
+	 *  made, where it was written for other roads or lines, or any of it is amiss. */
+	bool SerializeMoving(FArchive& Ar);
 
 	/** What the density rules make of the ways, as the hour last had them: which rules held. */
 	TArray<int32> DensityHeld;

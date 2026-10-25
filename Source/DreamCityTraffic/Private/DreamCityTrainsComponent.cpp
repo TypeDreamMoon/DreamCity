@@ -16,9 +16,14 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace DreamCityTrainsComponentPrivate
 {
+	/** What the trains' own part of a save is: as it is written changes, so does this. */
+	constexpr int32 MovingVersion = 1;
+
 	/** What a car is drawn with when none is named: the engine's cube, made a railcar. */
 	const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
 	const FVector BoxSize(1800.0, 290.0, 360.0);
@@ -228,10 +233,16 @@ bool UDreamCityTrainsComponent::Prepare()
 		{
 			Runs.SetRun(Number, Restoring->Delays[Number], Restoring->Rates[Number]);
 		}
-		Restoring.Reset();
 	}
 	RunClock = FDreamCityFixedStep();
 	RunClock.Step = 1.0 / 30.0;
+	// Who went by train, going on from where they were.
+	if (Restoring.IsSet() && !Restoring->Moving.IsEmpty())
+	{
+		FMemoryReader Ar(Restoring->Moving);
+		SerializeMoving(Ar);
+	}
+	Restoring.Reset();
 	if (HasBehaviours())
 	{
 		Brains.Begin(*this, EDreamCityAgentKind::Train, Data, Agents, Root);
@@ -519,13 +530,91 @@ bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FNa
 
 FInstancedStruct UDreamCityTrainsComponent::CaptureAgents() const
 {
+	// Given back and not yet made: what was given, as it was.
+	if (Restoring.IsSet())
+	{
+		return FInstancedStruct::Make(*Restoring);
+	}
 	FDreamCityTrainsSaved Saved;
 	for (int32 Number = 0; Number < Runs.Num(); ++Number)
 	{
 		Saved.Delays.Add(Runs[Number].Delay);
 		Saved.Rates.Add(Runs[Number].Rate);
 	}
+	if (PreparedCity.IsValid())
+	{
+		// Writing changes nothing.
+		FMemoryWriter Ar(Saved.Moving);
+		if (!const_cast<UDreamCityTrainsComponent*>(this)->SerializeMoving(Ar))
+		{
+			Saved.Moving.Reset();
+		}
+	}
 	return FInstancedStruct::Make(Saved);
+}
+
+bool UDreamCityTrainsComponent::SerializeMoving(FArchive& Ar)
+{
+	const UDreamCityData* Data = PreparedCity.Get();
+	if (!Data)
+	{
+		return false;
+	}
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const bool bLoading = Ar.IsLoading();
+	// What it was written for: as many trains and stations as there are.
+	int32 Version = DreamCityTrainsComponentPrivate::MovingVersion;
+	int32 NumTrains = Runs.Num();
+	int32 NumStations = Data->Transit.Stations.Num();
+	Ar << Version << NumTrains << NumStations;
+	if (bLoading && (Ar.IsError() || Version != DreamCityTrainsComponentPrivate::MovingVersion || NumTrains != Runs.Num() || NumStations != Data->Transit.Stations.Num()))
+	{
+		return false;
+	}
+	double Pending = RunClock.Pending;
+	int64 Taken = RunClock.Taken;
+	int32 Made = PassengersMade;
+	TArray<double> Stood = Standing;
+	TArray<int32> At = StoodAt;
+	Ar << Pending << Taken << Made << Stood << At;
+	TArray<FDreamCityPassenger> Going = bLoading ? TArray<FDreamCityPassenger>() : Passengers;
+	int32 NumGoing = Going.Num();
+	Ar << NumGoing;
+	if (bLoading)
+	{
+		Going.SetNum(NumGoing < 0 || NumGoing > 65536 ? 0 : NumGoing);
+		if (Going.Num() != NumGoing)
+		{
+			Ar.SetError();
+		}
+	}
+	const auto IsStation = [NumStations](const int32 Station)
+	{
+		return Station == INDEX_NONE || (Station >= 0 && Station < NumStations);
+	};
+	for (FDreamCityPassenger& Passenger : Going)
+	{
+		DreamCity::Riders::Serialize(Ar, Passenger, Agents);
+		if (bLoading && (!IsStation(Passenger.Station) || !IsStation(Passenger.Destination) || Passenger.Train >= NumTrains || Passenger.Line != INDEX_NONE))
+		{
+			Ar.SetError();
+		}
+	}
+	if (!bLoading)
+	{
+		return !Ar.IsError();
+	}
+	if (Ar.IsError() || Stood.Num() > NumTrains || At.Num() > NumTrains)
+	{
+		return false;
+	}
+	RunClock.Pending = Pending;
+	RunClock.Taken = Taken;
+	PassengersMade = Made;
+	Standing = MoveTemp(Stood);
+	StoodAt = MoveTemp(At);
+	Passengers = MoveTemp(Going);
+	return true;
 }
 
 void UDreamCityTrainsComponent::RestoreAgents(const FInstancedStruct& State)

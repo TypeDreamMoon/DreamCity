@@ -28,9 +28,14 @@
 #include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace DreamCityCrowdComponentPrivate
 {
+	/** What the crowd's own part of a save is: as it is written changes, so does this. */
+	constexpr int32 MovingVersion = 1;
+
 	/** What a person is drawn with when the crowd names none: the engine's cylinder, made a figure. */
 	const TCHAR* const FigureMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
 	const FVector FigureSize(50.0, 50.0, 175.0);
@@ -456,7 +461,20 @@ bool UDreamCityCrowdComponent::Prepare()
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
-	PlaceCast();
+	// What moved, going on from where it was; else made again round the players.
+	TMap<FName, FCastState> Moved;
+	if (Restoring.IsSet() && !Restoring->Moving.IsEmpty())
+	{
+		FMemoryReader Ar(Restoring->Moving);
+		bPopulated = SerializeMoving(Ar, Moved);
+	}
+	PlaceCast(Moved);
+	// After the traffic, every frame: people cross by where its vehicles are now, as they do in the tests -- and, the traffic
+	// just given back by a save, by where they were given back.
+	if (UDreamCityTrafficComponent* Traffic = FindTraffic())
+	{
+		AddTickPrerequisiteComponent(Traffic);
+	}
 	return true;
 }
 
@@ -1644,7 +1662,7 @@ bool UDreamCityCrowdComponent::PutOut(FCastState& State, const FVector& Location
 	return true;
 }
 
-void UDreamCityCrowdComponent::PlaceCast()
+void UDreamCityCrowdComponent::PlaceCast(const TMap<FName, FCastState>& Moved)
 {
 	CastStates.Reset();
 	CastNumbers.Reset();
@@ -1661,6 +1679,16 @@ void UDreamCityCrowdComponent::PlaceCast()
 		const TConstArrayView<int32> Home = Places->OfStory(Who.Home);
 		State.Place = Home.IsEmpty() ? INDEX_NONE : Home[0];
 		State.bInside = true;
+		if (const FCastState* Was = Moved.Find(Who.Name))
+		{
+			State = *Was;
+			State.Member = Member;
+			if (!State.bInside && State.Number != MAX_uint32)
+			{
+				CastNumbers.Add(State.Number);
+			}
+			continue;
+		}
 		const FDreamCityCastSaved* Saved = Restoring.IsSet() ? Restoring->Cast.FindByPredicate([&Who](const FDreamCityCastSaved& Each) { return Each.Name == Who.Name; }) : nullptr;
 		if (Saved)
 		{
@@ -1868,6 +1896,11 @@ bool UDreamCityCrowdComponent::DescribeAgent(const AActor& Actor, TArray<FString
 
 FInstancedStruct UDreamCityCrowdComponent::CaptureAgents() const
 {
+	// Given back and not yet made: what was given, as it was.
+	if (Restoring.IsSet())
+	{
+		return FInstancedStruct::Make(*Restoring);
+	}
 	FDreamCityCrowdSaved Saved;
 	if (Characters)
 	{
@@ -1886,7 +1919,143 @@ FInstancedStruct UDreamCityCrowdComponent::CaptureAgents() const
 			Each.Place = State.bInside ? State.Place : State.Target;
 		}
 	}
+	if (Sim)
+	{
+		// Writing changes nothing but a step begun ahead, let go of and worked out again.
+		FMemoryWriter Ar(Saved.Moving);
+		TMap<FName, FCastState> Unused;
+		if (!const_cast<UDreamCityCrowdComponent*>(this)->SerializeMoving(Ar, Unused))
+		{
+			Saved.Moving.Reset();
+		}
+	}
 	return FInstancedStruct::Make(Saved);
+}
+
+bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastState>& OutCast)
+{
+	using namespace DreamCityCrowdComponentPrivate;
+	if (!Sim || !Places)
+	{
+		return false;
+	}
+	const bool bLoading = Ar.IsLoading();
+	const TArray<FDreamCityPlace>& All = Places->GetPlaces();
+	const auto IsPlace = [&All](const int32 Place)
+	{
+		return Place == INDEX_NONE || All.IsValidIndex(Place);
+	};
+	// What it was written for: as many places as the city has.
+	int32 Version = MovingVersion;
+	int32 NumPlaces = All.Num();
+	Ar << Version << NumPlaces;
+	if (bLoading && (Ar.IsError() || Version != MovingVersion || NumPlaces != All.Num()))
+	{
+		return false;
+	}
+
+	// Loading, all of it read aside first, the people last: none of it taken where any is amiss.
+	double Pending = Clock.Pending;
+	int64 Taken = Clock.Taken;
+	Ar << Pending << Taken;
+	TArray<uint32> Numbers;
+	TripsByNumber.GetKeys(Numbers);
+	Numbers.Sort();
+	int32 NumTrips = Numbers.Num();
+	Ar << NumTrips;
+	TMap<uint32, FTrip> TripsRead;
+	for (int32 Index = 0; Index < NumTrips && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Numbers[Index];
+		FTrip Trip = bLoading ? FTrip() : TripsByNumber[Number];
+		Ar << Number << Trip.Place << Trip.bByBehaviour << Trip.bEnter << Trip.bTold << Trip.StayUntil << Trip.bForLine << Trip.Leg;
+		if (bLoading && !IsPlace(Trip.Place))
+		{
+			Ar.SetError();
+		}
+		TripsRead.Add(Number, Trip);
+	}
+	uint32 Next = NextToSend;
+	int64 StepsTripped = TripSteps;
+	int64 StepsThought = ThinkSteps;
+	uint32 Turns = TurnBacks;
+	Ar << Next << StepsTripped << StepsThought << Turns;
+
+	// The cast, by name: in a place, or out walking as someone of the crowd.
+	int32 NumCast = Characters ? CastStates.Num() : 0;
+	Ar << NumCast;
+	if (bLoading && (NumCast < 0 || NumCast > 65536))
+	{
+		Ar.SetError();
+	}
+	TMap<FName, FCastState> CastAsWas;
+	for (int32 Index = 0; Index < NumCast && !Ar.IsError(); ++Index)
+	{
+		FCastState State = bLoading ? FCastState() : CastStates[Index];
+		FString Name = bLoading || !Characters->Members.IsValidIndex(State.Member) ? FString() : Characters->Members[State.Member].Name.ToString();
+		Ar << Name << State.bInside << State.Place << State.Target << State.Number << State.Stop << State.bEnter;
+		if (bLoading && (!IsPlace(State.Place) || !IsPlace(State.Target)))
+		{
+			Ar.SetError();
+		}
+		if (!Name.IsEmpty())
+		{
+			CastAsWas.Add(FName(*Name), State);
+		}
+	}
+
+	// The residents out, by Number: their lot, and which of its residents.
+	TArray<uint32> Out;
+	ResidentsByNumber.GetKeys(Out);
+	Out.Sort();
+	int32 NumOut = Out.Num();
+	Ar << NumOut;
+	TMap<uint32, TPair<int32, int32>> Residents;
+	for (int32 Index = 0; Index < NumOut && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Out[Index];
+		TPair<int32, int32> Who = bLoading ? TPair<int32, int32>(INDEX_NONE, INDEX_NONE) : ResidentsByNumber[Number];
+		Ar << Number << Who.Key << Who.Value;
+		Residents.Add(Number, Who);
+	}
+
+	// The people themselves.
+	if (!bLoading)
+	{
+		return Sim->Serialize(Ar) && !Ar.IsError();
+	}
+	if (Ar.IsError() || !Sim->Serialize(Ar))
+	{
+		return false;
+	}
+	Clock.Pending = Pending;
+	Clock.Taken = Taken;
+	TripsByNumber = MoveTemp(TripsRead);
+	NextToSend = Next;
+	TripSteps = StepsTripped;
+	ThinkSteps = StepsThought;
+	TurnBacks = Turns;
+	ResidentsByNumber = MoveTemp(Residents);
+	ResidentsOut.Reset();
+	for (const TPair<uint32, TPair<int32, int32>>& Each : ResidentsByNumber)
+	{
+		ResidentsOut.Add(Each.Value);
+	}
+	OutCast = MoveTemp(CastAsWas);
+	// None is an actor yet: each is the crowd's to move until made one again near the players, back on their feet.
+	TArray<FDreamCityAgentHandle> Held;
+	Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		if (Person.bExternal)
+		{
+			Held.Add(Sim->GetPeople().HandleOf(Slot));
+		}
+	});
+	for (const FDreamCityAgentHandle& Person : Held)
+	{
+		Sim->SetExternal(Person, false);
+	}
+	return true;
 }
 
 void UDreamCityCrowdComponent::RestoreAgents(const FInstancedStruct& State)

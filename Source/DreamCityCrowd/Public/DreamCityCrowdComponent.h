@@ -97,7 +97,7 @@ struct DREAMCITYCROWD_API FDreamCityCastSaved
 	FVector Location = FVector::ZeroVector;
 };
 
-/** What a crowd keeps over a save: where its cast are. */
+/** What a crowd keeps over a save: where its cast are. And what moves, written as it is. */
 USTRUCT()
 struct DREAMCITYCROWD_API FDreamCityCrowdSaved
 {
@@ -105,6 +105,11 @@ struct DREAMCITYCROWD_API FDreamCityCrowdSaved
 
 	UPROPERTY(SaveGame)
 	TArray<FDreamCityCastSaved> Cast;
+
+	/** The people on the walkways, where each is going, the cast and the residents among them: for the crowd to go on from
+	 *  there. Empty, or written for other walkways, they are made again round the players, the cast where Cast has them. */
+	UPROPERTY(SaveGame)
+	TArray<uint8> Moving;
 };
 
 /**
@@ -640,8 +645,12 @@ private:
 	 *  in, or standing by it, as they come. After each step's trips. */
 	void TendCast();
 
-	/** The cast at home, or as a save gave them back, as the crowd is made. */
-	void PlaceCast();
+	/** The cast at home, or as a save gave them back, as the crowd is made: as Moved has them, by name, where it has them. */
+	void PlaceCast(const TMap<FName, FCastState>& Moved);
+
+	/** Writes what moves to Ar, as it is; or, the crowd just made, takes it back from one, and the cast as it had them into
+	 *  OutCast: false, and the crowd as it was made, where it was written for other walkways or places, or any of it is amiss. */
+	bool SerializeMoving(FArchive& Ar, TMap<FName, FCastState>& OutCast);
 
 	/** Someone of the cast out on the walkways at a place, or as near Location as the walkways go; false where none are near. */
 	bool PutOut(FCastState& State, const FVector& Location);
