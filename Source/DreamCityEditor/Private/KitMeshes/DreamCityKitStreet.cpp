@@ -310,6 +310,46 @@ namespace DreamCity::KitMeshes
 			B.Prism(Profile, FVector::XAxisVector, FVector::ZAxisVector, FVector::YAxisVector, 0.0, 100.0, ESurface::Stone);
 		}
 
+		/** A guard rail's span along Y, 2 m, between the posts that stand at its ends -- a profile stands those apart, so an
+		 *  opening ends at a post: a sill on the ground, a rail along its top, 90 cm up, and upright bars between. */
+		void Rail(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(10, 200, 5), ESurface::Paint, 0);
+			B.Box(FVector(0, 0, 84), FVector(10, 200, 90), ESurface::Paint, 0);
+			for (double Y = 12.5; Y < 200.0; Y += 12.5)
+			{
+				B.Box(FVector(4, Y - 0.75, 5), FVector(6, Y + 0.75, 84), ESurface::Paint, 0);
+			}
+		}
+
+		/** A guard rail's post round (5, 5), a pale cap on it. */
+		void RailPost(FPieceBuilder& B)
+		{
+			B.Box(FVector(1, 1, 0), FVector(9, 9, 92), ESurface::Paint);
+			B.Box(FVector(0, 0, 92), FVector(10, 10, 95), ESurface::Trim, 0);
+		}
+
+		/** A litter bin round (25, 25): a drum on a short foot, a rim round its mouth and a dark lid in it. */
+		void Bin(FPieceBuilder& B)
+		{
+			Column(B, 25, 25, 10, 0, 8, ESurface::Metal);
+			Column(B, 25, 25, 22, 8, 82, ESurface::Paint);
+			Column(B, 25, 25, 25, 82, 86, ESurface::Trim);
+			Column(B, 25, 25, 20, 86, 90, ESurface::Shadow);
+		}
+
+		/** Litter on the ground, scattered over a metre square, out to its corners: sheets of paper, a few cans lying on their
+		 *  sides and a crushed carton, none more than 6 cm high. */
+		void Litter(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(22, 16, 0.5), ESurface::SignWhite, 0);
+			B.Box(FVector(78, 84, 0), FVector(100, 100, 0.5), ESurface::SignWhite, 0);
+			B.Box(FVector(40, 8, 0), FVector(52, 24, 0.5), ESurface::SignPlate, 0);
+			B.Prism(Ring(30, 3, 3, 8), FVector::YAxisVector, FVector::ZAxisVector, FVector::XAxisVector, 60.0, 72.0, ESurface::Aluminium);
+			B.Prism(Ring(24, 3, 3, 8), FVector::XAxisVector, FVector::ZAxisVector, FVector::YAxisVector, 70.0, 82.0, ESurface::SignRed);
+			B.Box(FVector(46, 40, 0), FVector(60, 52, 5), ESurface::Trim, 0);
+		}
+
 		/** A piece standing on the ground: its Z, out of the section, is up. */
 		FKitPiece StreetPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
 		{
@@ -345,6 +385,10 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
 			StreetPiece(TEXT("BusSign"), FVector(50, 60, 270), FVector(25, 30, 0), &StreetMeshes::BusSign),
 			StreetPiece(TEXT("BusShelter"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelter),
+			StreetPiece(TEXT("Rail"), FVector(10, 200, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
+			StreetPiece(TEXT("RailPost"), FVector(10, 10, 95), FVector(5, 5, 0), &StreetMeshes::RailPost),
+			StreetPiece(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0), &StreetMeshes::Bin),
+			StreetPiece(TEXT("Litter"), FVector(100, 100, 6), FVector(50, 50, 0), &StreetMeshes::Litter),
 		};
 	}
 }

@@ -428,6 +428,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   profile marks them with `point("title")` and the bake writes the line's title -- and a timetable's case below; and
   `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street line, X = 0, glazed along its back
   and part of the way out at each end, a bench along the back facing the road.
+- Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 2 m along Y -- a sill on the
+  ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
+  `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
+  sheets of paper, a few cans on their sides and a crushed carton scattered over a metre square, none more than 6 cm high.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
