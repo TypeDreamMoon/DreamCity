@@ -124,6 +124,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> RailClassNames;
 			TMap<FString, FSourcePos> RailNames;
 			TMap<FString, FSourcePos> StationNames;
+			TMap<FString, FSourcePos> LineNames;
 
 			/** Every district's statement, by index into City->Districts. */
 			TArray<const FDctStatement*> DistrictBlocks;
@@ -567,6 +568,10 @@ namespace DreamCity::Dct
 									else if (Item.Kind == EDctStatement::Block && Item.Keyword == TEXT("station"))
 									{
 										DeclareName(StationNames, Item.Name, At, TEXT("station"));
+									}
+									else if (Item.Kind == EDctStatement::Block && (Item.Keyword == TEXT("bus") || Item.Keyword == TEXT("tram")))
+									{
+										DeclareName(LineNames, Item.Name, At, TEXT("bus or tram line"));
 									}
 									else if (Item.Kind == EDctStatement::Property)
 									{
@@ -1435,11 +1440,107 @@ namespace DreamCity::Dct
 					{
 						CompileStation(Statement);
 					}
+					else if (Statement.Kind == EDctStatement::Block && (Statement.Keyword == TEXT("bus") || Statement.Keyword == TEXT("tram")))
+					{
+						CompileLine(Statement, Statement.Keyword == TEXT("tram"));
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a transit holds rail classes, lines and stations, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a transit holds rail classes, lines, stations, and bus and tram lines, not %s"), *Describe(Statement)));
 					}
 				}
+			}
+
+			/** bus Name { Title = "01"; Vehicles = 3; Stop = BusStop; stop Market = (480m, 40m); ... }, or tram Name { ... }. */
+			void CompileLine(const FDctStatement& Block, const bool bTram)
+			{
+				FDreamCityLineDefinition Line;
+				Line.Name = FName(Block.Name);
+				Line.bTram = bTram;
+				Line.Position = PositionOf(Block.Name.IsEmpty() ? Block.Pos : Block.NamePos);
+				const TCHAR* const What = bTram ? TEXT("tram line") : TEXT("bus line");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("%s %s takes its values and stops in braces"), What, *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("stop"))
+					{
+						FDreamCityLineStopDefinition& Stop = Line.Stops.AddDefaulted_GetRef();
+						Stop.Name = FName(Statement.Name);
+						Stop.Position = PositionOf(Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos);
+						FVector Point = FVector::ZeroVector;
+						if (Statement.Name.IsEmpty())
+						{
+							Error(Codes::MissingArgument, Statement.Pos, TEXT("a stop needs a name, as in stop Market = (480m, 40m);"));
+							Line.Stops.Pop();
+						}
+						else if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("a stop"), Point))
+						{
+							Stop.At = FVector2D(Point);
+						}
+						else
+						{
+							Line.Stops.Pop();
+						}
+						continue;
+					}
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Title, Vehicles and Stop, and its stops, as in stop Market = (480m, 40m); not %s"), What, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Title"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String && !ExprAt(Statement.Value).Text.IsEmpty())
+						{
+							Line.Title = ExprAt(Statement.Value).Text;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Title is what a line's stops and vehicles show, as in Title = \"01\";"));
+						}
+					}
+					else if (Name == TEXT("Vehicles"))
+					{
+						int64 Count = 0;
+						if (ReadWhole(ExprOf(Statement, TEXT("a count")), TEXT("Vehicles"), 1, Count, 100))
+						{
+							Line.Vehicles = static_cast<int32>(Count);
+						}
+					}
+					else if (Name == TEXT("Stop"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stop is the name of the street profile each stop is dressed with, as in Stop = BusStop"));
+						}
+						else
+						{
+							Line.Stop = FName(Word);
+							Line.StopPosition = PositionOf(Statement.ValuePos);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Title, Vehicles and Stop, and its stops"), What, *Name));
+					}
+				}
+				if (Line.Stops.Num() < 2)
+				{
+					Error(Codes::MissingArgument, Block.Name.IsEmpty() ? Block.Pos : Block.NamePos, FString::Printf(TEXT("%s %s runs between two stops or more, as in stop Market = (480m, 40m);"), What, *Block.Name));
+					return;
+				}
+				City->Routes.Add(MoveTemp(Line));
 			}
 
 			void CompileRailClass(const FDctStatement& Block)

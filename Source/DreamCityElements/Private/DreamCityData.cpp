@@ -1001,8 +1001,10 @@ namespace DreamCityDataVersion
 		StationStairs = 25,
 		/** The lanes for buses alone, their paint and their words. */
 		BusLanes = 26,
+		/** The bus and tram lines: their stops, and the ways between them. */
+		Lines = 27,
 
-		Latest = BusLanes,
+		Latest = Lines,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

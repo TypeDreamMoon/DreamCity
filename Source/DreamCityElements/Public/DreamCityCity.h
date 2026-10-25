@@ -376,6 +376,42 @@ struct FDreamCityStationDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** A stop of a line, as the .dct gives it: stop Market = (480m, 40m). */
+struct FDreamCityLineStopDefinition
+{
+	FName Name;
+
+	/** Where it is, cm: the line's vehicles stop by the kerb of the road nearest it. */
+	FVector2D At = FVector2D::ZeroVector;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** A line buses or trams run along the roads, from stop to stop and on from the last to the first: bus Name { ... } or
+ *  tram Name { ... } in a network's transit (Transit.md, Buses and trams). */
+struct FDreamCityLineDefinition
+{
+	FName Name;
+
+	/** Its vehicles are trams: they keep to the lanes their rails are laid along, never moving over. */
+	bool bTram = false;
+
+	/** What its stops and vehicles show, as "01"; empty for its name. */
+	FString Title;
+
+	/** How many vehicles run it. */
+	int32 Vehicles = 2;
+
+	/** The street profile each of its stops is dressed with; none for none. */
+	FName Stop;
+	FDreamCitySourcePosition StopPosition;
+
+	/** In the order they are run, two or more. */
+	TArray<FDreamCityLineStopDefinition> Stops;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -460,6 +496,9 @@ struct FDreamCityDefinition
 	TArray<FDreamCityRailClass> RailClasses;
 	TArray<FDreamCityRailLine> Rails;
 	TArray<FDreamCityStationDefinition> Stations;
+
+	/** The bus and tram lines along the roads. */
+	TArray<FDreamCityLineDefinition> Routes;
 
 	/** Zones laid over the city that say, where they lie, what its districts say (FDreamCityZone). They are in no .dct: the
 	 *  project compile reads them from the level and keeps here those that belong to this city. */

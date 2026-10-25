@@ -10,6 +10,7 @@
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLevelZones.h"
+#include "DreamCityLines.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
@@ -1323,6 +1324,9 @@ namespace DreamCity::Project
 			TArray<FDreamCityDeck> Walked = Out.Layout.Decks;
 			Walked.Append(Out.Layout.Platforms);
 			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Walked).Traffic;
+			// And the lines along them, as they now lie; what the layout said of them it says still.
+			Out.Layout.Traffic.Lines = DreamCity::Lines::PlanLines(Out.Layout.Traffic, Out.Layout.Network, Out.Layout.Streets, City.Definition.Routes,
+				DreamCity::CityId(City.Definition.City), City.Definition.bKeepRight).Lines;
 
 			// On ground of its own, each lot is a terrace, level at the height its street meets it, the ground fitted to the
 			// streets; what stands on a deck stays on it, and the pieces of a building under and over a way through it where

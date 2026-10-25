@@ -9,6 +9,7 @@
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
+#include "DreamCityLines.h"
 #include "DreamCityNoise.h"
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
@@ -3432,6 +3433,11 @@ namespace DreamCity
 		Transit.Diagnostics.Append(DreamCity::Transit::CrossingsAtStations(Transit.Transit));
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
+
+		// The bus and tram lines, along the lanes as they lie.
+		FDreamCityLinesResult Planned = DreamCity::Lines::PlanLines(Layout.Traffic, Layout.Network, Layout.Streets, Definition.Routes, CityId(Definition.City), Definition.bKeepRight);
+		Layout.Traffic.Lines = MoveTemp(Planned.Lines);
+		Layout.Diagnostics.Append(MoveTemp(Planned.Diagnostics));
 
 		// The ground over everything the city draws, every 5 m: out to its outskirts.
 		Layout.Outskirts = FMath::Max(Definition.Outskirts, 0.0);

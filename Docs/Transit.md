@@ -2,7 +2,8 @@
 
 A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers, laid on
 the ground between walls or run in tunnels under them, and the trains that run on them at run time. A line meets no road, cuts no block and has no lanes; what it changes of the city is
-the ground under it, which it keeps open as a raised road does.
+the ground under it, which it keeps open as a raised road does. Its buses and trams run along the roads, from stop to stop
+([Buses and trams](#buses-and-trams)).
 
 ## Writing it
 
@@ -211,6 +212,41 @@ their car (`GetPassengers`, `NumPassengers`). Where the stairs are built, one wh
 for the trains beside it round a loop or on a single track; on an open line, one whose trains go the other way crosses to the
 other platform out of sight -- and one who gets off is handed back on the platform at once, to walk down. Without stairs the
 climb is out of sight, and nobody is drawn on it.
+
+## Buses and trams
+
+A bus or tram line runs along the roads, from stop to stop and on from its last stop to its first, in the same `transit`
+block:
+
+```text
+transit {
+    bus Loop {
+        Title = "01";
+        Vehicles = 3;
+        Stop = BusStop;
+        stop Westside = (12m, 100m);
+        stop Southside = (100m, 12m);
+        stop Eastside = (188m, 100m);
+    }
+    tram Toden { stop Minowa = (40m, 0m); stop Waseda = (900m, 0m); }
+}
+```
+
+`Title` is what its stops and vehicles show (its name unless it says), `Vehicles` how many run it (2), `Stop` the street
+profile each of its stops is dressed with (none unless it says), and each `stop Name = (x, y)` a stop, in the order they are
+run, two or more. A line's name is one of the transit's: two lines of a name are an error.
+
+**Laid out** (`DreamCity::Lines::PlanLines`, `DreamCityLines.h`), after the traffic: each stop stands by the lane by the kerb
+-- a bus lane, where its road has one -- of the road nearest where it is drawn, within 30 m, on the ground where one is near,
+on whichever side of its road makes the whole round shortest; a vehicle stands there with its front abreast of where it is
+drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m. People wait for it
+on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
+next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
+to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further; a tram never
+moves over, and keeps to the lanes its rails are laid along. Each line's stops (`FDreamCityLineStop`: its lane, how far
+along it, where people wait) and the way from each to the next (`FDreamCityLineLeg`: the tracks taken, numbered as the lane
+graph numbers them) are baked with the traffic (`FDreamCityTraffic::Lines`). A stop near no road is said, `DCT5510`, and
+left out; a line with fewer than two stops left, or no way from one of them to the next, is said, `DCT5511`, and left out.
 
 ## Not yet
 

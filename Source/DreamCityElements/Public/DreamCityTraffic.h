@@ -202,6 +202,83 @@ struct DREAMCITYELEMENTS_API FDreamCityParkingSpot
 	float Width = 0;
 };
 
+/** Where a line's vehicles stop, by the kerb. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLineStop
+{
+	GENERATED_BODY()
+
+	/** H(Station, city, "stop", line, name). */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	FName Name;
+
+	/** The lane by the kerb it is on, and how far along it a vehicle's front stands there, cm. */
+	UPROPERTY()
+	int32 Lane = INDEX_NONE;
+
+	UPROPERTY()
+	float Distance = 0;
+
+	/** Where people wait for it: on the sidewalk, a little in from the kerb beside where a vehicle's doors open; and the way
+	 *  the lane runs there. */
+	UPROPERTY()
+	FVector Waiting = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector Direction = FVector::ForwardVector;
+
+	/** Where the kerb is there, under the sidewalk's edge. */
+	UPROPERTY()
+	FVector Kerb = FVector::ZeroVector;
+};
+
+/** The way a line's vehicles go from one of its stops to the next. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLineLeg
+{
+	GENERATED_BODY()
+
+	/** The tracks taken, as the lane graph numbers them -- the lane L is L, the movement M the count of lanes and M -- from the
+	 *  lane of the one stop to that of the next, both in. A lane beside the one before it is moved over to. */
+	UPROPERTY()
+	TArray<int32> Tracks;
+
+	/** How far it is, cm. */
+	UPROPERTY()
+	float Length = 0;
+};
+
+/** A line buses or trams run, from stop to stop and on from the last to the first (DreamCity::Lines::PlanLines). */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLine
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** What its stops and vehicles show; its name where the .dct gives no title. */
+	UPROPERTY()
+	FString Title;
+
+	UPROPERTY()
+	bool bTram = false;
+
+	/** How many vehicles run it. */
+	UPROPERTY()
+	int32 Vehicles = 0;
+
+	UPROPERTY()
+	TArray<FDreamCityLineStop> Stops;
+
+	/** Legs[S]: from Stops[S] to the next, the last's to the first. */
+	UPROPERTY()
+	TArray<FDreamCityLineLeg> Legs;
+};
+
 /** What moves along a city's streets is to move on. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityTraffic
@@ -226,6 +303,10 @@ struct DREAMCITYELEMENTS_API FDreamCityTraffic
 	/** Where cars may park: by road, as the network has its sub-edges, each road's left side first, from its start. */
 	UPROPERTY()
 	TArray<FDreamCityParkingSpot> Parking;
+
+	/** The bus and tram lines, as the .dct gives them. */
+	UPROPERTY()
+	TArray<FDreamCityLine> Lines;
 
 	/** The lane with this identity, or INDEX_NONE. */
 	int32 FindLane(const FDreamCityId& Id) const;
