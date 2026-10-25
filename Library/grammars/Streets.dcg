@@ -84,6 +84,31 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 }
 
+// A bus or tram stop's (Transit.md, Buses and trams): by the kerb where a vehicle's front stands, a sign on its pole with the
+// line's title on both faces of its plate; and on a sidewalk 3 m wide or more a shelter behind it, its back to the street
+// line and its bench facing the road. The section runs from the street line to the kerb; the vehicles' fronts stand at its
+// end where road.forward is 1, and at its start where it is 0.
+profile BusStop(Kit = "@dreamcity/kits/Street")
+{
+    Section when road.sidewalk >= 3m -> split(X) "[Back][Shelter][Walk][Kerbside]"
+    Section -> split(X) "[Walk][Kerbside]"
+    Back(Size = 30cm) -> nil
+    Walk(Size = 1m, Scalable) -> nil
+    Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
+    Shed(Size = 4m) -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
+    Space(Size = 1m, Scalable) -> nil
+    Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
+    Kerbside -> split(Y) "[Ahead][Pole][Space]"
+    Ahead(Size = 80cm) -> nil
+    Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
+    Edge(Size = 10cm, Scalable) -> nil
+    Sign(Size = 50cm) -> BusSign SignFront SignBack
+    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
+    // Each face of its plate, where the bake writes the line's title.
+    SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
+    SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
+}
+
 // A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each
 // end of a corner the traffic comes in by, and where a road stops or gives way instead, a stop or a give-way sign there -- its arm over the lanes coming in, the middle lens of its head marked for the
 // traffic to light -- and a bollard by the kerb in the middle of a long corner; nothing on a corner too short for them.

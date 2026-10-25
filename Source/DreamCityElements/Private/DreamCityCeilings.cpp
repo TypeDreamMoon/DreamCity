@@ -119,6 +119,118 @@ namespace DreamCityCeilingsPrivate
 		}
 		return Scope;
 	}
+
+	/** Leaves out of the dressed streets but those Skip passes over every piece and point that Reaches says reaches what is to be
+	 *  kept clear -- a piece by the base of its box, from its bottom to its top, a point rising from the street under it -- and
+	 *  what stands with it (DreamCity::KeepUnderCeilings). */
+	void LeaveOut(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf,
+		const TFunctionRef<bool(const FDreamCityDressedStreet& Street)> Skip, const TFunctionRef<bool(TConstArrayView<FVector2D> Footprint, double Bottom, double Top)> Reaches)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		for (FDreamCityDressedStreet& Street : Streets)
+		{
+			if (Skip(Street))
+			{
+				continue;
+			}
+			FDreamCityGrammarOutput& Output = Street.Output;
+			TBitArray<> InstanceGone(false, Output.Instances.Num());
+			TBitArray<> PointGone(false, Output.Points.Num());
+			TSet<FString> Groups;
+			bool bAny = false;
+			// The pieces that reach what is kept clear: the base of each one's box, from the bottom of the box to its top.
+			for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
+			{
+				const FDreamCityGrammarInstance& Instance = Output.Instances[Index];
+				const FDreamCityKitSlot* Slot = Instance.Slot.IsNone() ? nullptr : SlotOf(Street.Profile, Instance.Slot);
+				if (!Slot)
+				{
+					continue;
+				}
+				FVector Corners[8];
+				double Bottom = TNumericLimits<double>::Max();
+				double Top = -TNumericLimits<double>::Max();
+				for (int32 Corner = 0; Corner < 8; ++Corner)
+				{
+					const FVector Local((Corner & 1 ? Slot->Size.X : 0.0) - Slot->Pivot.X, (Corner & 2 ? Slot->Size.Y : 0.0) - Slot->Pivot.Y,
+						(Corner & 4 ? Slot->Size.Z : 0.0) - Slot->Pivot.Z);
+					Corners[Corner] = Instance.Transform.TransformPosition(Local);
+					Bottom = FMath::Min(Bottom, Corners[Corner].Z);
+					Top = FMath::Max(Top, Corners[Corner].Z);
+				}
+				const FVector2D Footprint[] = { FVector2D(Corners[0]), FVector2D(Corners[1]), FVector2D(Corners[3]), FVector2D(Corners[2]) };
+				if (Reaches(Footprint, Bottom, Top))
+				{
+					InstanceGone[Index] = true;
+					bAny = true;
+					if (!Instance.Path.IsEmpty())
+					{
+						Groups.Add(FString(GroupOf(Instance.Path)));
+					}
+				}
+			}
+			// The points marked as high as one, rising from the street under them.
+			const bool bCorner = Street.IsCorner() && Network.Nodes.IsValidIndex(Street.Node);
+			const bool bRoad = !Street.IsCorner() && Network.SubEdges.IsValidIndex(Street.SubEdge);
+			for (int32 Index = 0; Index < Output.Points.Num(); ++Index)
+			{
+				const FDreamCityGrammarPoint& Point = Output.Points[Index];
+				const FVector At = Point.Transform.GetLocation();
+				const double Ground = bCorner ? Network.Nodes[Street.Node].Position.Z
+					: bRoad ? HeightNear(Network.SubEdges[Street.SubEdge].Points, FVector2D(At)) : At.Z - 1.0;
+				const FVector2D Place[] = { FVector2D(At) };
+				if (Reaches(Place, FMath::Min(Ground, At.Z - 1.0), At.Z))
+				{
+					PointGone[Index] = true;
+					bAny = true;
+					if (!Point.Path.IsEmpty())
+					{
+						Groups.Add(FString(GroupOf(Point.Path)));
+					}
+				}
+			}
+			if (!bAny)
+			{
+				continue;
+			}
+			// And what stands with them.
+			for (int32 Index = 0; !Groups.IsEmpty() && Index < Output.Instances.Num(); ++Index)
+			{
+				const FString& Path = Output.Instances[Index].Path;
+				InstanceGone[Index] = InstanceGone[Index] || (!Path.IsEmpty() && Groups.Contains(FString(GroupOf(Path))));
+			}
+			for (int32 Index = 0; !Groups.IsEmpty() && Index < Output.Points.Num(); ++Index)
+			{
+				const FString& Path = Output.Points[Index].Path;
+				PointGone[Index] = PointGone[Index] || (!Path.IsEmpty() && Groups.Contains(FString(GroupOf(Path))));
+			}
+			for (int32 Index = Output.Instances.Num() - 1; Index >= 0; --Index)
+			{
+				if (InstanceGone[Index])
+				{
+					Output.Instances.RemoveAt(Index);
+				}
+			}
+			const auto Keep = [&PointGone](auto& Items)
+			{
+				if (Items.Num() != PointGone.Num())
+				{
+					return;
+				}
+				for (int32 Index = PointGone.Num() - 1; Index >= 0; --Index)
+				{
+					if (PointGone[Index])
+					{
+						Items.RemoveAt(Index);
+					}
+				}
+			};
+			Keep(Street.PointRoads);
+			Keep(Street.PointAlong);
+			Keep(Street.PointAcross);
+			Keep(Output.Points);
+		}
+	}
 }
 
 FDreamCityCeiling FDreamCityCeiling::Level(TArray<FVector2D> Ring, const double Underside, const double Depth)
@@ -258,105 +370,43 @@ namespace DreamCity
 		{
 			return;
 		}
-		const FDreamCityNetwork& Network = Layout.Network;
-		for (FDreamCityDressedStreet& Street : Streets)
+		LeaveOut(Streets, Layout, SlotOf, [](const FDreamCityDressedStreet&) { return false; },
+			[&Ceilings](const TConstArrayView<FVector2D> Footprint, const double Bottom, const double Top) { return Ceilings.Reaches(Footprint, Bottom, Top); });
+	}
+
+	void KeepClearOf(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, const TConstArrayView<TArray<FVector2D>> Rings,
+		const TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf)
+	{
+		using namespace DreamCityCeilingsPrivate;
+		if (Rings.IsEmpty())
 		{
-			FDreamCityGrammarOutput& Output = Street.Output;
-			TBitArray<> InstanceGone(false, Output.Instances.Num());
-			TBitArray<> PointGone(false, Output.Points.Num());
-			TSet<FString> Groups;
-			bool bAny = false;
-			// The pieces that reach a ceiling: the base of each one's box, from the bottom of the box to its top.
-			for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
-			{
-				const FDreamCityGrammarInstance& Instance = Output.Instances[Index];
-				const FDreamCityKitSlot* Slot = Instance.Slot.IsNone() ? nullptr : SlotOf(Street.Profile, Instance.Slot);
-				if (!Slot)
-				{
-					continue;
-				}
-				FVector Corners[8];
-				double Bottom = TNumericLimits<double>::Max();
-				double Top = -TNumericLimits<double>::Max();
-				for (int32 Corner = 0; Corner < 8; ++Corner)
-				{
-					const FVector Local((Corner & 1 ? Slot->Size.X : 0.0) - Slot->Pivot.X, (Corner & 2 ? Slot->Size.Y : 0.0) - Slot->Pivot.Y,
-						(Corner & 4 ? Slot->Size.Z : 0.0) - Slot->Pivot.Z);
-					Corners[Corner] = Instance.Transform.TransformPosition(Local);
-					Bottom = FMath::Min(Bottom, Corners[Corner].Z);
-					Top = FMath::Max(Top, Corners[Corner].Z);
-				}
-				const FVector2D Footprint[] = { FVector2D(Corners[0]), FVector2D(Corners[1]), FVector2D(Corners[3]), FVector2D(Corners[2]) };
-				if (Ceilings.Reaches(Footprint, Bottom, Top))
-				{
-					InstanceGone[Index] = true;
-					bAny = true;
-					if (!Instance.Path.IsEmpty())
-					{
-						Groups.Add(FString(GroupOf(Instance.Path)));
-					}
-				}
-			}
-			// The points marked as high as one, rising from the street under them.
-			const bool bCorner = Street.IsCorner() && Network.Nodes.IsValidIndex(Street.Node);
-			const bool bRoad = !Street.IsCorner() && Network.SubEdges.IsValidIndex(Street.SubEdge);
-			for (int32 Index = 0; Index < Output.Points.Num(); ++Index)
-			{
-				const FDreamCityGrammarPoint& Point = Output.Points[Index];
-				const FVector At = Point.Transform.GetLocation();
-				const double Ground = bCorner ? Network.Nodes[Street.Node].Position.Z
-					: bRoad ? HeightNear(Network.SubEdges[Street.SubEdge].Points, FVector2D(At)) : At.Z - 1.0;
-				const FVector2D Place[] = { FVector2D(At) };
-				if (Ceilings.Reaches(Place, FMath::Min(Ground, At.Z - 1.0), At.Z))
-				{
-					PointGone[Index] = true;
-					bAny = true;
-					if (!Point.Path.IsEmpty())
-					{
-						Groups.Add(FString(GroupOf(Point.Path)));
-					}
-				}
-			}
-			if (!bAny)
-			{
-				continue;
-			}
-			// And what stands with them.
-			for (int32 Index = 0; !Groups.IsEmpty() && Index < Output.Instances.Num(); ++Index)
-			{
-				const FString& Path = Output.Instances[Index].Path;
-				InstanceGone[Index] = InstanceGone[Index] || (!Path.IsEmpty() && Groups.Contains(FString(GroupOf(Path))));
-			}
-			for (int32 Index = 0; !Groups.IsEmpty() && Index < Output.Points.Num(); ++Index)
-			{
-				const FString& Path = Output.Points[Index].Path;
-				PointGone[Index] = PointGone[Index] || (!Path.IsEmpty() && Groups.Contains(FString(GroupOf(Path))));
-			}
-			for (int32 Index = Output.Instances.Num() - 1; Index >= 0; --Index)
-			{
-				if (InstanceGone[Index])
-				{
-					Output.Instances.RemoveAt(Index);
-				}
-			}
-			const auto Keep = [&PointGone](auto& Items)
-			{
-				if (Items.Num() != PointGone.Num())
-				{
-					return;
-				}
-				for (int32 Index = PointGone.Num() - 1; Index >= 0; --Index)
-				{
-					if (PointGone[Index])
-					{
-						Items.RemoveAt(Index);
-					}
-				}
-			};
-			Keep(Street.PointRoads);
-			Keep(Street.PointAlong);
-			Keep(Street.PointAcross);
-			Keep(Output.Points);
+			return;
 		}
+		TArray<FBox2D> Bounds;
+		for (const TArray<FVector2D>& Ring : Rings)
+		{
+			FBox2D& Box = Bounds.Add_GetRef(FBox2D(ForceInit));
+			for (const FVector2D& Corner : Ring)
+			{
+				Box += Corner;
+			}
+		}
+		LeaveOut(Streets, Layout, SlotOf, [](const FDreamCityDressedStreet& Street) { return Street.IsStop(); },
+			[&Rings, &Bounds](const TConstArrayView<FVector2D> Footprint, double, double)
+			{
+				FBox2D Box(ForceInit);
+				for (const FVector2D& Corner : Footprint)
+				{
+					Box += Corner;
+				}
+				for (int32 Index = 0; Index < Rings.Num(); ++Index)
+				{
+					if (Bounds[Index].Intersect(Box) && Overlap(Rings[Index], Footprint))
+					{
+						return true;
+					}
+				}
+				return false;
+			});
 	}
 }

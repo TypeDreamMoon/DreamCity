@@ -97,4 +97,9 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API void KeepUnderCeilings(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, const FDreamCityCeilings& Ceilings,
 		TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf);
+
+	/** Leaves out of the dressed streets but the stops' what stands in any of Rings in plan, and what stands with it, as
+	 *  KeepUnderCeilings does: the stretch of sidewalk a bus or tram stop takes, kept for its own dressing. */
+	DREAMCITYELEMENTS_API void KeepClearOf(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, TConstArrayView<TArray<FVector2D>> Rings,
+		TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf);
 }

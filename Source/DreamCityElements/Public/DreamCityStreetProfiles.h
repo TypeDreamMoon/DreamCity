@@ -10,6 +10,7 @@
 #include "DreamCityTraffic.h"
 
 struct FDreamCityLayout;
+struct FDreamCityLineDefinition;
 struct FDreamCityRoadClass;
 
 // Street profiles laid along the shaped streets. A profile runs on each road between its junctions, less the crossings
@@ -120,6 +121,16 @@ struct FDreamCityDressedStreet
 	{
 		return Bridge != INDEX_NONE;
 	}
+
+	/** A bus or tram stop's: its line and the stop, by their indices in the traffic's lines and the line's stops; INDEX_NONE
+	 *  for anything else. Its SubEdge is the road it stands by. */
+	int32 Line = INDEX_NONE;
+	int32 Stop = INDEX_NONE;
+
+	bool IsStop() const
+	{
+		return Stop != INDEX_NONE;
+	}
 };
 
 namespace DreamCity
@@ -192,6 +203,30 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressSkybridges(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf,
 		TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/**
+	 * The stretch of sidewalk a bus or tram stop takes (FDreamCityLineStop): by the kerb beside a vehicle standing there, from
+	 * DreamCity::Lines::StopLength behind its front to abreast of it. Like a corner's, a street piece whose centreline is the
+	 * kerb and whose right street line is the sidewalk's: the road on its left, its section's X from the street line, 0, to
+	 * the kerb, the sidewalk's width, and its Y along the kerb -- the way traffic runs where it keeps right, against it where
+	 * it keeps left, so road.forward is 1 where its vehicles' fronts stand at its end and 0 where they stand at its start,
+	 * and road.backward the other way. road.width and road.sidewalk are the sidewalk's width, road.lanes 1, road.median 0,
+	 * road.titled 1; its kerb the road's. Its identity is the stop's, its seed H(seed, city seed root, stop). False where the
+	 * road has no sidewalk on the stop's side.
+	 */
+	DREAMCITYELEMENTS_API bool StopPiece(const FDreamCityLayout& Layout, int32 Line, int32 Stop, bool bKeepRight, FDreamCityStreetPiece& OutPiece);
+
+	/** The ground a stop piece takes in plan: from its kerb across to its street line. */
+	DREAMCITYELEMENTS_API TArray<FVector2D> StopGround(const FDreamCityStreetPiece& Piece);
+
+	/**
+	 * Every stop of the layout's lines whose line names a profile ProfileOf knows (FDreamCityLineDefinition::Stop) -- a street
+	 * profile, not a corner's -- dressed with it as a road is, on its stop piece. Line by line, stop by stop; stops with
+	 * nothing to dress left out.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressStops(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityLineDefinition> Routes, bool bKeepRight,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
+		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 
 	DREAMCITYELEMENTS_API TArray<FDreamCityWire> HangWires(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets);
 

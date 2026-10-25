@@ -419,6 +419,9 @@ namespace DreamCity::PointTags
 	inline const FName Name(TEXT("name"));
 	/** The face of a stop sign: the bake writes the city's stop word on it, facing its way, and keeps no point there. */
 	inline const FName Word(TEXT("word"));
+	/** The face of a bus or tram stop's sign: the bake writes the title of the stop's line on it, facing its way, and keeps no
+	 *  point there. */
+	inline const FName Title(TEXT("title"));
 }
 
 /**

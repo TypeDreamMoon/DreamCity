@@ -146,7 +146,7 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light`, `name` and `word` too (Corner profiles, Overhead
+itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light`, `name`, `word` and `title` too (Corner profiles, Overhead
 wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
@@ -418,6 +418,21 @@ the city's material for it or the plugin's off-white `MI_Lettering`. `road.title
     NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
     NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
+```
+
+A bus or tram stop's sign is marked the same way with `point("title")`: the bake writes the title of the stop's line
+(`Transit.md`, Buses and trams) on it as it writes the stop word below, and keeps no point. A stop is dressed with its line's
+profile (`Stop`) on its stretch of sidewalk, from the street line to the kerb (`DreamCity::StopPiece`); `road.forward` is 1
+where its vehicles' fronts stand at the section's end and 0 where they stand at its start. The library's `BusStop`:
+
+```text
+    Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
+    Kerbside -> split(Y) "[Ahead][Pole][Space]"
+    Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
+    Sign(Size = 50cm) -> BusSign SignFront SignBack
+    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
+    SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
+    SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
 ```
 
 A stop sign's face is marked the same way with `point("word")`: the bake writes the city's `StopWord` (`City.md`,

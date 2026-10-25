@@ -248,6 +248,15 @@ along it, where people wait) and the way from each to the next (`FDreamCityLineL
 graph numbers them) are baked with the traffic (`FDreamCityTraffic::Lines`). A stop near no road is said, `DCT5510`, and
 left out; a line with fewer than two stops left, or no way from one of them to the next, is said, `DCT5511`, and left out.
 
+**Its stops.** Each stop is a place people go to, tagged `stop`, where they wait, facing the road; its identity the stop's,
+`H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it
+on the stretch of sidewalk it takes: from the street line to the kerb, 12 m long, ending abreast of where a vehicle's front
+stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and nothing the road's own profile stands there is kept --
+a lamp, a tree, a bench and what stands with each are left out (`DreamCity::KeepClearOf`). A name a city's imports hold no
+street profile of is an error. The library's `BusStop` stands a sign on its pole by the kerb a little behind where a
+vehicle's front stands, the line's title written on both faces of its plate, and on a sidewalk 3 m wide or more a shelter
+behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
+
 ## Not yet
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does

@@ -1243,6 +1243,11 @@ namespace DreamCity::Project
 		{
 			BridgeProfile(Bridge.Profile, Bridge.Position, FString::Printf(TEXT("skybridge %s"), *Bridge.Name.ToString()));
 		}
+		// And the bus and tram lines their stops.
+		for (const FDreamCityLineDefinition& Line : Out.Definition.Routes)
+		{
+			BridgeProfile(Line.Stop, Line.StopPosition, FString::Printf(TEXT("the stops of line %s"), *Line.Name.ToString()));
+		}
 
 		// The zones the level lays over it.
 		if (Sources.Zones)
@@ -1532,13 +1537,32 @@ namespace DreamCity::Project
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
 		Out.Streets.Append(DreamCity::DressSkybridges(Out.Layout, ProfileOf, KitOf, Dressing));
-		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, DreamCity::Ceilings(Out.Layout), [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
+		const auto SlotOf = [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
 		{
 			const FDreamCityGrammarIR* Grammar = ProfileOf(Profile);
 			const FDreamCityKit* Kit = Grammar ? KitOf(Grammar->Kit) : nullptr;
 			const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
 			return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
-		});
+		};
+		const FDreamCityCeilings Over = DreamCity::Ceilings(Out.Layout);
+		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, Over, SlotOf);
+		// The bus and tram stops, each dressed with its line's profile; what the road's profile stood there first left out.
+		TArray<FDreamCityDressedStreet> Stops = DreamCity::DressStops(Out.Layout, City.Definition.Routes, City.Definition.bKeepRight, ProfileOf, KitOf, Dressing);
+		if (!Stops.IsEmpty())
+		{
+			TArray<TArray<FVector2D>> Taken;
+			for (const FDreamCityDressedStreet& Stop : Stops)
+			{
+				FDreamCityStreetPiece Piece;
+				if (DreamCity::StopPiece(Out.Layout, Stop.Line, Stop.Stop, City.Definition.bKeepRight, Piece))
+				{
+					Taken.Add(DreamCity::StopGround(Piece));
+				}
+			}
+			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Taken, SlotOf);
+			DreamCity::KeepUnderCeilings(Stops, Out.Layout, Over, SlotOf);
+			Out.Streets.Append(MoveTemp(Stops));
+		}
 		for (FDreamCityDressedStreet& Street : Out.Streets)
 		{
 			for (FDreamCityGrammarInstance& Instance : Street.Output.Instances)

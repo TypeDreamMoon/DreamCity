@@ -8,6 +8,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLines.h"
 #include "DreamCityRandom.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTraffic.h"
@@ -296,6 +297,160 @@ namespace DreamCity
 				Street.PointAcross.Add(Point.Transform.GetLocation().X);
 			}
 			BendOnto(Piece, Street.Output);
+		}
+		return Dressed;
+	}
+
+	bool StopPiece(const FDreamCityLayout& Layout, const int32 LineIndex, const int32 StopIndex, const bool bKeepRight, FDreamCityStreetPiece& OutPiece)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityTraffic& Traffic = Layout.Traffic;
+		if (!Traffic.Lines.IsValidIndex(LineIndex) || !Traffic.Lines[LineIndex].Stops.IsValidIndex(StopIndex))
+		{
+			return false;
+		}
+		const FDreamCityLineStop& Stop = Traffic.Lines[LineIndex].Stops[StopIndex];
+		if (!Traffic.Lanes.IsValidIndex(Stop.Lane))
+		{
+			return false;
+		}
+		const FDreamCityLane& Lane = Traffic.Lanes[Stop.Lane];
+		const int32 SubEdge = Network.FindSubEdge(Lane.SubEdge);
+		const bool bRightSide = Lane.bForward == bKeepRight;
+		if (SubEdge == INDEX_NONE || !Layout.Streets.Roads.IsValidIndex(SubEdge) || Network.SubEdges[SubEdge].Sidewalk <= 0.0
+			|| (bRightSide ? Layout.Streets.Roads[SubEdge].RightSidewalk : Layout.Streets.Roads[SubEdge].LeftSidewalk).IsEmpty())
+		{
+			return false;
+		}
+		const FDreamCityRoadStrip& Carriageway = Layout.Streets.Roads[SubEdge].Carriageway;
+		const TArray<FVector>& Edge = bRightSide ? Carriageway.Right : Carriageway.Left;
+		if (Edge.Num() < 2)
+		{
+			return false;
+		}
+		// The kerb beside the lane, a point every metre or so from StopLength behind the vehicle's front to abreast of it.
+		TArray<double> LaneStations;
+		LaneStations.Add(0.0);
+		for (int32 Index = 1; Index < Lane.Points.Num(); ++Index)
+		{
+			LaneStations.Add(LaneStations.Last() + FVector::Dist(Lane.Points[Index - 1], Lane.Points[Index]));
+		}
+		const double Front = FMath::Clamp<double>(Stop.Distance, 0.0, LaneStations.Last());
+		const double Back = FMath::Max(Front - DreamCity::Lines::StopLength, 0.0);
+		const int32 Steps = FMath::Max(2, FMath::CeilToInt32((Front - Back) / 100.0));
+		FDreamCityStreetPiece Piece;
+		Piece.SubEdge = SubEdge;
+		for (int32 Step = 0; Step <= Steps; ++Step)
+		{
+			const FVector OnLane = PointAt(Lane.Points, LaneStations, FMath::Lerp(Back, Front, double(Step) / Steps));
+			FVector Best = Edge[0];
+			double BestGap = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index + 1 < Edge.Num(); ++Index)
+			{
+				const FVector2D A(Edge[Index]);
+				const FVector2D Ab = FVector2D(Edge[Index + 1]) - A;
+				const double T = Ab.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(FVector2D(OnLane) - A, Ab) / Ab.SizeSquared(), 0.0, 1.0) : 0.0;
+				const double Gap = FVector2D::Distance(FVector2D(OnLane), A + Ab * T);
+				if (Gap < BestGap)
+				{
+					BestGap = Gap;
+					Best = FMath::Lerp(Edge[Index], Edge[Index + 1], T);
+				}
+			}
+			if (Piece.Points.IsEmpty() || FVector::Dist2D(Piece.Points.Last(), Best) > SameStation)
+			{
+				Piece.Points.Add(Best);
+			}
+		}
+		if (Piece.Points.Num() < 2)
+		{
+			return false;
+		}
+		// The sidewalk on its right: with the traffic where it keeps right, against it where it keeps left.
+		if (!bKeepRight)
+		{
+			Algo::Reverse(Piece.Points);
+		}
+		Piece.Stations.Add(0.0);
+		for (int32 Index = 1; Index < Piece.Points.Num(); ++Index)
+		{
+			Piece.Stations.Add(Piece.Stations.Last() + FVector::Dist2D(Piece.Points[Index - 1], Piece.Points[Index]));
+		}
+		const double Sidewalk = Network.SubEdges[SubEdge].Sidewalk;
+		const double Length = Piece.Stations.Last();
+		Piece.Right = Sidewalk;
+		FDreamCityRoadSection& Section = Piece.Section;
+		Section.Id = Stop.Id;
+		Section.Seed = SeedFor(Layout.SeedRoot, Stop.Id);
+		Section.Width = Sidewalk;
+		Section.Length = Length;
+		Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
+		Section.Right = Sidewalk;
+		Section.Kerb = Layout.Streets.KerbOf(SubEdge, bRightSide);
+		Section.Values.Add(RoadValues::Width, Sidewalk);
+		Section.Values.Add(RoadValues::Sidewalk, Sidewalk);
+		Section.Values.Add(RoadValues::Lanes, 1.0);
+		Section.Values.Add(RoadValues::Forward, bKeepRight ? 1.0 : 0.0);
+		Section.Values.Add(RoadValues::Backward, bKeepRight ? 0.0 : 1.0);
+		Section.Values.Add(RoadValues::Median, 0.0);
+		Section.Values.Add(RoadValues::Length, Length);
+		Section.Values.Add(RoadValues::Layer, Lane.Layer);
+		Section.Values.Add(RoadValues::Titled, 1.0);
+		OutPiece = MoveTemp(Piece);
+		return true;
+	}
+
+	TArray<FVector2D> StopGround(const FDreamCityStreetPiece& Piece)
+	{
+		// The kerb, then back along the street line: the sidewalk on the piece's right.
+		TArray<FVector2D> Ring;
+		for (const FVector& Point : Piece.Points)
+		{
+			Ring.Add(FVector2D(Point));
+		}
+		for (int32 Index = Piece.Points.Num() - 1; Index >= 0; --Index)
+		{
+			const FVector2D Ahead = FVector2D(Piece.Points[FMath::Min(Index + 1, Piece.Points.Num() - 1)] - Piece.Points[FMath::Max(Index - 1, 0)]).GetSafeNormal();
+			Ring.Add(FVector2D(Piece.Points[Index]) + FVector2D(-Ahead.Y, Ahead.X) * Piece.Right);
+		}
+		return Ring;
+	}
+
+	TArray<FDreamCityDressedStreet> DressStops(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityLineDefinition> Routes, const bool bKeepRight,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
+	{
+		static const FDreamCityKit NoKit;
+		TArray<FDreamCityDressedStreet> Dressed;
+		for (int32 LineIndex = 0; LineIndex < Layout.Traffic.Lines.Num(); ++LineIndex)
+		{
+			const FDreamCityLine& Line = Layout.Traffic.Lines[LineIndex];
+			const FDreamCityLineDefinition* Drawn = Routes.FindByPredicate([&Line](const FDreamCityLineDefinition& Each) { return Each.Name == Line.Name; });
+			const FDreamCityGrammarIR* Profile = Drawn && !Drawn->Stop.IsNone() ? ProfileOf(Drawn->Stop) : nullptr;
+			if (!Profile || !Profile->bProfile || Profile->bCorner)
+			{
+				continue;
+			}
+			const FDreamCityKit* Kit = KitOf(Profile->Kit);
+			for (int32 StopIndex = 0; StopIndex < Line.Stops.Num(); ++StopIndex)
+			{
+				FDreamCityStreetPiece Piece;
+				if (!StopPiece(Layout, LineIndex, StopIndex, bKeepRight, Piece))
+				{
+					continue;
+				}
+				FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
+				Street.SubEdge = Piece.SubEdge;
+				Street.Line = LineIndex;
+				Street.Stop = StopIndex;
+				Street.Profile = Profile->Name;
+				Street.Output = Grammar::ExpandProfile(Piece.Section, *Profile, Kit ? *Kit : NoKit, Options);
+				for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+				{
+					Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+					Street.PointAcross.Add(Point.Transform.GetLocation().X);
+				}
+				BendOnto(Piece, Street.Output);
+			}
 		}
 		return Dressed;
 	}

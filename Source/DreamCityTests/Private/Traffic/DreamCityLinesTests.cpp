@@ -11,8 +11,12 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLines.h"
 #include "DreamCityProject.h"
+#include "DreamCityStreetProfiles.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -73,6 +77,21 @@ namespace DreamCityLinesTests
 			Best = FMath::Min(Best, FVector2D::Distance(Point, A + Ab * T));
 		}
 		return Best;
+	}
+
+	bool InRing(const FVector2D& Point, TConstArrayView<FVector2D> Ring)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
 	}
 
 	/** Whether a leg's tracks follow on, one from the last: through a junction, or moving over to the lane beside. */
@@ -260,6 +279,197 @@ bool FDreamCityLinesSaidTest::RunTest(const FString& Parameters)
 	}
 	const FString Twice = FString(Town).Replace(TEXT("        }\n    }\n    district"), TEXT("            tram Loop { stop A = (0m, 50m); stop B = (0m, 150m); }\n        }\n    }\n    district"));
 	TestTrue(TEXT("a line's name said twice"), Twice != Town && Compile(*this, Twice, true).HasErrors());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopPiecesTest, "DreamCity.Traffic.Lines.AStopsStretchOfSidewalk",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStopPiecesTest::RunTest(const FString& Parameters)
+{
+	// Kept right, a stop's piece runs with the traffic, its vehicles' fronts at its end; kept left, against it, their fronts at
+	// its start. Its section runs from the street line to the kerb, a sidewalk wide, a bus long.
+	for (const bool bKeepRight : { true, false })
+	{
+		const FDreamCityCompiledCity City = Compile(*this, bKeepRight ? FString(Town) : FString(Town).Replace(TEXT("Boundary = rect("), TEXT("Drive = Left;\n    Boundary = rect(")));
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		TestEqual(TEXT("which side traffic keeps to"), City.Definition.bKeepRight, bKeepRight);
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		if (!TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
+		{
+			return false;
+		}
+		const FDreamCityLine& Line = Layout.Traffic.Lines[0];
+		for (int32 S = 0; S < Line.Stops.Num(); ++S)
+		{
+			const FDreamCityLineStop& Stop = Line.Stops[S];
+			const FDreamCityLane& Lane = Layout.Traffic.Lanes[Stop.Lane];
+			FDreamCityStreetPiece Piece;
+			if (!TestTrue(FString::Printf(TEXT("stop %d has its stretch of sidewalk"), S), DreamCity::StopPiece(Layout, 0, S, bKeepRight, Piece)))
+			{
+				continue;
+			}
+			const FDreamCityRoadSection& Section = Piece.Section;
+			TestEqual(TEXT("its identity the stop's"), Section.Id, Stop.Id);
+			TestTrue(FString::Printf(TEXT("a sidewalk wide (%.0f)"), Section.Width), FMath::IsNearlyEqual(Section.Width, 400.0, 1.0) && FMath::IsNearlyEqual(Piece.Right, 400.0, 1.0));
+			TestTrue(FString::Printf(TEXT("a bus long (%.0f)"), Section.Length), FMath::Abs(Section.Length - DreamCity::Lines::StopLength) < 50.0);
+			TestEqual(TEXT("which end its vehicles' fronts are at"), Section.Values.FindRef(DreamCity::RoadValues::Forward), bKeepRight ? 1.0 : 0.0);
+			TestTrue(TEXT("a kerb up"), FMath::IsNearlyEqual(Section.Kerb, City.Definition.Kerb, 0.5));
+			// Along the kerb beside the lane, the way traffic runs where it keeps right.
+			const FVector2D Along = FVector2D(Piece.Points.Last() - Piece.Points[0]).GetSafeNormal();
+			TestTrue(TEXT("with the traffic or against it"), FVector2D::DotProduct(Along, FVector2D(Stop.Direction).GetSafeNormal()) * (bKeepRight ? 1.0 : -1.0) > 0.95);
+			for (const FVector& Point : Piece.Points)
+			{
+				TestTrue(TEXT("on the kerb beside the lane"), FMath::Abs(Off(Lane, FVector2D(Point)) - Lane.Width * 0.5) < 20.0);
+			}
+			// The front's end abreast of where a vehicle's front stands.
+			const FVector Front = bKeepRight ? Piece.Points.Last() : Piece.Points[0];
+			TestTrue(TEXT("its front abreast of the vehicle's"), FMath::Abs(FVector2D::DotProduct(FVector2D(Front - Stop.Kerb), FVector2D(Stop.Direction).GetSafeNormal()) - 300.0) < 30.0);
+			// The ground it takes: the sidewalk there.
+			const TArray<FVector2D> Ground = DreamCity::StopGround(Piece);
+			double Area = 0.0;
+			for (int32 Index = 0; Index < Ground.Num(); ++Index)
+			{
+				Area += FVector2D::CrossProduct(Ground[Index], Ground[(Index + 1) % Ground.Num()]) * 0.5;
+			}
+			TestTrue(FString::Printf(TEXT("the ground it takes (%.1f m2)"), FMath::Abs(Area) / 10000.0), FMath::Abs(FMath::Abs(Area) - Section.Length * Section.Width) < 2000.0);
+			for (const FVector2D& Corner : Ground)
+			{
+				TestTrue(TEXT("on the sidewalk"), Off(Lane, Corner) > Lane.Width * 0.5 - 20.0 && Off(Lane, Corner) < Lane.Width * 0.5 + 420.0);
+			}
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopsDressedTest, "DreamCity.Traffic.Lines.TheLibrarysStopsAreSignedAndSheltered",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
+{
+	// The avenues dressed by the library's boulevard, the stops by its bus stop.
+	FFileTable Files = SmallFiles();
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+	for (const TCHAR* Library : { TEXT("grammars/Streets.dcg"), TEXT("kits/Street.dck") })
+	{
+		FString Text;
+		TestTrue(FString::Printf(TEXT("the library's %s"), Library), Plugin.IsValid() && FFileHelper::LoadFileToString(Text, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), Library)));
+		Files.Texts.Add(FString(TEXT("Lib/")) + Library, Text);
+	}
+	Files.Texts.Add(TEXT("Cities/Lines.dct"), FString(TEXT("import \"@dreamcity/grammars/Streets.dcg\";\n")) + FString(Town)
+		.Replace(TEXT("BusLane = true; Crossing = 3m; }"), TEXT("BusLane = true; Crossing = 3m; Profile = Boulevard; }"))
+		.Replace(TEXT("Vehicles = 3;"), TEXT("Vehicles = 3;\n                Stop = BusStop;")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Lines.dct"), SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	if (!TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityLine& Line = Layout.Traffic.Lines[0];
+	TArray<TArray<FVector2D>> Grounds;
+	for (int32 S = 0; S < Line.Stops.Num(); ++S)
+	{
+		FDreamCityStreetPiece Piece;
+		if (DreamCity::StopPiece(Layout, 0, S, true, Piece))
+		{
+			Grounds.Add(DreamCity::StopGround(Piece));
+		}
+	}
+	int32 Dressed = 0;
+	int32 Signs = 0;
+	int32 Shelters = 0;
+	int32 Titles = 0;
+	int32 InTheWay = 0;
+	int32 RoadPieces = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		if (Street.IsStop())
+		{
+			++Dressed;
+			const FDreamCityLineStop& Stop = Line.Stops[Street.Stop];
+			for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				const FVector At = Instance.Transform.GetLocation();
+				if (Instance.Slot == TEXT("BusSign"))
+				{
+					++Signs;
+					// By the kerb, a little behind where the vehicle's front stands, on the sidewalk.
+					const FVector2D Way = FVector2D(Stop.Direction).GetSafeNormal();
+					const double Ahead = FVector2D::DotProduct(FVector2D(At - Stop.Kerb), Way);
+					TestTrue(FString::Printf(TEXT("the sign by the vehicle's front (%.0f cm on from its doors)"), Ahead), Ahead > 150.0 && Ahead < 300.0);
+					TestTrue(FString::Printf(TEXT("the sign by the kerb (%.0f cm in)"), FVector2D::Distance(FVector2D(At), FVector2D(Stop.Kerb) + Way * Ahead)),
+						FVector2D::Distance(FVector2D(At), FVector2D(Stop.Kerb) + Way * Ahead) < 60.0);
+					TestTrue(TEXT("on the sidewalk"), FMath::Abs(At.Z - Stop.Kerb.Z - City.Definition.Kerb) < 1.0);
+				}
+				Shelters += Instance.Slot == TEXT("BusShelter") ? 1 : 0;
+			}
+			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				Titles += Point.Tags.Contains(DreamCity::PointTags::Title) ? 1 : 0;
+			}
+			continue;
+		}
+		// Nothing of the boulevard's stands where a stop is.
+		for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+		{
+			++RoadPieces;
+			for (const TArray<FVector2D>& Ground : Grounds)
+			{
+				InTheWay += InRing(FVector2D(Instance.Transform.GetLocation()), Ground) ? 1 : 0;
+			}
+		}
+	}
+	TestEqual(TEXT("every stop dressed"), Dressed, 4);
+	TestEqual(TEXT("a sign at each"), Signs, 4);
+	TestEqual(TEXT("a shelter at each, the sidewalk 4 m wide"), Shelters, 4);
+	TestEqual(TEXT("both faces of each plate marked"), Titles, 8);
+	TestTrue(TEXT("the boulevard dressed"), RoadPieces > 20);
+	TestEqual(TEXT("nothing of the boulevard's where a stop is"), InTheWay, 0);
+
+	// Baked: the line's title on the plates, and a place to wait at each stop.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Path) { return Path.Contains(TEXT("SM_Bus")); });
+	const FDreamCitySurfaceMesh* Lettering = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Lettering; });
+	int32 OnPlates = 0;
+	if (TestNotNull(TEXT("lettered"), Lettering))
+	{
+		for (const FVector3f& Corner : Lettering->Positions)
+		{
+			for (const FDreamCityLineStop& Stop : Line.Stops)
+			{
+				OnPlates += FVector::Dist2D(FVector(Corner), Stop.Kerb) < 800.0 && FMath::Abs(Corner.Z - (Stop.Kerb.Z + City.Definition.Kerb + 245.0)) < 20.0 ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(TEXT("the title on the plates"), OnPlates > 0);
+	int32 Places = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		if (!Point.HasTag(DreamCity::PointTags::Stop))
+		{
+			continue;
+		}
+		const FDreamCityLineStop* Stop = Line.Stops.FindByPredicate([&Point](const FDreamCityLineStop& Each) { return Each.Id == Point.Id; });
+		TestTrue(TEXT("a stop's place where its people wait"), Stop && FVector::Dist(Point.Location, Stop->Waiting) < 1.0);
+		TestTrue(TEXT("facing the road"), Stop && FVector2D::DotProduct(FVector2D(Point.Forward), FVector2D(Stop->Kerb - Stop->Waiting).GetSafeNormal()) > 0.95);
+		Places += Stop ? 1 : 0;
+	}
+	TestEqual(TEXT("a place at each stop"), Places, 4);
 	return true;
 }
 

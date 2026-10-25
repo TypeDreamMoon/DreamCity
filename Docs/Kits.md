@@ -417,6 +417,11 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   lettering (`Grammar.md`, Name plates); `YieldStart` and `YieldEnd`, a triangle point down 60 cm along
   each side, red round a white middle; each on a post, its face 3 mm behind the front of its box -- a blank one's at it (`MI_SignRed`,
   `MI_SignWhite`).
+- Its bus and tram stops' pieces: `BusSign`, a pole on a foot with a round plate 50 cm across on its top in the name plates'
+  enamel, its faces 1 cm either side of the pole's axis along Y and their middles 2.45 m up -- where the library's stop
+  profile marks them with `point("title")` and the bake writes the line's title -- and a timetable's case below; and
+  `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street line, X = 0, glazed along its back
+  and part of the way out at each end, a bench along the back facing the road.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

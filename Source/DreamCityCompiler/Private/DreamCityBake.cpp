@@ -462,6 +462,21 @@ namespace DreamCity::Project
 		}
 		// And the doors the bridges between buildings come to, a floor up or more.
 		DreamCity::SkybridgeDoors(Layout.Skybridges, Out.Points);
+		// And where people wait at each stop of the bus and tram lines, facing the road.
+		for (const FDreamCityLine& Line : Layout.Traffic.Lines)
+		{
+			for (const FDreamCityLineStop& Stop : Line.Stops)
+			{
+				FDreamCityPoint& Point = Out.Points.AddDefaulted_GetRef();
+				Point.Id = Stop.Id;
+				Point.Tags = { DreamCity::PointTags::Stop };
+				Point.Location = Stop.Waiting;
+				const FVector2D Facing = FVector2D(Stop.Kerb - Stop.Waiting).GetSafeNormal();
+				Point.Forward = Facing.IsNearlyZero() ? FVector(-Stop.Direction.Y, Stop.Direction.X, 0.0).GetSafeNormal() : FVector(Facing, 0.0);
+				Point.Road = Layout.Traffic.Lanes.IsValidIndex(Stop.Lane) ? Layout.Traffic.Lanes[Stop.Lane].SubEdge : FDreamCityId();
+				Point.bMade = true;
+			}
+		}
 
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
 		// each under its road; hands do not change them. A piece bent along its road is surface of its own kind, which
@@ -503,6 +518,18 @@ namespace DreamCity::Project
 						const FDreamCityPoint Face = PointOf(Marked);
 						bFontRead = DreamCity::Lettering::AddLettering(Lettering, *Title, Face.Location, Face.Forward, DreamCity::Lettering::NameHeight,
 							DreamCity::Lettering::NameWidth, DreamCity::Lettering::NameLift, Font, &Missing) || FVector(Face.Forward.X, Face.Forward.Y, 0.0).IsNearlyZero();
+					}
+					continue;
+				}
+				// Nor is a stop sign's plate: its line's title is written on it.
+				if (Marked.Tags.Contains(DreamCity::PointTags::Title))
+				{
+					const FString* Title = Street.IsStop() && Layout.Traffic.Lines.IsValidIndex(Street.Line) ? &Layout.Traffic.Lines[Street.Line].Title : nullptr;
+					if (Title && !Title->IsEmpty() && bFontRead)
+					{
+						const FDreamCityPoint Face = PointOf(Marked);
+						bFontRead = DreamCity::Lettering::AddLettering(Lettering, *Title, Face.Location, Face.Forward, DreamCity::Lettering::SignHeight,
+							DreamCity::Lettering::SignWidth, DreamCity::Lettering::SignLift, Font, &Missing) || FVector(Face.Forward.X, Face.Forward.Y, 0.0).IsNearlyZero();
 					}
 					continue;
 				}

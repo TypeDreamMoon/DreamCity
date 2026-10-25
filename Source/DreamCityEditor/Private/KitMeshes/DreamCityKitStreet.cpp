@@ -256,6 +256,46 @@ namespace DreamCity::KitMeshes
 			GiveWaySign(B, 1.0);
 		}
 
+		/**
+		 * A bus or tram stop's sign: on a foot 50 by 60 cm, a pole at (25, 30), and on its top a round plate 50 cm across about
+		 * the pole's axis along Y, 2 cm thick, its faces at Y 29 and 31 and its middle 2.45 m up -- the profile that stands it
+		 * marks each face's middle with point("title"), and the bake writes the line's title there (DreamCity::Lettering) --
+		 * and below it a timetable's case across the pole, glazed both sides.
+		 */
+		void BusSign(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(50, 60, 3), ESurface::Stone);
+			Column(B, 25, 30, 4, 3, 220, ESurface::Paint);
+			B.Prism(Ring(25, 245, 25, 24), FVector::XAxisVector, FVector::ZAxisVector, FVector::YAxisVector, 29.0, 31.0, ESurface::SignPlate);
+			B.Box(FVector(8, 27, 120), FVector(42, 33, 175), ESurface::Paint, 0);
+			B.Box(FVector(11, 26.5, 124), FVector(39, 27, 171), ESurface::PaleGlass, 0);
+			B.Box(FVector(11, 33, 124), FVector(39, 33.5, 171), ESurface::PaleGlass, 0);
+		}
+
+		/**
+		 * A shelter at a stop, its back on the street line (X = 0) and open to the road (+X): four posts, a roof over all of it,
+		 * glass along its back and two-thirds of the way out at each end, and a bench along the back facing the road.
+		 */
+		void BusShelter(FPieceBuilder& B)
+		{
+			for (const double X0 : { 0.0, 140.0 })
+			{
+				for (const double Y0 : { 0.0, 390.0 })
+				{
+					B.Box(FVector(X0, Y0, 0), FVector(X0 + 10, Y0 + 10, 240), ESurface::Paint);
+				}
+			}
+			B.Box(FVector(0, 0, 240), FVector(150, 400, 260), ESurface::Paint, 0);
+			B.Box(FVector(3, 10, 20), FVector(5, 390, 230), ESurface::PaleGlass, 0);
+			B.Box(FVector(10, 3, 20), FVector(100, 5, 230), ESurface::PaleGlass, 0);
+			B.Box(FVector(10, 395, 20), FVector(100, 397, 230), ESurface::PaleGlass, 0);
+			B.Box(FVector(15, 60, 42), FVector(55, 340, 46), ESurface::Wood, 0);
+			for (const double Y0 : { 70.0, 324.0 })
+			{
+				B.Box(FVector(20, Y0, 0), FVector(50, Y0 + 6, 42), ESurface::Paint);
+			}
+		}
+
 		/** A stain on the ground: a slab a metre square and a centimetre thick, its top a centimetre up; the stain master
 		 *  draws the stain in it, and nothing at its edges. */
 		void Stain(FPieceBuilder& B)
@@ -303,6 +343,8 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("StopEnd"), FVector(60, 9, 255), FVector(30, 4, 0), &StreetMeshes::StopSignEnd),
 			StreetPiece(TEXT("YieldStart"), FVector(60, 9, 240), FVector(30, 5, 0), &StreetMeshes::GiveWayStart),
 			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
+			StreetPiece(TEXT("BusSign"), FVector(50, 60, 270), FVector(25, 30, 0), &StreetMeshes::BusSign),
+			StreetPiece(TEXT("BusShelter"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelter),
 		};
 	}
 }

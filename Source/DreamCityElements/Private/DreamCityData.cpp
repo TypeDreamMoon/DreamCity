@@ -1003,8 +1003,10 @@ namespace DreamCityDataVersion
 		BusLanes = 26,
 		/** The bus and tram lines: their stops, and the ways between them. */
 		Lines = 27,
+		/** The places people wait at the stops, and what the stops' profile stands there. */
+		Stops = 28,
 
-		Latest = Lines,
+		Latest = Stops,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

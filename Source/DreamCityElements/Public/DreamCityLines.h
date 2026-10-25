@@ -32,6 +32,9 @@ namespace DreamCity::Lines
 	inline constexpr double StopFromStart = 2500.0;
 	inline constexpr double StopBeforeEnd = 2000.0;
 
+	/** How long a stretch of sidewalk a stop takes, behind where a vehicle's front stands there: a bus's length, cm. */
+	inline constexpr double StopLength = 1200.0;
+
 	/** People wait this far in from the kerb, or halfway across the sidewalk where it is narrower, cm. */
 	inline constexpr double WaitIn = 120.0;
 

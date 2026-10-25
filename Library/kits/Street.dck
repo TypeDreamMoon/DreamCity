@@ -37,4 +37,10 @@ kit "@dreamcity/kits/Street"
     StopEnd    { Mesh = "/DreamCity/Kits/Street/SM_StopEnd";    Size = (60cm, 9cm, 255cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; }
     YieldStart { Mesh = "/DreamCity/Kits/Street/SM_YieldStart"; Size = (60cm, 9cm, 240cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; }
     YieldEnd   { Mesh = "/DreamCity/Kits/Street/SM_YieldEnd";   Size = (60cm, 9cm, 240cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; }
+
+    // A bus or tram stop: its sign, a round plate on a pole, its faces 1 cm either side of the pole's axis along Y and their
+    // middles 2.45 m up -- where a profile marks them with point("title"), the bake writes the line's title -- a timetable
+    // below it; and a shelter, its back on the street line and open to the road, a bench along its back.
+    BusSign    { Mesh = "/DreamCity/Kits/Street/SM_BusSign";    Size = (50cm, 60cm, 270cm);   Pivot = (25cm, 30cm, 0);  Up = Y; Material = Paint; }
+    BusShelter { Mesh = "/DreamCity/Kits/Street/SM_BusShelter"; Size = (150cm, 400cm, 260cm); Pivot = (75cm, 200cm, 0); Up = Y; Material = Paint; }
 }
