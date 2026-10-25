@@ -138,6 +138,18 @@ bool FDreamCityLetteringShapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the missing one said"), Lacking.Len() == 1);
 	TestTrue(TEXT("the others drawn"), !Gap.IsEmpty());
 
+	// Many glyphs drawn for the first time in one word: each as it is drawn again, however many came after it.
+	FString Many;
+	for (int32 Code = 0x7A00; Code < 0x7A00 + 400; ++Code)
+	{
+		Many.AppendChar(TCHAR(Code));
+	}
+	TArray<FVector2D> First;
+	TArray<FVector2D> Again;
+	Shape(Many, Font, 14.0, 100000.0, First);
+	Shape(Many, Font, 14.0, 100000.0, Again);
+	TestTrue(FString::Printf(TEXT("the same the first time as the next (%d corners)"), First.Num()), First.Num() > 400 * 6 && First == Again);
+
 	// No font, nothing.
 	TestFalse(TEXT("an unreadable font draws nothing"), Shape(TEXT("A"), TEXT("Z:/Nowhere/None.ttf"), 14.0, 80.0, Corners));
 

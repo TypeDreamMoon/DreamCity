@@ -200,19 +200,20 @@ namespace DreamCityLetteringPrivate
 			return (static_cast<double>(Face->ascender) + static_cast<double>(Face->descender)) * 0.5;
 		}
 
-		/** The glyph for Code, drawn the first time it is asked for; null where the font has none. */
+		/** The glyph for Code, drawn the first time it is asked for; null where the font has none. It stays where it is however
+		 *  many more are drawn after it. */
 		const FGlyph* Glyph(const uint32 Code)
 		{
-			if (const FGlyph* Kept = Glyphs.Find(Code))
+			if (const TUniquePtr<FGlyph>* Kept = Glyphs.Find(Code))
 			{
-				return Kept;
+				return Kept->Get();
 			}
 			const FT_UInt Index = FT_Get_Char_Index(Face, Code);
 			if (Index == 0 || FT_Load_Glyph(Face, Index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_IGNORE_TRANSFORM) != 0)
 			{
 				return nullptr;
 			}
-			FGlyph& Glyph = Glyphs.Add(Code);
+			FGlyph& Glyph = *Glyphs.Add(Code, MakeUnique<FGlyph>());
 			Glyph.Advance = static_cast<double>(Face->glyph->advance.x);
 			FT_Outline& Outline = Face->glyph->outline;
 			if (Outline.n_contours <= 0)
@@ -257,7 +258,7 @@ namespace DreamCityLetteringPrivate
 		TArray<uint8> Bytes;
 		FT_Library Library = nullptr;
 		FT_Face Face = nullptr;
-		TMap<uint32, FGlyph> Glyphs;
+		TMap<uint32, TUniquePtr<FGlyph>> Glyphs;
 	};
 
 	FCriticalSection FontsLock;
