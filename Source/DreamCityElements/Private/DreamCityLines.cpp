@@ -125,6 +125,9 @@ namespace DreamCityLinesPrivate
 	{
 		int32 Lane = INDEX_NONE;
 		double Distance = 0.0;
+
+		/** How far it is from where the stop was drawn, as the round counts it. */
+		double Off = 0.0;
 	};
 
 	/** The way from From to each of To, shortest first: how far, and the tracks taken, From's and its lane's both in. */
@@ -327,29 +330,31 @@ namespace DreamCity::Lines
 		for (const FDreamCityLineDefinition& Line : Lines)
 		{
 			const FString LineName = Line.Name.ToString();
-			// Each stop's places: by the kerb lane nearest it, and by the kerb lane the other way along the same road.
+			// Each stop's places: by the lane by the kerb of each road near it, each way, the nearest few.
 			struct FStop
 			{
 				int32 Index = INDEX_NONE;
-				TArray<FSpot, TInlineAllocator<2>> Spots;
+				TArray<FSpot, TInlineAllocator<StopPlaces>> Spots;
 			};
 			TArray<FStop> Stops;
 			for (int32 Index = 0; Index < Line.Stops.Num(); ++Index)
 			{
 				const FDreamCityLineStopDefinition& Drawn = Line.Stops[Index];
 				const auto ByKerb = [&](const FDreamCityLane& Lane) { return bKeepRight ? Lane.Right == INDEX_NONE : Lane.Left == INDEX_NONE; };
-				const auto SpotOn = [&](const int32 Lane, const FOnLine& On)
+				const auto SpotOn = [&](const int32 Lane, const FOnLine& On, const double Score)
 				{
 					const FDreamCityLane& Each = Traffic.Lanes[Lane];
 					const double Length = LengthOf(Each.Points);
 					const double End = Each.StopBack >= 0.0f ? Length - Each.StopBack : Length;
 					const double Low = StopFromStart;
 					const double High = End - StopBeforeEnd;
-					return FSpot{ Lane, High >= Low ? FMath::Clamp(On.Along, Low, High) : Length * 0.5 };
+					// On a lane too short for both, its back clear of the lane's start where the lane lets it be.
+					const double Short = FMath::Min(FMath::Max(StopLength + StopBackClear, Length * 0.5), FMath::Max(End, Length * 0.5));
+					return FSpot{ Lane, High >= Low ? FMath::Clamp(On.Along, Low, High) : Short, Score };
 				};
-				int32 Best = INDEX_NONE;
-				double BestScore = Unreached;
-				FOnLine BestOn;
+				// The nearest of each road each way, on the ground before over it or under it.
+				TMap<TPair<FDreamCityId, bool>, TPair<double, int32>> ByRoad;
+				TMap<int32, FOnLine> Ons;
 				for (int32 Lane = 0; Lane < Traffic.Lanes.Num(); ++Lane)
 				{
 					const FDreamCityLane& Each = Traffic.Lanes[Lane];
@@ -357,17 +362,23 @@ namespace DreamCity::Lines
 					{
 						continue;
 					}
-					const FOnLine On = Nearest(Each.Points, Drawn.At);
-					// On the ground before over it or under it.
+					const FOnLine On = DreamCityLinesPrivate::Nearest(Each.Points, Drawn.At);
 					const double Score = On.Off + (Each.Layer != 0 ? StopReach * 3.0 : 0.0);
-					if (On.Off <= StopReach && Score < BestScore)
+					if (On.Off > StopReach)
 					{
-						Best = Lane;
-						BestScore = Score;
-						BestOn = On;
+						continue;
+					}
+					TPair<double, int32>& Kept = ByRoad.FindOrAdd({ Each.SubEdge, Each.bForward }, { Unreached, INDEX_NONE });
+					if (Score < Kept.Key)
+					{
+						Kept = { Score, Lane };
+						Ons.Add(Lane, On);
 					}
 				}
-				if (Best == INDEX_NONE)
+				TArray<TPair<double, int32>> Found;
+				ByRoad.GenerateValueArray(Found);
+				Found.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+				if (Found.IsEmpty())
 				{
 					Result.Diagnostics.Add(Warning(TEXT("DCT5510"), Drawn.Position, FString::Printf(TEXT("line %s: stop %s at (%.0f m, %.0f m) is within %.0f m of no road a vehicle can stop by, and is left out"),
 						*LineName, *Drawn.Name.ToString(), Drawn.At.X / 100.0, Drawn.At.Y / 100.0, StopReach / 100.0)));
@@ -375,19 +386,9 @@ namespace DreamCity::Lines
 				}
 				FStop& Stop = Stops.AddDefaulted_GetRef();
 				Stop.Index = Index;
-				Stop.Spots.Add(SpotOn(Best, BestOn));
-				for (int32 Lane = 0; Lane < Traffic.Lanes.Num(); ++Lane)
+				for (int32 Each = 0; Each < Found.Num() && Each < StopPlaces; ++Each)
 				{
-					const FDreamCityLane& Each = Traffic.Lanes[Lane];
-					if (Lane != Best && Each.SubEdge == Traffic.Lanes[Best].SubEdge && Each.bForward != Traffic.Lanes[Best].bForward && ByKerb(Each) && Each.Points.Num() >= 2)
-					{
-						const FOnLine On = Nearest(Each.Points, Drawn.At);
-						if (On.Off <= StopReach)
-						{
-							Stop.Spots.Add(SpotOn(Lane, On));
-						}
-						break;
-					}
+					Stop.Spots.Add(SpotOn(Found[Each].Value, Ons[Found[Each].Value], Found[Each].Key));
 				}
 			}
 			if (Stops.Num() < 2)
@@ -429,7 +430,7 @@ namespace DreamCity::Lines
 				TArray<TArray<TPair<double, int32>>> Upto;
 				Upto.SetNum(Count);
 				Upto[0].Init({ Unreached, INDEX_NONE }, Stops[0].Spots.Num());
-				Upto[0][First] = { 0.0, INDEX_NONE };
+				Upto[0][First] = { Stops[0].Spots[First].Off * OffCost, INDEX_NONE };
 				for (int32 S = 1; S < Count; ++S)
 				{
 					Upto[S].Init({ Unreached, INDEX_NONE }, Stops[S].Spots.Num());
@@ -438,9 +439,10 @@ namespace DreamCity::Lines
 						for (int32 B = 0; B < Stops[S].Spots.Num() && Upto[S - 1][A].Key < Unreached; ++B)
 						{
 							const double Way = Ways[S - 1][A][B].Cost;
-							if (Way < Unreached && Upto[S - 1][A].Key + Way < Upto[S][B].Key)
+							const double Here = Upto[S - 1][A].Key + Way + Stops[S].Spots[B].Off * OffCost;
+							if (Way < Unreached && Here < Upto[S][B].Key)
 							{
-								Upto[S][B] = { Upto[S - 1][A].Key + Way, A };
+								Upto[S][B] = { Here, A };
 							}
 						}
 					}

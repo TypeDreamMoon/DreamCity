@@ -30,12 +30,19 @@ namespace DreamCity::Lines
 	inline constexpr double StopReach = 3000.0;
 
 	/** A vehicle at a stop stands with its front no nearer the start of the lane than this, nor nearer its end -- its stop
-	 *  line, where it has one -- than StopBeforeEnd; on a lane too short for both, halfway along it, cm. */
+	 *  line, where it has one -- than StopBeforeEnd; on a lane too short for both, with its back StopBackClear past the
+	 *  lane's start -- StopLength and that from it -- as far as its stop line lets it, and halfway along the lane at least, cm. */
 	inline constexpr double StopFromStart = 2500.0;
 	inline constexpr double StopBeforeEnd = 2000.0;
+	inline constexpr double StopBackClear = 300.0;
 
 	/** How long a stretch of sidewalk a stop takes, behind where a vehicle's front stands there: a bus's length, cm. */
 	inline constexpr double StopLength = 1200.0;
+
+	/** The places a stop may stand at: by the lane by the kerb of the roads near where it is drawn, each way, the nearest so
+	 *  many; and how much further each centimetre from where it is drawn counts the round. */
+	inline constexpr int32 StopPlaces = 6;
+	inline constexpr double OffCost = 3.0;
 
 	/** People wait this far in from the kerb, or halfway across the sidewalk where it is narrower, cm. */
 	inline constexpr double WaitIn = 120.0;
@@ -56,8 +63,9 @@ namespace DreamCity::Lines
 
 	/**
 	 * Each line's stops and the way between them. A stop stands by the lane by the kerb -- a bus lane, where its road has one
-	 * -- nearest where the .dct puts it, within StopReach, on the ground where one is near, on whichever side of its road
-	 * makes the whole round shortest; a vehicle stands there with its front where the stop is along the lane, held off the
+	 * -- of one of the roads near where the .dct puts it, within StopReach, on the ground where one is near: of the nearest
+	 * StopPlaces of them, each road each way, the one that makes the whole round shortest, each centimetre off where it is
+	 * drawn counting OffCost; a vehicle stands there with its front where the stop is along the lane, held off the
 	 * lane's ends. The way from each stop to the next is the shortest along the lanes and through the junctions, a bus
 	 * moving over from one lane to the one beside it where it must. A stop near no such lane is said, DCT5510, and left out;
 	 * a line with no way from one of its stops to the next, or fewer than two stops, DCT5511, and the line left out. A pure

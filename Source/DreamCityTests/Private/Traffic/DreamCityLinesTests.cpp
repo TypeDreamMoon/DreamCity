@@ -756,4 +756,58 @@ bool FDreamCityTramRailsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesKeepToTheirRoadsTest, "DreamCity.Traffic.Lines.AStopKeepsToItsLinesRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLinesKeepToTheirRoadsTest::RunTest(const FString& Parameters)
+{
+	// A side street off the south avenue, the south stop drawn by it, nearer its lanes than the avenue's: the stop keeps to the
+	// avenue the round runs along, and the round turns into no side street.
+	const FString Text = FString(Town)
+		.Replace(TEXT("        class Avenue {"), TEXT("        Spur = line((70m, 0m), (70m, -64m), Class = Avenue);\n        class Avenue {"))
+		.Replace(TEXT("stop Southside = (100m, 12m);"), TEXT("stop Southside = (73m, -16m);"));
+	const FDreamCityCompiledCity City = Compile(*this, Text);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	if (!TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityLine& Line = Layout.Traffic.Lines[0];
+	const auto RoadOf = [&Layout](const int32 Lane)
+	{
+		const int32 SubEdge = Layout.Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge);
+		return SubEdge == INDEX_NONE ? INDEX_NONE : Layout.Network.SubEdges[SubEdge].ParentIndex;
+	};
+	// The spur, the road whose lanes run north and south at its x.
+	int32 Spur = INDEX_NONE;
+	for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+	{
+		const FDreamCityLane& Each = Layout.Traffic.Lanes[Lane];
+		const FVector2D Way = FVector2D(Each.Points.Last() - Each.Points[0]).GetSafeNormal();
+		if (FMath::Abs(Way.Y) > 0.99 && FMath::Abs(Each.Points[0].X - 7000.0) < 1000.0)
+		{
+			Spur = RoadOf(Lane);
+		}
+	}
+	TestTrue(TEXT("the spur laid"), Spur != INDEX_NONE);
+	for (const FDreamCityLineStop& Stop : Line.Stops)
+	{
+		TestTrue(FString::Printf(TEXT("stop %s on the square"), *Stop.Name.ToString()), RoadOf(Stop.Lane) != Spur);
+	}
+	int32 IntoTheSpur = 0;
+	for (const FDreamCityLineLeg& Leg : Line.Legs)
+	{
+		for (const int32 Track : Leg.Tracks)
+		{
+			IntoTheSpur += Track < Layout.Traffic.Lanes.Num() && RoadOf(Track) == Spur ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("the round turns into no side street"), IntoTheSpur, 0);
+	return true;
+}
+
 #endif

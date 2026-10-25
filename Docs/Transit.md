@@ -234,12 +234,16 @@ transit {
 
 `Title` is what its stops and vehicles show (its name unless it says), `Vehicles` how many run it (2), `Stop` the street
 profile each of its stops is dressed with (none unless it says), and each `stop Name = (x, y)` a stop, in the order they are
-run, two or more. A line's name is one of the transit's: two lines of a name are an error.
+run, two or more. The order says which way round a line goes: round a loop with its stops drawn by its outer kerb, where
+traffic keeps right, that is clockwise -- the lanes by that kerb run so -- and listed the other way round its vehicles take
+the shortest way they can to each next stop, through side streets if they must. A line's name is one of the transit's: two lines of a name are an error.
 
 **Laid out** (`DreamCity::Lines::PlanLines`, `DreamCityLines.h`), after the traffic: each stop stands by the lane by the kerb
--- a bus lane, where its road has one -- of the road nearest where it is drawn, within 30 m, on the ground where one is near,
-on whichever side of its road makes the whole round shortest; a vehicle stands there with its front abreast of where it is
-drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m. People wait for it
+-- a bus lane, where its road has one -- of one of the roads near where it is drawn, within 30 m, on the ground where one is
+near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre off where it is
+drawn counting three -- so a line drawn along an avenue keeps to it, and does not turn into a side street for a stop; a vehicle stands there with its front abreast of where it is
+drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m; on a lane too short
+for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its stop line lets it. People wait for it
 on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
 next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
 to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further; a tram never
