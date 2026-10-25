@@ -3,6 +3,11 @@
 #include "DreamCityAgentNodes.h"
 
 #include "DreamCityAgents.h"
+#include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityLayout.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -89,6 +94,64 @@ bool FDreamCityPlayerWithinCondition::TestCondition(FStateTreeExecutionContext& 
 	const FInstanceDataType& Data = Context.GetInstanceData(*this);
 	const FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
 	return (DreamCity::Agents::NearestViewer(Data.Agent.Location, Mind.Viewers) <= Data.Distance) != bInvert;
+}
+
+FDreamCityWhere DreamCity::Agents::WhereIs(const UDreamCityData& City, const EDreamCityAgentKind Kind, const FVector& Location)
+{
+	FDreamCityWhere Where;
+	const FDreamCityAgentGraphs Graphs = GraphsOf(City);
+	if (!Graphs.IsValid())
+	{
+		return Where;
+	}
+	if (Kind == EDreamCityAgentKind::Person)
+	{
+		const FDreamCityWalkPoint On = Graphs.Walks->FindNearest(Location, WhereReach);
+		if (On.IsValid())
+		{
+			Where.Way = On.Edge;
+			Where.Use = Graphs.Places->UseAlongWalk(On.Edge);
+			Where.District = Graphs.Places->DistrictAlongWalk(On.Edge);
+		}
+	}
+	else if (Kind == EDreamCityAgentKind::Vehicle)
+	{
+		const FDreamCityTrackPoint On = Graphs.Lanes->FindNearest(Location, WhereReach, /*bLanesOnly*/ true);
+		if (On.IsValid())
+		{
+			Where.Way = On.Track;
+			Where.Use = Graphs.Places->UseAlongLane(On.Track);
+			Where.District = Graphs.Places->DistrictAlongLane(On.Track);
+		}
+	}
+	return Where;
+}
+
+namespace DreamCityAgentNodesPrivate
+{
+	/** The city an agent's behaviour is of. */
+	const UDreamCityData* CityOf(const FDreamCityAgent& Agent)
+	{
+		const IDreamCityBehaviourHost* Host = Cast<IDreamCityBehaviourHost>(Agent.Agents.Get());
+		return Host ? Host->GetAgentsCity() : nullptr;
+	}
+}
+
+bool FDreamCityDistrictCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	const UDreamCityData* City = DreamCityAgentNodesPrivate::CityOf(Data.Agent);
+	const bool bIn = City && !Data.District.IsNone()
+		&& DreamCity::Agents::WhereIs(*City, Data.Agent.Kind, Data.Agent.Location).District == DreamCity::DistrictId(DreamCity::CityId(City->City), Data.District);
+	return bIn != bInvert;
+}
+
+bool FDreamCityLotUseCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	const UDreamCityData* City = DreamCityAgentNodesPrivate::CityOf(Data.Agent);
+	const bool bFor = City && !Data.Use.IsNone() && DreamCity::Agents::WhereIs(*City, Data.Agent.Kind, Data.Agent.Location).Use == Data.Use;
+	return bFor != bInvert;
 }
 
 bool FDreamCityPlayerSeesCondition::Link(FStateTreeLinker& Linker)

@@ -4,12 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBehaviour.h"
+#include "DreamCityId.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeTaskBase.h"
 #include "StructUtils/InstancedStruct.h"
 #include "DreamCityAgentNodes.generated.h"
+
+class UDreamCityData;
 
 class AActor;
 class APawn;
@@ -238,6 +241,95 @@ struct DREAMCITYAGENTS_API FDreamCityPlayerSeesCondition : public FStateTreeCond
 	bool bInvert = false;
 
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
+/** What the lots along the way an agent is on are for, and the district they are in (DreamCity::Agents::WhereIs). */
+struct FDreamCityWhere
+{
+	/** What they are for; none where no lot is along it. */
+	FName Use;
+
+	/** H(District, city, name); invalid where no lot is along it. */
+	FDreamCityId District;
+
+	/** The walk edge or lane it is on: INDEX_NONE where none is near. */
+	int32 Way = INDEX_NONE;
+};
+
+namespace DreamCity::Agents
+{
+	/** How near the way an agent is on it must be to be found on it, cm. */
+	inline constexpr double WhereReach = 3000.0;
+
+	/**
+	 * Where an agent at Location is, as a behaviour asks: the lots along the way it is on -- a person's the walkway nearest it, a
+	 * vehicle's the lane -- within WhereReach, what they are for and their district (FDreamCityPlaces). A train is on no such way.
+	 * Game thread.
+	 */
+	DREAMCITYAGENTS_API FDreamCityWhere WhereIs(const UDreamCityData& City, EDreamCityAgentKind Kind, const FVector& Location);
+}
+
+/** Whether the agent is in District, by the lots along the way it is on (DreamCity::Agents::WhereIs). */
+USTRUCT()
+struct FDreamCityDistrictInstanceData
+{
+	GENERATED_BODY()
+
+	/** The district's name, as the .dct declares it. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName District;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+};
+
+USTRUCT(meta = (DisplayName = "District", Category = "Dream City", DreamStateTree = "DreamCity.District", DreamStateTreeArgs = "District"))
+struct DREAMCITYAGENTS_API FDreamCityDistrictCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityDistrictInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+};
+
+/** Whether the lots along the way the agent is on are for Use -- Shop, Home, Station, whatever the city's zoning says. */
+USTRUCT()
+struct FDreamCityLotUseInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Use;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+};
+
+USTRUCT(meta = (DisplayName = "Lot Use", Category = "Dream City", DreamStateTree = "DreamCity.LotUse", DreamStateTreeArgs = "Use"))
+struct DREAMCITYAGENTS_API FDreamCityLotUseCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityLotUseInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
 };
 
 /** Whether the agent has stood still Seconds or longer. */

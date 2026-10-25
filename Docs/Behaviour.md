@@ -134,6 +134,8 @@ deviation: they draw from randomness of their own, and do not compile in a behav
 | Player Sees | condition | a player may see the agent, within `Distance` |
 | Standing For | condition | the agent has stood still `Seconds` or longer |
 | Type | condition | the agent is one of `Types` |
+| District | condition | the lots along the way the agent is on -- a person's walkway, a vehicle's lane, the nearest within 30 m -- are in `District`, by its name in the .dct (`DreamCity::Agents::WhereIs`) |
+| Lot Use | condition | the lots along the way the agent is on are for `Use` -- `Shop`, `Home`, whatever the zoning says |
 | Clock | evaluator | `Time`, `Hour`, `Round`, `bHourHeld`, `TimeScale` |
 | Self | evaluator | `Number`, `Type`, `Location`, `Forward`, `Speed`, `Tier`, `Standing` |
 | Nearest Player | evaluator | `Pawn`, `Distance`, `Direction`, `bSees` |
