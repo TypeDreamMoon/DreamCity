@@ -130,4 +130,69 @@ bool FDreamCityMadePiecesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMadePiecesTintTest, "DreamCity.Runtime.Expand.APieceTheBakeBentCarriesItsTintInItsColours",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMadePiecesTintTest::RunTest(const FString& Parameters)
+{
+	const DreamCityTests::Grammar::FTestBoxMesh Box;
+	if (!TestTrue(TEXT("a mesh to bend"), Box.IsValid()))
+	{
+		return false;
+	}
+	const FString Path = Box.Path();
+	// The same panes, bent, once plain and once tinted rust.
+	const auto Baked = [this, &Path](const bool bTinted)
+	{
+		FFileTable Files = BentFiles(Path);
+		if (bTinted)
+		{
+			FString& Grammar = Files.Texts[TEXT("Lib/grammars/Bent.dcg")];
+			Grammar = Grammar.Replace(TEXT("mesh(Kit.Pane, Fit = Deform)"), TEXT("mesh(Kit.Pane, Fit = Deform, Tint = Rust)"));
+			FString& Kit = Files.Texts[TEXT("Lib/kits/Bent.dck")];
+			Kit = Kit.Replace(TEXT("{\n    Pane"), TEXT("{\n    color Rust = \"#B7552A\";\n    Pane"));
+		}
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Bent.dct"), SmallSources(Files));
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			AddInfo(Diagnostic.ToString());
+		}
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+		if (!City.HasErrors())
+		{
+			DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [&Path](const FString& Mesh) { return Mesh == Path; });
+		}
+		return Data;
+	};
+	const UDreamCityData* Plain = Baked(false);
+	const UDreamCityData* Tinted = Baked(true);
+	if (!TestTrue(TEXT("both bent their panes, alike"), Plain->MadePieces.Num() > 0 && Plain->MadePieces.Num() == Tinted->MadePieces.Num()))
+	{
+		return false;
+	}
+	// Each corner's colour the plain one's times the tint, in linear terms; its alpha as it was.
+	const FLinearColor Rust = FLinearColor::FromSRGBColor(FColor(0xB7, 0x55, 0x2A));
+	int32 Corners = 0;
+	int32 Wrong = 0;
+	for (int32 Piece = 0; Piece < Plain->MadePieces.Num(); ++Piece)
+	{
+		const TArray<FDreamCitySurfaceMesh>& Before = Plain->MadePieces[Piece].Surfaces;
+		const TArray<FDreamCitySurfaceMesh>& After = Tinted->MadePieces[Piece].Surfaces;
+		for (int32 Surface = 0; Surface < Before.Num() && Surface < After.Num(); ++Surface)
+		{
+			for (int32 Corner = 0; Corner < After[Surface].Positions.Num(); ++Corner)
+			{
+				++Corners;
+				const FLinearColor Was = Before[Surface].Colors.IsValidIndex(Corner) ? FLinearColor::FromSRGBColor(Before[Surface].Colors[Corner]) : FLinearColor::White;
+				const FLinearColor Now = After[Surface].Colors.IsValidIndex(Corner) ? FLinearColor::FromSRGBColor(After[Surface].Colors[Corner]) : FLinearColor::White;
+				Wrong += FMath::IsNearlyEqual(Now.R, Was.R * Rust.R, 0.02f) && FMath::IsNearlyEqual(Now.G, Was.G * Rust.G, 0.02f) && FMath::IsNearlyEqual(Now.B, Was.B * Rust.B, 0.02f)
+					&& FMath::IsNearlyEqual(Now.A, Was.A, 0.02f) ? 0 : 1;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("corners of bent panes (%d)"), Corners), Corners > 0);
+	TestEqual(TEXT("each tinted as an instance would be"), Wrong, 0);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

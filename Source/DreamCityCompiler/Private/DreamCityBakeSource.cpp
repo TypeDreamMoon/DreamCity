@@ -148,6 +148,40 @@ namespace DreamCityBakeSource
 		delete static_cast<FMeshes*>(Meshes);
 	}
 
+	void Tint(const FDreamCityPlacedPiece& Piece, FDreamCitySurfaceLayout& Layout, TArray<FDreamCityMeshCorner>& Corners)
+	{
+		if (!Piece.bTinted)
+		{
+			return;
+		}
+		if (!Layout.bColors)
+		{
+			const int32 Was = Layout.Carried();
+			if (Was + 4 > FDreamCityMeshCorner::MaxCarried)
+			{
+				return;
+			}
+			for (FDreamCityMeshCorner& Corner : Corners)
+			{
+				for (int32 Index = Was - 1; Index >= Layout.ColorAt(); --Index)
+				{
+					Corner.Carried[Index + 4] = Corner.Carried[Index];
+				}
+				for (int32 Channel = 0; Channel < 4; ++Channel)
+				{
+					Corner.Carried[Layout.ColorAt() + Channel] = 1.0f;
+				}
+			}
+			Layout.bColors = true;
+		}
+		for (FDreamCityMeshCorner& Corner : Corners)
+		{
+			Corner.Carried[Layout.ColorAt()] *= Piece.Tint.R;
+			Corner.Carried[Layout.ColorAt() + 1] *= Piece.Tint.G;
+			Corner.Carried[Layout.ColorAt() + 2] *= Piece.Tint.B;
+		}
+	}
+
 	bool IsMirrored(const FTransform& Placed)
 	{
 		const FVector Scale = Placed.GetScale3D();

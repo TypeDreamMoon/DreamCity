@@ -472,7 +472,9 @@ namespace DreamCity::KitMeshes
 		Tint->DataIndex = 0;
 		Tint->ConstDefaultValue = FLinearColor::White;
 
-		UMaterialExpression* BaseColour = Product(Product(Colour, Brightness), Tint);
+		// And the vertex colour's: white on the kit's own meshes, a tinted piece's tint where the bake made the piece of
+		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data.
+		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Make(UMaterialExpressionVertexColor::StaticClass()));
 		if (bRoofTiles)
 		{
 			// The tiles, from the texture coordinate: their shade over the colour, their normal.

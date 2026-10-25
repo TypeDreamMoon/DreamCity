@@ -167,8 +167,9 @@ namespace DreamCity::Project
 		{
 			return false;
 		}
-		for (const TPair<FString, FCut>& Each : Cut)
+		for (TPair<FString, FCut>& Each : Cut)
 		{
+			DreamCityBakeSource::Tint(Piece, Each.Value.Layout, Each.Value.Corners);
 			Target.AddMeshTriangles(Each.Key, Each.Value.Layout, Each.Value.Corners);
 		}
 		return true;

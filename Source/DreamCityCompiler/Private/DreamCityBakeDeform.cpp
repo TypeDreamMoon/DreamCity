@@ -41,8 +41,9 @@ namespace DreamCity::Project
 		{
 			return false;
 		}
-		for (const TPair<FString, FBent>& Each : Bent)
+		for (TPair<FString, FBent>& Each : Bent)
 		{
+			DreamCityBakeSource::Tint(Piece, Each.Value.Layout, Each.Value.Corners);
 			Target.AddMeshTriangles(Each.Key, Each.Value.Layout, Each.Value.Corners);
 		}
 		return true;

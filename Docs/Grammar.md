@@ -177,8 +177,8 @@ it lies. A bake draws a piece that
 carries a curve as the triangles of its mesh, bent (`Project.md`, Baking), with what the mesh was built with at each
 vertex: its normals and tangents turned with the frame of the curve there, so that a wall's glass and normal maps lie as
 they do on the piece laid straight, and its vertex colours and texture coordinates kept; what a tint would do to an
-instance it cannot, since a surface has no custom data -- it would take the kit's materials reading the tint from a
-vertex colour or a texture coordinate, and one surface per tint. The bake keeps those triangles by the piece's identity, so that a lot
+instance it does through its corners' colour, since a surface has no custom data: the tint multiplies it, and the kit's
+materials multiply their colour by it (`Kits.md`, Colours). The bake keeps those triangles by the piece's identity, so that a lot
 grown again at run time, in a cooked game too, draws the piece bent as the bake did (`Runtime.md`). A mesh with no source
 to read, a box standing in for a mesh, and the Expand Building node draw it on its chord.
 

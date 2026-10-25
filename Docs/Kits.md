@@ -121,8 +121,11 @@ A grammar tints with them (`Grammar.md`, Terminals): `mesh(Kit.Shutter, Tint = p
 piece draws its colour from a stream of its own identity, so the colours never move a piece or change what else is
 drawn. The colour reaches the material as the instance's custom data 0 to 2, linear -- a Per Instance Custom Data 3
 Vector node with index 0 and a white default reads it -- on every path that draws pieces: the preview, the cell bake,
-a city grown at run time, and the PCG graph's spawner. The plugin's own surfaces (`M_Surface`) multiply their colour by
-it; a pack's materials show it only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
+a city grown at run time, and the PCG graph's spawner. A piece the bake makes of triangles -- bent along a curve, or cut
+where its tiling ends -- is a surface, with no custom data: its tint goes into its corners' colour instead, white given them
+first where its mesh has none (`DreamCityBakeSource::Tint`). The plugin's own surfaces (`M_Surface`, `M_RoofTiles`) multiply
+their colour by both, the custom data and the vertex colour's RGB, which the kit's own meshes and a grammar's polygons leave
+white; a pack's materials show a tint only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
 one declared twice too (`DCK2002`).
 
 ## The kit editor
