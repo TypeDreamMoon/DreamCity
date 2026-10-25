@@ -4,8 +4,9 @@
 // into each other along a walkway, nor for long where walkways meet, nor two coming at each other round a sharp corner; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
 // is on; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
 // none sees them and go where none does; someone whose place is told from outside is left where they are, and walks on
-// once put back; steps begun ahead, on other threads, make the same people; a policy chooses which way people go on and
-// whether they cross; away from the crossings people cross a
+// once put back; steps begun ahead, on other threads, make the same people; people and traffic saved and loaded go on as
+// they would have, and only streets of the same walkways, lanes and kinds take a save; a policy chooses which way people go
+// on and whether they cross; away from the crossings people cross a
 // road straight over, only into a gap in its traffic and never one of more lanes than they would, onto its other sidewalk,
 // the traffic never driving onto them; and someone going across the road crosses straight over rather than round by a
 // crossing.
@@ -16,6 +17,8 @@
 #include "DreamCityVehicleSim.h"
 #include "Fixtures/DreamCityAgentFixture.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -432,6 +435,89 @@ bool FDreamCityCrowdSimAheadTest::RunTest(const FString& Parameters)
 	Run(true, Ahead);
 	TestTrue(FString::Printf(TEXT("people walking: %d"), People), People > 40);
 	TestEqual(TEXT("begun ahead or as taken, every second the same"), Ahead, AsTaken);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimSavedTest, "DreamCity.Crowd.Sim.StreetsSavedAndLoadedGoOnAsTheyWould",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimSavedTest::RunTest(const FString& Parameters)
+{
+	// People and traffic run a while, and are saved -- a step begun ahead as they are -- then run on. The save loaded into
+	// streets just made of the same seed, and run on as long: every second the same people and vehicles. Streets just made
+	// and filled, not loaded, go otherwise.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+	const auto RunOn = [&Viewers](FStreets& Streets)
+	{
+		TArray<uint32> Digests;
+		for (int32 Round = 0; Round < 30 * 30; ++Round)
+		{
+			Streets.Step(Viewers);
+			if (Round % 30 == 29)
+			{
+				Digests.Add(HashCombine(Streets.Crowd.Digest(), Streets.Traffic->Digest()));
+			}
+		}
+		return Digests;
+	};
+	FStreets Streets(Layout, 13, /*bTraffic*/ true);
+	Streets.Populate(Viewers);
+	for (int32 Round = 0; Round < 30 * 20; ++Round)
+	{
+		Streets.Step(Viewers);
+	}
+	Streets.Crowd.BeginStep();
+	TArray<uint8> People;
+	TArray<uint8> Vehicles;
+	{
+		FMemoryWriter Ar(People);
+		TestTrue(TEXT("the people are written"), Streets.Crowd.Serialize(Ar));
+	}
+	{
+		FMemoryWriter Ar(Vehicles);
+		TestTrue(TEXT("the vehicles are written"), Streets.Traffic->Serialize(Ar));
+	}
+	const int32 Walking = Streets.Crowd.GetPeople().Num();
+	const int32 Driving = Streets.Traffic->GetVehicles().Num();
+	const TArray<uint32> Kept = RunOn(Streets);
+
+	FStreets Loaded(Layout, 13, true);
+	{
+		FMemoryReader Ar(People);
+		TestTrue(TEXT("the people are read back"), Loaded.Crowd.Serialize(Ar));
+	}
+	{
+		FMemoryReader Ar(Vehicles);
+		TestTrue(TEXT("the vehicles are read back"), Loaded.Traffic->Serialize(Ar));
+	}
+	TestEqual(TEXT("as many people as there were"), Loaded.Crowd.GetPeople().Num(), Walking);
+	TestEqual(TEXT("as many vehicles as there were"), Loaded.Traffic->GetVehicles().Num(), Driving);
+	TestTrue(FString::Printf(TEXT("people and vehicles about: %d, %d"), Walking, Driving), Walking > 40 && Driving > 10);
+	TestEqual(TEXT("every second after, the same people and vehicles as after the save"), RunOn(Loaded), Kept);
+
+	FStreets Fresh(Layout, 13, true);
+	Fresh.Populate(Viewers);
+	TestNotEqual(TEXT("streets just made go otherwise"), RunOn(Fresh), Kept);
+
+	// A crowd of other kinds, and a save cut short, take none of it.
+	FStreets Other(Layout, 13, true);
+	FDreamCityCrowdSim TwoKinds(Other.Graphs.Walks.ToSharedRef(), Other.Graphs.Crossings, { FDreamCityPersonKind(), FDreamCityPersonKind() }, Settings(), 13);
+	{
+		FMemoryReader Ar(People);
+		TestFalse(TEXT("a crowd of other kinds takes no save of this one"), TwoKinds.Serialize(Ar));
+	}
+	const TArray<uint8> Short(People.GetData(), People.Num() * 3 / 5);
+	{
+		FMemoryReader Ar(Short);
+		TestFalse(TEXT("nor does any crowd a save cut short"), Other.Crowd.Serialize(Ar));
+	}
+	const TArray<uint8> ShortVehicles(Vehicles.GetData(), Vehicles.Num() * 3 / 5);
+	{
+		FMemoryReader Ar(ShortVehicles);
+		TestFalse(TEXT("nor any traffic"), Other.Traffic->Serialize(Ar));
+	}
+	TestEqual(TEXT("and they stay as they were"), TwoKinds.GetPeople().Num() + Other.Crowd.GetPeople().Num() + Other.Traffic->GetVehicles().Num(), 0);
 	return true;
 }
 

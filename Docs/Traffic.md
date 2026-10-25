@@ -146,6 +146,8 @@ in a game. Each step:
   traffic is first made, or made again, the lanes fill at once, seen or not.
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
+Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
+made for the same lanes and kinds, it goes on as it would have (`Agents.md`, Over a save).
 
 ## Near the players
 

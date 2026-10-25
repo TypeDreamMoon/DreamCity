@@ -1486,3 +1486,107 @@ uint32 FDreamCityCrowdSim::Digest() const
 	});
 	return Hash;
 }
+
+uint32 FDreamCityCrowdSim::Signature() const
+{
+	uint32 Hash = HashCombine(GetTypeHash(Walks->GetEdges().Num()), GetTypeHash(Walks->GetNodes().Num()));
+	Hash = HashCombine(Hash, GetTypeHash(Kinds.Num()));
+	for (const FDreamCityWalkEdge& Edge : Walks->GetEdges())
+	{
+		Hash = HashCombine(Hash, GetTypeHash(FMath::RoundToInt64(Edge.Length)));
+	}
+	return Hash;
+}
+
+namespace DreamCityCrowdSimPrivate
+{
+	/** What a save of the crowd is: as people are written changes, so does this. */
+	constexpr int32 SavedVersion = 1;
+
+	void SerializePlace(FArchive& Ar, FDreamCityPersonPlace& Place)
+	{
+		Ar << Place.Edge << Place.Distance << Place.bForward << Place.Side;
+	}
+
+	void SerializePerson(FArchive& Ar, FDreamCityPerson& Person)
+	{
+		Ar << Person.Kind;
+		SerializePlace(Ar, Person.Place);
+		SerializePlace(Ar, Person.Previous);
+		Ar << Person.Speed << Person.Pace << Person.Keep << Person.NextEdge << Person.bWaiting << Person.bCleared << Person.Jaywalk << Person.Heading;
+		Ar << Person.Standing << Person.Walked << Person.Number << Person.bExternal;
+		FDreamCityPersonOrders& Orders = Person.Orders;
+		Ar << Orders.PaceFactor << Orders.bStand << Orders.TurnBack << Orders.JaywalkShare << Orders.JaywalkGap << Orders.JaywalkMaxLanes;
+		Ar << Person.TurnedBack << Person.GoalEdge << Person.GoalDistance << Person.Route << Person.bArrived << Person.bKept;
+	}
+}
+
+bool FDreamCityCrowdSim::Serialize(FArchive& Ar)
+{
+	using namespace DreamCityCrowdSimPrivate;
+	Settle();
+	int32 Version = SavedVersion;
+	uint32 Written = Signature();
+	Ar << Version << Written;
+	if (Ar.IsLoading() && (Ar.IsError() || Version != SavedVersion || Written != Signature()))
+	{
+		return false;
+	}
+	// Loading, all of it read aside first: none of it taken where any is amiss.
+	TDreamCityAgentPool<FDreamCityPerson> ReadPeople;
+	uint32 ReadMade = Made;
+	double ReadTime = Time;
+	uint32 State = Random.GetState();
+	TArray<int32> ReadCandidates;
+	TArray<double> ReadLengths;
+	TArray<FVector> ReadGatheredAt;
+	int32 ReadTarget = Target;
+	const bool bLoading = Ar.IsLoading();
+	TDreamCityAgentPool<FDreamCityPerson>& Pool = bLoading ? ReadPeople : People;
+	const int32 Edges = Walks->GetEdges().Num();
+	const auto IsEdge = [Edges](const int32 Edge, const bool bNone)
+	{
+		return (bNone && Edge == INDEX_NONE) || (Edge >= 0 && Edge < Edges);
+	};
+	Pool.Serialize(Ar, [&](FArchive& Each, FDreamCityPerson& Person)
+	{
+		SerializePerson(Each, Person);
+		bool bSound = Person.Kind >= 0 && Person.Kind < Kinds.Num() && IsEdge(Person.Place.Edge, false) && IsEdge(Person.Previous.Edge, true)
+			&& IsEdge(Person.NextEdge, true) && IsEdge(Person.Jaywalk, true) && IsEdge(Person.GoalEdge, true);
+		for (const int32 Edge : Person.Route)
+		{
+			bSound &= IsEdge(Edge, false);
+		}
+		if (!bSound)
+		{
+			Each.SetError();
+		}
+	});
+	Ar << (bLoading ? ReadMade : Made) << (bLoading ? ReadTime : Time) << State;
+	Ar << (bLoading ? ReadCandidates : Candidates) << (bLoading ? ReadLengths : CandidateLengths) << (bLoading ? ReadGatheredAt : GatheredAt) << (bLoading ? ReadTarget : Target);
+	if (!bLoading)
+	{
+		return !Ar.IsError();
+	}
+	bool bSound = !Ar.IsError() && ReadCandidates.Num() == ReadLengths.Num();
+	for (const int32 Edge : ReadCandidates)
+	{
+		bSound &= IsEdge(Edge, false);
+	}
+	if (!bSound)
+	{
+		return false;
+	}
+	People = MoveTemp(ReadPeople);
+	Made = ReadMade;
+	Time = ReadTime;
+	Random.SetState(State);
+	Candidates = MoveTemp(ReadCandidates);
+	CandidateLengths = MoveTemp(ReadLengths);
+	GatheredAt = MoveTemp(ReadGatheredAt);
+	Target = ReadTarget;
+	Moves.Reset();
+	VehiclesOn.Reset();
+	bVehiclesSorted = false;
+	return true;
+}

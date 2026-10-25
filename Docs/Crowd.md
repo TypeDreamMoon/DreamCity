@@ -98,7 +98,9 @@ fast each walks and where across the way is worked out for everyone at once on t
 everyone stood; what they are let do at the roads -- which a game's or a behaviour's answer may decide -- and the moving
 follow, one by one in slot order. With `bStepAhead`, the next step's working out is begun as the crowd's tick ends, on
 other threads while the rest of the frame goes on, and taken up as the step is taken; anything told the crowd in between
--- someone added, ordered, put back on the walkways -- waits for it, and the step is worked out again.
+-- someone added, ordered, put back on the walkways -- waits for it, and the step is worked out again. Written
+(`FDreamCityCrowdSim::Serialize`) -- everyone in their slot, the stream where it is -- and read back into a crowd made for the
+same walkways and kinds, it goes on as it would have (`Agents.md`, Over a save).
 
 ## Near the players
 

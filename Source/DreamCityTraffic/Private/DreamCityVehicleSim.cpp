@@ -1607,3 +1607,105 @@ uint32 FDreamCityVehicleSim::Digest() const
 	});
 	return Hash;
 }
+
+uint32 FDreamCityVehicleSim::Signature() const
+{
+	uint32 Hash = HashCombine(GetTypeHash(Graph->GetTracks().Num()), GetTypeHash(Kinds.Num()));
+	for (const FDreamCityTrack& Track : Graph->GetTracks())
+	{
+		Hash = HashCombine(Hash, GetTypeHash(FMath::RoundToInt64(Track.Length)));
+	}
+	return Hash;
+}
+
+namespace DreamCityVehicleSimPrivate
+{
+	/** What a save of the traffic is: as the vehicles are written changes, so does this. */
+	constexpr int32 SavedVersion = 1;
+
+	void SerializePlace(FArchive& Ar, FDreamCityVehiclePlace& Place)
+	{
+		Ar << Place.Track << Place.Distance << Place.Behind;
+	}
+
+	void SerializeVehicle(FArchive& Ar, FDreamCityVehicle& Vehicle)
+	{
+		Ar << Vehicle.Kind;
+		SerializePlace(Ar, Vehicle.Place);
+		SerializePlace(Ar, Vehicle.Previous);
+		Ar << Vehicle.Speed << Vehicle.Keenness << Vehicle.NextMovement << Vehicle.Standing << Vehicle.Number << Vehicle.bExternal << Vehicle.Command;
+		Ar << Vehicle.Offset << Vehicle.PreviousOffset << Vehicle.ChangeWidth << Vehicle.ChangeLeft << Vehicle.ChangedFrom << Vehicle.ChangeDelta << Vehicle.SinceChange;
+		FDreamCityVehicleOrders& Orders = Vehicle.Orders;
+		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave << Orders.bStay << Orders.bStopAtGoal;
+		Ar << Vehicle.GoalTrack << Vehicle.GoalDistance << Vehicle.Route << Vehicle.bArrived << Vehicle.bStoppedAtLine;
+	}
+}
+
+bool FDreamCityVehicleSim::Serialize(FArchive& Ar)
+{
+	using namespace DreamCityVehicleSimPrivate;
+	int32 Version = SavedVersion;
+	uint32 Written = Signature();
+	Ar << Version << Written;
+	if (Ar.IsLoading() && (Ar.IsError() || Version != SavedVersion || Written != Signature()))
+	{
+		return false;
+	}
+	// Loading, all of it read aside first: none of it taken where any is amiss.
+	TDreamCityAgentPool<FDreamCityVehicle> ReadVehicles;
+	uint32 ReadMade = Made;
+	double ReadTime = Time;
+	uint32 State = Random.GetState();
+	TArray<int32> ReadCandidates;
+	TArray<double> ReadLengths;
+	TArray<FVector> ReadGatheredAt;
+	int32 ReadTarget = Target;
+	const bool bLoading = Ar.IsLoading();
+	TDreamCityAgentPool<FDreamCityVehicle>& Pool = bLoading ? ReadVehicles : Vehicles;
+	const int32 Tracks = Graph->GetTracks().Num();
+	const auto IsTrack = [Tracks](const int32 Track, const bool bNone)
+	{
+		return (bNone && Track == INDEX_NONE) || (Track >= 0 && Track < Tracks);
+	};
+	Pool.Serialize(Ar, [&](FArchive& Each, FDreamCityVehicle& Vehicle)
+	{
+		SerializeVehicle(Each, Vehicle);
+		bool bSound = Vehicle.Kind >= 0 && Vehicle.Kind < Kinds.Num() && IsTrack(Vehicle.Place.Track, false) && IsTrack(Vehicle.Previous.Track, true)
+			&& IsTrack(Vehicle.Place.Behind, true) && IsTrack(Vehicle.Previous.Behind, true) && IsTrack(Vehicle.NextMovement, true)
+			&& IsTrack(Vehicle.ChangedFrom, true) && IsTrack(Vehicle.GoalTrack, true);
+		for (const int32 Track : Vehicle.Route)
+		{
+			bSound &= IsTrack(Track, false);
+		}
+		if (!bSound)
+		{
+			Each.SetError();
+		}
+	});
+	Ar << (bLoading ? ReadMade : Made) << (bLoading ? ReadTime : Time) << State;
+	Ar << (bLoading ? ReadCandidates : Candidates) << (bLoading ? ReadLengths : CandidateLengths) << (bLoading ? ReadGatheredAt : GatheredAt) << (bLoading ? ReadTarget : Target);
+	if (!bLoading)
+	{
+		return !Ar.IsError();
+	}
+	bool bSound = !Ar.IsError() && ReadCandidates.Num() == ReadLengths.Num();
+	for (const int32 Track : ReadCandidates)
+	{
+		bSound &= IsTrack(Track, false);
+	}
+	if (!bSound)
+	{
+		return false;
+	}
+	Vehicles = MoveTemp(ReadVehicles);
+	Made = ReadMade;
+	Time = ReadTime;
+	Random.SetState(State);
+	Candidates = MoveTemp(ReadCandidates);
+	CandidateLengths = MoveTemp(ReadLengths);
+	GatheredAt = MoveTemp(ReadGatheredAt);
+	Target = ReadTarget;
+	// Each track's vehicles in order, as a step leaves them, for what is asked of the traffic before its next.
+	Sort();
+	return true;
+}

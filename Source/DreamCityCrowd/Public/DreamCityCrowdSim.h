@@ -332,7 +332,19 @@ public:
 	/** A digest of every person's state, for telling two runs apart. */
 	uint32 Digest() const;
 
+	/**
+	 * Writes all the crowd is now to Ar -- everyone in their slot, the count it numbers them by, its time, where its stream is,
+	 * the walkways it last found round the viewers -- or, loading, takes that back, to go on from there as it would have: the
+	 * same steps after as there would have been. A step begun ahead is let go of. Loading takes only what was written for the
+	 * same walkways and kinds, and none of it where any is amiss: false, and the crowd as it was. What it is told from outside
+	 * -- its policy, its density -- it is told again.
+	 */
+	bool Serialize(FArchive& Ar);
+
 private:
+	/** What a save of the crowd was written for: its walk edges, how long each, its nodes and its kinds. */
+	uint32 Signature() const;
+
 	/** How far either side of an edge's middle someone of Radius can be, cm. */
 	double Room(int32 Edge, double Radius) const;
 

@@ -375,6 +375,15 @@ public:
 	/** A digest of every vehicle's state, for telling two runs apart. */
 	uint32 Digest() const;
 
+	/**
+	 * Writes all the traffic is now to Ar -- every vehicle in its slot, the count it numbers them by, its time, where its stream
+	 * is, the lanes it last found round the viewers -- or, loading, takes that back, to go on from there as it would have: the
+	 * same steps after as there would have been. Loading takes only what was written for the same lanes and kinds, and none of
+	 * it where any is amiss: false, and the traffic as it was. What it is told from outside -- its policy, its obstacles, its
+	 * density -- it is told again.
+	 */
+	bool Serialize(FArchive& Ar);
+
 	/** The junctions run by lights and the roads into each, in the order they get green: track lanes' FromNode. */
 	const TMap<int32, TArray<int32>>& GetSignalled() const
 	{
@@ -458,6 +467,9 @@ private:
 
 	/** The lanes round the viewers new vehicles may come onto, and the vehicles they ask for. */
 	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** What a save of the traffic was written for: its tracks, how long each, and its kinds. */
+	uint32 Signature() const;
 
 public:
 	/** How fast vehicles may go on a track, cm/s: its road's limit, or a turn's. */
