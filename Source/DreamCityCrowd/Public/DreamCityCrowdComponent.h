@@ -252,6 +252,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = "5", ClampMax = "120"))
 	float StepRate = 30.0f;
 
+	/** How far off the walkways someone near the players looks for the way back to them, where a way can be found
+	 *  (FindWayBack): further off, or with no way found, they stay where they are, and go once nobody sees them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
+	float WayBackReach = 15000.0f;
+
 	/** Whether people near the players are actors that can be hit; without, they are only ever drawn. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near")
 	bool bActors = true;
@@ -385,6 +390,13 @@ public:
 	 *  of the way -- from the next decision on (DreamCityCrowdPolicy.h); none puts back the crowd's own. Kept when the
 	 *  crowd is made again. */
 	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
+
+	/**
+	 * How someone off the walkways near the players -- knocked into a park, run from a car -- finds the way back to the walkway
+	 * nearest them: the points of a way from From to To, To last; false where there is none. Unset, the world's navigation
+	 * mesh, where it has one; with neither, they walk straight back from no further than 30 m.
+	 */
+	TFunction<bool(const FVector& From, const FVector& To, TArray<FVector>& OutWay)> FindWayBack;
 
 	/** The crowd as numbers; null until it is made. */
 	const FDreamCityCrowdSim* GetSim() const
@@ -734,8 +746,18 @@ private:
 
 		/** Dodging, the way it runs. */
 		FVector Away = FVector::ZeroVector;
+
+		/** Going back to the walkways: the way there, the point of it it heads for, where it was found to, and how long ago. */
+		TArray<FVector> WayBack;
+		int32 WayStep = 0;
+		FVector WayTo = FVector::ZeroVector;
+		double WayAge = 0.0;
 	};
 	TArray<FNear> Near;
+
+	/** Whether a way back to the walkways can be found, and the points of one from From to To. */
+	bool CanFindWays() const;
+	bool FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay) const;
 
 	/** Actors put away, by kind; and every actor the crowd made. */
 	TArray<TArray<TWeakObjectPtr<AActor>>> Pool;

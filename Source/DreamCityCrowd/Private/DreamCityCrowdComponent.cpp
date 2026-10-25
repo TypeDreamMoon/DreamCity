@@ -23,6 +23,8 @@
 #include "Engine/DataAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -39,9 +41,16 @@ namespace DreamCityCrowdComponentPrivate
 	/** How far someone walked, as drawn: kept to this, so a float holds it to the millimetre, cm. */
 	constexpr double WalkedWraps = 100000.0;
 
-	/** Someone walking back this near the walkways takes them up again; further off than FindWayWithin, they do not try, cm. */
+	/** Someone walking back this near the walkways takes them up again; further off than FindWayWithin, with no way back to
+	 *  be found, they do not try, cm. */
 	constexpr double BackOnTheWay = 30.0;
 	constexpr double FindWayWithin = 3000.0;
+
+	/** Going back by a way found: they head for its next point once this near the last, cm; and find it afresh every so
+	 *  often, s, or where the walkway they head for has moved this far, cm. */
+	constexpr double WayPointReached = 60.0;
+	constexpr double WayAgain = 3.0;
+	constexpr double WayMoved = 300.0;
 
 	/** How near what moves someone must come to touch them, beyond the room they take, cm; and how far above or below they
 	 *  can be and still be touched. */
@@ -944,8 +953,10 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 
 		case ENearState::Returning:
 		{
-			// Back to the nearest walkway, to the side of it they come from, as far as there is room.
-			const FDreamCityWalkPoint Found = Walks.FindNearest(Here, FindWayWithin);
+			// Back to the nearest walkway, to the side of it they come from, as far as there is room: by a way found, where one
+			// can be, from as far as WayBackReach; else straight there from near enough.
+			const bool bWays = CanFindWays();
+			const FDreamCityWalkPoint Found = Walks.FindNearest(Here, bWays ? FMath::Max(double(WayBackReach), FindWayWithin) : FindWayWithin);
 			if (!Found.IsValid())
 			{
 				// Nowhere near a walkway: they go once nobody sees them.
@@ -974,9 +985,45 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				Entry.State = ENearState::Walking;
 				break;
 			}
-			const FVector Step = ToTarget.GetSafeNormal2D() * FMath::Min(double(WalkSpeed) * DeltaTime, ToTarget.Size2D());
-			const FVector To = Here + Step + FVector(0.0, 0.0, ToTarget.Z * FMath::Min(Step.Size() / FMath::Max(ToTarget.Size2D(), 1.0), 1.0));
-			AsCrowd->SetCrowdWalk(FTransform(ToTarget.GetSafeNormal2D().Rotation(), To), WalkSpeed, false);
+			FVector Toward = Target;
+			if (bWays)
+			{
+				Entry.WayAge += DeltaTime;
+				if (Entry.WayBack.IsEmpty() || Entry.WayAge > WayAgain || FVector::Dist(Entry.WayTo, Target) > WayMoved)
+				{
+					Entry.WayBack.Reset();
+					Entry.WayStep = 0;
+					Entry.WayAge = 0.0;
+					Entry.WayTo = Target;
+					if (!FindWay(Here, Target, Entry.WayBack))
+					{
+						Entry.WayBack.Reset();
+					}
+				}
+				// On past the points of it come to; its last done with, straight to the walkway.
+				while (Entry.WayBack.IsValidIndex(Entry.WayStep) && FVector::Dist2D(Here, Entry.WayBack[Entry.WayStep]) < WayPointReached)
+				{
+					++Entry.WayStep;
+				}
+				if (Entry.WayBack.IsValidIndex(Entry.WayStep))
+				{
+					Toward = Entry.WayBack[Entry.WayStep];
+				}
+				else if (Entry.WayBack.IsEmpty() && ToTarget.Size2D() > FindWayWithin)
+				{
+					// No way back from this far: they stay, and go once nobody sees them.
+					AsCrowd->SetCrowdWalk(FTransform(Feet.GetRotation(), Here), 0.0f, false);
+					if (!DreamCity::Agents::IsSeen(Here, Radius, Viewers, ViewDistance) && DreamCity::Agents::NearestViewer(Here, Viewers) > ActorRadius * 1.2)
+					{
+						Gone.Add(Slot);
+					}
+					break;
+				}
+			}
+			const FVector ToToward = Toward - Here;
+			const FVector Step = ToToward.GetSafeNormal2D() * FMath::Min(double(WalkSpeed) * DeltaTime, ToToward.Size2D());
+			const FVector To = Here + Step + FVector(0.0, 0.0, ToToward.Z * FMath::Min(Step.Size() / FMath::Max(ToToward.Size2D(), 1.0), 1.0));
+			AsCrowd->SetCrowdWalk(FTransform(ToToward.GetSafeNormal2D().Rotation(), To), WalkSpeed, false);
 			break;
 		}
 		}
@@ -987,6 +1034,33 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 		Near[Slot] = FNear();
 		Sim->Remove(Crowd.HandleOf(Slot));
 	}
+}
+
+bool UDreamCityCrowdComponent::CanFindWays() const
+{
+	if (FindWayBack)
+	{
+		return true;
+	}
+	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	return Navigation && Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) != nullptr;
+}
+
+bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay) const
+{
+	if (FindWayBack)
+	{
+		return FindWayBack(From, To, OutWay) && !OutWay.IsEmpty();
+	}
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To) : nullptr;
+	if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
+	{
+		return false;
+	}
+	OutWay = Path->PathPoints;
+	return true;
 }
 
 void UDreamCityCrowdComponent::Draw(const double Alpha)

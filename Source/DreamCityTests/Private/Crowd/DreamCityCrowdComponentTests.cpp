@@ -3,7 +3,8 @@
 // The crowd in a world: near the viewer people are actors, within their budget, standing where the crowd says, and the rest
 // instances, each telling how far it walked and how fast; the traffic on the same actor never drives onto a crossing
 // someone is on; someone hit staggers, or is knocked down, by how fast what hit them came, gets up and walks back to the
-// walkways, and does the same running the reactions behaviour; someone a vehicle comes at gets out of its way; and a careful
+// walkways, and does the same running the reactions behaviour; someone far off the walkways comes back by a way found, and
+// with none stays; someone a vehicle comes at gets out of its way; and a careful
 // pedestrian's behaviour is asked at the crossings and lets them over only with time to spare.
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -333,6 +334,113 @@ bool FDreamCityCrowdComponentHitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and walk on"), Slot != INDEX_NONE && BackWithin(Slot, 6.0));
 	Policy->bNotice = false;
 	TestEqual(TEXT("told to take no notice, hit at 6 m/s they walk on"), HitAt(600.0, Slot), EDreamCityPersonState::Walking);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentWayBackTest, "DreamCity.Crowd.Component.SomeoneFarOffTheWalkwaysComesBackByAWayFound",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentWayBackTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	const FVector HalfSize(225.0, 90.0, 75.0);
+	AActor* Mover = MoverIn(World.Get(), *Crowd, HalfSize);
+	Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+	Tick(World, Streets, 120);
+
+	// Someone knocked down, then put in the middle of the block north of the viewer, 50 m and more from any walkway: the
+	// slot they are, and whether they are back walking the walkways within Seconds, and how near Detour they came.
+	const auto KnockedFar = [&]() -> int32
+	{
+		const int32 Slot = WalkerOnASidewalk(*Crowd);
+		ADreamCityPerson* Person = Cast<ADreamCityPerson>(Crowd->GetPersonActor(Slot));
+		if (!Person)
+		{
+			return INDEX_NONE;
+		}
+		const double Radius = Crowd->GetSim()->GetKinds()[0].Radius;
+		const FVector Across = Person->GetCrowdFeet().GetUnitAxis(EAxis::Y);
+		for (int32 Step = 0; Step < 2; ++Step)
+		{
+			const FVector Feet = Person->GetCrowdFeet().GetLocation();
+			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (Step == 0 ? 600.0 * Frame : 0.0));
+			Mover->SetActorLocationAndRotation(Middle + FVector(0.0, 0.0, HalfSize.Z), Across.Rotation());
+			Tick(World, Streets, 1);
+		}
+		Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
+		// Up again: put where they stand going back.
+		for (int32 Round = 0; Round < 60 * 15 && Person->GetState() != EDreamCityPersonState::Walking; ++Round)
+		{
+			Tick(World, Streets, 1);
+		}
+		Person->SetActorLocation(FVector(0.0, 0.0, Person->GetActorLocation().Z - Person->GetCrowdFeet().GetLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+		Tick(World, Streets, 1);
+		return Slot;
+	};
+	const auto BackWithin = [&](const int32 Slot, const double Seconds, const FVector& Detour, double& OutNearest)
+	{
+		OutNearest = TNumericLimits<double>::Max();
+		const uint32 Number = Crowd->GetSim()->GetPeople()[Slot].Number;
+		for (int32 Round = 0; Round < Seconds * 60.0; ++Round)
+		{
+			Tick(World, Streets, 1);
+			const FDreamCityPerson* Person = Crowd->GetSim()->GetPeople().IsAlive(Slot) ? &Crowd->GetSim()->GetPeople()[Slot] : nullptr;
+			const ADreamCityPerson* Actor = Cast<ADreamCityPerson>(Crowd->GetPersonActor(Slot));
+			if (!Person || Person->Number != Number || !Actor)
+			{
+				return false;
+			}
+			OutNearest = FMath::Min(OutNearest, FVector::Dist2D(Actor->GetCrowdFeet().GetLocation(), Detour));
+			if (!Person->bExternal)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// With no way to be found -- no navigation mesh, nothing of the game's -- they stay where they are.
+	double Nearest = 0.0;
+	int32 Slot = KnockedFar();
+	if (!TestTrue(TEXT("someone knocked far off the walkways"), Slot != INDEX_NONE))
+	{
+		return true;
+	}
+	TestFalse(TEXT("with no way back, they do not walk back"), BackWithin(Slot, 20.0, FVector::ZeroVector, Nearest));
+
+	// A way of the game's own, the same however often asked, as a navigation mesh's is: from where they were put, round by a
+	// point 10 m to one side of the straight way; once past it, straight on. Each asked for kept, by where from.
+	TArray<TPair<FVector, FVector>> Detours;
+	TOptional<FVector> Turn;
+	Crowd->FindWayBack = [&Detours, &Turn](const FVector& From, const FVector& To, TArray<FVector>& OutWay)
+	{
+		if (!Turn && FVector::Dist2D(From, FVector::ZeroVector) < 300.0)
+		{
+			const FVector Straight = To - From;
+			Turn = (From + To) * 0.5 + FVector(-Straight.Y, Straight.X, 0.0).GetSafeNormal() * 1000.0;
+		}
+		const bool bAhead = Turn && FVector::Dist2D(From, To) > FVector::Dist2D(*Turn, To) + 50.0;
+		Detours.Emplace(From, bAhead ? *Turn : To);
+		OutWay = bAhead ? TArray<FVector>{ From, *Turn, To } : TArray<FVector>{ From, To };
+		return true;
+	};
+	Tick(World, Streets, 300);
+	Slot = KnockedFar();
+	if (!TestTrue(TEXT("someone else knocked far off"), Slot != INDEX_NONE))
+	{
+		return true;
+	}
+	// The way they ask for from where they were put is the one to see them round.
+	Tick(World, Streets, 1);
+	const TPair<FVector, FVector>* Asked = Detours.FindByPredicate([](const TPair<FVector, FVector>& Each) { return FVector::Dist2D(Each.Key, FVector::ZeroVector) < 300.0; });
+	const FVector Detour = Asked ? Asked->Value : FVector::ZeroVector;
+	const bool bBack = BackWithin(Slot, 90.0, Detour, Nearest);
+	TestNotNull(TEXT("asked for the way back from where they were put"), Asked);
+	TestTrue(TEXT("by a way found, they walk back to the walkways"), bBack);
+	TestTrue(FString::Printf(TEXT("round by it: %.0f cm from its turn at the nearest"), Nearest), Nearest < 150.0);
 	return true;
 }
 

@@ -23,5 +23,11 @@ public class DreamCityCrowd : ModuleRules
 			"PropertyBindingUtils",
 			"DreamCityTraffic",
 		});
+
+		// The way back to the walkways from off them, over the world's navigation mesh.
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"NavigationSystem",
+		});
 	}
 }

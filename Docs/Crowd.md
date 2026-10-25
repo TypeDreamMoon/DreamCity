@@ -22,6 +22,7 @@ with people round the players at once, and keep them as they move.
 | `Seed` | with the city's seed, what the crowd's randomness is drawn from |
 | `StepRate` | steps a second (30) |
 | `bActors`, `ActorRadius`, `MaxActors` | whether people near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest (on, 50 m, 60) |
+| `WayBackReach` | how far off the walkways someone near the players looks for the way back to them, where a way can be found (150 m: below) |
 | `StaggerSpeed`, `KnockDownSpeed`, `ThrowSpeed` | how fast something must come at someone to make them stagger, knock them down, throw them (0.8 m/s, 4 m/s, 9 m/s) |
 | `DodgeTime`, `DodgeSpeed` | someone a vehicle would reach within this long runs out of its way this fast (1.5 s, 4.5 m/s) |
 | `DodgeFromSpeed`, `DodgeClearance` | what moves slower than this sends nobody running; someone runs from what would pass this near them, beyond its half width and their room (3 m/s, 1 m) |
@@ -104,8 +105,11 @@ wearing its mesh, walked where the crowd says. Off the walkways it stays an acto
   it it comes from, and takes it up. Someone down, or about, in a lane is an obstacle there: the traffic stops for them.
 - **Out of the way.** Someone a vehicle would pass within its half width and a metre of, in `DodgeTime`, runs across its
   path, away from it, for a second, and walks back.
-- **Nowhere to go back to.** Someone further than 30 m from any walkway stays where they are, and goes once nobody sees
-  them.
+- **Getting back.** Someone off the walkways -- got up again, run from a car -- goes back to the walkway nearest them by a
+  way found: over the world's navigation mesh, where it has one (the city on it: Navigation below), or by the game's own,
+  `FindWayBack`; from as far off as `WayBackReach`, along its points, found afresh every few seconds. With no way to be
+  found, they walk straight back from no further than 30 m; further off, or with no way there, they stay where they are,
+  and go once nobody sees them.
 
 **People of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityCrowdPerson` (`DreamCityCrowdPerson.h`):
 it is told what it is -- put away, walked, left to react -- where its feet go and how fast it walks while walked, and that
