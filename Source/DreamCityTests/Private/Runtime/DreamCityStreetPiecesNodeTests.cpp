@@ -5,6 +5,8 @@
 // cell of the world, the same pieces the bake and a city grown at run time put in that cell.
 
 #include "Data/PCGBasePointData.h"
+#include "Data/PCGDynamicMeshData.h"
+#include "DreamCityCitySurfaces.h"
 #include "DreamCityExpandBuilding.h"
 #include "DreamCityStreetPieces.h"
 #include "Fixtures/DreamCityBakedTown.h"
@@ -13,6 +15,7 @@
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Misc/AutomationTest.h"
+#include "UDynamicMesh.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -166,6 +169,64 @@ bool FDreamCityStreetPiecesNodeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("so the cells together have every piece, none twice"), InCells, Placed);
 	TestEqual(TEXT("no bounds, or none with an area, is every piece"), InstancesOf(DreamCity::StreetPiecesInBounds(*Data, FBox(ForceInit))).Num(), Placed);
 	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySurfacesNodeTest, "DreamCity.Runtime.Expand.TheCitySurfacesNodeGivesTheStreetsAndGround",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySurfacesNodeTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityStreetPiecesNodeTests;
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	if (!BakeDressedTown(*this, *Data))
+	{
+		return false;
+	}
+	int32 Streets = 0;
+	int32 Sections = 0;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		Streets += Surface.Kind != EDreamCitySurfaceKind::Building ? Surface.Indices.Num() / 3 : 0;
+		Sections += Surface.Kind != EDreamCitySurfaceKind::Building ? 1 : 0;
+	}
+
+	// Every surface but the buildings', as one dynamic mesh.
+	const TStrongObjectPtr<UDreamCitySurfacesSettings> Settings(NewObject<UDreamCitySurfacesSettings>());
+	Settings->City = Data.Get();
+	Settings->bInBounds = false;
+	Settings->bSynchronousLoad = true;
+	const FPCGElementRun Run = RunPCGElement(Settings.Get(), FPCGDataCollection());
+	const TArray<FPCGTaggedData> Outputs = Run.Output.GetInputsByPin(UDreamCitySurfacesSettings::SurfacesPin);
+	if (!TestTrue(TEXT("the node ran"), Run.bCompleted) || !TestEqual(TEXT("one dynamic mesh"), Outputs.Num(), 1))
+	{
+		return false;
+	}
+	const UPCGDynamicMeshData* Mesh = Cast<UPCGDynamicMeshData>(Outputs[0].Data);
+	if (!TestNotNull(TEXT("a dynamic mesh"), Mesh))
+	{
+		return false;
+	}
+	TestEqual(TEXT("every triangle of the streets and ground"), Mesh->GetDynamicMesh()->GetMeshRef().TriangleCount(), Streets);
+	TestEqual(TEXT("a material for each surface"), Mesh->GetMaterials().Num(), Sections);
+
+	// In a box: the triangles whose middles lie in it, and no other.
+	const FBox Box(FVector(0.0, 0.0, -1e5), FVector(6000.0, 7500.0, 1e5));
+	const TArray<FDreamCitySurfaceMesh> Inside = DreamCity::SurfacesInBounds(Data->Surfaces, Box, [](const EDreamCitySurfaceKind Kind) { return Kind == EDreamCitySurfaceKind::Building; });
+	int32 Taken = 0;
+	int32 Outside = 0;
+	for (const FDreamCitySurfaceMesh& Surface : Inside)
+	{
+		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			const FVector3f Middle = (Surface.Positions[Surface.Indices[Index]] + Surface.Positions[Surface.Indices[Index + 1]] + Surface.Positions[Surface.Indices[Index + 2]]) / 3.0f;
+			Outside += Middle.X >= 0.0f && Middle.X < 6000.0f && Middle.Y >= 0.0f && Middle.Y < 7500.0f ? 0 : 1;
+			++Taken;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("some of the town, not all (%d of %d)"), Taken, Streets), Taken > 0 && Taken < Streets);
+	TestEqual(TEXT("none whose middle is outside"), Outside, 0);
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

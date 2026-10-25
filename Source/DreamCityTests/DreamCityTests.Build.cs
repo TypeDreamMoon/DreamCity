@@ -25,6 +25,8 @@ public class DreamCityTests : ModuleRules
 			"Projects",
 			"Json",
 			"MeshDescription",
+			"GeometryCore",
+			"GeometryFramework",
 			"StaticMeshDescription",
 			"PCG",
 			"PCGExCore",

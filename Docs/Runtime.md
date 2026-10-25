@@ -58,7 +58,9 @@ nodes, which give points, still give such a piece on its chord.
 | A lot | a Polygon2D, its fields as `DC/*` attributes | `DreamCityLotData.h` |
 | A road network | a PCGEx cluster and its roads as paths | `DreamCityNetworkData.h`, `PCGEx.md` |
 | A building's pieces | points | Expand Building |
+| A building's polygons | a dynamic mesh | Expand Building |
 | A road's street pieces | points | City Street Pieces |
+| The streets and the ground | a dynamic mesh | City Surfaces |
 
 **Expand Building** (`UDreamCityExpandBuildingSettings`, a runtime module, so a packaged game can run it) takes lots on
 its Lots pin and the city's asset (`City`, overridable) and gives, per lot and in their order, a point data with the
@@ -68,8 +70,13 @@ lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh
 the mesh's own; always at least four of them, so a spawner set to four finds every one -- and `DC/Tint`, the piece's
 tint as a linear colour, white when its rule gives none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
 material overrides from those and its instance data from `DC/Tint` (the instance data packer by attribute) draws
-them. The asset is loaded on the game thread;
-lots grow on any. Preparation snapshots the expansion and detached lot identities on the game thread, so every time
+them. On its `Polygons` pin it gives what the lots' grammars made of polygons -- a `poly()`, a roof, a tiling's cut
+edge -- every lot's of the execution in one dynamic mesh (`UPCGDynamicMeshData`), gathered as the bake gathers them, a
+section per material in the material it is drawn in: as many triangles as the bake drew of them. The materials, and the
+first material of every mesh a kit or a rule names, which a tiling's cut edge is drawn in, are found when the node
+prepares, so nothing is loaded on a worker; a mesh given by hand to a piece whose cut edge is drawn in it is the one thing
+looked up there. The PCG Geometry Script Interop plugin's Spawn Dynamic Mesh draws it. The asset is loaded on the game
+thread; lots grow on any. Preparation snapshots the expansion and detached lot identities on the game thread, so every time
 slice uses the same revision even if the editor rebakes the asset during generation. The expansion is not copied per
 execution: every execution and runtime component of one revision shares one immutable copy
 (`UDreamCityData::GetExpansionSnapshot`), made again when the revision changes or the asset is loaded or undone. The
@@ -93,7 +100,16 @@ points Expand Building gives, so one spawner draws both: a point per piece at th
 the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
 and half-open, so a cell holds the pieces the bake and the run-time component put in it (`DreamCity::StreetPiecesInBounds`)
 -- or every piece with `bInBounds` off, in one point data. Preparation copies them before worker execution, as City Lots
-does. The streets' own surfaces are not in PCG: the bake and the run-time component draw those.
+does. They are the bake's, not grown again: a street profile dresses the scopes of a road the layout shaped, which the
+asset does not keep, so there is nothing for a graph to grow them from but what the bake grew.
+
+**City Surfaces** (`UDreamCitySurfacesSettings`) gives the streets and the ground -- every surface of the asset but the
+buildings', which Expand Building gives: carriageways, sidewalks, the ground, markings, decks and tunnels, what the street
+profiles made of triangles -- as one dynamic mesh, a section per surface in the material the bake drew it in: the
+triangles whose middles lie in the bounds the graph runs in, as City Street Pieces counts its pieces, or every one with
+`bInBounds` off (`DreamCity::SurfacesInBounds`). Its materials are loaded when it prepares. So a graph can draw a whole city
+from its asset -- City Surfaces, City Lots and Expand Building, City Street Pieces -- with a Static Mesh Spawner and Spawn
+Dynamic Mesh.
 
 The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to
