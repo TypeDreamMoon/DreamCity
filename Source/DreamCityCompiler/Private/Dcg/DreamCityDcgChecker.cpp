@@ -441,8 +441,16 @@ namespace DreamCity::Dcg
 					}
 					if (Parts.Num() != 2)
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: an edge test is edge.<Category> or edge.<tag>"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: an edge test is edge.<Category> or edge.<tag>, or edge.start_turn or edge.end_turn"), *Joined));
 						return INDEX_NONE;
+					}
+					// How far the outline turns where the face begins or ends.
+					if (Parts[1].Equals(TEXT("start_turn"), ESearchCase::CaseSensitive) || Parts[1].Equals(TEXT("end_turn"), ESearchCase::CaseSensitive))
+					{
+						Dim = EDim::Angle;
+						const int32 Node = Emit(EDreamCityExprOp::EdgeTurn);
+						IR->Expressions[Node].Index = Parts[1].StartsWith(TEXT("start")) ? 0 : 1;
+						return Node;
 					}
 					Dim = EDim::Bool;
 					const int32 Category = CategoryIndex(Parts[1]);

@@ -277,6 +277,10 @@ namespace DreamCityGrammarVMPrivate
 		TSharedPtr<const FRoofShape> Roof;
 		/** A face: the lot edge it stands on, and its category, for edge.* and the roof's gable sets. */
 		int32 FaceEdge = INDEX_NONE;
+		/** A side face or an edge's line, and what is under it: how far the outline turns where it begins and where it ends,
+		 *  degrees, for edge.start_turn and edge.end_turn. */
+		double StartTurn = 0.0;
+		double EndTurn = 0.0;
 		EDreamCityFaceCategory FaceCategory = EDreamCityFaceCategory::Side;
 		bool bHasFaceCategory = false;
 		/** Set on a face round a bend of its footprint and on everything under it: its frame is in the bend's
@@ -1033,6 +1037,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeCategory:
 						return Edge.bValid && static_cast<int32>(Edge.Category) == Node.Index ? 1.0 : 0.0;
+					case EDreamCityExprOp::EdgeTurn:
+						return Scope ? (Node.Index == 0 ? Scope->Geo.StartTurn : Scope->Geo.EndTurn) : 0.0;
 					case EDreamCityExprOp::KitSize:
 					{
 						const int32 Slot = Self.Kit.FindSlot(Node.Name);
@@ -1957,6 +1963,15 @@ namespace DreamCityGrammarVMPrivate
 			return Runs;
 		}
 
+		/** How far a counter-clockwise outline turns at its Vertex, degrees: positive where it turns out, at a convex corner. */
+		static double TurnAt(const TArray<FVector2D>& Polygon, const int32 Vertex)
+		{
+			const int32 Count = Polygon.Num();
+			const FVector2D In = (Polygon[(Vertex + Count) % Count] - Polygon[(Vertex + Count - 1) % Count]).GetSafeNormal();
+			const FVector2D Out = (Polygon[(Vertex + 1) % Count] - Polygon[(Vertex + Count) % Count]).GetSafeNormal();
+			return FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(In, Out), FVector2D::DotProduct(In, Out)));
+		}
+
 		void CompMass(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarComp& Comp = Rule.Comp;
@@ -1982,6 +1997,8 @@ namespace DreamCityGrammarVMPrivate
 				Face.LotEdge = Mass.Edges[Edge];
 				Face.Geo.FaceCategory = Category;
 				Face.Geo.bHasFaceCategory = true;
+				Face.Geo.StartTurn = TurnAt(Mass.Polygon, Edge);
+				Face.Geo.EndTurn = TurnAt(Mass.Polygon, Edge + 1);
 				Faces.Add(MoveTemp(Face));
 			};
 			const auto AddBent = [&](const int32 First, const int32 Edges, const EDreamCityFaceCategory Category, const int32 Ordinal, const double Past)
@@ -1996,6 +2013,8 @@ namespace DreamCityGrammarVMPrivate
 				Face.LotEdge = Mass.Edges[First];
 				Face.Geo.FaceCategory = Category;
 				Face.Geo.bHasFaceCategory = true;
+				Face.Geo.StartTurn = TurnAt(Mass.Polygon, First);
+				Face.Geo.EndTurn = TurnAt(Mass.Polygon, First + Edges);
 				Faces.Add(MoveTemp(Face));
 			};
 
@@ -2173,6 +2192,8 @@ namespace DreamCityGrammarVMPrivate
 				EDreamCityFaceCategory Category = EDreamCityFaceCategory::Side;
 				int32 Ordinal = 0;
 				int32 LotEdge = INDEX_NONE;
+				double StartTurn = 0.0;
+				double EndTurn = 0.0;
 			};
 			TArray<FEdgeLine> Lines;
 			int32 Counters[4] = { 0, 0, 0, 0 };
@@ -2200,6 +2221,8 @@ namespace DreamCityGrammarVMPrivate
 				Line.Category = Category;
 				Line.Ordinal = Ordinal;
 				Line.LotEdge = LotEdge;
+				Line.StartTurn = TurnAt(Shape.Polygon, Edge);
+				Line.EndTurn = TurnAt(Shape.Polygon, Edge + 1);
 			}
 			for (const FEdgeLine& Line : Lines)
 			{
@@ -2216,6 +2239,8 @@ namespace DreamCityGrammarVMPrivate
 				Geo.FaceCategory = Line.Category;
 				Geo.bHasFaceCategory = true;
 				Geo.Bend = Shape.Bend;
+				Geo.StartTurn = Line.StartTurn;
+				Geo.EndTurn = Line.EndTurn;
 				TStringBuilder<32> Selector;
 				Selector << TEXT("[edge.") << CategoryName(Line.Category) << TEXT('.') << Line.Ordinal << TEXT(']');
 				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Geo));
