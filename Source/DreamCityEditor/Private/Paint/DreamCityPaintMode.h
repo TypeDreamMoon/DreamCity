@@ -23,6 +23,9 @@ public:
 	double Hardness = 0.5;
 	int32 Layer = 0;
 
+	/** What a layer of a field is painted to: an Amount layer's amount, 0 to 1; a Kind layer's kind, by its number. */
+	double Value = 1.0;
+
 	virtual void Enter() override;
 	virtual void Exit() override;
 	virtual bool UsesToolkits() const override

@@ -57,6 +57,32 @@ struct FDreamCityRoadClass
 	FName Corners;
 	int32 CornersLine = 0;
 	int32 CornersColumn = 0;
+
+	/** What the class's roads give the city's fields along them, by field (FDreamCityFieldDefinition): an amount, or a
+	 *  kind's number. A field it gives nothing keeps the block's, else its default. */
+	TMap<FName, double> Fields;
+};
+
+/**
+ * A field of the city's, declared `field Name = amount(Default = d);` or `field Name = kinds(A = 0, B = 1, Default = A);`:
+ * what its street and corner profiles read as field.<Name> wherever they lay a piece (DreamCityFields.h). An amount runs
+ * from 0 to 1 and is blended where it is painted; a kind is one of the field's named numbers, never blended.
+ */
+struct FDreamCityFieldDefinition
+{
+	FName Name;
+
+	/** Whether its values are kinds rather than amounts. */
+	bool bKinds = false;
+
+	/** Where nothing gives it another: an amount, or a kind's number. */
+	double Default = 0;
+
+	/** A kinds field's kinds, each its number, 0 to 255: the number is what is painted and kept, so it stays the kind's
+	 *  however the list is ordered. */
+	TMap<FName, int32> Kinds;
+
+	FDreamCitySourcePosition Position;
 };
 
 enum class EDreamCityFillKind : uint8
@@ -130,6 +156,10 @@ struct FDreamCityDistrictRules
 	 *  same order; INDEX_NONE for a share). */
 	TArray<FDreamCityReservation> Reserve;
 	TArray<int32> ReserveScores;
+
+	/** What its blocks give the city's fields, by field, where the road being dressed gives nothing: an amount, or a kind's
+	 *  number. A patch starts from its district's. */
+	TMap<FName, double> Fields;
 
 	/** Where the .dct declares the district, gives its Fill, the Lots its blocks are cut by and the Grammar its lots draw
 	 *  -- a patch that gives no Lots or Grammar of its own, its district's -- so a problem with a road its fill laid, a
@@ -431,6 +461,9 @@ struct FDreamCityDefinition
 
 	/** What a hand painted over the city, where it lies, for paint(Layer) to read; no layers when it names none. */
 	FDreamCityPaint Paint;
+
+	/** Its fields, in the order the .dct declares them. */
+	TArray<FDreamCityFieldDefinition> Fields;
 
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */

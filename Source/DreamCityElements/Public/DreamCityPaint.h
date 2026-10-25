@@ -6,8 +6,24 @@
 #include "GameFramework/Actor.h"
 #include "DreamCityPaint.generated.h"
 
-/** One layer of a city's paint: the name a .dct reads it by, paint(Name), the colour the editor shows it in, and a
- *  weight per cell of the grid, 1 to 255 -- a cell not painted is 0. */
+/** What a layer of paint holds in each cell it is painted in. */
+UENUM()
+enum class EDreamCityPaintKind : uint8
+{
+	/** How much of it lies there, 1 to 255 for 0 to 1: a cell not painted holds none. What paint(Name) reads. */
+	Weight,
+
+	/** An amount of the city's field of the layer's name, 0 to 255 for 0 to 1, 0 among them: a cell painted holds its own,
+	 *  one not painted keeps what the city gives the field there, and the two are blended between cells. */
+	Amount,
+
+	/** One of the kinds of the city's field of the layer's name, by its number: a cell painted holds it, never blended
+	 *  with another, and one not painted keeps the city's own. */
+	Kind,
+};
+
+/** One layer of a city's paint: the name a .dct reads it by -- paint(Name), or the field of that name -- the colour the
+ *  editor shows it in, what it holds, and a value per cell of the grid it is painted in. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityPaintLayer
 {
@@ -18,6 +34,14 @@ struct DREAMCITYELEMENTS_API FDreamCityPaintLayer
 
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	FLinearColor Colour = FLinearColor(0.43f, 0.15f, 0.07f);
+
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	EDreamCityPaintKind Kind = EDreamCityPaintKind::Weight;
+
+	/** The roads a field's layer is painted over: those on this layer, 0 the ground's -- a raised road over painted
+	 *  ground reads none of it. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	int32 Level = 0;
 
 	UPROPERTY()
 	TMap<FIntPoint, uint8> Cells;
@@ -59,6 +83,21 @@ struct DREAMCITYELEMENTS_API FDreamCityPaint
 	 * between 0 and 1; a cell rubbed out to 0 is gone. Returns whether a cell changed.
 	 */
 	bool Dab(int32 Layer, const FVector2D& Centre, double Radius, double Strength, double Hardness = 0.5);
+
+	/** An Amount layer at Point: each of the four nearest cells its own where it is painted and Auto where it is not,
+	 *  blended by how near their centres are. Auto for a layer it does not have. */
+	double Amount(int32 Layer, const FVector2D& Point, double Auto) const;
+
+	/** A Kind layer's kind at Point, the number of the cell it lies in: false where that cell is not painted. */
+	bool KindAt(int32 Layer, const FVector2D& Point, int32& OutKind) const;
+
+	/**
+	 * A dab of the brush on an Amount or a Kind layer: each cell whose centre lies within Radius of Centre is set to
+	 * Value -- an amount, 0 to 1, or a kind's number, 0 to 255 -- an Amount layer's only part of the way outside Hardness
+	 * of the radius, and a cell not yet painted there only where at least half of it. Erasing takes the cells back to
+	 * none, what the city gives showing again. Returns whether a cell changed.
+	 */
+	bool Set(int32 Layer, const FVector2D& Centre, double Radius, double Value, double Hardness = 0.5, bool bErase = false);
 
 	/** Every cell painted in any layer, as a box in the XY plane; empty when nothing is. */
 	FBox2D Bounds() const;

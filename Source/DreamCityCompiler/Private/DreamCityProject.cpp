@@ -6,6 +6,7 @@
 #include "Async/ParallelFor.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityFields.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
@@ -1550,6 +1551,9 @@ namespace DreamCity::Project
 		// let go once that is done.
 		FDreamCityExpandOptions Dressing;
 		Dressing.bRecordPaths = true;
+		// The city's fields, as its profiles read them where they lay a piece.
+		const FDreamCityFields Fields(City.Definition, Out.Layout);
+		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
 		Out.Streets.Append(DreamCity::DressSkybridges(Out.Layout, ProfileOf, KitOf, Dressing));

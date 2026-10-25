@@ -308,6 +308,18 @@ a grammar's read the lot:
 | `road.layer` | 0 on the ground, above it for raised roads, below for sunken ones |
 | `road.titled` | 1 where the road has a `Title` to write on its name plates (`City.md`), else 0 |
 
+A profile reads the city's fields (`City.md`, Fields) where it lays a piece: `field.Shoulder` at the middle of the scope's
+box, carried from the straightened section onto the road, and `field.Damage.max` and `field.Damage.min` the most and the
+least of it along the box's Y, looked at every 10 cm and at both ends -- so a rail does not run on across an opening
+narrower than itself whose middle it missed. A corner profile reads them too. A field the city does not declare reads 0,
+with a warning (DCG5052), and a building's grammar cannot read one (DCG2040): what a lot is grown from is its own.
+
+```text
+    Post(Size = 40cm) when field.Damage > 0.5 -> mesh(Kit.BrokenPost, Fit = Center, Place = 0.5)
+    Post when field.Shoulder == 2 -> mesh(Kit.Lamp, Fit = Center, Place = 0.5)
+    Post -> nil
+```
+
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so

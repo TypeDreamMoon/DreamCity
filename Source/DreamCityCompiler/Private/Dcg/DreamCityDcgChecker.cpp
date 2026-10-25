@@ -199,7 +199,7 @@ namespace DreamCity::Dcg
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
-				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner"))
+				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner") || Expr.Text == TEXT("field"))
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs or scope.size.x"), *Expr.Text));
 				}
@@ -212,7 +212,7 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, scope and Kit") : IR && IR->bProfile ? TEXT("road, scope and Kit") : TEXT("lot, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -259,6 +259,27 @@ namespace DreamCity::Dcg
 					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
 					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
 					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// The city's fields where the scope lies along the road: field.Name at the middle of its box, field.Name.max and
+				// field.Name.min the most and least along its Y. Which fields there are is the city's to say, not the grammar's.
+				if (Root.Equals(TEXT("field"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bRoad || Allowed.bCorner, Pos, TEXT("field.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					const bool bWhere = Parts.Num() == 3 && (Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) || Parts[2].Equals(TEXT("min"), ESearchCase::CaseSensitive));
+					if (Parts.Num() != 2 && !bWhere)
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a field is read as field.<Name>, or field.<Name>.max or .min along the scope"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::Field);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					IR->Expressions[Node].Index = !bWhere ? 0 : Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) ? 1 : 2;
 					return Node;
 				}
 

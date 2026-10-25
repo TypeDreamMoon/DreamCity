@@ -7,6 +7,7 @@
 
 #include "DreamCityDctCompiler.h"
 
+#include "Algo/Find.h"
 #include "Dct/DreamCityDctSyntax.h"
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
@@ -119,6 +120,7 @@ namespace DreamCity::Dct
 
 			TMap<FString, FSourcePos> ClassNames;
 			TMap<FString, FSourcePos> AreaNames;
+			TMap<FString, FSourcePos> FieldNames;
 			TMap<FString, FSourcePos> DistrictNames;
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
@@ -537,6 +539,22 @@ namespace DreamCity::Dct
 					{
 						DeclareName(AreaNames, Statement.Name, Statement.NamePos, TEXT("area"));
 					}
+					else if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("field"))
+					{
+						// A class or a district gives it a value by its name, so it may not be called as one of theirs is.
+						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
+							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
+							TEXT("Profile"), TEXT("Corners"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
+							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight") };
+						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
+						{
+							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
+						}
+						else
+						{
+							DeclareName(FieldNames, Statement.Name, Statement.NamePos, TEXT("field"));
+						}
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("network"))
 					{
 						for (const int32 Inner : Statement.Children)
@@ -671,6 +689,15 @@ namespace DreamCity::Dct
 				}
 
 				Declare(Block);
+				// The fields first: a class or a district gives them values, wherever in the file it stands.
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("field") && FieldNames.Contains(Statement.Name))
+					{
+						CompileField(Statement);
+					}
+				}
 
 				TSet<FString> Given;
 				bool bNetwork = false;
@@ -750,9 +777,9 @@ namespace DreamCity::Dct
 						{
 							CompileArea(Statement);
 						}
-						else
+						else if (Statement.Keyword != TEXT("field"))
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("unknown declaration %s: a city declares areas, as in area Old = polygon(...);"), *Statement.Keyword));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("unknown declaration %s: a city declares areas and fields, as in area Old = polygon(...); or field Damage = amount();"), *Statement.Keyword));
 						}
 						break;
 
@@ -1016,6 +1043,152 @@ namespace DreamCity::Dct
 				Road.bClosed = true;
 				Road.Kind = EDreamCityRoadKind::Boundary;
 				City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+			}
+
+			/**
+			 * field Name = amount(Default = d); -- an amount, 0 to 1, d where nothing gives it another (0 without) -- or
+			 * field Name = kinds(A = 0, B = 1, Default = A); -- kinds, each named and numbered 0 to 255, the default the one it
+			 * names (the lowest numbered without).
+			 */
+			void CompileField(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || (Call->Name != TEXT("amount") && Call->Name != TEXT("kinds")))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("field %s is amount(Default = 0) or kinds(A = 0, B = 1, Default = A)"), *Statement.Name));
+					return;
+				}
+				FDreamCityFieldDefinition Field;
+				Field.Name = FName(Statement.Name);
+				Field.Position = PositionOf(Statement.NamePos);
+				Field.bKinds = Call->Name == TEXT("kinds");
+				const FAstArg* Default = nullptr;
+				TSet<int64> Numbers;
+				for (const FAstArg& Arg : Call->Args)
+				{
+					if (Arg.Name == TEXT("Default"))
+					{
+						Default = &Arg;
+						continue;
+					}
+					if (!Field.bKinds)
+					{
+						Error(Codes::UnknownArgument, Arg.Pos, TEXT("amount() takes a Default, from 0 to 1, and nothing else"));
+						continue;
+					}
+					if (Arg.Name.IsEmpty())
+					{
+						Error(Codes::MissingArgument, Arg.Pos, TEXT("a kind is named and numbered, as in Gravel = 2"));
+						continue;
+					}
+					if (Field.Kinds.Contains(FName(Arg.Name)))
+					{
+						Error(Codes::DuplicateArgument, Arg.Pos, FString::Printf(TEXT("field %s names the kind %s twice"), *Statement.Name, *Arg.Name));
+						continue;
+					}
+					int64 Number = 0;
+					if (!ReadWhole(ArgExpr(Arg, *Arg.Name), *Arg.Name, 0, Number, 255))
+					{
+						continue;
+					}
+					if (Numbers.Contains(Number))
+					{
+						Error(Codes::DuplicateArgument, Arg.Pos, FString::Printf(TEXT("field %s numbers two kinds %lld: a kind's number is what is painted, so each is its own"), *Statement.Name, Number));
+						continue;
+					}
+					Numbers.Add(Number);
+					Field.Kinds.Add(FName(Arg.Name), static_cast<int32>(Number));
+				}
+				if (Field.bKinds)
+				{
+					if (Field.Kinds.IsEmpty())
+					{
+						Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("field %s names its kinds, as in kinds(None = 0, Gravel = 1)"), *Statement.Name));
+						return;
+					}
+					int32 Lowest = TNumericLimits<int32>::Max();
+					for (const TPair<FName, int32>& Kind : Field.Kinds)
+					{
+						Lowest = FMath::Min(Lowest, Kind.Value);
+					}
+					Field.Default = Lowest;
+					if (Default)
+					{
+						const FString Word = Default->Expr != INDEX_NONE && ExprAt(Default->Expr).Kind == EAstExpr::Name ? ExprAt(Default->Expr).Text : FString();
+						if (const int32* Number = Field.Kinds.Find(FName(Word)))
+						{
+							Field.Default = *Number;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Default->Pos, FString::Printf(TEXT("field %s's Default is one of its kinds"), *Statement.Name));
+						}
+					}
+				}
+				else if (Default)
+				{
+					double Value = 0;
+					if (ReadFixedArg(Default, EDim::Scalar, TEXT("Default"), Value))
+					{
+						if (Value < 0.0 || Value > 1.0)
+						{
+							Error(Codes::WrongArgument, Default->Pos, FString::Printf(TEXT("field %s is an amount, from 0 to 1"), *Statement.Name));
+						}
+						else
+						{
+							Field.Default = Value;
+						}
+					}
+				}
+				// The paint a hand lays over it: a layer of its name holding amounts for an amount, kinds for kinds.
+				const int32 Painted = City->Paint.FindLayer(Field.Name);
+				const EDreamCityPaintKind Wanted = Field.bKinds ? EDreamCityPaintKind::Kind : EDreamCityPaintKind::Amount;
+				if (Painted != INDEX_NONE && City->Paint.Layers[Painted].Kind != Wanted)
+				{
+					Warning(Codes::PaintNotFound, Statement.NamePos, FString::Printf(TEXT("the paint's layer %s holds %s, so field %s does not read it: make it a layer of %s"),
+						*Statement.Name, City->Paint.Layers[Painted].Kind == EDreamCityPaintKind::Weight ? TEXT("weights") : Field.bKinds ? TEXT("amounts") : TEXT("kinds"),
+						*Statement.Name, Field.bKinds ? TEXT("kinds") : TEXT("amounts")));
+				}
+				City->Fields.Add(MoveTemp(Field));
+			}
+
+			/** What a class or a district gives one of the city's fields: one of its kinds by name, or an amount from 0 to 1. */
+			void CompileFieldValue(const FDctStatement& Statement, TMap<FName, double>& Out)
+			{
+				const FName Name(Statement.Name);
+				const FDreamCityFieldDefinition* Field = City->Fields.FindByPredicate([Name](const FDreamCityFieldDefinition& Each) { return Each.Name == Name; });
+				if (!Field)
+				{
+					// Its declaration was in error, and said so.
+					return;
+				}
+				if (Field->bKinds)
+				{
+					if (const int32* Number = Field->Kinds.Find(FName(WordOf(Statement))))
+					{
+						Out.Add(Name, *Number);
+						return;
+					}
+					TArray<FString> Kinds;
+					for (const TPair<FName, int32>& Kind : Field->Kinds)
+					{
+						Kinds.Add(Kind.Key.ToString());
+					}
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("field %s is one of its kinds: %s"), *Statement.Name, *FString::Join(Kinds, TEXT(", "))));
+					return;
+				}
+				double Value = 0;
+				if (ReadFixed(ExprOf(Statement, TEXT("an amount")), EDim::Scalar, *Statement.Name, Value))
+				{
+					if (Value < 0.0 || Value > 1.0)
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("field %s is an amount, from 0 to 1"), *Statement.Name));
+					}
+					else
+					{
+						Out.Add(Name, Value);
+					}
+				}
 			}
 
 			void CompileArea(const FDctStatement& Statement)
@@ -2506,6 +2679,11 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
+					if (FieldNames.Contains(Name))
+					{
+						CompileFieldValue(Statement, Class.Fields);
+						continue;
+					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
 						|| Name == TEXT("BusLane") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
@@ -2647,7 +2825,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Profile and Corners"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Profile, Corners and the city's fields"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.
@@ -3449,6 +3627,7 @@ namespace DreamCity::Dct
 					Rules.Uses = From.Uses;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
+					Rules.Fields = From.Fields;
 					Rules.LotsPosition = From.LotsPosition;
 					Rules.GrammarPosition = From.GrammarPosition;
 				}
@@ -3487,7 +3666,11 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					if (Name == TEXT("Where"))
+					if (FieldNames.Contains(Name))
+					{
+						CompileFieldValue(Statement, Rules.Fields);
+					}
+					else if (Name == TEXT("Where"))
 					{
 						Rules.Where = CompileWhere(Statement);
 					}
@@ -3577,7 +3760,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Reserve%s and Party"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

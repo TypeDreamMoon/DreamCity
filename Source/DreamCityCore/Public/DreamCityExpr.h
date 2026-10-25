@@ -97,6 +97,9 @@ enum class EDreamCityExprOp : uint8
 	ScopeElevation,
 	/** How far the scope's polygon reaches in from its edges at most: the radius of the largest circle it holds. */
 	ScopeInradius,
+	/** Name: field.<Name>, in a street or corner profile -- the city's field there (IDreamCityFields). Index: where in
+	 *  the scope's box: 0 its middle, 1 the most along its Y, 2 the least. */
+	Field,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

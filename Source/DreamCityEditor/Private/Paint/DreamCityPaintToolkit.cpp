@@ -124,10 +124,20 @@ namespace DreamCityPaintToolkitPrivate
 					[
 						Setting(LOCTEXT("Hardness", "Hardness"), 0.0f, 1.0f, [this]() { return static_cast<float>(Mode->Hardness); }, [this](const float Value) { Mode->Hardness = Value; })
 					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[
+						SNew(SBox)
+						.Visibility_Lambda([this]() { return ChosenKind() == EDreamCityPaintKind::Weight ? EVisibility::Collapsed : EVisibility::Visible; })
+						.ToolTipText(LOCTEXT("ValueTip", "What the brush paints a field's layer to: an amount from 0 to 1 on an Amount layer, a kind's number on a Kind layer, as the city's .dct numbers its kinds"))
+						[
+							Setting(LOCTEXT("Value", "Value"), 0.0f, 255.0f, [this]() { return static_cast<float>(Mode->Value); },
+								[this](const float Value) { Mode->Value = ChosenKind() == EDreamCityPaintKind::Kind ? FMath::RoundToDouble(Value) : FMath::Min(Value, 1.0f); })
+						]
+					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 					[
 						SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						.Text(LOCTEXT("Help", "The left mouse button paints the chosen layer; with Shift, it rubs it out. Each stroke is one edit to undo. A city whose .dct names this paint follows each stroke as it is made."))
+						.Text(LOCTEXT("Help", "The left mouse button paints the chosen layer; with Shift, it rubs it out. A Weight layer is what paint(Name) reads. An Amount or a Kind layer paints the city's field of its name over what the city gives it -- rubbed out, the city's own shows again, while a value of 0 painted stays 0 -- for the roads on its Level. Each stroke is one edit to undo. A city whose .dct names this paint follows each stroke as it is made."))
 					]
 				]
 			];
@@ -145,6 +155,23 @@ namespace DreamCityPaintToolkitPrivate
 		TSharedPtr<SListView<TSharedPtr<int32>>> LayerList;
 		TSharedPtr<SEditableTextBox> NewLayer;
 		TArray<FName> Shown;
+
+		/** What the chosen layer holds. */
+		EDreamCityPaintKind ChosenKind() const
+		{
+			const ADreamCityPaintActor* Paint = Mode->Target();
+			return Paint && Paint->Paint.Layers.IsValidIndex(Mode->Layer) ? Paint->Paint.Layers[Mode->Layer].Kind : EDreamCityPaintKind::Weight;
+		}
+
+		static FText KindText(const EDreamCityPaintKind Kind)
+		{
+			switch (Kind)
+			{
+			case EDreamCityPaintKind::Amount: return LOCTEXT("KindAmount", "Amount");
+			case EDreamCityPaintKind::Kind: return LOCTEXT("KindKind", "Kind");
+			default: return LOCTEXT("KindWeight", "Weight");
+			}
+		}
 
 		TSharedRef<SWidget> Setting(const FText& Label, const float Low, const float High, TFunction<float()> Get, TFunction<void(float)> Set)
 		{
@@ -248,6 +275,51 @@ namespace DreamCityPaintToolkitPrivate
 						Paint->Paint.Layers[Index].Name = Name;
 						Changed(*Paint);
 					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+				[
+					SNew(SButton)
+					.Text_Lambda([this, Index]()
+					{
+						const ADreamCityPaintActor* Paint = Mode->Target();
+						return KindText(Paint && Paint->Paint.Layers.IsValidIndex(Index) ? Paint->Paint.Layers[Index].Kind : EDreamCityPaintKind::Weight);
+					})
+					.ToolTipText(LOCTEXT("KindTip", "What the layer holds -- a Weight paint() reads, an Amount or a Kind of the city's field of its name -- clicked, the next"))
+					.OnClicked_Lambda([this, Index]()
+					{
+						if (ADreamCityPaintActor* Paint = Mode->Target(); Paint && Paint->Paint.Layers.IsValidIndex(Index))
+						{
+							const FScopedTransaction Transaction(LOCTEXT("KindLayer", "Change What a Paint Layer Holds"));
+							Paint->Modify();
+							EDreamCityPaintKind& Kind = Paint->Paint.Layers[Index].Kind;
+							Kind = Kind == EDreamCityPaintKind::Weight ? EDreamCityPaintKind::Amount : Kind == EDreamCityPaintKind::Amount ? EDreamCityPaintKind::Kind : EDreamCityPaintKind::Weight;
+							Changed(*Paint);
+						}
+						return FReply::Handled();
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+				[
+					SNew(SBox).WidthOverride(48)
+					.ToolTipText(LOCTEXT("LevelTip", "The roads a field's layer is painted over: those on this layer, 0 the ground's"))
+					[
+						SNew(SSpinBox<int32>).MinValue(-8).MaxValue(8)
+						.Value_Lambda([this, Index]()
+						{
+							const ADreamCityPaintActor* Paint = Mode->Target();
+							return Paint && Paint->Paint.Layers.IsValidIndex(Index) ? Paint->Paint.Layers[Index].Level : 0;
+						})
+						.OnValueCommitted_Lambda([this, Index](const int32 Level, ETextCommit::Type)
+						{
+							if (ADreamCityPaintActor* Paint = Mode->Target(); Paint && Paint->Paint.Layers.IsValidIndex(Index) && Paint->Paint.Layers[Index].Level != Level)
+							{
+								const FScopedTransaction Transaction(LOCTEXT("LevelLayer", "Change a Paint Layer's Level"));
+								Paint->Modify();
+								Paint->Paint.Layers[Index].Level = Level;
+								Changed(*Paint);
+							}
+						})
+					]
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(2)
 				[

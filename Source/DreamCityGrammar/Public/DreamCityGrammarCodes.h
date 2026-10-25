@@ -58,5 +58,6 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const BudgetExceeded = TEXT("DCG5041");
 	inline const TCHAR* const MissingKitSlot = TEXT("DCG5050");
 	inline const TCHAR* const MissingLotValue = TEXT("DCG5051");
+	inline const TCHAR* const MissingField = TEXT("DCG5052");
 	inline const TCHAR* const BadValue = TEXT("DCG5060");
 }

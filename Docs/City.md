@@ -276,12 +276,12 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), and a value for each of the city's fields |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, stop Name = (x, y) ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
-| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
+| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
@@ -648,7 +648,8 @@ and label as splines are: layers of weights a hand painted over the city, each a
 layer Shops where the expression is evaluated -- the four nearest cells blended by how near their centres are, 0 to 1
 -- so `Where = paint(Shops) > 0.5` puts a district where it is painted, `Height = lerp(10m, 60m, paint(Tall))` raises
 lots under the brush, and `Market: 1(Where = paint(Market))` reserves the block painted most. A layer the paint does not
-have yet reads 0, with a warning (`DCT2003`); `paint()` with no `Paint` is an error (`DCT2040`), and so is a `Paint`
+have yet reads 0, with a warning (`DCT2003`). A layer holds weights for `paint()` to read, or a field's amounts or kinds
+painted over what the city gives it ([Fields](#fields)). `paint()` with no `Paint` is an error (`DCT2040`), and so is a `Paint`
 with nothing there or no level to read it from (`DCT8006`). What the city read of the paint is part of what it read of
 the level, so painting compiles it again as moving a spline does (`Project.md`, Following the level); the Dream City
 Paint editor mode paints it (`DreamCity.City.Paint.*`).
@@ -693,6 +694,31 @@ in a gap between two terraces narrower than the 30 cm a wall looks across lies a
 closes it along its own edge, up or down from its top, where the wall between the two does not stand over it. All of it
 is a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's `surfaces` says. A junction's face leaning across a road can bring a corner's sidewalk over the
 carriageway at a sharp corner; a corner's sidewalk is drawn without the face and the surfaces of the roads meeting there.
+
+### Fields
+
+What the pieces along a street are, where they stand -- whether a rail is broken, a verge gravel or grass,
+how busy a sidewalk is -- is a field of the city's, which a street or corner profile reads as `field.<Name>` where it
+lays each piece (`Grammar.md`, Street profiles). The city declares each:
+
+```text
+field Damage   = amount(Default = 0);
+field Shoulder = kinds(None = 0, Grass = 1, Gravel = 2, Default = Grass);
+```
+
+An amount runs from 0 to 1; kinds are each named and numbered, 0 to 255, and the number is what is painted and kept, so
+reordering them changes nothing. A road class and a district give a field a value by its name, an amount or a kind's
+name -- `class Lane { Width = 6m; Shoulder = Gravel; }`, `district Old { ...; Damage = 0.3; }` -- and a patch starts from
+its district's. Where a profile reads a field, it is, first to last: what a hand painted over it, a layer of the city's
+paint of the field's name (an `Amount` layer for an amount, a `Kind` layer for kinds, laid over the roads on its `Level`,
+0 the ground's, so a raised road over painted ground reads none of it); what stands there and gives it a value of its
+own; what the class of the road being dressed gives it; what the district of the lot nearest gives it, within 20 m; and
+its default (`DreamCity::FDreamCityFields`). A painted amount is blended with what the city gives as `paint()` blends its
+cells, an unpainted cell standing for the city's own; a painted kind is the cell's, never blended. Painting 0 -- no
+damage, no shoulder -- holds that 0 against what the city would give, while rubbing the paint out lets the city's own
+show again: the two are not the same. A paint layer of a field's name holding the wrong thing -- weights, or amounts for
+kinds -- is not read, with a warning (`DCT8006`). A field cannot take the name of a class's or a district's own value
+(`Width`, `Height`, ...), and a value of one the city does not declare, or a kind it does not name, is an error.
 
 ### Seams
 

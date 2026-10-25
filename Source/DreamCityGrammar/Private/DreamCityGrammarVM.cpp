@@ -759,6 +759,54 @@ namespace DreamCityGrammarVMPrivate
 			return 0;
 		}
 
+		/** How far apart along a scope field.<Name>.max and .min look, cm: an opening narrower than this may be missed. */
+		static constexpr double FieldStep = 10.0;
+
+		/**
+		 * field.<Name>: the city's field where the scope lies, its straightened place carried onto the road -- at the
+		 * middle of its box, or the most or the least of it along the box's Y, every FieldStep and at both ends. 0, with a
+		 * warning, where the city has no such field or the piece of road no fields at all.
+		 */
+		double FieldNumber(const FDreamCityExprNode& Node, const FScope* Scope, const int32 Line, const int32 Column)
+		{
+			const IDreamCityFields* Fields = Section ? Options.Fields : nullptr;
+			if (!Scope)
+			{
+				return 0;
+			}
+			const auto OnRoad = [this](const FVector& Straight)
+			{
+				return Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
+			};
+			const FFrame& Frame = Scope->Geo.Frame;
+			const FVector& Size = Scope->Geo.Size;
+			const auto Read = [&](const double Along, double& OutValue)
+			{
+				return Fields && Fields->Sample(Node.Name, OnRoad(Frame.ToWorld(FVector(Size.X * 0.5, Along, Size.Z * 0.5))), Section->Class, Section->Layer, OutValue);
+			};
+			double Value = 0;
+			if (!Read(Size.Y * 0.5, Value))
+			{
+				Report(Codes::MissingField, EDreamCityDiagnosticSeverity::Warning, Line, Column,
+					FString::Printf(TEXT("field.%s: the city has no field %s: 0 is used"), *Node.Name.ToString(), *Node.Name.ToString()));
+				return 0;
+			}
+			if (Node.Index != 1 && Node.Index != 2)
+			{
+				return Value;
+			}
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Size.Y / FieldStep));
+			for (int32 Step = 0; Step <= Steps; ++Step)
+			{
+				double At = 0;
+				if (Read(Size.Y * Step / Steps, At))
+				{
+					Value = Node.Index == 1 ? FMath::Max(Value, At) : FMath::Min(Value, At);
+				}
+			}
+			return Value;
+		}
+
 		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
 		static constexpr double SmallestEnvelope = 0.1;
 
@@ -952,6 +1000,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.LotNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::RoadValue:
 						return Self.RoadNumber(Node.Name, Line, Column);
+					case EDreamCityExprOp::Field:
+						return Self.FieldNumber(Node, Scope, Line, Column);
 					case EDreamCityExprOp::ScopeSize:
 						return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
 					case EDreamCityExprOp::ScopeIndex:

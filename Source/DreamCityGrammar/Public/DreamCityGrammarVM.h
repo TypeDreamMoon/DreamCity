@@ -8,6 +8,21 @@
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
 
+/**
+ * What a street or corner profile reads as field.<Name>: a city's fields where a place is, as a road of a class on a layer
+ * sees them -- what was painted over them, what stands there, the road's class, the block, each field's default
+ * (FDreamCityFields). Read from any thread while roads are dressed.
+ */
+class IDreamCityFields
+{
+public:
+	virtual ~IDreamCityFields() = default;
+
+	/** The field's value at a point of the world for a road of Class on Layer: an amount, or a kind's number. False for a
+	 *  field the city does not have. */
+	virtual bool Sample(FName Field, const FVector& Point, FName Class, int32 Layer, double& OutValue) const = 0;
+};
+
 struct FDreamCityExpandOptions
 {
 	/** The symbol the lot starts as; none means the grammar's own start symbol (Lot). */
@@ -30,6 +45,9 @@ struct FDreamCityExpandOptions
 	 *  grammar that runs away on a lot it was not written for builds nothing rather than millions of pieces. */
 	int32 MaxScopes = 1 << 20;
 	int32 MaxInstances = 1 << 18;
+
+	/** The city's fields, for a profile's field.<Name>; none, and every field reads 0 with a warning. Not owned. */
+	const IDreamCityFields* Fields = nullptr;
 };
 
 /** What a street profile reads of the road it dresses, as road.<name>: centimetres for lengths. */
@@ -133,6 +151,11 @@ struct FDreamCityRoadSection
 	double Kerb = 0;
 	double RoadFrom = 0;
 	double RoadTo = 0;
+
+	/** The road's class and its layer -- 0 on the ground -- as the city's fields see them (FDreamCityExpandOptions::Fields):
+	 *  what the class gives a field, and which layer's paint lies over it. */
+	FName Class;
+	int32 Layer = 0;
 };
 
 namespace DreamCity::Grammar

@@ -170,6 +170,8 @@ namespace DreamCity
 
 		FDreamCityRoadSection& Section = Piece.Section;
 		Section.Id = Edge.Id;
+		Section.Class = Edge.Class;
+		Section.Layer = Edge.Layer;
 		Section.Seed = SeedFor(Layout.SeedRoot, Edge.Id);
 		Section.Width = RightLine - LeftLine;
 		Section.Length = Length;
@@ -273,6 +275,8 @@ namespace DreamCity
 			Piece.Right = Bridge.Width * 0.5;
 			FDreamCityRoadSection& Section = Piece.Section;
 			Section.Id = Bridge.Id;
+			// A floor high over the streets: no road's class, and no paint of the ground's.
+			Section.Layer = 1;
 			Section.Seed = SeedFor(Layout.SeedRoot, Bridge.Id);
 			Section.Width = Bridge.Width;
 			Section.Length = Length;
@@ -381,6 +385,8 @@ namespace DreamCity
 		Piece.Right = Sidewalk;
 		FDreamCityRoadSection& Section = Piece.Section;
 		Section.Id = Stop.Id;
+		Section.Class = Network.SubEdges[SubEdge].Class;
+		Section.Layer = Lane.Layer;
 		Section.Seed = SeedFor(Layout.SeedRoot, Stop.Id);
 		Section.Width = Sidewalk;
 		Section.Length = Length;
@@ -610,6 +616,9 @@ namespace DreamCity
 
 				FDreamCityRoadSection& Section = Piece.Section;
 				Section.Id = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(At.Id).Text(TEXT("corner")).Id(First.Id).Id(Last.Id).Build();
+				// As the fields see it, the higher-ranked of its two roads, as its profile is.
+				Section.Class = RankOf(Corner.Last) > RankOf(Corner.First) ? Last.Class : First.Class;
+				Section.Layer = First.Layer;
 				Section.Seed = SeedFor(Layout.SeedRoot, Section.Id);
 				Section.Width = Sidewalk;
 				Section.Length = Length;
