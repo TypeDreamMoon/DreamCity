@@ -47,6 +47,10 @@ namespace DreamCityBakeSource
 	/** Whether Placed turns what it places inside out. */
 	bool IsMirrored(const FTransform& Placed);
 
+	/** What Read reads of a mesh, as a key that changes whenever what it reads would: the mesh's source as last committed,
+	 *  the settings it is built with and its materials. Empty when it has no source to read. */
+	FString SourceOf(const FString& Mesh);
+
 	/** Within it, on this thread, a mesh is read once. A bake is one. */
 	class FScope
 	{

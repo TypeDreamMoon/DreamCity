@@ -623,4 +623,12 @@ namespace DreamCityTests::Grammar
 	{
 		return TEXT("/Temp/DreamCityTests/SM_DeformBox");
 	}
+
+	void FTestBoxMesh::Commit() const
+	{
+		if (Mesh)
+		{
+			Mesh->CommitMeshDescription(0);
+		}
+	}
 }

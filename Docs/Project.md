@@ -250,8 +250,9 @@ shape, grammar and kit are as they were is not grown again. The bake keeps every
 under a fingerprint of what gathering them read -- the lot's building, the slots of its kit, the hands on its pieces,
 whether the meshes they ask for are there; the face of the junction, its kerbs and the cuts its roads make in it -- and
 gathers a lot or a junction again only when one of those changed; the asset comes out the same as one baked from nothing,
-in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve is
-gathered every time. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
+in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve is kept
+too, with what each mesh it read was then -- its source as last committed, the settings it is built with, its materials
+-- and gathered again once one of those is not. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
 
 A rule, a height, a grammar or a dab of paint changed, with the roads left alone, fuses and shapes nothing again: the
 island is built in 16 ms where it took 41, the medieval town in 60 ms where it took 141 (the rule changes its lots,

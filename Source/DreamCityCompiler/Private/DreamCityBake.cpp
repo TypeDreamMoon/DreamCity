@@ -97,9 +97,10 @@ namespace DreamCityBakePrivate
 		return Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 	}
 
-	/** One lot's polygons, then its pieces, into Target; the triangles it made pieces of into Made too, each by its piece. */
+	/** One lot's polygons, then its pieces, into Target; the triangles it made pieces of into Made too, each by its piece,
+	 *  and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
-		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made)
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
@@ -125,6 +126,10 @@ namespace DreamCityBakePrivate
 				Target.bReadsAssets = true;
 				Target.Append(Triangles.Surfaces, {});
 				Made.Add(MoveTemp(Triangles));
+				if (MadeOf)
+				{
+					MadeOf->AddUnique(Piece.Mesh);
+				}
 				continue;
 			}
 			Target.AddPiece(Piece, Lot.Id);
@@ -207,8 +212,16 @@ namespace DreamCityBakePrivate
 		Add(Front, DreamCity::PointTags::Door, 0, Setback ? FMath::Max(*Setback, 0.0) : 0.0);
 	}
 
-	bool AsBefore(const FDreamCityBakeCache::FLot& Entry, TFunctionRef<bool(const FString&)> Exists, TFunctionRef<const FString&(const FString&)> FirstMaterial)
+	bool AsBefore(const FDreamCityBakeCache::FLot& Entry, TFunctionRef<bool(const FString&)> Exists, TFunctionRef<const FString&(const FString&)> FirstMaterial,
+		TFunctionRef<const FString&(const FString&)> SourceOf)
 	{
+		for (const TPair<FString, FString>& Mesh : Entry.Sources)
+		{
+			if (Mesh.Value.IsEmpty() || SourceOf(Mesh.Key) != Mesh.Value)
+			{
+				return false;
+			}
+		}
 		for (const TPair<FString, bool>& Mesh : Entry.Meshes)
 		{
 			if (Exists(Mesh.Key) != Mesh.Value)
@@ -395,6 +408,13 @@ namespace DreamCity::Project
 			const FString* Found = FirstMaterials.Find(Mesh);
 			return Found ? *Found : FirstMaterials.Add(Mesh, DreamCity::FirstMaterialOf(Mesh));
 		};
+		// What a mesh a piece is bent or cut from is, read once for every lot of the bake.
+		TMap<FString, FString> Sources;
+		const auto SourceOf = [&Sources](const FString& Mesh) -> const FString&
+		{
+			const FString* Found = Sources.Find(Mesh);
+			return Found ? *Found : Sources.Add(Mesh, DreamCityBakeSource::SourceOf(Mesh));
+		};
 
 		TArray<const FDreamCityKit*> Kits;
 		Kits.SetNum(Count);
@@ -434,7 +454,7 @@ namespace DreamCity::Project
 
 			// Taken from the cache when its lot reads what it read, else made apart, into a target of its own.
 			FDreamCityBakeCache::FLot* Entry = Baked->Lots.Find(Lot.Id);
-			if (Entry && Entry->Fingerprint == Fingerprints[Index] && AsBefore(*Entry, Exists, FirstMaterial))
+			if (Entry && Entry->Fingerprint == Fingerprints[Index] && AsBefore(*Entry, Exists, FirstMaterial, SourceOf))
 			{
 				++Baked->LotsKept;
 			}
@@ -453,20 +473,21 @@ namespace DreamCity::Project
 				Alone.KnownMaterials = &FirstMaterials;
 				Asking = &Made.Meshes;
 				AskedBy = Index;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Out.MadePieces);
+				TArray<FString> MadeOf;
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
-				if (Alone.bReadsAssets)
+				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
+				// is kept with what the mesh was as it read it.
+				for (const FString& Mesh : MadeOf)
 				{
-					// What it drew depended on what an asset holds, which no fingerprint says: it is drawn and forgotten.
-					Baked->Lots.Remove(Lot.Id);
-					Target.Append(Made.Surfaces, Made.Groups);
-					continue;
+					Made.Sources.Emplace(Mesh, SourceOf(Mesh));
 				}
 				Entry = &Baked->Lots.Add(Lot.Id, MoveTemp(Made));
 			}
 			Entry->Bake = Baked->Bake;
 			Target.Append(Entry->Surfaces, Entry->Groups);
+			Out.MadePieces.Append(Entry->Made);
 		}
 
 		if (Baked)

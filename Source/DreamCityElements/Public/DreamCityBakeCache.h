@@ -39,6 +39,11 @@ struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 		TArray<TPair<FString, bool>> Meshes;
 		TArray<TPair<FString, FString>> FirstMaterials;
 
+		/** Its pieces it made of the triangles of their meshes, bent or cut (UDreamCityData::MadePieces), and what each mesh
+		 *  they were made of was as it read it: the lot is taken only while every one still is. */
+		TArray<FDreamCityMadePiece> Made;
+		TArray<TPair<FString, FString>> Sources;
+
 		uint32 Bake = 0;
 	};
 

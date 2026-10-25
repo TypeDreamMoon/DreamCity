@@ -109,6 +109,30 @@ namespace DreamCityBakeSourcePrivate
 
 namespace DreamCityBakeSource
 {
+	FString SourceOf(const FString& Path)
+	{
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Mesh || !Mesh->IsSourceModelValid(0))
+		{
+			return FString();
+		}
+		const FStaticMeshSourceModel& Model = Mesh->GetSourceModel(0);
+		const FMeshDescriptionBulkData* Bulk = Model.GetMeshDescriptionBulkData();
+		if (!Bulk)
+		{
+			return FString();
+		}
+		// The settings as text: they name objects too, which binary could not write.
+		FString Settings;
+		FMeshBuildSettings::StaticStruct()->ExportText(Settings, &Model.BuildSettings, nullptr, nullptr, PPF_None, nullptr);
+		FString Key = FString::Printf(TEXT("%s|%08x|%d"), *Bulk->GetUnversionedIdString(), FCrc::StrCrc32(*Settings), Mesh->IsNaniteEnabled() ? 1 : 0);
+		for (const FStaticMaterial& Material : Mesh->GetStaticMaterials())
+		{
+			Key += TEXT("|") + GetPathNameSafe(Material.MaterialInterface);
+		}
+		return Key;
+	}
+
 	using namespace DreamCityBakeSourcePrivate;
 
 	FScope::FScope()
