@@ -150,6 +150,12 @@ cell a property not written, with what the slot compiles to greyed in it and in 
   to be made on what is there.
 - While the tab is open the roots are watched: a file changed by a text editor or a pull shows as it is now, and a
   file added or removed appears or goes. The tab's own writes read back as what it holds, and change nothing.
+- **Undo** and **Redo** over the table (Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, in the tab; a cell being typed in undoes its
+  own typing first) put back what an edit wrote and write it again, an edit at a time: a cell committed, a slot added or
+  removed, the pivots set, a rename -- the kit and every grammar it changed, as one. The tab keeps the last 100 edits
+  since it opened (`FDreamCityKitFiles::Undo`). An edit is undone only while every file it wrote is still as it left
+  it: one changed since by a text editor or a pull is not written over, and nothing is undone; a new edit forgets what
+  was undone.
 - A file that does not lex or parse is listed with its diagnostics and is not edited until its text is fixed.
   Double-clicking a diagnostic, or **Open file**, opens the file in VS Code at its line (`DreamCitySourceLinks.h`;
   without VS Code, in whatever opens the file's type).
