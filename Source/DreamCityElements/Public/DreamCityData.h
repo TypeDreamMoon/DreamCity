@@ -422,6 +422,9 @@ namespace DreamCity::PointTags
 	/** The face of a bus or tram stop's sign: the bake writes the title of the stop's line on it, facing its way, and keeps no
 	 *  point there. */
 	inline const FName Title(TEXT("title"));
+	/** Something people do not step past from a sidewalk onto its road: a guard rail along the kerb, marked at its middle.
+	 *  No way over the road away from its crossings is laid by one (FDreamCityWalkGraph), and it is no place to go to. */
+	inline const FName Barrier(TEXT("barrier"));
 }
 
 /**

@@ -5,8 +5,8 @@
 // lanes the way they run, around a one-way street, and finds nothing where nothing leads; the walkways are one graph to walk
 // across; a crossing knows the junction it is at, the road it crosses, and the tracks over it -- that road's lanes past their
 // stop lines, and movements through its junction -- and nothing else; a way over a road away from its crossings joins its two
-// sidewalks straight over its lanes, away from their ends, and is on no route and nearest nothing; and a city's graphs are
-// made once for its revision and again for the next.
+// sidewalks straight over its lanes, away from their ends, and is on no route and nearest nothing, and none goes through a
+// guard rail the city marks; and a city's graphs are made once for its revision and again for the next.
 
 #include "Algo/IsSorted.h"
 #include "DreamCityAgents.h"
@@ -14,6 +14,7 @@
 #include "DreamCityCrossings.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityPlaces.h"
 #include "Fixtures/DreamCityAgentFixture.h"
 #include "Misc/AutomationTest.h"
 
@@ -404,6 +405,56 @@ bool FDreamCityAgentGraphJaywalkTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each sidewalk's ways over its road in order along it"), Unsorted, 0);
 	TestEqual(TEXT("one every ten metres or so"), Gaps, 0);
 	TestTrue(FString::Printf(TEXT("over many roads: %d"), Roads.Num()), Roads.Num() > 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAgentGraphBarrierTest, "DreamCity.Agents.Graph.NoWayOverARoadGoesThroughAGuardRail",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAgentGraphBarrierTest::RunTest(const FString& Parameters)
+{
+	// A rail along the kerb of one sidewalk, marked at the middle of each 2 m of it as a street profile marks its rails; and a
+	// seat by it.
+	const FDreamCityLayout Layout = Lay(*this);
+	const FDreamCityWalkGraph Open(Layout.Traffic);
+	if (!TestTrue(TEXT("ways over the roads"), !Open.GetJaywalks().IsEmpty()))
+	{
+		return true;
+	}
+	const FDreamCityJaywalk& Any = Open.GetJaywalks()[Open.GetJaywalks().Num() / 2];
+	const int32 Railed = Any.From;
+	const FDreamCityWalkEdge& Sidewalk = Open.GetEdges()[Railed];
+	// Towards the road: the way over it, from its start.
+	const FVector Towards = (Open.GetEdges()[Any.Edge].Points[1] - Open.GetEdges()[Any.Edge].Points[0]).GetSafeNormal2D();
+	UDreamCityData* City = NewObject<UDreamCityData>();
+	City->Traffic = Layout.Traffic;
+	City->Revision = 7;
+	for (double Along = 100.0; Along < Sidewalk.Length; Along += 200.0)
+	{
+		FDreamCityPoint& Rail = City->Points.AddDefaulted_GetRef();
+		Rail.Location = Open.PointAt(Railed, Along) + Towards * (Sidewalk.Width * 0.5 - 15.0);
+		Rail.Tags = { DreamCity::PointTags::Barrier };
+	}
+	FDreamCityPoint& Seat = City->Points.AddDefaulted_GetRef();
+	Seat.Location = Open.PointAt(Railed, Sidewalk.Length * 0.5);
+	Seat.Tags = { DreamCity::PointTags::Seat };
+
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
+	int32 Through = 0;
+	int32 Elsewhere = 0;
+	for (const FDreamCityJaywalk& Way : Graphs.Walks->GetJaywalks())
+	{
+		Through += Way.From == Railed || Way.To == Railed ? 1 : 0;
+		Elsewhere += Way.From == Railed || Way.To == Railed ? 0 : 1;
+	}
+	int32 Before = 0;
+	for (const FDreamCityJaywalk& Way : Open.GetJaywalks())
+	{
+		Before += Way.From == Railed || Way.To == Railed ? 0 : 1;
+	}
+	TestEqual(TEXT("no way over the road from the railed sidewalk"), Through, 0);
+	TestEqual(TEXT("and all of them elsewhere"), Elsewhere, Before);
+	TestEqual(TEXT("the seat is a place, the rail none"), Graphs.Places->GetPlaces().Num(), 1);
 	return true;
 }
 

@@ -290,7 +290,7 @@ TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) c
 	return Route;
 }
 
-FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic)
+FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const TConstArrayView<FVector> Barriers)
 {
 	using namespace DreamCityLaneGraphPrivate;
 	Nodes = Traffic.WalkNodes;
@@ -317,7 +317,7 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic)
 		Lists[Edge.End].AddUnique(WalkwayIndex);
 	}
 	Flatten(Lists, Around, FirstAround);
-	AddJaywalks(Traffic);
+	AddJaywalks(Traffic, Barriers);
 
 	// The pieces, each numbered by the first node met, in node order.
 	Pieces.Init(INDEX_NONE, Nodes.Num());
@@ -354,10 +354,44 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic)
 	}
 }
 
-void FDreamCityWalkGraph::AddJaywalks(const FDreamCityTraffic& Traffic)
+void FDreamCityWalkGraph::AddJaywalks(const FDreamCityTraffic& Traffic, const TConstArrayView<FVector> Barriers)
 {
 	using namespace DreamCityLaneGraphPrivate;
 	const int32 NumWalkways = Edges.Num();
+	// The barriers by the cell of the ground they stand in, BarrierReach across.
+	TMap<FIntPoint, TArray<FVector2D>> BarrierCells;
+	const auto CellOf = [](const FVector2D& At) { return FIntPoint(FMath::FloorToInt32(At.X / BarrierReach), FMath::FloorToInt32(At.Y / BarrierReach)); };
+	for (const FVector& Barrier : Barriers)
+	{
+		BarrierCells.FindOrAdd(CellOf(FVector2D(Barrier))).Add(FVector2D(Barrier));
+	}
+	// Whether a way's line passes within reach of one.
+	const auto Barred = [&](const TArray<FVector>& Points)
+	{
+		for (int32 Point = 0; !BarrierCells.IsEmpty() && Point + 1 < Points.Num(); ++Point)
+		{
+			const FVector2D A(Points[Point]);
+			const FVector2D B(Points[Point + 1]);
+			const FIntPoint Low = CellOf(FVector2D(FMath::Min(A.X, B.X), FMath::Min(A.Y, B.Y)) - FVector2D(BarrierReach));
+			const FIntPoint High = CellOf(FVector2D(FMath::Max(A.X, B.X), FMath::Max(A.Y, B.Y)) + FVector2D(BarrierReach));
+			for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+			{
+				for (int32 X = Low.X; X <= High.X; ++X)
+				{
+					for (const FVector2D& Barrier : BarrierCells.FindRef(FIntPoint(X, Y)))
+					{
+						const FVector2D Span = B - A;
+						const double T = Span.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Barrier - A, Span) / Span.SizeSquared(), 0.0, 1.0) : 0.0;
+						if (FVector2D::Distance(Barrier, A + Span * T) < BarrierReach)
+						{
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	};
 	// The roads with lanes, and the two sidewalks of each.
 	TMap<FDreamCityId, TArray<int32>> LanesOf;
 	for (int32 Lane = 0; Lane < Traffic.Lanes.Num(); ++Lane)
@@ -440,11 +474,16 @@ void FDreamCityWalkGraph::AddJaywalks(const FDreamCityTraffic& Traffic)
 				}
 			}
 			const auto OnRoad = [&](const double Out) { return FVector(FVector2D(From + Across * Out), RoadZ); };
+			TArray<FVector> Points = { From, From + Across * (NearKerb - KerbStep), OnRoad(NearKerb + KerbStep), OnRoad(FarKerb - KerbStep),
+				FVector(FVector2D(From + Across * (FarKerb + KerbStep)), To.Z), To };
+			if (Barred(Points))
+			{
+				continue;
+			}
 			FDreamCityWalkEdge& Edge = Edges.AddDefaulted_GetRef();
 			Edge.Kind = EDreamCityWalkwayKind::Jaywalk;
 			Edge.Width = JaywalkWidth;
-			Edge.Points = { From, From + Across * (NearKerb - KerbStep), OnRoad(NearKerb + KerbStep), OnRoad(FarKerb - KerbStep),
-				FVector(FVector2D(From + Across * (FarKerb + KerbStep)), To.Z), To };
+			Edge.Points = MoveTemp(Points);
 			Edge.Distances = DistancesAlong(Edge.Points);
 			Edge.Length = Edge.Distances.Last();
 			FDreamCityJaywalk& Way = Jaywalks.AddDefaulted_GetRef();

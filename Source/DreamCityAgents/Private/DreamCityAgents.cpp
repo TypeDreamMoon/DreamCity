@@ -92,7 +92,16 @@ FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
 	{
 		Entry.Revision = City.Revision;
 		Entry.Graphs.Lanes = MakeShared<const FDreamCityLaneGraph>(City.Traffic);
-		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic);
+		// Where people do not step past onto a road.
+		TArray<FVector> Barriers;
+		for (const FDreamCityPoint& Point : City.Points)
+		{
+			if (Point.HasTag(DreamCity::PointTags::Barrier))
+			{
+				Barriers.Add(Point.Location);
+			}
+		}
+		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic, Barriers);
 		Entry.Graphs.Crossings = MakeShared<const FDreamCityCrossings>(City.Traffic, *Entry.Graphs.Lanes, *Entry.Graphs.Walks);
 		Entry.Graphs.Places = MakeShared<const FDreamCityPlaces>(City, *Entry.Graphs.Walks, *Entry.Graphs.Lanes);
 	}

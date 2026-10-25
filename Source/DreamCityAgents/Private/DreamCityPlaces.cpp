@@ -63,6 +63,11 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
 	{
 		const FDreamCityPoint& Point = City.Points[Index];
+		// A rail along a kerb is no place to go to.
+		if (Point.HasTag(DreamCity::PointTags::Barrier))
+		{
+			continue;
+		}
 		FDreamCityPlace& Place = Places.AddDefaulted_GetRef();
 		Place.Point = Index;
 		Place.Location = Point.Location;

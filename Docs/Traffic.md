@@ -85,7 +85,8 @@ them after (`DreamCityAgents.h`).
 - **The walk graph** (`FDreamCityWalkGraph`): the walk nodes, and an edge for each walkway, walked either way, in pieces
   of what is joined. After them, the ways over the roads away from their crossings (`GetJaywalks`): along each road with
   lanes and a sidewalk either side, one every 10 m or so, no nearer either end of its sidewalks than 12 m, from the middle
-  of the one sidewalk straight over to the other's, down off the kerb and up again -- each an edge of kind `Jaywalk` with
+  of the one sidewalk straight over to the other's, down off the kerb and up again, none within 1.2 m of a barrier a
+  street profile marks (`point("barrier")`, a guard rail's: `Grammar.md`) -- each an edge of kind `Jaywalk` with
   no walk nodes and no walkway, stepped onto from the middle of a sidewalk and off onto the other, on no route and nearest
   to nothing. Made as the graph is, from what the city keeps: a city baked before has them too.
 - **The crossings** (`FDreamCityCrossings`): for each crossing, the junction it is at, the road it crosses -- whose light

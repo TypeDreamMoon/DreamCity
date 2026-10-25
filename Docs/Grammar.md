@@ -146,8 +146,8 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light`, `name`, `word` and `title` too (Corner profiles, Overhead
-wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
+itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too
+(Corner profiles, Overhead wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
@@ -422,6 +422,10 @@ the city's material for it or the plugin's off-white `MI_Lettering`. `road.title
 
 The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
 stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+
+A guard rail along a kerb is marked with `point("barrier")` at the middle of each piece of it, 2 m or so long: nobody crosses
+the road through it away from its crossings -- no way over is laid within 1.2 m of one (`Traffic.md`, the walk graph) --
+and it is no place to go to. Where the rail stops, at an opening, people may.
 
 A bus or tram stop's sign is marked the same way with `point("title")`: the bake writes the title of the stop's line
 (`Transit.md`, Buses and trams) on it as it writes the stop word below, and keeps no point. A stop is dressed with its line's

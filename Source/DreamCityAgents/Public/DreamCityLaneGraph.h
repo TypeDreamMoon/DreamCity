@@ -203,7 +203,8 @@ struct FDreamCityJaywalk
 class DREAMCITYAGENTS_API FDreamCityWalkGraph
 {
 public:
-	explicit FDreamCityWalkGraph(const FDreamCityTraffic& Traffic);
+	/** Barriers, where given, are where people do not step past onto a road: a guard rail's middle, say (PointTags::Barrier). */
+	explicit FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, TConstArrayView<FVector> Barriers = {});
 
 	FDreamCityWalkGraph(const FDreamCityWalkGraph&) = delete;
 	FDreamCityWalkGraph& operator=(const FDreamCityWalkGraph&) = delete;
@@ -253,8 +254,9 @@ public:
 	/**
 	 * The ways over the roads away from their crossings: one every JaywalkSpacing or so along each road with lanes and a sidewalk
 	 * either side, from the middle of the one sidewalk straight over to the other's, down off the kerbs and up again, no
-	 * nearer either end of them than JaywalkFromEnd. Each is an edge of its own, Kind Jaywalk, with no walk nodes and no
-	 * walkway: a way to step onto from the middle of a sidewalk, and off onto the other, never on any route, nearest nothing.
+	 * nearer either end of them than JaywalkFromEnd, and none within BarrierReach of a barrier. Each is an edge of its own,
+	 * Kind Jaywalk, with no walk nodes and no walkway: a way to step onto from the middle of a sidewalk, and off onto the
+	 * other, never on any route, nearest nothing.
 	 */
 	const TArray<FDreamCityJaywalk>& GetJaywalks() const
 	{
@@ -274,9 +276,13 @@ public:
 	/** How wide a way over the road is, cm. */
 	static constexpr double JaywalkWidth = 200.0;
 
+	/** No way over a road passes nearer a barrier than this, cm: a 2 m rail's middle, marked, is no further than a metre from
+	 *  wherever along it a way would go through it. */
+	static constexpr double BarrierReach = 120.0;
+
 private:
 	/** The ways over the roads away from their crossings, after the walkways. */
-	void AddJaywalks(const FDreamCityTraffic& Traffic);
+	void AddJaywalks(const FDreamCityTraffic& Traffic, TConstArrayView<FVector> Barriers);
 
 	TArray<FVector> Nodes;
 	TArray<FDreamCityWalkEdge> Edges;
