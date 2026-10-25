@@ -276,10 +276,10 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing` -- as `"path"` or `material("path", Tile = 4m)` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane` -- as `"path"` or `material("path", Tile = 4m)` |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below) |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
@@ -363,6 +363,17 @@ steps onto that way however far in: its stairs are ways on foot drawn from a sid
 floor over a slab 80 cm deep, a parapet 1.1 m high along its edge, left open where a way on foot crosses the edge at its
 height or ends within 3 m of it, and a column every `Spacing` each way, kept off the lanes and junction faces under it and
 left out where the slab is less than 2.5 m over the ground ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
+
+### Bus lanes
+
+`class Avenue { ...; Lanes = (3, 3); BusLane = true; }` keeps the lane by the kerb for buses alone each way that has two
+lanes or more; a way with one lane has none. No other traffic's movement through a junction leads onto a bus lane: the lane
+beside it is the outermost of those cars drive, and turns to the kerb's side across it, onto the outermost lane cars drive
+of the road it turns into. A bus lane goes straight on and turns to the kerb's side, onto the bus lane of the road it goes
+on to or, where that has none, its outermost lane, and turns back at a dead end so ([Traffic.md](Traffic.md#driving)).
+The bake paints it from crossing to crossing in `MI_BusLane`, a worn brick red, and writes the city's `BusWord`, `BUS`
+unless it says (`BusWord = "..."`), along it every 60 m as a stop word is written, the first 15 m from its start and the
+last 10 m short of its arrows or its stop line (`DreamCity::Arrows::AddBusWords`).
 
 ### Interchanges
 

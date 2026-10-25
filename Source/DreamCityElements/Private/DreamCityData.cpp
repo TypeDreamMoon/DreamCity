@@ -999,8 +999,10 @@ namespace DreamCityDataVersion
 		Portals = 24,
 		/** The stairs of the raised stations, and their platforms walked along. */
 		StationStairs = 25,
+		/** The lanes for buses alone, their paint and their words. */
+		BusLanes = 26,
 
-		Latest = StationStairs,
+		Latest = BusLanes,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1846,6 +1848,9 @@ namespace DreamCity
 		const int32 KerbAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Kerb);
 		const int32 GlazingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Glazing);
 		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
+		// The bus lanes' paint, where the city has any.
+		const int32 BusLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBusLane.IsEmpty() || !Road.RightBusLane.IsEmpty(); })
+			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BusLane) : INDEX_NONE;
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -2460,6 +2465,11 @@ namespace DreamCity
 			AddZebra(Crossing, Road.StartCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddZebra(Crossing, Road.EndCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddStrip(Median, Road.Median, OnCarriagewayLift);
+			if (BusLaneAt != INDEX_NONE)
+			{
+				AddStrip(OutSurfaces[BusLaneAt], Road.LeftBusLane, OnCarriagewayLift);
+				AddStrip(OutSurfaces[BusLaneAt], Road.RightBusLane, OnCarriagewayLift);
+			}
 			for (const FDreamCityRoadMarking& Line : Road.Markings)
 			{
 				AddLine(Marking, Line.Points);

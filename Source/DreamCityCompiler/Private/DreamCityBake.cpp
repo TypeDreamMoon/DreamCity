@@ -568,16 +568,21 @@ namespace DreamCity::Project
 					Stopping.Add(Lane);
 				}
 			}
+			// And along each bus lane, the city's bus word.
+			FDreamCitySurfaceMesh Words;
+			Words.Kind = EDreamCitySurfaceKind::Marking;
 			if (!Stopping.IsEmpty())
 			{
-				FDreamCitySurfaceMesh Words;
-				Words.Kind = EDreamCitySurfaceKind::Marking;
 				DreamCity::Arrows::AddStopWords(Words, Layout, Stopping, City.Definition.StopWord, DreamCity::Lettering::DefaultFont());
-				if (!Words.Indices.IsEmpty())
-				{
-					GiveCityMaterial(Words);
-					Out.Surfaces.Add(MoveTemp(Words));
-				}
+			}
+			if (Layout.Traffic.Lanes.ContainsByPredicate([](const FDreamCityLane& Lane) { return Lane.bBus; }))
+			{
+				DreamCity::Arrows::AddBusWords(Words, Layout, City.Definition.BusWord, DreamCity::Lettering::DefaultFont());
+			}
+			if (!Words.Indices.IsEmpty())
+			{
+				GiveCityMaterial(Words);
+				Out.Surfaces.Add(MoveTemp(Words));
 			}
 		}
 

@@ -410,6 +410,9 @@ struct FDreamCityDefinition
 	/** What is painted on a lane before a stop line where its road stops before a junction (StopWord). */
 	FString StopWord = TEXT("STOP");
 
+	/** What is painted along a bus lane (BusWord). */
+	FString BusWord = TEXT("BUS");
+
 	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
 	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
 	 *  goes on round it. */

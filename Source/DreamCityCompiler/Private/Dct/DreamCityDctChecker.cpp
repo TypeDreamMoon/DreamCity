@@ -717,21 +717,23 @@ namespace DreamCity::Dct
 								}
 							}
 						}
-						else if (Statement.Name == TEXT("StopWord"))
+						else if (Statement.Name == TEXT("StopWord") || Statement.Name == TEXT("BusWord"))
 						{
-							// What is painted before a stop line: STOP, or a city's own word for it.
+							// What is painted before a stop line, and along a bus lane: STOP and BUS, or a city's own words for them.
+							const bool bStop = Statement.Name == TEXT("StopWord");
 							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String && !ExprAt(Statement.Value).Text.IsEmpty())
 							{
-								City->StopWord = ExprAt(Statement.Value).Text;
+								(bStop ? City->StopWord : City->BusWord) = ExprAt(Statement.Value).Text;
 							}
 							else
 							{
-								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("StopWord is what is painted before a stop line, as in StopWord = \"STOP\";"));
+								Error(Codes::WrongArgument, Statement.ValuePos, bStop ? TEXT("StopWord is what is painted before a stop line, as in StopWord = \"STOP\";")
+									: TEXT("BusWord is what is painted along a bus lane, as in BusWord = \"BUS\";"));
 							}
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb and StopWord"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord and BusWord"), *Statement.Name));
 						}
 						break;
 
@@ -2394,7 +2396,8 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
+						|| Name == TEXT("BusLane") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2421,6 +2424,17 @@ namespace DreamCity::Dct
 						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Speed"), 1.0, Number))
 						{
 							Class.Street.Speed = Number;
+						}
+					}
+					else if (Name == TEXT("BusLane"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bBusLane = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("BusLane is true, the lane by the kerb each way for buses alone, or false"));
 						}
 					}
 					else if (Name == TEXT("Foot"))
@@ -2523,7 +2537,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, Foot, Profile and Corners"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Profile and Corners"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.

@@ -530,7 +530,8 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	double BestGain = Settings.ChangeGain;
 	for (const int32 Beside : { Track.Left, Track.Right })
 	{
-		if (Beside == INDEX_NONE)
+		// Into a bus lane, a bus alone.
+		if (Beside == INDEX_NONE || (Graph->GetTrack(Beside).bBus && !Kinds[Vehicle.Kind].bBus))
 		{
 			continue;
 		}
@@ -1198,7 +1199,7 @@ void FDreamCityVehicleSim::Gather(const TConstArrayView<FDreamCityViewer> Viewer
 	double Total = 0.0;
 	for (const int32 Track : Near)
 	{
-		if (Graph->GetTrack(Track).IsLane() && Graph->GetTrack(Track).Length > 0.0)
+		if (Graph->GetTrack(Track).IsLane() && Graph->GetTrack(Track).Length > 0.0 && !Graph->GetTrack(Track).bBus)
 		{
 			Candidates.Add(Track);
 		}
@@ -1254,7 +1255,7 @@ void FDreamCityVehicleSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers
 	TArray<double, TInlineAllocator<8>> KindWeights;
 	for (const FDreamCityVehicleKind& Kind : Kinds)
 	{
-		KindWeights.Add(Kind.Weight);
+		KindWeights.Add(Kind.bBus ? 0.0 : Kind.Weight);
 	}
 	int32 Added = 0;
 	for (int32 Tries = Most * 8; Added < Most && Vehicles.Num() < Target && Tries > 0; --Tries)
@@ -1269,7 +1270,7 @@ void FDreamCityVehicleSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers
 		const int32 Kind = FMath::Max(Random.Weighted(Density.KindSets.IsValidIndex(Set) ? TArrayView<const double>(Density.KindSets[Set]) : TArrayView<const double>(KindWeights)), 0);
 		const FDreamCityTrack& Lane = Graph->GetTrack(Track);
 		const double Length = Kinds[Kind].Length;
-		if (Lane.Length < Length + Settings.MinGap)
+		if (Lane.Length < Length + Settings.MinGap || Kinds[Kind].bBus)
 		{
 			continue;
 		}

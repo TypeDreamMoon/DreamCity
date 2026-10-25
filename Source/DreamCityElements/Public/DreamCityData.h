@@ -78,6 +78,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Glazing,
 	/** Words written on what a profile placed: a road's title on its name plates (DreamCityLettering.h). */
 	Lettering,
+	/** A lane for buses alone, painted from crossing to crossing (FDreamCityRoadSurface::LeftBusLane). */
+	BusLane,
 };
 
 /**

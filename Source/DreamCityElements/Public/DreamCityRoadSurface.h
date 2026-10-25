@@ -40,6 +40,9 @@ struct FDreamCityRoadProfile
 
 	/** Traffic keeps to the right; false for the left. */
 	bool bKeepRight = true;
+
+	/** The lane by the kerb each way is for buses alone, where that way has two lanes or more. */
+	bool bBusLanes = false;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -148,6 +151,9 @@ struct FDreamCityRoadLane
 
 	/** How far before its end traffic arriving stops -- the crossing there and the gap before it -- cm; -1 where it does not stop. */
 	double StopBack = -1;
+
+	/** For buses alone: the lane by the kerb, where the profile says so and its way has two lanes or more. */
+	bool bBus = false;
 };
 
 struct FDreamCityRoadSurface
@@ -175,6 +181,10 @@ struct FDreamCityRoadSurface
 	 *  where there is none. They lie on the carriageway. */
 	FDreamCityRoadStrip LeftParking;
 	FDreamCityRoadStrip RightParking;
+
+	/** The bus lanes, painted, between the crossings as the paint is; empty where there is none. They lie on the carriageway. */
+	FDreamCityRoadStrip LeftBusLane;
+	FDreamCityRoadStrip RightBusLane;
 
 	TArray<FDreamCityRoadMarking> Markings;
 

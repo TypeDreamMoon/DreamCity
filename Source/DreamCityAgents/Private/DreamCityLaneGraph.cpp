@@ -110,6 +110,7 @@ FDreamCityLaneGraph::FDreamCityLaneGraph(const FDreamCityTraffic& Traffic)
 		Track.Right = Lane.Right;
 		Track.bEnters = Lane.bFromBoundary;
 		Track.bLeaves = Lane.bToBoundary && Lane.NumMovements == 0;
+		Track.bBus = Lane.bBus;
 		for (int32 Movement = Lane.FirstMovement; Movement < Lane.FirstMovement + Lane.NumMovements; ++Movement)
 		{
 			if (Traffic.Movements.IsValidIndex(Movement))
@@ -175,9 +176,12 @@ FVector FDreamCityLaneGraph::PointAt(const int32 Track, const double Distance, F
 	return DreamCityLaneGraphPrivate::PointAlong(Tracks[Track].Points, Tracks[Track].Distances, Distance, OutDirection);
 }
 
-FDreamCityTrackPoint FDreamCityLaneGraph::FindNearest(const FVector& Point, const double MaxGap, const bool bLanesOnly) const
+FDreamCityTrackPoint FDreamCityLaneGraph::FindNearest(const FVector& Point, const double MaxGap, const bool bLanesOnly, const bool bForCars) const
 {
-	const FDreamCityPolylinePoint Found = Index.FindNearest(Point, MaxGap, [this, bLanesOnly](const int32 Track) { return !bLanesOnly || Tracks[Track].IsLane(); });
+	const FDreamCityPolylinePoint Found = Index.FindNearest(Point, MaxGap, [this, bLanesOnly, bForCars](const int32 Track)
+	{
+		return (!bLanesOnly || Tracks[Track].IsLane()) && !(bForCars && Tracks[Track].bBus);
+	});
 	FDreamCityTrackPoint Out;
 	if (Found.IsValid())
 	{

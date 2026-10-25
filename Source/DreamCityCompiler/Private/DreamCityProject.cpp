@@ -936,7 +936,7 @@ namespace DreamCityProjectPrivate
 				Heights.HoldCentre(MaxGradeOf(Sub.Class));
 			}
 			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
-				&Road.LeftParking, &Road.RightParking })
+				&Road.LeftParking, &Road.RightParking, &Road.LeftBusLane, &Road.RightBusLane })
 			{
 				SetOnRoad(*Strip, Heights);
 			}

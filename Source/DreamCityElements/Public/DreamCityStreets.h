@@ -52,6 +52,9 @@ struct FDreamCityStreetClass
 	 *  where it climbs steeply (Roads.md, A pedestrian way). */
 	bool bFoot = false;
 
+	/** The lane by the kerb each way is for buses alone, where that way has two lanes or more (Traffic.md, Bus lanes). */
+	bool bBusLane = false;
+
 	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
 	EDreamCityControl Control = EDreamCityControl::Auto;
 

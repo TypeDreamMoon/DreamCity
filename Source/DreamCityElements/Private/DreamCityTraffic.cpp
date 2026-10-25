@@ -53,6 +53,10 @@ namespace DreamCityTrafficPrivate
 		bool bControlled = false;
 		TArray<int32> In;
 		TArray<int32> Out;
+
+		/** Its bus lanes, left out of In and Out: INDEX_NONE where it has none. */
+		int32 BusIn = INDEX_NONE;
+		int32 BusOut = INDEX_NONE;
 	};
 
 	FDreamCityDiagnostic Warning(const TCHAR* Code, FString Message, TArray<FDreamCityId> Ids)
@@ -220,6 +224,7 @@ namespace DreamCity
 				Lane.ToNode = Road.bForward ? Sub.EndNode : Sub.StartNode;
 				Lane.bFromBoundary = OnBoundary.IsValidIndex(Lane.FromNode) && OnBoundary[Lane.FromNode];
 				Lane.bToBoundary = OnBoundary.IsValidIndex(Lane.ToNode) && OnBoundary[Lane.ToNode];
+				Lane.bBus = Road.bBus;
 				LanesOf[Edge].Add(Index);
 			}
 			// Beside each other, the same way: kept right, the next ordinal is on the right as traffic runs.
@@ -266,8 +271,16 @@ namespace DreamCity
 				Leg.bControlled = Controlled.Contains(Network.SubEdges[Link.SubEdge].Class);
 				for (const int32 Lane : LanesOf[Link.SubEdge])
 				{
-					// A road that leaves the node brings its backward lanes in and takes its forward lanes out.
-					(Out.Lanes[Lane].bForward == Link.bLeaves ? Leg.Out : Leg.In).Add(Lane);
+					// A road that leaves the node brings its backward lanes in and takes its forward lanes out; a bus lane apart.
+					const bool bOut = Out.Lanes[Lane].bForward == Link.bLeaves;
+					if (Out.Lanes[Lane].bBus)
+					{
+						(bOut ? Leg.BusOut : Leg.BusIn) = Lane;
+					}
+					else
+					{
+						(bOut ? Leg.Out : Leg.In).Add(Lane);
+					}
 				}
 				const auto ByOrdinal = [&Out](const int32 A, const int32 B) { return Out.Lanes[A].Ordinal < Out.Lanes[B].Ordinal; };
 				Leg.In.Sort(ByOrdinal);
@@ -338,6 +351,14 @@ namespace DreamCity
 					continue;
 				}
 				const int32 N = Ins.Num();
+				// Where a bus lane goes on: onto the bus lane of the road it goes on to, or that road's outermost lane.
+				const auto BusOnto = [&](const FLeg& Onto, const EDreamCityTurn Turn)
+				{
+					if (Legs[A].BusIn != INDEX_NONE && (Onto.BusOut != INDEX_NONE || !Onto.Out.IsEmpty()))
+					{
+						Add(Legs[A].BusIn, Onto.BusOut != INDEX_NONE ? Onto.BusOut : Onto.Out.Last(), Turn);
+					}
+				};
 				// A dead end: every lane turns back, the innermost onto the innermost.
 				if (Legs.Num() == 1)
 				{
@@ -345,6 +366,7 @@ namespace DreamCity
 					{
 						TurnOnto(Ins, 0, N - 1, Legs[A].Out, false, EDreamCityTurn::UTurn);
 					}
+					BusOnto(Legs[A], EDreamCityTurn::UTurn);
 					continue;
 				}
 				const TArray<FVector>& Arriving = Out.Lanes[Ins[0]].Points;
@@ -384,6 +406,10 @@ namespace DreamCity
 				for (const FExit& Exit : Exits)
 				{
 					const TArray<int32>& Outs = Legs[Exit.Leg].Out;
+					if (Legs.Num() == 2 || Exit.Turn == EDreamCityTurn::Straight || Exit.Turn == KerbSide)
+					{
+						BusOnto(Legs[Exit.Leg], Exit.Turn);
+					}
 					// A road going on through a node of two: every lane carries on, however it bends.
 					if (Legs.Num() == 2 || Exit.Turn == EDreamCityTurn::Straight)
 					{

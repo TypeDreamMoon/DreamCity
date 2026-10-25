@@ -47,6 +47,9 @@ struct DREAMCITYAGENTS_API FDreamCityTrack
 	bool bEnters = false;
 	bool bLeaves = false;
 
+	/** A lane for buses alone (FDreamCityLane::bBus). */
+	bool bBus = false;
+
 	bool IsLane() const
 	{
 		return Lane != INDEX_NONE;
@@ -114,8 +117,9 @@ public:
 	/** The point Distance along a track, held to its ends, and the way the track runs there. */
 	FVector PointAt(int32 Track, double Distance, FVector* OutDirection = nullptr) const;
 
-	/** The nearest point of a lane to Point, no further than MaxGap; of any track, movements too, when bLanesOnly is false. */
-	FDreamCityTrackPoint FindNearest(const FVector& Point, double MaxGap, bool bLanesOnly = true) const;
+	/** The nearest point of a lane to Point, no further than MaxGap; of any track, movements too, when bLanesOnly is false; of
+	 *  none for buses alone when bForCars. */
+	FDreamCityTrackPoint FindNearest(const FVector& Point, double MaxGap, bool bLanesOnly = true, bool bForCars = false) const;
 
 	/** The tracks within Radius of Center on the ground, ascending. */
 	TArray<int32> TracksNear(const FVector& Center, double Radius) const;

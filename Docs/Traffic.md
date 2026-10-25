@@ -106,6 +106,10 @@ in a game. Each step:
   It never closes to less than 30 cm behind what it follows, however a step falls.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
+- **Bus lanes.** A lane for buses alone (`BusLane`, `City.md`) is driven by a bus alone: no car moves over into one, comes
+  onto one, or is made on one, and no movement from a lane cars drive leads onto one; a lot's way onto its road is the
+  nearest lane cars drive, beside the bus lane (`FindNearest(..., bForCars)`). A kind of vehicle that is a bus
+  (`FDreamCityVehicleKind::bBus`) drives them, and is never made by the traffic itself.
 - **Moving over.** On a road with lanes beside each other going the same way, a vehicle moves over where it would speed
   up more in the next lane -- past something slow or standing in its own -- counting a share of what it costs the vehicle
   it pulls in ahead of, which need never brake hard for it; and leans to the lane by the kerb, going back to it once

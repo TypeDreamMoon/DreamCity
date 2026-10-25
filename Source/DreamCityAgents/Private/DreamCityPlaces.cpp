@@ -92,10 +92,10 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 				Place.WalkDistance = Along;
 			}
 		}
-		// By road: a lot's, the nearest lane.
+		// By road: a lot's, the nearest lane cars drive.
 		if (Place.Lot != INDEX_NONE)
 		{
-			const FDreamCityTrackPoint Lane = Lanes.FindNearest(Point.Location, LaneReach, true);
+			const FDreamCityTrackPoint Lane = Lanes.FindNearest(Point.Location, LaneReach, true, /*bForCars*/ true);
 			if (Lane.IsValid())
 			{
 				Place.Lane = Lane.Track;

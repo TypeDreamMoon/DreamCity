@@ -25,6 +25,9 @@ struct FDreamCityVehicleKind
 	double Width = 180.0;
 
 	double Weight = 1.0;
+
+	/** A bus: it may drive the lanes for buses alone. The traffic makes none of its own: they are added, and run lines. */
+	bool bBus = false;
 };
 
 /** How traffic drives, how its junctions are run and how many vehicles there are, round which viewers. */

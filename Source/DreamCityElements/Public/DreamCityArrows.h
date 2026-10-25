@@ -73,4 +73,14 @@ namespace DreamCity::Arrows
 	 * the arrow furthest back there. A lane with no stop line has none.
 	 */
 	DREAMCITYELEMENTS_API void AddStopWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, TConstArrayView<int32> Lanes, const FString& Word, const FString& Font);
+
+	/** Where a bus lane's words go: the first this far from the lane's start, past the crossing there, then every
+	 *  BusWordSpacing, the last ending this far short of its arrows -- or its stop line, where it has no arrows -- cm. */
+	inline constexpr double BusWordFromStart = 1500.0;
+	inline constexpr double BusWordSpacing = 6000.0;
+	inline constexpr double BusWordBeforeEnd = 1000.0;
+
+	/** Word painted along each bus lane, as AddStopWords paints its word: read by a driver coming up to it, as wide as the lane
+	 *  less WordMargin either side at most, as often as the lane has room for between BusWordFromStart and BusWordBeforeEnd. */
+	DREAMCITYELEMENTS_API void AddBusWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const FString& Word, const FString& Font);
 }

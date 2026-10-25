@@ -455,7 +455,7 @@ namespace DreamCityStreetsPrivate
 			}
 		};
 		for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
-			&Road.LeftParking, &Road.RightParking })
+			&Road.LeftParking, &Road.RightParking, &Road.LeftBusLane, &Road.RightBusLane })
 		{
 			Lift(Strip->Left);
 			Lift(Strip->Right);
@@ -861,6 +861,7 @@ namespace DreamCity
 			Input.Profile.LeftParking = Class.Parking;
 			Input.Profile.RightParking = Class.Parking;
 			Input.Profile.bKeepRight = Settings.bKeepRight;
+			Input.Profile.bBusLanes = Class.bBusLane;
 			double StartCrossing = 0;
 			double EndCrossing = 0;
 			FVector2D StartDirection = FVector2D::ZeroVector;

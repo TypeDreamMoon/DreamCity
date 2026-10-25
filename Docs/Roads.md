@@ -313,7 +313,10 @@ game may run its own on it instead. Traffic keeps to the side the city's `Drive`
   has joining its last. At a dead end every lane turns back, the innermost onto the innermost; a way for people on foot
   alone carries no traffic, so a road that meets only such ways at a node ends there, and its traffic turns back. Where a freeway -- a class
   with `Access = Controlled` -- meets two roads or more, nothing turns across: onto it or off it is only to the kerb's side, however shallow,
-  so a ramp leaves from its outermost lane and joins it there, and nothing on it turns back. `PathOf` gives a movement's
+  so a ramp leaves from its outermost lane and joins it there, and nothing on it turns back. A bus lane (`BusLane`,
+  [City.md](City.md#bus-lanes)) is left out of all this: the lane beside it is the outermost, and no movement but a bus
+  lane's leads onto one; a bus lane goes straight on and turns to the kerb's side, onto the bus lane of the road it goes
+  on to or that road's outermost lane, and turns back at a dead end so. `PathOf` gives a movement's
   way across the junction: a curve from the end of the one lane to the start of the other, along both.
 - **Walkways** (`FDreamCityWalkway`, between `WalkNodes`): along the middle of each sidewalk, round each junction's
   corner from the end of one sidewalk to the next, and over each crossing from kerb to kerb, each as wide as what it

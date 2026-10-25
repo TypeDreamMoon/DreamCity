@@ -281,6 +281,7 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 			Lane.bForward = bForwardLanes;
 			Lane.Ordinal = bForwardLanes == Profile.bKeepRight ? Across : Band.Lanes - 1 - Across;
 			Lane.Width = Width;
+			Lane.bBus = Profile.bBusLanes && Band.Lanes >= 2 && Lane.Ordinal == Band.Lanes - 1;
 			Lane.Points = MakeLine(Whole, Offset);
 			// On the cuts, as the carriageway's ends are: the start cut runs from the left kerb to the right, the end cut the
 			// other way, seen from its own node.
@@ -337,6 +338,29 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	{
 		Out.RightParking = MakeStrip(Painted, RightLanesTo, Right);
 		Out.Markings.Add({ EDreamCityRoadMarking::Parking, MakeLine(Painted, RightLanesTo) });
+	}
+	// The bus lanes, by the kerb each way that has two lanes or more: on the right of a band its traffic keeps right on, or
+	// on its left.
+	if (Profile.bBusLanes)
+	{
+		const auto BusLane = [&](const FBand& Band, const bool bForwardLanes)
+		{
+			if (Band.Lanes < 2)
+			{
+				return;
+			}
+			const double Width = (Band.To - Band.From) / Band.Lanes;
+			const bool bOnRight = bForwardLanes == Profile.bKeepRight;
+			(bOnRight ? Out.RightBusLane : Out.LeftBusLane) = bOnRight ? MakeStrip(Painted, Band.To - Width, Band.To) : MakeStrip(Painted, Band.From, Band.From + Width);
+		};
+		if (Forward > 0)
+		{
+			BusLane(ForwardBand, true);
+		}
+		if (Backward > 0 && (bTwoWay || Forward == 0))
+		{
+			BusLane(BackwardBand, false);
+		}
 	}
 
 	TArray<double> Dividers;

@@ -187,23 +187,72 @@ namespace DreamCity::Arrows
 		return Point;
 	}
 
-	void AddStopWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const TConstArrayView<int32> Lanes, const FString& Word, const FString& Font)
+	/** How far back from its stop line the arrows on each lane reach, cm. */
+	static TMap<int32, double> ArrowsBackOf(const FDreamCityLayout& Layout)
 	{
-		// As high over the lane as its markings are.
-		constexpr double Lift = 3.0;
-		// How far back from its stop line the arrows on each lane reach.
+		using namespace DreamCityArrowsPrivate;
 		TMap<int32, double> ArrowsBack;
 		for (const FDreamCityTurnArrow& Arrow : TurnArrows(Layout))
 		{
 			const FDreamCityLane& Lane = Layout.Traffic.Lanes[Arrow.Lane];
-			double LaneLength = 0.0;
-			for (int32 Index = 1; Index < Lane.Points.Num(); ++Index)
-			{
-				LaneLength += FVector2D::Distance(FVector2D(Lane.Points[Index - 1]), FVector2D(Lane.Points[Index]));
-			}
 			double& Back = ArrowsBack.FindOrAdd(Arrow.Lane, 0.0);
-			Back = FMath::Max(Back, LaneLength - Lane.StopBack - Arrow.Tail);
+			Back = FMath::Max(Back, LengthOf(Lane.Points) - Lane.StopBack - Arrow.Tail);
 		}
+		return ArrowsBack;
+	}
+
+	/** A word's letters, Corners round Bounds, on Lane from Far along it, drawn out WordStretch times along it: read by a driver
+	 *  coming up to it, its letters' tops away from the driver. */
+	static void PaintWord(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const FDreamCityLane& Lane, const TConstArrayView<FVector2D> Corners, const FBox2D& Bounds,
+		const double Far)
+	{
+		// As high over the lane as its markings are.
+		constexpr double Lift = 3.0;
+		// Read from behind: the reader's right is the lane's, and a letter's top is further along the lane.
+		TArray<FVector> World;
+		TArray<FVector2D> UVs;
+		for (int32 Corner = 0; Corner + 2 < Corners.Num(); Corner += 3)
+		{
+			FVector Placed[3];
+			for (int32 Each = 0; Each < 3; ++Each)
+			{
+				const FVector2D& Flat = Corners[Corner + Each];
+				Placed[Each] = OnCarriageway(Layout, Lane, Far + (Flat.Y - Bounds.Min.Y) * WordStretch, Flat.X) + FVector(0.0, 0.0, Lift);
+			}
+			// Each faced up.
+			if (FVector::CrossProduct(Placed[1] - Placed[0], Placed[2] - Placed[0]).Z < 0.0)
+			{
+				Swap(Placed[1], Placed[2]);
+			}
+			for (const FVector& Point : Placed)
+			{
+				World.Add(Point);
+				UVs.Add(FVector2D(Point));
+			}
+		}
+		Mesh.AddTriangles(World, UVs);
+	}
+
+	/** Word shaped to fit inside a lane Width wide, and the box round it; false where it cannot be. */
+	static bool ShapeWord(const FString& Word, const FString& Font, const double Width, TArray<FVector2D>& OutCorners, FBox2D& OutBounds)
+	{
+		OutCorners.Reset();
+		if (!Lettering::Shape(Word, Font, WordHeight, FMath::Max(Width - 2.0 * WordMargin, WordHeight), OutCorners) || OutCorners.IsEmpty())
+		{
+			return false;
+		}
+		OutBounds = FBox2D(ForceInit);
+		for (const FVector2D& Corner : OutCorners)
+		{
+			OutBounds += Corner;
+		}
+		return true;
+	}
+
+	void AddStopWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const TConstArrayView<int32> Lanes, const FString& Word, const FString& Font)
+	{
+		using namespace DreamCityArrowsPrivate;
+		const TMap<int32, double> ArrowsBack = ArrowsBackOf(Layout);
 		for (const int32 Index : Lanes)
 		{
 			if (!Layout.Traffic.Lanes.IsValidIndex(Index))
@@ -211,55 +260,43 @@ namespace DreamCity::Arrows
 				continue;
 			}
 			const FDreamCityLane& Lane = Layout.Traffic.Lanes[Index];
-			if (Lane.StopBack < 0.0 || Lane.Points.Num() < 2)
-			{
-				continue;
-			}
 			TArray<FVector2D> Corners;
-			if (!Lettering::Shape(Word, Font, WordHeight, FMath::Max(Lane.Width - 2.0 * WordMargin, WordHeight), Corners) || Corners.IsEmpty())
+			FBox2D Bounds;
+			if (Lane.StopBack < 0.0 || Lane.Points.Num() < 2 || !ShapeWord(Word, Font, Lane.Width, Corners, Bounds))
 			{
 				continue;
-			}
-			double LaneLength = 0.0;
-			for (int32 Point = 1; Point < Lane.Points.Num(); ++Point)
-			{
-				LaneLength += FVector2D::Distance(FVector2D(Lane.Points[Point - 1]), FVector2D(Lane.Points[Point]));
 			}
 			// Its letters' bottoms at the end nearer the stop line; it stands where the lane has room for it.
-			FBox2D Bounds(ForceInit);
-			for (const FVector2D& Corner : Corners)
-			{
-				Bounds += Corner;
-			}
-			const double Near = LaneLength - Lane.StopBack - WordBeforeStop - ArrowsBack.FindRef(Index);
+			const double Near = LengthOf(Lane.Points) - Lane.StopBack - WordBeforeStop - ArrowsBack.FindRef(Index);
 			const double Far = Near - Bounds.GetSize().Y * WordStretch;
-			if (Far < 0.0)
+			if (Far >= 0.0)
+			{
+				PaintWord(Mesh, Layout, Lane, Corners, Bounds, Far);
+			}
+		}
+	}
+
+	void AddBusWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const FString& Word, const FString& Font)
+	{
+		using namespace DreamCityArrowsPrivate;
+		const TMap<int32, double> ArrowsBack = ArrowsBackOf(Layout);
+		for (int32 Index = 0; Index < Layout.Traffic.Lanes.Num(); ++Index)
+		{
+			const FDreamCityLane& Lane = Layout.Traffic.Lanes[Index];
+			TArray<FVector2D> Corners;
+			FBox2D Bounds;
+			if (!Lane.bBus || Lane.Points.Num() < 2 || !ShapeWord(Word, Font, Lane.Width, Corners, Bounds))
 			{
 				continue;
 			}
-			// Read from behind the stop line: the reader's right is the lane's, and a letter's top is further along the lane.
-			TArray<FVector> World;
-			TArray<FVector2D> UVs;
-			for (int32 Corner = 0; Corner + 2 < Corners.Num(); Corner += 3)
+			// From past the crossing the lane starts by to short of its arrows, its stop word and its stop line: as often as the
+			// lane has room for, the first where it starts.
+			const double Long = Bounds.GetSize().Y * WordStretch;
+			const double Last = LengthOf(Lane.Points) - FMath::Max(Lane.StopBack, 0.0) - ArrowsBack.FindRef(Index) - BusWordBeforeEnd - Long;
+			for (double Far = BusWordFromStart; Far <= Last; Far += BusWordSpacing)
 			{
-				FVector Placed[3];
-				for (int32 Each = 0; Each < 3; ++Each)
-				{
-					const FVector2D& Flat = Corners[Corner + Each];
-					Placed[Each] = OnCarriageway(Layout, Lane, Far + (Flat.Y - Bounds.Min.Y) * WordStretch, Flat.X) + FVector(0.0, 0.0, Lift);
-				}
-				// Each faced up.
-				if (FVector::CrossProduct(Placed[1] - Placed[0], Placed[2] - Placed[0]).Z < 0.0)
-				{
-					Swap(Placed[1], Placed[2]);
-				}
-				for (const FVector& Point : Placed)
-				{
-					World.Add(Point);
-					UVs.Add(FVector2D(Point));
-				}
+				PaintWord(Mesh, Layout, Lane, Corners, Bounds, Far);
 			}
-			Mesh.AddTriangles(World, UVs);
 		}
 	}
 }

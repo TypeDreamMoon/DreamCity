@@ -93,6 +93,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLane
 
 	UPROPERTY()
 	bool bToBoundary = false;
+
+	/** For buses alone: its road's class keeps the lane by the kerb for them. No other traffic's movement leads onto it. */
+	UPROPERTY()
+	bool bBus = false;
 };
 
 /** A way through a junction, from the end of one lane to the start of another. */
@@ -297,7 +301,9 @@ namespace DreamCity
 	/**
 	 * The lanes, movements and walkways of shaped streets. A lane is where its road's markings put it; at a junction each lane
 	 * goes on straight to the lanes facing it, the outermost turning to the kerb's side and the innermost across, and at a dead
-	 * end every lane turns back. Traffic keeps to the right where bKeepRight. Each deck is walked round inside its edge, and a
+	 * end every lane turns back -- a bus lane left out: the lane beside it is the outermost, and turns across it. A bus lane
+	 * goes on straight and turns to the kerb's side, onto the bus lane of the road it goes on to or that road's outermost
+	 * lane, and turns back at a dead end so. Traffic keeps to the right where bKeepRight. Each deck is walked round inside its edge, and a
 	 * way on foot ending on it steps onto that way. A pure function of its inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, bool bKeepRight,
