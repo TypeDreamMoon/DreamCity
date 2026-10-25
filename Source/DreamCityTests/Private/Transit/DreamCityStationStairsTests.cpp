@@ -328,6 +328,8 @@ bool FDreamCityUndergroundEntrancesTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("no steeper than one in two (%.2f)"), Steepest), Steepest <= 1.0 / DreamCity::StationStairRun + 0.01);
 	}
 	TestEqual(TEXT("an entrance to each platform"), Entrances, 2);
+	TestEqual(TEXT("each one way, meeting nothing on its level -- not another entrance, nor itself"),
+		Layout.Network.SubEdges.FilterByPredicate([](const FDreamCitySubEdge& Edge) { return Edge.Class == TEXT("StationStair"); }).Num(), Entrances);
 	TestEqual(TEXT("both platforms walked along"), Layout.Platforms.Num(), 2);
 
 	// Baked: the hall's wall open where each comes through; and the walk from the street down to the platform.

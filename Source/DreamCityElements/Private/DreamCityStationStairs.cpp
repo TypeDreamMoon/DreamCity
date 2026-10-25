@@ -268,7 +268,14 @@ namespace DreamCity
 											bClear &= Keeps(FMath::Lerp(Path[Leg], Path[Leg + 1], double(Bit) / Bits));
 										}
 									}
-									const double Cost = Run + FVector2D::Distance(Foot, Wall) + FVector2D::Distance(Here, Middle) * 0.25;
+									// And the way on to the hall clear of its own flight: never back under it.
+									const double Passage = FVector2D::Distance(Foot, Wall);
+									const TArray<FVector> Flight = { FVector(Top, 0.0), FVector(Foot, 0.0) };
+									for (double Gone = Width + 100.0; bClear && Gone <= Passage; Gone += Walk)
+									{
+										bClear &= DistanceToLine(Flight, Foot + (Wall - Foot) * (Gone / FMath::Max(Passage, 1.0))) >= Width + 100.0;
+									}
+									const double Cost = Run + Passage + FVector2D::Distance(Here, Middle) * 0.25;
 									if (!bClear || Cost >= Best)
 									{
 										continue;
