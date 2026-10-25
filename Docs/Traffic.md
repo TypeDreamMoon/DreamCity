@@ -188,7 +188,9 @@ pawns are stopped behind in a lane too.
 brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
-spins. A player drives it by `SetInputs`. Its `Mass`, `Acceleration`, `Braking`, `Grip`, `WheelBase`, `MaxSteerAngle`,
+spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that
+runs, by its inputs as the frame before left them (`UDreamCityDrivingSubsystem`): with physics stepped at a fixed rate --
+Tick Physics Async, or substepping, in the project's physics settings -- it drives the same however fast the frames come. Its `Mass`, `Acceleration`, `Braking`, `Grip`, `WheelBase`, `MaxSteerAngle`,
 `SteerResponse`, `RollingResistance` and `MaxTurnChange` say how it handles.
 
 **Wheeled vehicles.** `ADreamCityChaosVehicle` (`DreamCityTrafficChaos`) is a Chaos wheeled vehicle pawn that is one:

@@ -22,10 +22,12 @@ public class DreamCityTraffic : ModuleRules
 			"PropertyBindingUtils",
 		});
 
-		// The vehicle that needs nothing but a mesh slides on a frictionless body of its own.
+		// The vehicle that needs nothing but a mesh slides on a frictionless body of its own, driven each step of the physics
+		// scene.
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"PhysicsCore",
+			"Chaos",
 		});
 	}
 }

@@ -45,7 +45,6 @@ namespace DreamCityVehicleTests
 			}
 			const TArray<FVector> Ahead(Way.GetData() + Nearest, Way.Num() - Nearest);
 			Car.SetInputs(DreamCity::Traffic::Drive(Frame, Car.Body->GetPhysicsLinearVelocity(), Ahead, Target, Settings, Speed, Step));
-			Car.Drive(Step);
 			World.Tick(Step);
 			if (Tick > 120)
 			{
@@ -101,7 +100,6 @@ bool FDreamCityVehicleDriveTest::RunTest(const FString& Parameters)
 	for (int32 Tick = 0; Tick < 30; ++Tick)
 	{
 		Car->SetInputs(FDreamCityDriveInputs());
-		Car->Drive(Step);
 		World.Tick(Step);
 	}
 	TestTrue(FString::Printf(TEXT("hit from the side, it slides off its way: %.0f cm"), Before.X - Car->GetActorLocation().X), Before.X - Car->GetActorLocation().X > 300.0);

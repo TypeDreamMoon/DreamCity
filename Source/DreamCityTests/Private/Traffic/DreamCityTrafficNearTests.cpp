@@ -53,16 +53,12 @@ namespace DreamCityTrafficNearTests
 		return Traffic;
 	}
 
-	/** A frame: the traffic, the bodies' own drive -- actors tick only once play has begun -- and the physics scene. */
+	/** A frame: the traffic, and the physics scene, which drives the bodies each step. */
 	void Tick(DreamCityTests::FPhysicsWorld& World, UDreamCityTrafficComponent& Traffic, const int32 Frames)
 	{
 		for (int32 Index = 0; Index < Frames; ++Index)
 		{
 			Traffic.TickComponent(Frame, LEVELTICK_All, nullptr);
-			for (TActorIterator<ADreamCityVehicle> It(&World.Get()); It; ++It)
-			{
-				It->Drive(Frame);
-			}
 			World.Tick(Frame);
 		}
 	}

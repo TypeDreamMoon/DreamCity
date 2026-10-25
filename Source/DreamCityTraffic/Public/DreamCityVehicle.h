@@ -11,11 +11,40 @@ class UBoxComponent;
 class UPhysicalMaterial;
 class UStaticMeshComponent;
 
+/** How a vehicle of the city's own drives as a body: what each step of the physics scene reads, on whichever thread it runs. */
+struct FDreamCityBodyDriving
+{
+	/** cm/s² at full throttle and full brake; the most the road holds it across, cm/s². */
+	double Acceleration = 450.0;
+	double Braking = 900.0;
+	double Grip = 900.0;
+
+	/** cm, and radians. */
+	double WheelBase = 270.0;
+	double MaxSteerAngle = 0.6;
+
+	/** 1/s; the share of its speed lost a second; radians a second each second. */
+	double SteerResponse = 6.0;
+	double RollingResistance = 0.03;
+	double MaxTurnChange = 6.0;
+
+	/**
+	 * What driving by Inputs for Seconds does to a body on its wheels that faces as Frame does, moves at Velocity and turns at
+	 * Turning, radians a second: how much faster it goes, cm/s², and turns, radians/s², each second of it -- speeding up and
+	 * braking along it, never past standing still; gripping the road across it; turning about its up as its wheels' angle and
+	 * its speed say, the way a car on four wheels turns about its rear axle.
+	 */
+	void Push(const FDreamCityDriveInputs& Inputs, const FTransform& Frame, const FVector& Velocity, const FVector& Turning, double Seconds,
+		FVector& OutLinear, FVector& OutAngular) const;
+};
+
 /**
  * A vehicle that needs nothing but a mesh: a box the size of it in the physics scene, gliding on the ground and driven by
  * forces -- speeding up and braking along it, gripping the road across it, turning as its wheels' angle and its speed say.
  * Hit hard enough, it slides and spins; on its side, it is driven no more. A player drives it as the traffic does, by
- * SetInputs. A game wanting wheels and suspension brings its own vehicles (IDreamCityTrafficVehicle).
+ * SetInputs. As a body it is driven each step of the physics scene, by its inputs as the frame before that step left them
+ * (UDreamCityDrivingSubsystem): with physics stepped at a fixed rate, the same however fast the frames come. A game wanting
+ * wheels and suspension brings its own vehicles (IDreamCityTrafficVehicle).
  */
 UCLASS(Blueprintable, ClassGroup = "Dream City")
 class DREAMCITYTRAFFIC_API ADreamCityVehicle : public APawn, public IDreamCityTrafficVehicle
@@ -95,11 +124,14 @@ public:
 		return Mode;
 	}
 
-	/** Moves it as a body for DeltaSeconds by its inputs: what its tick does. */
-	void Drive(float DeltaSeconds);
+	/** How it drives as a body, as its settings say. */
+	FDreamCityBodyDriving GetBodyDriving() const;
 
-	virtual void Tick(float DeltaSeconds) override;
+	/** Whether it is driven now, made ready for the next step of the physics scene: a body, slowed as off its wheels where it is
+	 *  not on them. False where it is no body, or not on its wheels. */
+	bool PrepareToDrive();
 
+	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	virtual void SetTrafficMode(EDreamCityVehicleMode InMode, const FVector& Velocity) override;
 	virtual void SetDriveInputs(const FDreamCityDriveInputs& InInputs) override;
 	virtual UPrimitiveComponent* GetTrafficBody() const override;
