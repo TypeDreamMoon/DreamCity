@@ -42,6 +42,35 @@ any dimension. Readable values:
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
 evaluated in, left to right.
 
+## Groups
+
+A symbol's rules are tried in the order they are written, the first whose condition holds -- `when`, or none -- applying.
+
+`L00 { Cell -> ... }` writes the rules in its braces as its own symbols', qualified by its name: a rule of
+`L00.Cell`. A rule reads a name -- a successor, an entry of `comp` or of a weighted choice, a symbol of a fit string -- in its
+own symbol's group first (the rule of `L00` reads `Cell` as `L00.Cell` where the group `L00` holds one), then in each group
+it is written in, inner first, then at the grammar's top; a successor or a fit string may name one in full, `L01.Pane`. So
+each floor of a building can have a `Cell` of its own instead of prefixing its symbols by hand, and a group holds groups
+of its own. A const belongs to the grammar, not to a group. The compiled grammar's symbols are named in full.
+
+```text
+grammar Floors
+{
+    Lot -> extrude(8m) split(Z) "[L00][L01][Cap]"
+    L00(Size = 3m) -> split(X) "[Cell]*"
+    L00 {
+        Cell(Size = 2m, Scalable) -> mesh(Kit.Shop)
+    }
+    L01(Size = 4m, Scalable) -> split(X) "[Cell]*"
+    L01 {
+        Cell(Size = 3m, Scalable) -> Pane
+        Pane(Size = 1m, Scalable) -> mesh(Kit.Window)
+    }
+    Cap(Size = 1m) -> split(X) "[Cell][L01.Pane]"
+    Cell(Size = 1m, Scalable) -> mesh(Kit.Parapet)
+}
+```
+
 ## Scopes and operators
 
 A scope is a frame -- an origin and three unit axes, a proper rotation -- and geometry in its local coordinates,

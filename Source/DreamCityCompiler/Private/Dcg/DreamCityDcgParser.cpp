@@ -3,9 +3,12 @@
 #include "Dcg/DreamCityDcgSyntax.h"
 
 // Rules have no terminator: a rule's body runs until the next thing that can only start a rule -- a symbol
-// followed by "->", by "when" or by its attribute list -- or a const, or the grammar's closing brace. Inside a body a
-// lower-case keyword starts an operator, a tail or a terminal, and any other name is a successor. A street profile is
-// written as a grammar is, under the word profile.
+// followed by "->", by "when", by its attribute list or by the "{" of a group -- or a const, or the closing brace of the
+// grammar or the group. Inside a body a lower-case keyword starts an operator, a tail or a terminal, and any other name
+// is a successor. A street profile is written as a grammar is, under the word profile.
+//
+// A group, Name { rules }, qualifies the symbols of the rules in it -- L00 { Cell -> ... } is a rule of L00.Cell -- and a
+// rule remembers the group it was written in, for the checker to look names up in.
 
 namespace DreamCity::Dcg
 {
@@ -78,7 +81,7 @@ namespace DreamCity::Dcg
 					return false;
 				}
 				const FToken& Next = Peek(Index - Cursor + 1);
-				return IsPunct(Next, TEXT("->")) || IsWord(Next, TEXT("when")) || IsPunct(Next, TEXT("("));
+				return IsPunct(Next, TEXT("->")) || IsWord(Next, TEXT("when")) || IsPunct(Next, TEXT("(")) || IsPunct(Next, TEXT("{"));
 			}
 
 			/** After an error: skip to something a grammar body can go on from. */
@@ -136,30 +139,51 @@ namespace DreamCity::Dcg
 					File.Grammars.Add(MoveTemp(Grammar));
 					return;
 				}
+				ParseRules(Grammar, FString());
+				Expect(TEXT("}"), Grammar.bProfile ? TEXT("to close the profile") : TEXT("to close the grammar"));
+				File.Grammars.Add(MoveTemp(Grammar));
+			}
+
+			/** The rules, consts and groups of a grammar's block or of a group Group in it, up to its closing brace. */
+			void ParseRules(FAstGrammar& Grammar, const FString& Group)
+			{
 				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")))
 				{
 					if (IsWord(Peek(), TEXT("const")))
 					{
+						if (!Group.IsEmpty())
+						{
+							Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("a const belongs to the grammar, not to group %s: write it at the grammar's top"), *Group));
+						}
 						if (!ParseConst(Grammar))
 						{
 							Synchronize();
 						}
 					}
+					else if (Peek().Kind == ETokenKind::Identifier && IsPunct(Peek(1), TEXT("{")) && !IsBodyKeyword(Peek().Text))
+					{
+						// A group: the rules in it are its symbols'.
+						FString Name;
+						FSourcePos NamePos;
+						ExpectIdentifier(TEXT("the group's name"), Name, NamePos);
+						Advance();
+						const FString Inner = Group.IsEmpty() ? Name : Group + TEXT(".") + Name;
+						ParseRules(Grammar, Inner);
+						Expect(TEXT("}"), FString::Printf(TEXT("to close group %s"), *Inner));
+					}
 					else if (Peek().Kind == ETokenKind::Identifier)
 					{
-						if (!ParseRule(Grammar))
+						if (!ParseRule(Grammar, Group))
 						{
 							Synchronize();
 						}
 					}
 					else if (!Accept(TEXT(";")))
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected a rule or a const, found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected a rule, a group or a const, found %s"), *Describe(Peek())));
 						Synchronize();
 					}
 				}
-				Expect(TEXT("}"), Grammar.bProfile ? TEXT("to close the profile") : TEXT("to close the grammar"));
-				File.Grammars.Add(MoveTemp(Grammar));
 			}
 
 			bool ParseConst(FAstGrammar& Grammar)
@@ -180,11 +204,12 @@ namespace DreamCity::Dcg
 				return true;
 			}
 
-			bool ParseRule(FAstGrammar& Grammar)
+			bool ParseRule(FAstGrammar& Grammar, const FString& Group)
 			{
 				FAstRule Rule;
 				Rule.Pos = Peek().Pos;
-				Rule.Symbol = Advance().Text;
+				Rule.Group = Group;
+				Rule.Symbol = Group.IsEmpty() ? Advance().Text : Group + TEXT(".") + Advance().Text;
 
 				if (Accept(TEXT("(")))
 				{
@@ -326,6 +351,12 @@ namespace DreamCity::Dcg
 						FAstItem& Successor = Rule.Successors.AddDefaulted_GetRef();
 						Successor.Pos = Token.Pos;
 						Successor.Name = Advance().Text;
+						// A name qualified by its groups: L00.Cell.
+						while (IsPunct(Peek(), TEXT(".")) && Peek(1).Kind == ETokenKind::Identifier)
+						{
+							Advance();
+							Successor.Name += TEXT(".") + Advance().Text;
+						}
 						continue;
 					}
 					if (IsPunct(Token, TEXT("{")))

@@ -112,7 +112,8 @@ namespace DreamCityFitPrivate
 		bool ParseSymbol(FTempNode& Node)
 		{
 			const int32 Start = Position;
-			while (!AtEnd() && IsSymbolPart(Peek()))
+			// A name qualified by its groups, L00.Cell: a dot between two of its parts.
+			while (!AtEnd() && (IsSymbolPart(Peek()) || (Peek() == TEXT('.') && Position + 1 < Text.Len() && IsSymbolStart(Text[Position + 1]))))
 			{
 				++Position;
 			}

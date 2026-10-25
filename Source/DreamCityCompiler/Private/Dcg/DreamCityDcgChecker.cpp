@@ -112,6 +112,9 @@ namespace DreamCity::Dcg
 			TArray<EDim> ConstDims;
 			TArray<FString> SymbolNames;
 
+			/** The rule being compiled, whose groups the names it reads are looked for in. */
+			const FAstRule* CurrentRule = nullptr;
+
 			struct FSymbolInfo
 			{
 				bool bSizeDeclared = false;
@@ -138,6 +141,34 @@ namespace DreamCity::Dcg
 					}
 				}
 				return INDEX_NONE;
+			}
+
+			/**
+			 * The symbol a name the rule being compiled reads stands for: looked for in its own symbol's group first -- the
+			 * rule of L00 reads Cell as L00.Cell where a group L00 holds a rule of Cell -- then in each group it is written in,
+			 * inner first, then at the grammar's top.
+			 */
+			int32 ResolveSymbol(const FString& Name) const
+			{
+				if (CurrentRule)
+				{
+					TArray<FString> Groups = { CurrentRule->Symbol };
+					for (FString Group = CurrentRule->Group; !Group.IsEmpty();)
+					{
+						Groups.Add(Group);
+						int32 Dot = INDEX_NONE;
+						Group = Group.FindLastChar(TEXT('.'), Dot) ? Group.Left(Dot) : FString();
+					}
+					for (const FString& Group : Groups)
+					{
+						const int32 Found = FindSymbol(Group + TEXT(".") + Name);
+						if (Found != INDEX_NONE)
+						{
+							return Found;
+						}
+					}
+				}
+				return FindSymbol(Name);
 			}
 
 			int32 FindSymbol(const FString& Name) const
@@ -646,6 +677,11 @@ namespace DreamCity::Dcg
 
 			void CompileRule(const FAstRule& Ast)
 			{
+				CurrentRule = &Ast;
+				ON_SCOPE_EXIT
+				{
+					CurrentRule = nullptr;
+				};
 				const int32 SymbolIndex = FindSymbol(Ast.Symbol);
 				const int32 RuleIndex = IR->Rules.AddDefaulted();
 				IR->Symbols[SymbolIndex].Rules.Add(RuleIndex);
@@ -921,7 +957,7 @@ namespace DreamCity::Dcg
 				IR->Rules[RuleIndex].Tail = EDreamCityRuleTail::Successors;
 				for (const FAstItem& Item : Ast.Successors)
 				{
-					const int32 Symbol = FindSymbol(Item.Name);
+					const int32 Symbol = ResolveSymbol(Item.Name);
 					if (Symbol == INDEX_NONE)
 					{
 						Error(Codes::UnknownSymbol, Item.Pos, FString::Printf(TEXT("%s has no rule"), *Item.Name));
@@ -952,7 +988,7 @@ namespace DreamCity::Dcg
 					int32 Symbol = INDEX_NONE;
 					if (!Item.bNil)
 					{
-						Symbol = FindSymbol(Item.Name);
+						Symbol = ResolveSymbol(Item.Name);
 						if (Symbol == INDEX_NONE)
 						{
 							Error(Codes::UnknownSymbol, Item.Pos, FString::Printf(TEXT("%s has no rule"), *Item.Name));
@@ -1022,7 +1058,7 @@ namespace DreamCity::Dcg
 						continue;
 					}
 					const FAstExpr& Symbol = ExprAt(Entry.Value);
-					const int32 SymbolIndex = FindSymbol(Symbol.Text);
+					const int32 SymbolIndex = ResolveSymbol(Symbol.Text);
 					if (SymbolIndex == INDEX_NONE)
 					{
 						Error(Codes::UnknownSymbol, Symbol.Pos, FString::Printf(TEXT("%s has no rule"), *Symbol.Text));
@@ -1083,14 +1119,15 @@ namespace DreamCity::Dcg
 				{
 					const int32 Offset = Split.Pattern.SymbolOffsets[Index];
 					int32 End = Offset;
-					while (End < Ast.Pattern.Len() && (FChar::IsAlnum(Ast.Pattern[End]) || Ast.Pattern[End] == TEXT('_')))
+					while (End < Ast.Pattern.Len() && (FChar::IsAlnum(Ast.Pattern[End]) || Ast.Pattern[End] == TEXT('_')
+						|| (Ast.Pattern[End] == TEXT('.') && End + 1 < Ast.Pattern.Len() && (FChar::IsAlpha(Ast.Pattern[End + 1]) || Ast.Pattern[End + 1] == TEXT('_')))))
 					{
 						++End;
 					}
 					Written.Add(Ast.Pattern.Mid(Offset, End - Offset));
 					const FSourcePos Pos = PatternPos(Ast, Offset);
 					Pending.SymbolPos.Add(Pos);
-					const int32 Symbol = FindSymbol(Written.Last());
+					const int32 Symbol = ResolveSymbol(Written.Last());
 					if (Symbol == INDEX_NONE)
 					{
 						Error(Codes::UnknownSymbol, Pos, FString::Printf(TEXT("%s has no rule"), *Written.Last()));
