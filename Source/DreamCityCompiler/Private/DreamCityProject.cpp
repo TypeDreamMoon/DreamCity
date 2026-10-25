@@ -13,6 +13,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLevelZones.h"
 #include "DreamCityLines.h"
+#include "DreamCityLotReshape.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
@@ -1392,8 +1393,10 @@ namespace DreamCity::Project
 				FollowedBy.Add(Follows.Value, Follows.Key);
 			}
 			Out.Followed = LotsFollowed;
-			for (FDreamCityLot& Lot : Out.Layout.Lots)
+			TArray<int32> Reshaped;
+			for (int32 LotIndex = 0; LotIndex < Out.Layout.Lots.Num(); ++LotIndex)
 			{
+				FDreamCityLot& Lot = Out.Layout.Lots[LotIndex];
 				LotsMade.Add(Lot.Id);
 				const FDreamCityLotOverride* const* Found = LotOverrides.Find(Lot.Id);
 				if (!Found)
@@ -1413,6 +1416,16 @@ namespace DreamCity::Project
 					Lot.Values.Add(DreamCity::LotValues::Height, 0.0);
 					Lot.Values.Add(DreamCity::LotValues::Claimed, 1.0);
 				}
+				// Reshaped by hand: grown on the outline drawn, as itself.
+				if ((*Found)->Outline.Num() >= 3 && DreamCity::Lots::Reshape(Lot, (*Found)->Outline))
+				{
+					Reshaped.Add(LotIndex);
+				}
+			}
+			// And the lots beside those give way.
+			if (!Reshaped.IsEmpty())
+			{
+				DreamCity::Lots::GiveWay(Out.Layout.Lots, Reshaped, Out.Diagnostics);
 			}
 		}
 

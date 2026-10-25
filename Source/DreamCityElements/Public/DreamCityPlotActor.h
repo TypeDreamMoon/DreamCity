@@ -120,10 +120,22 @@ public:
 	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
 	TArray<FVector2D> LotOutline;
 
+	/** A claim that reshapes its lot rather than empty it: the city grows the lot as ever -- its identity, its grammar --
+	 *  on the plot's own footprint, its spline shaped in the viewport, and the lots beside it give way
+	 *  (FDreamCityLotOverride::Outline). The plot stays where it is put. Not copied. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, NonPIEDuplicateTransient, Category = "Dream City")
+	bool bReshapes = false;
+
 	/** Whether the plot stands for a generated lot, claimed, and not for ground of its own. */
 	bool IsClaimed() const
 	{
 		return ClaimedLot.IsValid();
+	}
+
+	/** Whether it reshapes the lot it claims: what the hand draws is the lot's outline. */
+	bool IsReshaping() const
+	{
+		return IsClaimed() && bReshapes;
 	}
 
 	/** Puts a claimed plot where its lot is in the city Data baked: at the lot's centre, turned along its front, with its

@@ -11,13 +11,14 @@ holds:
 
 | | By | What |
 | --- | --- | --- |
-| `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand |
+| `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand; `Outline`: grow it on an outline a hand drew ([Reshaping a lot](#reshaping-a-lot)) |
 | `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
 | `FDreamCityStationOverride` | station | `Share`: where along its line it stands, moved by hand in the viewport ([Transit.md](Transit.md#moving-a-station-by-hand)) |
 | `FDreamCityKeptStreet`, `FDreamCityKeptArea` | small road, block | the small roads the fills laid, kept as they were, and the blocks they were kept with: [Small roads kept](#small-roads-kept) |
 
-Roads drawn, blocks and lots are not overridden: a station's place along its line, and the small roads a hand kept, are
-what hands hold of the layout.
+What hands hold of the layout: a station's place along its line; the small roads a hand kept, and where a hand moved their
+points; and a lot's outline, reshaped. The roads drawn by hand are the level's splines, and a block is where its roads put it:
+moving a road, drawn or kept, is moving the block.
 
 `DreamCity::Project::BuildCity` grows each overridden lot with its grammar and values; `Bake` hides, swaps or moves
 each overridden piece, the offset applied first, in the piece's own frame, so a piece nudged out of a wall stays nudged
@@ -138,6 +139,31 @@ its blocks as if nothing had been kept (`DreamCity.Layout.KeptStreets.KeptBlocks
 
 Kept roads are the fills' and nothing else's: a road drawn by hand is the level's, and the grid alleys of a kept block are not
 kept.
+
+**Moving their points.** With a city actor selected, each point of its kept small roads within 500 m of the view is a handle in the
+viewport, 1.5 m over the street there, picked with a click and dragged with the move tool in plan
+(`DreamCityStationHandles.h`). Let go, the point moves in the overrides -- and every point of every kept road that stood where it
+stood, so a junction of them moves whole, its roads with it -- in one undoable step, and the city is made again
+(`DreamCityEditor::MoveKeptPoint`). An end moved stays met to its block where it still lies on the edge of a kept block; one
+moved off it is locked where the hand put it, as `bStartLocked` would.
+
+## Reshaping a lot
+
+A lot can be grown on an outline a hand draws instead of the one the city cut. **Reshape Lot by Hand**, in the context menu of a
+city's building, preview or cell or of its ground, stands a plot on the lot (`ADreamCityPlotActor::bReshapes`) whose closed spline
+is the lot's outline, its corners straight, and keeps the outline in the city's overrides (`FDreamCityLotOverride::Outline`).
+Shape the spline in the viewport -- move, add or remove its points -- and, let go, the plot's footprint is the lot's outline
+(`DreamCityEditor::ReshapeFromPlot`) and the city is made again. The plot stays where it is put: it does not follow the lot, as
+a claiming plot does, and says only whether the city still makes the lot.
+
+The city grows the lot as itself -- its identity, its grammar, its values, its height -- on that outline (`DreamCity::Lots::Reshape`):
+each new edge that runs along one of the lot's old edges keeps what the city said of it -- its category, a front still a front,
+its tags, the wall it shares -- and every other is a side sharing nothing. The lots beside it give way
+(`DreamCity::Lots::GiveWay`): each that overlaps it keeps the largest piece of itself outside it, its edges as those of a reshaped
+lot; one left less than a tenth of its ground, or less than 20 m2, goes, said (`DCT6006`, an Info). Of two lots reshaped, the
+earlier keeps what both drew. Deleting the plot, or Give the Lot Back to the City, clears the outline, and the city grows the lot
+on its own outline again (`DreamCity.City.Overrides.AReshapedLotIsGrownOnItsOutlineAndItsNeighbourGivesWay`,
+`DreamCity.Editor.Plots.AReshapingPlotDrawsItsLotsOutline`).
 
 ## Claiming a lot
 

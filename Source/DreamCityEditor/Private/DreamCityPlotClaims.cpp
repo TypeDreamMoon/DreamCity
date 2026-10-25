@@ -2,6 +2,7 @@
 
 #include "DreamCityPlotClaims.h"
 
+#include "Components/SplineComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
@@ -140,6 +141,22 @@ namespace DreamCityPlotClaimsPrivate
 				const FDreamCityId Lot = City->City ? DreamCityEditor::LotAt(*City->City, FVector2D(GEditor->ClickLocation)) : FDreamCityId();
 				if (Lot.IsValid() && DreamCityEditor::CanClaim(*City, Lot))
 				{
+					InSection.AddMenuEntry(TEXT("DreamCityReshapeLot"),
+						FText::Format(LOCTEXT("Reshape", "Reshape Lot {0} by Hand"), FText::FromString(ShortOf(Lot))),
+						LOCTEXT("ReshapeTip", "Stand a plot on the lot, its spline the lot's outline: shape it in the viewport, and the city grows the lot -- itself, its grammar -- on what you draw, the lots beside it giving way. Undoable; deleting the plot gives the lot its own outline back."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([City, Lot]()
+						{
+							if (!City.IsValid())
+							{
+								return;
+							}
+							if (ADreamCityPlotActor* Plot = DreamCityEditor::ReshapeLot(*City, Lot); Plot && GEditor)
+							{
+								GEditor->SelectNone(false, true, false);
+								GEditor->SelectActor(Plot, true, true);
+							}
+						})));
 					InSection.AddMenuEntry(TEXT("DreamCityClaimLot"),
 						FText::Format(LOCTEXT("Claim", "Claim Lot {0} for a Building Made by Hand"), FText::FromString(ShortOf(Lot))),
 						LOCTEXT("ClaimTip", "Keep the lot where the city put it but grow nothing on it, and stand a plot on it for a building made by hand. Undoable; deleting the plot gives the lot back."),
@@ -297,6 +314,102 @@ namespace DreamCityEditor
 		return Plot;
 	}
 
+	ADreamCityPlotActor* ReshapeLot(ADreamCityActor& City, const FDreamCityId& Lot)
+	{
+		UWorld* World = City.GetWorld();
+		if (!World || !CanClaim(City, Lot))
+		{
+			FMessageLog(TEXT("DreamCity")).Warning(FText::Format(LOCTEXT("CannotReshape", "{0} cannot reshape lot {1}: it is not made by the city's asset, is a landmark's, or is claimed already"),
+				FText::FromString(City.GetActorNameOrLabel()), FText::FromString(Lot.ToString())));
+			return nullptr;
+		}
+		const FDreamCityLot& Found = City.City->Lots[City.City->FindLot(Lot)];
+		FScopedTransaction Transaction(LOCTEXT("ReshapeEdit", "Reshape a Lot by Hand"));
+		UDreamCityOverrides* Overrides = OverridesOf(City);
+		if (!Overrides)
+		{
+			Transaction.Cancel();
+			return nullptr;
+		}
+		Overrides->SetFlags(RF_Transactional);
+		Overrides->Modify();
+		Overrides->FindOrAddLot(Lot).Outline = Found.Polygon;
+		Overrides->MarkPackageDirty();
+		DreamCity::Reevaluation::MarkDirty(*Overrides);
+
+		// A plot at the lot's middle, its spline the lot's outline, its corners straight.
+		FVector2D Middle = FVector2D::ZeroVector;
+		for (const FVector2D& Corner : Found.Polygon)
+		{
+			Middle += Corner / Found.Polygon.Num();
+		}
+		FActorSpawnParameters Spawn;
+		Spawn.OverrideLevel = City.GetLevel();
+		Spawn.ObjectFlags |= RF_Transactional;
+		ADreamCityPlotActor* Plot = World->SpawnActor<ADreamCityPlotActor>(FVector(Middle, Found.BaseZ), FRotator::ZeroRotator, Spawn);
+		if (!Plot || !Plot->Spline)
+		{
+			Transaction.Cancel();
+			return nullptr;
+		}
+		Plot->Modify();
+		Plot->ClaimedLot = Lot;
+		Plot->bReshapes = true;
+		Plot->City = &City;
+		Plot->Shape = EDreamCityPlotShape::Spline;
+		Plot->Spline->Modify();
+		Plot->Spline->ClearSplinePoints(false);
+		for (const FVector2D& Corner : Found.Polygon)
+		{
+			Plot->Spline->AddSplinePoint(FVector(Corner - Middle, 0.0), ESplineCoordinateSpace::Local, false);
+		}
+		for (int32 Index = 0; Index < Found.Polygon.Num(); ++Index)
+		{
+			Plot->Spline->SetSplinePointType(Index, ESplinePointType::Linear, false);
+		}
+		Plot->Spline->SetClosedLoop(true, false);
+		Plot->Spline->UpdateSpline();
+		Plot->SetActorLabel(FString::Printf(TEXT("Reshaped Lot %s"), *ShortOf(Lot)));
+		Plot->FollowLot(*City.City, true);
+		return Plot;
+	}
+
+	bool ReshapeFromPlot(const ADreamCityPlotActor& Plot)
+	{
+		UWorld* World = Plot.GetWorld();
+		double BaseZ = 0;
+		const TArray<FVector2D> Footprint = Plot.IsReshaping() ? Plot.GetFootprint(BaseZ) : TArray<FVector2D>();
+		if (!World || Footprint.Num() < 3)
+		{
+			return false;
+		}
+		bool bChanged = false;
+		for (TActorIterator<ADreamCityActor> It(World); It; ++It)
+		{
+			if (!Plot.Serves(*It) || !It->City || It->City->FindLotOrFollowed(Plot.ClaimedLot) == INDEX_NONE)
+			{
+				continue;
+			}
+			UDreamCityOverrides* Overrides = OverridesOf(**It);
+			if (!Overrides)
+			{
+				continue;
+			}
+			const FDreamCityLotOverride* Before = Overrides->Lots.FindByPredicate([&Plot](const FDreamCityLotOverride& Override) { return Override.Lot == Plot.ClaimedLot; });
+			if (Before && Before->Outline == Footprint)
+			{
+				continue;
+			}
+			Overrides->SetFlags(RF_Transactional);
+			Overrides->Modify();
+			Overrides->FindOrAddLot(Plot.ClaimedLot).Outline = Footprint;
+			Overrides->MarkPackageDirty();
+			DreamCity::Reevaluation::MarkDirty(*Overrides);
+			bChanged = true;
+		}
+		return bChanged;
+	}
+
 	bool ReleaseClaim(const ADreamCityPlotActor& Plot)
 	{
 		UWorld* World = Plot.GetWorld();
@@ -317,16 +430,23 @@ namespace DreamCityEditor
 		{
 			UDreamCityOverrides* Overrides = Plot.Serves(*It) ? It->Overrides.Get() : nullptr;
 			const int32 Index = Overrides ? Overrides->Lots.IndexOfByPredicate([&Plot](const FDreamCityLotOverride& Override) { return Override.Lot == Plot.ClaimedLot; }) : INDEX_NONE;
-			if (Index == INDEX_NONE || !Overrides->Lots[Index].bClaimed)
+			if (Index == INDEX_NONE || (Plot.bReshapes ? Overrides->Lots[Index].Outline.IsEmpty() : !Overrides->Lots[Index].bClaimed))
 			{
 				continue;
 			}
 			Overrides->SetFlags(RF_Transactional);
 			Overrides->Modify();
 			FDreamCityLotOverride& Override = Overrides->Lots[Index];
-			Override.bClaimed = false;
+			if (Plot.bReshapes)
+			{
+				Override.Outline.Reset();
+			}
+			else
+			{
+				Override.bClaimed = false;
+			}
 			// An override that holds nothing else is no override.
-			if (!Override.bDetached && Override.Grammar.IsNone() && Override.Values.IsEmpty())
+			if (!Override.bDetached && !Override.bClaimed && Override.Outline.IsEmpty() && Override.Grammar.IsNone() && Override.Values.IsEmpty())
 			{
 				Overrides->Lots.RemoveAt(Index);
 			}

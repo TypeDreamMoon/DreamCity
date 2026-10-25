@@ -33,8 +33,21 @@ namespace DreamCityEditor
 	 */
 	ADreamCityPlotActor* ClaimLot(ADreamCityActor& City, const FDreamCityId& Lot);
 
+	/**
+	 * Reshapes Lot of the city by hand: in its overrides, its outline as the city cut it (FDreamCityLotOverride::Outline), and a
+	 * plot in the city's level on the lot, its spline that outline, for the hand to shape -- what it draws is the lot's
+	 * outline from then on, the city growing the lot as ever and the lots beside it giving way. One transaction; null, and
+	 * nothing done, when the lot cannot be claimed.
+	 */
+	ADreamCityPlotActor* ReshapeLot(ADreamCityActor& City, const FDreamCityId& Lot);
+
+	/** A plot reshaping its lot drawn anew: its footprint into the lot's outline in the overrides of the cities it is for, made
+	 *  again. True when an outline changed. */
+	bool ReshapeFromPlot(const ADreamCityPlotActor& Plot);
+
 	/** Clears the claim a plot makes in the overrides of the cities it is for, unless another plot makes it as well: the city
-	 *  grows the lot again. What deleting the plot does. True when a claim was cleared. */
+	 *  grows the lot again, as it cut it where the plot reshaped it. What deleting the plot does. True when a claim was
+	 *  cleared. */
 	bool ReleaseClaim(const ADreamCityPlotActor& Plot);
 
 	/** Releases the plot's claim and removes the plot, in one transaction. */

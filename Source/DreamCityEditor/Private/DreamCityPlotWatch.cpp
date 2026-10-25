@@ -2,6 +2,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityLevelWatch.h"
+#include "DreamCityPlotClaims.h"
 #include "DreamCityPlotActor.h"
 #include "DreamCityReevaluation.h"
 #include "Engine/World.h"
@@ -21,10 +22,11 @@ namespace DreamCityEditor
 	int32 PlotChanged(const ADreamCityPlotActor& Plot, const bool bInteractive)
 	{
 		Plot.RefreshDrawing();
-		// A plot claiming a lot is no landmark: the city does not read it, it follows the city.
+		// A plot claiming a lot is no landmark: the city does not read it, it follows the city -- but for one reshaping its lot,
+		// whose footprint, let go of, is the lot's outline in the city's overrides.
 		if (Plot.IsClaimed())
 		{
-			return 0;
+			return Plot.IsReshaping() && !bInteractive && ReshapeFromPlot(Plot) ? 1 : 0;
 		}
 		for (auto It = LastServed.CreateIterator(); It; ++It)
 		{

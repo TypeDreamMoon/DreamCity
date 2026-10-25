@@ -56,6 +56,12 @@ struct DREAMCITYELEMENTS_API FDreamCityLotOverride
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	FName Grammar;
 
+	/** Its footprint as a hand drew it, in plan, cm: the lot keeps its identity, grammar and values and is grown on this
+	 *  instead of the outline the city cut, the lots beside it giving way where they overlap it (DreamCityLotReshape.h). A
+	 *  plot reshaping the lot keeps it; empty keeps the city's. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	TArray<FVector2D> Outline;
+
 	/** lot.* values set by hand over the ones zoning gives, cm and plain numbers: "height". */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	TMap<FName, double> Values;
