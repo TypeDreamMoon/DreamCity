@@ -1847,7 +1847,7 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 		for (const bool bLast : { false, true })
 		{
 			TArray<FVector2D>& Points = Result.Roads[Road].Points;
-			if (Points.Num() < 2)
+			if (Points.Num() < 2 || (bLast ? Result.Roads[Road].bEndHeld : Result.Roads[Road].bStartHeld))
 			{
 				continue;
 			}

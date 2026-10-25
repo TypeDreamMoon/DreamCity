@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "DreamCityKeptStreets.h"
 #include "DreamCityOverrides.generated.h"
 
 // What hands changed in a city, kept by identity so it survives the city being compiled again: a lot's grammar, its
@@ -130,6 +131,14 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	TArray<FDreamCityStationOverride> Stations;
+
+	/** The small roads kept, and the blocks they were kept with (DreamCityKeptStreets.h): those blocks are not filled again
+	 *  when the roads round them change. A city actor's Keep Small Roads keeps them; Replan Small Roads lets them go. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Small Roads")
+	TArray<FDreamCityKeptStreet> KeptStreets;
+
+	UPROPERTY()
+	TArray<FDreamCityKeptArea> KeptAreas;
 
 	const FDreamCityStationOverride* FindStation(const FDreamCityId& Station) const;
 	FDreamCityStationOverride& FindOrAddStation(const FDreamCityId& Station);

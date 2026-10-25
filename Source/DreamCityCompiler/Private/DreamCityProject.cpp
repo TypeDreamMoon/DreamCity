@@ -1293,9 +1293,19 @@ namespace DreamCity::Project
 		// Stations moved by hand stand where they were put before the city is laid out, and what is laid with them -- their
 		// stairs -- goes with them: as far along their lines as they were put.
 		TOptional<FDreamCityDefinition> Moved;
-		if (Overrides && !Overrides->Stations.IsEmpty())
+		// The small roads kept are the city's fills where they were kept.
+		if (Overrides && (!Overrides->KeptStreets.IsEmpty() || !Overrides->KeptAreas.IsEmpty()))
 		{
 			Moved.Emplace(City.Definition);
+			Moved->KeptStreets = Overrides->KeptStreets;
+			Moved->KeptAreas = Overrides->KeptAreas;
+		}
+		if (Overrides && !Overrides->Stations.IsEmpty())
+		{
+			if (!Moved)
+			{
+				Moved.Emplace(City.Definition);
+			}
 			const FDreamCityId CityId = DreamCity::CityId(City.Definition.City);
 			for (FDreamCityStationDefinition& Station : Moved->Stations)
 			{

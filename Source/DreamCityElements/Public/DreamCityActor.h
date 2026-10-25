@@ -183,6 +183,20 @@ public:
 
 	/** What BuildFarCells does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
+
+	/** Keeps the small roads its fills laid, as last baked, in its overrides: their blocks are not filled again when the
+	 *  roads round them change, their roads met to them as they then lie (City.md, Small roads kept). */
+	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
+	void KeepSmallRoads();
+
+	/** Lets the kept small roads go where whatever else is selected in the level stands -- the box of it in plan -- or, with
+	 *  nothing else selected, everywhere: those blocks are filled again, round a kept road that crosses the box's edge. */
+	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
+	void ReplanSmallRoads();
+
+	/** What KeepSmallRoads and ReplanSmallRoads do; the editor module sets them. */
+	static TFunction<void(ADreamCityActor&)> KeepRoadsHandler;
+	static TFunction<void(ADreamCityActor&)> ReplanRoadsHandler;
 #endif
 
 #if WITH_EDITORONLY_DATA

@@ -2186,8 +2186,12 @@ namespace DreamCity
 
 		// The streets a fill laid along a landmark's ground, and whose: the block they close round it is its ground.
 		TMap<FDreamCityId, FDreamCityId> Frontages;
-		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins](const int32 District, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network,
-			const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
+		// What the fills lay, as it would be kept; and what meeting kept roads to their blocks said.
+		TArray<FDreamCityKeptStreet> FilledStreets;
+		TArray<FDreamCityKeptArea> FilledAreas;
+		TArray<FDreamCityDiagnostic> KeptSaid;
+		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid](const int32 District,
+			FDreamCityFillFrame Frame, const FDreamCityNetwork& Network, const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
 			const FDreamCityFillRules& Rules = Definition.Districts[District].Fill;
 			const int32 First = Out.Num();
@@ -2283,8 +2287,18 @@ namespace DreamCity
 				Host.FrameAxis = Frame.Axis.GetSafeNormal();
 				return FMath::DegreesToRadians(DreamCity::Evaluate(Definition.Expressions, Expr, Host));
 			};
+			// A block mostly where small roads were kept takes those, met to it as it now lies, and is not filled again; any other
+			// is filled, round the kept roads that cross it, which stay.
+			const int32 Pass = Patchwork ? 0 : 1;
+			TArray<FDreamCityFillRoad> KeptRoads = DreamCity::Kept::Adapt(Definition.KeptStreets, Pass, Frame, KeptSaid);
+			const bool bKeptBlock = Rules.Kind != EDreamCityFillKind::None && DreamCity::Kept::IsKept(Definition.KeptAreas, Pass, Frame);
 			FDreamCityFillResult Result;
-			switch (Rules.Kind)
+			if (bKeptBlock)
+			{
+				Result.Roads = MoveTemp(KeptRoads);
+				Result.Patches = DreamCity::Kept::PatchesIn(Definition.KeptAreas, Pass, Frame);
+			}
+			else switch (Rules.Kind)
 			{
 			case EDreamCityFillKind::Grid:
 				if (Rules.Grid.TurnExpr != INDEX_NONE || Rules.Grid.bSquare)
@@ -2319,8 +2333,28 @@ namespace DreamCity
 			case EDreamCityFillKind::None:
 				break;
 			}
+			if (!bKeptBlock && !KeptRoads.IsEmpty())
+			{
+				DreamCity::Kept::DropAlongside(Result.Roads, KeptRoads, Frame.Room * 0.5);
+				Result.Roads.Append(MoveTemp(KeptRoads));
+			}
 			JoinFillEnds(Frame, Result);
 			MeetObstacles(Frame, Result);
+			if (Rules.Kind != EDreamCityFillKind::None)
+			{
+				FDreamCityKeptArea& Area = FilledAreas.AddDefaulted_GetRef();
+				Area.Block = Frame.Face;
+				Area.Pass = Pass;
+				Area.Polygon = Frame.Polygon;
+				for (const FDreamCityPatch& Patch : Result.Patches)
+				{
+					Area.Patches.Add(DreamCity::Kept::KeepPatch(Patch));
+				}
+				for (const FDreamCityFillRoad& Road : Result.Roads)
+				{
+					FilledStreets.Add(DreamCity::Kept::Keep(Road, Pass, Frame));
+				}
+			}
 			for (const FDreamCityFillRoad& Road : Result.Roads)
 			{
 				Out.Add(Laid(Road));
@@ -3453,6 +3487,9 @@ namespace DreamCity
 			}
 			Layout.Ground = GroundField.Sample(Bounds.ExpandBy(Layout.Outskirts), 500.0);
 		}
+		Layout.Filled = MoveTemp(FilledStreets);
+		Layout.FilledAreas = MoveTemp(FilledAreas);
+		Layout.Diagnostics.Append(MoveTemp(KeptSaid));
 		return Layout;
 	}
 }

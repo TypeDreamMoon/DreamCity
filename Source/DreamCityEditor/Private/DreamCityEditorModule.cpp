@@ -14,6 +14,7 @@
 #include "DreamCityPreviewGuard.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCitySeamsReport.h"
+#include "DreamCitySmallRoads.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityStationHandles.h"
 #include "DreamCityWorldCompile.h"
@@ -42,6 +43,8 @@ public:
 		ADreamCityActor::LandscapeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::WriteActorToLandscape(Actor); };
 		ADreamCityActor::SeamsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReportSeams(Actor); };
 		ADreamCityActor::FarCellsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BuildFarCells(Actor); };
+		ADreamCityActor::KeepRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::KeepSmallRoads(Actor); };
+		ADreamCityActor::ReplanRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReplanSmallRoads(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
 		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
 		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
@@ -88,6 +91,8 @@ public:
 		ADreamCityActor::LandscapeHandler = nullptr;
 		ADreamCityActor::SeamsHandler = nullptr;
 		ADreamCityActor::FarCellsHandler = nullptr;
+		ADreamCityActor::KeepRoadsHandler = nullptr;
+		ADreamCityActor::ReplanRoadsHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();
 		DreamCityEditor::ShutdownCellBake();

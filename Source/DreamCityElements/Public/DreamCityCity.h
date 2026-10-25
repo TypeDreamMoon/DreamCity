@@ -6,6 +6,7 @@
 #include "DreamCityExpr.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
+#include "DreamCityKeptStreets.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
 #include "DreamCityThrough.h"
@@ -464,6 +465,11 @@ struct FDreamCityDefinition
 
 	/** Its fields, in the order the .dct declares them. */
 	TArray<FDreamCityFieldDefinition> Fields;
+
+	/** The small roads a hand kept, and the blocks they were kept with (DreamCityKeptStreets.h): a block mostly within those
+	 *  is not filled again but takes its kept roads, met to it as it now lies. From the city's overrides. */
+	TArray<FDreamCityKeptStreet> KeptStreets;
+	TArray<FDreamCityKeptArea> KeptAreas;
 
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */

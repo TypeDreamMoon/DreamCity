@@ -104,6 +104,10 @@ struct FDreamCityFillRoad
 
 	/** The obstacle a street along one runs along (DreamCity::MeetObstacles); none for any other road. */
 	FDreamCityId Along;
+
+	/** Ends a hand holds where they are -- a kept road's locked ends (DreamCityKeptStreets.h): JoinFillEnds leaves them. */
+	bool bStartHeld = false;
+	bool bEndHeld = false;
 };
 
 /** A grid: two families of straight streets crossing at right angles. */

@@ -14,9 +14,10 @@ holds:
 | `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand |
 | `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
 | `FDreamCityStationOverride` | station | `Share`: where along its line it stands, moved by hand in the viewport ([Transit.md](Transit.md#moving-a-station-by-hand)) |
+| `FDreamCityKeptStreet`, `FDreamCityKeptArea` | small road, block | the small roads the fills laid, kept as they were, and the blocks they were kept with: [Small roads kept](#small-roads-kept) |
 
-The layout -- roads, blocks, lots -- is never overridden; a station's place along its line is the one thing laid out that
-hands move.
+Roads drawn, blocks and lots are not overridden: a station's place along its line, and the small roads a hand kept, are
+what hands hold of the layout.
 
 `DreamCity::Project::BuildCity` grows each overridden lot with its grammar and values; `Bake` hides, swaps or moves
 each overridden piece, the offset applied first, in the piece's own frame, so a piece nudged out of a wall stays nudged
@@ -108,6 +109,35 @@ was baked -- just those pieces are split off, an instanced mesh each, and the re
 large the group; the next bake groups them again. Each action is one undoable transaction, and the overrides asset is
 made the first time it is needed. A bake never writes over hand edits: the city actor's Bake Into Cells opens the tab
 instead, and the commandlet fails unless told `-DiscardHandEdits`.
+
+## Small roads kept
+
+A city's fills lay its small roads anew from each block's outline: move a main road and the grid of a block beside it may
+turn, its lanes laid elsewhere, the buildings on them with them. **Keep Small Roads** on the city actor keeps them as they
+were last baked (`UDreamCityData::FilledStreets`, `FilledAreas`) in its overrides (`KeptStreets`, `KeptAreas`): each small
+road, by identity, its centreline, which fill laid it -- a block's own, or a patch's of a patchwork -- and whether each of
+its ends met its block's outline; and each block filled, as it lay, with its patches.
+
+From then on a block that lies at least half within the kept blocks of its fill is not filled again
+(`DreamCity::Kept::IsKept`): it takes the kept roads that lie in it, met to it as it now lies (`DreamCity::Kept::Adapt`).
+Each is cut where it crosses the block's outline or a hole of it -- a road cut in several keeping its identity for its first
+piece, the rest H(Edge, its identity, "kept", k) in order along it; and each end that met the outline when it was kept and
+no longer does -- the road round the block moved away -- is carried on along its last stretch to the outline, else straight
+to the nearest point of it, within 40 m. What lies inside the block is left as it was, to the centimetre; pieces shorter than
+5 m are left out; a patchwork's patches are its kept ones. The roads then go on as a fill's do, ends joined and obstacles met.
+A block mostly outside the kept ones is filled as ever, round the kept roads that cross it, which stay: a road its fill lays
+that runs alongside one of them -- a third of it within half a fill's room of it -- is left out.
+
+An end a hand locks (`bStartLocked`, `bEndLocked` on a kept road, in the overrides' Details) stays where it is: where the
+outline moved off it, it is left there and said (`DCT5802`), and nothing joins it to a road nearby. An end nothing meets
+within reach is said too (`DCT5803`). **Replan Small Roads** lets the kept roads go where whatever else is selected in the
+level stands, the box of it in plan, or everywhere with nothing else selected (`DreamCity::Kept::Replan`): every kept block
+the box touches and every kept road wholly in it go, so those blocks are filled again -- round a kept road crossing the box's
+edge, which stays, so the blocks beyond it are left alone -- and the city is compiled again. Let go everywhere, a city fills
+its blocks as if nothing had been kept (`DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove`).
+
+Kept roads are the fills' and nothing else's: a road drawn by hand is the level's, and the grid alleys of a kept block are not
+kept.
 
 ## Claiming a lot
 

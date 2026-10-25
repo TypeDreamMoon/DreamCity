@@ -603,6 +603,13 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
 
+	/** What the fills laid when it was baked, as keeping its small roads keeps them (FDreamCityLayout::Filled). */
+	UPROPERTY()
+	TArray<FDreamCityKeptStreet> FilledStreets;
+
+	UPROPERTY()
+	TArray<FDreamCityKeptArea> FilledAreas;
+
 	/** The cell size (cm) the far cells were made at, kept when a bake empties them: what making them again makes them at. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	double FarCellSize = 0.0;
