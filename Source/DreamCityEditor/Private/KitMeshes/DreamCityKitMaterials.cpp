@@ -403,6 +403,9 @@ namespace DreamCity::KitMeshes
 		UMaterialParameterCollection* Parameters = NewObject<UMaterialParameterCollection>(Outer, Name, RF_Public | RF_Standalone);
 		FCollectionScalarParameter& Night = Parameters->ScalarParameters.AddDefaulted_GetRef();
 		Night.ParameterName = DreamCity::Night::Parameter;
+		// The same identity every time it is made: the masters read it by its identity, and a master made again with a
+		// collection made again must still find it in the collection it is committed with, made before or after.
+		Night.Id = FGuid(0x4E696768, 0x74447265, 0x616D4369, 0x74790001);
 		Night.DefaultValue = 0.0f;
 		Parameters->PostEditChange();
 		return Parameters;
