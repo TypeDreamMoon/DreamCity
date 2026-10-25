@@ -420,6 +420,9 @@ the city's material for it or the plugin's off-white `MI_Lettering`. `road.title
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
 ```
 
+The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
+stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+
 A bus or tram stop's sign is marked the same way with `point("title")`: the bake writes the title of the stop's line
 (`Transit.md`, Buses and trams) on it as it writes the stop word below, and keeps no point. A stop is dressed with its line's
 profile (`Stop`) on its stretch of sidewalk, from the street line to the kerb (`DreamCity::StopPiece`); `road.forward` is 1

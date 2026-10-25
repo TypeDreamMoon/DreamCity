@@ -67,8 +67,13 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[Rest, LeftBench]*[Rest]"
     LeftPath -> nil
     Rest(Size = 14m, Scalable) -> nil
-    RightBench(Size = auto) -> mesh(Kit.Bench, Fit = None, Place = 1)
-    LeftBench(Size = auto)  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
+    RightBench(Size = Kit.Bench.Size.y) -> RightBenchMesh RightSeat
+    LeftBench(Size = Kit.Bench.Size.y)  -> LeftBenchMesh LeftSeat
+    RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
+    LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
+    // Somewhere to sit: the middle of each bench, facing the road.
+    RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
+    LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
 
     RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
     RightVerge -> nil
@@ -95,7 +100,10 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Back(Size = 30cm) -> nil
     Walk(Size = 20cm, Scalable) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
-    Shed(Size = 4m) -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
+    Shed(Size = 4m) -> ShedMesh ShedSeat
+    ShedMesh -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
+    // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
+    ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
     Space(Size = 1m, Scalable) -> nil
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"
