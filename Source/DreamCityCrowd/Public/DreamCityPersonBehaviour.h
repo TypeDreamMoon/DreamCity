@@ -147,6 +147,45 @@ struct DREAMCITYCROWD_API FDreamCityCrossRuleTask : public FDreamCityPersonTaskB
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
 };
 
+/** How someone crosses roads away from their crossings while their state is active: how likely they are to, from each
+ *  stretch of sidewalk they come onto; the gap in the traffic they want, s; the most lanes they cross so. Below 0, as the
+ *  crowd has it. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityJaywalkRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMax = "1"))
+	float Share = -1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "s"))
+	float Gap = -1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	int32 MaxLanes = -1;
+};
+
+USTRUCT(meta = (DisplayName = "Jaywalk Rule", Category = "Dream City|Person", DreamStateTree = "Person.JaywalkRule", DreamStateTreeArgs = "Share,Gap"))
+struct DREAMCITYCROWD_API FDreamCityJaywalkRuleTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityJaywalkRule;
+
+	FDreamCityJaywalkRuleTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
 /** How someone takes a hit. */
 UENUM(BlueprintType)
 enum class EDreamCityHitResponse : uint8
@@ -315,8 +354,9 @@ struct DREAMCITYCROWD_API FDreamCityAnswerWayTask : public FDreamCityPersonTaskB
 };
 
 /** DreamCity.Decide.Person.Cross's payload: the crossing ahead; whether the crowd of its own would let them over now; whether
- *  there are lights, what they show the road and for how much longer, s; how long crossing takes them, s; and whether
- *  nothing on the road is about to come over it. */
+ *  there are lights, what they show the road and for how much longer, s; how long crossing takes them, s; whether nothing
+ *  on the road is about to come over it -- away from its crossings, nothing in the gap they want; and whether it is a way
+ *  over the road away from its crossings. */
 USTRUCT(BlueprintType)
 struct DREAMCITYCROWD_API FDreamCityCrossQuestion
 {
@@ -342,6 +382,9 @@ struct DREAMCITYCROWD_API FDreamCityCrossQuestion
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
 	bool bTrafficClear = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	bool bJaywalk = false;
 };
 
 USTRUCT(BlueprintType)
@@ -890,6 +933,9 @@ enum class EDreamCityWalkPlace : uint8
 
 	/** Off the walkways: dodging, reacting, going back to them. */
 	Off,
+
+	/** Over a road away from its crossings. */
+	Jaywalking,
 };
 
 /** Whether someone is where Place says. */

@@ -106,7 +106,7 @@ no answer, the agent decides as it would with no rule.
 | --- | --- | --- |
 | `DreamCity.Decide.Vehicle.Turn` | `FDreamCityTurnQuestion`: `Lane`, `Movements`, `Turns`, `Weights` | `Vehicle.AnswerTurn` |
 | `DreamCity.Decide.Person.Way` | `FDreamCityWayQuestion`: `Edge`, `Node`, `Ways`, `Kinds`, `Weights` | `Person.AnswerWay` |
-| `DreamCity.Decide.Person.Cross` | `FDreamCityCrossQuestion`: `Crossing`, `bClear`, `bLights`, `Light`, `LightLeft`, `Takes`, `bTrafficClear` | `Person.AnswerCross` |
+| `DreamCity.Decide.Person.Cross` | `FDreamCityCrossQuestion`: `Crossing`, `bClear`, `bLights`, `Light`, `LightLeft`, `Takes`, `bTrafficClear`, `bJaywalk` (away from the crossings: no lights, `bTrafficClear` for the gap they want) | `Person.AnswerCross` |
 | `DreamCity.Decide.Person.TakeHit` | `FDreamCityTakeHitQuestion`: `By`, `Speed`, `Graded` | `Person.AnswerHit` |
 | `DreamCity.Decide.Person.Dodge` | `FDreamCityDodgeQuestion`: `From`, `When`, `Away`, `Speed` | `Person.AnswerDodge` |
 | `DreamCity.Decide.Train.Stop` | `FDreamCityStopQuestion`: `Station`, `Dwell`, `Delay` | `Train.AnswerStop` |
@@ -170,7 +170,8 @@ A person's:
 | Node | | |
 | --- | --- | --- |
 | Way Rule | rule | which way on at the end of a walkway: `Weighted` (by `AlongWeight`, `CornerWeight`, `CrossingWeight`), `Toward` (`Target`), `StayOnBlock` (never over a road; back where there is no other way), `AvoidCrossings`, `Ask` |
-| Cross Rule | rule | when they step onto a road: `Clear` (with `Margin` to spare at lights; below 0, the crowd's), `Always`, `Never`, `Ask` |
+| Cross Rule | rule | when they step onto a road, at a crossing or away from one: `Clear` (with `Margin` to spare at lights; below 0, the crowd's), `Always`, `Never`, `Ask` |
+| Jaywalk Rule | rule | how they cross roads away from the crossings: how likely they are to, from each stretch of sidewalk they come onto (`Share`), the gap in the traffic they want (`Gap`), the most lanes they cross so (`MaxLanes`); below 0, the crowd's |
 | Hit Rule | rule | how they take a hit: `AsGraded`, `AtMostStagger`, `AtMostKnockDown`, `Ignore`, `Ask`; `SpeedScale`; `bReactOfTheirOwn` |
 | Dodge Rule | rule | whether they run from what comes at them: `Always`, `Never`, `Ask`; `FromSpeed`, `Clearance` |
 | Pace | rule | how fast they walk, `Factor` of their pace; `bRun` |
@@ -184,7 +185,7 @@ A person's:
 | Board | rule and task | they go by `Line` -- a rail line's or a bus or tram line's name; none for whatever stops nearest them -- from the nearest way up to one of its stations or the nearest of its stops, to `To`, a station or stop of it by name, or one drawn for them: they walk there, and as they come are handed to the trains or to what stands at the stop, leaving the crowd; at the other end they are back, going on. It fails where no such line has a station or stop they can walk to |
 | Answer Way, Answer Cross, Answer Hit, Answer Dodge | answer | |
 | Walkway | evaluator | `Edge`, `Kind`, `Place`, `ToEnd` |
-| Walk Place | condition | they are `Waiting` at a kerb, `OnCrossing`, `OnSidewalk`, or `Off` the walkways |
+| Walk Place | condition | they are `Waiting` at a kerb, `OnCrossing`, `OnSidewalk`, `Jaywalking` over a road away from its crossings, or `Off` the walkways |
 | Hit Grade | condition | the last hit they took was taken as `Grade` |
 
 Someone whose hit rule has them not react of their own is held where they stand when hit, for their behaviour to have them

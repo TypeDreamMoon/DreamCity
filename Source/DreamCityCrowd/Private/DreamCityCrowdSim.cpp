@@ -40,6 +40,22 @@ namespace DreamCityCrowdSimPrivate
 	/** Someone this far above or below another is on another level, cm. */
 	constexpr double OtherLevel = 200.0;
 
+	/** Over a road away from its crossings: they take a way no nearer than this ahead of them, cm; step over to the road's
+	 *  side of the sidewalk this far from where they step off, cm; wait at the kerb this long for a gap before walking on, s;
+	 *  and, going somewhere, cross so only where it saves them this much of the way round by a crossing, cm. */
+	constexpr double JaywalkAhead = 200.0;
+	constexpr double JaywalkSidestep = 500.0;
+	constexpr double JaywalkPatience = 10.0;
+	constexpr double JaywalkSaving = 2000.0;
+
+	/** Coming off a way over the road, within this of its end they look for room on the far sidewalk, cm; for anyone on the
+	 *  spot they step onto or reaching it within LandingLook, s; and wait a metre short of it, up on the kerb, for at most
+	 *  LandingPatience, s. */
+	constexpr double JaywalkLanding = 200.0;
+	constexpr double LandingLook = 1.5;
+	constexpr double LandingShort = 100.0;
+	constexpr double LandingPatience = 3.0;
+
 	/** The right of a way, on the ground: in Unreal's frame, +Y is right of +X. */
 	FVector RightOf(const FVector& Along)
 	{
@@ -60,6 +76,7 @@ FDreamCityCrowdSim::FDreamCityCrowdSim(TSharedRef<const FDreamCityWalkGraph> InW
 	, Kinds(MoveTemp(InKinds))
 	, Settings(InSettings)
 	, Random(DreamCity::SeedFor(Seed, TEXT("crowd")))
+	, JaywalkSeed(DreamCity::SeedFor(Seed, TEXT("crowd/jaywalk")))
 	, Policy(MakeShared<FDreamCityCrowdPolicy>())
 {
 	if (Kinds.IsEmpty())
@@ -142,6 +159,7 @@ FDreamCityAgentHandle FDreamCityCrowdSim::Add(const FDreamCityPersonPlace& Place
 	Person.Keep = Random.Range(0.2, 0.9);
 	Person.Number = Made++;
 	Person.NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, Person);
+	PlanJaywalk(Person);
 	return People.Add(MoveTemp(Person));
 }
 
@@ -217,20 +235,35 @@ bool FDreamCityCrowdSim::SetOrders(const FDreamCityAgentHandle& Person, const FD
 	{
 		return false;
 	}
+	const bool bJaywalkNews = Orders.JaywalkShare != Found->Orders.JaywalkShare || Orders.JaywalkMaxLanes != Found->Orders.JaywalkMaxLanes;
 	Found->Orders = Orders;
+	if (bJaywalkNews && !Found->bExternal)
+	{
+		// Told otherwise of crossing away from the crossings: whether they do so on the sidewalk they are on, as told now; let
+		// over where they no longer mean to cross, they are not.
+		const int32 Meant = Found->Jaywalk;
+		PlanJaywalk(*Found);
+		if (Meant != INDEX_NONE && Found->Jaywalk != Meant)
+		{
+			Found->bCleared = false;
+		}
+	}
 	if (Orders.TurnBack != 0 && Orders.TurnBack != Found->TurnedBack)
 	{
 		Found->TurnedBack = Orders.TurnBack;
 		if (!Found->bExternal)
 		{
-			// Back the way they came, from where they stand: on a crossing too, whatever the lights.
+			// Back the way they came, from where they stand: on a crossing too, whatever the lights; on their way over a road
+			// away from its crossings, back to the sidewalk they left, to walk back along it.
 			FDreamCityPersonPlace& Place = Found->Place;
 			const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Place.Edge];
 			Place.bForward = !Place.bForward;
 			Found->Previous = Place;
 			Found->bWaiting = false;
 			Found->bCleared = false;
+			Found->Heading = -Found->Heading;
 			Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, *Found);
+			PlanJaywalk(*Found);
 		}
 	}
 	return true;
@@ -246,6 +279,15 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 	const double Goal = FMath::Clamp(Distance, 0.0, Edges[Edge].Length);
 	FDreamCityPersonPlace& Place = Person.Place;
 	const FDreamCityWalkEdge& From = Edges[Place.Edge];
+	if (From.Kind == EDreamCityWalkwayKind::Jaywalk)
+	{
+		// Over a road away from its crossings, where no way goes on from: on their way from the far side, once there.
+		Person.GoalEdge = Edge;
+		Person.GoalDistance = Goal;
+		Person.Route.Reset();
+		Person.bArrived = false;
+		return true;
+	}
 	const FDreamCityWalkEdge& To = Edges[Edge];
 	TArray<int32> Best;
 	bool bForward = Place.bForward;
@@ -307,6 +349,7 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 			Person.bCleared = false;
 		}
 		Person.NextEdge = ChooseNext(Place.Edge, Place.bForward ? From.End : From.Start, Person);
+		PlanJaywalk(Person);
 	}
 	return true;
 }
@@ -332,6 +375,7 @@ bool FDreamCityCrowdSim::ClearGoal(const FDreamCityAgentHandle& Person)
 	{
 		const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Found->Place.Edge];
 		Found->NextEdge = ChooseNext(Found->Place.Edge, Found->Place.bForward ? Edge.End : Edge.Start, *Found);
+		PlanJaywalk(*Found);
 	}
 	return true;
 }
@@ -358,6 +402,7 @@ bool FDreamCityCrowdSim::SetPlace(const FDreamCityAgentHandle& Person, const FDr
 	if (Found->GoalEdge == INDEX_NONE || !Route(*Found, Found->GoalEdge, Found->GoalDistance))
 	{
 		Found->NextEdge = ChooseNext(Place.Edge, Place.bForward ? Edge.End : Edge.Start, *Found);
+		PlanJaywalk(*Found);
 	}
 	return true;
 }
@@ -381,9 +426,146 @@ void FDreamCityCrowdSim::Enter(FDreamCityPerson& Person, const int32 Edge, const
 	Person.NextEdge = ChooseNext(Edge, Walks->OtherEnd(Edge, Node), Person);
 	Person.bWaiting = false;
 	Person.bCleared = false;
+	PlanJaywalk(Person);
 }
 
-bool FDreamCityCrowdSim::Threatens(const FDreamCityVehicleSim& Traffic, const int32 Track, const double ZoneStart, const double ZoneEnd)
+void FDreamCityCrowdSim::PlanJaywalk(FDreamCityPerson& Person)
+{
+	using namespace DreamCityCrowdSimPrivate;
+	Person.Jaywalk = INDEX_NONE;
+	const FDreamCityPersonPlace& Place = Person.Place;
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	const double Share = Person.Orders.JaywalkShare >= 0.0 ? Person.Orders.JaywalkShare : Settings.JaywalkShare;
+	if (Share <= 0.0 || Person.bExternal || Person.bArrived || !Edges.IsValidIndex(Place.Edge) || Edges[Place.Edge].Kind != EDreamCityWalkwayKind::Sidewalk)
+	{
+		return;
+	}
+	const TConstArrayView<int32> Ways = Walks->JaywalksFrom(Place.Edge);
+	if (Ways.IsEmpty())
+	{
+		return;
+	}
+	FDreamCityRandom Draw(DreamCity::SeedFor(JaywalkSeed, *FString::Printf(TEXT("%u/%d/%lld"), Person.Number, Place.Edge, FMath::RoundToInt64(Person.Walked))));
+	if (Draw.Fraction() >= Share)
+	{
+		return;
+	}
+	// The ways they would take: ahead of them, over no more lanes than they cross so.
+	const int32 MaxLanes = Person.Orders.JaywalkMaxLanes >= 0 ? Person.Orders.JaywalkMaxLanes : Settings.JaywalkMaxLanes;
+	const double Way = Place.bForward ? 1.0 : -1.0;
+	TArray<const FDreamCityJaywalk*, TInlineAllocator<16>> Ahead;
+	for (const int32 Index : Ways)
+	{
+		const FDreamCityJaywalk& Jaywalk = Walks->GetJaywalks()[Index];
+		const FDreamCityCrossing* Over = Crossings ? Crossings->Find(Jaywalk.Edge) : nullptr;
+		if ((Jaywalk.DistanceOn(Place.Edge) - Place.Distance) * Way >= JaywalkAhead && (!Over || Over->Lanes <= MaxLanes))
+		{
+			Ahead.Add(&Jaywalk);
+		}
+	}
+	if (Ahead.IsEmpty())
+	{
+		return;
+	}
+	if (Person.GoalEdge == INDEX_NONE)
+	{
+		Person.Jaywalk = Ahead[FMath::Min(int32(Draw.Fraction() * Ahead.Num()), Ahead.Num() - 1)]->Edge;
+		return;
+	}
+	// Going somewhere: over to the sidewalk across the road, where their way comes to it round by a crossing and that saves
+	// them enough. The way round: to the end of this sidewalk, on by the edges of their way to the far one, along it to where
+	// they leave it -- for the next edge of their way, or their goal.
+	const int32 Far = Ahead[0]->From == Place.Edge ? Ahead[0]->To : Ahead[0]->From;
+	const int32 OnWay = Person.Route.Find(Far);
+	if (OnWay == INDEX_NONE)
+	{
+		return;
+	}
+	double Round = ToEnd(Place, Edges[Place.Edge].Length);
+	int32 Node = Place.bForward ? Edges[Place.Edge].End : Edges[Place.Edge].Start;
+	for (int32 Index = 0; Index < OnWay; ++Index)
+	{
+		Round += Edges[Person.Route[Index]].Length;
+		Node = Walks->OtherEnd(Person.Route[Index], Node);
+	}
+	const FDreamCityWalkEdge& Across = Edges[Far];
+	const double Enters = Node == Across.Start ? 0.0 : Across.Length;
+	const double Leaves = OnWay + 1 < Person.Route.Num() ? Across.Length - Enters : Person.GoalDistance;
+	Round += FMath::Abs(Leaves - Enters);
+	const FDreamCityJaywalk* Best = nullptr;
+	double Shortest = TNumericLimits<double>::Max();
+	for (const FDreamCityJaywalk* Each : Ahead)
+	{
+		const double Length = FMath::Abs(Each->DistanceOn(Place.Edge) - Place.Distance) + Edges[Each->Edge].Length + FMath::Abs(Leaves - Each->DistanceOn(Far));
+		if (Length < Shortest)
+		{
+			Shortest = Length;
+			Best = Each;
+		}
+	}
+	if (Best && Round - Shortest >= JaywalkSaving)
+	{
+		Person.Jaywalk = Best->Edge;
+	}
+}
+
+void FDreamCityCrowdSim::StartJaywalk(FDreamCityPerson& Person)
+{
+	using namespace DreamCityCrowdSimPrivate;
+	const FDreamCityJaywalk* Jaywalk = Walks->JaywalkOf(Person.Jaywalk);
+	if (!Jaywalk)
+	{
+		Person.Jaywalk = INDEX_NONE;
+		return;
+	}
+	FDreamCityPersonPlace& Place = Person.Place;
+	// The way they walk along the road, to walk on by on the other side; and where they stand, as far along their way over it
+	// and to one side of it.
+	FVector Along;
+	Walks->PointAt(Place.Edge, Place.Distance, &Along);
+	Person.Heading = FVector2D(Place.bForward ? Along : -Along).GetSafeNormal();
+	const FVector Where = LocationOf(Place);
+	const double Distance = Walks->NearestAlong(Jaywalk->Edge, Where);
+	FVector Over;
+	const FVector OnIt = Walks->PointAt(Jaywalk->Edge, Distance, &Over);
+	const double Room = this->Room(Jaywalk->Edge, Kinds[Person.Kind].Radius);
+	Place.bForward = Jaywalk->From == Place.Edge;
+	Place.Edge = Jaywalk->Edge;
+	Place.Distance = Distance;
+	Place.Side = FMath::Clamp(FVector::DotProduct(Where - OnIt, RightOf(Over)), -Room, Room);
+	Person.NextEdge = INDEX_NONE;
+	Person.Jaywalk = INDEX_NONE;
+	Person.bWaiting = false;
+	Person.bCleared = false;
+}
+
+void FDreamCityCrowdSim::EndJaywalk(FDreamCityPerson& Person)
+{
+	const FDreamCityJaywalk* Jaywalk = Walks->JaywalkOf(Person.Place.Edge);
+	if (!Jaywalk)
+	{
+		return;
+	}
+	FDreamCityPersonPlace& Place = Person.Place;
+	const int32 Onto = Place.bForward ? Jaywalk->To : Jaywalk->From;
+	const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Onto];
+	FVector Along;
+	Walks->PointAt(Onto, Jaywalk->DistanceOn(Onto), &Along);
+	Place.Edge = Onto;
+	Place.Distance = Jaywalk->DistanceOn(Onto);
+	Place.bForward = FVector2D::DotProduct(FVector2D(Along), Person.Heading) >= 0.0;
+	Place.Side = 0.0;
+	Person.bWaiting = false;
+	Person.bCleared = false;
+	if (Person.GoalEdge == INDEX_NONE || !Route(Person, Person.GoalEdge, Person.GoalDistance))
+	{
+		Person.NextEdge = ChooseNext(Onto, Place.bForward ? Edge.End : Edge.Start, Person);
+	}
+	// Over once: on along this side.
+	Person.Jaywalk = INDEX_NONE;
+}
+
+bool FDreamCityCrowdSim::Threatens(const FDreamCityVehicleSim& Traffic, const int32 Track, const double ZoneStart, const double ZoneEnd, const double Within)
 {
 	using namespace DreamCityCrowdSimPrivate;
 	if (!bVehiclesSorted)
@@ -458,7 +640,7 @@ bool FDreamCityCrowdSim::Threatens(const FDreamCityVehicleSim& Traffic, const in
 				continue;
 			}
 			const double Stopping = Vehicle.Speed * Reaction + FMath::Square(Vehicle.Speed) / (2.0 * Braking);
-			if (ZoneStart - Front < Stopping)
+			if (ZoneStart - Front < Stopping || ZoneStart - Front < Vehicle.Speed * Within)
 			{
 				return true;
 			}
@@ -476,9 +658,31 @@ FDreamCityCrossChoice FDreamCityCrowdSim::CrossingAhead(const int32 Edge, const 
 	Choice.bClear = true;
 	const FDreamCityWalkEdge& Over = Walks->GetEdges()[Edge];
 	Choice.Takes = Over.Length / FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0);
+	Choice.bJaywalk = Over.Kind == EDreamCityWalkwayKind::Jaywalk;
 	const FDreamCityCrossing* Crossing = Crossings ? Crossings->Find(Edge) : nullptr;
 	if (!Traffic || !Crossing)
 	{
+		return Choice;
+	}
+	if (Choice.bJaywalk)
+	{
+		// No lights, and nothing stops for them until they are on the road: they go into a gap that leaves them the one they
+		// want after they are over each lane, from the end they step off at.
+		const FDreamCityJaywalk* Jaywalk = Walks->JaywalkOf(Edge);
+		const bool bFromStart = !Jaywalk || Jaywalk->From == Person.Place.Edge;
+		const double Speed = FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0);
+		const double Gap = Person.Orders.JaywalkGap >= 0.0 ? Person.Orders.JaywalkGap : Settings.JaywalkGap;
+		const double Half = Over.Width * 0.5 + Spill;
+		for (const FDreamCityConflict& Conflict : Crossing->Conflicts)
+		{
+			const double Along = bFromStart ? Conflict.AlongCrossing : Over.Length - Conflict.AlongCrossing;
+			if (Threatens(*Traffic, Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half, (Along + Half) / Speed + Gap))
+			{
+				Choice.bTrafficClear = false;
+				break;
+			}
+		}
+		Choice.bClear = Choice.bTrafficClear;
 		return Choice;
 	}
 	Choice.bLights = Traffic->LightOf(Crossing->Node, Crossing->Road, Choice.Signal, Choice.SignalLeft);
@@ -547,6 +751,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		double Side = 0.0;
 		bool bWaiting = false;
 		bool bCleared = false;
+		bool bDropJaywalk = false;
 	};
 	TArray<FMove> Moves;
 	Moves.Reserve(People.Num());
@@ -564,7 +769,8 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		// Across the way as they walk it: to their right is positive.
 		const double Here = Place.Side * Way;
 		const double Kept = Mine * Person.Keep * Room;
-		const double Pace = Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (Edge.Kind == EDreamCityWalkwayKind::Crossing ? Settings.CrossingHurry : 1.0);
+		const bool bOverRoad = Edge.Kind == EDreamCityWalkwayKind::Crossing || Edge.Kind == EDreamCityWalkwayKind::Jaywalk;
+		const double Pace = Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
 		// Told to stand, or come where they were going: they stop where they are, as they can.
 		double Cap = Person.Orders.bStand || Person.bArrived ? 0.0 : Pace;
 		double Want = Kept;
@@ -592,6 +798,11 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 			Then.Right = RightOf(Then.Facing);
 			Then.Location = Walks->GetNodes()[Node] + Then.Right * Here;
 		}
+		// Coming off a way over the road onto the far sidewalk: where on it, to wait for room there.
+		const FDreamCityJaywalk* Landing = Edge.Kind == EDreamCityWalkwayKind::Jaywalk && Left < JaywalkLanding ? Walks->JaywalkOf(Place.Edge) : nullptr;
+		const int32 LandOn = Landing ? (Place.bForward ? Landing->To : Landing->From) : INDEX_NONE;
+		const double LandAt = Landing ? Landing->DistanceOn(LandOn) : 0.0;
+		bool bNoRoom = false;
 		// Slows them for someone in their way, Ahead of them and Across to their right.
 		const auto Keep = [&](const FDreamCityPerson& Other, const double Ahead, const double Across, const double Along, const double Both)
 		{
@@ -670,6 +881,12 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 					{
 						continue;
 					}
+					if (Other.Place.Edge == LandOn)
+					{
+						// Someone on the spot they step onto, or soon there, walking along the sidewalk.
+						const double ToSpot = (LandAt - Other.Place.Distance) * (Other.Place.bForward ? 1.0 : -1.0);
+						bNoRoom |= ToSpot > -(Both + Settings.Gap) && ToSpot < Both + Settings.Gap + Other.Speed * LandingLook;
+					}
 					if (Round && !bNextWay)
 					{
 						// Round the corner: past where they turn, as they will face then.
@@ -729,13 +946,59 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 				}
 			}
 		}
-		Want = FMath::Clamp(Want, -Room, Room);
-
-		// A road to cross at the end of the edge: ask as they come to it, and wait at its kerb until let over.
+		// A road to cross away from its crossings: over to the road's side of the sidewalk as they come to where they step off
+		// it, ask there, and wait at the kerb for the gap they want -- or, waited long enough, walk on.
 		bool bWaiting = false;
 		bool bCleared = Person.bCleared;
+		bool bDropJaywalk = false;
+		if (const FDreamCityJaywalk* Jaywalk = Edge.Kind == EDreamCityWalkwayKind::Sidewalk ? Walks->JaywalkOf(Person.Jaywalk) : nullptr)
+		{
+			const double ToIt = (Jaywalk->DistanceOn(Place.Edge) - Place.Distance) * Way;
+			if (ToIt < -1.0 || (Person.bWaiting && Person.Standing > JaywalkPatience))
+			{
+				bDropJaywalk = true;
+			}
+			else
+			{
+				if (ToIt < JaywalkSidestep)
+				{
+					// Over to the kerb, where nobody coming is in the way.
+					const TArray<FVector>& Points = Edges[Jaywalk->Edge].Points;
+					const FVector Off = Jaywalk->From == Place.Edge ? Points[1] - Points[0] : Points[Points.Num() - 2] - Points.Last();
+					FVector Along;
+					Walks->PointAt(Place.Edge, Jaywalk->DistanceOn(Place.Edge), &Along);
+					const double Kerbside = (FVector::DotProduct(Off, RightOf(Along)) >= 0.0 ? 1.0 : -1.0) * Way * Room;
+					bool bFree = true;
+					for (const TPair<double, double>& Other : Coming)
+					{
+						bFree &= FMath::Abs(Other.Key - Kerbside) >= Other.Value + Clearance;
+					}
+					Want = bFree ? Kerbside : Want;
+				}
+				if (ToIt < AskAt && !bCleared)
+				{
+					const FDreamCityCrossChoice Choice = CrossingAhead(Jaywalk->Edge, Person, Traffic);
+					if (Policy->Cross(*this, Choice))
+					{
+						bCleared = true;
+					}
+					else
+					{
+						Cap = FMath::Min(Cap, FMath::Sqrt(2.0 * Settings.Deceleration * FMath::Max(ToIt, 0.0)));
+						bWaiting = ToIt < 1.0;
+					}
+				}
+			}
+		}
+		Want = FMath::Clamp(Want, -Room, Room);
+		if (bNoRoom && Person.Standing < LandingPatience)
+		{
+			Cap = FMath::Min(Cap, FMath::Sqrt(2.0 * Settings.Deceleration * FMath::Max(Left - LandingShort, 0.0)));
+		}
+
+		// A road to cross at the end of the edge: ask as they come to it, and wait at its kerb until let over.
 		if (Edges.IsValidIndex(Person.NextEdge) && Person.NextEdge != Place.Edge && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing
-			&& !bCleared && Left < AskAt)
+			&& !bCleared && Left < AskAt && (Person.Jaywalk == INDEX_NONE || bDropJaywalk))
 		{
 			const FDreamCityCrossChoice Choice = CrossingAhead(Person.NextEdge, Person, Traffic);
 			if (Policy->Cross(*this, Choice))
@@ -760,6 +1023,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		Move.Side = Here + FMath::Clamp(Want - Here, -Settings.SideSpeed * DeltaSeconds, Settings.SideSpeed * DeltaSeconds);
 		Move.bWaiting = bWaiting;
 		Move.bCleared = bCleared;
+		Move.bDropJaywalk = bDropJaywalk;
 	});
 
 	for (const FMove& Move : Moves)
@@ -771,6 +1035,11 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		Person.Speed = Move.Speed;
 		Person.bWaiting = Move.bWaiting;
 		Person.bCleared = Move.bCleared;
+		if (Move.bDropJaywalk)
+		{
+			Person.Jaywalk = INDEX_NONE;
+			Person.bCleared = false;
+		}
 		Person.Standing = Person.Speed < StandingSpeed ? Person.Standing + DeltaSeconds : 0.0;
 		Place.Side = Move.Side * Way;
 		double Travel = Person.Speed * DeltaSeconds;
@@ -790,6 +1059,22 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 					break;
 				}
 			}
+			// Where they step off the sidewalk to cross away from its crossings: over, once let; else they stop there.
+			if (const FDreamCityJaywalk* Jaywalk = Edge.Kind == EDreamCityWalkwayKind::Sidewalk ? Walks->JaywalkOf(Person.Jaywalk) : nullptr)
+			{
+				const double ToIt = (Jaywalk->DistanceOn(Place.Edge) - Place.Distance) * (Place.bForward ? 1.0 : -1.0);
+				if (ToIt >= -1.0 && Travel >= ToIt)
+				{
+					Place.Distance = Jaywalk->DistanceOn(Place.Edge);
+					if (!Person.bCleared)
+					{
+						break;
+					}
+					Travel -= FMath::Max(ToIt, 0.0);
+					StartJaywalk(Person);
+					continue;
+				}
+			}
 			const double Left = ToEnd(Place, Edge.Length);
 			if (Travel <= Left)
 			{
@@ -797,6 +1082,11 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 				break;
 			}
 			Travel -= Left;
+			if (Edge.Kind == EDreamCityWalkwayKind::Jaywalk)
+			{
+				EndJaywalk(Person);
+				continue;
+			}
 			const int32 Node = Place.bForward ? Edge.End : Edge.Start;
 			const bool bRoadAhead = Edges.IsValidIndex(Person.NextEdge) && Person.NextEdge != Place.Edge
 				&& Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing && !Person.bCleared;
@@ -827,7 +1117,16 @@ void FDreamCityCrowdSim::GatherObstacles(TArray<FDreamCityObstacle>& Out) const
 		return;
 	}
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
-	TArray<int32> Taken;
+	// What is taken of each: all of a crossing; of a way over the road away from its crossings, what those on it have still to
+	// cross, from where they are on.
+	TMap<int32, TPair<double, double>> Taken;
+	const auto Take = [&Taken](const int32 Edge, const double From, const double To)
+	{
+		TPair<double, double>& Span = Taken.FindOrAdd(Edge, { From, To });
+		Span.Key = FMath::Min(Span.Key, From);
+		Span.Value = FMath::Max(Span.Value, To);
+	};
+	constexpr double All = TNumericLimits<double>::Max();
 	People.ForEach([&](const int32, const FDreamCityPerson& Person)
 	{
 		if (Person.bExternal)
@@ -837,24 +1136,37 @@ void FDreamCityCrowdSim::GatherObstacles(TArray<FDreamCityObstacle>& Out) const
 		const FDreamCityWalkEdge& Edge = Edges[Person.Place.Edge];
 		if (Edge.Kind == EDreamCityWalkwayKind::Crossing)
 		{
-			Taken.AddUnique(Person.Place.Edge);
+			Take(Person.Place.Edge, -All, All);
+		}
+		else if (Edge.Kind == EDreamCityWalkwayKind::Jaywalk)
+		{
+			const double Behind = Edge.Width * 0.5 + Spill;
+			Take(Person.Place.Edge, Person.Place.bForward ? Person.Place.Distance - Behind : -All, Person.Place.bForward ? All : Person.Place.Distance + Behind);
+		}
+		else if (Person.bCleared && Person.Jaywalk != INDEX_NONE)
+		{
+			Take(Person.Jaywalk, -All, All);
 		}
 		else if (Person.bCleared && Edges.IsValidIndex(Person.NextEdge) && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing)
 		{
-			Taken.AddUnique(Person.NextEdge);
+			Take(Person.NextEdge, -All, All);
 		}
 	});
-	Taken.Sort();
-	for (const int32 Edge : Taken)
+	Taken.KeySort(TLess<int32>());
+	for (const TPair<int32, TPair<double, double>>& Each : Taken)
 	{
-		const FDreamCityCrossing* Crossing = Crossings->Find(Edge);
+		const FDreamCityCrossing* Crossing = Crossings->Find(Each.Key);
 		if (!Crossing)
 		{
 			continue;
 		}
-		const double Half = Edges[Edge].Width * 0.5 + Spill;
+		const double Half = Edges[Each.Key].Width * 0.5 + Spill;
 		for (const FDreamCityConflict& Conflict : Crossing->Conflicts)
 		{
+			if (Conflict.AlongCrossing < Each.Value.Key || Conflict.AlongCrossing > Each.Value.Value)
+			{
+				continue;
+			}
 			FDreamCityObstacle& Obstacle = Out.AddDefaulted_GetRef();
 			Obstacle.Track = Conflict.Track;
 			Obstacle.Distance = Conflict.AlongTrack + Half;
@@ -920,7 +1232,14 @@ FTransform FDreamCityCrowdSim::TransformOf(const int32 Slot, const double Alpha)
 		return FTransform(FRotationMatrix::MakeFromX(Facing).ToQuat(), Where);
 	};
 	FTransform Now = Stand(Person.Place);
-	if (Person.bWaiting && Edges.IsValidIndex(Person.NextEdge) && Edges[Person.NextEdge].Points.Num() >= 2)
+	if (const FDreamCityJaywalk* Jaywalk = Person.bWaiting ? Walks->JaywalkOf(Person.Jaywalk) : nullptr)
+	{
+		// Waiting at the kerb to cross away from its crossings, they face the road.
+		const TArray<FVector>& Points = Edges[Jaywalk->Edge].Points;
+		const FVector Towards = Jaywalk->From == Person.Place.Edge ? Points[1] - Points[0] : Points[Points.Num() - 2] - Points.Last();
+		Now.SetRotation(FRotationMatrix::MakeFromX(Towards.GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector)).ToQuat());
+	}
+	else if (Person.bWaiting && Edges.IsValidIndex(Person.NextEdge) && Edges[Person.NextEdge].Points.Num() >= 2)
 	{
 		// Waiting at the kerb, they face the road they will cross.
 		const FDreamCityWalkEdge& Over = Edges[Person.NextEdge];
@@ -1087,6 +1406,7 @@ uint32 FDreamCityCrowdSim::Digest() const
 		Hash = HashCombine(Hash, GetTypeHash(FMath::RoundToInt64(Person.Place.Side * 100.0)));
 		Hash = HashCombine(Hash, GetTypeHash(FMath::RoundToInt64(Person.Speed * 100.0)));
 		Hash = HashCombine(Hash, GetTypeHash(Person.NextEdge));
+		Hash = HashCombine(Hash, GetTypeHash(Person.Jaywalk));
 		Hash = HashCombine(Hash, GetTypeHash(Person.Kind));
 	});
 	return Hash;

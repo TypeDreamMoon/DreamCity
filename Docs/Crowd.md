@@ -30,6 +30,7 @@ with people round the players at once, and keep them as they move.
 | `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
 | `AlongWeight`, `CornerWeight`, `CrossingWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner or over the road; 0 for a way never taken where there is another (2, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
+| `JaywalkShare`, `JaywalkGap`, `JaywalkMaxLanes` | away from its crossings, how likely people are to cross a road from each stretch of sidewalk they come onto; only into a gap in its traffic that leaves them this long when they are over each lane; never a road of more lanes than this (0.1, 3 s, 4) |
 | `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
@@ -71,11 +72,21 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
   comfortably. Otherwise they wait at the kerb, facing the road. A road with no traffic, they cross as they come to it.
+- **Over a road away from its crossings.** Coming onto a stretch of sidewalk, now and then someone crosses its road
+  straight over instead (`JaywalkShare`; the walk graph's ways over the roads, `Traffic.md`): someone going somewhere, where
+  that saves them 20 m or more of the way round by a crossing to the sidewalk across it; someone going nowhere in
+  particular, at a way over it ahead of them. Never over a road of more lanes than `JaywalkMaxLanes`. They step over to the
+  kerb as they come to it, where nobody coming is in the way, and ask as at a crossing: there are no lights, and they go
+  only into a gap in the traffic -- nothing on a lane they cross reaching where they cross it until `JaywalkGap` after
+  they are over it -- or wait at the kerb, facing the road, ten seconds at most before walking on. Over, they wait up on
+  the far kerb for room on the sidewalk, three seconds at most, and walk on along it the way they were walking, or on
+  their way. Drawn from who they are and where, not from the crowd's own stream.
 - **Coming and going.** People beyond `DespawnRadius` of every player, or stood still two minutes, where none sees them,
   go. New ones come, a few a step, on sidewalks and corners round the players, where none sees them, never within
   `MinSpawnDistance`, with room where they stand. When the crowd is first made the walkways fill at once, seen or not.
 
-Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them.
+Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them. On
+their way over a road away from its crossings, only on the lanes they have still to cross.
 
 The same seed, players and traffic make the same people: everything is done in slot order, from one random stream.
 
@@ -127,4 +138,4 @@ animates the mesh in step with them.
 
 ## Not yet
 
-- Crossing away from a crossing, and people on raised or sunken walkways meeting those below.
+- People on raised or sunken walkways meeting those below.

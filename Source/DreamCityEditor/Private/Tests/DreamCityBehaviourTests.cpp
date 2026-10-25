@@ -2,7 +2,8 @@
 
 // Behaviours of the city's agents, as StateTrees built in code and compiled as the editor compiles them: rules a vehicle's
 // behaviour sets turn it and drive it, with no run of its tree to ask; a rule that asks has the behaviour answer at once, and
-// it goes on as it was; people told never to cross never step onto a road; the same seed and players make the same traffic
+// it goes on as it was; people told never to cross never step onto a road, at a crossing or away from one; a rule says how
+// often people cross away from the crossings, over the crowd's own say; the same seed and players make the same traffic
 // with behaviours drawing at random; an event sent to every vehicle has their behaviours stop them; trains' behaviours hear
 // them come to stations, are asked at each how long to stand there, and hold them until they are late; a person takes a
 // reaction step by step; people and vehicles sent somewhere come there; and what a behaviour of the city's may not do does
@@ -337,6 +338,65 @@ bool FDreamCityBehaviourAskTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityBehaviourTests
+{
+	/** Steps onto a road -- someone over it who was on a walkway that is not the frame before -- of the crowd of a city for
+	 *  twenty seconds, each of them running Behaviour, where there is one: at crossings, and away from them. */
+	struct FRoadSteps
+	{
+		int32 People = 0;
+		int32 Crossings = 0;
+		int32 Jaywalks = 0;
+	};
+
+	FRoadSteps CountRoadSteps(UDreamCityData* City, UStateTree* Behaviour, const float JaywalkShare = 0.1f)
+	{
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		AActor* Holder = World->SpawnActor<AActor>();
+		UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+		Crowd->City = City;
+		Crowd->bActors = false;
+		Crowd->MaxPeople = 120;
+		Crowd->Density = 120.0f;
+		Crowd->JaywalkShare = JaywalkShare;
+		if (Behaviour)
+		{
+			Crowd->Behaviour.SetStateTree(Behaviour);
+		}
+		Crowd->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+		Holder->SetRootComponent(Crowd);
+		Crowd->RegisterComponent();
+		TMap<uint32, int32> Was;
+		FRoadSteps Out;
+		for (int32 Frame = 0; Frame < 600; ++Frame)
+		{
+			Crowd->TickComponent(1.0f / 30.0f, LEVELTICK_All, nullptr);
+			const FDreamCityCrowdSim* Sim = Crowd->GetSim();
+			if (!Sim)
+			{
+				continue;
+			}
+			const TArray<FDreamCityWalkEdge>& Edges = Sim->GetWalks().GetEdges();
+			TMap<uint32, int32> Now;
+			Sim->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+			{
+				Now.Add(Person.Number, Person.Place.Edge);
+				const int32* Before = Was.Find(Person.Number);
+				if (!Before || Edges[*Before].Kind == Edges[Person.Place.Edge].Kind)
+				{
+					return;
+				}
+				Out.Crossings += Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+				Out.Jaywalks += Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Jaywalk ? 1 : 0;
+			});
+			Was = MoveTemp(Now);
+		}
+		Out.People = Crowd->NumPeople();
+		return Out;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourCrowdTest, "DreamCity.Behaviour.Crowd.PeopleToldNeverToCrossNeverStepOntoARoad",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -352,53 +412,46 @@ bool FDreamCityBehaviourCrowdTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	// Steps onto a road: someone on a crossing who was on a walkway that is none the frame before.
-	const auto CountSteps = [&](UStateTree* Behaviour, int32& OutPeople)
+	// The crowd crossing away from the crossings a good deal, to be sure they would.
+	const FRoadSteps Free = CountRoadSteps(City.Get(), nullptr, 0.5f);
+	TestTrue(FString::Printf(TEXT("people of their own cross the roads, at crossings and away from them: %d, %d"), Free.Crossings, Free.Jaywalks),
+		Free.Crossings > 0 && Free.Jaywalks > 0);
+	const FRoadSteps Told = CountRoadSteps(City.Get(), Made.Tree.Get(), 0.5f);
+	TestTrue(TEXT("there are people walking"), Told.People > 20);
+	TestEqual(TEXT("people told never to cross never step onto a road"), Told.Crossings + Told.Jaywalks, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourJaywalkTest, "DreamCity.Behaviour.Crowd.ARuleSaysHowOftenPeopleCrossAwayFromTheCrossings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehaviourJaywalkTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(Bake(*this, GridText));
+	const auto Ruled = [](const float Share)
 	{
-		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
-		ON_SCOPE_EXIT { World->DestroyWorld(false); };
-		AActor* Holder = World->SpawnActor<AActor>();
-		UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
-		Crowd->City = City.Get();
-		Crowd->bActors = false;
-		Crowd->MaxPeople = 120;
-		Crowd->Density = 120.0f;
-		if (Behaviour)
+		return Make(UDreamCityPersonSchema::StaticClass(), [Share](UStateTreeEditorData&, UStateTreeState& Root)
 		{
-			Crowd->Behaviour.SetStateTree(Behaviour);
-		}
-		Crowd->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
-		Holder->SetRootComponent(Crowd);
-		Crowd->RegisterComponent();
-		TMap<uint32, int32> Was;
-		int32 Steps = 0;
-		for (int32 Frame = 0; Frame < 600; ++Frame)
-		{
-			Crowd->TickComponent(1.0f / 30.0f, LEVELTICK_All, nullptr);
-			const FDreamCityCrowdSim* Sim = Crowd->GetSim();
-			if (!Sim)
-			{
-				continue;
-			}
-			const TArray<FDreamCityWalkEdge>& Edges = Sim->GetWalks().GetEdges();
-			TMap<uint32, int32> Now;
-			Sim->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
-			{
-				Now.Add(Person.Number, Person.Place.Edge);
-				const int32* Before = Was.Find(Person.Number);
-				Steps += Before && Edges[*Before].Kind != EDreamCityWalkwayKind::Crossing && Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
-			});
-			Was = MoveTemp(Now);
-		}
-		OutPeople = Crowd->NumPeople();
-		return Steps;
+			FDreamCityJaywalkRule& Rule = Root.AddTask<FDreamCityJaywalkRuleTask>().GetInstanceData();
+			Rule.Share = Share;
+			Rule.Gap = 1.0f;
+		});
 	};
-	int32 People = 0;
-	const int32 Free = CountSteps(nullptr, People);
-	TestTrue(TEXT("people of their own cross the roads"), Free > 0);
-	const int32 Told = CountSteps(Made.Tree.Get(), People);
-	TestTrue(TEXT("there are people walking"), People > 20);
-	TestEqual(TEXT("people told never to cross never step onto a road"), Told, 0);
+	const FMade Always = Ruled(1.0f);
+	const FMade Never = Ruled(0.0f);
+	if (!TestTrue(FString::Printf(TEXT("the behaviours compile: %s %s"), *Always.Said, *Never.Said), Always.bCompiled && Never.bCompiled))
+	{
+		return true;
+	}
+	// The crowd's own say: now and then.
+	const FRoadSteps Own = CountRoadSteps(City.Get(), nullptr);
+	const FRoadSteps Often = CountRoadSteps(City.Get(), Always.Tree.Get());
+	const FRoadSteps None = CountRoadSteps(City.Get(), Never.Tree.Get());
+	TestTrue(FString::Printf(TEXT("there are people walking: %d"), None.People), None.People > 20);
+	TestTrue(FString::Printf(TEXT("told to whenever they can, people cross away from the crossings more than of their own: %d against %d"), Often.Jaywalks, Own.Jaywalks),
+		Often.Jaywalks > Own.Jaywalks);
+	TestEqual(TEXT("told never to, nobody does"), None.Jaywalks, 0);
+	TestTrue(FString::Printf(TEXT("and they cross at the crossings all the same: %d"), None.Crossings), None.Crossings > 0);
 	return true;
 }
 

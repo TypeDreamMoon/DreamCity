@@ -94,6 +94,7 @@ UDreamCityPersonSchema::UDreamCityPersonSchema()
 
 DREAMCITY_RULE_TASK(FDreamCityWayRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityCrossRuleTask)
+DREAMCITY_RULE_TASK(FDreamCityJaywalkRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityHitRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityDodgeRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityPaceTask)
@@ -596,6 +597,7 @@ FDreamCityCrossQuestion DreamCity::Crowd::MakeQuestion(const FDreamCityCrossChoi
 	Question.LightLeft = float(Choice.SignalLeft);
 	Question.Takes = float(Choice.Takes);
 	Question.bTrafficClear = Choice.bTrafficClear;
+	Question.bJaywalk = Choice.bJaywalk;
 	return Question;
 }
 
@@ -643,6 +645,12 @@ FDreamCityPersonOrders DreamCity::Crowd::OrdersOf(const FDreamCityMind& Mind)
 		Orders.PaceFactor = FMath::Max(Orders.PaceFactor, RunFactor);
 	}
 	Orders.bStand = Mind.FindRule<FDreamCityStandRule>() != nullptr;
+	if (const FDreamCityJaywalkRule* Jaywalk = Mind.FindRule<FDreamCityJaywalkRule>())
+	{
+		Orders.JaywalkShare = Jaywalk->Share;
+		Orders.JaywalkGap = Jaywalk->Gap;
+		Orders.JaywalkMaxLanes = Jaywalk->MaxLanes;
+	}
 	return Orders;
 }
 

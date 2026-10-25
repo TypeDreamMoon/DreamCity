@@ -42,8 +42,12 @@ struct FDreamCityCrossChoice
 	double SignalLeft = 0.0;
 	double Takes = 0.0;
 
-	/** Whether nothing on the road is over the crossing, or coming to it too fast to stop short. */
+	/** Whether nothing on the road is over the crossing, or coming to it too fast to stop short; over a road away from its
+	 *  crossings, nothing reaching where they cross a lane until the gap they want after they are over it. */
 	bool bTrafficClear = true;
+
+	/** The road is crossed away from its crossings, where there are no lights and nothing stops for them until they are on it. */
+	bool bJaywalk = false;
 };
 
 /** Someone near a player hit by what moves: what hit them, how fast it came at them, and how the crowd grades that by its

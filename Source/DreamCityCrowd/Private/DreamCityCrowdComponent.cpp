@@ -467,6 +467,9 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 	Settings.CrossingWeight = CrossingWeight;
 	Settings.CrossingMargin = CrossingMargin;
 	Settings.CrossingHurry = CrossingHurry;
+	Settings.JaywalkShare = JaywalkShare;
+	Settings.JaywalkGap = JaywalkGap;
+	Settings.JaywalkMaxLanes = JaywalkMaxLanes;
 	Settings.MaxPeople = MaxPeople;
 	Settings.Density = Density;
 	Settings.SpawnRadius = SpawnRadius;
@@ -1156,7 +1159,15 @@ EDreamCityWalkPlace UDreamCityCrowdComponent::WalkPlaceOf(const int32 Number) co
 	{
 		return EDreamCityWalkPlace::Waiting;
 	}
-	return Sim->GetWalks().GetEdges()[Person->Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? EDreamCityWalkPlace::OnCrossing : EDreamCityWalkPlace::OnSidewalk;
+	switch (Sim->GetWalks().GetEdges()[Person->Place.Edge].Kind)
+	{
+	case EDreamCityWalkwayKind::Crossing:
+		return EDreamCityWalkPlace::OnCrossing;
+	case EDreamCityWalkwayKind::Jaywalk:
+		return EDreamCityWalkPlace::Jaywalking;
+	default:
+		return EDreamCityWalkPlace::OnSidewalk;
+	}
 }
 
 FDreamCityAgent UDreamCityCrowdComponent::AgentOf(const int32 Slot, const FDreamCityPerson& Person) const
@@ -1763,10 +1774,11 @@ bool UDreamCityCrowdComponent::DescribeAgent(const AActor& Actor, TArray<FString
 		OutWay.Add(Sim->LocationOf(Person->Place));
 		const FDreamCityWalkEdge& On = Walks.GetEdges()[Person->Place.Edge];
 		int32 Node = Person->Place.bForward ? On.End : On.Start;
-		for (const int32 Edge : Person->Route)
+		// Over a road away from its crossings there is no way on until they are over.
+		for (int32 Index = 0; Index < Person->Route.Num() && Node != INDEX_NONE; ++Index)
 		{
 			OutWay.Add(Walks.GetNodes()[Node]);
-			Node = Walks.OtherEnd(Edge, Node);
+			Node = Walks.OtherEnd(Person->Route[Index], Node);
 		}
 		OutWay.Add(Walks.PointAt(Person->GoalEdge, Person->GoalDistance));
 		OutLines.Add(FString::Printf(TEXT("{white}%d walkways on to go"), Person->Route.Num()));
@@ -2344,6 +2356,8 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SideSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, AlongWeight),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CornerWeight), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingWeight),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingMargin), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingHurry),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkShare), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkGap),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkMaxLanes),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, bActors), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ActorRadius),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MaxActors), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, StaggerSpeed),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, KnockDownSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ThrowSpeed),

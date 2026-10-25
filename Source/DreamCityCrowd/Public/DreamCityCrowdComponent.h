@@ -225,6 +225,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "1", ClampMax = "3"))
 	float CrossingHurry = 1.15f;
 
+	/** Away from its crossings people now and then cross a road straight over: going somewhere, where that saves them going
+	 *  round by a crossing; going nowhere in particular, from a stretch of sidewalk along the way. How likely they are to,
+	 *  from each stretch of sidewalk they come onto; 0 never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0", ClampMax = "1"))
+	float JaywalkShare = 0.1f;
+
+	/** Only into a gap in the traffic: nothing on the road reaching where they cross a lane until this long after they are
+	 *  over it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "s", ClampMin = "0"))
+	float JaywalkGap = 3.0f;
+
+	/** Never a road of more lanes than this. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
+	int32 JaywalkMaxLanes = 4;
+
 	/** What the crowd's randomness is drawn from, with the city's seed; the same seed, players and traffic make the same people. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
 	int32 Seed = 0;

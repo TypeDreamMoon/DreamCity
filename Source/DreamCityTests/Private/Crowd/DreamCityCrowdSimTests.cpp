@@ -4,7 +4,10 @@
 // into each other along a walkway, nor for long where walkways meet, nor two coming at each other round a sharp corner; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
 // is on; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
 // none sees them and go where none does; someone whose place is told from outside is left where they are, and walks on
-// once put back; and a policy chooses which way people go on and whether they cross.
+// once put back; a policy chooses which way people go on and whether they cross; away from the crossings people cross a
+// road straight over, only into a gap in its traffic and never one of more lanes than they would, onto its other sidewalk,
+// the traffic never driving onto them; and someone going across the road crosses straight over rather than round by a
+// crossing.
 
 #include "DreamCityCrossings.h"
 #include "DreamCityCrowdSim.h"
@@ -195,9 +198,10 @@ bool FDreamCityCrowdSimWalkTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("nobody walks into anybody along a walkway"), Overlaps, 0);
 	TestTrue(FString::Printf(TEXT("nor where walkways meet for long: %.2f s at most"), Longest * Step), Longest * Step <= 1.0);
 	TestTrue(FString::Printf(TEXT("they walk: %.0f m in all"), Walked / 100.0), Walked > 100000.0);
-	TestTrue(FString::Printf(TEXT("along sidewalks, round corners and over roads: %d, %d, %d"), Entered.FindRef(EDreamCityWalkwayKind::Sidewalk),
-		Entered.FindRef(EDreamCityWalkwayKind::Corner), Entered.FindRef(EDreamCityWalkwayKind::Crossing)),
-		Entered.FindRef(EDreamCityWalkwayKind::Sidewalk) > 10 && Entered.FindRef(EDreamCityWalkwayKind::Corner) > 10 && Entered.FindRef(EDreamCityWalkwayKind::Crossing) > 10);
+	TestTrue(FString::Printf(TEXT("along sidewalks, round corners and over roads, at crossings and away from them: %d, %d, %d, %d"), Entered.FindRef(EDreamCityWalkwayKind::Sidewalk),
+		Entered.FindRef(EDreamCityWalkwayKind::Corner), Entered.FindRef(EDreamCityWalkwayKind::Crossing), Entered.FindRef(EDreamCityWalkwayKind::Jaywalk)),
+		Entered.FindRef(EDreamCityWalkwayKind::Sidewalk) > 10 && Entered.FindRef(EDreamCityWalkwayKind::Corner) > 10 && Entered.FindRef(EDreamCityWalkwayKind::Crossing) > 10
+		&& Entered.FindRef(EDreamCityWalkwayKind::Jaywalk) > 0);
 	TestTrue(FString::Printf(TEXT("keeping to their right: %d of %d"), OnTheirSide, Walking), Walking > 0 && OnTheirSide > Walking * 9 / 10);
 	return true;
 }
@@ -568,6 +572,213 @@ bool FDreamCityCrowdSimPolicyTest::RunTest(const FString& Parameters)
 		});
 	}
 	TestTrue(TEXT("its own again, people cross"), Crossed > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimJaywalkTest, "DreamCity.Crowd.Sim.PeopleCrossAwayFromTheCrossingsIntoGapsAndTheTrafficNeverDrivesOntoThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimJaywalkTest::RunTest(const FString& Parameters)
+{
+	// The avenue, two lanes each way, and the street over it, a lane each way.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	struct FRun
+	{
+		int32 Stepped = 0;
+		int32 Landed = 0;
+		int32 WrongSide = 0;
+		int32 NoGap = 0;
+		int32 DroveOn = 0;
+		int32 MostLanes = 0;
+	};
+	const auto Run = [&](const int32 MaxLanes)
+	{
+		FDreamCityCrowdSettings People = Settings();
+		People.JaywalkShare = 0.6;
+		People.JaywalkMaxLanes = MaxLanes;
+		FStreets Streets(Layout, 21, /*bTraffic*/ true, People);
+		FDreamCityCrowdSim& Crowd = Streets.Crowd;
+		FDreamCityVehicleSim& Traffic = *Streets.Traffic;
+		const FDreamCityWalkGraph& Walks = Crowd.GetWalks();
+		const FDreamCityCrossings& Crossings = *Streets.Graphs.Crossings;
+		const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
+		const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+		Streets.Populate(Viewers);
+		const double Gap = People.JaywalkGap;
+		FRun Out;
+		// Who meant to cross where, and was let, as each step starts; and the sidewalk each stepped off.
+		TMap<uint32, int32> Cleared;
+		TMap<uint32, int32> SteppedOff;
+		for (int32 Round = 0; Round < 30 * 240; ++Round)
+		{
+			// Where the traffic is as the people decide.
+			TMap<int32, TArray<TPair<double, double>>> Fronts;
+			Traffic.GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+			{
+				Fronts.FindOrAdd(Vehicle.Place.Track).Emplace(Vehicle.Place.Distance, Vehicle.Speed);
+			});
+			Crowd.Step(DreamCityCrowdSimTests::Step, Viewers, &Traffic);
+			// Let over just now: nothing on any lane they cross was in its way or within the gap they want of it.
+			TMap<uint32, int32> Now;
+			TMap<int32, TPair<double, double>> Ahead;
+			Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+			{
+				const bool bOn = Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Jaywalk;
+				const int32 Over = bOn ? Person.Place.Edge : Person.bCleared ? Person.Jaywalk : INDEX_NONE;
+				if (Over != INDEX_NONE)
+				{
+					Now.Add(Person.Number, Over);
+				}
+				const int32* Had = Cleared.Find(Person.Number);
+				if (Over != INDEX_NONE && (!Had || *Had != Over))
+				{
+					const FDreamCityCrossing* Crossing = Crossings.Find(Over);
+					Out.MostLanes = FMath::Max(Out.MostLanes, Crossing ? Crossing->Lanes : 0);
+					const double Half = Edges[Over].Width * 0.5 + 50.0;
+					for (const FDreamCityConflict& Conflict : Crossing ? Crossing->Conflicts : TArray<FDreamCityConflict>())
+					{
+						for (const TPair<double, double>& Front : Fronts.FindRef(Conflict.Track))
+						{
+							const double Short = Conflict.AlongTrack - Half - Front.Key;
+							Out.NoGap += Short >= 0.0 && Short < Front.Value * Gap ? 1 : 0;
+						}
+					}
+				}
+				// Onto the road, off the sidewalk they stood on; and off it onto the other.
+				if (bOn && Edges[Person.Previous.Edge].Kind != EDreamCityWalkwayKind::Jaywalk)
+				{
+					++Out.Stepped;
+					SteppedOff.Add(Person.Number, Person.Previous.Edge);
+				}
+				if (!bOn && Person.Previous.Edge != Person.Place.Edge && Edges[Person.Previous.Edge].Kind == EDreamCityWalkwayKind::Jaywalk)
+				{
+					const FDreamCityJaywalk* Way = Walks.JaywalkOf(Person.Previous.Edge);
+					const int32* From = SteppedOff.Find(Person.Number);
+					++Out.Landed;
+					Out.WrongSide += !Way || !From || Person.Place.Edge != (*From == Way->From ? Way->To : Way->From) ? 1 : 0;
+				}
+				// What is still ahead of them on the road, as the traffic sees it this step.
+				if (bOn)
+				{
+					const double Behind = Edges[Person.Place.Edge].Width * 0.5 + 50.0;
+					const double All = TNumericLimits<double>::Max();
+					const double From = Person.Place.bForward ? Person.Place.Distance - Behind : -All;
+					const double To = Person.Place.bForward ? All : Person.Place.Distance + Behind;
+					TPair<double, double>& Span = Ahead.FindOrAdd(Person.Place.Edge, { From, To });
+					Span.Key = FMath::Min(Span.Key, From);
+					Span.Value = FMath::Max(Span.Value, To);
+				}
+			});
+			Cleared = MoveTemp(Now);
+			TArray<FDreamCityObstacle> Obstacles;
+			Crowd.GatherObstacles(Obstacles);
+			Traffic.SetObstacles(MoveTemp(Obstacles));
+			TMap<int32, TPair<int32, double>> Was;
+			Traffic.GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle) { Was.Add(Slot, { Vehicle.Place.Track, Vehicle.Place.Distance }); });
+			Traffic.Step(DreamCityCrowdSimTests::Step, Viewers);
+			// No vehicle's front came onto a lane's place someone on the road had still to cross.
+			for (const TPair<int32, TPair<double, double>>& On : Ahead)
+			{
+				const FDreamCityCrossing* Crossing = Crossings.Find(On.Key);
+				const double Half = Edges[On.Key].Width * 0.5 + 50.0;
+				for (const FDreamCityConflict& Conflict : Crossing ? Crossing->Conflicts : TArray<FDreamCityConflict>())
+				{
+					if (Conflict.AlongCrossing < On.Value.Key || Conflict.AlongCrossing > On.Value.Value)
+					{
+						continue;
+					}
+					const double ZoneStart = Conflict.AlongTrack - Half;
+					Traffic.GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+					{
+						// Along the lane past the near side of it; or onto the lane, from another or new, over it.
+						const TPair<int32, double>* Before = Was.Find(Slot);
+						const double Back = Vehicle.Place.Distance - Traffic.GetKinds()[Vehicle.Kind].Length;
+						const bool bOnto = Before && Before->Key == Conflict.Track ? Before->Value <= ZoneStart + 0.01 && Vehicle.Place.Distance > ZoneStart + 0.01
+							: Vehicle.Place.Distance > ZoneStart + 0.01 && Back < ZoneStart + 2.0 * Half;
+						Out.DroveOn += Vehicle.Place.Track == Conflict.Track && bOnto ? 1 : 0;
+					});
+				}
+			}
+		}
+		return Out;
+	};
+	const FRun Any = Run(4);
+	TestTrue(FString::Printf(TEXT("people cross away from the crossings: %d times"), Any.Stepped), Any.Stepped > 20);
+	TestTrue(FString::Printf(TEXT("and come off onto the other side: %d"), Any.Landed), Any.Landed > 10 && Any.Landed <= Any.Stepped);
+	TestEqual(TEXT("always the sidewalk across from the one they left"), Any.WrongSide, 0);
+	TestEqual(TEXT("only into a gap in the traffic"), Any.NoGap, 0);
+	TestEqual(TEXT("and no vehicle drives onto them"), Any.DroveOn, 0);
+	TestEqual(TEXT("over the avenue too, its four lanes"), Any.MostLanes, 4);
+	const FRun Narrow = Run(2);
+	TestTrue(FString::Printf(TEXT("told no more than two lanes, they cross the street: %d times"), Narrow.Stepped), Narrow.Stepped > 0);
+	TestTrue(FString::Printf(TEXT("and never the avenue: %d lanes at most"), Narrow.MostLanes), Narrow.MostLanes <= 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimJaywalkGoalTest, "DreamCity.Crowd.Sim.SomeoneGoingAcrossTheRoadCrossesStraightOverRatherThanRoundByACrossing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimJaywalkGoalTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	// The way over a road halfway along its longest sidewalk.
+	const FDreamCityWalkGraph Probe(Layout.Traffic);
+	const FDreamCityJaywalk* Middle = nullptr;
+	double Longest = 0.0;
+	for (int32 Edge = 0; Edge < Layout.Traffic.Walkways.Num(); ++Edge)
+	{
+		const TConstArrayView<int32> Ways = Probe.JaywalksFrom(Edge);
+		if (!Ways.IsEmpty() && Probe.GetEdges()[Edge].Length > Longest && Probe.GetJaywalks()[Ways[Ways.Num() / 2]].From == Edge)
+		{
+			Longest = Probe.GetEdges()[Edge].Length;
+			Middle = &Probe.GetJaywalks()[Ways[Ways.Num() / 2]];
+		}
+	}
+	if (!TestNotNull(TEXT("a way over a road"), Middle))
+	{
+		return true;
+	}
+	// From six metres short of it on the one side to three past it on the other, nobody else about.
+	const auto Go = [&](const double Share, int32& OutJaywalks, int32& OutCrossings)
+	{
+		FDreamCityCrowdSettings People = Settings();
+		People.MaxPeople = 0;
+		People.JaywalkShare = Share;
+		FStreets Streets(Layout, 5, /*bTraffic*/ false, People);
+		FDreamCityPersonPlace Place;
+		Place.Edge = Middle->From;
+		Place.Distance = Middle->FromDistance - 600.0;
+		const FDreamCityAgentHandle Handle = Streets.Crowd.Add(Place);
+		Streets.Crowd.SetGoal(Handle, Middle->To, Middle->ToDistance + 300.0);
+		OutJaywalks = 0;
+		OutCrossings = 0;
+		const TArray<FDreamCityWalkEdge>& Edges = Streets.Crowd.GetWalks().GetEdges();
+		for (int32 Round = 0; Round < 30 * 300; ++Round)
+		{
+			Streets.Step({});
+			const FDreamCityPerson* Person = Streets.Crowd.GetPeople().Find(Handle);
+			if (!Person)
+			{
+				return -1.0;
+			}
+			OutJaywalks += Edges[Person->Place.Edge].Kind == EDreamCityWalkwayKind::Jaywalk ? 1 : 0;
+			OutCrossings += Edges[Person->Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+			if (Person->bArrived)
+			{
+				return Round * DreamCityCrowdSimTests::Step;
+			}
+		}
+		return -1.0;
+	};
+	int32 Jaywalks = 0;
+	int32 Crossings = 0;
+	const double Over = Go(1.0, Jaywalks, Crossings);
+	TestTrue(FString::Printf(TEXT("crossing as they like, they come there: in %.1f s"), Over), Over > 0.0);
+	TestTrue(TEXT("straight over the road, never by a crossing"), Jaywalks > 0 && Crossings == 0);
+	const double Round = Go(0.0, Jaywalks, Crossings);
+	TestTrue(FString::Printf(TEXT("never so, they come there too: in %.1f s"), Round), Round > 0.0);
+	TestTrue(TEXT("round by a crossing, never straight over"), Jaywalks == 0 && Crossings > 0);
+	TestTrue(FString::Printf(TEXT("and later: %.1f s against %.1f s"), Round, Over), Round > Over + 10.0);
 	return true;
 }
 

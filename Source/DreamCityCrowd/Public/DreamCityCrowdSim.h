@@ -62,6 +62,19 @@ struct FDreamCityCrowdSettings
 	/** How much faster than they walk they cross a road. */
 	double CrossingHurry = 1.15;
 
+	// Away from its crossings people now and then cross a road straight over, between its sidewalks: going somewhere, where
+	// that saves them going round by a crossing; going nowhere in particular, from a stretch of sidewalk along the way. Never
+	// a road of more lanes than JaywalkMaxLanes, and only into a gap in its traffic: nothing on it reaching where they cross a
+	// lane until JaywalkGap after they are over it.
+
+	/** How likely someone is to, from each stretch of sidewalk they come onto. */
+	double JaywalkShare = 0.1;
+
+	/** s. */
+	double JaywalkGap = 3.0;
+
+	int32 JaywalkMaxLanes = 4;
+
 	// The people there are: as many as Density asks of the walkways within SpawnRadius of the viewers, MaxPeople at most.
 
 	/** People to a kilometre of walkway. */
@@ -98,6 +111,12 @@ struct FDreamCityPersonOrders
 	/** Turned round each time this changes, once, at the next step: 0 never turns them. */
 	uint32 TurnBack = 0;
 
+	/** Over a road away from its crossings: how likely they are to, the gap they want, s, and the most lanes they cross so;
+	 *  below 0, as the crowd's settings say. */
+	double JaywalkShare = -1.0;
+	double JaywalkGap = -1.0;
+	int32 JaywalkMaxLanes = -1;
+
 	bool operator==(const FDreamCityPersonOrders& Other) const = default;
 };
 
@@ -130,9 +149,15 @@ struct FDreamCityPerson
 	/** The edge they go on to at the end of the one they are on, chosen as they came onto it. */
 	int32 NextEdge = INDEX_NONE;
 
-	/** Standing at the end of their edge for the road they cross next; and let over it, as they came to it. */
+	/** Standing at the end of their edge for the road they cross next, or where they step off it to cross away from its
+	 *  crossings; and let over it, as they came to it. */
 	bool bWaiting = false;
 	bool bCleared = false;
+
+	/** The way over the road away from its crossings they mean to take off the sidewalk they are on, its walk edge; INDEX_NONE
+	 *  for none. And, on one, the way they walked along the road, to walk on by on the other side. */
+	int32 Jaywalk = INDEX_NONE;
+	FVector2D Heading = FVector2D::ZeroVector;
 
 	/** Seconds they have stood still. */
 	double Standing = 0.0;
@@ -302,11 +327,21 @@ private:
 	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over);
 
 	/** What someone stepping onto a crossing now has to go by, given what the traffic is doing: whether they may, as the crowd
-	 *  sees it. */
+	 *  sees it. A way over the road away from its crossings too, from the sidewalk they are on. */
 	FDreamCityCrossChoice CrossingAhead(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
 
-	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short. */
-	bool Threatens(const FDreamCityVehicleSim& Traffic, int32 Track, double ZoneStart, double ZoneEnd);
+	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short; or, Within more than 0,
+	 *  reaching it within that many seconds at the speed it goes. */
+	bool Threatens(const FDreamCityVehicleSim& Traffic, int32 Track, double ZoneStart, double ZoneEnd, double Within = 0.0);
+
+	/** Whether someone just come onto a sidewalk crosses its road away from its crossings, and where: their Jaywalk. Drawn from
+	 *  who they are, the edge and how far they have walked, not from the crowd's stream, so that it reshuffles nothing else. */
+	void PlanJaywalk(FDreamCityPerson& Person);
+
+	/** Off the sidewalk onto their way over the road, where they stand; and off it onto the far sidewalk, walking on the way
+	 *  they walked, or on their way where they are going somewhere. */
+	void StartJaywalk(FDreamCityPerson& Person);
+	void EndJaywalk(FDreamCityPerson& Person);
 
 	/** Where everyone not told from outside stands and faces, and the cells they stand in, made afresh at the start of a step. */
 	void Locate();
@@ -321,6 +356,7 @@ private:
 	TArray<FDreamCityPersonKind> Kinds;
 	FDreamCityCrowdSettings Settings;
 	FDreamCityRandom Random;
+	uint64 JaywalkSeed = 0;
 	TSharedRef<IDreamCityCrowdPolicy> Policy;
 
 	TDreamCityAgentPool<FDreamCityPerson> People;
