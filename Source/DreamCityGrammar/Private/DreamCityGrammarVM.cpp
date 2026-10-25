@@ -108,6 +108,8 @@ namespace DreamCityGrammarVMPrivate
 			return TEXT("ridge");
 		case EDreamCityFaceCategory::Hip:
 			return TEXT("hip");
+		case EDreamCityFaceCategory::Valley:
+			return TEXT("valley");
 		}
 		return TEXT("face");
 	}
@@ -1296,69 +1298,6 @@ namespace DreamCityGrammarVMPrivate
 			return true;
 		}
 
-		/** How much of its convex hull a concave footprint must fill to be roofed over the hull, eaves over its notches. */
-		static constexpr double RoofHullShare = 0.85;
-
-		/** A footprint's convex hull, counter-clockwise from the earliest of its corners on it; each hull edge keeps the tag
-		 *  of the longest footprint edge it passes over. */
-		static FDreamCityTrackedPolygon HullOf(const FDreamCityTrackedPolygon& Footprint)
-		{
-			const int32 Count = Footprint.Num();
-			TArray<int32> Order;
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				Order.Add(Index);
-			}
-			const TArray<FVector2D>& P = Footprint.Points;
-			Order.Sort([&P](const int32 A, const int32 B) { return P[A].X != P[B].X ? P[A].X < P[B].X : (P[A].Y != P[B].Y ? P[A].Y < P[B].Y : A < B); });
-			const auto Turn = [&P](const int32 O, const int32 A, const int32 B) { return FVector2D::CrossProduct(P[A] - P[O], P[B] - P[O]); };
-			TArray<int32> Hull;
-			for (int32 Pass = 0; Pass < 2; ++Pass)
-			{
-				const int32 Floor = Hull.Num();
-				for (int32 Step = 0; Step < Count; ++Step)
-				{
-					const int32 Index = Order[Pass == 0 ? Step : Count - 1 - Step];
-					while (Hull.Num() >= Floor + 2 && Turn(Hull[Hull.Num() - 2], Hull.Last(), Index) <= Tiny)
-					{
-						Hull.Pop();
-					}
-					Hull.Add(Index);
-				}
-				Hull.Pop();
-			}
-			FDreamCityTrackedPolygon Out;
-			if (Hull.Num() < 3)
-			{
-				return Out;
-			}
-			// Hull order follows the footprint's own; start at its earliest corner.
-			int32 First = 0;
-			for (int32 Index = 1; Index < Hull.Num(); ++Index)
-			{
-				First = Hull[Index] < Hull[First] ? Index : First;
-			}
-			for (int32 Step = 0; Step < Hull.Num(); ++Step)
-			{
-				const int32 From = Hull[(First + Step) % Hull.Num()];
-				const int32 To = Hull[(First + Step + 1) % Hull.Num()];
-				int32 Tag = Footprint.Edges.IsValidIndex(From) ? Footprint.Edges[From] : INDEX_NONE;
-				double Longest = -1;
-				for (int32 Edge = From; Edge != To; Edge = (Edge + 1) % Count)
-				{
-					const double Length = FVector2D::Distance(P[Edge], P[(Edge + 1) % Count]);
-					if (Length > Longest && Footprint.Edges.IsValidIndex(Edge))
-					{
-						Longest = Length;
-						Tag = Footprint.Edges[Edge];
-					}
-				}
-				Out.Points.Add(P[From]);
-				Out.Edges.Add(Tag);
-			}
-			return Out;
-		}
-
 		static bool IsGableCategory(const EDreamCityFaceCategory Category, const int32 Mask)
 		{
 			// In a gable set Side also covers shared edges: a row house's party walls are its gable ends.
@@ -1411,23 +1350,12 @@ namespace DreamCityGrammarVMPrivate
 				return Edges;
 			};
 
-			FDreamCityRoofResult Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
-			if (Solved.Fallback == EDreamCityRoofFallback::Concave)
-			{
-				// Nearly convex -- a notch a scrap of land left, a corner cut -- the roof spans the hull, its eaves over the
-				// notch, rather than going flat.
-				FDreamCityTrackedPolygon Hull = HullOf(Footprint);
-				if (Hull.Num() >= 3 && DreamCity::Polygon::SignedArea(Footprint.Points) >= RoofHullShare * DreamCity::Polygon::SignedArea(Hull.Points))
-				{
-					Footprint = MoveTemp(Hull);
-					Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
-				}
-			}
+			const FDreamCityRoofResult Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
 			switch (Solved.Fallback)
 			{
 			case EDreamCityRoofFallback::Concave:
 				Report(Codes::RoofConcave, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
-					FString::Printf(TEXT("the footprint is concave, so the roof is flat (at %s)"), *Scope.Path));
+					FString::Printf(TEXT("the concave footprint's skeleton could not be had, so the roof is flat (at %s)"), *Scope.Path));
 				break;
 			case EDreamCityRoofFallback::NoPitchedEdge:
 				Report(Codes::RoofNoPitch, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
@@ -1455,6 +1383,11 @@ namespace DreamCityGrammarVMPrivate
 				{
 					const FVector2D Along = (Footprint.Points[(Face.Edge + 1) % Footprint.Num()] - Footprint.Points[Face.Edge]).GetSafeNormal();
 					X = FVector(Along.X, Along.Y, 0.0);
+				}
+				else if (Face.bGable)
+				{
+					// A step, on no edge of the footprint: along it, its outside to the right.
+					X = FVector(-Face.Normal.Y, Face.Normal.X, 0.0).GetSafeNormal();
 				}
 				FFrame& Frame = Out.Frame;
 				Frame.X = X;
@@ -1489,8 +1422,8 @@ namespace DreamCityGrammarVMPrivate
 				Face.Count = Counts[Face.Category == EDreamCityFaceCategory::Side ? 1 : 0];
 			}
 
-			// The ridges and hips, as lines for comp to hand on: X along each, Y up across it.
-			int32 LineCounts[2] = { 0, 0 };
+			// The ridges, hips and valleys, as lines for comp to hand on: X along each, Y up across it.
+			int32 LineCounts[3] = { 0, 0, 0 };
 			for (const FDreamCityRoofLine& Line : Solved.Lines)
 			{
 				const FVector Along = Line.B - Line.A;
@@ -1501,10 +1434,10 @@ namespace DreamCityGrammarVMPrivate
 				{
 					continue;
 				}
-				const bool bRidge = Line.Kind == EDreamCityRoofLineKind::Ridge;
+				const int32 Kind = Line.Kind == EDreamCityRoofLineKind::Ridge ? 0 : Line.Kind == EDreamCityRoofLineKind::Hip ? 1 : 2;
 				FRoofLineShape& Out = Shape->Lines.AddDefaulted_GetRef();
-				Out.Category = bRidge ? EDreamCityFaceCategory::Ridge : EDreamCityFaceCategory::Hip;
-				Out.Ordinal = LineCounts[bRidge ? 0 : 1]++;
+				Out.Category = Kind == 0 ? EDreamCityFaceCategory::Ridge : Kind == 1 ? EDreamCityFaceCategory::Hip : EDreamCityFaceCategory::Valley;
+				Out.Ordinal = LineCounts[Kind]++;
 				Out.Length = Length;
 				Out.Frame.Origin = Line.A;
 				Out.Frame.X = X;
@@ -1513,7 +1446,7 @@ namespace DreamCityGrammarVMPrivate
 			}
 			for (FRoofLineShape& Line : Shape->Lines)
 			{
-				Line.Count = LineCounts[Line.Category == EDreamCityFaceCategory::Ridge ? 0 : 1];
+				Line.Count = LineCounts[Line.Category == EDreamCityFaceCategory::Ridge ? 0 : Line.Category == EDreamCityFaceCategory::Hip ? 1 : 2];
 			}
 
 			// The roof scope's box is the roof's bounds, overhang included.

@@ -463,7 +463,7 @@ namespace DreamCityTests::Grammar
 		{
 			const FDreamCityGrammarRoofLine& Line = Output.RoofLines[Index];
 			Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
-				<< TEXT("{\"kind\": ") << Quoted(Line.Kind == EDreamCityRoofLineKind::Ridge ? TEXT("ridge") : TEXT("hip"))
+				<< TEXT("{\"kind\": ") << Quoted(Line.Kind == EDreamCityRoofLineKind::Ridge ? TEXT("ridge") : Line.Kind == EDreamCityRoofLineKind::Hip ? TEXT("hip") : TEXT("valley"))
 				<< TEXT(", \"a\": ") << Vector(Line.A) << TEXT(", \"b\": ") << Vector(Line.B) << TEXT("}");
 		}
 		// Only a grammar that marks points has them in its golden, so the goldens of those that mark none stay as they were.

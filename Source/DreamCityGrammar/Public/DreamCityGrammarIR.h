@@ -37,6 +37,7 @@ enum class EDreamCityFaceCategory : uint8
 	Bottom,
 	Ridge,
 	Hip,
+	Valley,
 };
 
 UENUM()

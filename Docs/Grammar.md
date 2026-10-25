@@ -109,10 +109,10 @@ above its base; the other lot builds nothing in that interval. Exposed parts bel
 own Side faces, or one full Side face when the buildings' height ranges do not overlap. A Party edge always takes a
 Side ordinal, so a neighbour's height never renumbers other side faces. The upper face keeps `side.n`; an additional
 lower face uses `side.n.below`, with the same category ordinal, to keep its instances distinct. Without a `Party` entry the shared edge is
-built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end, and `Ridge`
-and `Hip` each ridge and hip: a line, X along it and Y up across it, with no extent but its length. A mesh stands on
-a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as ridge tiles are
-laid. A line cannot be split.
+built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end or step, and `Ridge`,
+`Hip` and `Valley` each ridge, hip and valley: a line, X along it and Y up across it, with no extent but its length.
+A mesh stands on a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as
+ridge tiles are laid. A line cannot be split.
 
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
 places it at its own size (`None`) or centred (`Center`), divides the box into `round(length / piece)` equal cells
@@ -219,10 +219,20 @@ emitted as roof lines. A gable edge (pitch 90 degrees) never attains the minimum
 and the wall under them is a gable end, whose outline is the lower envelope of the slopes along the edge. `Pitch` is
 evaluated per edge; `Gable = { ... }` lists the categories that are gables (Side also covers Party edges); `Type =
 Gable` is `Gable = { Side }`, `Type = Hip` none, `Type = Flat` a pitch of 0. `Overhang` moves each eave out and the
-formula carries on below it. A level edge flattens the whole roof. A concave footprint that fills 85% or more of its
-convex hull -- a notch a scrap of land left, a corner cut -- is roofed over the hull, its eaves reaching over the notch,
-each hull edge taking the category of the longest footprint edge it spans; a more concave one gets a flat roof and DCG5030;
-a roof whose every edge is a gable is flat with DCG5031.
+formula carries on below it. A level edge flattens the whole roof.
+
+The formula holds over convex footprints only -- over a concave one a far edge's plane would undercut a near one's -- so
+a concave footprint is roofed by its weighted straight skeleton: each pitched edge's eave moves in by `1 / tan(pitch)`
+for every unit the roof rises, each gable stands where it is, and each facet is what its eave sweeps before it meets
+another; where two meet over a convex corner it is a hip, over a reflex corner a valley, level a ridge. An L, a T or a
+U is hipped and valleyed as it would be built, each wing's ridge as high as its own width makes it; a notch is roofed
+round, never over, unless it is narrower than the overhangs either side of it, which then close over it. Where the roof
+comes to stand at two heights side by side -- two edges in a line at different pitches or overhangs, or a slope come
+into line with a gable beside it -- a step stands between them, a `Side` face as a gable end is. A sliver of footprint
+narrower than 10 cm, where its outline turns back on itself, is no part of the roof: its overhang would reach far off.
+Over a convex footprint the skeleton's roof is the formula's. Should the skeleton fail, the roof is flat with DCG5030.
+
+A roof whose every edge is a gable is flat with DCG5031.
 
 ## Identity and randomness
 
@@ -477,13 +487,12 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2006 | wrong kind of argument | DCG5012 | shared edge built twice, no Party entry (warning) |
 | DCG2007 | argument given twice | DCG5020 / 5021 | split leaves a gap / is too short (warning) |
 | DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
-| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: concave / no pitched edge (warning) |
+| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / no pitched edge (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
-that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a flat roof on a concave
-footprint (DCG5030), a lot set back to nothing (DCG5010). The library's cities show them -- the island's office
-levels on narrow side faces, flat roofs on concave lots, one medieval lot too small for its setback -- and are built
-as meant; each warning names its first place and counts the rest. A layout's warnings about roads and junctions are
+that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing
+(DCG5010). The library's cities show one -- a medieval lot too small for its setback -- and it is built as meant; each
+warning names its first place and counts the rest. A layout's warnings about roads and junctions are
 another matter (`Roads.md`).
