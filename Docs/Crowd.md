@@ -132,6 +132,17 @@ bare skeleton dressed by other meshes, the body is then moved and not drawn, its
 
 **A population.** `Population` is a data asset of people another tool made, read by the names of its properties, so that DreamCity and the tool depend on nothing of each other's (`DreamCityPopulation.h`): DreamVEd's population, `UDreamVEdPopulation`, is one. Each of its `Variants` is a kind -- its `FarMesh` far off, by its `Weight`; its `SkeletalMesh` the body a Dream City Person wears near the players, limp by the population's `PhysicsAsset`, walking and standing by its `WalkAnimation` and `IdleAnimation`; named by its `Id` -- after the kinds of `People`, so `DensityRules` and `Characters` name them by their place after those. A variant whose `OverBudgetPlatforms` names `Platform` is left out, and so is one with no far mesh, which the crowd draws its people by; what is left out is said in the log. A reference the asset holds soft is loaded as the crowd is made.
 
+## Navigation
+
+A **Dream City Navigation** component (`UDreamCityNavigationComponent`, `DreamCityNavigation.h`) puts a city on the
+navigation mesh a world builds over it -- over its ground, streets and buildings, which the mesh is built on as on any
+collision, where the world's navigation bounds say: it marks each triangle of its carriageways and bus lanes as
+`RoadArea`, `UDreamCityNavAreaRoad` unless it says, walked at ten times the cost, and each of its crossings over them
+as `CrossingArea`, `UDreamCityNavAreaCrossing`, walked as the sidewalks are: a way found over the city keeps to its
+sidewalks, crossings, plazas and parks unless the road is far the shorter. Add it to a city's actor, or set its `City`;
+`Refresh` tells the mesh again of a city baked anew. The crowd finds its ways back over the mesh it marks, and so can a
+game's own characters.
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is

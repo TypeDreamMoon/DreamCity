@@ -25,6 +25,8 @@ public class DreamCityAgents : ModuleRules
 			"PropertyBindingUtils",
 			"DreamCityCore",
 			"DreamCityElements",
+			// The city on the navigation mesh: its roads and crossings marked on it.
+			"NavigationSystem",
 		});
 
 		// A category of the gameplay debugger: the behaviour of the agent looked at.
