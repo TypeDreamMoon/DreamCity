@@ -36,6 +36,7 @@ A rail **class** says what its lines are built as, every value optional:
 | `Platform`, `PlatformWidth` | a station's platforms, how long and how wide (90 m, 3.5 m) |
 | `Speed` | how fast its trains go at most, km/h (70) |
 | `Through` | `true`: a raised line of the class passes through the buildings along it, as a road can (`City.md`, Ways through buildings) |
+| `Stairs` | the class of its stations' stairs, a way on foot the network declares (`Foot = true`); none unless it says ([Stations' stairs](#stations-stairs)) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
 its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
@@ -167,20 +168,47 @@ crossing is closed, down across the lanes coming up to it, and over it two red l
 while it is closed. The traffic of the same city (`Traffic.md`) holds the road's
 lanes a metre short of the walls while it is closed; what is past that line when it closes goes on over.
 
+## Stations' stairs
+
+A line whose class names `Stairs = StationStair` -- `class StationStair { Width = 2.4m; Sidewalk = 0m; Foot = true; }` in the
+network -- has a stair from each platform of each station down to a sidewalk (`DreamCity::StationStairs`,
+`DreamCityStationStairs.h`):
+
+- On a raised line it leaves the platform 30 cm in from its outer edge, a little way in from its end, crosses out 30 cm beyond
+  it, and runs along the line, level as far as it must -- 60 m from the platform's end at most -- then down, 2 m for each
+  metre it climbs, onto the middle of a sidewalk: the first one each way along the line with room behind it for the flight,
+  within 120 m of the platforms -- of a street crossing the line, or of one running under it. Out of the ground the line
+  keeps open it passes only over streets, and below 2.5 m never over a carriageway; where it has no such way beside the
+  platform it is moved out a metre at a time, ten at most.
+- On a line on the ground it runs on from the platform's end along the platform's middle, between the line's walls, to the
+  sidewalk of the street crossing it there, at the level crossing.
+- A side with nowhere to come down to has none, nor does a line that passes through buildings; an underground line's
+  stations have none yet.
+
+The stairs are laid with the city's roads after its streets are settled, a layer above everything else, so they are drawn
+as any raised way on foot is -- deck, parapets, piers, steps -- and meet nothing but the sidewalks they come down to and the
+platforms; a station moved by hand takes its stairs with it. Each platform a stair reaches is walked along as a deck is
+(`FDreamCityLayout::Platforms`), half a metre either side of its middle, and the stair steps onto it.
+
 ## People going by train
 
-Every station has a way up from the street on each side of its line (`FDreamCityPlaces::StationAccess`): on the walkway on the
-ground nearest the foot of its platform, within 40 m in plan, found by the use `Station` and the tag `station` as any place is
-(`Agents.md`, Places). Someone of the crowd come to one, sent there by the hour (`Trips`, `Station`), is handed to the trains
+Every station has a way up from the street on each side of its line (`FDreamCityPlaces::StationAccess`): where its stairs come
+up to the platform, the way along it nearest its middle (`bOnPlatform`); else the walkway on the ground nearest the foot of
+its platform, within 40 m in plan. Each is found by the use `Station` and the tag `station` as any place is (`Agents.md`,
+Places), and the crowd walks to one on a platform up its stairs. Someone of the crowd come to one, sent there by the hour (`Trips`, `Station`), is handed to the trains
 (`Board`): up the stairs (`ClimbTime`, 20 s) to the platform of the track whose trains go to the station drawn for them the
 shorter way -- round a loop, or towards it on an open line -- where they wait; onto the first train that stands there on that
 track; off at their station, and down to the street on that train's side, back to their crowd (`IDreamCityRiders`), going on
 somewhere else. Nobody comes in `MaxWait` (15 min): they go back down where they are. Those on platforms and in cars within
 `RiderRadius` (200 m) of a player are drawn as their crowd draws them, standing along the platform facing the track, or in
-their car (`GetPassengers`, `NumPassengers`). The stairs themselves are not built: on them, nobody is drawn.
+their car (`GetPassengers`, `NumPassengers`). Where the stairs are built, one who has walked up to the platform waits there --
+for the trains beside it round a loop or on a single track; on an open line, one whose trains go the other way crosses to the
+other platform out of sight -- and one who gets off is handed back on the platform at once, to walk down. Without stairs the
+climb is out of sight, and nobody is drawn on it.
 
 ## Not yet
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
   not wait at a closed crossing.
-- Stations' buildings and stairs: the way up from the street is a place on the walkway, and climbing it takes a while.
+- Stations' buildings, escalators and lifts; entrances down to an underground line's platforms: there the way down is a place
+  on the walkway, and climbing it takes a while.

@@ -336,6 +336,10 @@ struct FDreamCityRailClass
 	/** A raised line of the class passes through the buildings of the blocks it crosses, RailMargin off its deck and
 	 *  platforms, instead of the lots keeping off the ground under it (DreamCityThrough.h). */
 	bool bThrough = false;
+
+	/** The class of the stairs from its stations' platforms to the street, a way on foot (DreamCityStationStairs.h); none
+	 *  where it names none, and its riders climb to the platforms out of sight. */
+	FName Stairs;
 };
 
 /** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */

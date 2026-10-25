@@ -85,10 +85,6 @@ namespace DreamCityViaductsPrivate
 	constexpr double RailBedHeight = 25.0;
 	constexpr double RailHalfWidth = 4.0;
 
-	/** A platform's edge, how far out from a track's middle, and its top, how far above the deck's, cm. */
-	constexpr double PlatformEdge = 160.0;
-	constexpr double PlatformHeight = 110.0;
-
 	/** How far over the road a rail laid flush in it at a level crossing stands, cm. */
 	constexpr double FlushRail = 1.0;
 
@@ -1272,7 +1268,8 @@ namespace DreamCity
 			if (Station.Line == LineIndex)
 			{
 				Halls.Emplace(FMath::Max(0.0, Station.Along - Line.Platform * 0.5), FMath::Min(Length, Station.Along + Line.Platform * 0.5));
-				Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, FMath::Abs(TrackOffset(Line, 0)) + PlatformEdge + Line.PlatformWidth);
+				double Inner = 0.0;
+				PlatformReach(Line, Inner, Outer);
 			}
 		}
 		TArray<double> Marks = RowsBetween(Line, 0.0, Length);
@@ -1646,8 +1643,9 @@ namespace DreamCity
 			const double From = Station.Along - Line.Platform * 0.5;
 			const double To = Station.Along + Line.Platform * 0.5;
 			const TArray<double> Rows = RowsBetween(Line, From, To);
-			const double Edge = FMath::Abs(TrackOffset(Line, 0)) + PlatformEdge;
-			const double Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, Edge + Line.PlatformWidth);
+			double Edge = 0.0;
+			double Outer = 0.0;
+			PlatformReach(Line, Edge, Outer);
 			for (const double Sign : { -1.0, 1.0 })
 			{
 				const double Inner = FMath::Min(Sign * Edge, Sign * Outer);
@@ -2433,8 +2431,9 @@ namespace DreamCity
 				continue;
 			}
 			const FDreamCityRail& Line = Rails.Lines[Station.Line];
-			const double Edge = FMath::Abs(Transit::TrackOffset(Line, 0)) + PlatformEdge;
-			const double Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, Edge + Line.PlatformWidth);
+			double Edge = 0.0;
+			double Outer = 0.0;
+			Transit::PlatformReach(Line, Edge, Outer);
 			Band(Line, RowsBetween(Line, Station.Along - Line.Platform * 0.5, Station.Along + Line.Platform * 0.5), -Outer, Outer);
 		}
 

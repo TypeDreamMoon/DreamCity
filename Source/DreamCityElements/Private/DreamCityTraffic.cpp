@@ -640,7 +640,7 @@ namespace DreamCity
 		{
 			TArray<FVector2D> Ring;
 			double Largest = 0;
-			for (const DreamCityGeometry::FPolygon& Inside : DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Deck.Outline) }, -DeckWalkInset))
+			for (const DreamCityGeometry::FPolygon& Inside : DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Deck.Outline) }, -Deck.WalkInset))
 			{
 				const double Area = FMath::Abs(Inside.GetOuter().SignedArea());
 				if (Area > Largest)
@@ -661,7 +661,7 @@ namespace DreamCity
 			for (const FVector2D& Corner : Ring)
 			{
 				Out.WalkNodes.Add(FVector(Corner, Deck.Z));
-				WalkWidth.Add(static_cast<float>(DeckWalkInset));
+				WalkWidth.Add(static_cast<float>(Deck.WalkInset));
 			}
 			for (int32 Side = 0; Side < Ring.Num(); ++Side)
 			{
@@ -672,7 +672,7 @@ namespace DreamCity
 				Walk.SubEdge = Deck.Id;
 				Walk.Start = First + Side;
 				Walk.End = First + Next;
-				Walk.Width = static_cast<float>(DeckWalkInset);
+				Walk.Width = static_cast<float>(Deck.WalkInset);
 				Walk.Points = { Out.WalkNodes[Walk.Start], Out.WalkNodes[Walk.End] };
 			}
 		}

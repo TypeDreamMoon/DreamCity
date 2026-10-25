@@ -6,6 +6,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityRandom.h"
+#include "DreamCityStationStairs.h"
 #include "DreamCityTransit.h"
 
 namespace DreamCityPlacesPrivate
@@ -116,7 +117,8 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		}
 	}
 
-	// A station's ways up: on each side of its line, from the walkway on the ground nearest the foot of its platform, in plan.
+	// A station's ways up: on each side of its line, its platform where its stairs come up to it -- the way along it nearest
+	// its middle -- else the walkway on the ground nearest the foot of its platform, in plan.
 	static const FName StationUse(TEXT("Station"));
 	static const FName StationTag(TEXT("station"));
 	for (int32 Index = 0; Index < City.Transit.Stations.Num(); ++Index)
@@ -127,17 +129,36 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 			continue;
 		}
 		const FDreamCityRail& Line = City.Transit.Lines[Station.Line];
-		const double Inner = FMath::Abs(DreamCity::Transit::TrackOffset(Line, 0)) + 160.0;
-		const double Outer = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, Inner + Line.PlatformWidth);
+		double Inner = 0.0;
+		double Outer = 0.0;
+		DreamCity::Transit::PlatformReach(Line, Inner, Outer);
 		for (const int32 Side : { 1, -1 })
 		{
 			FVector Direction = FVector::ForwardVector;
-			const FVector Platform = DreamCity::Transit::OffsetAt(Line, Station.Along, Side * (Inner + Outer) * 0.5, &Direction) + FVector(0.0, 0.0, 110.0);
+			const FVector Platform = DreamCity::Transit::OffsetAt(Line, Station.Along, Side * (Inner + Outer) * 0.5, &Direction) + FVector(0.0, 0.0, DreamCity::Transit::PlatformHeight);
 			const FVector Foot = DreamCity::Transit::OffsetAt(Line, Station.Along, Side * (Outer + 300.0));
 			int32 Best = INDEX_NONE;
 			double BestAlong = 0.0;
 			double Least = TNumericLimits<double>::Max();
-			for (const int32 Edge : Walks.EdgesNear(Foot, StationReach))
+			const FDreamCityId PlatformWay = DreamCity::PlatformId(Station, Side);
+			for (const int32 Edge : Walks.EdgesNear(Platform, Line.Platform))
+			{
+				if (!City.Traffic.Walkways.IsValidIndex(Edges[Edge].Walkway) || City.Traffic.Walkways[Edges[Edge].Walkway].SubEdge != PlatformWay || Edges[Edge].Points.Num() < 2)
+				{
+					continue;
+				}
+				double Along = 0.0;
+				double Gap = 0.0;
+				NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Platform, Along, Gap);
+				if (Gap < Least)
+				{
+					Least = Gap;
+					Best = Edge;
+					BestAlong = Along;
+				}
+			}
+			const bool bOnPlatform = Best != INDEX_NONE;
+			for (const int32 Edge : bOnPlatform ? TArray<int32>() : Walks.EdgesNear(Foot, StationReach))
 			{
 				if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
 				{
@@ -171,6 +192,7 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 			Place.WalkDistance = BestAlong;
 			Place.Station = Index;
 			Place.Side = Side;
+			Place.bOnPlatform = bOnPlatform;
 			Place.Platform = Platform;
 			Place.PlatformDirection = Direction;
 			const int32 Placed = Places.Num() - 1;

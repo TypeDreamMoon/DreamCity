@@ -219,6 +219,14 @@ namespace DreamCity
 		DREAMCITYELEMENTS_API bool CrossingClosed(const FDreamCityRail& Line, const FDreamCityLevelCrossing& Crossing, double Along, int32 Direction,
 			double TrainLength, double Speed, double WarnTime);
 
+		/** How high a platform's top stands over its line, and how far its edge keeps from the middle of the track beside it, cm. */
+		inline constexpr double PlatformHeight = 110.0;
+		inline constexpr double PlatformEdge = 160.0;
+
+		/** How far out from its line's middle a station's platforms reach on either side: from their edges by the tracks to
+		 *  their outer edges, cm. */
+		DREAMCITYELEMENTS_API void PlatformReach(const FDreamCityRail& Line, double& OutInner, double& OutOuter);
+
 		/** H(Station, city, its name): a station's identity. */
 		DREAMCITYELEMENTS_API FDreamCityId StationId(const FDreamCityId& City, FName Name);
 

@@ -10,6 +10,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityRandom.h"
+#include "DreamCityStationStairs.h"
 #include "DreamCityTrainBehaviour.h"
 #include "DreamCityTransit.h"
 #include "Engine/CollisionProfile.h"
@@ -136,6 +137,7 @@ void UDreamCityTrainsComponent::Discard()
 	Lines.Reset();
 	Time = 0.0;
 	PreparedCity.Reset();
+	WalkedPlatforms.Reset();
 	PreparedRevision = INDEX_NONE;
 	StoodAt.Reset();
 }
@@ -196,6 +198,22 @@ bool UDreamCityTrainsComponent::Prepare()
 	MakeGates(*Data);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	// The platforms whose stairs are walked: those the walkways go along.
+	TSet<FDreamCityId> Walked;
+	for (const FDreamCityWalkway& Walkway : Data->Traffic.Walkways)
+	{
+		Walked.Add(Walkway.SubEdge);
+	}
+	for (int32 Station = 0; Station < Data->Transit.Stations.Num(); ++Station)
+	{
+		for (const int32 Side : { 1, -1 })
+		{
+			if (Walked.Contains(DreamCity::PlatformId(Data->Transit.Stations[Station], Side)))
+			{
+				WalkedPlatforms.Add({ Station, Side });
+			}
+		}
+	}
 	// On the city's clock: where the timetable has the trains is where they are in its round.
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	if (Agents)
@@ -446,7 +464,12 @@ void UDreamCityTrainsComponent::TendGates()
 	Lamps->MarkRenderStateDirty();
 }
 
-bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FName Who, const int32 Station, const int32 Destination)
+double UDreamCityTrainsComponent::DescentOf(const int32 Station, const int32 Side) const
+{
+	return WalkedPlatforms.Contains({ Station, Side }) ? 0.0 : ClimbTime;
+}
+
+bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FName Who, const int32 Station, const int32 Destination, const int32 OnSide)
 {
 	const UDreamCityData* Data = PreparedCity.Get();
 	if (!Data || Station == Destination || !Data->Transit.Stations.IsValidIndex(Station) || !Data->Transit.Stations.IsValidIndex(Destination))
@@ -478,8 +501,19 @@ bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FNa
 	Passenger.Destination = Destination;
 	Passenger.Track = Rail.Tracks < 2 ? 0 : bForward ? Forward : 1 - Forward;
 	Passenger.Side = Passenger.Track == 0 ? 1 : -1;
-	Passenger.State = EDreamCityPassengerState::Climbing;
-	Passenger.Until = Time + ClimbTime;
+	// On a platform already: a single track's trains stand by both; round a loop the trains beside it go there too.
+	if (OnSide != 0 && Rail.Tracks < 2)
+	{
+		Passenger.Side = OnSide;
+	}
+	else if (OnSide != 0 && Rail.bLoop)
+	{
+		Passenger.Track = OnSide > 0 ? 0 : 1;
+		Passenger.Side = OnSide;
+	}
+	const bool bThere = OnSide != 0 && Passenger.Side == OnSide;
+	Passenger.State = bThere ? EDreamCityPassengerState::Waiting : EDreamCityPassengerState::Climbing;
+	Passenger.Until = Time + (bThere ? MaxWait : ClimbTime);
 	return true;
 }
 
@@ -565,7 +599,7 @@ void UDreamCityTrainsComponent::TendPassengers()
 				// No train came: back down where they are.
 				Passenger.State = EDreamCityPassengerState::Descending;
 				Passenger.Destination = Passenger.Station;
-				Passenger.Until = Time + ClimbTime;
+				Passenger.Until = Time + DescentOf(Passenger.Station, Passenger.Side);
 			}
 			break;
 		}
@@ -581,7 +615,7 @@ void UDreamCityTrainsComponent::TendPassengers()
 				Passenger.Station = Passenger.Destination;
 				Passenger.Side = Stops[Passenger.Train].Track == 0 ? 1 : -1;
 				Passenger.Train = INDEX_NONE;
-				Passenger.Until = Time + ClimbTime;
+				Passenger.Until = Time + DescentOf(Passenger.Station, Passenger.Side);
 			}
 			break;
 		case EDreamCityPassengerState::Descending:

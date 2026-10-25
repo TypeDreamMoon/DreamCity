@@ -201,9 +201,12 @@ public:
 	/**
 	 * Takes someone of a crowd, From, at a station's way up, to ride to Destination, a station of the same line: up the stairs
 	 * to the platform of the track whose trains go there the shorter way, onto the first of them that stands there, and down at
-	 * the other end, handed back to From (IDreamCityRiders). False where the two are not stations of one line with trains.
+	 * the other end, handed back to From (IDreamCityRiders). One already on the platform on OnSide (+1 or -1, its stairs walked)
+	 * waits there -- for the trains beside it round a loop, and crossing to the other platform out of sight on an open line
+	 * where they go the other way; and one who gets off where stairs come up to the platform is handed back on it at once.
+	 * False where the two are not stations of one line with trains.
 	 */
-	bool Board(UObject* From, int32 Kind, FName Who, int32 Station, int32 Destination);
+	bool Board(UObject* From, int32 Kind, FName Who, int32 Station, int32 Destination, int32 OnSide = 0);
 
 	/** The people going by train, as they are now. */
 	const TArray<FDreamCityPassenger>& GetPassengers() const
@@ -291,6 +294,12 @@ private:
 
 	/** The city and revision the trains were made for. */
 	TWeakObjectPtr<UDreamCityData> PreparedCity;
+
+	/** The platforms, by station and side, whose stairs the crowd walks: no climbing out of sight to or from them. */
+	TSet<TPair<int32, int32>> WalkedPlatforms;
+
+	/** How long getting down from a station's platform on Side takes out of sight: none where its stairs are walked. */
+	double DescentOf(int32 Station, int32 Side) const;
 	int32 PreparedRevision = INDEX_NONE;
 
 	/** The round of the city's clock the trains were made in. */

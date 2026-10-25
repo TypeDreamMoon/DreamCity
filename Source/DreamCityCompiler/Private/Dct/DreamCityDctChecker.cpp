@@ -138,6 +138,9 @@ namespace DreamCity::Dct
 			/** The classes that say their own Clearance. */
 			TSet<FName> ClearanceSaid;
 
+			/** Where each rail class names the class of its stations' stairs, for that to be a way on foot the network declares. */
+			TMap<FName, FSourcePos> RailStairsAt;
+
 			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
 			TArray<int32> Interchanges;
 
@@ -813,6 +816,24 @@ namespace DreamCity::Dct
 				{
 					CompileWalkway(StatementAt(Walkway));
 				}
+				// The stairs a rail class names are a way on foot of the network's.
+				for (const FDreamCityRailClass& Rail : City->RailClasses)
+				{
+					const FSourcePos* At = RailStairsAt.Find(Rail.Name);
+					if (!At || Rail.Stairs.IsNone())
+					{
+						continue;
+					}
+					const FDreamCityRoadClass* Stairs = City->Classes.FindByPredicate([&Rail](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Rail.Stairs; });
+					if (!Stairs)
+					{
+						Error(Codes::UnknownName, *At, FString::Printf(TEXT("rail class %s: the network declares no class %s for its stairs"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+					else if (!Stairs->Street.bFoot)
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its stairs are for people on foot: class %s says Foot = true"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+				}
 				for (const int32 Megastructure : Megastructures)
 				{
 					CompileMegastructure(StatementAt(Megastructure));
@@ -1441,7 +1462,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Through") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Tracks"))
 					{
@@ -1493,9 +1514,22 @@ namespace DreamCity::Dct
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Through is true, a raised line that passes through the buildings along it, or false"));
 						}
 					}
+					else if (Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stairs is the class of a way on foot the network declares, as in Stairs = StationStair"));
+						}
+						else
+						{
+							Class.Stairs = FName(Word);
+							RailStairsAt.Add(Class.Name, Statement.ValuePos);
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed and Through"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through and Stairs"), *Name));
 					}
 				}
 				// The deck holds its tracks: their spacing, and a rail's width either side.

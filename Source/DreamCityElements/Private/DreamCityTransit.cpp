@@ -291,6 +291,12 @@ namespace DreamCity
 			return Line.Tracks < 2 || Transit.bKeepRight ? 0 : 1;
 		}
 
+		void PlatformReach(const FDreamCityRail& Line, double& OutInner, double& OutOuter)
+		{
+			OutInner = FMath::Abs(TrackOffset(Line, 0)) + PlatformEdge;
+			OutOuter = FMath::Max(Line.Width * 0.5 + Line.PlatformWidth, OutInner + Line.PlatformWidth);
+		}
+
 		FDreamCityId StationId(const FDreamCityId& City, const FName Name)
 		{
 			return FDreamCityIdBuilder(EDreamCityIdKind::Station, City).Text(Name.ToString()).Build();

@@ -35,6 +35,10 @@ struct DREAMCITYELEMENTS_API FDreamCityDeck
 	/** How far apart the columns under it stand, each way, cm. */
 	UPROPERTY()
 	double Spacing = 1200.0;
+
+	/** How far in from its edge the way round it is walked, cm: DeckWalkInset; a station's platform's, nearer its middle. */
+	UPROPERTY()
+	double WalkInset = 200.0;
 };
 
 namespace DreamCity

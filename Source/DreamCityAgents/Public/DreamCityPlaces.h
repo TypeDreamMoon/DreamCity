@@ -108,6 +108,9 @@ struct FDreamCityPlace
 	 *  way the line runs there. */
 	int32 Station = INDEX_NONE;
 	int32 Side = 0;
+
+	/** It is on the platform itself, its stairs walked up to it (DreamCityStationStairs.h), not at their foot on the street. */
+	bool bOnPlatform = false;
 	FVector Platform = FVector::ZeroVector;
 	FVector PlatformDirection = FVector::ForwardVector;
 };

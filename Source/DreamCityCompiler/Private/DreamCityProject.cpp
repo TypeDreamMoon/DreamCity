@@ -1320,7 +1320,9 @@ namespace DreamCity::Project
 					Controlled.Add(Class.Name);
 				}
 			}
-			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Out.Layout.Decks).Traffic;
+			TArray<FDreamCityDeck> Walked = Out.Layout.Decks;
+			Walked.Append(Out.Layout.Platforms);
+			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Walked).Traffic;
 
 			// On ground of its own, each lot is a terrace, level at the height its street meets it, the ground fitted to the
 			// streets; what stands on a deck stays on it, and the pieces of a building under and over a way through it where

@@ -1835,7 +1835,7 @@ bool UDreamCityCrowdComponent::GoByTrain(const FDreamCityPerson& Person, const F
 	}
 	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/ride"), Person.Number, Trip.Leg)));
 	const int32 Destination = Others[FMath::Min(int32(Random.Fraction() * Others.Num()), Others.Num() - 1)];
-	return Trains->Board(this, Person.Kind, NAME_None, Place.Station, Destination);
+	return Trains->Board(this, Person.Kind, NAME_None, Place.Station, Destination, Place.bOnPlatform ? Place.Side : 0);
 }
 
 void UDreamCityCrowdComponent::TakeBack(const FDreamCityPassenger& Passenger)

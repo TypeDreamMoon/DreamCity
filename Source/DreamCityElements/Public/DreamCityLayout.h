@@ -63,6 +63,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	UPROPERTY()
 	TArray<FDreamCityDeck> Decks;
 
+	/** The platforms of the stations whose stairs the roads lay, walked along as decks are, drawn as their lines draw them
+	 *  (DreamCityStationStairs.h). */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Platforms;
+
 	/** Record readable recipes for the identity sidecar. */
 	UPROPERTY()
 	bool bRecordRecipes = false;
@@ -262,6 +267,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** Raised floors for people on foot, as the input gave them. */
 	UPROPERTY()
 	TArray<FDreamCityDeck> Decks;
+
+	/** The platforms walked along, as the input gave them. */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Platforms;
 
 	/** The bridges between buildings across their streets, as their districts asked (DreamCitySkybridges.h). */
 	UPROPERTY()
