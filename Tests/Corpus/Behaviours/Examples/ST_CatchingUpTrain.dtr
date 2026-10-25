@@ -1,0 +1,15 @@
+{
+    Parameters = { float Late = 30; }
+
+    State Root {
+        do StopRule(Ask)
+        -> Answer on DreamCity.Decide.Train.Stop(DreamCityStopQuestion)
+        State Running { do Wait(Forever = true) }
+        State Answer {
+            on DreamCity.Decide.Train.Stop(DreamCityStopQuestion)
+            -> Running
+            State Pass  { if Event.Delay > Params.Late  do AnswerStop(Skip = true) }
+            State Stand { do AnswerStop() }
+        }
+    }
+}

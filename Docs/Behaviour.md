@@ -39,6 +39,10 @@ The plugin's own behaviours are written so, in its `DTree/` folder, built into i
 | `Behaviours/Examples/ST_Commuter` | someone with a day: in the morning by whatever line stops nearest them (`Board`), in the evening home through their door, between now and then a seat of their own for `Sit` seconds (`Use`), slower by the shops (`LotUse`) |
 | `Behaviours/Examples/ST_Driver` | a driver whose temper its parameters set -- `Speed`, `Headway`, `Politeness`, `Patience` before it sounds its horn near the players -- slower and further back by the shops: a hurried one on one type, a careful one on another |
 
+Each of them is also a round trip, kept in the plugin's `Tests/Corpus/`: built and decompiled, it is the text kept for it there
+-- what DreamStateTree makes of the city's nodes, so a node renamed or a default changed shows -- and that text builds again
+into a tree that decompiles to the same (`DreamCity.Behaviour.Text`, run where DreamStateTree is).
+
 ```
 StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=Person)
 {

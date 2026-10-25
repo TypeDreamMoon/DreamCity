@@ -35,6 +35,9 @@ public class DreamCityStateTreeEditor : ModuleRules
 				"DreamCityAgents",
 				"DreamCityTraffic",
 				"DreamCityCrowd",
+				// Its behaviours' round trip, text to tree to text (DreamCityBehaviourRoundTripTests.cpp).
+				"Projects",
+				"DreamStateTreeLang",
 			});
 		}
 	}
