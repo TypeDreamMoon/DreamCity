@@ -42,11 +42,22 @@ any dimension. Readable values:
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
 evaluated in, left to right.
 
-## Groups
+## Switches and groups
 
 A symbol's rules are tried in the order they are written, the first whose condition holds -- `when`, or none -- applying.
+Two ways of writing them the compiled grammar holds as the rules they stand for:
 
-`L00 { Cell -> ... }` writes the rules in its braces as its own symbols', qualified by its name: a rule of
+**switch.** `Mass -> switch (lot.area) { case < 200m2: Small  case < 800m2: Medium  else: Large }` is the rules
+`Mass when lot.area < 200m2 -> Small`, `Mass when lot.area < 800m2 -> Medium` and `Mass -> Large`, in that order, and grows
+what they grow to the bit. A case compares the subject by `<`, `<=`, `>`, `>=`, `==` or `!=` -- by `==` where it says
+none; without a subject, `switch { case lot.height > 30m: High  case lot.frontage > 20m: Wide }`, each case is a condition
+of its own. A case's rule takes the rule's own condition and attributes, and its operators before the switch, then the
+case's body, operators and a tail: `Mass when lot.tower > 0 -> extrude(3m) switch (...) { ... }`. `else` is the last case,
+the rule with the rule's own condition; without one, a scope no case holds for goes on to the symbol's next rule. The
+subject is read again for each case, so it cannot draw (DCG2040): a weighted choice, `{ A: 1, B: 2 }`, draws once. Nothing
+follows a switch, and a case's body is not one.
+
+**Groups.** `L00 { Cell -> ... }` writes the rules in its braces as its own symbols', qualified by its name: a rule of
 `L00.Cell`. A rule reads a name -- a successor, an entry of `comp` or of a weighted choice, a symbol of a fit string -- in its
 own symbol's group first (the rule of `L00` reads `Cell` as `L00.Cell` where the group `L00` holds one), then in each group
 it is written in, inner first, then at the grammar's top; a successor or a fit string may name one in full, `L01.Pane`. So

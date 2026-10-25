@@ -107,6 +107,6 @@ namespace DreamCity::Dcg
 	/** Builds the syntax tree. Errors become diagnostics; the parser skips to the next rule and carries on. */
 	FAstFile Parse(TArray<FToken> Tokens, TArray<FDreamCityDiagnostic>& Diagnostics);
 
-	/** The words that begin an operator, a tail or a terminal in a rule body. */
+	/** The words that begin an operator, a tail or a terminal in a rule body, or a case of a switch. */
 	bool IsBodyKeyword(FStringView Word);
 }
