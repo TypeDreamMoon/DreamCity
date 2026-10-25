@@ -33,9 +33,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutPrefix
  * its junctions, finding its blocks and shaping its streets read nothing but the roads and the settings of those stages,
  * so a network or a layout begun from the bytes they were begun from before comes out as it did, to the bit, without
  * being made again. Nothing is kept under a hash alone: an entry holds the bytes it was made from and is taken only when
- * they are the same. A change to a road makes the whole city's network again -- fusing is the city's, not a road's --
- * so this saves what a change that leaves the roads alone would make again: a rule, a height, the paint, a grammar. An
- * entry the build since BeginBuild did not use is forgotten by EndBuild.
+ * they are the same. A change to a road makes the whole city's network again -- fusing a level is the level's, not a
+ * road's -- but for the levels it is not on (Levels), so this saves what a change that leaves the roads alone would make
+ * again: a rule, a height, the paint, a grammar. An entry the build since BeginBuild did not use is forgotten by
+ * EndBuild.
  */
 struct DREAMCITYELEMENTS_API FDreamCityLayoutCache
 {
@@ -50,6 +51,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutCache
 	/** The same for the layouts it began. */
 	int32 LayoutsKept = 0;
 	int32 LayoutsMade = 0;
+
+	/** A network not taken whole is fused level by level, and a level whose lines are as they were in a build before is
+	 *  taken as it was (FDreamCityLevelCache): a road moved fuses only its own level again. */
+	FDreamCityLevelCache Levels;
 
 	/** How many entries the cache holds. */
 	int32 Num() const;

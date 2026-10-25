@@ -17,6 +17,9 @@
 #include "Paths/PCGExPathsCommon.h"
 #include "Paths/PCGExPathsHelpers.h"
 #include "PCGExH.h"
+#include "Hash/xxhash.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace DreamCityNetworkPrivate
@@ -1077,6 +1080,50 @@ int32 FDreamCityNetwork::FindParentEdge(const FDreamCityId& Id) const
 	return ParentEdges.IsValidIndex(Index) && ParentEdges[Index].Id == Id ? Index : INDEX_NONE;
 }
 
+void FDreamCityLevelCache::BeginBuild()
+{
+	++Build;
+	LevelsKept = 0;
+	LevelsMade = 0;
+}
+
+void FDreamCityLevelCache::EndBuild()
+{
+	// A build whose networks were all taken whole asked for no level: what is kept is still what the next one may want.
+	if (LevelsKept + LevelsMade == 0)
+	{
+		return;
+	}
+	for (auto It = Levels.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Build != Build)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+const TArray<uint8>* FDreamCityLevelCache::Find(const TArray<uint8>& Key)
+{
+	FEntry* Found = Levels.Find(FXxHash64::HashBuffer(Key.GetData(), Key.Num()).Hash);
+	if (!Found || Found->Key != Key)
+	{
+		++LevelsMade;
+		return nullptr;
+	}
+	Found->Build = Build;
+	++LevelsKept;
+	return &Found->Value;
+}
+
+void FDreamCityLevelCache::Keep(TArray<uint8>&& Key, TArray<uint8>&& Value)
+{
+	FEntry& Entry = Levels.FindOrAdd(FXxHash64::HashBuffer(Key.GetData(), Key.Num()).Hash);
+	Entry.Key = MoveTemp(Key);
+	Entry.Value = MoveTemp(Value);
+	Entry.Build = Build;
+}
+
 namespace DreamCity
 {
 	FDreamCityId SourceId(const FGuid& Guid)
@@ -1127,7 +1174,8 @@ namespace DreamCity
 		}
 	}
 
-	FDreamCityNetworkResult BuildRoadNetwork(const TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings, FDreamCityPCGRunner* Runner)
+	FDreamCityNetworkResult BuildRoadNetwork(const TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings, FDreamCityPCGRunner* Runner,
+		FDreamCityLevelCache* Levels)
 	{
 		using namespace DreamCityNetworkPrivate;
 
@@ -1211,12 +1259,11 @@ namespace DreamCity
 			// heights, and roads on different layers never meet. Heights come back from the authored points. Where a
 			// road of another level joins a road of this one away from any vertex of it, that road is given one there,
 			// on its own line, for the join to be a node.
-			TArray<TStrongObjectPtr<UPCGBasePointData>> Paths;
-			FPCGDataCollection Inputs;
+			TArray<TArray<FVector2D>> Lines;
 			for (const int32 ParentIndex : LayerParents)
 			{
 				const FDreamCityParentEdge& Parent = Network.ParentEdges[ParentIndex];
-				TArray<FVector2D> Line;
+				TArray<FVector2D>& Line = Lines.AddDefaulted_GetRef();
 				for (int32 Point = 0; Point < Parent.Points.Num(); ++Point)
 				{
 					Line.Emplace(Parent.Points[Point].X, Parent.Points[Point].Y);
@@ -1234,37 +1281,86 @@ namespace DreamCity
 						Line.Add(Join->Position);
 					}
 				}
-				UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
-				Path->SetNumPoints(Line.Num());
-				TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
-				for (int32 Point = 0; Point < Line.Num(); ++Point)
-				{
-					Transforms[Point] = FTransform(FVector(Line[Point].X, Line[Point].Y, 0.0));
-				}
-				PCGExPaths::Helpers::SetClosedLoop(Path, Parent.bClosed);
-				Paths.Emplace(Path);
-				FDreamCityPCGRunner::AddInput(Inputs, PCGExPaths::Labels::SourcePathsLabel, Path);
 			}
 
-			const TStrongObjectPtr<UPCGExPathToClustersSettings> ToClusters(NewObject<UPCGExPathToClustersSettings>());
-			ToClusters->bFusePaths = true;
-			ToClusters->PointPointIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
-			ToClusters->bFindPointEdgeIntersections = true;
-			ToClusters->PointEdgeIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
-			ToClusters->bFindEdgeEdgeIntersections = true;
-			const FDreamCityPCGRun Run = Runner->Run(ToClusters.Get(), Inputs);
-
-			FLayerGraph Graph;
-			FString Error;
-			if (!Run.bCompleted || !ReadClusters(Run, Graph, Error))
+			// What PCGEx is given, as bytes: a level fused before from the same is taken as it fused it.
+			TArray<uint8> Key;
+			if (Levels)
 			{
-				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
-				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
-				Diagnostic.Code = TEXT("DCT5901");
-				Diagnostic.Message = Run.bCompleted
-					? FString::Printf(TEXT("Path : To Clusters gave layer %d back in a form the layout cannot read: %s."), Layer, *Error)
-					: FString::Printf(TEXT("Path : To Clusters did not finish layer %d."), Layer);
-				return Result;
+				FMemoryWriter Writer(Key);
+				double Tolerance = Settings.FuseTolerance;
+				Writer << Tolerance;
+				for (int32 Index = 0; Index < Lines.Num(); ++Index)
+				{
+					uint8 bClosed = Network.ParentEdges[LayerParents[Index]].bClosed ? 1 : 0;
+					Writer << Lines[Index] << bClosed;
+				}
+			}
+			FLayerGraph Graph;
+			const TArray<uint8>* Kept = Levels ? Levels->Find(Key) : nullptr;
+			if (Kept)
+			{
+				FMemoryReader Reader(*Kept);
+				TArray<FIntPoint> Ends;
+				Reader << Graph.Positions << Ends;
+				for (const FIntPoint& End : Ends)
+				{
+					FFineEdge& Edge = Graph.Edges.AddDefaulted_GetRef();
+					Edge.A = End.X;
+					Edge.B = End.Y;
+				}
+			}
+			else
+			{
+				TArray<TStrongObjectPtr<UPCGBasePointData>> Paths;
+				FPCGDataCollection Inputs;
+				for (int32 Index = 0; Index < Lines.Num(); ++Index)
+				{
+					const FDreamCityParentEdge& Parent = Network.ParentEdges[LayerParents[Index]];
+					const TArray<FVector2D>& Line = Lines[Index];
+					UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
+					Path->SetNumPoints(Line.Num());
+					TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
+					for (int32 Point = 0; Point < Line.Num(); ++Point)
+					{
+						Transforms[Point] = FTransform(FVector(Line[Point].X, Line[Point].Y, 0.0));
+					}
+					PCGExPaths::Helpers::SetClosedLoop(Path, Parent.bClosed);
+					Paths.Emplace(Path);
+					FDreamCityPCGRunner::AddInput(Inputs, PCGExPaths::Labels::SourcePathsLabel, Path);
+				}
+
+				const TStrongObjectPtr<UPCGExPathToClustersSettings> ToClusters(NewObject<UPCGExPathToClustersSettings>());
+				ToClusters->bFusePaths = true;
+				ToClusters->PointPointIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
+				ToClusters->bFindPointEdgeIntersections = true;
+				ToClusters->PointEdgeIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
+				ToClusters->bFindEdgeEdgeIntersections = true;
+				const FDreamCityPCGRun Run = Runner->Run(ToClusters.Get(), Inputs);
+
+				FString Error;
+				if (!Run.bCompleted || !ReadClusters(Run, Graph, Error))
+				{
+					FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
+					Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+					Diagnostic.Code = TEXT("DCT5901");
+					Diagnostic.Message = Run.bCompleted
+						? FString::Printf(TEXT("Path : To Clusters gave layer %d back in a form the layout cannot read: %s."), Layer, *Error)
+						: FString::Printf(TEXT("Path : To Clusters did not finish layer %d."), Layer);
+					return Result;
+				}
+				if (Levels)
+				{
+					TArray<uint8> Value;
+					FMemoryWriter Writer(Value);
+					TArray<FIntPoint> Ends;
+					for (const FFineEdge& Edge : Graph.Edges)
+					{
+						Ends.Emplace(Edge.A, Edge.B);
+					}
+					Writer << Graph.Positions << Ends;
+					Levels->Keep(MoveTemp(Key), MoveTemp(Value));
+				}
 			}
 
 			// The joins onto this layer's roads, and the ends of this layer's roads that came to be nodes of a level

@@ -222,6 +222,44 @@ struct DREAMCITYELEMENTS_API FDreamCityNetworkSettings
 	bool bRecordRecipes = false;
 };
 
+/**
+ * What fusing each level of a network made -- PCGEx's planar graph of the level's lines -- under the bytes it was made
+ * from: the level's lines as they were given to PCGEx, in order, and the tolerance. A network built again with a road
+ * moved takes every level the road is not on as it was, to the bit, and fuses only its own again. Nothing is kept under a
+ * hash alone. An entry a build since BeginBuild did not use is forgotten by EndBuild -- unless the build fused no level at
+ * all, its networks all taken whole.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityLevelCache
+{
+	void BeginBuild();
+	void EndBuild();
+
+	/** Of the levels the build since BeginBuild fused, how many it took as they were and how many it fused again. */
+	int32 LevelsKept = 0;
+	int32 LevelsMade = 0;
+
+	int32 Num() const
+	{
+		return Levels.Num();
+	}
+
+	/** What was kept under these bytes, or null; taken, it is the build's. */
+	const TArray<uint8>* Find(const TArray<uint8>& Key);
+	void Keep(TArray<uint8>&& Key, TArray<uint8>&& Value);
+
+private:
+	struct FEntry
+	{
+		TArray<uint8> Key;
+		TArray<uint8> Value;
+		uint32 Build = 0;
+	};
+
+	/** By a hash of the bytes. */
+	TMap<uint64, FEntry> Levels;
+	uint32 Build = 0;
+};
+
 struct DREAMCITYELEMENTS_API FDreamCityNetworkResult
 {
 	bool bCompleted = false;
@@ -252,8 +290,9 @@ namespace DreamCity
 	 * authored segment both its ends lie on. Where roads overlap, the smaller parent edge takes the shared stretch
 	 * and the overlap is reported.
 	 *
-	 * Runs on the game thread; Runner is created for the call when none is given.
+	 * Runs on the game thread; Runner is created for the call when none is given. Given Levels, a level whose lines are
+	 * as they were in a build before is taken from it as PCGEx fused it then, not fused again.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityNetworkResult BuildRoadNetwork(TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings,
-		FDreamCityPCGRunner* Runner = nullptr);
+		FDreamCityPCGRunner* Runner = nullptr, FDreamCityLevelCache* Levels = nullptr);
 }

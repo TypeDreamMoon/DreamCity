@@ -182,10 +182,12 @@ void FDreamCityLayoutCache::BeginBuild()
 	NetworksMade = 0;
 	LayoutsKept = 0;
 	LayoutsMade = 0;
+	Levels.BeginBuild();
 }
 
 void FDreamCityLayoutCache::EndBuild()
 {
+	Levels.EndBuild();
 	for (auto It = Networks.CreateIterator(); It; ++It)
 	{
 		if (It.Value().Build != Build)
@@ -224,7 +226,7 @@ FDreamCityNetworkResult FDreamCityLayoutCache::RoadNetwork(const TConstArrayView
 			return Found->Value;
 		}
 	}
-	FDreamCityNetworkResult Made = DreamCity::BuildRoadNetwork(Roads, Settings, Runner);
+	FDreamCityNetworkResult Made = DreamCity::BuildRoadNetwork(Roads, Settings, Runner, &Levels);
 	++NetworksMade;
 	if (Made.bCompleted)
 	{

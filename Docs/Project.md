@@ -257,9 +257,11 @@ too, with what each mesh it read was then -- its source as last committed, the s
 A rule, a height, a grammar or a dab of paint changed, with the roads left alone, fuses and shapes nothing again: the
 island is built in 16 ms where it took 41, the medieval town in 60 ms where it took 141 (the rule changes its lots,
 which are cut again, and their buildings grown again). Built again unchanged, the island takes 12 ms and the medieval
-town 21, growing their buildings 5 ms and 4 where it took 9 and 12. A road moved gains nothing from the layout cache --
-fusing is the whole city's work, not a road's, and every round of the layout fuses it again -- and only the blocks it
-reaches are cut again, and the lots on them grown and baked again: moving a point of an arterial a few metres builds the
+town 21, growing their buildings 5 ms and 4 where it took 9 and 12. A road moved gains little from the layout cache --
+fusing a level is the whole level's work, not a road's, and every round of the layout fuses it again -- but the levels it
+is not on are taken as PCGEx fused them before (`FDreamCityLevelCache`, under the lines each level gave PCGEx): a ramp of
+an interchange moved fuses that ramp's level again and nothing else, and a street moved fuses the ground and none of the
+raised or sunken roads. Only the blocks a moved road reaches are cut again, and the lots on them grown and baked again: moving a point of an arterial a few metres builds the
 island in 47 ms and the medieval town in 100, and remakes them, baked and drawn, in 0.10 s and 0.19 s (the Tokyo quarter
 (152 lots) in 0.03 s). Of that the island's bake is 16 ms, where gathering every lot and junction took 44, and the
 medieval town's 34 ms, where it took 59. What is left is mostly fusing the network, cutting the blocks the road reaches
