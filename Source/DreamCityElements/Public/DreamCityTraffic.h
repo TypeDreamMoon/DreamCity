@@ -142,6 +142,10 @@ enum class EDreamCityWalkwayKind : uint8
 	/** Over a road away from its crossings, from the middle of one of its sidewalks to the other's: never a walkway of the
 	 *  traffic's, only the walk graph's (FDreamCityWalkGraph::GetJaywalks), stepped onto from the sidewalk along the way. */
 	Jaywalk,
+
+	/** Across open ground -- a park, a plaza, a square -- from a corner of the sidewalks round it to its middle: never a
+	 *  walkway of the traffic's, only the walk graph's (FDreamCityWalkGraph). */
+	Open,
 };
 
 /** A way people walk, between two walk nodes. Walkways have no direction. */

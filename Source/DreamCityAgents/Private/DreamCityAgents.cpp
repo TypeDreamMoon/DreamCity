@@ -101,7 +101,16 @@ FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
 				Barriers.Add(Point.Location);
 			}
 		}
-		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic, Barriers);
+		// The open ground people walk across: its parks, plazas and squares.
+		TArray<FDreamCityOpenLot> OpenGround;
+		for (const FDreamCityLot& Lot : City.Lots)
+		{
+			if (Lot.Use == TEXT("Park") || Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Square"))
+			{
+				OpenGround.Add({ Lot.Polygon, Lot.BaseZ });
+			}
+		}
+		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic, Barriers, OpenGround);
 		Entry.Graphs.Crossings = MakeShared<const FDreamCityCrossings>(City.Traffic, *Entry.Graphs.Lanes, *Entry.Graphs.Walks);
 		Entry.Graphs.Places = MakeShared<const FDreamCityPlaces>(City, *Entry.Graphs.Walks, *Entry.Graphs.Lanes);
 	}

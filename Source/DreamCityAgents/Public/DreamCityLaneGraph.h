@@ -195,16 +195,29 @@ struct FDreamCityJaywalk
 	}
 };
 
+/** A lot of open public ground people walk across: a park, a plaza, a square -- its outline, counter-clockwise, and how high
+ *  its ground is. */
+struct FDreamCityOpenLot
+{
+	TArray<FVector2D> Polygon;
+	double Z = 0.0;
+};
+
 /**
  * A city's walkways as a graph: the walk nodes, and an edge for each walkway, the edge W being the walkway W; then, after
- * them, the ways over the roads away from their crossings (GetJaywalks). Built once for a baked city and only read after:
- * share it.
+ * them, the ways across open ground, and the ways over the roads away from their crossings (GetJaywalks). Built once for a
+ * baked city and only read after: share it.
  */
 class DREAMCITYAGENTS_API FDreamCityWalkGraph
 {
 public:
-	/** Barriers, where given, are where people do not step past onto a road: a guard rail's middle, say (PointTags::Barrier). */
-	explicit FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, TConstArrayView<FVector> Barriers = {});
+	/**
+	 * Barriers, where given, are where people do not step past onto a road: a guard rail's middle, say (PointTags::Barrier).
+	 * Across each piece of open ground given, a way from each corner of the sidewalks round it -- the walk node nearest a corner
+	 * of its outline, within OpenGateReach -- to a walk node of its own in its middle, as far from its edges as it can be: each
+	 * an edge of kind Open, walked and found as a walkway is, its middle a node of the graph.
+	 */
+	explicit FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, TConstArrayView<FVector> Barriers = {}, TConstArrayView<FDreamCityOpenLot> OpenGround = {});
 
 	FDreamCityWalkGraph(const FDreamCityWalkGraph&) = delete;
 	FDreamCityWalkGraph& operator=(const FDreamCityWalkGraph&) = delete;
@@ -280,9 +293,18 @@ public:
 	 *  wherever along it a way would go through it. */
 	static constexpr double BarrierReach = 120.0;
 
+	/** Across open ground: from walk nodes this near a corner of it, cm; as wide as this, cm; its middle at least this far
+	 *  from its edges, cm, or none. */
+	static constexpr double OpenGateReach = 1000.0;
+	static constexpr double OpenWidth = 300.0;
+	static constexpr double OpenInset = 200.0;
+
 private:
 	/** The ways over the roads away from their crossings, after the walkways. */
 	void AddJaywalks(const FDreamCityTraffic& Traffic, TConstArrayView<FVector> Barriers);
+
+	/** The ways across open ground, and their middles, after the walkways: into Lists, the edges at each walk node. */
+	void AddOpenGround(TConstArrayView<FDreamCityOpenLot> OpenGround, TArray<TArray<int32>>& Lists);
 
 	TArray<FVector> Nodes;
 	TArray<FDreamCityWalkEdge> Edges;

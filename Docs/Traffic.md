@@ -83,7 +83,10 @@ them after (`DreamCityAgents.h`).
   a movement to the lane it joins. Each track is measured along; a lane knows where it stops for the junction it reaches,
   the junctions it leaves and reaches, the lanes beside it, and whether it comes in or leaves through the boundary.
 - **The walk graph** (`FDreamCityWalkGraph`): the walk nodes, and an edge for each walkway, walked either way, in pieces
-  of what is joined. After them, the ways over the roads away from their crossings (`GetJaywalks`): along each road with
+  of what is joined. After them, the ways across its open ground: across each lot of a park, a plaza or a square, a way
+  from each corner of the sidewalks round it -- the walk node nearest a corner of its outline, within 10 m -- straight to
+  a walk node of its own in its middle, as far from its edges as it can be: edges of kind `Open`, 3 m wide, walked,
+  routed and found as walkways are. Then the ways over the roads away from their crossings (`GetJaywalks`): along each road with
   lanes and a sidewalk either side, one every 10 m or so, no nearer either end of its sidewalks than 12 m, from the middle
   of the one sidewalk straight over to the other's, down off the kerb and up again, none within 1.2 m of a barrier a
   street profile marks (`point("barrier")`, a guard rail's: `Grammar.md`) -- each an edge of kind `Jaywalk` with

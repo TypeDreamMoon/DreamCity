@@ -121,7 +121,8 @@ int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node, const F
 			continue;
 		}
 		const double Weight = Edges[Other].Kind == EDreamCityWalkwayKind::Crossing ? Settings.CrossingWeight
-			: Edges[Other].Kind == EDreamCityWalkwayKind::Corner ? Settings.CornerWeight : Settings.AlongWeight;
+			: Edges[Other].Kind == EDreamCityWalkwayKind::Corner ? Settings.CornerWeight
+			: Edges[Other].Kind == EDreamCityWalkwayKind::Open ? Settings.OpenWeight : Settings.AlongWeight;
 		if (Weight > 0.0)
 		{
 			Options.Add(Other);

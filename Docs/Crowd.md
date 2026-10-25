@@ -28,7 +28,7 @@ with people round the players at once, and keep them as they move.
 | `SpawnsPerStep`, `StuckTime` | new people a step at most; someone stood still this long where no player sees them is taken away (4, 120 s) |
 | `SpeedSpread`, `Acceleration`, `Deceleration` | how much faster or slower than `WalkSpeed` each walks; how fast they get up to speed and how hard they slow down (15%, 2 m/s², 5 m/s²) |
 | `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
-| `AlongWeight`, `CornerWeight`, `CrossingWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner or over the road; 0 for a way never taken where there is another (2, 1, 1) |
+| `AlongWeight`, `CornerWeight`, `CrossingWeight`, `OpenWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner, over the road or across open ground -- a park, a plaza, a square; 0 for a way never taken where there is another (2, 1, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
 | `JaywalkShare`, `JaywalkGap`, `JaywalkMaxLanes` | away from its crossings, how likely people are to cross a road from each stretch of sidewalk they come onto; only into a gap in its traffic that leaves them this long when they are over each lane; never a road of more lanes than this (0.1, 3 s, 4) |
 | `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
@@ -59,7 +59,10 @@ how far along it, which way, how far to one side of its middle -- and a speed. I
 and loads nothing, so it runs the same in a test as in a game. Each step:
 
 - **The way on.** Coming onto a walkway, someone chooses where they go at its end: along the next sidewalk twice as
-  often as round a corner or over a road, back the way they came only at a dead end.
+  often as round a corner, over a road or across open ground, back the way they came only at a dead end. Across a park, a
+  plaza or a square they walk from a corner of the sidewalks round it to its middle, and on from there to another corner
+  (the walk graph's ways across open ground, `Traffic.md`); people come there as they come on the sidewalks, and a place
+  in it -- a bench in a park -- is reached by them.
 - **Keeping out of each other's way.** Everyone keeps to their side of the way -- the right, or the left where the city
   keeps left -- each at a distance of their own from the middle. From where everyone stood at the step's start, measured
   where they stand rather than along the walkways, which bend at the kerbs -- but along them for whoever is on the same
@@ -139,3 +142,4 @@ animates the mesh in step with them.
 ## Not yet
 
 - People on raised or sunken walkways meeting those below.
+- Ways across the open ground a landmark keeps round it: only parks, plazas and squares taken whole have them.

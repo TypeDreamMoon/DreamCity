@@ -207,7 +207,8 @@ public:
 	float SideSpeed = 70.0f;
 
 	/** At the end of a walkway each goes on one of the ways from there, drawn by these weights: along the next stretch of
-	 *  sidewalk, round a corner, over a road. 0 for a way never taken where there is another. */
+	 *  sidewalk, round a corner, over a road, across open ground -- a park, a plaza, a square. 0 for a way never taken where
+	 *  there is another. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
 	float AlongWeight = 2.0f;
 
@@ -216,6 +217,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
 	float CrossingWeight = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "0"))
+	float OpenWeight = 1.0f;
 
 	/** Over a crossing with lights people start only on red for the road, with this long to spare beyond what crossing takes
 	 *  them; and they cross this much faster than they walk. */

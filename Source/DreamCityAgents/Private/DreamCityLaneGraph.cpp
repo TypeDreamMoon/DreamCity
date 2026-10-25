@@ -100,6 +100,86 @@ namespace DreamCityLaneGraphPrivate
 		return Along;
 	}
 
+	/** Whether a point is inside a polygon, by the crossings of a ray from it. */
+	bool Inside(const TArray<FVector2D>& Polygon, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Polygon.Num() - 1; Index < Polygon.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Polygon[Index];
+			const FVector2D& B = Polygon[Previous];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	/** How far a point is from the nearest edge of a polygon. */
+	double Clearance(const TArray<FVector2D>& Polygon, const FVector2D& Point)
+	{
+		double Least = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+		{
+			const FVector2D A = Polygon[Index];
+			const FVector2D Span = Polygon[(Index + 1) % Polygon.Num()] - A;
+			const double T = Span.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, Span) / Span.SizeSquared(), 0.0, 1.0) : 0.0;
+			Least = FMath::Min(Least, FVector2D::Distance(Point, A + Span * T));
+		}
+		return Least;
+	}
+
+	/** The point of a polygon furthest from its edges, near enough: its middle where that is well inside, else the best of a
+	 *  grid over it. Its clearance. */
+	double InsideMost(const TArray<FVector2D>& Polygon, FVector2D& Out)
+	{
+		FVector2D Middle = FVector2D::ZeroVector;
+		FBox2D Box(ForceInit);
+		for (const FVector2D& Point : Polygon)
+		{
+			Middle += Point / Polygon.Num();
+			Box += Point;
+		}
+		double Best = Inside(Polygon, Middle) ? Clearance(Polygon, Middle) : -1.0;
+		Out = Middle;
+		if (Best >= FMath::Min(Box.GetSize().X, Box.GetSize().Y) * 0.35)
+		{
+			return Best;
+		}
+		constexpr int32 Steps = 24;
+		for (int32 Y = 1; Y < Steps; ++Y)
+		{
+			for (int32 X = 1; X < Steps; ++X)
+			{
+				const FVector2D Point = Box.Min + Box.GetSize() * FVector2D(double(X) / Steps, double(Y) / Steps);
+				const double Clear = Inside(Polygon, Point) ? Clearance(Polygon, Point) : -1.0;
+				if (Clear > Best)
+				{
+					Best = Clear;
+					Out = Point;
+				}
+			}
+		}
+		return Best;
+	}
+
+	/** Where two segments cross on the ground, how far along the first; false where they do not. */
+	bool SegmentsCross(const FVector2D& A0, const FVector2D& A1, const FVector2D& B0, const FVector2D& B1, double& OutAlong)
+	{
+		const FVector2D R = A1 - A0;
+		const FVector2D S = B1 - B0;
+		const double Denominator = FVector2D::CrossProduct(R, S);
+		if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+		{
+			return false;
+		}
+		const FVector2D QP = B0 - A0;
+		OutAlong = FVector2D::CrossProduct(QP, S) / Denominator;
+		const double Other = FVector2D::CrossProduct(QP, R) / Denominator;
+		return OutAlong >= 0.0 && OutAlong <= 1.0 && Other >= 0.0 && Other <= 1.0;
+	}
+
 	/** An entry of a search's open list: what reaching it costs at best, and which. Ties go to the smaller. */
 	struct FOpen
 	{
@@ -290,7 +370,7 @@ TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) c
 	return Route;
 }
 
-FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const TConstArrayView<FVector> Barriers)
+FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const TConstArrayView<FVector> Barriers, const TConstArrayView<FDreamCityOpenLot> OpenGround)
 {
 	using namespace DreamCityLaneGraphPrivate;
 	Nodes = Traffic.WalkNodes;
@@ -316,6 +396,7 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const
 		Lists[Edge.Start].AddUnique(WalkwayIndex);
 		Lists[Edge.End].AddUnique(WalkwayIndex);
 	}
+	AddOpenGround(OpenGround, Lists);
 	Flatten(Lists, Around, FirstAround);
 	AddJaywalks(Traffic, Barriers);
 
@@ -357,7 +438,7 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const
 void FDreamCityWalkGraph::AddJaywalks(const FDreamCityTraffic& Traffic, const TConstArrayView<FVector> Barriers)
 {
 	using namespace DreamCityLaneGraphPrivate;
-	const int32 NumWalkways = Edges.Num();
+	const int32 NumWalkways = Traffic.Walkways.Num();
 	// The barriers by the cell of the ground they stand in, BarrierReach across.
 	TMap<FIntPoint, TArray<FVector2D>> BarrierCells;
 	const auto CellOf = [](const FVector2D& At) { return FIntPoint(FMath::FloorToInt32(At.X / BarrierReach), FMath::FloorToInt32(At.Y / BarrierReach)); };
@@ -505,6 +586,122 @@ void FDreamCityWalkGraph::AddJaywalks(const FDreamCityTraffic& Traffic, const TC
 		FromSidewalk.Append(Lists[Edge]);
 	}
 	FirstFrom.Add(FromSidewalk.Num());
+}
+
+void FDreamCityWalkGraph::AddOpenGround(const TConstArrayView<FDreamCityOpenLot> OpenGround, TArray<TArray<int32>>& Lists)
+{
+	using namespace DreamCityLaneGraphPrivate;
+	if (OpenGround.IsEmpty())
+	{
+		return;
+	}
+	// The walk nodes of the sidewalks and corners, by the cell of the ground they stand in, OpenGateReach across.
+	const auto CellOf = [](const FVector2D& At) { return FIntPoint(FMath::FloorToInt32(At.X / OpenGateReach), FMath::FloorToInt32(At.Y / OpenGateReach)); };
+	TMap<FIntPoint, TArray<int32>> NodeCells;
+	for (int32 Node = 0; Node < Lists.Num(); ++Node)
+	{
+		const bool bStreet = Lists[Node].ContainsByPredicate([this](const int32 Edge)
+		{
+			return Edges[Edge].Kind == EDreamCityWalkwayKind::Sidewalk || Edges[Edge].Kind == EDreamCityWalkwayKind::Corner;
+		});
+		if (bStreet)
+		{
+			NodeCells.FindOrAdd(CellOf(FVector2D(Nodes[Node]))).Add(Node);
+		}
+	}
+	for (const FDreamCityOpenLot& Ground : OpenGround)
+	{
+		const TArray<FVector2D>& Polygon = Ground.Polygon;
+		const int32 Count = Polygon.Num();
+		FVector2D Middle;
+		if (Count < 3 || InsideMost(Polygon, Middle) < OpenInset)
+		{
+			continue;
+		}
+		// Its corners -- where its outline turns -- and the walk node nearest each, within reach; once each.
+		TArray<int32> Gates;
+		for (int32 Corner = 0; Corner < Count; ++Corner)
+		{
+			const FVector2D In = (Polygon[Corner] - Polygon[(Corner + Count - 1) % Count]).GetSafeNormal();
+			const FVector2D Out = (Polygon[(Corner + 1) % Count] - Polygon[Corner]).GetSafeNormal();
+			if (FVector2D::DotProduct(In, Out) > FMath::Cos(FMath::DegreesToRadians(20.0)))
+			{
+				continue;
+			}
+			const FIntPoint Cell = CellOf(Polygon[Corner]);
+			int32 Nearest = INDEX_NONE;
+			double Least = OpenGateReach;
+			for (int32 Y = Cell.Y - 1; Y <= Cell.Y + 1; ++Y)
+			{
+				for (int32 X = Cell.X - 1; X <= Cell.X + 1; ++X)
+				{
+					for (const int32 Node : NodeCells.FindRef(FIntPoint(X, Y)))
+					{
+						const double Gap = FVector2D::Distance(FVector2D(Nodes[Node]), Polygon[Corner]);
+						if (Gap < Least || (Gap == Least && Node < Nearest))
+						{
+							Least = Gap;
+							Nearest = Node;
+						}
+					}
+				}
+			}
+			if (Nearest != INDEX_NONE)
+			{
+				Gates.AddUnique(Nearest);
+			}
+		}
+		// From each gate straight to the middle, where that crosses the outline once: in at the crossing, over its ground.
+		struct FWay
+		{
+			int32 Gate = INDEX_NONE;
+			FVector2D Entered;
+		};
+		TArray<FWay> Ways;
+		for (const int32 Gate : Gates)
+		{
+			const FVector2D From(Nodes[Gate]);
+			int32 Crossings = 0;
+			double Along = 0.0;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				double At = 0.0;
+				if (SegmentsCross(From, Middle, Polygon[Edge], Polygon[(Edge + 1) % Count], At))
+				{
+					++Crossings;
+					Along = At;
+				}
+			}
+			if (Crossings <= 1)
+			{
+				Ways.Add({ Gate, Crossings == 1 ? FMath::Lerp(From, Middle, Along) : From });
+			}
+		}
+		if (Ways.IsEmpty())
+		{
+			continue;
+		}
+		const int32 Hub = Nodes.Add(FVector(Middle, Ground.Z));
+		Lists.AddDefaulted();
+		for (const FWay& Way : Ways)
+		{
+			FDreamCityWalkEdge& Edge = Edges.AddDefaulted_GetRef();
+			Edge.Kind = EDreamCityWalkwayKind::Open;
+			Edge.Width = OpenWidth;
+			Edge.Start = Way.Gate;
+			Edge.End = Hub;
+			Edge.Points = { Nodes[Way.Gate] };
+			if (FVector2D::Distance(Way.Entered, FVector2D(Nodes[Way.Gate])) > 1.0)
+			{
+				Edge.Points.Add(FVector(Way.Entered, Ground.Z));
+			}
+			Edge.Points.Add(Nodes[Hub]);
+			Edge.Distances = DistancesAlong(Edge.Points);
+			Edge.Length = Edge.Distances.Last();
+			Lists[Way.Gate].Add(Edges.Num() - 1);
+			Lists[Hub].Add(Edges.Num() - 1);
+		}
+	}
 }
 
 TConstArrayView<int32> FDreamCityWalkGraph::JaywalksFrom(const int32 Edge) const

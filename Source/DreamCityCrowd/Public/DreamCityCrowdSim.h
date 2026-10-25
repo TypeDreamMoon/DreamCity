@@ -49,11 +49,12 @@ struct FDreamCityCrowdSettings
 	bool bKeepRight = true;
 
 	// At the end of a walkway each goes on one of the ways from there, drawn by these weights: along the next stretch of
-	// sidewalk, round a corner, over a road. Back the way they came only where there is no other.
+	// sidewalk, round a corner, over a road, across open ground. Back the way they came only where there is no other.
 
 	double AlongWeight = 2.0;
 	double CornerWeight = 1.0;
 	double CrossingWeight = 1.0;
+	double OpenWeight = 1.0;
 
 	/** Over a crossing with lights people start only on red for the road, with this long to spare beyond what crossing
 	 *  takes them, s. */
