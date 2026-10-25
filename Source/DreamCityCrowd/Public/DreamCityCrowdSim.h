@@ -8,6 +8,7 @@
 #include "DreamCityPlaces.h"
 #include "DreamCityCrowdPolicy.h"
 #include "DreamCityRandom.h"
+#include "Tasks/Task.h"
 
 class FDreamCityCrossings;
 class FDreamCityVehicleSim;
@@ -208,9 +209,25 @@ public:
 	FDreamCityCrowdSim(TSharedRef<const FDreamCityWalkGraph> InWalks, TSharedPtr<const FDreamCityCrossings> InCrossings, TArray<FDreamCityPersonKind> InKinds,
 		const FDreamCityCrowdSettings& InSettings, uint64 Seed);
 
-	/** One step of DeltaSeconds round Viewers, crossing roads as Traffic lets them; with no traffic, people cross as they
-	 *  come to a road. */
+	/** Waits for a step begun ahead. */
+	~FDreamCityCrowdSim();
+
+	FDreamCityCrowdSim(const FDreamCityCrowdSim&) = delete;
+	FDreamCityCrowdSim& operator=(const FDreamCityCrowdSim&) = delete;
+
+	/**
+	 * One step of DeltaSeconds round Viewers, crossing roads as Traffic lets them; with no traffic, people cross as they come
+	 * to a road. How fast each walks and where across the way, from where everyone was at its start, is worked out for them all
+	 * at once on the task graph; what they are let do at the roads, and the moving, one by one in slot order.
+	 */
 	void Step(double DeltaSeconds, TConstArrayView<FDreamCityViewer> Viewers, const FDreamCityVehicleSim* Traffic);
+
+	/**
+	 * Begins the next step now, on other threads, while the game goes on: how fast each would walk and where across the way,
+	 * from where everyone is. Step, called next, takes that up; anything told the crowd in between -- someone added, ordered,
+	 * put somewhere -- waits for it, and Step works it out again. The same people either way.
+	 */
+	void BeginStep();
 
 	/** Fills the walkways round the viewers at once, out to the spawn radius, seen or not: people already there as the city
 	 *  appears. */
@@ -258,6 +275,7 @@ public:
 	/** Sets the crowd's time, s. For a crowd just made, so that it runs on the city's clock. */
 	void SetTime(const double InTime)
 	{
+		Settle();
 		Time = InTime;
 	}
 
@@ -348,6 +366,35 @@ private:
 	void Locate();
 	FIntPoint CellOf(const FVector& Location) const;
 
+	/** A person's move this step, from where everyone was at its start: how fast, where across the way, whether they wait at a
+	 *  kerb, are let over or give up crossing away from the crossings. And what is still to be asked of a road they come up
+	 *  to -- its walk edge, how far short of it they would stop -- and what finishing the move takes then. */
+	struct FMove
+	{
+		int32 Slot = INDEX_NONE;
+		double Speed = 0.0;
+		double Side = 0.0;
+		bool bWaiting = false;
+		bool bCleared = false;
+		bool bDropJaywalk = false;
+		int32 Ask = INDEX_NONE;
+		double AskStop = 0.0;
+		double Cap = 0.0;
+		double Pace = 0.0;
+		double Here = 0.0;
+		double Want = 0.0;
+	};
+
+	/** Every person's move worked out from where everyone stands, each reading only that: on the task graph. */
+	void WorkOutMoves();
+	void WorkOutMove(FMove& Move) const;
+
+	/** The asks, in slot order, and every move finished. */
+	void FinishMoves(double DeltaSeconds, const FDreamCityVehicleSim* Traffic);
+
+	/** Waits for a step begun ahead and drops it: what is about to be told the crowd changes where everyone is. */
+	void Settle();
+
 	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);
 	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
 	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
@@ -374,6 +421,11 @@ private:
 	};
 	TArray<FSpot> Spots;
 	TMap<FIntPoint, TArray<int32>> Cells;
+
+	/** The moves of the step under way, or of the one begun ahead; and that one, while it holds. */
+	TArray<FMove> Moves;
+	UE::Tasks::FTask Begun;
+	bool bBegun = false;
 
 	/** The traffic's vehicles by track, for the step under way; made when first asked for. */
 	TMap<int32, TArray<int32>> VehiclesOn;

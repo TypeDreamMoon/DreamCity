@@ -21,6 +21,7 @@ with people round the players at once, and keep them as they move.
 | `WalkSpeed` | how fast people like to walk, each a share faster or slower (1.35 m/s) |
 | `Seed` | with the city's seed, what the crowd's randomness is drawn from |
 | `StepRate` | steps a second (30) |
+| `bStepAhead` | whether the next step is begun as the crowd's tick ends, on other threads while the rest of the frame goes on (on: Walking below) |
 | `bActors`, `ActorRadius`, `MaxActors` | whether people near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest (on, 50 m, 60) |
 | `WayBackReach` | how far off the walkways someone near the players looks for the way back to them, where a way can be found (150 m: below) |
 | `StaggerSpeed`, `KnockDownSpeed`, `ThrowSpeed` | how fast something must come at someone to make them stagger, knock them down, throw them (0.8 m/s, 4 m/s, 9 m/s) |
@@ -92,7 +93,12 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
 Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them. On
 their way over a road away from its crossings, only on the lanes they have still to cross.
 
-The same seed, players and traffic make the same people: everything is done in slot order, from one random stream.
+The same seed, players and traffic make the same people: everything is done in slot order, from one random stream. How
+fast each walks and where across the way is worked out for everyone at once on the task graph, each reading only where
+everyone stood; what they are let do at the roads -- which a game's or a behaviour's answer may decide -- and the moving
+follow, one by one in slot order. With `bStepAhead`, the next step's working out is begun as the crowd's tick ends, on
+other threads while the rest of the frame goes on, and taken up as the step is taken; anything told the crowd in between
+-- someone added, ordered, put back on the walkways -- waits for it, and the step is worked out again.
 
 ## Near the players
 

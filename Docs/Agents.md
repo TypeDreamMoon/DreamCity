@@ -86,8 +86,10 @@ players, as at the start.
 drawing, their behaviours and trips -- and how many vehicles, people, passengers and behaviours there are; under Unreal Insights
 each is a CPU scope of the same name (`DreamCityAgentsStats.h`). Recording, the Visual Logger draws the way each near the players
 goes (`LogDreamCityAgents`). A traffic works out every vehicle's speed on every core, each from where everything was at the
-step's start, the same on any number of them; the crowd's people, who may ask their behaviours as they come to a road, are
-worked out one after another. Only the instances that moved are sent to be drawn.
+step's start, the same on any number of them; a crowd every person's speed and side so too, then what they are let do at the
+roads -- which their behaviours may answer -- one after another, and with `bStepAhead` it begins its next step as its tick
+ends, on other threads while the rest of the frame goes on (`Crowd.md`, Walking). Only the instances that moved are sent to
+be drawn.
 
 `CityPerf.Xindu.WhatTheCityAgentsCostAFrame`, apart from the tests, measures it on the project's Xindu round a player walking a
 loop of its middle, and writes `Saved/DreamCityPerf/Xindu.md`. On 2026-10-18, the components as they come -- some 160 vehicles

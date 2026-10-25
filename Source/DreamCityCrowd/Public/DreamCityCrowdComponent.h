@@ -252,6 +252,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = "5", ClampMax = "120"))
 	float StepRate = 30.0f;
 
+	/** Whether the crowd's next step is begun as its tick ends, on other threads while the rest of the frame goes on: how fast
+	 *  each walks and where, worked out ahead, the same people either way. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City")
+	bool bStepAhead = true;
+
 	/** How far off the walkways someone near the players looks for the way back to them, where a way can be found
 	 *  (FindWayBack): further off, or with no way found, they stay where they are, and go once nobody sees them. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))

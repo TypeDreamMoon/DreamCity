@@ -558,6 +558,11 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Traffic->SetOtherObstacles(GatherObstacles());
 	}
 	Draw(Clock.Alpha());
+	// The next step begun now, on other threads, while the rest of the frame goes on.
+	if (bStepAhead)
+	{
+		Sim->BeginStep();
+	}
 	INC_DWORD_STAT_BY(STAT_DreamCityPeople, NumPeople());
 	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
 #if ENABLE_VISUAL_LOG

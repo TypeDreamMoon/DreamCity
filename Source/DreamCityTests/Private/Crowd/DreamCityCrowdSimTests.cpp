@@ -4,7 +4,8 @@
 // into each other along a walkway, nor for long where walkways meet, nor two coming at each other round a sharp corner; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
 // is on; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
 // none sees them and go where none does; someone whose place is told from outside is left where they are, and walks on
-// once put back; a policy chooses which way people go on and whether they cross; away from the crossings people cross a
+// once put back; steps begun ahead, on other threads, make the same people; a policy chooses which way people go on and
+// whether they cross; away from the crossings people cross a
 // road straight over, only into a gap in its traffic and never one of more lanes than they would, onto its other sidewalk,
 // the traffic never driving onto them; and someone going across the road crosses straight over rather than round by a
 // crossing.
@@ -386,6 +387,51 @@ bool FDreamCityCrowdSimSameTest::RunTest(const FString& Parameters)
 	const uint32 First = Run(5);
 	TestEqual(TEXT("two runs with the same seed and viewers end the same"), Run(5), First);
 	TestNotEqual(TEXT("another seed, other people"), Run(6), First);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimAheadTest, "DreamCity.Crowd.Sim.StepsBegunAheadMakeTheSamePeople",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimAheadTest::RunTest(const FString& Parameters)
+{
+	// The same crowd and traffic twice: each step worked out as it is taken, and each begun ahead as the frame before ends --
+	// now and then someone told to turn back in between, which the step begun ahead works out again.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const auto Run = [&](const bool bAhead, TArray<uint32>& OutDigests)
+	{
+		FStreets Streets(Layout, 11, /*bTraffic*/ true);
+		const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+		Streets.Populate(Viewers);
+		uint32 Turns = 0;
+		for (int32 Round = 0; Round < 30 * 40; ++Round)
+		{
+			Streets.Step(Viewers);
+			if (bAhead)
+			{
+				Streets.Crowd.BeginStep();
+			}
+			if (Round % 45 == 44)
+			{
+				int32 Told = INDEX_NONE;
+				Streets.Crowd.GetPeople().ForEach([&Told](const int32 Slot, const FDreamCityPerson&) { Told = Told == INDEX_NONE ? Slot : Told; });
+				FDreamCityPersonOrders Orders;
+				Orders.TurnBack = ++Turns;
+				Streets.Crowd.SetOrders(Streets.Crowd.GetPeople().HandleOf(Told), Orders);
+			}
+			if (Round % 30 == 29)
+			{
+				OutDigests.Add(HashCombine(Streets.Crowd.Digest(), Streets.Traffic->Digest()));
+			}
+		}
+		return Streets.Crowd.GetPeople().Num();
+	};
+	TArray<uint32> AsTaken;
+	TArray<uint32> Ahead;
+	const int32 People = Run(false, AsTaken);
+	Run(true, Ahead);
+	TestTrue(FString::Printf(TEXT("people walking: %d"), People), People > 40);
+	TestEqual(TEXT("begun ahead or as taken, every second the same"), Ahead, AsTaken);
 	return true;
 }
 
