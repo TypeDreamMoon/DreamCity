@@ -97,9 +97,9 @@ namespace DreamCityBakePrivate
 		return Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 	}
 
-	/** One lot's polygons, then its pieces, into Target. */
+	/** One lot's polygons, then its pieces, into Target; the triangles it made pieces of into Made too, each by its piece. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
-		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target)
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
@@ -107,15 +107,24 @@ namespace DreamCityBakePrivate
 		}
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
-			// Built offline, a piece at a tiling's edge is cut out of its mesh; one whose mesh has no source to cut
-			// is laid whole.
-			if (!Piece.Clip.IsEmpty() && DreamCity::Project::CutPiece(Piece, Target))
+			if (Piece.Clip.IsEmpty() && !Piece.Bend)
 			{
+				Target.AddPiece(Piece, Lot.Id);
 				continue;
 			}
-			// One bent along a curve is made of triangles; one whose mesh has no source to bend is laid on its chord.
-			if (Piece.Bend && DreamCity::Project::DeformPiece(Piece, Target))
+			// Built offline, a piece at a tiling's edge is cut out of its mesh, and one bent along a curve is made of
+			// triangles: gathered on their own, kept for growing the lot again, and then gathered here as they would have
+			// been. One whose mesh has no source to cut or bend is laid whole, on its chord.
+			FDreamCityMadePiece Triangles;
+			Triangles.Instance = Piece.Instance;
+			TArray<FDreamCityInstanceGroup> None;
+			FDreamCityBuildingTarget Own(Triangles.Surfaces, None, Target.Kind);
+			Own.KnownMaterials = Target.KnownMaterials;
+			if ((!Piece.Clip.IsEmpty() && DreamCity::Project::CutPiece(Piece, Own)) || (Piece.Bend && DreamCity::Project::DeformPiece(Piece, Own)))
 			{
+				Target.bReadsAssets = true;
+				Target.Append(Triangles.Surfaces, {});
+				Made.Add(MoveTemp(Triangles));
 				continue;
 			}
 			Target.AddPiece(Piece, Lot.Id);
@@ -305,6 +314,7 @@ namespace DreamCity::Project
 		Out.StreetPieces.Reset();
 		Out.Detached.Reset();
 		Out.Cuts.Reset();
+		Out.MadePieces.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces, Baked, &Out.Cuts);
 		// A kind the city gives a material of its own: its texture coordinates, drawn in metres, in repeats of the
 		// material's tile.
@@ -418,7 +428,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces);
 				continue;
 			}
 
@@ -443,7 +453,7 @@ namespace DreamCity::Project
 				Alone.KnownMaterials = &FirstMaterials;
 				Asking = &Made.Meshes;
 				AskedBy = Index;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Out.MadePieces);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				if (Alone.bReadsAssets)
@@ -463,6 +473,7 @@ namespace DreamCity::Project
 		{
 			Baked->PiecesPerGroup = Whole.PiecesPerGroup();
 		}
+		Out.MadePieces.Sort([](const FDreamCityMadePiece& A, const FDreamCityMadePiece& B) { return A.Instance < B.Instance; });
 		// The places people and vehicles go to: what each lot's grammar marked, and the doors of those that marked none.
 		Out.Points.Reset();
 		for (int32 Index = 0; Index < Count; ++Index)

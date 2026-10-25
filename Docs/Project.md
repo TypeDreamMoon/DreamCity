@@ -96,7 +96,9 @@ gets only from its sources: the sources are the city, and baking again is the re
   (`FDreamCityGrammarInstance::Deform`, an entry of the expansion's `Deforms`; a placed piece carries it as `Bend`) -- as surface, not as an instance: the triangles of its mesh's source, placed,
   cut where they cross a joint of the curve, each corner gone where the curve puts it
   (`DreamCity::Project::DeformPiece`), into the city's surfaces in the materials the piece is made of -- in a game's bake
-  and an offline one alike, so the preview and the baked cells draw the same. A street profile's go into the city's
+  and an offline one alike, so the preview and the baked cells draw the same. A lot's piece made so, bent or cut where its
+  tiling ends (`CutPiece`), is kept apart as well, its triangles by its identity (`UDreamCityData::MadePieces`, data
+  version 30), for a lot grown again at run time to draw it so ([Runtime.md](Runtime.md)). A street profile's go into the city's
   surfaces too, of a kind of their own (`StreetPiece`) that is not a building's, so that a city grown at run time draws
   them with its streets and grows only its buildings again (`Runtime.md`). They are untinted: a tint is custom data of
   an instance, and a surface has none. A mesh with no source to read, or a box standing in for a mesh, is laid on its

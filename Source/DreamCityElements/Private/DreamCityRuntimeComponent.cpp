@@ -155,6 +155,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	PreparedExpansion = Data->GetExpansionSnapshot();
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
+	Prepared->MadePieces = Data->MadePieces;
 	for (const FDreamCityDetachedLot& Lot : Data->Detached)
 	{
 		Prepared->Detached.AddDefaulted_GetRef().Lot = Lot.Lot;
@@ -709,6 +710,8 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		{
 			Batch = &Batches.Emplace_GetRef(Each.Key, MakeUnique<FBatch>());
 			Batch->Value->Target = FDreamCityBuildingTarget(Batch->Value->Surfaces, Batch->Value->Groups);
+			// A piece the bake bent or cut is drawn as the triangles it made of it, as the baked cells draw it.
+			Batch->Value->Target.MadeOf = [Made = Prepared.Get()](const FDreamCityId& Instance) { return Made->FindMadePiece(Instance); };
 		}
 		Batch->Value->Target.Add(Each.Value);
 		++Cell->Placed;

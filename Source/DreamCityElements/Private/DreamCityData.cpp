@@ -1008,8 +1008,10 @@ namespace DreamCityDataVersion
 		Stops = 28,
 		/** Beside what grows the lots, how its structs were laid out, for a build whose structs differ to read it by. */
 		ExpansionSchema = 29,
+		/** The lots' pieces the bake bent or cut, as triangles, for growing the lots again. */
+		MadePieces = 30,
 
-		Latest = ExpansionSchema,
+		Latest = MadePieces,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1095,6 +1097,12 @@ int32 UDreamCityData::LatestVersion()
 	return DreamCityDataVersion::Latest;
 }
 
+const TArray<FDreamCitySurfaceMesh>* UDreamCityData::FindMadePiece(const FDreamCityId& Instance) const
+{
+	const int32 Index = Algo::LowerBound(MadePieces, Instance, [](const FDreamCityMadePiece& Piece, const FDreamCityId& Value) { return Piece.Instance < Value; });
+	return MadePieces.IsValidIndex(Index) && MadePieces[Index].Instance == Instance ? &MadePieces[Index].Surfaces : nullptr;
+}
+
 TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
 {
 	namespace Version = DreamCityDataVersion;
@@ -1106,6 +1114,15 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
 	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
 	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
 	const bool bBusLines = !Traffic.Lines.IsEmpty();
+	// A grammar that bends or tiles its pieces may have made some of triangles.
+	bool bMadePieces = false;
+	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
+	{
+		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+		{
+			bMadePieces |= Rule.Terminal.Fit == EDreamCityMeshFit::Deform || Rule.Terminal.Fit == EDreamCityMeshFit::Tile;
+		}
+	}
 	struct FAdded
 	{
 		int32 Version;
@@ -1132,6 +1149,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
 		{ Version::LevelCrossings, bGroundRail, TEXT("its level crossings") },
 		{ Version::Portals, bUndergroundRail, TEXT("its underground lines' portals") },
 		{ Version::Stops, bBusLines, TEXT("the places people wait at its stops") },
+		{ Version::MadePieces, bMadePieces, TEXT("the pieces it bent or cut, for growing its lots again") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

@@ -78,6 +78,10 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	/** What its surfaces are: a grammar's building, or what a street profile placed. */
 	EDreamCitySurfaceKind Kind = EDreamCitySurfaceKind::Building;
 
+	/** Of a piece, the triangles a bake made it of -- bent, or cut where its tiling ends -- where they are kept
+	 *  (UDreamCityData::FindMadePiece): Add draws those instead of laying it as an instance, as the bake did. */
+	TFunction<const TArray<FDreamCitySurfaceMesh>*(const FDreamCityId&)> MadeOf;
+
 	FDreamCityBuildingTarget() = default;
 
 	FDreamCityBuildingTarget(TArray<FDreamCitySurfaceMesh>& InSurfaces, TArray<FDreamCityInstanceGroup>& InInstances, const EDreamCitySurfaceKind InKind = EDreamCitySurfaceKind::Building)
@@ -87,7 +91,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	{
 	}
 
-	/** Its polygons, then its pieces. */
+	/** Its polygons, then its pieces: each the triangles MadeOf gives it, where it gives some, else an instance. */
 	void Add(const FDreamCityBuilding& Building);
 
 	/** A polygon into the surface of its material; one drawn in a mesh's material loads the mesh to find it. */

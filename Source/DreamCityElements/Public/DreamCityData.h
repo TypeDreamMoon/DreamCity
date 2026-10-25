@@ -282,6 +282,20 @@ struct DREAMCITYELEMENTS_API FDreamCityDetachedLot
 	TArray<FDreamCityInstanceGroup> Instances;
 };
 
+/** A lot's piece the bake made of triangles -- bent along a curve (Fit = Deform), or cut where its tiling ends -- as it
+ *  drew them, world space: for whatever grows the lot again to draw it so. A game has no mesh source to bend or cut. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityMadePiece
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Instance;
+
+	UPROPERTY()
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+};
+
 /**
  * What growing a lot needs once the compiler is gone, as the bake kept it: the grammars the city compiled and the kits
  * they are built from, the pieces hands changed, and the meshes the bake asked for and did not find. A lot grown from
@@ -555,6 +569,11 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityDetachedLot> Detached;
 
+	/** The lots' pieces the bake made of triangles, by identity: drawn so where a lot grows again (Runtime.md), as they
+	 *  are in Surfaces. */
+	UPROPERTY()
+	TArray<FDreamCityMadePiece> MadePieces;
+
 	/** Where its sunken roads and lines are open to the sky: what writing it into a landscape opens the landscape in. */
 	UPROPERTY()
 	TArray<FDreamCityOpenCut> Cuts;
@@ -634,6 +653,9 @@ public:
 
 	/** Whether a lot was let go of: it has an actor of its own, and nothing grows it again. */
 	bool IsDetached(const FDreamCityId& Lot) const;
+
+	/** The triangles the bake made a piece of, by its identity: null for a piece laid as an instance. */
+	const TArray<FDreamCitySurfaceMesh>* FindMadePiece(const FDreamCityId& Instance) const;
 
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
 	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use; street

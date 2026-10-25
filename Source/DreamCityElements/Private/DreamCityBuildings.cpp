@@ -36,6 +36,11 @@ void FDreamCityBuildingTarget::Add(const FDreamCityBuilding& Building)
 	}
 	for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
 	{
+		if (const TArray<FDreamCitySurfaceMesh>* Made = MadeOf ? MadeOf(Piece.Instance) : nullptr)
+		{
+			Append(*Made, {});
+			continue;
+		}
 		AddPiece(Piece, Building.Lot);
 	}
 }
