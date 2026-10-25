@@ -654,6 +654,88 @@ struct DREAMCITYCROWD_API FDreamCityGoToTask : public FDreamCityPersonTaskBase
 	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
 };
 
+/** A place someone takes for themselves while their state is active: of those for Goal -- a place's tag, seat or stop, or a
+ *  lot's use -- the nearest within MaxDistance that nobody else of the crowd holds; they go to it and stand there, and it is
+ *  theirs until the state is left. Gone as soon as they go. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityUseRule : public FDreamCityGoalRule
+{
+	GENERATED_BODY()
+
+	/** They have come to it. */
+	UPROPERTY(EditAnywhere, Category = "Output")
+	bool bThere = false;
+};
+
+USTRUCT(meta = (DisplayName = "Use", Category = "Dream City|Person", DreamStateTree = "Person.Use", DreamStateTreeArgs = "Goal"))
+struct DREAMCITYCROWD_API FDreamCityUseTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityUseRule;
+
+	FDreamCityUseTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
+};
+
+/** Someone going by a line while their state is active: Line, a rail line's name or a bus or tram line's -- none for whatever
+ *  stops nearest them -- from the nearest way up to one of its stations, or the nearest of its stops, to To, a station or stop
+ *  of it by name, or one drawn for them where none is named or it is where they get on. They walk there and are handed to the
+ *  trains or the traffic as they come, leaving the crowd; at the other end they are taken back, going on. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityBoardRule : public FDreamCityGoalRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Line;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName To;
+
+	/** The line found: a bus or tram line of the traffic's, or a rail line; its index; the station or stop they get on at and
+	 *  the one they get off at, by index (FDreamCityTransit::Stations, or FDreamCityLine::Stops). */
+	bool bByRoad = false;
+	int32 Along = INDEX_NONE;
+	int32 From = INDEX_NONE;
+	int32 Off = INDEX_NONE;
+};
+
+USTRUCT(meta = (DisplayName = "Board", Category = "Dream City|Person", DreamStateTree = "Person.Board", DreamStateTreeArgs = "Line,To"))
+struct DREAMCITYCROWD_API FDreamCityBoardTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityBoardRule;
+
+	FDreamCityBoardTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
+};
+
 /** A step of how someone near the players reacts, as the state is entered; done when it is over. Pushed by Push, cm/s, or,
  *  with none, by what last hit them; for Duration, s, or as long as the person's own. */
 USTRUCT()

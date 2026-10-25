@@ -15,6 +15,8 @@
 #include "StateTreeReference.h"
 #include "DreamCityCrowdComponent.generated.h"
 
+struct FDreamCityBoardRule;
+
 class APawn;
 class FDreamCityRandom;
 class FDreamCityLaneGraph;
@@ -381,6 +383,27 @@ public:
 	 */
 	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
 
+	/**
+	 * Of the places for Goal -- a place's tag or a lot's use -- the nearest within MaxDistance of From that nobody holds, held for
+	 * the person of Number: TakePlace gives it nobody else until FreePlace lets it go. INDEX_NONE for none.
+	 */
+	int32 TakePlace(FName Goal, const FVector& From, FDreamCityRandom& Random, double MaxDistance, int32 Number);
+	void FreePlace(int32 Place, int32 Number);
+
+	/** Who holds a place, by their Number; INDEX_NONE for nobody. */
+	int32 HolderOf(int32 Place) const
+	{
+		const int32* Holder = HeldPlaces.Find(Place);
+		return Holder ? *Holder : INDEX_NONE;
+	}
+
+	/**
+	 * Where someone at Rule.Agent's location gets on Rule.Line -- none for any -- and where they get off, To or drawn from Random:
+	 * the place they go to first (Rule.Place), the line and the station or stop at each end. False where no line of that name,
+	 * or none at all, has a station or stop they can walk to.
+	 */
+	bool PlanBoarding(FDreamCityBoardRule& Rule, FDreamCityRandom& Random) const;
+
 	/** The city's places, as the crowd was made; null before. */
 	const FDreamCityPlaces* GetPlaces() const
 	{
@@ -548,6 +571,12 @@ private:
 
 	/** The trains of the crowd's city; null when none. */
 	class UDreamCityTrainsComponent* FindTrains() const;
+
+	/** Hands someone come to where their Board rule sends them to the trains or the traffic; true where they are taken. */
+	bool BoardByRule(const FDreamCityPerson& Person, const FDreamCityBoardRule& Rule, const FTrip& Trip);
+
+	/** The places held by Use, by place: who holds each, by Number. */
+	TMap<int32, int32> HeldPlaces;
 
 
 	/** The bus or tram stop a place is (FDreamCityLineStop::Id); none for any other. */

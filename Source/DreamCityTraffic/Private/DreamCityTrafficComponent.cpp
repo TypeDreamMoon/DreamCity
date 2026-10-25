@@ -2189,7 +2189,7 @@ bool UDreamCityTrafficComponent::ServesStop(const FDreamCityId& Stop) const
 	return StopsById.Contains(Stop);
 }
 
-bool UDreamCityTrafficComponent::Board(UObject* From, const int32 Kind, const FName Who, const FDreamCityId& Stop, const uint64 Draw)
+bool UDreamCityTrafficComponent::Board(UObject* From, const int32 Kind, const FName Who, const FDreamCityId& Stop, const uint64 Draw, const int32 Off)
 {
 	const UDreamCityData* Data = PreparedCity.Get();
 	const TPair<int32, int32>* At = StopsById.Find(Stop);
@@ -2215,7 +2215,7 @@ bool UDreamCityTrafficComponent::Board(UObject* From, const int32 Kind, const FN
 		Rider.State = EDreamCityPassengerState::Riding;
 		Rider.Line = At->Key;
 		Rider.Station = At->Value;
-		Rider.Destination = (At->Value + Random.RangeInt(1, Count - 1)) % Count;
+		Rider.Destination = Off >= 0 && Off < Count && Off != At->Value ? Off : (At->Value + Random.RangeInt(1, Count - 1)) % Count;
 		Rider.Train = Index;
 		Running.Standing = FMath::Max(Running.Standing, double(BoardTime));
 		return true;

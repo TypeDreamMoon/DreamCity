@@ -1,15 +1,21 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// What a behaviour asks of where an agent is: the district and the use of the lots along the way it is on (District,
-// LotUse).
+// What a behaviour asks of where an agent is and of the places it goes to: the district and the use of the lots along the
+// way it is on (District, LotUse); a place someone holds for themselves while their state is active (Person.Use); and where
+// someone gets on a line and off it (Person.Board).
 
 #include "DreamCityAgentNodes.h"
 #include "DreamCityAgents.h"
 #include "DreamCityCity.h"
+#include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
+#include "DreamCityPersonBehaviour.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
+#include "DreamCityRandom.h"
+#include "Engine/World.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -86,6 +92,75 @@ bool FDreamCityWhereIsTest::RunTest(const FString& Parameters)
 	const FDreamCityWhere Lost = DreamCity::Agents::WhereIs(*Data, EDreamCityAgentKind::Person, FVector(10000.0, 10000.0, 15.0) + FVector(0.0, 0.0, 50000.0));
 	TestTrue(TEXT("nowhere far from every way"), Lost.Way == INDEX_NONE && Lost.Use.IsNone() && !Lost.District.IsValid());
 	TestTrue(TEXT("a train on no such way"), DreamCity::Agents::WhereIs(*Data, EDreamCityAgentKind::Train, FVector(10000.0, 1000.0, 15.0)).Way == INDEX_NONE);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUseAndBoardTest, "DreamCity.Agents.Behaviour.HoldingAPlaceAndGettingOnALine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityUseAndBoardTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(Bake(*this));
+	if (!TestEqual(TEXT("the bus line"), Data->Traffic.Lines.Num(), 1))
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = Data.Get();
+	Crowd->bActors = false;
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
+	Viewer.Forward = FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+	Crowd->SetViewers({ Viewer });
+	Holder->SetRootComponent(Crowd);
+	Crowd->RegisterComponent();
+	Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	if (!TestNotNull(TEXT("the crowd's places"), Crowd->GetPlaces()))
+	{
+		return false;
+	}
+
+	// Two at the same spot each hold the nearest stop free of the other; let go, it is the next one's.
+	const FVector At = Data->Traffic.Lines[0].Stops[1].Waiting;
+	FDreamCityRandom Random(7);
+	const int32 First = Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 1);
+	const int32 Second = Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 2);
+	TestTrue(TEXT("each a stop"), First != INDEX_NONE && Second != INDEX_NONE);
+	TestNotEqual(TEXT("not the same one"), First, Second);
+	TestTrue(TEXT("the first the nearest"), First != INDEX_NONE && FVector::Dist(Crowd->GetPlaces()->GetPlaces()[First].Location, At) < 100.0);
+	TestEqual(TEXT("held by the first"), Crowd->HolderOf(First), 1);
+	TestEqual(TEXT("the same again for the one who holds it"), Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 1), First);
+	Crowd->FreePlace(First, 2);
+	TestEqual(TEXT("let go only by who holds it"), Crowd->HolderOf(First), 1);
+	Crowd->FreePlace(First, 1);
+	TestEqual(TEXT("let go"), Crowd->HolderOf(First), INDEX_NONE);
+	TestEqual(TEXT("the next one's"), Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 3), First);
+
+	// Getting on: at the nearest stop of the line, off at the one named; at one drawn where none is; no line of a name, nowhere.
+	FDreamCityBoardRule Rule;
+	Rule.Agent.Kind = EDreamCityAgentKind::Person;
+	Rule.Agent.Location = At;
+	Rule.To = TEXT("Northside");
+	TestTrue(TEXT("a way on"), Crowd->PlanBoarding(Rule, Random));
+	TestTrue(TEXT("by road, the bus line"), Rule.bByRoad && Rule.Along == 0);
+	TestEqual(TEXT("on at the nearest stop"), Rule.From, 1);
+	TestEqual(TEXT("off at the one named"), Rule.Off, Data->Traffic.Lines[0].Stops.IndexOfByPredicate([](const FDreamCityLineStop& Stop) { return Stop.Name == TEXT("Northside"); }));
+	TestTrue(TEXT("walking to where people wait for it"), Rule.Place == First);
+	FDreamCityBoardRule Anywhere;
+	Anywhere.Agent = Rule.Agent;
+	Anywhere.Line = TEXT("Loop");
+	TestTrue(TEXT("the line named"), Crowd->PlanBoarding(Anywhere, Random) && Anywhere.Off != INDEX_NONE && Anywhere.Off != Anywhere.From);
+	FDreamCityBoardRule Nowhere;
+	Nowhere.Agent = Rule.Agent;
+	Nowhere.Line = TEXT("NoSuchLine");
+	TestFalse(TEXT("no line of that name"), Crowd->PlanBoarding(Nowhere, Random));
+	FDreamCityBoardRule NoStop;
+	NoStop.Agent = Rule.Agent;
+	NoStop.To = TEXT("NoSuchStop");
+	TestFalse(TEXT("no stop of that name"), Crowd->PlanBoarding(NoStop, Random));
 	return true;
 }
 

@@ -174,6 +174,8 @@ A person's:
 | Stagger, Fall, Limp, Get Up | task | a step of how they react to a hit, for `Duration` (their own, at 0), pushed by `Push` or by what last hit them. Near the players |
 | Play Animation | task | they stand and play `Animation`, looping or not, for `Duration`. Near the players |
 | Go To | rule and task | they go to one of the nearest few places for `Goal` -- a lot's use or a place's tag -- or the way into the lot whose story is `Story`, by the shortest way, and stand there; `bEnter`, they go in and are gone. Done as they come; `Place` the place chosen |
+| Use | rule and task | they take a place for themselves -- of those for `Goal`, a seat, a stop, a lot's use, the nearest within `MaxDistance` nobody else holds by Use -- go to it and stand there; it is theirs until the state is left or they go. `bThere` once they have come; it fails where none is free |
+| Board | rule and task | they go by `Line` -- a rail line's or a bus or tram line's name; none for whatever stops nearest them -- from the nearest way up to one of its stations or the nearest of its stops, to `To`, a station or stop of it by name, or one drawn for them: they walk there, and as they come are handed to the trains or to what stands at the stop, leaving the crowd; at the other end they are back, going on. It fails where no such line has a station or stop they can walk to |
 | Answer Way, Answer Cross, Answer Hit, Answer Dodge | answer | |
 | Walkway | evaluator | `Edge`, `Kind`, `Place`, `ToEnd` |
 | Walk Place | condition | they are `Waiting` at a kerb, `OnCrossing`, `OnSidewalk`, or `Off` the walkways |

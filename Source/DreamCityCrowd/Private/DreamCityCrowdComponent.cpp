@@ -16,7 +16,7 @@
 #include "DreamCityPopulation.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficComponent.h"
-#include "DreamCityTrafficComponent.h"
+#include "DreamCityTransit.h"
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
@@ -343,6 +343,7 @@ void UDreamCityCrowdComponent::Discard()
 	Lanes.Reset();
 	Places.Reset();
 	TripsByNumber.Reset();
+	HeldPlaces.Reset();
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
@@ -1812,6 +1813,146 @@ UDreamCityTrainsComponent* UDreamCityCrowdComponent::FindTrains() const
 	return Agents && Data ? Agents->FindAgents<UDreamCityTrainsComponent>([Data](const UDreamCityTrainsComponent& Trains) { return Trains.GetAgentsCity() == Data; }) : nullptr;
 }
 
+int32 UDreamCityCrowdComponent::TakePlace(const FName Goal, const FVector& From, FDreamCityRandom& Random, const double MaxDistance, const int32 Number)
+{
+	if (!Places)
+	{
+		return INDEX_NONE;
+	}
+	TArray<int32> Free;
+	for (const int32 Candidate : Places->OfGoal(Goal))
+	{
+		const int32* Holder = HeldPlaces.Find(Candidate);
+		if (!Holder || *Holder == Number)
+		{
+			Free.Add(Candidate);
+		}
+	}
+	const int32 Place = Places->Choose(Free, From, Random, false, 0.0, MaxDistance, 1);
+	if (Place != INDEX_NONE)
+	{
+		HeldPlaces.Add(Place, Number);
+	}
+	return Place;
+}
+
+void UDreamCityCrowdComponent::FreePlace(const int32 Place, const int32 Number)
+{
+	if (const int32* Holder = HeldPlaces.Find(Place); Holder && *Holder == Number)
+	{
+		HeldPlaces.Remove(Place);
+	}
+}
+
+bool UDreamCityCrowdComponent::PlanBoarding(FDreamCityBoardRule& Rule, FDreamCityRandom& Random) const
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Data || !Places)
+	{
+		return false;
+	}
+	const FVector From = Rule.Agent.Location;
+	double Best = TNumericLimits<double>::Max();
+	const auto Consider = [&](const int32 Place, const bool bByRoad, const int32 Along, const int32 At)
+	{
+		if (!Places->GetPlaces().IsValidIndex(Place) || Places->GetPlaces()[Place].WalkEdge == INDEX_NONE)
+		{
+			return;
+		}
+		const double Distance = FVector::Dist(Places->GetPlaces()[Place].Location, From);
+		if (Distance < Best && Distance <= Rule.MaxDistance)
+		{
+			Best = Distance;
+			Rule.Place = Place;
+			Rule.bByRoad = bByRoad;
+			Rule.Along = Along;
+			Rule.From = At;
+		}
+	};
+	// The bus and tram lines' stops, each where people wait for it.
+	for (int32 Line = 0; Line < Data->Traffic.Lines.Num(); ++Line)
+	{
+		const FDreamCityLine& Each = Data->Traffic.Lines[Line];
+		if (!Rule.Line.IsNone() && Each.Name != Rule.Line)
+		{
+			continue;
+		}
+		for (const int32 Place : Places->WithTag(DreamCity::PointTags::Stop))
+		{
+			const FDreamCityId Stop = StopOf(Places->GetPlaces()[Place]);
+			const int32 At = Each.Stops.IndexOfByPredicate([&Stop](const FDreamCityLineStop& Of) { return Of.Id == Stop; });
+			if (At != INDEX_NONE)
+			{
+				Consider(Place, true, Line, At);
+			}
+		}
+	}
+	// The rail lines' stations, by their ways up.
+	for (int32 Station = 0; Station < Data->Transit.Stations.Num(); ++Station)
+	{
+		const int32 Line = Data->Transit.Stations[Station].Line;
+		if (!Data->Transit.Lines.IsValidIndex(Line) || (!Rule.Line.IsNone() && Data->Transit.Lines[Line].Name != Rule.Line))
+		{
+			continue;
+		}
+		for (const int32 Side : { 1, -1 })
+		{
+			Consider(Places->StationAccess(Station, Side, /*bEither*/ false), false, Line, Station);
+		}
+	}
+	if (Rule.Place == INDEX_NONE)
+	{
+		return false;
+	}
+	// Off at To, by name, or at another drawn for them.
+	TArray<int32> Others;
+	if (Rule.bByRoad)
+	{
+		const FDreamCityLine& Line = Data->Traffic.Lines[Rule.Along];
+		for (int32 Stop = 0; Stop < Line.Stops.Num(); ++Stop)
+		{
+			if (Stop != Rule.From && (Rule.To.IsNone() || Line.Stops[Stop].Name == Rule.To))
+			{
+				Others.Add(Stop);
+			}
+		}
+	}
+	else
+	{
+		for (int32 Station = 0; Station < Data->Transit.Stations.Num(); ++Station)
+		{
+			if (Station != Rule.From && Data->Transit.Stations[Station].Line == Rule.Along && (Rule.To.IsNone() || Data->Transit.Stations[Station].Name == Rule.To))
+			{
+				Others.Add(Station);
+			}
+		}
+	}
+	if (Others.IsEmpty())
+	{
+		return false;
+	}
+	Rule.Off = Others[FMath::Min(int32(Random.Fraction() * Others.Num()), Others.Num() - 1)];
+	return true;
+}
+
+bool UDreamCityCrowdComponent::BoardByRule(const FDreamCityPerson& Person, const FDreamCityBoardRule& Rule, const FTrip& Trip)
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Data || !Places || !Places->GetPlaces().IsValidIndex(Rule.Place))
+	{
+		return false;
+	}
+	if (Rule.bByRoad)
+	{
+		UDreamCityTrafficComponent* Lines = FindTraffic();
+		const FDreamCityId Stop = StopOf(Places->GetPlaces()[Rule.Place]);
+		return Lines && Lines->Board(this, Person.Kind, NAME_None, Stop, DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/ride"), Person.Number, Trip.Leg)), Rule.Off);
+	}
+	UDreamCityTrainsComponent* Trains = FindTrains();
+	const FDreamCityPlace& Place = Places->GetPlaces()[Rule.Place];
+	return Trains && Trains->Board(this, Person.Kind, NAME_None, Rule.From, Rule.Off, Place.bOnPlatform ? Place.Side : 0);
+}
+
 FDreamCityId UDreamCityCrowdComponent::StopOf(const FDreamCityPlace& Place) const
 {
 	const UDreamCityData* Data = SourceCity();
@@ -2040,6 +2181,15 @@ void UDreamCityCrowdComponent::TendTrips()
 			if (Trip.bByBehaviour)
 			{
 				// Their behaviour sees them come, and the city hears it; in, where it said so.
+				// Come where their Board rule sends them: on what comes there.
+				if (const FDreamCityBrain* Riding = Brains.Find(int32(Number)))
+				{
+					if (const FDreamCityBoardRule* Board = Riding->Mind.FindRule<FDreamCityBoardRule>(); Board && Board->Place == Trip.Place && BoardByRule(*Person, *Board, Trip))
+					{
+						Gone.Add(Handle);
+						break;
+					}
+				}
 				if (!Trip.bTold)
 				{
 					Trip.bTold = true;

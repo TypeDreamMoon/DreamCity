@@ -485,10 +485,11 @@ public:
 
 	/**
 	 * Someone of From -- a crowd, an IDreamCityRiders -- of its Kind, Who where they are someone, getting on the bus or tram that
-	 * stands at the stop of identity Stop now with room aboard: to another stop of its line, drawn from Draw, where they are
-	 * taken back (IDreamCityRiders::TakeBack). False where nothing stands there with room.
+	 * stands at the stop of identity Stop now with room aboard: to Off, another stop of its line by its index, or, where Off is
+	 * none or that stop itself, one drawn from Draw, where they are taken back (IDreamCityRiders::TakeBack). False where
+	 * nothing stands there with room.
 	 */
-	bool Board(UObject* From, int32 Kind, FName Who, const FDreamCityId& Stop, uint64 Draw);
+	bool Board(UObject* From, int32 Kind, FName Who, const FDreamCityId& Stop, uint64 Draw, int32 Off = INDEX_NONE);
 
 	/** How many have got off a bus or tram since the traffic was made. */
 	int32 NumCarried() const

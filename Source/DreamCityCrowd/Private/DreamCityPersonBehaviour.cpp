@@ -222,6 +222,85 @@ void FDreamCityGoToTask::ExitState(FStateTreeExecutionContext& Context, const FS
 	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
 }
 
+FDreamCityUseTask::FDreamCityUseTask()
+{
+	bShouldStateChangeOnReselect = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+}
+
+bool FDreamCityUseTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	Linker.LinkExternalData(CrowdHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityUseTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
+	FDreamCityRandom Random(Mind.Random.GetUnsignedInt());
+	Data.Place = Context.GetExternalData(CrowdHandle).TakePlace(Data.Goal, Data.Agent.Location, Random, Data.MaxDistance, Data.Agent.Number);
+	if (Data.Place == INDEX_NONE)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Data.Arrivals = Mind.Arrivals;
+	Data.bThere = false;
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Mind, Data);
+}
+
+EStateTreeRunStatus FDreamCityUseTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.bThere |= Context.GetExternalData(MindHandle).Arrivals != Data.Arrivals;
+	return EStateTreeRunStatus::Running;
+}
+
+void FDreamCityUseTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Context.GetExternalData(CrowdHandle).FreePlace(Data.Place, Data.Agent.Number);
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Data);
+}
+
+FDreamCityBoardTask::FDreamCityBoardTask()
+{
+	bShouldStateChangeOnReselect = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+}
+
+bool FDreamCityBoardTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	Linker.LinkExternalData(CrowdHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityBoardTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
+	FDreamCityRandom Random(Mind.Random.GetUnsignedInt());
+	if (!Context.GetExternalData(CrowdHandle).PlanBoarding(Data, Random))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Data.Arrivals = Mind.Arrivals;
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Mind, Data);
+}
+
+EStateTreeRunStatus FDreamCityBoardTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	// Until they are handed over: then they are gone, and so is this.
+	return EStateTreeRunStatus::Running;
+}
+
+void FDreamCityBoardTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
 FDreamCityReactTask::FDreamCityReactTask()
 {
 	bShouldCopyBoundPropertiesOnTick = false;
