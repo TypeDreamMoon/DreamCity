@@ -248,12 +248,13 @@ void UDreamCityTrafficComponent::GetMovers(TArray<FDreamCityMover>& Out) const
 		{
 			continue;
 		}
+		// A body where it is; one the traffic moves where the traffic has it, at its step, whatever the frame.
 		FDreamCityMover& Mover = Out.AddDefaulted_GetRef();
+		const bool bBody = Body.Mode == EDreamCityVehicleMode::Physics;
 		Mover.Actor = Actor;
-		Mover.Ground = GroundOf(*Actor);
+		Mover.Ground = bBody ? GroundOf(*Actor) : Sim->TransformOf(Slot, 1.0);
 		Mover.HalfSize = KindSizes[Body.Kind] * 0.5;
-		Mover.Velocity = Body.Mode == EDreamCityVehicleMode::Physics ? BodyVelocity(Actor)
-			: Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X) * Sim->GetVehicles()[Slot].Speed;
+		Mover.Velocity = bBody ? BodyVelocity(Actor) : Mover.Ground.GetUnitAxis(EAxis::X) * Sim->GetVehicles()[Slot].Speed;
 	}
 	for (const FLoose& Body : Loose)
 	{
@@ -1106,7 +1107,8 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	Obstacles.Append(CrossingObstacles());
 	Sim->SetObstacles(MoveTemp(Obstacles));
 	// On the city's clock: as it runs faster or slower than the world, or stands.
-	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
+	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
+	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)
 	{
 		{
 			DREAMCITY_SCOPE(STAT_DreamCityTrafficSteps);
@@ -1115,11 +1117,19 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		Think(Viewers);
 		TendTrips(Viewers);
 		TendLines(Viewers);
+		// Those near the players on the same steps -- which are actors, which bodies, how each drives -- so that what they do
+		// is the same whatever the frame rate.
+		if (bActors)
+		{
+			UpdateTiers(Viewers);
+			TendLoose(Viewers);
+			DriveBodies();
+		}
 	}
-	if (bActors)
+	// With the city's clock standing, the players still meet what is near them.
+	if (bActors && CityDelta <= 0.0)
 	{
 		UpdateTiers(Viewers);
-		TendLoose(Viewers, DeltaTime);
 	}
 	TendParked(Viewers);
 	INC_DWORD_STAT_BY(STAT_DreamCityVehicles, NumVehicles());
@@ -1144,7 +1154,10 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 #endif
 
-	PlaceAndDrive(Clock.Alpha(), DeltaTime);
+	if (bActors)
+	{
+		PlaceNear(Clock.Alpha());
+	}
 	Draw(Clock.Alpha());
 	DrawSignals();
 }
@@ -1536,7 +1549,23 @@ void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityVie
 	});
 }
 
-void UDreamCityTrafficComponent::PlaceAndDrive(const double Alpha, const float DeltaTime)
+void UDreamCityTrafficComponent::PlaceNear(const double Alpha)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		const FNear& Body = Near[Slot];
+		AActor* Actor = Body.Actor.Get();
+		IDreamCityTrafficVehicle* Vehicle = AsVehicle(Actor);
+		if (Vehicle && Body.Mode == EDreamCityVehicleMode::Kinematic && Sim->GetVehicles().IsAlive(Slot))
+		{
+			// Moved, not put: what it meets on the way it pushes.
+			Actor->SetActorTransform(Vehicle->GetTrafficOffset() * Sim->TransformOf(Slot, Alpha), false, nullptr, ETeleportType::None);
+		}
+	}
+}
+
+void UDreamCityTrafficComponent::DriveBodies()
 {
 	using namespace DreamCityTrafficComponentPrivate;
 	TArray<FVector> Way;
@@ -1549,12 +1578,7 @@ void UDreamCityTrafficComponent::PlaceAndDrive(const double Alpha, const float D
 		{
 			continue;
 		}
-		if (Body.Mode == EDreamCityVehicleMode::Kinematic)
-		{
-			// Moved, not put: what it meets on the way it pushes.
-			Actor->SetActorTransform(Vehicle->GetTrafficOffset() * Sim->TransformOf(Slot, Alpha), false, nullptr, ETeleportType::None);
-		}
-		else if (Body.Mode == EDreamCityVehicleMode::Physics)
+		if (Body.Mode == EDreamCityVehicleMode::Physics)
 		{
 			const FDreamCityVehicle& State = Sim->GetVehicles()[Slot];
 			Sim->WayAhead(Sim->GetVehicles().HandleOf(Slot), FMath::Max(1500.0, State.Speed * 2.5), 100.0, Way);
@@ -1563,13 +1587,14 @@ void UDreamCityTrafficComponent::PlaceAndDrive(const double Alpha, const float D
 			Settings.MaxSteerAngle = Vehicle->GetTrafficMaxSteerAngle();
 			Settings.LookAheadTime = SteerLookAhead;
 			Settings.MinLookAhead = MinSteerLookAhead;
-			Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, DeltaTime));
+			Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, Clock.Step));
 		}
 	}
 }
 
-void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewer> Viewers, const float DeltaTime)
+void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewer> Viewers)
 {
+	const double DeltaTime = Clock.Step;
 	using namespace DreamCityTrafficComponentPrivate;
 	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
 	for (int32 Index = Loose.Num() - 1; Index >= 0; --Index)

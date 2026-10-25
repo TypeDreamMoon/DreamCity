@@ -513,8 +513,12 @@ private:
 	/** Each person made what their tier says: drawn, or an actor. */
 	void UpdateTiers(TConstArrayView<FDreamCityViewer> Viewers);
 
-	/** Actors walked where the crowd says; those hit, dodging, or going back to the walkways tended. */
-	void Tend(TConstArrayView<FDreamCityViewer> Viewers, double Alpha, float DeltaTime);
+	/** Actors near the players, a step of the crowd's: hit by what moves, out of the way of what comes at them, back to the
+	 *  walkways -- each from where it stood at the step, whatever the frame rate. */
+	void TendNear(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Actors put where the crowd and their own steps have them, Alpha of the way into the next step. */
+	void PlaceNear(double Alpha);
 
 	/** What moves among the people: the traffic's vehicles, the players, and what a game added. */
 	TArray<FDreamCityMover> GatherMovers() const;
@@ -766,6 +770,13 @@ private:
 		int32 WayStep = 0;
 		FVector WayTo = FVector::ZeroVector;
 		double WayAge = 0.0;
+
+		/** Off the walkways on its own feet -- dodging, going back -- where they were a step ago and are at this one, the way
+		 *  it faces and how fast it goes: drawn between the two. */
+		FVector Was = FVector::ZeroVector;
+		FVector At = FVector::ZeroVector;
+		FRotator Facing = FRotator::ZeroRotator;
+		float Pace = 0.0f;
 	};
 	TArray<FNear> Near;
 

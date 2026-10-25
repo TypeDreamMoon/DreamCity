@@ -119,6 +119,12 @@ wearing its mesh, walked where the crowd says. Off the walkways it stays an acto
   found, they walk straight back from no further than 30 m; further off, or with no way there, they stay where they are,
   and go once nobody sees them.
 
+Who is an actor, who is hit, who gets out of the way and how they walk back are worked out on the crowd's own steps, from
+where everyone and everything moving stood at the step -- someone off the walkways where their own steps have taken them
+-- and each frame only puts the actors between two steps. So what the people near a player do is the same at any frame
+rate no lower than the step rate, for the same players at each step; how an actor reacts to a hit -- staggering, falling,
+limp in the physics scene, getting up -- is its own, on the world's frames (`Architecture.md`, Traffic and people are simulated by DreamCity).
+
 **People of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityCrowdPerson` (`DreamCityCrowdPerson.h`):
 it is told what it is -- put away, walked, left to react -- where its feet go and how fast it walks while walked, and that
 it was hit and how hard; it tells whether it is still reacting, and where its feet are.

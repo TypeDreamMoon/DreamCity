@@ -171,6 +171,11 @@ A body goes back to being moved along its lane, or to an instance, only on its w
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
 with nothing, and used again.
 
+What each is, how a body is told to drive, and when one let go of takes its lane again are worked out on the traffic's own
+steps, from where everything stood at the step; each frame only puts the actors between two steps. So what the vehicles
+near a player do is the same at any frame rate no lower than the step rate, for the same players at each step -- up to what
+the physics scene does with the bodies (`Architecture.md`, Traffic and people are simulated by DreamCity).
+
 **Parked cars.** Where a road's class has `Parking` (`Roads.md`), cars stand in its spots: which spots, and what car,
 the seed says, the same every run -- a kind longer than a spot parks in none. Far off they are instances of their
 kinds' meshes, out to `SpawnRadius` of a player; near, the nearest are actors standing in their spots, kinematic,

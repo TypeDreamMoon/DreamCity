@@ -270,11 +270,13 @@ bool FDreamCityCrowdComponentHitTest::RunTest(const FString& Parameters)
 		}
 		const double Radius = Crowd->GetSim()->GetKinds()[0].Radius;
 		const FVector Across = Person->GetCrowdFeet().GetUnitAxis(EAxis::Y);
-		// Put a frame's travel short of touching them, standing; then moved on to touch them.
-		for (int32 Step = 0; Step < 2; ++Step)
+		const FVector Feet = Person->GetCrowdFeet().GetLocation();
+		// Coming at them from the side in a straight line, two frames' travel short of touching them, then on at Speed a
+		// frame at a time, to touch them and on a frame's travel into them: a step of the crowd's, every other frame, sees
+		// it touch.
+		for (int32 Step = 0; Step < 4; ++Step)
 		{
-			const FVector Feet = Person->GetCrowdFeet().GetLocation();
-			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (Step == 0 ? Speed * Frame : 0.0));
+			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (2 - Step) * Speed * Frame);
 			Mover->SetActorLocationAndRotation(Middle + FVector(0.0, 0.0, HalfSize.Z), Across.Rotation());
 			Tick(World, Streets, 1);
 		}
@@ -363,15 +365,15 @@ bool FDreamCityCrowdComponentWayBackTest::RunTest(const FString& Parameters)
 		}
 		const double Radius = Crowd->GetSim()->GetKinds()[0].Radius;
 		const FVector Across = Person->GetCrowdFeet().GetUnitAxis(EAxis::Y);
-		for (int32 Step = 0; Step < 2; ++Step)
+		const FVector Feet = Person->GetCrowdFeet().GetLocation();
+		for (int32 Step = 0; Step < 4; ++Step)
 		{
-			const FVector Feet = Person->GetCrowdFeet().GetLocation();
-			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (Step == 0 ? 600.0 * Frame : 0.0));
+			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (2 - Step) * 600.0 * Frame);
 			Mover->SetActorLocationAndRotation(Middle + FVector(0.0, 0.0, HalfSize.Z), Across.Rotation());
 			Tick(World, Streets, 1);
 		}
 		Mover->SetActorLocation(FVector(0.0, 0.0, -10000.0));
-		// Up again: put where they stand going back.
+		// Up again: put where they stand, before the crowd's next step takes them back from where they are.
 		for (int32 Round = 0; Round < 60 * 15 && Person->GetState() != EDreamCityPersonState::Walking; ++Round)
 		{
 			Tick(World, Streets, 1);
@@ -433,9 +435,13 @@ bool FDreamCityCrowdComponentWayBackTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	// The way they ask for from where they were put is the one to see them round.
-	Tick(World, Streets, 1);
-	const TPair<FVector, FVector>* Asked = Detours.FindByPredicate([](const TPair<FVector, FVector>& Each) { return FVector::Dist2D(Each.Key, FVector::ZeroVector) < 300.0; });
+	// The way they ask for from where they were put, at the crowd's next steps, is the one to see them round.
+	const auto AskedHere = [](const TPair<FVector, FVector>& Each) { return FVector::Dist2D(Each.Key, FVector::ZeroVector) < 300.0; };
+	for (int32 Round = 0; Round < 60 && !Detours.ContainsByPredicate(AskedHere); ++Round)
+	{
+		Tick(World, Streets, 1);
+	}
+	const TPair<FVector, FVector>* Asked = Detours.FindByPredicate(AskedHere);
 	const FVector Detour = Asked ? Asked->Value : FVector::ZeroVector;
 	const bool bBack = BackWithin(Slot, 90.0, Detour, Nearest);
 	TestNotNull(TEXT("asked for the way back from where they were put"), Asked);
@@ -559,10 +565,11 @@ bool FDreamCityCrowdComponentReactionsTest::RunTest(const FString& Parameters)
 		}
 		const double Radius = Crowd->GetSim()->GetKinds()[0].Radius;
 		const FVector Across = Person->GetCrowdFeet().GetUnitAxis(EAxis::Y);
-		for (int32 Step = 0; Step < 2; ++Step)
+		const FVector Feet = Person->GetCrowdFeet().GetLocation();
+		// As the other: from the side in a straight line, on into them, a step of the crowd's seeing it touch.
+		for (int32 Step = 0; Step < 4; ++Step)
 		{
-			const FVector Feet = Person->GetCrowdFeet().GetLocation();
-			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (Step == 0 ? Speed * Frame : 0.0));
+			const FVector Middle = Feet - Across * (HalfSize.X + Radius + (2 - Step) * Speed * Frame);
 			Mover->SetActorLocationAndRotation(Middle + FVector(0.0, 0.0, HalfSize.Z), Across.Rotation());
 			Tick(World, Streets, 1);
 		}

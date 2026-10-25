@@ -556,7 +556,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	Added.RemoveAll([](const FAdded& Mover) { return !Mover.Actor.IsValid(); });
 
 	// On the city's clock: as it runs faster or slower than the world, or stands.
-	for (int32 Steps = Clock.Advance(Agents ? Agents->CityDelta(DeltaTime) : DeltaTime); Steps > 0; --Steps)
+	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
+	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)
 	{
 		{
 			DREAMCITY_SCOPE(STAT_DreamCityCrowdSteps);
@@ -565,11 +566,21 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Think(Viewers);
 		TendTrips();
 		TendCast();
+		// Those near the players on the same steps, so that what they do is the same whatever the frame rate.
+		if (bActors)
+		{
+			UpdateTiers(Viewers);
+			TendNear(Viewers);
+		}
 	}
 	if (bActors)
 	{
-		UpdateTiers(Viewers);
-		Tend(Viewers, Clock.Alpha(), DeltaTime);
+		// With the city's clock standing, the players still meet who is near them.
+		if (CityDelta <= 0.0)
+		{
+			UpdateTiers(Viewers);
+		}
+		PlaceNear(Clock.Alpha());
 	}
 	if (Vehicles)
 	{
@@ -679,7 +690,8 @@ TArray<FDreamCityObstacle> UDreamCityCrowdComponent::GatherObstacles() const
 		{
 			continue;
 		}
-		const FDreamCityTrackPoint Found = Lanes->FindNearest(AsCrowd->GetCrowdFeet().GetLocation(), InALane, /*bLanesOnly*/ false);
+		const FVector Where = Person.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Person.At;
+		const FDreamCityTrackPoint Found = Lanes->FindNearest(Where, InALane, /*bLanesOnly*/ false);
 		if (Found.IsValid())
 		{
 			FDreamCityObstacle& Obstacle = Obstacles.AddDefaulted_GetRef();
@@ -769,7 +781,9 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 	{
 		const FNear& Actor = Near[Slot];
 		const IDreamCityCrowdPerson* AsCrowd = AsPerson(Actor.Actor.Get());
-		const FVector Where = Person.bExternal && AsCrowd ? AsCrowd->GetCrowdFeet().GetLocation() : Sim->TransformOf(Slot, 1.0).GetLocation();
+		// On the walkways where the crowd has them; off them where their own steps took them, or where they fell.
+		const FVector Where = !Person.bExternal || !AsCrowd ? Sim->TransformOf(Slot, 1.0).GetLocation()
+			: Actor.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Actor.At;
 		Distances[Slot] = DreamCity::Agents::NearestViewer(Where, Viewers);
 		Tiers[Slot] = Actor.Actor.IsValid() ? 1 : 0;
 		// Off the walkways, it stays an actor until it is back on them.
@@ -815,10 +829,11 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 	});
 }
 
-void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> Viewers, const double Alpha, const float DeltaTime)
+void UDreamCityCrowdComponent::TendNear(const TConstArrayView<FDreamCityViewer> Viewers)
 {
 	DREAMCITY_SCOPE(STAT_DreamCityCrowdNear);
 	using namespace DreamCityCrowdComponentPrivate;
+	const double DeltaTime = Clock.Step;
 	const TArray<FDreamCityMover> Movers = GatherMovers();
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
 	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
@@ -835,15 +850,19 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 		const FDreamCityPerson& Person = Crowd[Slot];
 		const FDreamCityAgentHandle Handle = Crowd.HandleOf(Slot);
 		const double Radius = Sim->GetKinds()[Person.Kind].Radius;
-		const FTransform Feet = AsCrowd->GetCrowdFeet();
+		// Where they stand at this step: on the walkway where the crowd has them, off it where their own steps took them,
+		// where they fell where they were hit.
+		const FTransform Feet = Entry.State == ENearState::Walking ? Sim->TransformOf(Slot, 1.0)
+			: Entry.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet() : FTransform(Entry.Facing, Entry.At);
 		const FVector Here = Feet.GetLocation();
+		Entry.Was = Entry.At;
 		Entry.Untouchable -= DeltaTime;
 
 		// How fast they go, as they go now.
 		FVector Going = FVector::ZeroVector;
 		if (Entry.State == ENearState::Walking)
 		{
-			Going = Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X) * Person.Speed;
+			Going = Feet.GetUnitAxis(EAxis::X) * Person.Speed;
 		}
 		else if (Entry.State == ENearState::Dodging)
 		{
@@ -945,6 +964,8 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				Entry.Away = Choice.Away;
 				Tell(DreamCity::Tags::PersonDodged, Actor, Mover.Actor.Get(), Velocity.Size());
 				Entry.Left = DodgeFor;
+				Entry.Was = Here;
+				Entry.At = Here;
 				Entry.State = ENearState::Dodging;
 				Sim->SetExternal(Handle, true);
 				break;
@@ -954,11 +975,12 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 		switch (Entry.State)
 		{
 		case ENearState::Walking:
-			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Person.Speed), Person.bWaiting);
 			break;
 
 		case ENearState::Dodging:
-			AsCrowd->SetCrowdWalk(FTransform(Entry.Away.Rotation(), Here + Entry.Away * DodgeSpeed * DeltaTime), DodgeSpeed, false);
+			Entry.At = Entry.At + Entry.Away * DodgeSpeed * DeltaTime;
+			Entry.Facing = Entry.Away.Rotation();
+			Entry.Pace = DodgeSpeed;
 			Entry.Left -= DeltaTime;
 			if (Entry.Left <= 0.0)
 			{
@@ -969,8 +991,13 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 		case ENearState::Reacting:
 			if (!AsCrowd->IsReacting())
 			{
+				// Up again, where they got up: on their own feet from there.
 				AsCrowd->SetCrowdMode(EDreamCityPersonMode::Walking);
 				Entry.State = ENearState::Returning;
+				Entry.Was = Here;
+				Entry.At = Here;
+				Entry.Facing = Feet.Rotator();
+				Entry.Pace = 0.0f;
 			}
 			break;
 
@@ -1035,7 +1062,7 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 				else if (Entry.WayBack.IsEmpty() && ToTarget.Size2D() > FindWayWithin)
 				{
 					// No way back from this far: they stay, and go once nobody sees them.
-					AsCrowd->SetCrowdWalk(FTransform(Feet.GetRotation(), Here), 0.0f, false);
+					Entry.Pace = 0.0f;
 					if (!DreamCity::Agents::IsSeen(Here, Radius, Viewers, ViewDistance) && DreamCity::Agents::NearestViewer(Here, Viewers) > ActorRadius * 1.2)
 					{
 						Gone.Add(Slot);
@@ -1045,8 +1072,9 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 			}
 			const FVector ToToward = Toward - Here;
 			const FVector Step = ToToward.GetSafeNormal2D() * FMath::Min(double(WalkSpeed) * DeltaTime, ToToward.Size2D());
-			const FVector To = Here + Step + FVector(0.0, 0.0, ToToward.Z * FMath::Min(Step.Size() / FMath::Max(ToToward.Size2D(), 1.0), 1.0));
-			AsCrowd->SetCrowdWalk(FTransform(ToToward.GetSafeNormal2D().Rotation(), To), WalkSpeed, false);
+			Entry.At = Here + Step + FVector(0.0, 0.0, ToToward.Z * FMath::Min(Step.Size() / FMath::Max(ToToward.Size2D(), 1.0), 1.0));
+			Entry.Facing = ToToward.GetSafeNormal2D().Rotation();
+			Entry.Pace = WalkSpeed;
 			break;
 		}
 		}
@@ -1056,6 +1084,28 @@ void UDreamCityCrowdComponent::Tend(const TConstArrayView<FDreamCityViewer> View
 		Store(Near[Slot].Actor.Get(), Near[Slot].Kind);
 		Near[Slot] = FNear();
 		Sim->Remove(Crowd.HandleOf(Slot));
+	}
+}
+
+void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
+{
+	using namespace DreamCityCrowdComponentPrivate;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
+	{
+		const FNear& Entry = Near[Slot];
+		IDreamCityCrowdPerson* AsCrowd = AsPerson(Entry.Actor.Get());
+		if (!AsCrowd || !Crowd.IsAlive(Slot) || Entry.State == ENearState::Reacting)
+		{
+			continue;
+		}
+		if (Entry.State == ENearState::Walking)
+		{
+			const FDreamCityPerson& Person = Crowd[Slot];
+			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Person.Speed), Person.bWaiting);
+			continue;
+		}
+		AsCrowd->SetCrowdWalk(FTransform(Entry.Facing, FMath::Lerp(Entry.Was, Entry.At, Alpha)), Entry.Pace, false);
 	}
 }
 

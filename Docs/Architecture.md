@@ -256,9 +256,20 @@ Every vehicle can be hit and driven, as in open-world games: one vehicle is, by 
 place on a lane far off, an actor following its lane near, and a body in the physics scene where it is hit or driven or
 near the player's car; it goes from one to the other and back. So can every person be knocked down: a place on a walkway
 far off, an actor near, which a vehicle or a player hitting it sends staggering, down, or limp in the physics scene by
-how fast it came, and which then gets up and walks back. Only the far tiers -- vehicles on lanes, people on walkways --
-are the same every run for the same seed and players, and only they are tested headlessly to the bit; what the physics
-scene does is held to what must not happen.
+how fast it came, and which then gets up and walks back.
+
+What is the same, and where it stops. The far tiers -- vehicles on lanes, people on walkways -- are numbers stepped at a
+fixed rate from seeds: the same every run, at any frame rate, on any machine, for the same players, and over a save; they
+are tested headlessly to the bit. Near the players everything decided is decided on those same steps and from them: which
+vehicles and people are actors and which bodies, who is hit and who gets out of the way, how they walk back, how each body
+is told to drive, when one let go of takes its lane again -- spawning and choosing from seeds, never from the frame. So the
+near tiers are the same at any frame rate no lower than the step rate (each frame takes at most one step of each), for the
+same players at each step; that too is tested to the bit, with nothing a body. Bodies are driven each step of the physics
+scene rather than each frame. Where it stops is the physics scene: with physics stepped at a fixed rate, the same frames
+and the same players give the same bodies every run on the same machine and build, and that is tested; across frame rates
+the players' own motion and the hand-over between the game's frames and the physics steps differ, and across machines and
+builds Chaos promises nothing -- its solver order, its threads and the processor's floating point may each differ. How an
+actor reacts to a hit is its own, on the world's frames.
 
 Why: Mass and ZoneGraph are experimental in every engine version from 5.3 to 5.8, their API changes with each, they
 give the cheap parts -- storage, queries, LOD, instances -- and none of what traffic is -- following, junctions, lights,

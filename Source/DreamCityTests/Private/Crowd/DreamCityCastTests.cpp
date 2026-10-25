@@ -3,15 +3,22 @@
 // The people the city keeps: someone come along a home is one of its residents, no two of them out at once; someone of the
 // cast is at home, out to where their day has them and in there, and home again, however far the players are; and what the
 // city's agents keep over a save -- the clock, the parked cars, where the cast are -- comes back as it was, the cars and
-// people on the roads going on from there as they would have.
+// people on the roads going on from there as they would have; and what the vehicles and people near a player do -- actors,
+// people out of the way of cars -- is the same at any frame rate, and with bodies in the physics scene, the same every run
+// at the same frames.
 
+#include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCast.h"
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityCrowdPolicy.h"
 #include "DreamCityData.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
 #include "DreamCityTrafficComponent.h"
+#include "DreamCityVehicle.h"
+#include "DreamCityVehicleSim.h"
+#include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -154,6 +161,77 @@ namespace DreamCityCastTests
 			return Done();
 		}
 	};
+}
+
+namespace DreamCityCastTests
+{
+	/** Nobody reacts to a hit: how someone reacts is their actor's own, on the world's frames. */
+	class FNoHits : public FDreamCityCrowdPolicy
+	{
+	public:
+		virtual TOptional<EDreamCityHit> TakeHit(const FDreamCityHitChoice& Choice) override
+		{
+			return {};
+		}
+	};
+
+	/** What the town's traffic and crowd are, near a player at a junction with what is near them actors -- and within
+	 *  PhysicsRadius, bodies -- run Seconds of the city's clock at Frame a frame: their digest at each whole second of it, how
+	 *  many got out of the way of a car, and how many vehicles were bodies at once at most. */
+	struct FNearRun
+	{
+		TArray<uint32> Digests;
+		int32 Dodged = 0;
+		int32 Bodies = 0;
+	};
+
+	FNearRun RunNear(UDreamCityData& City, const float Frame, const double Seconds, const float PhysicsRadius)
+	{
+		FNearRun Out;
+		FTown Town(City, nullptr, FVector(10000.0, 6000.0, 300.0));
+		Town.Traffic->bActors = true;
+		Town.Traffic->ActorRadius = 8000.0f;
+		Town.Traffic->PhysicsRadius = PhysicsRadius;
+		Town.Traffic->MaxVehicles = 60;
+		Town.Crowd->bActors = true;
+		Town.Crowd->ActorRadius = 5000.0f;
+		// Everyone crossing straight over into the least of gaps: cars come at them.
+		Town.Crowd->JaywalkShare = 1.0f;
+		Town.Crowd->JaywalkGap = 0.5f;
+		Town.Traffic->Density = 40.0f;
+		Town.Crowd->SetPolicy(MakeShared<FNoHits>());
+		const FDelegateHandle Hearing = Town.Agents->OnAgentEvent.AddLambda([&Out](const FDreamCityAgentEvent& Event)
+		{
+			Out.Dodged += Event.Tag == DreamCity::Tags::PersonDodged ? 1 : 0;
+		});
+		int64 Second = 0;
+		for (int32 Ticks = 0; Out.Digests.Num() < Seconds && Ticks < Seconds * 400.0; ++Ticks)
+		{
+			Town.Traffic->TickComponent(Frame, LEVELTICK_All, nullptr);
+			Town.Crowd->TickComponent(Frame, LEVELTICK_All, nullptr);
+			Town.World.Tick(Frame);
+			int32 Bodies = 0;
+			for (TActorIterator<ADreamCityVehicle> It(&Town.World.Get()); It; ++It)
+			{
+				Bodies += It->GetMode() == EDreamCityVehicleMode::Physics ? 1 : 0;
+			}
+			Out.Bodies = FMath::Max(Out.Bodies, Bodies);
+			// At each step that takes the city's clock past a whole second: no frame here takes more than one.
+			const int64 Now = FMath::FloorToInt64(Town.Crowd->GetSim()->GetTime() + 1e-6);
+			if (Now > Second)
+			{
+				Second = Now;
+				uint32 Digest = HashCombine(Town.Traffic->GetSim()->Digest(), Town.Crowd->GetSim()->Digest());
+				for (int32 Slot = 0; Slot < Town.Crowd->GetSim()->GetPeople().Slots(); ++Slot)
+				{
+					Digest = HashCombine(Digest, GetTypeHash(Town.Crowd->GetPersonActor(Slot) != nullptr));
+				}
+				Out.Digests.Add(Digest);
+			}
+		}
+		Town.Agents->OnAgentEvent.Remove(Hearing);
+		return Out;
+	}
 }
 
 using namespace DreamCityCastTests;
@@ -328,6 +406,40 @@ bool FDreamCitySaveMovingTest::RunTest(const FString& Parameters)
 	FVector Now = FVector::ZeroVector;
 	Town.Crowd->FindCastMember(TEXT("Rin"), Now, bInside, Actor);
 	TestTrue(FString::Printf(TEXT("Rin is where she was then: %s against %s"), *Now.ToString(), *Was.ToString()), bInside == bWasInside && FVector::Dist(Now, Was) < 1.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNearFrameRateTest, "DreamCity.Agents.Near.WhatThoseNearAPlayerDoIsTheSameAtAnyFrameRate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNearFrameRateTest::RunTest(const FString& Parameters)
+{
+	// The town near a player at 30, 60 and 144 frames a second, nothing a body: vehicles and people actors near them, people
+	// getting out of the way of cars coming at them and walking back to the walkways -- at every second of the city's clock,
+	// the same vehicles and people, the same of them actors.
+	const TStrongObjectPtr<UDreamCityData> City(BakeTown(*this));
+	const FNearRun At30 = RunNear(*City, 1.0f / 30.0f, 40.0, 0.0f);
+	const FNearRun At60 = RunNear(*City, 1.0f / 60.0f, 40.0, 0.0f);
+	const FNearRun At144 = RunNear(*City, 1.0f / 144.0f, 40.0, 0.0f);
+	TestTrue(FString::Printf(TEXT("people got out of the way of cars: %d, %d, %d"), At30.Dodged, At60.Dodged, At144.Dodged), At30.Dodged > 0);
+	TestEqual(TEXT("every second, the same at 60 frames a second as at 30"), At60.Digests, At30.Digests);
+	TestEqual(TEXT("and at 144"), At144.Digests, At30.Digests);
+	TestEqual(TEXT("nothing was a body"), At30.Bodies + At60.Bodies + At144.Bodies, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNearBodiesTest, "DreamCity.Agents.Near.BodiesNearAPlayerDoTheSameEveryRunAtTheSameFrames",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNearBodiesTest::RunTest(const FString& Parameters)
+{
+	// The town near a player, vehicles within 40 m of them bodies in the physics scene, driven each of its steps, run twice at
+	// the same frames: every second, the same vehicles and people.
+	const TStrongObjectPtr<UDreamCityData> City(BakeTown(*this));
+	const FNearRun First = RunNear(*City, 1.0f / 60.0f, 30.0, 4000.0f);
+	const FNearRun Second = RunNear(*City, 1.0f / 60.0f, 30.0, 4000.0f);
+	TestTrue(FString::Printf(TEXT("vehicles were bodies: %d at most"), First.Bodies), First.Bodies > 0);
+	TestEqual(TEXT("every second, the same as the run before"), Second.Digests, First.Digests);
 	return true;
 }
 

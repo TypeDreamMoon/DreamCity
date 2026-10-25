@@ -600,11 +600,14 @@ private:
 	/** Each vehicle made what its tier says: drawn, an actor, a body. */
 	void UpdateTiers(TConstArrayView<FDreamCityViewer> Viewers);
 
-	/** Actors put where the traffic says, bodies driven along their way. */
-	void PlaceAndDrive(double Alpha, float DeltaTime);
+	/** Actors put where the traffic has them, Alpha of the way into the next step. */
+	void PlaceNear(double Alpha);
 
-	/** Bodies let go of: back into a lane once they stand still, or put away where no player sees them. */
-	void TendLoose(TConstArrayView<FDreamCityViewer> Viewers, float DeltaTime);
+	/** Bodies told how to drive along their way, for a step of the traffic's. */
+	void DriveBodies();
+
+	/** Bodies let go of: back into a lane once they stand still, or put away where no player sees them. A step's worth. */
+	void TendLoose(TConstArrayView<FDreamCityViewer> Viewers);
 
 	/** Which spots a car stands parked in, and what car, from the seed. */
 	void PrepareParked(const UDreamCityData& Data);
