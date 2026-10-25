@@ -1835,7 +1835,7 @@ namespace DreamCity::Dct
 			}
 
 			/**
-			 * interchange Name { Over = A; Under = B; Type = Diamond | Cloverleaf | Stack; Class = Ramp; Reach; Spread; Radius; Outer; }:
+			 * interchange Name { Over = A; Under = B; Type = Diamond | Cloverleaf | Stack | Trumpet; Class = Ramp; Reach; Spread; Radius; Outer; }:
 			 * the ramps between a road passing over and one under it, each a road of the ramp class, named Name/<which>, on a
 			 * level of its own above both (DreamCityInterchanges.h). A stack reaches 400 m unless told.
 			 */
@@ -1880,14 +1880,15 @@ namespace DreamCity::Dct
 						{
 							ClassName = FName(Word);
 						}
-						else if (Word == TEXT("Diamond") || Word == TEXT("Cloverleaf") || Word == TEXT("Stack"))
+						else if (Word == TEXT("Diamond") || Word == TEXT("Cloverleaf") || Word == TEXT("Stack") || Word == TEXT("Trumpet"))
 						{
 							Spec.Type = Word == TEXT("Diamond") ? EDreamCityInterchangeType::Diamond
-								: Word == TEXT("Cloverleaf") ? EDreamCityInterchangeType::Cloverleaf : EDreamCityInterchangeType::Stack;
+								: Word == TEXT("Cloverleaf") ? EDreamCityInterchangeType::Cloverleaf
+								: Word == TEXT("Stack") ? EDreamCityInterchangeType::Stack : EDreamCityInterchangeType::Trumpet;
 						}
 						else
 						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Type is Diamond, Cloverleaf or Stack"));
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Type is Diamond, Cloverleaf, Stack or Trumpet"));
 						}
 					}
 					else if (Name == TEXT("Reach") || Name == TEXT("Spread") || Name == TEXT("Radius") || Name == TEXT("Outer"))

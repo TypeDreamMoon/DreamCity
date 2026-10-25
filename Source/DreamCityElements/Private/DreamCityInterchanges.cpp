@@ -37,6 +37,16 @@ namespace DreamCityInterchangesPrivate
 	 *  built round to round off, cm. */
 	constexpr double ClearanceMargin = 50.0;
 
+	/** A trumpet's loop's least radius, cm: where the stem ends nearer the through road than leaves room for this, it is said. */
+	constexpr double LeastTrumpetLoop = 2000.0;
+
+	/** How far a trumpet's loop and the ramp round it run straight from the stem's end before they turn, beyond the stem's
+	 *  half width and the two ramps', cm: the room the junction where the stem splits takes. */
+	constexpr double SplitRun = 1000.0;
+
+	/** How far a trumpet's ramp round its loop keeps off the loop's deck, cm. */
+	constexpr double RoundGap = 1500.0;
+
 	/** Where two lines cross in plan, each a polyline with how far along it each point lies: how far along each, away from
 	 *  both ends of both. */
 	void CrossingsOf(const TArray<FVector2D>& A, const TArray<double>& RunA, const TArray<FVector2D>& B, const TArray<double>& RunB, TArray<TPair<double, double>>& Out)
@@ -217,6 +227,32 @@ namespace DreamCityInterchangesPrivate
 			}
 		}
 		return Out;
+	}
+
+	/** A cubic's control arms from heading From to heading To, Chord apart: an arc's, of the turn between them. */
+	double ArcArm(const FVector2D& From, const FVector2D& To, const double Chord)
+	{
+		const double Turn = FMath::Abs(FMath::Atan2(FVector2D::CrossProduct(From, To), FVector2D::DotProduct(From, To)));
+		return Turn < 1e-3 ? Chord / 3.0 : Chord * (4.0 / 3.0) * FMath::Tan(Turn / 4.0) / (2.0 * FMath::Sin(Turn / 2.0));
+	}
+
+	/** On from where Controls ends to To in a straight line, as a cubic's controls. */
+	void StraightOn(TArray<FVector2D>& Controls, const FVector2D& To)
+	{
+		const FVector2D From = Controls.Last();
+		Controls.Append({ FMath::Lerp(From, To, 1.0 / 3.0), FMath::Lerp(From, To, 2.0 / 3.0), To });
+	}
+
+	/** How far along Line from At to its last point, Forward, or to its first. */
+	double ToEnd(const TConstArrayView<FVector> Line, const FOnLine& At, const bool bForward)
+	{
+		const auto LengthOf = [&Line](const int32 Index) { return FVector2D::Distance(FVector2D(Line[Index]), FVector2D(Line[Index + 1])); };
+		double Run = LengthOf(At.Segment) * (bForward ? 1.0 - At.T : At.T);
+		for (int32 Index = bForward ? At.Segment + 1 : At.Segment - 1; bForward ? Index + 1 < Line.Num() : Index >= 0; Index += bForward ? 1 : -1)
+		{
+			Run += LengthOf(Index);
+		}
+		return Run;
 	}
 }
 
@@ -520,6 +556,7 @@ namespace DreamCity
 
 		const bool bDiamond = Spec.Type == EDreamCityInterchangeType::Diamond;
 		const bool bStack = Spec.Type == EDreamCityInterchangeType::Stack;
+		const bool bTrumpet = Spec.Type == EDreamCityInterchangeType::Trumpet;
 		// A cloverleaf's loops reach as far from the crossing as their circles' centres, clear of both roads, and their
 		// radius; its outer ramps pass round them, a ramp's width and a gap further out where they pass nearest.
 		const double Loop = Spec.Radius;
@@ -528,6 +565,129 @@ namespace DreamCity
 		const double Wide = Spec.Outer > 0.0 ? Spec.Outer : bStack ? StackOuter * Spec.Reach : FMath::Max(6.5 * Loop, LeastOuter);
 		// A stack's flyovers climb over both roads, two tiers of them over one another.
 		const double Highest = FMath::Max(OverAt.Z, UnderAt.Z);
+		// A trumpet: the stem, the road ending nearer past the crossing, splits at its end into a loop and a ramp round it on
+		// that side of the through road; on the other, each turns right onto the other by an outer ramp.
+		if (bTrumpet)
+		{
+			double Nearest[2];
+			bool bForward[2];
+			for (int32 Which = 0; Which < 2; ++Which)
+			{
+				const double Back = ToEnd(Roads[Which].Line, Roads[Which].At, false);
+				const double Forward = ToEnd(Roads[Which].Line, Roads[Which].At, true);
+				bForward[Which] = Forward < Back;
+				Nearest[Which] = FMath::Min(Back, Forward);
+			}
+			const int32 StemIndex = Nearest[0] < Nearest[1] ? 0 : 1;
+			const bool bStemOver = StemIndex == 0;
+			const FRoad& Stem = Roads[StemIndex];
+			const FRoad& Through = Roads[1 - StemIndex];
+			const TConstArrayView<FVector> StemLine = Stem.Line;
+			const FVector End = bForward[StemIndex] ? StemLine.Last() : StemLine[0];
+			const FVector2D Split(End);
+			// Along the stem towards its end; from the crossing along the through road, the way whose kerb faces it.
+			const FVector2D Into = (Split - FVector2D(bForward[StemIndex] ? StemLine[StemLine.Num() - 2] : StemLine[1])).GetSafeNormal();
+			const double InSign = FVector2D::DotProduct(Into, Stem.Tangent) >= 0.0 ? 1.0 : -1.0;
+			const FVector2D Origin(PointOf(Through.Line, Through.At));
+			const double Sign = FVector2D::DotProduct(Split - Origin, Kerb(Through.Tangent)) >= 0.0 ? 1.0 : -1.0;
+			const FVector2D U = Through.Tangent * Sign;
+			const FVector2D N = Kerb(U);
+			const double StemHalf = bStemOver ? Spec.OverHalfWidth : Spec.UnderHalfWidth;
+			const double ThroughHalf = bStemOver ? Spec.UnderHalfWidth : Spec.OverHalfWidth;
+			const double Past = FVector2D::DotProduct(Split - Origin, N);
+			const auto WayName = [bStemOver](const bool bOfStem, const double Way)
+			{
+				return FString::Printf(TEXT("%s%s"), bOfStem == bStemOver ? TEXT("Over") : TEXT("Under"), Way > 0.0 ? TEXT("+") : TEXT("-"));
+			};
+
+			// The loop comes into the stem's end and the ramp round it leaves it LoopAngle either side of it, straight for the room
+			// the junction there takes; the loop's circle, through where its straight starts, of its radius at most as keeps it
+			// clear of the through road's deck.
+			const FVector2D LoopIn = -Into * FMath::Cos(LoopAngle) - Kerb(-Into) * FMath::Sin(LoopAngle);
+			const FVector2D RoundOut = Into * FMath::Cos(LoopAngle) + Kerb(Into) * FMath::Sin(LoopAngle);
+			const double Straight = StemHalf + 2.0 * Spec.RampHalfWidth + LoopGap + SplitRun;
+			const FVector2D LoopLast = Split - LoopIn * Straight;
+			const FVector2D RoundFirst = Split + RoundOut * Straight;
+			const double Clear = ThroughHalf + Spec.RampHalfWidth + LoopGap;
+			const double Toward = FVector2D::DotProduct(Kerb(LoopIn), N);
+			const double Radius = FMath::Min(Loop, (FVector2D::DotProduct(LoopLast - Origin, N) - Clear) / (1.0 - Toward));
+			if (Radius < LeastTrumpetLoop)
+			{
+				const double Least = Past + Clear + LeastTrumpetLoop * (1.0 - Toward) - FVector2D::DotProduct(LoopLast - Origin, N);
+				OutError = FString::Printf(TEXT("a trumpet's stem has to end %.0f m past the through road at least, for its loop to turn round clear of its deck; it ends %.0f m past it"),
+					FMath::CeilToDouble(Least / 100.0), Past / 100.0);
+				return false;
+			}
+			if (Past > Wide)
+			{
+				OutError = FString::Printf(TEXT("a trumpet's stem ends just past the through road, nearer than its outer ramps reach (%.0f m); it ends %.0f m past it"), Wide / 100.0, Past / 100.0);
+				return false;
+			}
+			const FVector2D Centre = LoopLast + Kerb(LoopIn) * Radius;
+			const FVector2D Outmost = Centre + U * Radius;
+			const FVector2D Bottom = Centre + N * Radius;
+			const double Wider = Radius + 2.0 * Spec.RampHalfWidth + RoundGap;
+			const FVector2D RoundOutmost = Centre + U * Wider;
+			const FVector2D RoundBottom = Centre + N * Wider;
+
+			// The loop: off the through road past the stem's deck, out to its circle and round it, three quarters, into the
+			// stem's end.
+			const double Across = FMath::Max(FMath::Abs(FVector2D::CrossProduct(Through.Tangent, Stem.Tangent)), 0.5);
+			FVector Leave;
+			FVector2D LeaveTangent;
+			On(Through, Sign * (StemHalf + Spec.RampHalfWidth + LoopGap) / Across, Leave, LeaveTangent);
+			const FVector2D LeaveWay = LeaveTangent * Sign;
+			const FVector2D Off = (LeaveWay + Kerb(LeaveWay) * Lean).GetSafeNormal();
+			const FVector2D From(Leave);
+			const double FirstArm = ArcArm(Off, N, FVector2D::Distance(From, Outmost));
+			const double Quarter = QuarterArm * Radius;
+			const double LastArm = ArcArm(-U, LoopIn, FVector2D::Distance(Bottom, LoopLast));
+			TArray<FVector2D> LoopControls = { From, From + Off * FirstArm, Outmost - N * FirstArm, Outmost, Outmost + N * Quarter, Bottom + U * Quarter, Bottom,
+				Bottom - U * LastArm, LoopLast - LoopIn * LastArm, LoopLast };
+			StraightOn(LoopControls, Split);
+			Ramp(WayName(false, Sign) + TEXT(".Left"), !bStemOver, Lay(LoopControls, Spec.Spacing), Leave.Z, End.Z, Eased);
+
+			// The ramp round it: from the stem's end, round under the loop and up its far side, onto the through road beyond it.
+			FVector Meet;
+			FVector2D MeetTangent;
+			On(Through, Sign * (FVector2D::DotProduct(RoundOutmost - Origin, U) + FVector2D::DotProduct(RoundOutmost - Origin, N)), Meet, MeetTangent);
+			const FVector2D MeetWay = MeetTangent * Sign;
+			const FVector2D Onto = (MeetWay - Kerb(MeetWay) * Lean).GetSafeNormal();
+			const FVector2D To(Meet);
+			const double RoundArm = ArcArm(RoundOut, U, FVector2D::Distance(RoundFirst, RoundBottom));
+			const double WiderQuarter = QuarterArm * Wider;
+			const double MergeArm = ArcArm(-N, Onto, FVector2D::Distance(RoundOutmost, To));
+			TArray<FVector2D> RoundControls = { Split };
+			StraightOn(RoundControls, RoundFirst);
+			RoundControls.Append({ RoundFirst + RoundOut * RoundArm, RoundBottom - U * RoundArm, RoundBottom, RoundBottom + U * WiderQuarter, RoundOutmost + N * WiderQuarter,
+				RoundOutmost, RoundOutmost - N * MergeArm, To - Onto * MergeArm, To });
+			Ramp(WayName(true, InSign) + TEXT(".Left"), bStemOver, Lay(RoundControls, Spec.Spacing), End.Z, Meet.Z, Eased);
+
+			// On the other side: off the through road's other way onto the stem going away from its end, and off the stem coming
+			// in onto that way, each by an outer ramp.
+			for (int32 Which = 0; Which < 2; ++Which)
+			{
+				const bool bOffThrough = Which == 0;
+				FVector RightLeave;
+				FVector2D RightLeaveTangent;
+				FVector RightMeet;
+				FVector2D RightMeetTangent;
+				On(bOffThrough ? Through : Stem, bOffThrough ? Sign * Wide : -InSign * Wide, RightLeave, RightLeaveTangent);
+				On(bOffThrough ? Stem : Through, bOffThrough ? -InSign * Wide : -Sign * Wide, RightMeet, RightMeetTangent);
+				const FVector2D RightLeaveWay = RightLeaveTangent * (bOffThrough ? -Sign : InSign);
+				const FVector2D RightMeetWay = RightMeetTangent * (bOffThrough ? -InSign : -Sign);
+				const double Arm = QuarterArm * Wide;
+				Ramp(WayName(!bOffThrough, bOffThrough ? -Sign : InSign) + TEXT(".Right"), bOffThrough != bStemOver,
+					Lay({ FVector2D(RightLeave), FVector2D(RightLeave) + (RightLeaveWay + Kerb(RightLeaveWay) * Lean).GetSafeNormal() * Arm,
+					FVector2D(RightMeet) - (RightMeetWay - Kerb(RightMeetWay) * Lean).GetSafeNormal() * Arm, FVector2D(RightMeet) }, Spec.Spacing), RightLeave.Z, RightMeet.Z, Eased);
+			}
+			if (!bFits)
+			{
+				OutRamps.Reset();
+				return false;
+			}
+			return GiveHeights(Planned, Over, Under, FMath::Min(OverAt.Z, UnderAt.Z), Grade, NaturalOf, OutRamps, OutError);
+		}
 		if (!bDiamond && !bStack && Wide < LeastOuter)
 		{
 			OutError = FString::Printf(TEXT("outer ramps %.0f m out would run into the loops; Outer has to be %.0f m at least"), Wide / 100.0, FMath::CeilToDouble(LeastOuter / 100.0));

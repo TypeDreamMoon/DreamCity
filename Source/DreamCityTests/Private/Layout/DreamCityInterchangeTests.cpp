@@ -1,9 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// Interchanges: the ramps of a diamond, a cloverleaf and a stack start and end on the roads they leave and join, at their
-// heights, each on a level of its own; a stack's flyovers pass 5 m clear of the roads and of one another where they cross,
-// climbing no more steeply than they may; laid out, every ramp's lane is reached and leads on, onto and off the freeways on
-// the kerb's side; and what cannot be built is said.
+// Interchanges: the ramps of a diamond, a cloverleaf, a stack and a trumpet start and end on the roads they leave and join,
+// at their heights, each on a level of its own; a stack's flyovers pass 5 m clear of the roads and of one another where they
+// cross, climbing no more steeply than they may; a trumpet's loop and the ramp round it split from its stem's end and lie
+// over nothing; laid out, every ramp's lane is reached and leads on, onto and off the freeways on the kerb's side; and what
+// cannot be built is said.
 
 #include "DreamCityCity.h"
 #include "DreamCityInterchanges.h"
@@ -80,6 +81,25 @@ namespace DreamCityInterchangeTests
         EastWest   = line((-790m, 0m, 8m), (790m, 0m, 8m), Class = Freeway, Level = 1);
         NorthSouth = line((0m, -790m, 16m), (0m, 790m, 16m), Class = Freeway, Level = 2);
         interchange Stack { Over = NorthSouth; Under = EastWest; Type = Stack; Class = Ramp; }
+        class Freeway { Width = 20m; Sidewalk = 0m; Lanes = (2, 2); Median = 2m; Priority = 5; Access = Controlled; Speed = 100; }
+        class Ramp    { Width = 5m; Sidewalk = 0m; Lanes = 1; Priority = 3; Speed = 60; }
+    }
+
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT");
+
+	const TCHAR* const TrumpetCity = TEXT(R"DCT(city Trumpet(Seed = 19)
+{
+    Boundary = rect(Size = (1600m, 1600m));
+
+    network {
+        EastWest = line((-790m, 0m, 8m), (790m, 0m, 8m), Class = Freeway, Level = 1);
+        Spur     = line((0m, -790m, 16m), (0m, 60m, 16m), Class = Freeway, Level = 2);
+        interchange Bell { Over = Spur; Under = EastWest; Type = Trumpet; Class = Ramp; }
         class Freeway { Width = 20m; Sidewalk = 0m; Lanes = (2, 2); Median = 2m; Priority = 5; Access = Controlled; Speed = 100; }
         class Ramp    { Width = 5m; Sidewalk = 0m; Lanes = 1; Priority = 3; Speed = 60; }
     }
@@ -418,6 +438,119 @@ bool FDreamCityInterchangeStackTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("the ramps meet the freeways (%d places)"), Meets), Meets >= 8);
 	TestEqual(TEXT("everywhere by a taper"), Tapers, Meets);
+	int32 CutOff = 0;
+	for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+		CutOff += Diagnostic.Code == TEXT("DCT5206") ? 1 : 0;
+	}
+	TestEqual(TEXT("no road cut off its centreline"), CutOff, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInterchangeTrumpetLinesTest, "DreamCity.Layout.Interchange.ATrumpetsStemSplitsIntoALoopAndARampRoundIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInterchangeTrumpetLinesTest::RunTest(const FString& Parameters)
+{
+	// A stem 16 m up along Y, ending 60 m past a through road 8 m up along X.
+	const TArray<FVector> Stem = { FVector(0, -90000, 1600), FVector(0, 6000, 1600) };
+	const TArray<FVector> Through = { FVector(-90000, 0, 800), FVector(90000, 0, 800) };
+	FDreamCityInterchangeSpec Spec;
+	Spec.Type = EDreamCityInterchangeType::Trumpet;
+	TArray<FDreamCityRampLine> Ramps;
+	FString Why;
+	if (!TestTrue(FString::Printf(TEXT("a trumpet is made (%s)"), *Why), DreamCity::MakeInterchange(Stem, Through, Spec, Ramps, Why)) || !TestEqual(TEXT("of four ramps"), Ramps.Num(), 4))
+	{
+		return true;
+	}
+	const FVector2D End(Stem.Last());
+	int32 AtEnd = 0;
+	for (const FDreamCityRampLine& Ramp : Ramps)
+	{
+		const TArray<FVector>& From = Ramp.bFromOver ? Stem : Through;
+		const TArray<FVector>& To = Ramp.bFromOver ? Through : Stem;
+		TestTrue(FString::Printf(TEXT("%s starts and ends at its roads' heights"), *Ramp.Label),
+			FMath::Abs(Ramp.Points[0].Z - From[0].Z) < 1.0 && FMath::Abs(Ramp.Points.Last().Z - To[0].Z) < 1.0);
+		const bool bAtEnd = FVector2D::Distance(FVector2D(Ramp.Points[0]), End) < 1.0 || FVector2D::Distance(FVector2D(Ramp.Points.Last()), End) < 1.0;
+		AtEnd += bAtEnd ? 1 : 0;
+		// Every ramp keeps to one side of the through road, the stem's end's for the two at its end, the other for the rest.
+		bool bOneSide = true;
+		for (int32 Index = 1; Index + 1 < Ramp.Points.Num(); ++Index)
+		{
+			bOneSide &= Ramp.Points[Index].Y * (bAtEnd ? 1.0 : -1.0) > -1.0;
+		}
+		TestTrue(FString::Printf(TEXT("%s keeps to its side of the through road"), *Ramp.Label), bOneSide);
+		double Turned = 0.0;
+		for (int32 Index = 1; Index + 1 < Ramp.Points.Num(); ++Index)
+		{
+			const FVector2D A = FVector2D(Ramp.Points[Index] - Ramp.Points[Index - 1]).GetSafeNormal();
+			const FVector2D B = FVector2D(Ramp.Points[Index + 1] - Ramp.Points[Index]).GetSafeNormal();
+			Turned += FMath::Atan2(FVector2D::CrossProduct(A, B), FVector2D::DotProduct(A, B));
+		}
+		if (Ramp.Label.EndsWith(TEXT(".Left")) && Ramp.bFromOver == false)
+		{
+			TestTrue(FString::Printf(TEXT("the loop %s turns round three quarters (%.0f degrees)"), *Ramp.Label, FMath::RadiansToDegrees(Turned)), FMath::Abs(Turned) > UE_DOUBLE_PI * 1.15);
+		}
+	}
+	TestEqual(TEXT("the loop and the ramp round it start and end at the stem's end"), AtEnd, 2);
+	// No ramp lies over another or over a road, away from where it leaves and joins.
+	const double Ends = 8000.0;
+	double Nearest = TNumericLimits<double>::Max();
+	int32 Over = 0;
+	for (int32 First = 0; First < Ramps.Num(); ++First)
+	{
+		Over += TooClose(Ramps[First].Points, Spec.RampHalfWidth, Through, Spec.UnderHalfWidth, 1e6, Ends, Nearest);
+		Over += TooClose(Ramps[First].Points, Spec.RampHalfWidth, Stem, Spec.OverHalfWidth, 1e6, Ends, Nearest);
+		for (int32 Second = First + 1; Second < Ramps.Num(); ++Second)
+		{
+			Over += TooClose(Ramps[First].Points, Spec.RampHalfWidth, Ramps[Second].Points, Spec.RampHalfWidth, 1e6, Ends, Nearest);
+		}
+	}
+	TestEqual(TEXT("no ramp over another or over a road"), Over, 0);
+
+	// What cannot be built is said: a stem ending too near the through road for a loop, and one ending far past it.
+	TArray<FVector> Near = Stem;
+	Near.Last().Y = 1500.0;
+	TestFalse(TEXT("a stem ending too near makes none"), DreamCity::MakeInterchange(Near, Through, Spec, Ramps, Why));
+	TestTrue(FString::Printf(TEXT("and says how far past it has to end (%s)"), *Why), Why.Contains(TEXT("has to end")));
+	TArray<FVector> Far = Stem;
+	Far.Last().Y = 60000.0;
+	TestFalse(TEXT("a stem ending far past makes none"), DreamCity::MakeInterchange(Far, Through, Spec, Ramps, Why));
+	TestTrue(FString::Printf(TEXT("and says so (%s)"), *Why), Why.Contains(TEXT("ends just past")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInterchangeTrumpetTest, "DreamCity.Layout.Interchange.ATrumpetTakesEveryWayOntoTheOtherOnTheKerbsSide",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInterchangeTrumpetTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, TEXT("Cities/Trumpet.dct"), TrumpetCity);
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	int32 RampLanes = 0;
+	int32 Stranded = 0;
+	int32 Across = 0;
+	Count(Layout, RampLanes, Stranded, Across);
+	TestEqual(TEXT("four ramps, a lane each"), RampLanes, 4);
+	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
+	TestEqual(TEXT("onto and off the freeways only on the kerb's side"), Across, 0);
+	TestEqual(TEXT("no ramp turns back into another"), TurnedBack(Layout), 0);
+	// Every place a ramp meets a freeway is a taper but the stem's end, where it splits into the loop and the ramp round it.
+	int32 Meets = 0;
+	int32 Tapers = 0;
+	int32 Splits = 0;
+	for (int32 Node = 0; Node < Layout.Network.Nodes.Num() && Node < Layout.Streets.Junctions.Num(); ++Node)
+	{
+		if (Layout.Network.Nodes[Node].Links.Num() >= 3)
+		{
+			++Meets;
+			Tapers += Layout.Streets.Junctions[Node].bMerge ? 1 : 0;
+			Splits += Layout.Network.Nodes[Node].Links.Num() == 3 && FVector2D::Distance(FVector2D(Layout.Network.Nodes[Node].Position), FVector2D(0.0, 6000.0)) < 100.0 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("the stem splits at its end"), Splits, 1);
+	TestEqual(FString::Printf(TEXT("everywhere else by a taper (%d places)"), Meets), Tapers, Meets - 1);
 	int32 CutOff = 0;
 	for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
 	{

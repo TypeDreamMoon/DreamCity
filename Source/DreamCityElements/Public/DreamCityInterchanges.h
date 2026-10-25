@@ -28,6 +28,14 @@ enum class EDreamCityInterchangeType : uint8
 	 *  goes. The flyovers off the road over run a tier above both roads, those off the road under a tier above them, so the
 	 *  four that cross pass over one another: no loops, no weaving. */
 	Stack,
+
+	/** Four ramps where one road, the stem, ends just past the other: it crosses the through road and splits at its end into
+	 *  a loop and a ramp round it. The way along the through road on the stem's end's side turns left onto the stem by the
+	 *  loop, leaving after the crossing; the stem's traffic turns left onto that way by the ramp round the loop, joining it
+	 *  beyond; on the other side, each turns right onto the other by an outer ramp, as a cloverleaf's. The loop turns round
+	 *  on a circle of its radius, or less where the stem ends too near the through road for it, clear of the through road's
+	 *  deck. */
+	Trumpet,
 };
 
 struct FDreamCityInterchangeSpec
@@ -43,7 +51,8 @@ struct FDreamCityInterchangeSpec
 	double Spread = 6000.0;
 
 	/** A cloverleaf's: the radius of its loops, and of its outer ramps (0: six and a half times the loops'), cm. A stack's
-	 *  outer ramps reach Outer from the crossing too (0: a quarter further than its Reach), round the outside of its flyovers. */
+	 *  outer ramps reach Outer from the crossing too (0: a quarter further than its Reach), round the outside of its flyovers;
+	 *  a trumpet's loop is of Radius at most, and its outer ramps reach Outer (0: six and a half times Radius). */
 	double Radius = 4500.0;
 	double Outer = 0.0;
 
@@ -79,7 +88,9 @@ namespace DreamCity
 	 * another ramp away from its ends, it passes 5 m clear of it, over or under, the higher by their heights there going over,
 	 * never below the lower road, climbing no more steeply than Grade. False, with OutError said, when the lines do not cross,
 	 * Over is not 5 m above Under there, a ramp would leave or join beyond the end of a road, the roads cross too sharply for a
-	 * cloverleaf's loops to turn round between them, or a ramp cannot pass clear of what it crosses within its length.
+	 * cloverleaf's loops to turn round between them, a trumpet's stem ends too near the through road for its loop or further
+	 * past it than its outer ramps reach, or a ramp cannot pass clear of what it crosses within its length. A trumpet's stem is
+	 * whichever road ends nearer the crossing, past it: its loop and the ramp round it start and end at that end.
 	 */
 	DREAMCITYELEMENTS_API bool MakeInterchange(TConstArrayView<FVector> Over, TConstArrayView<FVector> Under, const FDreamCityInterchangeSpec& Spec,
 		TArray<FDreamCityRampLine>& OutRamps, FString& OutError);
