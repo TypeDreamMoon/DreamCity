@@ -8,6 +8,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityTerrain.h"
+#include "DreamCityStationStairs.h"
 #include "DreamCityTransit.h"
 #include "DreamCityWalkways.h"
 #include "Misc/Optional.h"
@@ -1254,7 +1255,17 @@ namespace DreamCity
 		}
 	};
 
-	FRailRows RailRows(const FDreamCityTransit& Transit, const int32 LineIndex, const TFunctionRef<double(const FVector2D&)> GroundAt)
+	/** Where an entrance comes through an underground station's hall wall onto its platform: from and to how far along the line,
+	 *  and on which side of it, +1 its right. */
+	struct FHallOpening
+	{
+		double From = 0.0;
+		double To = 0.0;
+		int32 Side = 0;
+	};
+
+	FRailRows RailRows(const FDreamCityTransit& Transit, const int32 LineIndex, const TFunctionRef<double(const FVector2D&)> GroundAt,
+		const TConstArrayView<FHallOpening> Openings = {})
 	{
 		using namespace DreamCityViaductsPrivate;
 		using namespace DreamCity::Transit;
@@ -1273,6 +1284,11 @@ namespace DreamCity
 			}
 		}
 		TArray<double> Marks = RowsBetween(Line, 0.0, Length);
+		for (const FHallOpening& Opening : Openings)
+		{
+			Marks.Add(Opening.From);
+			Marks.Add(Opening.To);
+		}
 		for (const TPair<double, double>& Hall : Halls)
 		{
 			Marks.Add(Hall.Key);
@@ -1322,12 +1338,18 @@ namespace DreamCity
 	 * the line. On the ground its walls are a ground line's (BakeRails). Closed at an open line's ends below the ground.
 	 */
 	void BakeRailTunnel(const FDreamCityTransit& Transit, const int32 LineIndex, const TFunctionRef<double(const FVector2D&)> GroundAt, FDreamCitySurfaceMesh& Out,
-		FDreamCitySurfaceMesh& Lamps)
+		FDreamCitySurfaceMesh& Lamps, const TConstArrayView<FHallOpening> Openings)
 	{
 		using namespace DreamCityViaductsPrivate;
 		using namespace DreamCity::Transit;
 		const FDreamCityRail& Line = Transit.Lines[LineIndex];
-		const FRailRows Rows = RailRows(Transit, LineIndex, GroundAt);
+		const FRailRows Rows = RailRows(Transit, LineIndex, GroundAt, Openings);
+		// Whether the wall on a side is open between two rows, an entrance coming through it.
+		const auto Opened = [&Rows, Openings](const int32 Row, const int32 OnSide)
+		{
+			const double Middle = (Rows.Along[Row] + Rows.Along[Row + 1]) * 0.5;
+			return Openings.ContainsByPredicate([Middle, OnSide](const FHallOpening& Opening) { return Opening.Side == OnSide && Middle > Opening.From && Middle < Opening.To; });
+		};
 		const FVector Up(0.0, 0.0, TunnelHeadroom);
 		const auto At = [](const FVector& Point, const double Z) { return FVector(Point.X, Point.Y, Z); };
 		const auto Side = [&Line, &Rows](const int32 Row, const double Across) { return OffsetAt(Line, Rows.Along[Row], Across); };
@@ -1369,10 +1391,16 @@ namespace DreamCity
 			Out.AddPolygon({ L0, R0, R1, L1 }, FVector::UpVector);
 			if (Rows.Roofed(Row))
 			{
-				// Its roof's underside, and its walls, each facing in.
+				// Its roof's underside, and its walls, each facing in -- but where an entrance comes through.
 				Out.AddPolygon({ L0 + Up, R0 + Up, R1 + Up, L1 + Up }, FVector::DownVector);
-				Out.AddPolygon({ L0, L1, L1 + Up, L0 + Up }, Right);
-				Out.AddPolygon({ R0, R1, R1 + Up, R0 + Up }, -Right);
+				if (!Opened(Row, -1))
+				{
+					Out.AddPolygon({ L0, L1, L1 + Up, L0 + Up }, Right);
+				}
+				if (!Opened(Row, 1))
+				{
+					Out.AddPolygon({ R0, R1, R1 + Up, R0 + Up }, -Right);
+				}
 				continue;
 			}
 			// A cutting: its walls up to the ground, their coping, and a railing where they drop to the line.
@@ -1564,7 +1592,38 @@ namespace DreamCity
 			}
 			if (Line.Layer < 0)
 			{
-				BakeRailTunnel(Transit, Index, GroundAt, Out.Tunnel, Out.Lamp);
+				// Where its stations' entrances come through the halls' walls onto the platforms: the ways on foot below the ground that
+				// end on a platform of the line.
+				TArray<FHallOpening> Openings;
+				for (const FDreamCityStation& Station : Transit.Stations)
+				{
+					if (Station.Line != Index)
+					{
+						continue;
+					}
+					for (const int32 OnSide : { 1, -1 })
+					{
+						const FDreamCityId Platform = PlatformId(Station, OnSide);
+						const int32 Deck = Layout.Platforms.IndexOfByPredicate([&Platform](const FDreamCityDeck& Each) { return Each.Id == Platform; });
+						for (int32 Edge = 0; Deck != INDEX_NONE && Edge < Layout.Network.SubEdges.Num() && Edge < Layout.Streets.Roads.Num(); ++Edge)
+						{
+							const FDreamCitySubEdge& Sub = Layout.Network.SubEdges[Edge];
+							if (Sub.Layer >= 0 || !Layout.Streets.Roads[Edge].bFoot || Sub.Points.Num() < 2)
+							{
+								continue;
+							}
+							for (const FVector& End : { Sub.Points[0], Sub.Points.Last() })
+							{
+								if (DeckAt(MakeArrayView(&Layout.Platforms[Deck], 1), End, 150.0) != INDEX_NONE)
+								{
+									const double Meets = AlongNearest(Line, FVector2D(End));
+									Openings.Add({ Meets - Sub.Width * 0.5 - 20.0, Meets + Sub.Width * 0.5 + 20.0, OnSide });
+								}
+							}
+						}
+					}
+				}
+				BakeRailTunnel(Transit, Index, GroundAt, Out.Tunnel, Out.Lamp, Openings);
 				// Where it has come up onto the ground, a ground line's walls.
 				const FRailRows Under = RailRows(Transit, Index, GroundAt);
 				TArray<TPair<double, double>> OnGround;
@@ -2030,7 +2089,8 @@ namespace DreamCity
 			{
 				const int32 Row = bStart ? 0 : Rows.Rows - 1;
 				const int32 Node = bStart ? Edge.StartNode : Edge.EndNode;
-				if (!Rows.Below(Row) || !Network.Nodes.IsValidIndex(Node) || Network.Nodes[Node].Links.Num() != 1)
+				if (!Rows.Below(Row) || !Network.Nodes.IsValidIndex(Node) || Network.Nodes[Node].Links.Num() != 1
+					|| DeckAt(Layout.Platforms, (Left[Row] + Right[Row]) * 0.5, 150.0) != INDEX_NONE)
 				{
 					continue;
 				}

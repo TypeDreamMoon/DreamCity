@@ -274,4 +274,104 @@ bool FDreamCityGroundStationStairsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUndergroundEntrancesTest, "DreamCity.Transit.Stairs.AnUndergroundStationsEntrancesComeDownFromTheStreet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityUndergroundEntrancesTest::RunTest(const FString& Parameters)
+{
+	// The metro 15 m under the town: from behind an avenue's street line down along it, then on through the hall's wall onto
+	// each platform.
+	const FDreamCityCompiledCity City = Compile(*this, FString(Town).Replace(TEXT("(-150m, 30m, 12m), (350m, 30m, 12m), Class = Metro, Level = 1"),
+		TEXT("(-150m, 30m, -15m), (350m, 30m, -15m), Class = Metro, Level = -1")));
+	if (City.HasErrors())
+	{
+		AddError(TEXT("the town does not compile"));
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const FDreamCityRail& Line = Layout.Transit.Lines[0];
+	const FDreamCityStation& Station = Layout.Transit.Stations[0];
+	double Inner = 0.0;
+	double Outer = 0.0;
+	DreamCity::Transit::PlatformReach(Line, Inner, Outer);
+	const double PlatformTop = -1500.0 + DreamCity::Transit::PlatformHeight;
+	TArray<TPair<int32, double>> Through;
+	int32 Entrances = 0;
+	TestTrue(TEXT("below everything else"), Layout.Network.SubEdges.ContainsByPredicate([](const FDreamCitySubEdge& Edge) { return Edge.Class == TEXT("StationStair"); })
+		&& !Layout.Network.SubEdges.ContainsByPredicate([](const FDreamCitySubEdge& Edge) { return Edge.Class == TEXT("StationStair") && Edge.Layer >= 0; }));
+	for (const FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
+	{
+		if (Edge.Class != TEXT("StationStair") || Edge.Points.Num() < 3)
+		{
+			continue;
+		}
+		++Entrances;
+		const FVector Top = Edge.Points[0].Z > Edge.Points.Last().Z ? Edge.Points[0] : Edge.Points.Last();
+		const FVector End = Edge.Points[0].Z > Edge.Points.Last().Z ? Edge.Points.Last() : Edge.Points[0];
+		// Its landing half a metre behind an avenue's street line, a kerb up.
+		const bool bWest = FMath::Abs(FMath::Abs(Top.X) - 1050.0) < 5.0;
+		const bool bEast = FMath::Abs(FMath::Abs(Top.X - 20000.0) - 1050.0) < 5.0;
+		TestTrue(FString::Printf(TEXT("its landing behind an avenue's street line (%s)"), *Top.ToString()), (bWest || bEast) && FMath::Abs(Top.Z - City.Definition.Kerb) < 5.0);
+		// Its end on a platform.
+		const double Across = End.Y - 3000.0;
+		TestTrue(FString::Printf(TEXT("its end on a platform (%s)"), *End.ToString()),
+			FMath::Abs(Across) > Inner && FMath::Abs(Across) < Outer && FMath::Abs(End.Z - PlatformTop) < 5.0);
+		Through.Emplace(Across > 0.0 ? 1 : -1, DreamCity::Transit::AlongNearest(Line, FVector2D(End)));
+		// No steeper than one in two.
+		double Steepest = 0.0;
+		for (int32 Index = 0; Index + 1 < Edge.Points.Num(); ++Index)
+		{
+			const double Run = FVector::Dist2D(Edge.Points[Index], Edge.Points[Index + 1]);
+			Steepest = FMath::Max(Steepest, Run > 1.0 ? FMath::Abs(Edge.Points[Index + 1].Z - Edge.Points[Index].Z) / Run : 0.0);
+		}
+		TestTrue(FString::Printf(TEXT("no steeper than one in two (%.2f)"), Steepest), Steepest <= 1.0 / DreamCity::StationStairRun + 0.01);
+	}
+	TestEqual(TEXT("an entrance to each platform"), Entrances, 2);
+	TestEqual(TEXT("both platforms walked along"), Layout.Platforms.Num(), 2);
+
+	// Baked: the hall's wall open where each comes through; and the walk from the street down to the platform.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const auto Walled = [&Data](const FVector& Point)
+	{
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			for (int32 Index = 0; Surface.Kind == EDreamCitySurfaceKind::Tunnel && Index + 2 < Surface.Indices.Num(); Index += 3)
+			{
+				const FVector A(Surface.Positions[Surface.Indices[Index]]);
+				const FVector B(Surface.Positions[Surface.Indices[Index + 1]]);
+				const FVector C(Surface.Positions[Surface.Indices[Index + 2]]);
+				const FVector Normal = FVector::CrossProduct(B - A, C - A);
+				if (Normal.SizeSquared() < 1.0 || FMath::Abs(FVector::DotProduct(Normal.GetSafeNormal(), Point - A)) > 5.0)
+				{
+					continue;
+				}
+				const FVector Barycentric = FMath::ComputeBaryCentric2D(Point, A, B, C);
+				if (Barycentric.GetMin() >= -0.001)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	for (const TPair<int32, double>& Opening : Through)
+	{
+		const FVector InTheWall = DreamCity::Transit::OffsetAt(Line, Opening.Value, Opening.Key * Outer) + FVector(0.0, 0.0, 300.0);
+		TestFalse(FString::Printf(TEXT("the hall's wall open where the entrance comes through on side %d"), Opening.Key), Walled(InTheWall));
+		const FVector Beside = DreamCity::Transit::OffsetAt(Line, Opening.Value + 1500.0 * (Opening.Value < Station.Along ? 1.0 : -1.0), Opening.Key * Outer) + FVector(0.0, 0.0, 300.0);
+		TestTrue(FString::Printf(TEXT("and walled beside it, side %d"), Opening.Key), Walled(Beside));
+	}
+	const FDreamCityWalkGraph Walks(Data->Traffic);
+	const FDreamCityLaneGraph Lanes(Data->Traffic);
+	const FDreamCityPlaces Places(*Data, Walks, Lanes);
+	for (const int32 Side : { 1, -1 })
+	{
+		const int32 Access = Places.StationAccess(0, Side, /*bEither*/ false);
+		TestTrue(FString::Printf(TEXT("the way in on side %d is its platform"), Side), Access != INDEX_NONE && Places.GetPlaces()[Access].bOnPlatform);
+	}
+	return true;
+}
+
 #endif

@@ -23,6 +23,9 @@ struct FDreamCityStationStair
 	int32 Station = INDEX_NONE;
 	int32 Side = 0;
 	FDreamCityRoad Road;
+
+	/** It goes down from the street to an underground line's platform: laid below everything else, not above. */
+	bool bUnder = false;
 };
 
 namespace DreamCity
@@ -32,6 +35,9 @@ namespace DreamCity
 	inline constexpr double StationStairGap = 30.0;
 	inline constexpr double StationStairLevel = 6000.0;
 	inline constexpr double StationStairReach = 12000.0;
+
+	/** How far from a station's middle an underground station's entrances are looked for along the streets, cm. */
+	inline constexpr double StationEntranceReach = 12000.0;
 
 	/** How far a stair runs for each centimetre it climbs. */
 	inline constexpr double StationStairRun = 2.0;
@@ -47,7 +53,11 @@ namespace DreamCity
 	 * StationStairReach of the platforms. Out of the ground the line keeps open it passes only over streets, and lower than a
 	 * vehicle stands, never over their carriageways; where it has no room beside the platform it is moved out a metre at a
 	 * time, ten at most. A line on the ground's runs on from its platform's end, along the platform's middle, to the sidewalk
-	 * of the street crossing it there. A side with nowhere to come down to has none. Roads are the city's roads: those on the
+	 * of the street crossing it there. An underground line's is an entrance: from a landing half a metre behind the street
+	 * line of a street within StationEntranceReach of the station, back to its own line its width behind the street line,
+	 * down along the street StationStairRun for each centimetre to the platform's level -- open to the sky between walls where
+	 * it is shallow, as a sunken way on foot is, and only where no street lies -- then on under the ground, level, through the
+	 * hall's wall onto the platform. A side with nowhere to come down to has none. Roads are the city's roads: those on the
 	 * ground, of classes not on foot, are the streets.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityStationStair> StationStairs(const FDreamCityTransit& Transit, TConstArrayView<FDreamCityRailClass> RailClasses,

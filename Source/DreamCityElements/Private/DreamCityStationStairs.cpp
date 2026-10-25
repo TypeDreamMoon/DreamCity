@@ -5,6 +5,7 @@
 #include "Algo/Reverse.h"
 #include "DreamCityCity.h"
 #include "DreamCityTransit.h"
+#include "DreamCityViaducts.h"
 
 namespace DreamCityStationStairsPrivate
 {
@@ -53,6 +54,20 @@ namespace DreamCityStationStairsPrivate
 		double Ground = 0.0;
 		double OffMiddle = 0.0;
 	};
+
+	/** How far a point is from a line, in plan. */
+	double DistanceToLine(const TArray<FVector>& Line, const FVector2D& Point)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D Ab = FVector2D(Line[Index + 1]) - A;
+			const double T = FMath::Clamp(FVector2D::DotProduct(Point - A, Ab) / FMath::Max(Ab.SizeSquared(), 1.0), 0.0, 1.0);
+			Nearest = FMath::Min(Nearest, FVector2D::Distance(A + Ab * T, Point));
+		}
+		return Nearest;
+	}
 
 	FUnder UnderAt(const TConstArrayView<FStreet> Streets, const FVector2D& Point)
 	{
@@ -117,11 +132,12 @@ namespace DreamCity
 			const FDreamCityRailClass* RailClass = RailClasses.FindByPredicate([&Line](const FDreamCityRailClass& Each) { return Each.Name == Line.Class; });
 			const FDreamCityRoadClass* StairClass = RailClass ? Classes.FindByPredicate([RailClass](const FDreamCityRoadClass& Each) { return Each.Name == RailClass->Stairs; }) : nullptr;
 			// A raised line's stairs, and a line on the ground's from its platforms' ends; an underground line's are its entrances.
-			if (Line.Layer < 0 || Line.bThrough || !StairClass || !StairClass->Street.bFoot)
+			if (Line.bThrough || !StairClass || !StairClass->Street.bFoot)
 			{
 				continue;
 			}
 			const bool bGround = Line.Layer == 0;
+			const bool bUnder = Line.Layer < 0;
 			const double Length = LengthOf(Line);
 			double Inner = 0.0;
 			double Outer = 0.0;
@@ -166,7 +182,134 @@ namespace DreamCity
 				}
 			}
 
-			for (const int32 Side : { 1, -1 })
+			// An underground station's entrances: along each street near it, every two metres, from either side of it, down either
+			// way, the shortest way to the platform that opens to the sky only where no street lies.
+			for (int32 Side = 1; bUnder && Side >= -1; Side -= 2)
+			{
+				double Best = TNumericLimits<double>::Max();
+				TArray<FVector> BestWay;
+				for (const FStreet& Street : Streets)
+				{
+					const TArray<FVector>& Centre = *Street.Line;
+					for (int32 Piece = 0; Piece + 1 < Centre.Num(); ++Piece)
+					{
+						const FVector2D A(Centre[Piece]);
+						const FVector2D B(Centre[Piece + 1]);
+						const double Span = FVector2D::Distance(A, B);
+						if (Span < 1.0)
+						{
+							continue;
+						}
+						const FVector2D Along = (B - A) / Span;
+						const FVector2D Across(-Along.Y, Along.X);
+						for (double At = 0.0; At <= Span; At += Step)
+						{
+							const FVector2D Here = A + Along * At;
+							if (FVector2D::Distance(Here, Middle) > StationEntranceReach)
+							{
+								continue;
+							}
+							const double Ground = FMath::Lerp(Centre[Piece].Z, Centre[Piece + 1].Z, At / Span) + Kerb;
+							const double Rise = Ground - Floor;
+							if (Rise < TunnelHeadroom)
+							{
+								continue;
+							}
+							const double Run = Rise * StationStairRun;
+							const double Landing = Width * 0.5 + 50.0;
+							const double Behind = Street.Half + Street.Sidewalk + Width * 0.5;
+							for (const double StreetSide : { 1.0, -1.0 })
+							{
+								for (const double Down : { 1.0, -1.0 })
+								{
+									// The landing, back to the stair's line, along it, and down to the platform's level.
+									const FVector2D Top = Here + Across * (StreetSide * Behind);
+									const FVector2D Turn = Top + Along * (Down * Landing);
+									const FVector2D Foot = Turn + Along * (Down * Run);
+									// On under the ground to the hall's wall beside the platform, square to the line, from its side.
+									const double Meets = FMath::Clamp(AlongNearest(Line, Foot), From, To);
+									FVector LineWay;
+									const FVector2D OnLine(PointAt(Line, Meets, &LineWay));
+									const FVector2D Right = FVector2D(-LineWay.Y, LineWay.X).GetSafeNormal();
+									if (FVector2D::DotProduct(Foot - OnLine, Right) * Side < Outer + Width + 150.0)
+									{
+										continue;
+									}
+									const FVector2D Wall(OffsetAt(Line, Meets, Side * (Outer + 150.0)));
+									const FVector2D OnDeck(OffsetAt(Line, Meets, Side * (Outer - OnPlatform)));
+									// Open to the sky only where no street lies: the landing, and the flight as far as it is shallow.
+									bool bClear = !UnderAt(Streets, Here + Across * (StreetSide * (Street.Half + Street.Sidewalk + 50.0))).bStreet;
+									const int32 Steps = FMath::Max(1, FMath::CeilToInt32((Landing + Run) / Walk));
+									for (int32 Each = 0; bClear && Each <= Steps; ++Each)
+									{
+										const double Gone = (Landing + Run) * Each / Steps;
+										const double Depth = FMath::Max(Gone - Landing, 0.0) / StationStairRun;
+										bClear &= Depth >= TunnelHeadroom + TunnelRoof || !UnderAt(Streets, Top + Along * (Down * Gone)).bStreet;
+									}
+									// Kept to its own side of the line, clear of the line's tunnel and hall, and of the other entrances: the
+									// stair, every metre.
+									const auto Keeps = [&](const FVector2D& Point)
+									{
+										const double Near = AlongNearest(Line, Point);
+										FVector Way;
+										const FVector2D OnIt(PointAt(Line, Near, &Way));
+										const double Off = FVector2D::DotProduct(Point - OnIt, FVector2D(-Way.Y, Way.X).GetSafeNormal()) * Side;
+										return Off >= Outer + Width * 0.5 + 150.0 && !Out.ContainsByPredicate([&Point, Width](const FDreamCityStationStair& Other)
+										{
+											return Other.bUnder && DistanceToLine(Other.Road.Points, Point) < Width + 100.0;
+										});
+									};
+									const FVector2D Path[] = { Here + Across * (StreetSide * (Street.Half + Street.Sidewalk + 50.0)), Top, Turn, Foot };
+									for (int32 Leg = 0; bClear && Leg + 1 < UE_ARRAY_COUNT(Path); ++Leg)
+									{
+										const int32 Bits = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(Path[Leg], Path[Leg + 1]) / Walk));
+										for (int32 Bit = 0; bClear && Bit <= Bits; ++Bit)
+										{
+											bClear &= Keeps(FMath::Lerp(Path[Leg], Path[Leg + 1], double(Bit) / Bits));
+										}
+									}
+									const double Cost = Run + FVector2D::Distance(Foot, Wall) + FVector2D::Distance(Here, Middle) * 0.25;
+									if (!bClear || Cost >= Best)
+									{
+										continue;
+									}
+									Best = Cost;
+									BestWay.Reset();
+									BestWay.Add(FVector(Here + Across * (StreetSide * (Street.Half + Street.Sidewalk + 50.0)), Ground));
+									BestWay.Add(FVector(Top, Ground));
+									BestWay.Add(FVector(Turn, Ground));
+									const int32 Treads = FMath::Max(1, FMath::CeilToInt32(Run / Step));
+									for (int32 Tread = 1; Tread <= Treads; ++Tread)
+									{
+										const double T = double(Tread) / Treads;
+										BestWay.Add(FVector(Turn + Along * (Down * Run * T), FMath::Lerp(Ground, Floor, T)));
+									}
+									BestWay.Add(FVector(Wall, Floor));
+									BestWay.Add(FVector(OnDeck, Floor - UnderTop));
+								}
+							}
+						}
+					}
+				}
+				if (BestWay.IsEmpty())
+				{
+					continue;
+				}
+				FDreamCityStationStair& Stair = Out.AddDefaulted_GetRef();
+				Stair.Station = Index;
+				Stair.Side = Side;
+				Stair.bUnder = true;
+				FDreamCityRoad& Road = Stair.Road;
+				const FDreamCityId Made = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Id(Station.Id).Text(TEXT("entrance")).Int(Side).Build();
+				Road.Source = FGuid(static_cast<uint32>(Made.Value >> 32), static_cast<uint32>(Made.Value), 0x454E5452u, static_cast<uint32>(Side + 2));
+				Road.Class = StairClass->Name;
+				Road.Width = Width;
+				Road.Sidewalk = FMath::Max(StairClass->Sidewalk, 0.0);
+				Road.Kind = EDreamCityRoadKind::Road;
+				Road.Points = MoveTemp(BestWay);
+			}
+
+			for (int32 Side = 1; !bUnder && Side >= -1; Side -= 2)
 			{
 				// Beside the platform, or moved out a metre at a time; each way along the line, the first place its foot comes onto a
 				// sidewalk with room behind for the flight down to it.

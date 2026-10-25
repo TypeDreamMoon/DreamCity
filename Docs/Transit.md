@@ -182,10 +182,16 @@ network -- has a stair from each platform of each station down to a sidewalk (`D
   platform it is moved out a metre at a time, ten at most.
 - On a line on the ground it runs on from the platform's end along the platform's middle, between the line's walls, to the
   sidewalk of the street crossing it there, at the level crossing.
-- A side with nowhere to come down to has none, nor does a line that passes through buildings; an underground line's
-  stations have none yet.
+- Under the ground it is an entrance: from a landing half a metre behind the street line of a street within 120 m of the
+  station, back to its own line its width behind the street line, down along the street 2 m for each metre to the
+  platform's level, then on under the ground, level, through the hall's wall onto the platform -- the wall open there. It
+  opens to the sky only where no street lies, keeps to its own side of the line, clear of the line's tunnel and of the
+  other entrances, and is drawn as any sunken way on foot is: open between walls where it is shallow, in steps, then a
+  tunnel with its lamps; the lots keep off where it is open.
+- A side with nowhere to come down to has none, nor does a line that passes through buildings.
 
-The stairs are laid with the city's roads after its streets are settled, a layer above everything else, so they are drawn
+The stairs are laid with the city's roads after its streets are settled, a layer above everything else -- an entrance a layer
+below it -- so they are drawn
 as any raised way on foot is -- deck, parapets, piers, steps -- and meet nothing but the sidewalks they come down to and the
 platforms; a station moved by hand takes its stairs with it. Each platform a stair reaches is walked along as a deck is
 (`FDreamCityLayout::Platforms`), half a metre either side of its middle, and the stair steps onto it.
@@ -210,5 +216,5 @@ climb is out of sight, and nobody is drawn on it.
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
   not wait at a closed crossing.
-- Stations' buildings, escalators and lifts; entrances down to an underground line's platforms: there the way down is a place
-  on the walkway, and climbing it takes a while.
+- Stations' buildings, escalators and lifts: where a class names no stairs, the way up is a place on the walkway, and
+  climbing it takes a while.

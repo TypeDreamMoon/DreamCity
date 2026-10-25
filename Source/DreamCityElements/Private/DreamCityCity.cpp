@@ -2745,21 +2745,24 @@ namespace DreamCity
 			Input.Roads = DropFromRoads(Input.Roads, Drops, Definition.bRecordRecipes, OutOrigins ? &OutOrigins->Laid : nullptr);
 			Layout = MakeLayout();
 		}
-		// The stairs of the raised stations, down to the streets settled now, and the platforms they come down from, walked along:
-		// laid above everything else, they meet nothing but the sidewalks they come down to and the platforms.
+		// The stations' stairs, down to the streets settled now -- an underground station's entrances, down from them -- and the
+		// platforms they reach, walked along: laid above everything else, or below it, they meet nothing but the sidewalks they
+		// come to and the platforms.
 		const bool bStairsInTheWay = LeaveOutStairsInTheWay(Input.Roads) > 0;
 		const TArray<FDreamCityStationStair> StationStairs = DreamCity::StationStairs(Transit.Transit, Definition.RailClasses, Definition.Classes, Input.Roads, Definition.Kerb);
 		if (!StationStairs.IsEmpty())
 		{
 			int32 Highest = 0;
+			int32 Lowest = 0;
 			for (const FDreamCityRoad& Road : Input.Roads)
 			{
 				Highest = FMath::Max(Highest, Road.Layer);
+				Lowest = FMath::Min(Lowest, Road.Layer);
 			}
 			for (const FDreamCityStationStair& Stair : StationStairs)
 			{
 				FDreamCityRoad& Road = Input.Roads.Add_GetRef(Stair.Road);
-				Road.Layer = Highest + 1;
+				Road.Layer = Stair.bUnder ? Lowest - 1 : Highest + 1;
 			}
 			Input.Platforms = DreamCity::PlatformDecks(Transit.Transit, StationStairs);
 		}
