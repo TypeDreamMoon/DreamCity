@@ -208,7 +208,7 @@ one: the ground under an elevated road is kept open to the lots of a block ([Lay
 Where two roads leave a node side by side, the wedge between their facing edges -- each road's outer edge, its street
 line or its kerb where it has no sidewalk, at its rows and between them at most 5 m apart -- from where they part out to
 where they are `GoreNose` (3 m) apart is a gore (`FDreamCityGore`): between two raised roads leaving a node less than
-`GoreAngle` (20 degrees) apart, and on the ground or below it where ramps meet a freeway (`FDreamCityJunction::bMerge`);
+`GoreAngle` (30 degrees, as near as a ramp meets a freeway at: a cloverleaf's loop leaves at 25) apart, and on the ground or below it where ramps meet a freeway (`FDreamCityJunction::bMerge`);
 not between two streets that part on the ground, whose sliver of block between them is ground. It is walked rib by rib
 from each point of the one edge across to the other -- either's, as gives a gore: a ramp's edge starts at its nose, far
 out from the node its freeway's starts at -- beginning where the two edges cross or last meet, none where they still
@@ -250,7 +250,7 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   fits, and none where it does not; along the rest the piers stand evenly, the spacing apart at most. A median wide
   enough for a column is clear ground. A deck nothing passes under keeps its piers where it would anyway, half a span
   in from its ends.
-- **The gore.** Where two raised roads leave a node less than 20 degrees apart -- a ramp parting from its freeway, or
+- **The gore.** Where two raised roads leave a node less than 30 degrees apart -- a ramp parting from its freeway, or
   joining it -- the gap between their facing edges is decked over, at the decks' height, out to where it is 3 m wide
   (`GoreNose`) and while the two edges lie within 50 cm of each other in height (`DreamCity::Gores`,
   `DreamCityGores.h`): its paving and paint are the streets' ([above](#the-gore----gores)); under them the slab's underside rib

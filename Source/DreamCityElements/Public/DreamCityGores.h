@@ -50,9 +50,10 @@ struct DREAMCITYELEMENTS_API FDreamCityGore
 
 namespace DreamCity
 {
-	/** Two roads that leave a node less than GoreAngle apart part at a gore, walked out to where their facing edges are
-	 *  GoreNose apart while they lie within GoreRise of each other in height. Radians, cm. */
-	inline constexpr double GoreAngle = UE_DOUBLE_PI / 9.0;
+	/** Two roads that leave a node less than GoreAngle apart part at a gore -- as near as a ramp meets a freeway at
+	 *  (FDreamCityJunctionInput::AcuteAngle), so a cloverleaf's loop leaving at 25 degrees has one -- walked out to where
+	 *  their facing edges are GoreNose apart while they lie within GoreRise of each other in height. Radians, cm. */
+	inline constexpr double GoreAngle = UE_DOUBLE_PI / 6.0;
 	inline constexpr double GoreNose = 300.0;
 	inline constexpr double GoreRise = 50.0;
 

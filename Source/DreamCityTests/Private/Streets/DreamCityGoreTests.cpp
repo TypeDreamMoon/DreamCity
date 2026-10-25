@@ -192,6 +192,34 @@ bool FDreamCityGoreShapeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGoreSteepTest, "DreamCity.Streets.Gores.ARampPartingAsSteeplyAsALoopStillHasAGore",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGoreSteepTest::RunTest(const FString& Parameters)
+{
+	// The exit leaving 25 degrees off the freeway's way, as a cloverleaf's loop does: still a merge, and still a gore, 3 m
+	// across its nose 6.4 m out; it comes down to the street 86 m along.
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Gores.dct"), FString(GoreCity).Replace(TEXT("(300m, -40m, 0m), Class = Ramp"), TEXT("(186m, -40m, 0m), Class = Ramp")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Gores.dct"), SmallSources(Files));
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TArray<FDreamCityGore> Gores = DreamCity::Gores(Built.Layout);
+	const FDreamCityGore* Exit = nullptr;
+	for (const FDreamCityGore& Gore : Gores)
+	{
+		Exit = Gore.Middle()[0].X > 5000.0 ? &Gore : Exit;
+	}
+	if (!TestNotNull(TEXT("the steep exit's gore"), Exit))
+	{
+		return true;
+	}
+	TestTrue(TEXT("on its merge"), Built.Layout.Streets.Junctions[Exit->Node].bMerge);
+	TestTrue(FString::Printf(TEXT("out to its nose (%.0f cm across)"), Exit->Width()), FMath::IsNearlyEqual(Exit->Width(), DreamCity::GoreNose, 2.0));
+	const double Expected = DreamCity::GoreNose / (40.0 / 86.0);
+	TestTrue(FString::Printf(TEXT("as long as its angle makes it (%.0f cm, %.0f expected)"), Exit->Length(), Expected), FMath::Abs(Exit->Length() - Expected) < 150.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGorePaintTest, "DreamCity.Streets.Gores.AGoreIsPavedLinedAndHatchedWithChevrons",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
