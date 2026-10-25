@@ -1105,9 +1105,7 @@ namespace DreamCity::Roof
 				Line.B = FVector(To.X, To.Y, SlopeHeight(EdgeA, To));
 				Line.EdgeA = EdgeA;
 				Line.EdgeB = EdgeB;
-				const double Rise = FMath::Abs(Line.A.Z - Line.B.Z);
-				Line.Kind = Rise <= 1e-6 * FMath::Max(1.0, FVector::Distance(Line.A, Line.B)) ? EDreamCityRoofLineKind::Ridge
-					: Arc.bReflex ? EDreamCityRoofLineKind::Valley : EDreamCityRoofLineKind::Hip;
+				Line.Kind = IsLevel(Line) ? EDreamCityRoofLineKind::Ridge : Arc.bReflex ? EDreamCityRoofLineKind::Valley : EDreamCityRoofLineKind::Hip;
 			}
 		}
 

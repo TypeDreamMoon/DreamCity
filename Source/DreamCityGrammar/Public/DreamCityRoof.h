@@ -90,6 +90,12 @@ namespace DreamCity::Roof
 	/** A pitch at or above this many degrees is a gable. */
 	inline constexpr double GablePitch = 89.99;
 
+	/** A roof line that rises less than 1 in 50 is a ridge, though the eaves either side are not quite parallel. */
+	inline bool IsLevel(const FDreamCityRoofLine& Line)
+	{
+		return FMath::Abs(Line.A.Z - Line.B.Z) <= FVector2D::Distance(FVector2D(Line.A), FVector2D(Line.B)) / 50.0 + 1e-6;
+	}
+
 	/**
 	 * Solves the roof over a counter-clockwise footprint; Edges[i] describes the edge from Polygon[i] to Polygon[i + 1].
 	 * Where every edge is a gable, the edges along the longest -- within 45 degrees of it -- slope after all, and the roof

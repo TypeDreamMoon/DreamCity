@@ -220,6 +220,7 @@ and the wall under them is a gable end, whose outline is the lower envelope of t
 evaluated per edge; `Gable = { ... }` lists the categories that are gables (Side also covers Party edges); `Type =
 Gable` is `Gable = { Side }`, `Type = Hip` none, `Type = Flat` a pitch of 0. `Overhang` moves each eave out and the
 formula carries on below it. A level edge flattens the whole roof.
+A line that rises less than 1 in 50 is a ridge too: the eaves either side of it are seldom quite parallel.
 
 The formula holds over convex footprints only -- over a concave one a far edge's plane would undercut a near one's -- so
 a concave footprint is roofed by its weighted straight skeleton: each pitched edge's eave moves in by `1 / tan(pitch)`

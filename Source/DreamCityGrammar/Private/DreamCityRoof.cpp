@@ -352,8 +352,7 @@ namespace DreamCity::Roof
 				Line.B = Face.Points[(Index + 1) % Facet.Num()];
 				Line.EdgeA = Slope.Edge;
 				Line.EdgeB = Tag - BisectorTag;
-				const double Rise = FMath::Abs(Line.A.Z - Line.B.Z);
-				Line.Kind = Rise <= 1e-6 * FMath::Max(1.0, FVector::Distance(Line.A, Line.B)) ? EDreamCityRoofLineKind::Ridge : EDreamCityRoofLineKind::Hip;
+				Line.Kind = IsLevel(Line) ? EDreamCityRoofLineKind::Ridge : EDreamCityRoofLineKind::Hip;
 			}
 		}
 
