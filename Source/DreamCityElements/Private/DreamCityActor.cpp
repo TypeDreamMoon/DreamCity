@@ -72,6 +72,16 @@ void ADreamCityActor::WriteToLandscape()
 	}
 }
 
+TFunction<void(ADreamCityActor&)> ADreamCityActor::SeamsHandler;
+
+void ADreamCityActor::FindSeams()
+{
+	if (SeamsHandler)
+	{
+		SeamsHandler(*this);
+	}
+}
+
 namespace DreamCityActorEditing
 {
 	/**

@@ -701,8 +701,11 @@ grid inside a ring: a hole, a place nothing is drawn under, and a step, two neig
 by more than a kerb all at once -- not over a slope -- with no face standing across it from the higher floor's edge, at
 least half a metre down or the whole drop. Faces standing one over another there -- a sloping wall drawn as triangles, a
 parapet over the wall under it -- stand across it together, each taken as high as it stands where the step crosses it. The
-host's plan tool prints them with `-Seams`, gathered by the 20 m squares they lie in; the tests of raised merges, tunnels,
-hillside junctions, terraces and outskirts ask their cities to have none.
+city actor's **Find Seams** (`ADreamCityActor::FindSeams`) lists them in the Dream City message log, gathered by the 20 m
+squares they lie in, the squares with the most first, each with how many holes and steps it has, its deepest drop and the
+kinds of floor its first step parts, and a **Look** that moves the editor's views there (`DreamCity::GatherSeams`); the
+host's plan tool prints them with `-Seams`. The tests of raised merges, tunnels, hillside junctions, terraces and
+outskirts ask their cities to have none.
 
 ### Underground streets
 

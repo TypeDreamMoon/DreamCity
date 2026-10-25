@@ -27,8 +27,28 @@ struct DREAMCITYELEMENTS_API FDreamCitySeams
 	TArray<EDreamCitySurfaceKind> Lower;
 };
 
+/** The seams in one square of the ground: how many holes and steps, the deepest drop, and where to look -- its first
+ *  seam, and the kinds of floor the first step parts. */
+struct FDreamCitySeamSquare
+{
+	FIntPoint Square = FIntPoint::ZeroValue;
+	int32 Holes = 0;
+	int32 Steps = 0;
+	double Drop = 0.0;
+	FVector At = FVector::ZeroVector;
+	bool bStep = false;
+	EDreamCitySurfaceKind Higher{};
+	EDreamCitySurfaceKind Lower{};
+};
+
 namespace DreamCity
 {
+	/** What a city's seams are looked for within: its boundary in plan, as its network draws it; empty when it has none. */
+	DREAMCITYELEMENTS_API TArray<FVector2D> SeamsRingOf(const FDreamCityNetwork& Network);
+
+	/** Seams gathered by the squares of Size cm they lie in, the square with the most first, ties by place. */
+	DREAMCITYELEMENTS_API TArray<FDreamCitySeamSquare> GatherSeams(const FDreamCitySeams& Seams, double Size = 2000.0);
+
 	/**
 	 * Looks for seams in surfaces, every Spacing cm over the places inside Within (a ring in plan, counter-clockwise or
 	 * not), a step being a drop of more than MinStep. Surfaces of the Building, StreetPiece, Marking and Lamp kinds are

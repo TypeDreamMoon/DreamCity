@@ -143,6 +143,63 @@ namespace DreamCitySeamsPrivate
 
 namespace DreamCity
 {
+	TArray<FVector2D> SeamsRingOf(const FDreamCityNetwork& Network)
+	{
+		TArray<FVector2D> Ring;
+		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
+		{
+			if (Parent.Kind == EDreamCityRoadKind::Boundary && Parent.Points.Num() >= 3)
+			{
+				for (const FVector& Point : Parent.Points)
+				{
+					Ring.Add(FVector2D(Point));
+				}
+				break;
+			}
+		}
+		return Ring;
+	}
+
+	TArray<FDreamCitySeamSquare> GatherSeams(const FDreamCitySeams& Seams, const double Size)
+	{
+		TMap<FIntPoint, FDreamCitySeamSquare> Squares;
+		const auto SquareOf = [Size, &Squares](const FVector2D& Point) -> FDreamCitySeamSquare&
+		{
+			const FIntPoint Key(FMath::FloorToInt32(Point.X / Size), FMath::FloorToInt32(Point.Y / Size));
+			FDreamCitySeamSquare& Square = Squares.FindOrAdd(Key);
+			Square.Square = Key;
+			return Square;
+		};
+		for (const FVector2D& Hole : Seams.Holes)
+		{
+			FDreamCitySeamSquare& Square = SquareOf(Hole);
+			Square.At = Square.Holes + Square.Steps == 0 ? FVector(Hole, 0.0) : Square.At;
+			++Square.Holes;
+		}
+		for (int32 Index = 0; Index < Seams.Steps.Num(); ++Index)
+		{
+			FDreamCitySeamSquare& Square = SquareOf(FVector2D(Seams.Steps[Index]));
+			if (!Square.bStep)
+			{
+				Square.bStep = true;
+				Square.Higher = Seams.Higher.IsValidIndex(Index) ? Seams.Higher[Index] : EDreamCitySurfaceKind{};
+				Square.Lower = Seams.Lower.IsValidIndex(Index) ? Seams.Lower[Index] : EDreamCitySurfaceKind{};
+				Square.At = Square.Holes == 0 ? Seams.Steps[Index] : Square.At;
+			}
+			++Square.Steps;
+			Square.Drop = FMath::Max(Square.Drop, Seams.Drops.IsValidIndex(Index) ? Seams.Drops[Index] : 0.0);
+		}
+		TArray<FDreamCitySeamSquare> Sorted;
+		Squares.GenerateValueArray(Sorted);
+		Sorted.Sort([](const FDreamCitySeamSquare& A, const FDreamCitySeamSquare& B)
+		{
+			const int32 SeamsA = A.Holes + A.Steps;
+			const int32 SeamsB = B.Holes + B.Steps;
+			return SeamsA != SeamsB ? SeamsA > SeamsB : A.Square.Y != B.Square.Y ? A.Square.Y < B.Square.Y : A.Square.X < B.Square.X;
+		});
+		return Sorted;
+	}
+
 	FDreamCitySeams FindSeams(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const TConstArrayView<FVector2D> Within, const double Spacing, const double MinStep)
 	{
 		using namespace DreamCitySeamsPrivate;

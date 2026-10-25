@@ -165,6 +165,15 @@ public:
 
 	/** What WriteToLandscape does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> LandscapeHandler;
+
+	/** Looks for where the baked city's surfaces fail to meet inside its boundary -- holes nothing is drawn under, drops
+	 *  nothing stands across -- and lists them in the Dream City message log by the 20 m squares they lie in, each with a
+	 *  link that moves the view there (City.md, Seams). */
+	UFUNCTION(CallInEditor, Category = "Dream City")
+	void FindSeams();
+
+	/** What FindSeams does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> SeamsHandler;
 #endif
 
 #if WITH_EDITORONLY_DATA

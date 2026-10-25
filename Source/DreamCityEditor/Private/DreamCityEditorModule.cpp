@@ -12,6 +12,7 @@
 #include "DreamCityPlotDetails.h"
 #include "DreamCityPreviewGuard.h"
 #include "DreamCityReevaluation.h"
+#include "DreamCitySeamsReport.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityStationHandles.h"
 #include "DreamCityWorldCompile.h"
@@ -38,6 +39,7 @@ public:
 		ADreamCityActor::CompileHandler = [](ADreamCityActor& Actor) { DreamCityEditor::CompileActor(Actor); };
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
 		ADreamCityActor::LandscapeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::WriteActorToLandscape(Actor); };
+		ADreamCityActor::SeamsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReportSeams(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
 		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
 		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
@@ -82,6 +84,7 @@ public:
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
 		ADreamCityActor::LandscapeHandler = nullptr;
+		ADreamCityActor::SeamsHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();
 		DreamCityEditor::ShutdownCellBake();
