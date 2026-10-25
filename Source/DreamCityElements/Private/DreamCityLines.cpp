@@ -2,7 +2,10 @@
 
 #include "DreamCityLines.h"
 
+#include "DreamCityArrows.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityLayout.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityRoadSurface.h"
 #include "DreamCityStreets.h"
@@ -231,6 +234,84 @@ namespace DreamCity::Lines
 	FDreamCityId StopId(const FDreamCityId& City, const FName Line, const FName Stop)
 	{
 		return FDreamCityIdBuilder(EDreamCityIdKind::Station, City).Text(TEXT("stop")).Text(Line.ToString()).Text(Stop.ToString()).Build();
+	}
+
+	void AddTramRails(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout)
+	{
+		const FDreamCityTraffic& Traffic = Layout.Traffic;
+		TSet<int32> Taken;
+		for (const FDreamCityLine& Line : Traffic.Lines)
+		{
+			for (const FDreamCityLineLeg& Leg : Line.Legs)
+			{
+				for (const int32 Track : Line.bTram ? TConstArrayView<int32>(Leg.Tracks) : TConstArrayView<int32>())
+				{
+					Taken.Add(Track);
+				}
+			}
+		}
+		TArray<int32> Tracks = Taken.Array();
+		Tracks.Sort();
+		const int32 Lanes = Traffic.Lanes.Num();
+		TArray<FVector> Corners;
+		TArray<FVector2D> UVs;
+		// A strip along a rail's middle, RailHead wide, faced up.
+		const auto Strip = [&Corners, &UVs](const TConstArrayView<FVector> Rail)
+		{
+			for (int32 Index = 0; Index + 1 < Rail.Num(); ++Index)
+			{
+				const FVector2D Along = FVector2D(Rail[Index + 1] - Rail[Index]).GetSafeNormal();
+				if (Along.IsNearlyZero())
+				{
+					continue;
+				}
+				const FVector Side(FVector2D(-Along.Y, Along.X) * RailHead * 0.5, 0.0);
+				const FVector Up(0.0, 0.0, RailLift);
+				const FVector A = Rail[Index] - Side + Up;
+				const FVector B = Rail[Index] + Side + Up;
+				const FVector C = Rail[Index + 1] + Side + Up;
+				const FVector D = Rail[Index + 1] - Side + Up;
+				for (const FVector& Corner : { A, C, B, A, D, C })
+				{
+					Corners.Add(Corner);
+					UVs.Add(FVector2D(Corner));
+				}
+			}
+		};
+		for (const int32 Track : Tracks)
+		{
+			for (const double Side : { -1.0, 1.0 })
+			{
+				TArray<FVector> Rail;
+				if (Track >= 0 && Track < Lanes)
+				{
+					// Along a lane, a point every metre, on the carriageway as it lies there.
+					const FDreamCityLane& Lane = Traffic.Lanes[Track];
+					double Length = 0.0;
+					for (int32 Index = 0; Index + 1 < Lane.Points.Num(); ++Index)
+					{
+						Length += FVector::Dist2D(Lane.Points[Index], Lane.Points[Index + 1]);
+					}
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / 100.0));
+					for (int32 Step = 0; Step <= Steps; ++Step)
+					{
+						Rail.Add(DreamCity::Arrows::OnCarriageway(Layout, Lane, Length * Step / Steps, Side * TramGauge * 0.5));
+					}
+				}
+				else if (Traffic.Movements.IsValidIndex(Track - Lanes))
+				{
+					// Through a junction, along the way its movement takes.
+					const TArray<FVector> Path = Traffic.PathOf(Traffic.Movements[Track - Lanes], 17);
+					for (int32 Index = 0; Index < Path.Num(); ++Index)
+					{
+						const FVector2D Along = FVector2D(Path[FMath::Min(Index + 1, Path.Num() - 1)] - Path[FMath::Max(Index - 1, 0)]).GetSafeNormal();
+						Rail.Add(Path[Index] + FVector(FVector2D(-Along.Y, Along.X) * Side * TramGauge * 0.5, 0.0));
+					}
+				}
+				Strip(Rail);
+			}
+		}
+		Mesh.AddTriangles(Corners, UVs);
 	}
 
 	FDreamCityLinesResult PlanLines(const FDreamCityTraffic& Traffic, const FDreamCityNetwork& Network, const FDreamCityStreets& Streets,

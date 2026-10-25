@@ -9,6 +9,7 @@
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
+#include "DreamCityLines.h"
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
@@ -610,6 +611,18 @@ namespace DreamCity::Project
 			{
 				GiveCityMaterial(Words);
 				Out.Surfaces.Add(MoveTemp(Words));
+			}
+		}
+		// The rails of the tram lines, along the lanes and through the junctions their ways take.
+		if (Layout.Traffic.Lines.ContainsByPredicate([](const FDreamCityLine& Line) { return Line.bTram; }))
+		{
+			FDreamCitySurfaceMesh Rails;
+			Rails.Kind = EDreamCitySurfaceKind::Rail;
+			DreamCity::Lines::AddTramRails(Rails, Layout);
+			if (!Rails.Indices.IsEmpty())
+			{
+				GiveCityMaterial(Rails);
+				Out.Surfaces.Add(MoveTemp(Rails));
 			}
 		}
 

@@ -254,6 +254,11 @@ stop (the tag `stop`, as in `Trips`) waits there, standing, up to `LineWait` (15
 there; gets on the first that stands there with room aboard, to another stop of its line drawn for them; and is back on the
 sidewalk there as it comes to it, going on somewhere else. Nobody comes in time: they go on on foot.
 
+**A tram's rails.** Along every lane and every way through a junction a tram line's way takes, once however many lines take
+it, the bake lays its rails in the road: one 71.75 cm either side of the lane's middle, a gauge of 1.435 m, each a strip 7 cm
+wide 2.5 cm over the carriageway as it lies, across a slope as well as along it, in the plugin's rail (`MI_Rail`,
+`DreamCity::Lines::AddTramRails`). A bus line lays none.
+
 **Its stops.** Each stop is a place people go to, tagged `stop`, where they wait, facing the road; its identity the stop's,
 `H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it
 on the stretch of sidewalk it takes: from the street line to the kerb, 12 m long, ending abreast of where a vehicle's front

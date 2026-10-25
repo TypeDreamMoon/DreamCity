@@ -7,9 +7,11 @@
 #include "DreamCityId.h"
 #include "DreamCityTraffic.h"
 
+struct FDreamCityLayout;
 struct FDreamCityLineDefinition;
 struct FDreamCityNetwork;
 struct FDreamCityStreets;
+struct FDreamCitySurfaceMesh;
 
 // The bus and tram lines along a city's roads: each stop by the kerb of the road nearest where the .dct puts it, on the side
 // its vehicles come by, and the way from each stop to the next along the lanes. Made from the traffic as it lies, after it.
@@ -43,6 +45,12 @@ namespace DreamCity::Lines
 	inline constexpr double MoveOverLength = 4000.0;
 	inline constexpr double MoveOverCost = 1500.0;
 
+	/** A tram's rails in the road: how far apart their middles are, how wide each one's head, and how far over the carriageway
+	 *  it lies, cm. */
+	inline constexpr double TramGauge = 143.5;
+	inline constexpr double RailHead = 7.0;
+	inline constexpr double RailLift = 2.5;
+
 	/** The identity of a line's stop. */
 	DREAMCITYELEMENTS_API FDreamCityId StopId(const FDreamCityId& City, FName Line, FName Stop);
 
@@ -57,4 +65,11 @@ namespace DreamCity::Lines
 	 */
 	DREAMCITYELEMENTS_API FDreamCityLinesResult PlanLines(const FDreamCityTraffic& Traffic, const FDreamCityNetwork& Network, const FDreamCityStreets& Streets,
 		TConstArrayView<FDreamCityLineDefinition> Lines, const FDreamCityId& City, bool bKeepRight);
+
+	/**
+	 * The rails of the layout's tram lines, into Mesh: along every lane and every movement through a junction a tram line's
+	 * way takes, once however many lines take it, a rail TramGauge apart either side of its middle, each a strip RailHead wide
+	 * RailLift over the carriageway -- across a road laid on a slope as well as along it (DreamCity::Arrows::OnCarriageway).
+	 */
+	DREAMCITYELEMENTS_API void AddTramRails(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout);
 }

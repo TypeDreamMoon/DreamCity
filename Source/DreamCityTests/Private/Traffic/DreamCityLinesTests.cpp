@@ -689,4 +689,71 @@ bool FDreamCityLineRidersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTramRailsTest, "DreamCity.Traffic.Lines.ATramsRailsAreLaidAlongItsWay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTramRailsTest::RunTest(const FString& Parameters)
+{
+	// A tram line's rails along every lane and every way through a junction it takes, a gauge apart either side of the middle,
+	// just over the carriageway; a bus line's none.
+	for (const bool bTram : { true, false })
+	{
+		const FDreamCityCompiledCity City = Compile(*this, bTram ? FString(Town).Replace(TEXT("bus Loop"), TEXT("tram Loop")) : FString(Town));
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+		const FDreamCitySurfaceMesh* Rails = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Rail; });
+		if (!bTram)
+		{
+			TestNull(TEXT("a bus line lays no rails"), Rails);
+			continue;
+		}
+		if (!TestNotNull(TEXT("a tram line's rails"), Rails) || !TestEqual(TEXT("the line baked"), Data->Traffic.Lines.Num(), 1))
+		{
+			return false;
+		}
+		TestEqual(TEXT("in the plugin's rail"), DreamCity::SurfaceMaterialPath(*Rails), FString(TEXT("/DreamCity/Materials/Streets/MI_Rail")));
+		// Every point of them a rail's half head off a gauge's half from the middle of a track of its way, a little over it.
+		const FDreamCityLaneGraph Graph(Data->Traffic);
+		TArray<int32> Tracks;
+		for (const FDreamCityLineLeg& Leg : Data->Traffic.Lines[0].Legs)
+		{
+			for (const int32 Track : Leg.Tracks)
+			{
+				Tracks.AddUnique(Track);
+			}
+		}
+		int32 Off = 0;
+		for (const FVector3f& Corner : Rails->Positions)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			double Height = 0.0;
+			for (const int32 Track : Tracks)
+			{
+				const TArray<FVector>& Points = Graph.GetTrack(Track).Points;
+				for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+				{
+					const FVector2D Ab = FVector2D(Points[Index + 1] - Points[Index]);
+					const double T = Ab.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(FVector2D(FVector(Corner) - Points[Index]), Ab) / Ab.SizeSquared(), 0.0, 1.0) : 0.0;
+					const FVector Closest = FMath::Lerp(Points[Index], Points[Index + 1], T);
+					const double Gap = FVector::Dist2D(Closest, FVector(Corner));
+					if (Gap < Nearest)
+					{
+						Nearest = Gap;
+						Height = Closest.Z;
+					}
+				}
+			}
+			Off += FMath::Abs(Nearest - DreamCity::Lines::TramGauge * 0.5) <= DreamCity::Lines::RailHead * 0.5 + 8.0 && FMath::Abs(Corner.Z - Height - DreamCity::Lines::RailLift) < 5.0 ? 0 : 1;
+		}
+		TestEqual(FString::Printf(TEXT("the rails along its way (%d points)"), Rails->Positions.Num()), Off, 0);
+		TestTrue(TEXT("round the square"), Rails->Indices.Num() / 3 > 4 * 2 * 150);
+	}
+	return true;
+}
+
 #endif

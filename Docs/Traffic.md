@@ -223,4 +223,4 @@ game's own traffic lights mark their lenses the same way and name their own lamp
 
 ## Not yet
 
-- The rails of a tram line laid along its lanes. Riders are not drawn aboard.
+- Riders are not drawn aboard a bus or tram.
