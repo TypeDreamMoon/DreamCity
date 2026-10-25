@@ -270,8 +270,8 @@ is, grows with the city cell by cell, and costs what it does.
 
 A city's rail lines are drawn in the network's `transit` block, with classes of their own -- tracks, gauge, platforms, a
 speed -- and stations placed along them by a share, a distance or a point, and they are laid out and kept apart from the
-roads (`FDreamCityTransit`, `UDreamCityData::Transit`, data version 10). A line meets no road: it has no junction, cuts no
-block and has no lanes in the traffic graph. What it shares with a raised road is the ground under it, kept open from
+roads (`FDreamCityTransit`, `UDreamCityData::Transit`, data version 10). A line has no junction with a road -- a road on the
+ground crosses one at a level crossing (`Transit.md`) -- cuts no block and has no lanes in the traffic graph. What it shares with a raised road is the ground under it, kept open from
 the lots by the same carving, and the bake's deck and piers. A station is named by its name, not by where it stands, and
 a station dragged in the editor is an override of its share of the line, not an edit of the text. Its trains run by a
 timetable, a function of time alone, not by the traffic's step.

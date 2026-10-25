@@ -1,7 +1,8 @@
 # Transit
 
 A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers, laid on
-the ground between walls or run in tunnels under them, and the trains that run on them at run time. A line meets no road, cuts no block and has no lanes; what it changes of the city is
+the ground between walls or run in tunnels under them, and the trains that run on them at run time. A line has no junction with a road -- a road on the ground crosses one at a level crossing -- cuts no block and has no
+lanes; what it changes of the city is
 the ground under it, which it keeps open as a raised road does. Its buses and trams run along the roads, from stop to stop
 ([Buses and trams](#buses-and-trams)).
 

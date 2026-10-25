@@ -426,7 +426,8 @@ stop the middle of the shelter's bench: somewhere for someone to sit, as a behav
 A bus or tram stop's sign is marked the same way with `point("title")`: the bake writes the title of the stop's line
 (`Transit.md`, Buses and trams) on it as it writes the stop word below, and keeps no point. A stop is dressed with its line's
 profile (`Stop`) on its stretch of sidewalk, from the street line to the kerb (`DreamCity::StopPiece`); `road.forward` is 1
-where its vehicles' fronts stand at the section's end and 0 where they stand at its start. The library's `BusStop`:
+where its vehicles' fronts stand at the section's end and 0 where they stand at its start, and `road.titled` is 1. The
+library's `BusStop`:
 
 ```text
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
