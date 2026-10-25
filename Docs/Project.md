@@ -62,11 +62,17 @@ city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` o
 a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
 `dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
 it is not, 1 when there is no asset. It also counts as out of date an asset whose grammars were baked in a form this
-build no longer reads (`FDreamCityExpansion::bUnreadable`: the struct layout changed, so the asset cannot grow its lots
-at run time) and one saved at an older data version, which lacks what later versions add. `dcc.ps1 status` with no
+build no longer reads (`FDreamCityExpansion::bUnreadable`: written before its schema was written beside it, by a build
+whose structs differed, so the asset cannot grow its lots at run time; [Runtime.md](Runtime.md)) and one saved at an
+older data version that lacks what a bake now would give it (`UDreamCityData::LackingSince`): what later versions bake
+for every city -- its lanes, its kerbs, how its roads come into junctions, ... -- and what they bake from what it has --
+the lamps of its tunnels, the crossings of its rail lines on the ground, the portals of those under it, the places people
+wait at its bus stops. What a later version bakes only for a city whose sources ask for it, an asset whose sources are
+as they were does not lack: they could not have asked for it then. An older asset that lacks nothing is up to date as
+it is, and saving it again writes it at the latest version. `dcc.ps1 status` with no
 `-City` checks every city asset in the project (`-run=DreamCityCompile -Status -All`), one line each with its reasons,
-and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. There is no
-migration beyond that: the sources are the city, and baking again is the migration
+and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. What it lacks it
+gets only from its sources: the sources are the city, and baking again is the rest of the migration
 (`DreamCityEditor::WhyToBakeAgain`, `DreamCity.Editor.Status.*`).
 
 ## Baking

@@ -658,6 +658,15 @@ public:
 	int32 SavedVersion() const;
 	static int32 LatestVersion();
 
+	/**
+	 * What this asset, saved at data version Saved, lacks that a bake now would give it: what later versions bake for every
+	 * city, and what they bake from what this one has -- the lamps of its tunnels, the crossings of its rail lines on the
+	 * ground, the portals of those under it, the places people wait at its bus stops. What a later version bakes only for a
+	 * city whose sources ask for it, it does not lack while its sources are as they were: they could not have asked then.
+	 * Nothing lacking, the asset is up to date, older as it is, and saving it again writes it at the latest version.
+	 */
+	TArray<FString> LackingSince(int32 Saved) const;
+
 	virtual void PostLoad() override;
 
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;

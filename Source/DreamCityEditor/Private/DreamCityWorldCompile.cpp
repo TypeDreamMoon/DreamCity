@@ -340,10 +340,13 @@ namespace DreamCityEditor
 		{
 			Why.Add(TEXT("its grammars were baked in a form this build no longer reads"));
 		}
+		// Saved by an older DreamCity: only what a bake now would add makes it out of date.
 		const int32 Saved = Data.SavedVersion();
-		if (Saved != INDEX_NONE && Saved < UDreamCityData::LatestVersion())
+		const TArray<FString> Lacking = Saved != INDEX_NONE && Saved < UDreamCityData::LatestVersion() ? Data.LackingSince(Saved) : TArray<FString>();
+		if (!Lacking.IsEmpty())
 		{
-			Why.Add(FString::Printf(TEXT("saved by an older DreamCity (data version %d, now %d)"), Saved, UDreamCityData::LatestVersion()));
+			Why.Add(FString::Printf(TEXT("saved by an older DreamCity (data version %d, now %d), which did not bake %s"), Saved, UDreamCityData::LatestVersion(),
+				*FString::Join(Lacking, TEXT(", "))));
 		}
 		return Why;
 	}

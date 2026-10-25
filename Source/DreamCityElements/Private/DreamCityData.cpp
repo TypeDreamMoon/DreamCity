@@ -11,6 +11,7 @@
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityArrows.h"
 #include "DreamCityBakeCache.h"
+#include "DreamCityBinarySchema.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
@@ -1005,8 +1006,10 @@ namespace DreamCityDataVersion
 		Lines = 27,
 		/** The places people wait at the stops, and what the stops' profile stands there. */
 		Stops = 28,
+		/** Beside what grows the lots, how its structs were laid out, for a build whose structs differ to read it by. */
+		ExpansionSchema = 29,
 
-		Latest = Stops,
+		Latest = ExpansionSchema,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1092,6 +1095,55 @@ int32 UDreamCityData::LatestVersion()
 	return DreamCityDataVersion::Latest;
 }
 
+TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
+{
+	namespace Version = DreamCityDataVersion;
+	bool bTunnels = false;
+	for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+	{
+		bTunnels |= Edge.Layer < 0;
+	}
+	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
+	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
+	const bool bBusLines = !Traffic.Lines.IsEmpty();
+	struct FAdded
+	{
+		int32 Version;
+		bool bLacking;
+		const TCHAR* What;
+	};
+	const FAdded Added[] = {
+		{ Version::Expansion, true, TEXT("what its lots are grown with at run time") },
+		{ Version::GroupMaterials, true, TEXT("its pieces' materials") },
+		{ Version::GroupTints, true, TEXT("its pieces' tints") },
+		{ Version::StreetPieces, true, TEXT("what the street profiles placed along its roads") },
+		{ Version::SurfaceAttributes, true, TEXT("its surfaces' normals and colours") },
+		{ Version::RoadSemantics, true, TEXT("its roads' classes and seeds") },
+		{ Version::Traffic, true, TEXT("its lanes and walkways") },
+		{ Version::Points, true, TEXT("the places people and vehicles go to") },
+		{ Version::Access, true, TEXT("its road classes' limits") },
+		{ Version::Tunnels, bTunnels, TEXT("its sunken roads' walls and roofs") },
+		{ Version::Lamps, bTunnels, TEXT("its tunnels' lamps") },
+		{ Version::Environment, true, TEXT("what it is to what grows round it") },
+		{ Version::Corners, true, TEXT("what the corner profiles placed round its junctions") },
+		{ Version::Wires, true, TEXT("its overhead wires") },
+		{ Version::Kerbs, true, TEXT("its kerbs") },
+		{ Version::JunctionControls, true, TEXT("how its roads come into junctions") },
+		{ Version::LevelCrossings, bGroundRail, TEXT("its level crossings") },
+		{ Version::Portals, bUndergroundRail, TEXT("its underground lines' portals") },
+		{ Version::Stops, bBusLines, TEXT("the places people wait at its stops") },
+	};
+	TArray<FString> Lacking;
+	for (const FAdded& Each : Added)
+	{
+		if (Saved < Each.Version && Each.bLacking)
+		{
+			Lacking.Add(Each.What);
+		}
+	}
+	return Lacking;
+}
+
 const FDreamCityBakedRoadClass* UDreamCityData::FindRoadClass(const FName Name) const
 {
 	return RoadClasses.FindByPredicate([Name](const FDreamCityBakedRoadClass& Class) { return Class.Name == Name; });
@@ -1140,63 +1192,6 @@ namespace DreamCityExpansionPrivate
 		}();
 		return Fingerprint;
 	}
-
-	/** Properties in binary, each name an index into a table kept beside them. */
-	class FWriter final : public FMemoryWriter
-	{
-	public:
-		TArray<FString> Names;
-
-		explicit FWriter(TArray<uint8>& Bytes)
-			: FMemoryWriter(Bytes)
-		{
-			SetWantBinaryPropertySerialization(true);
-		}
-
-		virtual FArchive& operator<<(FName& Name) override
-		{
-			// By the name as written, its case and number included.
-			const uint64 Key = static_cast<uint64>(Name.GetDisplayIndex().ToUnstableInt()) << 32 | static_cast<uint32>(Name.GetNumber());
-			int32* Found = IndexOf.Find(Key);
-			if (!Found)
-			{
-				Found = &IndexOf.Add(Key, Names.Add(Name.ToString()));
-			}
-			*this << *Found;
-			return *this;
-		}
-
-	private:
-		TMap<uint64, int32> IndexOf;
-	};
-
-	class FReader final : public FMemoryReader
-	{
-	public:
-		FReader(const TArray<uint8>& Bytes, const TArray<FName>& InNames)
-			: FMemoryReader(Bytes)
-			, Names(InNames)
-		{
-			SetWantBinaryPropertySerialization(true);
-		}
-
-		virtual FArchive& operator<<(FName& Name) override
-		{
-			int32 Index = INDEX_NONE;
-			*this << Index;
-			if (!Names.IsValidIndex(Index))
-			{
-				SetError();
-				Name = NAME_None;
-				return *this;
-			}
-			Name = Names[Index];
-			return *this;
-		}
-
-	private:
-		const TArray<FName>& Names;
-	};
 }
 
 bool FDreamCitySurfaceMesh::Serialize(FArchive& Ar)
@@ -1272,39 +1267,39 @@ bool FDreamCityExpansion::Serialize(FArchive& Ar)
 {
 	using namespace DreamCityExpansionPrivate;
 	Ar.UsingCustomVersion(DreamCityDataVersion::Guid);
-	if (Ar.CustomVer(DreamCityDataVersion::Guid) < DreamCityDataVersion::Expansion)
+	const int32 Version = Ar.CustomVer(DreamCityDataVersion::Guid);
+	if (Version < DreamCityDataVersion::Expansion)
 	{
 		return false;
 	}
 	uint64 Fingerprint = Layout();
+	TArray<FString> Schema;
 	TArray<FString> Names;
 	TArray<uint8> Bytes;
 	if (Ar.IsSaving())
 	{
-		FWriter Writer(Bytes);
-		StaticStruct()->SerializeBin(Writer, this);
-		Names = MoveTemp(Writer.Names);
+		DreamCity::BinarySchema::Write(*StaticStruct(), this, Bytes, Names, Schema);
 	}
 	Ar << Fingerprint;
+	if (Version >= DreamCityDataVersion::ExpansionSchema)
+	{
+		Ar << Schema;
+	}
 	Ar << Names;
 	Bytes.BulkSerialize(Ar);
 	if (Ar.IsLoading())
 	{
 		*this = FDreamCityExpansion();
-		if (Fingerprint != Layout())
+		// Written by a build whose structs were laid out as these are: straight back. Otherwise by the schema written beside
+		// it, field by field; written before there was one, it cannot be read.
+		const bool bSame = Fingerprint == Layout();
+		if (!bSame && Schema.IsEmpty())
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars were baked in a form this build no longer reads; bake the city again to grow its lots at run time."));
 			bUnreadable = true;
 			return true;
 		}
-		TArray<FName> NameTable;
-		for (const FString& Name : Names)
-		{
-			NameTable.Add(FName(*Name));
-		}
-		FReader Reader(Bytes, NameTable);
-		StaticStruct()->SerializeBin(Reader, this);
-		if (Reader.IsError() || !Reader.AtEnd())
+		if (!DreamCity::BinarySchema::Read(*StaticStruct(), this, Bytes, Names, bSame ? TArray<FString>() : Schema))
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("A city's grammars did not read back; bake the city again to grow its lots at run time."));
 			*this = FDreamCityExpansion();

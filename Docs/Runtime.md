@@ -25,9 +25,13 @@ A lot's own overrides (another grammar, lot.* values) are already in the asset's
 (`Overrides.md`) grows nothing: it has an actor of its own.
 
 The expansion is written in bulk, as the asset's surfaces and pieces are: the structs' properties in binary, each name
-once, behind a fingerprint of the structs' layout -- 26 KB for the library's island, two grammars and two kits. An
-asset whose fingerprint does not match the build reading it reads as empty and says so (`LogDreamCity`); baking it
-again brings it back.
+once, behind a fingerprint of the structs' layout and beside a schema of it, each struct's properties in order by name
+and kind (`DreamCityBinarySchema.h`) -- 26 KB for the library's island, two grammars and two kits. A build whose
+structs are as the fingerprint says reads it straight back; one whose structs have changed since reads it by the
+schema, field by field by name: a field added since keeps its default, one gone or of another kind it cannot take is
+passed over, an integer becomes a floating point, an enumerator is found by its name. An asset written before there
+was a schema (data version 28 and older) whose fingerprint does not match reads as empty and says so
+(`LogDreamCity`); baking it again brings it back.
 
 The asset also keeps the meshes and materials drawing may load as soft references in `RuntimeAssets`, outside the
 bulk data. Cooking follows those references even when the level has no baked cell actors: kit alternatives, palettes,

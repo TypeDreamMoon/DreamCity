@@ -137,12 +137,16 @@ and a node that loses roads keeps the name it had.
 The bake writes the compiled grammars and kits, the overrides of pieces and the meshes it did not find into
 `UDreamCityData::Expansion`, and places every piece through `DreamCity::PlacePiece`, which whatever grows the lots again
 calls too. The expansion is written as properties in binary, names once each, behind a fingerprint of the structs'
-layout; an asset whose fingerprint does not match reads as empty and asks to be baked again.
+layout and beside a schema of it: each struct reached, its properties in the order written, by name and kind
+(`DreamCityBinarySchema.h`). A build whose structs match reads it straight back; one whose structs have changed reads
+it by the schema, field by field by name. Only an asset written before the schema, whose fingerprint does not match,
+reads as empty and asks to be baked again.
 
 Why: the compiler is UncookedOnly, so a game has only the asset; and "the same buildings to the bit" holds only if the
 grammars, the kits and the placing are the bake's own, not copies of them. Tagged properties would spend a name and a
 size on every field of every expression node; binary without the fingerprint would misread an asset after a field
-was added.
+was added; and binary with only the fingerprint made every change to those structs -- a field added to an expression
+node -- a reason to bake every city again. The schema is a few kilobytes once per asset.
 
 ### Growing at run time paces itself
 
