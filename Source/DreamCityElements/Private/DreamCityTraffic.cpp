@@ -387,6 +387,13 @@ namespace DreamCity
 						continue;
 					}
 					const TArray<FVector>& Leaving = Out.Lanes[Legs[B].Out[0]].Points;
+					// Two roads that each run one way, the one only coming in and the other only going out, are ramps either side of a
+					// road they join and leave there, or the two ways of a road splitting there, as a trumpet's stem into its ramps:
+					// nothing turns back from the one into the other.
+					if (Legs.Num() > 2 && Legs[A].Out.IsEmpty() && Legs[B].In.IsEmpty() && FVector2D::DotProduct(In, Heading(Leaving[0], Leaving[1])) < 0.0)
+					{
+						continue;
+					}
 					EDreamCityTurn Turn = TurnOf(In, Heading(Leaving[0], Leaving[1]));
 					// Onto a freeway or off it is to one side, however shallow -- a ramp leaves from the lane by the kerb and joins it
 					// -- and to the kerb's side only: nothing turns across its traffic.

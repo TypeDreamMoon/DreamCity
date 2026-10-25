@@ -146,6 +146,26 @@ namespace DreamCityInterchangeTests
 		return SubEdge == INDEX_NONE ? NAME_None : Layout.Network.SubEdges[SubEdge].Class;
 	}
 
+	/** How many movements from one ramp's lane into another's turn back, more than a right angle. */
+	int32 TurnedBack(const FDreamCityLayout& Layout)
+	{
+		const FName Ramp(TEXT("Ramp"));
+		int32 Back = 0;
+		for (const FDreamCityMovement& Movement : Layout.Traffic.Movements)
+		{
+			if (ClassOfLane(Layout, Movement.From) != Ramp || ClassOfLane(Layout, Movement.To) != Ramp)
+			{
+				continue;
+			}
+			const TArray<FVector>& From = Layout.Traffic.Lanes[Movement.From].Points;
+			const TArray<FVector>& To = Layout.Traffic.Lanes[Movement.To].Points;
+			const FVector2D In = FVector2D(From.Last() - From[From.Num() - 2]).GetSafeNormal();
+			const FVector2D Out = FVector2D(To[1] - To[0]).GetSafeNormal();
+			Back += FVector2D::DotProduct(In, Out) < 0.0 ? 1 : 0;
+		}
+		return Back;
+	}
+
 	/** Of the ramps' lanes, how many lead nowhere or are reached by nothing, and how many movements onto or off a freeway turn
 	 *  across it. */
 	void Count(const FDreamCityLayout& Layout, int32& OutRampLanes, int32& OutStranded, int32& OutAcross)
@@ -385,6 +405,7 @@ bool FDreamCityInterchangeStackTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("eight ramps, a lane each"), RampLanes, 8);
 	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
 	TestEqual(TEXT("onto and off the freeways only on the kerb's side"), Across, 0);
+	TestEqual(TEXT("no ramp turns back into another across the freeway between them"), TurnedBack(Layout), 0);
 	int32 Meets = 0;
 	int32 Tapers = 0;
 	for (int32 Node = 0; Node < Layout.Network.Nodes.Num() && Node < Layout.Streets.Junctions.Num(); ++Node)
@@ -455,6 +476,7 @@ bool FDreamCityInterchangeCloverleafTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("eight ramps, a lane each"), RampLanes, 8);
 	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
 	TestEqual(TEXT("onto and off the freeways only on the kerb's side"), Across, 0);
+	TestEqual(TEXT("no ramp turns back into another across the freeway between them"), TurnedBack(Layout), 0);
 	// Each ramp, loops too, leaves and joins a freeway by a taper, never at a junction with a face across the freeway.
 	int32 Meets = 0;
 	int32 Tapers = 0;
