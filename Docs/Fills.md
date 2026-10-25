@@ -66,7 +66,9 @@ up to `Jitter` of half the spacing, cut to the block.
 Lanes along the borders of a heavily jittered lattice's cells, as in an old town: they meet three at a time at
 odd angles. Each border is `H(Edge, district, "organic", face, i, j, i', j', piece)` from its two cells'
 lattice positions, earlier row first. `Drop` is the chance a border carries no lane, joining plots into larger
-blocks. Short lanes are kept: junction merging turns their two ends into one crossing.
+blocks. Short lanes are kept: junction merging turns their two ends into one crossing. Identities are promised only while
+the parameters and the block stay as they are: another spacing or jitter draws other lanes, and what hands changed on the
+lots follows the lots that stand where theirs stood (`Overrides.md`).
 
 ## Fields -- `FillFields`
 
@@ -81,9 +83,10 @@ piece is no longer than the size it drew; each field is then a block the tracks 
   longer than its size is cut across that longer side.
 - Each run of the cut inside the piece is a track, `H(Edge, district, "fields", face, path, run)`; a run shorter than
   0.15 of the smallest size is left out, joining the two fields either side of it.
-- As for organic lanes, identities are promised only while the parameters and the block stay as they are: a new size
-  range draws other cuts, and a block dragged far enough to make a piece longer or shorter than its size cuts it, or
-  not, anew. Short of that, the cuts move with the block and keep their names.
+- As for organic lanes, identities are promised only while the parameters and the block stay as they are (what hands
+  changed on the lots follows them by place, `Overrides.md`): a new size range draws other cuts, and a block dragged far
+  enough to make a piece longer or shorter than its size cuts it, or not, anew. Short of that, the cuts move with the
+  block and keep their names.
 
 Zoning makes each block of a fields district one lot, `lot.field` 1 and `lot.hedge` the hedge's width, for a grammar
 to plant crops and hedges.
@@ -116,7 +119,8 @@ Streets that follow a field: curved where the roads round the block curve, strai
   number when a seed elsewhere is used or not; a street left out keeps its number too.
 - Nothing is drawn at random: the same block, field and settings give the same streets to the bit, whatever the seed
   or the class. As for organic lanes, identities are only promised while the fill's parameters and the block stay as
-  they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew.
+  they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew, and what
+  hands changed on the lots follows by place.
 
 ## The roads a fill meets
 

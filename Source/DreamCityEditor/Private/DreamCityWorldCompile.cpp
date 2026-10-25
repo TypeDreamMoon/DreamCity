@@ -472,6 +472,11 @@ namespace DreamCityEditor
 		}
 		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Actor.Overrides, Cache.Get());
 		Data->MarkPackageDirty();
+		// Where each override's lot or piece now stands, for a later compile that no longer makes it to find one like it there.
+		if (Actor.Overrides && DreamCity::Project::AnchorOverrides(Built, *Actor.Overrides) > 0)
+		{
+			Actor.Overrides->MarkPackageDirty();
+		}
 		Actor.Modify();
 		Actor.City = Data;
 		// Only what changed is drawn again: a spline dragged redraws the squares round it.

@@ -541,6 +541,11 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityDetachedLot> Detached;
 
+	/** The overrides whose lot or piece the city no longer makes, by the identity each keeps, and the lot or piece each
+	 *  follows: one like it where it stood. A plot whose claimed lot is gone follows it there too. */
+	UPROPERTY()
+	TMap<FDreamCityId, FDreamCityId> Followed;
+
 	/** What its lots are grown with at run time. */
 	UPROPERTY()
 	FDreamCityExpansion Expansion;
@@ -605,6 +610,9 @@ public:
 
 	/** A lot by identity; INDEX_NONE when the city has none. */
 	int32 FindLot(const FDreamCityId& Lot) const;
+
+	/** A lot by identity, or, gone, the lot its override follows (Followed); INDEX_NONE when the city has neither. */
+	int32 FindLotOrFollowed(const FDreamCityId& Lot) const;
 
 	/** Whether a lot was let go of: it has an actor of its own, and nothing grows it again. */
 	bool IsDetached(const FDreamCityId& Lot) const;

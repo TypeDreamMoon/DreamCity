@@ -278,8 +278,26 @@ namespace DreamCity::Project
 		Out.Lots = Layout.Lots;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
-		const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
-		const TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstanceOverrides = Overrides ? Overrides->InstancesById() : TMap<FDreamCityId, const FDreamCityInstanceOverride*>();
+		TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
+		TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstanceOverrides = Overrides ? Overrides->InstancesById() : TMap<FDreamCityId, const FDreamCityInstanceOverride*>();
+		// An override whose lot or piece is gone applies to the one it follows (FDreamCityBuiltCity::Followed) as that one's own:
+		// a piece's under the identity it follows, so that growing the lot again at run time finds it.
+		TArray<FDreamCityInstanceOverride> FollowingPieces;
+		FollowingPieces.Reserve(Built.Followed.Num());
+		for (const TPair<FDreamCityId, FDreamCityId>& Follows : Built.Followed)
+		{
+			if (const FDreamCityLotOverride* Lot = LotOverrides.FindRef(Follows.Key))
+			{
+				LotOverrides.Add(Follows.Value, Lot);
+			}
+			else if (const FDreamCityInstanceOverride* Piece = InstanceOverrides.FindRef(Follows.Key))
+			{
+				FDreamCityInstanceOverride& Following = FollowingPieces.Add_GetRef(*Piece);
+				Following.Instance = Follows.Value;
+				InstanceOverrides.Add(Follows.Value, &Following);
+			}
+		}
+		Out.Followed = Built.Followed;
 
 		// The ground and the streets.
 		Out.Surfaces.Reset();

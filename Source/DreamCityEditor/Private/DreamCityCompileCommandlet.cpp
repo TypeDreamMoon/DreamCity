@@ -357,6 +357,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		return 1;
 	}
+	// Where each override's lot or piece now stands, for a later compile that no longer makes it to find one like it there.
+	if (Overrides && Overrides->GetOutermost() != GetTransientPackage() && DreamCity::Project::AnchorOverrides(Built, *Overrides) > 0)
+	{
+		Overrides->MarkPackageDirty();
+		SaveAsset(*Overrides);
+	}
 	if (!bMap)
 	{
 		return 0;

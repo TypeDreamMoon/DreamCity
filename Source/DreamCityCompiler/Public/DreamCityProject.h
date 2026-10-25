@@ -124,6 +124,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	 *  grammar or a profile, however many lots or roads met it: Count counts every time, Ids names every lot and road. */
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
+	/** The overrides whose lot or piece the city no longer makes, by the identity each keeps, and the lot or piece each
+	 *  follows instead: one like it, standing where its anchor says it stood (DreamCity::FollowLots, FollowPieces). */
+	TMap<FDreamCityId, FDreamCityId> Followed;
+
 	/** Built on ground of its own (Ground = Project): the bake leaves the blocks' land to it. */
 	bool bOnGround = false;
 
@@ -193,6 +197,9 @@ struct DREAMCITYCOMPILER_API FDreamCitySurvival
 	/** Each override whose lot or piece is no longer made, and why. */
 	TArray<TPair<FDreamCityId, EDreamCityOverrideLoss>> Lost;
 
+	/** Of the overrides made again, those that follow another lot or piece, their own being gone. */
+	int32 Followed = 0;
+
 	int32 LostTo(EDreamCityOverrideLoss Loss) const;
 
 	/** What was made again, and why the overrides that were not went. */
@@ -237,7 +244,8 @@ namespace DreamCity::Project
 	 * Lays the compiled city out, expands every lot whose grammar it holds, and dresses every road whose class's profile
 	 * it holds. A city that stands on ground of its own is set on Ground once laid out (see Docs/City.md), and its roads
 	 * are dressed as their surfaces lie on it. A lot overridden by hand is grown with the grammar and lot.* values its
-	 * override gives; an override whose lot or piece the city no longer makes is reported (DCT6001, DCT6002), and kept.
+	 * override gives; an override whose lot or piece the city no longer makes follows one like it where its anchor says it
+	 * stood (Followed, DCT6005), else is reported (DCT6001, DCT6002), and kept.
 	 */
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
 		const UDreamCityOverrides* Overrides = nullptr, bool bOffline = false, FDreamCityBuildCache* Cache = nullptr);
@@ -291,6 +299,13 @@ namespace DreamCity::Project
 	 * lost piece by the lot its override keeps, else by Before's pieces.
 	 */
 	DREAMCITYCOMPILER_API FDreamCitySurvival Survival(const UDreamCityData& Before, const FDreamCityBuiltCity& After, const UDreamCityOverrides* Overrides);
+
+	/**
+	 * Writes into each override where the lot or piece it applies to stands as Built makes it -- its own, or the one it
+	 * follows -- where its anchor says otherwise (DreamCity::SameAnchor), so that a compile that no longer makes it finds one
+	 * like it there. Returns how many anchors it wrote: an override asset to be saved again where any.
+	 */
+	DREAMCITYCOMPILER_API int32 AnchorOverrides(const FDreamCityBuiltCity& Built, UDreamCityOverrides& Overrides);
 
 	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
 	 *  file relative to the project. */

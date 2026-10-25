@@ -1,9 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What hands change, kept by identity: a lot's lot.* values and the lot let go of, a piece hidden, moved in its own
-// frame or given another mesh; overrides whose identity is gone are reported, not dropped. Hand edits in a baked cell
-// are found by comparing it with its bake, then adopted as overrides, reverted, or their lots let go of. And overrides
-// survive compiles that keep their identities, and are accounted for in those that do not.
+// frame or given another mesh; overrides whose identity is gone are reported, not dropped -- or follow a lot or a piece
+// like their own where their anchor says it stood. Hand edits in a baked cell are found by comparing it with its bake,
+// then adopted as overrides, reverted, or their lots let go of. And overrides survive compiles that keep their
+// identities, and are accounted for in those that do not.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityCellActor.h"
@@ -169,6 +170,141 @@ bool FDreamCityOverridesApplyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("DCT6001 for a lot gone"), CountCode(Again.Diagnostics, OverriddenLotGone), 1);
 	TestEqual(TEXT("DCT6002 for a piece gone"), CountCode(Again.Diagnostics, OverriddenPieceGone), 1);
 	TestEqual(TEXT("both kept"), Overrides->Lots.Num() + Overrides->Instances.Num(), 2 + 3 + 2);
+	return true;
+}
+
+namespace DreamCityOverrideTests
+{
+	/** A square lot Side cm across centred at Centre, of a district. */
+	FDreamCityLot SquareLot(const uint64 Id, const FVector2D& Centre, const double Side, const FDreamCityId& District)
+	{
+		FDreamCityLot Lot;
+		Lot.Id = FDreamCityId(EDreamCityIdKind::Lot, Id);
+		Lot.District = District;
+		const double Half = Side * 0.5;
+		Lot.Polygon = { Centre + FVector2D(-Half, -Half), Centre + FVector2D(Half, -Half), Centre + FVector2D(Half, Half), Centre + FVector2D(-Half, Half) };
+		return Lot;
+	}
+
+	FDreamCityGrammarInstance PieceAt(const uint64 Id, const FName Slot, const FVector& Where)
+	{
+		FDreamCityGrammarInstance Piece;
+		Piece.Instance = FDreamCityId(EDreamCityIdKind::Instance, Id);
+		Piece.Slot = Slot;
+		Piece.Transform = FTransform(Where);
+		return Piece;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOverridesFollowTest, "DreamCity.City.Overrides.AnOverrideWhoseLotIsGoneFollowsALotLikeItWhereItStood",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOverridesFollowTest::RunTest(const FString& Parameters)
+{
+	// A 10 m lot overridden where it stood, at the origin, now gone: of the lots round there, the one of its district and its
+	// size, 5 m off, is taken -- not one three times its size 3 m off, one of another district 1 m off, or one held by an
+	// override of its own 2 m off.
+	const FDreamCityId Town(EDreamCityIdKind::District, 1);
+	const FDreamCityId Field(EDreamCityIdKind::District, 2);
+	UDreamCityOverrides* Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage());
+	FDreamCityLotOverride& Gone = Overrides->FindOrAddLot(FDreamCityId(EDreamCityIdKind::Lot, 1));
+	Gone.Anchor = DreamCity::AnchorOf(SquareLot(1, FVector2D::ZeroVector, 1000.0, Town));
+	Overrides->FindOrAddLot(FDreamCityId(EDreamCityIdKind::Lot, 13));
+	TArray<FDreamCityLot> Lots = {
+		SquareLot(10, FVector2D(500, 0), 1000.0, Town),
+		SquareLot(11, FVector2D(300, 0), 1800.0, Town),
+		SquareLot(12, FVector2D(100, 0), 1000.0, Field),
+		SquareLot(13, FVector2D(200, 0), 1000.0, Town),
+	};
+	TMap<FDreamCityId, FDreamCityId> Followed = DreamCity::FollowLots(*Overrides, Lots);
+	TestEqual(TEXT("one override follows"), Followed.Num(), 1);
+	TestTrue(TEXT("the lot of its district and size nearest where it stood"), Followed.FindRef(Gone.Lot) == FDreamCityId(EDreamCityIdKind::Lot, 10));
+
+	// Further off than 8 m, nothing is taken for it.
+	Lots[0] = SquareLot(10, FVector2D(900, 0), 1000.0, Town);
+	TestTrue(TEXT("9 m off, it follows none"), DreamCity::FollowLots(*Overrides, Lots).IsEmpty());
+	Lots[0] = SquareLot(10, FVector2D(500, 0), 1000.0, Town);
+
+	// A piece hidden on it follows the window on the lot it now follows, 1.5 m off -- not a door nearer, nor a window
+	// nearer still on another lot.
+	FDreamCityInstanceOverride& Hidden = Overrides->FindOrAddInstance(FDreamCityId(EDreamCityIdKind::Instance, 100), Gone.Lot);
+	Hidden.bHidden = true;
+	Hidden.Anchor = DreamCity::AnchorOf(PieceAt(100, TEXT("Window"), FVector(0, 0, 300)));
+	TArray<FDreamCityGrammarOutput> Buildings;
+	Buildings.SetNum(Lots.Num());
+	Buildings[0].Instances = { PieceAt(200, TEXT("Window"), FVector(150, 0, 300)), PieceAt(201, TEXT("Door"), FVector(50, 0, 300)) };
+	Buildings[3].Instances = { PieceAt(202, TEXT("Window"), FVector(10, 0, 300)) };
+	const TMap<FDreamCityId, FDreamCityId> Pieces = DreamCity::FollowPieces(*Overrides, Lots, Buildings, Followed);
+	TestTrue(TEXT("the piece follows the window on the lot its own lot became"), Pieces.FindRef(Hidden.Instance) == FDreamCityId(EDreamCityIdKind::Instance, 200));
+
+	// An override that knows nowhere follows nothing.
+	Overrides->FindOrAddLot(FDreamCityId(EDreamCityIdKind::Lot, 2));
+	TestFalse(TEXT("no anchor, no follower"), DreamCity::FollowLots(*Overrides, Lots).Contains(FDreamCityId(EDreamCityIdKind::Lot, 2)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOverridesFollowBuiltTest, "DreamCity.City.Overrides.ACityGrowsAndBakesAnOverrideOnWhatItFollows",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOverridesFollowBuiltTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::DctCodes;
+	const FDreamCityCompiledCity City = CompileSmall(SmallCity);
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(City);
+	const TArray<int32> Lots = BuiltLots(Plain);
+	if (!TestTrue(TEXT("lots to override"), Lots.Num() >= 3) || !TestTrue(TEXT("pieces"), Plain.Buildings[Lots[1]].Instances.Num() >= 1))
+	{
+		return false;
+	}
+	const FDreamCityLot& Tall = Plain.Layout.Lots[Lots[0]];
+	const FDreamCityGrammarInstance& Piece = Plain.Buildings[Lots[1]].Instances[0];
+	const FDreamCityLot& Plainly = Plain.Layout.Lots[Lots[2]];
+
+	// Overrides as a city that cut its land another way would have left them: under identities it no longer makes, each
+	// knowing where its lot or piece stood -- where one now stands.
+	UDreamCityOverrides* Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage());
+	FDreamCityLotOverride& Height = Overrides->FindOrAddLot(FDreamCityId(EDreamCityIdKind::Lot, 42));
+	Height.Values.Add(TEXT("height"), 3000.0);
+	Height.Anchor = DreamCity::AnchorOf(Tall);
+	FDreamCityInstanceOverride& Hidden = Overrides->FindOrAddInstance(FDreamCityId(EDreamCityIdKind::Instance, 42));
+	Hidden.bHidden = true;
+	Hidden.Anchor = DreamCity::AnchorOf(Piece);
+	// And one under its own identity, that knows nowhere yet.
+	Overrides->FindOrAddLot(Plainly.Id).Values.Add(TEXT("height"), 900.0);
+
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City, nullptr, nullptr, Overrides);
+	TestTrue(TEXT("the lot override follows the lot that stands where it stood"), Built.Followed.FindRef(Height.Lot) == Tall.Id);
+	TestTrue(TEXT("and the piece's the piece"), Built.Followed.FindRef(Hidden.Instance) == Piece.Instance);
+	TestEqual(TEXT("each said once (DCT6005)"), CountCode(Built.Diagnostics, OverrideFollows), 2);
+	TestEqual(TEXT("neither said gone"), CountCode(Built.Diagnostics, OverriddenLotGone) + CountCode(Built.Diagnostics, OverriddenPieceGone), 0);
+	const FDreamCityLot* Grown = Built.Layout.Lots.FindByPredicate([&Tall](const FDreamCityLot& Lot) { return Lot.Id == Tall.Id; });
+	TestTrue(TEXT("the lot it follows takes its height"), Grown && Grown->Values.FindRef(TEXT("height")) == 3000.0);
+
+	UDreamCityData* Baked = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Built, *Baked, [](const FString&) { return false; }, Overrides);
+	FTransform Where;
+	FString Mesh;
+	TestFalse(TEXT("the piece it follows is hidden"), FindPiece(*Baked, Piece.Instance, Where, Mesh));
+	TestTrue(TEXT("the asset keeps what follows what"), Baked->Followed.FindRef(Height.Lot) == Tall.Id && Baked->FindLotOrFollowed(Height.Lot) == Baked->FindLot(Tall.Id));
+	TestTrue(TEXT("growing the lot again at run time finds the piece's override under the one it follows"),
+		Baked->Expansion.Pieces.ContainsByPredicate([&Piece](const FDreamCityInstanceOverride& Each) { return Each.Instance == Piece.Instance && Each.bHidden; }));
+
+	// The anchors written after the bake: the one that knew nowhere now knows; those that follow are where they stand.
+	TestEqual(TEXT("one anchor written"), DreamCity::Project::AnchorOverrides(Built, *Overrides), 1);
+	const FDreamCityLotOverride* Known = Overrides->FindLot(Plainly.Id);
+	TestTrue(TEXT("where its lot stands"), Known && DreamCity::SameAnchor(Known->Anchor, DreamCity::AnchorOf(Plainly)));
+	TestEqual(TEXT("and none again"), DreamCity::Project::AnchorOverrides(Built, *Overrides), 0);
+
+	// Against the city as last baked, the overrides that follow are made again.
+	UDreamCityData* Before = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Plain, *Before, [](const FString&) { return false; });
+	const FDreamCitySurvival Survival = DreamCity::Project::Survival(*Before, Built, Overrides);
+	TestEqual(TEXT("every override made again"), Survival.Overrides.Kept, Survival.Overrides.Before);
+	TestEqual(TEXT("two of them following"), Survival.Followed, 2);
 	return true;
 }
 

@@ -1362,11 +1362,24 @@ namespace DreamCity::Project
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
 
-		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand.
+		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand. An override
+		// whose lot is gone applies to the lot like it that stands where its anchor says it stood, as that lot's own.
 		TSet<FDreamCityId> LotsMade;
+		TMap<FDreamCityId, FDreamCityId> LotsFollowed;
+		TMap<FDreamCityId, FDreamCityId> FollowedBy;
 		if (Overrides)
 		{
-			const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides->LotsById();
+			TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides->LotsById();
+			LotsFollowed = DreamCity::FollowLots(*Overrides, Out.Layout.Lots);
+			for (const TPair<FDreamCityId, FDreamCityId>& Follows : LotsFollowed)
+			{
+				if (const FDreamCityLotOverride* Override = LotOverrides.FindRef(Follows.Key))
+				{
+					LotOverrides.Add(Follows.Value, Override);
+				}
+				FollowedBy.Add(Follows.Value, Follows.Key);
+			}
+			Out.Followed = LotsFollowed;
 			for (FDreamCityLot& Lot : Out.Layout.Lots)
 			{
 				LotsMade.Add(Lot.Id);
@@ -1396,7 +1409,10 @@ namespace DreamCity::Project
 		{
 			for (FDreamCityLot& Lot : Out.Layout.Lots)
 			{
-				if (const TPair<FName, FName>* Place = City.Definition.ClaimedPlaces.Find(Lot.Id))
+				const TPair<FName, FName>* Place = City.Definition.ClaimedPlaces.Find(Lot.Id);
+				const FDreamCityId* Was = Place ? nullptr : FollowedBy.Find(Lot.Id);
+				Place = Was ? City.Definition.ClaimedPlaces.Find(*Was) : Place;
+				if (Place)
 				{
 					if (!Place->Key.IsNone())
 					{
@@ -1647,20 +1663,34 @@ namespace DreamCity::Project
 			}
 		}
 
-		// Overrides whose lot or piece the city no longer makes: said, and kept for when it makes them again.
+		// Overrides whose lot or piece the city no longer makes: following one like it where their anchor says it stood, else
+		// said, and kept for when it makes them again.
 		if (Overrides)
 		{
-			TSet<FDreamCityId> PiecesMade;
+			TMap<FDreamCityId, const FDreamCityGrammarInstance*> PiecesMade;
 			for (const FDreamCityGrammarOutput& Building : Out.Buildings)
 			{
 				for (const FDreamCityGrammarInstance& Instance : Building.Instances)
 				{
-					PiecesMade.Add(Instance.Instance);
+					PiecesMade.Add(Instance.Instance, &Instance);
 				}
 			}
+			const TMap<FDreamCityId, FDreamCityId> PiecesFollowed = DreamCity::FollowPieces(*Overrides, Out.Layout.Lots, Out.Buildings, LotsFollowed);
+			Out.Followed.Append(PiecesFollowed);
 			for (const FDreamCityLotOverride& Override : Overrides->Lots)
 			{
-				if (!LotsMade.Contains(Override.Lot))
+				const FDreamCityId* Now = LotsFollowed.Find(Override.Lot);
+				const int32 NowLot = Now ? Out.Layout.FindLot(*Now) : INDEX_NONE;
+				if (NowLot != INDEX_NONE)
+				{
+					Report(Out.Diagnostics, OverrideFollows, EDreamCityDiagnosticSeverity::Info, Overrides->GetPathName(),
+						FString::Printf(TEXT("lot %s was %s by hand, and the city no longer makes it: the override follows lot %s, %.1f m from where it stood"),
+							*Override.Lot.ToString(), Override.bClaimed ? TEXT("claimed for a building made") : TEXT("overridden"), *Now->ToString(),
+							FVector2D::Distance(FVector2D(DreamCity::AnchorOf(Out.Layout.Lots[NowLot]).Where), FVector2D(Override.Anchor.Where)) / 100.0));
+					Out.Diagnostics.Last().Ids.Add(Override.Lot);
+					Out.Diagnostics.Last().Ids.Add(*Now);
+				}
+				else if (!LotsMade.Contains(Override.Lot))
 				{
 					Report(Out.Diagnostics, Override.bClaimed ? ClaimedLotGone : OverriddenLotGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
 						FString::Printf(TEXT("lot %s was %s by hand, and the city no longer makes it"), *Override.Lot.ToString(),
@@ -1670,7 +1700,17 @@ namespace DreamCity::Project
 			}
 			for (const FDreamCityInstanceOverride& Override : Overrides->Instances)
 			{
-				if (!PiecesMade.Contains(Override.Instance))
+				const FDreamCityId* Now = PiecesFollowed.Find(Override.Instance);
+				const FDreamCityGrammarInstance* const* NowPiece = Now ? PiecesMade.Find(*Now) : nullptr;
+				if (NowPiece)
+				{
+					Report(Out.Diagnostics, OverrideFollows, EDreamCityDiagnosticSeverity::Info, Overrides->GetPathName(),
+						FString::Printf(TEXT("piece %s was overridden by hand, and the city no longer makes it: the override follows piece %s, %.0f cm from where it stood"),
+							*Override.Instance.ToString(), *Now->ToString(), FVector::Distance((*NowPiece)->Transform.GetLocation(), Override.Anchor.Where)));
+					Out.Diagnostics.Last().Ids.Add(Override.Instance);
+					Out.Diagnostics.Last().Ids.Add(*Now);
+				}
+				else if (!PiecesMade.Contains(Override.Instance))
 				{
 					const FString Why = !Override.Lot.IsValid() ? FString()
 						: LotsMade.Contains(Override.Lot) ? FString::Printf(TEXT(": its lot %s is grown without it"), *Override.Lot.ToString())

@@ -167,7 +167,7 @@ void ADreamCityPlotActor::FollowLot(const UDreamCityData& Data, const bool bClai
 	{
 		return;
 	}
-	const int32 Found = Data.FindLot(ClaimedLot);
+	const int32 Found = Data.FindLotOrFollowed(ClaimedLot);
 	EDreamCityLotState State = EDreamCityLotState::Gone;
 	bool bPlace = false;
 	FVector Location = GetActorLocation();

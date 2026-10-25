@@ -1472,6 +1472,13 @@ int32 UDreamCityData::FindLot(const FDreamCityId& Lot) const
 	return Lots.IsValidIndex(Index) && Lots[Index].Id == Lot ? Index : INDEX_NONE;
 }
 
+int32 UDreamCityData::FindLotOrFollowed(const FDreamCityId& Lot) const
+{
+	const int32 Found = FindLot(Lot);
+	const FDreamCityId* Now = Found == INDEX_NONE ? Followed.Find(Lot) : nullptr;
+	return Now ? FindLot(*Now) : Found;
+}
+
 bool UDreamCityData::IsDetached(const FDreamCityId& Lot) const
 {
 	return Detached.ContainsByPredicate([&Lot](const FDreamCityDetachedLot& Each) { return Each.Lot == Lot; });

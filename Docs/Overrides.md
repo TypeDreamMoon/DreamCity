@@ -47,6 +47,26 @@ An override whose lot or piece a compile no longer makes is reported, `DCT6001` 
 `DCT6004` for a station), and kept: changing a parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
 lots' frontages, which cuts some lots differently, keeps 109 and reports the other 9.
 
+### Following a lot or a piece by place
+
+A fill's roads laid with other parameters -- an organic, fields or tensor fill's (`Fills.md`), whose identities are only
+promised while its parameters stay -- cut the same land into lots of other identities, and every override on them would go.
+So each override keeps an anchor (`FDreamCityOverrideAnchor`): where its lot or piece stood when a bake last found it -- a
+lot's footprint's centroid, its area and its district; a piece's origin, its largest scale and its slot. The editor's
+compile and the commandlet write it after each bake (`DreamCity::Project::AnchorOverrides`), where it moved a metre or
+more, and the asset is saved again.
+
+An override whose lot a compile no longer makes then follows the lot that stands where it stood: of its district, its
+centroid within 8 m, its area between half and twice, the nearest that no override of its own identity holds and no other
+override follows, the overrides taken in the order of their identities (`DreamCity::FollowLots`). An override whose piece is
+gone follows a piece of its slot within 2 m, its scale between half and twice, on the lot it stood on where that is still
+made, or on the lot that lot's override follows, else on any (`FollowPieces`). It applies to that one as that one's own --
+its grammar, values, claim or letting go; its offset, mesh or hiding -- and is said, `DCT6005` (info), instead of gone. Its
+identity is not written over: changing the parameters back makes its own lot or piece again, and it applies to that. What
+follows what is kept in the asset (`UDreamCityData::Followed`): a plot whose claimed lot is gone stands on the lot its claim
+follows, and growing a lot again at run time finds a piece's override under the piece it follows. The report of what a
+compile kept counts the overrides that follow as made again, and says how many.
+
 ## What a compile keeps
 
 `DreamCity::Project::Survival(Before, After, Overrides)` compares a built city with its asset as last baked: of the
@@ -106,7 +126,7 @@ stands in its label, in the details and in its colour:
 | `LotState` | |
 | --- | --- |
 | claimed | the city makes the lot and has it claimed: the plot stands on it |
-| its lot is gone | the city no longer makes the lot (`DCT6003`): the plot stays where the lot was, and the claim is kept |
+| its lot is gone | the city no longer makes the lot (`DCT6003`), nor one like it where it stood that the claim could follow: the plot stays where the lot was, and the claim is kept |
 | its lot is not claimed any more | the claim was cleared in the overrides: the city grows a building on the lot again, and the plot stays where it was |
 
 The lot goes back to the generator by deleting the plot, or by **Give the Lot Back to the City** in the same context menu or in
