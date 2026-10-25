@@ -19,10 +19,14 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "DreamCityWalkBake.h"
+#include "Engine/Texture2D.h"
 
 namespace DreamCity::KitMeshes
 {
@@ -644,6 +648,88 @@ namespace DreamCity::KitMeshes
 
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateCrowdWalkMaster(UObject* Outer, const FName Name)
+	{
+		namespace Walk = DreamCity::Crowd::WalkParameters;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+
+		// The walk's texture, read texel by texel.
+		UMaterialExpressionTextureObjectParameter* Offsets = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Offsets->ParameterName = Walk::Offsets;
+		Offsets->SamplerType = SAMPLERTYPE_LinearColor;
+		Offsets->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		// Each vertex's number, in the mesh's second texture coordinates.
+		UMaterialExpressionTextureCoordinate* Number = CastChecked<UMaterialExpressionTextureCoordinate>(Make(UMaterialExpressionTextureCoordinate::StaticClass()));
+		Number->CoordinateIndex = 1;
+
+		UMaterialExpressionCustom* Offset = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Offset->OutputType = CMOT_Float3;
+		Offset->Description = TEXT("Walk offset");
+		Offset->Code = TEXT(
+			"float Id = floor(Number.x + 0.5);\n"
+			"float2 Texel = 1.0 / float2(max(Width, 1.0), max(Height, 1.0));\n"
+			"float2 Cell = float2(fmod(Id, Width), floor(Id / Width));\n"
+			"float Count = max(Frames, 1.0);\n"
+			"float Phase = frac(Walked / max(Stride, 1.0)) * Count;\n"
+			"float First = floor(Phase);\n"
+			"float Next = fmod(First + 1.0, Count);\n"
+			"float3 A = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, First * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"float3 B = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Next * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"float3 Standing = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Count * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"return lerp(Standing, lerp(A, B, Phase - First), saturate((Speed - 10.0) / 30.0));\n");
+		Offset->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Tex"), Offsets },
+			{ TEXT("Number"), Number },
+			{ TEXT("Walked"), Data(0) },
+			{ TEXT("Speed"), Data(1) },
+			{ TEXT("Width"), Scalar(Walk::Width, 1.0f) },
+			{ TEXT("Height"), Scalar(Walk::Height, 1.0f) },
+			{ TEXT("Rows"), Scalar(Walk::Rows, 1.0f) },
+			{ TEXT("Frames"), Scalar(Walk::Frames, 1.0f) },
+			{ TEXT("Stride"), Scalar(Walk::Stride, 150.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Offset->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		// Baked about the mesh, moved as the instance is turned and scaled.
+		UMaterialExpressionTransform* World = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		World->TransformSourceType = TRANSFORMSOURCE_Local;
+		World->TransformType = TRANSFORM_World;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Offset, FString(), World, FString());
+		UMaterialEditingLibrary::ConnectMaterialProperty(World, FString(), MP_WorldPositionOffset);
+
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = Walk::Colour;
+		Colour->DefaultValue = FLinearColor(0.32f, 0.32f, 0.35f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Drawn by the crowd's instances, never Nanite: Nanite moves no vertex cheaply.
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;

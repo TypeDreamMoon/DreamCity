@@ -168,6 +168,21 @@ hidden and kept for the next. A person is drawn between where they were a step a
 has two custom data floats -- how far its person has walked, cm, and how fast they walk, cm/s -- for a material that
 animates the mesh in step with them.
 
+**A walk baked for far off.** A type's `Body` walking by its `WalkAnimation` is made such a mesh and material by baking
+it (`DreamCity::Crowd::BakeWalk`, `DreamCityWalkBake.h`), in the editor or by
+
+    -run=DreamCityBakeWalk -Body=/Game/.../SKM_Body -Walk=/Game/.../Walk [-Idle=/Game/.../Idle] -Out=/Game/Crowd/Walks
+        [-Name=] [-Frames=24] [-LOD=] [-Speed=150] [-Facing=-90]
+
+which writes, under `Out`, `SM_<Name>` -- the body as it was made, of its fewest vertices unless `LOD` says, turned to
+face +X, each vertex numbered in its second texture coordinates -- `T_<Name>`, each vertex's offset from there at each of
+`Frames` frames of the walk's cycle and once more standing by `Idle` (or as the walk begins), its root held where it stands
+however the walk moves it on; and `MI_<Name>`, an instance of `/DreamCity/Materials/M_CrowdWalk` that moves each vertex so,
+between two frames, by how far its person has walked over the walk's stride, and as standing below a shuffle. The stride is
+how far the walk's root moves over it, where it does; else its length at `Speed`, a Dream City Person's
+`WalkAnimationSpeed`. `SM_<Name>` is the type's `Mesh`. Far off it is drawn in one colour, the instance's `Colour`, with the
+normals it was made with; a game wanting more makes its own material read the walk's texture the same way.
+
 ## Not yet
 
 - People on raised or sunken walkways meeting those below.

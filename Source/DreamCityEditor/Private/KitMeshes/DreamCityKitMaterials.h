@@ -113,6 +113,14 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateStainMaster(UObject* Outer, FName Name);
 
+	/**
+	 * The master the crowd's baked walks are drawn with (DreamCity::Crowd::BakeWalk, DreamCity::Crowd::WalkMasterPath): each
+	 * vertex, numbered in the mesh's second texture coordinates, moved by its offset in the walk's texture at the frame of
+	 * the cycle how far the person has walked comes to, between two frames, by the stride -- the instance's first custom
+	 * data float -- and as it stands where they walk no faster than a shuffle -- its second; drawn in the walk's colour.
+	 */
+	UMaterial* CreateCrowdWalkMaster(UObject* Outer, FName Name);
+
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);
 }

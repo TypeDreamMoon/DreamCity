@@ -4,6 +4,7 @@
 
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
+#include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "KitMeshes/DreamCityKitPieces.h"
@@ -150,6 +151,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Master) ? 0 : 1;
 	UMaterial* StainMaster = CreateStainMaster(PackageFor(StainMasterPath), FName(FPackageName::GetShortName(StainMasterPath)));
 	Failed += Save(StainMaster) ? 0 : 1;
+	// The crowd's walks' master, every baked walk an instance of it.
+	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
+	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
 
 	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)

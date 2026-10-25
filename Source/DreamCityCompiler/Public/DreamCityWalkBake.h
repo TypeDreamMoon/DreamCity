@@ -1,0 +1,81 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UAnimSequence;
+class UMaterialInstanceConstant;
+class USkeletalMesh;
+class UStaticMesh;
+class UTexture2D;
+
+/** How a body's walk is baked for the crowd's far-off people. */
+struct FDreamCityWalkBakeSettings
+{
+	/** The frames the walk's cycle is baked in. */
+	int32 Frames = 24;
+
+	/** The body's level of detail baked: INDEX_NONE for its last, of the fewest vertices -- far off, people are small. */
+	int32 LOD = INDEX_NONE;
+
+	/** How fast the walk goes played at its own rate, cm/s: its stride is this times its length (a Dream City Person's
+	 *  WalkAnimationSpeed). Where its root moves on of its own, how far it moves over the walk is its stride instead. */
+	double Speed = 150.0;
+
+	/** How far round the body is turned to face +X, degrees about its up: one made facing +Y, as characters mostly are, -90. */
+	double Facing = -90.0;
+
+	/** The colour it is drawn in, far off. */
+	FLinearColor Colour = FLinearColor(0.32f, 0.32f, 0.35f);
+};
+
+/**
+ * A body's walk baked for drawing far off by instances: a static mesh of the body as it was made, turned to face +X, each
+ * vertex's number in its second texture coordinates; a texture of how far each vertex is from there at each frame of the
+ * walk's cycle -- Rows rows a frame, Width vertices a row, a frame after the cycle for standing; and an instance of the walk
+ * master that moves each vertex so by how far each person has walked and how fast (FDreamCityPersonType::Mesh).
+ */
+struct FDreamCityBakedWalk
+{
+	UStaticMesh* Mesh = nullptr;
+	UTexture2D* Offsets = nullptr;
+	UMaterialInstanceConstant* Material = nullptr;
+	int32 Vertices = 0;
+	int32 Width = 0;
+	int32 Rows = 0;
+	int32 Frames = 0;
+
+	/** cm walked in a cycle of the walk. */
+	double Stride = 0.0;
+};
+
+namespace DreamCity::Crowd
+{
+	/** The master a baked walk is drawn with, made with the library's materials. */
+	constexpr const TCHAR* WalkMasterPath = TEXT("/DreamCity/Materials/M_CrowdWalk");
+
+	/** Its parameters. */
+	namespace WalkParameters
+	{
+		inline const FName Offsets = TEXT("Offsets");
+		inline const FName Width = TEXT("Width");
+		inline const FName Height = TEXT("Height");
+		inline const FName Rows = TEXT("Rows");
+		inline const FName Frames = TEXT("Frames");
+		inline const FName Stride = TEXT("Stride");
+		inline const FName Colour = TEXT("Colour");
+	}
+
+	/**
+	 * Bakes Body walking by Walk -- standing by Idle, or as the walk begins without one -- as FDreamCityBakedWalk says, each
+	 * asset named after Name: in packages of their own under PackagePath, to be saved; or, with none, transient. False, with
+	 * why, where Body has no model to bake, Walk is not of its skeleton, or the walk master is not there.
+	 */
+	DREAMCITYCOMPILER_API bool BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimSequence* Idle, const FDreamCityWalkBakeSettings& Settings,
+		const FString& PackagePath, const FString& Name, FDreamCityBakedWalk& Out, FString& OutError);
+
+	/** How far a baked walk's vertex Vertex is from where the body was made at frame Frame -- the cycle's, or its count for
+	 *  standing -- as its texture holds it, cm. */
+	DREAMCITYCOMPILER_API FVector3f WalkOffset(const FDreamCityBakedWalk& Walk, int32 Vertex, int32 Frame);
+}
