@@ -156,6 +156,45 @@ namespace DreamCityRoofPrivate
 		return bDropped;
 	}
 
+	/** Every edge a gable, no roof could rise: the edges that run along the longest one -- within 45 degrees of it, either
+	 *  way -- slope instead, so the roof runs the footprint's length with gables at its ends. Empty where an edge slopes
+	 *  already, or none could: every one at 90 degrees or more. */
+	TArray<FDreamCityRoofEdge> PitchAlongLongest(const TArrayView<const FVector2D> Polygon, const TArrayView<const FDreamCityRoofEdge> Edges)
+	{
+		const int32 Count = Polygon.Num();
+		int32 Longest = INDEX_NONE;
+		double LongestLength = 0;
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			if (!IsGable(Edges[Edge]))
+			{
+				return {};
+			}
+			// Of edges as long as each other, the first: a square runs along its first edge whatever the rounding.
+			const double Length = FVector2D::Distance(Polygon[Edge], Polygon[(Edge + 1) % Count]);
+			if (Edges[Edge].Pitch < DreamCity::Roof::GablePitch && Length > LongestLength * (1.0 + 1e-9))
+			{
+				Longest = Edge;
+				LongestLength = Length;
+			}
+		}
+		if (Longest == INDEX_NONE)
+		{
+			return {};
+		}
+		const FVector2D Axis = (Polygon[(Longest + 1) % Count] - Polygon[Longest]).GetSafeNormal();
+		TArray<FDreamCityRoofEdge> Along(Edges.GetData(), Count);
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			const FVector2D Direction = (Polygon[(Edge + 1) % Count] - Polygon[Edge]).GetSafeNormal();
+			if (Along[Edge].Pitch < DreamCity::Roof::GablePitch && FMath::Abs(FVector2D::DotProduct(Direction, Axis)) > UE_HALF_SQRT_2 + 1e-9)
+			{
+				Along[Edge].bGable = false;
+			}
+		}
+		return Along;
+	}
+
 	void AddFlat(FDreamCityRoofResult& Result, const FDreamCityTrackedPolygon& Domain)
 	{
 		Result.bFlat = true;
@@ -222,6 +261,11 @@ namespace DreamCity::Roof
 			}
 			Without.Faces.StableSort([](const FDreamCityRoofFace& A, const FDreamCityRoofFace& B) { return A.bGable != B.bGable ? !A.bGable : A.Edge < B.Edge; });
 			return Without;
+		}
+		const TArray<FDreamCityRoofEdge> Along = PitchAlongLongest(Polygon, Edges);
+		if (!Along.IsEmpty())
+		{
+			return Solve(Polygon, Along);
 		}
 
 		FDreamCityTrackedPolygon Footprint;

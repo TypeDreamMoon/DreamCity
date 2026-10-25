@@ -232,7 +232,9 @@ into line with a gable beside it -- a step stands between them, a `Side` face as
 narrower than 10 cm, where its outline turns back on itself, is no part of the roof: its overhang would reach far off.
 Over a convex footprint the skeleton's roof is the formula's. Should the skeleton fail, the roof is flat with DCG5030.
 
-A roof whose every edge is a gable is flat with DCG5031.
+Where every edge is a gable -- a lot all of side edges under `Type = Gable` -- the edges that run along the longest,
+within 45 degrees of it, slope after all, and the roof runs the footprint's length with gables at its ends; only a roof
+whose every edge stands at 90 degrees or more is flat, with DCG5031.
 
 ## Identity and randomness
 
@@ -487,7 +489,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2006 | wrong kind of argument | DCG5012 | shared edge built twice, no Party entry (warning) |
 | DCG2007 | argument given twice | DCG5020 / 5021 | split leaves a gap / is too short (warning) |
 | DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
-| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / no pitched edge (warning) |
+| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / every edge upright (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
 

@@ -1359,7 +1359,7 @@ namespace DreamCityGrammarVMPrivate
 				break;
 			case EDreamCityRoofFallback::NoPitchedEdge:
 				Report(Codes::RoofNoPitch, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
-					FString::Printf(TEXT("every edge is a gable, so the roof is flat (at %s)"), *Scope.Path));
+					FString::Printf(TEXT("every edge stands at 90 degrees or more, so the roof is flat (at %s)"), *Scope.Path));
 				break;
 			case EDreamCityRoofFallback::Degenerate:
 				NotApplicable(Scope, TEXT("roof (the footprint has no area)"), Op.Line, Op.Column);

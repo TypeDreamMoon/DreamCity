@@ -47,7 +47,7 @@ enum class EDreamCityRoofFallback : uint8
 	None,
 	/** The footprint is concave and its skeleton could not be had: the roof is flat. */
 	Concave,
-	/** Every edge is a gable: there is no slope to build, so the roof is flat. */
+	/** Every edge stands at 90 degrees or more: there is no slope to build, so the roof is flat. */
 	NoPitchedEdge,
 	/** The footprint has no area or the inputs do not match it: no roof. */
 	Degenerate,
@@ -90,7 +90,11 @@ namespace DreamCity::Roof
 	/** A pitch at or above this many degrees is a gable. */
 	inline constexpr double GablePitch = 89.99;
 
-	/** Solves the roof over a counter-clockwise footprint; Edges[i] describes the edge from Polygon[i] to Polygon[i + 1]. */
+	/**
+	 * Solves the roof over a counter-clockwise footprint; Edges[i] describes the edge from Polygon[i] to Polygon[i + 1].
+	 * Where every edge is a gable, the edges along the longest -- within 45 degrees of it -- slope after all, and the roof
+	 * runs the footprint's length with gables at its ends.
+	 */
 	DREAMCITYGRAMMAR_API FDreamCityRoofResult Solve(TArrayView<const FVector2D> Polygon, TArrayView<const FDreamCityRoofEdge> Edges);
 
 	/**

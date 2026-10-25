@@ -6,8 +6,8 @@
 // concave footprint the roof is its skeleton's: over a footprint all of right angles, at one pitch, as high at every point
 // as the pitch makes its square distance to the outline; with gables, walls as high as the arms they close; at pitches of
 // their own, facets meeting where they should; through a grammar, a valley over the reflex corner and no warning, and
-// nothing over a notch. Lots the library's cities roof, needles, jogs and notches narrower than their overhangs among
-// them, each roofed once over.
+// nothing over a notch. Every edge a gable, the roof runs along the longest; only every edge upright leaves it flat. Lots
+// the library's cities roof, needles, jogs and notches narrower than their overhangs among them, each roofed once over.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityPolygon.h"
@@ -491,12 +491,66 @@ bool FDreamCityRoofShedTest::RunTest(const FString& Parameters)
 	}
 	CheckAgainstClosedForm(*this, TEXT("shed"), Polygon, RoofEdges, Roof, 600000.0);
 
-	// No edge left to slope: flat, and said so.
-	TArray<FDreamCityRoofEdge> AllGables = RoofEdges;
-	AllGables[0].bGable = true;
-	const FDreamCityRoofResult Flat = DreamCity::Roof::Solve(Polygon, AllGables);
-	TestTrue(TEXT("every edge a gable: flat"), Flat.bFlat);
+	// No edge that could slope: flat, and said so.
+	const FDreamCityRoofResult Flat = DreamCity::Roof::Solve(Polygon, RoofEdgesOf(4, 90));
+	TestTrue(TEXT("every edge upright: flat"), Flat.bFlat);
 	TestEqual(TEXT("and why"), static_cast<int32>(Flat.Fallback), static_cast<int32>(EDreamCityRoofFallback::NoPitchedEdge));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoofAllGablesTest, "DreamCity.Grammar.Roof.EveryEdgeAGableTheRoofRunsAlongTheLongest",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoofAllGablesTest::RunTest(const FString& Parameters)
+{
+	// A 10 m by 6 m rectangle, every edge a gable: the long edges slope, the short ends are the gables.
+	const TArray<FVector2D> Polygon = RectanglePlan(1000, 600);
+	TArray<FDreamCityRoofEdge> AllGables = RoofEdgesOf(4, 30);
+	for (FDreamCityRoofEdge& Edge : AllGables)
+	{
+		Edge.bGable = true;
+	}
+	const FDreamCityRoofResult Roof = DreamCity::Roof::Solve(Polygon, AllGables);
+	TestFalse(TEXT("not flat"), Roof.bFlat);
+	TestEqual(TEXT("two facets"), CountFaces(Roof, false), 2);
+	TestEqual(TEXT("two gable ends"), CountFaces(Roof, true), 2);
+	for (const FDreamCityRoofFace& Face : Roof.Faces)
+	{
+		TestTrue(FString::Printf(TEXT("edge %d: the long edges slope, the short ends stand"), Face.Edge), Face.bGable == (Face.Edge == 1 || Face.Edge == 3));
+	}
+	if (TestEqual(TEXT("one ridge"), CountLines(Roof, EDreamCityRoofLineKind::Ridge), 1))
+	{
+		TestEqual(TEXT("along the length"), FVector::Distance(Roof.Lines[0].A, Roof.Lines[0].B), 1000.0, 1e-6);
+		TestEqual(TEXT("as high as the depth makes it"), Roof.Lines[0].A.Z, 300.0 * FMath::Tan(FMath::DegreesToRadians(30.0)), 1e-6);
+	}
+
+	// Turned the other way, the same roof turned: the longest edge decides, not the first.
+	const TArray<FVector2D> Upright = RectanglePlan(600, 1000);
+	const FDreamCityRoofResult Turned = DreamCity::Roof::Solve(Upright, AllGables);
+	for (const FDreamCityRoofFace& Face : Turned.Faces)
+	{
+		TestTrue(FString::Printf(TEXT("turned, edge %d"), Face.Edge), Face.bGable == (Face.Edge == 0 || Face.Edge == 2));
+	}
+
+	// Through a grammar, a lot all of Side edges under a gabled roof: pitched, and no warning.
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, TEXT("grammar G {\n  Lot -> extrude(3m) Mass\n  Mass -> roof(Pitch = 30deg, Gable = { Side }) Roof\n  Roof -> poly(Material = \"/Game/M_Roof\")\n}"), TEXT("G"), Grammar))
+	{
+		return false;
+	}
+	using ECategory = EDreamCityEdgeCategory;
+	const FDreamCityLot Lot = MakeLot(TEXT("G"), Polygon, { ECategory::Side, ECategory::Side, ECategory::Side, ECategory::Side }, 300);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	TestFalse(FString::Printf(TEXT("no flat-roof warning:\n%s"), *DescribeDiagnostics(Output.Diagnostics)), HasDiagnostic(Output.Diagnostics, DreamCity::GrammarCodes::RoofNoPitch));
+	double Top = TNumericLimits<double>::Lowest();
+	for (const FDreamCityGrammarPolygon& Out : Output.Polygons)
+	{
+		for (const FVector& Point : Out.Points)
+		{
+			Top = FMath::Max(Top, Point.Z);
+		}
+	}
+	TestEqual(TEXT("its ridge above the eaves"), Top, 300.0 + 300.0 * FMath::Tan(FMath::DegreesToRadians(30.0)), 1.0);
 	return true;
 }
 
