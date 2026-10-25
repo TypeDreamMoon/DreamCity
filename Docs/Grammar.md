@@ -145,8 +145,9 @@ colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
-it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `entry`, `seat` and `stop` the city reads
-itself (`FDreamCityPoint`, `DreamCityData.h`), a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too
+it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` the
+city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too
 (Corner profiles, Overhead wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it

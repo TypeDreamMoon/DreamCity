@@ -3,6 +3,7 @@
 #include "DreamCityData.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/Reverse.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
@@ -809,6 +810,257 @@ namespace DreamCityDataPrivate
 			Mesh.AddPolygon({ A + Foot, B + Foot, B + Top, A + Top }, FVector(-Along.Y, Along.X, 0.0) * Toward);
 			Mesh.AddPolygon({ A + Top, B + Top, B + Top + Back[Index + 1], A + Top + Back[Index] }, FVector::UpVector);
 		}
+	}
+
+	/** How high over the carriageway a dropped kerb's foot stands, where a driveway meets the road, cm. */
+	constexpr double DroppedKerb = 1.0;
+
+	/** How much past each side of a driveway its sidewalk is lowered, cm: the flares a car's wheels roll down. */
+	constexpr double DriveFlare = 50.0;
+
+	/** How high over its lot a way out's paving stands where it leaves the building, cm. */
+	constexpr double WayLift = 2.0;
+
+	/** The height of the polyline nearest a point in plan, where it is nearest. */
+	double HeightOn(const TConstArrayView<FVector> Line, const FVector2D& Point)
+	{
+		double Best = TNumericLimits<double>::Max();
+		double Height = Line.IsEmpty() ? 0.0 : Line[0].Z;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D AB = FVector2D(Line[Index + 1]) - A;
+			const double T = AB.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::DistSquared(Point, A + AB * T);
+			if (Distance < Best)
+			{
+				Best = Distance;
+				Height = FMath::Lerp(Line[Index].Z, Line[Index + 1].Z, T);
+			}
+		}
+		return Height;
+	}
+
+	/** How far a point lies from a polyline in plan. */
+	double DistanceOff(const TConstArrayView<FVector> Line, const FVector2D& Point)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D AB = FVector2D(Line[Index + 1]) - A;
+			const double T = AB.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+			Best = FMath::Min(Best, FVector2D::Distance(Point, A + AB * T));
+		}
+		return Best;
+	}
+
+	/** Whether a point lies in a ring in plan. */
+	bool InRing(const TConstArrayView<FVector2D> Ring, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& P = Ring[Index];
+			const FVector2D& Q = Ring[Previous];
+			if ((P.Y > Point.Y) != (Q.Y > Point.Y) && Point.X < (Q.X - P.X) * (Point.Y - P.Y) / (Q.Y - P.Y) + P.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	/** The pieces of a polyline outside every ring: cut where it crosses one, its heights carried along. */
+	TArray<TArray<FVector>> OutsideOf(const TConstArrayView<FVector> Line, const TConstArrayView<TArray<FVector2D>> Rings)
+	{
+		TArray<TArray<FVector>> Pieces;
+		TArray<FVector> Current;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector& A = Line[Index];
+			const FVector& B = Line[Index + 1];
+			// Where along it it crosses a ring's edge, then each stretch between kept or left by its middle.
+			TArray<double> Cuts = { 0.0, 1.0 };
+			for (const TArray<FVector2D>& Ring : Rings)
+			{
+				for (int32 Edge = 0, Previous = Ring.Num() - 1; Edge < Ring.Num(); Previous = Edge++)
+				{
+					const FVector2D R = FVector2D(B - A);
+					const FVector2D S = Ring[Edge] - Ring[Previous];
+					const double Denominator = R ^ S;
+					if (FMath::Abs(Denominator) < UE_SMALL_NUMBER)
+					{
+						continue;
+					}
+					const double T = ((Ring[Previous] - FVector2D(A)) ^ S) / Denominator;
+					const double U = ((Ring[Previous] - FVector2D(A)) ^ R) / Denominator;
+					if (T > 0.0 && T < 1.0 && U >= 0.0 && U <= 1.0)
+					{
+						Cuts.Add(T);
+					}
+				}
+			}
+			Cuts.Sort();
+			for (int32 Cut = 0; Cut + 1 < Cuts.Num(); ++Cut)
+			{
+				if (Cuts[Cut + 1] - Cuts[Cut] < UE_KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+				const FVector2D Middle = FVector2D(FMath::Lerp(A, B, (Cuts[Cut] + Cuts[Cut + 1]) * 0.5));
+				const bool bInside = Rings.ContainsByPredicate([&Middle](const TArray<FVector2D>& Ring) { return InRing(Ring, Middle); });
+				if (bInside)
+				{
+					if (Current.Num() >= 2)
+					{
+						Pieces.Add(MoveTemp(Current));
+					}
+					Current.Reset();
+					continue;
+				}
+				if (Current.IsEmpty())
+				{
+					Current.Add(FMath::Lerp(A, B, Cuts[Cut]));
+				}
+				Current.Add(FMath::Lerp(A, B, Cuts[Cut + 1]));
+			}
+		}
+		if (Current.Num() >= 2)
+		{
+			Pieces.Add(MoveTemp(Current));
+		}
+		return Pieces;
+	}
+
+	/** Where a driveway drops a sidewalk, across the road from its street line to its kerb: at each of four places along the
+	 *  road -- the far end of one flare, the driveway's two sides, the far end of the other -- the point on the street line
+	 *  and the point on the kerb. */
+	struct FDrop
+	{
+		FVector2D Outer[4];
+		FVector2D Inner[4];
+		FVector Axis = FVector::ZeroVector;
+
+		/** Its plan, counter-clockwise: what the sidewalk loses to it. */
+		TArray<FVector2D> Ring() const
+		{
+			TArray<FVector2D> Out = { Outer[0], Outer[3], Inner[3], Inner[0] };
+			if (DreamCityGeometry::SignedArea(Out) < 0)
+			{
+				Algo::Reverse(Out);
+			}
+			return Out;
+		}
+	};
+
+	FVector2D NearestOn2D(const TConstArrayView<FVector> Line, const FVector2D& Point)
+	{
+		FVector2D Best = Point;
+		double BestDistance = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D AB = FVector2D(Line[Index + 1]) - A;
+			const double T = AB.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::DistSquared(Point, A + AB * T);
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				Best = A + AB * T;
+			}
+		}
+		return Best;
+	}
+
+	FDrop DropOf(const FDreamCityConnection& Connection, const TConstArrayView<FVector> Kerb, const TConstArrayView<FVector> Line)
+	{
+		FDrop Drop;
+		const FVector2D Axis = FVector2D(Connection.To - Connection.StreetLine).GetSafeNormal();
+		const FVector2D Along(-Axis.Y, Axis.X);
+		const double Half = Connection.Width * 0.5;
+		const double Offsets[4] = { -Half - DriveFlare, -Half, Half, Half + DriveFlare };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			Drop.Outer[Index] = NearestOn2D(Line, FVector2D(Connection.StreetLine) + Along * Offsets[Index]);
+			Drop.Inner[Index] = NearestOn2D(Kerb, FVector2D(Connection.To) + Along * Offsets[Index]);
+		}
+		Drop.Axis = FVector(Axis, 0.0);
+		return Drop;
+	}
+
+	/**
+	 * A sidewalk crossed by driveways: across each, from its street line down to a kerb dropped to the carriageway, the full
+	 * width of the driveway, and up again over a flare either side; the rest as AddStrip lays it. Kerb is the strip's edge
+	 * along the carriageway, Line its street line. The kerb's face along each flare goes with it, into Kerbs.
+	 */
+	void AddDroppedStrip(FDreamCitySurfaceMesh& Mesh, FDreamCitySurfaceMesh& Kerbs, const FDreamCityRoadStrip& Strip, const float Lift, const TConstArrayView<FVector> Kerb,
+		const TConstArrayView<FVector> Line, const TConstArrayView<FDrop> Drops)
+	{
+		if (Strip.Left.Num() < 2 || Strip.Right.Num() < 2)
+		{
+			return;
+		}
+		TArray<FVector2D> Ring;
+		for (const FVector& Point : Strip.Left)
+		{
+			Ring.Add(FVector2D(Point));
+		}
+		for (int32 Index = Strip.Right.Num() - 1; Index >= 0; --Index)
+		{
+			Ring.Add(FVector2D(Strip.Right[Index]));
+		}
+		if (DreamCityGeometry::SignedArea(Ring) < 0)
+		{
+			Algo::Reverse(Ring);
+		}
+		TArray<FPolygon> Holes;
+		for (const FDrop& Drop : Drops)
+		{
+			Holes.Add(DreamCityGeometry::RingPolygon(Drop.Ring()));
+		}
+		for (const FPolygon& Piece : DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Ring) }, Holes))
+		{
+			AddTriangulated(Mesh, Piece, [&Kerb, Lift](const FVector2D& Point) { return HeightOn(Kerb, Point) + Lift; });
+		}
+		for (const FDrop& Drop : Drops)
+		{
+			// The street line stays at the sidewalk's height; the kerb drops between the driveway's sides and rises over the flares.
+			FVector Outer[4];
+			FVector Inner[4];
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				Outer[Index] = FVector(Drop.Outer[Index], HeightOn(Kerb, Drop.Outer[Index]) + Lift);
+				Inner[Index] = FVector(Drop.Inner[Index], HeightOn(Kerb, Drop.Inner[Index]) + (Index == 1 || Index == 2 ? DroppedKerb : static_cast<double>(Lift)));
+			}
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				Mesh.AddPolygon({ Outer[Index], Outer[Index + 1], Inner[Index + 1], Inner[Index] }, FVector::UpVector);
+			}
+			// The kerb's face down each flare, from the sidewalk's edge to below the road, facing it.
+			for (const TPair<int32, int32>& Flare : { TPair<int32, int32>(0, 1), TPair<int32, int32>(3, 2) })
+			{
+				const FVector& High = Inner[Flare.Key];
+				const FVector& Low = Inner[Flare.Value];
+				const double FootZ = FMath::Min(HeightOn(Kerb, FVector2D(High)), HeightOn(Kerb, FVector2D(Low))) - KerbFoot;
+				Kerbs.AddPolygon({ FVector(FVector2D(High), FootZ), FVector(FVector2D(Low), FootZ), Low, High }, Drop.Axis);
+			}
+		}
+	}
+
+	/** A way out's paving on its lot: from where it leaves the building, at the building's foot, up or down to the street
+	 *  line's sidewalk. */
+	void AddWayOut(FDreamCitySurfaceMesh& Mesh, const FDreamCityConnection& Connection, const float Lift)
+	{
+		const FVector From = Connection.From + FVector(0.0, 0.0, WayLift);
+		const FVector To = Connection.StreetLine + FVector(0.0, 0.0, Lift);
+		if (FVector2D::Distance(FVector2D(From), FVector2D(To)) < DreamCity::Connections::LeastLength)
+		{
+			return;
+		}
+		const TArray<FVector2D> Plan = DreamCity::Connections::Strip(From, To, Connection.Width);
+		// Its first two corners at the building, its last two at the street line.
+		Mesh.AddPolygon({ FVector(Plan[0], From.Z), FVector(Plan[1], To.Z), FVector(Plan[2], To.Z), FVector(Plan[3], From.Z) }, FVector::UpVector);
 	}
 
 	int32 SurfaceFor(TArray<FDreamCitySurfaceMesh>& Surfaces, const EDreamCitySurfaceKind Kind)
@@ -1901,6 +2153,23 @@ namespace DreamCity
 		// How high a sidewalk stands above its road: a kerb, or where the city has none, a little.
 		const auto WalkLift = [](const double Kerb) { return static_cast<float>(Kerb > 0.0 ? Kerb : SidewalkLift); };
 
+		// The driveways across each road's sidewalks, by road and side, a little wider than each for the flares; and every
+		// way out's paving on its lot.
+		TMap<int32, TArray<const FDreamCityConnection*>> DrivesOf;
+		for (const FDreamCityConnection& Connection : Layout.Connections)
+		{
+			const int32 Road = Connection.bConnected ? Network.FindSubEdge(Connection.Road) : INDEX_NONE;
+			if (Road == INDEX_NONE || !Streets.Roads.IsValidIndex(Road))
+			{
+				continue;
+			}
+			AddWayOut(Sidewalk, Connection, WalkLift(Streets.KerbOf(Road, Connection.bRight)));
+			if (Connection.Kind == EDreamCityConnectionKind::Vehicle)
+			{
+				DrivesOf.FindOrAdd(Road * 2 + (Connection.bRight ? 1 : 0)).Add(&Connection);
+			}
+		}
+
 		// The blocks' land, at the mean height of the roads round each, and a kerb above it where they have sidewalks.
 		TArray<double> LandZ;
 		TArray<double> BlockKerbs;
@@ -2504,10 +2773,49 @@ namespace DreamCity
 			}
 			const double LeftKerb = Streets.KerbOf(Index, false);
 			const double RightKerb = Streets.KerbOf(Index, true);
-			AddStrip(Sidewalk, Road.LeftSidewalk, WalkLift(LeftKerb));
-			AddStrip(Sidewalk, Road.RightSidewalk, WalkLift(RightKerb));
-			AddKerbFace(Kerbs, Road.Carriageway.Left, LeftKerb, 1.0);
-			AddKerbFace(Kerbs, Road.Carriageway.Right, RightKerb, -1.0);
+			// Each sidewalk, dropped where a driveway crosses it, and its kerb's face left out there.
+			const auto DropsOn = [&DrivesOf, &Road, Index](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
+			{
+				const TArray<const FDreamCityConnection*>* Drives = DrivesOf.Find(Index * 2 + (bRight ? 1 : 0));
+				const FDreamCityRoadStrip& Walk = bRight ? Road.RightSidewalk : Road.LeftSidewalk;
+				for (int32 Drive = 0; Drives && !Walk.IsEmpty() && Drive < Drives->Num(); ++Drive)
+				{
+					OutDrops.Add(DropOf(*(*Drives)[Drive], bRight ? Walk.Left : Walk.Right, bRight ? Walk.Right : Walk.Left));
+					// The kerb is cut a little past the carriageway's edge, so its face along it is surely within.
+					OutRings.Add(DreamCity::Connections::Strip((*Drives)[Drive]->StreetLine, (*Drives)[Drive]->To, (*Drives)[Drive]->Width + 2.0 * DriveFlare, 50.0));
+				}
+				return !OutDrops.IsEmpty();
+			};
+			TArray<FDrop> LeftDrops;
+			TArray<FDrop> RightDrops;
+			TArray<TArray<FVector2D>> LeftDrives;
+			TArray<TArray<FVector2D>> RightDrives;
+			if (DropsOn(false, LeftDrops, LeftDrives))
+			{
+				AddDroppedStrip(Sidewalk, Kerbs, Road.LeftSidewalk, WalkLift(LeftKerb), Road.LeftSidewalk.Right, Road.LeftSidewalk.Left, LeftDrops);
+				for (const TArray<FVector>& Piece : OutsideOf(Road.Carriageway.Left, LeftDrives))
+				{
+					AddKerbFace(Kerbs, Piece, LeftKerb, 1.0);
+				}
+			}
+			else
+			{
+				AddStrip(Sidewalk, Road.LeftSidewalk, WalkLift(LeftKerb));
+				AddKerbFace(Kerbs, Road.Carriageway.Left, LeftKerb, 1.0);
+			}
+			if (DropsOn(true, RightDrops, RightDrives))
+			{
+				AddDroppedStrip(Sidewalk, Kerbs, Road.RightSidewalk, WalkLift(RightKerb), Road.RightSidewalk.Left, Road.RightSidewalk.Right, RightDrops);
+				for (const TArray<FVector>& Piece : OutsideOf(Road.Carriageway.Right, RightDrives))
+				{
+					AddKerbFace(Kerbs, Piece, RightKerb, -1.0);
+				}
+			}
+			else
+			{
+				AddStrip(Sidewalk, Road.RightSidewalk, WalkLift(RightKerb));
+				AddKerbFace(Kerbs, Road.Carriageway.Right, RightKerb, -1.0);
+			}
 			AddZebra(Crossing, Road.StartCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddZebra(Crossing, Road.EndCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddStrip(Median, Road.Median, OnCarriagewayLift);

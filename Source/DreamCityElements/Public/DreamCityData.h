@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDeform.h"
 #include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
@@ -443,8 +444,11 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 /** The tags of FDreamCityPoint the city itself reads. */
 namespace DreamCity::PointTags
 {
-	/** A way into a building. */
+	/** A way into a building: the city lays a path from it to the nearest street line it faces (DreamCityConnections.h). */
 	inline const FName Door(TEXT("door"));
+	/** Where a car comes out of a building, a garage's door: the city lays a driveway from it across the sidewalk, the kerb
+	 *  dropped, to the nearest carriageway it faces (DreamCityConnections.h). */
+	inline const FName Drive(TEXT("drive"));
 	/** A way onto open ground: a park, a plaza, a square. */
 	inline const FName Entry(TEXT("entry"));
 	/** Somewhere to sit. */
@@ -593,6 +597,11 @@ public:
 	 *  component with no far cell of its cell size draws the lots' footprints raised instead. */
 	UPROPERTY()
 	TArray<FDreamCityFarCell> FarCells;
+
+	/** The buildings' ways out and where they meet the streets, as the bake laid them: where a car leaves a garage onto
+	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
+	UPROPERTY()
+	TArray<FDreamCityConnection> Connections;
 
 	/** The cell size (cm) the far cells were made at, kept when a bake empties them: what making them again makes them at. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")

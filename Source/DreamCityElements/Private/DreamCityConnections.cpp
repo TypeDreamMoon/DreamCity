@@ -1,0 +1,338 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityConnections.h"
+
+#include "DreamCityCity.h"
+#include "DreamCityFields.h"
+#include "DreamCityLayout.h"
+#include "DreamCityRoadSurface.h"
+
+namespace DreamCityConnectionsPrivate
+{
+	using namespace DreamCity::Connections;
+
+	/** The nearest point of a polyline to Point in plan, with the piece it lies on and how far along that piece. */
+	struct FNearest
+	{
+		FVector Point = FVector::ZeroVector;
+		int32 Piece = INDEX_NONE;
+		double T = 0;
+		double Distance = TNumericLimits<double>::Max();
+	};
+
+	FNearest NearestOn(const TConstArrayView<FVector> Line, const FVector2D& Point)
+	{
+		FNearest Best;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D AB = FVector2D(Line[Index + 1]) - A;
+			const double T = AB.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::Distance(Point, A + AB * T);
+			if (Distance < Best.Distance)
+			{
+				Best.Distance = Distance;
+				Best.Piece = Index;
+				Best.T = T;
+				Best.Point = FMath::Lerp(Line[Index], Line[Index + 1], T);
+			}
+		}
+		return Best;
+	}
+
+	/** Where segment AB crosses segment CD in plan, as a fraction along AB; false when they do not. */
+	bool Crosses(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, double& OutT)
+	{
+		const FVector2D R = B - A;
+		const FVector2D S = D - C;
+		const double Denominator = R ^ S;
+		if (FMath::Abs(Denominator) < UE_SMALL_NUMBER)
+		{
+			return false;
+		}
+		const double T = ((C - A) ^ S) / Denominator;
+		const double U = ((C - A) ^ R) / Denominator;
+		if (T < 0.0 || T > 1.0 || U < 0.0 || U > 1.0)
+		{
+			return false;
+		}
+		OutT = T;
+		return true;
+	}
+
+	/** Whether segment AB crosses the polyline, anywhere but within Ends of A or of B along AB. */
+	bool CrossesLine(const FVector2D& A, const FVector2D& B, const TConstArrayView<FVector> Line, const double Ends = 0.0)
+	{
+		const double Length = FVector2D::Distance(A, B);
+		const double Skip = Length > UE_SMALL_NUMBER ? Ends / Length : 0.0;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			double T = 0;
+			if (Crosses(A, B, FVector2D(Line[Index]), FVector2D(Line[Index + 1]), T) && T > Skip && T < 1.0 - Skip)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool Inside(const TConstArrayView<FVector2D> Polygon, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Polygon.Num() - 1; Index < Polygon.Num(); Previous = Index++)
+		{
+			const FVector2D& P = Polygon[Index];
+			const FVector2D& Q = Polygon[Previous];
+			if ((P.Y > Point.Y) != (Q.Y > Point.Y) && Point.X < (Q.X - P.X) * (Point.Y - P.Y) / (Q.Y - P.Y) + P.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	/** Whether segment AB passes through the polygon's inside: crosses its outline, or lies in it. */
+	bool ThroughPolygon(const FVector2D& A, const FVector2D& B, const TConstArrayView<FVector2D> Polygon)
+	{
+		for (int32 Index = 0, Previous = Polygon.Num() - 1; Index < Polygon.Num(); Previous = Index++)
+		{
+			double T = 0;
+			if (Crosses(A, B, Polygon[Previous], Polygon[Index], T) && T > 1e-4 && T < 1.0 - 1e-4)
+			{
+				return true;
+			}
+		}
+		return Inside(Polygon, (A + B) * 0.5);
+	}
+
+	FDreamCityDiagnostic Warning(const FString& Message, TArray<FDreamCityId> Ids)
+	{
+		FDreamCityDiagnostic Diagnostic;
+		Diagnostic.Code = TEXT("DCT5801");
+		Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+		Diagnostic.Message = Message;
+		Diagnostic.Ids = MoveTemp(Ids);
+		return Diagnostic;
+	}
+}
+
+namespace DreamCity::Connections
+{
+	TArray<FVector2D> Strip(const FVector& A, const FVector& B, const double Width, const double Past)
+	{
+		const FVector2D Way(B - A);
+		const FVector2D Along = Way.IsNearlyZero() ? FVector2D(1.0, 0.0) : Way.GetSafeNormal();
+		const FVector2D Side(-Along.Y, Along.X);
+		const FVector2D From = FVector2D(A) - Along * Past;
+		const FVector2D To = FVector2D(B) + Along * Past;
+		const FVector2D Half = Side * (Width * 0.5);
+		return { From - Half, To - Half, To + Half, From + Half };
+	}
+
+	TArray<FDreamCityFieldStamp> OpeningStamps(const TConstArrayView<FDreamCityConnection> Connections)
+	{
+		TArray<FDreamCityFieldStamp> Stamps;
+		for (const FDreamCityConnection& Connection : Connections)
+		{
+			if (!Connection.bConnected)
+			{
+				continue;
+			}
+			FDreamCityFieldStamp& Stamp = Stamps.AddDefaulted_GetRef();
+			Stamp.Field = OpeningField;
+			Stamp.Source = Connection.Id;
+			Stamp.Value = 1.0;
+			Stamp.Layer = 0;
+			Stamp.Polygon = Connection.Kind == EDreamCityConnectionKind::Vehicle
+				? Strip(Connection.StreetLine, Connection.To, Connection.Width + 100.0, 50.0)
+				: Strip(Connection.From, Connection.StreetLine, Connection.Width + 50.0, 50.0);
+		}
+		return Stamps;
+	}
+
+	TArray<TArray<FVector2D>> Driveways(const TConstArrayView<FDreamCityConnection> Connections)
+	{
+		TArray<TArray<FVector2D>> Out;
+		for (const FDreamCityConnection& Connection : Connections)
+		{
+			if (Connection.bConnected && Connection.Kind == EDreamCityConnectionKind::Vehicle)
+			{
+				Out.Add(Strip(Connection.StreetLine, Connection.To, Connection.Width, 0.0));
+			}
+		}
+		return Out;
+	}
+
+	TArray<FDreamCityConnection> Connect(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
+		const TConstArrayView<FDreamCityConnectionAnchor> Anchors, TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	{
+		using namespace DreamCityConnectionsPrivate;
+		const FDreamCityNetwork& Network = Layout.Network;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		const double Turn = FMath::Cos(FMath::DegreesToRadians(MostTurn));
+
+		// The roads on the ground, each with the class it is of and its bounds grown by the reach.
+		struct FRoad
+		{
+			int32 SubEdge = INDEX_NONE;
+			const FDreamCityRoadClass* Class = nullptr;
+			FBox2D Bounds;
+		};
+		TArray<FRoad> Roads;
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num() && SubEdge < Streets.Roads.Num(); ++SubEdge)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			const FDreamCityRoadSurface& Surface = Streets.Roads[SubEdge];
+			if (Edge.Layer != 0 || Surface.Carriageway.Left.Num() < 2)
+			{
+				continue;
+			}
+			FRoad& Road = Roads.AddDefaulted_GetRef();
+			Road.SubEdge = SubEdge;
+			Road.Class = Classes.FindByPredicate([&Edge](const FDreamCityRoadClass& Each) { return Each.Name == Edge.Class; });
+			Road.Bounds = FBox2D(ForceInit);
+			for (const FDreamCityRoadStrip* Strip : { &Surface.Carriageway, &Surface.LeftSidewalk, &Surface.RightSidewalk })
+			{
+				for (const TArray<FVector>* Line : { &Strip->Left, &Strip->Right })
+				{
+					for (const FVector& Point : *Line)
+					{
+						Road.Bounds += FVector2D(Point);
+					}
+				}
+			}
+		}
+
+		TArray<FDreamCityConnection> Out;
+		Out.Reserve(Anchors.Num());
+		for (const FDreamCityConnectionAnchor& Anchor : Anchors)
+		{
+			const bool bVehicle = Anchor.Kind == EDreamCityConnectionKind::Vehicle;
+			const double Reach = bVehicle ? VehicleReach : FootReach;
+			const FVector2D From(Anchor.Location);
+			const FVector2D Facing = FVector2D(Anchor.Facing).GetSafeNormal();
+			FDreamCityConnection& Connection = Out.AddDefaulted_GetRef();
+			Connection.Id = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(Anchor.Source).Text(TEXT("connection")).Build();
+			Connection.Source = Anchor.Source;
+			Connection.Lot = Anchor.Lot;
+			Connection.Kind = Anchor.Kind;
+			Connection.From = Anchor.Location;
+			Connection.Width = bVehicle ? VehicleWidth : FootWidth;
+			Connection.Reason = FString::Printf(TEXT("no road on the ground within %.0f m it faces and reaches without crossing another lot or another road"), Reach / 100.0);
+
+			double BestDistance = TNumericLimits<double>::Max();
+			int32 BestRank = INDEX_NONE;
+			for (const FRoad& Road : Roads)
+			{
+				if (!Road.Bounds.ExpandBy(Reach).IsInside(From))
+				{
+					continue;
+				}
+				const FDreamCityRoadSurface& Surface = Streets.Roads[Road.SubEdge];
+				if (bVehicle && (Surface.bFoot || (Road.Class && Road.Class->Street.bControlled)))
+				{
+					continue;
+				}
+				const int32 Rank = Road.Class ? Road.Class->Street.Rank : 0;
+				for (const bool bRight : { false, true })
+				{
+					// The carriageway's edge for a vehicle, the street line for people; with no sidewalk, the edge is both.
+					const FDreamCityRoadStrip& Walk = bRight ? Surface.RightSidewalk : Surface.LeftSidewalk;
+					const TArray<FVector>& Kerb = bRight ? Surface.Carriageway.Right : Surface.Carriageway.Left;
+					const TArray<FVector>& Line = Walk.IsEmpty() ? Kerb : (bRight ? Walk.Right : Walk.Left);
+					const TArray<FVector>& Target = bVehicle ? Kerb : Line;
+					const FNearest Near = NearestOn(Target, From);
+					if (Near.Piece == INDEX_NONE || Near.Distance > Reach)
+					{
+						continue;
+					}
+					const FVector2D To(Near.Point);
+					const FVector2D Way = (To - From).GetSafeNormal();
+					if (Near.Distance > LeastLength && FVector2D::DotProduct(Way, Facing) < Turn)
+					{
+						continue;
+					}
+					// How far along the road, and not by its ends for a vehicle.
+					const TArray<FVector2D>& UV = bRight ? Surface.Carriageway.RightUV : Surface.Carriageway.LeftUV;
+					const TArray<FVector2D>& LineUV = bRight ? (Walk.IsEmpty() ? UV : Walk.RightUV) : (Walk.IsEmpty() ? UV : Walk.LeftUV);
+					const TArray<FVector2D>& TargetUV = bVehicle ? UV : LineUV;
+					const double Along = TargetUV.IsValidIndex(Near.Piece + 1) ? FMath::Lerp(TargetUV[Near.Piece].X, TargetUV[Near.Piece + 1].X, Near.T) : 0.0;
+					if (bVehicle && TargetUV.Num() >= 2 && (Along - TargetUV[0].X < KeepFromEnds + VehicleWidth * 0.5 || TargetUV.Last().X - Along < KeepFromEnds + VehicleWidth * 0.5))
+					{
+						continue;
+					}
+					// Only as near as the best so far, else the higher priority.
+					if (Near.Distance > BestDistance + 1.0 || (FMath::Abs(Near.Distance - BestDistance) <= 1.0 && Rank <= BestRank))
+					{
+						continue;
+					}
+					// Across no other lot, and no other road on the way.
+					bool bBlocked = false;
+					for (const FDreamCityLot& Lot : Layout.Lots)
+					{
+						if (Lot.Id != Anchor.Lot && Lot.Polygon.Num() >= 3 && FBox2D(Lot.Polygon).Intersect(FBox2D(TArray<FVector2D>{ From, To })) && ThroughPolygon(From, To, Lot.Polygon))
+						{
+							bBlocked = true;
+							break;
+						}
+					}
+					for (int32 Other = 0; !bBlocked && Other < Roads.Num(); ++Other)
+					{
+						const FDreamCityRoadSurface& Across = Streets.Roads[Roads[Other].SubEdge];
+						if (!Roads[Other].Bounds.Intersect(FBox2D(TArray<FVector2D>{ From, To })))
+						{
+							continue;
+						}
+						for (const TArray<FVector>* Edge : { &Across.Carriageway.Left, &Across.Carriageway.Right })
+						{
+							// Its own kerb it ends on; any other edge it may not cross.
+							if (Edge == &Target)
+							{
+								continue;
+							}
+							if (CrossesLine(From, To, *Edge, 1.0))
+							{
+								bBlocked = true;
+								break;
+							}
+						}
+					}
+					if (bBlocked)
+					{
+						continue;
+					}
+					BestDistance = Near.Distance;
+					BestRank = Rank;
+					Connection.bConnected = true;
+					Connection.Reason.Reset();
+					Connection.Road = Network.SubEdges[Road.SubEdge].Id;
+					Connection.bRight = bRight;
+					Connection.Along = Along;
+					Connection.To = Near.Point;
+					// Where it crosses the street line: for people, where it ends; for a vehicle, on its way to the kerb.
+					Connection.StreetLine = Near.Point;
+					if (bVehicle && !Walk.IsEmpty())
+					{
+						const FNearest OnLine = NearestOn(Line, From);
+						Connection.StreetLine = OnLine.Point;
+						for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+						{
+							double T = 0;
+							if (Crosses(From, To, FVector2D(Line[Index]), FVector2D(Line[Index + 1]), T))
+							{
+								Connection.StreetLine = FMath::Lerp(FVector(From, Anchor.Location.Z), Near.Point, T);
+								Connection.StreetLine.Z = FMath::Lerp(Line[Index].Z, Line[Index + 1].Z, 0.5);
+								break;
+							}
+						}
+					}
+				}
+			}
+			if (!Connection.bConnected && bVehicle)
+			{
+				OutDiagnostics.Add(Warning(FString::Printf(TEXT("a driveway from lot %s reaches no street: %s"), *Anchor.Lot.ToString(), *Connection.Reason), { Anchor.Lot, Anchor.Source }));
+			}
+		}
+		return Out;
+	}
+}

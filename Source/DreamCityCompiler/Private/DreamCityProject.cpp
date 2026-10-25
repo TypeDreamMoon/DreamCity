@@ -5,6 +5,7 @@
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityCeilings.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityFields.h"
 #include "DreamCityFingerprint.h"
@@ -1551,8 +1552,30 @@ namespace DreamCity::Project
 		// let go once that is done.
 		FDreamCityExpandOptions Dressing;
 		Dressing.bRecordPaths = true;
+		// The buildings' ways out, each met to its street: a garage's driveway, a door's path. What they open the profiles read.
+		{
+			TArray<FDreamCityConnectionAnchor> Anchors;
+			for (int32 Index = 0; Index < Out.Buildings.Num() && Index < Out.Layout.Lots.Num(); ++Index)
+			{
+				for (const FDreamCityGrammarPoint& Point : Out.Buildings[Index].Points)
+				{
+					const bool bDrive = Point.Tags.Contains(DreamCity::PointTags::Drive);
+					if (!bDrive && !Point.Tags.Contains(DreamCity::PointTags::Door))
+					{
+						continue;
+					}
+					FDreamCityConnectionAnchor& Anchor = Anchors.AddDefaulted_GetRef();
+					Anchor.Source = Point.Instance;
+					Anchor.Lot = Out.Layout.Lots[Index].Id;
+					Anchor.Kind = bDrive ? EDreamCityConnectionKind::Vehicle : EDreamCityConnectionKind::Foot;
+					Anchor.Location = Point.Transform.GetLocation();
+					Anchor.Facing = Point.Transform.GetUnitAxis(EAxis::X);
+				}
+			}
+			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
+		}
 		// The city's fields, as its profiles read them where they lay a piece.
-		const FDreamCityFields Fields(City.Definition, Out.Layout);
+		const FDreamCityFields Fields(City.Definition, Out.Layout, DreamCity::Connections::OpeningStamps(Out.Layout.Connections));
 		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
@@ -1566,6 +1589,12 @@ namespace DreamCity::Project
 		};
 		const FDreamCityCeilings Over = DreamCity::Ceilings(Out.Layout);
 		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, Over, SlotOf);
+		// Nothing stands across a driveway.
+		const TArray<TArray<FVector2D>> Driveways = DreamCity::Connections::Driveways(Out.Layout.Connections);
+		if (!Driveways.IsEmpty())
+		{
+			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Driveways, SlotOf);
+		}
 		// The bus and tram stops, each dressed with its line's profile; what the road's profile stood there first left out.
 		TArray<FDreamCityDressedStreet> Stops = DreamCity::DressStops(Out.Layout, City.Definition.Routes, City.Definition.bKeepRight, ProfileOf, KitOf, Dressing);
 		if (!Stops.IsEmpty())

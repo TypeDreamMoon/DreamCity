@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDecks.h"
 #include "DreamCityId.h"
 #include "DreamCityLayoutCache.h"
@@ -286,6 +287,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** The rail lines and their stations: a network of their own, raised over the streets. */
 	UPROPERTY()
 	FDreamCityTransit Transit;
+
+	/** The buildings' ways out and where they meet the streets, once the buildings have grown (DreamCityConnections.h): a
+	 *  driveway the bake drops the kerb for and paves, a path it paves. */
+	UPROPERTY()
+	TArray<FDreamCityConnection> Connections;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

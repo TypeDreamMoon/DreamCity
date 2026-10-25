@@ -720,6 +720,29 @@ show again: the two are not the same. A paint layer of a field's name holding th
 kinds -- is not read, with a warning (`DCT8006`). A field cannot take the name of a class's or a district's own value
 (`Width`, `Height`, ...), and a value of one the city does not declare, or a kind it does not name, is an error.
 
+### Ways out
+
+A building's grammar says where its ways out are: a door with `point("door")`, a garage's door with `point("drive")`
+(`Grammar.md`, Points). Once the buildings have grown, and before the streets are dressed, each is met to the street it
+faces (`DreamCity::Connections::Connect`): of the roads on the ground -- for a garage, not a way on foot nor a freeway --
+the nearest, its carriageway's edge for a garage and its street line for a door, within 30 m (20 m for a door), no more
+than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot and no other road, and
+for a garage not within 3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
+the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none.
+
+The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling
+from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk
+lowered from its street line to a kerb 1 cm over the road the driveway's width, rising again over a 50 cm flare each side,
+the kerb's face left out there and following the flares down. What a street profile stands on the sidewalk across a
+driveway is left out, as under a stop's shelter; and each way stamps the field `Opening` with 1 over it (a driveway's from
+the street line to past the kerb, a path's up to just past the street line, a little wider than each), so a profile that
+reads `field.Opening.max` -- in a city that declares `field Opening = amount();` -- ends its rail or hedge clear of it
+([Fields](#fields)). A garage's door that meets no street is kept, unconnected, with why, and said (`DCT5801`); a door
+that meets none is not said, since most face a yard. The asset keeps every connection (`UDreamCityData::Connections`,
+`FDreamCityConnection`): the road it meets and on which side, how far along it, where it leaves the building, crosses the
+street line and ends -- where a game's car comes out of a garage and its people out of a door. Cars do not drive into the
+garages yet, and a door's path is not a way of the walk graph.
+
 ### Seams
 
 Where surfaces drawn apart fail to meet, `DreamCity::FindSeams` (`DreamCitySeams.h`) finds them, looking from above on a
