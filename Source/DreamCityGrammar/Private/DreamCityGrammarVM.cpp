@@ -66,7 +66,8 @@ namespace DreamCityGrammarVMPrivate
 		Mass,
 		Face,
 		Roof,
-		/** A roof's ridge or hip: X along it, Y up across it, no extent but its length. */
+		/** A roof's ridge, hip or valley, or an edge of a footprint or of a mass's top: X along it, Y up across it, no
+		 *  extent but its length. */
 		Line,
 	};
 
@@ -83,7 +84,7 @@ namespace DreamCityGrammarVMPrivate
 		case EShape::Roof:
 			return TEXT("a roof");
 		case EShape::Line:
-			return TEXT("a ridge or a hip");
+			return TEXT("a line, a ridge, a hip or an edge");
 		}
 		return TEXT("a scope");
 	}
@@ -1574,7 +1575,18 @@ namespace DreamCityGrammarVMPrivate
 			}
 
 			case EDreamCityRuleTail::Comp:
-				if (Scope.Geo.Shape == EShape::Mass)
+				if (Rule.Comp.bEdges)
+				{
+					if (Scope.Geo.Shape == EShape::Footprint || Scope.Geo.Shape == EShape::Mass)
+					{
+						CompEdges(Rule, Scope);
+					}
+					else
+					{
+						NotApplicable(Scope, TEXT("comp(Edges)"), Rule.TailLine, Rule.TailColumn);
+					}
+				}
+				else if (Scope.Geo.Shape == EShape::Mass)
 				{
 					CompMass(Rule, Scope);
 				}
@@ -2038,6 +2050,90 @@ namespace DreamCityGrammarVMPrivate
 							FString::Printf(TEXT("a shared edge of lot %s has no party identity: its wall hangs off the building"), *Lot.Id.ToString()));
 					}
 				}
+				ExpandScope(Child);
+				if (bAborted)
+				{
+					return;
+				}
+			}
+		}
+
+		/**
+		 * comp(Edges): each edge of a footprint, or of a mass round its top -- scaled by its taper -- a line in its edge's
+		 * category, X along it counter-clockwise, Z out of the building as a side face's, Y up across it (up the wall, on a
+		 * mass), its length the edge's. Ordinals count counter-clockwise from the polygon's first edge within each category;
+		 * a shared edge is Party, built only where the comp names Party. A cut edge counts as Side.
+		 */
+		void CompEdges(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FGeometry& Shape = Scope.Geo;
+			const int32 Count = Shape.Polygon.Num();
+			const bool bMass = Shape.Shape == EShape::Mass;
+			const double Height = bMass ? Shape.Height : 0.0;
+			const auto At = [&Shape, Height](const FVector2D& Point, const double Z)
+			{
+				const double Scale = 1.0 + (Shape.Taper - 1.0) * (Shape.Height > 0 ? Z / Shape.Height : 0.0);
+				const FVector2D Scaled = Shape.TaperCenter + (Point - Shape.TaperCenter) * Scale;
+				return FVector(Scaled.X, Scaled.Y, Z);
+			};
+			struct FEdgeLine
+			{
+				FFrame Frame;
+				double Length = 0;
+				EDreamCityFaceCategory Category = EDreamCityFaceCategory::Side;
+				int32 Ordinal = 0;
+				int32 LotEdge = INDEX_NONE;
+			};
+			TArray<FEdgeLine> Lines;
+			int32 Counters[4] = { 0, 0, 0, 0 };
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				const int32 LotEdge = Shape.Edges.IsValidIndex(Edge) ? Shape.Edges[Edge] : INDEX_NONE;
+				const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
+				const int32 Ordinal = Counters[static_cast<int32>(Category)]++;
+				const FVector Start = At(Shape.Polygon[Edge], Height);
+				const FVector End = At(Shape.Polygon[(Edge + 1) % Count], Height);
+				// Up the wall where it stands -- a tapered mass's leans -- else up.
+				const FVector Up = bMass ? At(Shape.Polygon[Edge], Height) - At(Shape.Polygon[Edge], 0.0) : FVector::UpVector;
+				FFrame Local;
+				Local.Origin = Start;
+				Local.X = (End - Start).GetSafeNormal();
+				Local.Z = FVector::CrossProduct(Local.X, Up).GetSafeNormal();
+				if (Local.X.IsZero() || Local.Z.IsZero())
+				{
+					continue;
+				}
+				Local.Y = FVector::CrossProduct(Local.Z, Local.X);
+				FEdgeLine& Line = Lines.AddDefaulted_GetRef();
+				Line.Frame = Local;
+				Line.Length = FVector::Dist(Start, End);
+				Line.Category = Category;
+				Line.Ordinal = Ordinal;
+				Line.LotEdge = LotEdge;
+			}
+			for (const FEdgeLine& Line : Lines)
+			{
+				const int32 Symbol = Rule.Comp.Successors.IsValidIndex(static_cast<int32>(Line.Category)) ? Rule.Comp.Successors[static_cast<int32>(Line.Category)] : INDEX_NONE;
+				if (!Grammar.Symbols.IsValidIndex(Symbol))
+				{
+					continue;
+				}
+				FGeometry Geo;
+				Geo.Shape = EShape::Line;
+				Geo.Frame = Shape.Frame.Compose(Line.Frame);
+				Geo.Size = FVector(Line.Length, 0.0, 0.0);
+				Geo.FaceEdge = Line.LotEdge;
+				Geo.FaceCategory = Line.Category;
+				Geo.bHasFaceCategory = true;
+				Geo.Bend = Shape.Bend;
+				TStringBuilder<32> Selector;
+				Selector << TEXT("[edge.") << CategoryName(Line.Category) << TEXT('.') << Line.Ordinal << TEXT(']');
+				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Geo));
+				const int32 Total = Counters[static_cast<int32>(Line.Category)];
+				Child.Index = Line.Ordinal;
+				Child.Count = Total;
+				Child.bFirst = Line.Ordinal == 0;
+				Child.bLast = Line.Ordinal == Total - 1;
 				ExpandScope(Child);
 				if (bAborted)
 				{

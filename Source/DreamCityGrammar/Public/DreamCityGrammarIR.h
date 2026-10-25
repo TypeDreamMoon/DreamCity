@@ -120,7 +120,7 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSplit
 	TArray<int32> Overrides;
 };
 
-/** comp(Faces) { Front: A  Side: B ... }. */
+/** comp(Faces) { Front: A  Side: B ... }, or comp(Edges) { Front: A ... }. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
 {
@@ -133,6 +133,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
 	/** An unmentioned Party is built as Side by both lots; a mentioned one follows the shared-wall rules. */
 	UPROPERTY()
 	bool bPartyMentioned = false;
+
+	/** comp(Edges): a footprint's edges, or a mass's round its top, each a line in its edge's category -- Front, Side,
+	 *  Back or Party, which only a Party entry builds -- instead of its faces. */
+	UPROPERTY()
+	bool bEdges = false;
 
 	/** comp(Faces, Bend = a): an expression, degrees, or INDEX_NONE for the default. Neighbouring edges of a footprint
 	 *  that turn by no more than it at their corner, of one category and facing the same road or neighbour, are one

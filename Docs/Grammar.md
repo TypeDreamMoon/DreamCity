@@ -106,6 +106,7 @@ local Z:
 | `rotate(Axis, Angle)` | any | turns the scope about its own axis through its centre |
 | `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
+| `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
@@ -153,6 +154,15 @@ built as Side by both lots, with a warning. On a roof, `Top` is each facet and `
 `Hip` and `Valley` each ridge, hip and valley: a line, X along it and Y up across it, with no extent but its length.
 A mesh stands on a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as
 ridge tiles are laid. A line cannot be split.
+
+**comp(Edges)** gives each edge of a footprint -- on the ground -- or of a mass round its top -- scaled by its taper -- as a
+line in its edge's category, `Front`, `Side`, `Back` or `Party`: X along it counter-clockwise, Y up across it (up the wall
+on a mass), Z out of the building as a side face's, no extent but its length. A kerb along a lot's edges, a cornice round a
+building's top: `Base -> comp(Edges) { Front: Kerb  Side: Kerb  Back: Kerb }`, `Lot -> Base Building`. Ordinals count
+counter-clockwise from the polygon's first edge within each category; an edge a split cut is Side; a shared edge is Party,
+and built only where the comp names Party -- not as Side by both lots, as a face is. Each edge is a line of its own, round a
+bend too, and nothing is carried past a corner: `comp(Edges)` takes neither `Bend` nor `Wrap`. A mesh stands on it as on a
+roof's line, the line through the middle of its depth (`DreamCity.Grammar.Comp.EdgesAreLinesAlongAFootprintAndRoundAMassTop`).
 
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
 places it at its own size (`None`) or centred (`Center`), divides the box into `round(length / piece)` equal cells
@@ -578,7 +588,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1004 | malformed number or unknown unit | DCG2033 | Override for a symbol not in the string (warning) |
 | DCG1005 | unknown escape | DCG2040 | not constant where it must be, or not read where it stands |
 | DCG1010 | expected a token | DCG2050 | no `Lot` rule (`Section` in a profile) |
-| DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
+| DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `Bend` or `Wrap` on `comp(Edges)`) |
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
 | DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |
 | DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |

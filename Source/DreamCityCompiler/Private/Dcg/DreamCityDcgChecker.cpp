@@ -1022,15 +1022,16 @@ namespace DreamCity::Dcg
 				Rule.Comp.Wrap = ReadValue(Bound[2], InRule(), EDim::Length, TEXT("Wrap"));
 				const FString Selector = Bound[0] && !Bound[0]->bBraced && File.Exprs.IsValidIndex(Bound[0]->Expr) && ExprAt(Bound[0]->Expr).Kind == EAstExpr::Name
 					? ExprAt(Bound[0]->Expr).Text : FString();
-				if (Selector.Equals(TEXT("Edges"), ESearchCase::CaseSensitive))
+				Rule.Comp.bEdges = Selector.Equals(TEXT("Edges"), ESearchCase::CaseSensitive);
+				if (!Rule.Comp.bEdges && !Selector.Equals(TEXT("Faces"), ESearchCase::CaseSensitive))
 				{
-					Error(Codes::BadComp, Call.Pos, TEXT("comp(Edges) is not supported yet; use comp(Faces)"));
+					Error(Codes::BadComp, Bound[0] ? Bound[0]->Pos : Call.Pos, TEXT("comp splits a mass into its Faces, or a footprint or a mass into its Edges: write comp(Faces) or comp(Edges)"));
 					return;
 				}
-				if (!Selector.Equals(TEXT("Faces"), ESearchCase::CaseSensitive))
+				// An edge is a line of its own: round a bend each edge is one, and nothing is carried past a corner.
+				if (Rule.Comp.bEdges && (Bound[1] || Bound[2]))
 				{
-					Error(Codes::BadComp, Bound[0] ? Bound[0]->Pos : Call.Pos, TEXT("comp splits a mass into its Faces: write comp(Faces)"));
-					return;
+					Error(Codes::BadComp, (Bound[1] ? Bound[1] : Bound[2])->Pos, TEXT("comp(Edges) takes neither Bend nor Wrap: each edge is a line of its own"));
 				}
 
 				TArray<bool> Seen;
@@ -1041,6 +1042,11 @@ namespace DreamCity::Dcg
 					if (Category == INDEX_NONE)
 					{
 						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not a face category: Front, Side, Back, Party, Top or Bottom, or on a roof Ridge, Hip or Valley"), *Entry.Name));
+						continue;
+					}
+					if (Rule.Comp.bEdges && Category > static_cast<int32>(EDreamCityFaceCategory::Party))
+					{
+						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not an edge's category: comp(Edges) gives Front, Side, Back and Party"), *Entry.Name));
 						continue;
 					}
 					if (Seen[Category])
