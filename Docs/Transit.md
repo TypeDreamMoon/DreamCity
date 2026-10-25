@@ -126,7 +126,8 @@ its line, by its identity, kept in the city's overrides (`FDreamCityStationOverr
 and the city is made again once. One undo puts it back.
 
 The share is of the line as it is drawn now: redraw the line, and the station stands as far along it as before. A station
-moved by hand stands there whatever its `At` or `Near` says, its platforms still held on an open line's ends; one the city
+moved by hand stands there whatever its `At` or `Near` says -- put there before the city is laid out, so that what is laid
+with it, its stairs, goes with it -- its platforms still held on an open line's ends; one the city
 no longer has is said (`DCT6004`) and kept. Clearing the override gives the station back to its text.
 
 ## Trains

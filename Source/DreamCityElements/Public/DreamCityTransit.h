@@ -219,6 +219,9 @@ namespace DreamCity
 		DREAMCITYELEMENTS_API bool CrossingClosed(const FDreamCityRail& Line, const FDreamCityLevelCrossing& Crossing, double Along, int32 Direction,
 			double TrainLength, double Speed, double WarnTime);
 
+		/** H(Station, city, its name): a station's identity. */
+		DREAMCITYELEMENTS_API FDreamCityId StationId(const FDreamCityId& City, FName Name);
+
 		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
 		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
 

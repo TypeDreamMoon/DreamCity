@@ -291,6 +291,11 @@ namespace DreamCity
 			return Line.Tracks < 2 || Transit.bKeepRight ? 0 : 1;
 		}
 
+		FDreamCityId StationId(const FDreamCityId& City, const FName Name)
+		{
+			return FDreamCityIdBuilder(EDreamCityIdKind::Station, City).Text(Name.ToString()).Build();
+		}
+
 		bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, const double Along)
 		{
 			if (!Transit.Lines.IsValidIndex(Station.Line))
@@ -509,7 +514,7 @@ namespace DreamCity
 			}
 			const FDreamCityRail& Line = Transit.Lines[LineIndex];
 			FDreamCityStation& Station = Transit.Stations.AddDefaulted_GetRef();
-			Station.Id = FDreamCityIdBuilder(EDreamCityIdKind::Station, City).Text(Drawn.Name.ToString()).Build();
+			Station.Id = Transit::StationId(City, Drawn.Name);
 			Station.Name = Drawn.Name;
 			Station.Line = LineIndex;
 			const double Length = Transit::LengthOf(Line);

@@ -1282,7 +1282,24 @@ namespace DreamCity::Project
 		{
 			LotBaseZ = [Ground](const FDreamCityLot& Lot) { return LowestGround(Lot.Polygon, *Ground, Lot.BaseZ); };
 		}
-		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
+		// Stations moved by hand stand where they were put before the city is laid out, and what is laid with them -- their
+		// stairs -- goes with them: as far along their lines as they were put.
+		TOptional<FDreamCityDefinition> Moved;
+		if (Overrides && !Overrides->Stations.IsEmpty())
+		{
+			Moved.Emplace(City.Definition);
+			const FDreamCityId CityId = DreamCity::CityId(City.Definition.City);
+			for (FDreamCityStationDefinition& Station : Moved->Stations)
+			{
+				if (const FDreamCityStationOverride* Put = Overrides->FindStation(DreamCity::Transit::StationId(CityId, Station.Name)))
+				{
+					Station.Share = Put->Share;
+					Station.Along = INDEX_NONE;
+					Station.bNear = false;
+				}
+			}
+		}
+		Out.Layout = DreamCity::BuildCity(Moved ? *Moved : City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
 		if (Out.bOnGround)
 		{
 			const auto ClassOf = [&City](const FName Name) -> const FDreamCityStreetClass*
@@ -1379,16 +1396,11 @@ namespace DreamCity::Project
 			}
 		}
 
-		// Stations moved by hand, as far along their lines as they were put.
+		// The stations the city has, for those moved by hand that it no longer has to be said.
 		TSet<FDreamCityId> StationsMade;
-		for (FDreamCityStation& Station : Out.Layout.Transit.Stations)
+		for (const FDreamCityStation& Station : Out.Layout.Transit.Stations)
 		{
 			StationsMade.Add(Station.Id);
-			const FDreamCityStationOverride* Moved = Overrides ? Overrides->FindStation(Station.Id) : nullptr;
-			if (Moved && Out.Layout.Transit.Lines.IsValidIndex(Station.Line))
-			{
-				DreamCity::Transit::PlaceStation(Out.Layout.Transit, Station, Moved->Share * DreamCity::Transit::LengthOf(Out.Layout.Transit.Lines[Station.Line]));
-			}
 		}
 
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
