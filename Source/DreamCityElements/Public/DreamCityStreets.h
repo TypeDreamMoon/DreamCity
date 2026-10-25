@@ -98,6 +98,10 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 	/** One per sub-edge: how much more of it, cm, the junctions at its two ends asked for than it has (DCT5201); 0 where they fit. */
 	TArray<double> Overlaps;
 
+	/** One per sub-edge: how much of it, cm, the junctions at its two ends leave over -- its length less what they ask of it,
+	 *  less than 0 where they overlap; 0 for the boundary. */
+	TArray<double> Spare;
+
 	/**
 	 * How high a kerb stands above the carriageway, cm. A road's strips and a junction's face and kerbs lie at the
 	 * carriageway's height; a sidewalk -- a road's, or round a junction's corner -- stands Kerb above it, as does a block

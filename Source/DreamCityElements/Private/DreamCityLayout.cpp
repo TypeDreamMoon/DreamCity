@@ -128,15 +128,28 @@ namespace DreamCityLayoutPrivate
 		// The roads' junctions merged, the blocks found and the streets shaped. Merging aims roads at where they lead, so what it
 		// leaves overlapping is only known once the streets are shaped: where they say two junctions overlap, a road a fill laid at one
 		// goes, if the city's pipeline has JunctionRoom, and all of it is done again of what is left.
+		// Told Hand, where nothing a fill laid is left to go, a junction where roads drawn by hand meet slides along its road instead,
+		// and that is said once all is done.
 		const FDreamCityPipelineStep* Room = Input.Pipeline.Steps.FindByPredicate([](const FDreamCityPipelineStep& Step) { return Step.Op == EDreamCityPipelineOp::JunctionRoom; });
 		constexpr int32 MaxRounds = 3;
+		TArray<FDreamCityDiagnostic> Slides;
 		for (int32 Round = 1;; ++Round)
 		{
 			const int32 DiagnosticsBefore = Layout.Diagnostics.Num();
 			const int32 IdentitiesBeforeBlocks = DreamCityLayoutPrivate::MergeAndShape(Input, Layout);
-			const TArray<int32> Overlapping = Room && Input.bShapeStreets && Round < MaxRounds ? DreamCity::OverlapsToPart(Layout.Network, Input.Streets, Layout.Streets, Room->Slack) : TArray<int32>();
+			const bool bRoom = Room && Input.bShapeStreets && Round < MaxRounds;
+			const TArray<int32> Overlapping = bRoom ? DreamCity::OverlapsToPart(Layout.Network, Input.Streets, Layout.Streets, Room->Slack) : TArray<int32>();
 			if (Overlapping.IsEmpty())
 			{
+				TArray<FDreamCityDiagnostic> Slid;
+				if (bRoom && Room->bHand && DreamCity::SlideOverlaps(Layout.Network, Input.Streets, Layout.Streets, Room->Slack, Slid) > 0)
+				{
+					Slides.Append(MoveTemp(Slid));
+					Layout.Diagnostics.SetNum(DiagnosticsBefore);
+					Layout.Identities.SetNum(IdentitiesBeforeBlocks);
+					continue;
+				}
+				Layout.Diagnostics.Append(MoveTemp(Slides));
 				break;
 			}
 			// What the round said of the merges, the blocks and the streets is said again of the network without them.

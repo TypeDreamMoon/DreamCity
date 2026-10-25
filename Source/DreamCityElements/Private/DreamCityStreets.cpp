@@ -627,6 +627,7 @@ namespace DreamCity
 		Out.LegLinks.SetNum(NumNodes);
 		Out.Roads.SetNum(NumEdges);
 		Out.Overlaps.Init(0.0, NumEdges);
+		Out.Spare.Init(0.0, NumEdges);
 
 		// Every node's roads, each free to reach as far as it likes.
 		TArray<FDreamCityJunctionInput> Inputs;
@@ -761,6 +762,7 @@ namespace DreamCity
 			const double Length = Length2D(Edge.Points);
 			const double A = AskStart[SubEdge];
 			const double B = AskEnd[SubEdge];
+			Out.Spare[SubEdge] = Length - A - B;
 			// A freeway between two merges, cut at neither: the lanes the ramps at each end speed up or slow down in run along
 			// it from both ends, and each has half of it, so they never lie over one another.
 			if (Settings.ClassOf(Edge.Class).bControlled && bMergeAt[Edge.StartNode] && bMergeAt[Edge.EndNode] && Edge.StartNode != Edge.EndNode && A + B <= Length)

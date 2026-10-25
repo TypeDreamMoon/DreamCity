@@ -2821,7 +2821,7 @@ namespace DreamCity::Dct
 					}
 					else if (Call.Name == TEXT("JunctionSpacing"))
 					{
-						if (!Bind(Call, { TEXT("Min") }, Bound))
+						if (!Bind(Call, { TEXT("Min"), TEXT("Hand") }, Bound) || (Bound[1] && !ReadBool(Bound[1], TEXT("Hand"), Step.bHand)))
 						{
 							continue;
 						}
@@ -2840,9 +2840,10 @@ namespace DreamCity::Dct
 					else if (Call.Name == TEXT("Realign"))
 					{
 						double MinAngle = 30.0;
-						if (!Bind(Call, { TEXT("MinAngle"), TEXT("Reach") }, Bound)
+						if (!Bind(Call, { TEXT("MinAngle"), TEXT("Reach"), TEXT("Hand") }, Bound)
 							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))
-							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Reach"), 1.0, TNumericLimits<double>::Max(), Step.Reach)))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Reach"), 1.0, TNumericLimits<double>::Max(), Step.Reach))
+							|| (Bound[2] && !ReadBool(Bound[2], TEXT("Hand"), Step.bHand)))
 						{
 							continue;
 						}
@@ -2871,7 +2872,8 @@ namespace DreamCity::Dct
 					}
 					else if (Call.Name == TEXT("JunctionRoom"))
 					{
-						if (!Bind(Call, { TEXT("Slack") }, Bound) || (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Slack"), 0.0, TNumericLimits<double>::Max(), Step.Slack)))
+						if (!Bind(Call, { TEXT("Slack"), TEXT("Hand") }, Bound) || (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Slack"), 0.0, TNumericLimits<double>::Max(), Step.Slack))
+							|| (Bound[1] && !ReadBool(Bound[1], TEXT("Hand"), Step.bHand)))
 						{
 							continue;
 						}

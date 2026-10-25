@@ -535,12 +535,25 @@ bool FDreamCityDctJunctionRoomTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("JunctionRoom, as given"), Given.City.Pipeline.Steps[0].Op == EDreamCityPipelineOp::JunctionRoom && Given.City.Pipeline.Steps[0].Slack == 30.0);
 	}
 
-	// Left out, its Slack is the one a step has without being told.
+	// Left out, its Slack is the one a step has without being told, and it leaves roads drawn by hand as they are.
 	const FDreamCityDctResult Plain = CompilePipeline(TEXT("JunctionRoom();"));
 	if (TestEqual(TEXT("one operator, with nothing said"), Plain.City.Pipeline.Steps.Num(), 1))
 	{
 		TestEqual(TEXT("its Slack"), Plain.City.Pipeline.Steps[0].Slack, FDreamCityPipelineStep().Slack);
+		TestFalse(TEXT("not told Hand"), Plain.City.Pipeline.Steps[0].bHand);
 	}
+
+	// Told Hand, it and the two others that may be tidy roads drawn by hand too.
+	const FDreamCityDctResult Hand = CompilePipeline(TEXT("Realign(MinAngle = 30deg, Hand = true); JunctionSpacing(Min = 25m, Hand = true); JunctionRoom(Hand = true);"));
+	LogDiagnostics(*this, Hand);
+	if (TestEqual(TEXT("three operators told Hand"), Hand.City.Pipeline.Steps.Num(), 3))
+	{
+		TestTrue(TEXT("Realign"), Hand.City.Pipeline.Steps[0].Op == EDreamCityPipelineOp::Realign && Hand.City.Pipeline.Steps[0].bHand);
+		TestTrue(TEXT("JunctionSpacing"), Hand.City.Pipeline.Steps[1].Op == EDreamCityPipelineOp::JunctionSpacing && Hand.City.Pipeline.Steps[1].bHand
+			&& Hand.City.Pipeline.Steps[1].MinSpacing == 2500.0);
+		TestTrue(TEXT("JunctionRoom"), Hand.City.Pipeline.Steps[2].Op == EDreamCityPipelineOp::JunctionRoom && Hand.City.Pipeline.Steps[2].bHand);
+	}
+	TestTrue(TEXT("Hand is a yes or a no"), CompilePipeline(TEXT("JunctionRoom(Hand = 3m);")).HasErrors());
 
 	const FDreamCityDctResult Wrong = CompilePipeline(TEXT("JunctionRoom(Reach = 5m);"));
 	TestEqual(TEXT("an argument it does not take is an error"), Wrong.Diagnostics.Num(), 1);

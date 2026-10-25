@@ -116,6 +116,7 @@ covers what it should.
 | `DCT5205` | Error | a road has no length |
 | `DCT5206` | Warning | a junction cut a road off its centreline: the road bends inside the junction |
 | `DCT5207` | Warning | two junctions overlap but may not be merged: too many roads, two leaving together, or too far apart |
+| `DCT5208` | Info | a junction where roads drawn by hand meet slid along its road to part it from the next, as `JunctionSpacing` or `JunctionRoom` told `Hand` does (`Layout.md`) |
 
 A project compile says each at the `.dct` statement making the road, or the first road through the junction, it is
 about (`Project.md`, Compiling).

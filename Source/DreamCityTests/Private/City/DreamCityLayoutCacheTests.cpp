@@ -307,6 +307,7 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("step iterations"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].Iterations += 1; });
 	Differs(TEXT("step strength"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].Strength += 0.1; });
 	Differs(TEXT("step minimum spacing"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].MinSpacing += 1.0; });
+	Differs(TEXT("step told hand"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].bHand = !In.Pipeline.Steps[0].bHand; });
 
 	// What a layout does not read is not in the key: the city, its seed and its lot rules only matter once the blocks are cut.
 	FDreamCityLayoutInput Elsewhere = Input;
