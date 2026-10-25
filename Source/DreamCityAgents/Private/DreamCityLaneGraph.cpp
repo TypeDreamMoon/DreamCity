@@ -69,6 +69,37 @@ namespace DreamCityLaneGraphPrivate
 		First.Add(Out.Num());
 	}
 
+	/** The longest way over a road away from its crossings, cm; and the most its ends may differ in height. */
+	constexpr double JaywalkReach = 6000.0;
+	constexpr double JaywalkRise = 150.0;
+
+	/** A way over a road steps off a kerb this far from its edge and onto the road this far beyond it, cm. */
+	constexpr double KerbStep = 20.0;
+
+	/** The nearest point of a polyline to Point: how far along it, and how far from it. */
+	double NearestOn(const TArray<FVector>& Points, const TArray<double>& Distances, const FVector& Point, double* OutGap)
+	{
+		double Along = 0.0;
+		double Best = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			const FVector Span = Points[Index + 1] - Points[Index];
+			const double Squared = Span.SizeSquared();
+			const double T = Squared > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector::DotProduct(Point - Points[Index], Span) / Squared, 0.0, 1.0) : 0.0;
+			const double Gap = FVector::Dist(Point, Points[Index] + Span * T);
+			if (Gap < Best)
+			{
+				Best = Gap;
+				Along = FMath::Lerp(Distances[Index], Distances[Index + 1], T);
+			}
+		}
+		if (OutGap)
+		{
+			*OutGap = Best;
+		}
+		return Along;
+	}
+
 	/** An entry of a search's open list: what reaching it costs at best, and which. Ties go to the smaller. */
 	struct FOpen
 	{
@@ -286,6 +317,7 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic)
 		Lists[Edge.End].AddUnique(WalkwayIndex);
 	}
 	Flatten(Lists, Around, FirstAround);
+	AddJaywalks(Traffic);
 
 	// The pieces, each numbered by the first node met, in node order.
 	Pieces.Init(INDEX_NONE, Nodes.Num());
@@ -320,6 +352,137 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic)
 			Index.Add(Edge, Edges[Edge].Points, Edges[Edge].Distances);
 		}
 	}
+}
+
+void FDreamCityWalkGraph::AddJaywalks(const FDreamCityTraffic& Traffic)
+{
+	using namespace DreamCityLaneGraphPrivate;
+	const int32 NumWalkways = Edges.Num();
+	// The roads with lanes, and the two sidewalks of each.
+	TMap<FDreamCityId, TArray<int32>> LanesOf;
+	for (int32 Lane = 0; Lane < Traffic.Lanes.Num(); ++Lane)
+	{
+		if (Traffic.Lanes[Lane].Points.Num() >= 2)
+		{
+			LanesOf.FindOrAdd(Traffic.Lanes[Lane].SubEdge).Add(Lane);
+		}
+	}
+	TMap<FDreamCityId, TArray<int32>> SidewalksOf;
+	for (int32 Edge = 0; Edge < NumWalkways; ++Edge)
+	{
+		if (Edges[Edge].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[Edge].Start != INDEX_NONE && LanesOf.Contains(Traffic.Walkways[Edge].SubEdge))
+		{
+			SidewalksOf.FindOrAdd(Traffic.Walkways[Edge].SubEdge).Add(Edge);
+		}
+	}
+	TArray<TArray<int32>> Lists;
+	Lists.SetNum(NumWalkways);
+	// Road by road, in the order of their first sidewalks: the same ways every time.
+	for (int32 Near = 0; Near < NumWalkways; ++Near)
+	{
+		const TArray<int32>* Pair = Edges[Near].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[Near].Start != INDEX_NONE
+			? SidewalksOf.Find(Traffic.Walkways[Near].SubEdge) : nullptr;
+		if (!Pair || Pair->Num() != 2 || (*Pair)[0] != Near)
+		{
+			continue;
+		}
+		const int32 Far = (*Pair)[1];
+		const double NearLength = Edges[Near].Length;
+		const double FarLength = Edges[Far].Length;
+		if (NearLength < 2.0 * JaywalkFromEnd || FarLength < 2.0 * JaywalkFromEnd)
+		{
+			continue;
+		}
+		const TArray<int32>& Lanes = LanesOf[Traffic.Walkways[Near].SubEdge];
+		const int32 Count = FMath::FloorToInt32((NearLength - 2.0 * JaywalkFromEnd) / JaywalkSpacing) + 1;
+		for (int32 Station = 0; Station < Count; ++Station)
+		{
+			const double FromDistance = Count > 1 ? FMath::Lerp(JaywalkFromEnd, NearLength - JaywalkFromEnd, double(Station) / (Count - 1)) : NearLength * 0.5;
+			FVector Along;
+			const FVector From = PointAt(Near, FromDistance, &Along);
+			const double ToDistance = NearestAlong(Far, From);
+			if (ToDistance < JaywalkFromEnd || ToDistance > FarLength - JaywalkFromEnd)
+			{
+				continue;
+			}
+			const FVector To = PointAt(Far, ToDistance);
+			const FVector Over = To - From;
+			const FVector Across = Over.GetSafeNormal2D();
+			// Straight over the road, not along it.
+			if (Over.Size2D() > JaywalkReach || FMath::Abs(Over.Z) > JaywalkRise || FMath::Abs(FVector::DotProduct(Across, Along.GetSafeNormal2D())) > 0.5)
+			{
+				continue;
+			}
+			// Off the kerb at the near sidewalk's edge, over the road at its height, up onto the far one at its edge.
+			const double NearKerb = Edges[Near].Width * 0.5;
+			const double FarKerb = Over.Size2D() - Edges[Far].Width * 0.5;
+			if (FarKerb - NearKerb < 2.0 * KerbStep + 100.0)
+			{
+				continue;
+			}
+			const FVector Middle = From + Across * (NearKerb + FarKerb) * 0.5;
+			double RoadZ = (From.Z + To.Z) * 0.5;
+			double Nearest = TNumericLimits<double>::Max();
+			for (const int32 Lane : Lanes)
+			{
+				const TArray<FVector>& Points = Traffic.Lanes[Lane].Points;
+				for (int32 Point = 0; Point + 1 < Points.Num(); ++Point)
+				{
+					const FVector2D A(Points[Point]);
+					const FVector2D Span = FVector2D(Points[Point + 1]) - A;
+					const double T = Span.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(FVector2D(Middle) - A, Span) / Span.SizeSquared(), 0.0, 1.0) : 0.0;
+					const double Gap = FVector2D::Distance(FVector2D(Middle), A + Span * T);
+					if (Gap < Nearest)
+					{
+						Nearest = Gap;
+						RoadZ = FMath::Lerp(Points[Point].Z, Points[Point + 1].Z, T);
+					}
+				}
+			}
+			const auto OnRoad = [&](const double Out) { return FVector(FVector2D(From + Across * Out), RoadZ); };
+			FDreamCityWalkEdge& Edge = Edges.AddDefaulted_GetRef();
+			Edge.Kind = EDreamCityWalkwayKind::Jaywalk;
+			Edge.Width = JaywalkWidth;
+			Edge.Points = { From, From + Across * (NearKerb - KerbStep), OnRoad(NearKerb + KerbStep), OnRoad(FarKerb - KerbStep),
+				FVector(FVector2D(From + Across * (FarKerb + KerbStep)), To.Z), To };
+			Edge.Distances = DistancesAlong(Edge.Points);
+			Edge.Length = Edge.Distances.Last();
+			FDreamCityJaywalk& Way = Jaywalks.AddDefaulted_GetRef();
+			Way.Edge = Edges.Num() - 1;
+			Way.From = Near;
+			Way.FromDistance = FromDistance;
+			Way.To = Far;
+			Way.ToDistance = ToDistance;
+			Lists[Near].Add(Jaywalks.Num() - 1);
+			Lists[Far].Add(Jaywalks.Num() - 1);
+		}
+	}
+	FirstFrom.Reset(NumWalkways + 1);
+	FromSidewalk.Reset();
+	for (int32 Edge = 0; Edge < NumWalkways; ++Edge)
+	{
+		Lists[Edge].StableSort([&](const int32 A, const int32 B) { return Jaywalks[A].DistanceOn(Edge) < Jaywalks[B].DistanceOn(Edge); });
+		FirstFrom.Add(FromSidewalk.Num());
+		FromSidewalk.Append(Lists[Edge]);
+	}
+	FirstFrom.Add(FromSidewalk.Num());
+}
+
+TConstArrayView<int32> FDreamCityWalkGraph::JaywalksFrom(const int32 Edge) const
+{
+	return Edge >= 0 && Edge + 1 < FirstFrom.Num() ? TConstArrayView<int32>(FromSidewalk.GetData() + FirstFrom[Edge], FirstFrom[Edge + 1] - FirstFrom[Edge]) : TConstArrayView<int32>();
+}
+
+const FDreamCityJaywalk* FDreamCityWalkGraph::JaywalkOf(const int32 Edge) const
+{
+	// After the walkways, in their order.
+	const int32 Which = Jaywalks.IsEmpty() ? INDEX_NONE : Edge - Jaywalks[0].Edge;
+	return Jaywalks.IsValidIndex(Which) ? &Jaywalks[Which] : nullptr;
+}
+
+double FDreamCityWalkGraph::NearestAlong(const int32 Edge, const FVector& Point, double* OutGap) const
+{
+	return DreamCityLaneGraphPrivate::NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Point, OutGap);
 }
 
 TConstArrayView<int32> FDreamCityWalkGraph::EdgesAt(const int32 Node) const

@@ -41,7 +41,8 @@ FDreamCityCrossings::FDreamCityCrossings(const FDreamCityTraffic& Traffic, const
 	for (int32 EdgeIndex = 0; EdgeIndex < Edges.Num(); ++EdgeIndex)
 	{
 		const FDreamCityWalkEdge& Edge = Edges[EdgeIndex];
-		if (Edge.Kind != EDreamCityWalkwayKind::Crossing || Edge.Points.Num() < 2 || !Traffic.Walkways.IsValidIndex(Edge.Walkway))
+		const bool bJaywalk = Edge.Kind == EDreamCityWalkwayKind::Jaywalk;
+		if ((bJaywalk ? !Walks.JaywalkOf(EdgeIndex) : Edge.Kind != EDreamCityWalkwayKind::Crossing || !Traffic.Walkways.IsValidIndex(Edge.Walkway)) || Edge.Points.Num() < 2)
 		{
 			continue;
 		}
@@ -50,7 +51,7 @@ FDreamCityCrossings::FDreamCityCrossings(const FDreamCityTraffic& Traffic, const
 		const FVector Middle = Walks.PointAt(EdgeIndex, Edge.Length * 0.5);
 
 		// The junction it is at is the end of its road's lanes nearest it.
-		if (const TArray<int32>* OfRoad = LanesOfRoad.Find(Traffic.Walkways[Edge.Walkway].SubEdge))
+		if (const TArray<int32>* OfRoad = bJaywalk ? nullptr : LanesOfRoad.Find(Traffic.Walkways[Edge.Walkway].SubEdge))
 		{
 			double Best = TNumericLimits<double>::Max();
 			for (const int32 Lane : *OfRoad)
@@ -108,6 +109,7 @@ FDreamCityCrossings::FDreamCityCrossings(const FDreamCityTraffic& Traffic, const
 			if (First)
 			{
 				Crossing.Conflicts.Add(*First);
+				Crossing.Lanes += Track.IsLane() ? 1 : 0;
 			}
 		}
 		OfEdge[EdgeIndex] = Crossings.Add(MoveTemp(Crossing));

@@ -17,7 +17,7 @@ struct FDreamCityConflict
 	double AlongCrossing = 0;
 };
 
-/** A crossing over a road at a junction, and the traffic that goes over it. */
+/** A crossing over a road at a junction, or a way over one away from its crossings, and the traffic that goes over it. */
 struct FDreamCityCrossing
 {
 	/** Its walk edge. */
@@ -25,18 +25,23 @@ struct FDreamCityCrossing
 
 	/**
 	 * The junction it is at, and the junction at the other end of the road it crosses: indices into the network's nodes.
-	 * Where the junction has lights, the road's -- the lanes coming in from Road -- are the ones its people wait for.
+	 * Where the junction has lights, the road's -- the lanes coming in from Road -- are the ones its people wait for. None for
+	 * a way over the road away from its crossings.
 	 */
 	int32 Node = INDEX_NONE;
 	int32 Road = INDEX_NONE;
 
 	/** Every track that goes over it, by track: the road's lanes, and the movements through the junction that do. */
 	TArray<FDreamCityConflict> Conflicts;
+
+	/** How many of them are lanes. */
+	int32 Lanes = 0;
 };
 
 /**
  * A city's crossings and the traffic over each, by walk edge: where people wait for the lights, and where the traffic must
- * wait for people. Built once for a baked city's graphs and only read after: share it.
+ * wait for people -- on the ways over the roads away from their crossings too. Built once for a baked city's graphs and only
+ * read after: share it.
  */
 class DREAMCITYAGENTS_API FDreamCityCrossings
 {
@@ -46,7 +51,7 @@ public:
 	FDreamCityCrossings(const FDreamCityCrossings&) = delete;
 	FDreamCityCrossings& operator=(const FDreamCityCrossings&) = delete;
 
-	/** In walk edge order. */
+	/** In walk edge order: the crossings, then the ways over the roads away from them. */
 	const TArray<FDreamCityCrossing>& GetCrossings() const
 	{
 		return Crossings;

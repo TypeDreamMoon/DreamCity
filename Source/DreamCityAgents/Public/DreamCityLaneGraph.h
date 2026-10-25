@@ -178,9 +178,27 @@ struct FDreamCityWalkPoint
 	}
 };
 
+/** A way over a road away from its crossings: the walk edge it is, and the sidewalk edge each of its ends is on -- From at its
+ *  Start, To at its End -- and how far along it. */
+struct FDreamCityJaywalk
+{
+	int32 Edge = INDEX_NONE;
+	int32 From = INDEX_NONE;
+	double FromDistance = 0.0;
+	int32 To = INDEX_NONE;
+	double ToDistance = 0.0;
+
+	/** How far along a sidewalk edge, one of its two, its end on it is. */
+	double DistanceOn(const int32 Sidewalk) const
+	{
+		return Sidewalk == From ? FromDistance : ToDistance;
+	}
+};
+
 /**
- * A city's walkways as a graph: the walk nodes, and an edge for each walkway, the edge W being the walkway W. Built once
- * for a baked city and only read after: share it.
+ * A city's walkways as a graph: the walk nodes, and an edge for each walkway, the edge W being the walkway W; then, after
+ * them, the ways over the roads away from their crossings (GetJaywalks). Built once for a baked city and only read after:
+ * share it.
  */
 class DREAMCITYAGENTS_API FDreamCityWalkGraph
 {
@@ -229,9 +247,45 @@ public:
 	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To. */
 	TArray<int32> FindRoute(int32 From, int32 To) const;
 
+	/** How far along an edge its nearest point to Point is; and how far that is from Point. */
+	double NearestAlong(int32 Edge, const FVector& Point, double* OutGap = nullptr) const;
+
+	/**
+	 * The ways over the roads away from their crossings: one every JaywalkSpacing or so along each road with lanes and a sidewalk
+	 * either side, from the middle of the one sidewalk straight over to the other's, down off the kerbs and up again, no
+	 * nearer either end of them than JaywalkFromEnd. Each is an edge of its own, Kind Jaywalk, with no walk nodes and no
+	 * walkway: a way to step onto from the middle of a sidewalk, and off onto the other, never on any route, nearest nothing.
+	 */
+	const TArray<FDreamCityJaywalk>& GetJaywalks() const
+	{
+		return Jaywalks;
+	}
+
+	/** The ways over the road from a sidewalk edge, as indices into GetJaywalks, by how far along it they leave it. */
+	TConstArrayView<int32> JaywalksFrom(int32 Edge) const;
+
+	/** The way over the road an edge is; null where it is none. */
+	const FDreamCityJaywalk* JaywalkOf(int32 Edge) const;
+
+	/** Along a road, between the ways over it, cm; and how far from either end of its sidewalks the first is. */
+	static constexpr double JaywalkSpacing = 1000.0;
+	static constexpr double JaywalkFromEnd = 1200.0;
+
+	/** How wide a way over the road is, cm. */
+	static constexpr double JaywalkWidth = 200.0;
+
 private:
+	/** The ways over the roads away from their crossings, after the walkways. */
+	void AddJaywalks(const FDreamCityTraffic& Traffic);
+
 	TArray<FVector> Nodes;
 	TArray<FDreamCityWalkEdge> Edges;
+
+	TArray<FDreamCityJaywalk> Jaywalks;
+
+	/** JaywalksFrom(E) is FromSidewalk[FirstFrom[E] .. FirstFrom[E + 1]), for the walkways' edges. */
+	TArray<int32> FromSidewalk;
+	TArray<int32> FirstFrom;
 
 	/** EdgesAt(N) is Around[FirstAround[N] .. FirstAround[N + 1]). */
 	TArray<int32> Around;

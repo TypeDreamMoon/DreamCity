@@ -4,8 +4,9 @@
 // unbroken from one to the next; the lane nearest a point is the one a car there is on, the right way; a route follows the
 // lanes the way they run, around a one-way street, and finds nothing where nothing leads; the walkways are one graph to walk
 // across; a crossing knows the junction it is at, the road it crosses, and the tracks over it -- that road's lanes past their
-// stop lines, and movements through its junction -- and nothing else; and a city's graphs are made once for its revision and
-// again for the next.
+// stop lines, and movements through its junction -- and nothing else; a way over a road away from its crossings joins its two
+// sidewalks straight over its lanes, away from their ends, and is on no route and nearest nothing; and a city's graphs are
+// made once for its revision and again for the next.
 
 #include "Algo/IsSorted.h"
 #include "DreamCityAgents.h"
@@ -215,7 +216,8 @@ bool FDreamCityAgentGraphWalkTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	TestEqual(TEXT("an edge for every walkway"), Graph.GetEdges().Num(), Layout.Traffic.Walkways.Num());
+	TestEqual(TEXT("an edge for every walkway, then the ways over the roads away from their crossings"), Graph.GetEdges().Num(),
+		Layout.Traffic.Walkways.Num() + Graph.GetJaywalks().Num());
 	TestEqual(TEXT("the walkways are all of one piece"), Graph.NumPieces(), 1);
 
 	// From the walk node furthest south-west to the one furthest north-east.
@@ -263,7 +265,7 @@ bool FDreamCityAgentGraphCrossingsTest::RunTest(const FString& Parameters)
 	int32 Expected = 0;
 	for (int32 Edge = 0; Edge < Walks.GetEdges().Num(); ++Edge)
 	{
-		if (Walks.GetEdges()[Edge].Kind == EDreamCityWalkwayKind::Crossing)
+		if (Walks.GetEdges()[Edge].Kind == EDreamCityWalkwayKind::Crossing || Walks.GetEdges()[Edge].Kind == EDreamCityWalkwayKind::Jaywalk)
 		{
 			++Expected;
 			TestTrue(FString::Printf(TEXT("walk edge %d, a crossing, is found as one"), Edge), Crossings.Find(Edge) && Crossings.Find(Edge)->Edge == Edge);
@@ -280,6 +282,11 @@ bool FDreamCityAgentGraphCrossingsTest::RunTest(const FString& Parameters)
 
 	for (const FDreamCityCrossing& Crossing : Crossings.GetCrossings())
 	{
+		// The ways over the roads away from them are the next test's.
+		if (Walks.GetEdges()[Crossing.Edge].Kind == EDreamCityWalkwayKind::Jaywalk)
+		{
+			continue;
+		}
 		const FDreamCityWalkway& Walkway = Layout.Traffic.Walkways[Walks.GetEdges()[Crossing.Edge].Walkway];
 		const FString What = FString::Printf(TEXT("the crossing on walk edge %d"), Crossing.Edge);
 		if (!TestTrue(What + TEXT(" is at a junction, over a road from another"), Crossing.Node != INDEX_NONE && Crossing.Road != INDEX_NONE && Crossing.Node != Crossing.Road))
@@ -313,6 +320,90 @@ bool FDreamCityAgentGraphCrossingsTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(What + TEXT(": in track order"), Algo::IsSortedBy(Crossing.Conflicts, &FDreamCityConflict::Track));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAgentGraphJaywalkTest, "DreamCity.Agents.Graph.AWayOverARoadAwayFromItsCrossingsJoinsItsTwoSidewalks",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAgentGraphJaywalkTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = Lay(*this);
+	const FDreamCityLaneGraph Lanes(Layout.Traffic);
+	const FDreamCityWalkGraph Walks(Layout.Traffic);
+	const FDreamCityCrossings Crossings(Layout.Traffic, Lanes, Walks);
+	const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
+	const TArray<FDreamCityJaywalk>& Jaywalks = Walks.GetJaywalks();
+	if (!TestTrue(FString::Printf(TEXT("there are ways over the roads away from their crossings: %d"), Jaywalks.Num()), Jaywalks.Num() > 20))
+	{
+		return true;
+	}
+	const double FromEnd = FDreamCityWalkGraph::JaywalkFromEnd;
+	int32 Wrong = 0;
+	TSet<FDreamCityId> Roads;
+	for (int32 Index = 0; Index < Jaywalks.Num(); ++Index)
+	{
+		const FDreamCityJaywalk& Way = Jaywalks[Index];
+		const FString What = FString::Printf(TEXT("the way over the road %d"), Index);
+		const FDreamCityWalkEdge& Edge = Edges[Way.Edge];
+		// An edge of its own after the walkways, with no walk nodes: on no route.
+		if (!TestTrue(What + TEXT(" is an edge of its own"), Way.Edge >= Layout.Traffic.Walkways.Num() && Edge.Kind == EDreamCityWalkwayKind::Jaywalk
+			&& Edge.Walkway == INDEX_NONE && Edge.Start == INDEX_NONE && Edge.End == INDEX_NONE && Walks.JaywalkOf(Way.Edge) == &Way))
+		{
+			continue;
+		}
+		// From one sidewalk of a road to its other, away from either end of both.
+		const bool bSidewalks = Edges[Way.From].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[Way.To].Kind == EDreamCityWalkwayKind::Sidewalk && Way.From != Way.To
+			&& Layout.Traffic.Walkways[Way.From].SubEdge == Layout.Traffic.Walkways[Way.To].SubEdge;
+		const bool bAway = Way.FromDistance >= FromEnd - 0.1 && Way.FromDistance <= Edges[Way.From].Length - FromEnd + 0.1
+			&& Way.ToDistance >= FromEnd - 0.1 && Way.ToDistance <= Edges[Way.To].Length - FromEnd + 0.1;
+		const bool bJoined = FVector::Dist(Edge.Points[0], Walks.PointAt(Way.From, Way.FromDistance)) < 1.0
+			&& FVector::Dist(Edge.Points.Last(), Walks.PointAt(Way.To, Way.ToDistance)) < 1.0;
+		// Straight over: across the sidewalk it leaves.
+		FVector Along;
+		Walks.PointAt(Way.From, Way.FromDistance, &Along);
+		const bool bStraight = FMath::Abs(FVector::DotProduct((Edge.Points.Last() - Edge.Points[0]).GetSafeNormal2D(), Along.GetSafeNormal2D())) <= 0.5;
+		// Over its road's lanes, and nothing else: at no junction.
+		const FDreamCityCrossing* Over = Crossings.Find(Way.Edge);
+		int32 OfRoad = 0;
+		bool bOnlyRoad = Over != nullptr;
+		for (const FDreamCityConflict& Conflict : Over ? Over->Conflicts : TArray<FDreamCityConflict>())
+		{
+			const bool bLane = Lanes.GetTrack(Conflict.Track).IsLane();
+			bOnlyRoad &= bLane && Layout.Traffic.Lanes[Conflict.Track].SubEdge == Layout.Traffic.Walkways[Way.From].SubEdge;
+			OfRoad += bLane ? 1 : 0;
+		}
+		const bool bOverLanes = Over && Over->Node == INDEX_NONE && Over->Lanes == OfRoad && OfRoad >= 1 && bOnlyRoad;
+		// Found from both its sidewalks, and by nothing near it.
+		const bool bListed = Walks.JaywalksFrom(Way.From).Contains(Index) && Walks.JaywalksFrom(Way.To).Contains(Index);
+		const FDreamCityWalkPoint Nearest = Walks.FindNearest(Walks.PointAt(Way.Edge, Edge.Length * 0.5), 3000.0);
+		const bool bHidden = !Nearest.IsValid() || Edges[Nearest.Edge].Kind != EDreamCityWalkwayKind::Jaywalk;
+		if (!bSidewalks || !bAway || !bJoined || !bStraight || !bOverLanes || !bListed || !bHidden)
+		{
+			++Wrong;
+			AddError(FString::Printf(TEXT("%s: sidewalks %d, away from their ends %d, joined %d, straight %d, over its lanes %d, listed %d, nearest nothing %d"),
+				*What, bSidewalks, bAway, bJoined, bStraight, bOverLanes, bListed, bHidden));
+		}
+		Roads.Add(Layout.Traffic.Walkways[Way.From].SubEdge);
+	}
+	TestEqual(TEXT("every way over a road is as it should be"), Wrong, 0);
+
+	// Along each sidewalk, by how far along, and no further apart than the spacing.
+	int32 Gaps = 0;
+	int32 Unsorted = 0;
+	for (int32 Edge = 0; Edge < Layout.Traffic.Walkways.Num(); ++Edge)
+	{
+		const TConstArrayView<int32> From = Walks.JaywalksFrom(Edge);
+		for (int32 Index = 1; Index < From.Num(); ++Index)
+		{
+			const double Step = Jaywalks[From[Index]].DistanceOn(Edge) - Jaywalks[From[Index - 1]].DistanceOn(Edge);
+			Unsorted += Step < 0.0 ? 1 : 0;
+			Gaps += Step > FDreamCityWalkGraph::JaywalkSpacing * 1.5 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("each sidewalk's ways over its road in order along it"), Unsorted, 0);
+	TestEqual(TEXT("one every ten metres or so"), Gaps, 0);
+	TestTrue(FString::Printf(TEXT("over many roads: %d"), Roads.Num()), Roads.Num() > 4);
 	return true;
 }
 

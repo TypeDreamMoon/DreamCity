@@ -83,10 +83,15 @@ them after (`DreamCityAgents.h`).
   a movement to the lane it joins. Each track is measured along; a lane knows where it stops for the junction it reaches,
   the junctions it leaves and reaches, the lanes beside it, and whether it comes in or leaves through the boundary.
 - **The walk graph** (`FDreamCityWalkGraph`): the walk nodes, and an edge for each walkway, walked either way, in pieces
-  of what is joined.
+  of what is joined. After them, the ways over the roads away from their crossings (`GetJaywalks`): along each road with
+  lanes and a sidewalk either side, one every 10 m or so, no nearer either end of its sidewalks than 12 m, from the middle
+  of the one sidewalk straight over to the other's, down off the kerb and up again -- each an edge of kind `Jaywalk` with
+  no walk nodes and no walkway, stepped onto from the middle of a sidewalk and off onto the other, on no route and nearest
+  to nothing. Made as the graph is, from what the city keeps: a city baked before has them too.
 - **The crossings** (`FDreamCityCrossings`): for each crossing, the junction it is at, the road it crosses -- whose light
   its people wait for where there are lights -- and every track that goes over it, with where along the track and over the
-  crossing they meet. A road's own lanes stop short of its crossings.
+  crossing they meet, and how many of them are lanes. A road's own lanes stop short of its crossings. The ways over the
+  roads away from them too, at no junction, over their roads' lanes.
 
 Both find the nearest lane or walkway to a point -- in three dimensions, so a road raised over another is told from it --
 the tracks near a point, and the shortest way from one track or walk node to another; the same every time, ties going to

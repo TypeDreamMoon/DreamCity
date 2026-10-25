@@ -138,6 +138,10 @@ enum class EDreamCityWalkwayKind : uint8
 
 	/** Across a street between two buildings, on the bridge that joins them a floor up or more (DreamCitySkybridges.h). */
 	Bridge,
+
+	/** Over a road away from its crossings, from the middle of one of its sidewalks to the other's: never a walkway of the
+	 *  traffic's, only the walk graph's (FDreamCityWalkGraph::GetJaywalks), stepped onto from the sidewalk along the way. */
+	Jaywalk,
 };
 
 /** A way people walk, between two walk nodes. Walkways have no direction. */
