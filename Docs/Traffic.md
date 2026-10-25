@@ -216,8 +216,9 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
   set up as its mesh registered, before them; a vehicle set up with no engine turns its engine off for good. Call
   `EnableMechanicalSim(true)` and `RecreatePhysicsState()` on its movement once it is as it should be.
 
-The tier of a vehicle, and so whether it is an actor, depends on the players; only what is far off -- the lanes, the
-lights, the vehicles as numbers -- is the same every run for the same seed and players.
+The tier of a vehicle, and so whether it is an actor, depends on the players. What is far off -- the lanes, the lights,
+the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same
+steps, and is the same at any frame rate up to what the physics scene does with its bodies (Near the players, above).
 
 ## Drawing
 
