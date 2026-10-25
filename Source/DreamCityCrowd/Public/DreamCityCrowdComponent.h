@@ -307,6 +307,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float MaxStay = 90.0f;
 
+	/** How long someone come to a bus or tram stop waits there for one before going on on foot, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float LineWait = 900.0f;
+
 	/** The people of a story the crowd keeps: always somewhere -- at home, wherever their day has them, walking between --
 	 *  near the players or not, never taken away (DreamCityCast.h). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Cast")
@@ -521,6 +525,9 @@ private:
 		/** A trip's: when they go on from where they stay, on the crowd's clock; below 0 before they come. */
 		double StayUntil = -1.0;
 
+		/** Waiting at a bus or tram stop for whatever comes there, until StayUntil. */
+		bool bForLine = false;
+
 		/** How many trips they have set out on. */
 		int32 Leg = 0;
 	};
@@ -541,6 +548,10 @@ private:
 
 	/** The trains of the crowd's city; null when none. */
 	class UDreamCityTrainsComponent* FindTrains() const;
+
+
+	/** The bus or tram stop a place is (FDreamCityLineStop::Id); none for any other. */
+	FDreamCityId StopOf(const FDreamCityPlace& Place) const;
 
 	/** The hour on the city's clock. */
 	double HourNow() const;

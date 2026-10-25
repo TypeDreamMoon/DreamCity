@@ -9,6 +9,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityDriving.h"
 #include "DreamCityPlaces.h"
+#include "DreamCityRiders.h"
 #include "DreamCityTrafficVehicle.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
@@ -96,6 +97,9 @@ struct FDreamCityLineVehicle
 
 	/** Seconds it still stands at that stop; below 0, on its way. */
 	double Standing = -1.0;
+
+	/** Who rides it. */
+	TArray<FDreamCityPassenger> Riders;
 };
 
 /**
@@ -129,6 +133,13 @@ public:
 	/** How long a bus or tram stands at each of its stops, s. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (Units = "s", ClampMin = "0"))
 	float StopDwell = 20.0f;
+
+	/** How many ride a bus or tram at most; and how long it stands for someone getting on after it would have gone, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (ClampMin = "1"))
+	int32 LineCapacity = 40;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (Units = "s", ClampMin = "0"))
+	float BoardTime = 2.0f;
 
 	/** How many vehicles there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (ClampMin = "0"))
@@ -469,6 +480,22 @@ public:
 		return LineVehicles;
 	}
 
+	/** Whether one of the city's lines stops at the stop of identity Stop (FDreamCityLineStop::Id). */
+	bool ServesStop(const FDreamCityId& Stop) const;
+
+	/**
+	 * Someone of From -- a crowd, an IDreamCityRiders -- of its Kind, Who where they are someone, getting on the bus or tram that
+	 * stands at the stop of identity Stop now with room aboard: to another stop of its line, drawn from Draw, where they are
+	 * taken back (IDreamCityRiders::TakeBack). False where nothing stands there with room.
+	 */
+	bool Board(UObject* From, int32 Kind, FName Who, const FDreamCityId& Stop, uint64 Draw);
+
+	/** How many have got off a bus or tram since the traffic was made. */
+	int32 NumCarried() const
+	{
+		return Carried;
+	}
+
 	/** The vehicle of Number, as its behaviours last ran; null when it is gone, or behaviours do not run. */
 	const FDreamCityVehicle* FindVehicle(int32 Number) const;
 
@@ -678,6 +705,13 @@ private:
 	void SendOn(FDreamCityLineVehicle& Vehicle);
 
 	TArray<FDreamCityLineVehicle> LineVehicles;
+
+	/** Each line's stop, by its identity: the line and the stop, by their indices. */
+	TMap<FDreamCityId, TPair<int32, int32>> StopsById;
+
+	/** The riders taken so far, and those let off. */
+	int32 NextRider = 0;
+	int32 Carried = 0;
 
 	/** Sends a vehicle on a trip of the traffic's own, as the hour says; false where there is nowhere to go. */
 	bool SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityVehicle& Vehicle, FTrip& Trip);

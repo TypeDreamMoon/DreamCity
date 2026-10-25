@@ -25,7 +25,8 @@ enum class EDreamCityPassengerState : uint8
 	Descending,
 };
 
-/** Someone of a crowd going by train: handed to the trains at a station's way up, taken back at the way down at the other end. */
+/** Someone of a crowd going by train: handed to the trains at a station's way up, taken back at the way down at the other end;
+ *  or by bus or tram, handed to the traffic at a stop and taken back at another. */
 USTRUCT(BlueprintType)
 struct DREAMCITYTRAFFIC_API FDreamCityPassenger
 {
@@ -47,6 +48,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityPassenger
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	EDreamCityPassengerState State = EDreamCityPassengerState::Climbing;
 
+	/** Going by bus or tram: its line (FDreamCityTraffic::Lines), Station and Destination being the stops of it they get on at
+	 *  and off at; INDEX_NONE going by train. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Line = INDEX_NONE;
+
 	/** The station they are at -- climbing, waiting, descending -- and the one they go to (FDreamCityTransit::Stations). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	int32 Station = INDEX_NONE;
@@ -61,7 +67,8 @@ struct DREAMCITYTRAFFIC_API FDreamCityPassenger
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	int32 Side = 1;
 
-	/** Riding: the train, by its Number over every line's trains, and the car. */
+	/** Riding: the train, by its Number over every line's trains, and the car; by bus or tram, the vehicle, by its index in
+	 *  the traffic's line vehicles. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	int32 Train = INDEX_NONE;
 
@@ -84,7 +91,8 @@ class DREAMCITYTRAFFIC_API IDreamCityRiders
 	GENERATED_BODY()
 
 public:
-	/** Someone come down a station's stairs to the street: back on the walkways, at its way down on their side, going on. */
+	/** Someone come down a station's stairs to the street: back on the walkways, at its way down on their side, going on; or
+	 *  off a bus or tram at their stop. */
 	virtual void TakeBack(const FDreamCityPassenger& Passenger) = 0;
 
 	/** What a kind of person is drawn with, and how it stands on its feet; null for none. */

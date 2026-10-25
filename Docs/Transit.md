@@ -249,7 +249,10 @@ graph numbers them) are baked with the traffic (`FDreamCityTraffic::Lines`). A s
 left out; a line with fewer than two stops left, or no way from one of them to the next, is said, `DCT5511`, and left out.
 
 **Run.** The traffic runs each line with the vehicles of its role, there from the start, spread round it, standing at each
-stop in turn and going on to the next ([Traffic.md](Traffic.md#using-it), Buses and trams).
+stop in turn and going on to the next ([Traffic.md](Traffic.md#using-it), Buses and trams). Someone of the crowd sent to a
+stop (the tag `stop`, as in `Trips`) waits there, standing, up to `LineWait` (15 min) for a bus or tram of a line that stops
+there; gets on the first that stands there with room aboard, to another stop of its line drawn for them; and is back on the
+sidewalk there as it comes to it, going on somewhere else. Nobody comes in time: they go on on foot.
 
 **Its stops.** Each stop is a place people go to, tagged `stop`, where they wait, facing the road; its identity the stop's,
 `H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it

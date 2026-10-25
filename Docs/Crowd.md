@@ -33,6 +33,7 @@ with people round the players at once, and keep them as they move.
 | `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
+| `LineWait` | how long someone come to a bus or tram stop waits for one before going on on foot (15 min: [Transit.md](Transit.md#buses-and-trams)) |
 | `DensityRules` | how many people come where and when, and of what types (`Agents.md`, Where and when) |
 | `Characters` | the people of a story the crowd keeps, always somewhere (`Agents.md`, The people the city knows) |
 

@@ -5,6 +5,7 @@
 // must and a tram never; and what is said where a stop is near no road or a line has no way round.
 
 #include "DreamCityCity.h"
+#include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityLaneGraph.h"
@@ -616,6 +617,75 @@ bool FDreamCityLineVehiclesTest::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("a bus moves over to turn across (%d)"), MovedOver), MovedOver > 0);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLineRidersTest, "DreamCity.Traffic.Lines.PeopleRideThemFromStopToStop",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLineRidersTest::RunTest(const FString& Parameters)
+{
+	// People sent to the stops wait there, get on the bus that stands there, and get off at another stop of the line, back to
+	// their crowd.
+	const FDreamCityCompiledCity City = Compile(*this, Town);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	DreamCityTests::FPhysicsWorld World;
+	FDreamCityViewer Viewer;
+	// Low over the middle of the square, looking up: the crowd comes round it, and nobody is seen coming.
+	Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
+	Viewer.Forward = FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+	Traffic->City = Data.Get();
+	Traffic->bActors = false;
+	Traffic->MaxVehicles = 20;
+	Traffic->Density = 8.0f;
+	Traffic->StopDwell = 15.0f;
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = Data.Get();
+	Crowd->bActors = false;
+	Crowd->MaxPeople = 60;
+	Crowd->TripShare = 1.0f;
+	Crowd->MinTripDistance = 0.0f;
+	Crowd->LineWait = 600.0f;
+	Crowd->Trips.Reset();
+	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(DreamCity::PointTags::Stop, 1.0f);
+	Traffic->SetViewers({ Viewer });
+	Crowd->SetViewers({ Viewer });
+	Holder->SetRootComponent(Traffic);
+	Traffic->RegisterComponent();
+	Crowd->RegisterComponent();
+
+	TSet<int32> Rode;
+	int32 Elsewhere = 0;
+	int32 Most = 0;
+	for (int32 Frame = 0; Frame < 10 * 480; ++Frame)
+	{
+		Traffic->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		int32 Aboard = 0;
+		for (const FDreamCityLineVehicle& Running : Traffic->GetLineVehicles())
+		{
+			Aboard += Running.Riders.Num();
+			for (const FDreamCityPassenger& Rider : Running.Riders)
+			{
+				Rode.Add(Rider.Id);
+				Elsewhere += Rider.Line == Running.Line && Rider.Destination != Rider.Station && Rider.State == EDreamCityPassengerState::Riding ? 0 : 1;
+			}
+		}
+		Most = FMath::Max(Most, Aboard);
+	}
+	TestTrue(FString::Printf(TEXT("people got on: %d rode, %d aboard at most"), Rode.Num(), Most), Rode.Num() > 0);
+	TestEqual(TEXT("each riding to another stop of the line"), Elsewhere, 0);
+	TestTrue(FString::Printf(TEXT("and got off at their stops: %d"), Traffic->NumCarried()), Traffic->NumCarried() > 0);
+	TestFalse(TEXT("a stop of no line takes nobody"), Traffic->Board(Crowd, 0, NAME_None, FDreamCityId(), 1));
 	return true;
 }
 

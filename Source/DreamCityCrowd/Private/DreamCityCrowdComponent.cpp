@@ -16,6 +16,7 @@
 #include "DreamCityPopulation.h"
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficComponent.h"
+#include "DreamCityTrafficComponent.h"
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
@@ -1811,6 +1812,12 @@ UDreamCityTrainsComponent* UDreamCityCrowdComponent::FindTrains() const
 	return Agents && Data ? Agents->FindAgents<UDreamCityTrainsComponent>([Data](const UDreamCityTrainsComponent& Trains) { return Trains.GetAgentsCity() == Data; }) : nullptr;
 }
 
+FDreamCityId UDreamCityCrowdComponent::StopOf(const FDreamCityPlace& Place) const
+{
+	const UDreamCityData* Data = SourceCity();
+	return Data && Place.Tags.Contains(DreamCity::PointTags::Stop) && Data->Points.IsValidIndex(Place.Point) ? Data->Points[Place.Point].Id : FDreamCityId();
+}
+
 bool UDreamCityCrowdComponent::GoByTrain(const FDreamCityPerson& Person, const FDreamCityPlace& Place, FTrip& Trip)
 {
 	UDreamCityTrainsComponent* Trains = FindTrains();
@@ -1844,7 +1851,22 @@ void UDreamCityCrowdComponent::TakeBack(const FDreamCityPassenger& Passenger)
 	{
 		return;
 	}
-	const int32 Access = Places->StationAccess(Passenger.Station, Passenger.Side);
+	int32 Access = INDEX_NONE;
+	if (Passenger.Line != INDEX_NONE)
+	{
+		// Off a bus or tram: at their stop.
+		const UDreamCityData* Data = SourceCity();
+		const FDreamCityLine* Line = Data && Data->Traffic.Lines.IsValidIndex(Passenger.Line) ? &Data->Traffic.Lines[Passenger.Line] : nullptr;
+		const FDreamCityId Stop = Line && Line->Stops.IsValidIndex(Passenger.Destination) ? Line->Stops[Passenger.Destination].Id : FDreamCityId();
+		for (const int32 Candidate : Places->WithTag(DreamCity::PointTags::Stop))
+		{
+			Access = Access == INDEX_NONE && Stop.IsValid() && StopOf(Places->GetPlaces()[Candidate]) == Stop ? Candidate : Access;
+		}
+	}
+	else
+	{
+		Access = Places->StationAccess(Passenger.Station, Passenger.Side);
+	}
 	if (Access == INDEX_NONE)
 	{
 		return;
@@ -2042,7 +2064,31 @@ void UDreamCityCrowdComponent::TendTrips()
 				break;
 			}
 			const bool bOpen = Place.Tags.Contains(DreamCity::PointTags::Entry) || Place.Use == TEXT("Park") || Place.Use == TEXT("Plaza") || Place.Use == TEXT("Square");
-			if (Place.Station != INDEX_NONE && Trip.StayUntil < 0.0 && GoByTrain(*Person, Place, Trip))
+			// At a bus or tram stop: waiting there for whatever comes, a while, and on it as it does.
+			UDreamCityTrafficComponent* Lines = Trip.bForLine || (Trip.StayUntil < 0.0 && Place.Tags.Contains(DreamCity::PointTags::Stop)) ? FindTraffic() : nullptr;
+			const FDreamCityId Stop = Lines ? StopOf(Place) : FDreamCityId();
+			if (Lines && Stop.IsValid() && Lines->ServesStop(Stop))
+			{
+				if (!Trip.bForLine)
+				{
+					Trip.bForLine = true;
+					Trip.StayUntil = Now + LineWait;
+				}
+				else if (Lines->Board(this, Person->Kind, NAME_None, Stop, DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/ride"), Number, Trip.Leg))))
+				{
+					Gone.Add(Handle);
+				}
+				else if (Now >= Trip.StayUntil)
+				{
+					Trip.bForLine = false;
+					if (!SendSomewhere(Handle, *Person, Trip))
+					{
+						Sim->ClearGoal(Handle);
+						TripsByNumber.Remove(Number);
+					}
+				}
+			}
+			else if (Place.Station != INDEX_NONE && Trip.StayUntil < 0.0 && GoByTrain(*Person, Place, Trip))
 			{
 				Gone.Add(Handle);
 			}

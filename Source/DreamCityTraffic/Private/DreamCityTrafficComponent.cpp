@@ -2120,6 +2120,16 @@ void UDreamCityTrafficComponent::PlaceLines(const UDreamCityData& Data, const TC
 {
 	using namespace DreamCityTrafficComponentPrivate;
 	LineVehicles.Reset();
+	StopsById.Reset();
+	NextRider = 0;
+	Carried = 0;
+	for (int32 LineIndex = 0; LineIndex < Data.Traffic.Lines.Num(); ++LineIndex)
+	{
+		for (int32 Stop = 0; Stop < Data.Traffic.Lines[LineIndex].Stops.Num(); ++Stop)
+		{
+			StopsById.Add(Data.Traffic.Lines[LineIndex].Stops[Stop].Id, { LineIndex, Stop });
+		}
+	}
 	if (!Sim)
 	{
 		return;
@@ -2172,6 +2182,45 @@ void UDreamCityTrafficComponent::PlaceLines(const UDreamCityData& Data, const TC
 			Running.Handle = Handle;
 		}
 	}
+}
+
+bool UDreamCityTrafficComponent::ServesStop(const FDreamCityId& Stop) const
+{
+	return StopsById.Contains(Stop);
+}
+
+bool UDreamCityTrafficComponent::Board(UObject* From, const int32 Kind, const FName Who, const FDreamCityId& Stop, const uint64 Draw)
+{
+	const UDreamCityData* Data = PreparedCity.Get();
+	const TPair<int32, int32>* At = StopsById.Find(Stop);
+	if (!Data || !At || !Data->Traffic.Lines.IsValidIndex(At->Key))
+	{
+		return false;
+	}
+	const int32 Count = Data->Traffic.Lines[At->Key].Stops.Num();
+	for (int32 Index = 0; Index < LineVehicles.Num() && Count >= 2; ++Index)
+	{
+		FDreamCityLineVehicle& Running = LineVehicles[Index];
+		if (Running.Line != At->Key || Running.Stop != At->Value || Running.Standing < 0.0 || Running.Riders.Num() >= LineCapacity)
+		{
+			continue;
+		}
+		// Off at another stop of the line, drawn for them.
+		FDreamCityRandom Random(Draw);
+		FDreamCityPassenger& Rider = Running.Riders.AddDefaulted_GetRef();
+		Rider.Id = NextRider++;
+		Rider.From = From;
+		Rider.Kind = Kind;
+		Rider.Who = Who;
+		Rider.State = EDreamCityPassengerState::Riding;
+		Rider.Line = At->Key;
+		Rider.Station = At->Value;
+		Rider.Destination = (At->Value + Random.RangeInt(1, Count - 1)) % Count;
+		Rider.Train = Index;
+		Running.Standing = FMath::Max(Running.Standing, double(BoardTime));
+		return true;
+	}
+	return false;
 }
 
 void UDreamCityTrafficComponent::SendOn(FDreamCityLineVehicle& Running)
@@ -2246,6 +2295,20 @@ void UDreamCityTrafficComponent::TendLines(const TConstArrayView<FDreamCityViewe
 		{
 			Running.Stop = Next;
 			Running.Standing = StopDwell;
+			// Off, those whose stop it is: back to their crowd there.
+			for (int32 Rider = Running.Riders.Num() - 1; Rider >= 0; --Rider)
+			{
+				if (Running.Riders[Rider].Destination != Next)
+				{
+					continue;
+				}
+				if (IDreamCityRiders* To = Cast<IDreamCityRiders>(Running.Riders[Rider].From.Get()))
+				{
+					To->TakeBack(Running.Riders[Rider]);
+				}
+				Running.Riders.RemoveAt(Rider);
+				++Carried;
+			}
 			FDreamCityVehicleOrders Orders = Vehicle->Orders;
 			Orders.bHold = true;
 			Sim->SetOrders(Running.Handle, Orders);
