@@ -93,7 +93,7 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Section when road.sidewalk >= 3m -> split(X) "[Back][Shelter][Walk][Kerbside]"
     Section -> split(X) "[Walk][Kerbside]"
     Back(Size = 30cm) -> nil
-    Walk(Size = 1m, Scalable) -> nil
+    Walk(Size = 20cm, Scalable) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
     Shed(Size = 4m) -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
     Space(Size = 1m, Scalable) -> nil
