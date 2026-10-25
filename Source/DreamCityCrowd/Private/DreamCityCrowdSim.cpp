@@ -632,7 +632,34 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 					const FDreamCityPerson& Other = People[OtherSlot];
 					const FSpot& Theirs = Spots[OtherSlot];
 					const FVector Delta = Theirs.Location - Spot.Location;
-					double Ahead = FVector::DotProduct(Delta, Spot.Facing);
+					// On the same walkway, or on the next where they are about to go onto it: along them, through the end they
+					// share. Where a walkway bends sharply, round a corner drawn in a few points, two coming at each other on it
+					// face across each other where they stand, as though their ways crossed.
+					const bool bSameWay = Other.Place.Edge == Place.Edge;
+					const bool bNextWay = !bSameWay && Round && Other.Place.Edge == Person.NextEdge;
+					double Ahead = 0.0;
+					double There = 0.0;
+					double Along = 0.0;
+					if (bSameWay)
+					{
+						Ahead = (Other.Place.Distance - Place.Distance) * Way;
+						There = Other.Place.Side * Way;
+						Along = Other.Place.bForward == Place.bForward ? 1.0 : -1.0;
+					}
+					else if (bNextWay)
+					{
+						const FDreamCityWalkEdge& Next = Edges[Person.NextEdge];
+						const bool bFromStart = Next.Start == (Place.bForward ? Edge.End : Edge.Start);
+						Ahead = Left + (bFromStart ? Other.Place.Distance : Next.Length - Other.Place.Distance);
+						There = Other.Place.Side * (bFromStart ? 1.0 : -1.0);
+						Along = Other.Place.bForward == bFromStart ? 1.0 : -1.0;
+					}
+					else
+					{
+						Ahead = FVector::DotProduct(Delta, Spot.Facing);
+						There = Here + FVector::DotProduct(Delta, Spot.Right);
+						Along = FVector::DotProduct(Theirs.Facing, Spot.Facing);
+					}
 					if (Ahead == 0.0)
 					{
 						// Side by side to the centimetre: the one made first is ahead.
@@ -643,7 +670,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 					{
 						continue;
 					}
-					if (Round)
+					if (Round && !bNextWay)
 					{
 						// Round the corner: past where they turn, as they will face then.
 						const FVector FromTurn = Theirs.Location - Round->Location;
@@ -657,11 +684,11 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 					{
 						continue;
 					}
-					const double There = Here + FVector::DotProduct(Delta, Spot.Right);
-					const double Along = FVector::DotProduct(Theirs.Facing, Spot.Facing);
 					const bool bComing = Along < -0.5;
 					const bool bSame = Along > 0.5;
-					if (bComing && Ahead > 0.0)
+					// Someone coming the other way is kept clear of until past: not drifted back towards while still beside them.
+					const bool bNotPast = bComing && Ahead > -Both;
+					if (bNotPast)
 					{
 						Coming.Emplace(There, Both);
 					}
@@ -669,7 +696,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 					const bool bSlower = bSame && Other.Speed < Person.Pace * SlowerThan;
 					// Whoever is in the line they would keep: someone coming, ahead; someone going their way, slower, ahead or
 					// beside.
-					if (FMath::Abs(There - Kept) < Both + Clearance && ((bComing && Ahead > 0.0) || bSlower) && Ahead < NearestInLine)
+					if (FMath::Abs(There - Kept) < Both + Clearance && (bNotPast || bSlower) && Ahead < NearestInLine)
 					{
 						NearestInLine = Ahead;
 						LineSide = There;

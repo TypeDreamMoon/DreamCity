@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The city's people as numbers: they walk the walkways, round corners and over roads, keep to their side and never walk
-// into each other along a walkway, nor for long where walkways meet; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
+// into each other along a walkway, nor for long where walkways meet, nor two coming at each other round a sharp corner; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
 // is on; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
 // none sees them and go where none does; someone whose place is told from outside is left where they are, and walks on
 // once put back; and a policy chooses which way people go on and whether they cross.
@@ -76,9 +76,9 @@ namespace DreamCityCrowdSimTests
 		FDreamCityCrowdSim Crowd;
 		TOptional<FDreamCityVehicleSim> Traffic;
 
-		FStreets(const FDreamCityLayout& Layout, const uint64 Seed, const bool bTraffic)
+		FStreets(const FDreamCityLayout& Layout, const uint64 Seed, const bool bTraffic, const FDreamCityCrowdSettings& People = Settings())
 			: Graphs(Layout)
-			, Crowd(Graphs.Walks.ToSharedRef(), Graphs.Crossings, {}, Settings(), Seed)
+			, Crowd(Graphs.Walks.ToSharedRef(), Graphs.Crossings, {}, People, Seed)
 		{
 			if (bTraffic)
 			{
@@ -199,6 +199,79 @@ bool FDreamCityCrowdSimWalkTest::RunTest(const FString& Parameters)
 		Entered.FindRef(EDreamCityWalkwayKind::Corner), Entered.FindRef(EDreamCityWalkwayKind::Crossing)),
 		Entered.FindRef(EDreamCityWalkwayKind::Sidewalk) > 10 && Entered.FindRef(EDreamCityWalkwayKind::Corner) > 10 && Entered.FindRef(EDreamCityWalkwayKind::Crossing) > 10);
 	TestTrue(FString::Printf(TEXT("keeping to their right: %d of %d"), OnTheirSide, Walking), Walking > 0 && OnTheirSide > Walking * 9 / 10);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimRoundTheCornerTest, "DreamCity.Crowd.Sim.TwoComingAtEachOtherRoundASharpCornerKeepClear",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimRoundTheCornerTest::RunTest(const FString& Parameters)
+{
+	// Round a corner drawn in a few points the walkway bends sharply: two coming at each other along it, on its two arms,
+	// face across each other where they stand, as though their ways crossed. Two at a time, one from each end, each with a
+	// side of their own to keep, on every such corner.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const FDreamCityWalkGraph Probe(Layout.Traffic);
+	TArray<int32> Corners;
+	for (int32 Edge = 0; Edge < Layout.Traffic.Walkways.Num(); ++Edge)
+	{
+		const FDreamCityWalkEdge& Way = Probe.GetEdges()[Edge];
+		if (Way.Kind == EDreamCityWalkwayKind::Corner && Way.Points.Num() >= 3 && Way.Length > 500.0
+			&& FVector::DotProduct((Way.Points[1] - Way.Points[0]).GetSafeNormal2D(), (Way.Points.Last() - Way.Points[Way.Points.Num() - 2]).GetSafeNormal2D()) < 0.5)
+		{
+			Corners.Add(Edge);
+		}
+	}
+	if (!TestTrue(FString::Printf(TEXT("sharp corners: %d"), Corners.Num()), Corners.Num() > 0))
+	{
+		return true;
+	}
+	int32 Met = 0;
+	int32 Into = 0;
+	// Each seed gives the two the sides they keep: some near the middle, where only stepping aside keeps them clear.
+	for (uint64 Seed = 1; Seed <= 24; ++Seed)
+	{
+		for (const int32 Edge : Corners)
+		{
+			for (const bool bStartFirst : { true, false })
+			{
+				FDreamCityCrowdSettings People = Settings();
+				People.MaxPeople = 0;
+				FStreets Streets(Layout, Seed, /*bTraffic*/ false, People);
+				FDreamCityCrowdSim& Crowd = Streets.Crowd;
+				const double Length = Crowd.GetWalks().GetEdges()[Edge].Length;
+				FDreamCityPersonPlace From;
+				From.Edge = Edge;
+				From.Distance = 50.0;
+				From.bForward = true;
+				FDreamCityPersonPlace To = From;
+				To.Distance = Length - 50.0;
+				To.bForward = false;
+				// Whoever is made first is let by where ways cross: either of them.
+				const FDreamCityAgentHandle First = Crowd.Add(bStartFirst ? From : To);
+				const FDreamCityAgentHandle Second = Crowd.Add(bStartFirst ? To : From);
+				const FDreamCityAgentHandle A = bStartFirst ? First : Second;
+				const FDreamCityAgentHandle B = bStartFirst ? Second : First;
+				bool bPassed = false;
+				for (int32 Round = 0; Round < 30 * 10; ++Round)
+				{
+					Streets.Step({});
+					const FDreamCityPerson* PA = Crowd.GetPeople().Find(A);
+					const FDreamCityPerson* PB = Crowd.GetPeople().Find(B);
+					if (!PA || !PB || PA->Place.Edge != Edge || PB->Place.Edge != Edge)
+					{
+						break;
+					}
+					const double Both = Crowd.GetKinds()[PA->Kind].Radius + Crowd.GetKinds()[PB->Kind].Radius;
+					Into += FVector::Dist2D(Crowd.LocationOf(PA->Place), Crowd.LocationOf(PB->Place)) < Both - 2.0 ? 1 : 0;
+					bPassed |= PA->Place.Distance > PB->Place.Distance;
+				}
+				Met += bPassed ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("they pass each other on it: %d times"), Met), Met >= Corners.Num() * 24);
+	TestEqual(TEXT("and never walk into each other"), Into, 0);
 	return true;
 }
 

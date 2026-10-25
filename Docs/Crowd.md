@@ -61,11 +61,13 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   often as round a corner or over a road, back the way they came only at a dead end.
 - **Keeping out of each other's way.** Everyone keeps to their side of the way -- the right, or the left where the city
   keeps left -- each at a distance of their own from the middle. From where everyone stood at the step's start, measured
-  where they stand rather than along the walkways, which bend at the kerbs: they slow behind whoever is ahead going their
-  way, and pass the slow on the other side where nobody is coming; step to their side of whoever is coming, squeezing by
-  slowly where there is no room; let whoever came first by where their ways cross; and, near the end of a walkway, look
-  round the corner as they will face on the next. Someone to one side of a bending way goes round the bend on its mitred
-  side.
+  where they stand rather than along the walkways, which bend at the kerbs -- but along them for whoever is on the same
+  walkway, or on the next where they are about to go onto it, so that two coming at each other round a sharp corner, on
+  its two arms, see each other coming rather than crossing: they slow behind whoever is ahead going their way, and
+  pass the slow on the other side where nobody is coming; step to their side of whoever is coming, and keep there until
+  they are past, squeezing by slowly where there is no room; let whoever came first by where their ways cross; and, near
+  the end of a walkway, look round the corner as they will face on the next. Someone to one side of a bending way goes
+  round the bend on its mitred side.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
   comfortably. Otherwise they wait at the kerb, facing the road. A road with no traffic, they cross as they come to it.
