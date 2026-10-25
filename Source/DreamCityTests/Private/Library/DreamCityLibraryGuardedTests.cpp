@@ -140,9 +140,18 @@ bool FDreamCityLibraryGuardedTest::RunTest(const FString& Parameters)
 	int32 Ends = 0;
 	for (const FIntVector& At : Where(Opened, TEXT("RailPost")))
 	{
-		Ends += (At.X > 3700 && At.X <= 4060) || (At.X >= 5940 && At.X < 6300) ? 1 : 0;
+		Ends += (At.X > 3880 && At.X <= 4060) || (At.X >= 5940 && At.X < 6120) ? 1 : 0;
 	}
-	TestTrue(FString::Printf(TEXT("a post by each end of it, each side (%d)"), Ends), Ends >= 4);
+	TestTrue(FString::Printf(TEXT("a post a metre or less from each end of it, each side (%d)"), Ends), Ends >= 4);
+	int32 Standing = 0;
+	for (const FName Slot : { FName(TEXT("Lamp")), FName(TEXT("Bin")) })
+	{
+		for (const FIntVector& At : Where(Opened, Slot))
+		{
+			Standing += At.X > 4000 && At.X < 6000 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("no lamp and no bin in it"), Standing, 0);
 	TestTrue(TEXT("rails elsewhere"), Where(Opened, TEXT("Rail")).Num() > 50);
 	return true;
 }

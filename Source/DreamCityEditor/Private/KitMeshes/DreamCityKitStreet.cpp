@@ -310,13 +310,14 @@ namespace DreamCity::KitMeshes
 			B.Prism(Profile, FVector::XAxisVector, FVector::ZAxisVector, FVector::YAxisVector, 0.0, 100.0, ESurface::Stone);
 		}
 
-		/** A guard rail's span along Y, 2 m, between the posts that stand at its ends -- a profile stands those apart, so an
-		 *  opening ends at a post: a sill on the ground, a rail along its top, 90 cm up, and upright bars between. */
+		/** A guard rail's span along Y, 1 m, between the posts that stand at its ends -- a profile stands those apart, so an
+		 *  opening ends at a post, a metre from it at most: a sill on the ground, a rail along its top, 90 cm up, and upright
+		 *  bars between. */
 		void Rail(FPieceBuilder& B)
 		{
-			B.Box(FVector(0, 0, 0), FVector(10, 200, 5), ESurface::Paint, 0);
-			B.Box(FVector(0, 0, 84), FVector(10, 200, 90), ESurface::Paint, 0);
-			for (double Y = 12.5; Y < 200.0; Y += 12.5)
+			B.Box(FVector(0, 0, 0), FVector(10, 100, 5), ESurface::Paint, 0);
+			B.Box(FVector(0, 0, 84), FVector(10, 100, 90), ESurface::Paint, 0);
+			for (double Y = 12.5; Y < 100.0; Y += 12.5)
 			{
 				B.Box(FVector(4, Y - 0.75, 5), FVector(6, Y + 0.75, 84), ESurface::Paint, 0);
 			}
@@ -385,7 +386,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
 			StreetPiece(TEXT("BusSign"), FVector(50, 60, 270), FVector(25, 30, 0), &StreetMeshes::BusSign),
 			StreetPiece(TEXT("BusShelter"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelter),
-			StreetPiece(TEXT("Rail"), FVector(10, 200, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
+			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
 			StreetPiece(TEXT("RailPost"), FVector(10, 10, 95), FVector(5, 5, 0), &StreetMeshes::RailPost),
 			StreetPiece(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0), &StreetMeshes::Bin),
 			StreetPiece(TEXT("Litter"), FVector(100, 100, 6), FVector(50, 50, 0), &StreetMeshes::Litter),

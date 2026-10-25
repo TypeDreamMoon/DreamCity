@@ -327,10 +327,10 @@ piece keeps its own shape: it is bent onto a curved road by where its origin sta
 what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its
 mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds three profiles over `@dreamcity/kits/Street`, `Boulevard`,
 `Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`). `Guarded` reads the fields `Opening`, `Crowd` and `Litter`, which a
-city that names it declares (`City.md`, Fields): a rail along each kerb, a span every 2 m or so between posts, a span or a post
-any of whose length an opening reaches left out, so the rail ends at a post either side of a driveway or a door's path
-(`City.md`, Ways out) or of what a hand opened; a litter bin every 12 m where `Crowd` is more than the place's own draw, and
-litter every 4 m where `Litter` is. Each place's draw is its own, from its scope's stream, so a busier street stands more
+city that names it declares (`City.md`, Fields): a rail along each kerb, a span every metre or so between posts, a span or a
+post any of whose length an opening reaches left out, so the rail ends at a post either side of a driveway or a door's path
+(`City.md`, Ways out) or of what a hand opened, a metre from it at most; a litter bin every 12 m where `Crowd` is more than
+the place's own draw, and litter every 4 m where `Litter` is; no lamp and no bin in an opening. Each place's draw is its own, from its scope's stream, so a busier street stands more
 bins and moves none (`DreamCity.Library.Guarded.MoreCrowdAddsBinsAndMovesNoneAndTheRailStopsAtItsOpenings`).
 
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure

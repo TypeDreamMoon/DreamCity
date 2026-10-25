@@ -93,10 +93,10 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 //     field Opening = amount();   -- what its buildings' ways out open (City.md, Ways out), and a hand
 //     field Crowd   = amount();   -- how busy its sidewalks are: litter bins
 //     field Litter  = amount();   -- how much litter lies on them
-// The rail is a span every 2 m or so with a post between; a span or a post any of whose length an opening reaches is left
-// out, so the rail ends at a post on either side of it. A bin stands every 12 m where Crowd is more than its own draw, and
-// litter lies every 4 m where Litter is: each place's draw is its own, so more of either adds to what stands, and moves
-// nothing. Benches and lamps as a Street's.
+// The rail is a span every metre or so with a post between; a span or a post any of whose length an opening reaches is left
+// out, so the rail ends at a post on either side of it, a metre from it at most. A bin stands every 12 m where Crowd is more
+// than its own draw, and litter lies every 4 m where Litter is: each place's draw is its own, so more of either adds to what
+// stands, and moves nothing. Lamps as a Street's; neither a lamp nor a bin stands in an opening.
 profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
@@ -111,9 +111,11 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Spot(Size = 4m, Scalable) when field.Litter > 0 .. 1 -> Rubbish
     Spot -> nil
     Rubbish -> translate(0, 0.5m .. 2.5m, 0) size(1m, 1m, 6cm) mesh(Kit.Litter, Fit = None, Place = 0.5)
-    RightStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 1)
+    RightStop(Size = 60cm) when field.Opening.max > 0.5 -> nil
+    RightStop when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 1)
     RightStop -> nil
-    LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
+    LeftStop(Size = 60cm) when field.Opening.max > 0.5 -> nil
+    LeftStop when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
     LeftStop -> nil
 
     RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
@@ -121,8 +123,10 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
     LeftVerge -> nil
     Gap(Size = 10m, Scalable) -> nil
-    RightLamp(Size = 40cm) -> RightPost RightGlow
-    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightLamp(Size = 40cm) when field.Opening.max > 0.5 -> nil
+    RightLamp -> RightPost RightGlow
+    LeftLamp(Size = 40cm) when field.Opening.max > 0.5 -> nil
+    LeftLamp -> LeftPost LeftGlow
     RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
     LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
@@ -136,7 +140,7 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Post(Size = 10cm) when field.Opening.max > 0.5 -> nil
     Post -> PostMesh PostMark
     PostMesh -> mesh(Kit.RailPost, Fit = None, Place = 0.5)
-    Span(Size = 2m, Scalable) when field.Opening.max > 0.5 -> nil
+    Span(Size = 1m, Scalable) when field.Opening.max > 0.5 -> nil
     Span -> SpanMesh SpanMark
     SpanMesh -> mesh(Kit.Rail, Fit = Deform)
     // Nobody steps across it to cross the road (Traffic.md, the walk graph): its middle marked; a post too, so a gap
