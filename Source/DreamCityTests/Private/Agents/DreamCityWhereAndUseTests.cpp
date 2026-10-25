@@ -13,11 +13,17 @@
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTrafficComponent.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "StateTree.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -51,10 +57,26 @@ namespace DreamCityWhereAndUseTests
 }
 )DCT");
 
-	UDreamCityData* Bake(FAutomationTestBase& Test)
+	/** The town, its avenues dressed by the library's street profile -- its benches seats -- and its stops by its bus stop,
+	 *  where bLibrary. */
+	UDreamCityData* Bake(FAutomationTestBase& Test, const bool bLibrary = false)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
-		Files.Texts.Add(TEXT("Cities/Where.dct"), Town);
+		FString Text = Town;
+		if (bLibrary)
+		{
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+			for (const TCHAR* Library : { TEXT("grammars/Streets.dcg"), TEXT("kits/Street.dck") })
+			{
+				FString Read;
+				Test.TestTrue(FString::Printf(TEXT("the library's %s"), Library), Plugin.IsValid() && FFileHelper::LoadFileToString(Read, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), Library)));
+				Files.Texts.Add(FString(TEXT("Lib/")) + Library, Read);
+			}
+			Text = FString(TEXT("import \"@dreamcity/grammars/Streets.dcg\";\n")) + Text
+				.Replace(TEXT("Crossing = 3m; }"), TEXT("Crossing = 3m; Profile = Street; }"))
+				.Replace(TEXT("bus Loop {"), TEXT("bus Loop {\n                Stop = BusStop;\n                Vehicles = 2;"));
+		}
+		Files.Texts.Add(TEXT("Cities/Where.dct"), Text);
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Where.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -161,6 +183,91 @@ bool FDreamCityUseAndBoardTest::RunTest(const FString& Parameters)
 	NoStop.Agent = Rule.Agent;
 	NoStop.To = TEXT("NoSuchStop");
 	TestFalse(TEXT("no stop of that name"), Crowd->PlanBoarding(NoStop, Random));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCommuterTest, "DreamCity.Agents.Behaviour.TheCommuterRidesInTheMorningAndSitsByDay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCommuterTest::RunTest(const FString& Parameters)
+{
+	// The plugin's commuter, with nothing of the crowd's own trips: in the morning they walk to the nearest stop and get on the
+	// bus that stands there; by day some take a seat each -- a bench by the road, the shelter's -- nobody sharing one.
+	const TStrongObjectPtr<UDreamCityData> Data(Bake(*this, /*bLibrary*/ true));
+	UStateTree* Commuter = LoadObject<UStateTree>(nullptr, TEXT("/DreamCity/Behaviours/Examples/ST_Commuter.ST_Commuter"));
+	if (!TestNotNull(TEXT("the commuter"), Commuter) || !TestEqual(TEXT("the bus line"), Data->Traffic.Lines.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*Data);
+	const TConstArrayView<int32> Seats = Graphs.Places->WithTag(TEXT("seat"));
+	TestTrue(FString::Printf(TEXT("the benches and the shelters seats (%d)"), Seats.Num()), Seats.Num() >= 8);
+	for (const float Hour : { 8.0f, 12.0f })
+	{
+		DreamCityTests::FPhysicsWorld World;
+		AActor* Holder = World.Get().SpawnActor<AActor>();
+		UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+		Traffic->City = Data.Get();
+		Traffic->bActors = false;
+		Traffic->MaxVehicles = 10;
+		Traffic->Density = 4.0f;
+		Traffic->StopDwell = 15.0f;
+		UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+		Crowd->City = Data.Get();
+		Crowd->bActors = false;
+		Crowd->MaxPeople = 50;
+		Crowd->TripShare = 0.0f;
+		Crowd->Behaviour.SetStateTree(Commuter);
+		FDreamCityViewer Viewer;
+		Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
+		Viewer.Forward = FVector::UpVector;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+		Traffic->SetViewers({ Viewer });
+		Crowd->SetViewers({ Viewer });
+		Holder->SetRootComponent(Traffic);
+		Traffic->RegisterComponent();
+		Crowd->RegisterComponent();
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(Crowd))
+		{
+			Agents->SetHourOfDay(Hour);
+		}
+		TSet<int32> Rode;
+		int32 MostHeld = 0;
+		int32 Shared = 0;
+		for (int32 Frame = 0; Frame < 10 * 240; ++Frame)
+		{
+			Traffic->TickComponent(0.1f, LEVELTICK_All, nullptr);
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+			for (const FDreamCityLineVehicle& Running : Traffic->GetLineVehicles())
+			{
+				for (const FDreamCityPassenger& Rider : Running.Riders)
+				{
+					Rode.Add(Rider.Id);
+				}
+			}
+			int32 Held = 0;
+			TSet<int32> Holders;
+			for (const int32 Seat : Seats)
+			{
+				const int32 Who = Crowd->HolderOf(Seat);
+				Held += Who != INDEX_NONE ? 1 : 0;
+				Shared += Who != INDEX_NONE && Holders.Contains(Who) ? 1 : 0;
+				Holders.Add(Who);
+			}
+			MostHeld = FMath::Max(MostHeld, Held);
+		}
+		if (Hour < 10.0f)
+		{
+			TestTrue(FString::Printf(TEXT("in the morning they ride: %d"), Rode.Num()), Rode.Num() > 0);
+			TestEqual(TEXT("and sit nowhere"), MostHeld, 0);
+		}
+		else
+		{
+			TestEqual(TEXT("by day nobody rides"), Rode.Num(), 0);
+			TestTrue(FString::Printf(TEXT("by day some sit: %d seats held at most"), MostHeld), MostHeld > 0);
+			TestEqual(TEXT("each their own seat"), Shared, 0);
+		}
+	}
 	return true;
 }
 
