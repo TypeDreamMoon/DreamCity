@@ -184,16 +184,23 @@ were made at last, else 128 m -- and the commandlet with `-FarCells`, or `-FarCe
 For each cell with lots -- the lots the component would grow there, those let go of left out -- every building is grown
 again from the asset as the bake grew it and gathered whole: its polygons, the triangles the bake made of a piece it bent
 or cut, every other piece's mesh as the engine builds it to draw it, the unit cube for a slot without one; a mesh that is
-not there is drawn nowhere, so not there either. Each piece's surface is welded on its own, and the cell's mesh simplified
-by quadric error towards 4000 triangles (`DreamCity::Project::MakeFarCells`), as many cells side by side as there are
-worker threads. The triangles are kept flat, a building's corners left sharp, and are drawn in one material, as the
-footprints are. Reading meshes' sources, they are made in the editor and its commandlets only.
+not there is drawn nowhere, so not there either. A cell of more than 4000 triangles is then made one closed shell: the
+voxels its triangles pass through -- the cell's size over 96, a metre at least -- and every voxel the outside cannot reach
+past them, the rooms behind a building's walls whatever they are made of, are solid, and its surface is found by marching
+cubes midway between solid and not and turned to face out. Thousands of pieces a few centimetres apart are one surface, as
+they look from far off, which quadric error then simplifies towards 4000 triangles; a vertex a collapse would put past what
+the cell holds, a voxel round it, is taken back to it (`DreamCity::Project::MakeFarCells`). Simplifying the pieces as they
+are could not: a closed piece keeps four triangles at least, and a cell of the island city ten thousand pieces. As many
+cells are made side by side as there are worker threads. The triangles are kept flat, a building's corners left sharp, and
+are drawn in one material, as the footprints are. Reading meshes' sources, they are made in the editor and its commandlets
+only.
 
 A bake empties them -- they would no longer be its buildings -- and keeps the size they were made at: build them again after
 one, or bake with `-FarCells`. Until then the component draws the lots' footprints
 (`DreamCity.Runtime.Far.FarCellsAreEachCellsBuildingsSimplified`,
 `DreamCity.Runtime.Far.FarCellsReadThePiecesMeshesAndWhatTheBakeBent`: every triangle of every building there before it is
-simplified, each piece's faces covered facing out; fewer after, none beyond the cell's buildings).
+simplified, each piece's faces covered facing out; a cell of more than its target after, a closed shell facing out of no
+more than a quarter past it, none beyond the cell's buildings by more than two voxels).
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the

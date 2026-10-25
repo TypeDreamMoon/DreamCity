@@ -9,11 +9,16 @@
 #include "DreamCityData.h"
 #include "DreamCityRuntimeComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "Generators/MarchingCubes.h"
 #include "MeshSimplification.h"
 
 namespace DreamCityFarCellsPrivate
 {
 	using UE::Geometry::FDynamicMesh3;
+
+	/** A shell's voxels: a cell's size over this, a metre at least. */
+	constexpr double VoxelsAcross = 96.0;
+	constexpr double LeastVoxel = 100.0;
 
 	/** Adds a surface of triangles to Mesh, its corners welded where they lie at one place: one piece of the city. Wound as
 	 *  the asset winds them, (b - a) x (c - a) out. */
@@ -133,6 +138,127 @@ namespace DreamCityFarCellsPrivate
 		}
 	}
 
+	/** The most voxels a shell is found in; past it the voxels grow. */
+	constexpr int64 MostVoxels = 16 << 20;
+
+	/**
+	 * A cell's buildings as one closed shell, whatever they are made of: the voxels Voxel cm across their triangles pass
+	 * through, and every voxel the outside cannot reach past those -- the rooms behind a building's walls, made of panels or
+	 * of polygons alike -- solid; its surface found by marching cubes midway between solid and not, and turned to face out,
+	 * as the asset winds. Many pieces a few centimetres apart are one surface, as they look from far away.
+	 */
+	FDynamicMesh3 Shell(const FDynamicMesh3& Gathered, double Voxel)
+	{
+		const UE::Geometry::FAxisAlignedBox3d Bounds = Gathered.GetBounds();
+		FVector3d Size = Bounds.Max - Bounds.Min;
+		int64 Nx = 0;
+		int64 Ny = 0;
+		int64 Nz = 0;
+		for (;;)
+		{
+			Nx = FMath::CeilToInt64(Size.X / Voxel) + 4;
+			Ny = FMath::CeilToInt64(Size.Y / Voxel) + 4;
+			Nz = FMath::CeilToInt64(Size.Z / Voxel) + 4;
+			if (Nx * Ny * Nz <= MostVoxels)
+			{
+				break;
+			}
+			Voxel *= 1.25;
+		}
+		const FVector3d Origin = Bounds.Min - FVector3d(2.0 * Voxel);
+		const auto IndexOf = [Nx, Ny](const int64 X, const int64 Y, const int64 Z) { return X + Nx * (Y + Ny * Z); };
+		// 0 nothing yet, 1 what the triangles pass through, 2 outside.
+		TArray<uint8> Cells;
+		Cells.SetNumZeroed(Nx * Ny * Nz);
+		for (const int32 Triangle : Gathered.TriangleIndicesItr())
+		{
+			FVector3d A, B, C;
+			Gathered.GetTriVertices(Triangle, A, B, C);
+			const double Longest = FMath::Max3((B - A).Length(), (C - A).Length(), (C - B).Length());
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Longest / (Voxel * 0.5)));
+			for (int32 I = 0; I <= Steps; ++I)
+			{
+				for (int32 J = 0; I + J <= Steps; ++J)
+				{
+					const FVector3d Point = A + (B - A) * (double(I) / Steps) + (C - A) * (double(J) / Steps);
+					const FVector3d Local = (Point - Origin) / Voxel;
+					const int64 X = FMath::Clamp<int64>(FMath::FloorToInt64(Local.X), 0, Nx - 1);
+					const int64 Y = FMath::Clamp<int64>(FMath::FloorToInt64(Local.Y), 0, Ny - 1);
+					const int64 Z = FMath::Clamp<int64>(FMath::FloorToInt64(Local.Z), 0, Nz - 1);
+					Cells[IndexOf(X, Y, Z)] = 1;
+				}
+			}
+		}
+		// The outside: every empty voxel reached from the edge of the grid.
+		TArray<int64> Queue;
+		const auto Reach = [&Cells, &Queue](const int64 Index)
+		{
+			if (Cells[Index] == 0)
+			{
+				Cells[Index] = 2;
+				Queue.Add(Index);
+			}
+		};
+		for (int64 Z = 0; Z < Nz; ++Z)
+		{
+			for (int64 Y = 0; Y < Ny; ++Y)
+			{
+				for (int64 X = 0; X < Nx; ++X)
+				{
+					if (X == 0 || Y == 0 || Z == 0 || X == Nx - 1 || Y == Ny - 1 || Z == Nz - 1)
+					{
+						Reach(IndexOf(X, Y, Z));
+					}
+				}
+			}
+		}
+		for (int64 Head = 0; Head < Queue.Num(); ++Head)
+		{
+			const int64 Index = Queue[Head];
+			const int64 X = Index % Nx;
+			const int64 Y = (Index / Nx) % Ny;
+			const int64 Z = Index / (Nx * Ny);
+			if (X > 0) { Reach(Index - 1); }
+			if (X + 1 < Nx) { Reach(Index + 1); }
+			if (Y > 0) { Reach(Index - Nx); }
+			if (Y + 1 < Ny) { Reach(Index + Nx); }
+			if (Z > 0) { Reach(Index - Nx * Ny); }
+			if (Z + 1 < Nz) { Reach(Index + Nx * Ny); }
+		}
+		Queue.Empty();
+
+		// Its surface, the corners of the cubes at the voxels' middles.
+		UE::Geometry::FMarchingCubes Cubes;
+		Cubes.CubeSize = Voxel;
+		Cubes.Bounds = UE::Geometry::FAxisAlignedBox3d(Origin + FVector3d(Voxel * 0.5), Origin + FVector3d((Nx - 0.5) * Voxel, (Ny - 0.5) * Voxel, (Nz - 0.5) * Voxel));
+		Cubes.IsoValue = 0.5;
+		Cubes.bEnableValueCaching = false;
+		// One thread: the cubes found in one order, so the same cell is the same shell, and simplifies the same, every time.
+		Cubes.bParallelCompute = false;
+		Cubes.Implicit = [&Cells, IndexOf, Origin, Voxel, Nx, Ny, Nz](const FVector3d& Point)
+		{
+			const FVector3d Local = (Point - Origin) / Voxel - FVector3d(0.5);
+			const int64 X = FMath::Clamp<int64>(FMath::RoundToInt64(Local.X), 0, Nx - 1);
+			const int64 Y = FMath::Clamp<int64>(FMath::RoundToInt64(Local.Y), 0, Ny - 1);
+			const int64 Z = FMath::Clamp<int64>(FMath::RoundToInt64(Local.Z), 0, Nz - 1);
+			return Cells[IndexOf(X, Y, Z)] == 2 ? 0.0 : 1.0;
+		};
+		FDynamicMesh3 Out(&Cubes.Generate());
+		// Facing out as the asset winds, (b - a) x (c - a): what it holds, measured so, is more than nothing.
+		double Volume = 0;
+		for (const int32 Triangle : Out.TriangleIndicesItr())
+		{
+			FVector3d A, B, C;
+			Out.GetTriVertices(Triangle, A, B, C);
+			Volume += FVector3d::DotProduct(A, FVector3d::CrossProduct(B, C));
+		}
+		if (Volume < 0.0)
+		{
+			Out.ReverseOrientation(false);
+		}
+		return Out;
+	}
+
 	/** Mesh's triangles as a surface of the asset's, each with corners of its own: drawn flat, as a building's sides
 	 *  are, not rounded over its corners. */
 	void Store(const FDynamicMesh3& Mesh, FDreamCitySurfaceMesh& Out)
@@ -188,12 +314,24 @@ namespace DreamCity::Project
 			{
 				Gather(Data, *Expansion, Cells[First + Each].Value, Meshes[Each]);
 			}
-			ParallelFor(Count, [&Meshes, Triangles](const int32 Each)
+			// More than the cell may have: its shell, simplified.
+			const double Voxel = FMath::Max(LeastVoxel, CellSize / VoxelsAcross);
+			ParallelFor(Count, [&Meshes, Triangles, Voxel](const int32 Each)
 			{
 				if (Meshes[Each].TriangleCount() > Triangles)
 				{
+					const UE::Geometry::FAxisAlignedBox3d Held = Meshes[Each].GetBounds();
+					Meshes[Each] = Shell(Meshes[Each], Voxel);
 					UE::Geometry::FQEMSimplification Simplifier(&Meshes[Each]);
 					Simplifier.SimplifyToTriangleCount(Triangles);
+					// A vertex a collapse put past what the cell holds, a voxel round it, taken back to it.
+					const FVector3d Low = Held.Min - FVector3d(Voxel);
+					const FVector3d High = Held.Max + FVector3d(Voxel);
+					for (const int32 Vertex : Meshes[Each].VertexIndicesItr())
+					{
+						const FVector3d At = Meshes[Each].GetVertex(Vertex);
+						Meshes[Each].SetVertex(Vertex, FVector3d(FMath::Clamp(At.X, Low.X, High.X), FMath::Clamp(At.Y, Low.Y, High.Y), FMath::Clamp(At.Z, Low.Z, High.Z)));
+					}
 				}
 			});
 			for (int32 Each = 0; Each < Count; ++Each)

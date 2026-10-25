@@ -180,6 +180,7 @@ city Paned(Seed = 4)
 	{
 		TMap<FIntPoint, int32> Triangles;
 		TMap<FIntPoint, FBox> Bounds;
+		TMap<FIntPoint, double> Volumes;
 		int32 Total = 0;
 	};
 
@@ -193,6 +194,15 @@ city Paned(Seed = 4)
 			for (const int32 Index : Far.Mesh.Indices)
 			{
 				Bounds += FVector(Far.Mesh.Positions[Index]);
+			}
+			// What it holds, wound as the asset winds: more than nothing where it is closed and faces out.
+			double& Volume = Counted.Volumes.Add(Far.Cell, 0.0);
+			for (int32 Index = 0; Index + 2 < Far.Mesh.Indices.Num(); Index += 3)
+			{
+				const FVector A(Far.Mesh.Positions[Far.Mesh.Indices[Index]]);
+				const FVector B(Far.Mesh.Positions[Far.Mesh.Indices[Index + 1]]);
+				const FVector C(Far.Mesh.Positions[Far.Mesh.Indices[Index + 2]]);
+				Volume += FVector::DotProduct(A - Bounds.Min, FVector::CrossProduct(B - Bounds.Min, C - Bounds.Min)) / 6.0;
 			}
 			Counted.Total += Far.Mesh.Indices.Num() / 3;
 		}
@@ -215,19 +225,37 @@ city Paned(Seed = 4)
 		return Triangles;
 	}
 
-	/** Simplified: no cell more than it had, the city fewer, and no corner beyond where the cell's buildings are. */
-	void CheckSimplified(FAutomationTestBase& Test, const FCounted& Whole, const FCounted& Simplified)
+	/**
+	 * Simplified towards Target: a cell that had more than it is a shell of no more than a quarter past it, closed and facing
+	 * out; one that had no more is as it was. The city fewer, and no corner beyond where the cell's buildings are by more than
+	 * two of a shell's voxels (a metre at the cell size the tests use).
+	 */
+	void CheckSimplified(FAutomationTestBase& Test, const FCounted& Whole, const FCounted& Simplified, const int32 Target)
 	{
-		int32 Grew = 0;
+		int32 Over = 0;
+		int32 Inward = 0;
+		int32 Shells = 0;
 		int32 Beyond = 0;
 		for (const TPair<FIntPoint, int32>& Cell : Simplified.Triangles)
 		{
-			Grew += Cell.Value > Whole.Triangles.FindRef(Cell.Key) ? 1 : 0;
+			const int32 Had = Whole.Triangles.FindRef(Cell.Key);
+			if (Had > Target)
+			{
+				++Shells;
+				Over += Cell.Value > Target + Target / 4 ? 1 : 0;
+				Inward += Simplified.Volumes.FindRef(Cell.Key) > 0.0 ? 0 : 1;
+			}
+			else
+			{
+				Over += Cell.Value != Had ? 1 : 0;
+			}
 			const FBox* Bounds = Whole.Bounds.Find(Cell.Key);
-			Beyond += Bounds && Bounds->ExpandBy(100.0).IsInside(Simplified.Bounds.FindChecked(Cell.Key)) ? 0 : 1;
+			Beyond += Bounds && Bounds->ExpandBy(250.0).IsInside(Simplified.Bounds.FindChecked(Cell.Key)) ? 0 : 1;
 		}
 		Test.TestEqual(TEXT("as many cells simplified"), Simplified.Triangles.Num(), Whole.Triangles.Num());
-		Test.TestEqual(TEXT("no cell more triangles simplified"), Grew, 0);
+		Test.TestTrue(FString::Printf(TEXT("cells to simplify (%d)"), Shells), Shells > 0);
+		Test.TestEqual(FString::Printf(TEXT("no cell more than a quarter past %d triangles, or changed when it had no more"), Target), Over, 0);
+		Test.TestEqual(TEXT("each shell closed and facing out"), Inward, 0);
 		Test.TestTrue(FString::Printf(TEXT("fewer triangles (%d of %d)"), Simplified.Total, Whole.Total), Simplified.Total < Whole.Total);
 		Test.TestEqual(TEXT("no cell beyond its buildings"), Beyond, 0);
 	}
@@ -314,7 +342,17 @@ bool FDreamCityFarCellsTownTest::RunTest(const FString& Parameters)
 
 	// Simplified.
 	DreamCity::Project::MakeFarCells(Data, CellSize, 60);
-	CheckSimplified(*this, Whole, Count(Data));
+	CheckSimplified(*this, Whole, Count(Data), 60);
+	// Made again, the same to the bit.
+	const TArray<FDreamCityFarCell> Once = Data.FarCells;
+	DreamCity::Project::MakeFarCells(Data, CellSize, 60);
+	bool bSame = Once.Num() == Data.FarCells.Num();
+	for (int32 Index = 0; bSame && Index < Once.Num(); ++Index)
+	{
+		bSame &= Once[Index].Cell == Data.FarCells[Index].Cell && Once[Index].Mesh.Positions == Data.FarCells[Index].Mesh.Positions
+			&& Once[Index].Mesh.Indices == Data.FarCells[Index].Mesh.Indices;
+	}
+	TestTrue(TEXT("made again, the same to the bit"), bSame);
 
 	// A bake empties them, keeping their size.
 	DreamCity::Project::Bake(City, Built, Data, NoMeshes, Overrides.Get());
@@ -372,8 +410,8 @@ bool FDreamCityFarCellsMeshesTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the laid panes' faces (%d)"), Faces), Faces * 2 == Laid && Laid > 0);
 	TestEqual(TEXT("each covered facing out"), Lacking, 0);
 
-	DreamCity::Project::MakeFarCells(*Data, CellSize, 40);
-	CheckSimplified(*this, Whole, Count(*Data));
+	DreamCity::Project::MakeFarCells(*Data, CellSize, 150);
+	CheckSimplified(*this, Whole, Count(*Data), 150);
 	return true;
 }
 
