@@ -264,7 +264,7 @@ piece.
 ### Importing a kit
 
 ```powershell
-UnrealEditor-Cmd <project> -run=DreamCityImportKit -Folder=/Game/Fence/Meshes -Kit=@game/kits/Fence [-Recursive] [-Force]
+UnrealEditor-Cmd <project> -run=DreamCityImportKit -Folder=/Game/Fence/Meshes -Kit=@game/kits/Fence [-Recursive] [-Force] [-Rules=<file.ini>] [-Preset=CitySample]
 ```
 
 writes the file the kit's package names (here `<project>/DCity/kits/Fence.dck`) with a slot per static mesh in the
@@ -287,6 +287,25 @@ number parts go (`SM_Window_02_LOD1` and `SM_Window01` are `Window`; `SM_Floor_2
 PascalCase, a name that would start with a digit starts with `Slot`, and names that meet are told apart in order
 (`Window`, `Window2`). Every slot says above it that its name is a guess. The kit is compiled with the meshes' bounds
 before it is written; a file already there is replaced only with `-Force`.
+
+**Import rules** guess more of a slot from its mesh's name without its `SM_` prefix -- `-Rules=<file>`, else the project's
+`DCity/kits/_import-rules.ini`, else the plugin's own `Library/kits/_import-rules.ini` (`DreamCity::Dck::ParseImportRules`).
+Each is a regular expression matched ignoring case: under `[Categories]`, `Windows = Win(dow)?` puts a slot whose mesh's name
+matches in the category `Windows` -- the first that matches, in order -- written under the slots as `category Windows =
+{ ... };` unless a slot has that name; under `[Tileable]`, a match makes the slot `Tileable`; under `[Tags]`, `inside =
+(^|_)In($|_)` tags it; and under `[Pairs]`, `Sides = L, R` makes two meshes whose names differ only in their last part, one
+`L` and the other `R`, mirror images, both `Mirrorable` and each tagged `pair:<the other slot>`. Each guess is said above its
+slot (`/// guessed: name; Windows by Win(dow)?; Tileable by Tile`). The modulus four in five of the pieces 50 cm wide or more
+are a whole number of wide, within 2% each, is said at the top for a grammar's header (`// header: Modulus = 100cm.`,
+`DreamCity::Dck::GuessModulus`); a kit's own arguments mean nothing
+(`DreamCity.Grammar.Dck.ImportRulesGuessCategoriesTilesTagsAndPairs`).
+
+**City Sample's building meshes**, `SM_BLDG_<City>_L<Level>_<Variant>_<Part>_<Index>_N<LOD>` under its `Content/Building`,
+come in with `-Preset=CitySample` as a kit per city and variant, the package `-Kit` gives as a prefix: `-Kit=@game/kits/CitySample`
+writes `CitySample_NY_A`, `CitySample_SF_B` and so on. A slot per mesh of the finest detail, `N1` -- the others are left out --
+named `L<Level>_<Part>_<Index>`, tagged `city:<City>` and `level:<Level>`, in a category per part (`Walls`, `CornerExs`); a
+`CornerEx` or `CornerIn` is `Mirrorable`. Each kit says City Sample's content is for Unreal Engine projects only
+(`DreamCity::Dck::WriteCitySampleKits`, `DreamCity.Grammar.Dck.CitySampleMeshesComeInAsAKitPerCityAndVariant`).
 
 ### Importing City Sample's shape grammars
 

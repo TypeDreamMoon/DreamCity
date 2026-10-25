@@ -10,6 +10,7 @@
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -49,9 +50,17 @@ int32 UDreamCityImportKitCommandlet::Main(const FString& Params)
 	FString Kit;
 	if (!FParse::Value(*Params, TEXT("Folder="), Folder) || !FParse::Value(*Params, TEXT("Kit="), Kit))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityImportKit -Folder=/Game/... -Kit=<package, such as @game/kits/Fence> [-Recursive] [-Force]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityImportKit -Folder=/Game/... -Kit=<package, such as @game/kits/Fence> [-Recursive] [-Force] [-Rules=<file.ini>] [-Preset=CitySample]"));
 		return 1;
 	}
+	FString Preset;
+	FParse::Value(*Params, TEXT("Preset="), Preset);
+	if (!Preset.IsEmpty() && !Preset.Equals(TEXT("CitySample"), ESearchCase::IgnoreCase))
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("There is no preset %s: -Preset=CitySample writes a kit per city and variant of City Sample's building meshes"), *Preset);
+		return 1;
+	}
+	const bool bCitySample = !Preset.IsEmpty();
 	Folder.RemoveFromEnd(TEXT("/"));
 	FText Reason;
 	if (!FPackageName::IsValidLongPackageName(Folder, false, &Reason))
@@ -60,17 +69,26 @@ int32 UDreamCityImportKitCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
-	// Where the kit goes: the file its package names, which is never silently replaced.
+	// Where a kit goes: the file its package names, which is never silently replaced.
+	const bool bForce = FParse::Param(*Params, TEXT("Force"));
+	const auto FileOf = [bForce](const FString& Package, FString& OutFile)
+	{
+		if (!FDreamCityPackages::Default().Resolve(Package, TEXT(".dck"), OutFile))
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("%s is in no package root: name it @dreamcity/..., @game/... or /Game/..."), *Package);
+			return false;
+		}
+		OutFile = FPaths::ConvertRelativePathToFull(OutFile);
+		if (IFileManager::Get().FileExists(*OutFile) && !bForce)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("%s is already there; -Force replaces it"), *OutFile);
+			return false;
+		}
+		return true;
+	};
 	FString File;
-	if (!FDreamCityPackages::Default().Resolve(Kit, TEXT(".dck"), File))
+	if (!bCitySample && !FileOf(Kit, File))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("%s is in no package root: name it @dreamcity/..., @game/... or /Game/..."), *Kit);
-		return 1;
-	}
-	File = FPaths::ConvertRelativePathToFull(File);
-	if (IFileManager::Get().FileExists(*File) && !FParse::Param(*Params, TEXT("Force")))
-	{
-		UE_LOG(LogDreamCity, Error, TEXT("%s is already there; -Force replaces it"), *File);
 		return 1;
 	}
 
@@ -97,9 +115,79 @@ int32 UDreamCityImportKitCommandlet::Main(const FString& Params)
 	}
 	Meshes.Sort();
 
-	// Written, then compiled with the meshes' bounds before it goes to disk.
-	const FString Text = DreamCity::Dck::WriteImportedKit(Kit, Meshes, Folder, LINE_TERMINATOR);
 	const FAssetMeshes Bounds;
+
+	// City Sample's building meshes: a kit per city and variant, KitPrefix_<City>_<Variant>, each compiled before it is written.
+	if (bCitySample)
+	{
+		const TArray<FDreamCityImportedKit> Kits = DreamCity::Dck::WriteCitySampleKits(Kit, Meshes, Folder, LINE_TERMINATOR);
+		if (Kits.IsEmpty())
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("No mesh in %s is named as City Sample's building meshes are, SM_BLDG_<City>_L<Level>_<Variant>_<Part>_<Index>_N1"), *Folder);
+			return 1;
+		}
+		int32 Written = 0;
+		for (const FDreamCityImportedKit& Each : Kits)
+		{
+			FString EachFile;
+			const FDreamCityDckResult Checked = DreamCity::Dck::Compile(Each.Text, &Bounds);
+			for (const FDreamCityDiagnostic& Diagnostic : Checked.Diagnostics)
+			{
+				UE_LOG(LogDreamCity, Warning, TEXT("%s"), *Diagnostic.ToString());
+			}
+			if (Checked.HasErrors() || !FileOf(Each.Kit, EachFile))
+			{
+				UE_LOG(LogDreamCity, Error, TEXT("Kit %s was not written"), *Each.Kit);
+				continue;
+			}
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(EachFile), true);
+			if (FFileHelper::SaveStringToFile(Each.Text, *EachFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			{
+				++Written;
+				UE_LOG(LogDreamCity, Display, TEXT("Wrote %s: kit %s, %d slots"), *EachFile, *Each.Kit, Each.Slots);
+			}
+		}
+		UE_LOG(LogDreamCity, Display, TEXT("Wrote %d of %d kits from %s"), Written, Kits.Num(), *Folder);
+		return Written == Kits.Num() ? 0 : 1;
+	}
+
+	// The import rules: -Rules, else the project's, else the plugin's own.
+	FString RulesFile;
+	if (!FParse::Value(*Params, TEXT("Rules="), RulesFile))
+	{
+		const FString ProjectRules = FPaths::Combine(FPaths::ProjectDir(), TEXT("DCity"), TEXT("kits"), TEXT("_import-rules.ini"));
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+		RulesFile = IFileManager::Get().FileExists(*ProjectRules) ? ProjectRules
+			: Plugin.IsValid() ? FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), TEXT("kits"), TEXT("_import-rules.ini")) : FString();
+	}
+	FDreamCityKitImportRules Rules;
+	FString RulesText;
+	if (!RulesFile.IsEmpty() && FFileHelper::LoadFileToString(RulesText, *RulesFile))
+	{
+		TArray<FString> Problems;
+		Rules = DreamCity::Dck::ParseImportRules(RulesText, Problems);
+		for (const FString& Problem : Problems)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("%s: %s"), *RulesFile, *Problem);
+		}
+		UE_LOG(LogDreamCity, Display, TEXT("Guessing with the rules of %s"), *RulesFile);
+	}
+
+	// The pieces' widths, as their meshes measure them, for the modulus they share.
+	TArray<double> Widths;
+	{
+		const FDreamCityDckResult Measured = DreamCity::Dck::Compile(DreamCity::Dck::WriteImportedKit(Kit, Meshes, Folder, LINE_TERMINATOR), &Bounds);
+		if (const FDreamCityKit* Plain = Measured.Find(Kit))
+		{
+			for (const FDreamCityKitSlot& Slot : Plain->Slots)
+			{
+				Widths.Add(Slot.Size.X);
+			}
+		}
+	}
+
+	// Written, then compiled with the meshes' bounds before it goes to disk.
+	const FString Text = DreamCity::Dck::WriteImportedKit(Kit, Meshes, Folder, Rules, Widths, LINE_TERMINATOR);
 	const FDreamCityDckResult Compiled = DreamCity::Dck::Compile(Text, &Bounds);
 	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
 	{
