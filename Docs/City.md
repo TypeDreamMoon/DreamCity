@@ -868,8 +868,9 @@ district and landmark `Height` expressions run. Nothing reshapes the actor, so a
 carriageway, sidewalks, crossings, median, parking, paint and lanes cut every 5 m and each point set at the ground's height
 under it. Either way the traffic is laid again from the roads as they then lie -- lanes, walkways and parking on the
 ground, not at the heights the roads were drawn at. The bake
-leaves the blocks' land to the ground itself. Raised and sunken roads keep their own heights. It compiles only in the
-level that holds the actor (`DCT8005` otherwise).
+leaves the blocks' land to the ground itself. Raised and sunken roads keep their own heights; a sunken road's cuttings and
+the approaches to its tunnels lie under the actor until **Write To Landscape** opens them in a landscape's edit layer of the
+city's own (`Environment.md`). It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
 In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and is an error in a city (`DCT2006`);
 `highest()` and `center()` are written without brackets, and `every()` and `where()` belong to a wall.

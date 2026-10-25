@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city written into a landscape: into an edit layer of its own, the landscape under the city's ground brought just under
-// it, its own height far off, and written again the same.
+// it, its own height far off, opened in a cutting to its walls, and written again the same.
 
 #include "DreamCityData.h"
 #include "DreamCityLandscapeWrite.h"
@@ -86,6 +86,10 @@ bool FDreamCityLandscapeWriteTest::RunTest(const FString& Parameters)
 
 	const TStrongObjectPtr<UDreamCityData> City(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	City->Environment = Square();
+	// A cutting 40 m by 60 m well off the city's ground, its floor 3 m down.
+	FDreamCityOpenCut& Cut = City->Cuts.AddDefaulted_GetRef();
+	Cut.Ring = { FVector(20000.0, -3000.0, -300.0), FVector(24000.0, -3000.0, -300.0), FVector(24000.0, 3000.0, -300.0), FVector(20000.0, 3000.0, -300.0) };
+	Cut.Bounds = FBox2D(FVector2D(20000.0, -3000.0), FVector2D(24000.0, 3000.0));
 	FDreamCityLandscapeWrite Write;
 	FText Why;
 	if (!TestTrue(TEXT("it is written"), DreamCityEditor::WriteCityToLandscape(*Landscape, *City, Write, Why)))
@@ -117,6 +121,10 @@ bool FDreamCityLandscapeWriteTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("far off, nothing"), int32(Held(FVector2D(-30000.0, 0.0))), int32(LandscapeDataAccess::MidValue));
 	const int32 Between = Held(FVector2D(11000.0, 0.0));
 	TestTrue(FString::Printf(TEXT("10 m beyond its ground, on the way back (%d)"), Between), Between > Expected + 2 && Between < int32(LandscapeDataAccess::MidValue));
+	// In the cutting, 5 m up brought to 20 cm under its floor 3 m down; 10 m outside it, as it was.
+	const int32 InCut = FMath::RoundToInt32(LandscapeDataAccess::MidValue - 820.0 / 100.0 * 128.0);
+	TestTrue(FString::Printf(TEXT("in the cutting, under its floor (%d, %d wanted)"), Held(FVector2D(22000.0, 0.0)), InCut), FMath::Abs(int32(Held(FVector2D(22000.0, 0.0))) - InCut) <= 2);
+	TestEqual(TEXT("beside it, as it was"), int32(Held(FVector2D(26000.0, 0.0))), int32(LandscapeDataAccess::MidValue));
 
 	// Written again, the same: the city's layer is not counted under itself.
 	TestTrue(TEXT("written again"), DreamCityEditor::WriteCityToLandscape(*Landscape, *City, Write, Why));

@@ -117,10 +117,11 @@ namespace DreamCity
 	/**
 	 * Where the sunken roads are open to the sky: each stretch of a road below the ground by less than a tunnel's headroom and
 	 * roof, as the ring of what it takes, its surface out to the outsides of its walls; and each cutting an underground rail
-	 * line comes up through, out to the outsides of its walls (BakeRails). The ground is drawn without them. The
-	 * ground is the ground as drawn: fitted to the streets on ground of the city's own, else BlockLandZ's.
+	 * line comes up through, out to the outsides of its walls (BakeRails). Each corner stands at the height of the floor
+	 * there: the road's edge, or the line's middle. The ground is drawn without them. The ground is the ground as drawn:
+	 * fitted to the streets on ground of the city's own, else BlockLandZ's.
 	 */
-	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> OpenCuts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ);
+	DREAMCITYELEMENTS_API TArray<TArray<FVector>> OpenCuts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ);
 
 	/**
 	 * Draws what the sunken roads run between into Out, a surface of the Tunnel kind: along both edges of a road below the

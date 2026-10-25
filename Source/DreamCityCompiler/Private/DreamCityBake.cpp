@@ -304,7 +304,8 @@ namespace DreamCity::Project
 		Out.Instances.Reset();
 		Out.StreetPieces.Reset();
 		Out.Detached.Reset();
-		DreamCity::BakeStreets(Layout, Out.Surfaces, Baked);
+		Out.Cuts.Reset();
+		DreamCity::BakeStreets(Layout, Out.Surfaces, Baked, &Out.Cuts);
 		// A kind the city gives a material of its own: its texture coordinates, drawn in metres, in repeats of the
 		// material's tile.
 		const auto GiveCityMaterial = [&City](FDreamCitySurfaceMesh& Surface)

@@ -1836,7 +1836,7 @@ namespace DreamCity
 		return Hash.Finalize().Hash;
 	}
 
-	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache)
+	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache, TArray<FDreamCityOpenCut>* OutCuts)
 	{
 		using namespace DreamCityDataPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
@@ -1901,10 +1901,21 @@ namespace DreamCity
 		// Drawn without where a sunken road is open to the sky.
 		TArray<FPolygon> Cuttings;
 		FBox2D CuttingBounds(ForceInit);
-		for (const TArray<FVector2D>& Ring : OpenCuts(Layout, LandZ))
+		for (TArray<FVector>& Ring : OpenCuts(Layout, LandZ))
 		{
-			Cuttings.Add(DreamCityGeometry::RingPolygon(Ring));
+			TArray<FVector2D> Plan;
+			for (const FVector& Corner : Ring)
+			{
+				Plan.Emplace(Corner.X, Corner.Y);
+			}
+			Cuttings.Add(DreamCityGeometry::RingPolygon(Plan));
 			CuttingBounds += DreamCityGeometry::PolygonBounds(Cuttings.Last());
+			if (OutCuts)
+			{
+				FDreamCityOpenCut& Cut = OutCuts->AddDefaulted_GetRef();
+				Cut.Bounds = FBox2D(Plan);
+				Cut.Ring = MoveTemp(Ring);
+			}
 		}
 		// Over the ground the .dct gives, where it gives one, fitted to the streets; else flat, at Z.
 		const FDreamCityFittedGround Fitted(Layout);

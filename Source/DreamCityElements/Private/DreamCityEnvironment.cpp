@@ -379,6 +379,70 @@ namespace DreamCity
 			OutLast = FMath::Min(Most - 1, FMath::FloorToInt32((Max - From) / Step));
 		};
 
+		// Where a tunnel's roof lies over a cell, its top: a street under it is covered, and none of the city's ground there.
+		TArray<float> Roof;
+		Roof.Init(TNumericLimits<float>::Lowest(), Count);
+		for (const FDreamCitySurfaceMesh& Surface : City.Surfaces)
+		{
+			if (Surface.Kind != EDreamCitySurfaceKind::Tunnel)
+			{
+				continue;
+			}
+			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+			{
+				const FVector A(Surface.Positions[Surface.Indices[Index]]);
+				const FVector B(Surface.Positions[Surface.Indices[Index + 1]]);
+				const FVector C(Surface.Positions[Surface.Indices[Index + 2]]);
+				const double Twice = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+				if (FMath::Abs(Twice) < 1.0)
+				{
+					continue;
+				}
+				int32 FirstColumn, LastColumn, FirstRow, LastRow;
+				Span(FMath::Min3(A.X, B.X, C.X), FMath::Max3(A.X, B.X, C.X), Out.Origin.X, Cell, Out.Columns, FirstColumn, LastColumn);
+				Span(FMath::Min3(A.Y, B.Y, C.Y), FMath::Max3(A.Y, B.Y, C.Y), Out.Origin.Y, Cell, Out.Rows, FirstRow, LastRow);
+				for (int32 Row = FirstRow; Row <= LastRow; ++Row)
+				{
+					for (int32 Column = FirstColumn; Column <= LastColumn; ++Column)
+					{
+						const FVector2D P = Out.Origin + FVector2D(Column, Row) * Cell;
+						const double W0 = ((B.X - P.X) * (C.Y - P.Y) - (C.X - P.X) * (B.Y - P.Y)) / Twice;
+						const double W1 = ((C.X - P.X) * (A.Y - P.Y) - (A.X - P.X) * (C.Y - P.Y)) / Twice;
+						const double W2 = 1.0 - W0 - W1;
+						if (W0 >= -1e-9 && W1 >= -1e-9 && W2 >= -1e-9)
+						{
+							float& Top = Roof[Row * Out.Columns + Column];
+							Top = FMath::Max(Top, static_cast<float>(W0 * A.Z + W1 * B.Z + W2 * C.Z));
+						}
+					}
+				}
+			}
+		}
+		// Where a sunken road is open to the sky: its floor is none of the city's ground either -- a landscape is opened over it
+		// to its walls, not eased down towards it (CutLandscapeAt).
+		TArray<TArray<FVector2D>> Cuts;
+		TArray<FBox2D> CutBounds;
+		for (const FDreamCityOpenCut& Cut : City.Cuts)
+		{
+			TArray<FVector2D>& Plan = Cuts.AddDefaulted_GetRef();
+			for (const FVector& Corner : Cut.Ring)
+			{
+				Plan.Emplace(Corner.X, Corner.Y);
+			}
+			CutBounds.Add(Cut.Bounds);
+		}
+		const auto InCut = [&Cuts, &CutBounds](const FVector2D& Point)
+		{
+			for (int32 Index = 0; Index < Cuts.Num(); ++Index)
+			{
+				if (CutBounds[Index].bIsValid && CutBounds[Index].IsInside(Point) && InRing(Point, Cuts[Index]))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
 		for (const FDreamCitySurfaceMesh& Surface : City.Surfaces)
 		{
 			const FUse Use = UseOf(Surface.Kind);
@@ -437,10 +501,17 @@ namespace DreamCity
 						for (int32 Column = FirstColumn; Column <= LastColumn; ++Column)
 						{
 							double W0, W1, W2;
-							if (Weights(Out.Origin + FVector2D(Column, Row) * Cell, W0, W1, W2))
+							const FVector2D At = Out.Origin + FVector2D(Column, Row) * Cell;
+							if (Weights(At, W0, W1, W2))
 							{
-								float& Height = Heights[Row * Out.Columns + Column];
-								Height = FMath::Min(Height, static_cast<float>(W0 * A.Z + W1 * B.Z + W2 * C.Z));
+								const float Z = static_cast<float>(W0 * A.Z + W1 * B.Z + W2 * C.Z);
+								const int32 Here = Row * Out.Columns + Column;
+								if (Use.bStreet && (Z < Roof[Here] - 1.0f || InCut(At)))
+								{
+									continue;
+								}
+								float& Height = Heights[Here];
+								Height = FMath::Min(Height, Z);
 							}
 						}
 					}
@@ -546,6 +617,49 @@ namespace DreamCity
 			Out.ToBuilt[Index] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt64(Built_dm), 0ll, 65535ll));
 			const double Edge = Inside[Index] ? -(ToOutside[Index] - 0.5) : (ToInside[Index] - 0.5);
 			Out.ToEdge[Index] = static_cast<int16>(FMath::Clamp(FMath::RoundToInt64(Edge * Cell / 10.0), -32767ll, 32767ll));
+		}
+		return Out;
+	}
+}
+
+namespace DreamCity
+{
+	double CutLandscapeAt(const TConstArrayView<FDreamCityOpenCut> Cuts, const FVector2D& Point, const double Height, const FDreamCityLandscapeWrite& Write)
+	{
+		double Out = Height;
+		for (const FDreamCityOpenCut& Cut : Cuts)
+		{
+			const int32 Num = Cut.Ring.Num();
+			if (Num < 3 || !Cut.Bounds.bIsValid || Point.X < Cut.Bounds.Min.X || Point.X > Cut.Bounds.Max.X || Point.Y < Cut.Bounds.Min.Y || Point.Y > Cut.Bounds.Max.Y)
+			{
+				continue;
+			}
+			// Inside its outline, and the floor where the outline comes nearest.
+			bool bInside = false;
+			double Nearest = TNumericLimits<double>::Max();
+			double Floor = 0.0;
+			for (int32 Index = 0, Previous = Num - 1; Index < Num; Previous = Index++)
+			{
+				const FVector& A = Cut.Ring[Previous];
+				const FVector& B = Cut.Ring[Index];
+				if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
+				{
+					bInside = !bInside;
+				}
+				const FVector2D Along = FVector2D(B) - FVector2D(A);
+				const double Length2 = Along.SizeSquared();
+				const double T = Length2 > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - FVector2D(A), Along) / Length2, 0.0, 1.0) : 0.0;
+				const double Distance = FVector2D::Distance(Point, FVector2D(A) + Along * T);
+				if (Distance < Nearest)
+				{
+					Nearest = Distance;
+					Floor = FMath::Lerp(A.Z, B.Z, T);
+				}
+			}
+			if (bInside)
+			{
+				Out = FMath::Min(Out, Floor - Write.Sink);
+			}
 		}
 		return Out;
 	}

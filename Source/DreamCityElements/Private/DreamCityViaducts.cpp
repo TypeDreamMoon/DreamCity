@@ -1824,11 +1824,11 @@ namespace DreamCity
 		return true;
 	}
 
-	TArray<TArray<FVector2D>> OpenCuts(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
+	TArray<TArray<FVector>> OpenCuts(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ)
 	{
 		using namespace DreamCityViaductsPrivate;
 
-		TArray<TArray<FVector2D>> Out;
+		TArray<TArray<FVector>> Out;
 		const FDreamCityNetwork& Network = Layout.Network;
 		TOptional<FDrawnGround> Ground;
 		for (int32 Index = 0; Index < Network.SubEdges.Num() && Index < Layout.Streets.Roads.Num(); ++Index)
@@ -1853,7 +1853,8 @@ namespace DreamCity
 			const auto Walled = [&Rows](const int32 Stretch) { return Rows.Below(Stretch) || Rows.Below(Stretch + 1); };
 			const auto Edge = [&Rows](const int32 Row, const bool bLeft, const bool bWalled)
 			{
-				return bWalled ? Rows.Outside(Row, bLeft) : FVector2D(bLeft ? Rows.Left[Row] : Rows.Right[Row]);
+				const FVector& Floor = bLeft ? Rows.Left[Row] : Rows.Right[Row];
+				return FVector(bWalled ? Rows.Outside(Row, bLeft) : FVector2D(Floor), Floor.Z);
 			};
 			for (int32 Start = 0; Start + 1 < Rows.Rows;)
 			{
@@ -1868,7 +1869,7 @@ namespace DreamCity
 					++End;
 				}
 				// At each row, the side of the stretch it is walked from, then of the one it is walked on to where that differs.
-				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
+				TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
 				for (int32 Row = Start; Row <= End + 1; ++Row)
 				{
 					const bool bFrom = Walled(Row > Start ? Row - 1 : Row);
@@ -1908,7 +1909,7 @@ namespace DreamCity
 			const FRailRows Rows = RailRows(Layout.Transit, Index, [&Ground](const FVector2D& Point) { return Ground->At(Point); });
 			const auto Edge = [&Line, &Rows](const int32 Row, const double Sign, const double Half)
 			{
-				return FVector2D(DreamCity::Transit::OffsetAt(Line, Rows.Along[Row], Sign * (Half + TunnelWall)));
+				return FVector(FVector2D(DreamCity::Transit::OffsetAt(Line, Rows.Along[Row], Sign * (Half + TunnelWall))), Rows.Ground[Row] - Rows.Depth[Row]);
 			};
 			for (int32 Start = 0; Start + 1 < Rows.Num();)
 			{
@@ -1922,7 +1923,7 @@ namespace DreamCity
 				{
 					++End;
 				}
-				TArray<FVector2D>& Ring = Out.AddDefaulted_GetRef();
+				TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
 				for (int32 Row = Start; Row <= End + 1; ++Row)
 				{
 					const double From = Rows.Half[Row > Start ? Row - 1 : Row];

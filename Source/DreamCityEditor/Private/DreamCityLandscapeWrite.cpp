@@ -123,7 +123,8 @@ namespace DreamCityEditor
 					const int32 Index = (Row - FromRow) * Width + (Column - MinX);
 					const FVector World = ToWorld.TransformPosition(FVector(Column, Row, Below[Index] * LANDSCAPE_ZSCALE));
 					const FVector2D Plan(World);
-					const double Target = DreamCity::LandscapeHeightAt(Environment, Reach, Plan, World.Z, Write);
+					// Under the city's ground, easing back beyond it; and opened in its cuttings, down to their floors.
+					const double Target = DreamCity::CutLandscapeAt(City.Cuts, Plan, DreamCity::LandscapeHeightAt(Environment, Reach, Plan, World.Z, Write), Write);
 					const double Change = (Target - World.Z) / ScaleZ / LANDSCAPE_ZSCALE;
 					Heights[Index] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt64(LandscapeDataAccess::MidValue + Change), 0ll, 65535ll));
 					if (Paint)

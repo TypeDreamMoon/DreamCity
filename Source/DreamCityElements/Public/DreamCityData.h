@@ -251,6 +251,20 @@ struct TStructOpsTypeTraits<FDreamCityInstanceGroup> : TStructOpsTypeTraitsBase2
 	};
 };
 
+/** Where a sunken road or line is open to the sky -- a cutting, out to the outsides of its walls -- each corner at the height of
+ *  its floor there (DreamCity::OpenCuts). */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityOpenCut
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector> Ring;
+
+	UPROPERTY()
+	FBox2D Bounds = FBox2D(ForceInit);
+};
+
 /** A lot the city let go of (FDreamCityLotOverride::bDetached), as it was last grown: its building's polygons and
  *  pieces, for a lot actor of its own. */
 USTRUCT()
@@ -541,6 +555,10 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityDetachedLot> Detached;
 
+	/** Where its sunken roads and lines are open to the sky: what writing it into a landscape opens the landscape in. */
+	UPROPERTY()
+	TArray<FDreamCityOpenCut> Cuts;
+
 	/** The overrides whose lot or piece the city no longer makes, by the identity each keeps, and the lot or piece each
 	 *  follows: one like it where it stood. A plot whose claimed lot is gone follows it there too. */
 	UPROPERTY()
@@ -706,7 +724,8 @@ namespace DreamCity
 	 * road's strips keeping their texture coordinates; paint as thin strips a little above; and town walls, standing
 	 * their height from below the ground, or laid on it where their grammars build them. Given a cache, a junction
 	 * whose face and cuts are as they were is taken from it instead of being triangulated again; the surfaces come out
-	 * the same to the bit.
+	 * the same to the bit. Into OutCuts, where given, where the sunken roads and lines are open to the sky (OpenCuts).
 	 */
-	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache = nullptr);
+	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache = nullptr,
+		TArray<FDreamCityOpenCut>* OutCuts = nullptr);
 }

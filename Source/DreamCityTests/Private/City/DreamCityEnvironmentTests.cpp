@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A baked city's environment: built on its streets and lots, the ground under a raised road the land's, distances that
-// grow away from what it built and out from its edge, and a texture of it for a material.
+// grow away from what it built and out from its edge, and a texture of it for a material. Over a tunnel the ground is
+// what runs over it, and a landscape is opened in the cuttings, to their walls.
 
 #include "Data/PCGBasePointData.h"
 #include "DreamCityData.h"
@@ -42,7 +43,71 @@ namespace DreamCityEnvironmentTests
 )DCT");
 }
 
+namespace DreamCityEnvironmentTests
+{
+	// A street along X, and a road on level -1 along Y that comes down from the ground to 8 m below it, passes under the
+	// street in a tunnel, and comes back up: in a cutting either side of the tunnel.
+	const TCHAR* const DipCity = TEXT(R"DCT(city Dip(Seed = 17)
+{
+    Boundary = rect(Size = (700m, 700m));
+
+    network {
+        Main  = line((-340m, 0m), (340m, 0m), Class = Street);
+        Under = line((0m, -300m, 0m), (0m, -200m, 0m), (0m, -100m, -8m), (0m, 100m, -8m), (0m, 200m, 0m), (0m, 300m, 0m), Class = Sunk, Level = -1);
+        class Street { Width = 10m; Sidewalk = 2m; Lanes = (1, 1); Crossing = 3m; }
+        class Sunk   { Width = 8m; Sidewalk = 0m; Lanes = (1, 1); }
+    }
+
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 30m);
+    }
+}
+)DCT");
+}
+
 using namespace DreamCityEnvironmentTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityEnvironmentCutTest, "DreamCity.City.Environment.OverATunnelTheGroundIsWhatRunsOverItAndACuttingIsOpened",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityEnvironmentCutTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Dip.dct"), DipCity);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Dip.dct"), SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return true;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	TestEqual(TEXT("two cuttings kept, one either side of the tunnel"), Data->Cuts.Num(), 2);
+
+	// A city whose land the level gives draws none of its own, so its ground is its streets'. Where the street runs over the
+	// tunnel, that is the street's, not the tunnel's floor 8 m down.
+	Data->Surfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Ground; });
+	Data->Environment = DreamCity::MakeEnvironment(*Data);
+	const FDreamCityEnvironmentSample Over = Data->SampleEnvironment(FVector(0.0, 0.0, 0.0));
+	TestTrue(FString::Printf(TEXT("over the tunnel, the street's ground (%.0f cm)"), Over.GroundHeight), Over.bGround && FMath::Abs(Over.GroundHeight) < 50.0f);
+
+	// Written into a landscape 5 m up: in the cutting, halfway down to the tunnel, 20 cm under its floor 4 m down; 20 m beside
+	// it, outside its walls, as the landscape is written there anyway; over the tunnel, under the street.
+	const FDreamCityGroundReach Reach = DreamCity::ReachOfGround(Data->Environment);
+	FDreamCityLandscapeWrite Write;
+	const auto Written = [&Data, &Reach, &Write](const FVector2D& Point)
+	{
+		return DreamCity::CutLandscapeAt(Data->Cuts, Point, DreamCity::LandscapeHeightAt(Data->Environment, Reach, Point, 500.0, Write), Write);
+	};
+	const double InCut = Written(FVector2D(0.0, -15000.0));
+	TestTrue(FString::Printf(TEXT("in the cutting, under its floor (%.0f cm)"), InCut), FMath::IsNearlyEqual(InCut, -420.0, 30.0));
+	const FVector2D Beside(2000.0, -15000.0);
+	TestEqual(TEXT("beside it, as it would be without it"), Written(Beside), DreamCity::LandscapeHeightAt(Data->Environment, Reach, Beside, 500.0, Write), 1e-6);
+	const double OverTunnel = Written(FVector2D(0.0, 0.0));
+	TestTrue(FString::Printf(TEXT("over the tunnel, under the street (%.0f cm)"), OverTunnel), FMath::IsNearlyEqual(OverTunnel, -20.0, 30.0));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityEnvironmentTest, "DreamCity.City.Environment.ACitySaysWhereItBuiltHowFarAndItsGround",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

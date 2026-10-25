@@ -6,6 +6,7 @@
 #include "DreamCityEnvironment.generated.h"
 
 class UDreamCityData;
+struct FDreamCityOpenCut;
 
 // What a city is to what grows and lies round it -- trees and grass, a PCG ecology, a landscape: where the city has built,
 // how far a place is from what it built and from its edge, and how high the ground it draws is, on a square grid over the
@@ -137,6 +138,13 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API double LandscapeHeightAt(const FDreamCityEnvironment& Environment, const FDreamCityGroundReach& Reach, const FVector2D& Point, double Own,
 		const FDreamCityLandscapeWrite& Write);
+
+	/**
+	 * Where the city opens the ground -- in a cutting a sunken road or line runs in, out to the outsides of its walls
+	 * (UDreamCityData::Cuts) -- the height a landscape should have at a point there: Sink under the cutting's floor, its floor
+	 * that of the nearest point of its outline; Height where that is lower, and outside every cutting.
+	 */
+	DREAMCITYELEMENTS_API double CutLandscapeAt(TConstArrayView<FDreamCityOpenCut> Cuts, const FVector2D& Point, double Height, const FDreamCityLandscapeWrite& Write);
 
 	/** How wide an environment's cells are unless asked otherwise, cm. */
 	inline constexpr double EnvironmentCell = 400.0;

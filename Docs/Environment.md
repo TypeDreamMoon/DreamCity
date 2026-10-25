@@ -51,6 +51,10 @@ city into its `Landscape` as `LandscapeWrite` says (`FDreamCityLandscapeWrite`),
 
 - under the city's ground the landscape lies `Sink` under it (20 cm), so it never comes up through it;
 - beyond it, over `Blend` (30 m), it eases back to its own height, smoothly, from the height of the city's ground nearest;
+- in a cutting a sunken road or line runs in -- open to the sky, out to the outsides of its walls (`UDreamCityData::Cuts`)
+  -- it lies `Sink` under the cutting's floor, so a city on ground a level actor gives (`Ground = Project`) has its cuttings
+  and the mouths of its tunnels opened in the landscape; just outside their walls it is as it would be without them, and over
+  a tunnel it stays: a tunnel's floor, under its roof, is none of the city's ground, nor is a cutting's;
 - further off it is as it was;
 - and where `PaintLayer` names one of the landscape's layers, that layer is painted as much as the city has built.
 
