@@ -167,12 +167,33 @@ proxies, and prepares the new revision.
   go, 26.6 of its 28.4 ms (`DreamCity.Runtime.Stream.PlacedPiecesAreAddedAFewAnUpdate`).
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
-- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy: each lot's footprint
-  raised to its height, one dynamic mesh a cell, of the boxes' muted material, with no collision and no shadow -- the
-  city's skyline before its buildings. One cell's proxy is made per update, nearest first; it stays while its cell grows
-  and goes once the cell is grown, or once the cell is further than `FarRange` and half a cell. A city grown at run time
-  has no HLODs built from its meshes; the proxies stand in for them
-  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`).
+- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy, one dynamic mesh a
+  cell, of the boxes' muted material, with no collision and no shadow -- the city's skyline before its buildings: the
+  cell's far mesh where the asset has one made at the component's `CellSize` (below), else each lot's footprint raised
+  to its height. One cell's proxy is made per update, nearest first; it stays while its cell grows and goes once the cell
+  is grown, or once the cell is further than `FarRange` and half a cell
+  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`,
+  `DreamCity.Runtime.Stream.ProxiesDrawTheFarCellsMadeAtTheirCellSize`).
+
+### Far cells
+
+What a baked city's cells have in their HLODs, a city grown at run time has in its far cells: each cell's buildings as one
+coarse mesh, kept in the asset (`UDreamCityData::FarCells`, `FarCellSize`). The city actor's **Build Far Cells** button
+(`ADreamCityActor::BuildFarCells`) makes them at its Dream City Runtime component's `CellSize` -- with none, the size they
+were made at last, else 128 m -- and the commandlet with `-FarCells`, or `-FarCells=<cm>` (`Project.md`, The commandlet).
+For each cell with lots -- the lots the component would grow there, those let go of left out -- every building is grown
+again from the asset as the bake grew it and gathered whole: its polygons, the triangles the bake made of a piece it bent
+or cut, every other piece's mesh as the engine builds it to draw it, the unit cube for a slot without one; a mesh that is
+not there is drawn nowhere, so not there either. Each piece's surface is welded on its own, and the cell's mesh simplified
+by quadric error towards 4000 triangles (`DreamCity::Project::MakeFarCells`), as many cells side by side as there are
+worker threads. The triangles are kept flat, a building's corners left sharp, and are drawn in one material, as the
+footprints are. Reading meshes' sources, they are made in the editor and its commandlets only.
+
+A bake empties them -- they would no longer be its buildings -- and keeps the size they were made at: build them again after
+one, or bake with `-FarCells`. Until then the component draws the lots' footprints
+(`DreamCity.Runtime.Far.FarCellsAreEachCellsBuildingsSimplified`,
+`DreamCity.Runtime.Far.FarCellsReadThePiecesMeshesAndWhatTheBakeBent`: every triangle of every building there before it is
+simplified, each piece's faces covered facing out; fewer after, none beyond the cell's buildings).
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
@@ -222,5 +243,4 @@ as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit b
 
 ## Not yet
 
-- Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
-  city's cells have those.
+- Far cells are made whole, every cell, and a bake empties them all: one lot changed is every cell made again.

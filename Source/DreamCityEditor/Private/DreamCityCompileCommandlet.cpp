@@ -5,11 +5,13 @@
 #include "DreamCityActor.h"
 #include "DreamCityCellBake.h"
 #include "DreamCityData.h"
+#include "DreamCityFarCells.h"
 #include "DreamCityLog.h"
 #include "DreamCityLayout.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
+#include "DreamCityRuntimeComponent.h"
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
@@ -174,7 +176,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-FarCells[=<cm>]] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -352,6 +354,20 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes, %d pieces along the streets in %.1f s; %d errors, %d warnings"),
 		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->StreetPieceCount(), BakeSeconds, Data->Errors, Data->Warnings);
+	// -FarCells makes the far cells a city grown at run time draws far away, which the bake emptied: at the size given,
+	// else the size they were made at last, else a runtime component's.
+	if (FParse::Value(*Params, TEXT("FarCells="), Data->FarCellSize) || FParse::Param(*Params, TEXT("FarCells")))
+	{
+		const double FarCellSize = Data->FarCellSize > 0.0 ? Data->FarCellSize : GetDefault<UDreamCityRuntimeComponent>()->CellSize;
+		const double FarStarted = FPlatformTime::Seconds();
+		const int32 Made = DreamCity::Project::MakeFarCells(*Data, FarCellSize);
+		int32 FarTriangles = 0;
+		for (const FDreamCityFarCell& Far : Data->FarCells)
+		{
+			FarTriangles += Far.Mesh.Indices.Num() / 3;
+		}
+		UE_LOG(LogDreamCity, Display, TEXT("Made %d far cells of %.0f m, %d triangles, in %.1f s"), Made, FarCellSize / 100.0, FarTriangles, FPlatformTime::Seconds() - FarStarted);
+	}
 	Data->MarkPackageDirty();
 	if (!SaveAsset(*Data))
 	{

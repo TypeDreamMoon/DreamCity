@@ -174,6 +174,15 @@ public:
 
 	/** What FindSeams does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> SeamsHandler;
+
+	/** Makes the baked city's far cells: each run-time cell's buildings as one simplified mesh kept in its asset, which a
+	 *  Dream City Runtime component draws far away instead of the lots' footprints raised (Runtime.md). A bake empties
+	 *  them: build them again after one. */
+	UFUNCTION(CallInEditor, Category = "Dream City|Runtime")
+	void BuildFarCells();
+
+	/** What BuildFarCells does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
 #endif
 
 #if WITH_EDITORONLY_DATA

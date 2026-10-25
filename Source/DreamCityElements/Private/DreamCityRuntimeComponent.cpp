@@ -156,6 +156,8 @@ bool UDreamCityRuntimeComponent::Prepare()
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
 	Prepared->MadePieces = Data->MadePieces;
+	Prepared->FarCells = Data->FarCells;
+	Prepared->FarCellSize = Data->FarCellSize;
 	for (const FDreamCityDetachedLot& Lot : Data->Detached)
 	{
 		Prepared->Detached.AddDefaulted_GetRef().Lot = Lot.Lot;
@@ -437,10 +439,12 @@ void UDreamCityRuntimeComponent::DropProxies()
 
 UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cell)
 {
-	// Each lot's footprint raised to its height: a top, and a wall down each edge facing out.
+	// The cell's buildings simplified, where the editor made them at this cell size; else each lot's footprint raised to
+	// its height: a top, and a wall down each edge facing out.
 	FDreamCitySurfaceMesh Masses;
 	Masses.Kind = EDreamCitySurfaceKind::Building;
-	for (const int32 Index : LotsByCell.FindRef(Cell))
+	const FDreamCitySurfaceMesh* Far = Prepared->FindFarCell(Cell, CellSize);
+	for (const int32 Index : Far ? TArray<int32>() : LotsByCell.FindRef(Cell))
 	{
 		const FDreamCityLot& Lot = Prepared->Lots[Index];
 		const double Height = Lot.Values.FindRef(DreamCity::LotValues::Height);
@@ -470,13 +474,14 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 			Masses.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, Out);
 		}
 	}
-	if (Masses.Indices.IsEmpty())
+	const FDreamCitySurfaceMesh& Drawn = Far ? *Far : Masses;
+	if (Drawn.Indices.IsEmpty())
 	{
 		return nullptr;
 	}
 	UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(GetOwner(), NAME_None, RF_Transient);
 	DreamCityRuntimePrivate::AttachInWorldSpace(*Component, *this);
-	Component->SetMesh(DreamCityDrawing::MeshOf({ Masses }));
+	Component->SetMesh(DreamCityDrawing::MeshOf({ Drawn }));
 	Component->ConfigureMaterialSet({ MaterialFor(DreamCityDrawing::BoxKind, FString()) });
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Component->SetCastShadow(false);

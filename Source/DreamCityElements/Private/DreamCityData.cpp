@@ -1103,6 +1103,17 @@ const TArray<FDreamCitySurfaceMesh>* UDreamCityData::FindMadePiece(const FDreamC
 	return MadePieces.IsValidIndex(Index) && MadePieces[Index].Instance == Instance ? &MadePieces[Index].Surfaces : nullptr;
 }
 
+const FDreamCitySurfaceMesh* UDreamCityData::FindFarCell(const FIntPoint& Cell, const double CellSize) const
+{
+	if (CellSize <= 0.0 || !FMath::IsNearlyEqual(FarCellSize, CellSize))
+	{
+		return nullptr;
+	}
+	const auto Before = [](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; };
+	const int32 Index = Algo::LowerBound(FarCells, Cell, [&Before](const FDreamCityFarCell& Far, const FIntPoint& Value) { return Before(Far.Cell, Value); });
+	return FarCells.IsValidIndex(Index) && FarCells[Index].Cell == Cell ? &FarCells[Index].Mesh : nullptr;
+}
+
 TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
 {
 	namespace Version = DreamCityDataVersion;

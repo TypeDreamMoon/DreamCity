@@ -329,6 +329,8 @@ namespace DreamCity::Project
 		Out.Detached.Reset();
 		Out.Cuts.Reset();
 		Out.MadePieces.Reset();
+		// No longer its buildings; their size is kept, for making them again.
+		Out.FarCells.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces, Baked, &Out.Cuts);
 		// A kind the city gives a material of its own: its texture coordinates, drawn in metres, in repeats of the
 		// material's tile.

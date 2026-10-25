@@ -82,6 +82,16 @@ void ADreamCityActor::FindSeams()
 	}
 }
 
+TFunction<void(ADreamCityActor&)> ADreamCityActor::FarCellsHandler;
+
+void ADreamCityActor::BuildFarCells()
+{
+	if (FarCellsHandler)
+	{
+		FarCellsHandler(*this);
+	}
+}
+
 namespace DreamCityActorEditing
 {
 	/**

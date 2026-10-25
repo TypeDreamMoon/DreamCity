@@ -296,6 +296,20 @@ struct DREAMCITYELEMENTS_API FDreamCityMadePiece
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 };
 
+/** One cell's buildings as one coarse mesh, world space, for a city grown at run time to draw far away
+ *  (DreamCity::Project::MakeFarCells): the lots in the cell, as UDreamCityRuntimeComponent counts them, simplified. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityFarCell
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FIntPoint Cell = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	FDreamCitySurfaceMesh Mesh;
+};
+
 /**
  * What growing a lot needs once the compiler is gone, as the bake kept it: the grammars the city compiled and the kits
  * they are built from, the pieces hands changed, and the meshes the bake asked for and did not find. A lot grown from
@@ -574,6 +588,16 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityMadePiece> MadePieces;
 
+	/** The cells a city grown at run time draws far away, ordered by Y and then X, made in the editor from the lots' buildings
+	 *  (DreamCity::Project::MakeFarCells). A bake empties them, as they would no longer be its buildings; a runtime
+	 *  component with no far cell of its cell size draws the lots' footprints raised instead. */
+	UPROPERTY()
+	TArray<FDreamCityFarCell> FarCells;
+
+	/** The cell size (cm) the far cells were made at, kept when a bake empties them: what making them again makes them at. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	double FarCellSize = 0.0;
+
 	/** Where its sunken roads and lines are open to the sky: what writing it into a landscape opens the landscape in. */
 	UPROPERTY()
 	TArray<FDreamCityOpenCut> Cuts;
@@ -661,6 +685,9 @@ public:
 
 	/** The triangles the bake made a piece of, by its identity: null for a piece laid as an instance. */
 	const TArray<FDreamCitySurfaceMesh>* FindMadePiece(const FDreamCityId& Instance) const;
+
+	/** A cell's far mesh, made at CellSize: null when there is none, or the far cells were made at another size. */
+	const FDreamCitySurfaceMesh* FindFarCell(const FIntPoint& Cell, double CellSize) const;
 
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
 	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use; street
