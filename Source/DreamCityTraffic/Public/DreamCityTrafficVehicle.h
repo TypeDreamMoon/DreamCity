@@ -75,4 +75,10 @@ public:
 	{
 		return 35.0;
 	}
+
+	/** Whether it is wrecked, no car to drive: the traffic lets go of it, and never takes it up again until it is put away. */
+	virtual bool IsWrecked() const
+	{
+		return false;
+	}
 };

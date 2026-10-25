@@ -8,13 +8,15 @@
 #include "DreamCityChaosVehicle.generated.h"
 
 class UChaosWheeledVehicleMovementComponent;
+class UPhysicsAsset;
 class USkeletalMeshComponent;
 
 /**
  * A wheeled vehicle of the engine's, Chaos, as the traffic's: a kind's Actor. Make a Blueprint of it for each car -- its
  * skeletal mesh and physics asset, its wheels' bones and classes, its engine -- as for any Chaos vehicle. The traffic
  * drives it as a player would, by throttle, brake and steering, with no controller needed; a player possesses it as any
- * vehicle pawn.
+ * vehicle pawn. A car made of panels -- City Sample's, its doors, hood and bumpers each a body held to its frame -- is
+ * driven as one body of them all, and comes apart only when it is wrecked (Panels).
  */
 UCLASS(Blueprintable, ClassGroup = "Dream City")
 class DREAMCITYTRAFFICCHAOS_API ADreamCityChaosVehicle : public AWheeledVehiclePawn, public IDreamCityTrafficVehicle
@@ -37,22 +39,76 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Units = "cm", ClampMin = "1"))
 	float WheelBase = 270.0f;
 
+	/**
+	 * A physics asset of a body for each panel, each held to the frame, as City Sample's cars have. Driven, the car is one
+	 * body of all their shapes, on its root, made from it as the car is; hit so hard its speed changes by CrashSpeed, it is
+	 * wrecked: these bodies, each held as the asset holds it, those within LooseReach of the hit come loose where it changed
+	 * by LooseSpeed -- and the traffic drives it no more. Put away, it is whole again. Unset, its mesh's physics asset is
+	 * what it is, and nothing wrecks it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Panels")
+	TObjectPtr<UPhysicsAsset> Panels;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Panels", meta = (Units = "cm/s", ClampMin = "0"))
+	float CrashSpeed = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Panels", meta = (Units = "cm/s", ClampMin = "0"))
+	float LooseSpeed = 900.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Panels", meta = (Units = "cm", ClampMin = "0"))
+	float LooseReach = 150.0f;
+
 	UFUNCTION(BlueprintPure, Category = "Dream City")
 	EDreamCityVehicleMode GetMode() const
 	{
 		return Mode;
 	}
 
+	/** Wrecks it now as a hit at Where that changed its speed by Speed does: its panels' bodies, those near Where loose. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Panels")
+	void Wreck(const FVector& Where, float Speed);
+
+	/** Whole again, as it was made. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Panels")
+	void Mend();
+
+	/** The one body of all its panels' shapes it is driven as; null without Panels. */
+	UPhysicsAsset* GetWhole() const
+	{
+		return Whole;
+	}
+
 	UChaosWheeledVehicleMovementComponent* GetWheeledMovement() const;
 
 	virtual void PostInitializeComponents() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	virtual void SetTrafficMode(EDreamCityVehicleMode InMode, const FVector& Velocity) override;
 	virtual void SetDriveInputs(const FDreamCityDriveInputs& Inputs) override;
 	virtual UPrimitiveComponent* GetTrafficBody() const override;
 	virtual FTransform GetTrafficOffset() const override;
 	virtual double GetTrafficWheelBase() const override;
+	virtual bool IsWrecked() const override
+	{
+		return bWrecked;
+	}
 
 private:
+	/** Hit hard enough, wrecked as the next frame begins: nothing is made or let go of in the physics scene while it tells
+	 *  of its hits. */
+	UFUNCTION()
+	void OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
+
+	/** Its mesh made of Whole, or of Panels, going on as it went. */
+	void Become(UPhysicsAsset* Asset, bool bSimulate);
+
 	EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Kinematic;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPhysicsAsset> Whole;
+
+	bool bWrecked = false;
+	bool bWreckWaiting = false;
+	FVector WreckAt = FVector::ZeroVector;
+	float WreckSpeed = 0.0f;
 };

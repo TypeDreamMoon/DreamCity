@@ -205,8 +205,13 @@ brake and steering with no controller; a player possesses it as any vehicle pawn
 following the first's pose, for cars, like City Sample's, that drive a bare skeleton and dress it; `RoadOffset` is where
 the actor stands from the car's middle on the road, for a mesh whose origin is elsewhere; `WheelBase` is between its axles.
 
-- The physics asset wants one body, or a few welded, over the wheels: one of many bodies simulated apart -- a car made to
-  crumple -- is no body to drive.
+- A car made of panels -- City Sample's, its doors, hood, bumpers and trunk each a body held to its frame -- is given that
+  physics asset as its `Panels`. It is driven as one body of all the panels' shapes on its root bone, made from them where
+  each was made (a convex shape as its bounds' box); hit so hard its speed changes by `CrashSpeed` (6 m/s), it is wrecked
+  as the next frame begins: the panels each a body as the asset holds them, those within `LooseReach` of the hit let go of
+  where it changed by `LooseSpeed`, and the traffic drives it no more nor takes it up again (`IsWrecked`). Put away, it is
+  whole again. Without `Panels`, the physics asset wants one body, or a few welded, over the wheels: many bodies
+  simulated apart are no body to drive.
 - Set up by hand in C++ rather than in a Blueprint -- wheels or engine given after the actor is spawned -- the vehicle was
   set up as its mesh registered, before them; a vehicle set up with no engine turns its engine off for good. Call
   `EnableMechanicalSim(true)` and `RecreatePhysicsState()` on its movement once it is as it should be.

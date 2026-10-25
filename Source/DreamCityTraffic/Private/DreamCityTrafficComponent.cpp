@@ -1354,9 +1354,10 @@ void UDreamCityTrafficComponent::SyncBodies()
 		const FTransform Ground = GroundOf(*Actor);
 		const FVector Forward = Ground.GetUnitAxis(EAxis::X);
 		const FDreamCityAgentHandle Handle = Sim->GetVehicles().HandleOf(Slot);
+		const IDreamCityTrafficVehicle* AsTraffic = AsVehicle(Actor);
 		double Along = 0.0;
 		double Off = 0.0;
-		if (!Sim->Measure(Handle, Ground.GetLocation() + Forward * (Length * 0.5), Length + 500.0, 1500.0, Along, Off)
+		if ((AsTraffic && AsTraffic->IsWrecked()) || !Sim->Measure(Handle, Ground.GetLocation() + Forward * (Length * 0.5), Length + 500.0, 1500.0, Along, Off)
 			|| Off > LoseDistance || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
 		{
 			Lose(Slot);
@@ -1620,7 +1621,9 @@ void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewe
 			Loose.RemoveAt(Index);
 			continue;
 		}
-		if (Body.Settled < RejoinTime || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
+		// Wrecked, it is no car to drive again: it waits to be put away.
+		const IDreamCityTrafficVehicle* AsTraffic = AsVehicle(Actor);
+		if (Body.Settled < RejoinTime || Ground.GetUnitAxis(EAxis::Z).Z < 0.7 || (AsTraffic && AsTraffic->IsWrecked()))
 		{
 			continue;
 		}
