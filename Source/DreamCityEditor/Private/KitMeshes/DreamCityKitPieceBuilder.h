@@ -55,6 +55,8 @@ namespace DreamCity::KitMeshes
 		/** A stain on the ground, oil dark and glossy, drawn by the stain master (CreateStainMaster): solid at the piece's middle,
 		 *  ragged towards its edge and gone at it. */
 		Stain,
+		/** What warns traffic off: a crash cushion's body, a post's bands -- a muted amber. */
+		Hazard,
 		Num,
 	};
 

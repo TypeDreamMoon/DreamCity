@@ -430,6 +430,46 @@ where a traffic light shows that road's light -- the middle lamp of its head, fa
 (`Traffic.md`, The lamps). The street kit's `SignalStart` and `SignalEnd` are traffic lights whose middle lens stands
 where the profile above marks it.
 
+### Gore profiles
+
+A profile whose header says `Gore = true` dresses the gores where roads part instead -- where a ramp parts from its
+freeway or joins it, or a raised road forks (`Roads.md`, The gore). A road class names it with `Gores = Name` (`City.md`).
+Its piece is the gore straightened along its middle: Y from where its sides part, 0, out to its nose, `gore.length` --
+less the parapet across the nose of one on a deck; X across it from its right side, 0, to its left, `gore.width`, as one
+looks out along it; Z up. The section is as wide as the nose, and where the gore is narrower what is laid in it is laid
+across it in proportion -- a piece laid at `Place = 0.5` stands on its middle wherever along it, one at X = 0 on its right
+side -- its origin's place, not the piece itself. It is paved as its roads are, with no kerb: nothing stands a kerb up.
+Its expressions read the gore and the city's fields, and neither `road.*`, `corner.*` nor `lot.*` (DCG2040), nor can a
+street or corner profile read `gore.*`; it takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be
+reversed, nor be a corner profile too.
+
+```text
+// The library's (@dreamcity/grammars/Streets.dcg): a post on its middle every 3 m or so from where it is 60 cm wide, and
+// where traffic drives at its nose a crash cushion against the nose instead of the last of them.
+profile FreewayGore(Kit = "@dreamcity/kits/Street", Gore = true)
+{
+    Section -> split(Y) "[Narrow][Rest]"
+    Narrow(Size = gore.length * (60cm / max(gore.width, 60cm))) -> nil
+    Rest(Size = 1m, Scalable) when gore.faced > 0 -> split(Y) "[Posts][Nose]"
+    Rest -> Posts
+    Posts(Size = 1m, Scalable) -> split(Y) "[Gap, Post]*[Gap]"
+    Gap(Size = 3m, Scalable) -> nil
+    Post(Size = Kit.Delineator.Size.y) -> mesh(Kit.Delineator, Fit = None, Place = 0.5)
+    Nose(Size = Kit.Cushion.Size.y) -> mesh(Kit.Cushion, Fit = None, Place = 0.5)
+}
+```
+
+| | |
+| --- | --- |
+| `gore.length` | along its middle from where its sides part to its nose, less the parapet across the nose of one on a deck, cm |
+| `gore.width` | across its nose, cm: 3 m |
+| `gore.angle` | how wide it opens between its sides, degrees |
+| `gore.faced` | 1 where traffic beside it runs out along it towards its nose -- a road parting from another -- so that the nose faces it; 0 where the two join |
+| `gore.layer` | 0 on the ground, above it on a deck, below it for sunken roads |
+
+Its scopes hang off the gore, scope id = H(Scope, gore, path), scope seed = H(seed, gore's seed, path), the gore's identity
+H(Node, node, "gore", first road, last road) (`DreamCity::GorePieces`, `DreamCityStreetProfiles.h`).
+
 ### Name plates
 
 A street or corner profile stands a road's name plates by marking each face of a plate with `point("name", Facing = ...)`:

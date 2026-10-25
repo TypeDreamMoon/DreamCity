@@ -214,6 +214,9 @@ namespace DreamCity::KitMeshes
 			return Look(FColor(162, 40, 36), 0.45f, 0.0f, 0.0f, 0.0f, 0.03f);
 		case ESurface::SignWhite:
 			return Look(FColor(232, 232, 226), 0.45f);
+		case ESurface::Hazard:
+			// Amber that reads from a distance without shouting: a little dulled, a little worn.
+			return Look(FColor(156, 122, 62), 0.6f, 0.0f, 0.03f, 0.0f, 0.04f);
 		case ESurface::Stain:
 		{
 			// Oil: nearly black, and a little glossier than the asphalt under it.

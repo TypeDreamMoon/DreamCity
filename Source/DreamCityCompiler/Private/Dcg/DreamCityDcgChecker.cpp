@@ -199,9 +199,10 @@ namespace DreamCity::Dcg
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
-				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner") || Expr.Text == TEXT("field"))
+				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -212,7 +213,8 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -266,7 +268,7 @@ namespace DreamCity::Dcg
 				// field.Name.min the most and least along its Y. Which fields there are is the city's to say, not the grammar's.
 				if (Root.Equals(TEXT("field"), ESearchCase::CaseSensitive))
 				{
-					if (!Allow(Allowed.bRoad || Allowed.bCorner, Pos, TEXT("field.*"), Allowed))
+					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("field.*"), Allowed))
 					{
 						return INDEX_NONE;
 					}
@@ -301,6 +303,32 @@ namespace DreamCity::Dcg
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
 					{
 						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control and last_control"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// A gore's values, read as a corner's are.
+				if (Root.Equals(TEXT("gore"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bGore, Pos, TEXT("gore.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::GoreValues;
+					const FName Lengths[] = { Length, Width };
+					const FName Angles[] = { Angle };
+					const FName Counts[] = { Faced, Layer };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a gore has length, width, angle, faced and layer"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
@@ -533,12 +561,12 @@ namespace DreamCity::Dcg
 				}
 			}
 
-			/** profile Name(Kit = "...", Align = Center | Left | Right, MinWidth = <length>, Reverse = <bool>, Corner = <bool>). */
+			/** profile Name(Kit = "...", Align = Center | Left | Right, MinWidth = <length>, Reverse = <bool>, Corner = <bool>, Gore = <bool>). */
 			void ProfileHeader()
 			{
 				const FAstCall& Call = File.Calls[GrammarAst.Header];
 				TArray<const FAstArg*> Bound;
-				Bind(Call, { TEXT("Kit"), TEXT("Align"), TEXT("MinWidth"), TEXT("Reverse"), TEXT("Corner") }, Bound);
+				Bind(Call, { TEXT("Kit"), TEXT("Align"), TEXT("MinWidth"), TEXT("Reverse"), TEXT("Corner"), TEXT("Gore") }, Bound);
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
@@ -551,13 +579,14 @@ namespace DreamCity::Dcg
 				}
 				FAllowed Plain;
 				Plain.Where = TEXT("in the profile's header, which takes plain values");
-				for (const int32 Slot : { 2, 3, 4 })
+				for (const int32 Slot : { 2, 3, 4, 5 })
 				{
 					if (!Bound[Slot])
 					{
 						continue;
 					}
-					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 2 ? EDim::Length : EDim::Bool, Slot == 2 ? TEXT("MinWidth") : Slot == 3 ? TEXT("Reverse") : TEXT("Corner"));
+					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 2 ? EDim::Length : EDim::Bool, Slot == 2 ? TEXT("MinWidth") : Slot == 3 ? TEXT("Reverse")
+						: Slot == 4 ? TEXT("Corner") : TEXT("Gore"));
 					double Value = 0;
 					if (Node != INDEX_NONE && !FoldConstant(Node, Value))
 					{
@@ -571,15 +600,27 @@ namespace DreamCity::Dcg
 					{
 						IR->bReverse = Value != 0;
 					}
-					else
+					else if (Slot == 4)
 					{
 						IR->bCorner = Value != 0;
 					}
+					else
+					{
+						IR->bGore = Value != 0;
+					}
 				}
-				// A corner runs one way only, from the first road's cut round to the next road's.
+				// A corner runs one way only, from the first road's cut round to the next road's; a gore out to its nose.
 				if (IR->bCorner && IR->bReverse)
 				{
 					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a corner profile runs round its junction from one road to the next, and cannot be reversed"));
+				}
+				if (IR->bGore && IR->bReverse)
+				{
+					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a gore profile runs out along its gore to its nose, and cannot be reversed"));
+				}
+				if (IR->bCorner && IR->bGore)
+				{
+					Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a profile dresses a junction's corners or the gores where roads part, not both"));
 				}
 			}
 
@@ -590,14 +631,16 @@ namespace DreamCity::Dcg
 				FAllowed Allowed;
 				Allowed.bScope = true;
 				Allowed.bLot = !IR->bProfile;
-				Allowed.bRoad = IR->bProfile && !IR->bCorner;
+				Allowed.bRoad = IR->bProfile && !IR->bCorner && !IR->bGore;
 				Allowed.bCorner = IR->bCorner;
+				Allowed.bGore = IR->bGore;
 				Allowed.bRandom = true;
 				Allowed.bKit = true;
 				Allowed.Consts = MAX_int32;
 				Allowed.Where = IR->bCorner ? TEXT("in a corner profile, which dresses a junction's corner and reads corner.* instead")
+					: IR->bGore ? TEXT("in a gore profile, which dresses a gore where roads part and reads gore.* instead")
 					: IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead")
-					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's");
+					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's");
 				return Allowed;
 			}
 

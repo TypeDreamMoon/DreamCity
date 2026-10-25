@@ -351,6 +351,53 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(46, 40, 0), FVector(60, 52, 5), ESurface::Trim, 0);
 		}
 
+		/**
+		 * A crash cushion at a gore's nose, along Y, its face to the traffic at Y = 0 and its back against the nose at Y = 450:
+		 * two steel skids, six amber bays between dark diaphragms, and at its face a dark panel with amber stripes across it,
+		 * leaning the way traffic is to pass it on either side.
+		 */
+		void Cushion(FPieceBuilder& B)
+		{
+			for (const double X0 : { 6.0, 66.0 })
+			{
+				B.Box(FVector(X0, 0, 0), FVector(X0 + 8, 450, 6), ESurface::Metal);
+			}
+			for (int32 Bay = 0; Bay < 6; ++Bay)
+			{
+				const double Y0 = 34.0 + Bay * 69.0;
+				B.Box(FVector(0, Y0, 0), FVector(80, Y0 + 4, 85), ESurface::Paint);
+				B.Box(FVector(4, Y0 + 4, 6), FVector(76, Y0 + 69, 80), ESurface::Hazard);
+			}
+			// Its back plate, against the nose.
+			B.Box(FVector(0, 446, 0), FVector(80, 450, 85), ESurface::Paint);
+			B.Box(FVector(4, 1, 6), FVector(76, 34, 80), ESurface::Shadow);
+			// The stripes on the face, each a band leaning out from the middle, clipped to the panel.
+			for (const double Hand : { -1.0, 1.0 })
+			{
+				for (const double Start : { 10.0, 34.0, 58.0 })
+				{
+					const double Z0 = Start;
+					const double Z1 = Start + 12.0;
+					const double X0 = 40.0;
+					const double X1 = Hand > 0 ? 76.0 : 4.0;
+					const double Rise = (X1 - X0) * Hand * 0.6;
+					const FVector Band[] = { FVector(X0, 0, Z0), FVector(X1, 0, FMath::Min(Z0 + Rise, 80.0)), FVector(X1, 0, FMath::Min(Z1 + Rise, 80.0)), FVector(X0, 0, Z1) };
+					B.Polygon(Band, FVector(0, -1, 0), ESurface::Hazard);
+				}
+			}
+		}
+
+		/** A post that marks a gore's middle round (10, 10): a dark foot, a white flexible stem and two amber bands near its top. */
+		void Delineator(FPieceBuilder& B)
+		{
+			Column(B, 10, 10, 10, 0, 3, ESurface::Paint);
+			Column(B, 10, 10, 4, 3, 58, ESurface::SignWhite);
+			Column(B, 10, 10, 4.3, 58, 64, ESurface::Hazard);
+			Column(B, 10, 10, 4, 64, 68, ESurface::SignWhite);
+			Column(B, 10, 10, 4.3, 68, 74, ESurface::Hazard);
+			Column(B, 10, 10, 4, 74, 80, ESurface::SignWhite);
+		}
+
 		/** A piece standing on the ground: its Z, out of the section, is up. */
 		FKitPiece StreetPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
 		{
@@ -390,6 +437,8 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("RailPost"), FVector(10, 10, 95), FVector(5, 5, 0), &StreetMeshes::RailPost),
 			StreetPiece(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0), &StreetMeshes::Bin),
 			StreetPiece(TEXT("Litter"), FVector(100, 100, 6), FVector(50, 50, 0), &StreetMeshes::Litter),
+			StreetPiece(TEXT("Cushion"), FVector(80, 450, 85), FVector(40, 0, 0), &StreetMeshes::Cushion),
+			StreetPiece(TEXT("Delineator"), FVector(20, 20, 80), FVector(10, 10, 0), &StreetMeshes::Delineator),
 		};
 	}
 }

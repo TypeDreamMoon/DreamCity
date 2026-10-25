@@ -544,7 +544,7 @@ namespace DreamCity::Dct
 						// A class or a district gives it a value by its name, so it may not be called as one of theirs is.
 						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
-							TEXT("Profile"), TEXT("Corners"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
+							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
 							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
@@ -2684,7 +2684,7 @@ namespace DreamCity::Dct
 						CompileFieldValue(Statement, Class.Fields);
 						continue;
 					}
-					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
+					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
 						|| Name == TEXT("BusLane") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
@@ -2819,13 +2819,27 @@ namespace DreamCity::Dct
 							Class.CornersColumn = Statement.ValuePos.Column;
 						}
 					}
+					else if (Name == TEXT("Gores"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Gores is the name of a gore profile, as in Gores = Gore_City"));
+						}
+						else
+						{
+							Class.Gores = FName(Word);
+							Class.GoresLine = Statement.ValuePos.Line;
+							Class.GoresColumn = Statement.ValuePos.Column;
+						}
+					}
 					else if (Name == TEXT("Control"))
 					{
 						ReadControl(Statement, Class.Street.Control);
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Profile, Corners and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.

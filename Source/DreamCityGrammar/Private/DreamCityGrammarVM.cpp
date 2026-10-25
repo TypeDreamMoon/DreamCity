@@ -755,6 +755,7 @@ namespace DreamCityGrammarVMPrivate
 			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bCorner
 				? FString::Printf(TEXT("corner.%s is not set on the corner of %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
+				: Grammar.bGore ? FString::Printf(TEXT("gore.%s is not set on the gore %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
 			return 0;
 		}

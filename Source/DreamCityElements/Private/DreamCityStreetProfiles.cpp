@@ -7,6 +7,8 @@
 #include "DreamCityCeilings.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityDecks.h"
+#include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLines.h"
 #include "DreamCityRandom.h"
@@ -102,7 +104,14 @@ FTransform FDreamCityStreetPiece::Bend(const FTransform& Straight) const
 	// the left, so that with Y along the road and Z up its frame is a rotation.
 	const FVector ToRight(-Along.Y, Along.X, 0.0);
 	const FQuat Turn = FMatrix(-ToRight, Ahead, FVector::UpVector, FVector::ZeroVector).ToQuat();
-	return FTransform(Turn * Straight.GetRotation(), Point + ToRight * (Right - Local.X) + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
+	// Across a piece that narrows, in proportion to how wide it is there.
+	double Out = Right - Local.X;
+	if (Widths.Num() == Points.Num() && Wide > 0.0)
+	{
+		const double Wider = FMath::Lerp(Widths[Segment], Widths[Segment + 1], Span > 0 ? FMath::Clamp((Local.Y - Stations[Segment]) / Span, 0.0, 1.0) : 0.0);
+		Out = (Wide * 0.5 - Local.X) * Wider / Wide;
+	}
+	return FTransform(Turn * Straight.GetRotation(), Point + ToRight * Out + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
 }
 
 namespace DreamCity
@@ -743,6 +752,122 @@ namespace DreamCity
 		return Dressed;
 	}
 
+	TArray<FDreamCityGorePiece> GorePieces(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		const auto RankOf = [&Network, &Classes](const int32 SubEdge)
+		{
+			const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge);
+			return Class ? Class->Street.Rank : 1;
+		};
+		const auto NameOf = [&Network](const int32 SubEdge) { return Network.SubEdges[SubEdge].Class.ToString(); };
+		TArray<FDreamCityGorePiece> Out;
+		for (const FDreamCityGore& Gore : Gores(Layout))
+		{
+			FDreamCityGorePiece& Each = Out.AddDefaulted_GetRef();
+			Each.Node = Gore.Node;
+			// The road whose class's profile would dress it first: the higher-ranked, of two as high the class named first.
+			const bool bFarFirst = RankOf(Gore.Far) > RankOf(Gore.Near) || (RankOf(Gore.Far) == RankOf(Gore.Near) && NameOf(Gore.Far) < NameOf(Gore.Near));
+			Each.First = bFarFirst ? Gore.Far : Gore.Near;
+			Each.Last = bFarFirst ? Gore.Near : Gore.Far;
+			FDreamCityStreetPiece& Piece = Each.Piece;
+			Piece.SubEdge = Each.First;
+			Piece.Points = Gore.Middle();
+			Piece.Stations = Gore.Stations();
+			for (int32 Rib = 0; Rib < Piece.Points.Num(); ++Rib)
+			{
+				Piece.Widths.Add(FVector::Dist2D(Gore.Right[Rib], Gore.Left[Rib]));
+			}
+			Piece.Wide = Gore.Width();
+			Piece.Right = Piece.Wide * 0.5;
+			// On a deck the parapet across its nose stands on its last stretch.
+			const double Length = FMath::Max(Gore.Length() - (Gore.bDecked ? DeckParapetThickness : 0.0), 0.0);
+
+			const FDreamCityNode& At = Network.Nodes[Gore.Node];
+			FDreamCityRoadSection& Section = Piece.Section;
+			Section.Id = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(At.Id).Text(TEXT("gore")).Id(Network.SubEdges[Each.First].Id).Id(Network.SubEdges[Each.Last].Id).Build();
+			Section.Class = Network.SubEdges[Each.First].Class;
+			Section.Layer = At.Layer;
+			Section.Seed = SeedFor(Layout.SeedRoot, Section.Id);
+			Section.Width = Piece.Wide;
+			Section.Length = Length;
+			Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
+			Section.Right = Piece.Right;
+			// All of it paved as the roads are: nothing stands a kerb up on it.
+			Section.RoadFrom = 0.0;
+			Section.RoadTo = Piece.Wide;
+			Section.Values.Add(GoreValues::Length, Length);
+			Section.Values.Add(GoreValues::Width, Piece.Wide);
+			Section.Values.Add(GoreValues::Angle, FMath::RadiansToDegrees(2.0 * FMath::Atan2(Piece.Wide * 0.5, FMath::Max(Gore.Length(), 1.0))));
+			Section.Values.Add(GoreValues::Faced, Gore.bFaced ? 1.0 : 0.0);
+			Section.Values.Add(GoreValues::Layer, At.Layer);
+		}
+		return Out;
+	}
+
+	TArray<FDreamCityDressedStreet> DressGores(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
+	{
+		static const FDreamCityKit NoKit;
+		const FDreamCityNetwork& Network = Layout.Network;
+
+		// The gore profile a class names, if the city holds it.
+		const auto GoresOf = [&ProfileOf](const FDreamCityRoadClass* Class) -> const FDreamCityGrammarIR*
+		{
+			const FDreamCityGrammarIR* Profile = Class && !Class->Gores.IsNone() ? ProfileOf(Class->Gores) : nullptr;
+			return Profile && Profile->bProfile && Profile->bGore ? Profile : nullptr;
+		};
+		if (!Classes.ContainsByPredicate([&GoresOf](const FDreamCityRoadClass& Class) { return GoresOf(&Class) != nullptr; }))
+		{
+			return {};
+		}
+		const TArray<FDreamCityGorePiece> Pieces = GorePieces(Layout, Classes);
+
+		// What dresses each gore: the higher-ranked road's class's profile, of those that name one.
+		struct FWork
+		{
+			int32 Piece = INDEX_NONE;
+			int32 SubEdge = INDEX_NONE;
+			const FDreamCityGrammarIR* Profile = nullptr;
+			const FDreamCityKit* Kit = nullptr;
+		};
+		TArray<FWork> Work;
+		for (int32 Index = 0; Index < Pieces.Num(); ++Index)
+		{
+			// First's class before Last's: GorePieces put the one that would dress it first.
+			for (const int32 SubEdge : { Pieces[Index].First, Pieces[Index].Last })
+			{
+				if (const FDreamCityGrammarIR* Profile = GoresOf(ClassOf(Network, Classes, SubEdge)))
+				{
+					const FDreamCityKit* Kit = KitOf(Profile->Kit);
+					Work.Add({ Index, SubEdge, Profile, Kit ? Kit : &NoKit });
+					break;
+				}
+			}
+		}
+
+		TArray<FDreamCityDressedStreet> Dressed;
+		Dressed.SetNum(Work.Num());
+		ParallelFor(Work.Num(), [&Pieces, &Work, &Dressed, &Options](const int32 Index)
+		{
+			const FWork& Each = Work[Index];
+			const FDreamCityGorePiece& Gore = Pieces[Each.Piece];
+			FDreamCityDressedStreet& Street = Dressed[Index];
+			Street.SubEdge = Each.SubEdge;
+			Street.LastSubEdge = Each.SubEdge == Gore.First ? Gore.Last : Gore.First;
+			Street.GoreNode = Gore.Node;
+			Street.Profile = Each.Profile->Name;
+			Street.Output = Grammar::ExpandProfile(Gore.Piece.Section, *Each.Profile, *Each.Kit, Options);
+			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+				Street.PointAcross.Add(Point.Transform.GetLocation().X);
+			}
+			BendOnto(Gore.Piece, Street.Output);
+		});
+		return Dressed;
+	}
+
 	TArray<FDreamCityWire> HangWires(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityDressedStreet> Streets)
 	{
 		const FDreamCityNetwork& Network = Layout.Network;
@@ -846,10 +971,11 @@ namespace DreamCity
 			const FDreamCityDressedStreet& Street = Streets[Line.Piece];
 			const FVector First = Line.Points[0].Value;
 			const FVector Last = Line.Points.Last().Value;
-			if (Street.IsCorner())
+			if (Street.IsCorner() || Street.IsGore())
 			{
-				Ends.Add({ Index, Street.Node, First });
-				Ends.Add({ Index, Street.Node, Last });
+				const int32 Node = Street.IsCorner() ? Street.Node : Street.GoreNode;
+				Ends.Add({ Index, Node, First });
+				Ends.Add({ Index, Node, Last });
 				continue;
 			}
 			if (!Network.SubEdges.IsValidIndex(Street.SubEdge))

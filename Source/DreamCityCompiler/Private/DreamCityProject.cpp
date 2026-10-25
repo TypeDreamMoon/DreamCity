@@ -1196,28 +1196,38 @@ namespace DreamCity::Project
 		}
 
 		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile
-		// for its corners.
+		// for its corners, a gore profile for its gores.
+		enum class EDresses : uint8 { Roads, Corners, Gores };
+		const auto Dresses = [](const FDreamCityGrammarIR& Profile)
+		{
+			return Profile.bCorner ? EDresses::Corners : Profile.bGore ? EDresses::Gores : EDresses::Roads;
+		};
+		const auto WhatOf = [](const EDresses What)
+		{
+			return What == EDresses::Corners ? TEXT("corners") : What == EDresses::Gores ? TEXT("gores") : TEXT("roads");
+		};
 		for (const FDreamCityRoadClass& Class : Out.Definition.Classes)
 		{
-			for (const bool bCorners : { false, true })
+			for (const EDresses Wanted : { EDresses::Roads, EDresses::Corners, EDresses::Gores })
 			{
-				const FName Name = bCorners ? Class.Corners : Class.Profile;
+				const FName Name = Wanted == EDresses::Corners ? Class.Corners : Wanted == EDresses::Gores ? Class.Gores : Class.Profile;
 				const FDreamCityGrammarIR* Profile = Name.IsNone() ? nullptr : Out.Grammars.Find(Name);
-				if (Name.IsNone() || (Profile && Profile->bProfile && Profile->bCorner == bCorners))
+				if (Name.IsNone() || (Profile && Profile->bProfile && Dresses(*Profile) == Wanted))
 				{
 					continue;
 				}
-				const TCHAR* Kind = bCorners ? TEXT("corner profile") : TEXT("street profile");
+				const TCHAR* Kind = Wanted == EDresses::Corners ? TEXT("corner profile") : Wanted == EDresses::Gores ? TEXT("gore profile") : TEXT("street profile");
+				const TCHAR* Property = Wanted == EDresses::Corners ? TEXT("Corners") : Wanted == EDresses::Gores ? TEXT("Gores") : TEXT("Profile");
 				FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
 				Diagnostic.Code = ProfileNotFound;
 				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
 				Diagnostic.File = File;
-				Diagnostic.Line = bCorners ? Class.CornersLine : Class.ProfileLine;
-				Diagnostic.Column = bCorners ? Class.CornersColumn : Class.ProfileColumn;
+				Diagnostic.Line = Wanted == EDresses::Corners ? Class.CornersLine : Wanted == EDresses::Gores ? Class.GoresLine : Class.ProfileLine;
+				Diagnostic.Column = Wanted == EDresses::Corners ? Class.CornersColumn : Wanted == EDresses::Gores ? Class.GoresColumn : Class.ProfileColumn;
 				Diagnostic.Message = !Profile ? FString::Printf(TEXT("no import holds %s %s, which class %s names"), Kind, *Name.ToString(), *Class.Name.ToString())
 					: !Profile->bProfile ? FString::Printf(TEXT("%s is a grammar, not a %s: class %s cannot be dressed with it"), *Name.ToString(), Kind, *Class.Name.ToString())
-					: bCorners ? FString::Printf(TEXT("%s dresses roads, not corners: class %s names it as its Corners; a corner profile says Corner = true"), *Name.ToString(), *Class.Name.ToString())
-					: FString::Printf(TEXT("%s dresses corners, not roads: class %s names it as its Profile, and its Corners would take it"), *Name.ToString(), *Class.Name.ToString());
+					: FString::Printf(TEXT("%s dresses %s, not %s: class %s names it as its %s; a corner profile says Corner = true, a gore profile Gore = true"),
+						*Name.ToString(), WhatOf(Dresses(*Profile)), WhatOf(Wanted), *Class.Name.ToString(), Property);
 			}
 		}
 
@@ -1225,7 +1235,7 @@ namespace DreamCity::Project
 		const auto BridgeProfile = [&Out, &File](const FName Name, const FDreamCitySourcePosition& Where, const FString& Whose)
 		{
 			const FDreamCityGrammarIR* Profile = Name.IsNone() ? nullptr : Out.Grammars.Find(Name);
-			if (Name.IsNone() || (Profile && Profile->bProfile && !Profile->bCorner))
+			if (Name.IsNone() || (Profile && Profile->bProfile && !Profile->bCorner && !Profile->bGore))
 			{
 				return;
 			}
@@ -1602,6 +1612,7 @@ namespace DreamCity::Project
 		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
+		Out.Streets.Append(DreamCity::DressGores(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
 		Out.Streets.Append(DreamCity::DressSkybridges(Out.Layout, ProfileOf, KitOf, Dressing));
 		const auto SlotOf = [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
 		{
@@ -1703,6 +1714,11 @@ namespace DreamCity::Project
 				{
 					const FDreamCityNode& Node = Out.Layout.Network.Nodes[Street.Node];
 					Say(Diagnostic, Profile, Node.Id, TEXT("corners"), FVector2D(Node.Position));
+				}
+				else if (Street.IsGore())
+				{
+					const FDreamCityNode& Node = Out.Layout.Network.Nodes[Street.GoreNode];
+					Say(Diagnostic, Profile, Node.Id, TEXT("gores"), FVector2D(Node.Position));
 				}
 				else
 				{

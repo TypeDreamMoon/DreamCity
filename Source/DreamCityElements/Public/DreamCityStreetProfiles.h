@@ -35,6 +35,12 @@ struct DREAMCITYELEMENTS_API FDreamCityStreetPiece
 	/** From the centreline out to the street line on the piece's right, where the section's X starts, cm. */
 	double Right = 0;
 
+	/** A piece that narrows -- a gore -- as wide as each point says, and the section as wide as Wide: what it places is laid
+	 *  across it in proportion, X from its right side, 0, to its left, Wide, wherever along it, its middle on the
+	 *  centreline. Empty for a piece as wide all along, laid from Right. */
+	TArray<double> Widths;
+	double Wide = 0;
+
 	/** The piece straightened, as the profile sees it; with the road it is bent onto, for pieces laid with Fit = Deform. */
 	FDreamCityRoadSection Section;
 
@@ -63,6 +69,24 @@ struct DREAMCITYELEMENTS_API FDreamCityCornerPiece
 	int32 Last = INDEX_NONE;
 
 	/** The kerb straightened, with the corner's values (DreamCity::CornerValues); its sub-edge the first road's. */
+	FDreamCityStreetPiece Piece;
+};
+
+/**
+ * One gore as a gore profile dresses it (FDreamCityGore): a street piece whose centreline is its middle, from where its sides
+ * part out to its nose -- less the parapet across the nose of one on a deck -- and which narrows to nothing at its start: the
+ * section as wide as its nose, X from its right side, 0, to its left, as one looks out along it, laid across it in proportion
+ * where it is narrower; Y along its middle.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityGorePiece
+{
+	/** The gore's node, by its index in the network's nodes; its two roads, by their sub-edges, the one whose class's profile
+	 *  dresses it first -- the higher-ranked, of two as high the class whose name sorts first -- where either names one. */
+	int32 Node = INDEX_NONE;
+	int32 First = INDEX_NONE;
+	int32 Last = INDEX_NONE;
+
+	/** Its middle straightened, with the gore's values (DreamCity::GoreValues); its sub-edge First's. */
 	FDreamCityStreetPiece Piece;
 };
 
@@ -95,6 +119,10 @@ struct FDreamCityDressedStreet
 	int32 Node = INDEX_NONE;
 	int32 LastSubEdge = INDEX_NONE;
 
+	/** A gore's: the node its roads part at, its SubEdge the road whose class's profile dresses it and LastSubEdge the other;
+	 *  INDEX_NONE for anything else. */
+	int32 GoreNode = INDEX_NONE;
+
 	/** A bridge's between buildings: by its index in the layout's skybridges, its SubEdge none; INDEX_NONE for a road or a
 	 *  corner. */
 	int32 Bridge = INDEX_NONE;
@@ -120,6 +148,11 @@ struct FDreamCityDressedStreet
 	bool IsBridge() const
 	{
 		return Bridge != INDEX_NONE;
+	}
+
+	bool IsGore() const
+	{
+		return GoreNode != INDEX_NONE;
 	}
 
 	/** A bus or tram stop's: its line and the stop, by their indices in the traffic's lines and the line's stops; INDEX_NONE
@@ -182,6 +215,22 @@ namespace DreamCity
 	 * to dress left out.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressCorners(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
+		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/**
+	 * Every gore of the layout (DreamCity::Gores) as a gore profile dresses it, with what the profile reads of it: its identity
+	 * H(Node, node, "gore", first road, last road), its seed H(seed, city seed root, identity). In the order of the gores.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityGorePiece> GorePieces(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes);
+
+	/**
+	 * Every gore whose roads' classes name a gore profile ProfileOf knows (FDreamCityRoadClass::Gores), dressed with it as
+	 * DressStreet dresses a road: each by the profile of the higher-ranked of its two roads' classes that names one (of two as
+	 * high, the class whose name sorts first), the gores in parallel. In the order of the gores; those with nothing to dress
+	 * left out.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressGores(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 

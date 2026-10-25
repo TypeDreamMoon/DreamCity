@@ -119,6 +119,29 @@ namespace DreamCity::CornerValues
 }
 
 /**
+ * What a gore profile reads of the gore it dresses, as gore.<name>: centimetres for lengths, degrees for angles. A gore runs
+ * from where two roads' facing edges part out to its nose, where they are 3 m apart (FDreamCityGore).
+ */
+namespace DreamCity::GoreValues
+{
+	/** Along its middle from where its sides part to its nose, less the parapet across the nose of one on a deck. */
+	inline const FName Length = TEXT("length");
+
+	/** Across its nose. */
+	inline const FName Width = TEXT("width");
+
+	/** How wide it opens between its sides. */
+	inline const FName Angle = TEXT("angle");
+
+	/** 1 where traffic beside it runs out along it towards its nose -- a road parting from another -- so that the nose faces
+	 *  it; 0 where the two join. */
+	inline const FName Faced = TEXT("faced");
+
+	/** 0 on the ground, above it on a deck, below it for sunken roads. */
+	inline const FName Layer = TEXT("layer");
+}
+
+/**
  * A piece of road as a street profile sees it, straightened: a footprint scope with X across the road, from the street
  * line on a driver's right to the one on the left, Y along it from where the piece starts, and Z up; its origin where X
  * and Y start. Whoever lays the profile along the road bends what it places back onto the road's centreline.
@@ -135,7 +158,8 @@ struct FDreamCityRoadSection
 	double Width = 0;
 	double Length = 0;
 
-	/** road.<name>, by the names DreamCity::RoadValues gives; for a corner, corner.<name>, by DreamCity::CornerValues. */
+	/** road.<name>, by the names DreamCity::RoadValues gives; for a corner, corner.<name>, by DreamCity::CornerValues; for a
+	 *  gore, gore.<name>, by DreamCity::GoreValues. */
 	TMap<FName, double> Values;
 
 	/** The road the section is laid along, world space: its centreline from the section's start to its end, a joint to

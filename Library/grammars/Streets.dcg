@@ -263,3 +263,19 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     StopEnd -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
     StopEndWord -> point("word", Offset = (0, -10.9cm, 2.25m), Facing = (0, 1, 0))
 }
+
+// A gore where a ramp parts from its freeway or joins it (City.md, Raised and sunken roads): a post on its middle every 3 m or
+// so from where it is 60 cm wide; and where traffic drives at its nose -- a ramp parting -- a crash cushion against the nose
+// instead of the last of them. The posts and the cushion stand on its middle wherever along it, the section's X laid across
+// it in proportion as it narrows.
+profile FreewayGore(Kit = "@dreamcity/kits/Street", Gore = true)
+{
+    Section -> split(Y) "[Narrow][Rest]"
+    Narrow(Size = gore.length * (60cm / max(gore.width, 60cm))) -> nil
+    Rest(Size = 1m, Scalable) when gore.faced > 0 -> split(Y) "[Posts][Nose]"
+    Rest -> Posts
+    Posts(Size = 1m, Scalable) -> split(Y) "[Gap, Post]*[Gap]"
+    Gap(Size = 3m, Scalable) -> nil
+    Post(Size = Kit.Delineator.Size.y) -> mesh(Kit.Delineator, Fit = None, Place = 0.5)
+    Nose(Size = Kit.Cushion.Size.y) -> mesh(Kit.Cushion, Fit = None, Place = 0.5)
+}

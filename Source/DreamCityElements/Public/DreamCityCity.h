@@ -59,6 +59,12 @@ struct FDreamCityRoadClass
 	int32 CornersLine = 0;
 	int32 CornersColumn = 0;
 
+	/** The gore profile the gores where the class's roads part from others are dressed with, by name: each gore by the profile
+	 *  of the higher-ranked of its two roads (DreamCity::DressGores). */
+	FName Gores;
+	int32 GoresLine = 0;
+	int32 GoresColumn = 0;
+
 	/** What the class's roads give the city's fields along them, by field (FDreamCityFieldDefinition): an amount, or a
 	 *  kind's number. A field it gives nothing keeps the block's, else its default. */
 	TMap<FName, double> Fields;

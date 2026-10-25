@@ -44,10 +44,15 @@ kit "@dreamcity/kits/Street"
     BusSign    { Mesh = "/DreamCity/Kits/Street/SM_BusSign";    Size = (50cm, 60cm, 270cm);   Pivot = (25cm, 30cm, 0);  Up = Y; Material = Paint; }
     BusShelter { Mesh = "/DreamCity/Kits/Street/SM_BusShelter"; Size = (150cm, 400cm, 260cm); Pivot = (75cm, 200cm, 0); Up = Y; Material = Paint; }
 
-    // A guard rail along a kerb: its span, 2 m along Y, and the post at either end of one; a litter bin; and litter scattered
+    // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.
     Rail     { Mesh = "/DreamCity/Kits/Street/SM_Rail";     Size = (10cm, 100cm, 90cm); Pivot = (5cm, 0, 0);     Up = Y; Material = Paint; }
     RailPost { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 10cm, 95cm);  Pivot = (5cm, 5cm, 0);   Up = Y; Material = Paint; }
     Bin      { Mesh = "/DreamCity/Kits/Street/SM_Bin";      Size = (50cm, 50cm, 90cm);  Pivot = (25cm, 25cm, 0); Up = Y; Materials = ("", Paint); }
     Litter   { Mesh = "/DreamCity/Kits/Street/SM_Litter";   Size = (100cm, 100cm, 6cm); Pivot = (50cm, 50cm, 0); Up = Y; }
+
+    // What stands in a gore where a ramp parts from its freeway: a crash cushion along Y, its face to the traffic at Y = 0 and
+    // its back against the nose, and a post that marks the gore's middle.
+    Cushion    { Mesh = "/DreamCity/Kits/Street/SM_Cushion";    Size = (80cm, 450cm, 85cm); Pivot = (40cm, 0, 0);     Up = Y; }
+    Delineator { Mesh = "/DreamCity/Kits/Street/SM_Delineator"; Size = (20cm, 20cm, 80cm);  Pivot = (10cm, 10cm, 0); Up = Y; }
 }

@@ -403,6 +403,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	UPROPERTY()
 	bool bCorner = false;
 
+	/** Profiles: it dresses the gores where roads part (FDreamCityGore), the wedge between them out to its nose, and reads
+	 *  gore.* where a street profile reads road.*. */
+	UPROPERTY()
+	bool bGore = false;
+
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()
 	FString Kit;

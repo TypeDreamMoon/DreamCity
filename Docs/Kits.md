@@ -435,6 +435,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
   `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
   sheets of paper, a few cans on their sides and a crushed carton scattered over a metre square, none more than 6 cm high.
+- What stands in a gore (`Grammar.md`, Gore profiles): `Cushion`, a crash cushion 80 cm wide and 4.5 m long along Y,
+  its face to the traffic at Y = 0 -- a dark panel with amber stripes leaning out from its middle -- and its back against
+  the nose at Y = 4.5 m, six amber bays between dark diaphragms on two steel skids; and `Delineator`, a white post 80 cm
+  high on a dark foot with two amber bands near its top (`MI_Hazard`, a muted amber).
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

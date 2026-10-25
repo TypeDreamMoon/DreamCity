@@ -2,15 +2,24 @@
 
 // The gores where ramps part from a freeway and join it: the wedge between their facing edges from where they part out to
 // where they are 3 m apart, paved, its sides lined and chevrons across it; its nose facing the traffic where the ramp leaves,
-// not where it joins.
+// not where it joins. A gore profile dresses it, reading gore.* as a street profile reads road.*, laid across it in
+// proportion as it narrows: the library's posts on its middle, and a crash cushion against a nose traffic drives at.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityDcgCompiler.h"
+#include "DreamCityDctCompiler.h"
+#include "DreamCityDecks.h"
 #include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
+#include "DreamCityStreetProfiles.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -41,10 +50,22 @@ namespace DreamCityGoreTests
 }
 )DCT");
 
-	FDreamCityBuiltCity Build(FAutomationTestBase& Test, FDreamCityCompiledCity& OutCity)
+	/** The city built; Dressed, its freeway's gores dressed with the library's gore profile. */
+	FDreamCityBuiltCity Build(FAutomationTestBase& Test, FDreamCityCompiledCity& OutCity, const bool bDressed = false)
 	{
 		FFileTable Files = SmallFiles();
-		Files.Texts.Add(TEXT("Cities/Gores.dct"), GoreCity);
+		FString City = GoreCity;
+		if (bDressed)
+		{
+			const FString Library = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("DreamCity"))->GetBaseDir(), TEXT("Library"));
+			FString Text;
+			FFileHelper::LoadFileToString(Text, *FPaths::Combine(Library, TEXT("grammars/Streets.dcg")));
+			Files.Texts.Add(TEXT("Lib/grammars/Streets.dcg"), Text);
+			FFileHelper::LoadFileToString(Text, *FPaths::Combine(Library, TEXT("kits/Street.dck")));
+			Files.Texts.Add(TEXT("Lib/kits/Street.dck"), Text);
+			City = TEXT("import \"@dreamcity/grammars/Streets.dcg\";\n\n") + City.Replace(TEXT("Piers = 30m; }"), TEXT("Piers = 30m; Gores = FreewayGore; }"));
+		}
+		Files.Texts.Add(TEXT("Cities/Gores.dct"), City);
 		OutCity = DreamCity::Project::CompileCity(TEXT("Cities/Gores.dct"), SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : OutCity.Diagnostics)
 		{
@@ -78,6 +99,36 @@ namespace DreamCityGoreTests
 			}
 		}
 		return Top;
+	}
+
+	/** How far a point lies from a polyline in plan, and how far along it the nearest point is. */
+	double Nearest(const FVector2D& Point, const TArray<FVector>& Line, double* OutAlong = nullptr)
+	{
+		double Best = TNumericLimits<double>::Max();
+		double Along = 0.0;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D B(Line[Index + 1]);
+			const double Span = FVector2D::Distance(A, B);
+			const double T = Span > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, B - A) / (Span * Span), 0.0, 1.0) : 0.0;
+			const double Off = FVector2D::Distance(Point, FMath::Lerp(A, B, T));
+			if (Off < Best)
+			{
+				Best = Off;
+				double Before = 0.0;
+				for (int32 Each = 0; Each < Index; ++Each)
+				{
+					Before += FVector::Dist2D(Line[Each], Line[Each + 1]);
+				}
+				Along = Before + Span * T;
+			}
+		}
+		if (OutAlong)
+		{
+			*OutAlong = Along;
+		}
+		return Best;
 	}
 
 	/** Where along a gore's middle a station lies, and which way it runs there. */
@@ -176,6 +227,114 @@ bool FDreamCityGorePaintTest::RunTest(const FString& Parameters)
 		const FVector2D Apex = MiddleAt(Gore, Length - 150.0, Way);
 		TestTrue(TEXT("a chevron's point on its middle"), TopAt(*Marking, Apex + Way * 10.0) > Gore.HeightAt(Apex));
 		TestEqual(TEXT("bare between chevrons"), TopAt(*Marking, Apex - Way * 150.0), -1.0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGoreProfileNamesTest, "DreamCity.Streets.Gores.AGoreProfileReadsGoreValuesAndAClassNamesItAsItsGores",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGoreProfileNamesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	using namespace DreamCity::GrammarCodes;
+	const auto Compile = [](const TCHAR* Header, const TCHAR* Size)
+	{
+		return DreamCity::Dcg::Compile(FString::Printf(TEXT("profile P(%s)\n{\n    Section(Size = %s) -> nil\n}\n"), Header, Size), TEXT("P.dcg"));
+	};
+	TestTrue(TEXT("road.* cannot be read in a gore profile"), HasDiagnostic(Compile(TEXT("Gore = true"), TEXT("road.width")).Diagnostics, NotConstant, 3));
+	TestTrue(TEXT("gore.* cannot be read in a street profile"), HasDiagnostic(Compile(TEXT("MinWidth = 1m"), TEXT("gore.length")).Diagnostics, NotConstant, 3));
+	TestTrue(TEXT("nor in a corner profile"), HasDiagnostic(Compile(TEXT("Corner = true"), TEXT("gore.width")).Diagnostics, NotConstant, 3));
+	TestTrue(TEXT("a gore has no legs"), Compile(TEXT("Gore = true"), TEXT("gore.legs")).HasErrors());
+	TestTrue(TEXT("a gore profile is not reversed"), Compile(TEXT("Gore = true, Reverse = true"), TEXT("1m")).HasErrors());
+	TestTrue(TEXT("nor a corner profile too"), Compile(TEXT("Gore = true, Corner = true"), TEXT("1m")).HasErrors());
+	const FDreamCityDcgResult Fine = Compile(TEXT("Gore = true"), TEXT("gore.length * (60cm / gore.width) + field.Crowd * 1m"));
+	const FDreamCityGrammarIR* Profile = Fine.Find(TEXT("P"));
+	TestTrue(TEXT("a gore profile reads gore.* and the city's fields"), !Fine.HasErrors() && Profile && Profile->bProfile && Profile->bGore && !Profile->bCorner);
+
+	// A class's Gores names a gore profile, and a city says where one names what is none.
+	const FDreamCityDctResult Classes = DreamCity::Dct::Compile(FString(GoreCity).Replace(TEXT("Piers = 30m; }"), TEXT("Piers = 30m; Gores = Nose; }")));
+	const FDreamCityRoadClass* Free = Classes.City.Classes.FindByPredicate([](const FDreamCityRoadClass& Class) { return Class.Name == TEXT("Free"); });
+	TestTrue(TEXT("Gores is a class's"), !Classes.HasErrors() && Free && Free->Gores == FName(TEXT("Nose")) && Free->GoresLine > 0);
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Gores.dct"), FString(GoreCity).Replace(TEXT("Piers = 30m; }"), TEXT("Piers = 30m; Gores = Nose; }")));
+	const FDreamCityCompiledCity Missing = DreamCity::Project::CompileCity(TEXT("Cities/Gores.dct"), SmallSources(Files));
+	TestTrue(TEXT("a gore profile no import holds is said"), Missing.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("gore profile Nose"));
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGoreDressTest, "DreamCity.Streets.Gores.PostsStandOnAGoresMiddleAndACushionAgainstANoseTrafficDrivesAt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGoreDressTest::RunTest(const FString& Parameters)
+{
+	FDreamCityCompiledCity City;
+	const FDreamCityBuiltCity Built = Build(*this, City, /*bDressed=*/true);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const TArray<FDreamCityGore> Gores = DreamCity::Gores(Layout);
+	const TArray<FDreamCityGorePiece> Pieces = DreamCity::GorePieces(Layout, City.Definition.Classes);
+	if (!TestEqual(TEXT("two gores"), Gores.Num(), 2) || !TestEqual(TEXT("a piece of each"), Pieces.Num(), 2))
+	{
+		return true;
+	}
+	for (int32 Index = 0; Index < Gores.Num(); ++Index)
+	{
+		const FDreamCityGore& Gore = Gores[Index];
+		const FDreamCityGorePiece& Piece = Pieces[Index];
+		const TCHAR* Which = Gore.bFaced ? TEXT("the exit's") : TEXT("the entry's");
+		TestTrue(FString::Printf(TEXT("%s dressed first by the freeway's class"), Which), Piece.Node == Gore.Node && Layout.Network.SubEdges[Piece.First].Class == FName(TEXT("Free")));
+		// Laid across it in proportion: X = 0 on its right side, the section's whole width on its left, wherever along it.
+		const double Wide = Piece.Piece.Section.Width;
+		for (const double Along : { Gore.Length() * 0.3, Gore.Length() * 0.8 })
+		{
+			const FVector2D OnRight(Piece.Piece.Bend(FTransform(FVector(0.0, Along, 0.0))).GetLocation());
+			const FVector2D OnLeft(Piece.Piece.Bend(FTransform(FVector(Wide, Along, 0.0))).GetLocation());
+			const double ToRight = Nearest(OnRight, Gore.Right);
+			const double ToLeft = Nearest(OnLeft, Gore.Left);
+			TestTrue(FString::Printf(TEXT("%s sides where the section's are, %.0f cm along (%.1f, %.1f cm off)"), Which, Along, ToRight, ToLeft), ToRight < 3.0 && ToLeft < 3.0);
+		}
+
+		const FDreamCityDressedStreet* Dressed = Built.Streets.FindByPredicate([&Gore](const FDreamCityDressedStreet& Street) { return Street.IsGore() && Street.GoreNode == Gore.Node; });
+		if (!TestNotNull(FString::Printf(TEXT("%s dressed"), Which), Dressed))
+		{
+			continue;
+		}
+		const TArray<FVector> Middle = Gore.Middle();
+		const auto OffMiddle = [&Middle](const FVector& At) { return Nearest(FVector2D(At), Middle); };
+		const auto AlongMiddle = [&Middle](const FVector& At)
+		{
+			double Along = 0.0;
+			Nearest(FVector2D(At), Middle, &Along);
+			return Along;
+		};
+		int32 Posts = 0;
+		int32 Cushions = 0;
+		for (const FDreamCityGrammarInstance& Instance : Dressed->Output.Instances)
+		{
+			const FVector At = Instance.Transform.GetLocation();
+			if (Instance.Slot == TEXT("Delineator"))
+			{
+				++Posts;
+				TestTrue(FString::Printf(TEXT("%s post on its middle (%.1f cm off)"), Which, OffMiddle(At)), OffMiddle(At) < 3.0);
+				TestTrue(FString::Printf(TEXT("%s post where it is 60 cm wide or more (%.0f cm along)"), Which, AlongMiddle(At)), AlongMiddle(At) >= Gore.Length() * 0.2 - 5.0);
+			}
+			else if (Instance.Slot == TEXT("Cushion"))
+			{
+				++Cushions;
+				TestTrue(FString::Printf(TEXT("%s cushion on its middle (%.1f cm off)"), Which, OffMiddle(At)), OffMiddle(At) < 3.0);
+				// Its face 4.5 m back from the nose's parapet, its back against it.
+				const double Face = AlongMiddle(At);
+				TestTrue(FString::Printf(TEXT("%s cushion against the nose (its face %.0f cm along of %.0f)"), Which, Face, Gore.Length()),
+					FMath::IsNearlyEqual(Face, Gore.Length() - DreamCity::DeckParapetThickness - 450.0, 5.0));
+				TestTrue(TEXT("facing back along the gore"), FVector2D::DotProduct(FVector2D(Instance.Transform.GetRotation().RotateVector(FVector::YAxisVector)), FVector2D(Middle.Last() - Middle[0]).GetSafeNormal()) > 0.99);
+			}
+		}
+		// A post every 3 m or so from where it is 60 cm wide -- to the cushion where there is one.
+		TestTrue(FString::Printf(TEXT("%s posts along it (%d)"), Which, Posts), Posts >= (Gore.bFaced ? 1 : 3));
+		TestEqual(FString::Printf(TEXT("%s cushion where traffic drives at its nose"), Which), Cushions, Gore.bFaced ? 1 : 0);
 	}
 	return true;
 }
