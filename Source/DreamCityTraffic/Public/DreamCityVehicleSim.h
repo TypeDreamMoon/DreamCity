@@ -138,6 +138,13 @@ struct FDreamCityVehicleOrders
 	/** It goes the first step no viewer sees it. */
 	bool bLeave = false;
 
+	/** It stays however far it is from every viewer and however long it stands: a line's bus or tram, whose traffic takes it
+	 *  away itself. */
+	bool bStay = false;
+
+	/** It stops with its front at its goal, as at a stop line, and stands there once it comes to it: a bus at its stop. */
+	bool bStopAtGoal = false;
+
 	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
 };
 
@@ -271,6 +278,14 @@ public:
 
 	/** Sends a vehicle nowhere in particular. */
 	bool ClearGoal(const FDreamCityAgentHandle& Vehicle);
+
+	/**
+	 * Sends a vehicle along Tracks, the track it is on among them, to Distance along the last, a lane: through the junctions
+	 * as they go, and over to the lane beside its own where the next of them is that lane, as soon as there is room -- told
+	 * never to move over itself (FDreamCityVehicleOrders::ChangeLanes), or not. Where it does not come onto a track of its way
+	 * it is sent there by the shortest way, as SetGoal sends it. False where it is on none of Tracks or the last is no lane.
+	 */
+	bool SetWay(const FDreamCityAgentHandle& Vehicle, TConstArrayView<int32> Tracks, double Distance);
 
 	/** How many come where, and of what kinds: per lane, a factor of the density and the kinds' weights there
 	 *  (FDreamCityPlaces::Density); empty, everywhere as the settings say. Vehicles already about stay. */
@@ -417,6 +432,9 @@ private:
 
 	/** The movement a vehicle takes at the end of Lane: on its way, where it is going somewhere, else as it chooses. */
 	int32 ChooseNext(int32 Lane, FDreamCityVehicle& Vehicle);
+
+	/** Whether Other is a lane beside the lane Lane, going the same way. */
+	bool IsBeside(int32 Lane, int32 Other) const;
 
 	/** Where on the tracks a vehicle's back is, Distance back from its front. */
 	FVector PointBehind(const FDreamCityVehiclePlace& Place, double Back, FVector* OutDirection) const;

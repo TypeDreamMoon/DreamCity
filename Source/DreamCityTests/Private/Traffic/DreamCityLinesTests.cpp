@@ -12,6 +12,9 @@
 #include "DreamCityLines.h"
 #include "DreamCityProject.h"
 #include "DreamCityStreetProfiles.h"
+#include "DreamCityTrafficComponent.h"
+#include "Engine/World.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
@@ -470,6 +473,149 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 		Places += Stop ? 1 : 0;
 	}
 	TestEqual(TEXT("a place at each stop"), Places, 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLineVehiclesTest, "DreamCity.Traffic.Lines.TheirVehiclesRunThemStopByStop",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLineVehiclesTest::RunTest(const FString& Parameters)
+{
+	// Round the square each way, by bus and by tram: each of the line's vehicles there from the start, spread round it, standing
+	// at each stop it comes to, its front where the stop is, the stops in turn; never taken away; a tram never moving over,
+	// and no car ever in a bus lane.
+	const FString Reversed = FString(Town).Replace(TEXT("stop Southside = (100m, 12m);\n                stop Eastside = (188m, 100m);\n                stop Northside = (100m, 188m);"),
+		TEXT("stop Northside = (100m, 188m);\n                stop Eastside = (188m, 100m);\n                stop Southside = (100m, 12m);"));
+	struct FCase
+	{
+		const TCHAR* Name;
+		bool bTram;
+		bool bReversed;
+	};
+	for (const FCase& Case : { FCase{ TEXT("bus"), false, false }, FCase{ TEXT("bus, the other way round"), false, true }, FCase{ TEXT("tram"), true, false } })
+	{
+		FString Text = Case.bReversed ? Reversed : FString(Town);
+		if (Case.bTram)
+		{
+			Text = Text.Replace(TEXT("bus Loop"), TEXT("tram Loop"));
+		}
+		const FDreamCityCompiledCity City = Compile(*this, Text);
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+		if (!TestEqual(*FString::Printf(TEXT("the line baked (%s)"), Case.Name), Data->Traffic.Lines.Num(), 1))
+		{
+			continue;
+		}
+		const FDreamCityLine& Line = Data->Traffic.Lines[0];
+
+		DreamCityTests::FPhysicsWorld World;
+		FDreamCityViewer Viewer;
+		Viewer.Location = FVector(10000.0, 10000.0, 20000.0);
+		Viewer.Forward = FVector::UpVector;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+		AActor* ForTraffic = World.Get().SpawnActor<AActor>();
+		UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(ForTraffic);
+		Traffic->City = Data.Get();
+		Traffic->bActors = false;
+		Traffic->MaxVehicles = 40;
+		Traffic->Density = 20.0f;
+		Traffic->SpawnRadius = 25000.0f;
+		Traffic->MinSpawnDistance = 1000.0f;
+		Traffic->DespawnRadius = 30000.0f;
+		Traffic->StopDwell = 10.0f;
+		Traffic->SetViewers({ Viewer });
+		ForTraffic->SetRootComponent(Traffic);
+		Traffic->RegisterComponent();
+		constexpr float Frame = 1.0f / 30.0f;
+		Traffic->TickComponent(Frame, LEVELTICK_All, nullptr);
+		const FDreamCityVehicleSim* Sim = Traffic->GetSim();
+		if (!TestNotNull(TEXT("the traffic made"), Sim) || !TestEqual(*FString::Printf(TEXT("the line's vehicles there from the start (%s)"), Case.Name), Traffic->GetLineVehicles().Num(), 3))
+		{
+			continue;
+		}
+		const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+		const int32 Count = Line.Stops.Num();
+		TArray<int32> Arrivals;
+		Arrivals.Init(0, 3);
+		TArray<int32> LastStop;
+		TArray<double> WasStanding;
+		TArray<int32> WasOn;
+		for (const FDreamCityLineVehicle& Running : Traffic->GetLineVehicles())
+		{
+			LastStop.Add(Running.Stop);
+			WasStanding.Add(Running.Standing);
+			WasOn.Add(INDEX_NONE);
+			TestTrue(TEXT("a line's kind"), Sim->GetKinds()[Running.Kind].bBus);
+		}
+		int32 OutOfTurn = 0;
+		int32 OffTheStop = 0;
+		int32 Gone = 0;
+		int32 MovedOver = 0;
+		int32 CarsInBusLanes = 0;
+		int32 Cars = 0;
+		// Five minutes; turning across at each corner, each a wait for that road's green, eight.
+		const int32 Minutes = Case.bReversed ? 8 : 5;
+		for (int32 Round = 0; Round < 30 * 60 * Minutes; ++Round)
+		{
+			Traffic->TickComponent(Frame, LEVELTICK_All, nullptr);
+			const TArray<FDreamCityLineVehicle>& Running = Traffic->GetLineVehicles();
+			for (int32 Index = 0; Index < Running.Num(); ++Index)
+			{
+				const FDreamCityVehicle* Vehicle = Sim->GetVehicles().Find(Running[Index].Handle);
+				if (!Vehicle)
+				{
+					++Gone;
+					continue;
+				}
+				// Come to a stop: the next, its front where the stop is.
+				if (Running[Index].Standing >= 0.0 && WasStanding[Index] < 0.0)
+				{
+					++Arrivals[Index];
+					OutOfTurn += Running[Index].Stop == (LastStop[Index] + 1) % Count ? 0 : 1;
+					const FDreamCityLineStop& Stop = Line.Stops[Running[Index].Stop];
+					OffTheStop += Vehicle->Place.Track == Stop.Lane && FMath::Abs(Vehicle->Place.Distance - Stop.Distance) < 300.0 ? 0 : 1;
+					LastStop[Index] = Running[Index].Stop;
+				}
+				WasStanding[Index] = Running[Index].Standing;
+				if (WasOn[Index] != INDEX_NONE && WasOn[Index] != Vehicle->Place.Track && Graph.GetTrack(WasOn[Index]).IsLane()
+					&& (Graph.GetTrack(WasOn[Index]).Left == Vehicle->Place.Track || Graph.GetTrack(WasOn[Index]).Right == Vehicle->Place.Track))
+				{
+					++MovedOver;
+				}
+				WasOn[Index] = Vehicle->Place.Track;
+			}
+			Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+			{
+				if (!Sim->GetKinds()[Vehicle.Kind].bBus)
+				{
+					++Cars;
+					CarsInBusLanes += Graph.GetTrack(Vehicle.Place.Track).bBus ? 1 : 0;
+				}
+			});
+		}
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			TestTrue(*FString::Printf(TEXT("vehicle %d came to its stops in %d minutes (%d, %s)"), Index, Minutes, Arrivals[Index], Case.Name), Arrivals[Index] >= 4);
+		}
+		TestEqual(*FString::Printf(TEXT("the stops in turn (%s)"), Case.Name), OutOfTurn, 0);
+		TestEqual(*FString::Printf(TEXT("its front where the stop is (%s)"), Case.Name), OffTheStop, 0);
+		TestEqual(*FString::Printf(TEXT("never taken away (%s)"), Case.Name), Gone, 0);
+		TestTrue(*FString::Printf(TEXT("cars about (%s)"), Case.Name), Cars > 0);
+		TestEqual(*FString::Printf(TEXT("no car in a bus lane (%s)"), Case.Name), CarsInBusLanes, 0);
+		if (Case.bTram)
+		{
+			TestEqual(TEXT("a tram never moves over"), MovedOver, 0);
+		}
+		else if (Case.bReversed)
+		{
+			TestTrue(*FString::Printf(TEXT("a bus moves over to turn across (%d)"), MovedOver), MovedOver > 0);
+		}
+	}
 	return true;
 }
 

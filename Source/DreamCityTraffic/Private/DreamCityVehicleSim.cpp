@@ -39,6 +39,11 @@ namespace DreamCityVehicleSimPrivate
 	/** What a vehicle never closes to behind another, whatever its speed: no two ever touch, cm. */
 	constexpr double Contact = 30.0;
 
+	/** How far ahead along its way a vehicle told to stop at its goal minds it, cm; and how near the end of its lane one whose
+	 *  way moves over may still move over, cm. */
+	constexpr double GoalLookahead = 20000.0;
+	constexpr double MustChangeBeforeEnd = 600.0;
+
 	/** How far ahead in time the speed a body is told to go is, s. */
 	constexpr double CommandAhead = 1.0;
 
@@ -316,21 +321,45 @@ int32 FDreamCityVehicleSim::ChooseMovement(const int32 Lane, const FDreamCityVeh
 	return Options.IsValidIndex(Chosen) ? Options[Chosen] : Options[0];
 }
 
+bool FDreamCityVehicleSim::IsBeside(const int32 Lane, const int32 Other) const
+{
+	const TArray<FDreamCityTrack>& Tracks = Graph->GetTracks();
+	return Tracks.IsValidIndex(Lane) && Other != INDEX_NONE && Tracks[Lane].IsLane() && (Tracks[Lane].Left == Other || Tracks[Lane].Right == Other);
+}
+
 int32 FDreamCityVehicleSim::ChooseNext(const int32 Lane, FDreamCityVehicle& Vehicle)
 {
-	if (Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived && Lane != Vehicle.GoalTrack)
+	if (Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived)
 	{
-		if (Vehicle.Route.Num() < 2 || Vehicle.Route[0] != Lane)
+		// On its way: the next track of it; or where it moves over to the lane beside first, for now as it chooses, should it
+		// find no room to.
+		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane)
+		{
+			if (Graph->NextOf(Lane).Contains(Vehicle.Route[1]))
+			{
+				return Vehicle.Route[1];
+			}
+			if (IsBeside(Lane, Vehicle.Route[1]))
+			{
+				return ChooseMovement(Lane, Vehicle);
+			}
+		}
+		if (Lane != Vehicle.GoalTrack)
 		{
 			Vehicle.Route = Graph->FindRoute(Lane, Vehicle.GoalTrack);
+			if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane && Graph->NextOf(Lane).Contains(Vehicle.Route[1]))
+			{
+				return Vehicle.Route[1];
+			}
+			// No way there from here: nowhere in particular.
+			Vehicle.GoalTrack = INDEX_NONE;
+			Vehicle.Route.Reset();
 		}
-		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane && Graph->NextOf(Lane).Contains(Vehicle.Route[1]))
+		else
 		{
-			return Vehicle.Route[1];
+			// Come onto the lane it goes to.
+			Vehicle.Route = { Lane };
 		}
-		// No way there from here: nowhere in particular.
-		Vehicle.GoalTrack = INDEX_NONE;
-		Vehicle.Route.Reset();
 	}
 	return ChooseMovement(Lane, Vehicle);
 }
@@ -366,6 +395,33 @@ bool FDreamCityVehicleSim::SetGoal(const FDreamCityAgentHandle& Handle, const in
 	}
 	Way.Insert(On, 0);
 	Vehicle->Route = MoveTemp(Way);
+	return true;
+}
+
+bool FDreamCityVehicleSim::SetWay(const FDreamCityAgentHandle& Handle, const TConstArrayView<int32> Tracks, const double Distance)
+{
+	FDreamCityVehicle* Vehicle = Vehicles.Find(Handle);
+	if (!Vehicle || Tracks.IsEmpty() || !Graph->GetTracks().IsValidIndex(Tracks.Last()) || !Graph->GetTrack(Tracks.Last()).IsLane())
+	{
+		return false;
+	}
+	int32 From = INDEX_NONE;
+	for (int32 Index = 0; Index < Tracks.Num() && From == INDEX_NONE; ++Index)
+	{
+		From = Tracks[Index] == Vehicle->Place.Track ? Index : INDEX_NONE;
+	}
+	if (From == INDEX_NONE)
+	{
+		return false;
+	}
+	Vehicle->GoalTrack = Tracks.Last();
+	Vehicle->GoalDistance = FMath::Clamp(Distance, 0.0, Graph->GetTrack(Tracks.Last()).Length);
+	Vehicle->Route = TArray<int32>(Tracks.RightChop(From));
+	Vehicle->bArrived = false;
+	if (Graph->GetTrack(Vehicle->Place.Track).IsLane())
+	{
+		Vehicle->NextMovement = ChooseNext(Vehicle->Place.Track, *Vehicle);
+	}
 	return true;
 }
 
@@ -514,14 +570,19 @@ int32 FDreamCityVehicleSim::BehindOn(const int32 Track, const double Here, const
 
 int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<double> Accelerations, double& OutDistance) const
 {
+	using namespace DreamCityVehicleSimPrivate;
 	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
 	const FDreamCityTrack& Track = Graph->GetTrack(Vehicle.Place.Track);
 	const double Length = Kinds[Vehicle.Kind].Length;
 	const double Here = Vehicle.Place.Distance;
 	const auto EndOf = [](const FDreamCityTrack& Lane) { return Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length; };
-	const bool bChanges = Vehicle.Orders.ChangeLanes > 0 || (Vehicle.Orders.ChangeLanes == 0 && Settings.bChangeLanes);
-	if (!bChanges || Vehicle.Orders.bHold || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || Vehicle.SinceChange < Settings.ChangeCooldown
-		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < Settings.NoChangeBeforeEnd)
+	// Its way going on along the lane beside: it moves over as soon as there is room, whatever it gains, told to or not, until
+	// a little before the lane's end.
+	const int32 Must = Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1] : INDEX_NONE;
+	const double KeepBeforeEnd = Must != INDEX_NONE ? MustChangeBeforeEnd : Settings.NoChangeBeforeEnd;
+	const bool bChanges = Must != INDEX_NONE || Vehicle.Orders.ChangeLanes > 0 || (Vehicle.Orders.ChangeLanes == 0 && Settings.bChangeLanes);
+	if (!bChanges || Vehicle.Orders.bHold || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
+		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < KeepBeforeEnd)
 	{
 		return INDEX_NONE;
 	}
@@ -530,13 +591,13 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	double BestGain = Settings.ChangeGain;
 	for (const int32 Beside : { Track.Left, Track.Right })
 	{
-		// Into a bus lane, a bus alone.
-		if (Beside == INDEX_NONE || (Graph->GetTrack(Beside).bBus && !Kinds[Vehicle.Kind].bBus))
+		// Into a bus lane, a bus alone; and where its way moves over, that way alone.
+		if (Beside == INDEX_NONE || (Graph->GetTrack(Beside).bBus && !Kinds[Vehicle.Kind].bBus) || (Must != INDEX_NONE && Beside != Must))
 		{
 			continue;
 		}
 		const double There = Along(Beside, Front);
-		if (There < Length + Settings.MinGap || EndOf(Graph->GetTrack(Beside)) - There < Settings.NoChangeBeforeEnd)
+		if (There < Length + Settings.MinGap || EndOf(Graph->GetTrack(Beside)) - There < KeepBeforeEnd)
 		{
 			continue;
 		}
@@ -569,12 +630,18 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 			{
 				continue;
 			}
+			// One that must move over asks more of whoever it pulls in ahead of: as hard as it can brake.
 			const double Then = Accelerate(Other, Pulled);
-			if (Then < -Settings.SafeBraking)
+			if (Then < -(Must != INDEX_NONE ? Settings.MaxBraking : Settings.SafeBraking))
 			{
 				continue;
 			}
 			Gain += (Vehicle.Orders.Politeness >= 0.0 ? Vehicle.Orders.Politeness : Settings.Politeness) * (Then - Accelerations[Follower]);
+		}
+		if (Must != INDEX_NONE)
+		{
+			OutDistance = There;
+			return Beside;
 		}
 		const bool bToKerb = (Beside == Track.Right) == Settings.bKeepRight;
 		Gain += bToKerb ? Settings.KerbBias : -Settings.KerbBias;
@@ -738,6 +805,35 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 				Consider(Offset + On.Last().Distance - On.Last().Length, On.Last().Speed);
 			}
 			Offset += Graph->GetTrack(Way[Index]).Length;
+		}
+	}
+
+	// Its way moving over to the lane beside: it waits for room short of its lane's end rather than go on without.
+	if (Track.IsLane() && Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]))
+	{
+		const double Last = (Track.StopAt >= 0.0 ? Track.StopAt : Track.Length) - 2.0 * DreamCityVehicleSimPrivate::MustChangeBeforeEnd;
+		Consider(FMath::Max(Last - Here, 0.0) + Settings.MinGap, 0.0);
+	}
+	// Told to stop at its goal: as at a stop line, its front there -- along its way, moving over abreast.
+	if (Vehicle.Orders.bStopAtGoal && Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived && !Vehicle.Route.IsEmpty() && Vehicle.Route[0] == Vehicle.Place.Track)
+	{
+		double Travel = 0.0;
+		double At = Here;
+		int32 On = Vehicle.Route[0];
+		for (int32 Index = 1; Index < Vehicle.Route.Num() && Travel < DreamCityVehicleSimPrivate::GoalLookahead; ++Index)
+		{
+			const int32 Next = Vehicle.Route[Index];
+			if (!IsBeside(On, Next))
+			{
+				Travel += Graph->GetTrack(On).Length - At;
+				At = 0.0;
+			}
+			On = Next;
+		}
+		const double ToGoal = Travel + Vehicle.GoalDistance - At;
+		if (On == Vehicle.GoalTrack && ToGoal < DreamCityVehicleSimPrivate::GoalLookahead)
+		{
+			Consider(FMath::Max(ToGoal, 0.0) + Settings.MinGap, 0.0);
 		}
 	}
 
@@ -970,8 +1066,8 @@ bool FDreamCityVehicleSim::MoveOn(FDreamCityVehicle& Vehicle, double Distance)
 			At = Track.Length;
 			break;
 		}
-		// Driven off the end of the lane it was going to: it came there.
-		if (Place.Track == Vehicle.GoalTrack)
+		// Driven off the end of the lane it was going to, at the end of its way: it came there.
+		if (Place.Track == Vehicle.GoalTrack && Vehicle.Route.Num() <= 1)
 		{
 			Vehicle.bArrived = true;
 		}
@@ -986,7 +1082,7 @@ bool FDreamCityVehicleSim::MoveOn(FDreamCityVehicle& Vehicle, double Distance)
 		Vehicle.NextMovement = Graph->GetTrack(Onward).IsLane() ? ChooseNext(Onward, Vehicle) : INDEX_NONE;
 	}
 	Place.Distance = At;
-	if (Place.Track == Vehicle.GoalTrack && At >= Vehicle.GoalDistance)
+	if (Place.Track == Vehicle.GoalTrack && At >= Vehicle.GoalDistance && Vehicle.Route.Num() <= 1)
 	{
 		Vehicle.bArrived = true;
 	}
@@ -1065,6 +1161,11 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		Vehicle.Place.Distance = There;
 		Vehicle.Place.Behind = INDEX_NONE;
 		Vehicle.bStoppedAtLine = false;
+		// Moved over where its way does: on along it.
+		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.ChangedFrom && Vehicle.Route[1] == Onto)
+		{
+			Vehicle.Route.RemoveAt(0, EAllowShrinking::No);
+		}
 		Vehicle.NextMovement = ChooseNext(Onto, Vehicle);
 		Clearances[Index] = AheadOn(Onto, There, Slot).Gap;
 	}
@@ -1230,7 +1331,7 @@ void FDreamCityVehicleSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewe
 		{
 			return;
 		}
-		if (Vehicle.Orders.bLeave || DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)
+		if (Vehicle.Orders.bLeave || (!Vehicle.Orders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)))
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
 		}

@@ -17,7 +17,8 @@ round the players at once, and keep it as they move.
 
 | | |
 | --- | --- |
-| `Vehicles` | the kinds of vehicle, each a static mesh, its front along +X, a weight for how often it comes, and the actor it is near the players (below). A kind's size is its mesh's, its wheels on the bottom of its bounds. With none, boxes the size of a car |
+| `Vehicles` | the kinds of vehicle, each a static mesh, its front along +X, a weight for how often it comes, the actor it is near the players (below), and its `Role`: a car, or a bus or a tram that runs the city's lines (below). A kind's size is its mesh's, its wheels on the bottom of its bounds. With none, boxes the size of a car |
+| `StopDwell` | how long a bus or tram stands at each of its stops (20 s) |
 | `MaxVehicles`, `Density` | at most this many at once, as many as `Density` asks of the lanes round the players: vehicles to a kilometre of lane (250, 12) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new vehicles come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees a vehicle out to `ViewDistance` (300 m, 60 m, 360 m, 400 m) |
 | `SpeedLimits` | a road's limit, km/h, by its class's rank: the first for rank 0 and 1, the next for 2, and so on, the last for every rank beyond (30, 30, 40, 50, 60) |
@@ -57,6 +58,18 @@ Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): to a pl
 Places).
 
 `DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when).
+
+**Buses and trams.** The city's lines (`Transit.md`, Buses and trams) are run by the types whose `Role` is `Bus` or `Tram`,
+each line taking those of its role in turn, whatever their weight; a line with none of its role runs boxes, 11 m long for a
+bus and 16 m for a tram. When the traffic is made, each line's vehicles (its `Vehicles`) are there at once, spread evenly
+round it from its first stop, each on its way to the next stop along the way the line was laid out (`SetWay`): through the
+junctions as the way goes, moving over to the lane beside where it says -- waiting short of the lane's end for room rather
+than go on without, and asking as much of the car it pulls in ahead of as that car can brake -- and never otherwise; a tram
+never moves over at all. Each stops with its front where its stop is, as at a stop line (`bStopAtGoal`), stands there
+`StopDwell`, and goes on to the next, the last's to the first. They are never taken away however far from the players or
+however long they stand (`bStay`); one that is gone -- knocked out of the traffic -- comes again at the stop it last stood at,
+where no player sees it. They run no behaviour and go on no trip; `GetLineVehicles` lists them, by line, with the stop each
+last stood at and how long it still stands there.
 
 ## The graphs
 
@@ -208,4 +221,4 @@ game's own traffic lights mark their lenses the same way and name their own lamp
 
 ## Not yet
 
-- Buses and trams: a vehicle that keeps to a route and stops at its stops.
+- People riding the buses and trams; the rails of a tram line laid along its lanes.

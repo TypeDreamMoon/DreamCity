@@ -24,6 +24,20 @@ class UPrimitiveComponent;
 class UStaticMesh;
 struct FHitResult;
 
+/** What a kind of vehicle is to the traffic. */
+UENUM(BlueprintType)
+enum class EDreamCityVehicleRole : uint8
+{
+	/** Made where the traffic wants a vehicle, by its weight. */
+	Car,
+
+	/** Runs the city's bus lines, and drives its bus lanes; made for them alone. */
+	Bus,
+
+	/** Runs the city's tram lines; made for them alone. */
+	Tram,
+};
+
 /** A kind of vehicle the traffic is made of. */
 USTRUCT(BlueprintType)
 struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
@@ -37,6 +51,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	/** How often it comes among the others. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
 	float Weight = 1.0f;
+
+	/** A car, or a bus or a tram that runs the city's lines (Transit.md, Buses and trams): each line takes the types of its
+	 *  role in turn, whatever their weight. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityVehicleRole Role = EDreamCityVehicleRole::Car;
 
 	/** What it is near the players: an actor that is an IDreamCityTrafficVehicle, a game's own car to drive. Unset, a Dream
 	 *  City Vehicle wearing Mesh. */
@@ -61,6 +80,22 @@ struct DREAMCITYTRAFFIC_API FDreamCityTrafficSaved
 
 	UPROPERTY(SaveGame)
 	TArray<bool> Gone;
+};
+
+/** A bus or tram running one of the city's lines. */
+struct FDreamCityLineVehicle
+{
+	/** Its line, by its index in the traffic's lines, and the stop it last stood at, going on from it to the next. */
+	int32 Line = INDEX_NONE;
+	int32 Stop = 0;
+
+	/** Its kind, among the traffic's. */
+	int32 Kind = INDEX_NONE;
+
+	FDreamCityAgentHandle Handle;
+
+	/** Seconds it still stands at that stop; below 0, on its way. */
+	double Standing = -1.0;
 };
 
 /**
@@ -90,6 +125,10 @@ public:
 	/** The vehicles it is made of; with none, boxes the size of a car. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
 	TArray<FDreamCityVehicleType> Vehicles;
+
+	/** How long a bus or tram stands at each of its stops, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (Units = "s", ClampMin = "0"))
+	float StopDwell = 20.0f;
 
 	/** How many vehicles there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (ClampMin = "0"))
@@ -424,6 +463,12 @@ public:
 		return Sim.Get();
 	}
 
+	/** The buses and trams running the city's lines, line by line, as the traffic was made. */
+	const TArray<FDreamCityLineVehicle>& GetLineVehicles() const
+	{
+		return LineVehicles;
+	}
+
 	/** The vehicle of Number, as its behaviours last ran; null when it is gone, or behaviours do not run. */
 	const FDreamCityVehicle* FindVehicle(int32 Number) const;
 
@@ -620,6 +665,19 @@ private:
 	/** Newcomers sent on their trips, and those come where they were going parked, or left to go. After each step's
 	 *  behaviours. */
 	void TendTrips(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** The lines' vehicles, LineKinds[L] the kind of line L's: each line's spread evenly round it, from its first stop on,
+	 *  each on its way to the next stop. As the traffic is made. */
+	void PlaceLines(const UDreamCityData& Data, TConstArrayView<int32> LineKinds);
+
+	/** Each line's vehicles standing at the stops they come to, StopDwell, and going on to the next; one gone, made again at
+	 *  the start of its way where no player sees it. After each step. */
+	void TendLines(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Sends a line's vehicle from the stop it stands at along its way to the next. */
+	void SendOn(FDreamCityLineVehicle& Vehicle);
+
+	TArray<FDreamCityLineVehicle> LineVehicles;
 
 	/** Sends a vehicle on a trip of the traffic's own, as the hour says; false where there is nowhere to go. */
 	bool SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityVehicle& Vehicle, FTrip& Trip);
