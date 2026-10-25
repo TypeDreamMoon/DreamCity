@@ -601,6 +601,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FString> LevelPaths;
 
+	/** What it read of its level when it was compiled, as one number: the editor tells the city fell behind its level when
+	 *  what is there now no longer gives it (DreamCity::Project::LevelFingerprint). 0 compiled without a level. */
+	UPROPERTY()
+	uint64 LevelFingerprint = 0;
+
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	int32 Errors = 0;
 

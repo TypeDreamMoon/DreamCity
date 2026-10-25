@@ -102,6 +102,9 @@ struct DREAMCITYCOMPILER_API FDreamCityCompiledCity
 	/** What of the level it read, as its .dct names it: the splines and folders of them, and its ground. */
 	TArray<FString> LevelPaths;
 
+	/** What it read of the level, as one number (DreamCity::Project::LevelFingerprint): 0 compiled without a level. */
+	uint64 LevelFingerprint = 0;
+
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	bool HasErrors() const;

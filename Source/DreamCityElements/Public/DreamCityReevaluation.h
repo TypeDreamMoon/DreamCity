@@ -31,6 +31,12 @@ namespace DreamCity::Reevaluation
 	 */
 	DREAMCITYELEMENTS_API int32 MarkReaders(const UWorld& World, TConstArrayView<FString> ActorPaths, bool bInteractive);
 
+	/** What is told of a city that does not follow its level (bRemakeWhenLevelChanges off) when an actor it read of it
+	 *  changes -- the editor module looks again at whether it fell behind -- replacing the one before, which is returned.
+	 *  A change still being dragged tells nothing. */
+	DREAMCITYELEMENTS_API TFunction<void(ADreamCityActor&)> SetUnfollowedHandler(TFunction<void(ADreamCityActor&)> Handler);
+	DREAMCITYELEMENTS_API void TellUnfollowed(ADreamCityActor& City);
+
 	/** The cities marked and not yet made again. */
 	DREAMCITYELEMENTS_API int32 NumDirty();
 

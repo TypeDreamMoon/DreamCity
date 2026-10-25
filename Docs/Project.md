@@ -61,7 +61,11 @@ them in the editor instead (below). The editor tells of a
 city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` or `.dck` under the roots is written:
 a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
 `dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
-it is not, 1 when there is no asset. It also counts as out of date an asset whose grammars were baked in a form this
+it is not, 1 when there is no asset. In the editor, a city compiled with its level is out of date too once what it read of the level is not what is there now
+(`UDreamCityData::LevelFingerprint`, `DreamCity::Project::LevelFingerprint`): the Dream City splines and paint at the
+paths it read and in the folders among them, the actors of its ground, its zones and its plots, each by its properties and
+its components' -- moved, reshaped, a rule or a property edited, renamed, added or deleted, whether in this session or in
+a map opened since; sculpting a landscape it stands on is not seen. It also counts as out of date an asset whose grammars were baked in a form this
 build no longer reads (`FDreamCityExpansion::bUnreadable`: written before its schema was written beside it, by a build
 whose structs differed, so the asset cannot grow its lots at run time; [Runtime.md](Runtime.md)) and one saved at an
 older data version that lacks what a bake now would give it (`UDreamCityData::LackingSince`): what later versions bake
@@ -191,9 +195,9 @@ city's last compile found -- this session's, or the report on disk when it is of
 from -- filtered by severity or text; double-click one to open its line in VS Code (`DreamCityEditor::OpenSource`:
 VS Code's command line on the PATH or where its installer puts it, else what the system opens the file with).
 **Compile**, **Bake Into Cells**, **Open Source** and **Select** act on the chosen city. **Live**
-(`bRemakeWhenSourcesChange`) compiles a city drawn as a preview again, quietly, as soon as one of its sources is
-written -- what is saved in a text editor shows in the level -- and tries again on every write while it does not
-compile; a city baked into cells is only said to be out of date. **Level** is `bRemakeWhenLevelChanges` (below).
+(`bRemakeWhenSourcesChange`) compiles a city again, quietly, as soon as one of its sources is written -- what is saved
+in a text editor shows in the level -- and tries again on every write while it does not compile; a city baked into cells
+is baked into them again, as following the level bakes it. **Level** is `bRemakeWhenLevelChanges` (below).
 **Show Traffic** on the city's actor draws its lanes, the ways across its junctions and its walkways over it
 (`Roads.md`, What moves along the streets).
 
@@ -220,7 +224,7 @@ too. While
 a spline or a point of it is dragged, a city drawn as a preview follows it every frame; a city baked into cells is
 baked again when the drag ends. Made again this way, a city shows no progress and writes nothing to the message log;
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
-(`DreamCity.City.LevelEdits.*`).
+(`DreamCity.City.LevelEdits.*`): such a city is then only told of, once a change ends, as having fallen behind its level.
 
 A Dream City Plot (`City.md`, Plots) is followed the same way, whatever paths the city reads: it is a landmark of the cities
 it is for, so moving it, reshaping it (a box's extent, a spline's points), editing its setback, grammar or height, renaming it,

@@ -73,17 +73,43 @@ namespace DreamCity::Reevaluation
 		for (TActorIterator<ADreamCityActor> It(const_cast<UWorld*>(&World)); It; ++It)
 		{
 			ADreamCityActor* City = *It;
-			if (!City->bRemakeWhenLevelChanges || !City->City || (bInteractive && !City->bPreview))
+			if (!City->City || !ActorPaths.ContainsByPredicate([City](const FString& Path) { return City->City->Reads(Path); }))
 			{
 				continue;
 			}
-			if (ActorPaths.ContainsByPredicate([City](const FString& Path) { return City->City->Reads(Path); }))
+			if (!City->bRemakeWhenLevelChanges)
 			{
-				MarkDirty(*City);
-				++Marked;
+				if (!bInteractive)
+				{
+					TellUnfollowed(*City);
+				}
+				continue;
 			}
+			if (bInteractive && !City->bPreview)
+			{
+				continue;
+			}
+			MarkDirty(*City);
+			++Marked;
 		}
 		return Marked;
+	}
+
+	TFunction<void(ADreamCityActor&)> UnfollowedHandler;
+
+	TFunction<void(ADreamCityActor&)> SetUnfollowedHandler(TFunction<void(ADreamCityActor&)> Told)
+	{
+		TFunction<void(ADreamCityActor&)> Previous = MoveTemp(UnfollowedHandler);
+		UnfollowedHandler = MoveTemp(Told);
+		return Previous;
+	}
+
+	void TellUnfollowed(ADreamCityActor& City)
+	{
+		if (UnfollowedHandler)
+		{
+			UnfollowedHandler(City);
+		}
 	}
 
 	int32 NumDirty()

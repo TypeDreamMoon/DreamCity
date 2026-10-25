@@ -300,6 +300,7 @@ namespace DreamCity::Project
 		Out.Lots = Layout.Lots;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
+		Out.LevelFingerprint = City.LevelFingerprint;
 		TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
 		TMap<FDreamCityId, const FDreamCityInstanceOverride*> InstanceOverrides = Overrides ? Overrides->InstancesById() : TMap<FDreamCityId, const FDreamCityInstanceOverride*>();
 		// An override whose lot or piece is gone applies to the one it follows (FDreamCityBuiltCity::Followed) as that one's own:

@@ -590,12 +590,7 @@ namespace DreamCityPanelPrivate
 				TMap<const ADreamCityActor*, FString> Behind;
 				for (const FDreamCityStaleCity& Stale : StaleCities(*World))
 				{
-					TArray<FString> Names;
-					for (const FDreamCitySourceChange& Change : Stale.Changes)
-					{
-						Names.Add(Change.bMissing ? FString::Printf(TEXT("%s (gone)"), *Change.Source) : Change.Source);
-					}
-					Behind.Add(Stale.Actor.Get(), FString::Join(Names, TEXT(", ")));
+					Behind.Add(Stale.Actor.Get(), FString::Join(Stale.Names(), TEXT(", ")));
 				}
 				for (TActorIterator<ADreamCityActor> It(World); It; ++It)
 				{

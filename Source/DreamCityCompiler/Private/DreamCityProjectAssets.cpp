@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityData.h"
+#include "DreamCityLevelFingerprint.h"
 #include "DreamCityLevelPlots.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityLevelZones.h"
@@ -171,6 +172,10 @@ namespace DreamCity::Project
 			OutCity.LevelPaths.AddUnique(FDreamCityLevelSplines::Normalize(OutCity.Definition.Ground));
 		}
 		OutCity.LevelPaths.Sort();
+		if (World)
+		{
+			OutCity.LevelFingerprint = LevelFingerprint(*World, For, OutCity.LevelPaths);
+		}
 		if (OutCity.HasErrors())
 		{
 			return false;
