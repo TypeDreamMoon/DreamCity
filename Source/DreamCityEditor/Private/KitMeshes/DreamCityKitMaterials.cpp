@@ -268,8 +268,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Lettering"), Look(FColor(232, 232, 226), 0.45f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
-			// A bus lane's paint, a worn brick red over the asphalt.
-			{ TEXT("/DreamCity/Materials/Streets/MI_BusLane"), Look(FColor(112, 60, 50), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
+			// A bus lane's paint, a dull, worn brick red over the asphalt.
+			{ TEXT("/DreamCity/Materials/Streets/MI_BusLane"), Look(FColor(84, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
 		};
 	}
 
