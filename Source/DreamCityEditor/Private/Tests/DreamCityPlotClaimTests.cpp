@@ -15,6 +15,7 @@
 #include "Components/SplineComponent.h"
 #include "DreamCityProject.h"
 #include "DreamCityReevaluation.h"
+#include "DreamCitySmallRoads.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -630,6 +631,67 @@ bool FDreamCityKeptPointTest::RunTest(const FString& Parameters)
 	DreamCityEditor::MoveKeptPoint(*Town, 0, 0, FVector2D(0, 200));
 	TestTrue(TEXT("and moved back onto it, met again"), Overrides->KeptStreets[0].bStartMet && !Overrides->KeptStreets[0].bStartLocked);
 	TestFalse(TEXT("a point the city does not keep"), DreamCityEditor::MoveKeptPoint(*Town, 5, 0, FVector2D::ZeroVector));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeepSmallRoadsTest, "DreamCity.Editor.SmallRoads.KeepingTakesWhatTheFillsLaidAndNothingWhereThereIsNone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeepSmallRoadsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotClaimTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("keeping needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity keep small roads test")));
+		World->DestroyWorld(false);
+	};
+	const auto Baked = [](const FDreamCityCompiledCity& City)
+	{
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+		DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
+		return Data;
+	};
+
+	// The town's grid fills: what it laid kept, in the overrides it has.
+	FTable Files;
+	const FDreamCityCompiledCity Filled = CompileBoxTown(Files);
+	if (!TestFalse(TEXT("the town compiles"), Filled.HasErrors()))
+	{
+		return false;
+	}
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	Town->City = Baked(Filled);
+	Town->Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage(), NAME_None, RF_Transactional);
+	TestTrue(TEXT("a city baked by this build keeps what its fills laid"), Town->City->KeepsFills() && !Town->City->FilledStreets.IsEmpty());
+	TestEqual(TEXT("its small roads kept"), DreamCityEditor::KeepSmallRoads(*Town), Town->City->FilledStreets.Num());
+	TestEqual(TEXT("in its overrides"), Town->Overrides->KeptStreets.Num(), Town->City->FilledStreets.Num());
+
+	// The same town filling nothing: nothing to keep, and no overrides made for it.
+	FTable Bare;
+	CompileBoxTown(Bare);
+	Bare.Texts[TEXT("Cities/Town.dct")].ReplaceInline(TEXT("Fill    = grid(Cell = (60m, 40m), Class = Road);"), TEXT("Fill    = none;"));
+	FDreamCityProjectSources Sources;
+	Sources.Files = &Bare;
+	Sources.Packages.Roots = { { TEXT("dreamcity"), TEXT("Lib") } };
+	const FDreamCityCompiledCity Unfilled = DreamCity::Project::CompileCity(TEXT("Cities/Town.dct"), Sources);
+	if (!TestFalse(TEXT("the town compiles without its grid"), Unfilled.HasErrors()))
+	{
+		return false;
+	}
+	ADreamCityActor* Plain = World->SpawnActor<ADreamCityActor>();
+	Plain->City = Baked(Unfilled);
+	TestEqual(TEXT("a town that fills nothing keeps nothing"), DreamCityEditor::KeepSmallRoads(*Plain), 0);
+	TestNull(TEXT("and has no overrides made for it"), Plain->Overrides.Get());
 	return true;
 }
 

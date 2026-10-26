@@ -117,7 +117,10 @@ A city's fills lay its small roads anew from each block's outline: move a main r
 turn, its lanes laid elsewhere, the buildings on them with them. **Keep Small Roads** on the city actor keeps them as they
 were last baked (`UDreamCityData::FilledStreets`, `FilledAreas`) in its overrides (`KeptStreets`, `KeptAreas`): each small
 road, by identity, its centreline, which fill laid it -- a block's own, or a patch's of a patchwork -- and whether each of
-its ends met its block's outline; and each block filled, as it lay, with its patches.
+its ends met its block's outline; and each block filled, as it lay, with its patches. A city baked by a DreamCity from
+before small roads were kept has none of them to keep until it is compiled again, and says so
+(`UDreamCityData::KeepsFills`); one none of whose districts fills its blocks says it has nothing to keep, and no overrides
+are made for it.
 
 From then on a block that lies at least half within the kept blocks of its fill is not filled again
 (`DreamCity::Kept::IsKept`): it takes the kept roads that lie in it, met to it as it now lies (`DreamCity::Kept::Adapt`).

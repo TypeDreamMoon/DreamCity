@@ -27,6 +27,18 @@ namespace DreamCityEditor
 			Log.Open(EMessageSeverity::Error);
 			return 0;
 		}
+		if (!City->KeepsFills())
+		{
+			Log.Error(FText::Format(LOCTEXT("OlderBake", "{0} was baked by an older DreamCity, which did not keep the small roads its fills laid: compile it, then keep them."), Label));
+			Log.Open(EMessageSeverity::Error);
+			return 0;
+		}
+		if (City->FilledStreets.IsEmpty() && City->FilledAreas.IsEmpty())
+		{
+			Log.Warning(FText::Format(LOCTEXT("NoFills", "{0} has no small roads to keep: none of its districts fills its blocks with roads (Fill)."), Label));
+			Log.Open(EMessageSeverity::Warning);
+			return 0;
+		}
 		const FScopedTransaction Transaction(LOCTEXT("Keep", "Keep Small Roads"));
 		UDreamCityOverrides* Overrides = OverridesOf(Actor);
 		if (!Overrides)
