@@ -409,6 +409,9 @@ bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
 	// Small ones empty within the first update's budget and go in it; the rest wait, hidden.
 	const auto Gone = [](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return !Mesh.IsValid() || Mesh->IsBeingDestroyed(); };
 	TestTrue(TEXT("and its instanced meshes hidden at once, or gone"), Algo::AllOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return Gone(Mesh) || !Mesh->IsVisible(); }));
+	// Out of the navigation, whole, before a piece is taken out: each one taken out of a mesh that bears on it would update
+	// the navigation round it.
+	TestTrue(TEXT("and out of the navigation"), Algo::AllOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return Gone(Mesh) || !Mesh->CanEverAffectNavigation(); }));
 	TestTrue(TEXT("some still waiting to be emptied"), Algo::AnyOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return !Gone(Mesh); }));
 	if (TestTrue(TEXT("their pieces are taken out and they go"), Growing.Settle()))
 	{

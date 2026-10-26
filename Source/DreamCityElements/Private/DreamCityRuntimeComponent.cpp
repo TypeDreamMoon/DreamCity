@@ -342,7 +342,9 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 		return;
 	}
 	// Its instanced meshes hidden at once and their pieces taken out a budget an update (RemoveDoomed): destroying
-	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not.
+	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not. Each leaves the
+	// navigation first, whole: a piece taken out of a mesh that bears on it updates the navigation round the piece, and a
+	// thousand such cost a hundred times what taking the pieces out does.
 	for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Pieces, &Cell.StreetPieces })
 	{
 		for (const FDreamCityCellPieces& Pieces : *Groups)
@@ -350,6 +352,7 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 			if (Pieces.Component)
 			{
 				Pieces.Component->SetVisibility(false);
+				Pieces.Component->SetCanEverAffectNavigation(false);
 				Doomed.Add(Pieces.Component);
 				Pending.RemoveAll([this, Component = Pieces.Component.Get()](const FPendingPieces& Each)
 				{
