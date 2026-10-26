@@ -143,7 +143,7 @@ private:
 	FDreamCityPolylineIndex Index;
 };
 
-/** One way people walk, from a walk node to another; walked either way. */
+/** One way people walk, from a walk node to another; walked either way, but an escalator, ridden only the way it moves. */
 struct DREAMCITYAGENTS_API FDreamCityWalkEdge
 {
 	/** Index into the traffic's walkways. */
@@ -159,6 +159,15 @@ struct DREAMCITYAGENTS_API FDreamCityWalkEdge
 
 	double Length = 0;
 	float Width = 0;
+
+	/** An escalator's: how fast it carries people from Start to End, cm/s; negative from End to Start; 0 for a way walked. */
+	float Moving = 0;
+
+	/** Whether it may be gone along from Node, one of its ends: either way but an escalator, only from the end it moves from. */
+	bool LeavesFrom(const int32 Node) const
+	{
+		return Moving == 0.0f || (Moving > 0.0f ? Node == Start : Node == End);
+	}
 };
 
 /** A point on a walk edge. */
@@ -258,8 +267,12 @@ public:
 	/** The edges within Radius of Center on the ground, ascending. */
 	TArray<int32> EdgesNear(const FVector& Center, double Radius) const;
 
-	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To. */
+	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To.
+	 *  An escalator is ridden only the way it moves, and counts EscalatorCost of its length: up, before the stairs beside it. */
 	TArray<int32> FindRoute(int32 From, int32 To) const;
+
+	/** What a centimetre of escalator counts for, against one walked, on a way found. */
+	static constexpr double EscalatorCost = 0.6;
 
 	/** How far along an edge its nearest point to Point is; and how far that is from Point. */
 	double NearestAlong(int32 Edge, const FVector& Point, double* OutGap = nullptr) const;
@@ -321,6 +334,9 @@ private:
 
 	TArray<int32> Pieces;
 	int32 PieceCount = 0;
+
+	/** Whether any edge is an escalator: a way found then guesses what is left of it as cheaply as one could be ridden. */
+	bool bMoving = false;
 
 	FDreamCityPolylineIndex Index;
 };

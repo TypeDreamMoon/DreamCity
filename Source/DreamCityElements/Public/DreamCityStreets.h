@@ -60,6 +60,10 @@ struct FDreamCityStreetClass
 
 	/** Its traffic's speed limit, km/h; 0 takes the limit of its Rank. */
 	double Speed = 0;
+
+	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for a way they walk. People stand on it,
+	 *  going up it only (Transit.md, Stations' escalators). */
+	double Moving = 0;
 };
 
 struct FDreamCityStreetSettings

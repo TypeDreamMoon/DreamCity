@@ -398,6 +398,15 @@ namespace DreamCity::KitMeshes
 			Column(B, 10, 10, 4, 74, 80, ESurface::SignWhite);
 		}
 
+		/** An escalator's side along Y, a metre of it, its inside at X = 0: an aluminium skirt by the steps, a pale glass panel
+		 *  above it and a dark handrail along its top, 1 m up. */
+		void Balustrade(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(8, 100, 12), ESurface::Aluminium, 0);
+			B.Box(FVector(3, 0, 12), FVector(5, 100, 92), ESurface::PaleGlass, 0);
+			B.Box(FVector(1, 0, 92), FVector(7, 100, 100), ESurface::Shadow, 0);
+		}
+
 		/** A piece standing on the ground: its Z, out of the section, is up. */
 		FKitPiece StreetPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
 		{
@@ -439,6 +448,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("Litter"), FVector(100, 100, 6), FVector(50, 50, 0), &StreetMeshes::Litter),
 			StreetPiece(TEXT("Cushion"), FVector(80, 450, 85), FVector(40, 0, 0), &StreetMeshes::Cushion),
 			StreetPiece(TEXT("Delineator"), FVector(20, 20, 80), FVector(10, 10, 0), &StreetMeshes::Delineator),
+			StreetPiece(TEXT("Balustrade"), FVector(8, 100, 100), FVector(0, 0, 0), &StreetMeshes::Balustrade),
 		};
 	}
 }

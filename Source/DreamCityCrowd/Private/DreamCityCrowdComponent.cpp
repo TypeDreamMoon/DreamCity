@@ -825,7 +825,7 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 		Entry.Kind = Person.Kind;
 		Entry.State = ENearState::Walking;
 		AsCrowd->SetCrowdMode(EDreamCityPersonMode::Walking);
-		AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, 1.0), float(Person.Speed), Person.bWaiting);
+		AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, 1.0), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
 	});
 }
 
@@ -1102,7 +1102,7 @@ void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
 		if (Entry.State == ENearState::Walking)
 		{
 			const FDreamCityPerson& Person = Crowd[Slot];
-			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Person.Speed), Person.bWaiting);
+			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
 			continue;
 		}
 		AsCrowd->SetCrowdWalk(FTransform(Entry.Facing, FMath::Lerp(Entry.Was, Entry.At, Alpha)), Entry.Pace, false);
@@ -1180,7 +1180,7 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		}
 		Placed[Instance.Kind][Instance.Instance] = MeshPlacements[Instance.Kind] * Sim->TransformOf(Slot, Alpha);
 		PlacedData[Instance.Kind][Instance.Instance * 2] = float(FMath::Fmod(Person.Walked, WalkedWraps));
-		PlacedData[Instance.Kind][Instance.Instance * 2 + 1] = float(Person.Speed);
+		PlacedData[Instance.Kind][Instance.Instance * 2 + 1] = float(Sim->WalkingSpeedOf(Person));
 	});
 	for (int32 Kind = 0; Kind < Meshes.Num(); ++Kind)
 	{

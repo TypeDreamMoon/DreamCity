@@ -2235,10 +2235,12 @@ namespace DreamCity
 				continue;
 			}
 			const TArray<FPolygon>& Gore = Gores[Index];
-			const auto ParapetAt = [&NodeReach, &Edge, &Gore, &Fronts](const FVector& Edged)
+			const bool bMoving = Streets.Roads[Index].Moving > 0.0;
+			const auto ParapetAt = [&NodeReach, &Edge, &Gore, &Fronts, bMoving](const FVector& Edged)
 			{
-				// Where it runs against a building that opens onto it, the building's front stands in its place.
-				if (AgainstWalkwayFront(Fronts, Edged))
+				// A way that moves has its profile's sides -- an escalator's balustrades -- and no parapet; and where it runs
+				// against a building that opens onto it, the building's front stands in its place.
+				if (bMoving || AgainstWalkwayFront(Fronts, Edged))
 				{
 					return false;
 				}

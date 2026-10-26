@@ -97,7 +97,7 @@ namespace DreamCity
 			Way.Line = Line.Points;
 			Way.bClosed = Line.bLoop;
 			Way.HalfWidth = Line.Width * 0.5 + Line.PlatformWidth;
-			Way.Margin = RailMargin;
+			Way.Margin = DreamCity::Transit::MarginOf(Line);
 		}
 		return Ways;
 	}

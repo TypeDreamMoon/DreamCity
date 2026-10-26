@@ -26,6 +26,11 @@ struct FDreamCityStationStair
 
 	/** It goes down from the street to an underground line's platform: laid below everything else, not above. */
 	bool bUnder = false;
+
+	/** An escalator beside a raised station's stair, of the class the line's class names for it: it leaves the platform
+	 *  beside the stair's way off it, EscalatorGap behind it, out past the stair's line to its own beside it, outside it,
+	 *  EscalatorGap off, level along it to the top of the stair's flight, and goes down beside it onto the same sidewalk. */
+	bool bEscalator = false;
 };
 
 namespace DreamCity
@@ -42,6 +47,9 @@ namespace DreamCity
 	/** How far a stair runs for each centimetre it climbs. */
 	inline constexpr double StationStairRun = 2.0;
 
+	/** How far apart a station's stair and the escalator beside it are, edge to edge, cm. */
+	inline constexpr double EscalatorGap = 30.0;
+
 	/** H(Lot, station, "platform", side): a platform walked along as a deck. */
 	DREAMCITYELEMENTS_API FDreamCityId PlatformId(const FDreamCityStation& Station, int32 Side);
 
@@ -50,7 +58,7 @@ namespace DreamCity
 	 * line's leaves its platform a little way back from the outer edge, crosses out StationStairGap beyond it, and runs along
 	 * the line, level as far as it must -- StationStairLevel from the platform's end at most -- then down StationStairRun for
 	 * each centimetre onto the middle of a sidewalk: the first, each way along the line, with room behind for the flight, within
-	 * StationStairReach of the platforms. Out of the ground the line keeps open it passes only over streets, and lower than a
+	 * StationStairReach of the platforms, or under them beyond a street crossing under them. Out of the ground the line keeps open it passes only over streets, and lower than a
 	 * vehicle stands, never over their carriageways; where it has no room beside the platform it is moved out a metre at a
 	 * time, ten at most. A line on the ground's runs on from its platform's end, along the platform's middle, to the sidewalk
 	 * of the street crossing it there. An underground line's is an entrance: from a landing half a metre behind the street
@@ -58,7 +66,8 @@ namespace DreamCity
 	 * down along the street StationStairRun for each centimetre to the platform's level -- open to the sky between walls where
 	 * it is shallow, as a sunken way on foot is, and only where no street lies -- then on under the ground, level, through the
 	 * hall's wall onto the platform. A side with nowhere to come down to has none. Roads are the city's roads: those on the
-	 * ground, of classes not on foot, are the streets.
+	 * ground, of classes not on foot, are the streets. A raised line whose class names an Escalator has one beside each stair
+	 * (bEscalator), the two looked for room for as one flight as wide as both and EscalatorGap.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityStationStair> StationStairs(const FDreamCityTransit& Transit, TConstArrayView<FDreamCityRailClass> RailClasses,
 		TConstArrayView<FDreamCityRoadClass> Classes, TConstArrayView<FDreamCityRoad> Roads, double Kerb);

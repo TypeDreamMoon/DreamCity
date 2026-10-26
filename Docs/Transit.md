@@ -39,6 +39,7 @@ A rail **class** says what its lines are built as, every value optional:
 | `Speed` | how fast its trains go at most, km/h (70) |
 | `Through` | `true`: a raised line of the class passes through the buildings along it, as a road can (`City.md`, Ways through buildings) |
 | `Stairs` | the class of its stations' stairs, a way on foot the network declares (`Foot = true`); none unless it says ([Stations' stairs](#stations-stairs)) |
+| `Escalator` | raised, the class of the escalator beside each of its stations' stairs: a way on foot that moves (`Foot = true; Moving = 0.5;`), and `Stairs` named too; none unless it says ([Stations' escalators](#stations-escalators)) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
 its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
@@ -72,7 +73,9 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   along the line -- as far as the angle between them makes that, no further than an eighth of a turn would.
   No street a fill lays crosses a station's platforms on the ground; a road drawn across them is said (`DCT5705`).
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
-  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- unless
+  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- as far
+  as its stations' stairs and the escalators beside them come down through where they need more, 30 cm either side of
+  them (`FDreamCityRail::Margin`, `DreamCity::Transit::MarginOf`) -- unless
   its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
   underground line the lots stand as they would where it is roofed over; where it comes up -- less than a tunnel's headroom
   and roof, 6.5 m, below the ground -- they keep off it out to a ground line's walls (`DreamCity::Transit::OpenStretches`).
@@ -179,7 +182,8 @@ network -- has a stair from each platform of each station down to a sidewalk (`D
 - On a raised line it leaves the platform 30 cm in from its outer edge, a little way in from its end, crosses out 30 cm beyond
   it, and runs along the line, level as far as it must -- 60 m from the platform's end at most -- then down, 2 m for each
   metre it climbs, onto the middle of a sidewalk: the first one each way along the line with room behind it for the flight,
-  within 120 m of the platforms -- of a street crossing the line, or of one running under it. Out of the ground the line
+  within 120 m of the platforms -- of a street crossing the line, or of one running under it -- or under the platforms,
+  on the far side of a street crossing under them, come down to from beyond it. Out of the ground the line
   keeps open it passes only over streets, and below 2.5 m never over a carriageway; where it has no such way beside the
   platform it is moved out a metre at a time, ten at most.
 - On a line on the ground it runs on from the platform's end along the platform's middle, between the line's walls, to the
@@ -197,6 +201,24 @@ below it -- so they are drawn
 as any raised way on foot is -- deck, parapets, piers, steps -- and meet nothing but the sidewalks they come down to and the
 platforms; a station moved by hand takes its stairs with it. Each platform a stair reaches is walked along as a deck is
 (`FDreamCityLayout::Platforms`), half a metre either side of its middle, and the stair steps onto it.
+
+## Stations' escalators
+
+A raised line whose class names `Escalator = StationEscalator` as well as its `Stairs` -- `class StationEscalator { Width =
+1.2m; Sidewalk = 0m; Foot = true; Piers = 12m; Moving = 0.5; Profile = Escalator; }` -- has an escalator beside each of its
+stations' stairs, outside it, 30 cm off (`DreamCity::EscalatorGap`, `FDreamCityStationStair::bEscalator`). The stair and
+the escalator are looked for room for as one flight as wide as both and the gap between; the escalator leaves the platform
+beside the stair's way off it, behind it by half of each and the gap, out past the stair's line to its own, level along
+it to the top of the stair's flight, and down beside the stair onto the same sidewalk. The two never meet.
+
+`Moving` is how fast a class's ways carry people up them, m/s, whichever way they are drawn; a class that moves says
+`Foot = true` too (`DCT2006`). An escalator is built as any raised way on foot is -- deck, piers, steps -- but for its
+sides: no parapet stands along it, its profile dresses them -- the library's `Escalator` (`grammars/Streets.dcg`) a glass
+balustrade either side, the street kit's `Balustrade`.
+Baked, it is walked as one walkway of kind `Escalator` (`FDreamCityWalkway::Moving`, cm/s, signed: its Start to its End
+when above 0): a way is looked for along it only the way it moves, at `FDreamCityWalkGraph::EscalatorCost` of its length,
+so people going up ride it and people going down walk the stair. Someone on it stands, carried at its speed on their side
+of it: `FDreamCityCrowdSim::IsRiding`, and `WalkingSpeedOf` is 0 for their feet.
 
 ## People going by train
 
@@ -277,5 +299,5 @@ behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
   not wait at a closed crossing.
-- Stations' buildings, escalators and lifts: where a class names no stairs, the way up is a place on the walkway, and
-  climbing it takes a while.
+- Stations' buildings, lifts, and escalators down to an underground line's platforms or along a line on the ground: where a class names no
+  stairs, the way up is a place on the walkway, and climbing it takes a while.

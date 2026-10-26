@@ -144,8 +144,10 @@ namespace DreamCity::Dct
 			/** The classes that say their own Clearance. */
 			TSet<FName> ClearanceSaid;
 
-			/** Where each rail class names the class of its stations' stairs, for that to be a way on foot the network declares. */
+			/** Where each rail class names the class of its stations' stairs, for that to be a way on foot the network declares;
+			 *  and its escalators', for that to be one that moves. */
 			TMap<FName, FSourcePos> RailStairsAt;
+			TMap<FName, FSourcePos> RailEscalatorAt;
 
 			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
 			TArray<int32> Interchanges;
@@ -869,6 +871,33 @@ namespace DreamCity::Dct
 					else if (!Stairs->Street.bFoot)
 					{
 						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its stairs are for people on foot: class %s says Foot = true"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+					else if (Stairs->Street.Moving > 0.0)
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its stairs are walked, and class %s moves: name it as the class's Escalator"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+				}
+				// Its escalators are a way on foot that moves, beside its stairs.
+				for (const FDreamCityRailClass& Rail : City->RailClasses)
+				{
+					const FSourcePos* At = RailEscalatorAt.Find(Rail.Name);
+					if (!At || Rail.Escalator.IsNone())
+					{
+						continue;
+					}
+					const FDreamCityRoadClass* Escalator = City->Classes.FindByPredicate([&Rail](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Rail.Escalator; });
+					if (!Escalator)
+					{
+						Error(Codes::UnknownName, *At, FString::Printf(TEXT("rail class %s: the network declares no class %s for its escalators"), *Rail.Name.ToString(), *Rail.Escalator.ToString()));
+					}
+					else if (!Escalator->Street.bFoot || Escalator->Street.Moving <= 0.0)
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its escalators carry people on foot: class %s says Foot = true and how fast it moves, as Moving = 0.5"),
+							*Rail.Name.ToString(), *Rail.Escalator.ToString()));
+					}
+					else if (Rail.Stairs.IsNone())
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: an escalator stands beside a station's stairs: name its Stairs too"), *Rail.Name.ToString()));
 					}
 				}
 				for (const int32 Megastructure : Megastructures)
@@ -1741,7 +1770,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") || Name == TEXT("Escalator") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Tracks"))
 					{
@@ -1806,9 +1835,22 @@ namespace DreamCity::Dct
 							RailStairsAt.Add(Class.Name, Statement.ValuePos);
 						}
 					}
+					else if (Name == TEXT("Escalator"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Escalator is the class of a way on foot that moves the network declares, as in Escalator = StationEscalator"));
+						}
+						else
+						{
+							Class.Escalator = FName(Word);
+							RailEscalatorAt.Add(Class.Name, Statement.ValuePos);
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through and Stairs"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through, Stairs and Escalator"), *Name));
 					}
 				}
 				// The deck holds its tracks: their spacing, and a rail's width either side.
@@ -2736,6 +2778,14 @@ namespace DreamCity::Dct
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Foot is true, a way for people on foot alone, or false"));
 						}
 					}
+					else if (Name == TEXT("Moving"))
+					{
+						// m/s.
+						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Moving"), 0.1, Number))
+						{
+							Class.Street.Moving = Number * 100.0;
+						}
+					}
 					else if (Name == TEXT("Through"))
 					{
 						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
@@ -2839,8 +2889,18 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Moving, Profile, Corners, Gores and the city's fields"), *Name));
 					}
+				}
+				// What moves people is a way on foot.
+				if (Class.Street.Moving > 0.0 && !Class.Street.bFoot)
+				{
+					const FDctStatement* At = nullptr;
+					for (const int32 Child : Block.Children)
+					{
+						At = StatementAt(Child).Name == TEXT("Moving") ? &StatementAt(Child) : At;
+					}
+					Error(Codes::WrongArgument, At ? At->ValuePos : Block.NamePos, FString::Printf(TEXT("class %s moves people on foot, an escalator: it says Foot = true too"), *Block.Name));
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.
 				if (Given.Contains(TEXT("Parking")) && Class.Street.Parking > 0)

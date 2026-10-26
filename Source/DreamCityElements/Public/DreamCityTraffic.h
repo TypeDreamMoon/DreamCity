@@ -146,6 +146,9 @@ enum class EDreamCityWalkwayKind : uint8
 	/** Across open ground -- a park, a plaza, a square -- from a corner of the sidewalks round it to its middle: never a
 	 *  walkway of the traffic's, only the walk graph's (FDreamCityWalkGraph). */
 	Open,
+
+	/** Up an escalator, a way on foot that moves (FDreamCityWalkway::Moving): ridden one way, standing. */
+	Escalator,
 };
 
 /** A way people walk, between two walk nodes. Walkways have no direction. */
@@ -179,6 +182,11 @@ struct DREAMCITYELEMENTS_API FDreamCityWalkway
 	/** From Start to End. */
 	UPROPERTY()
 	TArray<FVector> Points;
+
+	/** An escalator's: how fast it carries people from Start to End, cm/s, up it; negative where it carries them the other
+	 *  way, from End to Start; 0 for a way walked either way. */
+	UPROPERTY()
+	float Moving = 0;
 };
 
 /** Where a car may stand parked by a kerb. */

@@ -301,6 +301,12 @@ public:
 		return *Walks;
 	}
 
+	/** Whether someone is on an escalator, carried, standing: their feet keep still however fast they go. */
+	bool IsRiding(const FDreamCityPerson& Person) const;
+
+	/** How fast someone walks: what they go, but nothing on an escalator, where they stand. */
+	double WalkingSpeedOf(const FDreamCityPerson& Person) const;
+
 	TConstArrayView<FDreamCityPersonKind> GetKinds() const
 	{
 		return Kinds;

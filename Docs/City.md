@@ -351,7 +351,9 @@ paint, paved as a sidewalk is and walked along its middle; where it climbs more 
 rising more than 17 cm. Where ways on foot alone meet, the junction is paved as they are, and none of them paves a
 crossing. A footbridge is one drawn raised over a street, its stairs coming down at its ends: an end that meets no other
 road, within 3 m of a sidewalk and 1.5 m above or below it, steps onto that sidewalk ([Roads.md](Roads.md#what-moves-along-the-streets----buildtraffic)).
-On the ground a way on foot closes blocks as any road does -- an alley of steps up a hill between two streets.
+On the ground a way on foot closes blocks as any road does -- an alley of steps up a hill between two streets. One whose
+class says `Moving = 0.5` is an escalator: it carries people up it at that many metres a second, whichever way it is drawn,
+and nobody walks down it; it has no parapet, its profile dressing its sides ([Transit.md](Transit.md#stations-escalators)).
 
 **Decks.** `deck Podium { Area = rect(Size = (60m, 50m), Center = (40m, -50m)); Height = 6m; }` is a raised floor for
 people on foot, drawn over whatever lies under it -- a block, a street, a junction: flat, its floor `Height` over the

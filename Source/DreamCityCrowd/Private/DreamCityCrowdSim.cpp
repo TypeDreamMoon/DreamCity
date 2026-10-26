@@ -100,6 +100,17 @@ void FDreamCityCrowdSim::Settle()
 	}
 }
 
+bool FDreamCityCrowdSim::IsRiding(const FDreamCityPerson& Person) const
+{
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	return Edges.IsValidIndex(Person.Place.Edge) && Edges[Person.Place.Edge].Moving != 0.0f;
+}
+
+double FDreamCityCrowdSim::WalkingSpeedOf(const FDreamCityPerson& Person) const
+{
+	return IsRiding(Person) ? 0.0 : Person.Speed;
+}
+
 double FDreamCityCrowdSim::Room(const int32 Edge, const double Radius) const
 {
 	using namespace DreamCityCrowdSimPrivate;
@@ -132,7 +143,8 @@ int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node, const F
 	TArray<double, TInlineAllocator<8>> Weights;
 	for (const int32 Other : Walks->EdgesAt(Node))
 	{
-		if (Other == Edge || Edges[Other].Length <= 0.0 || Edges[Other].Start == Edges[Other].End)
+		// Not up an escalator the wrong way.
+		if (Other == Edge || Edges[Other].Length <= 0.0 || Edges[Other].Start == Edges[Other].End || !Edges[Other].LeavesFrom(Node))
 		{
 			continue;
 		}
@@ -783,10 +795,12 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	const double Here = Place.Side * Way;
 	const double Kept = Mine * Person.Keep * Room;
 	const bool bOverRoad = Edge.Kind == EDreamCityWalkwayKind::Crossing || Edge.Kind == EDreamCityWalkwayKind::Jaywalk;
-	const double Pace = Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
+	// On an escalator they stand, carried at its speed, where they stepped on.
+	const bool bRiding = Edge.Moving != 0.0f;
+	const double Pace = bRiding ? FMath::Abs(Edge.Moving) : Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
 	// Told to stand, or come where they were going: they stop where they are, as they can.
-	double Cap = Person.Orders.bStand || Person.bArrived ? 0.0 : Pace;
-	double Want = Kept;
+	double Cap = (Person.Orders.bStand || Person.bArrived) && !bRiding ? 0.0 : Pace;
+	double Want = bRiding ? Here : Kept;
 
 	// Who is ahead of them, or beside them, on whatever walkway: in their way, and in the line they would keep. Measured
 	// where they stand, not along the walkways, which bend at the kerbs; and, near the end of their walkway, as they will
@@ -1117,7 +1131,8 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 		Person.Standing = Person.Speed < StandingSpeed ? Person.Standing + DeltaSeconds : 0.0;
 		Place.Side = Move.Side * Way;
 		double Travel = Person.Speed * DeltaSeconds;
-		Person.Walked += Travel;
+		// Carried on an escalator, they take no steps.
+		Person.Walked += IsRiding(Person) ? 0.0 : Travel;
 		// Along the edge, and on along the next where it ends; never onto a road not yet let over.
 		for (int32 Hops = 0; Travel > 0.0 && Hops < 4; ++Hops)
 		{

@@ -55,4 +55,7 @@ kit "@dreamcity/kits/Street"
     // its back against the nose, and a post that marks the gore's middle.
     Cushion    { Mesh = "/DreamCity/Kits/Street/SM_Cushion";    Size = (80cm, 450cm, 85cm); Pivot = (40cm, 0, 0);     Up = Y; }
     Delineator { Mesh = "/DreamCity/Kits/Street/SM_Delineator"; Size = (20cm, 20cm, 80cm);  Pivot = (10cm, 10cm, 0); Up = Y; }
+
+    // An escalator's side, a metre of it along Y, its inside at X = 0: a skirt, a glass panel and a handrail on top.
+    Balustrade { Mesh = "/DreamCity/Kits/Street/SM_Balustrade"; Size = (8cm, 100cm, 100cm); Pivot = (0, 0, 0);     Up = Y; }
 }

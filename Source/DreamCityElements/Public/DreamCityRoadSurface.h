@@ -196,6 +196,10 @@ struct FDreamCityRoadSurface
 	/** A way for people on foot alone: its carriageway is paving, in steps where it climbs steeply; it has no lanes and no
 	 *  paint, and people walk along its middle. */
 	bool bFoot = false;
+
+	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for one they walk. Paved in steps as a stair
+	 *  is; its sides its profile's, no parapet (FDreamCityStreetClass::Moving). */
+	double Moving = 0;
 };
 
 /** Builds one road's surface. A pure function of its input. */

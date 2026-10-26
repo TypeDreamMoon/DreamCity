@@ -7,6 +7,7 @@
 
 #include "DreamCityCity.h"
 #include "DreamCityLots.h"
+#include "DreamCityStationStairs.h"
 #include "DreamCityViaducts.h"
 
 namespace DreamCityTransitPrivate
@@ -165,6 +166,11 @@ namespace DreamCity
 		double CorridorHalfWidth(const FDreamCityRail& Line)
 		{
 			return Line.Width * 0.5 + Line.PlatformWidth + CorridorWallThickness;
+		}
+
+		double MarginOf(const FDreamCityRail& Line)
+		{
+			return Line.Margin > 0.0f ? double(Line.Margin) : RailMargin;
 		}
 
 		TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network, const TFunctionRef<double(const FVector2D&)> GroundAt)
@@ -460,7 +466,7 @@ namespace DreamCity
 				// The platforms reach out from the deck at the stations: the deck and both platforms along all of it; on the ground,
 				// out to its walls.
 				Over.HalfWidth = Line.Layer == 0 ? CorridorHalfWidth(Line) : Line.Width * 0.5 + Line.PlatformWidth;
-				Over.Margin = Line.Layer == 0 ? CorridorMargin : RailMargin;
+				Over.Margin = Line.Layer == 0 ? CorridorMargin : MarginOf(Line);
 				Over.bThrough = Line.bThrough && Line.Layer > 0;
 			}
 			return Out;
@@ -503,6 +509,15 @@ namespace DreamCity
 			Line.PlatformWidth = float(Class.PlatformWidth);
 			Line.Speed = float(Class.Speed);
 			Line.bThrough = Class.bThrough;
+			// The ground kept open beside a raised line: room for its piers, and for a station's stair and the escalator beside it
+			// to come down through, with as much again as the stair keeps off the platform.
+			Line.Margin = float(RailMargin);
+			const FDreamCityRoadClass* Stair = Definition.Classes.FindByPredicate([&Class](const FDreamCityRoadClass& Each) { return Each.Name == Class.Stairs; });
+			const FDreamCityRoadClass* Escalator = Definition.Classes.FindByPredicate([&Class](const FDreamCityRoadClass& Each) { return Each.Name == Class.Escalator; });
+			if (Line.Layer > 0 && Stair && Escalator && !Class.Escalator.IsNone())
+			{
+				Line.Margin = float(FMath::Max(RailMargin, 2.0 * StationStairGap + Stair->Width + EscalatorGap + Escalator->Width));
+			}
 			const double Length = Transit::LengthOf(Line);
 			if (Length < Line.Platform)
 			{

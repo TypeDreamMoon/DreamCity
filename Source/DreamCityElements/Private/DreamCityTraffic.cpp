@@ -545,6 +545,12 @@ namespace DreamCity
 				Walk.End = NodeAt(KeyOf(Edge, 1, 0), Walk.Points.Last(), Walk.Width);
 				WalkNode[KeyOf(Edge, 0, 1)] = Walk.Start;
 				WalkNode[KeyOf(Edge, 1, 1)] = Walk.End;
+				// An escalator carries people up it.
+				if (Road.Moving > 0.0)
+				{
+					Walk.Kind = EDreamCityWalkwayKind::Escalator;
+					Walk.Moving = static_cast<float>(Walk.Points.Last().Z >= Walk.Points[0].Z ? Road.Moving : -Road.Moving);
+				}
 			}
 			for (int32 Side = 0; Side < 2; ++Side)
 			{

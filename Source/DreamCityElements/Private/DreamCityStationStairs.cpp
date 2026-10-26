@@ -144,17 +144,28 @@ namespace DreamCity
 			PlatformReach(Line, Inner, Outer);
 			// On the ground a stair runs on from its platform's end, no wider than the platform, between the line's walls.
 			const double Width = bGround ? FMath::Min(StairClass->Width, Outer - Inner - 20.0) : StairClass->Width;
+			// A raised station's escalator, beside its stair, outside it: the two come down as one flight as wide as both and
+			// EscalatorGap between them.
+			const FDreamCityRoadClass* EscalatorClass = !bGround && !bUnder ? Classes.FindByPredicate([RailClass](const FDreamCityRoadClass& Each) { return Each.Name == RailClass->Escalator; }) : nullptr;
+			if (EscalatorClass && (!EscalatorClass->Street.bFoot || EscalatorClass->Street.Moving <= 0.0 || EscalatorClass->Width <= 0.0))
+			{
+				EscalatorClass = nullptr;
+			}
+			const double Both = EscalatorClass ? Width + EscalatorGap + EscalatorClass->Width : Width;
+			// The escalator's own way off the platform, beside the stair's, behind it: as far back as half of each and the gap.
+			const double EscalatorBack = EscalatorClass ? Width * 0.5 + EscalatorGap + EscalatorClass->Width * 0.5 : 0.0;
+			const double Clear = EscalatorClass ? EscalatorBack + EscalatorClass->Width * 0.5 : Width * 0.5;
 			const double First = Station.Along - Line.Platform * 0.5;
 			const double Last = Station.Along + Line.Platform * 0.5;
-			const double From = First + Width * 0.5 + EndClear;
-			const double To = Last - Width * 0.5 - EndClear;
+			const double From = First + Clear + EndClear;
+			const double To = Last - Clear - EndClear;
 			if (From > To || Width <= 0.0)
 			{
 				continue;
 			}
 			const double Floor = PointAt(Line, Station.Along).Z + PlatformHeight;
 			// The ground the line keeps open beside it, which a stair may come down through.
-			const double Open = Line.Width * 0.5 + Line.PlatformWidth + RailMargin;
+			const double Open = Line.Width * 0.5 + Line.PlatformWidth + MarginOf(Line);
 
 			// The streets on the ground near enough to come down to.
 			const FVector2D Middle(PointAt(Line, Station.Along));
@@ -328,72 +339,87 @@ namespace DreamCity
 				double BestGround = 0.0;
 				for (int32 Moved = 0; Moved <= (bGround ? 0 : MostMoves) && Best == TNumericLimits<double>::Max(); ++Moved)
 				{
-					const double Across = bGround ? Side * (Inner + Outer) * 0.5 : Side * (Outer + StationStairGap + Width * 0.5 + Moved * MoveStep);
-					const bool bInOpen = bGround || FMath::Abs(Across) + Width * 0.5 <= Open;
+					const double Across = bGround ? Side * (Inner + Outer) * 0.5 : Side * (Outer + StationStairGap + Both * 0.5 + Moved * MoveStep);
+					const bool bInOpen = bGround || FMath::Abs(Across) + Both * 0.5 <= Open;
 					const auto Beside = [&Line, Across](const double Along) { return FVector2D(OffsetAt(Line, Along, Across)); };
+					// The flight comes down Way along the line, its foot ahead of its top. Its foot is looked for out from the
+					// platform's middle: ahead, on past the platform's end; and back, under the platform -- a street crossing under
+					// it is come down to from beyond it, on the far side.
 					for (const int32 Way : { 1, -1 })
 					{
-						const double End = Way > 0 ? Last + StationStairReach : First - StationStairReach;
-						for (double Foot = Station.Along; (End - Foot) * Way > 0.0; Foot += Way * Search)
+						for (const int32 Look : { Way, -Way })
 						{
-							if (!Line.bLoop && (Foot < 0.0 || Foot > Length))
-							{
-								break;
-							}
-							FUnder Under = UnderAt(Streets, Beside(Foot));
-							if (!Under.bSidewalk)
+							if (bGround && Look != Way)
 							{
 								continue;
 							}
-							// Come onto a sidewalk: on across it to its middle.
-							for (FUnder Next = UnderAt(Streets, Beside(Foot + Way * Search)); Next.bSidewalk && Next.OffMiddle < Under.OffMiddle; Next = UnderAt(Streets, Beside(Foot + Way * Search)))
+							const double End = Look != Way ? (Look > 0 ? Last : First) : Way > 0 ? Last + StationStairReach : First - StationStairReach;
+							for (double Foot = Station.Along; (End - Foot) * Look > 0.0; Foot += Look * Search)
 							{
-								Foot += Way * Search;
-								Under = Next;
-							}
-							const double Ground = Under.Ground + Kerb;
-							const double Rise = Floor - Ground;
-							if (Rise < (bGround ? 10.0 : 100.0))
-							{
-								continue;
-							}
-							// The flight up from the foot; the way leaves the platform beside its top -- on the ground, at the
-							// platform's end -- level between, running on towards the foot.
-							const double Top = Foot - Way * Rise * StationStairRun;
-							const double Leave = bGround ? (Way > 0 ? Last : First) : FMath::Clamp(Top, From, To);
-							if ((Top - Leave) * Way < -1.0 || FMath::Abs(Top - Leave) > StationStairLevel || (!Line.bLoop && (Top < 0.0 || Top > Length)))
-							{
-								continue;
-							}
-							// Out of the ground the line keeps open, only over a street; low, never over its traffic.
-							bool bClear = true;
-							const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FMath::Abs(Foot - Leave) / Walk));
-							for (int32 Each = 0; bClear && Each <= Steps; ++Each)
-							{
-								const double Along = FMath::Lerp(Leave, Foot, double(Each) / Steps);
-								const double Height = FMath::Abs(Along - Foot) < FMath::Abs(Top - Foot) ? Rise * FMath::Abs(Along - Foot) / FMath::Max(FMath::Abs(Top - Foot), 1.0) : Rise;
-								const FUnder Passed = UnderAt(Streets, Beside(Along));
-								bClear &= (bInOpen || Passed.bStreet) && (Height >= OverTraffic || !Passed.bCarriageway);
-							}
-							// And the way from the platform out to the stair's line.
-							for (int32 Each = 0; bClear && !bGround && !bInOpen && Each <= 4; ++Each)
-							{
-								const double Bridge = FMath::Lerp(Side * (Outer - OnPlatform), Across, Each / 4.0);
-								bClear &= UnderAt(Streets, FVector2D(OffsetAt(Line, Leave, Bridge))).bStreet || FMath::Abs(Bridge) + Width * 0.5 <= Open;
-							}
-							if (bClear)
-							{
-								const double Cost = FMath::Abs(Top - Leave) + FMath::Abs(Foot - Top);
-								if (Cost < Best)
+								if (!Line.bLoop && (Foot < 0.0 || Foot > Length))
 								{
-									Best = Cost;
-									BestAcross = Across;
-									BestLeave = Leave;
-									BestTop = Top;
-									BestFoot = Foot;
-									BestGround = Ground;
+									break;
 								}
-								break;
+								FUnder Under = UnderAt(Streets, Beside(Foot));
+								if (!Under.bSidewalk)
+								{
+									continue;
+								}
+								// Come onto a sidewalk: on across it to its middle.
+								for (FUnder Next = UnderAt(Streets, Beside(Foot + Look * Search)); Next.bSidewalk && Next.OffMiddle < Under.OffMiddle; Next = UnderAt(Streets, Beside(Foot + Look * Search)))
+								{
+									Foot += Look * Search;
+									Under = Next;
+								}
+								const double Ground = Under.Ground + Kerb;
+								const double Rise = Floor - Ground;
+								if (Rise < (bGround ? 10.0 : 100.0))
+								{
+									continue;
+								}
+								// The flight up from the foot; the way leaves the platform beside its top -- on the ground, at the
+								// platform's end -- level between, running on towards the foot.
+								const double Top = Foot - Way * Rise * StationStairRun;
+								const double Leave = bGround ? (Way > 0 ? Last : First) : FMath::Clamp(Top, From, To);
+								if ((Top - Leave) * Way < -1.0 || FMath::Abs(Top - Leave) > StationStairLevel || (!Line.bLoop && (Top < 0.0 || Top > Length)))
+								{
+									continue;
+								}
+								// Out of the ground the line keeps open, only over a street; low, never over its traffic: from the
+								// escalator's way off the platform, behind the stair's, to the foot.
+								bool bClear = true;
+								const double Back = Leave - Way * EscalatorBack;
+								const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FMath::Abs(Foot - Back) / Walk));
+								for (int32 Each = 0; bClear && Each <= Steps; ++Each)
+								{
+									const double Along = FMath::Lerp(Back, Foot, double(Each) / Steps);
+									const double Height = FMath::Abs(Along - Foot) < FMath::Abs(Top - Foot) ? Rise * FMath::Abs(Along - Foot) / FMath::Max(FMath::Abs(Top - Foot), 1.0) : Rise;
+									const FUnder Passed = UnderAt(Streets, Beside(Along));
+									bClear &= (bInOpen || Passed.bStreet) && (Height >= OverTraffic || !Passed.bCarriageway);
+								}
+								// And the ways from the platform out to the flight's line.
+								for (const double Off : { Leave, Back })
+								{
+									for (int32 Each = 0; bClear && !bGround && !bInOpen && Each <= 4; ++Each)
+									{
+										const double Bridge = FMath::Lerp(Side * (Outer - OnPlatform), Across, Each / 4.0);
+										bClear &= UnderAt(Streets, FVector2D(OffsetAt(Line, Off, Bridge))).bStreet || FMath::Abs(Bridge) + Width * 0.5 <= Open;
+									}
+								}
+								if (bClear)
+								{
+									const double Cost = FMath::Abs(Top - Leave) + FMath::Abs(Foot - Top);
+									if (Cost < Best)
+									{
+										Best = Cost;
+										BestAcross = Across;
+										BestLeave = Leave;
+										BestTop = Top;
+										BestFoot = Foot;
+										BestGround = Ground;
+									}
+									break;
+								}
 							}
 						}
 					}
@@ -402,6 +428,28 @@ namespace DreamCity
 				{
 					continue;
 				}
+				// The stair inside the flight, by the platform; the escalator, where there is one, outside it.
+				const double StairAcross = BestAcross - Side * (Both - Width) * 0.5;
+				const double Way = BestFoot > BestLeave ? 1.0 : -1.0;
+				const double Run = FMath::Abs(BestFoot - BestTop);
+				// Along a line Across from Start: level to the flight, where it starts before it, and down onto the sidewalk.
+				const auto Along = [&](FDreamCityRoad& Road, const double Across, const double Start)
+				{
+					const auto Beside = [&Line, Across](const double At) { return FVector2D(OffsetAt(Line, At, Across)); };
+					const double Level = FMath::Abs(BestTop - Start);
+					const int32 Flat = FMath::CeilToInt32(Level / Step);
+					Road.Points.Add(FVector(Beside(Start), Floor));
+					for (int32 Point = 1; Point <= Flat; ++Point)
+					{
+						Road.Points.Add(FVector(Beside(Start + Way * Level * Point / Flat), Floor));
+					}
+					const int32 Treads = FMath::Max(1, FMath::CeilToInt32(Run / Step));
+					for (int32 Point = 1; Point <= Treads; ++Point)
+					{
+						const double T = double(Point) / Treads;
+						Road.Points.Add(FVector(Beside(BestTop + Way * Run * T), FMath::Lerp(Floor, BestGround, T)));
+					}
+				};
 				FDreamCityStationStair& Stair = Out.AddDefaulted_GetRef();
 				Stair.Station = Index;
 				Stair.Side = Side;
@@ -412,26 +460,30 @@ namespace DreamCity
 				Road.Width = Width;
 				Road.Sidewalk = FMath::Max(StairClass->Sidewalk, 0.0);
 				Road.Kind = EDreamCityRoadKind::Road;
-				// On the platform, out to the stair's line -- on the ground, along the platform to its end -- level along it to the
-				// flight, and down onto the sidewalk.
-				const double Way = BestFoot > BestLeave ? 1.0 : -1.0;
-				const auto Beside = [&Line, BestAcross](const double Along) { return FVector2D(OffsetAt(Line, Along, BestAcross)); };
-				const FVector OnTheDeck = bGround ? OffsetAt(Line, BestLeave - Way * OnGroundDeck, BestAcross) : OffsetAt(Line, BestLeave, Side * (Outer - OnPlatform));
+				// On the platform, out to the stair's line -- on the ground, along the platform to its end -- then along it.
+				const FVector OnTheDeck = bGround ? OffsetAt(Line, BestLeave - Way * OnGroundDeck, StairAcross) : OffsetAt(Line, BestLeave, Side * (Outer - OnPlatform));
 				Road.Points.Add(FVector(FVector2D(OnTheDeck), Floor - UnderTop));
-				Road.Points.Add(FVector(Beside(BestLeave), Floor));
-				const double Level = FMath::Abs(BestTop - BestLeave);
-				const int32 Flat = FMath::CeilToInt32(Level / Step);
-				for (int32 Point = 1; Point <= Flat; ++Point)
+				Along(Road, StairAcross, BestLeave);
+				if (!EscalatorClass)
 				{
-					Road.Points.Add(FVector(Beside(BestLeave + Way * Level * Point / Flat), Floor));
+					continue;
 				}
-				const double Run = FMath::Abs(BestFoot - BestTop);
-				const int32 Treads = FMath::Max(1, FMath::CeilToInt32(Run / Step));
-				for (int32 Point = 1; Point <= Treads; ++Point)
-				{
-					const double T = double(Point) / Treads;
-					Road.Points.Add(FVector(Beside(BestTop + Way * Run * T), FMath::Lerp(Floor, BestGround, T)));
-				}
+				// The escalator leaves the platform EscalatorBack behind the stair, out past the stair's line to its own, outside it,
+				// and along it level to the top of the flight and down beside the stair: the two never meet.
+				const double EscalatorLeave = BestLeave - Way * EscalatorBack;
+				FDreamCityStationStair& Moving = Out.AddDefaulted_GetRef();
+				Moving.Station = Index;
+				Moving.Side = Side;
+				Moving.bEscalator = true;
+				FDreamCityRoad& Escalator = Moving.Road;
+				const FDreamCityId Moves = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Id(Station.Id).Text(TEXT("escalator")).Int(Side).Build();
+				Escalator.Source = FGuid(static_cast<uint32>(Moves.Value >> 32), static_cast<uint32>(Moves.Value), 0x45534341u, static_cast<uint32>(Side + 2));
+				Escalator.Class = EscalatorClass->Name;
+				Escalator.Width = EscalatorClass->Width;
+				Escalator.Sidewalk = FMath::Max(EscalatorClass->Sidewalk, 0.0);
+				Escalator.Kind = EDreamCityRoadKind::Road;
+				Escalator.Points.Add(FVector(FVector2D(OffsetAt(Line, EscalatorLeave, Side * (Outer - OnPlatform))), Floor - UnderTop));
+				Along(Escalator, BestAcross + Side * (Both - EscalatorClass->Width) * 0.5, EscalatorLeave);
 			}
 		}
 		return Out;

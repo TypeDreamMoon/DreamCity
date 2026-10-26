@@ -1022,6 +1022,7 @@ namespace DreamCity
 			{
 				// No traffic and no paint on a way for people on foot.
 				Road.bFoot = true;
+				Road.Moving = FMath::Max(Class.Moving, 0.0);
 				Road.Lanes.Reset();
 				Road.Markings.Reset();
 			}

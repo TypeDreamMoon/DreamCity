@@ -71,6 +71,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRail
 	/** Raised, it passes through the buildings of the blocks it crosses (FDreamCityRailClass::bThrough). */
 	UPROPERTY()
 	bool bThrough = false;
+
+	/** Raised, how far beside its deck and platforms the ground under it is kept open, cm: RailMargin, or as far as a
+	 *  station's stair and the escalator beside it come down through (Transit::MarginOf); 0, as baked before, RailMargin. */
+	UPROPERTY()
+	float Margin = 0.0f;
 };
 
 /** A station: where its middle is along its line. */
@@ -206,6 +211,9 @@ namespace DreamCity
 		/** How far a line on the ground keeps out from its middle to the outside of its walls: its deck's half width, its
 		 *  platforms' and a wall's. */
 		DREAMCITYELEMENTS_API double CorridorHalfWidth(const FDreamCityRail& Line);
+
+		/** How far beside a raised line's deck and platforms the ground is kept open, cm (FDreamCityRail::Margin). */
+		DREAMCITYELEMENTS_API double MarginOf(const FDreamCityRail& Line);
 
 		/** How far short of a level crossing a train closes it at the least, and how far past it its tail is before it opens, cm. */
 		inline constexpr double CrossingLeastWarning = 3000.0;

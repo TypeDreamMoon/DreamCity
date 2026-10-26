@@ -149,6 +149,18 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     SpanMark -> point("barrier")
 }
 
+// An escalator's (Transit.md, Stations' escalators): a balustrade along each side, the length of it -- a skirt by the steps,
+// a glass panel and a handrail on top -- the right one mirrored to face in, as the left does.
+profile Escalator(Kit = "@dreamcity/kits/Street")
+{
+    Section -> split(X) "[RightSide][Steps][LeftSide]"
+    Steps(Size = 1m, Scalable) -> nil
+    RightSide(Size = 8cm) -> split(Y) "[RightPane]*"
+    LeftSide(Size = 8cm) -> split(Y) "[LeftPane]*"
+    RightPane(Size = 1m, Scalable) -> mesh(Kit.Balustrade, Fit = Deform, Mirror = true)
+    LeftPane(Size = 1m, Scalable) -> mesh(Kit.Balustrade, Fit = Deform)
+}
+
 // A bus or tram stop's (Transit.md, Buses and trams): by the kerb where a vehicle's front stands, a sign on its pole with the
 // line's title on both faces of its plate; and on a sidewalk 3 m wide or more a shelter behind it, its back to the street
 // line and its bench facing the road. The section runs from the street line to the kerb; the vehicles' fronts stand at its

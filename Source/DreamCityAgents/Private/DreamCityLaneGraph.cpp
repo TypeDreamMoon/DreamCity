@@ -384,6 +384,8 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const
 		Edge.Walkway = WalkwayIndex;
 		Edge.Kind = Walkway.Kind;
 		Edge.Width = Walkway.Width;
+		Edge.Moving = Walkway.Moving;
+		bMoving |= Walkway.Moving != 0.0f;
 		if (!Nodes.IsValidIndex(Walkway.Start) || !Nodes.IsValidIndex(Walkway.End))
 		{
 			continue;
@@ -769,7 +771,9 @@ TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To) c
 	TBitArray<> Closed(false, Nodes.Num());
 	TArray<FOpen> Open;
 	Cost[From] = 0;
-	Open.HeapPush({ FVector::Dist(Nodes[From], Nodes[To]), From }, FOpenOrder());
+	// What is left guessed no dearer than it could be: all of it ridden, where there are escalators.
+	const double Guess = bMoving ? EscalatorCost : 1.0;
+	Open.HeapPush({ Guess * FVector::Dist(Nodes[From], Nodes[To]), From }, FOpenOrder());
 	while (!Open.IsEmpty())
 	{
 		FOpen Top;
@@ -785,13 +789,18 @@ TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To) c
 		}
 		for (const int32 Edge : EdgesAt(Top.Item))
 		{
+			// An escalator only the way it moves, and taken before the stairs beside it.
+			if (!Edges[Edge].LeavesFrom(Top.Item))
+			{
+				continue;
+			}
 			const int32 Other = OtherEnd(Edge, Top.Item);
-			const double Reached = Cost[Top.Item] + Edges[Edge].Length;
+			const double Reached = Cost[Top.Item] + Edges[Edge].Length * (Edges[Edge].Moving != 0.0f ? EscalatorCost : 1.0);
 			if (!Closed[Other] && Reached < Cost[Other])
 			{
 				Cost[Other] = Reached;
 				CameBy[Other] = Edge;
-				Open.HeapPush({ Reached + FVector::Dist(Nodes[Other], Nodes[To]), Other }, FOpenOrder());
+				Open.HeapPush({ Reached + Guess * FVector::Dist(Nodes[Other], Nodes[To]), Other }, FOpenOrder());
 			}
 		}
 	}

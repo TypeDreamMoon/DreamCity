@@ -377,6 +377,10 @@ struct FDreamCityRailClass
 	/** The class of the stairs from its stations' platforms to the street, a way on foot (DreamCityStationStairs.h); none
 	 *  where it names none, and its riders climb to the platforms out of sight. */
 	FName Stairs;
+
+	/** The class of an escalator beside each of a raised station's stairs, up from the street, a way on foot that moves
+	 *  (FDreamCityStreetClass::Moving); none where it names none. */
+	FName Escalator;
 };
 
 /** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */
