@@ -67,13 +67,15 @@ paths it read and in the folders among them, the actors of its ground, its zones
 its components' -- moved, reshaped, a rule or a property edited, renamed, added or deleted, whether in this session or in
 a map opened since; sculpting a landscape it stands on is not seen. It also counts as out of date an asset whose grammars were baked in a form this
 build no longer reads (`FDreamCityExpansion::bUnreadable`: written before its schema was written beside it, by a build
-whose structs differed, so the asset cannot grow its lots at run time; [Runtime.md](Runtime.md)) and one saved at an
+whose structs differed, so the asset cannot grow its lots at run time; [Runtime.md](Runtime.md)) and one made at an
 older data version that lacks what a bake now would give it (`UDreamCityData::LackingSince`): what later versions bake
 for every city -- its lanes, its kerbs, how its roads come into junctions, ... -- and what they bake from what it has --
 the lamps of its tunnels, the crossings of its rail lines on the ground, the portals of those under it, the places people
-wait at its bus stops. What a later version bakes only for a city whose sources ask for it, an asset whose sources are
-as they were does not lack: they could not have asked for it then. An older asset that lacks nothing is up to date as
-it is, and saving it again writes it at the latest version. `dcc.ps1 status` with no
+wait at its bus stops, what it read of its level, the ways out of its lots, what its fills laid in its blocks. What a later
+version bakes only for a city whose sources ask for it, an asset whose sources are as they were does not lack: they could
+not have asked for it then. An asset is made at the data version it was saved at while it is as it was read, and at this
+build's once it is baked again in the editor (`UDreamCityData::MadeVersion`). An older asset that lacks nothing is up to
+date as it is, and saving it again writes it at the latest version. `dcc.ps1 status` with no
 `-City` checks every city asset in the project (`-run=DreamCityCompile -Status -All`), one line each with its reasons,
 and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. What it lacks it
 gets only from its sources: the sources are the city, and baking again is the rest of the migration

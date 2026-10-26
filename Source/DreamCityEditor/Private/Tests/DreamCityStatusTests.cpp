@@ -50,11 +50,24 @@ bool FDreamCityStatusReasonsTest::RunTest(const FString& Parameters)
 
 	// Saved by an older DreamCity, it lacks what a bake now would add: what every city has, and what it has itself asks for.
 	UDreamCityData* Plain = NewObject<UDreamCityData>();
-	TestEqual(TEXT("a city with no bus lines saved before the stops' places lacks nothing"), Plain->LackingSince(UDreamCityData::LatestVersion() - 2).Num(), 0);
+	TestFalse(TEXT("a city with no bus lines saved before the stops' places does not lack them"), Plain->LackingSince(27).Contains(TEXT("the places people wait at its stops")));
 	TestTrue(TEXT("one saved before the junctions' controls lacks them"), Plain->LackingSince(21).Contains(TEXT("how its roads come into junctions")));
 	Plain->Traffic.Lines.AddDefaulted();
 	TestTrue(TEXT("one with bus lines lacks the places people wait at its stops"), Plain->LackingSince(27).Contains(TEXT("the places people wait at its stops")));
+
+	// What it read of its level, the ways out of its lots, what its fills laid: lacking where it has a level, lots, blocks.
+	TestEqual(TEXT("a city of none of them saved before them lacks nothing"), Plain->LackingSince(30).Num(), 0);
+	Plain->LevelPaths.Add(TEXT("Town/Main"));
+	Plain->Lots.AddDefaulted();
+	Plain->Blocks.AddDefaulted();
+	const TArray<FString> Since = Plain->LackingSince(30);
+	TestTrue(TEXT("one that read its level lacks what it read"), Since.Contains(TEXT("what it read of its level, for telling when it falls behind it")));
+	TestTrue(TEXT("one with lots lacks their ways out"), Since.Contains(TEXT("the ways from its garages and doors to its streets")));
+	TestTrue(TEXT("one with blocks lacks what its fills laid"), Since.Contains(TEXT("what its fills laid, for keeping its small roads")));
 	TestEqual(TEXT("nothing at the latest version"), Plain->LackingSince(UDreamCityData::LatestVersion()).Num(), 0);
+
+	// Made in memory -- or baked since it was read -- it is this build's, and keeps what its fills laid.
+	TestTrue(TEXT("an asset made in memory is made at the latest version"), Plain->MadeVersion() == UDreamCityData::LatestVersion() && Plain->KeepsFills());
 	return true;
 }
 
@@ -101,9 +114,10 @@ bool FDreamCityUnreadableExpansionTest::RunTest(const FString& Parameters)
 	OlderWriter << Fingerprint << Names;
 	Properties.BulkSerialize(OlderWriter);
 	FMemoryReader OlderReader(Older);
+	// 28: the data version before grammars were written beside their schema.
 	for (const FCustomVersion& Version : Writer.GetCustomVersions().GetAllVersions())
 	{
-		OlderReader.SetCustomVersion(Version.Key, Version.GetFriendlyName() == TEXT("DreamCityData") ? Version.Version - 1 : Version.Version, Version.GetFriendlyName());
+		OlderReader.SetCustomVersion(Version.Key, Version.GetFriendlyName() == TEXT("DreamCityData") ? 28 : Version.Version, Version.GetFriendlyName());
 	}
 	AddExpectedMessage(TEXT("baked in a form this build no longer reads"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	FDreamCityExpansion Unread;

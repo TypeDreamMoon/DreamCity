@@ -723,19 +723,25 @@ public:
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
 
-	/** The data version the asset was saved at, INDEX_NONE when it was not loaded from a package; and the one this build
-	 *  writes. An asset saved at an older one lacks what later versions added, and a bake brings it up to date. */
-	int32 SavedVersion() const;
+	/** The data version what it holds was made at: the one it was saved at while it is as it was read, this build's once
+	 *  it is baked again or when it was never read from a package; and the one this build writes. An asset made at an
+	 *  older one lacks what later versions added, and a bake brings it up to date. */
+	int32 MadeVersion() const;
 	static int32 LatestVersion();
 
+	/** Whether it was made by a DreamCity that keeps what its fills laid (FilledStreets): one saved before has none to
+	 *  keep, whatever its fills laid, until it is baked again. */
+	bool KeepsFills() const;
+
 	/**
-	 * What this asset, saved at data version Saved, lacks that a bake now would give it: what later versions bake for every
+	 * What this asset, made at data version Made, lacks that a bake now would give it: what later versions bake for every
 	 * city, and what they bake from what this one has -- the lamps of its tunnels, the crossings of its rail lines on the
-	 * ground, the portals of those under it, the places people wait at its bus stops. What a later version bakes only for a
-	 * city whose sources ask for it, it does not lack while its sources are as they were: they could not have asked then.
-	 * Nothing lacking, the asset is up to date, older as it is, and saving it again writes it at the latest version.
+	 * ground, the portals of those under it, the places people wait at its bus stops, what it read of its level, the ways
+	 * out of its lots, what its fills laid. What a later version bakes only for a city whose sources ask for it, it does
+	 * not lack while its sources are as they were: they could not have asked then. Nothing lacking, the asset is up to
+	 * date, older as it is, and saving it again writes it at the latest version.
 	 */
-	TArray<FString> LackingSince(int32 Saved) const;
+	TArray<FString> LackingSince(int32 Made) const;
 
 	virtual void PostLoad() override;
 
@@ -748,6 +754,9 @@ public:
 private:
 	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
 	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
+
+	/** The revision it was read at: another, it has been baked since, and holds what this build makes (MadeVersion). */
+	int32 ReadRevision = INDEX_NONE;
 };
 
 namespace DreamCity

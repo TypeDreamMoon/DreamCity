@@ -1344,8 +1344,14 @@ namespace DreamCityDataVersion
 		ExpansionSchema = 29,
 		/** The lots' pieces the bake bent or cut, as triangles, for growing the lots again. */
 		MadePieces = 30,
+		/** What it read of its level, as one number, to tell when it falls behind its level. */
+		LevelRead = 31,
+		/** The ways from the lots' garages and doors to the streets they face. */
+		WaysOut = 32,
+		/** What its fills laid, for keeping its small roads. */
+		Fills = 33,
 
-		Latest = MadePieces,
+		Latest = Fills,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1421,9 +1427,15 @@ void UDreamCityData::GetEnvironmentArea(FVector2D& Min, FVector2D& Size) const
 	Size = Area.GetSize();
 }
 
-int32 UDreamCityData::SavedVersion() const
+int32 UDreamCityData::MadeVersion() const
 {
-	return GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : INDEX_NONE;
+	// Baked since it was read, or never read: what it holds is this build's.
+	return GetLinker() && Revision == ReadRevision ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest;
+}
+
+bool UDreamCityData::KeepsFills() const
+{
+	return MadeVersion() >= DreamCityDataVersion::Fills;
 }
 
 int32 UDreamCityData::LatestVersion()
@@ -1448,7 +1460,7 @@ const FDreamCitySurfaceMesh* UDreamCityData::FindFarCell(const FIntPoint& Cell, 
 	return FarCells.IsValidIndex(Index) && FarCells[Index].Cell == Cell ? &FarCells[Index].Mesh : nullptr;
 }
 
-TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
+TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 {
 	namespace Version = DreamCityDataVersion;
 	bool bTunnels = false;
@@ -1495,11 +1507,15 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Saved) const
 		{ Version::Portals, bUndergroundRail, TEXT("its underground lines' portals") },
 		{ Version::Stops, bBusLines, TEXT("the places people wait at its stops") },
 		{ Version::MadePieces, bMadePieces, TEXT("the pieces it bent or cut, for growing its lots again") },
+		{ Version::LevelRead, !LevelPaths.IsEmpty(), TEXT("what it read of its level, for telling when it falls behind it") },
+		{ Version::WaysOut, !Lots.IsEmpty(), TEXT("the ways from its garages and doors to its streets") },
+		// Fills are as old as blocks: one could have laid roads in any of them.
+		{ Version::Fills, !Blocks.IsEmpty(), TEXT("what its fills laid, for keeping its small roads") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
 	{
-		if (Saved < Each.Version && Each.bLacking)
+		if (Made < Each.Version && Each.bLacking)
 		{
 			Lacking.Add(Each.What);
 		}
@@ -1814,6 +1830,7 @@ void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();
 	ExpansionSnapshot.Reset();
+	ReadRevision = Revision;
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
 	RebuildRuntimeAssets();
 }
