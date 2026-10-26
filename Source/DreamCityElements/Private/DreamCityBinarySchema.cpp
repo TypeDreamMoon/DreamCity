@@ -252,8 +252,10 @@ namespace DreamCityBinarySchemaPrivate
 	{
 		FReader& Ar;
 		const FSchema& Schema;
-		/** Of a struct written by one path, read into a struct as it is now: the property each field goes into, or none. */
-		TMap<TPair<FString, const UScriptStruct*>, TArray<const FProperty*>> Fields;
+		/** Of a struct written by one path, read into a struct as it is now: the property each field goes into, or none.
+		 *  Each list kept apart from the map, so that one in use stays where it is while the structs within are read and
+		 *  theirs added. */
+		TMap<TPair<FString, const UScriptStruct*>, TUniquePtr<TArray<const FProperty*>>> Fields;
 	};
 
 	/** A number written as Head, into Property at Value when it holds a number -- an integer into an integer or a floating
@@ -514,20 +516,21 @@ namespace DreamCityBinarySchemaPrivate
 			return false;
 		}
 		// Each field's property in the struct as it is now: by name, of as many as were written.
-		TArray<const FProperty*>* Properties = Context.Fields.Find({ Path, Into });
-		if (!Properties)
+		TUniquePtr<TArray<const FProperty*>>& Found = Context.Fields.FindOrAdd({ Path, Into });
+		if (!Found)
 		{
-			Properties = &Context.Fields.Add({ Path, Into });
+			Found = MakeUnique<TArray<const FProperty*>>();
 			for (const FField& Field : *Fields)
 			{
 				const FProperty* Property = Into ? Into->FindPropertyByName(Field.Name) : nullptr;
-				Properties->Add(Property && Property->ArrayDim == Field.Count ? Property : nullptr);
+				Found->Add(Property && Property->ArrayDim == Field.Count ? Property : nullptr);
 			}
 		}
+		const TArray<const FProperty*>& Properties = *Found;
 		for (int32 Index = 0; Index < Fields->Num(); ++Index)
 		{
 			const FField& Field = (*Fields)[Index];
-			const FProperty* Property = (*Properties)[Index];
+			const FProperty* Property = Properties[Index];
 			for (int32 Element = 0; Element < Field.Count; ++Element)
 			{
 				if (!ReadValue(Context, Field.Code, Property, Property ? Property->ContainerPtrToValuePtr<void>(Value, Element) : nullptr))
