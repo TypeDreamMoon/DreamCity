@@ -41,11 +41,16 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
 
     // A deep, narrow house turns its gable to the street, as a terrace's do; only a wide one runs its ridge along it.
     // Either way the roof rises over the house's short side, so a deep plot never raises a roof taller than its walls.
+    // A house wide both ways -- a hall, a corner house -- hips its roof all round, lower, rather than stand a gable as
+    // tall as itself.
+    RoofBase when min(scope.size.x, scope.size.y) > 12m -> roof(Type = Hip, Pitch = 40deg, Overhang = 40cm) Roof
     RoofBase when lot.depth > lot.frontage -> roof(Pitch = 52deg, Overhang = 40cm, Gable = { Front, Back }) Roof
     RoofBase -> roof(Type = Gable, Pitch = 52deg, Overhang = 40cm) Roof
     Roof     -> comp(Faces) { Top: Tiles  Side: GableEnd }
     Tiles    -> mesh(Kit.RoofTile, Fit = Tile)
-    GableEnd -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    // A gable framed as the storeys under it are, its panels cut to it; a sliver of one daub.
+    GableEnd when scope.size.y < 1m -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    GableEnd -> mesh(Kit.Panel, Fit = Tile)
 }
 
 // A town wall: its stretches (lot.wall) and its gatehouses (lot.gate), each a lot the layout makes for it.
