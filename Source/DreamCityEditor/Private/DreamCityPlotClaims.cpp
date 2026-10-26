@@ -2,6 +2,7 @@
 
 #include "DreamCityPlotClaims.h"
 
+#include "ComponentVisualizer.h"
 #include "Components/SplineComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
@@ -11,6 +12,7 @@
 #include "DreamCityReevaluation.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/Selection.h"
 #include "Engine/World.h"
@@ -19,6 +21,7 @@
 #include "Misc/CoreDelegates.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
+#include "UnrealEdGlobals.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityPlotClaims"
 
@@ -228,6 +231,37 @@ namespace DreamCityPlotClaimsPrivate
 		if (bRegistered && GEngine && !Deleted.IsValid())
 		{
 			Deleted = GEngine->OnLevelActorDeleted().AddStatic(&Released);
+		}
+	}
+
+	/** Lets go of a plot about to be removed, as the editor's own delete does: what edits its spline -- a point picked in
+	 *  the viewport -- ends while the plot is still there, and nothing selected holds it after. */
+	void LetGo(ADreamCityPlotActor& Plot)
+	{
+		if (GUnrealEd)
+		{
+			const TSharedPtr<FComponentVisualizer> Editing = GUnrealEd->ComponentVisManager.GetActiveComponentVis();
+			const UActorComponent* Edited = Editing ? Editing->GetEditedComponent() : nullptr;
+			if (Edited && Edited->GetOwner() == &Plot)
+			{
+				GUnrealEd->ComponentVisManager.ClearActiveComponentVis();
+			}
+		}
+		if (!GEditor)
+		{
+			return;
+		}
+		const TInlineComponentArray<UActorComponent*> Components(&Plot);
+		for (UActorComponent* Component : Components)
+		{
+			if (GEditor->GetSelectedComponents()->IsSelected(Component))
+			{
+				GEditor->SelectComponent(Component, false, true);
+			}
+		}
+		if (Plot.IsSelected())
+		{
+			GEditor->SelectActor(&Plot, false, true);
 		}
 	}
 }
@@ -466,6 +500,7 @@ namespace DreamCityEditor
 		}
 		const FScopedTransaction Transaction(LOCTEXT("Unclaim", "Give a Lot Back to the City"));
 		ReleaseClaim(Plot);
+		LetGo(Plot);
 		World->EditorDestroyActor(&Plot, true);
 		return true;
 	}
