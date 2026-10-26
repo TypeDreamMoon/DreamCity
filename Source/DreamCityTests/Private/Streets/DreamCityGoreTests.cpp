@@ -50,11 +50,13 @@ namespace DreamCityGoreTests
 }
 )DCT");
 
-	/** The city built; Dressed, its freeway's gores dressed with the library's gore profile. */
-	FDreamCityBuiltCity Build(FAutomationTestBase& Test, FDreamCityCompiledCity& OutCity, const bool bDressed = false)
+	const TCHAR* const ExitLine = TEXT("Exit    = line((100m, 0m, 18m), (300m, -40m, 0m), Class = Ramp, Level = 1);");
+
+	/** The city built; Dressed, its freeway's gores dressed with the library's gore profile; Exit, its exit drawn so. */
+	FDreamCityBuiltCity Build(FAutomationTestBase& Test, FDreamCityCompiledCity& OutCity, const bool bDressed = false, const TCHAR* Exit = ExitLine)
 	{
 		FFileTable Files = SmallFiles();
-		FString City = GoreCity;
+		FString City = FString(GoreCity).Replace(ExitLine, Exit);
 		if (bDressed)
 		{
 			const FString Library = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("DreamCity"))->GetBaseDir(), TEXT("Library"));
@@ -364,6 +366,46 @@ bool FDreamCityGoreDressTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s posts along it (%d)"), Which, Posts), Posts >= (Gore.bFaced ? 1 : 3));
 		TestEqual(FString::Printf(TEXT("%s cushion where traffic drives at its nose"), Which), Cushions, Gore.bFaced ? 1 : 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityShortGoreDressTest, "DreamCity.Streets.Gores.AGoreTooShortForPostsStillHasItsCushion",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityShortGoreDressTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityGoreTests;
+	// The exit leaves at 25 degrees, as a cloverleaf's loop does: its gore is a few metres long.
+	FDreamCityCompiledCity City;
+	const FDreamCityBuiltCity Built = Build(*this, City, /*bDressed=*/true, TEXT("Exit    = line((100m, 0m, 18m), (186m, -40m, 0m), Class = Ramp, Level = 1);"));
+	const TArray<FDreamCityGore> Gores = DreamCity::Gores(Built.Layout);
+	const FDreamCityGore* Exit = Gores.FindByPredicate([](const FDreamCityGore& Gore) { return Gore.bFaced; });
+	if (!TestNotNull(TEXT("the exit's gore"), Exit))
+	{
+		return true;
+	}
+	// From where it is 60 cm wide, too short for a post and the 4.5 m cushion after it.
+	const double Rest = (Exit->Length() - DreamCity::DeckParapetThickness) * (1.0 - 60.0 / Exit->Width());
+	TestTrue(FString::Printf(TEXT("too short for posts before its cushion (%.0f cm)"), Rest), Rest < 550.0 && Rest > 450.0);
+	const FDreamCityDressedStreet* Dressed = Built.Streets.FindByPredicate([Exit](const FDreamCityDressedStreet& Street) { return Street.IsGore() && Street.GoreNode == Exit->Node; });
+	if (!TestNotNull(TEXT("dressed"), Dressed))
+	{
+		return true;
+	}
+	const TArray<FVector> Middle = Exit->Middle();
+	int32 Cushions = 0;
+	for (const FDreamCityGrammarInstance& Instance : Dressed->Output.Instances)
+	{
+		if (Instance.Slot == TEXT("Cushion"))
+		{
+			++Cushions;
+			double Face = 0.0;
+			Nearest(FVector2D(Instance.Transform.GetLocation()), Middle, &Face);
+			TestTrue(FString::Printf(TEXT("against the nose (its face %.0f cm along of %.0f)"), Face, Exit->Length()),
+				FMath::IsNearlyEqual(Face, Exit->Length() - DreamCity::DeckParapetThickness - 450.0, 5.0));
+		}
+	}
+	TestEqual(TEXT("its cushion, with no posts before it"), Cushions, 1);
 	return true;
 }
 

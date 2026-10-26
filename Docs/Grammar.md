@@ -497,15 +497,17 @@ reversed, nor be a corner profile too.
 
 ```text
 // The library's (@dreamcity/grammars/Streets.dcg): a post on its middle every 3 m or so from where it is 60 cm wide, and
-// where traffic drives at its nose a crash cushion against the nose instead of the last of them.
+// where traffic drives at its nose a crash cushion against the nose instead of the last of them -- alone, where the gore
+// is too short for posts before it.
 profile FreewayGore(Kit = "@dreamcity/kits/Street", Gore = true)
 {
     Section -> split(Y) "[Narrow][Rest]"
     Narrow(Size = gore.length * (60cm / max(gore.width, 60cm))) -> nil
-    Rest(Size = 1m, Scalable) when gore.faced > 0 -> split(Y) "[Posts][Nose]"
+    Rest(Size = 1m, Scalable) when gore.faced > 0 -> split(Y) "<[Posts, Nose], [Lead, Nose]>"
     Rest -> Posts
     Posts(Size = 1m, Scalable) -> split(Y) "[Gap, Post]*[Gap]"
     Gap(Size = 3m, Scalable) -> nil
+    Lead(Size = 1cm, Scalable) -> nil
     Post(Size = Kit.Delineator.Size.y) -> mesh(Kit.Delineator, Fit = None, Place = 0.5)
     Nose(Size = Kit.Cushion.Size.y) -> mesh(Kit.Cushion, Fit = None, Place = 0.5)
 }
