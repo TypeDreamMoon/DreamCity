@@ -40,6 +40,7 @@ A rail **class** says what its lines are built as, every value optional:
 | `Through` | `true`: a raised line of the class passes through the buildings along it, as a road can (`City.md`, Ways through buildings) |
 | `Stairs` | the class of its stations' stairs, a way on foot the network declares (`Foot = true`); none unless it says ([Stations' stairs](#stations-stairs)) |
 | `Escalator` | raised, the class of the escalator beside each of its stations' stairs: a way on foot that moves (`Foot = true; Moving = 0.5;`), and `Stairs` named too; none unless it says ([Stations' escalators](#stations-escalators)) |
+| `Hall` | raised, the grammar its stations' halls are drawn by, on the ground under their platforms; none unless it says ([Stations' halls](#stations-halls)) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
 its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
@@ -220,6 +221,17 @@ when above 0): a way is looked for along it only the way it moves, at `FDreamCit
 so people going up ride it and people going down walk the stair. Someone on it stands, carried at its speed on their side
 of it: `FDreamCityCrowdSim::IsRiding`, and `WalkingSpeedOf` is 0 for their feet.
 
+## Stations' halls
+
+A raised line whose class names `Hall = StationHall` -- a grammar an import holds, the library's in
+`grammars/Stations.dcg` -- has a hall on the ground under each of its stations (`DreamCity::StationHalls`,
+`DreamCityStationHalls.h`): the station's length, out to its platforms' outer edges either side, less the roads drawn on the
+ground there, their sidewalks and 1 m more (`HallStreetGap`); each piece of 40 m² or more is a landmark under the line,
+named `hall <line> <station> <k>` along it, drawn by the class's grammar. It stands up to the underside of the line's deck
+less 50 cm (`HallUnderDeck`): its `lot.height`. A station over an avenue has a hall either side of it. The library's
+`StationHall` fronts it round with the tower kit's ground floor, the concourse's windows over them where it is tall enough,
+an aluminium fascia and a flat roof.
+
 ## People going by train
 
 Every station has a way up from the street on each side of its line (`FDreamCityPlaces::StationAccess`): where its stairs come
@@ -299,5 +311,5 @@ behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
   not wait at a closed crossing.
-- Stations' buildings, lifts, and escalators down to an underground line's platforms or along a line on the ground: where a class names no
+- Lifts, and escalators down to an underground line's platforms or along a line on the ground: where a class names no
   stairs, the way up is a place on the walkway, and climbing it takes a while.

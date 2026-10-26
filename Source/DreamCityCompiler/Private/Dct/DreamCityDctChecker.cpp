@@ -1770,7 +1770,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") || Name == TEXT("Escalator") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") || Name == TEXT("Escalator") || Name == TEXT("Hall") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Tracks"))
 					{
@@ -1848,9 +1848,22 @@ namespace DreamCity::Dct
 							RailEscalatorAt.Add(Class.Name, Statement.ValuePos);
 						}
 					}
+					else if (Name == TEXT("Hall"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Hall is the grammar of a raised station's hall, as in Hall = StationHall"));
+						}
+						else
+						{
+							Class.Hall = FName(Word);
+							Class.HallPosition = PositionOf(Statement.ValuePos);
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through, Stairs and Escalator"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through, Stairs, Escalator and Hall"), *Name));
 					}
 				}
 				// The deck holds its tracks: their spacing, and a rail's width either side.

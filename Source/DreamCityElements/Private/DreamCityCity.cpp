@@ -14,8 +14,10 @@
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityStationHalls.h"
 #include "DreamCityStationStairs.h"
 #include "DreamCityThrough.h"
+#include "DreamCityViaducts.h"
 #include "DreamCityWalkways.h"
 #include "DreamCityZoning.h"
 #include "Hash/xxhash.h"
@@ -1838,6 +1840,9 @@ namespace DreamCity
 		// The rail lines meet no road: laid first, their decks and what of them is open to the sky are what the lots keep from.
 		FDreamCityTransitResult Transit = BuildTransit(Definition, City);
 		const auto FieldAt = [&GroundField](const FVector2D& Point) { return GroundField.At(Point); };
+		// The landmarks: the definition's, and the halls of the raised stations under their lines.
+		TArray<FDreamCityLandmark> AllLandmarks = Definition.Landmarks;
+		AllLandmarks.Append(DreamCity::StationHalls(Transit.Transit, Definition.RailClasses, Definition.Roads, Definition.Classes));
 		const TArray<FDreamCityOverhead> Overhead = DreamCity::Transit::OverheadOf(Transit.Transit, FieldAt);
 		TArray<FBox2D> OverheadBounds;
 		for (const FDreamCityOverhead& Over : Overhead)
@@ -1951,7 +1956,7 @@ namespace DreamCity
 		// Landmarks keep their ground: fills lay no road across them, and lots keep off. One on a deck keeps none, nor one
 		// standing under a deck -- a megastructure's podium, its edge the deck's: what runs under the deck runs under it.
 		TArray<FKeepClear> Clears;
-		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
+		for (const FDreamCityLandmark& Landmark : AllLandmarks)
 		{
 			if (Landmark.Footprint.Num() < 3 || Landmark.bUnderDeck || DeckUnder(Landmark.Footprint) != INDEX_NONE)
 			{
@@ -3001,9 +3006,10 @@ namespace DreamCity
 		TArray<int32> LandmarkDecks;
 		TArray<double> LandmarkArches;
 		TArray<bool> LandmarkUnderDeck;
-		for (int32 Index = 0; Index < Definition.Landmarks.Num(); ++Index)
+		TArray<bool> LandmarkUnderLine;
+		for (int32 Index = 0; Index < AllLandmarks.Num(); ++Index)
 		{
-			const FDreamCityLandmark& Landmark = Definition.Landmarks[Index];
+			const FDreamCityLandmark& Landmark = AllLandmarks[Index];
 			if (Landmark.Footprint.Num() < 3)
 			{
 				continue;
@@ -3016,6 +3022,7 @@ namespace DreamCity
 			LandmarkHeights.Add(Landmark.Height);
 			LandmarkArches.Add(Landmark.Arch);
 			LandmarkUnderDeck.Add(Landmark.bUnderDeck);
+			LandmarkUnderLine.Add(Landmark.bUnderLine);
 			SetLotBase(Lot);
 			// On a deck, it stands on the deck, whatever runs under it; one under the deck its roof is stands under it, nothing on
 			// its roof.
@@ -3077,7 +3084,7 @@ namespace DreamCity
 			}
 			for (int32 Other = 0; Other < Index; ++Other)
 			{
-				const FDreamCityLandmark& Earlier = Definition.Landmarks[Other];
+				const FDreamCityLandmark& Earlier = AllLandmarks[Other];
 				// One under a deck and one on it do not meet.
 				const bool bApart = (Earlier.bUnderDeck && DeckUnder(Landmark.Footprint) != INDEX_NONE && !Landmark.bUnderDeck)
 					|| (Landmark.bUnderDeck && DeckUnder(Earlier.Footprint) != INDEX_NONE && !Earlier.bUnderDeck);
@@ -3132,12 +3139,20 @@ namespace DreamCity
 		for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 		{
 			FDreamCityLot& Lot = Landmarks[Index];
-			// One under a deck stands up to the underside of its slab, unless it says how high.
+			// One under a deck stands up to the underside of its slab, unless it says how high; a station's hall, HallUnderDeck
+			// short of its line's.
 			if (LandmarkHeights[Index] == INDEX_NONE && LandmarkUnderDeck[Index])
 			{
 				if (const double* Clearance = Lot.Values.Find(LotValues::Clearance))
 				{
 					Lot.Values.Add(LotValues::Height, *Clearance);
+				}
+			}
+			if (LandmarkHeights[Index] == INDEX_NONE && LandmarkUnderLine[Index])
+			{
+				if (const double* Clearance = Lot.Values.Find(LotValues::Clearance))
+				{
+					Lot.Values.Add(LotValues::Height, FMath::Max(*Clearance - DreamCity::DeckThickness - DreamCity::HallUnderDeck, 0.0));
 				}
 			}
 			if (LandmarkHeights[Index] != INDEX_NONE)

@@ -1179,6 +1179,13 @@ namespace DreamCity::Project
 		{
 			Note(Wall.Grammars, Out.Definition.DrawnAt.FindRef(Wall.Source));
 		}
+		for (const FDreamCityRailClass& Rail : Out.Definition.RailClasses)
+		{
+			if (!Rail.Hall.IsNone())
+			{
+				Note({ { Rail.Hall, 1.0 } }, Rail.HallPosition);
+			}
+		}
 		for (const FName Name : Named)
 		{
 			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(Name);

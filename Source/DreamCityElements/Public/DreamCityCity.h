@@ -207,6 +207,10 @@ struct FDreamCityLandmark
 	 *  that deck -- a megastructure's podium (DreamCityMegastructures.h) -- instead of on it. */
 	bool bUnderDeck = false;
 
+	/** It stands under a raised rail line's deck, from the ground up to HallUnderDeck below the deck's underside -- a
+	 *  station's hall (DreamCityStationHalls.h). */
+	bool bUnderLine = false;
+
 	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
 	TArray<TPair<FName, double>> Grammars;
 
@@ -381,6 +385,11 @@ struct FDreamCityRailClass
 	/** The class of an escalator beside each of a raised station's stairs, up from the street, a way on foot that moves
 	 *  (FDreamCityStreetClass::Moving); none where it names none. */
 	FName Escalator;
+
+	/** The grammar of the hall a raised station stands over, built on the ground under its platforms (DreamCityStationHalls.h);
+	 *  none where it names none; and where the .dct names it. */
+	FName Hall;
+	FDreamCitySourcePosition HallPosition;
 };
 
 /** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */
