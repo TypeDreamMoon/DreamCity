@@ -1611,7 +1611,21 @@ namespace DreamCityCityPrivate
 		constexpr double FrontReach = 200.0;
 		const double BackCos = FMath::Cos(FMath::DegreesToRadians(45.0));
 		const FDreamCityNetwork& Network = Layout.Network;
-		TArray<FVector2D> Ring = CounterClockwise(Landmark.Footprint);
+		// Each corner once: one drawn twice, or one a cut came out with twice -- a station's hall where a street's edge meets a
+		// corner of the ground under its platforms -- would be an edge of no length.
+		TArray<FVector2D> Corners;
+		for (const FVector2D& Point : Landmark.Footprint)
+		{
+			if (Corners.IsEmpty() || FVector2D::Distance(Corners.Last(), Point) >= 1.0)
+			{
+				Corners.Add(Point);
+			}
+		}
+		while (Corners.Num() > 3 && FVector2D::Distance(Corners.Last(), Corners[0]) < 1.0)
+		{
+			Corners.Pop();
+		}
+		TArray<FVector2D> Ring = CounterClockwise(Corners);
 		const int32 Count = Ring.Num();
 
 		// What each edge faces.

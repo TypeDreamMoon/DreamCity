@@ -285,6 +285,35 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkCornersTest, "DreamCity.City.ALandmarkHasEachCornerOnce",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkCornersTest::RunTest(const FString& Parameters)
+{
+	// The tower again, drawn with a corner twice, a hair apart, and closed back on its first: its lot has each corner once, no
+	// edge of no length a grammar would refuse.
+	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
+	FDreamCityDefinition Definition = TwinTowns();
+	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
+	Tower.Name = TEXT("Tower");
+	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), FVector2D(Footprint.Max.X, Footprint.Min.Y) + FVector2D(0.0, 1e-4), Footprint.Max,
+		FVector2D(Footprint.Min.X, Footprint.Max.Y), Footprint.Min };
+	Tower.Setback = 600.0;
+	const FDreamCityLayout Layout = DreamCity::BuildCity(Definition);
+	const int32 Found = Layout.FindLot(DreamCity::LandmarkId(DreamCity::CityId(TEXT("Twin")), TEXT("Tower")));
+	if (!TestTrue(TEXT("the tower has a lot"), Found != INDEX_NONE))
+	{
+		return false;
+	}
+	const TArray<FVector2D>& Polygon = Layout.Lots[Found].Polygon;
+	TestEqual(TEXT("four corners"), Polygon.Num(), 4);
+	for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+	{
+		TestTrue(TEXT("every edge some length"), FVector2D::Distance(Polygon[Index], Polygon[(Index + 1) % Polygon.Num()]) > 1.0);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkPlacementTest, "DreamCity.City.ALandmarkSaysWhatItStandsOn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
