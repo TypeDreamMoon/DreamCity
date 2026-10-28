@@ -290,4 +290,78 @@ bool FDreamCityStationEscalatorWordsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUndergroundEscalatorTest, "DreamCity.Transit.Escalators.AnUndergroundEntranceHasItsEscalatorBehindItsStair",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityUndergroundEscalatorTest::RunTest(const FString& Parameters)
+{
+	// The metro 15 m under the town.
+	const FDreamCityCompiledCity City = Compile(*this, FString(Town).Replace(TEXT("Line = line((-150m, 30m, 12m), (450m, 30m, 12m), Class = Metro, Level = 1);"),
+		TEXT("Line = line((-150m, 30m, -15m), (450m, 30m, -15m), Class = Metro, Level = -1);")));
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	TArray<const FDreamCityParentEdge*> Stairs;
+	TArray<const FDreamCityParentEdge*> Escalators;
+	for (const FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
+	{
+		if (Edge.Class == TEXT("StationStair"))
+		{
+			Stairs.Add(&Edge);
+		}
+		else if (Edge.Class == TEXT("StationEscalator"))
+		{
+			Escalators.Add(&Edge);
+		}
+	}
+	TestTrue(TEXT("entrances"), Stairs.Num() >= 2);
+	TestEqual(TEXT("an escalator to each"), Escalators.Num(), Stairs.Num());
+	TestFalse(TEXT("below everything else"), Layout.Network.SubEdges.ContainsByPredicate([](const FDreamCitySubEdge& Edge) { return Edge.Class == TEXT("StationEscalator") && Edge.Layer >= 0; }));
+	for (const FDreamCityParentEdge* Escalator : Escalators)
+	{
+		// From a point of a stair's landing, a kerb up, to a point of its foot, at the platform's level.
+		const FVector Top = Escalator->Points[0];
+		const FVector Foot = Escalator->Points.Last();
+		const FDreamCityParentEdge* const* Stair = Stairs.FindByPredicate([&Top](const FDreamCityParentEdge* Each)
+		{
+			return Each->Points.ContainsByPredicate([&Top](const FVector& Point) { return Point.Equals(Top, 1.0); });
+		});
+		if (!TestNotNull(FString::Printf(TEXT("it leaves a stair's landing (%s)"), *Top.ToString()), Stair))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("and comes to the same stair's foot (%s)"), *Foot.ToString()), (*Stair)->Points.ContainsByPredicate([&Foot](const FVector& Point) { return Point.Equals(Foot, 1.0); }));
+		TestTrue(TEXT("down from the street to the platforms' level"), Top.Z > Foot.Z + 1000.0);
+		// Behind the stair: further from the avenue it runs along than the stair's flight.
+		const auto FromAvenue = [](const FVector& Point) { return FMath::Min(FMath::Abs(Point.X), FMath::Abs(Point.X - 20000.0)); };
+		double StairOff = 0.0;
+		double EscalatorOff = 0.0;
+		for (const FVector& Point : (*Stair)->Points)
+		{
+			StairOff = FMath::Max(StairOff, Point.Z > Foot.Z + 10.0 && Point.Z < Top.Z - 10.0 ? FromAvenue(Point) : 0.0);
+		}
+		for (const FVector& Point : Escalator->Points)
+		{
+			EscalatorOff = FMath::Max(EscalatorOff, Point.Z > Foot.Z + 10.0 && Point.Z < Top.Z - 10.0 ? FromAvenue(Point) : 0.0);
+		}
+		TestTrue(FString::Printf(TEXT("its flight behind the stair's (%.0f, the stair's %.0f)"), EscalatorOff, StairOff), EscalatorOff > StairOff + 100.0);
+	}
+	// Ridden up, out of the ground.
+	int32 Up = 0;
+	for (const FDreamCityWalkway& Walk : Layout.Traffic.Walkways)
+	{
+		if (Walk.Kind == EDreamCityWalkwayKind::Escalator)
+		{
+			const FVector From = Walk.Moving > 0.0f ? Walk.Points[0] : Walk.Points.Last();
+			const FVector To = Walk.Moving > 0.0f ? Walk.Points.Last() : Walk.Points[0];
+			Up += To.Z > From.Z + 1000.0 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("each ridden up out of the ground"), Up, Escalators.Num());
+	return true;
+}
+
 #endif

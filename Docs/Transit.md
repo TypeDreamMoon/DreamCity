@@ -212,6 +212,13 @@ the escalator are looked for room for as one flight as wide as both and the gap 
 beside the stair's way off it, behind it by half of each and the gap, out past the stair's line to its own, level along
 it to the top of the stair's flight, and down beside the stair onto the same sidewalk. The two never meet.
 
+An underground line's entrance is looked for room for the same way, as one flight as wide as its stair, its escalator and the
+gap: the stair on the street's side of it, as it would be alone, the escalator behind it. The escalator leaves the stair's
+landing back to its own line, runs along it, down beside the stair's flight, and across to the stair's foot at the
+platforms' level -- people coming up from the platforms ride it out onto the stair's landing, and walk the stair down. It is
+laid below everything else, as the stair is. A line on the ground has none: its stairs run on from its platforms' ends,
+level with the street.
+
 `Moving` is how fast a class's ways carry people up them, m/s, whichever way they are drawn; a class that moves says
 `Foot = true` too (`DCT2006`). An escalator is built as any raised way on foot is -- deck, piers, steps -- but for its
 sides: no parapet stands along it, its profile dresses them -- the library's `Escalator` (`grammars/Streets.dcg`) a glass
@@ -311,5 +318,4 @@ behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
   not wait at a closed crossing.
-- Lifts, and escalators down to an underground line's platforms or along a line on the ground: where a class names no
-  stairs, the way up is a place on the walkway, and climbing it takes a while.
+- Lifts: where a class names no stairs, the way up is a place on the walkway, and climbing it takes a while.
