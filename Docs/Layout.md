@@ -156,6 +156,23 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is
 the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing else in the layout reads the seed.
 
+### A nudged input
+
+The same input gives the same layout to the bit; a nudged one should give the same identities. `DreamCity.*.Perturbation.*`
+lays a layout out again with every point drawn by hand moved by the last bit of each coordinate, and again by a tenth of a
+millimetre, each its own way, and compares:
+
+- The network and the blocks keep every identity, and the lots kept draw the same grammars.
+- A lot comes or goes only at the end of its street, as a frontage that grows or shrinks makes it do: the lots are laid
+  along a street one after another, so a frontage a hair longer can leave room for one more at its end.
+- The test town (`MixedInput`) holds to both, its nodes within a hundredth of a millimetre.
+
+The library's island does not yet: a dozen of its nodes, where its roads cross and where the grids of its fills are laid
+from them, move up to 3.3 cm when the last bit of its points does, and the lots of the blocks round them are cut again --
+some 12 of its 320, a few not at the end of their street. The move is there in the network its roads drawn by hand fuse
+into, before any step of the pipeline; it is held to what it does today, its nodes within 5 cm and no more than 8% of its
+lots coming or going, so that worse shows.
+
 ## Lots
 
 The buildable land of a block is the block less every road surface reaching into it. With shaped streets (the

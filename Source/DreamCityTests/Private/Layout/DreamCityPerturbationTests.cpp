@@ -1,0 +1,321 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// How much a layout moves when its input does, by next to nothing: every point drawn by hand nudged by the last bit of
+// its coordinates, or by a tenth of a millimetre, each its own way. The network and the blocks keep every identity, the lots
+// kept draw the same grammars, and a lot comes or goes only at the end of its street -- what a frontage that grew or shrank
+// does. A difference here is the layout breaking a tie by rounding: a hand that drags a point by nothing must not renumber
+// the city. The island is held to what it does today (Layout.md, A nudged input).
+
+#include "DreamCityCity.h"
+#include "DreamCityLayout.h"
+#include "DreamCityProject.h"
+#include "DreamCityRoadNetwork.h"
+#include "Fixtures/DreamCityLayoutFixture.h"
+#include "Math/RandomStream.h"
+#include "Misc/AutomationTest.h"
+#include <cmath>
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityPerturbationTests
+{
+	using namespace DreamCityTests;
+
+	/** How far a point moves: by the last bit of each coordinate, or by a distance, cm, each its own way. */
+	struct FNudge
+	{
+		bool bLastBit = false;
+		double Distance = 0.0;
+		FRandomStream Stream{ 7 };
+
+		double Bit(const double Value)
+		{
+			return std::nextafter(Value, Stream.FRand() < 0.5f ? -HUGE_VAL : HUGE_VAL);
+		}
+
+		void Move(double& X, double& Y)
+		{
+			if (bLastBit)
+			{
+				X = Bit(X);
+				Y = Bit(Y);
+				return;
+			}
+			const double Angle = Stream.FRand() * UE_DOUBLE_TWO_PI;
+			X += Distance * FMath::Cos(Angle);
+			Y += Distance * FMath::Sin(Angle);
+		}
+
+		void Move(FVector& Point) { Move(Point.X, Point.Y); }
+		void Move(FVector2D& Point) { Move(Point.X, Point.Y); }
+
+		template <typename T>
+		void MoveAll(TArray<T>& Points)
+		{
+			for (T& Point : Points)
+			{
+				Move(Point);
+			}
+		}
+	};
+
+	/** What a layout keeps of itself when its input is nudged. */
+	struct FReport
+	{
+		FString Counts;
+		FSurvival Survival;
+		bool bSameCounts = false;
+		int32 Nodes = 0;
+		int32 NodesMoved = 0;
+		double NodeMost = 0.0;
+		double NodeMostAcross = 0.0;
+		double NodeMostUp = 0.0;
+		int32 Lots = 0;
+		int32 LotsMoved = 0;
+		int32 LotsReshaped = 0;
+		double LotMost = 0.0;
+		int32 GrammarsChanged = 0;
+		/** Each lot lost or gained, and of which block. */
+		TArray<FString> Blocks;
+
+		/** Whether a lot that appears or disappears is only ever the last of its street's, and why not. */
+		bool bOnlyTrailing = false;
+		FString NotTrailing;
+
+		bool NetworkKept() const
+		{
+			return Survival.ParentEdges.Unchanged() && Survival.Nodes.Unchanged() && Survival.SubEdges.Unchanged() && Survival.Blocks.Unchanged();
+		}
+
+		FString Describe() const
+		{
+			return FString::Printf(TEXT("%s; parent edges %s, nodes %s, sub-edges %s, blocks %s, lots %s; nodes moved over 1 cm %d of %d (most %.4f cm: %.4f across, %.4f up); ")
+				TEXT("lots moved over 1 cm %d of %d (most %.4f cm), %d with another number of corners; %d lots draw another grammar"),
+				*Counts, *Survival.ParentEdges.Describe(), *Survival.Nodes.Describe(), *Survival.SubEdges.Describe(), *Survival.Blocks.Describe(),
+				*Survival.Lots.Describe(), NodesMoved, Nodes, NodeMost, NodeMostAcross, NodeMostUp, LotsMoved, Lots, LotMost, LotsReshaped, GrammarsChanged);
+		}
+	};
+
+	double AreaOf(const TArray<FVector2D>& Ring)
+	{
+		double Twice = 0.0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		return FMath::Abs(Twice) * 0.5;
+	}
+
+	FString CountsOf(const FDreamCityLayout& Layout)
+	{
+		return FString::Printf(TEXT("%d nodes, %d sub-edges, %d blocks, %d lots"), Layout.Network.Nodes.Num(), Layout.Network.SubEdges.Num(), Layout.Blocks.Num(), Layout.Lots.Num());
+	}
+
+	FReport Compare(const FDreamCityLayout& Before, const FDreamCityLayout& After)
+	{
+		FReport Report;
+		Report.Counts = CountsOf(Before) + TEXT(" -> ") + CountsOf(After);
+		Report.bSameCounts = CountsOf(Before) == CountsOf(After);
+		Report.Survival = CompareLayouts(Before, After);
+		Report.bOnlyTrailing = OnlyTrailingLotsDiffer(Before, After, Report.NotTrailing);
+		for (const TPair<const TArray<FDreamCityId>*, const FDreamCityLayout*>& Side : { TPair<const TArray<FDreamCityId>*, const FDreamCityLayout*>(&Report.Survival.Lots.Removed, &Before),
+			TPair<const TArray<FDreamCityId>*, const FDreamCityLayout*>(&Report.Survival.Lots.Added, &After) })
+		{
+			for (const FDreamCityId& Id : *Side.Key)
+			{
+				const FDreamCityLot& Lot = Side.Value->Lots[Side.Value->FindLot(Id)];
+				Report.Blocks.Add(FString::Printf(TEXT("%s %s of block %s: %s ordinal %d, %d corners, %.1f m2"), Side.Value == &Before ? TEXT("lost") : TEXT("gained"), *Id.ToString(),
+					*Lot.Face.ToString(), Lot.bInner ? TEXT("inner") : TEXT("frontage"), Lot.Ordinal, Lot.Polygon.Num(), AreaOf(Lot.Polygon) / 10000.0));
+			}
+		}
+
+		TMap<FDreamCityId, FVector> Nodes;
+		for (const FDreamCityNode& Node : After.Network.Nodes)
+		{
+			Nodes.Add(Node.Id, Node.Position);
+		}
+		for (const FDreamCityNode& Node : Before.Network.Nodes)
+		{
+			if (const FVector* Moved = Nodes.Find(Node.Id))
+			{
+				const double Distance = FVector::Dist(Node.Position, *Moved);
+				++Report.Nodes;
+				Report.NodesMoved += Distance > 1.0 ? 1 : 0;
+				Report.NodeMost = FMath::Max(Report.NodeMost, Distance);
+				Report.NodeMostAcross = FMath::Max(Report.NodeMostAcross, FVector::Dist2D(Node.Position, *Moved));
+				Report.NodeMostUp = FMath::Max(Report.NodeMostUp, FMath::Abs(Node.Position.Z - Moved->Z));
+			}
+		}
+
+		TMap<FDreamCityId, const FDreamCityLot*> Lots;
+		for (const FDreamCityLot& Lot : After.Lots)
+		{
+			Lots.Add(Lot.Id, &Lot);
+		}
+		for (const FDreamCityLot& Lot : Before.Lots)
+		{
+			const FDreamCityLot* const* Found = Lots.Find(Lot.Id);
+			if (!Found)
+			{
+				continue;
+			}
+			const FDreamCityLot& Moved = **Found;
+			++Report.Lots;
+			Report.GrammarsChanged += Lot.Grammar != Moved.Grammar ? 1 : 0;
+			if (Lot.Polygon.Num() != Moved.Polygon.Num())
+			{
+				++Report.LotsReshaped;
+				continue;
+			}
+			double Most = 0.0;
+			for (int32 Corner = 0; Corner < Lot.Polygon.Num(); ++Corner)
+			{
+				Most = FMath::Max(Most, FVector2D::Distance(Lot.Polygon[Corner], Moved.Polygon[Corner]));
+			}
+			Report.LotsMoved += Most > 1.0 ? 1 : 0;
+			Report.LotMost = FMath::Max(Report.LotMost, Most);
+		}
+
+		return Report;
+	}
+
+	FDreamCityLayoutInput Nudged(FDreamCityLayoutInput Input, FNudge Nudge)
+	{
+		for (FDreamCityRoad& Road : Input.Roads)
+		{
+			Nudge.MoveAll(Road.Points);
+		}
+		return Input;
+	}
+
+	/** Every point the definition draws by hand nudged: roads, water, walls, areas and lines, landmarks, decks and rails. */
+	FDreamCityCompiledCity Nudged(FDreamCityCompiledCity City, FNudge Nudge)
+	{
+		FDreamCityDefinition& Definition = City.Definition;
+		for (FDreamCityRoad& Road : Definition.Roads)
+		{
+			Nudge.MoveAll(Road.Points);
+		}
+		for (FDreamCityWater& Water : Definition.Waters)
+		{
+			Nudge.MoveAll(Water.Points);
+		}
+		for (FDreamCityWall& Wall : Definition.Walls)
+		{
+			Nudge.MoveAll(Wall.Points);
+		}
+		for (TPair<FName, TArray<FVector2D>>& Area : Definition.Areas)
+		{
+			Nudge.MoveAll(Area.Value);
+		}
+		for (TPair<FName, TArray<TArray<FVector2D>>>& Line : Definition.Lines)
+		{
+			for (TArray<FVector2D>& Points : Line.Value)
+			{
+				Nudge.MoveAll(Points);
+			}
+		}
+		for (FDreamCityLandmark& Landmark : Definition.Landmarks)
+		{
+			Nudge.MoveAll(Landmark.Footprint);
+		}
+		for (FDreamCityDeckDefinition& Deck : Definition.Decks)
+		{
+			Nudge.MoveAll(Deck.Outline);
+		}
+		for (FDreamCityRailLine& Rail : Definition.Rails)
+		{
+			Nudge.MoveAll(Rail.Points);
+		}
+		return City;
+	}
+
+	FNudge LastBit()
+	{
+		FNudge Nudge;
+		Nudge.bLastBit = true;
+		return Nudge;
+	}
+
+	FNudge By(const double Distance)
+	{
+		FNudge Nudge;
+		Nudge.Distance = Distance;
+		return Nudge;
+	}
+
+	FDreamCityCompiledCity Island(FAutomationTestBase& Test)
+	{
+		FString File;
+		FDreamCityPackages::Default().Resolve(TEXT("@dreamcity/cities/Island"), TEXT(".dct"), File);
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File);
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				Test.AddError(Diagnostic.ToString());
+			}
+		}
+		return City;
+	}
+}
+
+using namespace DreamCityPerturbationTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPerturbedLayoutTest, "DreamCity.Layout.Perturbation.ANudgedInputKeepsTheTopologyAndEveryIdentity",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPerturbedLayoutTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayoutInput Input = MixedInput();
+	const FDreamCityLayout Layout = RunLayout(*this, Input);
+	for (const TPair<FString, FNudge>& Nudge : TArray<TPair<FString, FNudge>>{ { TEXT("the last bit"), LastBit() }, { TEXT("a tenth of a millimetre"), By(0.01) } })
+	{
+		const FReport Report = Compare(Layout, RunLayout(*this, Nudged(Input, Nudge.Value)));
+		AddInfo(FString::Printf(TEXT("%s: %s"), *Nudge.Key, *Report.Describe()));
+		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 12); ++Block)
+		{
+			AddInfo(Report.Blocks[Block]);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
+		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 1.0);
+		TestTrue(FString::Printf(TEXT("%s: a lot comes or goes only at the end of its street %s"), *Nudge.Key, *Report.NotTrailing), Report.bOnlyTrailing);
+		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPerturbedCityTest, "DreamCity.City.Perturbation.TheIslandNudgedKeepsItsNetworkAndBlocksAndMostOfItsLots",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Island(*this);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	AddInfo(CountsOf(Built.Layout));
+	for (const TPair<FString, FNudge>& Nudge : TArray<TPair<FString, FNudge>>{ { TEXT("the last bit"), LastBit() }, { TEXT("a tenth of a millimetre"), By(0.01) } })
+	{
+		const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(Nudged(City, Nudge.Value));
+		const FReport Report = Compare(Built.Layout, Again.Layout);
+		AddInfo(FString::Printf(TEXT("%s: %s"), *Nudge.Key, *Report.Describe()));
+		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 12); ++Block)
+		{
+			AddInfo(Report.Blocks[Block]);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
+		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
+		// What the island does today, as a ceiling: a dozen of its nodes, fused where its hand-drawn roads cross, move a few
+		// centimetres when the last bit of its points does, and the lots of the blocks round them are cut again -- some not at
+		// the end of their street (Layout.md, A nudged input). Either getting worse is a regression.
+		TestTrue(FString::Printf(TEXT("%s: the nodes move a few centimetres at most (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 5.0);
+		const int32 Changed = Report.Survival.Lots.Removed.Num() + Report.Survival.Lots.Added.Num();
+		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Built.Layout.Lots.Num()), Changed * 100 <= Built.Layout.Lots.Num() * 8);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
