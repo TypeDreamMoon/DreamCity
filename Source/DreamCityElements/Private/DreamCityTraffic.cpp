@@ -532,17 +532,23 @@ namespace DreamCity
 			}
 			const FDreamCitySubEdge& Sub = Network.SubEdges[Edge];
 			const FDreamCityRoadSurface& Road = Streets.Roads[Edge];
-			// A way for people on foot is walked along its middle, which is both its sides where it meets others.
-			if (Road.bFoot && Road.Carriageway.Left.Num() >= 2 && Road.Carriageway.Left.Num() == Road.Carriageway.Right.Num())
+			// A way for people on foot is walked along its middle, which is both its sides where it meets others; one its junctions
+			// cover end to end -- a short landing a stair's top takes in -- along its line, still a way between them.
+			const bool bSurfaced = Road.Carriageway.Left.Num() >= 2 && Road.Carriageway.Left.Num() == Road.Carriageway.Right.Num();
+			if (Road.bFoot && (bSurfaced || Sub.Points.Num() >= 2))
 			{
 				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
 				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("path")).Build();
 				Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
 				Walk.SubEdge = Sub.Id;
-				Walk.Width = FVector::Dist2D(Road.Carriageway.Left[0], Road.Carriageway.Right[0]);
-				for (int32 Index = 0; Index < Road.Carriageway.Left.Num(); ++Index)
+				Walk.Width = bSurfaced ? FVector::Dist2D(Road.Carriageway.Left[0], Road.Carriageway.Right[0]) : static_cast<float>(Sub.Width);
+				for (int32 Index = 0; bSurfaced && Index < Road.Carriageway.Left.Num(); ++Index)
 				{
 					Walk.Points.Add((Road.Carriageway.Left[Index] + Road.Carriageway.Right[Index]) * 0.5);
+				}
+				if (!bSurfaced)
+				{
+					Walk.Points = Sub.Points;
 				}
 				Walk.Start = NodeAt(KeyOf(Edge, 0, 0), Walk.Points[0], Walk.Width);
 				Walk.End = NodeAt(KeyOf(Edge, 1, 0), Walk.Points.Last(), Walk.Width);

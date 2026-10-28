@@ -361,6 +361,36 @@ bool FDreamCityUndergroundEscalatorTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("each ridden up out of the ground"), Up, Escalators.Num());
+
+	// Stepped into off the sidewalk: from the avenue's sidewalk by each entrance's landing, a way down to a platform -- the
+	// short landing the stair's top takes in walked over all the same.
+	const FDreamCityWalkGraph Walks(Layout.Traffic);
+	for (const FDreamCityParentEdge* Stair : Stairs)
+	{
+		const FVector Landing = Stair->Points[0];
+		if (Landing.Z < -100.0)
+		{
+			continue;
+		}
+		const double Avenue = Landing.X < 10000.0 ? 0.0 : 20000.0;
+		const FDreamCityWalkPoint Street = Walks.FindNearest(Landing + FVector(300.0 * FMath::Sign(Avenue - Landing.X), 0.0, 0.0), 300.0);
+		int32 OnPlatform = INDEX_NONE;
+		for (int32 Node = 0; Node < Walks.GetNodes().Num(); ++Node)
+		{
+			const FVector& At = Walks.GetNodes()[Node];
+			const bool bOn = Layout.Platforms.ContainsByPredicate([&At](const FDreamCityDeck& Deck)
+			{
+				return FMath::Abs(At.Z - Deck.Z) < 5.0 && FBox2D(Deck.Outline).ExpandBy(1.0).IsInside(FVector2D(At));
+			});
+			if (bOn && (OnPlatform == INDEX_NONE || FVector::Dist2D(At, Landing) < FVector::Dist2D(Walks.GetNodes()[OnPlatform], Landing)))
+			{
+				OnPlatform = Node;
+			}
+		}
+		const int32 From = Street.IsValid() ? Walks.GetEdges()[Street.Edge].Start : INDEX_NONE;
+		TestTrue(FString::Printf(TEXT("from the sidewalk by the landing at %s down to the platform"), *Landing.ToString()),
+			From != INDEX_NONE && OnPlatform != INDEX_NONE && !Walks.FindRoute(From, OnPlatform).IsEmpty());
+	}
 	return true;
 }
 
