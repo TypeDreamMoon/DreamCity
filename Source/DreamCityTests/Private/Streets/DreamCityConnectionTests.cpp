@@ -205,4 +205,80 @@ bool FDreamCityConnectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionJunctionTest, "DreamCity.Streets.Connections.AWayOutCrossesNoJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityConnectionJunctionTest::RunTest(const FString& Parameters)
+{
+	// A roundabout where an avenue crosses a street, its ring 20 m round the middle, 12 m wide, a 4 m sidewalk outside it:
+	// a door just behind the street line by one of its junctions, between where a road comes in and where the ring is cut,
+	// facing the island. The ring's kerb straight ahead past the junction's face is no kerb it may meet: a way out crosses no
+	// junction, as it crosses no road.
+	FFileTable Table = Files();
+	Table.Texts.Add(TEXT("Cities/Drives.dct"), TEXT(R"DCT(city Drives(Seed = 3)
+{
+    Boundary = rect(Size = (200m, 200m), Center = (0m, 0m));
+    network {
+        Down = line((0m, -110m), (0m, 110m), Class = Avenue);
+        Across = line((-110m, 0m), (110m, 0m), Class = Street);
+        roundabout Circus { At = (0m, 0m); Radius = 20m; }
+        class Avenue { Width = 12m; Sidewalk = 4m; Lanes = (1, 1); Crossing = 3m; }
+        class Street { Width = 8m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+    }
+    district All { Fill = none; }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Drives.dct"), SmallSources(Table));
+	if (!TestFalse(TEXT("the city compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	TArray<FDreamCityConnectionAnchor> Anchors;
+	for (const double Degrees : { 8.0, 98.0, 188.0, 278.0, -8.0, 82.0, 172.0, 262.0 })
+	{
+		const FVector2D Out(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees)));
+		FDreamCityConnectionAnchor& Door = Anchors.AddDefaulted_GetRef();
+		Door.Source = FDreamCityId(EDreamCityIdKind::Lot, Anchors.Num());
+		Door.Kind = EDreamCityConnectionKind::Foot;
+		Door.Location = FVector(Out * 3100.0, 0.0);
+		Door.Facing = FVector(-Out, 0.0);
+	}
+	TArray<FDreamCityDiagnostic> Said;
+	const TArray<FDreamCityConnection> Connections = DreamCity::Connections::Connect(Layout, City.Definition.Classes, Anchors, Said);
+	const auto Inside = [](const TArray<FVector2D>& Polygon, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Polygon.Num() - 1; Index < Polygon.Num(); Previous = Index++)
+		{
+			const FVector2D& P = Polygon[Index];
+			const FVector2D& Q = Polygon[Previous];
+			bInside ^= (P.Y > Point.Y) != (Q.Y > Point.Y) && Point.X < (Q.X - P.X) * (Point.Y - P.Y) / (Q.Y - P.Y) + P.X;
+		}
+		return bInside;
+	};
+	TestEqual(TEXT("a way out for each door"), Connections.Num(), Anchors.Num());
+	for (const FDreamCityConnection& Connection : Connections)
+	{
+		if (!Connection.bConnected)
+		{
+			continue;
+		}
+		bool bThrough = false;
+		for (int32 Step = 1; Step < 50 && !bThrough; ++Step)
+		{
+			const FVector2D Point = FMath::Lerp(FVector2D(Connection.From), FVector2D(Connection.To), Step / 50.0);
+			for (int32 Node = 0; Node < Layout.Streets.Junctions.Num() && !bThrough; ++Node)
+			{
+				const TArray<FVector2D>& Face = Layout.Streets.Junctions[Node].Polygon;
+				bThrough = Face.Num() >= 3 && Inside(Face, Point);
+			}
+		}
+		TestFalse(FString::Printf(TEXT("from %s to %s through no junction's face"), *Connection.From.ToString(), *Connection.To.ToString()), bThrough);
+		TestTrue(FString::Printf(TEXT("from %s to %s, outside the ring"), *Connection.From.ToString(), *Connection.To.ToString()), FVector2D(Connection.To).Size() > 2500.0);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -766,8 +766,9 @@ A building's grammar says where its ways out are: a door with `point("door")`, a
 (`Grammar.md`, Points). Once the buildings have grown, and before the streets are dressed, each is met to the street it
 faces (`DreamCity::Connections::Connect`): of the roads on the ground -- for a garage, not a way on foot nor a freeway --
 the nearest, its carriageway's edge for a garage and its street line for a door, within 30 m (20 m for a door), no more
-than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot and no other road, and
-for a garage not within 3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
+than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot, no other road and no
+junction's face -- a door by a roundabout's junction never meets the island's kerb past it -- and for a garage not within
+3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
 the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none.
 
 The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling

@@ -203,6 +203,17 @@ namespace DreamCity::Connections
 			}
 		}
 
+		// The junctions' faces on the ground: road as much as the roads' own surfaces, a way out crosses none of them either.
+		TArray<TPair<FBox2D, const TArray<FVector2D>*>> Faces;
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
+		{
+			const TArray<FVector2D>& Face = Streets.Junctions[Node].Polygon;
+			if (Network.Nodes[Node].Layer == 0 && Face.Num() >= 3)
+			{
+				Faces.Emplace(FBox2D(Face), &Face);
+			}
+		}
+
 		TArray<FDreamCityConnection> Out;
 		Out.Reserve(Anchors.Num());
 		for (const FDreamCityConnectionAnchor& Anchor : Anchors)
@@ -266,10 +277,18 @@ namespace DreamCity::Connections
 					{
 						continue;
 					}
-					// Across no other lot, and no other road on the way.
+					// Across no other lot, and no other road -- nor junction -- on the way.
 					bool bBlocked = false;
+					for (int32 Face = 0; !bBlocked && Face < Faces.Num(); ++Face)
+					{
+						bBlocked = Faces[Face].Key.Intersect(FBox2D(TArray<FVector2D>{ From, To })) && ThroughPolygon(From, To, *Faces[Face].Value);
+					}
 					for (const FDreamCityLot& Lot : Layout.Lots)
 					{
+						if (bBlocked)
+						{
+							break;
+						}
 						if (Lot.Id != Anchor.Lot && Lot.Polygon.Num() >= 3 && FBox2D(Lot.Polygon).Intersect(FBox2D(TArray<FVector2D>{ From, To })) && ThroughPolygon(From, To, Lot.Polygon))
 						{
 							bBlocked = true;

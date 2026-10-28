@@ -116,7 +116,8 @@ namespace DreamCity::Connections
 	/**
 	 * Each way out connected to the street it meets: of the roads on the ground -- for a vehicle, not a way on foot nor a
 	 * freeway -- the nearest edge, the carriageway's for a vehicle and the street line for people, within reach, no more than
-	 * MostTurn from the way it faces, reached in a straight line that crosses no other lot and no other road, and for a
+	 * MostTurn from the way it faces, reached in a straight line that crosses no other lot, no other road and no junction's
+	 * face -- not a ring's island kerb past the face of the junction beside it -- and for a
 	 * vehicle not by either end of the road; nearest first, then the road of the higher priority. One that meets none is
 	 * kept, unconnected, with why; a vehicle's is said (DCT5801). Ordered as the anchors are.
 	 */
