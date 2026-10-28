@@ -2740,7 +2740,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
-						|| Name == TEXT("BusLane") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2767,6 +2767,17 @@ namespace DreamCity::Dct
 						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Speed"), 1.0, Number))
 						{
 							Class.Street.Speed = Number;
+						}
+					}
+					else if (Name == TEXT("Guides"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bGuides = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Guides is true, guide lines through the junctions for the lanes turning across the oncoming, or false"));
 						}
 					}
 					else if (Name == TEXT("BusLane"))
@@ -2902,7 +2913,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Foot, Moving, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Foot, Moving, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.

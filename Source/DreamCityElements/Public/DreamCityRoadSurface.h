@@ -197,6 +197,10 @@ struct FDreamCityRoadSurface
 	 *  paint, and people walk along its middle. */
 	bool bFoot = false;
 
+	/** Its lanes turning across the oncoming are painted with guide lines through the junctions they come into
+	 *  (FDreamCityStreetClass::bGuides). */
+	bool bGuides = false;
+
 	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for one they walk. Paved in steps as a stair
 	 *  is; its sides its profile's, no parapet (FDreamCityStreetClass::Moving). */
 	double Moving = 0;

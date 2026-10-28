@@ -195,6 +195,13 @@ A road's centreline from its start node to its end node, its profile, and the tw
   it where the approach is long enough. An arrow is drawn in its own frame, X along the lane and Y to its right, and laid
   along the lane's middle, bending with it and at its height; a narrow lane narrows it. A road of one lane each way has
   none, as most cities paint them. `DreamCity::Arrows::TurnArrows` says where they are, and the bake paints them.
+- Guide lines (`DreamCityGuides.h`): where a road whose class says `Guides = true` comes into a junction of three roads
+  or more, each of its lanes turning across the oncoming -- towards the side the lanes of the road running the other way
+  lie on: left where traffic keeps to the right, right where it keeps to the left -- is painted a dashed line along each
+  edge of its way through the junction, from the cut it leaves to the start of the lane it turns onto, a metre of paint
+  and a metre of gap. Lanes turning side by side share the line between them; two turning onto one lane have none, and a
+  road running one way has no oncoming to turn across. `DreamCity::Guides::GuideLines` says where they run, and the bake
+  paints them with the arrows.
 - Bends are mitred, the mitre limited to `MiterLimit` times the offset. A cut that is not where the centreline
   puts it -- the road bends inside the junction -- is not joined but reported. `ShapeStreets` aims such roads (above),
   so it reports one only where aiming could not settle or the road has no room left for it.

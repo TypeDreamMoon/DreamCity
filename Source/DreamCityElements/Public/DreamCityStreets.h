@@ -55,6 +55,10 @@ struct FDreamCityStreetClass
 	/** The lane by the kerb each way is for buses alone, where that way has two lanes or more (Traffic.md, Bus lanes). */
 	bool bBusLane = false;
 
+	/** Its lanes turning across the oncoming are painted with guide lines through the junctions they come into
+	 *  (DreamCityGuides.h; Roads.md, Guide lines). */
+	bool bGuides = false;
+
 	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
 	EDreamCityControl Control = EDreamCityControl::Auto;
 

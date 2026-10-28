@@ -1018,6 +1018,7 @@ namespace DreamCity
 				}
 			}
 			Road.PierSpacing = Edge.Layer > 0 ? FMath::Max(Class.PierSpacing, 0.0) : 0.0;
+			Road.bGuides = Class.bGuides && !Class.bFoot;
 			if (Class.bFoot)
 			{
 				// No traffic and no paint on a way for people on foot.

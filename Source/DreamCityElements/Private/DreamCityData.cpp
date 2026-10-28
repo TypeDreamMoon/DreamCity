@@ -15,6 +15,7 @@
 #include "DreamCityBinarySchema.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
+#include "DreamCityGuides.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
@@ -2955,8 +2956,15 @@ namespace DreamCity
 				}
 			}
 		}
-		// Which ways each lane coming into a junction goes on.
+		// Which ways each lane coming into a junction goes on, and where those turning across the oncoming go through it.
 		AddTurnArrows(Marking, Layout);
+		for (const FDreamCityGuideLine& Guide : DreamCity::Guides::GuideLines(Layout))
+		{
+			for (const TArray<FVector>& Dash : DreamCity::Guides::Dashes(Guide.Points))
+			{
+				AddLine(Marking, Dash);
+			}
+		}
 
 		// Flat, the blocks that stand a kerb above their roads, for the corners of junctions with no sidewalk round them.
 		TArray<TPair<FPolygon, double>> RaisedLand;
