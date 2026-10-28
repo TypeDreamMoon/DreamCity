@@ -815,8 +815,13 @@ namespace DreamCityCityPrivate
 				Height += Point.Z / Water.Points.Num();
 			}
 			FWaterShape& Shape = Shapes.AddDefaulted_GetRef();
-			Shape.Wet = Water.bClosed ? DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Line) }) : DreamCityGeometry::Buffer(Line, false, FMath::Max(Water.Width, 100.0) * 0.5);
-			Shape.Shore = Water.Bank > 0 ? DreamCityGeometry::Union(DreamCityGeometry::Offset(Shape.Wet, Water.Bank)) : Shape.Wet;
+			const double Half = FMath::Max(Water.Width, 100.0) * 0.5;
+			Shape.Wet = Water.bClosed ? DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Line) }) : DreamCityGeometry::Buffer(Line, false, Half);
+			// A river's shore is its line buffered once, out to its bank: the water's outline offset again would turn each
+			// step of its rounded ends into a corner of its own, which ones turning on the last bit of where it was drawn.
+			Shape.Shore = Water.Bank <= 0 ? Shape.Wet
+				: Water.bClosed ? DreamCityGeometry::Union(DreamCityGeometry::Offset(Shape.Wet, Water.Bank))
+				: DreamCityGeometry::Buffer(Line, false, Half + Water.Bank);
 			Shape.Bridges = Water.Bridges;
 			for (int32 Piece = 0; Piece < Shape.Shore.Num(); ++Piece)
 			{

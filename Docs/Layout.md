@@ -167,11 +167,12 @@ millimetre, each its own way, and compares:
   along a street one after another, so a frontage a hair longer can leave room for one more at its end.
 - The test town (`MixedInput`) holds to both, its nodes within a hundredth of a millimetre.
 
-The library's island does not yet: a dozen of its nodes, where its roads cross and where the grids of its fills are laid
-from them, move up to 3.3 cm when the last bit of its points does, and the lots of the blocks round them are cut again --
-some 12 of its 320, a few not at the end of their street. The move is there in the network its roads drawn by hand fuse
-into, before any step of the pipeline; it is held to what it does today, its nodes within 5 cm and no more than 8% of its
-lots coming or going, so that worse shows.
+The library's island keeps its network: its nodes stay within a centimetre, as the town's. A river's shore is its line
+buffered once, out to its bank, so its rounded end is the same however its last bit falls -- offsetting the water's
+outline again by the bank turned each step of the round into a corner of its own, and which ones turned on that bit,
+moving the shore's straight side, and the junctions of the roads crossing it, by centimetres. Its lots do not hold yet:
+some 16 of its 323 are cut again, a few not at the end of their street, though the blocks they are cut from are the same
+to a ten-millionth of a millimetre; it is held to no more than 8% of its lots coming or going, so that worse shows.
 
 ## Lots
 

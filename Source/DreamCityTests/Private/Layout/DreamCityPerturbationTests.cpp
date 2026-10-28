@@ -308,10 +308,9 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
 		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
-		// What the island does today, as a ceiling: a dozen of its nodes, fused where its hand-drawn roads cross, move a few
-		// centimetres when the last bit of its points does, and the lots of the blocks round them are cut again -- some not at
-		// the end of their street (Layout.md, A nudged input). Either getting worse is a regression.
-		TestTrue(FString::Printf(TEXT("%s: the nodes move a few centimetres at most (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 5.0);
+		// Its nodes stay put; its lots do not yet: a few of them are cut again, some not at the end of their street (Layout.md,
+		// A nudged input) -- what it does today a ceiling, so that worse shows.
+		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 1.0);
 		const int32 Changed = Report.Survival.Lots.Removed.Num() + Report.Survival.Lots.Added.Num();
 		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Built.Layout.Lots.Num()), Changed * 100 <= Built.Layout.Lots.Num() * 8);
 	}
