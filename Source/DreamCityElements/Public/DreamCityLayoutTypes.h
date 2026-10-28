@@ -175,6 +175,12 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 	 *  part of an identity. */
 	UPROPERTY()
 	FString Title;
+
+	/** The ring of a roundabout, drawn the way its traffic runs round the island: no sidewalk on the island's side, no
+	 *  crossing over it, and at its junctions its traffic on its way while every road coming in gives way
+	 *  (DreamCityRoundabouts.h). */
+	UPROPERTY()
+	bool bRoundabout = false;
 };
 
 /** One line of the identity sidecar: how an identity was made. */

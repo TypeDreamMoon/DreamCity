@@ -292,3 +292,13 @@ profile FreewayGore(Kit = "@dreamcity/kits/Street", Gore = true)
     Post(Size = Kit.Delineator.Size.y) -> mesh(Kit.Delineator, Fit = None, Place = 0.5)
     Nose(Size = Kit.Cushion.Size.y) -> mesh(Kit.Cushion, Fit = None, Place = 0.5)
 }
+
+// A roundabout's island (City.md, Roundabouts): a kerb 15 cm high round its edge, grass over it, and a tree in its middle.
+grammar RoundaboutIsland(Kit = "@dreamcity/kits/Street")
+{
+    Lot   -> Mound Tree
+    Mound -> extrude(15cm) comp(Faces) { Front: Kerb  Side: Kerb  Back: Kerb  Party: Kerb  Top: Lawn }
+    Kerb  -> poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
+    Lawn  -> poly(Material = "/DreamCity/Kits/Materials/MI_Hedge")
+    Tree  -> translate(0, 0, 15cm) mesh(Kit.Tree, Fit = Center)
+}

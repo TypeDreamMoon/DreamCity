@@ -67,6 +67,9 @@ namespace DreamCity::NetworkAttributes
 	inline const FName BackwardLanes = TEXT("DC/BackwardLanes");
 	inline const FName Median = TEXT("DC/Median");
 
+	// A roundabout's ring: on edges and paths both.
+	inline const FName Roundabout = TEXT("DC/Roundabout");
+
 	// On vertices, edges and paths.
 	inline const FName Layer = TEXT("DC/Layer");
 

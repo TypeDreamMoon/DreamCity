@@ -14,6 +14,7 @@
 #include "DreamCityInterchanges.h"
 #include "DreamCityMegastructures.h"
 #include "DreamCityRandom.h"
+#include "DreamCityRoundabouts.h"
 #include "DreamCityThrough.h"
 #include "DreamCityUnderground.h"
 #include "DreamCityWalkways.h"
@@ -1555,9 +1556,13 @@ namespace DreamCity::Dct
 					{
 						CompileJunction(Statement);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("roundabout"))
+					{
+						CompileRoundabout(Statement);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, walkways, junctions, a pipeline and a transit, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, walkways, junctions, roundabouts, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
 			}
@@ -1624,6 +1629,89 @@ namespace DreamCity::Dct
 					return;
 				}
 				City->JunctionControls.Add(Junction);
+			}
+
+			/** roundabout Name { At = (x, y); Radius = 18m; Class = Avenue; Island = RoundaboutIsland; }: a ring round an island in
+			 *  place of the junction nearest At (DreamCityRoundabouts.h). */
+			void CompileRoundabout(const FDctStatement& Block)
+			{
+				FDreamCityRoundaboutDefinition Roundabout;
+				Roundabout.Name = FName(Block.Name);
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				Roundabout.Position = PositionOf(At);
+				if (Block.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, At, TEXT("a roundabout has a name: roundabout Circus { At = (x, y); }"));
+					return;
+				}
+				if (City->Roundabouts.ContainsByPredicate([&Roundabout](const FDreamCityRoundaboutDefinition& Other) { return Other.Name == Roundabout.Name; }))
+				{
+					Error(Codes::DuplicateName, At, FString::Printf(TEXT("there is a roundabout %s already"), *Block.Name));
+					return;
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a roundabout holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					if (Statement.Name == TEXT("At"))
+					{
+						FVector Point = FVector::ZeroVector;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("At"), Point))
+						{
+							Roundabout.At = FVector2D(Point);
+						}
+					}
+					else if (Statement.Name == TEXT("Radius"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Radius"), DreamCity::RoundaboutLeast, Roundabout.Radius);
+					}
+					else if (Statement.Name == TEXT("Class"))
+					{
+						const FString Word = WordOf(Statement);
+						const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([&Word](const FDreamCityRoadClass& Each) { return Each.Name == FName(Word); });
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Class is a name, as in Class = Avenue"));
+						}
+						else if (!Class)
+						{
+							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("roundabout %s: the network declares no class %s"), *Block.Name, *Word));
+						}
+						else if (Class->Street.bFoot || Class->Street.bControlled)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("roundabout %s: its ring is a street traffic drives round, not a %s"), *Block.Name,
+								Class->Street.bFoot ? TEXT("way on foot") : TEXT("freeway")));
+						}
+						else
+						{
+							Roundabout.Class = Class->Name;
+						}
+					}
+					else if (Statement.Name == TEXT("Island"))
+					{
+						CompileGrammar(Statement, Roundabout.Island);
+						Roundabout.IslandPosition = PositionOf(Statement.Pos);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a roundabout has no %s; it takes At, Radius, Class and Island"), *Statement.Name));
+					}
+				}
+				if (!Given.Contains(TEXT("At")))
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("roundabout %s says where it is, At = (x, y): at a junction of roads on the ground"), *Block.Name));
+					return;
+				}
+				City->Roundabouts.Add(Roundabout);
 			}
 
 			// -------------------------------------------------------------- the transit

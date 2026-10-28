@@ -328,6 +328,7 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("road median"), [](FDreamCityLayoutInput& In) { In.Roads[0].Median = 100.0; });
 	Differs(TEXT("road layer"), [](FDreamCityLayoutInput& In) { In.Roads[0].Layer = 1; });
 	Differs(TEXT("road kind"), [](FDreamCityLayoutInput& In) { In.Roads[0].Kind = EDreamCityRoadKind::Boundary; });
+	Differs(TEXT("road roundabout"), [](FDreamCityLayoutInput& In) { In.Roads[0].bRoundabout = true; });
 	Differs(TEXT("road count"), [](FDreamCityLayoutInput& In)
 	{
 		const FDreamCityRoad Twin = In.Roads[0];

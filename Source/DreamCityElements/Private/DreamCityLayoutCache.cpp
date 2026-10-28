@@ -103,6 +103,7 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Road.Layer);
 			Key.Put(Road.Kind);
 			Key.Put(Road.Title);
+			Key.Put(Road.bRoundabout);
 		}
 	}
 

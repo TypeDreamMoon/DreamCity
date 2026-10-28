@@ -2,6 +2,7 @@
 
 #include "DreamCityTraffic.h"
 
+#include "Algo/AnyOf.h"
 #include "DreamCityCity.h"
 #include "DreamCityDecks.h"
 #include "DreamCityGeometry.h"
@@ -1070,6 +1071,7 @@ namespace DreamCity
 		{
 			EDreamCityControl Control = EDreamCityControl::Auto;
 			int32 Rank = 1;
+			bool bRing = false;
 		};
 		TMap<int32, TMap<int32, FRoadIn>> Roads;
 		TSet<int32> FreeFlowing;
@@ -1079,7 +1081,7 @@ namespace DreamCity
 			{
 				continue;
 			}
-			Roads.FindOrAdd(Movement.Node).FindOrAdd(Movement.FromNode, { Movement.Control, Movement.Rank });
+			Roads.FindOrAdd(Movement.Node).FindOrAdd(Movement.FromNode, { Movement.Control, Movement.Rank, Movement.bRing });
 			if (Movement.bFreeway)
 			{
 				FreeFlowing.Add(Movement.Node);
@@ -1088,11 +1090,24 @@ namespace DreamCity
 		FDreamCityJunctionRules Rules;
 		for (const TPair<int32, TMap<int32, FRoadIn>>& Junction : Roads)
 		{
-			if (Junction.Value.Num() < 3 || FreeFlowing.Contains(Junction.Key))
+			const bool bRoundabout = Algo::AnyOf(Junction.Value, [](const TPair<int32, FRoadIn>& Road) { return Road.Value.bRing; });
+			if ((Junction.Value.Num() < 3 && !bRoundabout) || FreeFlowing.Contains(Junction.Key))
 			{
 				continue;
 			}
 			const EDreamCityControl* Drawn = NodeControls.Find(Junction.Key);
+			// A roundabout's: its ring on its way, every other road giving way, or stopping first where it says so.
+			if (bRoundabout)
+			{
+				TMap<int32, EDreamCityApproach>& Approaches = Rules.Approaches.Add(Junction.Key);
+				for (const TPair<int32, FRoadIn>& Road : Junction.Value)
+				{
+					const EDreamCityControl Says = Drawn && *Drawn != EDreamCityControl::Auto ? *Drawn : Road.Value.Control;
+					Approaches.Add(Road.Key, Road.Value.bRing ? EDreamCityApproach::Free : Says == EDreamCityControl::Stop ? EDreamCityApproach::Stop : EDreamCityApproach::Yield);
+				}
+				Approaches.KeySort([](const int32 A, const int32 B) { return A < B; });
+				continue;
+			}
 			bool bSignals = false;
 			if (Drawn && *Drawn != EDreamCityControl::Auto)
 			{
@@ -1151,7 +1166,7 @@ namespace DreamCity
 			if (Traffic.Lanes.IsValidIndex(Movement.From))
 			{
 				const FDreamCityLaneRule& From = RuleOf(Movement.From);
-				Movements.Add({ Movement.Node, Traffic.Lanes[Movement.From].FromNode, From.bFreeway || RuleOf(Movement.To).bFreeway, From.Control, From.Rank });
+				Movements.Add({ Movement.Node, Traffic.Lanes[Movement.From].FromNode, From.bFreeway || RuleOf(Movement.To).bFreeway, From.Control, From.Rank, From.bRing });
 			}
 		}
 		return JunctionRules(Movements, NodeControls);

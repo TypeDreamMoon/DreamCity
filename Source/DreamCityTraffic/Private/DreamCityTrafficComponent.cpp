@@ -387,6 +387,7 @@ bool UDreamCityTrafficComponent::Prepare()
 		LaneRules[Track].bFreeway = Controlled[Track];
 		LaneRules[Track].Control = Class ? Class->Control : EDreamCityControl::Auto;
 		LaneRules[Track].Rank = TrackRanks[Track];
+		LaneRules[Track].bRing = SubEdge != INDEX_NONE && Data->Network.SubEdges[SubEdge].bRoundabout;
 	}
 	for (int32 Track = Graph.NumLanes(); Track < Graph.GetTracks().Num(); ++Track)
 	{

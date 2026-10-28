@@ -302,6 +302,7 @@ namespace DreamCity
 			FPCGMetadataAttribute<int32>* Forwards = Create<int32>(Domain, ForwardLanes, -1);
 			FPCGMetadataAttribute<int32>* Backwards = Create<int32>(Domain, BackwardLanes, -1);
 			FPCGMetadataAttribute<double>* Medians = Create<double>(Domain, Median, -1.0);
+			FPCGMetadataAttribute<bool>* Rings = Create<bool>(Domain, Roundabout, false);
 
 			int32 Item = 0;
 			for (const int32 SubEdge : Part)
@@ -349,6 +350,7 @@ namespace DreamCity
 					Forwards->SetValue(Entry, Each.ForwardLanes);
 					Backwards->SetValue(Entry, Each.BackwardLanes);
 					Medians->SetValue(Entry, Each.Median);
+					Rings->SetValue(Entry, Each.bRoundabout);
 				}
 			}
 			Out.Edges.Add(Set);
@@ -380,6 +382,7 @@ namespace DreamCity
 			SetData<double>(Domain, Median, Parent.Median);
 			SetData<int32>(Domain, Layer, Parent.Layer);
 			SetData<FString>(Domain, Title, Parent.Title);
+			SetData<bool>(Domain, Roundabout, Parent.bRoundabout);
 			Out.Roads.Add(Path);
 		}
 		return Out;
@@ -421,6 +424,7 @@ namespace DreamCity
 			Parent.Median = Domain->GetConstTypedAttribute<double>(Median) ? GetData<double>(*Domain, Median) : -1.0;
 			Parent.Layer = GetData<int32>(*Domain, Layer);
 			Parent.Title = Domain->GetConstTypedAttribute<FString>(Title) ? GetData<FString>(*Domain, Title) : FString();
+			Parent.bRoundabout = Domain->GetConstTypedAttribute<bool>(Roundabout) && GetData<bool>(*Domain, Roundabout);
 			Parent.bClosed = PCGExPaths::Helpers::GetClosedLoop(Path);
 			for (const FTransform& Transform : Path->GetConstTransformValueRange())
 			{
@@ -568,6 +572,7 @@ namespace DreamCity
 			Out.ForwardLanes = Read(ForwardLanes, int32(-1));
 			Out.BackwardLanes = Read(BackwardLanes, int32(-1));
 			Out.Median = Read(Median, -1.0);
+			Out.bRoundabout = Read(Roundabout, false);
 			if (!Network.Nodes.IsValidIndex(Out.StartNode) || !Network.Nodes.IsValidIndex(Out.EndNode))
 			{
 				return Fail(OutError, FString::Printf(TEXT("Sub-edge %d runs between nodes that are not there."), SubEdge));

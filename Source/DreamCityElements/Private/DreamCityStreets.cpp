@@ -246,14 +246,18 @@ namespace DreamCityStreetsPrivate
 			Leg.Direction = LeavingDirection(Edge, Link.bLeaves);
 			Leg.LeftHalfWidth = Edge.Width * 0.5;
 			Leg.RightHalfWidth = Edge.Width * 0.5;
-			Leg.LeftSidewalk = Edge.Sidewalk;
-			Leg.RightSidewalk = Edge.Sidewalk;
+			// A roundabout's ring has no sidewalk on its island's side -- the left of its way where traffic keeps right -- and
+			// nobody crosses it at its junctions.
+			const bool bIslandLeft = Edge.bRoundabout && Link.bLeaves == Settings.bKeepRight;
+			const bool bIslandRight = Edge.bRoundabout && !bIslandLeft;
+			Leg.LeftSidewalk = bIslandLeft ? 0.0 : Edge.Sidewalk;
+			Leg.RightSidewalk = bIslandRight ? 0.0 : Edge.Sidewalk;
 			// Off the ground a corner turns no kerb anyone walks round: a nose where two decks part, not a fillet that would leave a
 			// hole in them.
 			Leg.CornerRadius = Source.Layer != 0 && Edge.Sidewalk <= 0 ? FMath::Min(Class.CornerRadius, RaisedCornerRadius) : Class.CornerRadius;
 			Leg.bControlled = Class.bControlled;
 			// A raised road with no sidewalk, a rail, has no pedestrians to cross it, and nobody crosses where a freeway runs.
-			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && !Class.bFoot && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
+			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && !Class.bFoot && !Edge.bRoundabout && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
 			OutLinks.Add(LinkIndex);
 		}
 	}
@@ -961,8 +965,9 @@ namespace DreamCity
 			Input.Centerline = AimStart[SubEdge] > 0 || AimEnd[SubEdge] > 0 ? AimedCentreline(Edge.Points, AimStart[SubEdge], AimEnd[SubEdge]) : Edge.Points;
 			Input.Profile.LeftHalfWidth = Edge.Width * 0.5;
 			Input.Profile.RightHalfWidth = Edge.Width * 0.5;
-			Input.Profile.LeftSidewalk = Edge.Sidewalk;
-			Input.Profile.RightSidewalk = Edge.Sidewalk;
+			// A roundabout's ring: no sidewalk on its island's side, and no crossing over it between its junctions.
+			Input.Profile.LeftSidewalk = Edge.bRoundabout && Settings.bKeepRight ? 0.0 : Edge.Sidewalk;
+			Input.Profile.RightSidewalk = Edge.bRoundabout && !Settings.bKeepRight ? 0.0 : Edge.Sidewalk;
 			// A road's own lanes and median, given by hand, over its class's.
 			Input.Profile.ForwardLanes = Edge.ForwardLanes >= 0 ? Edge.ForwardLanes : Class.ForwardLanes;
 			Input.Profile.BackwardLanes = Edge.BackwardLanes >= 0 ? Edge.BackwardLanes : Class.BackwardLanes;
@@ -971,7 +976,7 @@ namespace DreamCity
 			Input.Profile.RightParking = Class.Parking;
 			Input.Profile.bKeepRight = Settings.bKeepRight;
 			Input.Profile.bBusLanes = Class.bBusLane;
-			if (!Class.bFoot && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
+			if (!Class.bFoot && !Edge.bRoundabout && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
 			{
 				Input.Profile.Midblock = Class.Midblock;
 				Input.Profile.MidblockDepth = Class.CrossingDepth;

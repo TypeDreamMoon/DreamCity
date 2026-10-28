@@ -279,7 +279,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | --- | --- |
 | `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
+| `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, stop Name = (x, y) ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
 | `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
@@ -366,6 +366,28 @@ steps onto that way however far in: its stairs are ways on foot drawn from a sid
 floor over a slab 80 cm deep, a parapet 1.1 m high along its edge, left open where a way on foot crosses the edge at its
 height or ends within 3 m of it, and a column every `Spacing` each way, kept off the lanes and junction faces under it and
 left out where the slab is less than 2.5 m over the ground ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
+
+### Roundabouts
+
+`roundabout Circus { At = (0m, 0m); Radius = 18m; Class = Avenue; Island = RoundaboutIsland; }` in a network puts a ring
+round an island in place of the junction of roads on the ground nearest `At`, within 30 m -- where two drawn roads cross, or
+where one ends on another (`DreamCity::LayRoundabouts`, `DreamCityRoundabouts.h`). Every road on the ground that comes into
+the circle of `Radius` round it is cut where it does, what lies inside left out: the first piece keeps the road's source,
+piece k after it is drawn from the 128-bit XXH3 of "<source>/roundabout/<name>/<k>", and both are the drawn road's as the
+editor finds them. The ring is a road along that circle, its middle `Radius` from the junction (10 m at least), a point every
+3 m and one where each road meets it, drawn from the XXH3 of "roundabout/<name>": of `Class` -- the most important of the
+roads that come in where it names none -- its lanes all one way, as many as the class has both ways, the way that leaves
+the island on the side away from the kerb: counter-clockwise seen from above where traffic keeps right, clockwise where it
+keeps left. It has no sidewalk on the island's side and no crossing over it, at its junctions or between them: people walk
+round it outside and cross the roads coming in, each where it meets the ring (`FDreamCityRoad::bRoundabout`). Its
+junctions have no lights, whatever their roads' classes say: traffic on the ring is on its way, and every road coming in
+gives way -- stops first where its class or a `junction` there says `Stop` ([Traffic.md](Traffic.md)). The island is a
+landmark, `island <name>`, a circle 10 cm inside the ring's kerb that no other lot takes and no fill lays a road across,
+drawn by `Island` -- a grammar an import holds, the library's `RoundaboutIsland` (`grammars/Streets.dcg`) a kerb 15 cm
+high round grass and a street tree in its middle -- and left open where it names none. Roundabouts are laid in the
+order they are drawn, before the boundary cuts the roads. One with no junction near `At`, a road running through its
+ring that does not come to its middle, a class the city does not have, or a ring too wide for an island 3 m in radius
+inside it is said, `DCT5505`, and left out.
 
 ### Bus lanes
 

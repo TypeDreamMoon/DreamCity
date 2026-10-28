@@ -484,12 +484,14 @@ namespace DreamCity
 		Lanes.SetNum(Layout.Traffic.Lanes.Num());
 		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
 		{
-			if (const FDreamCityRoadClass* Class = ClassOf(Network, Classes, Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge)))
+			const int32 SubEdge = Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge);
+			if (const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge))
 			{
 				Lanes[Lane].bFreeway = Class->Street.bControlled;
 				Lanes[Lane].Control = Class->Street.Control;
 				Lanes[Lane].Rank = Class->Street.Rank;
 			}
+			Lanes[Lane].bRing = Network.SubEdges.IsValidIndex(SubEdge) && Network.SubEdges[SubEdge].bRoundabout;
 		}
 		return JunctionRules(Layout.Traffic, Lanes, Layout.JunctionControls);
 	}

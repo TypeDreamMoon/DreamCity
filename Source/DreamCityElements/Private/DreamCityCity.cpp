@@ -15,6 +15,7 @@
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStationHalls.h"
+#include "DreamCityRoundabouts.h"
 #include "DreamCityStationStairs.h"
 #include "DreamCityThrough.h"
 #include "DreamCityViaducts.h"
@@ -1919,6 +1920,11 @@ namespace DreamCity
 			}
 		}
 		TArray<FDreamCityDiagnostic> Early;
+		// Roundabouts in place of the junctions they are drawn at, their islands landmarks (DreamCityRoundabouts.h).
+		DreamCity::FDreamCityRoundaboutsResult Roundabouts = DreamCity::LayRoundabouts(Roads, Definition.Roundabouts, Definition.Classes, Definition.bKeepRight,
+			Definition.FuseTolerance);
+		Early.Append(MoveTemp(Roundabouts.Diagnostics));
+		AllLandmarks.Append(MoveTemp(Roundabouts.Islands));
 		const TArray<FWaterShape> Waters = LayWater(Definition, Roads);
 		const TArray<FWallShape> Walls = LayWalls(Definition, Roads);
 		CutAtBoundary(Roads, Waters, Walls, Early);
@@ -1932,14 +1938,23 @@ namespace DreamCity
 			{
 				Sources.Add(Road.Source);
 			}
-			const auto Note = [OutOrigins, &Sources](const FGuid& Whole)
+			const auto NoteAs = [OutOrigins, &Sources](const FGuid& Cut, const FGuid& Whole)
 			{
-				OutOrigins->Drawn.Add(ParentEdgeId(SourceId(Whole)), Whole);
-				for (int32 Piece = 1; Sources.Contains(PieceSource(Whole, Piece)); ++Piece)
+				OutOrigins->Drawn.Add(ParentEdgeId(SourceId(Cut)), Whole);
+				for (int32 Piece = 1; Sources.Contains(PieceSource(Cut, Piece)); ++Piece)
 				{
-					OutOrigins->Drawn.Add(ParentEdgeId(SourceId(PieceSource(Whole, Piece))), Whole);
+					OutOrigins->Drawn.Add(ParentEdgeId(SourceId(PieceSource(Cut, Piece))), Whole);
 				}
 			};
+			const auto Note = [&NoteAs](const FGuid& Whole)
+			{
+				NoteAs(Whole, Whole);
+			};
+			// A road a roundabout cut comes from the road it was cut from, as do the pieces the boundary cuts it into.
+			for (const TPair<FGuid, FGuid>& Piece : Roundabouts.Pieces)
+			{
+				NoteAs(Piece.Key, Piece.Value);
+			}
 			for (const FDreamCityRoad& Road : Definition.Roads)
 			{
 				Note(Road.Source);

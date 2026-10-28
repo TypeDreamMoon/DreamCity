@@ -1179,6 +1179,10 @@ namespace DreamCity::Project
 		{
 			Note(Wall.Grammars, Out.Definition.DrawnAt.FindRef(Wall.Source));
 		}
+		for (const FDreamCityRoundaboutDefinition& Roundabout : Out.Definition.Roundabouts)
+		{
+			Note(Roundabout.Island, Roundabout.IslandPosition);
+		}
 		for (const FDreamCityRailClass& Rail : Out.Definition.RailClasses)
 		{
 			if (!Rail.Hall.IsNone())

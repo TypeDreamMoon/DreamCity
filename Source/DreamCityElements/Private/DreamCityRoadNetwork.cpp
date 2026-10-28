@@ -1004,6 +1004,7 @@ namespace DreamCityNetworkPrivate
 			Out.ForwardLanes = Parent.ForwardLanes;
 			Out.BackwardLanes = Parent.BackwardLanes;
 			Out.Median = Parent.Median;
+			Out.bRoundabout = Parent.bRoundabout;
 			Out.Points.Reserve(Chain.Vertices.Num());
 			for (int32 Step = 0; Step < Chain.Vertices.Num(); ++Step)
 			{
@@ -1220,6 +1221,7 @@ namespace DreamCity
 			Parent.Layer = bEdge ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
 			Parent.Title = bEdge ? FString() : Road.Title;
+			Parent.bRoundabout = !bEdge && Road.bRoundabout;
 			Parent.Points = Road.Points;
 			if (!bLaid)
 			{

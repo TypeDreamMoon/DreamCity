@@ -395,6 +395,9 @@ struct FDreamCitySignalMovement
 	/** How the road it comes in by is run, and its rank: its class's. */
 	EDreamCityControl Control = EDreamCityControl::Auto;
 	int32 Rank = 1;
+
+	/** It comes in along a roundabout's ring (FDreamCityRoad::bRoundabout). */
+	bool bRing = false;
 };
 
 /** How a road comes into a junction no lights run: on its way, giving way, or stopping first and then giving way. */
@@ -412,8 +415,8 @@ struct FDreamCityJunctionRules
 	 *  each comes from, ascending. */
 	TMap<int32, TArray<int32>> Signalled;
 
-	/** Every other junction three roads or more come into and no freeway runs through, by node: how each road comes in, by the
-	 *  junction it comes from. */
+	/** Every other junction three roads or more come into and no freeway runs through, and every junction of a roundabout's
+	 *  ring, by node: how each road comes in, by the junction it comes from. */
 	TMap<int32, TMap<int32, EDreamCityApproach>> Approaches;
 
 	/** How a road coming from FromNode comes into Node where no lights stand: Free where nothing says otherwise. */
@@ -432,6 +435,9 @@ struct FDreamCityLaneRule
 	bool bFreeway = false;
 	EDreamCityControl Control = EDreamCityControl::Auto;
 	int32 Rank = 1;
+
+	/** Its road is a roundabout's ring. */
+	bool bRing = false;
 };
 
 namespace DreamCity
@@ -464,7 +470,8 @@ namespace DreamCity
 	 * Yield with every road giving way, None with every road on its way -- unless Auto; and otherwise as its roads' classes
 	 * say: lights where any road says Signals or every road says Auto; else each road comes in as its class says -- Stop,
 	 * Yield, or None on its way -- and one that says Auto is on its way where its rank is the highest of the junction's roads,
-	 * and gives way where it is not.
+	 * and gives way where it is not. A junction a roundabout's ring comes into, however few roads come in, has no lights: the
+	 * ring is on its way, and every other road gives way -- stopping first where it, or the junction, says Stop.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityJunctionRules JunctionRules(TConstArrayView<FDreamCitySignalMovement> Movements,
 		const TMap<int32, EDreamCityControl>& NodeControls = TMap<int32, EDreamCityControl>());

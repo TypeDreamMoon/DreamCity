@@ -126,7 +126,7 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 		if (!From.IsEmpty())
 		{
 			const FDreamCityLaneRule& Rule = InLaneRules[From[0]];
-			Movements.Add({ Tracks[Track].Node, Tracks[From[0]].FromNode, bFromControlled || bToControlled, Rule.Control, Rule.Rank });
+			Movements.Add({ Tracks[Track].Node, Tracks[From[0]].FromNode, bFromControlled || bToControlled, Rule.Control, Rule.Rank, Rule.bRing });
 		}
 	}
 

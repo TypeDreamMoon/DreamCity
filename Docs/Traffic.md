@@ -111,7 +111,8 @@ in a game. Each step:
   green, yellow, then red for all while the junction clears; each junction starts its cycle somewhere of its own. A
   junction a freeway runs through (`Access = Controlled`, `City.md`) has none, nor one its roads' classes or the `.dct`
   say otherwise of (`Control`, `City.md`, Junctions) -- the rule `DreamCity::JunctionRules` keeps, which the bake reads too
-  for the corners it dresses. `LightOf` tells what a road's light shows and for how many seconds more.
+  for the corners it dresses. A roundabout's junctions have none: traffic on its ring is on its way and every road coming
+  in gives way (`City.md`, Roundabouts). `LightOf` tells what a road's light shows and for how many seconds more.
 - **Junctions without lights.** Where no lights run a junction its rule says how each road comes in -- on its way, giving
   way, or stopping first -- and the first vehicle of a lane holds at its stop line, or where none is drawn the lane's end:
   coming by a stop sign until it has stood there `StopTime` (1 s); for whoever is on a way through the junction that

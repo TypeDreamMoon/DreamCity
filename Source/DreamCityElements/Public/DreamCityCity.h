@@ -283,6 +283,27 @@ struct FDreamCityJunctionControl
 	FDreamCitySourcePosition Position;
 };
 
+/** A roundabout drawn by hand: `roundabout Name { At = (x, y); Radius = 18m; Class = Avenue; Island = RoundaboutIsland; }`, a
+ *  ring round an island in place of the junction of roads on the ground nearest At (DreamCity::LayRoundabouts). */
+struct FDreamCityRoundaboutDefinition
+{
+	FName Name;
+	FVector2D At = FVector2D::ZeroVector;
+
+	/** How far from its middle the middle of its ring runs, cm. */
+	double Radius = 1800.0;
+
+	/** The ring's class; none takes the most important of the roads that come into it. */
+	FName Class;
+
+	/** The grammar its island draws, by weight; none leaves it open. */
+	TArray<TPair<FName, double>> Island;
+
+	/** Where the .dct declares it, and names its island's grammar. */
+	FDreamCitySourcePosition Position;
+	FDreamCitySourcePosition IslandPosition;
+};
+
 /** A river or a lake: water() in a network. */
 struct FDreamCityWater
 {
@@ -552,6 +573,9 @@ struct FDreamCityDefinition
 
 	/** The junctions run as the .dct says, over their roads' classes. */
 	TArray<FDreamCityJunctionControl> JunctionControls;
+
+	/** The roundabouts drawn in place of junctions. */
+	TArray<FDreamCityRoundaboutDefinition> Roundabouts;
 
 	/** The rail lines, a network of their own that meets no road, their classes, and their stations. */
 	TArray<FDreamCityRailClass> RailClasses;

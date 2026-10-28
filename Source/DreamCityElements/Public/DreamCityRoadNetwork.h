@@ -57,6 +57,10 @@ struct DREAMCITYELEMENTS_API FDreamCityParentEdge
 	UPROPERTY()
 	FString Title;
 
+	/** It is a roundabout's ring (FDreamCityRoad::bRoundabout). */
+	UPROPERTY()
+	bool bRoundabout = false;
+
 	/** The authored polyline, heights kept. Positions along a parent edge are given as a parameter: the index
 	 *  of the authored segment plus the fraction along it, so 0 is the road's start and the point count less
 	 *  one (the segment count, for a closed road) is its end. */
@@ -187,6 +191,10 @@ struct DREAMCITYELEMENTS_API FDreamCitySubEdge
 
 	UPROPERTY()
 	double Median = -1;
+
+	/** Its parent edge's: a piece of a roundabout's ring. */
+	UPROPERTY()
+	bool bRoundabout = false;
 };
 
 /** The planarized road network: every array sorted by identity. */
