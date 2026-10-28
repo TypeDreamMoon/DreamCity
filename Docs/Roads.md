@@ -372,7 +372,8 @@ game may run its own on it instead. Traffic keeps to the side the city's `Drive`
   across. A raised road without sidewalks has none. A way for people on foot alone is walked along its middle, as wide
   as it is -- one the junctions at its ends cover from end to end, a short landing a stair's top takes in, along its
   line all the same -- and where an end of it meets no other road, a landing (a `Corner` walkway) steps across from it onto the
-  nearest sidewalk within `LandingReach` (3 m) and `LandingHeight` (1.5 m) above or below it, parting that sidewalk's
+  nearest sidewalk, or the middle of another way on foot, within `LandingReach` (3 m) and `LandingHeight` (1.5 m) above or
+  below it -- an underground station's escalator onto the stair beside it (Transit.md) -- parting that sidewalk's
   walkway there: the first part keeps its name, the second is named from it and the way. A bridge between buildings is
   walked across its floor from the door at one end to the door at the other (a `Bridge` walkway, City.md, Skybridges). A deck (`FDreamCityDeck`,
   `DreamCityDecks.h`) is walked round `DeckWalkInset` (2 m) inside its edge, a walkway along each side from corner to

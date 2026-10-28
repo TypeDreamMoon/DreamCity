@@ -320,20 +320,34 @@ bool FDreamCityUndergroundEscalatorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("entrances"), Stairs.Num() >= 2);
 	TestEqual(TEXT("an escalator to each"), Escalators.Num(), Stairs.Num());
 	TestFalse(TEXT("below everything else"), Layout.Network.SubEdges.ContainsByPredicate([](const FDreamCitySubEdge& Edge) { return Edge.Class == TEXT("StationEscalator") && Edge.Layer >= 0; }));
+	// The stair and the escalator never meet: no junction between them that the gap has no room for.
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		TestFalse(FString::Printf(TEXT("no junction overlaps another: %s"), *Diagnostic.ToString()), Diagnostic.Code == TEXT("DCT5201") || Diagnostic.Code == TEXT("DCT5207"));
+	}
+	// How far a point is from a way, by its points.
+	const auto Off = [](const FDreamCityParentEdge& Way, const FVector& Point)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Way.Points.Num(); ++Index)
+		{
+			Nearest = FMath::Min(Nearest, FVector::Dist(Point, FMath::ClosestPointOnSegment(Point, Way.Points[Index], Way.Points[Index + 1])));
+		}
+		return Nearest;
+	};
 	for (const FDreamCityParentEdge* Escalator : Escalators)
 	{
-		// From a point of a stair's landing, a kerb up, to a point of its foot, at the platform's level.
+		// From beside a stair's landing, a kerb up, to beside its way on at the platform's level: within reach of a step across,
+		// touching it nowhere.
 		const FVector Top = Escalator->Points[0];
 		const FVector Foot = Escalator->Points.Last();
-		const FDreamCityParentEdge* const* Stair = Stairs.FindByPredicate([&Top](const FDreamCityParentEdge* Each)
-		{
-			return Each->Points.ContainsByPredicate([&Top](const FVector& Point) { return Point.Equals(Top, 1.0); });
-		});
-		if (!TestNotNull(FString::Printf(TEXT("it leaves a stair's landing (%s)"), *Top.ToString()), Stair))
+		const FDreamCityParentEdge* const* Stair = Stairs.FindByPredicate([&Top, &Off](const FDreamCityParentEdge* Each) { return Off(*Each, Top) < 300.0; });
+		if (!TestNotNull(FString::Printf(TEXT("it starts beside a stair's landing (%s)"), *Top.ToString()), Stair))
 		{
 			continue;
 		}
-		TestTrue(FString::Printf(TEXT("and comes to the same stair's foot (%s)"), *Foot.ToString()), (*Stair)->Points.ContainsByPredicate([&Foot](const FVector& Point) { return Point.Equals(Foot, 1.0); }));
+		TestTrue(FString::Printf(TEXT("and ends beside the same stair's way on (%s, %.0f off)"), *Foot.ToString(), Off(**Stair, Foot)), Off(**Stair, Foot) < 300.0);
+		TestTrue(FString::Printf(TEXT("touching it nowhere (%.0f, %.0f off)"), Off(**Stair, Top), Off(**Stair, Foot)), Off(**Stair, Top) > 150.0 && Off(**Stair, Foot) > 150.0);
 		TestTrue(TEXT("down from the street to the platforms' level"), Top.Z > Foot.Z + 1000.0);
 		// Behind the stair: further from the avenue it runs along than the stair's flight.
 		const auto FromAvenue = [](const FVector& Point) { return FMath::Min(FMath::Abs(Point.X), FMath::Abs(Point.X - 20000.0)); };
@@ -390,6 +404,10 @@ bool FDreamCityUndergroundEscalatorTest::RunTest(const FString& Parameters)
 		const int32 From = Street.IsValid() ? Walks.GetEdges()[Street.Edge].Start : INDEX_NONE;
 		TestTrue(FString::Printf(TEXT("from the sidewalk by the landing at %s down to the platform"), *Landing.ToString()),
 			From != INDEX_NONE && OnPlatform != INDEX_NONE && !Walks.FindRoute(From, OnPlatform).IsEmpty());
+		// And up from the platform the escalator's way: stepped onto from the stair's way on, off onto its landing.
+		const TArray<int32> Climb = From != INDEX_NONE && OnPlatform != INDEX_NONE ? Walks.FindRoute(OnPlatform, From) : TArray<int32>();
+		TestTrue(FString::Printf(TEXT("up from the platform to the sidewalk by %s on the escalator"), *Landing.ToString()),
+			Climb.ContainsByPredicate([&Walks](const int32 Edge) { return Walks.GetEdges()[Edge].Kind == EDreamCityWalkwayKind::Escalator; }));
 	}
 	return true;
 }

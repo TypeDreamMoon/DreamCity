@@ -214,10 +214,13 @@ beside the stair's way off it, behind it by half of each and the gap, out past t
 it to the top of the stair's flight, and down beside the stair onto the same sidewalk. The two never meet.
 
 An underground line's entrance is looked for room for the same way, as one flight as wide as its stair, its escalator and the
-gap: the stair on the street's side of it, as it would be alone, the escalator behind it. The escalator leaves the stair's
-landing back to its own line, runs along it, down beside the stair's flight, and across to the stair's foot at the
-platforms' level -- people coming up from the platforms ride it out onto the stair's landing, and walk the stair down. It is
-laid below everything else, as the stair is. A line on the ground has none: its stairs run on from its platforms' ends,
+gap: the stair on the street's side of it, as it would be alone, the escalator behind it. The escalator has its own landing
+beside the stair's and runs down beside the stair's flight to the platforms' level; the stair runs on past its foot, level,
+as far as the flight is wide and a metre more, before it turns for the platforms, so that its way on leaves clear of the
+escalator's foot. Here too the two never meet -- a junction between them would need more of either than the gap leaves: an
+end of the escalator steps onto the stair beside it as any way on foot that ends in nothing steps onto the walk beside it
+([Roads.md](Roads.md)), so people coming up from the platforms walk from the stair's way on onto the escalator, ride it
+up and step across onto the stair's landing, and walk the stair down. It is laid below everything else, as the stair is. A line on the ground has none: its stairs run on from its platforms' ends,
 level with the street.
 
 `Moving` is how fast a class's ways carry people up them, m/s, whichever way they are drawn; a class that moves says
