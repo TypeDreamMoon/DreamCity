@@ -309,10 +309,10 @@ named `L<Level>_<Part>_<Index>`, tagged `city:<City>` and `level:<Level>`, in a 
 
 ### Importing City Sample's shape grammars
 
-City Sample grows its buildings with UE's PCG shape grammars. A shape grammar definition (an `SGD_` asset) stacks
-slots up a building's walls, one per level, and names for each the rule (a `RULE_` asset) that splits it along the
-face: a fit string, in the spelling DreamCity's fitter reads, and the modules its symbols stand for, each a length
-that places a mesh or is left empty.
+City Sample grows its buildings and dresses its streets with UE's PCG shape grammars. A shape grammar definition (an
+`SGD_` asset) stacks slots up a building's walls, one per level, or lays them side by side across a road, and names for
+each the rules (`RULE_` assets) that split it along the face or the road: a fit string, in the spelling DreamCity's
+fitter reads, and the modules its symbols stand for, each a length that places a mesh or is left empty.
 
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 import-sgd -Sgd /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A -Kit @game/kits/CHA_A -Grammar @game/grammars/CHA_A
@@ -367,7 +367,7 @@ grammar Example(Kit = "@game/kits/Example", MinFrontage = 500cm)
 Both files are compiled before either is written, the kit with the meshes and the grammar against the kit; a mesh
 that is not in the project is reported, and a city built with the kit reports it too (`DCK8002`) until it is
 brought in. A file already there is replaced only with `-Force`. A horizontal definition -- a road's cross-section,
-City Sample's `Roads/` -- is refused: roads are not imported.
+City Sample's `Roads/` -- is a street profile ([below](#importing-city-samples-streets)).
 
 What a building grammar has no place for is listed at the top of the grammar and printed by the import: a slot's
 offset, a corner slot, a slot the main grammar does not stack, a rule's position on its slot, up vector, random
@@ -390,12 +390,53 @@ ranges, offset, scale and spline meshes, and a definition that runs its spline r
 
 City Sample's content is never part of DreamCity. A project imports from it with City Sample's
 `Plugins/Experimental/CitySamplePCG` copied into its `Plugins` and enabled -- the definitions and rules alone need
-only PCG and PCG Primitives of its dependencies -- and City Sample's `Content/Building` copied into its own for the
-meshes most rules name. The definitions' and rules' classes are Blueprints of the engine's PCG Primitives plugin
+only PCG and PCG Primitives of its dependencies; the definitions' and rules' folder, `Content/PCG/DataAssets`, is all the
+import reads -- and City Sample's `Content/Building` copied into its own for the meshes most rules name, its `Road`,
+`Prop` and `Megascans` for the streets'. The definitions' and rules' classes are Blueprints of the engine's PCG Primitives plugin
 (`/PCGPrimitives/Grammar/BP/BP_ShapeGrammarDefinition`), read by their fields' names (`DreamCity::Sgd::Read`); a
 project that cannot enable the engine's plugin without rebuilding engine modules can carry a plugin of the same name
 with its `Content/Grammar` alone. The test `DreamCity.Grammar.Sgd.ReadsAndImportsACitySampleBuilding` reads and
 imports SGD_CHA_A where the plugin is, and says it skipped where it is not.
+
+### Importing City Sample's streets
+
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 import-sgd -Sgd /CitySamplePCG/PCG/DataAssets/Roads/Sidewalk_A/SGD_Sidewalk_A -Kit @game/kits/Sidewalk_A -Grammar @game/grammars/Sidewalk_A
+```
+
+writes a horizontal definition as a kit and a street profile ([Grammar.md](Grammar.md), Street profiles), the profile
+named as its file (`DreamCity::Sgd::Write`). It dresses each sidewalk where one of the definition's slots holds a curb --
+a rule of it named for one, as City Sample's are -- and the carriageway otherwise; `-Part=Sidewalk` or `-Part=Road` says
+which instead.
+
+- **A sidewalk's** slots run from the street line to the kerb: as the definition lists them where it runs its spline
+  reversed, as City Sample's sidewalks do, the other way round where not. Those past the last slot that holds a curb lie
+  on the carriageway -- `SGD_Sidewalk_A`'s parked cars and their marks -- and are left out: DreamCity lays its own
+  parking (`City.md`, Road classes) and parks its own cars. The right sidewalk (`RightWalk`) is split across into the
+  slots in that order, the left one (`LeftWalk`) in the other, its pieces mirrored; a slot that is `Scalable` takes up
+  what the sidewalk's width leaves over, the widest where none is. Heights are over the sidewalk's top -- its highest
+  slot's -- so `Sidewalk_A`'s curb stands 4 cm below it. The carriageway is left to the road's own surfaces.
+- **A carriageway's** slots are split across the road (`Road`) as the main grammar says -- `Road_City`'s "C,Sep,C", a lane
+  either side of its separator -- its heights over its lowest slot's, and the sidewalks are left bare. A definition's
+  shortest width is the profile's `MinWidth`.
+- **Along the road** each slot is split by each of its rules, module symbols prefixed with the slot's and the side's --
+  `Right_Sidewalk_R2_A` -- any character a `.dcg` cannot write a `_` (City Sample's paving modules are `1-5A`). A module
+  of a scalable length is a strip: it fills its cell, across its slot and along its length, bent along the road
+  (`Fit = Deform`) -- paving, a curb. Any other with a mesh is a piece at its own size (`Fit = None`), standing the
+  rule's position of the way across its slot -- `Place = 0.8421` for `Sidewalk_A`'s lamps -- `1 - ` that where its side
+  or its slot is mirrored, and its rule's offset over its slot's height (`Offset`); a module without one is a gap.
+- **The kit** has a slot per mesh, in a road's section's axes -- X across, Y along, Z up -- its `Up` the module's axis
+  along the road and its `Forward` the one across, the mesh standing on Z. `Size` is the piece's own, from its mesh's
+  bounds scaled as its rule says, a strip's its slot's width and its module's length, and `Pivot` where the module puts
+  the mesh's origin. A slot is named as a building's are (`GuessSlotName`), or after the mesh's folder where that leaves
+  a single lower-case word, as a scanned asset's does (`uh4ocfafa_LOD0` in `Fire_Hydrant_02/` is `Fire_Hydrant_02`). A
+  piece whose mesh is not in the project stands in at its slot's width and its module's length: import again once the
+  meshes are brought in, for the pieces' own sizes and their places across their slots.
+
+What a profile has no place for is listed at its top and printed by the import: a rule's up vector, random ranges and
+spline meshes, and a corner slot -- `SGD_Sidewalk_Corners` -- laid along the road as any other, since a road's corners
+are a corner profile's (Grammar.md, Corner profiles). The test `DreamCity.Grammar.Sgd.ReadsAndImportsCitySamplesStreets`
+reads and imports `SGD_Sidewalk_A` and `SGD_Road_City` where the plugin is.
 
 ## The library's meshes
 

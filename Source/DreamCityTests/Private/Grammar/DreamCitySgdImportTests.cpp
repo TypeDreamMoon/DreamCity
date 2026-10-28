@@ -392,7 +392,6 @@ bool FDreamCitySgdWriteShapesTest::RunTest(const FString& Parameters)
 	};
 	const FBad Bad[] =
 	{
-		{ TEXT("a road"), [](FDreamCitySgdDefinition& D) { D.Orientation = EDreamCitySgdOrientation::Horizontal; }, TEXT("Road"), TEXT("horizontal") },
 		{ TEXT("a grammar name that is no name"), [](FDreamCitySgdDefinition&) {}, TEXT("2Bad"), TEXT("cannot name a grammar") },
 		{ TEXT("a level no slot stands for"), [](FDreamCitySgdDefinition& D) { D.MainGrammar = TEXT("L00, L05"); }, TEXT("Bad"), TEXT("no slot is called that") },
 		{ TEXT("a module no rule has"), [](FDreamCitySgdDefinition& D) { D.Rules[1].Grammar = TEXT("[FC][W9]+[LC]"); }, TEXT("Bad"), TEXT("no module of it is called that") },
