@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityTransit.h"
 #include "DreamCityViaducts.h"
 
@@ -152,10 +153,15 @@ namespace DreamCity
 			{
 				EscalatorClass = nullptr;
 			}
-			const double Both = EscalatorClass ? Width + EscalatorGap + EscalatorClass->Width : Width;
+			// A raised station's lift, where its class says so: a bridge as wide as the stair, outside the escalator -- or the stair --
+			// LiftGap off, level from the platform to the shaft by the flight's foot. An underground one's stands apart, on the sidewalk.
+			const bool bRaisedLift = RailClass->bLift && !bGround && !bUnder;
+			const double Both = (EscalatorClass ? Width + EscalatorGap + EscalatorClass->Width : Width) + (bRaisedLift ? LiftGap + Width : 0.0);
 			// The escalator's own way off the platform, beside the stair's, behind it: as far back as half of each and the gap.
 			const double EscalatorBack = EscalatorClass ? Width * 0.5 + EscalatorGap + EscalatorClass->Width * 0.5 : 0.0;
-			const double Clear = EscalatorClass ? EscalatorBack + EscalatorClass->Width * 0.5 : Width * 0.5;
+			// The lift's, behind that.
+			const double LiftBack = (EscalatorClass ? EscalatorBack + EscalatorClass->Width * 0.5 : Width * 0.5) + LiftGap + Width * 0.5;
+			const double Clear = bRaisedLift ? LiftBack + Width * 0.5 : EscalatorClass ? EscalatorBack + EscalatorClass->Width * 0.5 : Width * 0.5;
 			const double First = Station.Along - Line.Platform * 0.5;
 			const double Last = Station.Along + Line.Platform * 0.5;
 			const double From = First + Clear + EndClear;
@@ -356,6 +362,70 @@ namespace DreamCity
 				Down(Road, StairBehind);
 				Road.Points.Add(FVector(FVector2D(OffsetAt(Line, BestMeets, Side * (Outer + 150.0))), Floor));
 				Road.Points.Add(FVector(FVector2D(OffsetAt(Line, BestMeets, Side * (Outer - OnPlatform))), Floor - UnderTop));
+				// The lift: a kiosk on the sidewalk by the stair's landing, against the street line, before the flight; from the bottom
+				// of its shaft a passage on to the stair's foot, kept to the line's side and clear of its tunnel -- along the street
+				// under the sidewalk to abreast of the foot, then across to it, never alongside a flight, which the network would fuse
+				// it onto. None where the sidewalk has no room for it.
+				if (RailClass->bLift)
+				{
+					const FVector2D Kiosk = BestHere + BestBack * (BestStreet - LiftSize * 0.5 - 30.0) - BestDown * (LiftSize * 0.5 + 100.0);
+					const FVector2D StairFoot = BestHere + BestBack * StairBehind + BestDown * (Landing + BestRun);
+					bool bRoom = true;
+					for (const FVector2D Corner : { FVector2D(0.0, 0.0), FVector2D(-0.5, -0.5), FVector2D(-0.5, 0.5), FVector2D(0.5, -0.5), FVector2D(0.5, 0.5) })
+					{
+						bRoom &= UnderAt(Streets, Kiosk + BestBack * (Corner.X * LiftSize) + BestDown * (Corner.Y * LiftSize)).bSidewalk;
+					}
+					const FVector2D Abreast = Kiosk + BestDown * FVector2D::DotProduct(StairFoot - Kiosk, BestDown);
+					TArray<FVector2D> Passage = { Kiosk };
+					for (const FVector2D& Leg : { Abreast, StairFoot })
+					{
+						const FVector2D Was = Passage.Last();
+						const int32 Bits = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(Was, Leg) / Step));
+						for (int32 Bit = 1; Bit <= Bits; ++Bit)
+						{
+							Passage.Add(FMath::Lerp(Was, Leg, double(Bit) / Bits));
+						}
+					}
+					for (const FVector2D& Point : Passage)
+					{
+						if (!bRoom)
+						{
+							break;
+						}
+						const double Near = AlongNearest(Line, Point);
+						FVector LineWay;
+						const FVector2D OnIt(PointAt(Line, Near, &LineWay));
+						bRoom &= FVector2D::DotProduct(Point - OnIt, FVector2D(-LineWay.Y, LineWay.X).GetSafeNormal()) * Side >= Outer + Width * 0.5 + 150.0;
+					}
+					if (bRoom)
+					{
+						FDreamCityStationStair& ToLift = Out.AddDefaulted_GetRef();
+						ToLift.Station = Index;
+						ToLift.Side = Side;
+						ToLift.bUnder = true;
+						ToLift.bLift = true;
+						FDreamCityRoad& Under = ToLift.Road;
+						const FDreamCityId Lifted = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Id(Station.Id).Text(TEXT("entrance lift")).Int(Side).Build();
+						Under.Source = FGuid(static_cast<uint32>(Lifted.Value >> 32), static_cast<uint32>(Lifted.Value), 0x4C494654u, static_cast<uint32>(Side + 6));
+						Under.Class = StairClass->Name;
+						Under.Width = Width;
+						Under.Sidewalk = FMath::Max(StairClass->Sidewalk, 0.0);
+						Under.Kind = EDreamCityRoadKind::Road;
+						for (const FVector2D& Point : Passage)
+						{
+							Under.Points.Add(FVector(Point, Floor));
+						}
+						FDreamCityLift& Lift = ToLift.Lift;
+						Lift.Id = Lifted;
+						Lift.Shaft = Kiosk;
+						Lift.Size = float(LiftSize);
+						Lift.Way = Under.Points[0];
+						// Its door opens off the street line onto the sidewalk.
+						Lift.Facing = -BestBack;
+						Lift.Street = FVector(Kiosk - BestBack * (LiftSize * 0.5), BestGround);
+						Lift.bDown = true;
+					}
+				}
 				if (!EscalatorClass)
 				{
 					continue;
@@ -459,6 +529,29 @@ namespace DreamCity
 										bClear &= UnderAt(Streets, FVector2D(OffsetAt(Line, Off, Bridge))).bStreet || FMath::Abs(Bridge) + Width * 0.5 <= Open;
 									}
 								}
+								// A lift's bridge, outermost, level from the platform to over the foot -- in the open or over a street -- its
+								// shaft standing on the sidewalk where the flight comes down, as wide across it as a sidewalk has room for.
+								if (bClear && bRaisedLift)
+								{
+									const double LiftAcross = Across + Side * (Both - Width) * 0.5;
+									const bool bLiftInOpen = FMath::Abs(LiftAcross) + Width * 0.5 <= Open;
+									const double LiftFrom = Leave - Way * LiftBack;
+									const double Door = Foot - Way * LiftSize * 0.5;
+									const int32 Bits = FMath::Max(1, FMath::CeilToInt32(FMath::Abs(Door - LiftFrom) / Walk));
+									for (int32 Bit = 0; bClear && !bLiftInOpen && Bit <= Bits; ++Bit)
+									{
+										bClear &= UnderAt(Streets, FVector2D(OffsetAt(Line, FMath::Lerp(LiftFrom, Door, double(Bit) / Bits), LiftAcross))).bStreet;
+									}
+									for (int32 Each = 0; bClear && Each <= 4; ++Each)
+									{
+										const double Bridge = FMath::Lerp(Side * (Outer - OnPlatform), LiftAcross, Each / 4.0);
+										bClear &= UnderAt(Streets, FVector2D(OffsetAt(Line, LiftFrom, Bridge))).bStreet || FMath::Abs(Bridge) + Width * 0.5 <= Open;
+									}
+									for (const FVector2D Corner : { FVector2D(0.0, 0.0), FVector2D(-0.5, -0.5), FVector2D(-0.5, 0.5), FVector2D(0.5, -0.5), FVector2D(0.5, 0.5) })
+									{
+										bClear &= UnderAt(Streets, FVector2D(OffsetAt(Line, Foot + Corner.X * LiftSize, LiftAcross + Corner.Y * LiftSize))).bSidewalk;
+									}
+								}
 								if (bClear)
 								{
 									const double Cost = FMath::Abs(Top - Leave) + FMath::Abs(Foot - Top);
@@ -517,6 +610,40 @@ namespace DreamCity
 				const FVector OnTheDeck = bGround ? OffsetAt(Line, BestLeave - Way * OnGroundDeck, StairAcross) : OffsetAt(Line, BestLeave, Side * (Outer - OnPlatform));
 				Road.Points.Add(FVector(FVector2D(OnTheDeck), Floor - UnderTop));
 				Along(Road, StairAcross, BestLeave);
+				// The lift: its bridge out from the platform behind the escalator -- or the stair -- to the outermost line, and on along
+				// it level to its door, over the flight's foot, where its shaft stands on the sidewalk.
+				if (bRaisedLift)
+				{
+					const double LiftAcross = BestAcross + Side * (Both - Width) * 0.5;
+					const double LiftFrom = BestLeave - Way * LiftBack;
+					FDreamCityStationStair& ToLift = Out.AddDefaulted_GetRef();
+					ToLift.Station = Index;
+					ToLift.Side = Side;
+					ToLift.bLift = true;
+					FDreamCityRoad& Bridge = ToLift.Road;
+					const FDreamCityId Lifted = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Id(Station.Id).Text(TEXT("lift")).Int(Side).Build();
+					Bridge.Source = FGuid(static_cast<uint32>(Lifted.Value >> 32), static_cast<uint32>(Lifted.Value), 0x4C494654u, static_cast<uint32>(Side + 2));
+					Bridge.Class = StairClass->Name;
+					Bridge.Width = Width;
+					Bridge.Sidewalk = FMath::Max(StairClass->Sidewalk, 0.0);
+					Bridge.Kind = EDreamCityRoadKind::Road;
+					Bridge.Points.Add(FVector(FVector2D(OffsetAt(Line, LiftFrom, Side * (Outer - OnPlatform))), Floor - UnderTop));
+					const double Level = FMath::Abs(BestFoot - Way * LiftSize * 0.5 - LiftFrom);
+					const int32 Flat = FMath::Max(1, FMath::CeilToInt32(Level / Step));
+					for (int32 Point = 0; Point <= Flat; ++Point)
+					{
+						Bridge.Points.Add(FVector(FVector2D(OffsetAt(Line, LiftFrom + Way * Level * Point / Flat, LiftAcross)), Floor));
+					}
+					FDreamCityLift& Lift = ToLift.Lift;
+					Lift.Id = Lifted;
+					Lift.Shaft = FVector2D(OffsetAt(Line, BestFoot, LiftAcross));
+					Lift.Size = float(LiftSize);
+					Lift.Way = Bridge.Points.Last();
+					// Its doors, one over the other, face back along the bridge.
+					Lift.Facing = (FVector2D(Lift.Way) - Lift.Shaft).GetSafeNormal();
+					Lift.Street = FVector(FVector2D(Lift.Way), BestGround);
+					Lift.bDown = false;
+				}
 				if (!EscalatorClass)
 				{
 					continue;
@@ -536,7 +663,7 @@ namespace DreamCity
 				Escalator.Sidewalk = FMath::Max(EscalatorClass->Sidewalk, 0.0);
 				Escalator.Kind = EDreamCityRoadKind::Road;
 				Escalator.Points.Add(FVector(FVector2D(OffsetAt(Line, EscalatorLeave, Side * (Outer - OnPlatform))), Floor - UnderTop));
-				Along(Escalator, BestAcross + Side * (Both - EscalatorClass->Width) * 0.5, EscalatorLeave);
+				Along(Escalator, BestAcross - Side * Both * 0.5 + Side * (Width + EscalatorGap + EscalatorClass->Width * 0.5), EscalatorLeave);
 			}
 		}
 		return Out;
@@ -586,5 +713,70 @@ namespace DreamCity
 			}
 		}
 		return Out;
+	}
+
+	void BakeLifts(const TConstArrayView<FDreamCityLift> Lifts, FDreamCitySurfaceMesh& Structure, FDreamCitySurfaceMesh& Glazing, FDreamCitySurfaceMesh& Shafts)
+	{
+		const FVector Up = FVector::UpVector;
+		for (const FDreamCityLift& Lift : Lifts)
+		{
+			const FVector2D Facing = Lift.Facing.GetSafeNormal();
+			if (Facing.IsNearlyZero() || Lift.Size <= 0.0f)
+			{
+				continue;
+			}
+			const FVector2D Across(-Facing.Y, Facing.X);
+			const double Half = Lift.Size * 0.5;
+			// Its corners, round from the door's side.
+			const FVector2D Corners[4] = { Lift.Shaft + (Facing - Across) * Half, Lift.Shaft + (Facing + Across) * Half,
+				Lift.Shaft + (Across - Facing) * Half, Lift.Shaft - (Facing + Across) * Half };
+			const double Bottom = Lift.Street.Z;
+			const double Top = (Lift.bDown ? Lift.Street.Z : Lift.Way.Z) + LiftHeadroom;
+			// One side of the box round the shaft, from Low to High, seen from outside or from in.
+			const auto Wall = [&](FDreamCitySurfaceMesh& Mesh, const int32 Side, const double Low, const double High, const bool bOut)
+			{
+				const FVector2D A = Corners[Side];
+				const FVector2D B = Corners[(Side + 1) % 4];
+				const FVector Out(((A + B) * 0.5 - Lift.Shaft).GetSafeNormal(), 0.0);
+				Mesh.AddPolygon({ FVector(A, Low), FVector(B, Low), FVector(B, High), FVector(A, High) }, bOut ? Out : -Out);
+			};
+			const auto Lid = [&](FDreamCitySurfaceMesh& Mesh, const double Z, const FVector& Normal)
+			{
+				Mesh.AddPolygon({ FVector(Corners[0], Z), FVector(Corners[1], Z), FVector(Corners[2], Z), FVector(Corners[3], Z) }, Normal);
+			};
+			// The glass, seen from the street and from inside; the roof over it, its edges and its ceiling.
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				Wall(Glazing, Side, Bottom, Top, true);
+				Wall(Glazing, Side, Bottom, Top, false);
+				Wall(Structure, Side, Top, Top + LiftRoof, true);
+			}
+			Lid(Structure, Top + LiftRoof, Up);
+			Lid(Structure, Top, -Up);
+			// A post at each corner, up the glass.
+			for (const FVector2D& Corner : Corners)
+			{
+				const FVector2D In = (Lift.Shaft - Corner).GetSafeNormal() * (LiftPost * UE_SQRT_2 * 0.5);
+				const FVector2D Middle = Corner + In;
+				const FVector2D Post[4] = { Middle + (Facing - Across) * (LiftPost * 0.5), Middle + (Facing + Across) * (LiftPost * 0.5),
+					Middle + (Across - Facing) * (LiftPost * 0.5), Middle - (Facing + Across) * (LiftPost * 0.5) };
+				for (int32 Side = 0; Side < 4; ++Side)
+				{
+					const FVector2D A = Post[Side];
+					const FVector2D B = Post[(Side + 1) % 4];
+					const FVector Out(((A + B) * 0.5 - Middle).GetSafeNormal(), 0.0);
+					Structure.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, Out);
+				}
+			}
+			// Going down, its shaft walled through the ground, from over the passage's ceiling up to the street.
+			const double Floor = Lift.Way.Z + LiftHeadroom;
+			if (Lift.bDown && Floor < Bottom)
+			{
+				for (int32 Side = 0; Side < 4; ++Side)
+				{
+					Wall(Shafts, Side, Floor, Bottom, false);
+				}
+			}
+		}
 	}
 }

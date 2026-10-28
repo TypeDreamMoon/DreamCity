@@ -149,6 +149,9 @@ enum class EDreamCityWalkwayKind : uint8
 
 	/** Up an escalator, a way on foot that moves (FDreamCityWalkway::Moving): ridden one way, standing. */
 	Escalator,
+
+	/** In a lift (FDreamCityLift), from the street up or down to a way on foot over or under it: ridden either way, standing. */
+	Lift,
 };
 
 /** A way people walk, between two walk nodes. Walkways have no direction. */
@@ -192,6 +195,39 @@ struct DREAMCITYELEMENTS_API FDreamCityWalkway
 	 *  traffic, which stops for them on it. */
 	UPROPERTY()
 	bool bMidblock = false;
+};
+
+/** A lift between the street and a way on foot above it or below it: a shaft on the sidewalk, ridden up and down. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLift
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Id;
+
+	/** The middle of its shaft in plan, and how wide the shaft stands, cm. */
+	UPROPERTY()
+	FVector2D Shaft = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	float Size = 0;
+
+	/** The way its doors face, out of the shaft, in plan: the street's and the way's, on the one side. */
+	UPROPERTY()
+	FVector2D Facing = FVector2D::ZeroVector;
+
+	/** Where it is stepped into from the street, by its door at the sidewalk's height; and from the way it serves, at the
+	 *  end of that way. */
+	UPROPERTY()
+	FVector Street = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector Way = FVector::ZeroVector;
+
+	/** It goes down from the street, its shaft in the ground below a kiosk; else up from it, a tower to the way. */
+	UPROPERTY()
+	bool bDown = false;
 };
 
 /** Where a car may stand parked by a kerb. */
@@ -409,7 +445,8 @@ namespace DreamCity
 	 * way on foot ending on it steps onto that way. A pure function of its inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, bool bKeepRight,
-		TConstArrayView<FName> Controlled = TConstArrayView<FName>(), TConstArrayView<FDreamCityDeck> Decks = TConstArrayView<FDreamCityDeck>());
+		TConstArrayView<FName> Controlled = TConstArrayView<FName>(), TConstArrayView<FDreamCityDeck> Decks = TConstArrayView<FDreamCityDeck>(),
+		TConstArrayView<FDreamCityLift> Lifts = TConstArrayView<FDreamCityLift>());
 
 	/**
 	 * The junctions traffic lights stand at, by node, ascending, each with the roads coming into it told apart by the junction

@@ -514,9 +514,11 @@ namespace DreamCity
 			Line.Margin = float(RailMargin);
 			const FDreamCityRoadClass* Stair = Definition.Classes.FindByPredicate([&Class](const FDreamCityRoadClass& Each) { return Each.Name == Class.Stairs; });
 			const FDreamCityRoadClass* Escalator = Definition.Classes.FindByPredicate([&Class](const FDreamCityRoadClass& Each) { return Each.Name == Class.Escalator; });
-			if (Line.Layer > 0 && Stair && Escalator && !Class.Escalator.IsNone())
+			if (Line.Layer > 0 && Stair)
 			{
-				Line.Margin = float(FMath::Max(RailMargin, 2.0 * StationStairGap + Stair->Width + EscalatorGap + Escalator->Width));
+				const double Escalators = Escalator && !Class.Escalator.IsNone() ? EscalatorGap + Escalator->Width : 0.0;
+				const double Lifts = Class.bLift ? LiftGap + Stair->Width : 0.0;
+				Line.Margin = float(FMath::Max(RailMargin, 2.0 * StationStairGap + Stair->Width + Escalators + Lifts));
 			}
 			const double Length = Transit::LengthOf(Line);
 			if (Length < Line.Platform)

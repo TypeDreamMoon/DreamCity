@@ -148,6 +148,7 @@ namespace DreamCity::Dct
 			 *  and its escalators', for that to be one that moves. */
 			TMap<FName, FSourcePos> RailStairsAt;
 			TMap<FName, FSourcePos> RailEscalatorAt;
+			TMap<FName, FSourcePos> RailLiftAt;
 
 			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
 			TArray<int32> Interchanges;
@@ -898,6 +899,15 @@ namespace DreamCity::Dct
 					else if (Rail.Stairs.IsNone())
 					{
 						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: an escalator stands beside a station's stairs: name its Stairs too"), *Rail.Name.ToString()));
+					}
+				}
+				// Its lifts stand beside its stairs, their ways of the stairs' class.
+				for (const FDreamCityRailClass& Rail : City->RailClasses)
+				{
+					const FSourcePos* At = RailLiftAt.Find(Rail.Name);
+					if (At && Rail.bLift && Rail.Stairs.IsNone())
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: a lift stands beside a station's stairs, its ways built as they are: name its Stairs too"), *Rail.Name.ToString()));
 					}
 				}
 				for (const int32 Megastructure : Megastructures)
@@ -1770,7 +1780,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") || Name == TEXT("Escalator") || Name == TEXT("Hall") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") || Name == TEXT("Escalator") || Name == TEXT("Hall") || Name == TEXT("Lift") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Tracks"))
 					{
@@ -1809,6 +1819,18 @@ namespace DreamCity::Dct
 						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Speed"), 1.0, Number))
 						{
 							Class.Speed = Number / 3.6 * 100.0;
+						}
+					}
+					else if (Name == TEXT("Lift"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.bLift = ExprAt(Statement.Value).bBool;
+							RailLiftAt.Add(Class.Name, Statement.ValuePos);
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Lift is true, a lift beside each of its stations' stairs, or false"));
 						}
 					}
 					else if (Name == TEXT("Through"))
@@ -1863,7 +1885,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through, Stairs, Escalator and Hall"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through, Stairs, Escalator, Hall and Lift"), *Name));
 					}
 				}
 				// The deck holds its tracks: their spacing, and a rail's width either side.

@@ -2803,6 +2803,10 @@ namespace DreamCity
 			{
 				FDreamCityRoad& Road = Input.Roads.Add_GetRef(Stair.Road);
 				Road.Layer = Stair.bUnder ? Lowest - 1 : Highest + 1;
+				if (Stair.bLift)
+				{
+					Input.Lifts.Add(Stair.Lift);
+				}
 			}
 			Input.Platforms = DreamCity::PlatformDecks(Transit.Transit, StationStairs);
 		}

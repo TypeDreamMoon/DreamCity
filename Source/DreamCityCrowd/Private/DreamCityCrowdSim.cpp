@@ -103,7 +103,7 @@ void FDreamCityCrowdSim::Settle()
 bool FDreamCityCrowdSim::IsRiding(const FDreamCityPerson& Person) const
 {
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
-	return Edges.IsValidIndex(Person.Place.Edge) && Edges[Person.Place.Edge].Moving != 0.0f;
+	return Edges.IsValidIndex(Person.Place.Edge) && Edges[Person.Place.Edge].IsRidden();
 }
 
 double FDreamCityCrowdSim::WalkingSpeedOf(const FDreamCityPerson& Person) const
@@ -795,9 +795,10 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	const double Here = Place.Side * Way;
 	const double Kept = Mine * Person.Keep * Room;
 	const bool bOverRoad = Edge.Kind == EDreamCityWalkwayKind::Crossing || Edge.Kind == EDreamCityWalkwayKind::Jaywalk;
-	// On an escalator they stand, carried at its speed, where they stepped on.
-	const bool bRiding = Edge.Moving != 0.0f;
-	const double Pace = bRiding ? FMath::Abs(Edge.Moving) : Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
+	// On an escalator, or in a lift, they stand, carried at its speed, where they stepped on.
+	const bool bRiding = Edge.IsRidden();
+	const double Ridden = Edge.Kind == EDreamCityWalkwayKind::Lift ? FDreamCityWalkGraph::LiftSpeed : FMath::Abs(Edge.Moving);
+	const double Pace = bRiding ? Ridden : Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
 	// Told to stand, or come where they were going: they stop where they are, as they can.
 	double Cap = (Person.Orders.bStand || Person.bArrived) && !bRiding ? 0.0 : Pace;
 	double Want = bRiding ? Here : Kept;

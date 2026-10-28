@@ -390,6 +390,9 @@ struct FDreamCityRailClass
 	 *  none where it names none; and where the .dct names it. */
 	FName Hall;
 	FDreamCitySourcePosition HallPosition;
+
+	/** Each of its stations' stairs has a lift beside it, from the street to its platform (DreamCityStationStairs.h). */
+	bool bLift = false;
 };
 
 /** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */

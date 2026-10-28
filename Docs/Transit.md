@@ -41,6 +41,7 @@ A rail **class** says what its lines are built as, every value optional:
 | `Stairs` | the class of its stations' stairs, a way on foot the network declares (`Foot = true`); none unless it says ([Stations' stairs](#stations-stairs)) |
 | `Escalator` | raised, the class of the escalator beside each of its stations' stairs: a way on foot that moves (`Foot = true; Moving = 0.5;`), and `Stairs` named too; none unless it says ([Stations' escalators](#stations-escalators)) |
 | `Hall` | raised, the grammar its stations' halls are drawn by, on the ground under their platforms; none unless it says ([Stations' halls](#stations-halls)) |
+| `Lift` | `true`: a lift by each of its stations' stairs, and `Stairs` named too ([Stations' lifts](#stations-lifts)) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
 its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
@@ -75,8 +76,8 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   No street a fill lays crosses a station's platforms on the ground; a road drawn across them is said (`DCT5705`).
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
   all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- as far
-  as its stations' stairs and the escalators beside them come down through where they need more, 30 cm either side of
-  them (`FDreamCityRail::Margin`, `DreamCity::Transit::MarginOf`) -- unless
+  as its stations' stairs, the escalators and the lifts' bridges beside them come down through where they need more, 30 cm
+  either side of them (`FDreamCityRail::Margin`, `DreamCity::Transit::MarginOf`) -- unless
   its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
   underground line the lots stand as they would where it is roofed over; where it comes up -- less than a tunnel's headroom
   and roof, 6.5 m, below the ground -- they keep off it out to a ground line's walls (`DreamCity::Transit::OpenStretches`).
@@ -228,6 +229,28 @@ when above 0): a way is looked for along it only the way it moves, at `FDreamCit
 so people going up ride it and people going down walk the stair. Someone on it stands, carried at its speed on their side
 of it: `FDreamCityCrowdSim::IsRiding`, and `WalkingSpeedOf` is 0 for their feet.
 
+## Stations' lifts
+
+A line whose class says `Lift = true` as well as naming its `Stairs` has a lift by each of its stations' stairs
+(`FDreamCityStationStair::bLift`, `FDreamCityLift`, `FDreamCityLayout::Lifts`). A raised station's is outermost: a bridge as
+wide as the stair, 30 cm outside the escalator -- or the stair -- (`DreamCity::LiftGap`), leaves the platform behind the
+escalator's way off it and runs level along the line to a glass shaft 2.2 m square (`LiftSize`) standing on the sidewalk
+where the flight comes down; the stair, the escalator and the bridge are looked for room for as one flight as wide as all
+three and the gaps between, the shaft's footprint on a sidewalk too. An underground entrance's is a glass kiosk on the
+sidewalk by the stair's landing, against the street line, before the flight, its door facing the kerb; from the bottom of
+its shaft a passage runs along the street under the sidewalk to abreast of the stair's foot, then across to it -- never
+alongside a flight, which it would be fused onto -- kept clear of the line's tunnel; an entrance whose sidewalk has no room
+for the kiosk has none. A line on the ground has none: its stairs are level with the street.
+
+Baked (`DreamCity::BakeLifts`), a raised station's shaft is glass from the street to 3 m over the bridge (`LiftHeadroom`),
+a post at each corner and a roof; an underground one's kiosk is glass 3 m high, roofed, its shaft walled down through the
+ground to over the passage's ceiling. Each lift is one walkway of kind `Lift`, from the sidewalk by its door -- the street's,
+parted there, never a way on foot's -- in at the door, up or down the middle of the shaft, and out at its way's end:
+walked either way, at `EscalatorCost` of its length and `LiftWait` (15 m) more, so people take it where it saves a long way
+round, not before the stair or the escalator beside it. Someone in it stands, carried at `LiftSpeed` (1.5 m/s). A lift is
+nobody's nearest way (`FindNearest`, `EdgesNear`): it is stepped into at its door. One with no way's end at its shaft, or
+no sidewalk by its door, is said and left out (`DCT5504`).
+
 ## Stations' halls
 
 A raised line whose class names `Hall = StationHall` -- a grammar an import holds, the library's in
@@ -318,4 +341,4 @@ behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
 
 - A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
   not wait at a closed crossing.
-- Lifts: where a class names no stairs, the way up is a place on the walkway, and climbing it takes a while.
+- Where a class names no stairs, the way up is a place on the walkway, and climbing it takes a while.

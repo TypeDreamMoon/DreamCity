@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "DreamCityDecks.h"
 #include "DreamCityLayoutTypes.h"
+#include "DreamCityTraffic.h"
 
 struct FDreamCityRailClass;
 struct FDreamCityRoadClass;
 struct FDreamCityStation;
+struct FDreamCitySurfaceMesh;
 struct FDreamCityTransit;
 
 // The stairs of a raised line's stations: from each platform down to the sidewalk of a street that crosses the line near
@@ -31,6 +33,11 @@ struct FDreamCityStationStair
 	 *  beside the stair's way off it, EscalatorGap behind it, out past the stair's line to its own beside it, outside it,
 	 *  EscalatorGap off, level along it to the top of the stair's flight, and goes down beside it onto the same sidewalk. */
 	bool bEscalator = false;
+
+	/** The way to a lift beside the stair -- a raised station's bridge out from its platform, level, to the top of the lift's
+	 *  shaft; an underground one's passage from the bottom of the shaft to the foot of its entrance -- and the lift. */
+	bool bLift = false;
+	FDreamCityLift Lift;
 };
 
 namespace DreamCity
@@ -49,6 +56,15 @@ namespace DreamCity
 
 	/** How far apart a station's stair and the escalator beside it are, edge to edge, cm. */
 	inline constexpr double EscalatorGap = 30.0;
+
+	/** How wide a lift's shaft stands, and how far its way keeps from the escalator or stair beside it, cm. */
+	inline constexpr double LiftSize = 220.0;
+	inline constexpr double LiftGap = 30.0;
+
+	/** How high a lift's glass stands over the floor it opens onto at the top, and how thick its roof and its posts, cm. */
+	inline constexpr double LiftHeadroom = 300.0;
+	inline constexpr double LiftRoof = 30.0;
+	inline constexpr double LiftPost = 20.0;
 
 	/** H(Lot, station, "platform", side): a platform walked along as a deck. */
 	DREAMCITYELEMENTS_API FDreamCityId PlatformId(const FDreamCityStation& Station, int32 Side);
@@ -75,4 +91,10 @@ namespace DreamCity
 	/** The platform each stair comes down from, as a deck walked along its middle: its outline, its top, and a way round it
 	 *  half a metre either side of its middle. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityDeck> PlatformDecks(const FDreamCityTransit& Transit, TConstArrayView<FDreamCityStationStair> Stairs);
+
+	/** Each lift: one going up, a glass tower on the sidewalk from the street to LiftHeadroom over the way it serves, a post at
+	 *  each corner and a roof; one going down, a glass kiosk LiftHeadroom high on the sidewalk over its shaft, walled down
+	 *  through the ground to the passage under it. */
+	DREAMCITYELEMENTS_API void BakeLifts(TConstArrayView<FDreamCityLift> Lifts, FDreamCitySurfaceMesh& Structure, FDreamCitySurfaceMesh& Glazing,
+		FDreamCitySurfaceMesh& Shafts);
 }

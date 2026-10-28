@@ -19,6 +19,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
+#include "DreamCityStationStairs.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityThrough.h"
@@ -3145,6 +3146,7 @@ namespace DreamCity
 			}
 		}
 		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
+		DreamCity::BakeLifts(Layout.Lifts, Viaduct, OutSurfaces[GlazingAt], OutSurfaces[TunnelAt]);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);

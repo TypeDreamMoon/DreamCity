@@ -21,6 +21,9 @@ namespace DreamCityTrafficPrivate
 	/** No car parks closer than this before or after a crossing between the junctions, cm. */
 	constexpr double MidblockParkingClear = 500.0;
 
+	/** How near the end of the way it serves a lift has to stand, cm. */
+	constexpr double LiftReach = 150.0;
+
 	/** Within this of carrying on, a movement goes straight. */
 	const double StraightAngle = FMath::DegreesToRadians(30.0);
 
@@ -172,7 +175,7 @@ namespace DreamCity
 	using namespace DreamCityTrafficPrivate;
 
 	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight, const TConstArrayView<FName> Controlled,
-		const TConstArrayView<FDreamCityDeck> Decks)
+		const TConstArrayView<FDreamCityDeck> Decks, const TConstArrayView<FDreamCityLift> Lifts)
 	{
 		FDreamCityTrafficResult Result;
 		FDreamCityTraffic& Out = Result.Traffic;
@@ -817,6 +820,25 @@ namespace DreamCity
 			}
 		}
 
+		// A sidewalk parted at a point along it, for a way to step onto it there: the first part keeps its name, the second is
+		// named from it and from what steps on there, By at End. The walk node it is parted at.
+		const auto PartSidewalk = [&Out, &WalkWidth](const int32 Walkway, const int32 Segment, const FVector& Point, const FDreamCityId By, const int32 End)
+		{
+			const int32 Parting = Out.WalkNodes.Add(Point);
+			WalkWidth.Add(Out.Walkways[Walkway].Width);
+			FDreamCityWalkway After = Out.Walkways[Walkway];
+			After.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(After.Id).Text(TEXT("parted")).Id(By).Int(End).Build();
+			After.Start = Parting;
+			After.Points.RemoveAt(0, Segment + 1);
+			After.Points.Insert(Point, 0);
+			FDreamCityWalkway& Before = Out.Walkways[Walkway];
+			Before.End = Parting;
+			Before.Points.SetNum(Segment + 1);
+			Before.Points.Add(Point);
+			Out.Walkways.Add(MoveTemp(After));
+			return Parting;
+		};
+
 		// A way for people on foot that ends in nothing by a sidewalk -- the foot of a footbridge's stairs, a path off a street --
 		// steps onto it: the sidewalk is parted where it comes nearest, and a way laid from the one to the other. One that ends
 		// on a deck steps onto the way round it, however far in.
@@ -884,19 +906,7 @@ namespace DreamCity
 				{
 					continue;
 				}
-				// The sidewalk parted there: the first part keeps its name, the second is named from it.
-				const int32 Parting = Out.WalkNodes.Add(BestPoint);
-				WalkWidth.Add(Out.Walkways[Best].Width);
-				FDreamCityWalkway After = Out.Walkways[Best];
-				After.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(After.Id).Text(TEXT("parted")).Id(Sub.Id).Int(End).Build();
-				After.Start = Parting;
-				After.Points.RemoveAt(0, BestSegment + 1);
-				After.Points.Insert(BestPoint, 0);
-				FDreamCityWalkway& Before = Out.Walkways[Best];
-				Before.End = Parting;
-				Before.Points.SetNum(BestSegment + 1);
-				Before.Points.Add(BestPoint);
-				Out.Walkways.Add(MoveTemp(After));
+				const int32 Parting = PartSidewalk(Best, BestSegment, BestPoint, Sub.Id, End);
 				FDreamCityWalkway& Landing = Out.Walkways.AddDefaulted_GetRef();
 				Landing.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("landing")).Int(End).Build();
 				Landing.Kind = EDreamCityWalkwayKind::Corner;
@@ -905,6 +915,80 @@ namespace DreamCity
 				Landing.End = Parting;
 				Landing.Points = { Where, BestPoint };
 				Landing.Width = WalkWidth[Here];
+			}
+		}
+
+		// A lift is stepped into from the sidewalk at its door and out at the end of the way it serves: the sidewalk -- a
+		// street's, not a way on foot's -- parted where it comes nearest the door, and a way from there in at the door, to the
+		// middle of the shaft, up or down it, and out onto the way's end: ridden either way, standing. One with no way's end
+		// within LiftReach, or no sidewalk by its door, is said and left out.
+		TSet<FDreamCityId> FootWays;
+		for (int32 Edge = 0; Edge < NumEdges; ++Edge)
+		{
+			if (IsRoad(Edge) && Streets.Roads.IsValidIndex(Edge) && Streets.Roads[Edge].bFoot)
+			{
+				FootWays.Add(Network.SubEdges[Edge].Id);
+			}
+		}
+		for (const FDreamCityLift& Lift : Lifts)
+		{
+			int32 Top = INDEX_NONE;
+			double TopDistance = LiftReach;
+			for (int32 Node = 0; Node < Out.WalkNodes.Num(); ++Node)
+			{
+				const double Distance = FVector::Dist(Out.WalkNodes[Node], Lift.Way);
+				if (Distance < TopDistance)
+				{
+					TopDistance = Distance;
+					Top = Node;
+				}
+			}
+			int32 Best = INDEX_NONE;
+			int32 BestSegment = INDEX_NONE;
+			FVector BestPoint = FVector::ZeroVector;
+			double BestDistance = LandingReach;
+			for (int32 Walkway = 0; Top != INDEX_NONE && Walkway < Out.Walkways.Num(); ++Walkway)
+			{
+				const FDreamCityWalkway& Other = Out.Walkways[Walkway];
+				if (Other.Kind != EDreamCityWalkwayKind::Sidewalk || FootWays.Contains(Other.SubEdge))
+				{
+					continue;
+				}
+				for (int32 Segment = 0; Segment + 1 < Other.Points.Num(); ++Segment)
+				{
+					const FVector Closest = FMath::ClosestPointOnSegment(Lift.Street, Other.Points[Segment], Other.Points[Segment + 1]);
+					const double Distance = FVector::Dist2D(Closest, Lift.Street);
+					if (Distance < BestDistance && FMath::Abs(Closest.Z - Lift.Street.Z) <= LandingHeight)
+					{
+						BestDistance = Distance;
+						Best = Walkway;
+						BestSegment = Segment;
+						BestPoint = Closest;
+					}
+				}
+			}
+			if (Best == INDEX_NONE)
+			{
+				Result.Diagnostics.Add(Warning(TEXT("DCT5504"), FString::Printf(TEXT("The lift %s has %s, and is left out"), *Lift.Id.ToString(),
+					Top == INDEX_NONE ? TEXT("no way's end at its shaft") : TEXT("no sidewalk by its door")), { Lift.Id }));
+				continue;
+			}
+			const FDreamCityId Street = Out.Walkways[Best].SubEdge;
+			const int32 Parting = PartSidewalk(Best, BestSegment, BestPoint, Lift.Id, 0);
+			FDreamCityWalkway& Ride = Out.Walkways.AddDefaulted_GetRef();
+			Ride.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Lift.Id).Text(TEXT("lift")).Build();
+			Ride.Kind = EDreamCityWalkwayKind::Lift;
+			Ride.SubEdge = Street;
+			Ride.Start = Parting;
+			Ride.End = Top;
+			Ride.Width = Lift.Size;
+			const FVector WayEnd = Out.WalkNodes[Top];
+			for (const FVector& Point : { BestPoint, FVector(FVector2D(Lift.Street), BestPoint.Z), FVector(Lift.Shaft, BestPoint.Z), FVector(Lift.Shaft, WayEnd.Z), WayEnd })
+			{
+				if (Ride.Points.IsEmpty() || !Ride.Points.Last().Equals(Point, 1.0))
+				{
+					Ride.Points.Add(Point);
+				}
 			}
 		}
 

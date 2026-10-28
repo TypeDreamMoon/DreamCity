@@ -70,6 +70,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	UPROPERTY()
 	TArray<FDreamCityDeck> Platforms;
 
+	/** The lifts beside the stations' stairs, between the sidewalks and the ways the roads lay to them (DreamCityStationStairs.h). */
+	UPROPERTY()
+	TArray<FDreamCityLift> Lifts;
+
 	/** Record readable recipes for the identity sidecar. */
 	UPROPERTY()
 	bool bRecordRecipes = false;
@@ -273,6 +277,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** The platforms walked along, as the input gave them. */
 	UPROPERTY()
 	TArray<FDreamCityDeck> Platforms;
+
+	/** The lifts, as the input gave them. */
+	UPROPERTY()
+	TArray<FDreamCityLift> Lifts;
 
 	/** The bridges between buildings across their streets, as their districts asked (DreamCitySkybridges.h). */
 	UPROPERTY()

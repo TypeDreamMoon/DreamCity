@@ -385,7 +385,7 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const
 		Edge.Kind = Walkway.Kind;
 		Edge.Width = Walkway.Width;
 		Edge.Moving = Walkway.Moving;
-		bMoving |= Walkway.Moving != 0.0f;
+		bMoving |= Walkway.Moving != 0.0f || Walkway.Kind == EDreamCityWalkwayKind::Lift;
 		if (!Nodes.IsValidIndex(Walkway.Start) || !Nodes.IsValidIndex(Walkway.End))
 		{
 			continue;
@@ -428,9 +428,10 @@ FDreamCityWalkGraph::FDreamCityWalkGraph(const FDreamCityTraffic& Traffic, const
 		}
 	}
 
+	// A lift's shaft is nobody's nearest way: it is stepped into at its door, off the sidewalk.
 	for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
 	{
-		if (Edges[Edge].Start != INDEX_NONE)
+		if (Edges[Edge].Start != INDEX_NONE && Edges[Edge].Kind != EDreamCityWalkwayKind::Lift)
 		{
 			Index.Add(Edge, Edges[Edge].Points, Edges[Edge].Distances);
 		}
@@ -795,7 +796,8 @@ TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To) c
 				continue;
 			}
 			const int32 Other = OtherEnd(Edge, Top.Item);
-			const double Reached = Cost[Top.Item] + Edges[Edge].Length * (Edges[Edge].Moving != 0.0f ? EscalatorCost : 1.0);
+			const double Reached = Cost[Top.Item] + Edges[Edge].Length * (Edges[Edge].IsRidden() ? EscalatorCost : 1.0)
+				+ (Edges[Edge].Kind == EDreamCityWalkwayKind::Lift ? LiftWait : 0.0);
 			if (!Closed[Other] && Reached < Cost[Other])
 			{
 				Cost[Other] = Reached;

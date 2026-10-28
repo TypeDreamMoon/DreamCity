@@ -377,7 +377,9 @@ game may run its own on it instead. Traffic keeps to the side the city's `Drive`
   walked across its floor from the door at one end to the door at the other (a `Bridge` walkway, City.md, Skybridges). A deck (`FDreamCityDeck`,
   `DreamCityDecks.h`) is walked round `DeckWalkInset` (2 m) inside its edge, a walkway along each side from corner to
   corner, `H(Lane, deck, "deck", side)`, its sub-edge the deck's identity; a way on foot whose end lies over a deck within
-  `LandingHeight` of its floor steps onto the nearest of them, however far in.
+  `LandingHeight` of its floor steps onto the nearest of them, however far in. A station's lift is walked from the
+  sidewalk by its door, parted there, up or down its shaft to the end of the way it serves (a `Lift` walkway,
+  [Transit.md](Transit.md#stations-lifts)).
 - **Parking** (`FDreamCityParkingSpot`): along each road's parking, a spot every 6 m, kept a metre from the strip's
   ends, centred along it: its middle, the way a car parked there faces -- the way the lanes beside it run -- and its
   size. Named from the road, its side and its ordinal.
@@ -390,3 +392,4 @@ the crossings in a darker green, and the parking spots with the way a car parked
 | --- | --- | --- |
 | `DCT5501` | Warning | roads of a class a fill laid run one way, the way the fill drew them: the class has one lane, `Lanes = 1`; `Lanes = (1, 1)` gives a lane each way. Said once for each class, naming its roads |
 | `DCT5502` | Warning | traffic arriving at a node has nowhere to go: every road there runs towards it. Not said of the roads `DCT5501` names |
+| `DCT5504` | Warning | a station's lift has no way's end within 1.5 m of its shaft, or no street's sidewalk within 3 m of its door, and is left out |

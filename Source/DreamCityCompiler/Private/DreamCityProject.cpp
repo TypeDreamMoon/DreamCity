@@ -1358,7 +1358,7 @@ namespace DreamCity::Project
 			}
 			TArray<FDreamCityDeck> Walked = Out.Layout.Decks;
 			Walked.Append(Out.Layout.Platforms);
-			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Walked).Traffic;
+			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Walked, Out.Layout.Lifts).Traffic;
 			// And the lines along them, as they now lie; what the layout said of them it says still.
 			Out.Layout.Traffic.Lines = DreamCity::Lines::PlanLines(Out.Layout.Traffic, Out.Layout.Network, Out.Layout.Streets, City.Definition.Routes,
 				DreamCity::CityId(City.Definition.City), City.Definition.bKeepRight).Lines;

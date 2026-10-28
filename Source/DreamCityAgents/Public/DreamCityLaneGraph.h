@@ -168,6 +168,12 @@ struct DREAMCITYAGENTS_API FDreamCityWalkEdge
 	{
 		return Moving == 0.0f || (Moving > 0.0f ? Node == Start : Node == End);
 	}
+
+	/** Whether people stand on it, carried: an escalator, a lift. */
+	bool IsRidden() const
+	{
+		return Moving != 0.0f || Kind == EDreamCityWalkwayKind::Lift;
+	}
 };
 
 /** A point on a walk edge. */
@@ -261,18 +267,23 @@ public:
 	/** The point Distance along an edge from its Start, held to its ends, and the way it runs there towards its End. */
 	FVector PointAt(int32 Edge, double Distance, FVector* OutDirection = nullptr) const;
 
-	/** The nearest point of a walkway to Point, no further than MaxGap. */
+	/** The nearest point of a walkway to Point, no further than MaxGap: never in a lift. */
 	FDreamCityWalkPoint FindNearest(const FVector& Point, double MaxGap) const;
 
-	/** The edges within Radius of Center on the ground, ascending. */
+	/** The edges within Radius of Center on the ground, ascending: no lift's, stepped into only at its door. */
 	TArray<int32> EdgesNear(const FVector& Center, double Radius) const;
 
 	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To.
-	 *  An escalator is ridden only the way it moves, and counts EscalatorCost of its length: up, before the stairs beside it. */
+	 *  An escalator is ridden only the way it moves, and counts EscalatorCost of its length: up, before the stairs beside it. A
+	 *  lift counts as much, and LiftWait more: taken where it saves a long way round, not before the stairs beside it. */
 	TArray<int32> FindRoute(int32 From, int32 To) const;
 
-	/** What a centimetre of escalator counts for, against one walked, on a way found. */
+	/** What a centimetre of escalator, or of lift, counts for, against one walked, on a way found. */
 	static constexpr double EscalatorCost = 0.6;
+
+	/** What waiting for a lift counts for on a way found, cm walked; and how fast it carries people, cm/s. */
+	static constexpr double LiftWait = 1500.0;
+	static constexpr double LiftSpeed = 150.0;
 
 	/** How far along an edge its nearest point to Point is; and how far that is from Point. */
 	double NearestAlong(int32 Edge, const FVector& Point, double* OutGap = nullptr) const;
@@ -335,7 +346,7 @@ private:
 	TArray<int32> Pieces;
 	int32 PieceCount = 0;
 
-	/** Whether any edge is an escalator: a way found then guesses what is left of it as cheaply as one could be ridden. */
+	/** Whether any edge is ridden: a way found then guesses what is left of it as cheaply as one could be ridden. */
 	bool bMoving = false;
 
 	FDreamCityPolylineIndex Index;
