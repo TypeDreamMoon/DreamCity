@@ -167,12 +167,16 @@ millimetre, each its own way, and compares:
   along a street one after another, so a frontage a hair longer can leave room for one more at its end.
 - The test town (`MixedInput`) holds to both, its nodes within a hundredth of a millimetre.
 
-The library's island keeps its network: its nodes stay within a centimetre, as the town's. A river's shore is its line
-buffered once, out to its bank, so its rounded end is the same however its last bit falls -- offsetting the water's
-outline again by the bank turned each step of the round into a corner of its own, and which ones turned on that bit,
-moving the shore's straight side, and the junctions of the roads crossing it, by centimetres. Its lots do not hold yet:
-some 16 of its 323 are cut again, a few not at the end of their street, though the blocks they are cut from are the same
-to a ten-millionth of a millimetre; it is held to no more than 8% of its lots coming or going, so that worse shows.
+A city is laid out from its points to a micron (`DreamCity::BuildCity`): every point its roads, waters, walls, areas,
+lines, landmarks, decks and rails are drawn with is rounded to a ten-thousandth of a centimetre first. Finer than that is
+the last bits of how a point was drawn or moved, and the booleans that cut blocks into lots, and the fusing that makes the
+network, turn on those bits -- a slit left where two surfaces touch, or not, parts a frontage in two and draws every lot
+after it again. So the library's island, its points moved by their last bit, is laid out the same, lot for lot. A river's
+shore is its line buffered once, out to its bank, so its rounded end is the same however its points fall -- the water's
+outline offset again by the bank turned each step of the round into a corner of its own, which moved the shore's straight
+side, and the junctions of the roads crossing it, by centimetres. Moved by a tenth of a millimetre, a real move, the
+island keeps its network, its nodes within a centimetre, and some 18 of its 322 lots are cut again, a few not at the end
+of their street; it is held to no more than 8% of its lots coming or going, so that worse shows.
 
 ## Lots
 

@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/BinarySearch.h"
+#include "Algo/ForEach.h"
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityBlocks.h"
@@ -798,6 +799,60 @@ namespace DreamCityCityPrivate
 	 * Each river and lake made a shape, and its shore given to the network as closed Water roads, one per piece of
 	 * shore: the first keeps the water's source, piece k after it is drawn from PieceSource(source, k).
 	 */
+	/** A length to a micron, the precision the city is laid out to. */
+	double ToMicron(const double Length)
+	{
+		return FMath::RoundToDouble(Length * 1.0e4) / 1.0e4;
+	}
+
+	/**
+	 * The definition with every point it draws with -- its roads', waters', walls', areas', lines', landmarks', decks' and
+	 * rails' -- to a micron. Two points a hair apart are the same point: the booleans and the fusing that lay a city out
+	 * turn on the last bits of their input, and a point moved by its last bit would cut a block's lots another way.
+	 */
+	FDreamCityDefinition SettledToMicron(const FDreamCityDefinition& Drawn)
+	{
+		FDreamCityDefinition Out = Drawn;
+		const auto Settle2 = [](FVector2D& Point) { Point = FVector2D(ToMicron(Point.X), ToMicron(Point.Y)); };
+		const auto Settle3 = [](FVector& Point) { Point = FVector(ToMicron(Point.X), ToMicron(Point.Y), ToMicron(Point.Z)); };
+		for (FDreamCityRoad& Road : Out.Roads)
+		{
+			Algo::ForEach(Road.Points, Settle3);
+		}
+		for (FDreamCityWater& Water : Out.Waters)
+		{
+			Algo::ForEach(Water.Points, Settle3);
+		}
+		for (FDreamCityWall& Wall : Out.Walls)
+		{
+			Algo::ForEach(Wall.Points, Settle3);
+		}
+		for (TPair<FName, TArray<FVector2D>>& Area : Out.Areas)
+		{
+			Algo::ForEach(Area.Value, Settle2);
+		}
+		for (TPair<FName, TArray<TArray<FVector2D>>>& Line : Out.Lines)
+		{
+			for (TArray<FVector2D>& Points : Line.Value)
+			{
+				Algo::ForEach(Points, Settle2);
+			}
+		}
+		for (FDreamCityLandmark& Landmark : Out.Landmarks)
+		{
+			Algo::ForEach(Landmark.Footprint, Settle2);
+		}
+		for (FDreamCityDeckDefinition& Deck : Out.Decks)
+		{
+			Algo::ForEach(Deck.Outline, Settle2);
+		}
+		for (FDreamCityRailLine& Rail : Out.Rails)
+		{
+			Algo::ForEach(Rail.Points, Settle3);
+		}
+		return Out;
+	}
+
 	TArray<FWaterShape> LayWater(const FDreamCityDefinition& Definition, TArray<FDreamCityRoad>& Roads)
 	{
 		TArray<FWaterShape> Shapes;
@@ -1813,10 +1868,13 @@ namespace DreamCity
 		return Builder.Build();
 	}
 
-	FDreamCityLayout BuildCity(const FDreamCityDefinition& Definition, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins,
+	FDreamCityLayout BuildCity(const FDreamCityDefinition& AsDrawn, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins,
 		TFunction<double(const FDreamCityLot&)> LotBaseZ, FDreamCityLotCache* LotCache, FDreamCityLayoutCache* LayoutCache)
 	{
 		using namespace DreamCityCityPrivate;
+		// The points the city is drawn with, to a micron: what lies finer is the last bits of how a point was drawn or
+		// moved, and nothing laid out turns on it.
+		const FDreamCityDefinition Definition = SettledToMicron(AsDrawn);
 
 		TOptional<FDreamCityPCGRunner> OwnRunner;
 		if (!Runner)

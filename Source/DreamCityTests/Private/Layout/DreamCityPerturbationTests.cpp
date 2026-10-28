@@ -308,10 +308,17 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
 		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
-		// Its nodes stay put; its lots do not yet: a few of them are cut again, some not at the end of their street (Layout.md,
-		// A nudged input) -- what it does today a ceiling, so that worse shows.
 		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 1.0);
 		const int32 Changed = Report.Survival.Lots.Removed.Num() + Report.Survival.Lots.Added.Num();
+		if (Nudge.Key == TEXT("the last bit"))
+		{
+			// Finer than a micron is no move: the island is laid out the same, lot for lot (Layout.md, A nudged input).
+			TestTrue(FString::Printf(TEXT("the last bit: every lot kept, and where it was (%d come or go, %d moved)"), Changed, Report.LotsMoved),
+				Changed == 0 && Report.LotsMoved == 0);
+			continue;
+		}
+		// A tenth of a millimetre is a move: a few of its lots are cut again, some not at the end of their street -- what it
+		// does today a ceiling, so that worse shows.
 		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Built.Layout.Lots.Num()), Changed * 100 <= Built.Layout.Lots.Num() * 8);
 	}
 	return true;

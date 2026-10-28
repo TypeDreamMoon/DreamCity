@@ -715,7 +715,9 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d lots: %d in the core, %d in the fringe"), City.Lots.Num(), Core, Fringe));
-	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 50 && Plazas > 0);
+	// How many lots its few core blocks are cut into turns on where the fills' streets fall, to the micron: 45 of them since
+	// the city is laid out from its points to a micron, 64 before.
+	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 30 && Plazas > 0);
 	TestTrue(FString::Printf(TEXT("the fringe has lots (%d) and parks (%d)"), Fringe, Parks), Fringe > 100 && Parks > 0);
 	// A block that two quarters' streets no longer part -- a street a fill laid leaves along an arterial or at a sharp angle goes --
 	// takes the district of the nearer site, so a few core lots reach a little past a quarter.
