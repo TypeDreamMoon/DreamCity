@@ -43,6 +43,10 @@ struct FDreamCityRoadProfile
 
 	/** The lane by the kerb each way is for buses alone, where that way has two lanes or more. */
 	bool bBusLanes = false;
+
+	/** A crossing over the road every so far between the crossings at its ends, cm, each MidblockDepth deep; 0 for none. */
+	double Midblock = 0;
+	double MidblockDepth = 0;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -176,6 +180,10 @@ struct FDreamCityRoadSurface
 
 	/** Between the crossings; empty where there is none. It lies on the carriageway. */
 	FDreamCityRoadStrip Median;
+
+	/** Kerb to kerb over each crossing between its junctions, in order along it (FDreamCityRoadProfile::Midblock); the paint,
+	 *  the median and the parking stop short of each. */
+	TArray<FDreamCityRoadStrip> MidCrossings;
 
 	/** Kerb to lanes on each side, where cars park, between the crossings and as far from them as the paint keeps; empty
 	 *  where there is none. They lie on the carriageway. */

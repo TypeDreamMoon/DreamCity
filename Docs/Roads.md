@@ -106,11 +106,22 @@ are baked as a zebra: bars 45 cm wide and 45 cm apart along the road, the run of
 least 25 cm in from its kerbs, each laid on the carriageway's own triangles a little above them, a piece to each
 triangle -- where a road leans one way and climbs another, its quads do not lie flat, and paint on quads of its own
 would sink into them. A road's paint -- its lines and median -- stops a metre short of a junction, and runs on to the end
-where the road runs straight on into the next, its cut taking nothing. Each road's length is shared between its ends: each first
+where the road runs straight on into the next, its cut taking nothing. Where three roads or more meet at a slant the
+crossing's ends lean with the cut, and its bars still keep to the carriageway's triangles, none out past a kerb. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
 shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
 covers what it should.
+
+**Crossings between junctions.** A road on the ground with traffic and a sidewalk either side, whose class says
+`Midblock = 80m`, is crossed every so far between the crossings at its ends (`FDreamCityRoadSurface::MidCrossings`):
+spread evenly between them, as few as leave no two -- nor one and an end's -- further apart than it says; one that would
+come within 40 m of an end's crossing, among its turn arrows, is left out (never, at 80 m or more). Each is as deep as the
+class's `Crossing` and baked as a zebra as theirs are. The lines painted
+along the road stop a metre short of each; the median and the parking strips run on, and no car parks on a crossing or
+within 5 m of it. Each is a walkway from the one sidewalk to the other (`FDreamCityWalkway::bMidblock`), the sidewalks
+walked in pieces between them: at no junction, so with no lights -- people go over it into a gap in the traffic, and the
+traffic stops for anyone on it ([Crowd.md](Crowd.md)) -- and a road crossed so has no ways over it away from its crossings.
 
 | Code | Severity | |
 | --- | --- | --- |

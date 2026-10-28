@@ -2830,6 +2830,14 @@ namespace DreamCity::Dct
 							Field = Number;
 						}
 					}
+					else if (Name == TEXT("Midblock"))
+					{
+						// The crossings between junctions, one every so far: 10 m apart at the least.
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Midblock"), 1000.0, Number))
+						{
+							Class.Street.Midblock = Number;
+						}
+					}
 					else if (Name == TEXT("Clearance"))
 					{
 						// How far past its sidewalks the lots keep from a raised road of the class.
@@ -2913,7 +2921,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Foot, Moving, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.

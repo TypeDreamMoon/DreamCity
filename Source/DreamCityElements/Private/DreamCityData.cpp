@@ -2918,6 +2918,10 @@ namespace DreamCity
 			}
 			AddZebra(Crossing, Road.StartCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddZebra(Crossing, Road.EndCrossing, Road.Carriageway, OnCarriagewayLift);
+			for (const FDreamCityRoadStrip& Mid : Road.MidCrossings)
+			{
+				AddZebra(Crossing, Mid, Road.Carriageway, OnCarriagewayLift);
+			}
 			AddStrip(Median, Road.Median, OnCarriagewayLift);
 			if (BusLaneAt != INDEX_NONE)
 			{

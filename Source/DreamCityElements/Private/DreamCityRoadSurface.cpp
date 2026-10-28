@@ -142,6 +142,9 @@ namespace DreamCityRoadSurfacePrivate
 	/** A lane beside parking keeps this much of the road at least, cm. */
 	constexpr double MinLaneWidth = 200.0;
 
+	/** No crossing between the junctions nearer the crossing at either end than this, clear of the turn arrows, cm. */
+	constexpr double MidblockClear = 4000.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -321,23 +324,57 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 		return Out;
 	}
 	const TArray<FAbreast> Painted = Line.Between(PaintFrom, PaintTo);
+
+	// The crossings between the junctions: spread evenly between the crossings at its ends, as few as leave no two of them --
+	// nor one and an end's -- further apart than Midblock; one that would come within MidblockClear of an end's is left out,
+	// clear of the turn arrows there. The lines painted along the road stop short of each.
+	TArray<TPair<double, double>> PaintedPieces = { { PaintFrom, PaintTo } };
+	if (Profile.Midblock > 0.0 && Profile.MidblockDepth > 0.0)
+	{
+		const double First = From + StartCrossing;
+		const double Last = To - EndCrossing;
+		const int32 Count = Last > First ? FMath::CeilToInt32((Last - First) / Profile.Midblock - UE_KINDA_SMALL_NUMBER) - 1 : 0;
+		const double Half = Profile.MidblockDepth * 0.5;
+		const double PaintGap = FMath::Max(Input.MarkingGap, 0.0);
+		for (int32 Index = 1; Index <= Count; ++Index)
+		{
+			const double At = First + (Last - First) * Index / (Count + 1);
+			if (At - First < MidblockClear || Last - At < MidblockClear)
+			{
+				continue;
+			}
+			Out.MidCrossings.Add(MakeStrip(Line.Between(At - Half, At + Half), Left, Right));
+			TPair<double, double>& Before = PaintedPieces.Last();
+			const double Was = Before.Value;
+			Before.Value = At - Half - PaintGap;
+			PaintedPieces.Emplace(At + Half + PaintGap, Was);
+		}
+		PaintedPieces.RemoveAll([](const TPair<double, double>& Piece) { return Piece.Value <= Piece.Key; });
+	}
+	const auto PaintLine = [&Line, &PaintedPieces, &Out](const EDreamCityRoadMarking Kind, const double Offset)
+	{
+		for (const TPair<double, double>& Piece : PaintedPieces)
+		{
+			Out.Markings.Add({ Kind, MakeLine(Line.Between(Piece.Key, Piece.Value), Offset) });
+		}
+	};
 	if (HalfMedian > 0)
 	{
 		Out.Median = MakeStrip(Painted, -HalfMedian, HalfMedian);
 	}
 	else if (bTwoWay)
 	{
-		Out.Markings.Add({ EDreamCityRoadMarking::Centre, MakeLine(Painted, 0.0) });
+		PaintLine(EDreamCityRoadMarking::Centre, 0.0);
 	}
 	if (LeftParking > 0)
 	{
 		Out.LeftParking = MakeStrip(Painted, Left, LeftLanesFrom);
-		Out.Markings.Add({ EDreamCityRoadMarking::Parking, MakeLine(Painted, LeftLanesFrom) });
+		PaintLine(EDreamCityRoadMarking::Parking, LeftLanesFrom);
 	}
 	if (RightParking > 0)
 	{
 		Out.RightParking = MakeStrip(Painted, RightLanesTo, Right);
-		Out.Markings.Add({ EDreamCityRoadMarking::Parking, MakeLine(Painted, RightLanesTo) });
+		PaintLine(EDreamCityRoadMarking::Parking, RightLanesTo);
 	}
 	// The bus lanes, by the kerb each way that has two lanes or more: on the right of a band its traffic keeps right on, or
 	// on its left.
@@ -383,7 +420,7 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	Dividers.Sort();
 	for (const double Divider : Dividers)
 	{
-		Out.Markings.Add({ EDreamCityRoadMarking::Lane, MakeLine(Painted, Divider) });
+		PaintLine(EDreamCityRoadMarking::Lane, Divider);
 	}
 
 	if (Input.Start.bStop && Backward > 0)

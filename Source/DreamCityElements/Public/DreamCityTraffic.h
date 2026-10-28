@@ -187,6 +187,11 @@ struct DREAMCITYELEMENTS_API FDreamCityWalkway
 	 *  way, from End to Start; 0 for a way walked either way. */
 	UPROPERTY()
 	float Moving = 0;
+
+	/** A crossing over its road away from its junctions: no junction's lights for it, people go over it into a gap in the
+	 *  traffic, which stops for them on it. */
+	UPROPERTY()
+	bool bMidblock = false;
 };
 
 /** Where a car may stand parked by a kerb. */

@@ -51,7 +51,8 @@ FDreamCityCrossings::FDreamCityCrossings(const FDreamCityTraffic& Traffic, const
 		const FVector Middle = Walks.PointAt(EdgeIndex, Edge.Length * 0.5);
 
 		// The junction it is at is the end of its road's lanes nearest it.
-		if (const TArray<int32>* OfRoad = bJaywalk ? nullptr : LanesOfRoad.Find(Traffic.Walkways[Edge.Walkway].SubEdge))
+		// A crossing between the junctions is at none: no lights for it.
+		if (const TArray<int32>* OfRoad = bJaywalk || Traffic.Walkways[Edge.Walkway].bMidblock ? nullptr : LanesOfRoad.Find(Traffic.Walkways[Edge.Walkway].SubEdge))
 		{
 			double Best = TNumericLimits<double>::Max();
 			for (const int32 Lane : *OfRoad)

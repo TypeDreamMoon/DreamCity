@@ -59,6 +59,10 @@ struct FDreamCityStreetClass
 	 *  (DreamCityGuides.h; Roads.md, Guide lines). */
 	bool bGuides = false;
 
+	/** How far apart the crossings over its roads away from their junctions are, cm: one every so far between the crossings at
+	 *  its ends, where there is room; 0 for none (Roads.md, Crossings between junctions). */
+	double Midblock = 0;
+
 	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
 	EDreamCityControl Control = EDreamCityControl::Auto;
 

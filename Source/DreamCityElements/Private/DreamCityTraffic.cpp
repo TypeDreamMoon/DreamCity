@@ -18,6 +18,9 @@ namespace DreamCityTrafficPrivate
 	constexpr double LandingHeight = 150.0;
 	constexpr double ParkingMargin = 100.0;
 
+	/** No car parks closer than this before or after a crossing between the junctions, cm. */
+	constexpr double MidblockParkingClear = 500.0;
+
 	/** Within this of carrying on, a movement goes straight. */
 	const double StraightAngle = FMath::DegreesToRadians(30.0);
 
@@ -552,26 +555,118 @@ namespace DreamCity
 					Walk.Moving = static_cast<float>(Walk.Points.Last().Z >= Walk.Points[0].Z ? Road.Moving : -Road.Moving);
 				}
 			}
+			// Where each crossing between the junctions meets each sidewalk: a walk node of its own, the sidewalk walked in pieces
+			// between them.
+			TArray<int32> MidNodes[2];
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const FDreamCityRoadStrip& Strip = Side == 0 ? Road.LeftSidewalk : Road.RightSidewalk;
+				MidNodes[Side].Init(INDEX_NONE, Road.MidCrossings.Num());
 				if (Strip.Left.Num() < 2 || Strip.Left.Num() != Strip.Right.Num())
 				{
 					continue;
 				}
-				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
-				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("sidewalk")).Int(Side).Build();
-				Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
-				Walk.SubEdge = Sub.Id;
-				Walk.Width = FVector::Dist2D(Strip.Left[0], Strip.Right[0]);
+				const double Width = FVector::Dist2D(Strip.Left[0], Strip.Right[0]);
 				// On the sidewalk, a kerb above its road; a crossing steps down from it to the road and up again.
 				const FVector Up(0.0, 0.0, Streets.KerbOf(Edge, Side == 1));
+				TArray<FVector> Line;
 				for (int32 Index = 0; Index < Strip.Left.Num(); ++Index)
 				{
-					Walk.Points.Add((Strip.Left[Index] + Strip.Right[Index]) * 0.5 + Up);
+					Line.Add((Strip.Left[Index] + Strip.Right[Index]) * 0.5 + Up);
 				}
-				Walk.Start = NodeAt(KeyOf(Edge, 0, Side), Walk.Points[0], Walk.Width);
-				Walk.End = NodeAt(KeyOf(Edge, 1, Side), Walk.Points.Last(), Walk.Width);
+				// Each crossing's foot on the line: the point of it nearest the crossing's kerb on this side, by segment.
+				struct FFoot
+				{
+					int32 Crossing = INDEX_NONE;
+					int32 Segment = 0;
+					double T = 0.0;
+					FVector Point = FVector::ZeroVector;
+				};
+				TArray<FFoot> Feet;
+				for (int32 Crossing = 0; Crossing < Road.MidCrossings.Num(); ++Crossing)
+				{
+					const FDreamCityRoadStrip& Mid = Road.MidCrossings[Crossing];
+					if (Mid.Left.Num() < 2 || Mid.Right.Num() < 2)
+					{
+						continue;
+					}
+					const FVector Kerb = Side == 0 ? (Mid.Left[0] + Mid.Left.Last()) * 0.5 : (Mid.Right[0] + Mid.Right.Last()) * 0.5;
+					FFoot Best;
+					double Nearest = TNumericLimits<double>::Max();
+					for (int32 Segment = 0; Segment + 1 < Line.Num(); ++Segment)
+					{
+						const FVector2D A(Line[Segment]);
+						const FVector2D Span = FVector2D(Line[Segment + 1]) - A;
+						const double T = Span.SizeSquared() > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(FVector2D(Kerb) - A, Span) / Span.SizeSquared(), 0.0, 1.0) : 0.0;
+						const FVector Point = FMath::Lerp(Line[Segment], Line[Segment + 1], T);
+						const double Distance = FVector::DistSquared2D(Point, Kerb);
+						if (Distance < Nearest)
+						{
+							Nearest = Distance;
+							Best = { Crossing, Segment, T, Point };
+						}
+					}
+					Feet.Add(Best);
+				}
+				Feet.Sort([](const FFoot& A, const FFoot& B) { return A.Segment != B.Segment ? A.Segment < B.Segment : A.T < B.T; });
+				const int32 First = NodeAt(KeyOf(Edge, 0, Side), Line[0], Width);
+				const int32 Last = NodeAt(KeyOf(Edge, 1, Side), Line.Last(), Width);
+				int32 From = First;
+				TArray<FVector> Piece = { Line[0] };
+				int32 Next = 1;
+				for (int32 Cut = 0; Cut <= Feet.Num(); ++Cut)
+				{
+					const bool bEnd = Cut == Feet.Num();
+					const int32 UpTo = bEnd ? Line.Num() - 1 : Feet[Cut].Segment;
+					for (; Next <= UpTo; ++Next)
+					{
+						Piece.Add(Line[Next]);
+					}
+					int32 To = Last;
+					if (!bEnd)
+					{
+						Piece.Add(Feet[Cut].Point);
+						To = Out.WalkNodes.Add(Feet[Cut].Point);
+						WalkWidth.Add(Width);
+						MidNodes[Side][Feet[Cut].Crossing] = To;
+					}
+					FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+					FDreamCityIdBuilder Id(EDreamCityIdKind::Lane);
+					Id.Id(Sub.Id).Text(TEXT("sidewalk")).Int(Side);
+					if (!Feet.IsEmpty())
+					{
+						Id.Int(Cut);
+					}
+					Walk.Id = Id.Build();
+					Walk.Kind = EDreamCityWalkwayKind::Sidewalk;
+					Walk.SubEdge = Sub.Id;
+					Walk.Width = Width;
+					Walk.Points = Piece;
+					Walk.Start = From;
+					Walk.End = To;
+					From = To;
+					Piece = { Piece.Last() };
+				}
+			}
+			// The crossings between the junctions: from the one sidewalk's node over to the other's.
+			for (int32 Crossing = 0; Crossing < Road.MidCrossings.Num(); ++Crossing)
+			{
+				const FDreamCityRoadStrip& Mid = Road.MidCrossings[Crossing];
+				const int32 Left = MidNodes[0][Crossing];
+				const int32 Right = MidNodes[1][Crossing];
+				if (Left == INDEX_NONE || Right == INDEX_NONE || Mid.Left.Num() < 2 || Mid.Right.Num() < 2)
+				{
+					continue;
+				}
+				FDreamCityWalkway& Walk = Out.Walkways.AddDefaulted_GetRef();
+				Walk.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("midblock")).Int(Crossing).Build();
+				Walk.Kind = EDreamCityWalkwayKind::Crossing;
+				Walk.bMidblock = true;
+				Walk.SubEdge = Sub.Id;
+				Walk.Width = FVector::Dist2D(Mid.Left[0], Mid.Left.Last());
+				Walk.Start = Left;
+				Walk.End = Right;
+				Walk.Points = { Out.WalkNodes[Left], (Mid.Left[0] + Mid.Left.Last()) * 0.5, (Mid.Right[0] + Mid.Right.Last()) * 0.5, Out.WalkNodes[Right] };
 			}
 			for (int32 End = 0; End < 2; ++End)
 			{
@@ -850,6 +945,21 @@ namespace DreamCity
 					}
 					const double Span = Along[Segment + 1] - Along[Segment];
 					const FVector Way = (Middle[Segment + 1] - Middle[Segment]).GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+					const FVector SpotAt = FMath::Lerp(Middle[Segment], Middle[Segment + 1], Span > UE_DOUBLE_SMALL_NUMBER ? (At - Along[Segment]) / Span : 0.0);
+					const bool bOnCrossing = Road.MidCrossings.ContainsByPredicate([&SpotAt, &Way](const FDreamCityRoadStrip& Mid)
+					{
+						if (Mid.Left.Num() < 2 || Mid.Right.Num() < 2)
+						{
+							return false;
+						}
+						const FVector Centre = (Mid.Left[0] + Mid.Left.Last() + Mid.Right[0] + Mid.Right.Last()) * 0.25;
+						const double Depth = FVector::Dist2D(Mid.Left[0], Mid.Left.Last());
+						return FMath::Abs(FVector::DotProduct(SpotAt - Centre, Way)) < Depth * 0.5 + ParkingSpot * 0.5 + MidblockParkingClear;
+					});
+					if (bOnCrossing)
+					{
+						continue;
+					}
 					FDreamCityParkingSpot& Parked = Out.Parking.AddDefaulted_GetRef();
 					Parked.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lane).Id(Sub.Id).Text(TEXT("parking")).Int(Side).Int(Spot).Build();
 					Parked.SubEdge = Sub.Id;

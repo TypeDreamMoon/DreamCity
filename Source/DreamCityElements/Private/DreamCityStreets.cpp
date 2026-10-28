@@ -971,6 +971,11 @@ namespace DreamCity
 			Input.Profile.RightParking = Class.Parking;
 			Input.Profile.bKeepRight = Settings.bKeepRight;
 			Input.Profile.bBusLanes = Class.bBusLane;
+			if (!Class.bFoot && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
+			{
+				Input.Profile.Midblock = Class.Midblock;
+				Input.Profile.MidblockDepth = Class.CrossingDepth;
+			}
 			double StartCrossing = 0;
 			double EndCrossing = 0;
 			FVector2D StartDirection = FVector2D::ZeroVector;
