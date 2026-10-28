@@ -22,6 +22,10 @@
 // Each road is cut as far out as its two corners need (the fillets' tangent points), but no further than the
 // length the road has before the next junction's share of it begins. A road that had to be cut short is
 // reported: it means two junctions overlap and belong merged, or moved apart, before they are shaped.
+//
+// Where a roundabout's ring runs through the node (FDreamCityJunctionLeg::Ring), its two legs are no straight roads:
+// the face follows the ring's kerbs round its circle, from one ring leg's cut to the other's along the island and
+// round to each road coming in along the outer kerb, a fillet between that and the road's kerb.
 
 /** One road leaving the junction. Left and right are as seen driving away from the node. */
 struct FDreamCityJunctionLeg
@@ -53,6 +57,14 @@ struct FDreamCityJunctionLeg
 	 *  angle -- ramps merging onto it or leaving it, one each side at most -- the node is no junction but tapers
 	 *  (FDreamCityJunction::bMerge). */
 	bool bControlled = false;
+
+	/** Where the road runs round a roundabout's ring (FDreamCityRoad::bRoundabout), as one other leg at the node does, every
+	 *  other road there coming in from outside it: its centreline from the node, points on the circle round RingCenter.
+	 *  Empty for any other road. The junction is then shaped for the ring's curve: its kerbs follow the circle, the roads
+	 *  coming in meet its outer kerb round fillets, and the ring is cut at one of these points, square to it as the ring's
+	 *  surface lies there -- the mitre of the stretches either side, as a road's surface turns at a bend. */
+	TArray<FVector2D> Ring;
+	FVector2D RingCenter = FVector2D::ZeroVector;
 };
 
 struct FDreamCityJunctionInput

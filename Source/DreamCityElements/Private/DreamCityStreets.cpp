@@ -260,6 +260,51 @@ namespace DreamCityStreetsPrivate
 			Leg.CrossingDepth = RoadCount >= 3 && !bControlled && !Class.bFoot && !Edge.bRoundabout && (Edge.Layer == 0 || Edge.Sidewalk > 0) ? Class.CrossingDepth : 0.0;
 			OutLinks.Add(LinkIndex);
 		}
+
+		// A roundabout's ring through the node, a road coming in: the two legs round the ring carry their centrelines from the
+		// node and the middle of the circle they run round -- through the node and a point a third of the way along each -- so
+		// that the junction is shaped for its curve (DreamCityJunction.h).
+		TArray<int32> Round;
+		for (int32 Leg = 0; Leg < OutLegs.Num(); ++Leg)
+		{
+			if (Network.SubEdges[Source.Links[OutLinks[Leg]].SubEdge].bRoundabout)
+			{
+				Round.Add(Leg);
+			}
+		}
+		if (Round.Num() != 2 || OutLegs.Num() < 3)
+		{
+			return;
+		}
+		TArray<FVector2D> Lines[2];
+		for (int32 Each = 0; Each < 2; ++Each)
+		{
+			const FDreamCityNodeLink& Link = Source.Links[OutLinks[Round[Each]]];
+			const TArray<FVector>& Points = Network.SubEdges[Link.SubEdge].Points;
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				Lines[Each].Add(FVector2D(Points[Link.bLeaves ? Index : Points.Num() - 1 - Index]));
+			}
+		}
+		if (Lines[0].Num() < 3 || Lines[1].Num() < 3)
+		{
+			return;
+		}
+		// The circle through three points, from the first of them.
+		const FVector2D Here(Source.Position);
+		const FVector2D A = Lines[0][Lines[0].Num() / 3] - Here;
+		const FVector2D B = Lines[1][Lines[1].Num() / 3] - Here;
+		const double Twice = 2.0 * FVector2D::CrossProduct(A, B);
+		if (FMath::Abs(Twice) < 1.0)
+		{
+			return;
+		}
+		const FVector2D Middle = Here + FVector2D(B.Y * A.SizeSquared() - A.Y * B.SizeSquared(), A.X * B.SizeSquared() - B.X * A.SizeSquared()) / Twice;
+		for (int32 Each = 0; Each < 2; ++Each)
+		{
+			OutLegs[Round[Each]].Ring = MoveTemp(Lines[Each]);
+			OutLegs[Round[Each]].RingCenter = Middle;
+		}
 	}
 }
 
@@ -782,7 +827,7 @@ namespace DreamCity
 		Ask();
 
 		// A road that bends before its junction's cut -- a drawn road's gentle turns, a road bent where it leaves, one
-		// whose node a merge moved -- is aimed instead at where it is a run-out past its cut and crossing, as wide as
+		// whose node a merge moved; never a roundabout's ring -- is aimed instead at where it is a run-out past its cut and crossing, as wide as
 		// its side, and its surface runs straight there from the node: the junction is shaped for the way the road
 		// goes, and the road meets it where it cut it. Aiming a road anew changes what its junction asks, so again until
 		// no aim moves, a few rounds at most; a road once aimed stays aimed, so no two rounds undo each other.
@@ -805,7 +850,8 @@ namespace DreamCity
 				{
 					const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[Out.LegLinks[Node][Leg]];
 					const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
-					if (Edge.StartNode == Edge.EndNode)
+					// A ring's junction is shaped for the ring's curve: the ring runs round it as drawn.
+					if (Edge.StartNode == Edge.EndNode || !Input.Legs[Leg].Ring.IsEmpty())
 					{
 						continue;
 					}

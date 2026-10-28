@@ -265,6 +265,93 @@ bool FDreamCityRoundaboutRingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoundaboutRoundTest, "DreamCity.Junctions.Roundabouts.TheRingIsRoundToItsJunctions",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoundaboutRoundTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, Town);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const FDreamCityNetwork& Network = Layout.Network;
+	const FDreamCityStreets& Streets = Layout.Streets;
+	// The ring 20 m round the middle, the avenue's 12 m wide: its island's kerb 14 m out, its outer kerb 26 m, the street line
+	// behind its sidewalk 30 m. Its surface and its junctions keep to those circles -- a straight stretch 12 m long would stray
+	// most of a metre in -- and its surface meets each junction where the junction cut it.
+	const auto Off = [](const FVector2D& Point, const double Radius) { return FMath::Abs(Point.Size() - Radius); };
+	constexpr double Tolerance = 15.0;
+	for (const int32 SubEdge : RingOf(Network))
+	{
+		const FDreamCityRoadSurface& Road = Streets.Roads[SubEdge];
+		TestFalse(FString::Printf(TEXT("%s joined to its junctions"), *Network.SubEdges[SubEdge].Id.ToString()),
+			Road.Issues.ContainsByPredicate([](const FDreamCityRoadIssue& Issue) { return Issue.Kind == EDreamCityRoadIssue::CutOffCentreline; }));
+		double Worst = 0.0;
+		for (const TArray<FVector>* Side : { &Road.Carriageway.Left, &Road.Carriageway.Right })
+		{
+			for (const FVector& Point : *Side)
+			{
+				Worst = FMath::Max(Worst, FMath::Min(Off(FVector2D(Point), 1400.0), Off(FVector2D(Point), 2600.0)));
+			}
+		}
+		const FDreamCityRoadStrip& Outside = Road.LeftSidewalk.IsEmpty() ? Road.RightSidewalk : Road.LeftSidewalk;
+		for (const TArray<FVector>* Side : { &Outside.Left, &Outside.Right })
+		{
+			for (const FVector& Point : *Side)
+			{
+				Worst = FMath::Max(Worst, FMath::Min(Off(FVector2D(Point), 2600.0), Off(FVector2D(Point), 3000.0)));
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s on its circles (%.1f cm off at most)"), *Network.SubEdges[SubEdge].Id.ToString(), Worst), !Outside.IsEmpty() && Worst <= Tolerance);
+	}
+	int32 Junctions = 0;
+	for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+	{
+		if (Off(FVector2D(Network.Nodes[Node].Position), 2000.0) > 30.0)
+		{
+			continue;
+		}
+		++Junctions;
+		const FDreamCityJunction& Junction = Streets.Junctions[Node];
+		// Its ring legs cut square to the circle, a kerb at each end on its circle; its face nowhere inside the island's kerb.
+		for (const FDreamCityJunctionCut& Cut : Junction.Cuts)
+		{
+			const int32 SubEdge = Network.FindSubEdge(Cut.SubEdge);
+			if (SubEdge != INDEX_NONE && Network.SubEdges[SubEdge].bRoundabout)
+			{
+				const double Inner = FMath::Min(Off(Cut.Left, 1400.0), Off(Cut.Right, 1400.0));
+				const double Outer = FMath::Min(Off(Cut.Left, 2600.0), Off(Cut.Right, 2600.0));
+				TestTrue(FString::Printf(TEXT("the ring's cut from the island's kerb to the outer kerb (%.1f, %.1f cm off)"), Inner, Outer), Inner <= Tolerance && Outer <= Tolerance);
+			}
+		}
+		double Inside = 0.0;
+		for (const FVector2D& Point : Junction.Polygon)
+		{
+			Inside = FMath::Max(Inside, 1400.0 - Point.Size());
+		}
+		TestTrue(FString::Printf(TEXT("the face of %s outside the island (%.1f cm in)"), *Network.Nodes[Node].Id.ToString(), Inside), Inside <= Tolerance);
+		// The island's kerb round it, from cut to cut.
+		const TArray<FVector2D>* IslandKerb = Junction.Kerbs.FindByPredicate([](const TArray<FVector2D>& Kerb)
+		{
+			return !Kerb.ContainsByPredicate([](const FVector2D& Point) { return Point.Size() > 2000.0; });
+		});
+		if (TestNotNull(TEXT("a kerb along the island"), IslandKerb))
+		{
+			double Worst = 0.0;
+			for (const FVector2D& Point : *IslandKerb)
+			{
+				Worst = FMath::Max(Worst, Off(Point, 1400.0));
+			}
+			TestTrue(FString::Printf(TEXT("round the island's circle (%.1f cm off, %d points)"), Worst, IslandKerb->Num()), Worst <= Tolerance && IslandKerb->Num() >= 4);
+		}
+	}
+	TestEqual(TEXT("four junctions round the ring"), Junctions, 4);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoundaboutIslandTest, "DreamCity.Junctions.Roundabouts.TheLibrarysIslandIsGrassInAKerbWithATree",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

@@ -22,6 +22,9 @@ namespace DreamCityRoadSurfacePrivate
 
 	class FCenterline
 	{
+		/** A station this near a vertex is on it, cm. */
+		static constexpr double VertexTolerance = 1e-3;
+
 	public:
 		FCenterline(const TArray<FVector>& InPoints, const double InMiterLimit)
 			: MiterLimit(FMath::Max(InMiterLimit, 1.0))
@@ -60,13 +63,17 @@ namespace DreamCityRoadSurfacePrivate
 			const double T = Span > 0 ? FMath::Clamp((Station - Stations[Segment]) / Span, 0.0, 1.0) : 0.0;
 			Result.Point = FMath::Lerp(Points[Segment], Points[Segment + 1], T);
 			Result.Out = Normals[Segment];
-			if (Segment > 0 && Station == Stations[Segment])
+			// On a vertex between two segments -- or a hair off one, a station measured from the road's other end -- the mitre,
+			// so offset lines meet at the bend.
+			const int32 Vertex = Segment > 0 && FMath::Abs(Station - Stations[Segment]) <= VertexTolerance ? Segment
+				: Segment + 2 < Points.Num() && FMath::Abs(Stations[Segment + 1] - Station) <= VertexTolerance ? Segment + 1 : INDEX_NONE;
+			if (Vertex != INDEX_NONE)
 			{
-				// On a vertex between two segments: the mitre, so offset lines meet at the bend.
-				const FVector2D& Before = Normals[Segment - 1];
-				const FVector2D Mitre = (Before + Normals[Segment]).GetSafeNormal();
+				const FVector2D& Before = Normals[Vertex - 1];
+				const FVector2D Mitre = (Before + Normals[Vertex]).GetSafeNormal();
 				if (!Mitre.IsNearlyZero())
 				{
+					Result.Point = Points[Vertex];
 					Result.Out = Mitre / FMath::Max(FVector2D::DotProduct(Mitre, Before), 1.0 / MiterLimit);
 				}
 			}
@@ -80,7 +87,7 @@ namespace DreamCityRoadSurfacePrivate
 			Result.Add(At(From));
 			for (int32 Index = 1; Index + 1 < Points.Num(); ++Index)
 			{
-				if (Stations[Index] > From && Stations[Index] < To)
+				if (Stations[Index] > From + VertexTolerance && Stations[Index] < To - VertexTolerance)
 				{
 					Result.Add(At(Stations[Index]));
 				}

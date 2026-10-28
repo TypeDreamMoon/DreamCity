@@ -101,7 +101,12 @@ crossing, the run-out as wide as its half width and sidewalk and no more than ha
 between its two ends' asks, and its surface runs straight there from the node and on as it was drawn: the junction
 is shaped for the way the road goes, and the road meets the junction where it was cut. Aiming a road changes what its
 junction asks, so the aims are taken again until none moves, four rounds at most; a road once aimed stays aimed.
-The network keeps the road's points; only its surface runs straight. Crossings go where three roads or more meet, and
+The network keeps the road's points; only its surface runs straight. A roundabout's ring is never aimed: at a node it
+runs through with a road coming in, its two legs carry their points and the circle's middle (`FDreamCityJunctionLeg::Ring`),
+and the junction is shaped for its curve -- the island's kerb round the circle from the one ring leg's cut to the other's,
+each road coming in meeting the ring's outer kerb round a fillet, the outer kerb round the circle from there to the ring's
+cut -- the ring cut at the first of its points past what its corners need, square to the circle as its surface lies
+there (the mitre of the stretches either side, as a road's surface turns at any bend), so it runs round as drawn. Crossings go where three roads or more meet, and
 are baked as a zebra: bars 45 cm wide and 45 cm apart along the road, the run of them centred across the carriageway at
 least 25 cm in from its kerbs, each laid on the carriageway's own triangles a little above them, a piece to each
 triangle -- where a road leans one way and climbs another, its quads do not lie flat, and paint on quads of its own

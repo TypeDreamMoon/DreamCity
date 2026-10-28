@@ -380,6 +380,8 @@ roads that come in where it names none -- its lanes all one way, as many as the 
 the island on the side away from the kerb: counter-clockwise seen from above where traffic keeps right, clockwise where it
 keeps left. It has no sidewalk on the island's side and no crossing over it, at its junctions or between them: people walk
 round it outside and cross the roads coming in, each where it meets the ring (`FDreamCityRoad::bRoundabout`). Its
+junctions are shaped for its curve, its kerbs and street line round the circle to them and through them, each road
+coming in meeting the outer kerb round a fillet ([Roads.md](Roads.md#the-streets-of-a-network----shapestreets)). Its
 junctions have no lights, whatever their roads' classes say: traffic on the ring is on its way, and every road coming in
 gives way -- stops first where its class or a `junction` there says `Stop` ([Traffic.md](Traffic.md)). The island is a
 landmark, `island <name>`, a circle 10 cm inside the ring's kerb that no other lot takes and no fill lays a road across,
