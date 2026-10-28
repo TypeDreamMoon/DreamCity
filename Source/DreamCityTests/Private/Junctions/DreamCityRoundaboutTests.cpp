@@ -114,8 +114,8 @@ bool FDreamCityRoundaboutRingTest::RunTest(const FString& Parameters)
 	const FDreamCityNetwork& Network = Layout.Network;
 	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
 	{
-		TestFalse(FString::Printf(TEXT("laid, nothing overlapping: %s"), *Diagnostic.ToString()),
-			Diagnostic.Code == TEXT("DCT5505") || Diagnostic.Code == TEXT("DCT5201") || Diagnostic.Code == TEXT("DCT5207"));
+		TestFalse(FString::Printf(TEXT("laid, nothing overlapping, its island on no road: %s"), *Diagnostic.ToString()),
+			Diagnostic.Code == TEXT("DCT5505") || Diagnostic.Code == TEXT("DCT5201") || Diagnostic.Code == TEXT("DCT5207") || Diagnostic.Code == TEXT("DCT5301"));
 	}
 
 	// The ring: four pieces between the four roads, along the circle round where they crossed, of the avenue's class -- the

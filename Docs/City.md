@@ -384,7 +384,8 @@ junctions have no lights, whatever their roads' classes say: traffic on the ring
 gives way -- stops first where its class or a `junction` there says `Stop` ([Traffic.md](Traffic.md)). The island is a
 landmark, `island <name>`, a circle 10 cm inside the ring's kerb that no other lot takes and no fill lays a road across,
 drawn by `Island` -- a grammar an import holds, the library's `RoundaboutIsland` (`grammars/Streets.dcg`) a kerb 15 cm
-high round grass and a street tree in its middle -- and left open where it names none. Roundabouts are laid in the
+high round grass and a street tree in its middle -- and left open where it names none; no road of its own is said to
+stand on it (`DCT5301`, `FDreamCityLandmark::bIsland`). Roundabouts are laid in the
 order they are drawn, before the boundary cuts the roads. One with no junction near `At`, a road running through its
 ring that does not come to its middle, a class the city does not have, or a ring too wide for an island 3 m in radius
 inside it is said, `DCT5505`, and left out.

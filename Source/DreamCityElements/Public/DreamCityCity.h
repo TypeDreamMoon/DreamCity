@@ -211,6 +211,10 @@ struct FDreamCityLandmark
 	 *  station's hall (DreamCityStationHalls.h). */
 	bool bUnderLine = false;
 
+	/** A roundabout's island (DreamCityRoundabouts.h): it stands inside its ring's kerb, where the ring and the roads coming
+	 *  into it put it, so none of them is said to stand on it (DCT5301). */
+	bool bIsland = false;
+
 	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
 	TArray<TPair<FName, double>> Grammars;
 

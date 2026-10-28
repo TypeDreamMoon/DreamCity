@@ -3138,8 +3138,8 @@ namespace DreamCity
 			const FPolygon Footprint = DreamCityGeometry::RingPolygon(Landmark.Footprint);
 			for (const FDreamCityParentEdge& Parent : Layout.Network.ParentEdges)
 			{
-				// One that arches over the streets stands over them.
-				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid() || Deck != INDEX_NONE || Landmark.Arch > 0.0)
+				// One that arches over the streets stands over them; a roundabout's island stands where its ring puts it.
+				if (Parent.Kind != EDreamCityRoadKind::Road || Parent.Layer != 0 || !Parent.Source.IsValid() || Deck != INDEX_NONE || Landmark.Arch > 0.0 || Landmark.bIsland)
 				{
 					continue;
 				}

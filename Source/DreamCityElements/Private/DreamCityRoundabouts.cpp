@@ -468,6 +468,7 @@ namespace DreamCity
 			FDreamCityLandmark& Landmark = Result.Islands.AddDefaulted_GetRef();
 			Landmark.Name = FName(FString::Printf(TEXT("island %s"), *Roundabout.Name.ToString()));
 			Landmark.BaseZ = Middle.Z;
+			Landmark.bIsland = true;
 			Landmark.Grammars = Roundabout.Island;
 			Landmark.Position = Roundabout.Position;
 			Landmark.GrammarPosition = Roundabout.IslandPosition;
