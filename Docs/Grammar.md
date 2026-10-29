@@ -605,6 +605,9 @@ are marked on each face that is read -- here a blade sign standing out from a ba
     BladeRight -> point("sign", Size = (1m, 2.2m), Offset = (26cm, 5.2m, 60cm), Facing = (1, 0, 0), Material = "Neon")
 ```
 
+A sign's words are read from across a street, and there are many of them: each curve of their glyphs is drawn with fewer
+pieces than a name plate's -- within a fortieth of the em of it, three at most (`DreamCity::Lettering::Shape`, Coarse).
+
 ## Diagnostics
 
 Each has a code, a severity, a message, and the line and column of the source it concerns (expansion reports the

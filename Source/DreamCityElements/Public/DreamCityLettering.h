@@ -32,9 +32,11 @@ namespace DreamCity::Lettering
 	 * The triangles of Text written in a plane, X to the right and Y up, three corners each wound counter-clockwise: the
 	 * middle of the line of text -- of its advance across and of the font's ascent and descent up -- at the origin, the em
 	 * Height high, all of it drawn smaller where it would run wider than Width. Characters the font has no glyph for are
-	 * left as a space and gathered in OutMissing. False where the font cannot be read.
+	 * left as a space and gathered in OutMissing. False where the font cannot be read. Coarse draws each curve of an outline
+	 * with fewer pieces -- within a fortieth of the em of it, three at most -- for words read from across a street, a sign's.
 	 */
-	DREAMCITYELEMENTS_API bool Shape(const FString& Text, const FString& FontFile, double Height, double Width, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+	DREAMCITYELEMENTS_API bool Shape(const FString& Text, const FString& FontFile, double Height, double Width, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr,
+		bool bCoarse = false);
 
 	/**
 	 * Adds Text to Mesh as Shape writes it, standing upright and facing Forward made level, its middle Lift in front of

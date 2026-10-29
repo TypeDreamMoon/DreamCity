@@ -22,9 +22,12 @@ namespace DreamCityLetteringPrivate
 	using DreamCityGeometry::FPolygon;
 
 	/** How far a curve of an outline may stand off the straight pieces it is drawn with, as a share of the em; and the most
-	 *  pieces one is cut into. */
+	 *  pieces one is cut into: for words read close to, a name plate's, and coarser for words read from across a street, a
+	 *  sign's, which are many more and much bigger. */
 	constexpr double CurveTolerance = 1.0 / 300.0;
 	constexpr int32 MostCurveSteps = 8;
+	constexpr double CoarseCurveTolerance = 1.0 / 40.0;
+	constexpr int32 MostCoarseCurveSteps = 3;
 
 	/** A glyph as drawn: its triangles' corners, three each, counter-clockwise, and how far it moves the pen on, in the font's
 	 *  units, Y up. */
@@ -40,13 +43,14 @@ namespace DreamCityLetteringPrivate
 		TArray<TArray<FVector2D>> Contours;
 		FVector2D Pen = FVector2D::ZeroVector;
 
-		/** How far a curve may stand off its pieces, in the font's units. */
+		/** How far a curve may stand off its pieces, in the font's units, and the most pieces it is cut into. */
 		double Tolerance = 1.0;
+		int32 MostSteps = MostCurveSteps;
 
 		/** As few pieces as keep a curve that bows Bow off its chord within Tolerance: the bow falls as the square of the pieces. */
 		int32 StepsFor(const double Bow) const
 		{
-			return FMath::Clamp(FMath::CeilToInt32(FMath::Sqrt(Bow / FMath::Max(Tolerance, UE_DOUBLE_SMALL_NUMBER))), 1, MostCurveSteps);
+			return FMath::Clamp(FMath::CeilToInt32(FMath::Sqrt(Bow / FMath::Max(Tolerance, UE_DOUBLE_SMALL_NUMBER))), 1, MostSteps);
 		}
 
 		static FVector2D At(const FT_Vector* Point)
@@ -200,10 +204,11 @@ namespace DreamCityLetteringPrivate
 			return (static_cast<double>(Face->ascender) + static_cast<double>(Face->descender)) * 0.5;
 		}
 
-		/** The glyph for Code, drawn the first time it is asked for; null where the font has none. It stays where it is however
-		 *  many more are drawn after it. */
-		const FGlyph* Glyph(const uint32 Code)
+		/** The glyph for Code, drawn the first time it is asked for -- coarsely or not -- null where the font has none. It stays
+		 *  where it is however many more are drawn after it. */
+		const FGlyph* Glyph(const uint32 Code, const bool bCoarse)
 		{
+			TMap<uint32, TUniquePtr<FGlyph>>& Glyphs = bCoarse ? CoarseGlyphs : FineGlyphs;
 			if (const TUniquePtr<FGlyph>* Kept = Glyphs.Find(Code))
 			{
 				return Kept->Get();
@@ -228,7 +233,8 @@ namespace DreamCityLetteringPrivate
 			Funcs.shift = 0;
 			Funcs.delta = 0;
 			FWalk Walk;
-			Walk.Tolerance = Em() * CurveTolerance;
+			Walk.Tolerance = Em() * (bCoarse ? CoarseCurveTolerance : CurveTolerance);
+			Walk.MostSteps = bCoarse ? MostCoarseCurveSteps : MostCurveSteps;
 			if (FT_Outline_Decompose(&Outline, &Funcs, &Walk) != 0)
 			{
 				return &Glyph;
@@ -258,7 +264,8 @@ namespace DreamCityLetteringPrivate
 		TArray<uint8> Bytes;
 		FT_Library Library = nullptr;
 		FT_Face Face = nullptr;
-		TMap<uint32, TUniquePtr<FGlyph>> Glyphs;
+		TMap<uint32, TUniquePtr<FGlyph>> FineGlyphs;
+		TMap<uint32, TUniquePtr<FGlyph>> CoarseGlyphs;
 	};
 
 	FCriticalSection FontsLock;
@@ -302,7 +309,7 @@ namespace DreamCity::Lettering
 		return FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/DroidSansFallback.ttf"));
 	}
 
-	bool Shape(const FString& Text, const FString& FontFile, const double Height, const double Width, TArray<FVector2D>& OutCorners, FString* OutMissing)
+	bool Shape(const FString& Text, const FString& FontFile, const double Height, const double Width, TArray<FVector2D>& OutCorners, FString* OutMissing, const bool bCoarse)
 	{
 		OutCorners.Reset();
 		FScopeLock Lock(&FontsLock);
@@ -322,7 +329,7 @@ namespace DreamCity::Lettering
 		double Pen = 0.0;
 		for (const uint32 Code : CodesOf(Text))
 		{
-			const FGlyph* Glyph = Font->Glyph(Code);
+			const FGlyph* Glyph = Font->Glyph(Code, bCoarse);
 			if (!Glyph)
 			{
 				if (OutMissing && !FChar::IsWhitespace(static_cast<TCHAR>(Code)))
@@ -386,7 +393,7 @@ namespace DreamCity::Lettering
 			for (int32 Index = 0; Index < Characters.Num(); ++Index)
 			{
 				TArray<FVector2D> One;
-				if (!Shape(Characters[Index], FontFile, Em, Across, One, OutMissing))
+				if (!Shape(Characters[Index], FontFile, Em, Across, One, OutMissing, /*bCoarse=*/true))
 				{
 					return false;
 				}
@@ -398,7 +405,7 @@ namespace DreamCity::Lettering
 			}
 			return true;
 		}
-		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing);
+		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing, /*bCoarse=*/true);
 	}
 
 	namespace
