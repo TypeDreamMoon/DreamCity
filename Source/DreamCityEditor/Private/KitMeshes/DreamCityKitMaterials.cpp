@@ -277,6 +277,14 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 			// A bus lane's paint, a dull, worn brick red over the asphalt.
 			{ TEXT("/DreamCity/Materials/Streets/MI_BusLane"), Look(FColor(84, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
+			// Yellow paint, a deep amber a little worn, as a centre line nobody overtakes across is.
+			{ TEXT("/DreamCity/Materials/Streets/MI_MarkingYellow"), Look(FColor(196, 150, 50), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
+			// A bicycle lane's paint, a terracotta lighter than a bus lane's brick.
+			{ TEXT("/DreamCity/Materials/Streets/MI_BikeLane"), Look(FColor(142, 76, 62), 0.85f, 0.0f, 0.0f, 0.1f, 0.2f) },
+			// A junction paved in colour, a dull oxblood over the asphalt.
+			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
+			// Tactile paving, the yellow of its tiles, rough and a little worn.
+			{ TEXT("/DreamCity/Materials/Streets/MI_Tactile"), Look(FColor(204, 168, 46), 0.8f, 0.0f, 0.0f, 0.05f, 0.1f) },
 		};
 	}
 
