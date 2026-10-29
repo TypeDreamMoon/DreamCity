@@ -425,6 +425,61 @@ namespace DreamCityProjectPrivate
 			Terrain.Add(Z);
 		}
 
+		/** A sample at a station, on the centreline between the two either side of it and at the ground's height between theirs,
+		 *  where none lies within a centimetre: the road's heights run straight between its samples and turn only at them, so a
+		 *  junction's cut made one is a place they turn, and the road meets its face there as its every strip does. */
+		void AddKnot(const double S)
+		{
+			if (Line.Num() < 2 || S <= Along[0] + 1.0 || S >= Along.Last() - 1.0)
+			{
+				return;
+			}
+			const int32 After = Algo::UpperBound(Along, S);
+			if (Along[After - 1] > S - 1.0 || Along[After] < S + 1.0)
+			{
+				return;
+			}
+			const double T = (S - Along[After - 1]) / (Along[After] - Along[After - 1]);
+			const FVector2D Point = FMath::Lerp(Line[After - 1], Line[After], T);
+			const double Ground = FMath::Lerp(Terrain[After - 1], Terrain[After], T);
+			Line.Insert(Point, After);
+			Terrain.Insert(Ground, After);
+			Along.Insert(S, After);
+		}
+
+		/** Where to cut the piece of a line or a strip of the road from one place to the next, as fractions of the way there, in
+		 *  order: where it passes each of the road's samples, so that between two of its points the road's heights run straight;
+		 *  draped, every GroundStep. */
+		void CutsBetween(const FVector2D& From, const FVector2D& To, TArray<double>& OutCuts) const
+		{
+			OutCuts.Reset();
+			if (bDrape)
+			{
+				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(From, To) / GroundStep));
+				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				{
+					OutCuts.Add(static_cast<double>(Piece) / Pieces);
+				}
+				return;
+			}
+			const double A = Station(From);
+			const double B = Station(To);
+			const double Run = FMath::Abs(B - A);
+			if (Run < 2.0)
+			{
+				return;
+			}
+			for (const double S : Along)
+			{
+				const double T = (S - A) / (B - A);
+				if (T * Run > 1.0 && (1.0 - T) * Run > 1.0)
+				{
+					OutCuts.Add(T);
+				}
+			}
+			OutCuts.Sort();
+		}
+
 		/** How far along the centreline a point lies, where it comes nearest. */
 		double Station(const FVector2D& Point) const
 		{
@@ -577,8 +632,22 @@ namespace DreamCityProjectPrivate
 			return FMath::Lerp(Centre[After - 1], Centre[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
 		}
 
+		/** How much of a face's lean across the road is left at a station: all of it up to the cut, none past the ease; straight
+		 *  between the samples, as the middle's height is. */
+		double LeanLeft(const double S, const bool bStart) const
+		{
+			const auto Left = [this, bStart](const double At) { return 1.0 - (bStart ? AwayFromStart(At) : AwayFromEnd(At)); };
+			if (Along.Num() < 2 || S <= StartCut || S >= EndCut)
+			{
+				return Left(S);
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Left(Along[After - 1]), Left(Along[After]), Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
 		/** Its height at a point of its surface: its middle's there, and where a face it meets leans across it, the lean across
-		 *  with it, fading as the road eases away. */
+		 *  with it, fading as the road eases away. Between two samples it runs straight along the road, and across it too. */
 		double AtPoint(const FVector2D& Point) const
 		{
 			const double S = Station(Point);
@@ -586,11 +655,11 @@ namespace DreamCityProjectPrivate
 			const FVector2D Middle = PointAt(S);
 			if (StartFace)
 			{
-				Z += (StartFace(Point) - StartFace(Middle)) * (1.0 - AwayFromStart(S));
+				Z += (StartFace(Point) - StartFace(Middle)) * LeanLeft(S, true);
 			}
 			if (EndFace)
 			{
-				Z += (EndFace(Point) - EndFace(Middle)) * (1.0 - AwayFromEnd(S));
+				Z += (EndFace(Point) - EndFace(Middle)) * LeanLeft(S, false);
 			}
 			return Z;
 		}
@@ -616,18 +685,20 @@ namespace DreamCityProjectPrivate
 		}
 	};
 
-	/** A line cut every GroundStep and given the road's heights. */
+	/** A line cut where it passes the road's samples (FRoadHeights::CutsBetween) and given the road's heights: it lies on every
+	 *  strip of the road, cut there too, not through them where the road turns between two of its points. */
 	void SetOnRoad(TArray<FVector>& Line, const FRoadHeights& Heights)
 	{
 		TArray<FVector> Cut;
+		TArray<double> Cuts;
 		for (int32 Index = 0; Index < Line.Num(); ++Index)
 		{
 			if (Index > 0)
 			{
-				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Line[Index - 1], Line[Index]) / GroundStep));
-				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				Heights.CutsBetween(FVector2D(Line[Index - 1]), FVector2D(Line[Index]), Cuts);
+				for (const double Along : Cuts)
 				{
-					Cut.Add(FMath::Lerp(Line[Index - 1], Line[Index], static_cast<double>(Piece) / Pieces));
+					Cut.Add(FMath::Lerp(Line[Index - 1], Line[Index], Along));
 				}
 			}
 			Cut.Add(Line[Index]);
@@ -636,22 +707,21 @@ namespace DreamCityProjectPrivate
 		Line = MoveTemp(Cut);
 	}
 
-	/** A strip cut across every GroundStep along its longer side, its texture coordinates following, and given the road's
-	 *  heights. */
+	/** A strip cut across where its rows' middles pass the road's samples (FRoadHeights::CutsBetween), its texture coordinates
+	 *  following, and given the road's heights: one strip laid over another, the paint over the carriageway, lies on it. */
 	void SetOnRoad(FDreamCityRoadStrip& Strip, const FRoadHeights& Heights)
 	{
 		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
 		const bool bUVs = Strip.LeftUV.Num() >= Count && Strip.RightUV.Num() >= Count;
 		FDreamCityRoadStrip Cut;
+		TArray<double> Cuts;
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			if (Index > 0)
 			{
-				const double Length = FMath::Max(FVector::Dist2D(Strip.Left[Index - 1], Strip.Left[Index]), FVector::Dist2D(Strip.Right[Index - 1], Strip.Right[Index]));
-				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / GroundStep));
-				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				Heights.CutsBetween(FVector2D(Strip.Left[Index - 1] + Strip.Right[Index - 1]) * 0.5, FVector2D(Strip.Left[Index] + Strip.Right[Index]) * 0.5, Cuts);
+				for (const double Along : Cuts)
 				{
-					const double Along = static_cast<double>(Piece) / Pieces;
 					Cut.Left.Add(FMath::Lerp(Strip.Left[Index - 1], Strip.Left[Index], Along));
 					Cut.Right.Add(FMath::Lerp(Strip.Right[Index - 1], Strip.Right[Index], Along));
 					if (bUVs)
@@ -923,6 +993,8 @@ namespace DreamCityProjectPrivate
 			{
 				Heights.StartCut = Heights.Station(FVector2D((Face.Left[0] + Face.Right[0]) * 0.5));
 				Heights.EndCut = Heights.Station(FVector2D((Face.Left.Last() + Face.Right.Last()) * 0.5));
+				Heights.AddKnot(Heights.StartCut);
+				Heights.AddKnot(Heights.EndCut);
 			}
 			if (bFitted)
 			{

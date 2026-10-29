@@ -450,4 +450,103 @@ bool FDreamCityGroundRoadsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGroundStripsTest, "DreamCity.City.Ground.WhatIsLaidOnARoadLiesOnItsHeights",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGroundStripsTest::RunTest(const FString& Parameters)
+{
+	// The hills' streets with bicycle lanes, tactile paving and humps: each laid on the road where the ground sets it, every
+	// point of it on the carriageway or a sidewalk as they are drawn -- not where the road was before the ground moved it.
+	FFileTable Files = SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Hills.dct"), FString(HillCity).Replace(TEXT("Lanes = (1, 1); Crossing = 3m; }"),
+		TEXT("Lanes = (1, 1); Crossing = 3m; Control = Stop; BikeLane = 1.2m; Tactile = 80cm; Humps = true; }")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Hills.dct"), SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+
+	// The height of a strip's triangles, as the bake draws them, over a place; false where none lies over it.
+	const auto HeightOn = [](const FDreamCityRoadStrip& Under, const FVector2D& Place, double& OutZ)
+	{
+		for (int32 Row = 0; Row + 1 < Under.Left.Num() && Row + 1 < Under.Right.Num(); ++Row)
+		{
+			const FVector Triangles[2][3] = { { Under.Left[Row], Under.Right[Row], Under.Right[Row + 1] }, { Under.Left[Row], Under.Right[Row + 1], Under.Left[Row + 1] } };
+			for (const FVector (&Corners)[3] : Triangles)
+			{
+				const FVector2D A(Corners[0]);
+				const FVector2D B(Corners[1]);
+				const FVector2D C(Corners[2]);
+				const double Twice = (B - A) ^ (C - A);
+				if (FMath::Abs(Twice) < 1.0)
+				{
+					continue;
+				}
+				const double U = ((Place - A) ^ (C - A)) / Twice;
+				const double V = ((B - A) ^ (Place - A)) / Twice;
+				if (U >= -0.001 && V >= -0.001 && U + V <= 1.001)
+				{
+					OutZ = Corners[0].Z + U * (Corners[1].Z - Corners[0].Z) + V * (Corners[2].Z - Corners[0].Z);
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	// Of each, how many points, how many of them within a centimetre of the road, and the furthest off.
+	TMap<FString, int32> Points;
+	TMap<FString, int32> On;
+	TMap<FString, double> Worst;
+	for (int32 Index = 0; Index < Layout.Streets.Roads.Num() && Index < Layout.Network.SubEdges.Num(); ++Index)
+	{
+		const FDreamCityRoadSurface& Road = Layout.Streets.Roads[Index];
+		if (Layout.Network.SubEdges[Index].Layer != 0)
+		{
+			continue;
+		}
+		const auto Check = [&](const TCHAR* What, const TArray<FDreamCityRoadStrip>& Strips, const bool bOnSidewalk)
+		{
+			for (const FDreamCityRoadStrip& Strip : Strips)
+			{
+				for (const TArray<FVector>* Side : { &Strip.Left, &Strip.Right })
+				{
+					for (const FVector& Point : *Side)
+					{
+						double Z = 0.0;
+						const bool bFound = bOnSidewalk ? HeightOn(Road.LeftSidewalk, FVector2D(Point), Z) || HeightOn(Road.RightSidewalk, FVector2D(Point), Z)
+							: HeightOn(Road.Carriageway, FVector2D(Point), Z);
+						if (bFound)
+						{
+							++Points.FindOrAdd(What);
+							On.FindOrAdd(What) += FMath::Abs(Point.Z - Z) <= 1.0 ? 1 : 0;
+							Worst.FindOrAdd(What) = FMath::Max(Worst.FindRef(What), FMath::Abs(Point.Z - Z));
+						}
+					}
+				}
+			}
+		};
+		Check(TEXT("bicycle lanes"), Road.LeftBikeLane, false);
+		Check(TEXT("bicycle lanes"), Road.RightBikeLane, false);
+		Check(TEXT("humps"), Road.Humps, false);
+		Check(TEXT("tactile paving"), Road.LeftTactile, true);
+		Check(TEXT("tactile paving"), Road.RightTactile, true);
+	}
+	// Cut where the road's heights turn, a strip lies on it to the millimetre; but where a junction's face leans across a short,
+	// steep road, the road's quads twist and are drawn as two triangles each, and a strip drawn on quads of its own parts from
+	// them by a few centimetres at most.
+	for (const TCHAR* What : { TEXT("bicycle lanes"), TEXT("humps"), TEXT("tactile paving") })
+	{
+		const int32 Of = Points.FindRef(What);
+		TestTrue(FString::Printf(TEXT("there are %s (%d points)"), What, Of), Of > 8);
+		TestTrue(FString::Printf(TEXT("nearly all the %s on the road's heights (%d of %d within 1 cm)"), What, On.FindRef(What), Of), On.FindRef(What) >= Of * 0.95);
+		TestTrue(FString::Printf(TEXT("none of the %s far off them (the worst %.1f cm)"), What, Worst.FindRef(What)), Worst.FindRef(What) <= 10.0);
+	}
+	return true;
+}
+
 #endif
