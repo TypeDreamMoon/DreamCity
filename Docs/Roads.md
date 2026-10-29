@@ -193,7 +193,10 @@ A road's centreline from its start node to its end node, its profile, and the tw
   along -- and a lane for bicycles (`BikeLane`), painted from crossing to crossing as a bus lane is, in `BikeLane`
   (`MI_BikeLane`, a terracotta), a line along its inside (`EDreamCityRoadMarking::Edge`); any parking lies inside them.
   Together with the parking they leave each lane 2 m, each narrower in proportion where the road is too narrow for all of
-  them. Nothing drives on either.
+  them. Nothing drives on either. A class that says `Diamonds = true` paints each lane coming to a crossing -- at its end, or
+  between its junctions -- with a diamond 38 m and 58 m before the crossing's near side, behind the turn arrows: an outline 3 m
+  long and 1.5 m across (no wider than 60% of a narrow lane) in the lane's middle, each side a marking of its own
+  (`EDreamCityRoadMarking::Diamond`); one that would not lie wholly on a stretch the paint covers is left out.
 - Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway
   less its parking -- narrower parking where the lanes beside it would be left less than 2 m each --
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,

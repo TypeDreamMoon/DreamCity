@@ -549,7 +549,7 @@ namespace DreamCity::Dct
 						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
-							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane") };
+							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -2850,7 +2850,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
-						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2888,6 +2888,17 @@ namespace DreamCity::Dct
 						else
 						{
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Guides is true, guide lines through the junctions for the lanes turning across the oncoming, or false"));
+						}
+					}
+					else if (Name == TEXT("Diamonds"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bDiamonds = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Diamonds is true, a diamond in each lane before a crossing it comes to, or false"));
 						}
 					}
 					else if (Name == TEXT("BusLane"))
@@ -3065,7 +3076,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.

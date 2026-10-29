@@ -82,6 +82,9 @@ struct FDreamCityRoadProfile
 	 *  inside that, painted, cm; 0 for none. With the parking they leave each lane 2 m. */
 	double Shoulder = 0;
 	double BikeLane = 0;
+
+	/** Each lane coming to a crossing is painted with a diamond 38 m and 58 m before it, where there is room: a crossing ahead. */
+	bool bDiamonds = false;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -148,6 +151,9 @@ enum class EDreamCityRoadMarking : uint8
 
 	/** Along the inside of a shoulder or a bicycle lane by the kerb. */
 	Edge,
+
+	/** A side of a diamond in the middle of a lane: a crossing ahead (FDreamCityRoadProfile::bDiamonds). */
+	Diamond,
 };
 
 /** A line of paint; a broken line is a marking for each dash. */

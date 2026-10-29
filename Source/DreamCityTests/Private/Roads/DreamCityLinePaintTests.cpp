@@ -201,6 +201,45 @@ bool FDreamCityKerbStripsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDiamondsTest, "DreamCity.Roads.Paint.ADiamondSaysACrossingIsAhead",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDiamondsTest::RunTest(const FString& Parameters)
+{
+	const auto Sides = [](const FDreamCityRoadSurface& Surface)
+	{
+		return Surface.Markings.FilterByPredicate([](const FDreamCityRoadMarking& Line) { return Line.Kind == EDreamCityRoadMarking::Diamond; });
+	};
+	TestEqual(TEXT("none unless the class says"), Sides(BuildRoadSurface(Road())).Num(), 0);
+
+	// The lanes going +X come to the crossing at the end, its near side at 86 m: a diamond in each 38 m and 58 m before it,
+	// centred on 48 m and 28 m; the lanes going back, to the one at the start, its near side at 14 m: on 52 m and 72 m.
+	FDreamCityRoadSurfaceInput Input = Road();
+	Input.Profile.bDiamonds = true;
+	const TArray<FDreamCityRoadMarking> Diamonds = Sides(BuildRoadSurface(Input));
+	TestEqual(TEXT("four sides of a diamond in each of the four lanes, twice"), Diamonds.Num(), 32);
+	int32 Astray = 0;
+	for (const FDreamCityRoadMarking& Side : Diamonds)
+	{
+		for (const FVector& Point : Side.Points)
+		{
+			const bool bForward = Point.Y > 0.0;
+			const double Lane = bForward ? (Point.Y < 300.0 ? 150.0 : 450.0) : (Point.Y > -300.0 ? -150.0 : -450.0);
+			const bool bAlong = bForward ? FMath::Abs(Point.X - 4800.0) <= 151.0 || FMath::Abs(Point.X - 2800.0) <= 151.0
+				: FMath::Abs(Point.X - 5200.0) <= 151.0 || FMath::Abs(Point.X - 7200.0) <= 151.0;
+			Astray += bAlong && FMath::Abs(Point.Y - Lane) <= 75.5 ? 0 : 1;
+		}
+	}
+	TestEqual(TEXT("each in the middle of its lane, where it should be"), Astray, 0);
+
+	// A road too short for a diamond before its crossings has none.
+	Input.Centerline = { FVector(0.0, 0.0, 0.0), FVector(5000.0, 0.0, 0.0) };
+	Input.End.Cut.Left = FVector2D(4000, 600);
+	Input.End.Cut.Right = FVector2D(4000, -600);
+	TestEqual(TEXT("no room, none"), Sides(BuildRoadSurface(Input)).Num(), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPaintWordsTest, "DreamCity.Roads.Paint.TheDctSaysHowAClassIsPainted",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -221,10 +260,10 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 )DCT"), *Class));
 		return DreamCity::Project::CompileCity(TEXT("Cities/Painted.dct"), DreamCityTests::SmallSources(Files));
 	};
-	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m;"));
+	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m; Diamonds = true;"));
 	const FDreamCityRoadClass* Avenue = Painted.Definition.Classes.FindByPredicate([](const FDreamCityRoadClass& Each) { return Each.Name == TEXT("Avenue"); });
 	TestTrue(TEXT("read"), !Painted.HasErrors() && Avenue && Avenue->Street.CentreLine == EDreamCityCentreLine::DoubleYellow && Avenue->Street.LaneLine == EDreamCityLaneLine::Dashed
-		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0));
+		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0) && Avenue->Street.bDiamonds);
 	const auto Says = [](const FDreamCityCompiledCity& City, const TCHAR* What)
 	{
 		return City.Diagnostics.ContainsByPredicate([What](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Message.Contains(What); });

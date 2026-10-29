@@ -1026,6 +1026,7 @@ namespace DreamCity
 			Input.Profile.LaneLine = Class.LaneLine;
 			Input.Profile.Shoulder = Class.bFoot ? 0.0 : Class.Shoulder;
 			Input.Profile.BikeLane = Class.bFoot ? 0.0 : Class.BikeLane;
+			Input.Profile.bDiamonds = Class.bDiamonds && !Class.bFoot;
 			if (!Class.bFoot && !Edge.bRoundabout && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
 			{
 				Input.Profile.Midblock = Class.Midblock;

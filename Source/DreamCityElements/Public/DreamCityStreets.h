@@ -81,6 +81,9 @@ struct FDreamCityStreetClass
 	 *  carriageway's, its lanes beside them; 0 for none (Roads.md, The paint). */
 	double Shoulder = 0;
 	double BikeLane = 0;
+
+	/** Each lane coming to a crossing is painted with a diamond 38 m and 58 m before it, where there is room (Roads.md, The paint). */
+	bool bDiamonds = false;
 };
 
 struct FDreamCityStreetSettings

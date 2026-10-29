@@ -163,6 +163,13 @@ namespace DreamCityRoadSurfacePrivate
 	/** Two yellow centre lines' middles apart, cm: a line's width between them. */
 	constexpr double DoubleLinesApart = 30.0;
 
+	/** A crossing ahead: how far before it a lane coming to it is painted with a diamond -- behind the turn arrows 3 m and 30 m
+	 *  before its stop line (DreamCityArrows.h) -- and the diamond's length along the lane
+	 *  and width across it, cm. */
+	constexpr double DiamondsBefore[] = { 3800.0, 5800.0 };
+	constexpr double DiamondLength = 300.0;
+	constexpr double DiamondWidth = 150.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -358,6 +365,8 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	// nor one and an end's -- further apart than Midblock; one that would come within MidblockClear of an end's is left out,
 	// clear of the turn arrows there. The lines painted along the road stop short of each.
 	TArray<TPair<double, double>> PaintedPieces = { { PaintFrom, PaintTo } };
+	// Each crossing between the junctions, from its near side to its far side along the road.
+	TArray<TPair<double, double>> MidSpans;
 	if (Profile.Midblock > 0.0 && Profile.MidblockDepth > 0.0)
 	{
 		const double First = From + StartCrossing;
@@ -373,6 +382,7 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 				continue;
 			}
 			Out.MidCrossings.Add(MakeStrip(Line.Between(At - Half, At + Half), Left, Right));
+			MidSpans.Emplace(At - Half, At + Half);
 			TPair<double, double>& Before = PaintedPieces.Last();
 			const double Was = Before.Value;
 			Before.Value = At - Half - PaintGap;
@@ -528,6 +538,65 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	{
 		const FAbreast At = Line.At(PaintTo);
 		Out.Markings.Add({ EDreamCityRoadMarking::Stop, { At.Offset(ForwardBand.From), At.Offset(ForwardBand.To) } });
+	}
+
+	// A crossing ahead: a diamond in the middle of each lane coming to a crossing, DiamondsBefore before its near side, where it
+	// lies wholly on a piece of the road that is painted.
+	if (Profile.bDiamonds)
+	{
+		const auto Diamonds = [&](const FBand& Band, const double Near, const double Way)
+		{
+			const double LaneWidth = Band.Lanes > 0 ? (Band.To - Band.From) / Band.Lanes : 0.0;
+			const double HalfWide = FMath::Min(DiamondWidth * 0.5, LaneWidth * 0.3);
+			for (const double Before : DiamondsBefore)
+			{
+				const double Middle = Near - Way * Before;
+				const double Back = Middle - DiamondLength * 0.5;
+				const double Front = Middle + DiamondLength * 0.5;
+				if (!PaintedPieces.ContainsByPredicate([Back, Front](const TPair<double, double>& Piece) { return Piece.Key <= Back && Front <= Piece.Value; }))
+				{
+					continue;
+				}
+				for (int32 Across = 0; Across < Band.Lanes; ++Across)
+				{
+					const double Offset = Band.From + LaneWidth * (Across + 0.5);
+					const FVector Tip = Line.At(Middle + Way * DiamondLength * 0.5).Offset(Offset);
+					const FVector Tail = Line.At(Middle - Way * DiamondLength * 0.5).Offset(Offset);
+					const FAbreast Abreast = Line.At(Middle);
+					const FVector OneSide = Abreast.Offset(Offset - HalfWide);
+					const FVector OtherSide = Abreast.Offset(Offset + HalfWide);
+					for (const TPair<FVector, FVector>& Side : { TPair<FVector, FVector>(Tail, OneSide), TPair<FVector, FVector>(OneSide, Tip),
+						TPair<FVector, FVector>(Tip, OtherSide), TPair<FVector, FVector>(OtherSide, Tail) })
+					{
+						Out.Markings.Add({ EDreamCityRoadMarking::Diamond, { Side.Key, Side.Value } });
+					}
+				}
+			}
+		};
+		// The lanes going towards the end come to its crossing and to each crossing between from the start's side; the lanes
+		// going back, the other way.
+		if (Forward > 0)
+		{
+			if (EndCrossing > 0)
+			{
+				Diamonds(ForwardBand, To - EndCrossing, 1.0);
+			}
+			for (const TPair<double, double>& Mid : MidSpans)
+			{
+				Diamonds(ForwardBand, Mid.Key, 1.0);
+			}
+		}
+		if (Backward > 0)
+		{
+			if (StartCrossing > 0)
+			{
+				Diamonds(BackwardBand, From + StartCrossing, -1.0);
+			}
+			for (const TPair<double, double>& Mid : MidSpans)
+			{
+				Diamonds(BackwardBand, Mid.Value, -1.0);
+			}
+		}
 	}
 	return Out;
 }
