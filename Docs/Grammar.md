@@ -627,7 +627,8 @@ are the bake's: a city grown at run time draws its streets as baked.
 
 The library's `StreetCorner` stands one 12 m back along the road coming in, before its crossing and stop line: a post by
 the kerb, an arm over the lanes and a plate in a guide sign's blue hanging from it, 4.4 m by 2.4 m with its bottom 4.7 m up,
-facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `DirectionPlate`):
+facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `DirectionPlate`). The pieces are placed from the start of the
+40 cm the corner's start gives them, and the point, on a level scope, from its middle, 20 cm on:
 
 ```text
     StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
@@ -635,7 +636,7 @@ facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `Direction
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
     WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
     WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
-    WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.13m, 5.9m), Facing = (0, -1, 0))
+    WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.33m, 5.9m), Facing = (0, -1, 0))
 ```
 
 ## Diagnostics
