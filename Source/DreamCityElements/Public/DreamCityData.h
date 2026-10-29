@@ -582,6 +582,10 @@ public:
 	UPROPERTY()
 	bool bKeepRight = true;
 
+	/** How finely the meshes a bake makes of its cells build their distance fields (DistanceFields in the .dct). */
+	UPROPERTY()
+	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;
+
 	/** The root every seed of the city derives from (DreamCity::SeedFor), for what draws its randomness from identities
 	 *  at run time as the bake did. */
 	UPROPERTY()

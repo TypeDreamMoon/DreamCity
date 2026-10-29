@@ -23,6 +23,21 @@ enum class EDreamCityControl : uint8
 	None,
 };
 
+/** How finely the meshes a bake makes of a city's cells build their distance fields, which Lumen's software tracing and
+ *  distance field shadows and occlusion read (DistanceFields). A cell is large, and a mesh's distance field holds at most so
+ *  many voxels along a side however large it is: a cell's are at that most already. */
+UENUM()
+enum class EDreamCityDistanceFields : uint8
+{
+	/** As any mesh builds it. */
+	Full,
+	/** Half as many voxels along the cell's longest side as Full, each as large along every side: some 2 m in a cell of
+	 *  128 m, built several times faster. */
+	Half,
+	/** None: hardware ray tracing still sees the cells, the rest does not. */
+	Off,
+};
+
 UENUM()
 enum class EDreamCityRoadKind : uint8
 {

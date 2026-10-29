@@ -820,9 +820,22 @@ namespace DreamCity::Dct
 						{
 							ReadSignWords(Statement, City->SignWords);
 						}
+						else if (Statement.Name == TEXT("DistanceFields"))
+						{
+							// How finely its cells' meshes build their distance fields: a bake of a large city spends most of its time on them.
+							const FString Word = WordOf(Statement);
+							if (Word == TEXT("Full") || Word == TEXT("Half") || Word == TEXT("Off"))
+							{
+								City->DistanceFields = Word == TEXT("Full") ? EDreamCityDistanceFields::Full : Word == TEXT("Half") ? EDreamCityDistanceFields::Half : EDreamCityDistanceFields::Off;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("DistanceFields is Full, Half or Off: how finely its cells' meshes build their distance fields"));
+							}
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord and SignWords"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords and DistanceFields"), *Statement.Name));
 						}
 						break;
 

@@ -548,6 +548,9 @@ struct FDreamCityDefinition
 	 *  DreamCity::LetterSigns). */
 	TArray<FString> SignWords;
 
+	/** How finely the meshes of its cells build their distance fields (DistanceFields). */
+	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;
+
 	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
 	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
 	 *  goes on round it. */

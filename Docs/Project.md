@@ -150,7 +150,12 @@ is built without computing normals and tangents over it, only where none were ke
 streets' -- those computed along the texture without MikkTSpace, as there is nothing else to blend over. The channels
 the mesh has past the first are the mesh's own, so its second is what the engine takes for lightmap coordinates, as for
 the piece itself; none are generated; it builds in the background, the next cell laid while it does, and the bake saves
-once every mesh and its distance field is built) and its pieces as an
+once every mesh and its distance field is built. A cell is large, and a mesh's distance field has at most so many voxels
+along a side, which a cell's has already: most of a bake of a large city goes on them. The city's `DistanceFields` says
+how finely they are built: `Full`, as any mesh; `Half`, half as many voxels along the cell's longest side, each as large
+along every side -- some 2 m in a cell of 128 m -- built several times faster, for software tracing and distance field
+shadows and occlusion a little coarser; `Off`, none, which hardware ray tracing does without. Changing it builds every
+cell again) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take

@@ -319,6 +319,7 @@ namespace DreamCity::Project
 		}
 		Out.JunctionControls = Layout.JunctionControls;
 		Out.bKeepRight = City.Definition.bKeepRight;
+		Out.DistanceFields = City.Definition.DistanceFields;
 		Out.SeedRoot = Layout.SeedRoot;
 		Out.Traffic = Layout.Traffic;
 		Out.Transit = Layout.Transit;
