@@ -634,6 +634,70 @@ namespace DreamCityDataPrivate
 	/** Tactile paving lies this far over the sidewalk, cm. */
 	constexpr float TactileLift = 0.5f;
 
+	/** A hump: how high it stands, how much of its depth along the road each slope up to its top takes, and how wide each of its
+	 *  blocks across the road is at most, cm. */
+	constexpr double HumpHeight = 4.0;
+	constexpr double HumpSlope = 0.3;
+	constexpr double HumpBlock = 45.0;
+
+	/**
+	 * A hump over Strip, as deep as the strip and from its left side to its right: a slope up from its near side, a flat top and a
+	 * slope down to its far side, closed at either end, in blocks across the road no wider than HumpBlock, yellow and dark in turn
+	 * from the left. Each block's texture coordinates are the strip's under it.
+	 */
+	void AddHump(FDreamCitySurfaceMesh& Yellow, FDreamCitySurfaceMesh& Dark, const FDreamCityRoadStrip& Strip, const float Lift)
+	{
+		const int32 Last = FMath::Min(Strip.Left.Num(), Strip.Right.Num()) - 1;
+		if (Last < 1)
+		{
+			return;
+		}
+		const auto UVAt = [&Strip](const int32 Row, const bool bRight)
+		{
+			const TArray<FVector2D>& UVs = bRight ? Strip.RightUV : Strip.LeftUV;
+			return UVs.IsValidIndex(Row) ? UVs[Row] : FVector2D(bRight ? Strip.Right[Row] : Strip.Left[Row]);
+		};
+		const double Wide = (FVector::Dist2D(Strip.Left[0], Strip.Right[0]) + FVector::Dist2D(Strip.Left[Last], Strip.Right[Last])) * 0.5;
+		const int32 Blocks = FMath::Max(1, FMath::CeilToInt32(Wide / HumpBlock - UE_KINDA_SMALL_NUMBER));
+		// Along the hump, from its near side: where each slope meets the top, and how high it stands there.
+		const double Along[] = { 0.0, HumpSlope, 1.0 - HumpSlope, 1.0 };
+		const double High[] = { 0.0, HumpHeight, HumpHeight, 0.0 };
+		const FVector Outward = (Strip.Left[0] - Strip.Right[0]).GetSafeNormal2D();
+		for (int32 Block = 0; Block < Blocks; ++Block)
+		{
+			FDreamCitySurfaceMesh& Mesh = Block % 2 == 0 ? Yellow : Dark;
+			// Each block's corners, row by row along it, at its left side and its right.
+			int32 Corners[4][2];
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const double Across = static_cast<double>(Block + Side) / Blocks;
+				const FVector Near = FMath::Lerp(Strip.Left[0], Strip.Right[0], Across);
+				const FVector Far = FMath::Lerp(Strip.Left[Last], Strip.Right[Last], Across);
+				const FVector2D NearUV = FMath::Lerp(UVAt(0, false), UVAt(0, true), Across);
+				const FVector2D FarUV = FMath::Lerp(UVAt(Last, false), UVAt(Last, true), Across);
+				for (int32 Row = 0; Row < 4; ++Row)
+				{
+					Corners[Row][Side] = AddVertex(Mesh, FMath::Lerp(Near, Far, Along[Row]) + FVector(0, 0, Lift + High[Row]), FMath::Lerp(NearUV, FarUV, Along[Row]));
+				}
+			}
+			for (int32 Row = 0; Row < 3; ++Row)
+			{
+				AddTriangle(Mesh, Corners[Row][0], Corners[Row][1], Corners[Row + 1][1], FVector::UpVector);
+				AddTriangle(Mesh, Corners[Row][0], Corners[Row + 1][1], Corners[Row + 1][0], FVector::UpVector);
+			}
+			// Its ends, at the kerbs.
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				if ((Side == 0 && Block == 0) || (Side == 1 && Block == Blocks - 1))
+				{
+					const FVector Facing = Side == 0 ? Outward : -Outward;
+					AddTriangle(Mesh, Corners[0][Side], Corners[1][Side], Corners[2][Side], Facing);
+					AddTriangle(Mesh, Corners[0][Side], Corners[2][Side], Corners[3][Side], Facing);
+				}
+			}
+		}
+	}
+
 	/** A crossing's bars, how wide each and the gap between, and how far in from the kerbs the first and last stay at least,
 	 *  cm. */
 	constexpr double ZebraBar = 45.0;
@@ -2302,8 +2366,11 @@ namespace DreamCity
 		// The junctions paved in colour, where the city has any.
 		const int32 PavedAt = Streets.Junctions.ContainsByPredicate([](const FDreamCityJunction& Junction) { return Junction.bPaved; })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::ColourPaving) : INDEX_NONE;
-		// The yellow paint, where the city has any.
-		const int32 YellowAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
+		// The humps' dark blocks, where the city has any.
+		const int32 HumpAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.Humps.IsEmpty(); })
+			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Hump) : INDEX_NONE;
+		// The yellow paint, and the humps' yellow blocks, where the city has any.
+		const int32 YellowAt = HumpAt != INDEX_NONE || Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
 		{
 			return Road.Markings.ContainsByPredicate([](const FDreamCityRoadMarking& Line) { return Line.bYellow; });
 		}) ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::MarkingYellow) : INDEX_NONE;
@@ -3013,6 +3080,10 @@ namespace DreamCity
 			for (const FDreamCityRoadMarking& Line : Road.Markings)
 			{
 				AddLine(Line.bYellow && YellowAt != INDEX_NONE ? OutSurfaces[YellowAt] : Marking, Line.Points);
+			}
+			for (const FDreamCityRoadStrip& Hump : Road.Humps)
+			{
+				AddHump(OutSurfaces[YellowAt], OutSurfaces[HumpAt], Hump, OnCarriagewayLift);
 			}
 		}
 		// Flat, where a block stands a kerb above a road with no sidewalk on its side, its land meets the carriageway: a kerb's

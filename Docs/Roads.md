@@ -203,7 +203,11 @@ A road's centreline from its start node to its end node, its profile, and the tw
   (`EDreamCityRoadMarking::Diamond`); one that would not lie wholly on a stretch the paint covers is left out. A junction of three
   roads or more that a road of a class saying `JunctionPaving = true` comes into is paved in colour (`FDreamCityJunction::bPaved`):
   its face is baked as `ColourPaving` (`MI_ColourPaving`, a dull oxblood) in place of the carriageway; the crossings on its
-  roads are not part of it and stay as they are.
+  roads are not part of it and stay as they are. A class that says `Humps = true` lays a hump across the carriageway before
+  each stop line its road has (`FDreamCityRoadSurface::Humps`): 1 m before the line, between it and the turn arrows, 40 cm
+  deep, from kerb to kerb -- either side of a median -- where it lies wholly on a stretch the paint covers. Baked 4 cm high,
+  a slope up over its first 30%, flat, and down over its last, in blocks across no wider than 45 cm, yellow (`MarkingYellow`)
+  and dark (`Hump`, `MI_Hump`, black rubber gone grey) in turn from the left, closed at the kerbs.
 - Tactile paving (`FDreamCityRoadSurface::LeftTactile`, `RightTactile`): on each sidewalk of a road whose class says
   `Tactile = 1.6m`, where the sidewalk is wide enough for a guiding strip that far in from the kerb and 15 cm of paving
   outside it, a guiding strip 30 cm wide that far in, from the middle of the crossing at one end to the middle of the one at

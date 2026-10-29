@@ -371,6 +371,93 @@ bool FDreamCityTactileTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHumpsTest, "DreamCity.Roads.Paint.AHumpLiesBeforeEachStopLine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHumpsTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("none unless the class says"), BuildRoadSurface(Road()).Humps.IsEmpty());
+
+	const auto Span = [](const FDreamCityRoadStrip& Strip)
+	{
+		FBox2D Box(ForceInit);
+		for (const TArray<FVector>* Side : { &Strip.Left, &Strip.Right })
+		{
+			for (const FVector& Point : *Side)
+			{
+				Box += FVector2D(Point);
+			}
+		}
+		return Box;
+	};
+	const auto Has = [&Span](const TArray<FDreamCityRoadStrip>& Strips, const FBox2D& Want)
+	{
+		return Strips.ContainsByPredicate([&](const FDreamCityRoadStrip& Strip) { return Span(Strip).Min.Equals(Want.Min, 1.0) && Span(Strip).Max.Equals(Want.Max, 1.0); });
+	};
+
+	// The paint from 15 m to 85 m, a stop line at each end: a hump 1 m before each, 40 cm deep, from kerb to kerb.
+	FDreamCityRoadSurfaceInput Input = Road();
+	Input.Profile.bHumps = true;
+	const FDreamCityRoadSurface Surface = BuildRoadSurface(Input);
+	TestEqual(TEXT("one before each stop line"), Surface.Humps.Num(), 2);
+	TestTrue(TEXT("the start's"), Has(Surface.Humps, FBox2D(FVector2D(PaintFrom + 100, -600), FVector2D(PaintFrom + 140, 600))));
+	TestTrue(TEXT("the end's"), Has(Surface.Humps, FBox2D(FVector2D(PaintTo - 140, -600), FVector2D(PaintTo - 100, 600))));
+
+	// Where traffic does not stop, none; a median parts each in two.
+	Input.Start.bStop = false;
+	TestEqual(TEXT("none where traffic does not stop"), BuildRoadSurface(Input).Humps.Num(), 1);
+	Input.Profile.Median = 200;
+	const FDreamCityRoadSurface Divided = BuildRoadSurface(Input);
+	TestTrue(TEXT("either side of the median"), Divided.Humps.Num() == 2 && Has(Divided.Humps, FBox2D(FVector2D(PaintTo - 140, -600), FVector2D(PaintTo - 100, -100)))
+		&& Has(Divided.Humps, FBox2D(FVector2D(PaintTo - 140, 100), FVector2D(PaintTo - 100, 600))));
+
+	// Baked: an avenue along X and a lane of a class with humps coming into it from the north, stopping there.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Humps.dct"), TEXT(R"DCT(city Humps(Seed = 1)
+{
+    Boundary = rect(Size = (200m, 200m), Center = (0m, 0m));
+    network {
+        Main = line((-90m, 0m), (90m, 0m), Class = Avenue);
+        Lane = line((0m, 0m), (0m, 90m), Class = Alley);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); }
+        class Alley { Width = 6m; Sidewalk = 2m; Lanes = (1, 1); Humps = true; }
+    }
+    district Town { Fill = none; }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Humps.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	int32 Humps = 0;
+	for (const FDreamCityRoadSurface& Road : Built.Layout.Streets.Roads)
+	{
+		Humps += Road.Humps.Num();
+	}
+	TestEqual(TEXT("the lane has one, where it comes into the avenue; the avenue none"), Humps, 1);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const auto Heights = [&Data](const EDreamCitySurfaceKind Kind)
+	{
+		FFloatInterval Range(MAX_flt, -MAX_flt);
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			for (int32 Index = 0; Surface.Kind == Kind && Index < Surface.Indices.Num(); ++Index)
+			{
+				Range.Include(Surface.Positions[Surface.Indices[Index]].Z);
+			}
+		}
+		return Range;
+	};
+	const FFloatInterval Dark = Heights(EDreamCitySurfaceKind::Hump);
+	const FFloatInterval Yellow = Heights(EDreamCitySurfaceKind::MarkingYellow);
+	TestTrue(TEXT("its dark blocks 4 cm high"), Dark.IsValid() && FMath::IsNearlyEqual(Dark.Max - Dark.Min, 4.0f, 0.1f));
+	TestTrue(TEXT("and its yellow ones"), Yellow.IsValid() && FMath::IsNearlyEqual(Yellow.Max - Yellow.Min, 4.0f, 0.1f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPaintWordsTest, "DreamCity.Roads.Paint.TheDctSaysHowAClassIsPainted",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -391,11 +478,11 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 )DCT"), *Class));
 		return DreamCity::Project::CompileCity(TEXT("Cities/Painted.dct"), DreamCityTests::SmallSources(Files));
 	};
-	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m; Diamonds = true; JunctionPaving = true; Tactile = 1.6m;"));
+	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m; Diamonds = true; JunctionPaving = true; Tactile = 1.6m; Humps = true;"));
 	const FDreamCityRoadClass* Avenue = Painted.Definition.Classes.FindByPredicate([](const FDreamCityRoadClass& Each) { return Each.Name == TEXT("Avenue"); });
 	TestTrue(TEXT("read"), !Painted.HasErrors() && Avenue && Avenue->Street.CentreLine == EDreamCityCentreLine::DoubleYellow && Avenue->Street.LaneLine == EDreamCityLaneLine::Dashed
 		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0) && Avenue->Street.bDiamonds
-		&& Avenue->Street.bJunctionPaving && FMath::IsNearlyEqual(Avenue->Street.Tactile, 160.0));
+		&& Avenue->Street.bJunctionPaving && FMath::IsNearlyEqual(Avenue->Street.Tactile, 160.0) && Avenue->Street.bHumps);
 	const auto Says = [](const FDreamCityCompiledCity& City, const TCHAR* What)
 	{
 		return City.Diagnostics.ContainsByPredicate([What](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Message.Contains(What); });

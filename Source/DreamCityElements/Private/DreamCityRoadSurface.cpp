@@ -177,6 +177,11 @@ namespace DreamCityRoadSurfacePrivate
 	constexpr double TactileClear = 15.0;
 	constexpr double TactileStep = 100.0;
 
+	/** A hump before a stop line: how far before the line its near side is -- between the line and the turn arrows 3 m before
+	 *  it (DreamCityArrows.h) -- and how deep it is along the road, cm. */
+	constexpr double HumpBeforeStop = 100.0;
+	constexpr double HumpDepth = 40.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -545,6 +550,39 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	{
 		const FAbreast At = Line.At(PaintTo);
 		Out.Markings.Add({ EDreamCityRoadMarking::Stop, { At.Offset(ForwardBand.From), At.Offset(ForwardBand.To) } });
+	}
+
+	// A hump before each stop line, kerb to kerb -- either side of a median -- where it lies wholly on a piece of the road that
+	// is painted.
+	if (Profile.bHumps)
+	{
+		const auto Hump = [&](const double Stop, const double Way)
+		{
+			const double A = FMath::Min(Stop - Way * HumpBeforeStop, Stop - Way * (HumpBeforeStop + HumpDepth));
+			const double B = A + HumpDepth;
+			if (!PaintedPieces.ContainsByPredicate([A, B](const TPair<double, double>& Piece) { return Piece.Key <= A && B <= Piece.Value; }))
+			{
+				return;
+			}
+			const TArray<FAbreast> Across = Line.Between(A, B);
+			if (HalfMedian > 0)
+			{
+				Out.Humps.Add(MakeStrip(Across, Left, -HalfMedian));
+				Out.Humps.Add(MakeStrip(Across, HalfMedian, Right));
+			}
+			else
+			{
+				Out.Humps.Add(MakeStrip(Across, Left, Right));
+			}
+		};
+		if (Input.Start.bStop && Backward > 0)
+		{
+			Hump(PaintFrom, -1.0);
+		}
+		if (Input.End.bStop && Forward > 0)
+		{
+			Hump(PaintTo, 1.0);
+		}
 	}
 
 	// A crossing ahead: a diamond in the middle of each lane coming to a crossing, DiamondsBefore before its near side, where it

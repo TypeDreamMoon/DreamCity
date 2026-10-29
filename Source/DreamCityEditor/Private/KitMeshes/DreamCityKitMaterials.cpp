@@ -285,6 +285,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
 			// Tactile paving, the yellow of its tiles, rough and a little worn.
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tactile"), Look(FColor(204, 168, 46), 0.8f, 0.0f, 0.0f, 0.05f, 0.1f) },
+			// A hump's dark blocks, black rubber gone grey with tyres.
+			{ TEXT("/DreamCity/Materials/Streets/MI_Hump"), Look(FColor(34, 34, 36), 0.92f, 0.0f, 0.0f, 0.1f, 0.2f) },
 		};
 	}
 

@@ -231,7 +231,7 @@ namespace DreamCity
 			if (Surface.Kind == EDreamCitySurfaceKind::Building || Surface.Kind == EDreamCitySurfaceKind::StreetPiece || Surface.Kind == EDreamCitySurfaceKind::Marking
 				|| Surface.Kind == EDreamCitySurfaceKind::Lamp || Surface.Kind == EDreamCitySurfaceKind::Cable || Surface.Kind == EDreamCitySurfaceKind::Lettering
 				|| Surface.Kind == EDreamCitySurfaceKind::BusLane || Surface.Kind == EDreamCitySurfaceKind::MarkingYellow || Surface.Kind == EDreamCitySurfaceKind::BikeLane
-				|| Surface.Kind == EDreamCitySurfaceKind::Tactile)
+				|| Surface.Kind == EDreamCitySurfaceKind::Tactile || Surface.Kind == EDreamCitySurfaceKind::Hump)
 			{
 				continue;
 			}

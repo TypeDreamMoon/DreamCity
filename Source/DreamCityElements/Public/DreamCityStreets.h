@@ -91,6 +91,9 @@ struct FDreamCityStreetClass
 	/** Tactile paving on its sidewalks: a guiding strip this far in from the kerb, cm, and tiles warning of each crossing by it; 0 for
 	 *  none (Roads.md, Tactile paving). */
 	double Tactile = 0;
+
+	/** A hump across its carriageway a little before each stop line (Roads.md, The paint). */
+	bool bHumps = false;
 };
 
 struct FDreamCityStreetSettings

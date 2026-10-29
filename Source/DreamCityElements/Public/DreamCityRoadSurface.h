@@ -89,6 +89,9 @@ struct FDreamCityRoadProfile
 	/** Tactile paving on each sidewalk: a guiding strip this far in from the kerb, cm, and at each crossing tiles warning of it by
 	 *  the kerb; 0 for none. */
 	double Tactile = 0;
+
+	/** A hump across the carriageway a little before each stop line, kerb to kerb: traffic slows coming out of the street. */
+	bool bHumps = false;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -256,6 +259,10 @@ struct FDreamCityRoadSurface
 	 *  on the sidewalk, the strips' heights the carriageway's. */
 	TArray<FDreamCityRoadStrip> LeftTactile;
 	TArray<FDreamCityRoadStrip> RightTactile;
+
+	/** The humps across the carriageway before its stop lines (FDreamCityRoadProfile::bHumps), each from kerb to kerb and as deep
+	 *  as a hump, its heights the carriageway's. */
+	TArray<FDreamCityRoadStrip> Humps;
 
 	TArray<FDreamCityRoadMarking> Markings;
 
