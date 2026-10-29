@@ -127,6 +127,10 @@ along the road stop a metre short of each; the median and the parking strips run
 within 5 m of it. Each is a walkway from the one sidewalk to the other (`FDreamCityWalkway::bMidblock`), the sidewalks
 walked in pieces between them: at no junction, so with no lights -- people go over it into a gap in the traffic, and the
 traffic stops for anyone on it ([Crowd.md](Crowd.md)) -- and a road crossed so has no ways over it away from its crossings.
+Each opens the sidewalks it comes to (`DreamCity::Connections::CrossingStamps`): an `Opening` stamp over each, from the kerb out
+past the street line and half a metre wider each way than the crossing, as a way out stamps one, so that a profile reading
+`field.Opening.max` -- the library's `Guarded`, its rail along the kerb -- ends clear of it (City.md, Ways out). The
+crossings at a road's ends need none: a street's profile runs between them.
 
 | Code | Severity | |
 | --- | --- | --- |

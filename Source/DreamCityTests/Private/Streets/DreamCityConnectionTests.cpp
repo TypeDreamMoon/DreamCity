@@ -205,6 +205,54 @@ bool FDreamCityConnectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionCrossingTest, "DreamCity.Streets.Connections.ACrossingBetweenJunctionsOpensTheRail",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityConnectionCrossingTest::RunTest(const FString& Parameters)
+{
+	// The garages' street crossed every 40 m or so between its ends: its rail along each kerb ends clear of each crossing.
+	FFileTable Table = Files();
+	Table.Texts[TEXT("Cities/Drives.dct")] = Table.Texts[TEXT("Cities/Drives.dct")].Replace(TEXT("Profile = Rails; }"), TEXT("Profile = Rails; Midblock = 40m; }"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Drives.dct"), SmallSources(Table));
+	if (!TestFalse(TEXT("the city compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	TArray<FBox2D> Crossings;
+	for (const FDreamCityRoadSurface& Road : Built.Layout.Streets.Roads)
+	{
+		for (const FDreamCityRoadStrip& Mid : Road.MidCrossings)
+		{
+			FBox2D Box(ForceInit);
+			for (const FVector& Point : Mid.Left)
+			{
+				Box += FVector2D(Point);
+			}
+			for (const FVector& Point : Mid.Right)
+			{
+				Box += FVector2D(Point);
+			}
+			Crossings.Add(Box);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("crossings between its ends (%d)"), Crossings.Num()), Crossings.Num() >= 2);
+	int32 Posts = 0;
+	int32 InTheWay = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		for (const FDreamCityGrammarInstance& Piece : Street.Output.Instances)
+		{
+			const FVector At = Piece.Transform.GetLocation();
+			++Posts;
+			InTheWay += Crossings.ContainsByPredicate([&At](const FBox2D& Crossing) { return At.X > Crossing.Min.X && At.X < Crossing.Max.X && FMath::Abs(At.Y) > 500.0 && FMath::Abs(At.Y) < 800.0; }) ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a rail along the kerbs (%d posts)"), Posts), Posts > 100);
+	TestEqual(TEXT("none of it across a crossing"), InTheWay, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionTactileTest, "DreamCity.Streets.Connections.TactilePavingLeavesADrivewayOut",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

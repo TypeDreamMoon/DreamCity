@@ -1618,8 +1618,11 @@ namespace DreamCity::Project
 			}
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
 		}
-		// The city's fields, as its profiles read them where they lay a piece.
-		const FDreamCityFields Fields(City.Definition, Out.Layout, DreamCity::Connections::OpeningStamps(Out.Layout.Connections));
+		// The city's fields, as its profiles read them where they lay a piece: what the ways out and the crossings between
+		// junctions open among them.
+		TArray<FDreamCityFieldStamp> Openings = DreamCity::Connections::OpeningStamps(Out.Layout.Connections);
+		Openings.Append(DreamCity::Connections::CrossingStamps(Out.Layout));
+		const FDreamCityFields Fields(City.Definition, Out.Layout, Openings);
 		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));

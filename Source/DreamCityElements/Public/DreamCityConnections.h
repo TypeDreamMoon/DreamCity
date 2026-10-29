@@ -131,6 +131,11 @@ namespace DreamCity::Connections
 	 *  up to just past the street line -- a little wider than the way, for the pieces either side to end clear of it. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityFieldStamp> OpeningStamps(TConstArrayView<FDreamCityConnection> Connections);
 
+	/** What the crossings between junctions open: an Opening stamp over each sidewalk a crossing comes to, from the kerb out past
+	 *  the street line and half a metre wider each way than the crossing, so that a rail or a hedge by the kerb ends clear of it.
+	 *  The crossings at a road's ends need none: a street's profile runs between them. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityFieldStamp> CrossingStamps(const FDreamCityLayout& Layout);
+
 	/** Where nothing a street profile stands may be: each driveway across the sidewalk, street line to kerb. */
 	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> Driveways(TConstArrayView<FDreamCityConnection> Connections);
 }

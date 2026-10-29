@@ -150,6 +150,48 @@ namespace DreamCity::Connections
 		return Stamps;
 	}
 
+	TArray<FDreamCityFieldStamp> CrossingStamps(const FDreamCityLayout& Layout)
+	{
+		TArray<FDreamCityFieldStamp> Stamps;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		for (int32 SubEdge = 0; SubEdge < Streets.Roads.Num() && SubEdge < Layout.Network.SubEdges.Num(); ++SubEdge)
+		{
+			const FDreamCityRoadSurface& Road = Streets.Roads[SubEdge];
+			for (int32 Crossing = 0; Crossing < Road.MidCrossings.Num(); ++Crossing)
+			{
+				const FDreamCityRoadStrip& Mid = Road.MidCrossings[Crossing];
+				if (Mid.Left.Num() < 2 || Mid.Right.Num() < 2)
+				{
+					continue;
+				}
+				// Over each sidewalk the crossing comes to: from the kerb out past the street line, half a metre wider each way
+				// than the crossing.
+				for (int32 Side = 0; Side < 2; ++Side)
+				{
+					const FDreamCityRoadStrip& Walk = Side == 0 ? Road.LeftSidewalk : Road.RightSidewalk;
+					const TArray<FVector>& Kerb = Side == 0 ? Mid.Left : Mid.Right;
+					const TArray<FVector>& Far = Side == 0 ? Mid.Right : Mid.Left;
+					if (Walk.IsEmpty())
+					{
+						continue;
+					}
+					const double Wide = FVector::Dist2D(Walk.Left[0], Walk.Right[0]);
+					const FVector2D Along = FVector2D(Kerb.Last() - Kerb[0]).GetSafeNormal();
+					const FVector2D Outward = FVector2D(Kerb[0] - Far[0]).GetSafeNormal();
+					const FVector2D Near = FVector2D(Kerb[0]) - Along * 50.0;
+					const FVector2D Beyond = FVector2D(Kerb.Last()) + Along * 50.0;
+					FDreamCityFieldStamp& Stamp = Stamps.AddDefaulted_GetRef();
+					Stamp.Field = OpeningField;
+					Stamp.Source = FDreamCityIdBuilder(EDreamCityIdKind::Node).Id(Layout.Network.SubEdges[SubEdge].Id).Text(TEXT("crossing")).Int(Crossing).Int(Side).Build();
+					Stamp.Value = 1.0;
+					Stamp.Layer = Layout.Network.SubEdges[SubEdge].Layer;
+					Stamp.Polygon = { Near, Beyond, Beyond + Outward * (Wide + 50.0), Near + Outward * (Wide + 50.0) };
+				}
+			}
+		}
+		return Stamps;
+	}
+
 	TArray<TArray<FVector2D>> Driveways(const TConstArrayView<FDreamCityConnection> Connections)
 	{
 		TArray<TArray<FVector2D>> Out;
