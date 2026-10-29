@@ -152,6 +152,17 @@ namespace DreamCityRoadSurfacePrivate
 	/** No crossing between the junctions nearer the crossing at either end than this, clear of the turn arrows, cm. */
 	constexpr double MidblockClear = 4000.0;
 
+	/** A broken centre line's dashes and the gaps between them; a broken lane line's, and how far before a stop line its lanes
+	 *  come to it runs unbroken, cm. */
+	constexpr double CentreDash = 500.0;
+	constexpr double CentreDashGap = 500.0;
+	constexpr double LaneDash = 600.0;
+	constexpr double LaneDashGap = 900.0;
+	constexpr double LaneSolidReach = 3000.0;
+
+	/** Two yellow centre lines' middles apart, cm: a line's width between them. */
+	constexpr double DoubleLinesApart = 30.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -358,11 +369,33 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 		}
 		PaintedPieces.RemoveAll([](const TPair<double, double>& Piece) { return Piece.Value <= Piece.Key; });
 	}
-	const auto PaintLine = [&Line, &PaintedPieces, &Out](const EDreamCityRoadMarking Kind, const double Offset)
+	// A line Offset right of the centreline along every piece of the road that is painted: unbroken, or broken into dashes Dash
+	// long and Gap apart -- but unbroken over SolidAtStart from where the paint starts and SolidAtEnd up to where it ends.
+	const auto PaintLine = [&Line, &PaintedPieces, &Out, PaintFrom, PaintTo](const EDreamCityRoadMarking Kind, const double Offset, const bool bYellow = false,
+		const double Dash = 0.0, const double DashGap = 0.0, const double SolidAtStart = 0.0, const double SolidAtEnd = 0.0)
 	{
+		const auto Paint = [&](const double A, const double B)
+		{
+			if (B - A > UE_KINDA_SMALL_NUMBER)
+			{
+				Out.Markings.Add({ Kind, MakeLine(Line.Between(A, B), Offset), bYellow });
+			}
+		};
 		for (const TPair<double, double>& Piece : PaintedPieces)
 		{
-			Out.Markings.Add({ Kind, MakeLine(Line.Between(Piece.Key, Piece.Value), Offset) });
+			const double BrokenFrom = FMath::Max(Piece.Key, PaintFrom + SolidAtStart);
+			const double BrokenTo = FMath::Min(Piece.Value, PaintTo - SolidAtEnd);
+			if (Dash <= 0.0 || BrokenTo <= BrokenFrom)
+			{
+				Paint(Piece.Key, Piece.Value);
+				continue;
+			}
+			Paint(Piece.Key, BrokenFrom);
+			for (double At = BrokenFrom; At < BrokenTo; At += Dash + DashGap)
+			{
+				Paint(At, FMath::Min(At + Dash, BrokenTo));
+			}
+			Paint(BrokenTo, Piece.Value);
 		}
 	};
 	if (HalfMedian > 0)
@@ -371,7 +404,22 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	}
 	else if (bTwoWay)
 	{
-		PaintLine(EDreamCityRoadMarking::Centre, 0.0);
+		switch (Profile.CentreLine)
+		{
+		case EDreamCityCentreLine::Yellow:
+			PaintLine(EDreamCityRoadMarking::Centre, 0.0, true);
+			break;
+		case EDreamCityCentreLine::DoubleYellow:
+			PaintLine(EDreamCityRoadMarking::Centre, -DoubleLinesApart * 0.5, true);
+			PaintLine(EDreamCityRoadMarking::Centre, DoubleLinesApart * 0.5, true);
+			break;
+		case EDreamCityCentreLine::Dashed:
+			PaintLine(EDreamCityRoadMarking::Centre, 0.0, false, CentreDash, CentreDashGap);
+			break;
+		default:
+			PaintLine(EDreamCityRoadMarking::Centre, 0.0);
+			break;
+		}
 	}
 	if (LeftParking > 0)
 	{
@@ -407,27 +455,38 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 		}
 	}
 
-	TArray<double> Dividers;
-	const auto Divide = [&Dividers](const FBand& Band)
+	// The lines between lanes going the same way, and which way that is.
+	TArray<TPair<double, bool>> Dividers;
+	const auto Divide = [&Dividers](const FBand& Band, const bool bForwardLanes)
 	{
 		for (int32 Lane = 1; Lane < Band.Lanes; ++Lane)
 		{
-			Dividers.Add(Band.From + (Band.To - Band.From) * Lane / Band.Lanes);
+			Dividers.Emplace(Band.From + (Band.To - Band.From) * Lane / Band.Lanes, bForwardLanes);
 		}
 	};
 	if (bTwoWay)
 	{
-		Divide(BackwardBand);
-		Divide(ForwardBand);
+		Divide(BackwardBand, false);
+		Divide(ForwardBand, true);
 	}
 	else
 	{
-		Divide(Forward > 0 ? ForwardBand : BackwardBand); // a one-way road's lanes share the one band
+		Divide(Forward > 0 ? ForwardBand : BackwardBand, Forward > 0); // a one-way road's lanes share the one band
 	}
-	Dividers.Sort();
-	for (const double Divider : Dividers)
+	Dividers.Sort([](const TPair<double, bool>& A, const TPair<double, bool>& B) { return A.Key < B.Key; });
+	for (const TPair<double, bool>& Divider : Dividers)
 	{
-		PaintLine(EDreamCityRoadMarking::Lane, Divider);
+		if (Profile.LaneLine == EDreamCityLaneLine::Dashed)
+		{
+			// Unbroken over the last stretch before the stop line its lanes come to.
+			const bool bForwardLanes = Divider.Value;
+			PaintLine(EDreamCityRoadMarking::Lane, Divider.Key, false, LaneDash, LaneDashGap, !bForwardLanes && Input.Start.bStop ? LaneSolidReach : 0.0,
+				bForwardLanes && Input.End.bStop ? LaneSolidReach : 0.0);
+		}
+		else
+		{
+			PaintLine(EDreamCityRoadMarking::Lane, Divider.Key);
+		}
 	}
 
 	if (Input.Start.bStop && Backward > 0)

@@ -17,6 +17,32 @@
 // Left and right are a driver's, from the start node towards the end, as in junction shaping. The strips' ends
 // are the junctions' cut points exactly, so a road and the junctions it joins share their vertices.
 
+/** How the line between a road's two directions is painted, where no median divides them. */
+enum class EDreamCityCentreLine : uint8
+{
+	/** One white line, unbroken: the paint a road has unless its class says. */
+	White,
+
+	/** One yellow line: nobody overtakes across it. */
+	Yellow,
+
+	/** Two yellow lines side by side. */
+	DoubleYellow,
+
+	/** One white line broken into dashes: overtaking allowed. */
+	Dashed,
+};
+
+/** How the lines between lanes going the same way are painted. */
+enum class EDreamCityLaneLine : uint8
+{
+	/** Unbroken all along: the paint a road has unless its class says. */
+	Solid,
+
+	/** Broken into dashes, and unbroken over the last stretch before a stop line its lanes come to, where nobody changes lanes. */
+	Dashed,
+};
+
 struct FDreamCityRoadProfile
 {
 	/** Centreline to kerb on each side, cm. */
@@ -47,6 +73,10 @@ struct FDreamCityRoadProfile
 	/** A crossing over the road every so far between the crossings at its ends, cm, each MidblockDepth deep; 0 for none. */
 	double Midblock = 0;
 	double MidblockDepth = 0;
+
+	/** How its centre line and the lines between its lanes are painted. */
+	EDreamCityCentreLine CentreLine = EDreamCityCentreLine::White;
+	EDreamCityLaneLine LaneLine = EDreamCityLaneLine::Solid;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -112,10 +142,14 @@ enum class EDreamCityRoadMarking : uint8
 	Parking,
 };
 
+/** A line of paint; a broken line is a marking for each dash. */
 struct FDreamCityRoadMarking
 {
 	EDreamCityRoadMarking Kind = EDreamCityRoadMarking::Lane;
 	TArray<FVector> Points;
+
+	/** Painted yellow, not white. */
+	bool bYellow = false;
 };
 
 enum class EDreamCityRoadIssue : uint8

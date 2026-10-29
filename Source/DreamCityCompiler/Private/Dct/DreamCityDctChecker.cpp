@@ -549,7 +549,7 @@ namespace DreamCity::Dct
 						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
-							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight") };
+							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -2850,7 +2850,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
-						|| Name == TEXT("BusLane") || Name == TEXT("Guides") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -3029,9 +3029,35 @@ namespace DreamCity::Dct
 					{
 						ReadControl(Statement, Class.Street.Control);
 					}
+					else if (Name == TEXT("CentreLine"))
+					{
+						const FString Word = WordOf(Statement);
+						static const TPair<const TCHAR*, EDreamCityCentreLine> Lines[] = { { TEXT("White"), EDreamCityCentreLine::White }, { TEXT("Yellow"), EDreamCityCentreLine::Yellow },
+							{ TEXT("DoubleYellow"), EDreamCityCentreLine::DoubleYellow }, { TEXT("Dashed"), EDreamCityCentreLine::Dashed } };
+						if (const TPair<const TCHAR*, EDreamCityCentreLine>* Line = Algo::FindByPredicate(Lines, [&Word](const TPair<const TCHAR*, EDreamCityCentreLine>& Each) { return Word == Each.Key; }))
+						{
+							Class.Street.CentreLine = Line->Value;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("CentreLine is White, one unbroken line; Yellow, one nobody overtakes across; DoubleYellow, two of those; or Dashed, a white line broken into dashes"));
+						}
+					}
+					else if (Name == TEXT("LaneLine"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word == TEXT("Solid") || Word == TEXT("Dashed"))
+						{
+							Class.Street.LaneLine = Word == TEXT("Dashed") ? EDreamCityLaneLine::Dashed : EDreamCityLaneLine::Solid;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("LaneLine is Solid, the lines between lanes unbroken, or Dashed, broken but for the last 30 m before a stop line"));
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.

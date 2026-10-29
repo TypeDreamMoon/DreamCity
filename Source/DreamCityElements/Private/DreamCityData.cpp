@@ -2239,6 +2239,11 @@ namespace DreamCity
 		// The bus lanes' paint, where the city has any.
 		const int32 BusLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBusLane.IsEmpty() || !Road.RightBusLane.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BusLane) : INDEX_NONE;
+		// The yellow paint, where the city has any.
+		const int32 YellowAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
+		{
+			return Road.Markings.ContainsByPredicate([](const FDreamCityRoadMarking& Line) { return Line.bYellow; });
+		}) ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::MarkingYellow) : INDEX_NONE;
 		FDreamCitySurfaceMesh& Ground = OutSurfaces[GroundAt];
 		FDreamCitySurfaceMesh& Carriageway = OutSurfaces[CarriagewayAt];
 		FDreamCitySurfaceMesh& Sidewalk = OutSurfaces[SidewalkAt];
@@ -2931,7 +2936,7 @@ namespace DreamCity
 			}
 			for (const FDreamCityRoadMarking& Line : Road.Markings)
 			{
-				AddLine(Marking, Line.Points);
+				AddLine(Line.bYellow && YellowAt != INDEX_NONE ? OutSurfaces[YellowAt] : Marking, Line.Points);
 			}
 		}
 		// Flat, where a block stands a kerb above a road with no sidewalk on its side, its land meets the carriageway: a kerb's

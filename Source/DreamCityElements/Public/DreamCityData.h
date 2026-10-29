@@ -81,6 +81,8 @@ enum class EDreamCitySurfaceKind : uint8
 	Lettering,
 	/** A lane for buses alone, painted from crossing to crossing (FDreamCityRoadSurface::LeftBusLane). */
 	BusLane,
+	/** Lines painted yellow: a centre line nobody overtakes across (FDreamCityRoadMarking::bYellow). */
+	MarkingYellow,
 };
 
 /**

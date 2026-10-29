@@ -1022,6 +1022,8 @@ namespace DreamCity
 			Input.Profile.RightParking = Class.Parking;
 			Input.Profile.bKeepRight = Settings.bKeepRight;
 			Input.Profile.bBusLanes = Class.bBusLane;
+			Input.Profile.CentreLine = Class.CentreLine;
+			Input.Profile.LaneLine = Class.LaneLine;
 			if (!Class.bFoot && !Edge.bRoundabout && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
 			{
 				Input.Profile.Midblock = Class.Midblock;

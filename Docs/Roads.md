@@ -183,7 +183,12 @@ A road's centreline from its start node to its end node, its profile, and the tw
   it, both in centimetres. Neither depends on where the road was cut.
 - Paint: a centre line where no median divides the two directions, lane lines within each direction, a line
   between the lanes and the parking, and stop lines across the lanes arriving at each end that asks for one. Traffic keeps right unless the profile says
-  otherwise.
+  otherwise. A line is white and unbroken unless the road's class says (`CentreLine`, `LaneLine`;
+  `FDreamCityRoadProfile::CentreLine`, `LaneLine`): its centre line `Yellow`, one line nobody overtakes across, `DoubleYellow`,
+  two of those 15 cm apart either side of the middle, or `Dashed`, white dashes 5 m long and 5 m apart; its lines between lanes
+  `Dashed`, 6 m of paint and 9 m of gap, unbroken over the last 30 m before the stop line their lanes come to, where nobody
+  changes lanes. A broken line is a marking for each dash; a yellow one says so (`FDreamCityRoadMarking::bYellow`) and is baked
+  as a surface of its own, `MarkingYellow` (`MI_MarkingYellow`, a deep amber).
 - Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway
   less its parking -- narrower parking where the lanes beside it would be left less than 2 m each --
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,

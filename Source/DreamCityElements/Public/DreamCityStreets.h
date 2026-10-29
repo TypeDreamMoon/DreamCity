@@ -72,6 +72,10 @@ struct FDreamCityStreetClass
 	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for a way they walk. People stand on it,
 	 *  going up it only (Transit.md, Stations' escalators). */
 	double Moving = 0;
+
+	/** How its centre line and the lines between its lanes are painted (Roads.md, The paint). */
+	EDreamCityCentreLine CentreLine = EDreamCityCentreLine::White;
+	EDreamCityLaneLine LaneLine = EDreamCityLaneLine::Solid;
 };
 
 struct FDreamCityStreetSettings
