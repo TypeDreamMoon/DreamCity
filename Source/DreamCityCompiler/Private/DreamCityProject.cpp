@@ -939,11 +939,7 @@ namespace DreamCityProjectPrivate
 				Heights.EndEase = Heights.EaseFrom(Heights.EndCut, -1.0, Heights.EndFace);
 				Heights.HoldCentre(MaxGradeOf(Sub.Class));
 			}
-			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
-				&Road.LeftParking, &Road.RightParking, &Road.LeftBusLane, &Road.RightBusLane })
-			{
-				SetOnRoad(*Strip, Heights);
-			}
+			Road.ForEachStrip([&Heights](FDreamCityRoadStrip& Strip) { SetOnRoad(Strip, Heights); });
 			for (FDreamCityRoadMarking& Marking : Road.Markings)
 			{
 				SetOnRoad(Marking.Points, Heights);

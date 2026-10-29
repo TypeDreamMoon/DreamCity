@@ -527,20 +527,11 @@ namespace DreamCityStreetsPrivate
 				Point.Z += RiseAt(StationOn(Rows, Stations, FVector2D(Point)));
 			}
 		};
-		for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
-			&Road.LeftParking, &Road.RightParking, &Road.LeftBusLane, &Road.RightBusLane, &Road.LeftBikeLane, &Road.RightBikeLane })
+		Road.ForEachStrip([&Lift](FDreamCityRoadStrip& Strip)
 		{
-			Lift(Strip->Left);
-			Lift(Strip->Right);
-		}
-		for (TArray<FDreamCityRoadStrip>* Strips : { &Road.LeftTactile, &Road.RightTactile, &Road.Humps })
-		{
-			for (FDreamCityRoadStrip& Strip : *Strips)
-			{
-				Lift(Strip.Left);
-				Lift(Strip.Right);
-			}
-		}
+			Lift(Strip.Left);
+			Lift(Strip.Right);
+		});
 		for (FDreamCityRoadMarking& Marking : Road.Markings)
 		{
 			Lift(Marking.Points);

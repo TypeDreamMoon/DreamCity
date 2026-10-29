@@ -282,6 +282,39 @@ struct FDreamCityRoadSurface
 	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for one they walk. Paved in steps as a stair
 	 *  is; its sides its profile's, no parapet (FDreamCityStreetClass::Moving). */
 	double Moving = 0;
+
+	/** Each of the strips it is made of, once: what is raised or set on the ground where the road is, so that nothing laid on
+	 *  it is left where it was. Its lines and lanes are not strips. */
+	template <typename FVisit>
+	void ForEachStrip(FVisit&& Visit)
+	{
+		EachStrip(*this, Visit);
+	}
+
+	template <typename FVisit>
+	void ForEachStrip(FVisit&& Visit) const
+	{
+		EachStrip(*this, Visit);
+	}
+
+private:
+	template <typename FSurface, typename FVisit>
+	static void EachStrip(FSurface& Surface, FVisit& Visit)
+	{
+		for (auto* Strip : { &Surface.Carriageway, &Surface.LeftSidewalk, &Surface.RightSidewalk, &Surface.StartCrossing, &Surface.EndCrossing,
+			&Surface.Median, &Surface.LeftParking, &Surface.RightParking, &Surface.LeftBusLane, &Surface.RightBusLane, &Surface.LeftBikeLane,
+			&Surface.RightBikeLane })
+		{
+			Visit(*Strip);
+		}
+		for (auto* Strips : { &Surface.MidCrossings, &Surface.LeftTactile, &Surface.RightTactile, &Surface.Humps })
+		{
+			for (auto& Strip : *Strips)
+			{
+				Visit(Strip);
+			}
+		}
+	}
 };
 
 /** Builds one road's surface. A pure function of its input. */
