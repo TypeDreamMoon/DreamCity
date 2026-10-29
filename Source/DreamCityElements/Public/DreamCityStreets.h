@@ -94,6 +94,10 @@ struct FDreamCityStreetClass
 
 	/** A hump across its carriageway a little before each stop line (Roads.md, The paint). */
 	bool bHumps = false;
+
+	/** Traffic coming into a junction of three roads or more by its roads is shown which way leads where, on a sign a corner
+	 *  profile stands before the junction (corner.first_directions; Grammar.md, Direction signs). */
+	bool bDirections = false;
 };
 
 struct FDreamCityStreetSettings

@@ -408,34 +408,29 @@ namespace DreamCity::Lettering
 		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing, /*bCoarse=*/true);
 	}
 
-	namespace
+	bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs)
 	{
-		/** Flat triangles stood upright facing Forward made level, their middle Lift in front of Location: read from in front,
-		 *  left to right. Their texture coordinates are their flat corners. */
-		bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs)
+		const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
+		if (Facing.IsZero())
 		{
-			const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
-			if (Facing.IsZero())
-			{
-				return false;
-			}
-			// Read from in front: the reader's right is Facing x Up. A triangle counter-clockwise in (Right, Up) faces away from
-			// the reader, so each is laid the other way round.
-			const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
-			const FVector Origin = Location + Facing * Lift;
-			OutWorld.Reserve(OutWorld.Num() + Corners.Num());
-			OutUVs.Reserve(OutUVs.Num() + Corners.Num());
-			for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
-			{
-				for (const int32 Corner : { 0, 2, 1 })
-				{
-					const FVector2D& Flat = Corners[Index + Corner];
-					OutWorld.Add(Origin + Right * Flat.X + FVector::UpVector * Flat.Y);
-					OutUVs.Add(Flat);
-				}
-			}
-			return true;
+			return false;
 		}
+		// Read from in front: the reader's right is Facing x Up. A triangle counter-clockwise in (Right, Up) faces away from
+		// the reader, so each is laid the other way round.
+		const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
+		const FVector Origin = Location + Facing * Lift;
+		OutWorld.Reserve(OutWorld.Num() + Corners.Num());
+		OutUVs.Reserve(OutUVs.Num() + Corners.Num());
+		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		{
+			for (const int32 Corner : { 0, 2, 1 })
+			{
+				const FVector2D& Flat = Corners[Index + Corner];
+				OutWorld.Add(Origin + Right * Flat.X + FVector::UpVector * Flat.Y);
+				OutUVs.Add(Flat);
+			}
+		}
+		return true;
 	}
 
 	bool AddLettering(FDreamCitySurfaceMesh& Mesh, const FString& Text, const FVector& Location, const FVector& Forward, const double Height, const double Width,

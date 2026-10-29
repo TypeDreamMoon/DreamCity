@@ -200,14 +200,14 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
 
-    Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
-    Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord
-    Start when corner.first_control == 1 && corner.first_in > 0 -> mesh(Kit.YieldStart, Fit = None, Place = 0.5)
-    Start -> nil
-    End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
-    End when corner.last_control == 2 && corner.last_in > 0 -> StopEnd StopEndWord
-    End when corner.last_control == 1 && corner.last_in > 0 -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
-    End -> nil
+    Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight StartWays
+    Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord StartWays
+    Start when corner.first_control == 1 && corner.first_in > 0 -> YieldStart StartWays
+    Start -> StartWays
+    End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight EndWays
+    End when corner.last_control == 2 && corner.last_in > 0 -> StopEnd StopEndWord EndWays
+    End when corner.last_control == 1 && corner.last_in > 0 -> YieldEnd EndWays
+    End -> EndWays
     StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
     EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
@@ -232,6 +232,24 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
     NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
+    YieldStart -> mesh(Kit.YieldStart, Fit = None, Place = 0.5)
+    YieldEnd -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
+
+    // Before a junction, for the traffic a road whose class says Directions brings in by either end, a direction sign 12 m
+    // back along that road: a post by the kerb, an arm over the lanes and a plate hanging from it, facing that traffic --
+    // a start's back along -Y, an end's along +Y -- its face marked for the bake to draw which way leads where.
+    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays -> nil
+    EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
+    EndWays -> nil
+    WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
+    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
+    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
+    WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.13m, 5.9m), Facing = (0, -1, 0))
+    WaysEndPost    -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, 12.4m, 0))
+    WaysEndArm     -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, 12.41m, 7.1m))
+    WaysEndPlate   -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, 12.6m, 4.7m))
+    WaysEndFace    -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, 12.73m, 5.9m), Facing = (0, 1, 0))
 }
 
 // The traffic lights alone, for a city whose roads have no profile of their own -- no bollards to go with them: a traffic

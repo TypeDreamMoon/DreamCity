@@ -116,6 +116,11 @@ namespace DreamCity::CornerValues
 	 *  first, 3 by lights. */
 	inline const FName FirstControl = TEXT("first_control");
 	inline const FName LastControl = TEXT("last_control");
+
+	/** 1 where traffic coming in by each of the two roads is to be shown which way leads where -- its class says Directions,
+	 *  it comes in by the corner and the junction has three roads or more -- else 0 (Grammar.md, Direction signs). */
+	inline const FName FirstDirections = TEXT("first_directions");
+	inline const FName LastDirections = TEXT("last_directions");
 }
 
 /**

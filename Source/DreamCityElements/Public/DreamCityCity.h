@@ -161,6 +161,9 @@ struct FDreamCityDistrictRules
 	/** The words its signs are written with (SignWords; DreamCity::LetterSigns); empty takes the city's. */
 	TArray<FString> SignWords;
 
+	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
+	FString Title;
+
 	/** Blocks reserved whole, by share or by merit: a reserved block is one lot whose grammar is the reservation's
 	 *  name. A reservation with a count chooses by the score its expression gives each block (ReserveScores, in the
 	 *  same order; INDEX_NONE for a share). */
@@ -227,6 +230,9 @@ struct FDreamCityLandmark
 	/** What its lot is for, and what the place is in a story (FDreamCityLot::Use, Story); none says nothing. */
 	FName Use;
 	FName Story;
+
+	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
+	FString Title;
 
 	/** Where the .dct declares the landmark and gives its Grammar. */
 	FDreamCitySourcePosition Position;

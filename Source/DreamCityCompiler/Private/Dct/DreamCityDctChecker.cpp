@@ -231,6 +231,18 @@ namespace DreamCity::Dct
 				return FString();
 			}
 
+			/** Title = "Old Town": what signs call a district or a landmark, a string with something in it. */
+			void ReadTitle(const FDctStatement& Statement, const TCHAR* Of, FString& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (Value && Value->Kind == EAstExpr::String && !Value->Text.TrimStartAndEnd().IsEmpty())
+				{
+					Out = Value->Text;
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s's Title is what direction signs call it, as in Title = \"Old Town\""), Of));
+			}
+
 			/** SignWords = ("Ramen", "Cafe"): the words signs are written with, each a string with something in it. */
 			void ReadSignWords(const FDctStatement& Statement, TArray<FString>& Out)
 			{
@@ -583,7 +595,7 @@ namespace DreamCity::Dct
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
 							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Tactile"), TEXT("Humps"),
-							TEXT("SignWords") };
+							TEXT("Directions"), TEXT("SignWords"), TEXT("Title") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -2888,7 +2900,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
-						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Humps") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Humps") || Name == TEXT("Directions") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2959,6 +2971,17 @@ namespace DreamCity::Dct
 						else
 						{
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Humps is true, a hump across its carriageway before each stop line, or false"));
+						}
+					}
+					else if (Name == TEXT("Directions"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bDirections = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Directions is true, a sign before each junction its roads come into showing which way leads where, or false"));
 						}
 					}
 					else if (Name == TEXT("BusLane"))
@@ -3144,7 +3167,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Tactile, Humps, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Tactile, Humps, Directions, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.
@@ -3918,9 +3941,13 @@ namespace DreamCity::Dct
 							Landmark.Use = FName(Word);
 						}
 					}
+					else if (Name == TEXT("Title"))
+					{
+						ReadTitle(Statement, TEXT("a landmark"), Landmark.Title);
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback, Arch and Use"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback, Arch, Use and Title"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Footprint")))
@@ -4059,6 +4086,10 @@ namespace DreamCity::Dct
 					{
 						ReadSignWords(Statement, Rules.SignWords);
 					}
+					else if (Name == TEXT("Title"))
+					{
+						ReadTitle(Statement, *FString::Printf(TEXT("a %s"), *Block.Keyword), Rules.Title);
+					}
 					else if (Name == TEXT("Reserve"))
 					{
 						CompileReserve(Statement, Rules.Reserve, Rules.ReserveScores);
@@ -4093,7 +4124,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

@@ -60,6 +60,12 @@ namespace DreamCity::Lettering
 	 */
 	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
 
+	/** Flat triangles, counter-clockwise in X to the right and Y up, stood upright facing Forward made level, their origin Lift
+	 *  in front of Location: read from in front, X to the reader's right. Added to OutWorld three corners each, wound to face
+	 *  the reader, and their flat corners to OutUVs. False, adding nothing, where Forward is upright. */
+	DREAMCITYELEMENTS_API bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, double Lift, TArray<FVector>& OutWorld,
+		TArray<FVector2D>& OutUVs);
+
 	/** ShapeSign's triangles standing upright, facing Forward made level, their middle SignWordsLift in front of Location;
 	 *  added to OutCorners three corners each, wound to face the reader, and their flat corners to OutUVs. False, adding
 	 *  nothing, where Forward is upright or the font cannot be read. */

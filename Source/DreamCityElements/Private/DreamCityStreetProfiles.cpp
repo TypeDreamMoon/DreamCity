@@ -670,6 +670,15 @@ namespace DreamCity
 				};
 				Section.Values.Add(CornerValues::FirstControl, ControlOf(First));
 				Section.Values.Add(CornerValues::LastControl, ControlOf(Last));
+				// Where traffic coming in by each road is shown which way leads where: its class says so, it comes in by the
+				// corner, and the junction has three roads or more.
+				const auto Directed = [&Network, &Classes, &Junction](const int32 SubEdge, const double In)
+				{
+					const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge);
+					return Class && Class->Street.bDirections && In > 0.0 && Junction.Cuts.Num() >= 3 ? 1.0 : 0.0;
+				};
+				Section.Values.Add(CornerValues::FirstDirections, Directed(Corner.First, Section.Values[CornerValues::FirstIn]));
+				Section.Values.Add(CornerValues::LastDirections, Directed(Corner.Last, Section.Values[CornerValues::LastIn]));
 				Out.Add(MoveTemp(Corner));
 			}
 		}

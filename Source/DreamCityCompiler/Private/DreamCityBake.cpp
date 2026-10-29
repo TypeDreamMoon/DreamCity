@@ -6,6 +6,7 @@
 #include "DreamCityBakeSource.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
+#include "DreamCityDirections.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
@@ -593,6 +594,22 @@ namespace DreamCity::Project
 		const FString Font = DreamCity::Lettering::DefaultFont();
 		FString Missing;
 		bool bFontRead = true;
+		// What direction signs call the districts and the landmarks that have titles.
+		TMap<FDreamCityId, FString> Titles;
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			if (!District.Title.IsEmpty())
+			{
+				Titles.Add(DreamCity::DistrictId(Layout.City, District.Name), District.Title);
+			}
+		}
+		for (const FDreamCityLandmark& Landmark : City.Definition.Landmarks)
+		{
+			if (!Landmark.Title.IsEmpty())
+			{
+				Titles.Add(DreamCity::LandmarkId(Layout.City, Landmark.Name), Landmark.Title);
+			}
+		}
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
@@ -633,6 +650,25 @@ namespace DreamCity::Project
 						const FDreamCityPoint Face = PointOf(Marked);
 						bFontRead = DreamCity::Lettering::AddLettering(Lettering, *Title, Face.Location, Face.Forward, DreamCity::Lettering::SignHeight,
 							DreamCity::Lettering::SignWidth, DreamCity::Lettering::SignLift, Font, &Missing) || FVector(Face.Forward.X, Face.Forward.Y, 0.0).IsNearlyZero();
+					}
+					continue;
+				}
+				// Nor is a direction sign's face: which way leads where is drawn on it, for the traffic coming in by its road.
+				if (Marked.Tags.Contains(DreamCity::Grammar::DirectionsTag))
+				{
+					const int32 Arriving = Street.PointRoads.IsValidIndex(Index) ? Street.PointRoads[Index] : Street.SubEdge;
+					if (Street.IsCorner() && bFontRead && Marked.Size.X > 0.0 && Marked.Size.Y > 0.0)
+					{
+						const FDreamCityDirections Ways = DreamCity::Directions::WaysOut(Layout, Street.Node, Arriving, Titles);
+						TArray<FVector2D> Flat;
+						bFontRead = DreamCity::Directions::ShapeSign(Ways, Marked.Size.X, Marked.Size.Y, Font, Flat, &Missing);
+						TArray<FVector> Corners;
+						TArray<FVector2D> UVs;
+						const FDreamCityPoint Face = PointOf(Marked);
+						if (DreamCity::Lettering::Stand(Flat, Face.Location, Face.Forward, DreamCity::Lettering::NameLift, Corners, UVs))
+						{
+							Lettering.AddTriangles(Corners, UVs);
+						}
 					}
 					continue;
 				}

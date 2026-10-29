@@ -318,6 +318,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), Neon(FColor(228, 96, 156)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), Neon(FColor(240, 236, 226)) },
+			// A guide sign's blue, an enamel a little worn: a direction sign's plate.
+			{ TEXT("/DreamCity/Kits/Materials/MI_GuideBlue"), Look(FColor(34, 76, 138), 0.42f, 0.0f, 0.0f, 0.0f, 0.03f) },
 		};
 	}
 

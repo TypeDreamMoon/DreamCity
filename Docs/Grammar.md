@@ -199,8 +199,8 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
-(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too, and a building's `sign`
-(Corner profiles, Overhead wires, Name plates, Signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too, and a building's `sign` and a corner's `directions`
+(Corner profiles, Overhead wires, Name plates, Signs, Direction signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
@@ -475,6 +475,7 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 | `corner.first_in`, `corner.last_in` | the lanes on the corner's side of each road that come into the junction: where traffic arrives by the corner -- by its start where traffic keeps right, by its end where it keeps left |
 | `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
 | `corner.first_control`, `corner.last_control` | how each road comes into the junction (`City.md`, Junctions): 0 on its way, 1 giving way, 2 stopping first, 3 by lights |
+| `corner.first_directions`, `corner.last_directions` | 1 where the traffic each road brings in by the corner is to be shown which way leads where -- its class says `Directions`, it comes in by the corner and the junction has three roads or more -- else 0 ([Direction signs](#direction-signs)) |
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
 marks is kept with the road whose end of the corner it stands nearer and the junction (`City.md`): `point("signal")` is
@@ -607,6 +608,35 @@ are marked on each face that is read -- here a blade sign standing out from a ba
 
 A sign's words are read from across a street, and there are many of them: each curve of their glyphs is drawn with fewer
 pieces than a name plate's -- within a fortieth of the em of it, three at most (`DreamCity::Lettering::Shape`, Coarse).
+
+### Direction signs
+
+Traffic coming into a junction of three roads or more by a road whose class says `Directions = true` (`City.md`) is shown
+which way leads where. `corner.first_directions` and `corner.last_directions` are 1 where the traffic each of a corner's two
+roads brings in by it is to be shown, and a corner profile stands a sign for it and marks its face with
+`point("directions", Size = (w, h))`; the bake draws there, for the traffic coming in by the road the point stands nearer the
+end of, its ways out (`DreamCity::Directions::WaysOut`, `DreamCityDirections.h`): of the junction's other roads with a lane
+leaving it, the one nearest straight on within 35 degrees, and on either side the one nearest square to the way in. Each
+says, a line each, its road's `Title` -- not straight on where it is the road coming in -- and where it leads, followed from
+the junction for 800 m as straight as the roads let it: the `Title` of the first landmark whose lot comes within 60 m of
+it, else of the first district other than the one coming in whose lots face it (`City.md`). The face is drawn as a diagram
+in the city's lettering (`DreamCity::Directions::ShapeSign`): an arrow up from the bottom of the middle to a junction a
+little under the middle, on up to a head where there is a way straight on and out to a head on either side where there is a
+way that way, what each way says above its head straight on and beside its head each side. Like the name plates, the signs
+are the bake's: a city grown at run time draws its streets as baked.
+
+The library's `StreetCorner` stands one 12 m back along the road coming in, before its crossing and stop line: a post by
+the kerb, an arm over the lanes and a plate in a guide sign's blue hanging from it, 4.4 m by 2.4 m with its bottom 4.7 m up,
+facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `DirectionPlate`, boxes):
+
+```text
+    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays -> nil
+    WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
+    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
+    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
+    WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.13m, 5.9m), Facing = (0, -1, 0))
+```
 
 ## Diagnostics
 

@@ -95,6 +95,10 @@ namespace DreamCity::Grammar
 	/** The point a rule marks a sign's face with: words of its city are written there, as big as its Size
 	 *  (DreamCity::LetterSigns), and it is no place to go to. */
 	inline const FName SignTag(TEXT("sign"));
+
+	/** The point a corner profile marks a direction sign's face with: which way leads where is drawn there, as big as its Size
+	 *  (DreamCity::Directions), for the traffic coming in by the road the point stands nearer the end of. */
+	inline const FName DirectionsTag(TEXT("directions"));
 }
 
 /**
