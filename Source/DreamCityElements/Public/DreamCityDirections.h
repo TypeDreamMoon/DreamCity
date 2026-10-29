@@ -65,7 +65,7 @@ namespace DreamCity::Directions
 	 * whose middle comes within LandmarkNear of it, else of the first district other than the one coming in -- the district of
 	 * most of the lots beside the road it comes by -- a lot of which faces the way, its middle within DistrictNear beside it
 	 * and PastTheJunction along it at least. First is by how far along the way. Titles are by identity: districts' and
-	 * landmark lots'.
+	 * landmark lots'. Where every way out leads to one place, none of them says it: that tells nobody which way to take.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityDirections WaysOut(const FDreamCityLayout& Layout, int32 Node, int32 Arriving, const TMap<FDreamCityId, FString>& Titles);
 

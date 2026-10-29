@@ -331,6 +331,7 @@ namespace DreamCity::Directions
 			}
 		}
 		const FString ComingIn = TitleOf(Arriving);
+		TArray<FString> Leads;
 		for (FDreamCityWayOut* Way : { &Out.Left, &Out.Straight, &Out.Right })
 		{
 			if (!Way->IsSet())
@@ -346,6 +347,16 @@ namespace DreamCity::Directions
 			if (!Where.IsEmpty() && !Way->Words.Contains(Where))
 			{
 				Way->Words.Add(Where);
+				Leads.Add(Where);
+			}
+		}
+		// Where every way out leads to one place, saying so tells nobody which way to take.
+		const int32 Ways = (Out.Left.IsSet() ? 1 : 0) + (Out.Straight.IsSet() ? 1 : 0) + (Out.Right.IsSet() ? 1 : 0);
+		if (Ways > 1 && Leads.Num() == Ways && !Leads.ContainsByPredicate([&Leads](const FString& Each) { return Each != Leads[0]; }))
+		{
+			for (FDreamCityWayOut* Way : { &Out.Left, &Out.Straight, &Out.Right })
+			{
+				Way->Words.Remove(Leads[0]);
 			}
 		}
 		return Out;
