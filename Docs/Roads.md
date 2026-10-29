@@ -200,6 +200,14 @@ A road's centreline from its start node to its end node, its profile, and the tw
   roads or more that a road of a class saying `JunctionPaving = true` comes into is paved in colour (`FDreamCityJunction::bPaved`):
   its face is baked as `ColourPaving` (`MI_ColourPaving`, a dull oxblood) in place of the carriageway; the crossings on its
   roads are not part of it and stay as they are.
+- Tactile paving (`FDreamCityRoadSurface::LeftTactile`, `RightTactile`): on each sidewalk of a road whose class says
+  `Tactile = 1.6m`, where the sidewalk is wide enough for a guiding strip that far in from the kerb and 15 cm of paving
+  outside it, a guiding strip 30 cm wide that far in, from the middle of the crossing at one end to the middle of the one at
+  the other -- the road's whole length where it has none; at each crossing, at its ends and between its junctions, tiles
+  warning of it by the kerb, 60 cm deep and as wide as the crossing, and a guiding piece 30 cm wide across from them to the
+  strip at the crossing's middle -- the turn a person following the strip takes to the crossing. A row every metre along.
+  Baked as `Tactile` (`MI_Tactile`, the tiles' yellow) half a centimetre over the sidewalk, but for what lies over a
+  driveway, where the sidewalk drops (City.md, Ways out).
 - Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway
   less its parking -- narrower parking where the lanes beside it would be left less than 2 m each --
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,

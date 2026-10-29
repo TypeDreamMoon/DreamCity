@@ -205,6 +205,42 @@ bool FDreamCityConnectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionTactileTest, "DreamCity.Streets.Connections.TactilePavingLeavesADrivewayOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityConnectionTactileTest::RunTest(const FString& Parameters)
+{
+	// The garages' street with tactile paving 1.6 m in from each kerb: none of it over a driveway, where the sidewalk drops.
+	FFileTable Table = Files();
+	Table.Texts[TEXT("Cities/Drives.dct")] = Table.Texts[TEXT("Cities/Drives.dct")].Replace(TEXT("Profile = Rails; }"), TEXT("Profile = Rails; Tactile = 1.6m; }"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Drives.dct"), SmallSources(Table));
+	if (!TestFalse(TEXT("the city compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	int32 Laid = 0;
+	int32 OverDriveways = 0;
+	for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+	{
+		for (int32 Index = 0; Surface.Kind == EDreamCitySurfaceKind::Tactile && Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			++Laid;
+			const FVector Middle = FVector(Surface.Positions[Surface.Indices[Index]] + Surface.Positions[Surface.Indices[Index + 1]] + Surface.Positions[Surface.Indices[Index + 2]]) / 3.0;
+			for (const FDreamCityConnection& Connection : Built.Layout.Connections)
+			{
+				OverDriveways += Connection.bConnected && Connection.Kind == EDreamCityConnectionKind::Vehicle && FMath::Sign(Connection.To.Y) == FMath::Sign(Middle.Y)
+					&& Across(Connection.From, Connection.To, Middle) < Connection.Width * 0.5 - 10.0 && FMath::Abs(Middle.Y) > 500.0 && FMath::Abs(Middle.Y) < 800.0 ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("tactile paving laid (%d triangles)"), Laid), Laid > 100);
+	TestEqual(TEXT("none over a driveway"), OverDriveways, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionJunctionTest, "DreamCity.Streets.Connections.AWayOutCrossesNoJunction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

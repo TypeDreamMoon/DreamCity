@@ -580,6 +580,60 @@ namespace DreamCityDataPrivate
 		}
 	}
 
+	/** A strip's quads, as AddStrip lays them, but for each whose middle lies within one of Rings. */
+	void AddStripOutside(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift, const TConstArrayView<TArray<FVector2D>> Rings)
+	{
+		const auto Within = [&Rings](const FVector2D& Point)
+		{
+			return Rings.ContainsByPredicate([&Point](const TArray<FVector2D>& Ring)
+			{
+				bool bInside = false;
+				for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+				{
+					const FVector2D& P = Ring[Index];
+					const FVector2D& Q = Ring[Previous];
+					bInside ^= (P.Y > Point.Y) != (Q.Y > Point.Y) && Point.X < (Q.X - P.X) * (Point.Y - P.Y) / (Q.Y - P.Y) + P.X;
+				}
+				return bInside;
+			});
+		};
+		// Runs of rows between the quads left out, each laid as a strip of its own.
+		FDreamCityRoadStrip Run;
+		const auto Lay = [&Mesh, &Run, Lift]()
+		{
+			if (Run.Left.Num() >= 2)
+			{
+				AddStrip(Mesh, Run, Lift);
+			}
+			Run = FDreamCityRoadStrip();
+		};
+		const auto Take = [&Run, &Strip](const int32 Row)
+		{
+			Run.Left.Add(Strip.Left[Row]);
+			Run.Right.Add(Strip.Right[Row]);
+			Run.LeftUV.Add(Strip.LeftUV.IsValidIndex(Row) ? Strip.LeftUV[Row] : FVector2D(Strip.Left[Row]));
+			Run.RightUV.Add(Strip.RightUV.IsValidIndex(Row) ? Strip.RightUV[Row] : FVector2D(Strip.Right[Row]));
+		};
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		for (int32 Row = 0; Row + 1 < Count; ++Row)
+		{
+			if (Within(FVector2D(Strip.Left[Row] + Strip.Right[Row] + Strip.Left[Row + 1] + Strip.Right[Row + 1]) * 0.25))
+			{
+				Lay();
+				continue;
+			}
+			if (Run.Left.IsEmpty())
+			{
+				Take(Row);
+			}
+			Take(Row + 1);
+		}
+		Lay();
+	}
+
+	/** Tactile paving lies this far over the sidewalk, cm. */
+	constexpr float TactileLift = 0.5f;
+
 	/** A crossing's bars, how wide each and the gap between, and how far in from the kerbs the first and last stay at least,
 	 *  cm. */
 	constexpr double ZebraBar = 45.0;
@@ -2242,6 +2296,9 @@ namespace DreamCity
 		// The bicycle lanes' paint, where the city has any.
 		const int32 BikeLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBikeLane.IsEmpty() || !Road.RightBikeLane.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BikeLane) : INDEX_NONE;
+		// The tactile paving, where the city has any.
+		const int32 TactileAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftTactile.IsEmpty() || !Road.RightTactile.IsEmpty(); })
+			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tactile) : INDEX_NONE;
 		// The junctions paved in colour, where the city has any.
 		const int32 PavedAt = Streets.Junctions.ContainsByPredicate([](const FDreamCityJunction& Junction) { return Junction.bPaved; })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::ColourPaving) : INDEX_NONE;
@@ -2927,6 +2984,14 @@ namespace DreamCity
 			{
 				AddStrip(Sidewalk, Road.RightSidewalk, WalkLift(RightKerb));
 				AddKerbFace(Kerbs, Road.Carriageway.Right, RightKerb, -1.0);
+			}
+			// Tactile paving on each sidewalk, but over a driveway, where the sidewalk drops.
+			for (int32 Side = 0; TactileAt != INDEX_NONE && Side < 2; ++Side)
+			{
+				for (const FDreamCityRoadStrip& Strip : Side == 0 ? Road.LeftTactile : Road.RightTactile)
+				{
+					AddStripOutside(OutSurfaces[TactileAt], Strip, WalkLift(Side == 0 ? LeftKerb : RightKerb) + TactileLift, Side == 0 ? LeftDrives : RightDrives);
+				}
 			}
 			AddZebra(Crossing, Road.StartCrossing, Road.Carriageway, OnCarriagewayLift);
 			AddZebra(Crossing, Road.EndCrossing, Road.Carriageway, OnCarriagewayLift);

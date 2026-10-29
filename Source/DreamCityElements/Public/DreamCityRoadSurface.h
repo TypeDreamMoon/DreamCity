@@ -85,6 +85,10 @@ struct FDreamCityRoadProfile
 
 	/** Each lane coming to a crossing is painted with a diamond 38 m and 58 m before it, where there is room: a crossing ahead. */
 	bool bDiamonds = false;
+
+	/** Tactile paving on each sidewalk: a guiding strip this far in from the kerb, cm, and at each crossing tiles warning of it by
+	 *  the kerb; 0 for none. */
+	double Tactile = 0;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -246,6 +250,12 @@ struct FDreamCityRoadSurface
 	 *  is none. They lie on the carriageway. */
 	FDreamCityRoadStrip LeftBikeLane;
 	FDreamCityRoadStrip RightBikeLane;
+
+	/** The tactile paving on each sidewalk (FDreamCityRoadProfile::Tactile): the guiding strip along it from crossing to crossing,
+	 *  at each crossing the tiles warning of it by the kerb, as wide as the crossing, and a guiding piece between them. They lie
+	 *  on the sidewalk, the strips' heights the carriageway's. */
+	TArray<FDreamCityRoadStrip> LeftTactile;
+	TArray<FDreamCityRoadStrip> RightTactile;
 
 	TArray<FDreamCityRoadMarking> Markings;
 

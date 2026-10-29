@@ -87,6 +87,10 @@ struct FDreamCityStreetClass
 
 	/** The faces of the junctions its roads come into are paved in colour (Roads.md, The paint). */
 	bool bJunctionPaving = false;
+
+	/** Tactile paving on its sidewalks: a guiding strip this far in from the kerb, cm, and tiles warning of each crossing by it; 0 for
+	 *  none (Roads.md, Tactile paving). */
+	double Tactile = 0;
 };
 
 struct FDreamCityStreetSettings

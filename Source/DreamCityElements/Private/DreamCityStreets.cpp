@@ -533,6 +533,14 @@ namespace DreamCityStreetsPrivate
 			Lift(Strip->Left);
 			Lift(Strip->Right);
 		}
+		for (TArray<FDreamCityRoadStrip>* Strips : { &Road.LeftTactile, &Road.RightTactile })
+		{
+			for (FDreamCityRoadStrip& Strip : *Strips)
+			{
+				Lift(Strip.Left);
+				Lift(Strip.Right);
+			}
+		}
 		for (FDreamCityRoadMarking& Marking : Road.Markings)
 		{
 			Lift(Marking.Points);
@@ -1032,6 +1040,7 @@ namespace DreamCity
 			Input.Profile.Shoulder = Class.bFoot ? 0.0 : Class.Shoulder;
 			Input.Profile.BikeLane = Class.bFoot ? 0.0 : Class.BikeLane;
 			Input.Profile.bDiamonds = Class.bDiamonds && !Class.bFoot;
+			Input.Profile.Tactile = Class.bFoot ? 0.0 : Class.Tactile;
 			if (!Class.bFoot && !Edge.bRoundabout && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
 			{
 				Input.Profile.Midblock = Class.Midblock;

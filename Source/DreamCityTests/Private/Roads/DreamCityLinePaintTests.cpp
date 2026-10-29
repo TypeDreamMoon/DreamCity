@@ -322,6 +322,55 @@ bool FDreamCityJunctionPavingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTactileTest, "DreamCity.Roads.Tactile.ASidewalkGuidesPeopleToItsCrossings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTactileTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("none unless the class says"), BuildRoadSurface(Road()).RightTactile.IsEmpty());
+
+	// 3 m sidewalks, kerbs 6 m off the middle, crossings 4 m deep at each end from 10 m and to 90 m; the guiding strip 1.6 m in.
+	FDreamCityRoadSurfaceInput Input = Road();
+	Input.Profile.Tactile = 160;
+	const FDreamCityRoadSurface Surface = BuildRoadSurface(Input);
+	const auto Spread = [](const FDreamCityRoadStrip& Strip)
+	{
+		FBox2D Box(ForceInit);
+		for (const TArray<FVector>* Side : { &Strip.Left, &Strip.Right })
+		{
+			for (const FVector& Point : *Side)
+			{
+				Box += FVector2D(Point);
+			}
+		}
+		return Box;
+	};
+	const auto Has = [&Spread](const TArray<FDreamCityRoadStrip>& Strips, const FBox2D& Want)
+	{
+		return Strips.ContainsByPredicate([&](const FDreamCityRoadStrip& Strip)
+		{
+			const FBox2D Box = Spread(Strip);
+			return Box.Min.Equals(Want.Min, 1.0) && Box.Max.Equals(Want.Max, 1.0);
+		});
+	};
+	TestEqual(TEXT("a guiding strip, and at each crossing its warning and a piece across to it: the right"), Surface.RightTactile.Num(), 5);
+	TestEqual(TEXT("and the left"), Surface.LeftTactile.Num(), 5);
+	TestTrue(TEXT("the guiding strip 1.6 m in, from one crossing's middle to the other's"), Has(Surface.RightTactile, FBox2D(FVector2D(1200, 745), FVector2D(8800, 775))));
+	TestTrue(TEXT("the warning by the kerb, as wide as each crossing"), Has(Surface.RightTactile, FBox2D(FVector2D(1000, 600), FVector2D(1400, 660)))
+		&& Has(Surface.RightTactile, FBox2D(FVector2D(8600, 600), FVector2D(9000, 660))));
+	TestTrue(TEXT("a piece from each warning across to the strip, at the crossing's middle"), Has(Surface.RightTactile, FBox2D(FVector2D(1185, 660), FVector2D(1215, 745)))
+		&& Has(Surface.RightTactile, FBox2D(FVector2D(8785, 660), FVector2D(8815, 745))));
+	TestTrue(TEXT("the left the same, mirrored"), Has(Surface.LeftTactile, FBox2D(FVector2D(1200, -775), FVector2D(8800, -745))));
+	const FDreamCityRoadStrip* Guide = Surface.RightTactile.FindByPredicate([&Spread](const FDreamCityRoadStrip& Strip) { return Spread(Strip).GetSize().X > 7000.0; });
+	TestTrue(TEXT("a row every metre along it"), Guide && Guide->Left.Num() >= 76);
+
+	// A sidewalk too narrow for the strip and the paving outside it has none.
+	Input.Profile.LeftSidewalk = 180;
+	Input.Profile.RightSidewalk = 180;
+	TestTrue(TEXT("too narrow, none"), BuildRoadSurface(Input).RightTactile.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPaintWordsTest, "DreamCity.Roads.Paint.TheDctSaysHowAClassIsPainted",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -342,10 +391,11 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 )DCT"), *Class));
 		return DreamCity::Project::CompileCity(TEXT("Cities/Painted.dct"), DreamCityTests::SmallSources(Files));
 	};
-	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m; Diamonds = true;"));
+	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m; Diamonds = true; JunctionPaving = true; Tactile = 1.6m;"));
 	const FDreamCityRoadClass* Avenue = Painted.Definition.Classes.FindByPredicate([](const FDreamCityRoadClass& Each) { return Each.Name == TEXT("Avenue"); });
 	TestTrue(TEXT("read"), !Painted.HasErrors() && Avenue && Avenue->Street.CentreLine == EDreamCityCentreLine::DoubleYellow && Avenue->Street.LaneLine == EDreamCityLaneLine::Dashed
-		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0) && Avenue->Street.bDiamonds);
+		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0) && Avenue->Street.bDiamonds
+		&& Avenue->Street.bJunctionPaving && FMath::IsNearlyEqual(Avenue->Street.Tactile, 160.0));
 	const auto Says = [](const FDreamCityCompiledCity& City, const TCHAR* What)
 	{
 		return City.Diagnostics.ContainsByPredicate([What](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Message.Contains(What); });

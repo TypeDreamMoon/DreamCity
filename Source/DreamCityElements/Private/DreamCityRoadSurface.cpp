@@ -170,6 +170,13 @@ namespace DreamCityRoadSurfacePrivate
 	constexpr double DiamondLength = 300.0;
 	constexpr double DiamondWidth = 150.0;
 
+	/** Tactile paving: a guiding strip's width, how deep the tiles warning of a crossing lie in from the kerb, how much of the
+	 *  sidewalk outside a guiding strip it keeps clear at least, and how far apart its rows are along the road, cm. */
+	constexpr double TactileWidth = 30.0;
+	constexpr double TactileWarning = 60.0;
+	constexpr double TactileClear = 15.0;
+	constexpr double TactileStep = 100.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -596,6 +603,70 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 			{
 				Diamonds(BackwardBand, Mid.Value, -1.0);
 			}
+		}
+	}
+
+	// Tactile paving on each sidewalk wide enough for it: a guiding strip Tactile in from the kerb, from the middle of the crossing
+	// at one end to the middle of the one at the other -- the road's whole length where it has none -- and at each crossing, by the
+	// kerb as wide as the crossing, tiles warning of it, and a guiding piece across from them to the strip at the crossing's middle.
+	// A row every TactileStep along, so that a driveway can leave out what lies over it.
+	const double Tactile = FMath::Max(Profile.Tactile, 0.0);
+	if (Tactile > 0.0)
+	{
+		TArray<TPair<double, double>> Crossings;
+		if (StartCrossing > 0)
+		{
+			Crossings.Emplace(From, From + StartCrossing);
+		}
+		Crossings.Append(MidSpans);
+		if (EndCrossing > 0)
+		{
+			Crossings.Emplace(To - EndCrossing, To);
+		}
+		const auto Rows = [&Line](const double A, const double B)
+		{
+			TArray<FAbreast> Result = Line.Between(A, B);
+			for (double At = A + TactileStep; At < B - TactileStep * 0.5; At += TactileStep)
+			{
+				Result.Add(Line.At(At));
+			}
+			Result.Sort([](const FAbreast& X, const FAbreast& Y) { return X.Station < Y.Station; });
+			return Result;
+		};
+		const double Half = TactileWidth * 0.5;
+		const auto Pave = [&](TArray<FDreamCityRoadStrip>& Into, const double Kerb, const double StreetLine, const double Outward)
+		{
+			if ((StreetLine - Kerb) * Outward < Tactile + Half + TactileClear)
+			{
+				return;
+			}
+			const auto Strip = [&](const double A, const double B, const double OffA, const double OffB)
+			{
+				if (B - A > 1.0)
+				{
+					Into.Add(MakeStrip(Rows(A, B), FMath::Min(OffA, OffB), FMath::Max(OffA, OffB)));
+				}
+			};
+			const double GuideIn = Kerb + Outward * (Tactile - Half);
+			const double GuideOut = Kerb + Outward * (Tactile + Half);
+			Strip(StartCrossing > 0 ? From + StartCrossing * 0.5 : From, EndCrossing > 0 ? To - EndCrossing * 0.5 : To, GuideIn, GuideOut);
+			for (const TPair<double, double>& Crossing : Crossings)
+			{
+				const double Middle = (Crossing.Key + Crossing.Value) * 0.5;
+				Strip(Crossing.Key, Crossing.Value, Kerb, Kerb + Outward * TactileWarning);
+				if (Tactile - Half > TactileWarning)
+				{
+					Strip(Middle - Half, Middle + Half, Kerb + Outward * TactileWarning, GuideIn);
+				}
+			}
+		};
+		if (LeftStreet < Left)
+		{
+			Pave(Out.LeftTactile, Left, LeftStreet, -1.0);
+		}
+		if (RightStreet > Right)
+		{
+			Pave(Out.RightTactile, Right, RightStreet, 1.0);
 		}
 	}
 	return Out;

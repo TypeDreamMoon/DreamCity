@@ -87,6 +87,8 @@ enum class EDreamCitySurfaceKind : uint8
 	BikeLane,
 	/** A junction's face paved in colour, in place of its carriageway (FDreamCityJunction::bPaved). */
 	ColourPaving,
+	/** Tactile paving on a sidewalk: its guiding strip, and the tiles warning of a crossing (FDreamCityRoadSurface::LeftTactile). */
+	Tactile,
 };
 
 /**
