@@ -1,12 +1,15 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A road's paint as its class says: the centre line white, yellow, two yellow or broken; the lines between lanes unbroken,
-// or broken but for the last 30 m before the stop line their lanes come to.
+// or broken but for the last 30 m before the stop line their lanes come to; a shoulder and a bicycle lane by each kerb; a diamond
+// in each lane before a crossing; and the junctions its roads come into paved in colour.
 
+#include "DreamCityData.h"
 #include "DreamCityProject.h"
 #include "DreamCityRoadSurface.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -237,6 +240,85 @@ bool FDreamCityDiamondsTest::RunTest(const FString& Parameters)
 	Input.End.Cut.Left = FVector2D(4000, 600);
 	Input.End.Cut.Right = FVector2D(4000, -600);
 	TestEqual(TEXT("no room, none"), Sides(BuildRoadSurface(Input)).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionPavingTest, "DreamCity.Roads.Paint.AJunctionIsPavedInColourWhereItsRoadsSay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityJunctionPavingTest::RunTest(const FString& Parameters)
+{
+	// An avenue along X whose class paves its junctions, two streets crossing it at x = 0 and x = 60 m, and a third street along
+	// y = 50 m crossing them, of a class that does not.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Paved.dct"), TEXT(R"DCT(city Paved(Seed = 1)
+{
+    Boundary = rect(Size = (200m, 200m), Center = (30m, 0m));
+    network {
+        Main = line((-60m, 0m), (120m, 0m), Class = Avenue);
+        West = line((0m, -90m), (0m, 90m), Class = Street);
+        East = line((60m, -90m), (60m, 90m), Class = Street);
+        North = line((-60m, 50m), (120m, 50m), Class = Street);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); JunctionPaving = true; }
+        class Street { Width = 8m; Sidewalk = 3m; Lanes = (1, 1); }
+    }
+    district Town { Fill = none; }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Paved.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityNetwork& Network = Built.Layout.Network;
+	const auto JunctionAt = [&](const FVector2D& At) -> const FDreamCityJunction*
+	{
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Built.Layout.Streets.Junctions.Num(); ++Node)
+		{
+			if (FVector2D::Distance(FVector2D(Network.Nodes[Node].Position), At) < 100.0)
+			{
+				return &Built.Layout.Streets.Junctions[Node];
+			}
+		}
+		return nullptr;
+	};
+	for (const FVector2D& Avenue : { FVector2D(0.0, 0.0), FVector2D(6000.0, 0.0) })
+	{
+		const FDreamCityJunction* Junction = JunctionAt(Avenue);
+		TestTrue(FString::Printf(TEXT("the avenue's junction at %s paved"), *Avenue.ToString()), Junction && Junction->bPaved);
+	}
+	for (const FVector2D& Streets : { FVector2D(0.0, 5000.0), FVector2D(6000.0, 5000.0) })
+	{
+		const FDreamCityJunction* Junction = JunctionAt(Streets);
+		TestTrue(FString::Printf(TEXT("the streets' junction at %s not"), *Streets.ToString()), Junction && !Junction->bPaved);
+	}
+
+	// Baked: the paved faces drawn in ColourPaving, over the avenue's junctions and none of the streets'.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const auto Covered = [&Data](const EDreamCitySurfaceKind Kind, const FVector2D& At)
+	{
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			for (int32 Index = 0; Surface.Kind == Kind && Index + 2 < Surface.Indices.Num(); Index += 3)
+			{
+				const FVector2D A(Surface.Positions[Surface.Indices[Index]].X, Surface.Positions[Surface.Indices[Index]].Y);
+				const FVector2D B(Surface.Positions[Surface.Indices[Index + 1]].X, Surface.Positions[Surface.Indices[Index + 1]].Y);
+				const FVector2D C(Surface.Positions[Surface.Indices[Index + 2]].X, Surface.Positions[Surface.Indices[Index + 2]].Y);
+				const double D1 = FVector2D::CrossProduct(B - A, At - A);
+				const double D2 = FVector2D::CrossProduct(C - B, At - B);
+				const double D3 = FVector2D::CrossProduct(A - C, At - C);
+				if ((D1 >= 0 && D2 >= 0 && D3 >= 0) || (D1 <= 0 && D2 <= 0 && D3 <= 0))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	TestTrue(TEXT("the avenue's junction drawn in colour, not asphalt"), Covered(EDreamCitySurfaceKind::ColourPaving, FVector2D(0.0, 0.0)) && !Covered(EDreamCitySurfaceKind::Carriageway, FVector2D(0.0, 0.0)));
+	TestTrue(TEXT("the streets' junction in asphalt"), Covered(EDreamCitySurfaceKind::Carriageway, FVector2D(0.0, 5000.0)) && !Covered(EDreamCitySurfaceKind::ColourPaving, FVector2D(0.0, 5000.0)));
 	return true;
 }
 

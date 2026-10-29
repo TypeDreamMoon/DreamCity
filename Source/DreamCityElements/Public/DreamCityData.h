@@ -85,6 +85,8 @@ enum class EDreamCitySurfaceKind : uint8
 	MarkingYellow,
 	/** A lane for bicycles by the kerb, painted from crossing to crossing (FDreamCityRoadSurface::LeftBikeLane). */
 	BikeLane,
+	/** A junction's face paved in colour, in place of its carriageway (FDreamCityJunction::bPaved). */
+	ColourPaving,
 };
 
 /**

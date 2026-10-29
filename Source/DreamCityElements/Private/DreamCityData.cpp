@@ -2242,6 +2242,9 @@ namespace DreamCity
 		// The bicycle lanes' paint, where the city has any.
 		const int32 BikeLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBikeLane.IsEmpty() || !Road.RightBikeLane.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BikeLane) : INDEX_NONE;
+		// The junctions paved in colour, where the city has any.
+		const int32 PavedAt = Streets.Junctions.ContainsByPredicate([](const FDreamCityJunction& Junction) { return Junction.bPaved; })
+			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::ColourPaving) : INDEX_NONE;
 		// The yellow paint, where the city has any.
 		const int32 YellowAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
 		{
@@ -3116,7 +3119,7 @@ namespace DreamCity
 				}
 				AddKerbFace(Kerbs, Line, Height, Toward);
 			}
-			FDreamCitySurfaceMesh& Face = bFootOnly ? Sidewalk : Carriageway;
+			FDreamCitySurfaceMesh& Face = bFootOnly ? Sidewalk : Junction.bPaved && PavedAt != INDEX_NONE ? OutSurfaces[PavedAt] : Carriageway;
 			if (!Cache)
 			{
 				AddJunction(Face, Sidewalk);

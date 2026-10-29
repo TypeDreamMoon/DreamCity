@@ -84,6 +84,9 @@ struct FDreamCityStreetClass
 
 	/** Each lane coming to a crossing is painted with a diamond 38 m and 58 m before it, where there is room (Roads.md, The paint). */
 	bool bDiamonds = false;
+
+	/** The faces of the junctions its roads come into are paved in colour (Roads.md, The paint). */
+	bool bJunctionPaving = false;
 };
 
 struct FDreamCityStreetSettings

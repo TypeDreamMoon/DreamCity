@@ -192,6 +192,10 @@ struct FDreamCityJunction
 	TArray<TArray<FVector2D>> StreetLines;
 
 	TArray<FDreamCityJunctionIssue> Issues;
+
+	/** Its face is paved in colour: a road meeting it is of a class that says so (FDreamCityStreetClass::bJunctionPaving). Set
+	 *  by the streets, not by shaping. */
+	bool bPaved = false;
 };
 
 /** Shapes one junction. A pure function of its input: legs in any order give the same face. */

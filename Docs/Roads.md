@@ -196,7 +196,10 @@ A road's centreline from its start node to its end node, its profile, and the tw
   them. Nothing drives on either. A class that says `Diamonds = true` paints each lane coming to a crossing -- at its end, or
   between its junctions -- with a diamond 38 m and 58 m before the crossing's near side, behind the turn arrows: an outline 3 m
   long and 1.5 m across (no wider than 60% of a narrow lane) in the lane's middle, each side a marking of its own
-  (`EDreamCityRoadMarking::Diamond`); one that would not lie wholly on a stretch the paint covers is left out.
+  (`EDreamCityRoadMarking::Diamond`); one that would not lie wholly on a stretch the paint covers is left out. A junction of three
+  roads or more that a road of a class saying `JunctionPaving = true` comes into is paved in colour (`FDreamCityJunction::bPaved`):
+  its face is baked as `ColourPaving` (`MI_ColourPaving`, a dull oxblood) in place of the carriageway; the crossings on its
+  roads are not part of it and stay as they are.
 - Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway
   less its parking -- narrower parking where the lanes beside it would be left less than 2 m each --
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,

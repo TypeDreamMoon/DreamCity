@@ -71,7 +71,7 @@ void UDreamCityNavigationComponent::GatherAreas(TArray<FAreaNavModifier>& Out) c
 	{
 		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
 		{
-			if (Surface.Kind == EDreamCitySurfaceKind::Carriageway || Surface.Kind == EDreamCitySurfaceKind::BusLane || Surface.Kind == EDreamCitySurfaceKind::BikeLane)
+			if (Surface.Kind == EDreamCitySurfaceKind::Carriageway || Surface.Kind == EDreamCitySurfaceKind::BusLane || Surface.Kind == EDreamCitySurfaceKind::BikeLane || Surface.Kind == EDreamCitySurfaceKind::ColourPaving)
 			{
 				Mark(Surface, RoadArea, nullptr);
 			}
@@ -106,7 +106,7 @@ void UDreamCityNavigationComponent::CalcAndCacheBounds() const
 	{
 		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
 		{
-			if (Surface.Kind == EDreamCitySurfaceKind::Carriageway || Surface.Kind == EDreamCitySurfaceKind::BusLane || Surface.Kind == EDreamCitySurfaceKind::BikeLane || Surface.Kind == EDreamCitySurfaceKind::Crossing)
+			if (Surface.Kind == EDreamCitySurfaceKind::Carriageway || Surface.Kind == EDreamCitySurfaceKind::BusLane || Surface.Kind == EDreamCitySurfaceKind::BikeLane || Surface.Kind == EDreamCitySurfaceKind::ColourPaving || Surface.Kind == EDreamCitySurfaceKind::Crossing)
 			{
 				for (const FVector3f& Position : Surface.Positions)
 				{

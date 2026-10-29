@@ -962,6 +962,11 @@ namespace DreamCity
 			FDreamCityJunction& Junction = Out.Junctions[Node];
 			Junction = ShapeJunction(Input);
 			Out.NodeCenters.Add(Input.Center);
+			// Paved in colour where a road coming into it says so: a face of three roads or more, where traffic meets.
+			Junction.bPaved = !Junction.bMerge && Input.Legs.Num() >= 3 && Network.Nodes[Node].Links.ContainsByPredicate([&](const FDreamCityNodeLink& Link)
+			{
+				return IsRoad(Network, Link.SubEdge) && Settings.ClassOf(Network.SubEdges[Link.SubEdge].Class).bJunctionPaving;
+			});
 			for (const FDreamCityJunctionIssue& Issue : Junction.Issues)
 			{
 				switch (Issue.Kind)
