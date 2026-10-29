@@ -31,7 +31,8 @@ struct FDreamCityPlacedPiece
 	FDreamCityId Instance;
 
 	/** Per material slot of its mesh, the material it is made of; empty or none keeps the mesh's own. A mesh given by
-	 *  hand keeps all its own. */
+	 *  hand keeps all its own, as does a box standing in for a mesh not there; a slot with no mesh, a box by design, has the
+	 *  materials it and its rule give it. */
 	TArray<FString> Materials;
 
 	/** Its tint, linear, when its rule tints it. */

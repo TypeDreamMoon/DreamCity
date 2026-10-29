@@ -292,8 +292,11 @@ namespace DreamCity
 					Bend->Curve = Deform->Curve;
 					Piece.Bend = Bend;
 				}
-				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
-				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))
+				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there. A slot that names no mesh
+				// is a box by design, in the materials its slot and its rule give it.
+				const int32 SlotIndex = Kit && Instance.Asset.IsEmpty() && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+				const bool bBoxByDesign = Piece.Mesh.IsEmpty() && SlotIndex != INDEX_NONE && Kit->Slots[SlotIndex].Mesh.IsEmpty();
+				if ((!Piece.Mesh.IsEmpty() || bBoxByDesign) && !(Override && !Override->Mesh.IsEmpty()))
 				{
 					for (const FName& Material : Instance.Materials)
 					{

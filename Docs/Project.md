@@ -94,7 +94,7 @@ gets only from its sources: the sources are the city, and baking again is the re
 - kit pieces as transforms grouped by mesh. A slot's mesh is the kit's, turned into the scope's axes and stretched
   along them as the grammar fit the slot's box, whichever of its own axes the mesh was modelled along. A slot with no
   mesh, or a mesh `MeshExists` does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts
-  it;
+  it -- a slot with no mesh in the materials it and its rule give it, a box standing in for a mesh not there in the box's own;
 - what the street profiles placed along the roads (`UDreamCityData::StreetPieces`): placed as the kit pieces are, with
   their slots' materials and the palettes each road drew from, grouped by mesh and materials apart from the lots' pieces,
   each under its road's sub-edge;
