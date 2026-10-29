@@ -48,9 +48,13 @@ namespace DreamCity::Directions
 	inline constexpr double Back = 150.0;
 
 	/** How far along a way out, carrying on as straight as the roads let it, a sign looks for where it leads, cm; how near the
-	 *  way a landmark's lot comes to be along it; and how much the way may turn at a junction and still be carried on. */
+	 *  way the middle of a landmark's lot comes to be along it, and of a lot facing it to be beside it; how far past the junction
+	 *  a lot has to lie to be along the way out rather than on a corner of the junction; and how much the way may turn at a
+	 *  junction and still be carried on. */
 	inline constexpr double Reach = 80000.0;
 	inline constexpr double LandmarkNear = 6000.0;
+	inline constexpr double DistrictNear = 6000.0;
+	inline constexpr double PastTheJunction = 2000.0;
 	inline constexpr double CarryOnWithin = 40.0;
 
 	/**
@@ -58,8 +62,10 @@ namespace DreamCity::Directions
 	 * junction, the one nearest straight on within StraightWithin, and on each side the one nearest square to it.
 	 * What each says: its parent road's title, where it has one and is not the road coming in carried on straight; and where it
 	 * leads, followed from the junction as straight as the roads let it for Reach -- the Titles of the first landmark lot
-	 * whose middle comes within LandmarkNear of it, else of the first district other than the one coming in whose lots face
-	 * it. Titles are by identity: districts' and landmark lots'.
+	 * whose middle comes within LandmarkNear of it, else of the first district other than the one coming in -- the district of
+	 * most of the lots beside the road it comes by -- a lot of which faces the way, its middle within DistrictNear beside it
+	 * and PastTheJunction along it at least. First is by how far along the way. Titles are by identity: districts' and
+	 * landmark lots'.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityDirections WaysOut(const FDreamCityLayout& Layout, int32 Node, int32 Arriving, const TMap<FDreamCityId, FString>& Titles);
 

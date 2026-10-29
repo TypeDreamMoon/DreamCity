@@ -619,7 +619,9 @@ end of, its ways out (`DreamCity::Directions::WaysOut`, `DreamCityDirections.h`)
 leaving it, the one nearest straight on within 35 degrees, and on either side the one nearest square to the way in. Each
 says, a line each, its road's `Title` -- not straight on where it is the road coming in -- and where it leads, followed from
 the junction for 800 m as straight as the roads let it: the `Title` of the first landmark whose lot comes within 60 m of
-it, else of the first district other than the one coming in whose lots face it (`City.md`). The face is drawn as a diagram
+it, else of the first district other than the one coming in -- the district of most of the lots beside the road it comes by
+-- with a lot facing the way and beside it, within 60 m; first by how far along the way, past the junction's own corners,
+20 m on, whose lots face every way out of it (`City.md`). The face is drawn as a diagram
 in the city's lettering (`DreamCity::Directions::ShapeSign`): an arrow up from the bottom of the middle to a junction a
 little under the middle, on up to a head where there is a way straight on and out to a head on either side where there is a
 way that way, what each way says above its head straight on and beside its head each side. Like the name plates, the signs

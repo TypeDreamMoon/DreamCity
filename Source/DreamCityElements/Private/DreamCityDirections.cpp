@@ -55,6 +55,28 @@ namespace DreamCityDirectionsPrivate
 		return Best;
 	}
 
+	/** Where along Points, walked from its start or its end, the point nearest Point lies, and how far off Point is. */
+	void Locate(const TArray<FVector>& Points, const bool bFromStart, const FVector2D& Point, double& OutAlong, double& OutOff)
+	{
+		OutAlong = 0.0;
+		OutOff = TNumericLimits<double>::Max();
+		double Walked = 0.0;
+		const int32 Count = Points.Num();
+		for (int32 Step = 0; Step + 1 < Count; ++Step)
+		{
+			const FVector2D A(Points[bFromStart ? Step : Count - 1 - Step]);
+			const FVector2D B(Points[bFromStart ? Step + 1 : Count - 2 - Step]);
+			const FVector Closest = FMath::ClosestPointOnSegment(FVector(Point, 0.0), FVector(A, 0.0), FVector(B, 0.0));
+			const double Off = FVector2D::Distance(FVector2D(Closest), Point);
+			if (Off < OutOff)
+			{
+				OutOff = Off;
+				OutAlong = Walked + FVector2D::Distance(A, FVector2D(Closest));
+			}
+			Walked += FVector2D::Distance(A, B);
+		}
+	}
+
 	/** Whether traffic may leave Node by the sub-edge: a lane of its road runs away from it. */
 	bool LeavesBy(const FDreamCityLayout& Layout, const int32 SubEdge, const int32 Node)
 	{
@@ -147,27 +169,31 @@ namespace DreamCity::Directions
 			return Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Id : FDreamCityId();
 		};
 
-		// The lots facing each road, the landmarks with a title, and the district the traffic comes in from: the one most of the
-		// lots facing its road are in.
+		// The lots facing each road and their middles, and the landmarks with a title.
 		TMap<FDreamCityId, TArray<int32>> Facing;
+		TArray<FVector2D> Middles;
+		Middles.SetNum(Layout.Lots.Num());
 		TArray<TPair<FVector2D, FString>> Landmarks;
 		for (int32 Index = 0; Index < Layout.Lots.Num(); ++Index)
 		{
 			const FDreamCityLot& Lot = Layout.Lots[Index];
+			FVector2D Middle = FVector2D::ZeroVector;
+			for (const FVector2D& Point : Lot.Polygon)
+			{
+				Middle += Point;
+			}
+			Middles[Index] = Lot.Polygon.IsEmpty() ? Middle : Middle / Lot.Polygon.Num();
 			if (Lot.FrontageEdge.IsValid())
 			{
 				Facing.FindOrAdd(Lot.FrontageEdge).Add(Index);
 			}
 			if (const FString* Title = Titles.Find(Lot.Id); Title && !Lot.Polygon.IsEmpty())
 			{
-				FVector2D Middle = FVector2D::ZeroVector;
-				for (const FVector2D& Point : Lot.Polygon)
-				{
-					Middle += Point;
-				}
-				Landmarks.Emplace(Middle / Lot.Polygon.Num(), *Title);
+				Landmarks.Emplace(Middles[Index], *Title);
 			}
 		}
+		// The district the traffic comes in from: the one most of the lots along the road it comes by are in, those facing its
+		// road and lying beside this stretch of it.
 		FDreamCityId From;
 		if (const TArray<int32>* Here = Facing.Find(ParentId(Arriving)))
 		{
@@ -175,6 +201,13 @@ namespace DreamCity::Directions
 			int32 Most = 0;
 			for (const int32 Lot : *Here)
 			{
+				double Along = 0.0;
+				double Off = 0.0;
+				Locate(Network.SubEdges[Arriving].Points, true, Middles[Lot], Along, Off);
+				if (Off > DistrictNear)
+				{
+					continue;
+				}
 				const int32 Now = ++Count.FindOrAdd(Layout.Lots[Lot].District);
 				if (Now > Most)
 				{
@@ -184,34 +217,58 @@ namespace DreamCity::Directions
 			}
 		}
 
-		// Where a way out leads: followed from the junction, carrying on as straight as the roads let it.
+		// Where a way out leads: followed from the junction, carrying on as straight as the roads let it; the first landmark along
+		// it, else the first district other than the one coming in, each by how far along the way it lies -- past the corners of
+		// the junction itself, whose lots face every way out of it.
 		const auto LeadsTo = [&](int32 Current) -> FString
 		{
 			int32 At = Node;
 			double Walked = 0.0;
 			TSet<int32> Seen;
+			double LandmarkAt = TNumericLimits<double>::Max();
+			double DistrictAt = TNumericLimits<double>::Max();
+			FString Landmark;
+			FString District;
 			while (Network.SubEdges.IsValidIndex(Current) && Walked < Reach && !Seen.Contains(Current))
 			{
 				Seen.Add(Current);
 				const FDreamCitySubEdge& Sub = Network.SubEdges[Current];
-				for (const TPair<FVector2D, FString>& Landmark : Landmarks)
+				const bool bFromStart = Sub.StartNode == At;
+				const double Clear = Walked > 0.0 ? 0.0 : PastTheJunction;
+				for (const TPair<FVector2D, FString>& Each : Landmarks)
 				{
-					if (DistanceTo(Sub.Points, Landmark.Key) <= LandmarkNear)
+					double Along = 0.0;
+					double Off = 0.0;
+					Locate(Sub.Points, bFromStart, Each.Key, Along, Off);
+					if (Off <= LandmarkNear && Along > Clear && Walked + Along < LandmarkAt)
 					{
-						return Landmark.Value;
+						LandmarkAt = Walked + Along;
+						Landmark = Each.Value;
 					}
 				}
-				if (const TArray<int32>* Lots = Facing.Find(ParentId(Current)))
+				if (const TArray<int32>* Lots = Facing.Find(ParentId(Current)); Lots && District.IsEmpty())
 				{
 					for (const int32 Lot : *Lots)
 					{
-						const FDreamCityId& District = Layout.Lots[Lot].District;
-						const FString* Title = District != From ? Titles.Find(District) : nullptr;
-						if (Title)
+						const FDreamCityId& Of = Layout.Lots[Lot].District;
+						const FString* Title = Of != From ? Titles.Find(Of) : nullptr;
+						if (!Title)
 						{
-							return *Title;
+							continue;
+						}
+						double Along = 0.0;
+						double Off = 0.0;
+						Locate(Sub.Points, bFromStart, Middles[Lot], Along, Off);
+						if (Off <= DistrictNear && Along > Clear && Walked + Along < DistrictAt)
+						{
+							DistrictAt = Walked + Along;
+							District = *Title;
 						}
 					}
+				}
+				if (!Landmark.IsEmpty())
+				{
+					return Landmark;
 				}
 				Walked += LengthOf(Sub.Points);
 				const int32 Next = Sub.StartNode == At ? Sub.EndNode : Sub.StartNode;
@@ -238,7 +295,7 @@ namespace DreamCity::Directions
 				At = Next;
 				Current = Best;
 			}
-			return FString();
+			return Landmark.IsEmpty() ? District : Landmark;
 		};
 
 		// The ways out: nearest straight on, and on each side nearest square.

@@ -118,6 +118,7 @@ bool FDreamCityDirectionsWaysTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("straight on is the road coming in: not its title again: %s"), *FString::Join(Ways.Straight.Words, TEXT(" / "))),
 		!Ways.Straight.Words.Contains(TEXT("Main St")));
 	TestTrue(FString::Printf(TEXT("left: Cross Ave first: %s"), *FString::Join(Ways.Left.Words, TEXT(" / "))), !Ways.Left.Words.IsEmpty() && Ways.Left.Words[0] == TEXT("Cross Ave"));
+	TestFalse(TEXT("left, south, never leads into the district north of Main: the lots along the way are those beside it, not every lot on its road"), Ways.Left.Words.Contains(TEXT("Uptown")));
 
 	// The sign drawn: an arrow up the middle, out to both sides, and the words at each head, within the face.
 	TArray<FVector2D> Flat;
