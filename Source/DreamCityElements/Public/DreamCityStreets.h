@@ -76,6 +76,11 @@ struct FDreamCityStreetClass
 	/** How its centre line and the lines between its lanes are painted (Roads.md, The paint). */
 	EDreamCityCentreLine CentreLine = EDreamCityCentreLine::White;
 	EDreamCityLaneLine LaneLine = EDreamCityLaneLine::Solid;
+
+	/** A shoulder by each kerb this wide, a line along its inside, and a lane for bicycles inside that this wide, cm: the
+	 *  carriageway's, its lanes beside them; 0 for none (Roads.md, The paint). */
+	double Shoulder = 0;
+	double BikeLane = 0;
 };
 
 struct FDreamCityStreetSettings

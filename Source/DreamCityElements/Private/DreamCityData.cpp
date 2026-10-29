@@ -2239,6 +2239,9 @@ namespace DreamCity
 		// The bus lanes' paint, where the city has any.
 		const int32 BusLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBusLane.IsEmpty() || !Road.RightBusLane.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BusLane) : INDEX_NONE;
+		// The bicycle lanes' paint, where the city has any.
+		const int32 BikeLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBikeLane.IsEmpty() || !Road.RightBikeLane.IsEmpty(); })
+			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BikeLane) : INDEX_NONE;
 		// The yellow paint, where the city has any.
 		const int32 YellowAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
 		{
@@ -2933,6 +2936,11 @@ namespace DreamCity
 			{
 				AddStrip(OutSurfaces[BusLaneAt], Road.LeftBusLane, OnCarriagewayLift);
 				AddStrip(OutSurfaces[BusLaneAt], Road.RightBusLane, OnCarriagewayLift);
+			}
+			if (BikeLaneAt != INDEX_NONE)
+			{
+				AddStrip(OutSurfaces[BikeLaneAt], Road.LeftBikeLane, OnCarriagewayLift);
+				AddStrip(OutSurfaces[BikeLaneAt], Road.RightBikeLane, OnCarriagewayLift);
 			}
 			for (const FDreamCityRoadMarking& Line : Road.Markings)
 			{

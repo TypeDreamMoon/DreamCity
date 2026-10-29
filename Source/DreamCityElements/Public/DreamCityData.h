@@ -83,6 +83,8 @@ enum class EDreamCitySurfaceKind : uint8
 	BusLane,
 	/** Lines painted yellow: a centre line nobody overtakes across (FDreamCityRoadMarking::bYellow). */
 	MarkingYellow,
+	/** A lane for bicycles by the kerb, painted from crossing to crossing (FDreamCityRoadSurface::LeftBikeLane). */
+	BikeLane,
 };
 
 /**

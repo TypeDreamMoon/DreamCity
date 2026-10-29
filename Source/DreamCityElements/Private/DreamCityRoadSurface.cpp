@@ -254,25 +254,36 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	const int32 Backward = FMath::Max(Profile.BackwardLanes, 0);
 	const bool bTwoWay = Forward > 0 && Backward > 0;
 	const double HalfMedian = bTwoWay ? FMath::Clamp(Profile.Median * 0.5, 0.0, FMath::Min(-Left, Right)) : 0.0;
-	// Parking by each kerb, as wide as asked where that leaves each lane beside it 2 m; where it does not, narrower.
+	// By each kerb, from the kerb in: a shoulder, a lane for bicycles, parking -- as wide as asked where that leaves each lane
+	// beside them 2 m; where it does not, each narrower in proportion.
+	const double Shoulder = FMath::Max(Profile.Shoulder, 0.0);
+	const double Bike = FMath::Max(Profile.BikeLane, 0.0);
 	double LeftParking = FMath::Max(Profile.LeftParking, 0.0);
 	double RightParking = FMath::Max(Profile.RightParking, 0.0);
+	double LeftShare = 1.0;
+	double RightShare = 1.0;
+	const double LeftAsked = Shoulder + Bike + LeftParking;
+	const double RightAsked = Shoulder + Bike + RightParking;
 	if (bTwoWay)
 	{
 		const int32 RightLanes = Profile.bKeepRight ? Forward : Backward;
 		const int32 LeftLanes = Profile.bKeepRight ? Backward : Forward;
-		RightParking = FMath::Min(RightParking, FMath::Max(Right - HalfMedian - MinLaneWidth * RightLanes, 0.0));
-		LeftParking = FMath::Min(LeftParking, FMath::Max(-Left - HalfMedian - MinLaneWidth * LeftLanes, 0.0));
+		RightShare = RightAsked > 0.0 ? FMath::Min(FMath::Max(Right - HalfMedian - MinLaneWidth * RightLanes, 0.0) / RightAsked, 1.0) : 1.0;
+		LeftShare = LeftAsked > 0.0 ? FMath::Min(FMath::Max(-Left - HalfMedian - MinLaneWidth * LeftLanes, 0.0) / LeftAsked, 1.0) : 1.0;
 	}
-	else if (LeftParking + RightParking > 0.0)
+	else if (LeftAsked + RightAsked > 0.0)
 	{
 		const double Spare = FMath::Max(Right - Left - MinLaneWidth * (Forward + Backward), 0.0);
-		const double Share = FMath::Min(Spare / (LeftParking + RightParking), 1.0);
-		LeftParking *= Share;
-		RightParking *= Share;
+		LeftShare = RightShare = FMath::Min(Spare / (LeftAsked + RightAsked), 1.0);
 	}
-	const double LeftLanesFrom = Left + LeftParking;
-	const double RightLanesTo = Right - RightParking;
+	LeftParking *= LeftShare;
+	RightParking *= RightShare;
+	const double LeftShoulderTo = Left + Shoulder * LeftShare;
+	const double LeftBikeTo = LeftShoulderTo + Bike * LeftShare;
+	const double RightShoulderFrom = Right - Shoulder * RightShare;
+	const double RightBikeFrom = RightShoulderFrom - Bike * RightShare;
+	const double LeftLanesFrom = LeftBikeTo + LeftParking;
+	const double RightLanesTo = RightBikeFrom - RightParking;
 	FBand ForwardBand;
 	FBand BackwardBand;
 	if (bTwoWay)
@@ -423,13 +434,32 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	}
 	if (LeftParking > 0)
 	{
-		Out.LeftParking = MakeStrip(Painted, Left, LeftLanesFrom);
+		Out.LeftParking = MakeStrip(Painted, LeftBikeTo, LeftLanesFrom);
 		PaintLine(EDreamCityRoadMarking::Parking, LeftLanesFrom);
 	}
 	if (RightParking > 0)
 	{
-		Out.RightParking = MakeStrip(Painted, RightLanesTo, Right);
+		Out.RightParking = MakeStrip(Painted, RightLanesTo, RightBikeFrom);
 		PaintLine(EDreamCityRoadMarking::Parking, RightLanesTo);
+	}
+	// A shoulder's line along its inside; a bicycle lane painted, and a line along its inside.
+	if (LeftShoulderTo > Left)
+	{
+		PaintLine(EDreamCityRoadMarking::Edge, LeftShoulderTo);
+	}
+	if (RightShoulderFrom < Right)
+	{
+		PaintLine(EDreamCityRoadMarking::Edge, RightShoulderFrom);
+	}
+	if (LeftBikeTo > LeftShoulderTo)
+	{
+		Out.LeftBikeLane = MakeStrip(Painted, LeftShoulderTo, LeftBikeTo);
+		PaintLine(EDreamCityRoadMarking::Edge, LeftBikeTo);
+	}
+	if (RightBikeFrom < RightShoulderFrom)
+	{
+		Out.RightBikeLane = MakeStrip(Painted, RightBikeFrom, RightShoulderFrom);
+		PaintLine(EDreamCityRoadMarking::Edge, RightBikeFrom);
 	}
 	// The bus lanes, by the kerb each way that has two lanes or more: on the right of a band its traffic keeps right on, or
 	// on its left.

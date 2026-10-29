@@ -188,7 +188,12 @@ A road's centreline from its start node to its end node, its profile, and the tw
   two of those 15 cm apart either side of the middle, or `Dashed`, white dashes 5 m long and 5 m apart; its lines between lanes
   `Dashed`, 6 m of paint and 9 m of gap, unbroken over the last 30 m before the stop line their lanes come to, where nobody
   changes lanes. A broken line is a marking for each dash; a yellow one says so (`FDreamCityRoadMarking::bYellow`) and is baked
-  as a surface of its own, `MarkingYellow` (`MI_MarkingYellow`, a deep amber).
+  as a surface of its own, `MarkingYellow` (`MI_MarkingYellow`, a deep amber). By each kerb a class may keep, from the kerb
+  in, a shoulder, a white line along its inside (`EdgeLine`, how far in from the kerb; `FDreamCityStreetClass::Shoulder`) -- where a narrow street has no sidewalk, the strip people walk
+  along -- and a lane for bicycles (`BikeLane`), painted from crossing to crossing as a bus lane is, in `BikeLane`
+  (`MI_BikeLane`, a terracotta), a line along its inside (`EDreamCityRoadMarking::Edge`); any parking lies inside them.
+  Together with the parking they leave each lane 2 m, each narrower in proportion where the road is too narrow for all of
+  them. Nothing drives on either.
 - Lanes (`FDreamCityRoadSurface::Lanes`): each lane's centreline, where the paint divides its direction's carriageway
   less its parking -- narrower parking where the lanes beside it would be left less than 2 m each --
   running the way its traffic does from cut to cut, with its width, its ordinal counted out from the road's middle,

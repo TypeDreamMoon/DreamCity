@@ -147,6 +147,60 @@ bool FDreamCityLaneLineTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKerbStripsTest, "DreamCity.Roads.Paint.AShoulderAndABicycleLaneRunByTheKerb",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKerbStripsTest::RunTest(const FString& Parameters)
+{
+	// A lane each way, 6 m from the middle to each kerb.
+	FDreamCityRoadSurfaceInput Input = Road();
+	Input.Profile.ForwardLanes = 1;
+	Input.Profile.BackwardLanes = 1;
+
+	// A shoulder of 75 cm: a line along its inside each side, the lanes narrower by it.
+	{
+		FDreamCityRoadSurfaceInput Shouldered = Input;
+		Shouldered.Profile.Shoulder = 75;
+		const FDreamCityRoadSurface Surface = BuildRoadSurface(Shouldered);
+		TestTrue(TEXT("a line along the inside of each shoulder"), Spans(Surface, EDreamCityRoadMarking::Edge, 525.0).Num() == 1 && Spans(Surface, EDreamCityRoadMarking::Edge, -525.0).Num() == 1);
+		TestTrue(TEXT("no bicycle lane"), Surface.LeftBikeLane.IsEmpty() && Surface.RightBikeLane.IsEmpty());
+		const FDreamCityRoadLane* Lane = Surface.Lanes.FindByPredicate([](const FDreamCityRoadLane& Each) { return Each.bForward; });
+		TestTrue(FString::Printf(TEXT("the lane between the middle and the shoulder (%.0f wide)"), Lane ? Lane->Width : 0.0), Lane && FMath::IsNearlyEqual(Lane->Width, 525.0, 0.5)
+			&& FMath::IsNearlyEqual(Lane->Points[Lane->Points.Num() / 2].Y, 262.5, 0.5));
+	}
+	// A bicycle lane of 1.5 m by each kerb, parking of 2 m inside it: the bicycle lane painted from the kerb in, a line along its
+	// inside and one between the parking and the lane; the parking where it was, moved in.
+	{
+		FDreamCityRoadSurfaceInput Cycled = Input;
+		Cycled.Profile.BikeLane = 150;
+		Cycled.Profile.LeftParking = 200;
+		Cycled.Profile.RightParking = 200;
+		const FDreamCityRoadSurface Surface = BuildRoadSurface(Cycled);
+		const auto Across = [](const FDreamCityRoadStrip& Strip, const int32 Row) { return TPair<double, double>(Strip.Left[Row].Y, Strip.Right[Row].Y); };
+		TestTrue(TEXT("a bicycle lane each side, from the kerb 1.5 m in"), !Surface.RightBikeLane.IsEmpty() && !Surface.LeftBikeLane.IsEmpty()
+			&& FMath::IsNearlyEqual(Across(Surface.RightBikeLane, 0).Key, 450.0, 0.5) && FMath::IsNearlyEqual(Across(Surface.RightBikeLane, 0).Value, 600.0, 0.5)
+			&& FMath::IsNearlyEqual(Across(Surface.LeftBikeLane, 0).Key, -600.0, 0.5) && FMath::IsNearlyEqual(Across(Surface.LeftBikeLane, 0).Value, -450.0, 0.5));
+		TestTrue(TEXT("painted where the rest is: crossing to crossing"), FMath::IsNearlyEqual(Surface.RightBikeLane.Left[0].X, PaintFrom, 1.0)
+			&& FMath::IsNearlyEqual(Surface.RightBikeLane.Left.Last().X, PaintTo, 1.0));
+		TestTrue(TEXT("the parking inside it"), !Surface.RightParking.IsEmpty() && FMath::IsNearlyEqual(Across(Surface.RightParking, 0).Key, 250.0, 0.5)
+			&& FMath::IsNearlyEqual(Across(Surface.RightParking, 0).Value, 450.0, 0.5));
+		TestTrue(TEXT("a line along the bicycle lane's inside, and the parking's"), Spans(Surface, EDreamCityRoadMarking::Edge, 450.0).Num() == 1
+			&& Spans(Surface, EDreamCityRoadMarking::Parking, 250.0).Num() == 1);
+	}
+	// More than the road has room for: each lane keeps 2 m, the rest shared in proportion.
+	{
+		FDreamCityRoadSurfaceInput Crowded = Input;
+		Crowded.Profile.Shoulder = 300;
+		Crowded.Profile.BikeLane = 300;
+		const FDreamCityRoadSurface Surface = BuildRoadSurface(Crowded);
+		const FDreamCityRoadLane* Lane = Surface.Lanes.FindByPredicate([](const FDreamCityRoadLane& Each) { return Each.bForward; });
+		TestTrue(FString::Printf(TEXT("each lane 2 m (%.0f)"), Lane ? Lane->Width : 0.0), Lane && FMath::IsNearlyEqual(Lane->Width, 200.0, 0.5));
+		TestTrue(TEXT("the shoulder and the bicycle lane narrower in proportion, 2 m each"), Spans(Surface, EDreamCityRoadMarking::Edge, 400.0).Num() == 1
+			&& Spans(Surface, EDreamCityRoadMarking::Edge, 200.0).Num() == 1);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPaintWordsTest, "DreamCity.Roads.Paint.TheDctSaysHowAClassIsPainted",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -167,9 +221,10 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 )DCT"), *Class));
 		return DreamCity::Project::CompileCity(TEXT("Cities/Painted.dct"), DreamCityTests::SmallSources(Files));
 	};
-	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed;"));
+	const FDreamCityCompiledCity Painted = Compile(TEXT("CentreLine = DoubleYellow; LaneLine = Dashed; EdgeLine = 75cm; BikeLane = 1.5m;"));
 	const FDreamCityRoadClass* Avenue = Painted.Definition.Classes.FindByPredicate([](const FDreamCityRoadClass& Each) { return Each.Name == TEXT("Avenue"); });
-	TestTrue(TEXT("read"), !Painted.HasErrors() && Avenue && Avenue->Street.CentreLine == EDreamCityCentreLine::DoubleYellow && Avenue->Street.LaneLine == EDreamCityLaneLine::Dashed);
+	TestTrue(TEXT("read"), !Painted.HasErrors() && Avenue && Avenue->Street.CentreLine == EDreamCityCentreLine::DoubleYellow && Avenue->Street.LaneLine == EDreamCityLaneLine::Dashed
+		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0));
 	const auto Says = [](const FDreamCityCompiledCity& City, const TCHAR* What)
 	{
 		return City.Diagnostics.ContainsByPredicate([What](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Message.Contains(What); });

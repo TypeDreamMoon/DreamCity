@@ -77,6 +77,11 @@ struct FDreamCityRoadProfile
 	/** How its centre line and the lines between its lanes are painted. */
 	EDreamCityCentreLine CentreLine = EDreamCityCentreLine::White;
 	EDreamCityLaneLine LaneLine = EDreamCityLaneLine::Solid;
+
+	/** By each kerb, outward of any parking: a shoulder this wide, a line along its inside, and a lane for bicycles this wide
+	 *  inside that, painted, cm; 0 for none. With the parking they leave each lane 2 m. */
+	double Shoulder = 0;
+	double BikeLane = 0;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -140,6 +145,9 @@ enum class EDreamCityRoadMarking : uint8
 
 	/** Between the lanes and where cars park by the kerb. */
 	Parking,
+
+	/** Along the inside of a shoulder or a bicycle lane by the kerb. */
+	Edge,
 };
 
 /** A line of paint; a broken line is a marking for each dash. */
@@ -227,6 +235,11 @@ struct FDreamCityRoadSurface
 	/** The bus lanes, painted, between the crossings as the paint is; empty where there is none. They lie on the carriageway. */
 	FDreamCityRoadStrip LeftBusLane;
 	FDreamCityRoadStrip RightBusLane;
+
+	/** The lanes for bicycles by each kerb, inside any shoulder, painted between the crossings as the paint is; empty where there
+	 *  is none. They lie on the carriageway. */
+	FDreamCityRoadStrip LeftBikeLane;
+	FDreamCityRoadStrip RightBikeLane;
 
 	TArray<FDreamCityRoadMarking> Markings;
 

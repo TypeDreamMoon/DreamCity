@@ -528,7 +528,7 @@ namespace DreamCityStreetsPrivate
 			}
 		};
 		for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median,
-			&Road.LeftParking, &Road.RightParking, &Road.LeftBusLane, &Road.RightBusLane })
+			&Road.LeftParking, &Road.RightParking, &Road.LeftBusLane, &Road.RightBusLane, &Road.LeftBikeLane, &Road.RightBikeLane })
 		{
 			Lift(Strip->Left);
 			Lift(Strip->Right);
@@ -1024,6 +1024,8 @@ namespace DreamCity
 			Input.Profile.bBusLanes = Class.bBusLane;
 			Input.Profile.CentreLine = Class.CentreLine;
 			Input.Profile.LaneLine = Class.LaneLine;
+			Input.Profile.Shoulder = Class.bFoot ? 0.0 : Class.Shoulder;
+			Input.Profile.BikeLane = Class.bFoot ? 0.0 : Class.BikeLane;
 			if (!Class.bFoot && !Edge.bRoundabout && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
 			{
 				Input.Profile.Midblock = Class.Midblock;
