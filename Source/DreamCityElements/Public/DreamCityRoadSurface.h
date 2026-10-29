@@ -233,11 +233,12 @@ struct FDreamCityRoadSurface
 	FDreamCityRoadStrip StartCrossing;
 	FDreamCityRoadStrip EndCrossing;
 
-	/** Between the crossings; empty where there is none. It lies on the carriageway. */
-	FDreamCityRoadStrip Median;
+	/** Between the crossings, in pieces as the paint is, in order along the road; empty where there is none. It lies on the
+	 *  carriageway. */
+	TArray<FDreamCityRoadStrip> Median;
 
-	/** Kerb to kerb over each crossing between its junctions, in order along it (FDreamCityRoadProfile::Midblock); the paint,
-	 *  the median and the parking stop short of each. */
+	/** Kerb to kerb over each crossing between its junctions, in order along it (FDreamCityRoadProfile::Midblock); the paint
+	 *  -- its lines, the median, the bus and bicycle lanes -- stops short of each, and the parking runs on. */
 	TArray<FDreamCityRoadStrip> MidCrossings;
 
 	/** Kerb to lanes on each side, where cars park, between the crossings and as far from them as the paint keeps; empty
@@ -245,14 +246,15 @@ struct FDreamCityRoadSurface
 	FDreamCityRoadStrip LeftParking;
 	FDreamCityRoadStrip RightParking;
 
-	/** The bus lanes, painted, between the crossings as the paint is; empty where there is none. They lie on the carriageway. */
-	FDreamCityRoadStrip LeftBusLane;
-	FDreamCityRoadStrip RightBusLane;
+	/** The bus lanes, painted, between the crossings in pieces as the paint is, in order along the road; empty where there is
+	 *  none. They lie on the carriageway. */
+	TArray<FDreamCityRoadStrip> LeftBusLane;
+	TArray<FDreamCityRoadStrip> RightBusLane;
 
-	/** The lanes for bicycles by each kerb, inside any shoulder, painted between the crossings as the paint is; empty where there
-	 *  is none. They lie on the carriageway. */
-	FDreamCityRoadStrip LeftBikeLane;
-	FDreamCityRoadStrip RightBikeLane;
+	/** The lanes for bicycles by each kerb, inside any shoulder, painted between the crossings in pieces as the paint is, in
+	 *  order along the road; empty where there is none. They lie on the carriageway. */
+	TArray<FDreamCityRoadStrip> LeftBikeLane;
+	TArray<FDreamCityRoadStrip> RightBikeLane;
 
 	/** The tactile paving on each sidewalk (FDreamCityRoadProfile::Tactile): the guiding strip along it from crossing to crossing,
 	 *  at each crossing the tiles warning of it by the kerb, as wide as the crossing, and a guiding piece between them. They lie
@@ -302,12 +304,12 @@ private:
 	static void EachStrip(FSurface& Surface, FVisit& Visit)
 	{
 		for (auto* Strip : { &Surface.Carriageway, &Surface.LeftSidewalk, &Surface.RightSidewalk, &Surface.StartCrossing, &Surface.EndCrossing,
-			&Surface.Median, &Surface.LeftParking, &Surface.RightParking, &Surface.LeftBusLane, &Surface.RightBusLane, &Surface.LeftBikeLane,
-			&Surface.RightBikeLane })
+			&Surface.LeftParking, &Surface.RightParking })
 		{
 			Visit(*Strip);
 		}
-		for (auto* Strips : { &Surface.MidCrossings, &Surface.LeftTactile, &Surface.RightTactile, &Surface.Humps })
+		for (auto* Strips : { &Surface.Median, &Surface.MidCrossings, &Surface.LeftBusLane, &Surface.RightBusLane, &Surface.LeftBikeLane,
+			&Surface.RightBikeLane, &Surface.LeftTactile, &Surface.RightTactile, &Surface.Humps })
 		{
 			for (auto& Strip : *Strips)
 			{

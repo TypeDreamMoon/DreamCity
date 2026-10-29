@@ -186,7 +186,7 @@ bool FDreamCityRoadStraightTest::RunTest(const FString& Parameters)
 	Left.Profile.bKeepRight = false;
 	Left.Profile.Median = 200;
 	const FDreamCityRoadSurface KeptLeft = BuildRoadSurface(Left);
-	TestTrue(TEXT("a 2 m median"), !KeptLeft.Median.IsEmpty() && KeptLeft.Median.LeftUV[0].Y == -100.0 && KeptLeft.Median.RightUV[0].Y == 100.0);
+	TestTrue(TEXT("a 2 m median, in one piece"), KeptLeft.Median.Num() == 1 && KeptLeft.Median[0].LeftUV[0].Y == -100.0 && KeptLeft.Median[0].RightUV[0].Y == 100.0);
 	const FDreamCityRoadMarking* Stop = KeptLeft.Markings.FindByPredicate([](const FDreamCityRoadMarking& Marking) { return Marking.Kind == EDreamCityRoadMarking::Stop && Marking.Points[0].X > 5000; });
 	TestTrue(TEXT("eastbound traffic stops on -Y, short of the median"), Stop && Stop->Points[0].Equals(FVector(8300, -600, 0), 0.01) && Stop->Points[1].Equals(FVector(8300, -100, 0), 0.01));
 	TestFalse(TEXT("and there is no centre line"), KeptLeft.Markings.ContainsByPredicate([](const FDreamCityRoadMarking& Marking) { return Marking.Kind == EDreamCityRoadMarking::Centre; }));

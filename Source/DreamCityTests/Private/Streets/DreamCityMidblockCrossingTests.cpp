@@ -205,6 +205,60 @@ bool FDreamCityMidblockCrossingsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMidblockStripsTest, "DreamCity.Streets.Midblock.ItsMedianBusAndBicycleLanesStopShortOfEach",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMidblockStripsTest::RunTest(const FString& Parameters)
+{
+	// Painted strips lie on the carriageway as the crossing's bars do: one under the other would flicker. Each stops short of
+	// each crossing as the lines do, a piece between each two; the parking, not painted, runs on.
+	const FDreamCityCompiledCity City = Compile(*this, TEXT("Midblock = 80m; Median = 2m; BusLane = true; BikeLane = 1.5m;"));
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const int32 Road = MiddleOfMain(Built.Layout);
+	if (!TestTrue(TEXT("the avenue between the streets"), Road != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityRoadSurface& Surface = Built.Layout.Streets.Roads[Road];
+	const TArray<FDreamCityRoadStrip>& Mids = Surface.MidCrossings;
+	TestEqual(TEXT("four crossings between the junctions"), Mids.Num(), 4);
+	const auto Along = [](const FDreamCityRoadStrip& Strip)
+	{
+		TInterval<double> Span(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest());
+		for (const TArray<FVector>* Side : { &Strip.Left, &Strip.Right })
+		{
+			for (const FVector& Point : *Side)
+			{
+				Span.Include(Point.X);
+			}
+		}
+		return Span;
+	};
+	const TPair<const TCHAR*, const TArray<FDreamCityRoadStrip>*> Painted[] = { { TEXT("median"), &Surface.Median }, { TEXT("left bus lane"), &Surface.LeftBusLane },
+		{ TEXT("right bus lane"), &Surface.RightBusLane }, { TEXT("left bicycle lane"), &Surface.LeftBikeLane }, { TEXT("right bicycle lane"), &Surface.RightBikeLane } };
+	for (const TPair<const TCHAR*, const TArray<FDreamCityRoadStrip>*>& Strips : Painted)
+	{
+		TestEqual(FString::Printf(TEXT("the %s in a piece between each two crossings"), Strips.Key), Strips.Value->Num(), Mids.Num() + 1);
+		for (const FDreamCityRoadStrip& Piece : *Strips.Value)
+		{
+			const TInterval<double> Covers = Along(Piece);
+			for (const FDreamCityRoadStrip& Mid : Mids)
+			{
+				const TInterval<double> Over = Along(Mid);
+				TestTrue(FString::Printf(TEXT("the %s short of each crossing (%.0f..%.0f against %.0f..%.0f)"), Strips.Key, Covers.Min, Covers.Max, Over.Min, Over.Max),
+					Covers.Max <= Over.Min - 99.0 || Covers.Min >= Over.Max + 99.0);
+			}
+		}
+	}
+	const TInterval<double> Parked = Along(Surface.RightParking);
+	TestTrue(TEXT("the parking runs on over them"), Mids.Num() > 0 && Parked.Min < Along(Mids[0]).Min && Along(Mids.Last()).Max < Parked.Max);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySlantCrossingTest, "DreamCity.Streets.Midblock.AJunctionAtASlantKeepsItsCrossingsBarsOnTheCarriageway",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

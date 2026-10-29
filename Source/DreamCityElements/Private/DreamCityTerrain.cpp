@@ -87,7 +87,7 @@ FDreamCityFittedGround::FDreamCityFittedGround(const FDreamCityLayout& InLayout)
 			continue;
 		}
 		const FDreamCityRoadSurface& Road = Streets.Roads[Index];
-		for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.Median, &Road.StartCrossing, &Road.EndCrossing })
+		for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing })
 		{
 			// A sidewalk a kerb above its road.
 			const FVector Up(0.0, 0.0, Strip == &Road.LeftSidewalk ? Streets.KerbOf(Index, false) : Strip == &Road.RightSidewalk ? Streets.KerbOf(Index, true) : 0.0);

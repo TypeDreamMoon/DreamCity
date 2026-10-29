@@ -122,8 +122,9 @@ covers what it should.
 `Midblock = 80m`, is crossed every so far between the crossings at its ends (`FDreamCityRoadSurface::MidCrossings`):
 spread evenly between them, as few as leave no two -- nor one and an end's -- further apart than it says; one that would
 come within 40 m of an end's crossing, among its turn arrows, is left out (never, at 80 m or more). Each is as deep as the
-class's `Crossing` and baked as a zebra as theirs are. The lines painted
-along the road stop a metre short of each; the median and the parking strips run on, and no car parks on a crossing or
+class's `Crossing` and baked as a zebra as theirs are. The paint along
+the road -- its lines, the median, the bus and bicycle lanes, each in a piece between each two crossings -- stops a metre
+short of each, so none of it lies under the bars; the parking strips run on, and no car parks on a crossing or
 within 5 m of it. Each is a walkway from the one sidewalk to the other (`FDreamCityWalkway::bMidblock`), the sidewalks
 walked in pieces between them: at no junction, so with no lights -- people go over it into a gap in the traffic, and the
 traffic stops for anyone on it ([Crowd.md](Crowd.md)) -- and a road crossed so has no ways over it away from its crossings.

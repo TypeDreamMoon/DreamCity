@@ -375,7 +375,8 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 
 	// The crossings between the junctions: spread evenly between the crossings at its ends, as few as leave no two of them --
 	// nor one and an end's -- further apart than Midblock; one that would come within MidblockClear of an end's is left out,
-	// clear of the turn arrows there. The lines painted along the road stop short of each.
+	// clear of the turn arrows there. The paint stops short of each -- its lines, the median, the bus and bicycle lanes, all
+	// laid along PaintedPieces -- so none of it lies under the crossing's bars; the parking runs on.
 	TArray<TPair<double, double>> PaintedPieces = { { PaintFrom, PaintTo } };
 	// Each crossing between the junctions, from its near side to its far side along the road.
 	TArray<TPair<double, double>> MidSpans;
@@ -404,6 +405,16 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	}
 	// A line Offset right of the centreline along every piece of the road that is painted: unbroken, or broken into dashes Dash
 	// long and Gap apart -- but unbroken over SolidAtStart from where the paint starts and SolidAtEnd up to where it ends.
+	// A strip from Offset to Over right of the centreline along every piece of the road that is painted, in order along it.
+	const auto PaintStrips = [&Line, &PaintedPieces](const double Offset, const double Over)
+	{
+		TArray<FDreamCityRoadStrip> Strips;
+		for (const TPair<double, double>& Piece : PaintedPieces)
+		{
+			Strips.Add(MakeStrip(Line.Between(Piece.Key, Piece.Value), Offset, Over));
+		}
+		return Strips;
+	};
 	const auto PaintLine = [&Line, &PaintedPieces, &Out, PaintFrom, PaintTo](const EDreamCityRoadMarking Kind, const double Offset, const bool bYellow = false,
 		const double Dash = 0.0, const double DashGap = 0.0, const double SolidAtStart = 0.0, const double SolidAtEnd = 0.0)
 	{
@@ -433,7 +444,7 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	};
 	if (HalfMedian > 0)
 	{
-		Out.Median = MakeStrip(Painted, -HalfMedian, HalfMedian);
+		Out.Median = PaintStrips(-HalfMedian, HalfMedian);
 	}
 	else if (bTwoWay)
 	{
@@ -475,12 +486,12 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	}
 	if (LeftBikeTo > LeftShoulderTo)
 	{
-		Out.LeftBikeLane = MakeStrip(Painted, LeftShoulderTo, LeftBikeTo);
+		Out.LeftBikeLane = PaintStrips(LeftShoulderTo, LeftBikeTo);
 		PaintLine(EDreamCityRoadMarking::Edge, LeftBikeTo);
 	}
 	if (RightBikeFrom < RightShoulderFrom)
 	{
-		Out.RightBikeLane = MakeStrip(Painted, RightBikeFrom, RightShoulderFrom);
+		Out.RightBikeLane = PaintStrips(RightBikeFrom, RightShoulderFrom);
 		PaintLine(EDreamCityRoadMarking::Edge, RightBikeFrom);
 	}
 	// The bus lanes, by the kerb each way that has two lanes or more: on the right of a band its traffic keeps right on, or
@@ -495,7 +506,7 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 			}
 			const double Width = (Band.To - Band.From) / Band.Lanes;
 			const bool bOnRight = bForwardLanes == Profile.bKeepRight;
-			(bOnRight ? Out.RightBusLane : Out.LeftBusLane) = bOnRight ? MakeStrip(Painted, Band.To - Width, Band.To) : MakeStrip(Painted, Band.From, Band.From + Width);
+			(bOnRight ? Out.RightBusLane : Out.LeftBusLane) = bOnRight ? PaintStrips(Band.To - Width, Band.To) : PaintStrips(Band.From, Band.From + Width);
 		};
 		if (Forward > 0)
 		{

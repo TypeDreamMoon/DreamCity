@@ -212,7 +212,12 @@ namespace DreamCityViaductsPrivate
 				TArray<FPolygon> Lanes = { DreamCityGeometry::RingPolygon(Ring) };
 				if (!bRoadWhole && !Road.Median.IsEmpty())
 				{
-					Lanes = DreamCityGeometry::Difference(Lanes, { DreamCityGeometry::RingPolygon(Outline(Road.Median)) });
+					TArray<FPolygon> Median;
+					for (const FDreamCityRoadStrip& Piece : Road.Median)
+					{
+						Median.Add(DreamCityGeometry::RingPolygon(Outline(Piece)));
+					}
+					Lanes = DreamCityGeometry::Difference(Lanes, Median);
 				}
 				Add(Lanes);
 			}

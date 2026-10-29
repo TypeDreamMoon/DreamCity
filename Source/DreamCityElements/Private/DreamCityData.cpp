@@ -3084,16 +3084,23 @@ namespace DreamCity
 			{
 				AddZebra(Crossing, Mid, Road.Carriageway, OnCarriagewayLift);
 			}
-			AddStrip(Median, Road.Median, OnCarriagewayLift);
-			if (BusLaneAt != INDEX_NONE)
+			for (const FDreamCityRoadStrip& Piece : Road.Median)
 			{
-				AddStrip(OutSurfaces[BusLaneAt], Road.LeftBusLane, OnCarriagewayLift);
-				AddStrip(OutSurfaces[BusLaneAt], Road.RightBusLane, OnCarriagewayLift);
+				AddStrip(Median, Piece, OnCarriagewayLift);
 			}
-			if (BikeLaneAt != INDEX_NONE)
+			for (const TArray<FDreamCityRoadStrip>* Lane : { &Road.LeftBusLane, &Road.RightBusLane })
 			{
-				AddStrip(OutSurfaces[BikeLaneAt], Road.LeftBikeLane, OnCarriagewayLift);
-				AddStrip(OutSurfaces[BikeLaneAt], Road.RightBikeLane, OnCarriagewayLift);
+				for (int32 Piece = 0; BusLaneAt != INDEX_NONE && Piece < Lane->Num(); ++Piece)
+				{
+					AddStrip(OutSurfaces[BusLaneAt], (*Lane)[Piece], OnCarriagewayLift);
+				}
+			}
+			for (const TArray<FDreamCityRoadStrip>* Lane : { &Road.LeftBikeLane, &Road.RightBikeLane })
+			{
+				for (int32 Piece = 0; BikeLaneAt != INDEX_NONE && Piece < Lane->Num(); ++Piece)
+				{
+					AddStrip(OutSurfaces[BikeLaneAt], (*Lane)[Piece], OnCarriagewayLift);
+				}
 			}
 			for (const FDreamCityRoadMarking& Line : Road.Markings)
 			{

@@ -180,11 +180,11 @@ bool FDreamCityKerbStripsTest::RunTest(const FString& Parameters)
 		Cycled.Profile.RightParking = 200;
 		const FDreamCityRoadSurface Surface = BuildRoadSurface(Cycled);
 		const auto Across = [](const FDreamCityRoadStrip& Strip, const int32 Row) { return TPair<double, double>(Strip.Left[Row].Y, Strip.Right[Row].Y); };
-		TestTrue(TEXT("a bicycle lane each side, from the kerb 1.5 m in"), !Surface.RightBikeLane.IsEmpty() && !Surface.LeftBikeLane.IsEmpty()
-			&& FMath::IsNearlyEqual(Across(Surface.RightBikeLane, 0).Key, 450.0, 0.5) && FMath::IsNearlyEqual(Across(Surface.RightBikeLane, 0).Value, 600.0, 0.5)
-			&& FMath::IsNearlyEqual(Across(Surface.LeftBikeLane, 0).Key, -600.0, 0.5) && FMath::IsNearlyEqual(Across(Surface.LeftBikeLane, 0).Value, -450.0, 0.5));
-		TestTrue(TEXT("painted where the rest is: crossing to crossing"), FMath::IsNearlyEqual(Surface.RightBikeLane.Left[0].X, PaintFrom, 1.0)
-			&& FMath::IsNearlyEqual(Surface.RightBikeLane.Left.Last().X, PaintTo, 1.0));
+		TestTrue(TEXT("a bicycle lane each side, in one piece, from the kerb 1.5 m in"), Surface.RightBikeLane.Num() == 1 && Surface.LeftBikeLane.Num() == 1
+			&& FMath::IsNearlyEqual(Across(Surface.RightBikeLane[0], 0).Key, 450.0, 0.5) && FMath::IsNearlyEqual(Across(Surface.RightBikeLane[0], 0).Value, 600.0, 0.5)
+			&& FMath::IsNearlyEqual(Across(Surface.LeftBikeLane[0], 0).Key, -600.0, 0.5) && FMath::IsNearlyEqual(Across(Surface.LeftBikeLane[0], 0).Value, -450.0, 0.5));
+		TestTrue(TEXT("painted where the rest is: crossing to crossing"), Surface.RightBikeLane.Num() == 1 && FMath::IsNearlyEqual(Surface.RightBikeLane[0].Left[0].X, PaintFrom, 1.0)
+			&& FMath::IsNearlyEqual(Surface.RightBikeLane[0].Left.Last().X, PaintTo, 1.0));
 		TestTrue(TEXT("the parking inside it"), !Surface.RightParking.IsEmpty() && FMath::IsNearlyEqual(Across(Surface.RightParking, 0).Key, 250.0, 0.5)
 			&& FMath::IsNearlyEqual(Across(Surface.RightParking, 0).Value, 450.0, 0.5));
 		TestTrue(TEXT("a line along the bicycle lane's inside, and the parking's"), Spans(Surface, EDreamCityRoadMarking::Edge, 450.0).Num() == 1
