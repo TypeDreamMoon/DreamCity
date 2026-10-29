@@ -48,6 +48,10 @@ namespace DreamCity::KitMeshes
 	/** The stains' master (CreateStainMaster). */
 	constexpr const TCHAR* StainMasterPath = TEXT("/DreamCity/Materials/M_Stain");
 
+	/** The screens' master (CreateScreenMaster), and the instance kits draw a screen in. */
+	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
+	constexpr const TCHAR* ScreenPath = TEXT("/DreamCity/Kits/Materials/MI_Screen");
+
 	/**
 	 * How a roof's tiles are drawn into a flat surface whose texture runs along its eaves (U) and up its slope (V), in
 	 * cm: courses Course high, each falling CourseLift from its lower edge to the next, and lapped by it; tiles
@@ -112,6 +116,14 @@ namespace DreamCity::KitMeshes
 	 * the world and dithered, so the frames between soften it.
 	 */
 	UMaterial* CreateStainMaster(UObject* Outer, FName Name);
+
+	/**
+	 * The master a screen on a wall is drawn with: a dark glass panel showing a picture of its own that changes every Hold
+	 * seconds -- two colours of a muted wheel graded down it, a band sweeping across and the grid of its pixels, faded in and
+	 * out -- each piece at a time of its own (its per-instance random), lit Day by day and AtNight at night, as Parameters'
+	 * Night says.
+	 */
+	UMaterial* CreateScreenMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/**
 	 * The master the crowd's baked walks are drawn with (DreamCity::Crowd::BakeWalk, DreamCity::Crowd::WalkMasterPath): each

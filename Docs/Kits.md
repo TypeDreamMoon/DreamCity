@@ -522,6 +522,11 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
+- A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
+  changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
+  sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
+  random; lit `Day` by day (2) and `AtNight` at night (6), as the collection's `Night` says. Positions in the world say where on
+  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

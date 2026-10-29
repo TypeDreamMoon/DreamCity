@@ -20,9 +20,11 @@
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "DreamCityWalkBake.h"
@@ -748,6 +750,85 @@ namespace DreamCity::KitMeshes
 
 		// Drawn by the crowd's instances, never Nanite: Nanite moves no vertex cheaply.
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateScreenMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+
+		// A dark glass panel, a little glossy, as a screen switched off is.
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = BaseColorName;
+		Colour->DefaultValue = FLinearColor(0.012f, 0.013f, 0.015f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.18f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.6f), FString(), MP_Specular);
+
+		// What it shows: a picture every eight seconds, each two colours from a muted wheel graded down the screen, a band
+		// sweeping across it and a fine grid of its pixels, faded in and out; each screen at a time of its own. Brighter at
+		// night, as Parameters' Night says.
+		UMaterialExpressionCustom* Picture = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Picture->OutputType = CMOT_Float3;
+		Picture->Description = TEXT("Screen picture");
+		Picture->Code = TEXT(
+			"float t = Time / max(Hold, 0.1) + Random * 17.0;\n"
+			"float frame = floor(t);\n"
+			"float phase = frac(t);\n"
+			"float hue = frac(frame * 0.618034 + Random * 3.7);\n"
+			"float3 a = 0.5 + 0.5 * cos(6.28318 * (float3(0.0, 0.33, 0.67) + hue));\n"
+			"float3 b = 0.5 + 0.5 * cos(6.28318 * (float3(0.0, 0.33, 0.67) + hue + 0.42));\n"
+			"float along = (Pos.x + Pos.y) / 100.0;\n"
+			"float up = Pos.z / 100.0;\n"
+			"float3 c = lerp(a, b, smoothstep(0.0, 1.0, frac(up / 4.0)));\n"
+			"c = lerp(dot(c, float3(0.3, 0.59, 0.11)).xxx, c, Saturation);\n"
+			"float band = smoothstep(0.35, 0.5, abs(frac(along / 6.0 - phase * 1.5) - 0.5));\n"
+			"c *= 0.7 + 0.3 * band;\n"
+			"float2 cell = frac(float2(along, up) * 16.0);\n"
+			"c *= 0.8 + 0.2 * step(0.18, min(cell.x, cell.y));\n"
+			"float fade = smoothstep(0.0, 0.06, phase) * smoothstep(1.0, 0.94, phase);\n"
+			"return c * lerp(Day, AtNight, Night) * (0.35 + 0.65 * fade);\n");
+		Picture->Inputs.Reset();
+		UMaterialExpression* NightInput = Scalar(TEXT("NightValue"), 0.0f);
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Night->Collection = Parameters;
+			Night->ParameterName = DreamCity::Night::Parameter;
+			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			NightInput = Night;
+		}
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
+			{ TEXT("Time"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
+			{ TEXT("Night"), NightInput },
+			{ TEXT("Hold"), Scalar(TEXT("Hold"), 8.0f) },
+			{ TEXT("Saturation"), Scalar(TEXT("Saturation"), 0.7f) },
+			{ TEXT("Day"), Scalar(TEXT("Day"), 2.0f) },
+			{ TEXT("AtNight"), Scalar(TEXT("AtNight"), 6.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Picture->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Picture, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;

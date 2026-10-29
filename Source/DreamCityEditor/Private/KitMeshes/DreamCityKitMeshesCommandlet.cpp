@@ -154,6 +154,15 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// The crowd's walks' master, every baked walk an instance of it.
 	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
+	// The screens' master, and the instance a kit names: as the master is.
+	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);
+	Failed += Save(ScreenMaster) ? 0 : 1;
+	{
+		UMaterialInstanceConstant* Screen = NewObject<UMaterialInstanceConstant>(PackageFor(ScreenPath), FName(FPackageName::GetShortName(ScreenPath)), RF_Public | RF_Standalone);
+		Screen->SetParentEditorOnly(ScreenMaster);
+		Screen->PostEditChange();
+		Failed += Save(Screen) ? 0 : 1;
+	}
 
 	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)
