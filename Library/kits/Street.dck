@@ -26,12 +26,12 @@ kit "@dreamcity/kits/Street"
     // middles 2.64 m up: where a profile marks them with point("name"), the bake writes the road's title.
     NamePlate { Mesh = "/DreamCity/Kits/Street/SM_NamePlate"; Size = (8cm, 92cm, 277cm); Pivot = (4cm, 46cm, 0); Up = Y; Material = Paint; }
 
-    // A direction sign, boxes: a post, an arm along X over the carriageway and a plate hanging from it, a guide sign's blue;
-    // a corner profile stands them before a junction and marks the plate's face with point("directions"), where the bake
-    // draws which way leads where.
-    DirectionPost  { Size = (20cm, 20cm, 730cm); Material = Paint; }
-    DirectionArm   { Size = (600cm, 18cm, 18cm); Material = Paint; }
-    DirectionPlate { Size = (440cm, 12cm, 240cm); Material = "/DreamCity/Kits/Materials/MI_GuideBlue"; }
+    // A direction sign: a post, an arm along X over the carriageway and a plate hanging from it, a guide sign's blue framed
+    // in white, its face along -Y; each from its corner at the origin. A corner profile stands them before a junction and
+    // marks the plate's face with point("directions"), where the bake draws which way leads where.
+    DirectionPost  { Mesh = "/DreamCity/Kits/Street/SM_DirectionPost";  Size = (20cm, 20cm, 730cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; }
+    DirectionArm   { Mesh = "/DreamCity/Kits/Street/SM_DirectionArm";   Size = (600cm, 18cm, 18cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; }
+    DirectionPlate { Mesh = "/DreamCity/Kits/Street/SM_DirectionPlate"; Size = (440cm, 12cm, 240cm); Pivot = (0, 0, 0); Up = Y; Material = Paint; }
 
     // A stain on the ground, a slab a metre square and a centimetre thick, solid at its middle and ragged to nothing at its edge: oil or
     // grime, drawn once per road. Stretch it to the size of the stain.

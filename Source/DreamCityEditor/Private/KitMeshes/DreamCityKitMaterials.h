@@ -88,7 +88,7 @@ namespace DreamCity::KitMeshes
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks();
 
 	/** The letters and panels of signs, by their paths under /DreamCity/Kits/Materials: a colour each, painted by day and
-	 *  lit by night as neon is; and a guide sign's blue, a direction sign's plate, as a sign is painted. */
+	 *  lit by night as neon is. */
 	TArray<TPair<FString, FSurfaceLook>> SignLooks();
 
 	/** The stains but the oil's (ESurface::Stain), by their paths under /DreamCity/Kits/Materials: instances of the stain master. */

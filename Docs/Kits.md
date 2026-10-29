@@ -488,8 +488,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   lettering (`Grammar.md`, Name plates); `YieldStart` and `YieldEnd`, a triangle point down 60 cm along
   each side, red round a white middle; each on a post, its face 3 mm behind the front of its box -- a blank one's at it (`MI_SignRed`,
   `MI_SignWhite`).
-- Its direction sign, boxes: `DirectionPost`, 20 cm square and 7.3 m high; `DirectionArm`, 6 m along X over the carriageway,
-  18 cm square; and `DirectionPlate`, 4.4 m along X, 12 cm thick and 2.4 m high, in a guide sign's blue (`MI_GuideBlue`) --
+- Its direction sign, each modelled from its corner at the origin: `DirectionPost`, 20 cm square and 7.3 m high, capped;
+  `DirectionArm`, 6 m along X over the carriageway,
+  18 cm square; and `DirectionPlate`, 4.4 m along X, 12 cm thick and 2.4 m high, its face along -Y a guide sign's blue
+  (`MI_GuideBlue`) framed in white --
   where a corner profile marks its face with `point("directions")` the bake draws which way leads where (`Grammar.md`,
   Direction signs).
 - Its bus and tram stops' pieces: `BusSign`, a pole on a foot with a round plate 50 cm across on its top in the name plates'

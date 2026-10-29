@@ -70,6 +70,8 @@ namespace DreamCity::KitMeshes
 			return TEXT("Stain");
 		case ESurface::Hazard:
 			return TEXT("Hazard");
+		case ESurface::GuideBlue:
+			return TEXT("GuideBlue");
 		default:
 			return TEXT("Surface");
 		}

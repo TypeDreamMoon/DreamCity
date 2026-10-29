@@ -627,7 +627,7 @@ are the bake's: a city grown at run time draws its streets as baked.
 
 The library's `StreetCorner` stands one 12 m back along the road coming in, before its crossing and stop line: a post by
 the kerb, an arm over the lanes and a plate in a guide sign's blue hanging from it, 4.4 m by 2.4 m with its bottom 4.7 m up,
-facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `DirectionPlate`, boxes):
+facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `DirectionPlate`):
 
 ```text
     StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace

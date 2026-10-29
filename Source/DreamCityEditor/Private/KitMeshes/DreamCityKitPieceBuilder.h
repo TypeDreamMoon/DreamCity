@@ -57,6 +57,8 @@ namespace DreamCity::KitMeshes
 		Stain,
 		/** What warns traffic off: a crash cushion's body, a post's bands -- a muted amber. */
 		Hazard,
+		/** A guide sign's blue enamel: a direction sign's plate, the bake drawing its ways over it. */
+		GuideBlue,
 		Num,
 	};
 

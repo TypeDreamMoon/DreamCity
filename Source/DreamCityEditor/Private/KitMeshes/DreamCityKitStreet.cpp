@@ -323,6 +323,33 @@ namespace DreamCity::KitMeshes
 			}
 		}
 
+		/** A direction sign's post from (0, 0), 7.3 m high, a cap on it; the arm it holds out along X over the carriageway, 6 m;
+		 *  and the plate that hangs from the arm, 4.4 m along X and 2.4 m high, a guide sign's blue framed in white. */
+		void DirectionPost(FPieceBuilder& B)
+		{
+			B.Box(FVector(2, 2, 0), FVector(18, 18, 724), ESurface::Paint);
+			B.Box(FVector(0, 0, 724), FVector(20, 20, 730), ESurface::Trim, 0);
+		}
+
+		void DirectionArm(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(600, 18, 18), ESurface::Paint, 0);
+		}
+
+		void DirectionPlate(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 1, 0), FVector(440, 12, 240), ESurface::Paint, 0);
+			B.Box(FVector(4, 0, 4), FVector(436, 1, 236), ESurface::GuideBlue, 0);
+			for (const double Z : { 0.0, 236.0 })
+			{
+				B.Box(FVector(0, 0, Z), FVector(440, 1, Z + 4), ESurface::SignWhite, 0);
+			}
+			for (const double X : { 0.0, 436.0 })
+			{
+				B.Box(FVector(X, 0, 4), FVector(X + 4, 1, 236), ESurface::SignWhite, 0);
+			}
+		}
+
 		/** A guard rail's post round (5, 5), a pale cap on it. */
 		void RailPost(FPieceBuilder& B)
 		{
@@ -449,6 +476,9 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("Cushion"), FVector(80, 450, 85), FVector(40, 0, 0), &StreetMeshes::Cushion),
 			StreetPiece(TEXT("Delineator"), FVector(20, 20, 80), FVector(10, 10, 0), &StreetMeshes::Delineator),
 			StreetPiece(TEXT("Balustrade"), FVector(8, 100, 100), FVector(0, 0, 0), &StreetMeshes::Balustrade),
+			StreetPiece(TEXT("DirectionPost"), FVector(20, 20, 730), FVector(0, 0, 0), &StreetMeshes::DirectionPost),
+			StreetPiece(TEXT("DirectionArm"), FVector(600, 18, 18), FVector(0, 0, 0), &StreetMeshes::DirectionArm),
+			StreetPiece(TEXT("DirectionPlate"), FVector(440, 12, 240), FVector(0, 0, 0), &StreetMeshes::DirectionPlate),
 		};
 	}
 }
