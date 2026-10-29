@@ -521,7 +521,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
-  name for a sign's letters.
+  name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

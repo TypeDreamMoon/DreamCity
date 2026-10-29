@@ -43,4 +43,24 @@ namespace DreamCity::Lettering
 	 */
 	DREAMCITYELEMENTS_API bool AddLettering(FDreamCitySurfaceMesh& Mesh, const FString& Text, const FVector& Location, const FVector& Forward, double Height, double Width,
 		double Lift, const FString& FontFile, FString* OutMissing = nullptr);
+
+	/** A sign's words keep this share of its face clear at each edge; written along one line, the em is this share of the
+	 *  height left; and they stand this far in front of the face, cm. */
+	inline constexpr double SignMargin = 0.08;
+	inline constexpr double SignLine = 0.8;
+	inline constexpr double SignWordsLift = 0.5;
+
+	/**
+	 * Text written on a sign's face Width wide and Height high, as Shape writes it, its middle at the origin, as big as the
+	 * face holds less SignMargin at each edge: along one line, or, on a face half again as high as it is wide, a character a
+	 * line down from the top, as an upright sign is written. Leading and trailing spaces are left out. False where the font
+	 * cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+
+	/** ShapeSign's triangles standing upright, facing Forward made level, their middle SignWordsLift in front of Location;
+	 *  added to OutCorners three corners each, wound to face the reader, and their flat corners to OutUVs. False, adding
+	 *  nothing, where Forward is upright or the font cannot be read. */
+	DREAMCITYELEMENTS_API bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, double Width, double Height, const FString& FontFile,
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing = nullptr);
 }

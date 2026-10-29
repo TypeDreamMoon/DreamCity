@@ -3,6 +3,8 @@
 #include "DreamCityBuildings.h"
 
 #include "DreamCityGrammarVM.h"
+#include "DreamCityLettering.h"
+#include "DreamCityRandom.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -34,6 +36,7 @@ void FDreamCityBuildingTarget::Add(const FDreamCityBuilding& Building)
 	{
 		AddPolygon(Polygon);
 	}
+	AddLetters(Building.Letters);
 	for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
 	{
 		if (const TArray<FDreamCitySurfaceMesh>* Made = MadeOf ? MadeOf(Piece.Instance) : nullptr)
@@ -82,6 +85,14 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
 {
 	SurfaceFor(Material).AddTriangles(Corners, CornerUVs);
+}
+
+void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetters> Letters)
+{
+	for (const FDreamCityLetters& Sign : Letters)
+	{
+		AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+	}
 }
 
 void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, const TConstArrayView<FDreamCityMeshCorner> Corners)
@@ -295,6 +306,42 @@ namespace DreamCity
 		return Pieces;
 	}
 
+	FString SignWord(const FDreamCityLot& Lot, const int32 Word, const TConstArrayView<FString> Words)
+	{
+		if (Words.IsEmpty())
+		{
+			return FString();
+		}
+		const uint64 Seed = DreamCity::SeedFor(Lot.Seed, FString::Printf(TEXT("sign/%d"), Word));
+		return Words[static_cast<int32>(Seed % static_cast<uint64>(Words.Num()))];
+	}
+
+	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words, FString* OutMissing)
+	{
+		TArray<FDreamCityLetters> Out;
+		const FString Font = Lettering::DefaultFont();
+		for (const FDreamCityGrammarPoint& Point : Points)
+		{
+			if (!Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
+			{
+				continue;
+			}
+			const FString Word = SignWord(Lot, Point.Word, Words);
+			if (Word.TrimStartAndEnd().IsEmpty())
+			{
+				continue;
+			}
+			FDreamCityLetters Sign;
+			Sign.Material = Point.Material.IsNone() ? FString(SignLettersMaterial) : Point.Material.ToString();
+			if (Lettering::StandSign(Word, Point.Transform.GetLocation(), Point.Transform.GetUnitAxis(EAxis::X), Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, OutMissing)
+				&& !Sign.Corners.IsEmpty())
+			{
+				Out.Add(MoveTemp(Sign));
+			}
+		}
+		return Out;
+	}
+
 	FDreamCityBuilding GrowBuilding(const FDreamCityLot& Lot, const FDreamCityExpansion& Expansion)
 	{
 		static const FDreamCityKit NoKit;
@@ -310,6 +357,7 @@ namespace DreamCity
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
 		Building.Polygons = MoveTemp(Expanded.Polygons);
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot));
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

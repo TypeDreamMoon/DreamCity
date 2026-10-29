@@ -46,13 +46,23 @@ struct FDreamCityPlacedPiece
 	TSharedPtr<const FDreamCityPlacedBend> Bend;
 };
 
+/** The words written on one sign: triangles, three corners each, wound out, world space, and their flat corners as texture
+ *  coordinates, in what they are drawn in. */
+struct FDreamCityLetters
+{
+	FString Material;
+	TArray<FVector> Corners;
+	TArray<FVector2D> UVs;
+};
+
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
- *  polygons as the grammar made them. */
+ *  polygons as the grammar made them; the words on its signs (DreamCity::LetterSigns). */
 struct FDreamCityBuilding
 {
 	FDreamCityId Lot;
 	TArray<FDreamCityPlacedPiece> Pieces;
 	TArray<FDreamCityGrammarPolygon> Polygons;
+	TArray<FDreamCityLetters> Letters;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 };
 
@@ -91,8 +101,12 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	{
 	}
 
-	/** Its polygons, then its pieces: each the triangles MadeOf gives it, where it gives some, else an instance. */
+	/** Its polygons, then the words on its signs, then its pieces: each the triangles MadeOf gives it, where it gives some,
+	 *  else an instance. */
 	void Add(const FDreamCityBuilding& Building);
+
+	/** The words on signs, each into the surface of its material. */
+	void AddLetters(TConstArrayView<FDreamCityLetters> Letters);
 
 	/** A polygon into the surface of its material; one drawn in a mesh's material loads the mesh to find it. */
 	void AddPolygon(const FDreamCityGrammarPolygon& Polygon);
@@ -156,10 +170,27 @@ namespace DreamCity
 		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists,
 		TConstArrayView<FDreamCityGrammarDeform> Deforms = TConstArrayView<FDreamCityGrammarDeform>());
 
+	/** What a sign's words are drawn in where its rule names nothing: the plugin's white neon, painted by day and lit at night. */
+	inline const TCHAR* const SignLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_NeonWhite");
+
+	/** Which of Words a sign of a lot's building is written with: H(the building's seed, "sign/<Word>"), so the signs of a
+	 *  building that give one number say one word. Empty where there are no words. */
+	DREAMCITYELEMENTS_API FString SignWord(const FDreamCityLot& Lot, int32 Word, TConstArrayView<FString> Words);
+
+	/**
+	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
+	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
+	 * Material or SignLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has no glyph
+	 * for are gathered in OutMissing.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		FString* OutMissing = nullptr);
+
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,
-	 * its pieces placed with the bake's overrides and the meshes the bake found. Empty when the asset holds no such
-	 * grammar. Any thread; the same lot gives the same building to the bit as the bake made.
+	 * its pieces placed with the bake's overrides and the meshes the bake found, its signs lettered with the words of its
+	 * district (FDreamCityExpansion::WordsFor). Empty when the asset holds no such grammar. Any thread; the same lot gives
+	 * the same building to the bit as the bake made.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityBuilding GrowBuilding(const FDreamCityLot& Lot, const FDreamCityExpansion& Expansion);
 }

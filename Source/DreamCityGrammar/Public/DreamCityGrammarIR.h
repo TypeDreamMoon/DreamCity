@@ -233,6 +233,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	 *  scope. */
 	UPROPERTY()
 	TArray<int32> Facing;
+
+	/** Point: two expressions, how wide and how high the words written there run, its middle at the point (a sign's face,
+	 *  DreamCity::LetterSigns); empty where the source gives none. */
+	UPROPERTY()
+	TArray<int32> Size;
+
+	/** Point: an expression, which of its city's words a sign is written with: the signs of a building that give one number
+	 *  say one word. INDEX_NONE is 0. */
+	UPROPERTY()
+	int32 Word = INDEX_NONE;
 };
 
 UENUM()

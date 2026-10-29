@@ -351,33 +351,109 @@ namespace DreamCity::Lettering
 		return true;
 	}
 
+	bool ShapeSign(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<FVector2D>& OutCorners, FString* OutMissing)
+	{
+		OutCorners.Reset();
+		if (Width <= 0.0 || Height <= 0.0)
+		{
+			return true;
+		}
+		TArray<FString> Characters;
+		for (const uint32 Code : CodesOf(Text.TrimStartAndEnd()))
+		{
+			FString Character;
+			if (Code >= 0x10000)
+			{
+				Character.AppendChar(static_cast<TCHAR>(0xD800 + ((Code - 0x10000) >> 10)));
+				Character.AppendChar(static_cast<TCHAR>(0xDC00 + ((Code - 0x10000) & 0x3FF)));
+			}
+			else
+			{
+				Character.AppendChar(static_cast<TCHAR>(Code));
+			}
+			Characters.Add(MoveTemp(Character));
+		}
+		if (Characters.IsEmpty())
+		{
+			return true;
+		}
+		const double Across = Width * (1.0 - 2.0 * SignMargin);
+		const double Up = Height * (1.0 - 2.0 * SignMargin);
+		// Across a face half again as high as it is wide, a character a line, down from the top.
+		if (Height >= Width * 1.5 && Characters.Num() > 1)
+		{
+			const double Em = FMath::Min(Across, Up / Characters.Num());
+			for (int32 Index = 0; Index < Characters.Num(); ++Index)
+			{
+				TArray<FVector2D> One;
+				if (!Shape(Characters[Index], FontFile, Em, Across, One, OutMissing))
+				{
+					return false;
+				}
+				const double Middle = (0.5 * (Characters.Num() - 1) - Index) * Em;
+				for (const FVector2D& Corner : One)
+				{
+					OutCorners.Add(Corner + FVector2D(0.0, Middle));
+				}
+			}
+			return true;
+		}
+		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing);
+	}
+
+	namespace
+	{
+		/** Flat triangles stood upright facing Forward made level, their middle Lift in front of Location: read from in front,
+		 *  left to right. Their texture coordinates are their flat corners. */
+		bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs)
+		{
+			const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
+			if (Facing.IsZero())
+			{
+				return false;
+			}
+			// Read from in front: the reader's right is Facing x Up. A triangle counter-clockwise in (Right, Up) faces away from
+			// the reader, so each is laid the other way round.
+			const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
+			const FVector Origin = Location + Facing * Lift;
+			OutWorld.Reserve(OutWorld.Num() + Corners.Num());
+			OutUVs.Reserve(OutUVs.Num() + Corners.Num());
+			for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+			{
+				for (const int32 Corner : { 0, 2, 1 })
+				{
+					const FVector2D& Flat = Corners[Index + Corner];
+					OutWorld.Add(Origin + Right * Flat.X + FVector::UpVector * Flat.Y);
+					OutUVs.Add(Flat);
+				}
+			}
+			return true;
+		}
+	}
+
 	bool AddLettering(FDreamCitySurfaceMesh& Mesh, const FString& Text, const FVector& Location, const FVector& Forward, const double Height, const double Width,
 		const double Lift, const FString& FontFile, FString* OutMissing)
 	{
-		const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
 		TArray<FVector2D> Corners;
-		if (Facing.IsZero() || !Shape(Text, FontFile, Height, Width, Corners, OutMissing))
+		if (FVector(Forward.X, Forward.Y, 0.0).IsNearlyZero() || !Shape(Text, FontFile, Height, Width, Corners, OutMissing))
 		{
 			return false;
 		}
-		// Read from in front: the reader's right is Facing x Up. A triangle counter-clockwise in (Right, Up) faces away from
-		// the reader, so each is laid the other way round.
-		const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
-		const FVector Origin = Location + Facing * Lift;
 		TArray<FVector> World;
 		TArray<FVector2D> UVs;
-		World.Reserve(Corners.Num());
-		UVs.Reserve(Corners.Num());
-		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
-		{
-			for (const int32 Corner : { 0, 2, 1 })
-			{
-				const FVector2D& Flat = Corners[Index + Corner];
-				World.Add(Origin + Right * Flat.X + FVector::UpVector * Flat.Y);
-				UVs.Add(Flat);
-			}
-		}
+		Stand(Corners, Location, Forward, Lift, World, UVs);
 		Mesh.AddTriangles(World, UVs);
 		return true;
+	}
+
+	bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, const double Width, const double Height, const FString& FontFile,
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing)
+	{
+		TArray<FVector2D> Corners;
+		if (FVector(Forward.X, Forward.Y, 0.0).IsNearlyZero() || !ShapeSign(Text, FontFile, Width, Height, Corners, OutMissing))
+		{
+			return false;
+		}
+		return Stand(Corners, Location, Forward, SignWordsLift, OutCorners, OutUVs);
 	}
 }

@@ -32,14 +32,37 @@ namespace DreamCityBakePrivate
 
 	/**
 	 * Everything baking one lot reads: its polygons and the pieces its grammar placed -- the fields the bake gathers them
-	 * by, and no others -- the slots of the kit that places them, and what hands changed in those pieces. A field the
-	 * bake starts to read has to go in here too.
+	 * by, and no others -- the slots of the kit that places them, its signs and the words they are written with, and what
+	 * hands changed in those pieces. A field the bake starts to read has to go in here too.
 	 */
-	uint64 LotFingerprint(const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides)
+	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
+		const TConstArrayView<FString> Words)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
 		Fingerprint.Put(Kit);
+		int32 Signs = 0;
+		for (const FDreamCityGrammarPoint& Point : Building.Points)
+		{
+			if (Point.Tags.Contains(DreamCity::Grammar::SignTag))
+			{
+				++Signs;
+				Fingerprint.Put(Point.Transform);
+				Fingerprint.Put(Point.Size);
+				Fingerprint.Put(Point.Word);
+				Fingerprint.Put(Point.Material);
+			}
+		}
+		Fingerprint.Put(Signs);
+		if (Signs > 0)
+		{
+			Fingerprint.Put(Lot.Seed);
+			Fingerprint.Put(Words.Num());
+			for (const FString& Word : Words)
+			{
+				Fingerprint.Put(Word);
+			}
+		}
 		Fingerprint.Put(Building.Polygons.Num());
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
@@ -97,15 +120,17 @@ namespace DreamCityBakePrivate
 		return Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 	}
 
-	/** One lot's polygons, then its pieces, into Target; the triangles it made pieces of into Made too, each by its piece,
-	 *  and the meshes it made them of into MadeOf. */
+	/** One lot's polygons, then the words on its signs, written with Words, then its pieces, into Target; the triangles it
+	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
-		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, TArray<FString>* MadeOf = nullptr)
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words, FString& OutMissing,
+		TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
+		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, &OutMissing));
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			if (Piece.Clip.IsEmpty() && !Piece.Bend)
@@ -428,6 +453,21 @@ namespace DreamCity::Project
 		{
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
+		// The words the signs are written with: the city's, and each district's that gives its own.
+		TArray<FDreamCitySignWords> SignWords;
+		if (!City.Definition.SignWords.IsEmpty())
+		{
+			SignWords.Add({ FDreamCityId(), City.Definition.SignWords });
+		}
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			if (!District.SignWords.IsEmpty())
+			{
+				SignWords.Add({ DreamCity::DistrictId(Layout.City, District.Name), District.SignWords });
+			}
+		}
+		const auto WordsOf = [&SignWords](const FDreamCityLot& Lot) { return DreamCity::SignWordsFor(SignWords, Lot); };
+		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
 		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
 		TArray<uint64> Fingerprints;
@@ -442,10 +482,10 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
-				Fingerprints[Index] = LotFingerprint(Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides);
+				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]));
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -454,7 +494,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), SignsMissing);
 				continue;
 			}
 
@@ -480,7 +520,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -509,6 +549,11 @@ namespace DreamCity::Project
 			bool bDoor = false;
 			for (const FDreamCityGrammarPoint& Marked : Built.Buildings[Index].Points)
 			{
+				// A sign's face is no place to go to: words are written on it.
+				if (Marked.Tags.Contains(DreamCity::Grammar::SignTag))
+				{
+					continue;
+				}
 				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
 				Point.Lot = Lot.Id;
 				bDoor |= Point.HasTag(DreamCity::PointTags::Door) || Point.HasTag(DreamCity::PointTags::Entry);
@@ -620,9 +665,10 @@ namespace DreamCity::Project
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("No name plate or sign is lettered: the font %s cannot be read."), *Font);
 		}
+		Missing += SignsMissing;
 		if (!Missing.IsEmpty())
 		{
-			UE_LOG(LogDreamCity, Warning, TEXT("The font %s has no glyph for some of the characters of the roads' titles or the stop word (%s): they are left as spaces."), *Font, *Missing.Left(64));
+			UE_LOG(LogDreamCity, Warning, TEXT("The font %s has no glyph for some of the characters of the roads' titles, the stop word or the signs' words (%s): they are left as spaces."), *Font, *Missing.Left(64));
 		}
 		if (!Lettering.Indices.IsEmpty())
 		{
@@ -715,6 +761,7 @@ namespace DreamCity::Project
 				Out.Expansion.MissingMeshes.Add(Mesh.Key);
 			}
 		}
+		Out.Expansion.SignWords = MoveTemp(SignWords);
 		Out.Expansion.Sort();
 		Out.RebuildRuntimeAssets();
 

@@ -13,6 +13,7 @@
 #include "DreamCityArrows.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityBinarySchema.h"
+#include "DreamCityBuildings.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityGuides.h"
@@ -1820,6 +1821,18 @@ const FDreamCityKit* FDreamCityExpansion::FindKit(const FStringView Name) const
 	return Kits.IsValidIndex(Index) && FStringView(Kits[Index].Name).Equals(Name, ESearchCase::IgnoreCase) ? &Kits[Index] : nullptr;
 }
 
+TConstArrayView<FString> DreamCity::SignWordsFor(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && !Own->Words.IsEmpty() ? TConstArrayView<FString>(Own->Words) : City ? TConstArrayView<FString>(City->Words) : TConstArrayView<FString>();
+}
+
+TConstArrayView<FString> FDreamCityExpansion::WordsFor(const FDreamCityLot& Lot) const
+{
+	return DreamCity::SignWordsFor(SignWords, Lot);
+}
+
 const FDreamCityInstanceOverride* FDreamCityExpansion::FindPiece(const FDreamCityId& Instance) const
 {
 	const int32 Index = Algo::LowerBound(Pieces, Instance, [](const FDreamCityInstanceOverride& Piece, const FDreamCityId& Value) { return Piece.Instance < Value; });
@@ -1915,6 +1928,11 @@ void UDreamCityData::RebuildRuntimeAssets()
 			{
 				AddMesh(Rule.Terminal.Asset);
 				Add(Rule.Terminal.Material.ToString());
+				// A sign's words in what its rule names, else the plugin's neon.
+				if (Rule.Terminal.Kind == EDreamCityTerminalKind::Point && Rule.Terminal.Material.IsNone() && Rule.Terminal.Tags.Contains(DreamCity::Grammar::SignTag))
+				{
+					Add(DreamCity::SignLettersMaterial);
+				}
 			}
 		}
 	}

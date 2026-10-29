@@ -2861,6 +2861,23 @@ namespace DreamCityGrammarVMPrivate
 					Facing[Axis] = Eval(Terminal.Facing[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
 				}
 			}
+			// A sign's words: how big, which, in what -- a palette drawn for the building.
+			FVector2D Size = FVector2D::ZeroVector;
+			for (int32 Axis = 0; Axis < 2 && Axis < Terminal.Size.Num(); ++Axis)
+			{
+				if (Terminal.Size[Axis] != INDEX_NONE)
+				{
+					const double Given = Eval(Terminal.Size[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+					Size[Axis] = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
+				}
+			}
+			int32 Word = 0;
+			if (Terminal.Word != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Word, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Word = FMath::IsFinite(Given) ? static_cast<int32>(FMath::Clamp(FMath::RoundToDouble(Given), -1e9, 1e9)) : 0;
+			}
+			const FName Material = Terminal.Material.IsNone() || Kit.FindPalette(Terminal.Material) == INDEX_NONE ? Terminal.Material : PaletteChoice(Terminal.Material);
 			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
 			int32 Ordinal = 0;
 			for (const FTarget& Target : TargetsOf(Scope, false))
@@ -2886,6 +2903,9 @@ namespace DreamCityGrammarVMPrivate
 				Point.Tags = Terminal.Tags;
 				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level, FVector::UpVector).ToQuat(), Where);
 				Point.Rule = RuleName;
+				Point.Size = Size;
+				Point.Word = Word;
+				Point.Material = Material;
 				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
 				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);

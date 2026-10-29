@@ -231,6 +231,39 @@ namespace DreamCity::Dct
 				return FString();
 			}
 
+			/** SignWords = ("Ramen", "Cafe"): the words signs are written with, each a string with something in it. */
+			void ReadSignWords(const FDctStatement& Statement, TArray<FString>& Out)
+			{
+				const TCHAR* const Usage = TEXT("SignWords are the words signs are written with, as in SignWords = (\"Ramen\", \"Cafe\", \"Books\");");
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				TArray<int32> Items;
+				if (Value && Value->Kind == EAstExpr::String)
+				{
+					Items.Add(Statement.Value);
+				}
+				else if (Value && Value->Kind == EAstExpr::Tuple)
+				{
+					Items = Value->Children;
+				}
+				TArray<FString> Words;
+				for (const int32 Item : Items)
+				{
+					const FAstExpr& Each = ExprAt(Item);
+					if (Each.Kind != EAstExpr::String || Each.Text.TrimStartAndEnd().IsEmpty())
+					{
+						Error(Codes::WrongArgument, Each.Pos, Usage);
+						return;
+					}
+					Words.Add(Each.Text);
+				}
+				if (Words.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					return;
+				}
+				Out = MoveTemp(Words);
+			}
+
 			/** The value's call, as in Fill = grid(...); null if it is something else. */
 			const FAstCall* CallOf(const FDctStatement& Statement) const
 			{
@@ -549,7 +582,8 @@ namespace DreamCity::Dct
 						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
-							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Tactile"), TEXT("Humps") };
+							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Tactile"), TEXT("Humps"),
+							TEXT("SignWords") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -770,9 +804,13 @@ namespace DreamCity::Dct
 									: TEXT("BusWord is what is painted along a bus lane, as in BusWord = \"BUS\";"));
 							}
 						}
+						else if (Statement.Name == TEXT("SignWords"))
+						{
+							ReadSignWords(Statement, City->SignWords);
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord and BusWord"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord and SignWords"), *Statement.Name));
 						}
 						break;
 
@@ -4017,6 +4055,10 @@ namespace DreamCity::Dct
 					{
 						CompileWeighted(Statement, Rules.Uses, TEXT("Use"), TEXT("use"), TEXT("Use is what the lots are for, as in Home, or a weighted set, as in { Home: 3, Shop: 1 }"));
 					}
+					else if (Name == TEXT("SignWords"))
+					{
+						ReadSignWords(Statement, Rules.SignWords);
+					}
 					else if (Name == TEXT("Reserve"))
 					{
 						CompileReserve(Statement, Rules.Reserve, Rules.ReserveScores);
@@ -4051,7 +4093,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

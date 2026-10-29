@@ -54,7 +54,7 @@ namespace DreamCityPlacesTests
 {
     Lot      -> Yard Sign Building
     Yard     -> point(("seat", "shade"), Place = 0.25)
-    Sign     -> point("sign", Place = 0, Offset = (1m, 0, 0), Facing = (1, 0, 0))
+    Sign     -> point("post", Place = 0, Offset = (1m, 0, 0), Facing = (1, 0, 0))
     Building -> extrude(6m) Mass
     Mass     -> comp(Faces) { Front: Front }
     Front    -> split(X) "[Wall][Door][Wall]"
@@ -191,9 +191,9 @@ bool FDreamCityPlacesPointTest::RunTest(const FString& Parameters)
 		return Output.Points.FindByPredicate([Tag](const FDreamCityGrammarPoint& Point) { return Point.Tags.Contains(Tag); });
 	};
 	const FDreamCityGrammarPoint* Seat = Find(TEXT("seat"));
-	const FDreamCityGrammarPoint* Sign = Find(TEXT("sign"));
+	const FDreamCityGrammarPoint* Sign = Find(TEXT("post"));
 	const FDreamCityGrammarPoint* Door = Find(TEXT("door"));
-	if (!TestTrue(TEXT("a seat, a sign and a door"), Seat && Sign && Door))
+	if (!TestTrue(TEXT("a seat, a post and a door"), Seat && Sign && Door))
 	{
 		return true;
 	}
@@ -201,7 +201,7 @@ bool FDreamCityPlacesPointTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("on the ground of the lot, a quarter of the way along it and half way across: %s"), *Seat->Transform.GetLocation().ToString()),
 		Seat->Transform.GetLocation().Equals(FVector(500.0, 750.0, 0.0), 0.5));
 	TestTrue(TEXT("facing across the lot"), FMath::Abs(Seat->Transform.GetUnitAxis(EAxis::X).Y) > 0.999);
-	TestTrue(FString::Printf(TEXT("the sign a metre from the lot's start, facing along it: %s"), *Sign->Transform.GetLocation().ToString()),
+	TestTrue(FString::Printf(TEXT("the post a metre from the lot's start, facing along it: %s"), *Sign->Transform.GetLocation().ToString()),
 		Sign->Transform.GetLocation().Equals(FVector(100.0, 750.0, 0.0), 0.5) && Sign->Transform.GetUnitAxis(EAxis::X).Equals(FVector::ForwardVector, 1e-6));
 	TestTrue(FString::Printf(TEXT("the door at the foot of the front, in its middle: %s"), *Door->Transform.GetLocation().ToString()),
 		Door->Transform.GetLocation().Equals(FVector(1000.0, 0.0, 0.0), 0.5));

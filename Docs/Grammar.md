@@ -112,7 +112,7 @@ local Z:
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing)` | any | marks a place people go to: a door, a seat, a stop (Points below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -199,8 +199,8 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
-(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too
-(Corner profiles, Overhead wires, Name plates, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too, and a building's `sign`
+(Corner profiles, Overhead wires, Name plates, Signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
@@ -577,6 +577,32 @@ kit's `StopStart` and `StopEnd` are blank, their faces where the library's corne
     Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord
     StopStart -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
     StopStartWord -> point("word", Offset = (0, -20.1cm, 2.25m), Facing = (0, -1, 0))
+```
+
+## Signs
+
+A building's grammar marks the face of a sign with `point("sign", Size = (w, h))`: the city's words are written there
+(`DreamCity::LetterSigns`, `DreamCityBuildings.h`), as big as a face `w` wide and `h` high holds less 8% at each edge, its
+middle at the point, standing upright and facing the way the point faces, half a centimetre in front of it -- along one
+line, or, on a face half again as high as it is wide, a character a line down from the top, as an upright sign is
+written (`DreamCity::Lettering::ShapeSign`). A sign says its `Size`; one that does not is an error. The words are the city's
+`SignWords`, or its district's where it gives its own (`City.md`); a city with none writes nothing. Which word is
+`H(the building's seed, "sign/<Word>")` of them, so the signs of a building that give one `Word` -- 0 unless they say --
+say one word: a shop's name on its fascia and down its upright sign alike, and `Word = scope.level` a name for each floor
+of a building let floor by floor. `Material` is what its words are drawn in, a material's path or one of the kit's
+palettes, drawn once for the building as a mesh's is; the plugin's white neon, `MI_NeonWhite`, unless it says. A sign is no
+place to go to: the bake keeps no point there.
+
+The words are part of the building wherever it is made -- the bake, the Expand Building node, a city grown at run time
+(`FDreamCityBuilding::Letters`) -- since the asset keeps the words (`FDreamCityExpansion::SignWords`), and are drawn into the
+building's surfaces, in their material, after its polygons. A sign stands out from its wall on a piece of the kit; its words
+are marked on each face that is read -- here a blade sign standing out from a bay 50 cm wide:
+
+```text
+    Blade     -> BladeBox BladeLeft BladeRight
+    BladeBox  -> translate(0, 4m, 0) size(50cm, 2.4m, 1.2m) mesh(Kit.BladeSign)
+    BladeLeft  -> point("sign", Size = (1m, 2.2m), Offset = (-26cm, 5.2m, 60cm), Facing = (-1, 0, 0), Material = "Neon")
+    BladeRight -> point("sign", Size = (1m, 2.2m), Offset = (26cm, 5.2m, 60cm), Facing = (1, 0, 0), Material = "Neon")
 ```
 
 ## Diagnostics

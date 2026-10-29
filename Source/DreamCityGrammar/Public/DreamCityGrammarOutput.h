@@ -90,6 +90,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	FString Path;
 };
 
+namespace DreamCity::Grammar
+{
+	/** The point a rule marks a sign's face with: words of its city are written there, as big as its Size
+	 *  (DreamCity::LetterSigns), and it is no place to go to. */
+	inline const FName SignTag(TEXT("sign"));
+}
+
 /**
  * A place a rule marks with point(...): a door, a seat, a stop -- where people go. It stands on the ground of its scope's
  * box, upright, facing the way the terminal says; its scope is the terminal's own (path ".../point[n]"), and its identity
@@ -119,6 +126,19 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	/** The scope path; filled only when the expansion was asked to record paths. */
 	UPROPERTY()
 	FString Path;
+
+	/** How wide and how high words written there run, cm, their middle at the point; zero where the rule gave no Size. */
+	UPROPERTY()
+	FVector2D Size = FVector2D::ZeroVector;
+
+	/** Which of the city's words a sign there is written with: one number, one word, on one building. */
+	UPROPERTY()
+	int32 Word = 0;
+
+	/** What its words are drawn in, a material's path -- a palette its rule named, drawn for the building; none where the
+	 *  rule named none. */
+	UPROPERTY()
+	FName Material;
 };
 
 /** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */

@@ -321,6 +321,25 @@ struct DREAMCITYELEMENTS_API FDreamCityFarCell
 	FDreamCitySurfaceMesh Mesh;
 };
 
+/** The words a district's signs are written with (DreamCity::LetterSigns); the city's where District is invalid. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCitySignWords
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId District;
+
+	UPROPERTY()
+	TArray<FString> Words;
+};
+
+namespace DreamCity
+{
+	/** The words the signs of a lot are written with: its district's where SignWords gives some, else the city's. */
+	DREAMCITYELEMENTS_API TConstArrayView<FString> SignWordsFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+}
+
 /**
  * What growing a lot needs once the compiler is gone, as the bake kept it: the grammars the city compiled and the kits
  * they are built from, the pieces hands changed, and the meshes the bake asked for and did not find. A lot grown from
@@ -350,6 +369,11 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FString> MissingMeshes;
 
+	/** The words signs are written with (DreamCity::LetterSigns): the city's, its district invalid, and each district's that
+	 *  gives its own. */
+	UPROPERTY()
+	TArray<FDreamCitySignWords> SignWords;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;
@@ -361,6 +385,9 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 
 	const FDreamCityGrammarIR* FindGrammar(FName Name) const;
 	const FDreamCityKit* FindKit(FStringView Name) const;
+
+	/** The words the signs of a lot are written with: its district's where it gives some, else the city's. */
+	TConstArrayView<FString> WordsFor(const FDreamCityLot& Lot) const;
 	const FDreamCityInstanceOverride* FindPiece(const FDreamCityId& Instance) const;
 	bool MeshExists(const FString& Mesh) const;
 

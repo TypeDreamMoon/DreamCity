@@ -10,6 +10,7 @@
 #include "Dcg/DreamCityDcgSyntax.h"
 #include "Text/DreamCityTextExpr.h"
 #include "DreamCityFit.h"
+#include "DreamCityGrammarOutput.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityKit.h"
 
@@ -1230,7 +1231,7 @@ namespace DreamCity::Dcg
 				if (Call.Name == TEXT("point"))
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
-					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing") }, Bound))
+					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material") }, Bound))
 					{
 						return;
 					}
@@ -1281,6 +1282,39 @@ namespace DreamCity::Dcg
 					if (Bound[3])
 					{
 						ReadAxes(*Bound[3], EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
+					}
+					// What a sign is written with: how wide and high its words run, which of the city's words, in what.
+					const TCHAR* const SizeUsage = TEXT("Size is how wide and how high the words written there run, their middle at the point, as in Size = (60cm, 2.4m)");
+					if (Bound[4])
+					{
+						const FAstExpr* Pair = !Bound[4]->bBraced && File.Exprs.IsValidIndex(Bound[4]->Expr) ? &ExprAt(Bound[4]->Expr) : nullptr;
+						if (!Pair || Pair->Kind != EAstExpr::Tuple || Pair->Children.Num() != 2)
+						{
+							Error(Codes::WrongArgument, Bound[4]->Pos, SizeUsage);
+						}
+						else
+						{
+							for (const int32 Child : Pair->Children)
+							{
+								Terminal.Size.Add(CompileAs(Child, Allowed, EDim::Length, TEXT("a Size")));
+							}
+						}
+					}
+					else if (Terminal.Tags.Contains(DreamCity::Grammar::SignTag))
+					{
+						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a sign says how big its face is: %s"), SizeUsage));
+					}
+					if (Bound[5])
+					{
+						Terminal.Word = ReadValue(Bound[5], Allowed, EDim::Scalar, TEXT("Word"));
+					}
+					if (Bound[6])
+					{
+						FString Material;
+						if (ReadString(Bound[6], TEXT("Material"), Material))
+						{
+							Terminal.Material = FName(Material);
+						}
 					}
 					return;
 				}

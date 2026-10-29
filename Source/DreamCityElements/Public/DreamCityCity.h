@@ -158,6 +158,9 @@ struct FDreamCityDistrictRules
 	/** What its lots are for, by weight, each lot drawing its own (FDreamCityLot::Use); empty says nothing. */
 	TArray<TPair<FName, double>> Uses;
 
+	/** The words its signs are written with (SignWords; DreamCity::LetterSigns); empty takes the city's. */
+	TArray<FString> SignWords;
+
 	/** Blocks reserved whole, by share or by merit: a reserved block is one lot whose grammar is the reservation's
 	 *  name. A reservation with a count chooses by the score its expression gives each block (ReserveScores, in the
 	 *  same order; INDEX_NONE for a share). */
@@ -534,6 +537,10 @@ struct FDreamCityDefinition
 
 	/** What is painted along a bus lane (BusWord). */
 	FString BusWord = TEXT("BUS");
+
+	/** The words the signs of its buildings are written with, where a district gives none of its own (SignWords;
+	 *  DreamCity::LetterSigns). */
+	TArray<FString> SignWords;
 
 	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
 	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
