@@ -429,7 +429,8 @@ namespace DreamCityCellBakePrivate
 		Mesh->CommitMeshDescription(0);
 		Mesh->CreateBodySetup();
 		Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
-		Mesh->Build(true);
+		// PostEditChange builds it, once, and in the background: the next cell's mesh is laid while this one builds, and its
+		// distance field after it. Built here as well, it would wait for the build it began and build again.
 		Mesh->PostEditChange();
 		Mesh->MarkPackageDirty();
 		return Mesh;

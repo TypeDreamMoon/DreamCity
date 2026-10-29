@@ -149,7 +149,8 @@ be walked on; a section whose surface kept what a mesh authored is written with 
 is built without computing normals and tangents over it, only where none were kept, which is the polygons' and the
 streets' -- those computed along the texture without MikkTSpace, as there is nothing else to blend over. The channels
 the mesh has past the first are the mesh's own, so its second is what the engine takes for lightmap coordinates, as for
-the piece itself; none are generated) and its pieces as an
+the piece itself; none are generated; it builds in the background, the next cell laid while it does, and the bake saves
+once every mesh and its distance field is built) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take

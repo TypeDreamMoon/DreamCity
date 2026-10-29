@@ -2,6 +2,7 @@
 
 #include "DreamCityWorldCompile.h"
 
+#include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -206,7 +207,9 @@ namespace DreamCityEditor
 	{
 		// Saved as gathered here. The editor's own Save All collects garbage before it gathers, and outside a transaction
 		// nothing holds the empty package of a cell a bake removed: it would go, and its file would stay on disk, the
-		// cell coming back each time the map is opened.
+		// cell coming back each time the map is opened. The cells' meshes build in the background; each is saved built, its
+		// distance field with it.
+		FAssetCompilingManager::Get().FinishAllCompilation();
 		TArray<UPackage*> Dirty;
 		FEditorFileUtils::GetDirtyWorldPackages(Dirty);
 		FEditorFileUtils::GetDirtyContentPackages(Dirty);
