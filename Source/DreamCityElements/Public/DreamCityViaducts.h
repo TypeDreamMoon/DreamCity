@@ -104,6 +104,22 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API void BakeViaducts(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
 
+	/** A pier's panels of light: how far in from its column's edges and above the ground each keeps, how far below its cap
+	 *  it stops, and how far proud of the column's face it stands, cm; none on a column shorter than PierLightLeast. */
+	inline constexpr double PierLightInset = 25.0;
+	inline constexpr double PierLightFoot = 60.0;
+	inline constexpr double PierLightHead = 40.0;
+	inline constexpr double PierLightProud = 2.0;
+	inline constexpr double PierLightLeast = 300.0;
+
+	/**
+	 * Where the layout says PierLights, a panel of light on each of the four faces of the column of every pier holding a raised
+	 * road (PlacePiers) or rail line (PlaceRailPiers) up, into Out, a surface of the LightPanel kind: PierLightInset in from
+	 * the face's edges, from PierLightFoot above the ground to PierLightHead below the cap, PierLightProud proud of the face.
+	 * None on a way on foot's slender column.
+	 */
+	DREAMCITYELEMENTS_API void BakePierLights(const FDreamCityLayout& Layout, TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out);
+
 	/** How high a tunnel is from a sunken road's surface to the underside of its roof, and how thick the roof is, cm. A sunken
 	 *  road this much and more below the ground is covered over; one less, but more than LeastCutDepth, is open to the sky
 	 *  between walls; one less than that lies on the ground. */

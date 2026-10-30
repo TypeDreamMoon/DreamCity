@@ -562,6 +562,9 @@ struct FDreamCityDefinition
 	 *  goes on round it. */
 	double Outskirts = 0;
 
+	/** Each pier holding a raised road or rail line up carries a panel of light on each face, lit at night (PierLights). */
+	bool bPierLights = false;
+
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 

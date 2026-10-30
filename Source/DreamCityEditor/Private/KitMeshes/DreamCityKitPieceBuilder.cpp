@@ -76,6 +76,8 @@ namespace DreamCity::KitMeshes
 			return TEXT("Timetable");
 		case ESurface::Lightbox:
 			return TEXT("Lightbox");
+		case ESurface::LightStrip:
+			return TEXT("LightStrip");
 		default:
 			return TEXT("Surface");
 		}

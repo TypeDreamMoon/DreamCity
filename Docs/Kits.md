@@ -511,6 +511,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   its face to the traffic at Y = 0 -- a dark panel with amber stripes leaning out from its middle -- and its back against
   the nose at Y = 4.5 m, six amber bays between dark diaphragms on two steel skids; and `Delineator`, a white post 80 cm
   high on a dark foot with two amber bands near its top (`MI_Hazard`, a muted amber).
+- A column of light for a walk or a square, `LightColumn`: a dark plinth 30 cm square and 50 cm high, a shaft 16 cm square
+  up to 3.2 m in `LightStrip` -- a milky white by day, every one lit a cool white at night -- and a dark cap, 3.4 m high.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

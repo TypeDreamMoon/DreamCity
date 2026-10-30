@@ -163,6 +163,19 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Screen->PostEditChange();
 		Failed += Save(Screen) ? 0 : 1;
 	}
+	// The piers' panels of light (the LightPanel street surface): the screens' master, their colours full, dim by day and
+	// glowing at night, each held half a minute.
+	{
+		const FString Path = TEXT("/DreamCity/Materials/Streets/MI_LightPanel");
+		UMaterialInstanceConstant* Panel = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+		Panel->SetParentEditorOnly(ScreenMaster);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Saturation")), 0.9f);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Day")), 0.25f);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtNight")), 4.0f);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Hold")), 30.0f);
+		Panel->PostEditChange();
+		Failed += Save(Panel) ? 0 : 1;
+	}
 
 	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)

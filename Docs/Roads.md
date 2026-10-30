@@ -319,6 +319,11 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   its width, closes the column's top. A pier stands in the ground drawn under it, half a metre in: the land of the
   block it stands in, else the ground road nearest it, else 0. Where the deck's underside is less than 2.5 m above the
   ground there is no pier: the road lies on the ground there, as a ramp does at its foot.
+- **Lights** (`BakePierLights`). Where the city says `PierLights = true`, each column -- of a raised road's piers and of a
+  raised rail line's -- carries a panel of light on each of its four faces, as a surface of its own kind, `LightPanel`:
+  25 cm in from the face's edges, from 60 cm above the ground to 40 cm below the cap, 2 cm proud; none on a column less
+  than 3 m high, nor on a way on foot's. The plugin's `MI_LightPanel` is a screen's (`Kits.md`, `M_Screen`): colours graded
+  down it, changing every half minute, dim by day and glowing at night.
 - **A way on foot**, a class that says `Foot = true` -- a walkway, a stair, a bridge across a street -- is lighter: its
   slab 60 cm deep, a junction where only such ways meet too, and its piers slender columns 40 cm square up to the slab,
   with no cap (`FootDeckThickness`, `FootColumn`).

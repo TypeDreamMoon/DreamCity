@@ -2331,6 +2331,52 @@ namespace DreamCity
 			AddPier(Out, Pier);
 		}
 	}
+
+	void BakePierLights(const FDreamCityLayout& Layout, const TConstArrayView<double> BlockLandZ, FDreamCitySurfaceMesh& Out)
+	{
+		using namespace DreamCityViaductsPrivate;
+		if (!Layout.bPierLights)
+		{
+			return;
+		}
+		TArray<FDreamCityPier> Piers = PlacePiers(Layout, BlockLandZ);
+		Piers.Append(PlaceRailPiers(Layout, BlockLandZ));
+		for (const FDreamCityPier& Pier : Piers)
+		{
+			const double Across = FMath::Clamp(Pier.DeckWidth * ColumnShare, ColumnLeast, ColumnMost);
+			const double Bottom = Pier.Foot.Z + PierLightFoot;
+			const double Top = Pier.Top - CapDepth - PierLightHead;
+			if (Pier.bFoot || Pier.Top - CapDepth - Pier.Foot.Z < PierLightLeast || Top <= Bottom)
+			{
+				continue;
+			}
+			const FVector2D Along = Pier.Along.GetSafeNormal();
+			const FVector2D Side(-Along.Y, Along.X);
+			const FVector2D At(Pier.Foot);
+			// Each face: its way out, how far out it lies, and how wide it is.
+			struct FFace
+			{
+				FVector2D Out;
+				double Reach;
+				double Width;
+			};
+			const FFace Faces[] = { { Side, Across * 0.5, ColumnLength }, { -Side, Across * 0.5, ColumnLength }, { Along, ColumnLength * 0.5, Across }, { -Along, ColumnLength * 0.5, Across } };
+			for (const FFace& Face : Faces)
+			{
+				const FVector2D Out2D = Face.Out;
+				const FVector2D Right(-Out2D.Y, Out2D.X);
+				const double Half = Face.Width * 0.5 - PierLightInset;
+				if (Half <= 0.0)
+				{
+					continue;
+				}
+				const FVector2D Middle = At + Out2D * (Face.Reach + PierLightProud);
+				const FVector2D A = Middle - Right * Half;
+				const FVector2D B = Middle + Right * Half;
+				Out.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, FVector(Out2D, 0.0));
+			}
+		}
+	}
 }
 
 namespace DreamCity

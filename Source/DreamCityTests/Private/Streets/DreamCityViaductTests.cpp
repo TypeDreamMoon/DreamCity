@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What holds a raised road up: a slab under its surfaces and piers down to the ground at its class's spacing, drawn as
-// surfaces of the Viaduct kind.
+// surfaces of the Viaduct kind; and where the city says, a panel of light on each face of each pier.
 
 #include "Algo/MinElement.h"
 #include "DreamCityData.h"
@@ -231,6 +231,41 @@ bool FDreamCityViaductBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPierLightsTest, "DreamCity.Streets.Viaduct.WhereTheCitySaysEachPierCarriesAPanelOfLightOnEachFace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPierLightsTest::RunTest(const FString& Parameters)
+{
+	const TArray<FDreamCityRoad> Roads = { RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 1) };
+	FDreamCityLayout Layout = RunLayout(*this, RailInput(Roads), /*bAllowErrors=*/true);
+	const TArray<FDreamCityPier> Piers = DreamCity::PlacePiers(Layout);
+	TArray<FDreamCitySurfaceMesh> Dark;
+	DreamCity::BakeStreets(Layout, Dark);
+	TestFalse(TEXT("no panels where the city says nothing"), Dark.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::LightPanel; }));
+
+	Layout.bPierLights = true;
+	TArray<FDreamCitySurfaceMesh> Lit;
+	DreamCity::BakeStreets(Layout, Lit);
+	const FDreamCitySurfaceMesh* Panels = Lit.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::LightPanel; });
+	if (!TestNotNull(TEXT("a surface of panels of light"), Panels) || !TestTrue(TEXT("under piers"), Piers.Num() > 3))
+	{
+		return false;
+	}
+	TestEqual(TEXT("whose material, none being given, is the plugin's"), DreamCity::SurfaceMaterialPath(*Panels), FString(TEXT("/DreamCity/Materials/Streets/MI_LightPanel")));
+	TestEqual(TEXT("a panel on each of a column's four faces, two triangles each"), Panels->Indices.Num() / 3, Piers.Num() * 4 * 2);
+	// Each corner just proud of its pier's column, between a little above the ground and a little below the cap.
+	int32 Astray = 0;
+	for (const FVector3f& Corner : Panels->Positions)
+	{
+		const FDreamCityPier* Nearest = Algo::MinElementBy(Piers, [&Corner](const FDreamCityPier& Pier) { return FVector::DistSquared2D(FVector(Corner), Pier.Foot); });
+		const double Off = FVector::Dist2D(FVector(Corner), Nearest->Foot);
+		const bool bHigh = Corner.Z >= Nearest->Foot.Z + DreamCity::PierLightFoot - 0.1 && Corner.Z <= Nearest->Top - 80.0 - DreamCity::PierLightHead + 0.1;
+		Astray += Off < 400.0 && bHigh ? 0 : 1;
+	}
+	TestEqual(TEXT("every corner on its pier's column"), Astray, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityViaductGoreTest, "DreamCity.Streets.Viaduct.ARampPartsFromItsRoadAsOneDeckOutToTheGoresNose",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -374,6 +409,17 @@ bool FDreamCityPiersDctTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("piers 2 m apart is an error"), TooClose.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
 	{
 		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("Piers"));
+	}));
+
+	// A city says its piers carry panels of light, true or false, and nothing else; and gives the panels a material.
+	TestFalse(TEXT("no lights unless the city says"), Result.City.bPierLights);
+	const FDreamCityDctResult Lit = DreamCity::Dct::Compile(TEXT("city A {\n  PierLights = true;\n  surfaces { LightPanel = \"/Game/City/MI_Glow\"; }\n}"));
+	TestTrue(TEXT("lights where it says"), Lit.City.bPierLights && !Lit.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; }));
+	TestTrue(TEXT("the panels' material its own"), Lit.City.StreetMaterials.Contains(TEXT("LightPanel")));
+	const FDreamCityDctResult Wrong = DreamCity::Dct::Compile(TEXT("city A {\n  PierLights = 3;\n}"));
+	TestTrue(TEXT("PierLights = 3 is an error"), Wrong.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("PierLights"));
 	}));
 	return true;
 }

@@ -367,6 +367,17 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(0, 0, 92), FVector(10, 10, 95), ESurface::Trim, 0);
 		}
 
+		/**
+		 * A column of light round (15, 15), 3.4 m high: a dark plinth 30 cm square and 50 cm high, a shaft 16 cm square glowing
+		 * on every face from it to 3.2 m, and a dark cap over it.
+		 */
+		void LightColumn(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(30, 30, 50), ESurface::Paint);
+			B.Box(FVector(7, 7, 50), FVector(23, 23, 320), ESurface::LightStrip, 0);
+			B.Box(FVector(5, 5, 320), FVector(25, 25, 340), ESurface::Paint);
+		}
+
 		/** A litter bin round (25, 25): a drum on a short foot, a rim round its mouth and a dark lid in it. */
 		void Bin(FPieceBuilder& B)
 		{
@@ -489,6 +500,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("DirectionPost"), FVector(20, 20, 730), FVector(0, 0, 0), &StreetMeshes::DirectionPost),
 			StreetPiece(TEXT("DirectionArm"), FVector(600, 18, 18), FVector(0, 0, 0), &StreetMeshes::DirectionArm),
 			StreetPiece(TEXT("DirectionPlate"), FVector(440, 12, 240), FVector(0, 0, 0), &StreetMeshes::DirectionPlate),
+			StreetPiece(TEXT("LightColumn"), FVector(30, 30, 340), FVector(15, 15, 0), &StreetMeshes::LightColumn),
 		};
 	}
 }

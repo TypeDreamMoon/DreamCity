@@ -785,6 +785,18 @@ namespace DreamCity::Dct
 								City->Outskirts = Outskirts;
 							}
 						}
+						else if (Statement.Name == TEXT("PierLights"))
+						{
+							// A panel of light on each face of every pier holding a raised road or rail line up.
+							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+							{
+								City->bPierLights = ExprAt(Statement.Value).bBool;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("PierLights is true, a panel of light on each face of every pier holding a raised road or rail line up, or false"));
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -835,7 +847,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords and DistanceFields"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields and PierLights"), *Statement.Name));
 						}
 						break;
 

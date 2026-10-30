@@ -2452,6 +2452,8 @@ namespace DreamCity
 		// The humps' dark blocks, where the city has any.
 		const int32 HumpAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.Humps.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Hump) : INDEX_NONE;
+		// The piers' panels of light, where the city says so.
+		const int32 LightPanelAt = Layout.bPierLights ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::LightPanel) : INDEX_NONE;
 		// The zones hatched: what no traffic crosses of the junctions' faces, and the stops' boxes (DreamCity::Hatching).
 		TArray<FDreamCityHatch> Hatches = DreamCity::Hatching::Channels(Layout);
 		Hatches.Append(DreamCity::Hatching::StopBoxes(Layout));
@@ -3394,6 +3396,10 @@ namespace DreamCity
 		// them. What the sunken roads run between.
 		BakeViaducts(Layout, LandZ, Viaduct);
 		BakeDecks(Layout, LandZ, Viaduct);
+		if (LightPanelAt != INDEX_NONE)
+		{
+			DreamCity::BakePierLights(Layout, LandZ, OutSurfaces[LightPanelAt]);
+		}
 		// The walkways floored on to the buildings that open onto them, across what they stand back.
 		AddWalkwayFronts(Sidewalk, Viaduct, WalkwayFronts(Layout));
 		// A deck's floor is paved as a plaza is, and so is a bridge's between buildings, its slab and roof as a viaduct's.

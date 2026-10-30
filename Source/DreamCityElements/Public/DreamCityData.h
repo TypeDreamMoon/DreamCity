@@ -91,6 +91,9 @@ enum class EDreamCitySurfaceKind : uint8
 	Tactile,
 	/** The dark blocks of a hump across the carriageway before a stop line, between its yellow ones (FDreamCityRoadSurface::Humps). */
 	Hump,
+	/** Panels of light on the faces of the piers holding the raised roads and rail lines up, where the city says PierLights
+	 *  (DreamCity::BakePierLights). */
+	LightPanel,
 };
 
 /**

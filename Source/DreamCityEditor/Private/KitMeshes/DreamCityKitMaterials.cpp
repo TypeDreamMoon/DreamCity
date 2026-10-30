@@ -219,6 +219,14 @@ namespace DreamCity::KitMeshes
 		case ESurface::GuideBlue:
 			// A guide sign's blue, an enamel a little worn.
 			return Look(FColor(34, 76, 138), 0.42f, 0.0f, 0.0f, 0.0f, 0.03f);
+		case ESurface::LightStrip:
+		{
+			// A column of light: a milky white by day, every one lit a cool white at night.
+			FSurfaceLook Strip = Look(FColor(228, 232, 236), 0.3f);
+			Strip.NightGlow = 12.0f;
+			Strip.NightColour = FColor(226, 236, 255);
+			return Strip;
+		}
 		case ESurface::Timetable:
 		{
 			// A timetable's panel: a deep navy behind glass, every one softly lit from behind at night.

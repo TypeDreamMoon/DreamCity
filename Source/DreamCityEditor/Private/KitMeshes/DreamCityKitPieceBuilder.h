@@ -64,6 +64,8 @@ namespace DreamCity::KitMeshes
 		/** A lit advertisement, a shelter's: the screens' master's (M_Screen), its pictures fuller and less bright by day than a
 		 *  wall's screen (MI_Lightbox). Not of the surface master. */
 		Lightbox,
+		/** A column of light's shaft: a milky white by day, every one lit a cool white at night. */
+		LightStrip,
 		Num,
 	};
 

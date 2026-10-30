@@ -65,4 +65,8 @@ kit "@dreamcity/kits/Street"
 
     // An escalator's side, a metre of it along Y, its inside at X = 0: a skirt, a glass panel and a handrail on top.
     Balustrade { Mesh = "/DreamCity/Kits/Street/SM_Balustrade"; Size = (8cm, 100cm, 100cm); Pivot = (0, 0, 0);     Up = Y; }
+
+    // A column of light for a walk or a square: a dark plinth, a shaft 16 cm square milky white by day and lit a cool white
+    // at night on every face, and a dark cap.
+    LightColumn { Mesh = "/DreamCity/Kits/Street/SM_LightColumn"; Size = (30cm, 30cm, 340cm); Pivot = (15cm, 15cm, 0); Up = Y; }
 }

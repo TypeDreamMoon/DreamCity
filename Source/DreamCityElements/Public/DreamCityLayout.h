@@ -270,6 +270,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	double Outskirts = 0;
 
+	/** The piers of its raised roads and rail lines carry panels of light (FDreamCityDefinition::bPierLights). */
+	UPROPERTY()
+	bool bPierLights = false;
+
 	/** Raised floors for people on foot, as the input gave them. */
 	UPROPERTY()
 	TArray<FDreamCityDeck> Decks;
