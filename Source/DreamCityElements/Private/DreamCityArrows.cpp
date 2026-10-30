@@ -58,6 +58,66 @@ namespace DreamCityArrowsPrivate
 		}
 		return Length;
 	}
+
+	/** How far along a polyline the point of it nearest Place lies, cm. */
+	double AlongOf(TConstArrayView<FVector> Points, const FVector2D& Place)
+	{
+		double Travelled = 0.0;
+		double Best = TNumericLimits<double>::Max();
+		double Along = 0.0;
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			const FVector2D A(Points[Index]);
+			const FVector2D Segment = FVector2D(Points[Index + 1]) - A;
+			const double Span = Segment.Size();
+			const double T = Span > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Place - A, Segment) / (Span * Span), 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::DistSquared(Place, A + Segment * T);
+			if (Distance < Best)
+			{
+				Best = Distance;
+				Along = Travelled + Span * T;
+			}
+			Travelled += Span;
+		}
+		return Along;
+	}
+
+	/** How far past the crossing its road has where it starts a lane's paint begins, cm: the paint along a road stops a metre
+	 *  short of a crossing (Roads.md), and what is painted in a lane does too. 0 where the lane starts by no crossing. */
+	constexpr double PaintPastCrossing = 100.0;
+	double PaintStart(const FDreamCityLayout& Layout, const FDreamCityLane& Lane)
+	{
+		const int32 SubEdge = Layout.Network.FindSubEdge(Lane.SubEdge);
+		if (!Layout.Streets.Roads.IsValidIndex(SubEdge) || Lane.Points.Num() < 2)
+		{
+			return 0.0;
+		}
+		const FDreamCityRoadSurface& Road = Layout.Streets.Roads[SubEdge];
+		const FVector2D First(Lane.Points[0]);
+		const FVector2D Last(Lane.Points.Last());
+		double Start = 0.0;
+		for (const FDreamCityRoadStrip* Crossing : { &Road.StartCrossing, &Road.EndCrossing })
+		{
+			if (Crossing->Left.IsEmpty() || Crossing->Right.IsEmpty())
+			{
+				continue;
+			}
+			// The crossing by the lane's start, not the one by its end.
+			const FVector2D Middle = FVector2D(Crossing->Left[0] + Crossing->Right[0] + Crossing->Left.Last() + Crossing->Right.Last()) * 0.25;
+			if (FVector2D::DistSquared(Middle, First) > FVector2D::DistSquared(Middle, Last))
+			{
+				continue;
+			}
+			for (const TArray<FVector>* Side : { &Crossing->Left, &Crossing->Right })
+			{
+				for (const FVector& Corner : *Side)
+				{
+					Start = FMath::Max(Start, AlongOf(Lane.Points, FVector2D(Corner)) + PaintPastCrossing);
+				}
+			}
+		}
+		return Start;
+	}
 }
 
 namespace DreamCityArrowsPrivate
@@ -154,10 +214,12 @@ namespace DreamCity::Arrows
 			}
 			Arrow.Squeeze = FMath::Clamp((Lane.Width * 0.5 - Clear) / Reach, 0.3, 1.0);
 			const double Stop = LengthOf(Lane.Points) - Lane.StopBack;
+			// On the lane's paint only: an arrow that would reach back over the crossing the lane starts by is left out.
+			const double Start = PaintStart(Layout, Lane);
 			for (const double Before : { BeforeStop, SecondAt })
 			{
 				Arrow.Tail = Stop - Before - Length;
-				if (Arrow.Tail < 0.0)
+				if (Arrow.Tail < Start)
 				{
 					break;
 				}
@@ -269,7 +331,7 @@ namespace DreamCity::Arrows
 			// Its letters' bottoms at the end nearer the stop line; it stands where the lane has room for it.
 			const double Near = LengthOf(Lane.Points) - Lane.StopBack - WordBeforeStop - ArrowsBack.FindRef(Index);
 			const double Far = Near - Bounds.GetSize().Y * WordStretch;
-			if (Far >= 0.0)
+			if (Far >= PaintStart(Layout, Lane))
 			{
 				PaintWord(Mesh, Layout, Lane, Corners, Bounds, Far);
 			}

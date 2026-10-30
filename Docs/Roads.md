@@ -241,9 +241,11 @@ A road's centreline from its start node to its end node, its profile, and the tw
 - Turn arrows (`DreamCityArrows.h`): where a road brings two lanes or more into a junction of three roads or more and
   they stop there, each lane is painted with an arrow saying which ways it goes on -- straight, left, right or a mix, as
   its movements through the junction do -- 5 m long, its tip 3 m before the stop line, and a second 30 m before
-  it where the approach is long enough. An arrow is drawn in its own frame, X along the lane and Y to its right, and laid
-  along the lane's middle, bending with it and at its height; a narrow lane narrows it. A road of one lane each way has
-  none, as most cities paint them. `DreamCity::Arrows::TurnArrows` says where they are, and the bake paints them.
+  it where the approach is long enough -- on the lane's paint, a metre past the crossing it starts by: on a piece of road too
+  short for that it has none, as a stop word has none (both `DreamCityArrows.cpp`). An arrow is drawn in its own frame, X
+  along the lane and Y to its right, and laid along the lane's middle, bending with it and at its height; a narrow lane
+  narrows it. A road of one lane each way has none, as most cities paint them. `DreamCity::Arrows::TurnArrows` says where
+  they are, and the bake paints them.
 - Guide lines (`DreamCityGuides.h`): where a road whose class says `Guides = true` comes into a junction of three roads
   or more, each of its lanes turning across the oncoming -- towards the side the lanes of the road running the other way
   lie on: left where traffic keeps to the right, right where it keeps to the left -- is painted a dashed line along each

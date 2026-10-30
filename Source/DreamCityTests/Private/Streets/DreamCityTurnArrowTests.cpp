@@ -176,4 +176,59 @@ bool FDreamCityTurnArrowBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTurnArrowShortTest, "DreamCity.Streets.Arrows.NoneLiesOverACrossing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTurnArrowShortTest::RunTest(const FString& Parameters)
+{
+	// A second street 26 m from the first across the avenue: the piece of avenue between them is too short for an arrow clear of
+	// the crossing its lanes start by, and has none; the long pieces keep theirs.
+	const FString Text = TownFor(TEXT("Right")).Replace(TEXT("Cross = line((0m, -160m), (0m, 160m), Class = Street);"),
+		TEXT("Cross = line((0m, -160m), (0m, 160m), Class = Street);\n        Near = line((26m, -160m), (26m, 160m), Class = Street);"));
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Text);
+	if (!TestFalse(TEXT("the town compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout Layout = DreamCity::BuildCity(Compiled.City);
+	const TArray<FDreamCityTurnArrow> Arrows = DreamCity::Arrows::TurnArrows(Layout);
+	// Whether a place lies on a strip, row by row.
+	const auto Over = [](const FDreamCityRoadStrip& Strip, const FVector2D& Place)
+	{
+		TArray<FVector2D> Ring;
+		for (const FVector& Point : Strip.Left)
+		{
+			Ring.Add(FVector2D(Point));
+		}
+		for (int32 Index = Strip.Right.Num() - 1; Index >= 0; --Index)
+		{
+			Ring.Add(FVector2D(Strip.Right[Index]));
+		}
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& P = Ring[Index];
+			const FVector2D& Q = Ring[Previous];
+			bInside ^= (P.Y > Place.Y) != (Q.Y > Place.Y) && Place.X < (Q.X - P.X) * (Place.Y - P.Y) / (Q.Y - P.Y) + P.X;
+		}
+		return Ring.Num() >= 3 && bInside;
+	};
+	int32 OnCrossing = 0;
+	for (const FDreamCityTurnArrow& Arrow : Arrows)
+	{
+		const FDreamCityLane& Lane = Layout.Traffic.Lanes[Arrow.Lane];
+		for (const double Along : { Arrow.Tail, Arrow.Tail + DreamCity::Arrows::Length })
+		{
+			const FVector2D Place(DreamCity::Arrows::OnLane(Lane, Along, 0.0));
+			for (const FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+			{
+				OnCrossing += Over(Road.StartCrossing, Place) || Over(Road.EndCrossing, Place) ? 1 : 0;
+			}
+		}
+	}
+	TestTrue(TEXT("arrows on the long pieces"), Arrows.Num() >= 4);
+	TestEqual(TEXT("none with its tail or tip on a crossing"), OnCrossing, 0);
+	return true;
+}
+
 #endif
