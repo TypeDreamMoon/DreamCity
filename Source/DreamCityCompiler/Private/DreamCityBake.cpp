@@ -654,6 +654,29 @@ namespace DreamCity::Project
 					}
 					continue;
 				}
+				// Nor is a stop sign's timetable: its line's title and stops are written on it, the stop it stands at marked.
+				if (Marked.Tags.Contains(DreamCity::PointTags::Timetable))
+				{
+					const FDreamCityLine* Line = Street.IsStop() && Layout.Traffic.Lines.IsValidIndex(Street.Line) ? &Layout.Traffic.Lines[Street.Line] : nullptr;
+					if (Line && bFontRead && Marked.Size.X > 0.0 && Marked.Size.Y > 0.0)
+					{
+						TArray<FString> Stops;
+						for (const FDreamCityLineStop& Each : Line->Stops)
+						{
+							Stops.Add(Each.Title.IsEmpty() ? Each.Name.ToString() : Each.Title);
+						}
+						TArray<FVector2D> Flat;
+						bFontRead = DreamCity::Lettering::ShapeTimetable(Line->Title, Stops, Street.Stop, Font, Marked.Size.X, Marked.Size.Y, Flat, &Missing);
+						TArray<FVector> Corners;
+						TArray<FVector2D> UVs;
+						const FDreamCityPoint Face = PointOf(Marked);
+						if (DreamCity::Lettering::Stand(Flat, Face.Location, Face.Forward, DreamCity::Lettering::SignWordsLift, Corners, UVs))
+						{
+							Lettering.AddTriangles(Corners, UVs);
+						}
+					}
+					continue;
+				}
 				// Nor is a direction sign's face: which way leads where is drawn on it, for the traffic coming in by its road.
 				if (Marked.Tags.Contains(DreamCity::Grammar::DirectionsTag))
 				{

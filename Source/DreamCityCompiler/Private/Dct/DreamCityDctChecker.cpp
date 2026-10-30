@@ -1854,6 +1854,66 @@ namespace DreamCity::Dct
 						}
 						continue;
 					}
+					// stop Market { At = (480m, 40m); Title = "市场"; }: a stop with what its timetables call it.
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("stop"))
+					{
+						FDreamCityLineStopDefinition Stop;
+						Stop.Name = FName(Statement.Name);
+						Stop.Position = PositionOf(Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos);
+						bool bGood = true;
+						bool bAt = false;
+						if (Statement.Name.IsEmpty() || Statement.Call != INDEX_NONE)
+						{
+							Error(Codes::MissingArgument, Statement.Pos, TEXT("a stop needs a name and its values in braces, as in stop Market { At = (480m, 40m); Title = \"Market\"; }"));
+							bGood = false;
+						}
+						TSet<FString> StopGiven;
+						for (const int32 Inner : Statement.Children)
+						{
+							const FDctStatement& Property = StatementAt(Inner);
+							if (Property.Kind != EDctStatement::Property)
+							{
+								Error(Codes::UnknownArgument, Property.Pos, FString::Printf(TEXT("a stop holds At and Title, not %s"), *Describe(Property)));
+								bGood = false;
+								continue;
+							}
+							if (!Once(StopGiven, Property))
+							{
+								continue;
+							}
+							if (Property.Name == TEXT("At"))
+							{
+								FVector Point = FVector::ZeroVector;
+								bAt = ReadPoint(ExprOf(Property, TEXT("a point")), TEXT("a stop"), Point);
+								Stop.At = FVector2D(Point);
+								bGood &= bAt;
+							}
+							else if (Property.Name == TEXT("Title"))
+							{
+								if (!Property.bSet && Tree.Exprs.IsValidIndex(Property.Value) && ExprAt(Property.Value).Kind == EAstExpr::String && !ExprAt(Property.Value).Text.IsEmpty())
+								{
+									Stop.Title = ExprAt(Property.Value).Text;
+								}
+								else
+								{
+									Error(Codes::WrongArgument, Property.ValuePos, TEXT("a stop's Title is what its line's timetables call it, as in Title = \"Market\";"));
+								}
+							}
+							else
+							{
+								Error(Codes::UnknownArgument, Property.NamePos, FString::Printf(TEXT("a stop has no %s; it takes At and Title"), *Property.Name));
+							}
+						}
+						if (bGood && !bAt)
+						{
+							Error(Codes::MissingArgument, Statement.NamePos, FString::Printf(TEXT("stop %s needs At, where it is, as in At = (480m, 40m);"), *Statement.Name));
+						}
+						else if (bGood)
+						{
+							Line.Stops.Add(MoveTemp(Stop));
+						}
+						continue;
+					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
 						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Title, Vehicles, Stop and StopBox, and its stops, as in stop Market = (480m, 40m); not %s"), What, *Describe(Statement)));

@@ -219,6 +219,15 @@ namespace DreamCity::KitMeshes
 		case ESurface::GuideBlue:
 			// A guide sign's blue, an enamel a little worn.
 			return Look(FColor(34, 76, 138), 0.42f, 0.0f, 0.0f, 0.0f, 0.03f);
+		case ESurface::Timetable:
+		{
+			// A timetable's panel: a deep navy behind glass, every one softly lit from behind at night.
+			FSurfaceLook Panel = Look(FColor(26, 38, 64), 0.12f);
+			Panel.Specular = 0.6f;
+			Panel.NightGlow = 1.5f;
+			Panel.NightColour = FColor(120, 150, 220);
+			return Panel;
+		}
 		case ESurface::Hazard:
 			// Amber that reads from a distance without shouting: a little dulled, a little worn.
 			return Look(FColor(156, 122, 62), 0.6f, 0.0f, 0.03f, 0.0f, 0.04f);

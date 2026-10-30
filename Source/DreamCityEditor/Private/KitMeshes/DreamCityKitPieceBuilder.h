@@ -59,6 +59,11 @@ namespace DreamCity::KitMeshes
 		Hazard,
 		/** A guide sign's blue enamel: a direction sign's plate, the bake drawing its ways over it. */
 		GuideBlue,
+		/** A stop's timetable: a dark navy panel lit from behind at night, the bake writing its line's stops over it. */
+		Timetable,
+		/** A lit advertisement, a shelter's: the screens' master's (M_Screen), its pictures fuller and less bright by day than a
+		 *  wall's screen (MI_Lightbox). Not of the surface master. */
+		Lightbox,
 		Num,
 	};
 

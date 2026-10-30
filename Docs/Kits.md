@@ -496,9 +496,13 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   Direction signs).
 - Its bus and tram stops' pieces: `BusSign`, a pole on a foot with a round plate 50 cm across on its top in the name plates'
   enamel, its faces 1 cm either side of the pole's axis along Y and their middles 2.45 m up -- where the library's stop
-  profile marks them with `point("title")` and the bake writes the line's title -- and a timetable's case below; and
-  `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street line, X = 0, glazed along its back
-  and part of the way out at each end, a bench along the back facing the road.
+  profile marks them with `point("title")` and the bake writes the line's title -- and below it a timetable's case, its
+  two faces 36 cm wide and 79 cm high in `Timetable` (a deep navy behind glass, every one softly lit at night), 3.5 cm
+  either side of the axis and their middles 1.375 m up, where the profile marks them with `point("timetable")` and the
+  bake writes the line's stops; and `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street
+  line, X = 0, glazed along the first two-thirds of its back and part of the way out at its first end, a bench along the
+  back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
+  its back, facing the road and the street line, and across its last end, facing out along the street and in.
 - Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 1 m along Y -- a sill on the
   ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
   `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
@@ -532,7 +536,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
   random; lit `Day` by day (2) and `AtNight` at night (6), as the collection's `Night` says. Positions in the world say where on
-  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`.
+  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
+  shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
+  day, as a poster lit from behind is, and 4 at night, each held 12 s.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

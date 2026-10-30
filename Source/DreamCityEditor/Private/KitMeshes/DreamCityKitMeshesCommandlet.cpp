@@ -169,6 +169,21 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	{
 		const ESurface Surface = static_cast<ESurface>(Index);
 		const FString Path = SurfaceMaterialPath(Surface);
+		// A lit advertisement is of the screens' master: its pictures in their full colour, as bright as a poster lit from
+		// behind by day and less than a wall's screen at night, held longer.
+		if (Surface == ESurface::Lightbox)
+		{
+			UMaterialInstanceConstant* Lightbox = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+			Lightbox->SetParentEditorOnly(ScreenMaster);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Saturation")), 1.0f);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Day")), 0.8f);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtNight")), 4.0f);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Hold")), 12.0f);
+			Lightbox->PostEditChange();
+			Materials.Add(Surface, Lightbox);
+			Failed += Save(Lightbox) ? 0 : 1;
+			continue;
+		}
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Surface == ESurface::Stain ? StainMaster : Master, LookOf(Surface));
 		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;

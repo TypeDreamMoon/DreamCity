@@ -349,7 +349,7 @@ bool FDreamCityStopPiecesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopsDressedTest, "DreamCity.Traffic.Lines.TheLibrarysStopsAreSignedAndSheltered",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopsDressedTest, "DreamCity.Traffic.Lines.TheLibrarysStopsAreSignedTimetabledAndSheltered",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
@@ -365,7 +365,9 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 	}
 	Files.Texts.Add(TEXT("Cities/Lines.dct"), FString(TEXT("import \"@dreamcity/grammars/Streets.dcg\";\n")) + FString(Town)
 		.Replace(TEXT("BusLane = true; Crossing = 3m; }"), TEXT("BusLane = true; Crossing = 3m; Profile = Boulevard; }"))
-		.Replace(TEXT("Vehicles = 3;"), TEXT("Vehicles = 3;\n                Stop = BusStop;")));
+		.Replace(TEXT("Vehicles = 3;"), TEXT("Vehicles = 3;\n                Stop = BusStop;"))
+		// One stop written as a block, with what the timetables call it.
+		.Replace(TEXT("stop Eastside = (188m, 100m);"), TEXT("stop Eastside { At = (188m, 100m); Title = \"\u4E1C\u95E8\"; }")));
 	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Lines.dct"), SmallSources(Files));
 	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 	{
@@ -385,6 +387,13 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FDreamCityLine& Line = Layout.Traffic.Lines[0];
+	// Each stop called by its title on the timetables, else by its name.
+	TArray<FString> Called;
+	for (const FDreamCityLineStop& Stop : Line.Stops)
+	{
+		Called.Add(Stop.Title);
+	}
+	TestEqual(TEXT("the stops' titles"), FString::Join(Called, TEXT(",")), FString(TEXT("Westside,Southside,\u4E1C\u95E8,Northside")));
 	TArray<TArray<FVector2D>> Grounds;
 	for (int32 S = 0; S < Line.Stops.Num(); ++S)
 	{
@@ -398,6 +407,7 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 	int32 Signs = 0;
 	int32 Shelters = 0;
 	int32 Titles = 0;
+	int32 Timetables = 0;
 	int32 InTheWay = 0;
 	int32 RoadPieces = 0;
 	for (const FDreamCityDressedStreet& Street : Built.Streets)
@@ -425,6 +435,7 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
 				Titles += Point.Tags.Contains(DreamCity::PointTags::Title) ? 1 : 0;
+				Timetables += Point.Tags.Contains(DreamCity::PointTags::Timetable) && Point.Size.X > 0.0 && Point.Size.Y > 0.0 ? 1 : 0;
 			}
 			continue;
 		}
@@ -442,6 +453,7 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a sign at each"), Signs, 4);
 	TestEqual(TEXT("a shelter at each, the sidewalk 4 m wide"), Shelters, 4);
 	TestEqual(TEXT("both faces of each plate marked"), Titles, 8);
+	TestEqual(TEXT("both faces of each timetable marked"), Timetables, 8);
 	TestTrue(TEXT("the boulevard dressed"), RoadPieces > 20);
 	TestEqual(TEXT("nothing of the boulevard's where a stop is"), InTheWay, 0);
 
@@ -450,6 +462,7 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString& Path) { return Path.Contains(TEXT("SM_Bus")); });
 	const FDreamCitySurfaceMesh* Lettering = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Lettering; });
 	int32 OnPlates = 0;
+	int32 OnTimetables = 0;
 	if (TestNotNull(TEXT("lettered"), Lettering))
 	{
 		for (const FVector3f& Corner : Lettering->Positions)
@@ -457,10 +470,12 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 			for (const FDreamCityLineStop& Stop : Line.Stops)
 			{
 				OnPlates += FVector::Dist2D(FVector(Corner), Stop.Kerb) < 800.0 && FMath::Abs(Corner.Z - (Stop.Kerb.Z + City.Definition.Kerb + 245.0)) < 20.0 ? 1 : 0;
+				OnTimetables += FVector::Dist2D(FVector(Corner), Stop.Kerb) < 800.0 && FMath::Abs(Corner.Z - (Stop.Kerb.Z + City.Definition.Kerb + 137.5)) < 40.0 ? 1 : 0;
 			}
 		}
 	}
 	TestTrue(TEXT("the title on the plates"), OnPlates > 0);
+	TestTrue(FString::Printf(TEXT("the stops on the timetables (%d corners, %d on the plates)"), OnTimetables, OnPlates), OnTimetables > OnPlates);
 	int32 Places = 0;
 	for (const FDreamCityPoint& Point : Data->Points)
 	{

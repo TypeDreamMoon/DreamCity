@@ -408,6 +408,90 @@ namespace DreamCity::Lettering
 		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing, /*bCoarse=*/true);
 	}
 
+	bool ShapeTimetable(const FString& Title, const TConstArrayView<FString> Stops, const int32 Here, const FString& FontFile, const double Width, const double Height,
+		TArray<FVector2D>& OutCorners, FString* OutMissing)
+	{
+		OutCorners.Reset();
+		if (Width <= 0.0 || Height <= 0.0)
+		{
+			return true;
+		}
+		const double Across = Width * (1.0 - 2.0 * SignMargin);
+		const double Up = Height * (1.0 - 2.0 * SignMargin);
+		// How wide a line is written an em high, so all are written at one size: the widest that fits.
+		TArray<FVector2D> Shaped;
+		const auto WidthAtEm = [&FontFile, &Shaped](const FString& Text)
+		{
+			if (Text.IsEmpty() || !Shape(Text, FontFile, 1.0, TNumericLimits<float>::Max(), Shaped, nullptr, /*bCoarse=*/true) || Shaped.IsEmpty())
+			{
+				return 0.0;
+			}
+			double Low = TNumericLimits<double>::Max();
+			double High = TNumericLimits<double>::Lowest();
+			for (const FVector2D& Corner : Shaped)
+			{
+				Low = FMath::Min(Low, Corner.X);
+				High = FMath::Max(High, Corner.X);
+			}
+			return High - Low;
+		};
+		double Widest = 0.0;
+		for (const FString& Stop : Stops)
+		{
+			Widest = FMath::Max(Widest, WidthAtEm(Stop.TrimStartAndEnd()));
+		}
+		const double TitleWidth = WidthAtEm(Title.TrimStartAndEnd()) * TimetableHead;
+		// The stops' em: all the lines within the face, and the widest of them and the title across it.
+		double Em = Up / (TimetableHeadLine + Stops.Num() * TimetableLine);
+		Em = Widest > 0.0 ? FMath::Min(Em, Across / (TimetableIndent + Widest)) : Em;
+		Em = TitleWidth > 0.0 ? FMath::Min(Em, Across / TitleWidth) : Em;
+		const auto Add = [&OutCorners](const TArray<FVector2D>& Lines, const FVector2D& Offset)
+		{
+			for (const FVector2D& Corner : Lines)
+			{
+				OutCorners.Add(Corner + Offset);
+			}
+		};
+		if (!Title.TrimStartAndEnd().IsEmpty())
+		{
+			if (!Shape(Title.TrimStartAndEnd(), FontFile, Em * TimetableHead, Across, Shaped, OutMissing, /*bCoarse=*/true))
+			{
+				return false;
+			}
+			Add(Shaped, FVector2D(0.0, Up * 0.5 - Em * TimetableHeadLine * 0.5));
+		}
+		// Each stop's name from the left, after the room for the mark.
+		const double Indent = Em * TimetableIndent;
+		for (int32 Index = 0; Index < Stops.Num(); ++Index)
+		{
+			const double Middle = Up * 0.5 - Em * TimetableHeadLine - (Index + 0.5) * Em * TimetableLine;
+			if (Index == Here)
+			{
+				if (!Shape(TimetableHere, FontFile, Em, Indent, Shaped, OutMissing, /*bCoarse=*/true))
+				{
+					return false;
+				}
+				Add(Shaped, FVector2D(-Across * 0.5 + Indent * 0.4, Middle));
+			}
+			const FString Name = Stops[Index].TrimStartAndEnd();
+			if (Name.IsEmpty())
+			{
+				continue;
+			}
+			if (!Shape(Name, FontFile, Em, Across - Indent, Shaped, OutMissing, /*bCoarse=*/true))
+			{
+				return false;
+			}
+			double Left = TNumericLimits<double>::Max();
+			for (const FVector2D& Corner : Shaped)
+			{
+				Left = FMath::Min(Left, Corner.X);
+			}
+			Add(Shaped, FVector2D(Shaped.IsEmpty() ? 0.0 : -Across * 0.5 + Indent - Left, Middle));
+		}
+		return true;
+	}
+
 	bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs)
 	{
 		const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();

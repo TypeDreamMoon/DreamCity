@@ -60,6 +60,25 @@ namespace DreamCity::Lettering
 	 */
 	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
 
+	/** A timetable's lines: its title's em and the height of its line, the height of each stop's line, and the room before
+	 *  each stop's name for the mark, in stops' ems. */
+	inline constexpr double TimetableHead = 1.6;
+	inline constexpr double TimetableHeadLine = 2.2;
+	inline constexpr double TimetableLine = 1.35;
+	inline constexpr double TimetableIndent = 1.3;
+
+	/** What marks the stop a timetable stands at, before its name. */
+	inline const TCHAR* const TimetableHere = TEXT("●");
+
+	/**
+	 * A stop's timetable written on a face Width wide and Height high, as Shape writes it, its middle at the origin, SignMargin
+	 * of the face clear at each edge: the line's title across the top, TimetableHead stops' ems high, and under it each of its
+	 * stops a line, in the order the line runs them, from the left, the one at Here marked with TimetableHere before it -- all
+	 * at one size, as big as the face holds them, down it and across it. False where the font cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool ShapeTimetable(const FString& Title, TConstArrayView<FString> Stops, int32 Here, const FString& FontFile, double Width, double Height,
+		TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+
 	/** Flat triangles, counter-clockwise in X to the right and Y up, stood upright facing Forward made level, their origin Lift
 	 *  in front of Location: read from in front, X to the reader's right. Added to OutWorld three corners each, wound to face
 	 *  the reader, and their flat corners to OutUVs. False, adding nothing, where Forward is upright. */

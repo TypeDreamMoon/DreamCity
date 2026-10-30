@@ -272,6 +272,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLineStop
 	UPROPERTY()
 	FName Name;
 
+	/** What the timetables of its line's stops call it: the .dct's title for it, else its name. */
+	UPROPERTY()
+	FString Title;
+
 	/** The lane by the kerb it is on, and how far along it a vehicle's front stands there, cm. */
 	UPROPERTY()
 	int32 Lane = INDEX_NONE;

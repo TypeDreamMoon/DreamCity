@@ -294,7 +294,7 @@ transit {
         Stop = BusStop;
         stop Westside = (12m, 100m);
         stop Southside = (100m, 12m);
-        stop Eastside = (188m, 100m);
+        stop Eastside { At = (188m, 100m); Title = "East Gate"; }
     }
     tram Toden { stop Minowa = (40m, 0m); stop Waseda = (900m, 0m); }
 }
@@ -304,7 +304,8 @@ transit {
 profile each of its stops is dressed with (none unless it says), `StopBox` how long a box is hatched in yellow on the lane
 where its vehicles stand at each stop, 5 m at the least (none unless it says: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)),
 and each `stop Name = (x, y)` a stop, in the order they are
-run, two or more. The order says which way round a line goes: round a loop with its stops drawn by its outer kerb, where
+run, two or more -- or `stop Name { At = (x, y); Title = "..."; }`, what the timetables at the line's stops call it, its
+name unless it says (`FDreamCityLineStop::Title`; [Grammar.md](Grammar.md), the library's `BusStop`). The order says which way round a line goes: round a loop with its stops drawn by its outer kerb, where
 traffic keeps right, that is clockwise -- the lanes by that kerb run so -- and listed the other way round its vehicles take
 the shortest way they can to each next stop, through side streets if they must. A line's name is one of the transit's: two lines of a name are an error.
 

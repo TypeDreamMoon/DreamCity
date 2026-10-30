@@ -199,7 +199,7 @@ foot of a side face, in the middle of a level one (a footprint, a top, a road's 
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
-(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title` and `barrier` too, and a building's `sign` and a corner's `directions`
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, and a building's `sign` and a corner's `directions`
 (Corner profiles, Overhead wires, Name plates, Signs, Direction signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
@@ -564,11 +564,18 @@ library's `BusStop`:
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"
     Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
-    Sign(Size = 50cm) -> BusSign SignFront SignBack
+    Sign(Size = 50cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
     BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
     SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
     SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
+    TimetableFront -> point("timetable", Size = (36cm, 79cm), Offset = (0, 3.5cm, 1.375m), Facing = (0, 1, 0))
+    TimetableBack  -> point("timetable", Size = (36cm, 79cm), Offset = (0, -3.5cm, 1.375m), Facing = (0, -1, 0))
 ```
+
+Its timetable is marked with `point("timetable", Size = (w, h))`: on a face that size the bake writes the line's title across
+the top and under it each of its stops a line, in the order the line runs them, from the left -- each by its `Title`, else
+its name -- the one the sign stands at marked with a dot before it, as big as the face holds them all
+(`DreamCity::Lettering::ShapeTimetable`), and keeps no point.
 
 A stop sign's face is marked the same way with `point("word")`: the bake writes the city's `StopWord` (`City.md`,
 Junctions) there, `SignHeight` (26 cm) high at most and no wider than `SignWidth` (44 cm), and keeps no point. The street

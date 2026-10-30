@@ -471,6 +471,9 @@ struct FDreamCityLineStopDefinition
 	/** Where it is, cm: the line's vehicles stop by the kerb of the road nearest it. */
 	FVector2D At = FVector2D::ZeroVector;
 
+	/** What the timetables of the line's stops call it, as "东门"; empty for its name. */
+	FString Title;
+
 	FDreamCitySourcePosition Position;
 };
 

@@ -72,6 +72,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("Hazard");
 		case ESurface::GuideBlue:
 			return TEXT("GuideBlue");
+		case ESurface::Timetable:
+			return TEXT("Timetable");
+		case ESurface::Lightbox:
+			return TEXT("Lightbox");
 		default:
 			return TEXT("Surface");
 		}

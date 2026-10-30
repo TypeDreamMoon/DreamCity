@@ -162,8 +162,8 @@ profile Escalator(Kit = "@dreamcity/kits/Street")
 }
 
 // A bus or tram stop's (Transit.md, Buses and trams): by the kerb where a vehicle's front stands, a sign on its pole with the
-// line's title on both faces of its plate; and on a sidewalk 3 m wide or more a shelter behind it, its back to the street
-// line and its bench facing the road. The section runs from the street line to the kerb; the vehicles' fronts stand at its
+// line's title on both faces of its plate and its stops on both faces of the timetable below it; and on a sidewalk 3 m wide
+// or more a shelter behind it, its back to the street line, its bench facing the road and its advertisements lit. The section runs from the street line to the kerb; the vehicles' fronts stand at its
 // end where road.forward is 1, and at its start where it is 0.
 profile BusStop(Kit = "@dreamcity/kits/Street")
 {
@@ -182,11 +182,13 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Ahead(Size = 80cm) -> nil
     Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
     Edge(Size = 10cm, Scalable) -> nil
-    Sign(Size = 50cm) -> BusSign SignFront SignBack
+    Sign(Size = 50cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
     BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
-    // Each face of its plate, where the bake writes the line's title.
+    // Each face of its plate, where the bake writes the line's title; and of its timetable, where it writes the line's stops.
     SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
     SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
+    TimetableFront -> point("timetable", Size = (36cm, 79cm), Offset = (0, 3.5cm, 1.375m), Facing = (0, 1, 0))
+    TimetableBack  -> point("timetable", Size = (36cm, 79cm), Offset = (0, -3.5cm, 1.375m), Facing = (0, -1, 0))
 }
 
 // A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each

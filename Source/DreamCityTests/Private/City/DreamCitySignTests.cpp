@@ -93,6 +93,41 @@ bool FDreamCitySignShapeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTimetableShapeTest, "DreamCity.Grammar.Signs.ATimetableListsItsLinesStops",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTimetableShapeTest::RunTest(const FString& Parameters)
+{
+	const FString Font = DreamCity::Lettering::DefaultFont();
+	const TArray<FString> Stops = { TEXT("东门"), TEXT("商业区南"), TEXT("Southbank"), TEXT("西门") };
+	TArray<FVector2D> Here;
+	FString Missing;
+	if (!TestTrue(TEXT("the font reads"), DreamCity::Lettering::ShapeTimetable(TEXT("环01"), Stops, 1, Font, 36.0, 79.0, Here, &Missing)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the font has every character, the mark's too"), Missing, FString());
+	const FBox2D Whole = Bounds(Here);
+	const double Across = 18.0 * (1.0 - 2.0 * DreamCity::Lettering::SignMargin) + 0.5;
+	const double Up = 39.5 * (1.0 - 2.0 * DreamCity::Lettering::SignMargin) + 0.5;
+	TestTrue(FString::Printf(TEXT("within the face, clear of its edges: %s"), *Whole.ToString()), !Here.IsEmpty() && Whole.Min.X >= -Across && Whole.Max.X <= Across && Whole.Min.Y >= -Up && Whole.Max.Y <= Up);
+	TestTrue(FString::Printf(TEXT("its widest line across it: %s"), *Whole.ToString()), Whole.GetSize().X > 2.0 * Across * 0.85);
+	// Many short names fill it down.
+	TArray<FVector2D> Many;
+	DreamCity::Lettering::ShapeTimetable(TEXT("环01"), { TEXT("东门"), TEXT("南岸"), TEXT("西门"), TEXT("北站"), TEXT("港口"), TEXT("钟塔"), TEXT("新桥"), TEXT("旧城") }, 3, Font, 36.0, 79.0, Many);
+	TestTrue(FString::Printf(TEXT("eight short names filling it down: %s"), *Bounds(Many).ToString()), Bounds(Many).GetSize().Y > 79.0 * 0.7 && Bounds(Many).Max.Y <= Up && Bounds(Many).Min.Y >= -Up);
+
+	// The title across the top, a line each stop under it from the left, the stop it stands at marked.
+	TArray<FVector2D> Title;
+	DreamCity::Lettering::ShapeTimetable(TEXT("环01"), {}, INDEX_NONE, Font, 36.0, 79.0, Title);
+	TestTrue(TEXT("the title at the top"), !Title.IsEmpty() && Bounds(Title).Min.Y > Up - 79.0 * 0.25);
+	TArray<FVector2D> Unmarked;
+	DreamCity::Lettering::ShapeTimetable(TEXT("环01"), Stops, INDEX_NONE, Font, 36.0, 79.0, Unmarked);
+	TestTrue(TEXT("the stop it stands at marked"), Here.Num() > Unmarked.Num());
+	TestTrue(FString::Printf(TEXT("its stops from the left: %s"), *Bounds(Unmarked).ToString()), Bounds(Unmarked).Min.X < -Across / 3.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignWordsTest, "DreamCity.City.Signs.ABuildingsSignsAreWrittenWithItsCitysWords",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

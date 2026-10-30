@@ -487,6 +487,7 @@ namespace DreamCity::Lines
 				const FName StopName = Line.Stops[Stops[S].Index].Name;
 				Stop.Id = StopId(City, Line.Name, StopName);
 				Stop.Name = StopName;
+				Stop.Title = Line.Stops[Stops[S].Index].Title.IsEmpty() ? StopName.ToString() : Line.Stops[Stops[S].Index].Title;
 				Stop.Lane = Spot.Lane;
 				Stop.Distance = static_cast<float>(Spot.Distance);
 				// Its doors a little behind its front; the kerb beside them on the side traffic keeps to, and people waiting
