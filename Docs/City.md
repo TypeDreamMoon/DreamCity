@@ -980,7 +980,7 @@ block reserved whole as a park, a plaza or a square is open ground on ground of 
 each terrace of a terraced park as a park of its own. Each is expanded as a lot of its own, in no block's lots (its `Use`
 `Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed its own), at the height it is drawn at;
 where it follows ground of its own, each piece it places, each polygon and each place it marks stands on the ground where it
-lies. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
+lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
 (`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).
 
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
