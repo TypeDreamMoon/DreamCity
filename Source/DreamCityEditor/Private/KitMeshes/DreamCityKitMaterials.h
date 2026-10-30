@@ -84,8 +84,34 @@ namespace DreamCity::KitMeshes
 
 	FSurfaceLook LookOf(ESurface Surface);
 
-	/** The streets' surfaces, one per kind of street surface, by their paths under /DreamCity/Materials/Streets. */
+	/** The streets' surfaces, one per kind of street surface but paint, by their paths under /DreamCity/Materials/Streets. */
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks();
+
+	/** The paint master's path (CreatePaintMaster). */
+	constexpr const TCHAR* PaintMasterPath = TEXT("/DreamCity/Materials/M_Paint");
+
+	/** How a coat of paint looks: its colour, sRGB, and roughness; a fine mottle; how much of it there is at most, and how
+	 *  much of that is worn away in patches over the world, the carriageway showing through. */
+	struct FPaintLook
+	{
+		FColor Colour = FColor(220, 218, 208);
+		float Roughness = 0.6f;
+		float Grain = 0.06f;
+		float Opacity = 0.95f;
+		float Wear = 0.3f;
+	};
+
+	/** The streets' paint (DreamCity::RoadPaint::CoatOf), one per kind, by their paths under /DreamCity/Materials/Streets. */
+	TArray<TPair<FString, FPaintLook>> PaintLooks();
+
+	/**
+	 * A decal master for the paint on the streets (DreamCity::RoadPaint): drawn on whatever lies under it, colouring it and
+	 * making it smoother but leaving its bumps, and casting no shadow. Its colour mottled finely over the world by Grain; as
+	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer.
+	 */
+	UMaterial* CreatePaintMaster(UObject* Outer, FName Name);
+
+	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FPaintLook& Look);
 
 	/** The letters and panels of signs, by their paths under /DreamCity/Kits/Materials: a colour each, painted by day and
 	 *  lit by night as neon is. */

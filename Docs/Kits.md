@@ -523,7 +523,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
   modelled in it), Leaves, Lens, and a modern city's Ceramic (nearly white, for a kit's colours to tint), PaleGlass and
   Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
-  kind of street surface, a town wall's and a viaduct's among them. Texture
+  kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
+  `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
 - Both masters give light of their own as `Emissive` says -- a traffic light's lamps, a tunnel's -- and at night as
   `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`

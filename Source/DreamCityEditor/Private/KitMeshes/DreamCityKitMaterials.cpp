@@ -253,7 +253,7 @@ namespace DreamCity::KitMeshes
 
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks()
 	{
-		// One per EDreamCitySurfaceKind but Building: dark asphalt, warm grey paving, off-white paint, grey-green ground,
+		// One per EDreamCitySurfaceKind but Building and paint (PaintLooks): dark asphalt, warm grey paving, grey-green ground,
 		// water a dark blue-grey, smooth and a little more specular, so it reads as water from above, a town wall's
 		// weathered sandstone, a plaza's paving, lighter and warmer than the sidewalk's, a park's lawn, a viaduct's concrete, a
 		// track's ballast a brown-grey, its rails a dull steel, and a kerb's face a
@@ -281,9 +281,6 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_SignalGreen"), Signal(FColor(40, 214, 150)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Crossing"), Look(FColor(200, 198, 188), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Median"), Look(FColor(86, 98, 74), 0.95f, 0.0f, 0.0f, 0.25f, 0.12f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Look(FColor(205, 203, 192), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
@@ -297,12 +294,6 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Lettering"), Look(FColor(232, 232, 226), 0.45f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
-			// A bus lane's paint, a dull, worn brick red over the asphalt.
-			{ TEXT("/DreamCity/Materials/Streets/MI_BusLane"), Look(FColor(84, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
-			// Yellow paint, a deep amber a little worn, as a centre line nobody overtakes across is.
-			{ TEXT("/DreamCity/Materials/Streets/MI_MarkingYellow"), Look(FColor(196, 150, 50), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
-			// A bicycle lane's paint, a terracotta lighter than a bus lane's brick.
-			{ TEXT("/DreamCity/Materials/Streets/MI_BikeLane"), Look(FColor(142, 76, 62), 0.85f, 0.0f, 0.0f, 0.1f, 0.2f) },
 			// A junction paved in colour, a dull oxblood over the asphalt.
 			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
 			// Tactile paving, the yellow of its tiles, rough and a little worn.
@@ -310,6 +301,30 @@ namespace DreamCity::KitMeshes
 			// A hump's dark blocks, black rubber gone grey with tyres; its yellow ones, the yellow paint's amber in rubber.
 			{ TEXT("/DreamCity/Materials/Streets/MI_Hump"), Look(FColor(34, 34, 36), 0.92f, 0.0f, 0.0f, 0.1f, 0.2f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_HumpYellow"), Look(FColor(196, 150, 50), 0.85f, 0.0f, 0.0f, 0.05f, 0.1f) },
+		};
+	}
+
+	TArray<TPair<FString, FPaintLook>> PaintLooks()
+	{
+		const auto Paint = [](const FColor& Colour, const float Roughness, const float Opacity, const float Wear)
+		{
+			FPaintLook Out;
+			Out.Colour = Colour;
+			Out.Roughness = Roughness;
+			Out.Opacity = Opacity;
+			Out.Wear = Wear;
+			return Out;
+		};
+		// White paint, an off-white a little smoother than the asphalt and a little worn; a crossing's bars more worn, by
+		// feet as well as tyres; yellow paint a deep amber; and the coloured lanes and a flush median thinner, laid over
+		// the whole lane, the asphalt showing through more -- a dull brick red for buses, a terracotta for bicycles.
+		return {
+			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Paint(FColor(214, 212, 202), 0.55f, 0.95f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Crossing"), Paint(FColor(210, 208, 198), 0.55f, 0.95f, 0.4f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_MarkingYellow"), Paint(FColor(204, 154, 48), 0.55f, 0.95f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_BusLane"), Paint(FColor(88, 54, 48), 0.7f, 0.9f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_BikeLane"), Paint(FColor(136, 74, 60), 0.7f, 0.9f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Median"), Paint(FColor(86, 98, 74), 0.75f, 0.9f, 0.25f) },
 		};
 	}
 
@@ -692,6 +707,104 @@ namespace DreamCity::KitMeshes
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;
+	}
+
+	UMaterial* CreatePaintMaster(UObject* Outer, const FName Name)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		Material->MaterialDomain = MD_DeferredDecal;
+		Material->BlendMode = BLEND_Translucent;
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Constant = [&Make](const float Value)
+		{
+			UMaterialExpressionConstant* Expression = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Expression->R = Value;
+			return Expression;
+		};
+		const auto Connect = [](UMaterialExpression* From, UMaterialExpression* To, const TCHAR* Input)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(From, FString(), To, Input);
+		};
+		const auto Product = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionMultiply::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Sum = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionAdd::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Noise = [&Make](const float Scale, const int32 Levels)
+		{
+			UMaterialExpressionNoise* Expression = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+			Expression->Scale = Scale;
+			Expression->Levels = Levels;
+			Expression->NoiseFunction = NOISEFUNCTION_GradientTex;
+			Expression->OutputMin = -1.0f;
+			Expression->OutputMax = 1.0f;
+			return Expression;
+		};
+
+		// Its colour, mottled finely over the world; smoother than what it lies on, which keeps its bumps: no normal is written.
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = BaseColorName;
+		Colour->DefaultValue = FLinearColor(0.7f, 0.7f, 0.65f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.06f)))), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.6f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
+
+		// How much of it is there: Opacity, less where it is worn -- in patches a few metres across, flecked finer within them.
+		UMaterialExpressionCustom* Worn = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Worn->OutputType = CMOT_Float1;
+		Worn->Description = TEXT("Worn paint");
+		Worn->Code = TEXT(
+			"float patch = smoothstep(0.1, 0.8, Patches * 0.5 + 0.5);\n"
+			"float fleck = Flecks * 0.5 + 0.5;\n"
+			"return saturate(Opacity * (1.0 - Wear * patch * (0.4 + 0.6 * fleck)));\n");
+		Worn->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Patches"), Noise(0.0035f, 2) },
+			{ TEXT("Flecks"), Noise(0.12f, 2) },
+			{ TEXT("Opacity"), Scalar(TEXT("Opacity"), 0.95f) },
+			{ TEXT("Wear"), Scalar(TEXT("Wear"), 0.3f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Worn->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Worn, FString(), MP_Opacity);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FPaintLook& Look)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Master);
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(BaseColorName), FLinearColor::FromSRGBColor(Look.Colour));
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(RoughnessName), Look.Roughness);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrainName), Look.Grain);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Opacity")), Look.Opacity);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Wear")), Look.Wear);
+		Instance->PostEditChange();
+		return Instance;
 	}
 
 	UMaterial* CreateCrowdWalkMaster(UObject* Outer, const FName Name)

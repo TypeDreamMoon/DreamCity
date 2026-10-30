@@ -213,6 +213,14 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), StainMaster, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
+	// The streets' paint, decals of the paint master.
+	UMaterial* PaintMaster = CreatePaintMaster(PackageFor(PaintMasterPath), FName(FPackageName::GetShortName(PaintMasterPath)));
+	Failed += Save(PaintMaster) ? 0 : 1;
+	for (const TPair<FString, FPaintLook>& Each : PaintLooks())
+	{
+		UMaterialInstanceConstant* Instance = CreatePaintInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), PaintMaster, Each.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
 
 	// The tiled roofs a game draws flat (the kits' Flat materials).
 	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters);

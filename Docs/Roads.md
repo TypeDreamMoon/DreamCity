@@ -321,6 +321,13 @@ height of what it is painted on, and laid on it once the bake has made it all, t
   zones. Where a coat lies over one under it, the one under is cut away there -- a bus lane's red under its lines and its
   word, a lane's arrows under a stop's box -- so the paint shows in its order whatever order it is drawn in
   (`ACoatIsCutAwayUnderTheCoatOverIt`).
+- The plugin draws it with decals: `/DreamCity/Materials/M_Paint`, a deferred decal, and its instances `MI_Marking`,
+  `MI_MarkingYellow`, `MI_Crossing`, `MI_BusLane`, `MI_BikeLane` and `MI_Median`. A decal colours what lies under it and
+  makes it smoother, but leaves its bumps -- it writes no normal -- and casts no shadow of its own; so paint a centimetre
+  over the road shows no shadow beside it, however low the sun. It needs a project's DBuffer decals, which are on unless
+  `r.DBuffer` turns them off. An instance's `Opacity` says how much of the paint there is, and `Wear` how much of that is
+  worn away in patches a few metres across. A city's own material for a kind of paint (`surfaces`, [City.md](City.md)) may
+  be a decal or opaque: opaque, it is drawn as it lies, the lift over the carriageway.
 
 ## A raised road's structure -- `PlacePiers`, `BakeViaducts`
 
