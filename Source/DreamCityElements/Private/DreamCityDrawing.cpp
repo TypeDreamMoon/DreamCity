@@ -65,6 +65,8 @@ namespace DreamCityDrawingPrivate
 			return FLinearColor(0.62f, 0.45f, 0.04f);
 		case EDreamCitySurfaceKind::Hump:
 			return FLinearColor(0.02f, 0.02f, 0.02f);
+		case EDreamCitySurfaceKind::HumpYellow:
+			return FLinearColor(0.62f, 0.40f, 0.05f);
 		case EDreamCitySurfaceKind::Building:
 		case EDreamCitySurfaceKind::StreetPiece:
 		{

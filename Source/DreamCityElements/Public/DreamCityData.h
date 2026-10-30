@@ -90,11 +90,14 @@ enum class EDreamCitySurfaceKind : uint8
 	ColourPaving,
 	/** Tactile paving on a sidewalk: its guiding strip, and the tiles warning of a crossing (FDreamCityRoadSurface::LeftTactile). */
 	Tactile,
-	/** The dark blocks of a hump across the carriageway before a stop line, between its yellow ones (FDreamCityRoadSurface::Humps). */
+	/** The dark blocks of a hump across the carriageway before a stop line, between its yellow ones (FDreamCityRoadSurface::Humps):
+	 *  rubber standing on the carriageway, not paint. */
 	Hump,
 	/** Panels of light on the faces of the piers holding the raised roads and rail lines up, where the city says PierLights
 	 *  (DreamCity::BakePierLights). */
 	LightPanel,
+	/** A hump's yellow blocks, between its dark ones. */
+	HumpYellow,
 };
 
 /**

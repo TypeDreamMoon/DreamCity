@@ -452,7 +452,7 @@ bool FDreamCityHumpsTest::RunTest(const FString& Parameters)
 		return Range;
 	};
 	const FFloatInterval Dark = Heights(EDreamCitySurfaceKind::Hump);
-	const FFloatInterval Yellow = Heights(EDreamCitySurfaceKind::MarkingYellow);
+	const FFloatInterval Yellow = Heights(EDreamCitySurfaceKind::HumpYellow);
 	TestTrue(TEXT("its dark blocks 4 cm high"), Dark.IsValid() && FMath::IsNearlyEqual(Dark.Max - Dark.Min, 4.0f, 0.1f));
 	TestTrue(TEXT("and its yellow ones"), Yellow.IsValid() && FMath::IsNearlyEqual(Yellow.Max - Yellow.Min, 4.0f, 0.1f));
 	return true;

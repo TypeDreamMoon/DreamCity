@@ -2532,16 +2532,17 @@ namespace DreamCity
 		// The junctions paved in colour, where the city has any.
 		const int32 PavedAt = Streets.Junctions.ContainsByPredicate([](const FDreamCityJunction& Junction) { return Junction.bPaved; })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::ColourPaving) : INDEX_NONE;
-		// The humps' dark blocks, where the city has any.
-		const int32 HumpAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.Humps.IsEmpty(); })
-			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Hump) : INDEX_NONE;
+		// The humps' dark blocks and their yellow ones, where the city has any.
+		const bool bHumps = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.Humps.IsEmpty(); });
+		const int32 HumpAt = bHumps ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Hump) : INDEX_NONE;
+		const int32 HumpYellowAt = bHumps ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::HumpYellow) : INDEX_NONE;
 		// The piers' panels of light, where the city says so.
 		const int32 LightPanelAt = Layout.bPierLights ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::LightPanel) : INDEX_NONE;
 		// The zones hatched: what no traffic crosses of the junctions' faces, and the stops' boxes (DreamCity::Hatching).
 		TArray<FDreamCityHatch> Hatches = DreamCity::Hatching::Channels(Layout);
 		Hatches.Append(DreamCity::Hatching::StopBoxes(Layout));
-		// The yellow paint, the humps' yellow blocks and the zones hatched, where the city has any.
-		const int32 YellowAt = HumpAt != INDEX_NONE || !Hatches.IsEmpty() || Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
+		// The yellow paint and the zones hatched, where the city has any.
+		const int32 YellowAt = !Hatches.IsEmpty() || Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
 		{
 			return Road.Markings.ContainsByPredicate([](const FDreamCityRoadMarking& Line) { return Line.bYellow; });
 		}) ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::MarkingYellow) : INDEX_NONE;
@@ -3274,7 +3275,7 @@ namespace DreamCity
 			}
 			for (const FDreamCityRoadStrip& Hump : Road.Humps)
 			{
-				AddHump(OutSurfaces[YellowAt], OutSurfaces[HumpAt], Hump, OnCarriagewayLift);
+				AddHump(OutSurfaces[HumpYellowAt], OutSurfaces[HumpAt], Hump, OnCarriagewayLift);
 			}
 		}
 		// Flat, where a block stands a kerb above a road with no sidewalk on its side, its land meets the carriageway: a kerb's
