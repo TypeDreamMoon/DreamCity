@@ -1,0 +1,312 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Parks and plazas: on ground of its own, a park on a slope cut into level terraces a step apart, together covering it, each
+// near the ground it stands on, a flight of steps down between each two and ramps where a run holds one, drawn level with
+// walls between; and the open ground dressed with the city's grammars, each terrace as a lot of its own at its height, a
+// plaza on flat ground at its land's.
+
+#include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityLayout.h"
+#include "DreamCityParks.h"
+#include "DreamCityProject.h"
+#include "DreamCityTerrain.h"
+#include "Fixtures/DreamCityProjectFixture.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityParkTests
+{
+	/** A block between four streets, the ground rising 8% eastward, every block a park. */
+	const TCHAR* const Slope = TEXT(R"DCT(import "@dreamcity/grammars/Grove.dcg";
+
+city Terraced(Seed = 7)
+{
+    Boundary = rect(Size = (320m, 220m));
+    area Foot = circle(Radius = 1m, Center = (-2000m, 0m), Segments = 8);
+    Ground = Height(dist(Foot) * 0.08);
+    {Terraces}
+    {Dress}
+
+    network {
+        South = line((-150m, -50m), (150m, -50m), Class = Street);
+        North = line((-150m, 50m), (150m, 50m), Class = Street);
+        West  = line((-110m, -100m), (-110m, 100m), Class = Street);
+        East  = line((110m, -100m), (110m, 100m), Class = Street);
+        class Street { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); Priority = 1; Corner = 4m; Crossing = 3m; }
+    }
+
+    district Green {
+        Fill    = none;
+        Reserve = { {Kind}: 100% };
+    }
+}
+)DCT");
+
+	/** A grammar for open ground: a lawn inset from its edges, a box in its middle, and a seat. */
+	const TCHAR* const Grove = TEXT(R"DCG(grammar Grove(Kit = "@dreamcity/kits/Box")
+{
+    Lot   -> Lawn Bench Seat
+    Lawn  -> offset(-2m) Grass
+    Grass -> poly(Material = "/Game/M_Grass")
+    Bench -> mesh(Kit.Panel, Fit = Center, Place = 0.5)
+    Seat  -> point("seat")
+}
+)DCG");
+
+	FDreamCityCompiledCity Compile(FAutomationTestBase& Test, const FString& Terraces, const FString& Dress, const FString& Kind = TEXT("Park"), const bool bFlat = false)
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+		FString Text = FString(Slope).Replace(TEXT("{Terraces}"), *Terraces).Replace(TEXT("{Dress}"), *Dress).Replace(TEXT("{Kind}"), *Kind);
+		if (bFlat)
+		{
+			Text = Text.Replace(TEXT("Ground = Height(dist(Foot) * 0.08);"), TEXT(""));
+		}
+		Files.Texts.Add(TEXT("Cities/Terraced.dct"), Text);
+		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), Grove);
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Terraced.dct"), DreamCityTests::SmallSources(Files));
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				Test.AddError(Diagnostic.ToString());
+			}
+		}
+		return City;
+	}
+
+	double AreaOf(TConstArrayView<FVector2D> Ring)
+	{
+		double Twice = 0.0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		return FMath::Abs(Twice) * 0.5;
+	}
+
+	bool InRing(const FVector2D& Point, TConstArrayView<FVector2D> Ring)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	/** How far a point lies from a ring's edge. */
+	double FromEdge(const FVector2D& Point, TConstArrayView<FVector2D> Ring)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			const FVector2D A = Ring[Index];
+			const FVector2D Ab = Ring[(Index + 1) % Ring.Num()] - A;
+			const double T = Ab.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Ab) / Ab.SizeSquared(), 0.0, 1.0) : 0.0;
+			Best = FMath::Min(Best, FVector2D::Distance(Point, A + Ab * T));
+		}
+		return Best;
+	}
+}
+
+using namespace DreamCityParkTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityParkTerracesTest, "DreamCity.City.Parks.AParkOnASlopeIsCutIntoLevelTerracesWithStepsBetween",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityParkTerracesTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, TEXT("ParkTerraces = 1.5m;"), TEXT(""));
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	TestEqual(TEXT("the step"), Layout.ParkTerraces, 150.0);
+	const FDreamCityFittedGround Ground(Layout);
+	const FDreamCityParkTerraces Cut = DreamCity::Parks::Terraces(Layout, Ground);
+	if (!TestTrue(TEXT("terraces"), !Cut.Terraces.IsEmpty() && !Cut.Terraced.IsEmpty()))
+	{
+		return false;
+	}
+	// The middle park, between the four streets: the largest.
+	int32 Middle = INDEX_NONE;
+	double Largest = 0.0;
+	for (const int32 Park : Cut.Terraced)
+	{
+		double Area = AreaOf(Layout.Parks[Park].Area.Outer.Points);
+		for (const FDreamCityRing& Hole : Layout.Parks[Park].Area.Holes)
+		{
+			Area -= AreaOf(Hole.Points);
+		}
+		if (Area > Largest)
+		{
+			Largest = Area;
+			Middle = Park;
+		}
+	}
+	double Covered = 0.0;
+	TSet<int32> Levels;
+	int32 Astray = 0;
+	for (const FDreamCityParkTerrace& Terrace : Cut.Terraces)
+	{
+		// Each level halfway between two multiples of the step, and near the ground it stands on.
+		TestTrue(FString::Printf(TEXT("level halfway between two steps (%.1f cm)"), Terrace.Z), FMath::IsNearlyEqual(FMath::Fmod(Terrace.Z, 150.0), 75.0, 0.5));
+		FVector2D Centre = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Terrace.Ring)
+		{
+			Centre += Point / Terrace.Ring.Num();
+		}
+		Astray += InRing(Centre, Terrace.Ring) && FMath::Abs(Ground.At(Centre) - Terrace.Z) > 150.0 ? 1 : 0;
+		if (Terrace.Park == Middle)
+		{
+			Covered += AreaOf(Terrace.Ring);
+			Levels.Add(FMath::RoundToInt32(Terrace.Z));
+		}
+	}
+	TestEqual(TEXT("each terrace near the ground under its middle"), Astray, 0);
+	TestTrue(FString::Printf(TEXT("the park covered by its terraces (%.0f of %.0f m2)"), Covered / 10000.0, Largest / 10000.0), FMath::Abs(Covered - Largest) < Largest * 0.02);
+	TestTrue(FString::Printf(TEXT("its ground climbing 8%% across it, many levels (%d)"), Levels.Num()), Levels.Num() >= 8);
+
+	// A flight down from each level of the middle park to the next, on the upper's edge, out across the lower; a ramp somewhere.
+	int32 Flights = 0;
+	int32 Ramps = 0;
+	for (const FDreamCityParkWay& Way : Cut.Ways)
+	{
+		const FDreamCityParkTerrace& Upper = Cut.Terraces[Way.Upper];
+		const FDreamCityParkTerrace& Lower = Cut.Terraces[Way.Lower];
+		TestTrue(TEXT("down a step"), FMath::IsNearlyEqual(Upper.Z - Lower.Z, 150.0, 0.5) && FMath::IsNearlyEqual(Way.Drop, 150.0, 0.5) && FMath::IsNearlyEqual(Way.Top.Z, Upper.Z, 0.1));
+		const FVector2D Far = FVector2D(Way.Top) + Way.Down * Way.Length;
+		TestTrue(TEXT("ending on the lower"), InRing(Far, Lower.Ring));
+		if (Way.bRamp)
+		{
+			++Ramps;
+			TestTrue(TEXT("a ramp falls 1 in 8"), FMath::IsNearlyEqual(Way.Length, 150.0 * DreamCity::Parks::RampRun, 0.5));
+		}
+		else
+		{
+			++Flights;
+			TestTrue(FString::Printf(TEXT("a flight from the upper's edge (%.1f cm off)"), FromEdge(FVector2D(Way.Top), Upper.Ring)), FromEdge(FVector2D(Way.Top), Upper.Ring) < 1.0);
+			TestTrue(TEXT("its risers no higher than 16 cm"), Way.Drop / Way.Risers <= DreamCity::Parks::Riser + 0.01);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a flight between each two levels of the middle park (%d flights, %d levels)"), Flights, Levels.Num()), Flights >= Levels.Num() - 1);
+	TestTrue(FString::Printf(TEXT("and ramps (%d)"), Ramps), Ramps > 0);
+
+	// Baked: the terraces level as the park, the flights paved, the walls between.
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	DreamCity::BakeStreets(Layout, Surfaces);
+	const FDreamCitySurfaceMesh* Park = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Park; });
+	const FDreamCitySurfaceMesh* Walls = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Retaining; });
+	if (TestNotNull(TEXT("the park drawn"), Park) && TestNotNull(TEXT("walls"), Walls))
+	{
+		int32 OffLevel = 0;
+		for (const FVector3f& Corner : Park->Positions)
+		{
+			OffLevel += FMath::IsNearlyEqual(FMath::Fmod(static_cast<double>(Corner.Z), 150.0), 75.0, 0.5) ? 0 : 1;
+		}
+		TestEqual(TEXT("every corner of the park on a terrace's level"), OffLevel, 0);
+		TestTrue(TEXT("walls between them"), Walls->Indices.Num() > 3 * 50);
+	}
+
+	// No step, no terraces: the park follows the ground.
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(Compile(*this, TEXT(""), TEXT("")));
+	TestEqual(TEXT("none where the city says nothing"), DreamCity::Parks::Terraces(Plain.Layout, FDreamCityFittedGround(Plain.Layout)).Terraces.Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenDressTest, "DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenDressTest::RunTest(const FString& Parameters)
+{
+	// Each terrace of each terraced park a lot of its own, at its level: a seat each, at its height.
+	{
+		const FDreamCityCompiledCity City = Compile(*this, TEXT("ParkTerraces = 1.5m;"), TEXT("ParkGrammar = Grove;"));
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const FDreamCityParkTerraces Cut = DreamCity::Parks::Terraces(Built.Layout, FDreamCityFittedGround(Built.Layout));
+		const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+		int32 Seats = 0;
+		int32 OffLevel = 0;
+		for (const FDreamCityPoint& Point : Data->Points)
+		{
+			const FDreamCityParkTerrace* Terrace = Cut.Terraces.FindByPredicate([&Point](const FDreamCityParkTerrace& Each) { return Each.Id == Point.Lot; });
+			if (Point.HasTag(TEXT("seat")) && Terrace)
+			{
+				++Seats;
+				OffLevel += FMath::IsNearlyEqual(Point.Location.Z, Terrace->Z, 1.0) ? 0 : 1;
+			}
+		}
+		TestEqual(TEXT("a seat on each terrace"), Seats, Cut.Terraces.Num());
+		for (const FDreamCityParkTerrace& Terrace : Cut.Terraces)
+		{
+			if (!Data->Points.ContainsByPredicate([&Terrace](const FDreamCityPoint& Point) { return Point.Lot == Terrace.Id; }))
+			{
+				AddInfo(FString::Printf(TEXT("no seat on terrace %s: %d corners (%d outlined), %.1f m2, at %.0f"), *Terrace.Id.ToString(), Terrace.Ring.Num(), Terrace.Outline.Num(), AreaOf(Terrace.Ring) / 10000.0, Terrace.Z));
+			}
+		}
+		TestEqual(TEXT("each at its terrace's height"), OffLevel, 0);
+		const FDreamCitySurfaceMesh* Grass = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == TEXT("/Game/M_Grass"); });
+		TestTrue(TEXT("its lawns drawn with the streets' pieces"), Grass && Grass->Kind == EDreamCitySurfaceKind::StreetPiece && !Grass->Indices.IsEmpty());
+		int32 Benches = 0;
+		for (const FDreamCityInstanceGroup& Group : Data->StreetPieces)
+		{
+			Benches += Group.Transforms.Num();
+		}
+		TestTrue(FString::Printf(TEXT("a box on each terrace wide enough for it (%d of %d)"), Benches, Cut.Terraces.Num()), Benches * 2 >= Cut.Terraces.Num());
+	}
+
+	// On flat ground each plaza is a lot of its own at its land's height, a little above it.
+	{
+		const FDreamCityCompiledCity City = Compile(*this, TEXT(""), TEXT("PlazaGrammar = Grove;"), TEXT("Plaza"), /*bFlat=*/true);
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+		int32 Seats = 0;
+		int32 Astray = 0;
+		const FDreamCityFittedGround Ground(Built.Layout);
+		for (const FDreamCityPoint& Point : Data->Points)
+		{
+			if (!Point.HasTag(TEXT("seat")))
+			{
+				continue;
+			}
+			++Seats;
+			const int32 Block = Built.Layout.Blocks.IndexOfByPredicate([&Point](const FDreamCityBlock& Each)
+			{
+				return Each.Shape.ContainsByPredicate([&Point](const FDreamCityArea& Area) { return InRing(FVector2D(Point.Location), Area.Outer.Points); });
+			});
+			Astray += FMath::IsNearlyEqual(Point.Location.Z, DreamCity::OpenGroundHeight(Built.Layout, Ground, Block, FVector2D(Point.Location)), 1.0) ? 0 : 1;
+		}
+		TestEqual(TEXT("a seat on each plaza"), Seats, Built.Layout.Plazas.Num());
+		TestEqual(TEXT("each at its plaza's height"), Astray, 0);
+	}
+
+	// A grammar no import holds is said.
+	const FDreamCityCompiledCity Missing = Compile(*this, TEXT(""), TEXT("ParkGrammar = Nowhere;"));
+	TestTrue(TEXT("a grammar no import holds is said"), Missing.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT2092") && Diagnostic.Message.Contains(TEXT("Nowhere"));
+	}));
+	return true;
+}
+
+#endif

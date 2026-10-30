@@ -18,6 +18,7 @@
 #include "DreamCityData.generated.h"
 
 class FObjectPreSaveContext;
+class FDreamCityFittedGround;
 class UTexture2D;
 class UInstancedStaticMeshComponent;
 class UMeshComponent;
@@ -862,6 +863,15 @@ namespace DreamCity
 	 * whose face and cuts are as they were is taken from it instead of being triangulated again; the surfaces come out
 	 * the same to the bit. Into OutCuts, where given, where the sunken roads and lines are open to the sky (OpenCuts).
 	 */
+	/** The height a block's land is drawn at on flat ground: the mean of the heights along the roads round it, a kerb above
+	 *  them where they have sidewalks, and a little below, cm. */
+	DREAMCITYELEMENTS_API double BlockLandHeight(const FDreamCityLayout& Layout, int32 Block);
+
+	/** The height open ground -- a plaza, a square, a park not cut into terraces -- is drawn at, at a point of the block it
+	 *  lies in: the ground fitted to the streets there where the city has ground of its own, else its block's land; a little
+	 *  above either, cm. */
+	DREAMCITYELEMENTS_API double OpenGroundHeight(const FDreamCityLayout& Layout, const FDreamCityFittedGround& Ground, int32 Block, const FVector2D& Point);
+
 	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache = nullptr,
 		TArray<FDreamCityOpenCut>* OutCuts = nullptr);
 }

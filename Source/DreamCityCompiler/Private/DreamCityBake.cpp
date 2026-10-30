@@ -13,8 +13,11 @@
 #include "DreamCityLines.h"
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityParks.h"
 #include "DreamCityProject.h"
 #include "DreamCitySkybridges.h"
+#include "DreamCityTerrain.h"
+#include "Algo/Reverse.h"
 #include "Misc/ScopeExit.h"
 
 namespace DreamCityBakePrivate
@@ -173,6 +176,28 @@ namespace DreamCityBakePrivate
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
 		return Point;
+	}
+
+	/** A ring's middle: the mean of its points. */
+	FVector2D OpenRingMiddle(const TArray<FVector2D>& Ring)
+	{
+		FVector2D Sum = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Ring)
+		{
+			Sum += Point;
+		}
+		return Ring.IsEmpty() ? Sum : Sum / Ring.Num();
+	}
+
+	/** A ring's area, cm2: above nought where it winds counter-clockwise. */
+	double OpenRingArea(const TArray<FVector2D>& Ring)
+	{
+		double Twice = 0.0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		return Twice * 0.5;
 	}
 
 	/**
@@ -718,6 +743,120 @@ namespace DreamCity::Project
 					continue;
 				}
 				Streets.AddPiece(Piece, Road);
+			}
+		}
+		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar): each plaza and square, and
+		// each park -- each terrace of one cut into terraces (DreamCity::Parks) -- expanded as a lot of its own, in no block's
+		// lots, at the height it is drawn at; where it follows ground of its own, each of its pieces, polygons and places
+		// stands on the ground where it lies.
+		if (!City.Definition.PlazaGrammar.IsNone() || !City.Definition.ParkGrammar.IsNone())
+		{
+			static const FDreamCityKit NoOpenKit;
+			const FDreamCityFittedGround Fitted(Layout);
+			const FDreamCityParkTerraces Terraced = DreamCity::Parks::Terraces(Layout, Fitted);
+			struct FOpenLot
+			{
+				FDreamCityId Id;
+				int32 Block = INDEX_NONE;
+				TArray<FVector2D> Ring;
+				double Z = 0;
+				bool bLevel = true;
+				FName Grammar;
+				FName Use;
+			};
+			TArray<FOpenLot> OpenLots;
+			const auto AddOpen = [&Layout, &Fitted, &OpenLots](const FDreamCityId& Id, const FDreamCityId& Block, const TArray<FVector2D>& Ring, const FName Grammar, const FName Use)
+			{
+				FOpenLot& Open = OpenLots.AddDefaulted_GetRef();
+				Open.Id = Id;
+				Open.Block = Layout.FindBlock(Block);
+				Open.Ring = Ring;
+				Open.Z = DreamCity::OpenGroundHeight(Layout, Fitted, Open.Block, OpenRingMiddle(Ring));
+				Open.bLevel = !Fitted.IsSet();
+				Open.Grammar = Grammar;
+				Open.Use = Use;
+			};
+			for (int32 Index = 0; !City.Definition.PlazaGrammar.IsNone() && Index < Layout.Plazas.Num(); ++Index)
+			{
+				const FDreamCityOpenArea& Open = Layout.Plazas[Index];
+				AddOpen(FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("open ground")).Text(TEXT("plaza")).Id(Open.Block).Int(Index).Build(), Open.Block, Open.Area.Outer.Points,
+					City.Definition.PlazaGrammar, TEXT("Plaza"));
+			}
+			for (int32 Index = 0; !City.Definition.ParkGrammar.IsNone() && Index < Layout.Parks.Num(); ++Index)
+			{
+				const FDreamCityOpenArea& Open = Layout.Parks[Index];
+				if (!Terraced.Terraced.Contains(Index))
+				{
+					AddOpen(FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("open ground")).Text(TEXT("park")).Id(Open.Block).Int(Index).Build(), Open.Block, Open.Area.Outer.Points,
+						City.Definition.ParkGrammar, TEXT("Park"));
+				}
+			}
+			for (const FDreamCityParkTerrace& Terrace : City.Definition.ParkGrammar.IsNone() ? TArray<FDreamCityParkTerrace>() : Terraced.Terraces)
+			{
+				FOpenLot& Open = OpenLots.AddDefaulted_GetRef();
+				Open.Id = Terrace.Id;
+				Open.Block = Layout.FindBlock(Layout.Parks[Terrace.Park].Block);
+				Open.Ring = Terrace.Outline.Num() >= 3 ? Terrace.Outline : Terrace.Ring;
+				Open.Z = Terrace.Z;
+				Open.Grammar = City.Definition.ParkGrammar;
+				Open.Use = TEXT("Park");
+			}
+			for (FOpenLot& Open : OpenLots)
+			{
+				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Open.Grammar);
+				if (!Grammar || Grammar->bProfile || Open.Ring.Num() < 3)
+				{
+					continue;
+				}
+				const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
+				if (OpenRingArea(Open.Ring) < 0.0)
+				{
+					Algo::Reverse(Open.Ring);
+				}
+				FDreamCityLot Lot;
+				Lot.Id = Open.Id;
+				Lot.Building = Open.Id;
+				Lot.Face = Layout.Blocks.IsValidIndex(Open.Block) ? Layout.Blocks[Open.Block].Id : FDreamCityId();
+				Lot.bInner = true;
+				Lot.Seed = FDreamCityIdBuilder(EDreamCityIdKind::Seed).Id(Open.Id).Int(City.Definition.Seed).Build().Value;
+				Lot.Polygon = Open.Ring;
+				Lot.Edges.SetNum(Open.Ring.Num());
+				Lot.BaseZ = Open.Z;
+				Lot.Grammar = Open.Grammar;
+				Lot.Use = Open.Use;
+				Lot.Values.Add(DreamCity::LotValues::Area, FMath::Abs(OpenRingArea(Open.Ring)));
+				Lot.Values.Add(DreamCity::LotValues::Inner, 1.0);
+				const FDreamCityGrammarOutput Output = DreamCity::Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoOpenKit);
+				// How far a thing at a point of it stands below the ground there, where it follows the ground.
+				const auto Settle = [&Layout, &Fitted, &Open](const FVector& At)
+				{
+					return Open.bLevel ? 0.0 : DreamCity::OpenGroundHeight(Layout, Fitted, Open.Block, FVector2D(At)) - Open.Z;
+				};
+				for (FDreamCityGrammarPolygon Polygon : Output.Polygons)
+				{
+					FVector Middle = FVector::ZeroVector;
+					for (const FVector& Point : Polygon.Points)
+					{
+						Middle += Point / FMath::Max(Polygon.Points.Num(), 1);
+					}
+					const double Lift = Settle(Middle);
+					for (FVector& Point : Polygon.Points)
+					{
+						Point.Z += Lift;
+					}
+					Streets.AddPolygon(Polygon);
+				}
+				for (const FDreamCityGrammarPoint& Marked : Output.Points)
+				{
+					FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
+					Point.Location.Z += Settle(Point.Location);
+					Point.Lot = Open.Id;
+				}
+				for (FDreamCityPlacedPiece Piece : DreamCity::PlacePieces(Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Output.Deforms))
+				{
+					Piece.Transform.AddToTranslation(FVector(0.0, 0.0, Settle(Piece.Transform.GetLocation())));
+					Streets.AddPiece(Piece, Open.Id);
+				}
 			}
 		}
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));

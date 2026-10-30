@@ -18,6 +18,7 @@
 #include "DreamCityGores.h"
 #include "DreamCityGuides.h"
 #include "DreamCityHatching.h"
+#include "DreamCityParks.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
@@ -985,6 +986,59 @@ namespace DreamCityDataPrivate
 		{
 			AddTriangulated(Paint, Piece, Lifted);
 		}
+	}
+
+	/**
+	 * A way down between a park's terraces (DreamCity::Parks): a flight's treads and risers, or a ramp's slope and its upper
+	 * end, into Paving; their sides, from a little below the lower terrace, into Sides.
+	 */
+	void AddParkWay(FDreamCitySurfaceMesh& Paving, FDreamCitySurfaceMesh& Sides, const FDreamCityParkWay& Way)
+	{
+		const FVector2D Down = Way.Down.GetSafeNormal();
+		const FVector2D Side(-Down.Y, Down.X);
+		const FVector2D Origin(Way.Top);
+		const double Upper = Way.Top.Z;
+		const double Lower = Upper - Way.Drop;
+		const double Floor = Lower - 5.0;
+		const double Half = Way.Width * 0.5;
+		const FVector Forward(Down, 0.0);
+		const FVector Right(Side, 0.0);
+		const auto At = [&Origin, &Down, &Side](const double Along, const double Across, const double Z)
+		{
+			return FVector(Origin + Down * Along + Side * Across, Z);
+		};
+		if (Way.Length <= 0.0 || Way.Drop <= 0.0)
+		{
+			return;
+		}
+		if (Way.bRamp)
+		{
+			const double Fall = Way.Drop / Way.Length;
+			Paving.AddPolygon({ At(0.0, -Half, Upper), At(0.0, Half, Upper), At(Way.Length, Half, Lower), At(Way.Length, -Half, Lower) }, FVector(Down * Fall, 1.0).GetSafeNormal());
+			for (const double Hand : { -1.0, 1.0 })
+			{
+				Sides.AddPolygon({ At(0.0, Hand * Half, Floor), At(Way.Length, Hand * Half, Floor), At(Way.Length, Hand * Half, Lower), At(0.0, Hand * Half, Upper) }, Right * Hand);
+			}
+			Sides.AddPolygon({ At(0.0, -Half, Floor), At(0.0, Half, Floor), At(0.0, Half, Upper), At(0.0, -Half, Upper) }, -Forward);
+			return;
+		}
+		const int32 Treads = FMath::Max(Way.Risers - 1, 1);
+		const double Deep = Way.Length / Treads;
+		const double Rise = Way.Drop / FMath::Max(Way.Risers, 1);
+		for (int32 Step = 0; Step < Treads; ++Step)
+		{
+			const double From = Step * Deep;
+			const double To = (Step + 1) * Deep;
+			const double Z = Upper - (Step + 1) * Rise;
+			Paving.AddPolygon({ At(From, -Half, Z), At(From, Half, Z), At(To, Half, Z), At(To, -Half, Z) }, FVector::UpVector);
+			Paving.AddPolygon({ At(From, -Half, Z), At(From, Half, Z), At(From, Half, Z + Rise), At(From, -Half, Z + Rise) }, Forward);
+			for (const double Hand : { -1.0, 1.0 })
+			{
+				Sides.AddPolygon({ At(From, Hand * Half, Floor), At(To, Hand * Half, Floor), At(To, Hand * Half, Z), At(From, Hand * Half, Z) }, Right * Hand);
+			}
+		}
+		// The last riser, from the lower terrace up to the last tread.
+		Paving.AddPolygon({ At(Way.Length, -Half, Lower), At(Way.Length, Half, Lower), At(Way.Length, Half, Lower + Rise), At(Way.Length, -Half, Lower + Rise) }, Forward);
 	}
 
 	/** A junction as the bake reads it -- its face, its kerbs and the street lines behind them, the height of its node, how
@@ -2414,6 +2468,35 @@ namespace DreamCity
 		return Hash.Finalize().Hash;
 	}
 
+	double BlockLandHeight(const FDreamCityLayout& Layout, const int32 Block)
+	{
+		using namespace DreamCityDataPrivate;
+		if (!Layout.Blocks.IsValidIndex(Block))
+		{
+			return -GroundDrop;
+		}
+		double Sum = 0;
+		int32 Samples = 0;
+		for (const FDreamCityBlockSide& Side : Layout.Blocks[Block].Sides)
+		{
+			if (Layout.Network.SubEdges.IsValidIndex(Side.SubEdge))
+			{
+				for (const FVector& Point : Layout.Network.SubEdges[Side.SubEdge].Points)
+				{
+					Sum += Point.Z;
+					++Samples;
+				}
+			}
+		}
+		return (Samples > 0 ? Sum / Samples : 0.0) + Layout.Streets.BlockKerb(Layout.Blocks[Block]) - GroundDrop;
+	}
+
+	double OpenGroundHeight(const FDreamCityLayout& Layout, const FDreamCityFittedGround& Ground, const int32 Block, const FVector2D& Point)
+	{
+		using namespace DreamCityDataPrivate;
+		return (Ground.IsSet() ? Ground.At(Point) : BlockLandHeight(Layout, Block)) + SidewalkLift;
+	}
+
 	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache, TArray<FDreamCityOpenCut>* OutCuts)
 	{
 		using namespace DreamCityDataPrivate;
@@ -2497,23 +2580,10 @@ namespace DreamCity
 		// The blocks' land, at the mean height of the roads round each, and a kerb above it where they have sidewalks.
 		TArray<double> LandZ;
 		TArray<double> BlockKerbs;
-		for (const FDreamCityBlock& Block : Layout.Blocks)
+		for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
 		{
-			double Sum = 0;
-			int32 Samples = 0;
-			for (const FDreamCityBlockSide& Side : Block.Sides)
-			{
-				if (Network.SubEdges.IsValidIndex(Side.SubEdge))
-				{
-					for (const FVector& Point : Network.SubEdges[Side.SubEdge].Points)
-					{
-						Sum += Point.Z;
-						++Samples;
-					}
-				}
-			}
-			BlockKerbs.Add(Streets.BlockKerb(Block));
-			LandZ.Add((Samples > 0 ? Sum / Samples : 0.0) + BlockKerbs.Last() - GroundDrop);
+			BlockKerbs.Add(Streets.BlockKerb(Layout.Blocks[Block]));
+			LandZ.Add(DreamCity::BlockLandHeight(Layout, Block));
 		}
 		// Drawn without where a sunken road is open to the sky.
 		TArray<FPolygon> Cuttings;
@@ -2614,21 +2684,36 @@ namespace DreamCity
 			}
 		}
 		// On ground of its own, each lot is a terrace: level at its height, its walls standing where the land round it is
-		// higher or lower; the block's land is drawn round the terraces.
+		// higher or lower; and so is each terrace of a park cut into level terraces on a slope (DreamCity::Parks), drawn as the
+		// park is. The block's land is drawn round the terraces.
+		struct FTerrace
+		{
+			FPolygon Shape;
+			TArray<FVector2D> Ring;
+			double Top = 0;
+			bool bPark = false;
+		};
+		TArray<FTerrace> TerraceShapes;
 		TMap<FDreamCityId, TArray<int32>> Terraces;
-		TArray<FPolygon> LotShapes;
+		const FDreamCityParkTerraces ParkTerraces = DreamCity::Parks::Terraces(Layout, Fitted);
 		if (Layout.Ground.IsSet())
 		{
-			LotShapes.SetNum(Layout.Lots.Num());
+			TerraceShapes.SetNum(Layout.Lots.Num());
 			for (int32 Index = 0; Index < Layout.Lots.Num(); ++Index)
 			{
 				const FDreamCityLot& Lot = Layout.Lots[Index];
 				const FVector2D Middle = DreamCityGeometry::Centroid(Lot.Polygon);
-				if (Lot.Polygon.Num() >= 3 && Lot.Face.IsValid() && DeckAt(Layout.Decks, FVector(Middle, Lot.BaseZ), 100.0) == INDEX_NONE)
+				// A block reserved whole as open ground is that ground, drawn as it is: no terrace of a lot's.
+				const bool bOpen = Lot.Values.Contains(DreamCity::LotValues::Reserved) && (Lot.Use == TEXT("Park") || Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Square"));
+				if (!bOpen && Lot.Polygon.Num() >= 3 && Lot.Face.IsValid() && DeckAt(Layout.Decks, FVector(Middle, Lot.BaseZ), 100.0) == INDEX_NONE)
 				{
-					LotShapes[Index] = DreamCityGeometry::RingPolygon(Lot.Polygon);
+					TerraceShapes[Index] = { DreamCityGeometry::RingPolygon(Lot.Polygon), Lot.Polygon, Lot.BaseZ - GroundDrop, false };
 					Terraces.FindOrAdd(Lot.Face).Add(Index);
 				}
+			}
+			for (const FDreamCityParkTerrace& Terrace : ParkTerraces.Terraces)
+			{
+				Terraces.FindOrAdd(Layout.Parks[Terrace.Park].Block).Add(TerraceShapes.Add({ DreamCityGeometry::RingPolygon(Terrace.Ring), Terrace.Ring, Terrace.Z, true }));
 			}
 		}
 		for (int32 Block = 0; Block < Layout.Blocks.Num(); ++Block)
@@ -2637,7 +2722,7 @@ namespace DreamCity
 			TArray<FPolygon> Taken;
 			for (const int32 Lot : Lots ? *Lots : TArray<int32>())
 			{
-				Taken.Add(LotShapes[Lot]);
+				Taken.Add(TerraceShapes[Lot].Shape);
 			}
 			Taken.Append(RoadShapes[Block]);
 			for (const FDreamCityArea& Area : Layout.Blocks[Block].Shape)
@@ -2657,23 +2742,23 @@ namespace DreamCity
 			}
 			for (const int32 Index : Lots ? *Lots : TArray<int32>())
 			{
-				const FDreamCityLot& Lot = Layout.Lots[Index];
-				const double Top = Lot.BaseZ - GroundDrop;
-				AddFlat(Ground, LotShapes[Index], Top);
+				const FTerrace& Here = TerraceShapes[Index];
+				const double Top = Here.Top;
+				AddFlat(Here.bPark ? Park : Ground, Here.Shape, Top);
 				// Its walls: along each edge, a piece every TerraceWallStep, from the land or the terrace beyond up to it -- or
 				// from it up to the land beyond -- where they part by more than a few centimetres. Between two terraces the
 				// higher stands the wall.
-				const TArray<FVector2D>& Ring = Lot.Polygon;
+				const TArray<FVector2D>& Ring = Here.Ring;
 				const bool bCounter = DreamCityGeometry::SignedArea(Ring) > 0;
-				const auto Beyond = [&Layout, &LotShapes, Lots, Index, &FittedAt](const FVector2D& Point, int32& OutTerrace)
+				const auto Beyond = [&TerraceShapes, Lots, Index, &FittedAt](const FVector2D& Point, int32& OutTerrace)
 				{
 					OutTerrace = INDEX_NONE;
 					for (const int32 Other : *Lots)
 					{
-						if (Other != Index && DreamCityGeometry::PointInPolygon(Point, LotShapes[Other]))
+						if (Other != Index && DreamCityGeometry::PointInPolygon(Point, TerraceShapes[Other].Shape))
 						{
 							OutTerrace = Other;
-							return Layout.Lots[Other].BaseZ - GroundDrop;
+							return TerraceShapes[Other].Top;
 						}
 					}
 					return FittedAt(Point) - GroundDrop;
@@ -2808,7 +2893,7 @@ namespace DreamCity
 							// Only as far along it as nothing well below its top lies under its back -- this terrace, another, the
 							// land or a road: by a corner where the next wall turns away, or a sharp one of its own, something may,
 							// and there it stops short instead of hanging over it.
-							const FPolygon& Own = LotShapes[Index];
+							const FPolygon& Own = TerraceShapes[Index].Shape;
 							const auto Held = [&Beyond, &Own, &P, &Q, &Back, &WallP, &WallQ, Top](const double T)
 							{
 								const FVector2D Point = FMath::Lerp(P, Q, T) + Back * 0.95;
@@ -2896,10 +2981,16 @@ namespace DreamCity
 
 		// Open public ground, paved or green, a little above the land of the block it lies in, as the alleys are: it shows
 		// through nothing, and a grammar's own polygons over it lie above it.
-		const auto AddOpenGround = [&Layout, &LandZ, &AddLand, &RoadShapes](FDreamCitySurfaceMesh& Surface, const TArray<FDreamCityOpenArea>& Grounds)
+		const auto AddOpenGround = [&Layout, &LandZ, &AddLand, &RoadShapes](FDreamCitySurfaceMesh& Surface, const TArray<FDreamCityOpenArea>& Grounds, const TSet<int32>& Skip)
 		{
-			for (const FDreamCityOpenArea& Ground : Grounds)
+			for (int32 Index = 0; Index < Grounds.Num(); ++Index)
 			{
+				// A park cut into terraces is drawn with the lots' terraces.
+				if (Skip.Contains(Index))
+				{
+					continue;
+				}
+				const FDreamCityOpenArea& Ground = Grounds[Index];
 				const int32 Block = Layout.FindBlock(Ground.Block);
 				const FPolygon Open = DreamCityGeometry::ToPolygon(Ground.Area);
 				const bool bCut = Block != INDEX_NONE && !RoadShapes[Block].IsEmpty();
@@ -2909,8 +3000,13 @@ namespace DreamCity
 				}
 			}
 		};
-		AddOpenGround(Plaza, Layout.Plazas);
-		AddOpenGround(Park, Layout.Parks);
+		AddOpenGround(Plaza, Layout.Plazas, TSet<int32>());
+		AddOpenGround(Park, Layout.Parks, ParkTerraces.Terraced);
+		// The ways down between the terraces, paved as plazas are, their sides as walls.
+		for (const FDreamCityParkWay& Way : ParkTerraces.Ways)
+		{
+			AddParkWay(Plaza, OutSurfaces[RetainingAt], Way);
+		}
 
 		// Rivers and lakes, below the ground; their banks a promenade, at the height of the shore.
 		const auto ShoreHeight = [&Network]()

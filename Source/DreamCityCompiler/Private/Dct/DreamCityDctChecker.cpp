@@ -797,6 +797,35 @@ namespace DreamCity::Dct
 								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("PierLights is true, a panel of light on each face of every pier holding a raised road or rail line up, or false"));
 							}
 						}
+						else if (Statement.Name == TEXT("ParkTerraces"))
+						{
+							// On ground of its own, how high each terrace of a park on a slope stands above the next: 50 cm at the least.
+							const int32 Value = ExprOf(Statement, TEXT("a length"));
+							double Step = 0;
+							if (Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, TEXT("ParkTerraces"), 50.0, Step))
+							{
+								City->ParkTerraces = Step;
+							}
+						}
+						else if (Statement.Name == TEXT("PlazaGrammar") || Statement.Name == TEXT("ParkGrammar"))
+						{
+							// The grammar each plaza, or each park, is dressed with as a lot of its own.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is the name of the grammar the open ground is dressed with, as in %s = Gardens"), *Statement.Name, *Statement.Name));
+							}
+							else if (Statement.Name == TEXT("PlazaGrammar"))
+							{
+								City->PlazaGrammar = FName(Word);
+								City->PlazaGrammarPosition = PositionOf(Statement.ValuePos);
+							}
+							else
+							{
+								City->ParkGrammar = FName(Word);
+								City->ParkGrammarPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -847,7 +876,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields and PierLights"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar and ParkGrammar"), *Statement.Name));
 						}
 						break;
 

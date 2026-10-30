@@ -1258,6 +1258,14 @@ namespace DreamCity::Project
 				Note({ { Rail.Hall, 1.0 } }, Rail.HallPosition);
 			}
 		}
+		if (!Out.Definition.PlazaGrammar.IsNone())
+		{
+			Note({ { Out.Definition.PlazaGrammar, 1.0 } }, Out.Definition.PlazaGrammarPosition);
+		}
+		if (!Out.Definition.ParkGrammar.IsNone())
+		{
+			Note({ { Out.Definition.ParkGrammar, 1.0 } }, Out.Definition.ParkGrammarPosition);
+		}
 		for (const FName Name : Named)
 		{
 			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(Name);

@@ -3587,6 +3587,7 @@ namespace DreamCity
 		// The ground over everything the city draws, every 5 m: out to its outskirts.
 		Layout.Outskirts = FMath::Max(Definition.Outskirts, 0.0);
 		Layout.bPierLights = Definition.bPierLights;
+		Layout.ParkTerraces = FMath::Max(Definition.ParkTerraces, 0.0);
 		if (GroundField.IsSet())
 		{
 			FBox2D Bounds(ForceInit);

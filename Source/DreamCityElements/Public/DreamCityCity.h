@@ -565,6 +565,17 @@ struct FDreamCityDefinition
 	/** Each pier holding a raised road or rail line up carries a panel of light on each face, lit at night (PierLights). */
 	bool bPierLights = false;
 
+	/** On ground of its own, a park on a slope is cut into level terraces this far apart in height, cm (ParkTerraces); 0 for
+	 *  none. */
+	double ParkTerraces = 0;
+
+	/** The grammars the open ground is dressed with: each plaza's and square's, and each park's -- each terrace of a terraced
+	 *  one -- as a lot of its own (PlazaGrammar, ParkGrammar); none for none. */
+	FName PlazaGrammar;
+	FName ParkGrammar;
+	FDreamCitySourcePosition PlazaGrammarPosition;
+	FDreamCitySourcePosition ParkGrammarPosition;
+
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 

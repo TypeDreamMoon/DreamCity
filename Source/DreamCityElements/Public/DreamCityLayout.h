@@ -274,6 +274,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	bool bPierLights = false;
 
+	/** On ground of its own, how high each terrace of a park on a slope stands above the next, cm (DreamCity::Parks); 0 for
+	 *  parks that follow the ground. */
+	UPROPERTY()
+	double ParkTerraces = 0;
+
 	/** Raised floors for people on foot, as the input gave them. */
 	UPROPERTY()
 	TArray<FDreamCityDeck> Decks;
