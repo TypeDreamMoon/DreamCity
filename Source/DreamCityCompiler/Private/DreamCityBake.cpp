@@ -15,6 +15,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityParks.h"
 #include "DreamCityProject.h"
+#include "DreamCityRoadPaint.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
 #include "Algo/Reverse.h"
@@ -968,6 +969,13 @@ namespace DreamCity::Project
 				GiveCityMaterial(Words);
 				Out.Surfaces.Add(MoveTemp(Words));
 			}
+		}
+		// The paint laid on what it is painted on, each coat cut away under the coats over it.
+		{
+			const double Started = FPlatformTime::Seconds();
+			const DreamCity::RoadPaint::FLaid Laid = DreamCity::RoadPaint::Lay(Out.Surfaces);
+			UE_LOG(LogDreamCity, Display, TEXT("Laid the paint: %d triangles made %d; %d cut where they lie on the carriageway's, %d where a coat lies over them (%.1f s)"),
+				Laid.Before, Laid.After, Laid.Draped, Laid.Covered, FPlatformTime::Seconds() - Started);
 		}
 		// The rails of the tram lines, along the lanes and through the junctions their ways take.
 		if (Layout.Traffic.Lines.ContainsByPredicate([](const FDreamCityLine& Line) { return Line.bTram; }))

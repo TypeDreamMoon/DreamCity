@@ -1,11 +1,12 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A crossing is painted as a zebra: bars along the road across its carriageway, on the carriageway's own rows, so where the
-// road climbs one way and leans another the bars still lie above it, all of them.
+// A crossing is painted as a zebra: bars along the road across its carriageway, laid on the carriageway's own triangles, so
+// where the road climbs one way and leans another the bars still lie above it, all of them.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityRoadPaint.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -70,13 +71,14 @@ bool FDreamCityZebraTest::RunTest(const FString& Parameters)
 	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 	DreamCity::BakeStreets(City, Surfaces);
+	DreamCity::RoadPaint::Lay(Surfaces);
 	const FDreamCitySurfaceMesh* Crossing = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Crossing; });
 	const FDreamCitySurfaceMesh* Carriageway = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Carriageway; });
 	if (!TestNotNull(TEXT("crossings"), Crossing) || !TestNotNull(TEXT("a carriageway"), Carriageway))
 	{
 		return false;
 	}
-	// Four crossings round the junction, 10 m of carriageway each: ten bars of 45 cm 45 cm apart, two triangles a bar.
+	// Four crossings round the junction, 10 m of carriageway each: ten bars of 45 cm 45 cm apart, two triangles a bar at least.
 	TestTrue(FString::Printf(TEXT("each crossing is bars (%d triangles)"), Crossing->Indices.Num() / 3), Crossing->Indices.Num() / 3 >= 4 * 10 * 2);
 	int32 Over = 0;
 	int32 Under = 0;
@@ -95,12 +97,13 @@ bool FDreamCityZebraTest::RunTest(const FString& Parameters)
 			{
 				++Over;
 				Lowest = FMath::Min(Lowest, Point.Z - Z);
-				Under += Point.Z - Z < 1.0 ? 1 : 0;
+				Under += Point.Z - Z < DreamCity::RoadPaint::Lift * 0.5 ? 1 : 0;
 			}
 		}
 	}
 	TestTrue(TEXT("the bars lie over the carriageway"), Over > 100);
-	TestEqual(FString::Printf(TEXT("and above it everywhere, a centimetre and more (least %.2f cm)"), Lowest), Under, 0);
+	TestEqual(FString::Printf(TEXT("and above it everywhere (least %.2f cm)"), Lowest), Under, 0);
+	TestTrue(FString::Printf(TEXT("by the paint's lift (least %.2f cm)"), Lowest), FMath::IsNearlyEqual(Lowest, DreamCity::RoadPaint::Lift, 0.1));
 	return true;
 }
 

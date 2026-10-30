@@ -8,6 +8,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityRoadPaint.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -159,7 +160,7 @@ bool FDreamCityTurnArrowBakeTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// Each arrow's tip and the corners of its head are painted, on the lane, just above it.
+	// Each arrow's tip and the corners of its head are painted, on the lane, the paint's lift above it.
 	int32 Painted = 0;
 	const TArray<FDreamCityTurnArrow> Arrows = DreamCity::Arrows::TurnArrows(Built.Layout);
 	for (const FDreamCityTurnArrow& Arrow : Arrows)
@@ -168,7 +169,7 @@ bool FDreamCityTurnArrowBakeTest::RunTest(const FString& Parameters)
 		const FVector Tip = DreamCity::Arrows::OnLane(Lane, Arrow.Tail + DreamCity::Arrows::Length, 0.0);
 		Painted += Marking->Positions.ContainsByPredicate([&Tip](const FVector3f& Position)
 		{
-			return FVector(Position).Equals(Tip + FVector(0.0, 0.0, 3.0), 1.0);
+			return FVector(Position).Equals(Tip + FVector(0.0, 0.0, DreamCity::RoadPaint::Lift), 0.5);
 		}) ? 1 : 0;
 	}
 	TestTrue(TEXT("arrows to paint"), !Arrows.IsEmpty());

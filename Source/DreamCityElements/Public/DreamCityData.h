@@ -41,7 +41,7 @@ enum class EDreamCitySurfaceKind : uint8
 	Sidewalk,
 	Crossing,
 	Median,
-	/** Lane, centre and stop lines. */
+	/** Lane, centre and stop lines, turn arrows and words: white paint (DreamCity::RoadPaint). */
 	Marking,
 	/** A grammar's poly(...), of the material it names. */
 	Building,

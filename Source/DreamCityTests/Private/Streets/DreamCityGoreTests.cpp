@@ -9,6 +9,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityRoadPaint.h"
 #include "DreamCityDecks.h"
 #include "DreamCityGores.h"
 #include "DreamCityLayout.h"
@@ -232,6 +233,7 @@ bool FDreamCityGorePaintTest::RunTest(const FString& Parameters)
 	const TArray<FDreamCityGore> Gores = DreamCity::Gores(Built.Layout);
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 	DreamCity::BakeStreets(Built.Layout, Surfaces);
+	DreamCity::RoadPaint::Lay(Surfaces);
 	const FDreamCitySurfaceMesh* Carriageway = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Carriageway; });
 	const FDreamCitySurfaceMesh* Marking = Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Marking; });
 	if (!TestEqual(TEXT("two gores"), Gores.Num(), 2) || !TestNotNull(TEXT("a carriageway"), Carriageway) || !TestNotNull(TEXT("paint"), Marking))

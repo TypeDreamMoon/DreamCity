@@ -268,8 +268,6 @@ namespace DreamCity::Arrows
 	static void PaintWord(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const FDreamCityLane& Lane, const TConstArrayView<FVector2D> Corners, const FBox2D& Bounds,
 		const double Far)
 	{
-		// As high over the lane as its markings are.
-		constexpr double Lift = 3.0;
 		// Read from behind: the reader's right is the lane's, and a letter's top is further along the lane.
 		TArray<FVector> World;
 		TArray<FVector2D> UVs;
@@ -279,7 +277,7 @@ namespace DreamCity::Arrows
 			for (int32 Each = 0; Each < 3; ++Each)
 			{
 				const FVector2D& Flat = Corners[Corner + Each];
-				Placed[Each] = OnCarriageway(Layout, Lane, Far + (Flat.Y - Bounds.Min.Y) * WordStretch, Flat.X) + FVector(0.0, 0.0, Lift);
+				Placed[Each] = OnCarriageway(Layout, Lane, Far + (Flat.Y - Bounds.Min.Y) * WordStretch, Flat.X);
 			}
 			// Each faced up.
 			if (FVector::CrossProduct(Placed[1] - Placed[0], Placed[2] - Placed[0]).Z < 0.0)

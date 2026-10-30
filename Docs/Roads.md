@@ -108,11 +108,11 @@ each road coming in meeting the ring's outer kerb round a fillet, the outer kerb
 cut -- the ring cut at the first of its points past what its corners need, square to the circle as its surface lies
 there (the mitre of the stretches either side, as a road's surface turns at any bend), so it runs round as drawn. Crossings go where three roads or more meet, and
 are baked as a zebra: bars 45 cm wide and 45 cm apart along the road, the run of them centred across the carriageway at
-least 25 cm in from its kerbs, each laid on the carriageway's own triangles a little above them, a piece to each
-triangle -- where a road leans one way and climbs another, its quads do not lie flat, and paint on quads of its own
-would sink into them. A road's paint -- its lines and median -- stops a metre short of a junction, and runs on to the end
+least 25 cm in from its kerbs, each laid on the carriageway as all paint is ([below](#paint----dreamcityroadpaint)): where
+a road leans one way and climbs another its quads do not lie flat, and paint drawn flat over them would sink into them.
+A road's paint -- its lines and median -- stops a metre short of a junction, and runs on to the end
 where the road runs straight on into the next, its cut taking nothing. Where three roads or more meet at a slant the
-crossing's ends lean with the cut, and its bars still keep to the carriageway's triangles, none out past a kerb. Each road's length is shared between its ends: each first
+crossing's ends lean with the cut, and its bars still keep to the carriageway, none out past a kerb. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
 shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
@@ -279,10 +279,10 @@ Carriageway no vehicle is to drive through or stand on is hatched in yellow (`FD
   its road's crossings (`CrossingClear`): where one cuts across it, the largest piece left
   (`DreamCity.Streets.Hatching.ALineSaysHowLongTheBoxAtEachOfItsStopsIs`).
 
-The bake paints each in `MarkingYellow`, half a centimetre over the other paint, so a stop's box lies over the arrows and
-the bus lane on its lane: a line 15 cm wide just within its edge, and bars 40 cm wide every 1.4 m across it at 45 degrees to
+The bake paints each in `MarkingYellow`, the top coat of the paint ([below](#paint----dreamcityroadpaint)), so a stop's box
+lies over the arrows and the bus lane on its lane: a line 15 cm wide just within its edge, and bars 40 cm wide every 1.4 m across it at 45 degrees to
 the way traffic passes it -- a junction's, the way through nearest its middle; a stop's box, its lane -- clipped to within
-the line. On a junction's face it lies on the face's plane; a stop's box along its lane, at the lane's heights.
+the line. On a junction's face it is made on the face's plane; a stop's box along its lane, at the lane's heights.
 
 ## The gore -- `Gores`
 
@@ -303,6 +303,24 @@ the ground, a block's that stands a kerb above its roads at that height -- and p
 each side, and a chevron every 3 m back from its nose while it is 1 m wide there, two bars 45 cm wide at right angles
 meeting on its middle, their point towards where it begins, clipped to within the lines
 (`DreamCity.Streets.Gores.AGoreIsPavedLinedAndHatchedWithChevrons`).
+
+## Paint -- `DreamCity::RoadPaint`
+
+What is painted on the streets -- lane, centre, edge, stop and guide lines, turn arrows, diamonds, a gore's lines and
+chevrons, and the words before a stop line and along a bus lane (`Marking`); crossings (`Crossing`); bus and bicycle lanes
+and a flush median (`BusLane`, `BikeLane`, `Median`); yellow lines and hatched zones (`MarkingYellow`) -- is made at the
+height of what it is painted on, and laid on it once the bake has made it all, the words with it (`Lay`):
+
+- Each of its triangles is cut where the triangles under it meet -- the carriageway's, and a junction paved in colour's
+  (`IsPaintedOn`) -- and each piece placed on the plane of the one under it, `Lift` (1 cm) above: where a road leans one
+  way and climbs another its quads do not lie flat, and paint drawn flat over them would float over one half and sink into
+  the other. Under it is within `Reach` (50 cm) of the height it was made at: on a raised road, its deck; on the street under
+  it, the street. What lies over nothing it is painted on keeps the height it was made at, the lift above
+  (`DreamCity.Streets.Paint.PaintIsLaidOnTheTrianglesUnderIt`, `PaintLiesOnTheRoadItIsPaintedOnNotOnePassingOverIt`).
+- Coats, bottom first (`CoatOf`): the coloured lanes and a flush median; white paint and crossings; yellow paint and hatched
+  zones. Where a coat lies over one under it, the one under is cut away there -- a bus lane's red under its lines and its
+  word, a lane's arrows under a stop's box -- so the paint shows in its order whatever order it is drawn in
+  (`ACoatIsCutAwayUnderTheCoatOverIt`).
 
 ## A raised road's structure -- `PlacePiers`, `BakeViaducts`
 
