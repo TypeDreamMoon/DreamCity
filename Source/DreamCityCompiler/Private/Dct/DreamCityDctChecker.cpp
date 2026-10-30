@@ -594,7 +594,7 @@ namespace DreamCity::Dct
 						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
-							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Tactile"), TEXT("Humps"),
+							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Channelize"), TEXT("Tactile"), TEXT("Humps"),
 							TEXT("Directions"), TEXT("SignWords"), TEXT("Title") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
@@ -1856,7 +1856,7 @@ namespace DreamCity::Dct
 					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Title, Vehicles and Stop, and its stops, as in stop Market = (480m, 40m); not %s"), What, *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Title, Vehicles, Stop and StopBox, and its stops, as in stop Market = (480m, 40m); not %s"), What, *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -1896,9 +1896,18 @@ namespace DreamCity::Dct
 							Line.StopPosition = PositionOf(Statement.ValuePos);
 						}
 					}
+					else if (Name == TEXT("StopBox"))
+					{
+						// A box painted on the lane where its vehicles stand at each stop: this long, 5 m at the least.
+						double Length = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("StopBox"), 500.0, Length))
+						{
+							Line.StopBox = Length;
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Title, Vehicles and Stop, and its stops"), What, *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Title, Vehicles, Stop and StopBox, and its stops"), What, *Name));
 					}
 				}
 				if (Line.Stops.Num() < 2)
@@ -2913,7 +2922,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
-						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Humps") || Name == TEXT("Directions") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Channelize") || Name == TEXT("Humps") || Name == TEXT("Directions") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -2973,6 +2982,17 @@ namespace DreamCity::Dct
 						else
 						{
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("JunctionPaving is true, the junctions its roads come into paved in colour, or false"));
+						}
+					}
+					else if (Name == TEXT("Channelize"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bChannelize = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Channelize is true, what no traffic crosses of the junctions its roads come into hatched, or false"));
 						}
 					}
 					else if (Name == TEXT("Humps"))
@@ -3180,7 +3200,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Tactile, Humps, Directions, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Channelize, Tactile, Humps, Directions, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.

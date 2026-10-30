@@ -493,6 +493,9 @@ struct FDreamCityLineDefinition
 	FName Stop;
 	FDreamCitySourcePosition StopPosition;
 
+	/** How long a box is painted on the lane where its vehicles stand at each stop, cm; 0 for none (Roads.md, Hatched zones). */
+	double StopBox = 0;
+
 	/** In the order they are run, two or more. */
 	TArray<FDreamCityLineStopDefinition> Stops;
 

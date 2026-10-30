@@ -478,6 +478,7 @@ namespace DreamCity::Lines
 			Out.Title = Line.Title.IsEmpty() ? LineName : Line.Title;
 			Out.bTram = Line.bTram;
 			Out.Vehicles = Line.Vehicles;
+			Out.StopBox = static_cast<float>(Line.StopBox);
 			for (int32 S = 0; S < Count; ++S)
 			{
 				const FSpot& Spot = Stops[S].Spots[Chosen[S]];

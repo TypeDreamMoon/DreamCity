@@ -261,6 +261,28 @@ For an elevated road, the lots' `clearance` covers its sidewalks as well as its 
 lowest height above each lot's base as a conservative limit. Only a lot that stands where it is put, a landmark, has
 one: the ground under an elevated road is kept open to the lots of a block ([Layout.md](Layout.md#lots)).
 
+## Hatched zones -- `DreamCity::Hatching`
+
+Carriageway no vehicle is to drive through or stand on is hatched in yellow (`FDreamCityHatch`, `DreamCityHatching.h`):
+
+- **What no traffic crosses of a junction** (`Channels`). Where a road of a class saying `Channelize = true` comes into a
+  junction of three roads or more -- not where ramps meet a freeway -- its face, less the way each movement through it takes
+  (`FDreamCityTraffic::PathOf`), as wide as the lane it leaves and 30 cm more either side (`WayMargin`), and less a band
+  1.5 m wide along each kerb (`KerbMargin`): what a turn leaves by a kerb is the kerb's. Each piece left that reaches the
+  face's edge, covers 4 m² (`LeastArea`) and is 1 m wide somewhere (`LeastWidth`) is hatched: the ground before a median's
+  nose, which the turns across sweep in front of; the wedge a skewed road leaves. What the ways through ring round in the
+  middle is not (`DreamCity.Streets.Hatching.WhatNoTrafficCrossesOfAJunctionIsHatched`).
+- **A stop's box** (`StopBoxes`). At each stop of a bus or tram line that says `StopBox = 18m` ([Transit.md](Transit.md#buses-and-trams)),
+  on the lane where its vehicles stand: from a metre past where a vehicle's front stands (`StopBoxAhead`) back as far as the
+  line says, kept 20 cm within the lane's edges (`StopBoxInset`), clear of the lines between lanes, and a metre clear of
+  its road's crossings (`CrossingClear`): where one cuts across it, the largest piece left
+  (`DreamCity.Streets.Hatching.ALineSaysHowLongTheBoxAtEachOfItsStopsIs`).
+
+The bake paints each in `MarkingYellow`, half a centimetre over the other paint, so a stop's box lies over the arrows and
+the bus lane on its lane: a line 15 cm wide just within its edge, and bars 40 cm wide every 1.4 m across it at 45 degrees to
+the way traffic passes it -- a junction's, the way through nearest its middle; a stop's box, its lane -- clipped to within
+the line. On a junction's face it lies on the face's plane; a stop's box along its lane, at the lane's heights.
+
 ## The gore -- `Gores`
 
 Where two roads leave a node side by side, the wedge between their facing edges -- each road's outer edge, its street

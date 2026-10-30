@@ -17,6 +17,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityGuides.h"
+#include "DreamCityHatching.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
@@ -919,6 +920,70 @@ namespace DreamCityDataPrivate
 			{
 				AddPlaced(Paint, Piece, [&Gore, Lift](const FVector2D& Point) { return FVector(Point, Gore.HeightAt(Point) + Lift + MarkingLift); });
 			}
+		}
+	}
+
+	/** A hatched zone's paint (DreamCityHatching.h): a line HatchLine wide just within its edge, and bars HatchBar wide every
+	 *  HatchStep across it along its Bars, clipped to within the line, cm; its edge a point at least every HatchDense, so it
+	 *  lies on its lane where the lane bends or climbs. Over the lines and arrows of the lane a stop's box lies on. */
+	constexpr double HatchLine = 2.0 * MarkingHalfWidth;
+	constexpr double HatchStep = 140.0;
+	constexpr double HatchBar = 40.0;
+	constexpr double HatchDense = 200.0;
+	constexpr double HatchLift = MarkingLift + 0.5;
+
+	void AddHatch(FDreamCitySurfaceMesh& Paint, const FDreamCityHatch& Hatch, const TFunctionRef<double(const FVector2D&)> HeightAt)
+	{
+		if (Hatch.Outline.Num() < 3)
+		{
+			return;
+		}
+		TArray<FPolygon> Holes;
+		for (const TArray<FVector2D>& Hole : Hatch.Holes)
+		{
+			if (Hole.Num() >= 3)
+			{
+				Holes.Add(DreamCityGeometry::RingPolygon(Hole));
+			}
+		}
+		const FPolygon Outer = DreamCityGeometry::RingPolygon(Densified(Hatch.Outline, HatchDense));
+		const TArray<FPolygon> Zone = Holes.IsEmpty() ? TArray<FPolygon>{ Outer } : DreamCityGeometry::Difference({ Outer }, Holes);
+		const TArray<FPolygon> Inside = DreamCityGeometry::Offset(Zone, -HatchLine);
+		const auto Lifted = [&HeightAt](const FVector2D& Point) { return HeightAt(Point) + HatchLift; };
+		for (const FPolygon& Piece : DreamCityGeometry::Difference(Zone, Inside))
+		{
+			AddTriangulated(Paint, Piece, Lifted);
+		}
+
+		// The bars, every HatchStep across the zone, counted from its first corner.
+		const FVector2D Along = Hatch.Bars.GetSafeNormal();
+		const FVector2D Across(-Along.Y, Along.X);
+		const FVector2D Origin = Hatch.Outline[0];
+		double Low = TNumericLimits<double>::Max();
+		double High = TNumericLimits<double>::Lowest();
+		double Back = TNumericLimits<double>::Max();
+		double Front = TNumericLimits<double>::Lowest();
+		for (const FVector2D& Corner : Hatch.Outline)
+		{
+			const double A = FVector2D::DotProduct(Corner - Origin, Across);
+			const double B = FVector2D::DotProduct(Corner - Origin, Along);
+			Low = FMath::Min(Low, A);
+			High = FMath::Max(High, A);
+			Back = FMath::Min(Back, B);
+			Front = FMath::Max(Front, B);
+		}
+		TArray<FPolygon> Bars;
+		for (double At = Low + HatchStep * 0.5; At < High; At += HatchStep)
+		{
+			const FVector2D Middle = Origin + Across * At;
+			const FVector2D From = Middle + Along * (Back - HatchBar);
+			const FVector2D To = Middle + Along * (Front + HatchBar);
+			const FVector2D Side = Across * (HatchBar * 0.5);
+			Bars.Add(DreamCityGeometry::RingPolygon({ From - Side, To - Side, To + Side, From + Side }));
+		}
+		for (const FPolygon& Piece : DreamCityGeometry::Intersection(Bars, Inside))
+		{
+			AddTriangulated(Paint, Piece, Lifted);
 		}
 	}
 
@@ -2387,8 +2452,11 @@ namespace DreamCity
 		// The humps' dark blocks, where the city has any.
 		const int32 HumpAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.Humps.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Hump) : INDEX_NONE;
-		// The yellow paint, and the humps' yellow blocks, where the city has any.
-		const int32 YellowAt = HumpAt != INDEX_NONE || Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
+		// The zones hatched: what no traffic crosses of the junctions' faces, and the stops' boxes (DreamCity::Hatching).
+		TArray<FDreamCityHatch> Hatches = DreamCity::Hatching::Channels(Layout);
+		Hatches.Append(DreamCity::Hatching::StopBoxes(Layout));
+		// The yellow paint, the humps' yellow blocks and the zones hatched, where the city has any.
+		const int32 YellowAt = HumpAt != INDEX_NONE || !Hatches.IsEmpty() || Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)
 		{
 			return Road.Markings.ContainsByPredicate([](const FDreamCityRoadMarking& Line) { return Line.bYellow; });
 		}) ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::MarkingYellow) : INDEX_NONE;
@@ -3179,6 +3247,20 @@ namespace DreamCity
 			const TArray<FVector> Middle = Gore.Middle();
 			const double Lift = Gore.bDecked ? 0.0 : OnCarriagewayLift + RaisedAt(FVector2D(Middle[Middle.Num() / 2]));
 			AddGore(Carriageway, Marking, Gore, Lift);
+		}
+
+		// The zones hatched: on a junction's face at its heights, a stop's box on its lane.
+		for (const FDreamCityHatch& Hatch : Hatches)
+		{
+			if (Network.Nodes.IsValidIndex(Hatch.Node))
+			{
+				const double Z = Network.Nodes[Hatch.Node].Position.Z;
+				AddHatch(OutSurfaces[YellowAt], Hatch, [&Streets, &Hatch, Z](const FVector2D& Point) { return Streets.FaceHeight(Hatch.Node, Z, Point); });
+			}
+			else
+			{
+				AddHatch(OutSurfaces[YellowAt], Hatch, [&Hatch](const FVector2D& Point) { return Hatch.HeightAlong(Point); });
+			}
 		}
 
 		// Junctions meet the actual cuts of their roads, including slopes and terrain crossfalls.

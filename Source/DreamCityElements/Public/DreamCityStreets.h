@@ -88,6 +88,9 @@ struct FDreamCityStreetClass
 	/** The faces of the junctions its roads come into are paved in colour (Roads.md, The paint). */
 	bool bJunctionPaving = false;
 
+	/** What no traffic crosses of the faces of the junctions its roads come into is hatched (Roads.md, Hatched zones). */
+	bool bChannelize = false;
+
 	/** Tactile paving on its sidewalks: a guiding strip this far in from the kerb, cm, and tiles warning of each crossing by it; 0 for
 	 *  none (Roads.md, Tactile paving). */
 	double Tactile = 0;

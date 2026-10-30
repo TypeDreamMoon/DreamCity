@@ -281,6 +281,9 @@ struct FDreamCityRoadSurface
 	 *  (FDreamCityStreetClass::bGuides). */
 	bool bGuides = false;
 
+	/** What no traffic crosses of the faces of the junctions it comes into is hatched (FDreamCityStreetClass::bChannelize). */
+	bool bChannelize = false;
+
 	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for one they walk. Paved in steps as a stair
 	 *  is; its sides its profile's, no parapet (FDreamCityStreetClass::Moving). */
 	double Moving = 0;

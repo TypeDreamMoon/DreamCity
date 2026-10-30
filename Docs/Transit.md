@@ -301,7 +301,9 @@ transit {
 ```
 
 `Title` is what its stops and vehicles show (its name unless it says), `Vehicles` how many run it (2), `Stop` the street
-profile each of its stops is dressed with (none unless it says), and each `stop Name = (x, y)` a stop, in the order they are
+profile each of its stops is dressed with (none unless it says), `StopBox` how long a box is hatched in yellow on the lane
+where its vehicles stand at each stop, 5 m at the least (none unless it says: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)),
+and each `stop Name = (x, y)` a stop, in the order they are
 run, two or more. The order says which way round a line goes: round a loop with its stops drawn by its outer kerb, where
 traffic keeps right, that is clockwise -- the lanes by that kerb run so -- and listed the other way round its vehicles take
 the shortest way they can to each next stop, through side streets if they must. A line's name is one of the transit's: two lines of a name are an error.

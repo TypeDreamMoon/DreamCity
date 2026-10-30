@@ -160,6 +160,7 @@ namespace DreamCityLayoutCachePrivate
 		Key.Put(Class.BikeLane);
 		Key.Put(Class.bDiamonds);
 		Key.Put(Class.bJunctionPaving);
+		Key.Put(Class.bChannelize);
 		Key.Put(Class.Tactile);
 		Key.Put(Class.bHumps);
 		Key.Put(Class.bDirections);

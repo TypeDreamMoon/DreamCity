@@ -328,6 +328,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLine
 	UPROPERTY()
 	int32 Vehicles = 0;
 
+	/** How long the box painted on the lane at each of its stops is, back from just ahead of where a vehicle's front stands,
+	 *  cm; 0 for none (DreamCity::Hatching::StopBoxes). */
+	UPROPERTY()
+	float StopBox = 0;
+
 	UPROPERTY()
 	TArray<FDreamCityLineStop> Stops;
 
