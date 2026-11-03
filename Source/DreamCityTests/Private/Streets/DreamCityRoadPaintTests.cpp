@@ -4,6 +4,7 @@
 // of the one under it, the paint's lift above; on the road it is painted on, not one passing over it; where a coat lies over
 // another, the one under cut away there; and over nothing, where it was made.
 
+#include "DreamCityBakeCache.h"
 #include "DreamCityData.h"
 #include "DreamCityRoadPaint.h"
 #include "Misc/AutomationTest.h"
@@ -199,6 +200,56 @@ bool FDreamCityRoadPaintLevelTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("lines on the street, on the raised road and beyond"), Street > 0 && Raised > 0 && Beyond > 0);
 	TestEqual(TEXT("each on its own road, the lift above it, and over nothing where it was made"), Wrong, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadPaintSquaresTest, "DreamCity.Streets.Paint.PaintIsLaidSquareBySquareAndASquareAsItWasIsKept",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadPaintSquaresTest::RunTest(const FString& Parameters)
+{
+	// A carriageway 300 m long, a white line along it and a yellow box over the line at each end: five squares of paint.
+	const auto Make = [](const double Shift)
+	{
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		Surfaces.Add(Quads(EDreamCitySurfaceKind::Carriageway, { Box(FVector2D(0, 0), FVector2D(30000, 1000), 0.0) }));
+		TArray<TArray<FVector>> Dashes;
+		for (double X = 100; X < 29900; X += 1000)
+		{
+			Dashes.Add(Box(FVector2D(X, 492.5), FVector2D(X + 600, 507.5), 0.0));
+		}
+		Surfaces.Add(Quads(EDreamCitySurfaceKind::Marking, Dashes));
+		Surfaces.Add(Quads(EDreamCitySurfaceKind::MarkingYellow, { Box(FVector2D(200, 400), FVector2D(800, 600), 0.0), Box(FVector2D(29000 + Shift, 400), FVector2D(29600 + Shift, 600), 0.0) }));
+		return Surfaces;
+	};
+	TArray<FDreamCitySurfaceMesh> Alone = Make(0.0);
+	DreamCity::RoadPaint::Lay(Alone);
+
+	// Laid with a cache, then again: the second time every square is kept, and both come out as laying it without one.
+	FDreamCityBakeCache Cache;
+	TArray<FDreamCitySurfaceMesh> First = Make(0.0);
+	Cache.BeginBake();
+	DreamCity::RoadPaint::Lay(First, &Cache);
+	Cache.EndBake();
+	const int32 Squares = Cache.PaintMade;
+	TArray<FDreamCitySurfaceMesh> Again = Make(0.0);
+	Cache.BeginBake();
+	DreamCity::RoadPaint::Lay(Again, &Cache);
+	Cache.EndBake();
+	TestTrue(FString::Printf(TEXT("laid in squares (%d), every one kept the second time (%d kept, %d laid)"), Squares, Cache.PaintKept, Cache.PaintMade),
+		Squares >= 4 && Cache.PaintKept == Squares && Cache.PaintMade == 0);
+	TestEqual(TEXT("kept, the same as laid"), DreamCity::SurfacesFingerprint(Again), DreamCity::SurfacesFingerprint(First));
+	TestEqual(TEXT("and as laid with no cache"), DreamCity::SurfacesFingerprint(First), DreamCity::SurfacesFingerprint(Alone));
+
+	// The box at the far end moved: only the squares it lies over, or lay over, are laid again.
+	TArray<FDreamCitySurfaceMesh> Moved = Make(-150.0);
+	Cache.BeginBake();
+	DreamCity::RoadPaint::Lay(Moved, &Cache);
+	Cache.EndBake();
+	TestTrue(FString::Printf(TEXT("the far end laid again, the rest kept (%d kept, %d laid)"), Cache.PaintKept, Cache.PaintMade), Cache.PaintMade >= 1 && Cache.PaintMade <= 2 && Cache.PaintKept >= Squares - 2);
+	TArray<FDreamCitySurfaceMesh> MovedAlone = Make(-150.0);
+	DreamCity::RoadPaint::Lay(MovedAlone);
+	TestEqual(TEXT("as laid with no cache"), DreamCity::SurfacesFingerprint(Moved), DreamCity::SurfacesFingerprint(MovedAlone));
 	return true;
 }
 

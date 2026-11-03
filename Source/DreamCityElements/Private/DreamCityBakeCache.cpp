@@ -11,6 +11,8 @@ void FDreamCityBakeCache::BeginBake()
 	JunctionsMade = 0;
 	LandsKept = 0;
 	LandsMade = 0;
+	PaintKept = 0;
+	PaintMade = 0;
 }
 
 void FDreamCityBakeCache::EndBake()
@@ -30,6 +32,13 @@ void FDreamCityBakeCache::EndBake()
 		}
 	}
 	for (auto It = Lands.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Bake != Bake)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = Paint.CreateIterator(); It; ++It)
 	{
 		if (It.Value().Bake != Bake)
 		{

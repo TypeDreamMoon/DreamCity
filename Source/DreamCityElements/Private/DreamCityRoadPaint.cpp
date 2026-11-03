@@ -2,10 +2,13 @@
 
 #include "DreamCityRoadPaint.h"
 
+#include "DreamCityBakeCache.h"
+
 #include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityGeometry.h"
+#include "Hash/xxhash.h"
 
 #include <atomic>
 
@@ -24,8 +27,11 @@ namespace DreamCityRoadPaintPrivate
 	/** The squares triangles are found by, cm. */
 	constexpr double Square = 400.0;
 
-	/** How many triangles of paint one thread lays at a time. */
-	constexpr int32 Batch = 2048;
+	/** The squares of the world's grid paint is laid by, cm: each lays the triangles whose middles lie in it. */
+	constexpr double Tile = 6400.0;
+
+	/** What laying a square of paint reads changes when how it is laid does: a square laid another way is laid again. */
+	constexpr uint64 TileFormat = 1;
 
 	/** What welds two vertices of paint into one: within this of each other, cm, and of each other's texture coordinates. */
 	constexpr double WeldSnap = 100.0;
@@ -344,35 +350,6 @@ namespace DreamCityRoadPaintPrivate
 		Mesh.UVs = MoveTemp(UVs);
 		Mesh.Indices = MoveTemp(Indices);
 	}
-
-	/** Each triangle of a surface, a batch at a time across threads, made into what Make adds for it to a part of its own;
-	 *  the parts put back together in order, so the same surface always makes the same. */
-	template <typename FMakeFn>
-	void Remake(FDreamCitySurfaceMesh& Surface, FMakeFn&& Make)
-	{
-		const int32 Triangles = Surface.Indices.Num() / 3;
-		const int32 Batches = FMath::DivideAndRoundUp(Triangles, Batch);
-		TArray<FDreamCitySurfaceMesh> Parts;
-		Parts.SetNum(Batches);
-		ParallelFor(Batches, [&Surface, &Parts, &Make, Triangles](const int32 Each)
-		{
-			for (int32 Triangle = Each * Batch; Triangle < FMath::Min(Triangles, (Each + 1) * Batch); ++Triangle)
-			{
-				FFlat Flat;
-				if (Flat.Make(Surface, Triangle * 3))
-				{
-					Make(Flat, Parts[Each]);
-				}
-			}
-		});
-		Surface.Positions.Reset();
-		Surface.UVs.Reset();
-		Surface.Indices.Reset();
-		for (const FDreamCitySurfaceMesh& Part : Parts)
-		{
-			Surface.Append(Part);
-		}
-	}
 }
 
 int32 DreamCity::RoadPaint::CoatOf(const EDreamCitySurfaceKind Kind)
@@ -398,15 +375,132 @@ bool DreamCity::RoadPaint::IsPaintedOn(const EDreamCitySurfaceKind Kind)
 	return Kind == EDreamCitySurfaceKind::Carriageway || Kind == EDreamCitySurfaceKind::ColourPaving;
 }
 
-DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMesh>& Surfaces)
+namespace DreamCityRoadPaintPrivate
+{
+	/** A triangle of paint: the surface it is in, its coat, and it seen from above. */
+	struct FPaintTriangle
+	{
+		int32 Surface = INDEX_NONE;
+		int32 Coat = INDEX_NONE;
+		FFlat Flat;
+	};
+
+	/** The triangle laid on the triangles under it, each piece on the plane of the one under it, Lift above; what lies over
+	 *  none of them where it was made, Lift above. True where it was cut. */
+	bool Drape(const FFlat& Made, const FGrid& Under, const FBox2D& Frame, FDreamCitySurfaceMesh& Into)
+	{
+		using namespace DreamCity::RoadPaint;
+		TArray<int32> Found;
+		Under.Find(Made.Bounds, Found);
+		const FRing Ring = Made.Ring();
+		TArray<FPolygon> Pieces;
+		double Covered = 0.0;
+		for (const int32 Each : Found)
+		{
+			const FFlat& On = Under.Flats[Each];
+			const FRing Piece = Clip(Ring, On);
+			if (Piece.Num() < 3 || RingArea(Piece) < LeastPiece)
+			{
+				continue;
+			}
+			const FVector2D Middle = RingMiddle(Piece);
+			if (FMath::Abs(On.HeightAt(Middle) - Made.HeightAt(Middle)) > Reach)
+			{
+				continue;
+			}
+			AddFan(Into, Piece, [&On](const FVector2D& Point) { return On.HeightAt(Point) + Lift; }, Made);
+			Covered += RingArea(Piece);
+			Pieces.Add(DreamCityGeometry::RingPolygon(Piece));
+		}
+		if (Made.Area - Covered > FMath::Max(LeastPiece, Made.Area * LeftOver))
+		{
+			const TArray<FPolygon> Rest = Pieces.IsEmpty() ? TArray<FPolygon>{ Made.Polygon() } : DreamCityGeometry::Difference({ Made.Polygon() }, Pieces, Frame);
+			AddShapes(Into, Rest, [&Made](const FVector2D& Point) { return Made.HeightAt(Point) + Lift; }, Made);
+		}
+		return Pieces.Num() != 1 || Covered < Made.Area * (1.0 - LeftOver);
+	}
+
+	/** A laid triangle with what the coats over it cover of it, nearer than Reach, taken out. True where any is. */
+	bool CutAway(const FFlat& Lower, const TConstArrayView<const FFlat*> Over, const FBox2D& Frame, FDreamCitySurfaceMesh& Into)
+	{
+		using namespace DreamCity::RoadPaint;
+		const FRing Ring = Lower.Ring();
+		TArray<FPolygon> Above;
+		for (const FFlat* Upper : Over)
+		{
+			if (!Upper->Bounds.Intersect(Lower.Bounds))
+			{
+				continue;
+			}
+			const FRing Shared = Clip(Ring, *Upper);
+			if (Shared.Num() < 3 || RingArea(Shared) < LeastPiece)
+			{
+				continue;
+			}
+			const FVector2D Middle = RingMiddle(Shared);
+			if (FMath::Abs(Upper->HeightAt(Middle) - Lower.HeightAt(Middle)) <= Reach)
+			{
+				Above.Add(Upper->Polygon());
+			}
+		}
+		const auto OnIt = [&Lower](const FVector2D& Point) { return Lower.HeightAt(Point); };
+		if (Above.IsEmpty())
+		{
+			AddFan(Into, Ring, OnIt, Lower);
+			return false;
+		}
+		AddShapes(Into, DreamCityGeometry::Difference({ Lower.Polygon() }, Above, Frame), OnIt, Lower);
+		return true;
+	}
+
+	/** Hashes a triangle of paint as laying it reads it: its corners, their heights and texture coordinates, and its coat. */
+	uint64 PrintOf(const FPaintTriangle& Triangle, const uint64 SurfaceKey)
+	{
+		double Values[20];
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			Values[Corner * 5 + 0] = Triangle.Flat.Corners[Corner].X;
+			Values[Corner * 5 + 1] = Triangle.Flat.Corners[Corner].Y;
+			Values[Corner * 5 + 2] = Triangle.Flat.Heights[Corner];
+			Values[Corner * 5 + 3] = Triangle.Flat.UVs[Corner].X;
+			Values[Corner * 5 + 4] = Triangle.Flat.UVs[Corner].Y;
+		}
+		Values[15] = Triangle.Coat;
+		Values[16] = static_cast<double>(SurfaceKey & 0xFFFFFFFFull);
+		Values[17] = static_cast<double>(SurfaceKey >> 32);
+		Values[18] = 0.0;
+		Values[19] = 0.0;
+		return FXxHash64::HashBuffer(Values, sizeof(Values)).Hash;
+	}
+
+	uint64 PrintOf(const FFlat& Flat)
+	{
+		const double Values[] = { Flat.Corners[0].X, Flat.Corners[0].Y, Flat.Heights[0], Flat.Corners[1].X, Flat.Corners[1].Y, Flat.Heights[1],
+			Flat.Corners[2].X, Flat.Corners[2].Y, Flat.Heights[2] };
+		return FXxHash64::HashBuffer(Values, sizeof(Values)).Hash;
+	}
+
+	uint64 Mix(uint64 Value)
+	{
+		Value ^= Value >> 31;
+		Value *= 0x7FB5D329728EA185ull;
+		Value ^= Value >> 27;
+		Value *= 0x81DADEF4BC2DD44Dull;
+		return Value ^ (Value >> 33);
+	}
+}
+
+DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMesh>& Surfaces, FDreamCityBakeCache* Cache)
 {
 	using namespace DreamCityRoadPaintPrivate;
 	FLaid Laid;
 
-	// What the paint is painted on, triangle by triangle; and the paint, coat by coat, top coat last.
+	// What the paint is painted on, triangle by triangle; and the paint.
 	FGrid Under;
 	TArray<int32> Paint;
-	FBox2D Frame(ForceInit);
+	// Every cut snapped to one grid, whatever the city holds: a piece cut here comes out the same when the paint at the city's
+	// edge moves.
+	const FBox2D Frame = DreamCityGeometry::WorldFrame();
 	for (int32 Index = 0; Index < Surfaces.Num(); ++Index)
 	{
 		const FDreamCitySurfaceMesh& Surface = Surfaces[Index];
@@ -425,119 +519,235 @@ DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMe
 		{
 			Paint.Add(Index);
 			Laid.Before += Surface.Indices.Num() / 3;
-			for (const FVector3f& Position : Surface.Positions)
-			{
-				Frame += FVector2D(Position.X, Position.Y);
-			}
 		}
 	}
 	if (Paint.IsEmpty())
 	{
 		return Laid;
 	}
-	Frame = Frame.ExpandBy(100.0);
-	Paint.StableSort([&Surfaces](const int32 A, const int32 B) { return CoatOf(Surfaces[A].Kind) < CoatOf(Surfaces[B].Kind); });
 
-	// Each triangle cut where the triangles under it meet, each piece on the plane of the one under it -- the one nearest
-	// the height it was made at, within Reach -- and Lift above; what lies over none of them kept where it was made, Lift above.
-	std::atomic<int32> Draped = 0;
+	// Each surface of paint by its kind and material -- the nth of those alike -- so what a square laid is put back where it
+	// belongs whatever else the city holds.
+	TArray<uint64> Keys;
+	TMap<uint64, int32> SurfaceOfKey;
 	for (const int32 Index : Paint)
 	{
-		Remake(Surfaces[Index], [&Under, &Frame, &Draped](const FFlat& Made, FDreamCitySurfaceMesh& Into)
+		const FDreamCitySurfaceMesh& Surface = Surfaces[Index];
+		uint64 Key = FXxHash64::HashBuffer(*Surface.Material, Surface.Material.Len() * sizeof(TCHAR)).Hash ^ (static_cast<uint64>(Surface.Kind) << 56);
+		while (SurfaceOfKey.Contains(Key))
 		{
-			TArray<int32> Found;
-			Under.Find(Made.Bounds, Found);
-			const FRing Ring = Made.Ring();
-			TArray<FPolygon> Pieces;
-			double Covered = 0.0;
-			for (const int32 Each : Found)
-			{
-				const FFlat& On = Under.Flats[Each];
-				const FRing Piece = Clip(Ring, On);
-				if (Piece.Num() < 3 || RingArea(Piece) < LeastPiece)
-				{
-					continue;
-				}
-				const FVector2D Middle = RingMiddle(Piece);
-				if (FMath::Abs(On.HeightAt(Middle) - Made.HeightAt(Middle)) > Reach)
-				{
-					continue;
-				}
-				AddFan(Into, Piece, [&On](const FVector2D& Point) { return On.HeightAt(Point) + Lift; }, Made);
-				Covered += RingArea(Piece);
-				Pieces.Add(DreamCityGeometry::RingPolygon(Piece));
-			}
-			if (Pieces.Num() != 1 || Covered < Made.Area * (1.0 - LeftOver))
-			{
-				++Draped;
-			}
-			if (Made.Area - Covered > FMath::Max(LeastPiece, Made.Area * LeftOver))
-			{
-				const TArray<FPolygon> Rest = Pieces.IsEmpty() ? TArray<FPolygon>{ Made.Polygon() } : DreamCityGeometry::Difference({ Made.Polygon() }, Pieces, Frame);
-				AddShapes(Into, Rest, [&Made](const FVector2D& Point) { return Made.HeightAt(Point) + Lift; }, Made);
-			}
-		});
+			Key = Mix(Key + 1);
+		}
+		SurfaceOfKey.Add(Key, Index);
+		Keys.Add(Key);
 	}
-	Laid.Draped = Draped.load();
 
-	// Each coat but the top cut away under the coats over it: what it lies under, nearer than Reach, taken out of it.
-	std::atomic<int32> Covered = 0;
-	FGrid Over;
-	for (int32 Coat = CoatOf(EDreamCitySurfaceKind::MarkingYellow); Coat >= 0; --Coat)
+	// Every triangle of paint, found by where it lies, and in the square its middle lies in.
+	TArray<FPaintTriangle> Triangles;
+	TArray<uint64> TrianglePrints;
+	FGrid Painted;
+	TMap<FIntPoint, TArray<int32>> Squares;
+	for (int32 Each = 0; Each < Paint.Num(); ++Each)
 	{
-		TArray<int32> OfCoat = Paint.FilterByPredicate([&Surfaces, Coat](const int32 Index) { return CoatOf(Surfaces[Index].Kind) == Coat; });
-		TArray<FFlat> Made;
-		for (const int32 Index : OfCoat)
+		const FDreamCitySurfaceMesh& Surface = Surfaces[Paint[Each]];
+		const int32 Coat = CoatOf(Surface.Kind);
+		for (int32 First = 0; First + 2 < Surface.Indices.Num(); First += 3)
 		{
-			const FDreamCitySurfaceMesh& Surface = Surfaces[Index];
-			for (int32 First = 0; First + 2 < Surface.Indices.Num(); First += 3)
-			{
-				FFlat Flat;
-				if (Flat.Make(Surface, First))
-				{
-					Made.Add(Flat);
-				}
-			}
-			if (Over.Flats.IsEmpty())
+			FPaintTriangle Triangle;
+			Triangle.Surface = Each;
+			Triangle.Coat = Coat;
+			if (!Triangle.Flat.Make(Surface, First))
 			{
 				continue;
 			}
-			Remake(Surfaces[Index], [&Over, &Frame, &Covered](const FFlat& Lower, FDreamCitySurfaceMesh& Into)
-			{
-				TArray<int32> Found;
-				Over.Find(Lower.Bounds, Found);
-				const FRing Ring = Lower.Ring();
-				TArray<FPolygon> Above;
-				for (const int32 Each : Found)
-				{
-					const FFlat& Upper = Over.Flats[Each];
-					const FRing Shared = Clip(Ring, Upper);
-					if (Shared.Num() < 3 || RingArea(Shared) < LeastPiece)
-					{
-						continue;
-					}
-					const FVector2D Middle = RingMiddle(Shared);
-					if (FMath::Abs(Upper.HeightAt(Middle) - Lower.HeightAt(Middle)) <= Reach)
-					{
-						Above.Add(Upper.Polygon());
-					}
-				}
-				const auto OnIt = [&Lower](const FVector2D& Point) { return Lower.HeightAt(Point); };
-				if (Above.IsEmpty())
-				{
-					AddFan(Into, Ring, OnIt, Lower);
-					return;
-				}
-				++Covered;
-				AddShapes(Into, DreamCityGeometry::Difference({ Lower.Polygon() }, Above, Frame), OnIt, Lower);
-			});
-		}
-		for (const FFlat& Flat : Made)
-		{
-			Over.Add(Flat);
+			const FVector2D Middle = (Triangle.Flat.Corners[0] + Triangle.Flat.Corners[1] + Triangle.Flat.Corners[2]) / 3.0;
+			Squares.FindOrAdd(FIntPoint(FMath::FloorToInt32(Middle.X / Tile), FMath::FloorToInt32(Middle.Y / Tile))).Add(Triangles.Num());
+			Painted.Add(Triangle.Flat);
+			TrianglePrints.Add(PrintOf(Triangle, Keys[Each]));
+			Triangles.Add(MoveTemp(Triangle));
 		}
 	}
+	TArray<FIntPoint> Order;
+	Squares.GetKeys(Order);
+	Order.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; });
+
+	// Each square laid by itself, on every thread: its triangles draped on what they are painted on, each cut away under the
+	// coats over it -- the triangles of every coat that lie over it, draped as they are -- or taken from the cache where its
+	// triangles and all it reads are as they were.
+	struct FSquare
+	{
+		uint64 Fingerprint = 0;
+		TArray<FDreamCitySurfaceMesh> Laid;
+		bool bKept = false;
+	};
+	TArray<FSquare> Done;
+	Done.SetNum(Order.Num());
+	if (Cache)
+	{
+		for (int32 Index = 0; Index < Order.Num(); ++Index)
+		{
+			FDreamCityBakeCache::FPaint* Kept = Cache->Paint.Find(Order[Index]);
+			Done[Index].Fingerprint = Kept ? Kept->Fingerprint : 0;
+		}
+	}
+	std::atomic<int32> Draped = 0;
+	std::atomic<int32> Covered = 0;
+	ParallelFor(Order.Num(), [&](const int32 Index)
+	{
+		const TArray<int32>& Own = Squares[Order[Index]];
+		FBox2D Reached(ForceInit);
+		for (const int32 Each : Own)
+		{
+			Reached += Triangles[Each].Flat.Bounds;
+		}
+		TArray<int32> Near;
+		Painted.Find(Reached, Near);
+		// Of the paint near it, what can lie over it: its own, and the coats over the lowest of its own.
+		const TSet<int32> Mine(Own);
+		int32 Lowest = TNumericLimits<int32>::Max();
+		for (const int32 Each : Own)
+		{
+			Lowest = FMath::Min(Lowest, Triangles[Each].Coat);
+		}
+		Near.RemoveAll([&Mine, &Triangles, Lowest](const int32 Each) { return !Mine.Contains(Each) && Triangles[Each].Coat <= Lowest; });
+		FBox2D Wide = Reached;
+		for (const int32 Each : Near)
+		{
+			Wide += Triangles[Each].Flat.Bounds;
+		}
+		TArray<int32> Below;
+		Under.Find(Wide, Below);
+		// What laying it reads: its own triangles in order, those near it and what lies under them in any order.
+		uint64 Fingerprint = Mix(TileFormat);
+		for (const int32 Each : Own)
+		{
+			Fingerprint = Mix(Fingerprint ^ TrianglePrints[Each]);
+		}
+		uint64 Around = 0;
+		for (const int32 Each : Near)
+		{
+			Around += Mix(TrianglePrints[Each]);
+		}
+		for (const int32 Each : Below)
+		{
+			Around += Mix(PrintOf(Under.Flats[Each]) ^ 0x5555555555555555ull);
+		}
+		Fingerprint = Mix(Fingerprint ^ Around);
+		FSquare& Laying = Done[Index];
+		if (Cache && Laying.Fingerprint == Fingerprint)
+		{
+			Laying.bKept = true;
+			return;
+		}
+		Laying.Fingerprint = Fingerprint;
+
+		// Draped, every triangle near it, its own among them.
+		TMap<int32, FDreamCitySurfaceMesh> DrapedOf;
+		for (const int32 Each : Near)
+		{
+			FDreamCitySurfaceMesh& Into = DrapedOf.Add(Each);
+			const bool bCut = Drape(Triangles[Each].Flat, Under, Frame, Into);
+			if (bCut && Mine.Contains(Each))
+			{
+				++Draped;
+			}
+		}
+		// What the coats over each of its own triangles lie as.
+		TArray<FFlat> Over;
+		TArray<int32> OverCoat;
+		for (const int32 Each : Near)
+		{
+			const FDreamCitySurfaceMesh& Mesh = DrapedOf[Each];
+			for (int32 First = 0; First + 2 < Mesh.Indices.Num(); First += 3)
+			{
+				FFlat Flat;
+				if (Flat.Make(Mesh, First))
+				{
+					Over.Add(Flat);
+					OverCoat.Add(Triangles[Each].Coat);
+				}
+			}
+		}
+		Laying.Laid.SetNum(Paint.Num());
+		for (const int32 Each : Own)
+		{
+			const FPaintTriangle& Triangle = Triangles[Each];
+			FDreamCitySurfaceMesh& Into = Laying.Laid[Triangle.Surface];
+			const FDreamCitySurfaceMesh& Mesh = DrapedOf[Each];
+			TArray<const FFlat*> Upper;
+			for (int32 Other = 0; Other < Over.Num(); ++Other)
+			{
+				if (OverCoat[Other] > Triangle.Coat)
+				{
+					Upper.Add(&Over[Other]);
+				}
+			}
+			if (Upper.IsEmpty())
+			{
+				Into.Append(Mesh);
+				continue;
+			}
+			bool bCut = false;
+			for (int32 First = 0; First + 2 < Mesh.Indices.Num(); First += 3)
+			{
+				FFlat Lower;
+				if (Lower.Make(Mesh, First))
+				{
+					bCut |= CutAway(Lower, Upper, Frame, Into);
+				}
+			}
+			Covered += bCut ? 1 : 0;
+		}
+		// Kept by the key of each surface it laid: its kind and material.
+		for (int32 Each = 0; Each < Laying.Laid.Num(); ++Each)
+		{
+			Laying.Laid[Each].Material = FString::Printf(TEXT("%016llx"), Keys[Each]);
+		}
+	});
+	Laid.Draped = Draped.load();
 	Laid.Covered = Covered.load();
+
+	// Put back together, square by square in order, each surface what every square laid of it.
+	for (const int32 Index : Paint)
+	{
+		Surfaces[Index].Positions.Reset();
+		Surfaces[Index].UVs.Reset();
+		Surfaces[Index].Indices.Reset();
+	}
+	for (int32 Index = 0; Index < Order.Num(); ++Index)
+	{
+		FSquare& Laying = Done[Index];
+		FDreamCityBakeCache::FPaint* Kept = Cache ? Cache->Paint.Find(Order[Index]) : nullptr;
+		if (Laying.bKept && Kept)
+		{
+			Kept->Bake = Cache->Bake;
+			++Cache->PaintKept;
+		}
+		else if (Cache)
+		{
+			Kept = &Cache->Paint.FindOrAdd(Order[Index]);
+			Kept->Fingerprint = Laying.Fingerprint;
+			Kept->Laid = MoveTemp(Laying.Laid);
+			Kept->Bake = Cache->Bake;
+			++Cache->PaintMade;
+		}
+		const TArray<FDreamCitySurfaceMesh>& Pieces = Kept ? Kept->Laid : Laying.Laid;
+		for (const FDreamCitySurfaceMesh& Piece : Pieces)
+		{
+			const uint64 Key = FCString::Strtoui64(*Piece.Material, nullptr, 16);
+			if (const int32* Surface = SurfaceOfKey.Find(Key))
+			{
+				FDreamCitySurfaceMesh& Into = Surfaces[*Surface];
+				const int32 First = Into.Positions.Num();
+				Into.Positions.Append(Piece.Positions);
+				Into.UVs.Append(Piece.UVs);
+				for (const int32 Vertex : Piece.Indices)
+				{
+					Into.Indices.Add(First + Vertex);
+				}
+			}
+		}
+	}
 
 	for (const int32 Index : Paint)
 	{

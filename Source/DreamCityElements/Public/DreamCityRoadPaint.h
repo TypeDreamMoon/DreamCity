@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "DreamCityData.h"
 
+struct FDreamCityBakeCache;
+
 /**
  * The paint on the streets: lines, arrows and words, crossings, coloured lanes, a flush median and hatched zones. The
  * plugin draws it with decals (/DreamCity/Materials/M_Paint), which colour the carriageway under them and cast no shadow
@@ -42,7 +44,9 @@ namespace DreamCity::RoadPaint
 	/**
 	 * Lays every surface of paint in Surfaces on what it is painted on there, and cuts each coat away under the coats
 	 * over it. Paint over nothing it is painted on keeps the height it was made at, Lift above. A surface of paint left
-	 * with nothing is taken away.
+	 * with nothing is taken away. It is laid square by square of the world's grid, 64 m, each square the triangles whose
+	 * middles lie in it, reading what lies under them and the coats over them; a Cache keeps what each square laid, and
+	 * a square whose triangles and all it reads are as they were is taken as it was, to the bit.
 	 */
-	DREAMCITYELEMENTS_API FLaid Lay(TArray<FDreamCitySurfaceMesh>& Surfaces);
+	DREAMCITYELEMENTS_API FLaid Lay(TArray<FDreamCitySurfaceMesh>& Surfaces, FDreamCityBakeCache* Cache = nullptr);
 }

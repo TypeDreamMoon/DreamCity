@@ -27,6 +27,8 @@ struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 	int32 JunctionsMade = 0;
 	int32 LandsKept = 0;
 	int32 LandsMade = 0;
+	int32 PaintKept = 0;
+	int32 PaintMade = 0;
 
 	/** What one lot adds to a bake: its polygons and pieces gathered by a target of its own, as the bake's target gathers
 	 *  them (FDreamCityBuildingTarget::Append). */
@@ -75,6 +77,19 @@ struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 
 	/** By the block's identity. */
 	TMap<FDreamCityId, FLand> Lands;
+
+	/** What laying the paint made of the paint whose triangles' middles lie in one square of the world's grid
+	 *  (DreamCity::RoadPaint::Lay): of each surface of paint, its triangles laid, the surface named by a key of its kind and
+	 *  material. */
+	struct FPaint
+	{
+		uint64 Fingerprint = 0;
+		TArray<FDreamCitySurfaceMesh> Laid;
+		uint32 Bake = 0;
+	};
+
+	/** By the square. */
+	TMap<FIntPoint, FPaint> Paint;
 
 	/** How many pieces each group of the city's pieces gathered in the bake before, by the key the target finds it under
 	 *  (FDreamCityBuildingTarget::PiecesPerGroup). */
