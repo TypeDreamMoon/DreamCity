@@ -107,6 +107,10 @@ namespace DreamCityDataPrivate
 	 *  cm, unless it is land over the ground's own grid. */
 	constexpr double LostLandSquare = 500.0;
 
+	/** Flat land wider than this is drawn square by square of a grid this wide on the world's grid, cm: a road moved at one
+	 *  end of a block changes the triangles of the squares it reaches, not the whole block's. */
+	constexpr double LandSquare = 5000.0;
+
 	/** A ring without a point repeating the one before it or a spike going back on itself -- what a clipped polygon can be left
 	 *  with where it was cut along an edge of its own, and a triangulation loses the land beside. */
 	TArray<FVector2D> WithoutSpikes(const TArray<FVector2D>& Ring)
@@ -297,6 +301,17 @@ namespace DreamCityDataPrivate
 	void AddFlat(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
 	{
 		AddHeightField(Mesh, Polygon, [Z](const FVector2D&) { return Z; });
+	}
+
+	/** Land flat at Z: no wider than LandSquare, triangulated whole; wider, square by square of LandSquare on the world's grid. */
+	void AddFlatLand(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Z)
+	{
+		if (DreamCityGeometry::PolygonBounds(Polygon).GetSize().GetMax() <= LandSquare)
+		{
+			AddFlat(Mesh, Polygon, Z);
+			return;
+		}
+		AddSquareBySquare(Mesh, Polygon, LandSquare, [Z](const FVector2D&) { return Z; });
 	}
 
 	/** A ring with a point at most Step apart along each side. */
@@ -2642,7 +2657,7 @@ namespace DreamCity
 				}
 				else
 				{
-					AddFlat(Surface, Piece, Z);
+					AddFlatLand(Surface, Piece, Z);
 				}
 			};
 			if (Cuttings.IsEmpty() || !CuttingBounds.Intersect(DreamCityGeometry::PolygonBounds(Land)))
@@ -2780,7 +2795,7 @@ namespace DreamCity
 				{
 					for (const FPolygon& Under : DreamCityGeometry::Intersection({ DreamCityGeometry::ToPolygon(Area) }, RoadShapes[Block]))
 					{
-						AddFlat(Land, Under, LandZ[Block] - BlockKerbs[Block]);
+						AddFlatLand(Land, Under, LandZ[Block] - BlockKerbs[Block]);
 					}
 				}
 			}
