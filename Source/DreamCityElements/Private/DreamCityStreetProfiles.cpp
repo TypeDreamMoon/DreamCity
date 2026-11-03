@@ -20,6 +20,10 @@ namespace DreamCityStreetProfilesPrivate
 	/** Two stations closer than this are one point, cm. */
 	constexpr double SameStation = 1e-3;
 
+	/** A corner opening this wide or wider, degrees, is no corner traffic turns round -- the kerb across from a road that ends
+	 *  on another runs straight on -- and has no posts along it (corner.posts). */
+	constexpr double PostsMostAngle = 150.0;
+
 	/** The road's centreline as its carriageway lies: at each row of the strip, the point where V, right of the
 	 *  centreline, is 0. */
 	void CentrelineOf(const FDreamCityRoadStrip& Carriageway, TArray<FVector>& OutPoints, TArray<double>& OutStations)
@@ -679,14 +683,16 @@ namespace DreamCity
 				};
 				Section.Values.Add(CornerValues::FirstDirections, Directed(Corner.First, Section.Values[CornerValues::FirstIn]));
 				Section.Values.Add(CornerValues::LastDirections, Directed(Corner.Last, Section.Values[CornerValues::LastIn]));
-				// A row of posts along its kerb where either road's class says so, at a junction of three roads or more: not
-				// round a bend or a dead end.
+				// A row of posts along its kerb where either road's class says so, round a corner of a junction of three roads
+				// or more that traffic turns round: not along the straight kerb across from a road ending on another, nor round
+				// a bend or a dead end.
 				const auto Posted = [&Network, &Classes](const int32 SubEdge)
 				{
 					const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge);
 					return Class && Class->Street.bCornerPosts;
 				};
-				Section.Values.Add(CornerValues::Posts, Junction.Cuts.Num() >= 3 && (Posted(Corner.First) || Posted(Corner.Last)) ? 1.0 : 0.0);
+				const bool bTurns = FMath::RadiansToDegrees(Opening) < PostsMostAngle;
+				Section.Values.Add(CornerValues::Posts, Junction.Cuts.Num() >= 3 && bTurns && (Posted(Corner.First) || Posted(Corner.Last)) ? 1.0 : 0.0);
 				Out.Add(MoveTemp(Corner));
 			}
 		}

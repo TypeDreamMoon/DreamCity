@@ -123,7 +123,8 @@ namespace DreamCity::CornerValues
 	inline const FName LastDirections = TEXT("last_directions");
 
 	/** 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its two roads says
-	 *  CornerPosts and the junction has three roads or more -- else 0 (Grammar.md, Corner profiles). */
+	 *  CornerPosts, the junction has three roads or more and the corner opens less than 150 degrees, one traffic turns
+	 *  round -- else 0 (Grammar.md, Corner profiles). */
 	inline const FName Posts = TEXT("posts");
 }
 
