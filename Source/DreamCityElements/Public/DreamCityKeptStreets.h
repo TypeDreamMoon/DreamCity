@@ -41,7 +41,7 @@ struct DREAMCITYELEMENTS_API FDreamCityKeptStreet
 	UPROPERTY()
 	FDreamCityId Along;
 
-	/** Which fill laid it: 0 a block's own, 1 a patch's of a patchwork. */
+	/** Which fill laid it: 0 a block's own, 1 a patch's of a patchwork, 2 a district's Infill in a block its fill closed. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	int32 Pass = 0;
 

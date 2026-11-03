@@ -2288,9 +2288,9 @@ namespace DreamCity
 		TArray<FDreamCityKeptArea> FilledAreas;
 		TArray<FDreamCityDiagnostic> KeptSaid;
 		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid](const int32 District,
-			FDreamCityFillFrame Frame, const FDreamCityNetwork& Network, const FDreamCityBlock& Block, TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
+			const FDreamCityFillRules& Rules, const int32 Pass, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network, const FDreamCityBlock& Block,
+			TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
-			const FDreamCityFillRules& Rules = Definition.Districts[District].Fill;
 			const int32 First = Out.Num();
 			// What its roads keep clear of, as far off as the ground asks and their own half width and sidewalk more: the
 			// landmarks' grounds, faced by a street where its roads reach one, and where a raised road comes too near the
@@ -2386,7 +2386,6 @@ namespace DreamCity
 			};
 			// A block mostly where small roads were kept takes those, met to it as it now lies, and is not filled again; any other
 			// is filled, round the kept roads that cross it, which stay.
-			const int32 Pass = Patchwork ? 0 : 1;
 			TArray<FDreamCityFillRoad> KeptRoads = DreamCity::Kept::Adapt(Definition.KeptStreets, Pass, Frame, KeptSaid);
 			const bool bKeptBlock = Rules.Kind != EDreamCityFillKind::None && DreamCity::Kept::IsKept(Definition.KeptAreas, Pass, Frame);
 			FDreamCityFillResult Result;
@@ -2490,7 +2489,8 @@ namespace DreamCity
 			const FDreamCityDistrictRules& Rules = Definition.Districts[District];
 			const FDreamCityBlock& Block = PrimaryBlocks.Blocks[Index];
 			FDreamCityFillResult Patchwork;
-			Fill(District, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes), Primary.Network, Block, Filled, &Patchwork);
+			Fill(District, Rules.Fill, 0, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes), Primary.Network, Block, Filled,
+				&Patchwork);
 			for (const FDreamCityPatch& Patch : Patchwork.Patches)
 			{
 				FPatchOf& Of = Patches.AddDefaulted_GetRef();
@@ -2546,10 +2546,40 @@ namespace DreamCity
 				const FPatchOf* Of = PatchOf(ContainingBlock(PrimaryBlocks.Blocks, Block), Block.Centroid);
 				if (Of && Of->District != DistrictOfPrimary[Of->Primary])
 				{
-					Fill(Of->District, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed, Definition.bRecordRecipes), Middle.Network, Block, Streets2, nullptr);
+					Fill(Of->District, Definition.Districts[Of->District].Fill, 1, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed, Definition.bRecordRecipes),
+						Middle.Network, Block, Streets2, nullptr);
 				}
 			}
 			Filled.Append(Streets2);
+		}
+
+		// The blocks the fills closed, each laid again by its district's Infill: its lanes, its ways on foot through them. Numbered
+		// from the district's or the patch's own identity, "infill", so they never take a number a fill gave.
+		if (Definition.Districts.ContainsByPredicate([](const FDreamCityDistrictRules& Rules) { return Rules.Infill.Kind != EDreamCityFillKind::None; }))
+		{
+			FDreamCityNetworkResult Closed = LayoutCache ? LayoutCache->RoadNetwork(Filled, NetworkSettings, Runner) : BuildRoadNetwork(Filled, NetworkSettings, Runner);
+			RefineNetwork(Closed.Network, Definition.Pipeline, Streets);
+			const FDreamCityBlocksResult ClosedBlocks = FindBlocks(Closed.Network);
+			TArray<FDreamCityRoad> Lanes;
+			for (const FDreamCityBlock& Block : ClosedBlocks.Blocks)
+			{
+				const int32 PrimaryIndex = ContainingBlock(PrimaryBlocks.Blocks, Block);
+				if (PrimaryIndex == INDEX_NONE || DistrictOfPrimary[PrimaryIndex] == INDEX_NONE)
+				{
+					continue;
+				}
+				const FPatchOf* Of = PatchOf(PrimaryIndex, Block.Centroid);
+				const int32 District = Of ? Of->District : DistrictOfPrimary[PrimaryIndex];
+				const FDreamCityFillRules& Infill = Definition.Districts[District].Infill;
+				if (Infill.Kind == EDreamCityFillKind::None)
+				{
+					continue;
+				}
+				const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::District, Of ? Of->Patch.Id : Ids[District]).Text(TEXT("infill")).Build();
+				Fill(District, Infill, 2, FillFrameOf(Closed.Network, Block, Id, SeedFor(Of ? Of->Patch.Seed : Seeds[District], TEXT("infill")), Definition.bRecordRecipes),
+					Closed.Network, Block, Lanes, nullptr);
+			}
+			Filled.Append(Lanes);
 		}
 
 		// The layout, every block cut by its district's rules; reserved blocks whole.

@@ -122,6 +122,27 @@ Streets that follow a field: curved where the roads round the block curve, strai
   they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew, and what
   hands changed on the lots follows by place.
 
+## Infill -- a fill inside the fill's blocks
+
+A district's `Infill` is a second fill, a grid or an old town's lanes, laid in each block its own fill (and its patches'
+fills) closed: the small roads of a big city's blocks -- ways on foot through them between the buildings, with a class
+`Foot = true`, or narrow lanes -- of a class of their own. The city's roads, the fills' and the patches' are planarized
+and refined first, as the layout will be, and every block they close whose district (or patch) has an `Infill` is laid
+again by it, keeping clear of what a fill keeps clear of. What it lays is numbered as the fill numbers its own, from the
+block's anchor, but from the district's or the patch's identity with `"infill"` after it -- `H(District, district,
+"infill")` -- so it never takes a number a fill gave, and from a stream seeded likewise. A road it lays is a road like any
+other: it closes blocks, the lots face it, a `Reserve` with an `Area` may keep one of the small blocks it closes as a
+square (`City.md`). Kept streets record it as pass 2.
+
+```
+class Passage { Width = 3m; Sidewalk = 0m; Foot = true; }
+district Downtown {
+    Fill    = grid(Cell = (140m, 110m), Class = Avenue);
+    Infill  = grid(Cell = (45m, 400m), Merge = 30%, Class = Passage);
+    Reserve = { Square(Area = 300m2 .. 1500m2): 10% };
+}
+```
+
 ## The roads a fill meets
 
 A fill knows the block's roads only as the centrelines round it: not the width of what it meets, nor the junctions already

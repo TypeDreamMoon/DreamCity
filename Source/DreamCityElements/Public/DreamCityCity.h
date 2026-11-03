@@ -128,6 +128,10 @@ struct FDreamCityDistrictRules
 
 	FDreamCityFillRules Fill;
 
+	/** What it lays again inside each block its Fill closes -- lanes, ways on foot through the blocks -- with roads of a class
+	 *  of its own: a grid or an organic fill, or none. */
+	FDreamCityFillRules Infill;
+
 	/** For a patchwork fill: the districts its patches may be, by index, asked in order. */
 	TArray<int32> PatchDistricts;
 

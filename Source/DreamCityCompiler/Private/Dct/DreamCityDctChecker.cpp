@@ -4209,6 +4209,20 @@ namespace DreamCity::Dct
 						CompileFill(Statement, Rules.Fill);
 						Rules.FillPosition = PositionOf(Statement.Pos);
 					}
+					else if (Name == TEXT("Infill"))
+					{
+						// Laid in the blocks the fill closes: streets of a grid or an old town's lanes, nothing that makes districts or
+						// fields or follows a field of its own.
+						const FAstCall* Call = CallOf(Statement);
+						if (WordOf(Statement) != TEXT("none") && !(Call && (Call->Name == TEXT("grid") || Call->Name == TEXT("organic"))))
+						{
+							Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Infill is grid(...), organic(...) or none"));
+						}
+						else
+						{
+							CompileFill(Statement, Rules.Infill);
+						}
+					}
 					else if (Name == TEXT("Lots"))
 					{
 						CompileLots(Statement, Rules.Lots);
@@ -4298,7 +4312,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
