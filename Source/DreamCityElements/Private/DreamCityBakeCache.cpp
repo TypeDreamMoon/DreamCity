@@ -9,6 +9,8 @@ void FDreamCityBakeCache::BeginBake()
 	LotsMade = 0;
 	JunctionsKept = 0;
 	JunctionsMade = 0;
+	LandsKept = 0;
+	LandsMade = 0;
 }
 
 void FDreamCityBakeCache::EndBake()
@@ -21,6 +23,13 @@ void FDreamCityBakeCache::EndBake()
 		}
 	}
 	for (auto It = Junctions.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Bake != Bake)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = Lands.CreateIterator(); It; ++It)
 	{
 		if (It.Value().Bake != Bake)
 		{

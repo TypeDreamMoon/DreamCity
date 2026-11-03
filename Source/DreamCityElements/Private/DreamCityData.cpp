@@ -1014,6 +1014,63 @@ namespace DreamCityDataPrivate
 		return Hash.Finalize().Hash;
 	}
 
+	/** A fingerprint of what drawing a block's land on flat ground reads: its areas, the roads' surfaces cut out of it, its
+	 *  height and the kerb it stands above them, and the cuttings open to the sky where any reaches it. */
+	uint64 LandFingerprint(const FDreamCityBlock& Block, TConstArrayView<FPolygon> Roads, const double Z, const double Kerb, TConstArrayView<FPolygon> Cuttings,
+		const FBox2D& CuttingBounds)
+	{
+		FXxHash64Builder Hash;
+		const auto Count = [&Hash](const int32 Num)
+		{
+			Hash.Update(&Num, sizeof(Num));
+		};
+		const auto Ring = [&Hash, &Count](TConstArrayView<FVector2D> Points)
+		{
+			Count(Points.Num());
+			Hash.Update(Points.GetData(), Points.Num() * sizeof(FVector2D));
+		};
+		const auto Shape = [&Ring, &Count](const FPolygon& Polygon)
+		{
+			Ring(Polygon.GetOuter().GetVertices());
+			Count(Polygon.GetHoles().Num());
+			for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+			{
+				Ring(Hole.GetVertices());
+			}
+		};
+		FBox2D Bounds(ForceInit);
+		Count(Block.Shape.Num());
+		for (const FDreamCityArea& Area : Block.Shape)
+		{
+			Ring(Area.Outer.Points);
+			Count(Area.Holes.Num());
+			for (const FDreamCityRing& Hole : Area.Holes)
+			{
+				Ring(Hole.Points);
+			}
+			for (const FVector2D& Point : Area.Outer.Points)
+			{
+				Bounds += Point;
+			}
+		}
+		Count(Roads.Num());
+		for (const FPolygon& Road : Roads)
+		{
+			Shape(Road);
+		}
+		Hash.Update(&Z, sizeof(Z));
+		Hash.Update(&Kerb, sizeof(Kerb));
+		// A piece of the land lies within the block's bounds: none is cut where they are clear of the cuttings, and where they
+		// are not, a piece is cut by every cutting at once.
+		const bool bCut = !Cuttings.IsEmpty() && CuttingBounds.Intersect(Bounds);
+		Count(bCut ? Cuttings.Num() : 0);
+		for (int32 Index = 0; bCut && Index < Cuttings.Num(); ++Index)
+		{
+			Shape(Cuttings[Index]);
+		}
+		return Hash.Finalize().Hash;
+	}
+
 	/** How far below the carriageway a kerb's face reaches, so it meets the road wherever the road is drawn a little lower. */
 	constexpr double KerbFoot = 5.0;
 
@@ -2653,20 +2710,44 @@ namespace DreamCity
 				Taken.Add(TerraceShapes[Lot].Shape);
 			}
 			Taken.Append(RoadShapes[Block]);
-			for (const FDreamCityArea& Area : Layout.Blocks[Block].Shape)
+			// On flat ground, a block whose land and roads are as they were draws the land it drew, taken from the cache.
+			FDreamCityBakeCache::FLand* Kept = nullptr;
+			bool bLandKept = false;
+			if (Cache && !Layout.Ground.IsSet() && !Lots)
 			{
-				for (const FPolygon& Land : Taken.IsEmpty() ? TArray<FPolygon>{ DreamCityGeometry::ToPolygon(Area) } : DreamCityGeometry::Difference({ DreamCityGeometry::ToPolygon(Area) }, Taken))
+				const FDreamCityId Id = Layout.Blocks[Block].Id;
+				const uint64 Fingerprint = LandFingerprint(Layout.Blocks[Block], RoadShapes[Block], LandZ[Block], BlockKerbs[Block], Cuttings, CuttingBounds);
+				Kept = Cache->Lands.Find(Id);
+				bLandKept = Kept && Kept->Fingerprint == Fingerprint;
+				if (!bLandKept)
 				{
-					AddLand(Ground, Land, LandZ[Block], -GroundDrop);
+					Kept = &Cache->Lands.FindOrAdd(Id);
+					*Kept = FDreamCityBakeCache::FLand();
+					Kept->Fingerprint = Fingerprint;
+				}
+				Kept->Bake = Cache->Bake;
+				++(bLandKept ? Cache->LandsKept : Cache->LandsMade);
+			}
+			FDreamCitySurfaceMesh& Land = Kept ? Kept->Ground : Ground;
+			for (int32 Each = 0; !bLandKept && Each < Layout.Blocks[Block].Shape.Num(); ++Each)
+			{
+				const FDreamCityArea& Area = Layout.Blocks[Block].Shape[Each];
+				for (const FPolygon& Piece : Taken.IsEmpty() ? TArray<FPolygon>{ DreamCityGeometry::ToPolygon(Area) } : DreamCityGeometry::Difference({ DreamCityGeometry::ToPolygon(Area) }, Taken))
+				{
+					AddLand(Land, Piece, LandZ[Block], -GroundDrop);
 				}
 				// Flat, a kerb above its roads: under them, its land at their height still.
 				if (!Layout.Ground.IsSet() && BlockKerbs[Block] > 0.0)
 				{
 					for (const FPolygon& Under : DreamCityGeometry::Intersection({ DreamCityGeometry::ToPolygon(Area) }, RoadShapes[Block]))
 					{
-						AddFlat(Ground, Under, LandZ[Block] - BlockKerbs[Block]);
+						AddFlat(Land, Under, LandZ[Block] - BlockKerbs[Block]);
 					}
 				}
+			}
+			if (Kept)
+			{
+				Ground.Append(Kept->Ground);
 			}
 			for (const int32 Index : Lots ? *Lots : TArray<int32>())
 			{

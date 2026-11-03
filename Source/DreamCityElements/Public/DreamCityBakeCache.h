@@ -9,14 +9,14 @@
 /**
  * What baking a city again can take from the bakes before, so that a city baked again and again -- while a spline is
  * dragged -- makes again only what a change reaches: the lots whose buildings, kits or overrides are not as they were,
- * and the junctions whose faces moved. Each is kept under a fingerprint of everything making it reads, so that what is
+ * the junctions whose faces moved, and the land of the blocks whose roads moved. Each is kept under a fingerprint of everything making it reads, so that what is
  * taken is what making it again would make, to the bit; and under the identity of the lot or node, so that a change
  * replaces what it changes and the rest stays where it is. Whatever a bake does not use is forgotten when it ends. Read
  * and written on the thread that bakes.
  */
 struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 {
-	/** Begins a bake: EndBake then forgets every lot and junction it did not use, and the counts start again. */
+	/** Begins a bake: EndBake then forgets every lot, junction and block it did not use, and the counts start again. */
 	void BeginBake();
 	void EndBake();
 
@@ -25,6 +25,8 @@ struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 	int32 LotsMade = 0;
 	int32 JunctionsKept = 0;
 	int32 JunctionsMade = 0;
+	int32 LandsKept = 0;
+	int32 LandsMade = 0;
 
 	/** What one lot adds to a bake: its polygons and pieces gathered by a target of its own, as the bake's target gathers
 	 *  them (FDreamCityBuildingTarget::Append). */
@@ -61,6 +63,18 @@ struct DREAMCITYELEMENTS_API FDreamCityBakeCache
 
 	/** By the node's identity. */
 	TMap<FDreamCityId, FJunction> Junctions;
+
+	/** What one block's land adds to the ground, in a city on flat ground: on ground of its own the land is fitted to the
+	 *  streets of the whole city, and is drawn again every bake. */
+	struct FLand
+	{
+		uint64 Fingerprint = 0;
+		FDreamCitySurfaceMesh Ground;
+		uint32 Bake = 0;
+	};
+
+	/** By the block's identity. */
+	TMap<FDreamCityId, FLand> Lands;
 
 	/** How many pieces each group of the city's pieces gathered in the bake before, by the key the target finds it under
 	 *  (FDreamCityBuildingTarget::PiecesPerGroup). */
