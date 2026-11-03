@@ -351,6 +351,17 @@ namespace DreamCity::Connections
 			Connection.Reason = FString::Printf(TEXT("no road on the ground within %.0f m it faces and reaches without crossing another lot or another road"), Reach / 100.0);
 
 			double BestDistance = TNumericLimits<double>::Max();
+			// Of the roads it reaches but may not meet, why the nearest of them is not met.
+			double MissedAt = TNumericLimits<double>::Max();
+			const TCHAR* Missed = nullptr;
+			const auto Miss = [&MissedAt, &Missed](const double Distance, const TCHAR* Why)
+			{
+				if (Distance < MissedAt)
+				{
+					MissedAt = Distance;
+					Missed = Why;
+				}
+			};
 			int32 BestRank = INDEX_NONE;
 			TArray<int32> Candidates;
 			TArray<int32> Found;
@@ -384,6 +395,7 @@ namespace DreamCity::Connections
 					const FVector2D Way = (To - From).GetSafeNormal();
 					if (Nearest.Distance > LeastLength && FVector2D::DotProduct(Way, Facing) < Turn)
 					{
+						Miss(Nearest.Distance, TEXT("it does not face it"));
 						continue;
 					}
 					// How far along the road, and not by its ends for a vehicle.
@@ -393,6 +405,7 @@ namespace DreamCity::Connections
 					const double Along = TargetUV.IsValidIndex(Nearest.Piece + 1) ? FMath::Lerp(TargetUV[Nearest.Piece].X, TargetUV[Nearest.Piece + 1].X, Nearest.T) : 0.0;
 					if (bVehicle && TargetUV.Num() >= 2 && (Along - TargetUV[0].X < KeepFromEnds + VehicleWidth * 0.5 || TargetUV.Last().X - Along < KeepFromEnds + VehicleWidth * 0.5))
 					{
+						Miss(Nearest.Distance, TEXT("it comes to it too near a junction for a driveway"));
 						continue;
 					}
 					// Only as near as the best so far, else the higher priority.
@@ -409,6 +422,7 @@ namespace DreamCity::Connections
 						const int32 Face = Found[Each];
 						bBlocked = Faces[Face].Key.Intersect(WayBox) && ThroughPolygon(From, To, *Faces[Face].Value);
 					}
+					const TCHAR* By = bBlocked ? TEXT("the way to it crosses a junction") : nullptr;
 					if (!bBlocked)
 					{
 						LotGrid.Find(WayBox, Found);
@@ -419,6 +433,7 @@ namespace DreamCity::Connections
 						if (Lot.Id != Anchor.Lot && Lot.Polygon.Num() >= 3 && LotGrid.Boxes[Found[Each]].Intersect(WayBox) && ThroughPolygon(From, To, Lot.Polygon))
 						{
 							bBlocked = true;
+							By = TEXT("the way to it crosses another lot");
 						}
 					}
 					if (!bBlocked)
@@ -443,12 +458,14 @@ namespace DreamCity::Connections
 							if (CrossesLine(From, To, *Edge, 1.0))
 							{
 								bBlocked = true;
+								By = TEXT("the way to it crosses another road");
 								break;
 							}
 						}
 					}
 					if (bBlocked)
 					{
+						Miss(Nearest.Distance, By);
 						continue;
 					}
 					BestDistance = Nearest.Distance;
@@ -477,6 +494,10 @@ namespace DreamCity::Connections
 						}
 					}
 				}
+			}
+			if (!Connection.bConnected && Missed)
+			{
+				Connection.Reason += FString::Printf(TEXT("; the nearest it reaches, %.1f m off: %s"), MissedAt / 100.0, Missed);
 			}
 			if (!Connection.bConnected && bVehicle)
 			{
