@@ -295,6 +295,19 @@ drawn over the level in its layers' colours, seen through what stands on it, the
 drawn as a preview whose `.dct` reads the paint follows each dab as the stroke is made; a city baked into cells is
 baked again when the stroke ends.
 
+### Drawing a city's roads as splines
+
+A city whose roads its `.dct` writes out point by point, `Name = line(...)`, has them drawn as Dream City splines in its map
+by `-run=DreamCityDrawRoads -City=<file> [-Map=/Game/...] [-Folder=<City>/Roads] [-Write]`, so a hand can shape them in the
+level (above, Following the level). Each road of the network becomes a spline labelled with its name in the folder, its
+points as written -- each a straight one, heights kept, closed where the road is -- and its identity, the hash of its name a
+road written in the text has, so every block and lot that hangs off it is kept; its statement becomes
+`spline("Folder/Name", Class = ..., Level = ..., Title = ...)`. Without `-Write` it says what it would draw and changes
+nothing; a spline already at one of the paths stops it. With it, it builds the city from the text as it was and from the
+splines, and writes the map and the `.dct` -- the text as it was kept beside it, `<file>.before-splines` -- only where the
+two are the same city, every lot in identity and outline. A road it draws is a polyline to start with: a point switched to a
+curve in the viewport is read as the curve, within 10 cm. The map defaults to the asset's, `/Game/DreamCity/<file name>_Map`.
+
 ## The commandlet
 
 ```powershell
