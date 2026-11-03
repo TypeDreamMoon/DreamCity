@@ -595,7 +595,7 @@ namespace DreamCity::Dct
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
 							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Channelize"), TEXT("Tactile"), TEXT("Humps"),
-							TEXT("Directions"), TEXT("SignWords"), TEXT("Title") };
+							TEXT("Directions"), TEXT("NoParking"), TEXT("SignWords"), TEXT("Title") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -3023,7 +3023,8 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
-						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Channelize") || Name == TEXT("Humps") || Name == TEXT("Directions") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Channelize") || Name == TEXT("Humps") || Name == TEXT("Directions")
+						|| Name == TEXT("NoParking") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
@@ -3116,6 +3117,20 @@ namespace DreamCity::Dct
 						else
 						{
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Directions is true, a sign before each junction its roads come into showing which way leads where, or false"));
+						}
+					}
+					else if (Name == TEXT("NoParking"))
+					{
+						const FString Word = WordOf(Statement);
+						static const TPair<const TCHAR*, EDreamCityNoParking> Lines[] = { { TEXT("None"), EDreamCityNoParking::None }, { TEXT("Solid"), EDreamCityNoParking::Solid },
+							{ TEXT("Dashed"), EDreamCityNoParking::Dashed } };
+						if (const TPair<const TCHAR*, EDreamCityNoParking>* Line = Algo::FindByPredicate(Lines, [&Word](const TPair<const TCHAR*, EDreamCityNoParking>& Each) { return Word == Each.Key; }))
+						{
+							Class.Street.NoParking = Line->Value;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("NoParking is Solid, an unbroken yellow line along each kerb nobody stops by; Dashed, a broken one nobody stays long by; or None"));
 						}
 					}
 					else if (Name == TEXT("BusLane"))
@@ -3301,7 +3316,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Channelize, Tactile, Humps, Directions, Profile, Corners, Gores and the city's fields"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Channelize, Tactile, Humps, Directions, NoParking, Profile, Corners, Gores and the city's fields"), *Name));
 					}
 				}
 				// What moves people is a way on foot.

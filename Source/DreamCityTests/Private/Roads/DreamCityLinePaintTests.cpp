@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A road's paint as its class says: the centre line white, yellow, two yellow or broken; the lines between lanes unbroken,
-// or broken but for the last 30 m before the stop line their lanes come to; a shoulder and a bicycle lane by each kerb; a diamond
-// in each lane before a crossing; and the junctions its roads come into paved in colour.
+// or broken but for the last 30 m before the stop line their lanes come to; a shoulder and a bicycle lane by each kerb; a yellow
+// line along each kerb nobody parks by; a diamond in each lane before a crossing; and the junctions its roads come into paved in
+// colour.
 
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
@@ -200,6 +201,48 @@ bool FDreamCityKerbStripsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("each lane 2 m (%.0f)"), Lane ? Lane->Width : 0.0), Lane && FMath::IsNearlyEqual(Lane->Width, 200.0, 0.5));
 		TestTrue(TEXT("the shoulder and the bicycle lane narrower in proportion, 2 m each"), Spans(Surface, EDreamCityRoadMarking::Edge, 400.0).Num() == 1
 			&& Spans(Surface, EDreamCityRoadMarking::Edge, 200.0).Num() == 1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNoParkingTest, "DreamCity.Roads.Paint.AYellowLineAlongAKerbSaysNobodyParksThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNoParkingTest::RunTest(const FString& Parameters)
+{
+	// As a road has always been: none.
+	TestEqual(TEXT("none unless the class says"), Spans(BuildRoadSurface(Road()), EDreamCityRoadMarking::NoParking, 580.0).Num(), 0);
+
+	// Unbroken: a yellow line 20 cm in from each kerb, where the rest of the paint runs.
+	FDreamCityRoadSurfaceInput Input = Road();
+	Input.Profile.NoParking = EDreamCityNoParking::Solid;
+	{
+		const FDreamCityRoadSurface Surface = BuildRoadSurface(Input);
+		bool bLeftYellow = false;
+		bool bRightYellow = false;
+		const TArray<TPair<double, double>> Left = Spans(Surface, EDreamCityRoadMarking::NoParking, -580.0, &bLeftYellow);
+		const TArray<TPair<double, double>> Right = Spans(Surface, EDreamCityRoadMarking::NoParking, 580.0, &bRightYellow);
+		TestTrue(TEXT("solid: one yellow line by each kerb, crossing to crossing"), Left.Num() == 1 && Right.Num() == 1 && bLeftYellow && bRightYellow
+			&& FMath::IsNearlyEqual(Right[0].Key, PaintFrom, 1.0) && FMath::IsNearlyEqual(Right[0].Value, PaintTo, 1.0));
+	}
+	// Broken: dashes a metre long a metre apart.
+	Input.Profile.NoParking = EDreamCityNoParking::Dashed;
+	{
+		const TArray<TPair<double, double>> Dashes = Spans(BuildRoadSurface(Input), EDreamCityRoadMarking::NoParking, 580.0);
+		bool bEven = Dashes.Num() == 35;
+		for (int32 Dash = 0; bEven && Dash < Dashes.Num(); ++Dash)
+		{
+			bEven &= FMath::IsNearlyEqual(Dashes[Dash].Key, PaintFrom + 200.0 * Dash, 1.0) && FMath::IsNearlyEqual(Dashes[Dash].Value - Dashes[Dash].Key, 100.0, 1.0);
+		}
+		TestTrue(FString::Printf(TEXT("dashed: a dash a metre long every 2 m (%d)"), Dashes.Num()), bEven);
+	}
+	// Where cars park by a kerb, no line by it.
+	Input.Profile.NoParking = EDreamCityNoParking::Solid;
+	Input.Profile.RightParking = 200;
+	{
+		const FDreamCityRoadSurface Surface = BuildRoadSurface(Input);
+		TestEqual(TEXT("none by the kerb cars park by"), Spans(Surface, EDreamCityRoadMarking::NoParking, 580.0).Num(), 0);
+		TestEqual(TEXT("still one by the other"), Spans(Surface, EDreamCityRoadMarking::NoParking, -580.0).Num(), 1);
 	}
 	return true;
 }
@@ -483,12 +526,22 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("read"), !Painted.HasErrors() && Avenue && Avenue->Street.CentreLine == EDreamCityCentreLine::DoubleYellow && Avenue->Street.LaneLine == EDreamCityLaneLine::Dashed
 		&& FMath::IsNearlyEqual(Avenue->Street.Shoulder, 75.0) && FMath::IsNearlyEqual(Avenue->Street.BikeLane, 150.0) && Avenue->Street.bDiamonds
 		&& Avenue->Street.bJunctionPaving && FMath::IsNearlyEqual(Avenue->Street.Tactile, 160.0) && Avenue->Street.bHumps);
+	// What a class says of itself alone, as its street class reads it; none where it does not compile.
+	const auto StreetOf = [&Compile](const TCHAR* Class)
+	{
+		const FDreamCityCompiledCity City = Compile(Class);
+		const FDreamCityRoadClass* Found = City.HasErrors() ? nullptr : City.Definition.Classes.FindByPredicate([](const FDreamCityRoadClass& Each) { return Each.Name == TEXT("Avenue"); });
+		return Found ? TOptional<FDreamCityStreetClass>(Found->Street) : TOptional<FDreamCityStreetClass>();
+	};
+	TestTrue(TEXT("read an unbroken line along each kerb"), StreetOf(TEXT("NoParking = Solid;")).Get(FDreamCityStreetClass()).NoParking == EDreamCityNoParking::Solid);
+	TestTrue(TEXT("read a broken one"), StreetOf(TEXT("NoParking = Dashed;")).Get(FDreamCityStreetClass()).NoParking == EDreamCityNoParking::Dashed);
 	const auto Says = [](const FDreamCityCompiledCity& City, const TCHAR* What)
 	{
 		return City.Diagnostics.ContainsByPredicate([What](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Message.Contains(What); });
 	};
 	TestTrue(TEXT("a centre line it does not know"), Says(Compile(TEXT("CentreLine = Purple;")), TEXT("CentreLine is White")));
 	TestTrue(TEXT("a lane line it does not know"), Says(Compile(TEXT("LaneLine = Dotted;")), TEXT("LaneLine is Solid")));
+	TestTrue(TEXT("a kerb line it does not know"), Says(Compile(TEXT("NoParking = Red;")), TEXT("NoParking is Solid")));
 	return true;
 }
 

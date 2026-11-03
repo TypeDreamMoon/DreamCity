@@ -182,6 +182,12 @@ namespace DreamCityRoadSurfacePrivate
 	constexpr double HumpBeforeStop = 100.0;
 	constexpr double HumpDepth = 40.0;
 
+	/** A line along a kerb nobody parks by: how far in from the kerb its middle runs, and a broken one's dashes and the gaps
+	 *  between them, cm. */
+	constexpr double NoParkingIn = 20.0;
+	constexpr double NoParkingDash = 100.0;
+	constexpr double NoParkingDashGap = 100.0;
+
 	/** The span across the road, right of the centreline, that the lanes going one way take. */
 	struct FBand
 	{
@@ -493,6 +499,22 @@ FDreamCityRoadSurface BuildRoadSurface(const FDreamCityRoadSurfaceInput& Input)
 	{
 		Out.RightBikeLane = PaintStrips(RightBikeFrom, RightShoulderFrom);
 		PaintLine(EDreamCityRoadMarking::Edge, RightBikeFrom);
+	}
+	// Nobody parks by the kerb: a yellow line along each kerb with no parking beside it, unbroken or in dashes, over a shoulder
+	// or a bicycle lane there.
+	if (Profile.NoParking != EDreamCityNoParking::None)
+	{
+		const bool bDashed = Profile.NoParking == EDreamCityNoParking::Dashed;
+		const double Dash = bDashed ? NoParkingDash : 0.0;
+		const double DashGap = bDashed ? NoParkingDashGap : 0.0;
+		if (LeftParking <= 0.0)
+		{
+			PaintLine(EDreamCityRoadMarking::NoParking, Left + NoParkingIn, true, Dash, DashGap);
+		}
+		if (RightParking <= 0.0)
+		{
+			PaintLine(EDreamCityRoadMarking::NoParking, Right - NoParkingIn, true, Dash, DashGap);
+		}
 	}
 	// The bus lanes, by the kerb each way that has two lanes or more: on the right of a band its traffic keeps right on, or
 	// on its left.

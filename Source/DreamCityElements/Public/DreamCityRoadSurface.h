@@ -43,6 +43,19 @@ enum class EDreamCityLaneLine : uint8
 	Dashed,
 };
 
+/** A yellow line along each kerb with no parking beside it: nobody parks or stands there. */
+enum class EDreamCityNoParking : uint8
+{
+	/** No line: the paint a road has unless its class says. */
+	None,
+
+	/** Unbroken: nobody stops there at all. */
+	Solid,
+
+	/** Broken into dashes: nobody stays there long. */
+	Dashed,
+};
+
 struct FDreamCityRoadProfile
 {
 	/** Centreline to kerb on each side, cm. */
@@ -92,6 +105,9 @@ struct FDreamCityRoadProfile
 
 	/** A hump across the carriageway a little before each stop line, kerb to kerb: traffic slows coming out of the street. */
 	bool bHumps = false;
+
+	/** A yellow line along each kerb with no parking beside it, a little in from it, from crossing to crossing. */
+	EDreamCityNoParking NoParking = EDreamCityNoParking::None;
 };
 
 /** One end of the road, where a junction cut it. */
@@ -161,6 +177,9 @@ enum class EDreamCityRoadMarking : uint8
 
 	/** A side of a diamond in the middle of a lane: a crossing ahead (FDreamCityRoadProfile::bDiamonds). */
 	Diamond,
+
+	/** Along a kerb, yellow: nobody parks there (FDreamCityRoadProfile::NoParking). */
+	NoParking,
 };
 
 /** A line of paint; a broken line is a marking for each dash. */

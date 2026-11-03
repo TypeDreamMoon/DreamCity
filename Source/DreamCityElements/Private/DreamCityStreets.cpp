@@ -1033,6 +1033,7 @@ namespace DreamCity
 			Input.Profile.bDiamonds = Class.bDiamonds && !Class.bFoot;
 			Input.Profile.Tactile = Class.bFoot ? 0.0 : Class.Tactile;
 			Input.Profile.bHumps = Class.bHumps && !Class.bFoot;
+			Input.Profile.NoParking = Class.bFoot ? EDreamCityNoParking::None : Class.NoParking;
 			if (!Class.bFoot && !Edge.bRoundabout && Edge.Layer == 0 && Edge.Sidewalk > 0.0)
 			{
 				Input.Profile.Midblock = Class.Midblock;

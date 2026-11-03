@@ -101,6 +101,9 @@ struct FDreamCityStreetClass
 	/** Traffic coming into a junction of three roads or more by its roads is shown which way leads where, on a sign a corner
 	 *  profile stands before the junction (corner.first_directions; Grammar.md, Direction signs). */
 	bool bDirections = false;
+
+	/** A yellow line along each kerb of its roads with no parking beside it (Roads.md, The paint). */
+	EDreamCityNoParking NoParking = EDreamCityNoParking::None;
 };
 
 struct FDreamCityStreetSettings
