@@ -21,6 +21,13 @@ namespace DreamCityHatchingPrivate
 	/** How near a junction's edge what is left of its face comes, cm, to be hatched. */
 	constexpr double EdgeReach = 10.0;
 
+	/** A box nobody stops in: how much of it may lie beyond what is clear, cm2, how much of its length a side is drawn in by at
+	 *  a time, at the least how far, cm, and how many times at the most. */
+	constexpr double BoxSlack = 25.0;
+	constexpr double BoxDrawIn = 0.05;
+	constexpr double BoxLeastDrawIn = 5.0;
+	constexpr int32 BoxMostDrawIns = 200;
+
 	/** The way a zone's bars run: at 45 degrees to the way through nearest its middle. */
 	FVector2D BarsOf(TConstArrayView<FVector2D> Ring, TConstArrayView<TArray<FVector2D>> Ways)
 	{
@@ -273,6 +280,111 @@ namespace DreamCity::Hatching
 				Hatch.Outline = Kept->GetOuter().GetVertices();
 				Hatch.Bars = FVector2D(Along.Last() - Along[0]).GetSafeNormal().GetRotated(45.0);
 			}
+		}
+		return Out;
+	}
+
+	TArray<FDreamCityHatch> KeepClear(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityHatch> Channels)
+	{
+		using namespace DreamCityHatchingPrivate;
+		const FDreamCityStreets& Streets = Layout.Streets;
+		TArray<FDreamCityHatch> Out;
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Streets.NodeCenters.Num(); ++Node)
+		{
+			const FDreamCityJunction& Junction = Streets.Junctions[Node];
+			if (Junction.KeepClear == EDreamCityKeepClear::None || Junction.bMerge || Junction.Polygon.Num() < 3 || Junction.Cuts.Num() < 3)
+			{
+				continue;
+			}
+			// Square to its main road: the widest coming in, the first of those as wide.
+			const FVector2D Center = Streets.NodeCenters[Node];
+			FVector2D Along(1.0, 0.0);
+			double Widest = -1.0;
+			for (const FDreamCityJunctionCut& Cut : Junction.Cuts)
+			{
+				const double Width = FVector2D::Distance(Cut.Left, Cut.Right);
+				const FVector2D Way = (Cut.Left + Cut.Right) * 0.5 - Center;
+				if (Width > Widest + 1.0 && !Way.IsNearlyZero())
+				{
+					Widest = Width;
+					Along = Way.GetSafeNormal();
+				}
+			}
+			const FVector2D Across(-Along.Y, Along.X);
+
+			// What it may cover: the face, clear of its edge and of what is hatched on it.
+			TArray<FPolygon> Clear = DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Junction.Polygon) }, -KeepClearInset);
+			TArray<FPolygon> Hatched;
+			for (const FDreamCityHatch& Channel : Channels)
+			{
+				if (Channel.Node == Node && Channel.Outline.Num() >= 3)
+				{
+					Hatched.Append(DreamCityGeometry::Offset({ DreamCityGeometry::RingPolygon(Channel.Outline) }, KeepClearInset));
+				}
+			}
+			if (!Hatched.IsEmpty())
+			{
+				Clear = DreamCityGeometry::Difference(Clear, Hatched);
+			}
+			if (Clear.IsEmpty())
+			{
+				continue;
+			}
+
+			// From the face's bounds square to the main road, each side drawn in a little at a time towards the middle while
+			// some of the box by it lies beyond what is clear, till none does.
+			double Low[2] = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
+			double High[2] = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
+			for (const FVector2D& Corner : Junction.Polygon)
+			{
+				const double At[2] = { FVector2D::DotProduct(Corner - Center, Along), FVector2D::DotProduct(Corner - Center, Across) };
+				for (int32 Axis = 0; Axis < 2; ++Axis)
+				{
+					Low[Axis] = FMath::Min(Low[Axis], At[Axis]);
+					High[Axis] = FMath::Max(High[Axis], At[Axis]);
+				}
+			}
+			const auto CornersOf = [&Center, &Along, &Across, &Low, &High]()
+			{
+				return TArray<FVector2D>{ Center + Along * Low[0] + Across * Low[1], Center + Along * High[0] + Across * Low[1],
+					Center + Along * High[0] + Across * High[1], Center + Along * Low[0] + Across * High[1] };
+			};
+			bool bFits = false;
+			for (int32 Time = 0; Time < BoxMostDrawIns && High[0] - Low[0] >= KeepClearLeast && High[1] - Low[1] >= KeepClearLeast; ++Time)
+			{
+				const TArray<FPolygon> Beyond = DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(CornersOf()) }, Clear);
+				if (DreamCityGeometry::PolygonsArea(Beyond) <= BoxSlack)
+				{
+					bFits = true;
+					break;
+				}
+				// Each side draws in where what lies beyond lies on its side of the box: in the triangle between it and the box's
+				// middle -- at a corner, both sides' -- the box as it was.
+				const TArray<FVector2D> Was = CornersOf();
+				const FVector2D Middle = (Was[0] + Was[2]) * 0.5;
+				const double Wide[2] = { High[0] - Low[0], High[1] - Low[1] };
+				// The sides from each corner to the next: Low[1], High[0], High[1], Low[0].
+				const TPair<int32, bool> Sides[] = { { 1, false }, { 0, true }, { 1, true }, { 0, false } };
+				for (int32 Side = 0; Side < 4; ++Side)
+				{
+					const FPolygon Triangle = DreamCityGeometry::RingPolygon({ Middle, Was[Side], Was[(Side + 1) % 4] });
+					if (DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Beyond, { Triangle })) > BoxSlack * 0.25)
+					{
+						const int32 Axis = Sides[Side].Key;
+						const double By = FMath::Max(Wide[Axis] * BoxDrawIn, BoxLeastDrawIn);
+						(Sides[Side].Value ? High[Axis] : Low[Axis]) += Sides[Side].Value ? -By : By;
+					}
+				}
+			}
+			if (!bFits)
+			{
+				continue;
+			}
+			FDreamCityHatch& Hatch = Out.AddDefaulted_GetRef();
+			Hatch.Node = Node;
+			Hatch.Outline = CornersOf();
+			Hatch.Pattern = Junction.KeepClear == EDreamCityKeepClear::Grid ? EDreamCityHatchPattern::Grid : EDreamCityHatchPattern::Cross;
+			Hatch.Bars = Along.GetRotated(45.0);
 		}
 		return Out;
 	}

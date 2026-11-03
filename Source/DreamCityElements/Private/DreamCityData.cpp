@@ -854,12 +854,45 @@ namespace DreamCityDataPrivate
 		}
 	}
 
-	/** A hatched zone's paint (DreamCityHatching.h): a line HatchLine wide just within its edge, and bars HatchBar wide every
-	 *  HatchStep across it along its Bars, clipped to within the line, cm. Yellow, it lies over the white lines and arrows
-	 *  of the lane a stop's box lies on (DreamCity::RoadPaint). */
+	/** A hatched zone's paint (DreamCityHatching.h): a line HatchLine wide just within its edge, and within the line, clipped
+	 *  to it: bars HatchBar wide every HatchStep across it along its Bars; a box nobody stops in's grid, lines GridLine wide
+	 *  every GridStep along its Bars and square to them, or its two diagonals, as wide, cm. Yellow, it lies over the white
+	 *  lines and arrows of the lane a stop's box lies on, and the guide lines through a junction (DreamCity::RoadPaint). */
 	constexpr double HatchLine = 2.0 * MarkingHalfWidth;
 	constexpr double HatchStep = 140.0;
 	constexpr double HatchBar = 40.0;
+	constexpr double GridLine = 2.0 * MarkingHalfWidth;
+	constexpr double GridStep = 150.0;
+
+	/** Bars Width wide every Step across a zone with these corners, along Along, the first half a step in from its edge. */
+	TArray<FPolygon> BarsAcross(TConstArrayView<FVector2D> Corners, const FVector2D& Along, const double Width, const double Step)
+	{
+		const FVector2D Across(-Along.Y, Along.X);
+		const FVector2D Origin = Corners[0];
+		double Low = TNumericLimits<double>::Max();
+		double High = TNumericLimits<double>::Lowest();
+		double Back = TNumericLimits<double>::Max();
+		double Front = TNumericLimits<double>::Lowest();
+		for (const FVector2D& Corner : Corners)
+		{
+			const double A = FVector2D::DotProduct(Corner - Origin, Across);
+			const double B = FVector2D::DotProduct(Corner - Origin, Along);
+			Low = FMath::Min(Low, A);
+			High = FMath::Max(High, A);
+			Back = FMath::Min(Back, B);
+			Front = FMath::Max(Front, B);
+		}
+		TArray<FPolygon> Bars;
+		for (double At = Low + Step * 0.5; At < High; At += Step)
+		{
+			const FVector2D Middle = Origin + Across * At;
+			const FVector2D From = Middle + Along * (Back - Width);
+			const FVector2D To = Middle + Along * (Front + Width);
+			const FVector2D Side = Across * (Width * 0.5);
+			Bars.Add(DreamCityGeometry::RingPolygon({ From - Side, To - Side, To + Side, From + Side }));
+		}
+		return Bars;
+	}
 
 	void AddHatch(FDreamCitySurfaceMesh& Paint, const FDreamCityHatch& Hatch, const TFunctionRef<double(const FVector2D&)> HeightAt)
 	{
@@ -883,31 +916,34 @@ namespace DreamCityDataPrivate
 			AddTriangulated(Paint, Piece, HeightAt);
 		}
 
-		// The bars, every HatchStep across the zone, counted from its first corner.
+		// Within the line, counted from its first corner: the bars every HatchStep across the zone; a grid, every GridStep along
+		// its Bars and square to them, one union so its crossings are drawn once; or the diagonals from corner to corner.
 		const FVector2D Along = Hatch.Bars.GetSafeNormal();
-		const FVector2D Across(-Along.Y, Along.X);
-		const FVector2D Origin = Hatch.Outline[0];
-		double Low = TNumericLimits<double>::Max();
-		double High = TNumericLimits<double>::Lowest();
-		double Back = TNumericLimits<double>::Max();
-		double Front = TNumericLimits<double>::Lowest();
-		for (const FVector2D& Corner : Hatch.Outline)
-		{
-			const double A = FVector2D::DotProduct(Corner - Origin, Across);
-			const double B = FVector2D::DotProduct(Corner - Origin, Along);
-			Low = FMath::Min(Low, A);
-			High = FMath::Max(High, A);
-			Back = FMath::Min(Back, B);
-			Front = FMath::Max(Front, B);
-		}
 		TArray<FPolygon> Bars;
-		for (double At = Low + HatchStep * 0.5; At < High; At += HatchStep)
+		switch (Hatch.Pattern)
 		{
-			const FVector2D Middle = Origin + Across * At;
-			const FVector2D From = Middle + Along * (Back - HatchBar);
-			const FVector2D To = Middle + Along * (Front + HatchBar);
-			const FVector2D Side = Across * (HatchBar * 0.5);
-			Bars.Add(DreamCityGeometry::RingPolygon({ From - Side, To - Side, To + Side, From + Side }));
+		case EDreamCityHatchPattern::Grid:
+			Bars = BarsAcross(Hatch.Outline, Along, GridLine, GridStep);
+			Bars.Append(BarsAcross(Hatch.Outline, FVector2D(-Along.Y, Along.X), GridLine, GridStep));
+			Bars = DreamCityGeometry::Union(Bars);
+			break;
+		case EDreamCityHatchPattern::Cross:
+			if (Hatch.Outline.Num() == 4)
+			{
+				for (const int32 First : { 0, 1 })
+				{
+					const FVector2D From = Hatch.Outline[First];
+					const FVector2D To = Hatch.Outline[First + 2];
+					const FVector2D Way = (To - From).GetSafeNormal();
+					const FVector2D Side = FVector2D(-Way.Y, Way.X) * (GridLine * 0.5);
+					Bars.Add(DreamCityGeometry::RingPolygon({ From - Way * GridLine - Side, To + Way * GridLine - Side, To + Way * GridLine + Side, From - Way * GridLine + Side }));
+				}
+				Bars = DreamCityGeometry::Union(Bars);
+			}
+			break;
+		default:
+			Bars = BarsAcross(Hatch.Outline, Along, HatchBar, HatchStep);
+			break;
 		}
 		for (const FPolygon& Piece : DreamCityGeometry::Intersection(Bars, Inside))
 		{
@@ -2522,8 +2558,10 @@ namespace DreamCity
 		const int32 HumpYellowAt = bHumps ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::HumpYellow) : INDEX_NONE;
 		// The piers' panels of light, where the city says so.
 		const int32 LightPanelAt = Layout.bPierLights ? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::LightPanel) : INDEX_NONE;
-		// The zones hatched: what no traffic crosses of the junctions' faces, and the stops' boxes (DreamCity::Hatching).
+		// The zones hatched: what no traffic crosses of the junctions' faces, the boxes nobody stops in clear of them, and the
+		// stops' boxes (DreamCity::Hatching).
 		TArray<FDreamCityHatch> Hatches = DreamCity::Hatching::Channels(Layout);
+		Hatches.Append(DreamCity::Hatching::KeepClear(Layout, Hatches));
 		Hatches.Append(DreamCity::Hatching::StopBoxes(Layout));
 		// The yellow paint and the zones hatched, where the city has any.
 		const int32 YellowAt = !Hatches.IsEmpty() || Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road)

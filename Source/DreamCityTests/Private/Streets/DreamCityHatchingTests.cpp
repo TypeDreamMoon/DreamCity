@@ -4,7 +4,9 @@
 // face that reaches its edge -- here the ground before each median's nose, which the turns across sweep in front of, not the
 // middle they ring round -- each piece clear of every way through it and of the kerbs, and none where no class says so; and a
 // box on the lane at each stop of a line that says StopBox, as long as it says, reaching a metre past where a vehicle's front
-// stands, within the lane, a metre clear of the crossings. The bake paints both.
+// stands, within the lane, a metre clear of the crossings; and where a road whose class says KeepClear comes into a junction,
+// a rectangle in the middle of its face square to its roads, a metre clear of its edge and of what else is hatched there,
+// crossed by a grid or an X. The bake paints them all.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
@@ -57,6 +59,34 @@ namespace DreamCityHatchingTests
     district Town { Fill = none; }
 }
 )DCT");
+
+	/** Two avenues crossing at the origin with no median, and a street ending on one of them 80 m east: a T. */
+	const TCHAR* const Boxed = TEXT(R"DCT(city Boxed(Seed = 5)
+{
+    Boundary = rect(Size = (300m, 300m));
+    network {
+        Main  = line((-140m, 0m), (140m, 0m), Class = Avenue);
+        Cross = line((0m, -140m), (0m, 140m), Class = Avenue);
+        Side  = line((80m, 0m), (80m, 70m), Class = Street);
+        class Avenue { Width = 14m; Sidewalk = 3m; Lanes = (2, 2); Corner = 6m; Crossing = 4m; Priority = 2; KeepClear = {KeepClear}; }
+        class Street { Width = 8m; Sidewalk = 2m; Corner = 4m; Crossing = 3m; }
+    }
+    district All { Fill = none; }
+}
+)DCT");
+
+	/** How far a point lies from a ring's edge. */
+	double FromEdge(const FVector2D& Point, TConstArrayView<FVector2D> Ring)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D Side = Ring[Index] - Ring[Previous];
+			const double T = Side.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - Ring[Previous], Side) / Side.SizeSquared(), 0.0, 1.0) : 0.0;
+			Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, Ring[Previous] + Side * T));
+		}
+		return Nearest;
+	}
 
 	FDreamCityBuiltCity Build(FAutomationTestBase& Test, const FString& Text)
 	{
@@ -271,6 +301,95 @@ bool FDreamCityStopBoxesTest::RunTest(const FString& Parameters)
 	const FDreamCityBuiltCity Plain = Build(*this, FString(Loop).Replace(TEXT("{StopBox}"), TEXT("")));
 	TestEqual(TEXT("none where the line says nothing"), DreamCity::Hatching::StopBoxes(Plain.Layout).Num(), 0);
 	TestTrue(FString::Printf(TEXT("the bake paints them yellow (%d triangles, %d without)"), Painted, YellowTriangles(Plain.Layout)), Painted > YellowTriangles(Plain.Layout));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeepClearTest, "DreamCity.Streets.Hatching.TheMiddleOfAJunctionIsABoxNobodyStopsIn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeepClearTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityBuiltCity Built = Build(*this, FString(Boxed).Replace(TEXT("{KeepClear}"), TEXT("Grid")));
+	const FDreamCityLayout& Layout = Built.Layout;
+	const int32 CrossNode = Layout.Network.Nodes.IndexOfByPredicate([](const FDreamCityNode& Each) { return Each.Links.Num() == 4; });
+	const int32 Tee = Layout.Network.Nodes.IndexOfByPredicate([](const FDreamCityNode& Each) { return Each.Links.Num() == 3; });
+	if (!TestTrue(TEXT("the avenues cross, and the street ends on one"), CrossNode != INDEX_NONE && Tee != INDEX_NONE))
+	{
+		return false;
+	}
+	const TArray<FDreamCityHatch> Boxes = DreamCity::Hatching::KeepClear(Layout, {});
+	TestEqual(TEXT("a box in the crossroads and in the T, the avenue saying so for both"), Boxes.Num(), 2);
+	for (const FDreamCityHatch& Box : Boxes)
+	{
+		if (!TestTrue(TEXT("a rectangle on a junction's face, crossed by a grid"), Layout.Streets.Junctions.IsValidIndex(Box.Node) && Box.Outline.Num() == 4
+			&& Box.Pattern == EDreamCityHatchPattern::Grid))
+		{
+			continue;
+		}
+		const FDreamCityJunction& Junction = Layout.Streets.Junctions[Box.Node];
+		const FVector2D First = Box.Outline[1] - Box.Outline[0];
+		const FVector2D Second = Box.Outline[2] - Box.Outline[1];
+		AddInfo(FString::Printf(TEXT("box at node %d: %.0f by %.0f cm, from %s"), Box.Node, First.Size(), Second.Size(), *Box.Outline[0].ToString()));
+		TestTrue(TEXT("square at its corners"), FMath::Abs(FVector2D::DotProduct(First.GetSafeNormal(), Second.GetSafeNormal())) < 0.01);
+		TestTrue(TEXT("square to the avenues"), FMath::Abs(First.X) < 1.0 || FMath::Abs(First.Y) < 1.0);
+		TestTrue(TEXT("no side too short"), First.Size() >= DreamCity::Hatching::KeepClearLeast && Second.Size() >= DreamCity::Hatching::KeepClearLeast);
+		TestTrue(TEXT("its grid at 45 degrees to its sides"), FMath::IsNearlyEqual(FMath::Abs(FVector2D::DotProduct(Box.Bars, First.GetSafeNormal())), UE_HALF_SQRT_2, 0.01));
+		// On the face, a metre clear of its edge -- the crossings and the kerbs -- at its corners and along its sides.
+		double Nearest = TNumericLimits<double>::Max();
+		bool bOn = true;
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			for (const double T : { 0.0, 0.25, 0.5, 0.75 })
+			{
+				const FVector2D Point = FMath::Lerp(Box.Outline[Corner], Box.Outline[(Corner + 1) % 4], T);
+				bOn &= InRing(Point, Junction.Polygon);
+				Nearest = FMath::Min(Nearest, FromEdge(Point, Junction.Polygon));
+			}
+		}
+		TestTrue(FString::Printf(TEXT("on the face, a metre clear of its edge (%.0f cm)"), Nearest), bOn && Nearest >= DreamCity::Hatching::KeepClearInset - 2.0);
+		if (Box.Node == CrossNode)
+		{
+			// Over the middle where the avenues' lanes cross: the square between their kerbs, less the margin, at least.
+			TestTrue(FString::Printf(TEXT("the crossroads' box covers its middle (%.0f by %.0f)"), First.Size(), Second.Size()), First.Size() >= 1190.0 && Second.Size() >= 1190.0);
+			const FVector2D Middle = (Box.Outline[0] + Box.Outline[2]) * 0.5;
+			TestTrue(FString::Printf(TEXT("and stands square on it, the avenues alike (its middle at %s)"), *Middle.ToString()), Middle.Equals(Layout.Streets.NodeCenters[CrossNode], 10.0));
+		}
+	}
+	const int32 GridPaint = YellowTriangles(Layout);
+
+	// An X across it instead of a grid; less paint.
+	const FDreamCityBuiltCity Crossed = Build(*this, FString(Boxed).Replace(TEXT("{KeepClear}"), TEXT("Cross")));
+	const TArray<FDreamCityHatch> Xs = DreamCity::Hatching::KeepClear(Crossed.Layout, {});
+	TestTrue(TEXT("crossed: an X in each"), Xs.Num() == 2 && !Xs.ContainsByPredicate([](const FDreamCityHatch& Each) { return Each.Pattern != EDreamCityHatchPattern::Cross; }));
+	const int32 CrossPaint = YellowTriangles(Crossed.Layout);
+
+	// A class that says nothing has none.
+	const FDreamCityBuiltCity Plain = Build(*this, FString(Boxed).Replace(TEXT("{KeepClear}"), TEXT("None")));
+	TestEqual(TEXT("none where no class says KeepClear"), DreamCity::Hatching::KeepClear(Plain.Layout, {}).Num(), 0);
+	const int32 NoPaint = YellowTriangles(Plain.Layout);
+	TestTrue(FString::Printf(TEXT("the bake paints them yellow, a grid more than an X (%d, %d, %d without)"), GridPaint, CrossPaint, NoPaint), GridPaint > CrossPaint && CrossPaint > NoPaint);
+
+	// Where what no traffic crosses is hatched on the same face, the box keeps clear of it.
+	const FDreamCityBuiltCity Both = Build(*this, FString(Crossroads).Replace(TEXT("{Channelize}"), TEXT("true; KeepClear = Grid")));
+	const TArray<FDreamCityHatch> Channels = DreamCity::Hatching::Channels(Both.Layout);
+	const TArray<FDreamCityHatch> Kept = DreamCity::Hatching::KeepClear(Both.Layout, Channels);
+	TestTrue(TEXT("both on the crossroads with medians"), !Channels.IsEmpty() && Kept.Num() == 1);
+	for (const FDreamCityHatch& Box : Kept)
+	{
+		int32 Over = 0;
+		for (const FDreamCityHatch& Channel : Channels)
+		{
+			for (const FVector2D& Corner : Channel.Outline)
+			{
+				Over += InRing(Corner, Box.Outline) ? 1 : 0;
+			}
+			for (const FVector2D& Corner : Box.Outline)
+			{
+				Over += InRing(Corner, Channel.Outline) ? 1 : 0;
+			}
+		}
+		TestEqual(TEXT("the box and what is hatched apart"), Over, 0);
+	}
 	return true;
 }
 

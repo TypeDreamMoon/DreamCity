@@ -281,11 +281,19 @@ Carriageway no vehicle is to drive through or stand on is hatched in yellow (`FD
   line says, kept 20 cm within the lane's edges (`StopBoxInset`), clear of the lines between lanes, and a metre clear of
   its road's crossings (`CrossingClear`): where one cuts across it, the largest piece left
   (`DreamCity.Streets.Hatching.ALineSaysHowLongTheBoxAtEachOfItsStopsIs`).
+- **A box nobody stops in** (`KeepClear`). Where a road of a class saying `KeepClear = Grid` or `KeepClear = Cross` comes
+  into a junction of three roads or more -- not where ramps meet a freeway -- the junction keeps the most paint any of its
+  roads asks for (`FDreamCityJunction::KeepClear`), and the middle of its face is a box: a rectangle square to its widest
+  road, from the face's bounds each side drawn in towards its middle -- at a corner both -- until it lies a metre within
+  the face (`KeepClearInset`), clear of its crossings and its kerbs, and a metre clear of what `Channels` hatched there;
+  none where a side would be shorter than 3 m (`KeepClearLeast`). Where two avenues cross it covers the square between
+  their kerbs, and more where their corners are round (`DreamCity.Streets.Hatching.TheMiddleOfAJunctionIsABoxNobodyStopsIn`).
 
 The bake paints each in `MarkingYellow`, the top coat of the paint ([below](#paint----dreamcityroadpaint)), so a stop's box
 lies over the arrows and the bus lane on its lane: a line 15 cm wide just within its edge, and bars 40 cm wide every 1.4 m across it at 45 degrees to
 the way traffic passes it -- a junction's, the way through nearest its middle; a stop's box, its lane -- clipped to within
-the line. On a junction's face it is made on the face's plane; a stop's box along its lane, at the lane's heights.
+the line; a box nobody stops in, within the same line, a grid of lines 15 cm wide every 1.5 m at 45 degrees to its sides
+(`Grid`), or its two diagonals as wide (`Cross`), and lies over the guide lines through the junction. On a junction's face it is made on the face's plane; a stop's box along its lane, at the lane's heights.
 
 ## The gore -- `Gores`
 

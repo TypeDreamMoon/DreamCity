@@ -104,6 +104,10 @@ struct FDreamCityStreetClass
 
 	/** A yellow line along each kerb of its roads with no parking beside it (Roads.md, The paint). */
 	EDreamCityNoParking NoParking = EDreamCityNoParking::None;
+
+	/** The middle of the junctions of three roads or more its roads come into is a box nobody stops in, painted in yellow
+	 *  (Roads.md, Hatched zones). */
+	EDreamCityKeepClear KeepClear = EDreamCityKeepClear::None;
 };
 
 struct FDreamCityStreetSettings

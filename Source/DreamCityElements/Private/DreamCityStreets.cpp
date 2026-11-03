@@ -966,6 +966,18 @@ namespace DreamCity
 			{
 				return IsRoad(Network, Link.SubEdge) && Settings.ClassOf(Network.SubEdges[Link.SubEdge].Class).bJunctionPaving;
 			});
+			// A box nobody stops in, where a road coming into it says so: the most paint any asks for.
+			if (!Junction.bMerge && Input.Legs.Num() >= 3)
+			{
+				for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+				{
+					const FDreamCityStreetClass& Class = Settings.ClassOf(Network.SubEdges[Link.SubEdge].Class);
+					if (IsRoad(Network, Link.SubEdge) && !Class.bFoot && Class.KeepClear > Junction.KeepClear)
+					{
+						Junction.KeepClear = Class.KeepClear;
+					}
+				}
+			}
 			for (const FDreamCityJunctionIssue& Issue : Junction.Issues)
 			{
 				switch (Issue.Kind)

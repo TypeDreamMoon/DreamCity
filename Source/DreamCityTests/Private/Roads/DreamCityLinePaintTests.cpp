@@ -535,6 +535,8 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 	};
 	TestTrue(TEXT("read an unbroken line along each kerb"), StreetOf(TEXT("NoParking = Solid;")).Get(FDreamCityStreetClass()).NoParking == EDreamCityNoParking::Solid);
 	TestTrue(TEXT("read a broken one"), StreetOf(TEXT("NoParking = Dashed;")).Get(FDreamCityStreetClass()).NoParking == EDreamCityNoParking::Dashed);
+	TestTrue(TEXT("read a box with a grid"), StreetOf(TEXT("KeepClear = Grid;")).Get(FDreamCityStreetClass()).KeepClear == EDreamCityKeepClear::Grid);
+	TestTrue(TEXT("read a box with an X"), StreetOf(TEXT("KeepClear = Cross;")).Get(FDreamCityStreetClass()).KeepClear == EDreamCityKeepClear::Cross);
 	const auto Says = [](const FDreamCityCompiledCity& City, const TCHAR* What)
 	{
 		return City.Diagnostics.ContainsByPredicate([What](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Message.Contains(What); });
@@ -542,6 +544,7 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a centre line it does not know"), Says(Compile(TEXT("CentreLine = Purple;")), TEXT("CentreLine is White")));
 	TestTrue(TEXT("a lane line it does not know"), Says(Compile(TEXT("LaneLine = Dotted;")), TEXT("LaneLine is Solid")));
 	TestTrue(TEXT("a kerb line it does not know"), Says(Compile(TEXT("NoParking = Red;")), TEXT("NoParking is Solid")));
+	TestTrue(TEXT("a box it does not know"), Says(Compile(TEXT("KeepClear = Box;")), TEXT("KeepClear is Grid")));
 	return true;
 }
 

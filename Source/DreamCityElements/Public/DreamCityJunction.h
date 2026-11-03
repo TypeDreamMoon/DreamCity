@@ -153,6 +153,20 @@ struct FDreamCityJunctionCut
 	FVector2D StreetRight = FVector2D::ZeroVector;
 };
 
+/** How the box in the middle of a junction nobody stops in is painted, in yellow within a line round it. In order of how much
+ *  paint: where the roads meeting there say two, the more. */
+enum class EDreamCityKeepClear : uint8
+{
+	/** No box. */
+	None,
+
+	/** Its two diagonals, an X across it. */
+	Cross,
+
+	/** A grid of lines across it at 45 degrees to its sides. */
+	Grid,
+};
+
 struct FDreamCityJunction
 {
 	FDreamCityId Node;
@@ -196,6 +210,10 @@ struct FDreamCityJunction
 	/** Its face is paved in colour: a road meeting it is of a class that says so (FDreamCityStreetClass::bJunctionPaving). Set
 	 *  by the streets, not by shaping. */
 	bool bPaved = false;
+
+	/** The middle of its face is a box nobody stops in: a road meeting it is of a class that says so, the most any says
+	 *  (FDreamCityStreetClass::KeepClear). Set by the streets, not by shaping. */
+	EDreamCityKeepClear KeepClear = EDreamCityKeepClear::None;
 };
 
 /** Shapes one junction. A pure function of its input: legs in any order give the same face. */
