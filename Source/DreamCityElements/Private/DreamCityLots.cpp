@@ -53,6 +53,12 @@ namespace DreamCityLotsPrivate
 	/** A lot takes a scrap only if it stays at least this share of its convex hull. */
 	constexpr double ScrapHullShare = 0.85;
 
+	/** Land that loses less than this to having its thin arms taken off keeps its outline as it is, cm2. */
+	constexpr double ArmMinArea = 10000.0;
+
+	/** Land this near land kept out lies beside it, cm. */
+	constexpr double BesideKept = 5.0;
+
 	/** Inner lots are ordered by centroids quantised to this, cm. */
 	constexpr double TieQuantum = 100.0;
 
@@ -615,6 +621,29 @@ namespace DreamCityLotsPrivate
 	}
 
 	/** Splits a polygon along a vertical line through a hole, until no part has a hole. */
+	/** Land less its arms narrower than Width -- what a circle that wide rolled about inside it never reaches: each part, holes
+	 *  kept as WithoutHoles keeps them. Land that loses less than ArmMinArea so is itself, as it is. */
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame);
+	TArray<FPolygon> WithoutArms(const FPolygon& Land, const double Width, const FBox2D& Frame)
+	{
+		if (Width <= 0.0)
+		{
+			return { Land };
+		}
+		const TArray<FPolygon> Opened = DreamCityGeometry::Intersection(
+			DreamCityGeometry::Offset(DreamCityGeometry::Offset({ Land }, -Width * 0.5), Width * 0.5), { Land }, Frame);
+		if (DreamCityGeometry::PolygonArea(Land) - DreamCityGeometry::PolygonsArea(Opened) < ArmMinArea)
+		{
+			return { Land };
+		}
+		TArray<FPolygon> Parts;
+		for (const FPolygon& Each : Opened)
+		{
+			Parts.Append(WithoutHoles(Each, Frame));
+		}
+		return Parts;
+	}
+
 	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame)
 	{
 		TArray<FPolygon> Done;
@@ -2718,15 +2747,27 @@ namespace DreamCityLotsPrivate
 
 		CutFrontages(Buildable, Available);
 
-		// What no frontage reached, if big enough: inner lots, a courtyard, or the lots around it grown into it.
+		// What no frontage reached, if big enough: inner lots, a courtyard, or the lots around it grown into it. Beside land
+		// kept out -- a landmark, a building drawn by hand -- not its arms too thin to build on, the strip left between the
+		// building's front and the street, the ground round it: they stay open, else the lot would wrap round the building.
 		TArray<FPolygon> Inner;
+		FBox2D KeptBounds(ForceInit);
+		for (const FPolygon& Each : KeptOut)
+		{
+			KeptBounds += DreamCityGeometry::PolygonBounds(Each);
+		}
 		for (const FPolygon& Piece : Available)
 		{
 			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
 			{
-				if (DreamCityGeometry::PolygonArea(Part) >= Rules.MinArea)
+				const bool bBesideKept = KeptBounds.bIsValid && KeptBounds.Intersect(DreamCityGeometry::PolygonBounds(Part).ExpandBy(BesideKept))
+					&& !DreamCityGeometry::Intersection(DreamCityGeometry::Offset({ Part }, BesideKept), KeptOut, Frame).IsEmpty();
+				for (const FPolygon& Kept : bBesideKept ? WithoutArms(Part, Rules.MinWidth, Frame) : TArray<FPolygon>{ Part })
 				{
-					Inner.Add(Part);
+					if (DreamCityGeometry::PolygonArea(Kept) >= Rules.MinArea)
+					{
+						Inner.Add(Kept);
+					}
 				}
 			}
 		}

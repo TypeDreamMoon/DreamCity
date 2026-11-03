@@ -215,8 +215,9 @@ Each lot draws its frontage, wide roll and cut angle, in that order, from a stre
 alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
 than half a minimum frontage would remain. Where another street lies across less than two lots deep and the
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
-onto the boundary or open ground is taken whole. What no frontage reaches, if at least `MinArea`, becomes inner
-lots; or, with `Inner = Courtyard`, stays open ground; or, with `Inner = Merge`, is taken by the lots around it
+onto the boundary or open ground is taken whole. What no frontage reaches, less its arms narrower than `MinWidth`
+-- such as the strip a building drawn by hand leaves between its front and the street -- which stay open ground,
+is, where at least `MinArea`, inner lots; or, with `Inner = Courtyard`, stays open ground; or, with `Inner = Merge`, is taken by the lots around it
 once every frontage is cut, each growing deeper along its own cell -- to the middle of the block where a street
 lies opposite -- what is still left joining a lot as a scrap would (below).
 
