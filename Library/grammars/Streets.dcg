@@ -199,7 +199,7 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 {
     Section -> split(X) "[Path][Verge][Edge]"
     Path(Size = 40cm, Scalable) -> nil
-    Edge(Size = 30cm) when corner.posts > 0 && corner.length > 3m -> split(Y) "[PostsClear][Posts][PostsClear]"
+    Edge(Size = 30cm) when corner.posts > 0 && corner.length > 3m -> split(Y) "[PostGap, Post]*[PostGap]"
     Edge -> nil
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
@@ -229,10 +229,8 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     Space(Size = 1m, Scalable) -> nil
     Bollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
 
-    // Where corner.posts says, a row of short posts along the kerb, a metre clear of either end, by the crossings, and
-    // 1.2 m or so apart, each 14 cm back from the kerb.
-    PostsClear(Size = 1m) -> nil
-    Posts(Size = 1m, Scalable) -> split(Y) "[Post][PostGap, Post]*"
+    // Where corner.posts says, a row of short posts along the kerb, 1.2 m or so apart and as far from either end, by the
+    // crossings, each 14 cm back from the kerb.
     PostGap(Size = 1.2m, Scalable) -> nil
     Post(Size = Kit.HazardPost.Size.y) -> mesh(Kit.HazardPost, Fit = None, Place = 0)
 
@@ -272,7 +270,7 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
 {
     Section -> split(X) "[Path][Verge][Edge]"
     Path(Size = 40cm, Scalable) -> nil
-    Edge(Size = 30cm) when corner.posts > 0 && corner.length > 3m -> split(Y) "[PostsClear][Posts][PostsClear]"
+    Edge(Size = 30cm) when corner.posts > 0 && corner.length > 3m -> split(Y) "[PostGap, Post]*[PostGap]"
     Edge -> nil
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
@@ -280,10 +278,8 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     Middle -> nil
     Space(Size = 1m, Scalable) -> nil
 
-    // Where corner.posts says, a row of short posts along the kerb, a metre clear of either end, by the crossings, and
-    // 1.2 m or so apart, each 14 cm back from the kerb.
-    PostsClear(Size = 1m) -> nil
-    Posts(Size = 1m, Scalable) -> split(Y) "[Post][PostGap, Post]*"
+    // Where corner.posts says, a row of short posts along the kerb, 1.2 m or so apart and as far from either end, by the
+    // crossings, each 14 cm back from the kerb.
     PostGap(Size = 1.2m, Scalable) -> nil
     Post(Size = Kit.HazardPost.Size.y) -> mesh(Kit.HazardPost, Fit = None, Place = 0)
 

@@ -1,9 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The library's corner profiles stand a row of short posts along the kerb round each corner of a junction where a road's class
-// says CornerPosts: on the sidewalk just back from the kerb, a metre clear of either end of the corner, where the crossings
-// start; round the corners traffic turns round, not along the straight kerb across from a road that ends on another, and none
-// round a dead end; none where no class says so.
+// says CornerPosts: on the sidewalk just back from the kerb, 1.2 m or so apart and as far from either end of the corner, where
+// the crossings start; round the corners traffic turns round, not along the straight kerb across from a road that ends on
+// another, and none round a dead end; none where no class says so.
 
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
@@ -103,7 +103,7 @@ bool FDreamCityLibraryCornerPostsTest::RunTest(const FString& Parameters)
 	}
 
 	// Each post by the nearest kerb of the crossroads or the T: just back from it -- its middle 22 cm from it -- and not by
-	// either end of the corner, where its crossings start.
+	// either end of the corner, where its crossings start: 1.2 m from it or more.
 	TMap<TPair<int32, int32>, int32> ByCorner;
 	int32 Astray = 0;
 	for (const FVector& Post : Standing)
@@ -127,7 +127,7 @@ bool FDreamCityLibraryCornerPostsTest::RunTest(const FString& Parameters)
 		const TArray<FVector2D>* Kerb = Nearest.Key != INDEX_NONE && !Layout.Streets.Junctions[Nearest.Key].Kerbs[Nearest.Value].IsEmpty()
 			? &Layout.Streets.Junctions[Nearest.Key].Kerbs[Nearest.Value] : nullptr;
 		const double FromEnds = Kerb ? FMath::Min(FVector2D::Distance(At, (*Kerb)[0]), FVector2D::Distance(At, Kerb->Last())) : 0.0;
-		if (!Kerb || Best < 18.0 || Best > 26.0 || FromEnds < 90.0)
+		if (!Kerb || Best < 18.0 || Best > 26.0 || FromEnds < 110.0)
 		{
 			++Astray;
 			AddInfo(FString::Printf(TEXT("a post at %s, %.0f cm from the kerb, %.0f from its corner's nearer end"), *At.ToString(), Best, FromEnds));
