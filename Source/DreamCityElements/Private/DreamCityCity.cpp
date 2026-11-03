@@ -11,6 +11,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityLines.h"
+#include "DreamCityLog.h"
 #include "DreamCityNoise.h"
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
@@ -2561,6 +2562,7 @@ namespace DreamCity
 			RefineNetwork(Closed.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult ClosedBlocks = FindBlocks(Closed.Network);
 			TArray<FDreamCityRoad> Lanes;
+			int32 Infilled = 0;
 			for (const FDreamCityBlock& Block : ClosedBlocks.Blocks)
 			{
 				const int32 PrimaryIndex = ContainingBlock(PrimaryBlocks.Blocks, Block);
@@ -2578,7 +2580,9 @@ namespace DreamCity
 				const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::District, Of ? Of->Patch.Id : Ids[District]).Text(TEXT("infill")).Build();
 				Fill(District, Infill, 2, FillFrameOf(Closed.Network, Block, Id, SeedFor(Of ? Of->Patch.Seed : Seeds[District], TEXT("infill")), Definition.bRecordRecipes),
 					Closed.Network, Block, Lanes, nullptr);
+				++Infilled;
 			}
+			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks"), Lanes.Num(), Infilled, ClosedBlocks.Blocks.Num());
 			Filled.Append(Lanes);
 		}
 
