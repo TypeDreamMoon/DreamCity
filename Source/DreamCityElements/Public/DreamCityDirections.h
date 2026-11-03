@@ -28,6 +28,20 @@ struct FDreamCityWayOut
 	}
 };
 
+/** What finding where ways out lead reads of a layout's lots, read once for every sign of a city: the middle of each lot, the
+ *  lots facing each road, and where the landmarks with a title lie. Titles are by identity, districts' and landmark lots';
+ *  it keeps them by reference, and the layout too, so it lives no longer than either. */
+struct DREAMCITYELEMENTS_API FDreamCityWaysOutReading
+{
+	FDreamCityWaysOutReading(const FDreamCityLayout& InLayout, const TMap<FDreamCityId, FString>& InTitles);
+
+	const FDreamCityLayout& Layout;
+	const TMap<FDreamCityId, FString>& Titles;
+	TArray<FVector2D> Middles;
+	TMap<FDreamCityId, TArray<int32>> Facing;
+	TArray<TPair<FVector2D, FString>> Landmarks;
+};
+
 /** The ways out of a junction for traffic coming in by one of its roads. */
 struct FDreamCityDirections
 {
@@ -68,6 +82,9 @@ namespace DreamCity::Directions
 	 * landmark lots'. Where every way out leads to one place, none of them says it: that tells nobody which way to take.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityDirections WaysOut(const FDreamCityLayout& Layout, int32 Node, int32 Arriving, const TMap<FDreamCityId, FString>& Titles);
+
+	/** WaysOut with the layout's lots read once beforehand, for the many signs of one city. */
+	DREAMCITYELEMENTS_API FDreamCityDirections WaysOut(const FDreamCityWaysOutReading& Reading, int32 Node, int32 Arriving);
 
 	/**
 	 * A direction sign's face Width wide and Height high drawn flat, its middle at the origin, X to the right as it is read and

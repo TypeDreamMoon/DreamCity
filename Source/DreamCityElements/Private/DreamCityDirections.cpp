@@ -141,13 +141,45 @@ namespace DreamCityDirectionsPrivate
 	}
 }
 
+FDreamCityWaysOutReading::FDreamCityWaysOutReading(const FDreamCityLayout& InLayout, const TMap<FDreamCityId, FString>& InTitles)
+	: Layout(InLayout)
+	, Titles(InTitles)
+{
+	Middles.SetNum(Layout.Lots.Num());
+	for (int32 Index = 0; Index < Layout.Lots.Num(); ++Index)
+	{
+		const FDreamCityLot& Lot = Layout.Lots[Index];
+		FVector2D Middle = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Lot.Polygon)
+		{
+			Middle += Point;
+		}
+		Middles[Index] = Lot.Polygon.IsEmpty() ? Middle : Middle / Lot.Polygon.Num();
+		if (Lot.FrontageEdge.IsValid())
+		{
+			Facing.FindOrAdd(Lot.FrontageEdge).Add(Index);
+		}
+		if (const FString* Title = Titles.Find(Lot.Id); Title && !Lot.Polygon.IsEmpty())
+		{
+			Landmarks.Emplace(Middles[Index], *Title);
+		}
+	}
+}
+
 namespace DreamCity::Directions
 {
 	using namespace DreamCityDirectionsPrivate;
 
 	FDreamCityDirections WaysOut(const FDreamCityLayout& Layout, const int32 Node, const int32 Arriving, const TMap<FDreamCityId, FString>& Titles)
 	{
+		return WaysOut(FDreamCityWaysOutReading(Layout, Titles), Node, Arriving);
+	}
+
+	FDreamCityDirections WaysOut(const FDreamCityWaysOutReading& Reading, const int32 Node, const int32 Arriving)
+	{
 		FDreamCityDirections Out;
+		const FDreamCityLayout& Layout = Reading.Layout;
+		const TMap<FDreamCityId, FString>& Titles = Reading.Titles;
 		const FDreamCityNetwork& Network = Layout.Network;
 		if (!Network.Nodes.IsValidIndex(Node) || !Network.SubEdges.IsValidIndex(Arriving))
 		{
@@ -169,29 +201,9 @@ namespace DreamCity::Directions
 			return Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Id : FDreamCityId();
 		};
 
-		// The lots facing each road and their middles, and the landmarks with a title.
-		TMap<FDreamCityId, TArray<int32>> Facing;
-		TArray<FVector2D> Middles;
-		Middles.SetNum(Layout.Lots.Num());
-		TArray<TPair<FVector2D, FString>> Landmarks;
-		for (int32 Index = 0; Index < Layout.Lots.Num(); ++Index)
-		{
-			const FDreamCityLot& Lot = Layout.Lots[Index];
-			FVector2D Middle = FVector2D::ZeroVector;
-			for (const FVector2D& Point : Lot.Polygon)
-			{
-				Middle += Point;
-			}
-			Middles[Index] = Lot.Polygon.IsEmpty() ? Middle : Middle / Lot.Polygon.Num();
-			if (Lot.FrontageEdge.IsValid())
-			{
-				Facing.FindOrAdd(Lot.FrontageEdge).Add(Index);
-			}
-			if (const FString* Title = Titles.Find(Lot.Id); Title && !Lot.Polygon.IsEmpty())
-			{
-				Landmarks.Emplace(Middles[Index], *Title);
-			}
-		}
+		const TMap<FDreamCityId, TArray<int32>>& Facing = Reading.Facing;
+		const TArray<FVector2D>& Middles = Reading.Middles;
+		const TArray<TPair<FVector2D, FString>>& Landmarks = Reading.Landmarks;
 		// The district the traffic comes in from: the one most of the lots along the road it comes by are in, those facing its
 		// road and lying beside this stretch of it.
 		FDreamCityId From;

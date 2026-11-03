@@ -653,6 +653,7 @@ namespace DreamCity::Project
 				Titles.Add(DreamCity::LandmarkId(Layout.City, Landmark.Name), Landmark.Title);
 			}
 		}
+		const FDreamCityWaysOutReading WaysReading(Layout, Titles);
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
@@ -725,7 +726,7 @@ namespace DreamCity::Project
 					const int32 Arriving = Street.PointRoads.IsValidIndex(Index) ? Street.PointRoads[Index] : Street.SubEdge;
 					if (Street.IsCorner() && bFontRead && Marked.Size.X > 0.0 && Marked.Size.Y > 0.0)
 					{
-						const FDreamCityDirections Ways = DreamCity::Directions::WaysOut(Layout, Street.Node, Arriving, Titles);
+						const FDreamCityDirections Ways = DreamCity::Directions::WaysOut(WaysReading, Street.Node, Arriving);
 						TArray<FVector2D> Flat;
 						bFontRead = DreamCity::Directions::ShapeSign(Ways, Marked.Size.X, Marked.Size.Y, Font, Flat, &Missing);
 						TArray<FVector> Corners;
