@@ -323,6 +323,16 @@ namespace DreamCity::Project
 		FDreamCityBuildCache* Cache)
 	{
 		FDreamCityBakeCache* Baked = Cache ? &Cache->Baked : nullptr;
+		// How long each part of the bake took, said once it is done.
+		double Lapped = FPlatformTime::Seconds();
+		const double BakeStarted = Lapped;
+		FString Laps;
+		const auto Lap = [&Lapped, &Laps](const TCHAR* Part)
+		{
+			const double Now = FPlatformTime::Seconds();
+			Laps += FString::Printf(TEXT("%s%s %.2f"), Laps.IsEmpty() ? TEXT("") : TEXT(", "), Part, Now - Lapped);
+			Lapped = Now;
+		};
 		if (Baked)
 		{
 			Baked->BeginBake();
@@ -404,6 +414,7 @@ namespace DreamCity::Project
 		// No longer its buildings; their size is kept, for making them again.
 		Out.FarCells.Reset();
 		DreamCity::BakeStreets(Layout, Out.Surfaces, Baked, &Out.Cuts);
+		Lap(TEXT("streets"));
 		// A kind the city gives a material of its own: its texture coordinates, drawn in metres, in repeats of the
 		// material's tile.
 		const auto GiveCityMaterial = [&City](FDreamCitySurfaceMesh& Surface)
@@ -580,6 +591,7 @@ namespace DreamCity::Project
 			Out.MadePieces.Append(Entry->Made);
 		}
 
+		Lap(TEXT("lots"));
 		if (Baked)
 		{
 			Baked->PiecesPerGroup = Whole.PiecesPerGroup();
@@ -625,6 +637,7 @@ namespace DreamCity::Project
 			}
 		}
 
+		Lap(TEXT("places"));
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
 		// each under its road; hands do not change them. A piece bent along its road is surface of its own kind, which
 		// goes in with the city's: a city grown at run time grows its buildings again, and draws the streets as baked.
@@ -654,6 +667,9 @@ namespace DreamCity::Project
 			}
 		}
 		const FDreamCityWaysOutReading WaysReading(Layout, Titles);
+		double PlaceSeconds = 0.0;
+		double BendSeconds = 0.0;
+		double WaysSeconds = 0.0;
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
@@ -726,7 +742,9 @@ namespace DreamCity::Project
 					const int32 Arriving = Street.PointRoads.IsValidIndex(Index) ? Street.PointRoads[Index] : Street.SubEdge;
 					if (Street.IsCorner() && bFontRead && Marked.Size.X > 0.0 && Marked.Size.Y > 0.0)
 					{
+						const double Finding = FPlatformTime::Seconds();
 						const FDreamCityDirections Ways = DreamCity::Directions::WaysOut(WaysReading, Street.Node, Arriving);
+						WaysSeconds += FPlatformTime::Seconds() - Finding;
 						TArray<FVector2D> Flat;
 						bFontRead = DreamCity::Directions::ShapeSign(Ways, Marked.Size.X, Marked.Size.Y, Font, Flat, &Missing);
 						TArray<FVector> Corners;
@@ -754,15 +772,25 @@ namespace DreamCity::Project
 				Point.Road = Street.PointRoads.IsValidIndex(Index) ? Layout.Network.SubEdges[Street.PointRoads[Index]].Id : Road;
 				Point.Junction = Street.IsCorner() ? Layout.Network.Nodes[Street.Node].Id : FDreamCityId();
 			}
+			const double Placing = FPlatformTime::Seconds();
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Street.Output.Deforms))
 			{
-				if (Piece.Bend && DeformPiece(Piece, Streets))
+				if (Piece.Bend)
 				{
-					continue;
+					const double Bending = FPlatformTime::Seconds();
+					const bool bBent = DeformPiece(Piece, Streets);
+					BendSeconds += FPlatformTime::Seconds() - Bending;
+					if (bBent)
+					{
+						continue;
+					}
 				}
 				Streets.AddPiece(Piece, Road);
 			}
+			PlaceSeconds += FPlatformTime::Seconds() - Placing;
 		}
+		const FString PlaceNote = FString::Printf(TEXT("; placing the streets' pieces %.2f, of which bending %.2f; finding the ways out direction signs show %.2f"), PlaceSeconds, BendSeconds, WaysSeconds);
+		Lap(TEXT("street pieces"));
 		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar): each plaza and square, and
 		// each park -- each terrace of one cut into terraces (DreamCity::Parks) -- expanded as a lot of its own, in no block's
 		// lots, at the height it is drawn at; where it follows ground of its own, each of its pieces, polygons and places
@@ -915,6 +943,7 @@ namespace DreamCity::Project
 			}
 			UE_LOG(LogDreamCity, Display, TEXT("Dressed %d of %d pieces of open ground with the city's grammars: %d pieces placed"), Dressed, OpenLots.Num(), Placed);
 		}
+		Lap(TEXT("open ground"));
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
 		if (!bFontRead)
 		{
@@ -971,6 +1000,7 @@ namespace DreamCity::Project
 				Out.Surfaces.Add(MoveTemp(Words));
 			}
 		}
+		Lap(TEXT("words and wires"));
 		// The paint laid on what it is painted on, each coat cut away under the coats over it.
 		{
 			const double Started = FPlatformTime::Seconds();
@@ -978,6 +1008,7 @@ namespace DreamCity::Project
 			UE_LOG(LogDreamCity, Display, TEXT("Laid the paint: %d triangles made %d; %d cut where they lie on the carriageway's, %d where a coat lies over them; %d squares kept, %d laid (%.1f s)"),
 				Laid.Before, Laid.After, Laid.Draped, Laid.Covered, Baked ? Baked->PaintKept : 0, Baked ? Baked->PaintMade : 0, FPlatformTime::Seconds() - Started);
 		}
+		Lap(TEXT("paint"));
 		// The rails of the tram lines, along the lanes and through the junctions their ways take.
 		if (Layout.Traffic.Lines.ContainsByPredicate([](const FDreamCityLine& Line) { return Line.bTram; }))
 		{
@@ -1027,6 +1058,7 @@ namespace DreamCity::Project
 		Out.Expansion.Sort();
 		Out.RebuildRuntimeAssets();
 
+		Lap(TEXT("rails and what grows again"));
 		// What was said, and how far it reaches.
 		Out.Errors = 0;
 		Out.Warnings = 0;
@@ -1062,8 +1094,11 @@ namespace DreamCity::Project
 		{
 			Reach(Detached.Surfaces, Detached.Instances);
 		}
+		Lap(TEXT("bounds"));
 		// What it is to what grows and lies round it.
 		Out.Environment = DreamCity::MakeEnvironment(Out);
+		Lap(TEXT("environment"));
+		UE_LOG(LogDreamCity, Display, TEXT("Baked in %.2f s: %s%s"), FPlatformTime::Seconds() - BakeStarted, *Laps, *PlaceNote);
 		++Out.Revision;
 	}
 }

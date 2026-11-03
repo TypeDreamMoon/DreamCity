@@ -2648,6 +2648,15 @@ namespace DreamCity
 	void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache, TArray<FDreamCityOpenCut>* OutCuts)
 	{
 		using namespace DreamCityDataPrivate;
+		// How long each part took, said once the streets are drawn.
+		double Lapped = FPlatformTime::Seconds();
+		FString Laps;
+		const auto Lap = [&Lapped, &Laps](const TCHAR* Part)
+		{
+			const double Now = FPlatformTime::Seconds();
+			Laps += FString::Printf(TEXT("%s%s %.2f"), Laps.IsEmpty() ? TEXT("") : TEXT(", "), Part, Now - Lapped);
+			Lapped = Now;
+		};
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityStreets& Streets = Layout.Streets;
 		const int32 GroundAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Ground);
@@ -2728,6 +2737,7 @@ namespace DreamCity
 			}
 		}
 
+		Lap(TEXT("hatches and ways out"));
 		// The blocks' land, at the mean height of the roads round each, and a kerb above it where they have sidewalks.
 		TArray<double> LandZ;
 		TArray<double> BlockKerbs;
@@ -3120,6 +3130,7 @@ namespace DreamCity
 			}
 		}
 
+		Lap(TEXT("land"));
 		// Back alleys, paved a little above the land of the block they run through.
 		for (const FDreamCityArea& Area : Layout.Alleys)
 		{
@@ -3353,6 +3364,7 @@ namespace DreamCity
 			}
 		}
 
+		Lap(TEXT("alleys, open ground, water, outskirts, walls"));
 		// The roads between their junctions; a way for people on foot paved, in steps where it climbs steeply. Each sidewalk a
 		// kerb above its carriageway, the kerb's face along the carriageway's edge.
 		for (int32 Index = 0; Index < Streets.Roads.Num(); ++Index)
@@ -3479,6 +3491,7 @@ namespace DreamCity
 				}
 			}
 		}
+		Lap(TEXT("roads"));
 		// Which ways each lane coming into a junction goes on, and where those turning across the oncoming go through it.
 		AddTurnArrows(Marking, Layout);
 		for (const FDreamCityGuideLine& Guide : DreamCity::Guides::GuideLines(Layout))
@@ -3512,6 +3525,7 @@ namespace DreamCity
 			return 0.0;
 		};
 
+		Lap(TEXT("arrows and kerbs"));
 		// The gores where roads part (DreamCity::Gores), paved as their carriageways are and painted. One on a deck lies at the
 		// decks' height, its slab under it (BakeViaducts); one on the ground over the land there, a block's that stands a kerb
 		// above its roads at that height.
@@ -3536,6 +3550,7 @@ namespace DreamCity
 			}
 		}
 
+		Lap(TEXT("gores and hatches"));
 		// Junctions meet the actual cuts of their roads, including slopes and terrain crossfalls.
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
 		{
@@ -3663,6 +3678,7 @@ namespace DreamCity
 			Sidewalk.Append(Kept->Sidewalk);
 		}
 
+		Lap(TEXT("junctions"));
 		// What holds the raised roads and the decks up, over the land drawn under them; and the raised rail lines, theirs with
 		// them. What the sunken roads run between.
 		BakeViaducts(Layout, LandZ, Viaduct);
@@ -3687,5 +3703,7 @@ namespace DreamCity
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
+		Lap(TEXT("raised and sunken"));
+		UE_LOG(LogDreamCity, Display, TEXT("Drew the streets: %s"), *Laps);
 	}
 }
