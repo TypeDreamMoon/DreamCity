@@ -2504,6 +2504,66 @@ namespace DreamCity
 		return Hash.Finalize().Hash;
 	}
 
+	uint64 SurfacesContentFingerprint(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces)
+	{
+		// Each triangle's hash, seeded with its surface's kind and material, mixed and summed: a sum takes them in any order.
+		const auto Mix = [](uint64 Value)
+		{
+			Value ^= Value >> 31;
+			Value *= 0x7FB5D329728EA185ull;
+			Value ^= Value >> 27;
+			Value *= 0x81DADEF4BC2DD44Dull;
+			return Value ^ (Value >> 33);
+		};
+		uint64 Sum = 0;
+		TArray<uint8, TInlineAllocator<512>> Corners;
+		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+		{
+			FXxHash64Builder Of;
+			Of.Update(&Surface.Kind, sizeof(Surface.Kind));
+			Of.Update(*Surface.Material, Surface.Material.Len() * sizeof(TCHAR));
+			const bool bPlain = Surface.Layout().IsPlain();
+			const int32 Channels = bPlain ? 0 : Surface.ExtraUVChannels;
+			const bool Has[] = { !bPlain && !Surface.Normals.IsEmpty(), !bPlain && !Surface.Tangents.IsEmpty(), !bPlain && !Surface.Colors.IsEmpty() };
+			Of.Update(Has, sizeof(Has));
+			Of.Update(&Channels, sizeof(Channels));
+			const uint64 Seed = Of.Finalize().Hash;
+			const auto Put = [&Corners](const void* Data, const int32 Size)
+			{
+				Corners.Append(static_cast<const uint8*>(Data), Size);
+			};
+			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+			{
+				Corners.Reset();
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					const int32 Vertex = Surface.Indices[Index + Corner];
+					Put(&Surface.Positions[Vertex], sizeof(FVector3f));
+					const FVector2f UV = Surface.UVs.IsValidIndex(Vertex) ? Surface.UVs[Vertex] : FVector2f::ZeroVector;
+					Put(&UV, sizeof(UV));
+					if (Has[0] && Surface.Normals.IsValidIndex(Vertex))
+					{
+						Put(&Surface.Normals[Vertex], sizeof(FVector3f));
+					}
+					if (Has[1] && Surface.Tangents.IsValidIndex(Vertex))
+					{
+						Put(&Surface.Tangents[Vertex], sizeof(FVector4f));
+					}
+					if (Has[2] && Surface.Colors.IsValidIndex(Vertex))
+					{
+						Put(&Surface.Colors[Vertex], sizeof(FColor));
+					}
+					if (Channels > 0 && Surface.ExtraUVs.IsValidIndex((Vertex + 1) * Channels - 1))
+					{
+						Put(Surface.ExtraUVs.GetData() + Vertex * Channels, Channels * sizeof(FVector2f));
+					}
+				}
+				Sum += Mix(FXxHash64::HashBuffer(Corners.GetData(), Corners.Num()).Hash ^ Seed);
+			}
+		}
+		return Sum;
+	}
+
 	double BlockLandHeight(const FDreamCityLayout& Layout, const int32 Block)
 	{
 		using namespace DreamCityDataPrivate;

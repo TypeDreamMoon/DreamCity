@@ -514,11 +514,12 @@ namespace DreamCityCellBakePrivate
 	/** How WriteSurfaces lays a cell's surfaces into its mesh: a change to that changes it, and every cell is written again. */
 	constexpr uint64 SurfacesFormat = 1;
 
-	/** A fingerprint of the mesh WriteSurfaces makes of these surfaces about Origin, its distance field as fine as asked: Full
+	/** A fingerprint of what the mesh WriteSurfaces makes of these surfaces about Origin draws -- in whatever order its triangles
+	 *  come, so a cell whose triangles only moved in order is not written again -- its distance field as fine as asked: Full
 	 *  fingerprinted as before there was a choice, so a city that makes none is not written again for it. */
 	uint64 SurfacesFingerprintAt(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin, const EDreamCityDistanceFields DistanceFields)
 	{
-		const uint64 Parts[] = { SurfacesFormat, DreamCity::SurfacesFingerprint(Surfaces) };
+		const uint64 Parts[] = { SurfacesFormat, DreamCity::SurfacesContentFingerprint(Surfaces) };
 		const double Where[] = { Origin.X, Origin.Y, Origin.Z };
 		FXxHash64Builder Hash;
 		Hash.Update(Parts, sizeof(Parts));

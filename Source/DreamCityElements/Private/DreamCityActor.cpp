@@ -2,6 +2,7 @@
 
 #include "DreamCityActor.h"
 
+#include "Async/ParallelFor.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
@@ -314,12 +315,21 @@ void ADreamCityActor::Redraw()
 	// In each square, its surfaces drawn again where they differ, and its pieces brought to what the square now holds;
 	// squares nothing is in any more taken away.
 	TSet<FIntPoint> Seen;
-	for (const FDreamCityCell& Cell : City->SplitIntoCells(FMath::Max(PreviewCellSize, 1000.0)))
+	const TArray<FDreamCityCell> Cells = City->SplitIntoCells(FMath::Max(PreviewCellSize, 1000.0));
+	// What each square's surfaces draw, found on every thread; drawing is the game thread's.
+	TArray<uint64> Prints;
+	Prints.SetNumZeroed(Cells.Num());
+	ParallelFor(Cells.Num(), [&Cells, &Prints](const int32 Index)
 	{
+		Prints[Index] = DreamCity::SurfacesContentFingerprint(Cells[Index].Surfaces);
+	});
+	for (int32 Index = 0; Index < Cells.Num(); ++Index)
+	{
+		const FDreamCityCell& Cell = Cells[Index];
 		Seen.Add(Cell.Cell);
 		++LastDraw.Squares;
 		FDreamCityPreviewCell& Drawing = PreviewCells.FindOrAdd(Cell.Cell);
-		DrawSurfaces(Cell, Drawing);
+		DrawSurfaces(Cell, Prints[Index], Drawing);
 		TSet<FString> Groups;
 		const auto DrawAll = [this, &Groups, &Drawing](const TCHAR* Whose, const TArray<FDreamCityInstanceGroup>& All)
 		{
@@ -452,9 +462,8 @@ UMaterialInterface* ADreamCityActor::PreviewMaterial(const uint8 Kind, const FSt
 	return Made;
 }
 
-void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out)
+void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, const uint64 Fingerprint, FDreamCityPreviewCell& Out)
 {
-	const uint64 Fingerprint = DreamCity::SurfacesFingerprint(Cell.Surfaces);
 	if (Fingerprint == Out.SurfacesFingerprint && (Out.Surfaces || Cell.Surfaces.IsEmpty()))
 	{
 		return;

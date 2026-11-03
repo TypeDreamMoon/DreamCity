@@ -288,7 +288,8 @@ private:
 #endif
 
 	void Clear();
-	void DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out);
+	/** A square's surfaces drawn again, where what they draw (Fingerprint, DreamCity::SurfacesContentFingerprint) changed. */
+	void DrawSurfaces(const FDreamCityCell& Cell, uint64 Fingerprint, FDreamCityPreviewCell& Out);
 	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out);
 	UMaterialInterface* PreviewMaterial(uint8 Kind, const FString& Material);
 };

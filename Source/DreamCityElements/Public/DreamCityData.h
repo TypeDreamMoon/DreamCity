@@ -838,6 +838,12 @@ namespace DreamCity
 	 *  authored once a surface keeps it. */
 	DREAMCITYELEMENTS_API uint64 SurfacesFingerprint(TConstArrayView<FDreamCitySurfaceMesh> Surfaces);
 
+	/** A fingerprint of what surfaces draw, whatever order their triangles, or the surfaces themselves, come in: each
+	 *  triangle's corners -- where they are, their texture coordinates, and what a mesh authored -- in its kind and material.
+	 *  A square of a city made again where nothing changed but the order of what lies in it, as when a road elsewhere moves,
+	 *  keeps it: the preview does not draw it again, nor a cell bake it again. */
+	DREAMCITYELEMENTS_API uint64 SurfacesContentFingerprint(TConstArrayView<FDreamCitySurfaceMesh> Surfaces);
+
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
 	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
 
