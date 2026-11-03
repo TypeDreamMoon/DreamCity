@@ -140,21 +140,103 @@ namespace DreamCityLotsPrivate
 		return Street;
 	}
 
-	/** Whether the street MakeStreet makes of a sub-edge lies within its radius of a block's bounds, found without making
-	 *  it: most of a network is far from any one block. */
-	bool ReachesBounds(const FDreamCityNetwork& Network, const int32 SubEdgeIndex, const FBox2D& BlockBounds)
+	/** How far past its radius a street within its radius of a block's bounds is still gathered for the block, from the
+	 *  block's land itself, cm: its junctions' faces and the sidewalks round their corners reach past its radius, and what
+	 *  lies along it is matched within a tolerance. Nothing further off is cut back from or faced: a block cuts the same
+	 *  lots without it. */
+	constexpr double ReachSlack = 5000.0;
+
+	/** The square of the distance between segments AB and CD in plan: none where they cross. */
+	double SegmentsDistSquared(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
+	{
+		const FVector2D R = B - A;
+		const FVector2D S = D - C;
+		const double Denominator = FVector2D::CrossProduct(R, S);
+		if (FMath::Abs(Denominator) > UE_SMALL_NUMBER)
+		{
+			const double T = FVector2D::CrossProduct(C - A, S) / Denominator;
+			const double U = FVector2D::CrossProduct(C - A, R) / Denominator;
+			if (T >= 0.0 && T <= 1.0 && U >= 0.0 && U <= 1.0)
+			{
+				return 0.0;
+			}
+		}
+		const auto ToSegment = [](const FVector2D& P, const FVector2D& X, const FVector2D& Y)
+		{
+			const FVector2D Along = Y - X;
+			const double Length = Along.SizeSquared();
+			const double T = Length > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(P - X, Along) / Length, 0.0, 1.0) : 0.0;
+			return FVector2D::DistSquared(P, X + Along * T);
+		};
+		return FMath::Min(FMath::Min(ToSegment(A, C, D), ToSegment(B, C, D)), FMath::Min(ToSegment(C, A, B), ToSegment(D, A, B)));
+	}
+
+	/** Whether the street MakeStreet makes of a sub-edge lies within its radius of a block's bounds, and within ReachSlack
+	 *  past that of the block's land -- the outlines of its areas, holes and all -- found without making it: most of a
+	 *  network is far from any one block, and a block shaped as a ring or a long arc holds in its bounds most of the
+	 *  streets it is nowhere near, each a street to cut its land back from and a change anywhere to cut it again. */
+	bool ReachesLand(const FDreamCityNetwork& Network, const int32 SubEdgeIndex, const FBox2D& BlockBounds, const TConstArrayView<FDreamCityArea> Shape)
 	{
 		const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
-		if (Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+		if (Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road || SubEdge.Points.IsEmpty())
 		{
 			return false;
 		}
+		const double Reach = SubEdge.Width * 0.5 + SubEdge.Sidewalk;
+		const double Radius = Reach + ReachSlack;
 		FBox2D Bounds(ForceInit);
 		for (const FVector& Point : SubEdge.Points)
 		{
 			Bounds += FVector2D(Point.X, Point.Y);
 		}
-		return Bounds.ExpandBy(SubEdge.Width * 0.5 + SubEdge.Sidewalk).Intersect(BlockBounds);
+		if (!Bounds.ExpandBy(Reach).Intersect(BlockBounds))
+		{
+			return false;
+		}
+		// On the land: a point of it inside an area and in none of its holes.
+		const FVector2D First(SubEdge.Points[0].X, SubEdge.Points[0].Y);
+		for (const FDreamCityArea& Area : Shape)
+		{
+			if (DreamCityGeometry::PointInRing(First, Area.Outer.Points) && !Area.Holes.ContainsByPredicate([&First](const FDreamCityRing& Hole) { return DreamCityGeometry::PointInRing(First, Hole.Points); }))
+			{
+				return true;
+			}
+		}
+		// Else within its radius of an outline, or crossing one: no piece of it nearer than that, none reaches the land.
+		const double Within = Radius * Radius;
+		const auto Near = [&SubEdge, Within](const TArray<FVector2D>& Ring)
+		{
+			for (int32 Edge = 0; Edge < Ring.Num(); ++Edge)
+			{
+				const FVector2D& C = Ring[Edge];
+				const FVector2D& D = Ring[(Edge + 1) % Ring.Num()];
+				for (int32 Index = 0; Index + 1 < SubEdge.Points.Num() || (SubEdge.Points.Num() == 1 && Index == 0); ++Index)
+				{
+					const FVector2D A(SubEdge.Points[Index].X, SubEdge.Points[Index].Y);
+					const FVector2D B = SubEdge.Points.IsValidIndex(Index + 1) ? FVector2D(SubEdge.Points[Index + 1].X, SubEdge.Points[Index + 1].Y) : A;
+					if (SegmentsDistSquared(A, B, C, D) <= Within)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		for (const FDreamCityArea& Area : Shape)
+		{
+			if (Near(Area.Outer.Points))
+			{
+				return true;
+			}
+			for (const FDreamCityRing& Hole : Area.Holes)
+			{
+				if (Near(Hole.Points))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	TArray<FPolygon> Surface(const FStreet& Street)
@@ -1263,7 +1345,7 @@ namespace DreamCityLotsPrivate
 				}
 				continue;
 			}
-			if (bSide || ReachesBounds(Network, SubEdgeIndex, BlockBounds))
+			if (bSide || ReachesLand(Network, SubEdgeIndex, BlockBounds, Block.Shape))
 			{
 				Streets.Add(MakeStreet(Network, SubEdgeIndex));
 			}
