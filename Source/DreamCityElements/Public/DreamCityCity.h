@@ -183,6 +183,15 @@ struct FDreamCityDistrictRules
 	FDreamCitySourcePosition GrammarPosition;
 };
 
+/** A way out of a building made by hand, marked on it (UDreamCityDoorComponent): where it stands, facing out along its X, and
+ *  whether it is a garage's, which cars come out of, or a door people walk through. Its name tells it from the others. */
+struct FDreamCityHandDoor
+{
+	FString Name;
+	FTransform Transform;
+	bool bGarage = false;
+};
+
 /**
  * A building placed by hand. It takes precedence over the districts: no road a fill lays crosses its footprint or
  * comes nearer than its setback, no other lot takes that land, and the footprint is a lot of its own,
@@ -191,6 +200,9 @@ struct FDreamCityDistrictRules
 struct FDreamCityLandmark
 {
 	FName Name;
+
+	/** The ways out marked on the building a plot stands for (FDreamCityLevelPlots): its lot's, as a grammar's doors are. */
+	TArray<FDreamCityHandDoor> Doors;
 
 	/** Counter-clockwise or not, cm. */
 	TArray<FVector2D> Footprint;
@@ -631,6 +643,9 @@ struct FDreamCityDefinition
 
 	/** What the lots claimed by plots drawn in the level are for, and are in a story, by lot: the plots' Use and Story. */
 	TMap<FDreamCityId, TPair<FName, FName>> ClaimedPlaces;
+
+	/** The ways out marked on the buildings made by hand on lots plots claimed, by lot. */
+	TMap<FDreamCityId, TArray<FDreamCityHandDoor>> ClaimedDoors;
 
 	double FuseTolerance = 50.0;
 

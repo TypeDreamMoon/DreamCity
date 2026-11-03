@@ -4,14 +4,41 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityDctCodes.h"
+#include "DreamCityDoorComponent.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityPlotActor.h"
 #include "DreamCityProject.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 
+namespace DreamCityLevelPlotsPrivate
+{
+	/** The ways out marked on a plot and on everything attached to it, where they stand, in order of their names. */
+	TArray<FDreamCityHandDoor> DoorsOf(const ADreamCityPlotActor& Plot)
+	{
+		TArray<AActor*> Holders;
+		Plot.GetAttachedActors(Holders, true, true);
+		Holders.Insert(const_cast<ADreamCityPlotActor*>(&Plot), 0);
+		TArray<FDreamCityHandDoor> Out;
+		for (const AActor* Holder : Holders)
+		{
+			const TInlineComponentArray<UDreamCityDoorComponent*> Doors(Holder, true);
+			for (const UDreamCityDoorComponent* Door : Doors)
+			{
+				FDreamCityHandDoor& Made = Out.AddDefaulted_GetRef();
+				Made.Name = FString::Printf(TEXT("%s.%s"), *Holder->GetName(), *Door->GetName());
+				Made.Transform = FTransform(Door->GetComponentQuat(), Door->GetComponentLocation());
+				Made.bGarage = Door->bGarage;
+			}
+		}
+		Out.Sort([](const FDreamCityHandDoor& A, const FDreamCityHandDoor& B) { return A.Name < B.Name; });
+		return Out;
+	}
+}
+
 FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCityActor* City)
 {
+	using namespace DreamCityLevelPlotsPrivate;
 	struct FEntry
 	{
 		FString Path;
@@ -38,6 +65,11 @@ FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCity
 				{
 					Claimed.Add(Plot->ClaimedLot, TPair<FName, FName>(Plot->Use, Plot->Story));
 				}
+				TArray<FDreamCityHandDoor> Doors = DoorsOf(*Plot);
+				if (!Doors.IsEmpty())
+				{
+					ClaimedDoors.Add(Plot->ClaimedLot, MoveTemp(Doors));
+				}
 				continue;
 			}
 			double BaseZ = 0;
@@ -56,6 +88,7 @@ FDreamCityLevelPlots::FDreamCityLevelPlots(const UWorld& World, const ADreamCity
 			Landmark.Setback = FMath::Max(Plot->Setback, 0.0);
 			Landmark.Use = Plot->Use;
 			Landmark.Story = Plot->Story;
+			Landmark.Doors = DoorsOf(*Plot);
 			if (!Plot->Grammar.IsNone())
 			{
 				Landmark.Grammars = { { Plot->Grammar, 1.0 } };
@@ -87,6 +120,7 @@ void FDreamCityLevelPlots::AddTo(FDreamCityCompiledCity& City) const
 {
 	FDreamCityDefinition& Definition = City.Definition;
 	Definition.ClaimedPlaces.Append(Claimed);
+	Definition.ClaimedDoors.Append(ClaimedDoors);
 	for (int32 Index = 0; Index < Landmarks.Num(); ++Index)
 	{
 		FDreamCityLandmark Landmark = Landmarks[Index];

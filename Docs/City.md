@@ -110,6 +110,14 @@ A plot can also stand for a lot the city generated, claimed for a building made 
 (`Overrides.md`, Claiming a lot). Or it can reshape such a lot, the city growing it as ever on the outline the plot is drawn as
 (`Overrides.md`, Reshaping a lot).
 
+A building made by hand marks its ways out with **Dream City Door** components (`UDreamCityDoorComponent`, Add Component on
+the plot or on anything attached to it, as deep as it goes): each where a way out meets the ground, its arrow pointing out of
+the building -- a door people walk through, or a garage's that cars come out of (`bGarage`, its arrow amber). A city reads
+them with the plot (`FDreamCityLandmark::Doors`; a claimed lot's, `FDreamCityDefinition::ClaimedDoors`, kept with the lot the
+claim follows) and takes each as the lot's `point("door")` or `point("drive")`: met to the street it faces and paved to it, as
+a grammar's are ([Ways out](#ways-out)), where people come and go. A building made by hand marking none has no way out
+(`DreamCity.City.Plots.ADoorMarkedOnABuildingMadeByHandIsItsWayOut`). The marks are the editor's: a game has none of them.
+
 What is attached to the plot -- child actors, static meshes, a Blueprint -- is the hands': the city never touches it, so
 moving the plot moves the building it holds and the city is made again round it (`Project.md`, Following the level). In the
 editor a plot is drawn as an outline, a light fill, the ground its `Setback` keeps clear and its label with its story; none
@@ -769,7 +777,8 @@ the nearest, its carriageway's edge for a garage and its street line for a door,
 than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot, no other road and no
 junction's face -- a door by a roundabout's junction never meets the island's kerb past it -- and for a garage not within
 3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
-the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none.
+the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
+building made by hand marks its own with Dream City Doors ([Plots](#plots)).
 
 The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling
 from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk

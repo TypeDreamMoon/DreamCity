@@ -1672,6 +1672,36 @@ namespace DreamCity::Project
 		// let go once that is done.
 		FDreamCityExpandOptions Dressing;
 		Dressing.bRecordPaths = true;
+		// The ways out marked on the buildings made by hand, each its lot's as a grammar's doors are: a landmark's on its lot, a
+		// claimed lot's on it, or on the lot it follows.
+		{
+			TMap<FDreamCityId, const TArray<FDreamCityHandDoor>*> HandDoors;
+			for (const FDreamCityLandmark& Landmark : City.Definition.Landmarks)
+			{
+				if (!Landmark.Doors.IsEmpty())
+				{
+					HandDoors.Add(DreamCity::LandmarkId(Out.Layout.City, Landmark.Name), &Landmark.Doors);
+				}
+			}
+			for (const TPair<FDreamCityId, TArray<FDreamCityHandDoor>>& Claimed : City.Definition.ClaimedDoors)
+			{
+				HandDoors.Add(Claimed.Key, &Claimed.Value);
+			}
+			for (int32 Index = 0; !HandDoors.IsEmpty() && Index < Out.Buildings.Num() && Index < Out.Layout.Lots.Num(); ++Index)
+			{
+				const FDreamCityId& Lot = Out.Layout.Lots[Index].Id;
+				const TArray<FDreamCityHandDoor>* const* Doors = HandDoors.Find(Lot);
+				const FDreamCityId* Was = Doors ? nullptr : FollowedBy.Find(Lot);
+				Doors = Was ? HandDoors.Find(*Was) : Doors;
+				for (const FDreamCityHandDoor& Door : Doors ? **Doors : TArray<FDreamCityHandDoor>())
+				{
+					FDreamCityGrammarPoint& Point = Out.Buildings[Index].Points.AddDefaulted_GetRef();
+					Point.Tags = { Door.bGarage ? DreamCity::PointTags::Drive : DreamCity::PointTags::Door };
+					Point.Transform = Door.Transform;
+					Point.Instance = FDreamCityIdBuilder(EDreamCityIdKind::Instance, Lot).Text(TEXT("door by hand")).Text(Door.Name).Build();
+				}
+			}
+		}
 		// The buildings' ways out, each met to its street: a garage's driveway, a door's path. What they open the profiles read.
 		{
 			TArray<FDreamCityConnectionAnchor> Anchors;

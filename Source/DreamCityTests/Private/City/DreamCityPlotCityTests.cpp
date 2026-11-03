@@ -6,7 +6,9 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDctCodes.h"
+#include "DreamCityDoorComponent.h"
 #include "DreamCityLevelPlots.h"
 #include "DreamCityPlotActor.h"
 #include "DreamCityProject.h"
@@ -171,6 +173,78 @@ bool FDreamCityPlotLotTest::RunTest(const FString& Parameters)
 
 	// The ground it keeps is open public ground, the lots round it facing it.
 	TestTrue(TEXT("the ground round it is a plaza"), !With.Layout.Plazas.IsEmpty() && With.Layout.Plazas.Num() > Without.Layout.Plazas.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlotDoorsTest, "DreamCity.City.Plots.ADoorMarkedOnABuildingMadeByHandIsItsWayOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlotDoorsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotCityTests;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	const FFileTable Files = SmallFiles();
+
+	// A building made by hand 30 m by 16 m on the main road's south side, its street line 2 m beyond its front; a door in the
+	// middle of its front and a garage toward its west end, clear of the junction there, both facing the road, marked on
+	// what is attached to the plot. The ground left between its front and the street line is too thin for a lot, and open.
+	ADreamCityPlotActor* Plot = Place(*World, FVector2D(10000, 5800), FVector2D(1500, 800), 0.0, TEXT("Shop"));
+	AActor* Building = World->SpawnActor<AActor>(FVector(10000, 5800, 0), FRotator::ZeroRotator);
+	USceneComponent* Root = NewObject<USceneComponent>(Building, TEXT("Root"));
+	Building->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Building->AttachToActor(Plot, FAttachmentTransformRules::KeepWorldTransform);
+	const auto Mark = [Building, Root](const TCHAR* Name, const FVector& Where, const bool bGarage)
+	{
+		UDreamCityDoorComponent* Door = NewObject<UDreamCityDoorComponent>(Building, Name);
+		Door->bGarage = bGarage;
+		Door->SetupAttachment(Root);
+		Door->RegisterComponent();
+		Door->SetWorldLocationAndRotation(Where, FRotator(0, 90, 0));
+	};
+	Mark(TEXT("Front"), FVector(10000, 6600, 0), false);
+	Mark(TEXT("Garage"), FVector(9600, 6600, 0), true);
+
+	// The lots round it are cut by its identity; under each of a few, both are met, across open ground.
+	FDreamCityId Lot;
+	for (int32 Identity = 0; Identity < 6; ++Identity)
+	{
+		Plot->PlotId = FGuid(0x5eed, 0, 0, Identity);
+		FDreamCityCompiledCity City;
+		const FDreamCityBuiltCity Built = BuildSmall(*this, *World, City, Files);
+		const FDreamCityLandmark* Landmark = City.Definition.Landmarks.FindByPredicate([Plot](const FDreamCityLandmark& Each) { return Each.Name == Plot->GetLandmarkName(); });
+		TestTrue(TEXT("the plot's landmark has both ways out, the attached building's"), Landmark && Landmark->Doors.Num() == 2);
+		Lot = LotOf(Built, *Plot);
+		int32 Foot = 0;
+		int32 Vehicle = 0;
+		for (const FDreamCityConnection& Connection : Built.Layout.Connections)
+		{
+			if (Connection.Lot != Lot)
+			{
+				continue;
+			}
+			if (!Connection.bConnected)
+			{
+				AddError(FString::Printf(TEXT("plot %d: a way out at %s not met: %s"), Identity, *Connection.From.ToString(), *Connection.Reason));
+				continue;
+			}
+			++(Connection.Kind == EDreamCityConnectionKind::Foot ? Foot : Vehicle);
+			TestTrue(FString::Printf(TEXT("plot %d: met to the main road's street line (%s)"), Identity, *Connection.StreetLine.ToString()), FMath::IsNearlyEqual(Connection.StreetLine.Y, 6800.0, 5.0));
+		}
+		TestEqual(FString::Printf(TEXT("plot %d: the door is a path to the street"), Identity), Foot, 1);
+		TestEqual(FString::Printf(TEXT("plot %d: the garage a driveway"), Identity), Vehicle, 1);
+		TestFalse(FString::Printf(TEXT("plot %d: no lot between its front and the street"), Identity), Built.Layout.Lots.ContainsByPredicate([&Lot](const FDreamCityLot& Each)
+		{
+			return Each.Id != Lot && (InRing(Each.Polygon, FVector2D(10000, 6700)) || InRing(Each.Polygon, FVector2D(9600, 6700)));
+		}));
+	}
+
+	// None without the marks.
+	World->DestroyActor(Building);
+	FDreamCityCompiledCity Bare;
+	const FDreamCityBuiltCity Plain = BuildSmall(*this, *World, Bare, Files);
+	TestFalse(TEXT("no way out the city guesses"), Plain.Layout.Connections.ContainsByPredicate([&Lot](const FDreamCityConnection& Each) { return Each.Lot == Lot; }));
 	return true;
 }
 
