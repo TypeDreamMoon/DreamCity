@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Reverse.h"
+#include "Async/ParallelFor.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
@@ -2187,114 +2188,165 @@ FIntPoint UDreamCityData::CellOf(const FVector& Point, const double CellSize)
 
 TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) const
 {
-	TMap<FIntPoint, FDreamCityCell> Cells;
-	const auto CellAt = [&Cells](const FIntPoint& Key) -> FDreamCityCell&
+	// Done on every thread, the same as one at a time: each triangle's square by its centroid and each piece's by its origin;
+	// then each square's surfaces, the vertices each uses in the order it first uses them, and its pieces, square by square.
+	// What each square holds of a surface, or of a group of pieces: the triangles' first indices, or the pieces, in order.
+	using FInSquares = TMap<FIntPoint, TArray<int32>>;
+	constexpr int32 Chunk = 16384;
+	const auto Gather = [](const int32 Num, TFunctionRef<FIntPoint(int32)> SquareOf)
 	{
-		FDreamCityCell* Found = Cells.Find(Key);
-		if (!Found)
+		TArray<FIntPoint> Keys;
+		Keys.SetNumUninitialized(Num);
+		ParallelFor(FMath::DivideAndRoundUp(Num, Chunk), [&Keys, &SquareOf, Num](const int32 Part)
 		{
-			Found = &Cells.Add(Key);
-			Found->Cell = Key;
-		}
-		return *Found;
-	};
-
-	// Triangles by their centroid; each cell's surface keeps the vertices it uses, in the order it first uses them.
-	for (const FDreamCitySurfaceMesh& Surface : Surfaces)
-	{
-		TMap<FIntPoint, TPair<int32, TMap<int32, int32>>> Remap;
-		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
-		{
-			const FVector3f Centroid = (Surface.Positions[Surface.Indices[Index]] + Surface.Positions[Surface.Indices[Index + 1]] + Surface.Positions[Surface.Indices[Index + 2]]) / 3.0f;
-			const FIntPoint Key = CellOf(FVector(Centroid), CellSize);
-			FDreamCityCell& Cell = CellAt(Key);
-			TPair<int32, TMap<int32, int32>>* Found = Remap.Find(Key);
-			if (!Found)
+			for (int32 Index = Part * Chunk; Index < FMath::Min(Num, (Part + 1) * Chunk); ++Index)
 			{
-				FDreamCitySurfaceMesh& Piece = Cell.Surfaces.AddDefaulted_GetRef();
-				Piece.Kind = Surface.Kind;
-				Piece.Material = Surface.Material;
-				Piece.ExtraUVChannels = Surface.ExtraUVChannels;
-				Found = &Remap.Add(Key);
-				Found->Key = Cell.Surfaces.Num() - 1;
+				Keys[Index] = SquareOf(Index);
 			}
-			FDreamCitySurfaceMesh& Piece = Cell.Surfaces[Found->Key];
-			for (int32 Corner = 0; Corner < 3; ++Corner)
+		});
+		FInSquares Out;
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			Out.FindOrAdd(Keys[Index]).Add(Index);
+		}
+		return Out;
+	};
+	TArray<FInSquares> SurfaceSquares;
+	SurfaceSquares.SetNum(Surfaces.Num());
+	for (int32 Index = 0; Index < Surfaces.Num(); ++Index)
+	{
+		const FDreamCitySurfaceMesh& Surface = Surfaces[Index];
+		SurfaceSquares[Index] = Gather(Surface.Indices.Num() / 3, [&Surface, CellSize](const int32 Triangle)
+		{
+			const FVector3f Centroid = (Surface.Positions[Surface.Indices[Triangle * 3]] + Surface.Positions[Surface.Indices[Triangle * 3 + 1]]
+				+ Surface.Positions[Surface.Indices[Triangle * 3 + 2]]) / 3.0f;
+			return CellOf(FVector(Centroid), CellSize);
+		});
+	}
+	const auto GatherGroups = [&Gather, CellSize](const TArray<FDreamCityInstanceGroup>& Groups)
+	{
+		TArray<FInSquares> Out;
+		Out.SetNum(Groups.Num());
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
+		{
+			const FDreamCityInstanceGroup& Group = Groups[Index];
+			Out[Index] = Gather(Group.Transforms.Num(), [&Group, CellSize](const int32 Piece) { return CellOf(Group.Transforms[Piece].GetLocation(), CellSize); });
+		}
+		return Out;
+	};
+	const TArray<FInSquares> InstanceSquares = GatherGroups(Instances);
+	const TArray<FInSquares> StreetSquares = GatherGroups(StreetPieces);
+
+	// Every square anything lies in, in order of Y then X.
+	TSet<FIntPoint> Keys;
+	const TArray<FInSquares>* const All[] = { &SurfaceSquares, &InstanceSquares, &StreetSquares };
+	for (const TArray<FInSquares>* Each : All)
+	{
+		for (const FInSquares& Squares : *Each)
+		{
+			for (const TPair<FIntPoint, TArray<int32>>& Square : Squares)
 			{
-				const int32 Vertex = Surface.Indices[Index + Corner];
-				int32* Mapped = Found->Value.Find(Vertex);
-				if (!Mapped)
-				{
-					Piece.Positions.Add(Surface.Positions[Vertex]);
-					Piece.UVs.Add(Surface.UVs.IsValidIndex(Vertex) ? Surface.UVs[Vertex] : FVector2f::ZeroVector);
-					// What a mesh authored goes with the vertex it was authored at.
-					if (!Surface.Normals.IsEmpty())
-					{
-						Piece.Normals.Add(Surface.Normals[Vertex]);
-					}
-					if (!Surface.Tangents.IsEmpty())
-					{
-						Piece.Tangents.Add(Surface.Tangents[Vertex]);
-					}
-					if (!Surface.Colors.IsEmpty())
-					{
-						Piece.Colors.Add(Surface.Colors[Vertex]);
-					}
-					if (!Surface.ExtraUVs.IsEmpty())
-					{
-						Piece.ExtraUVs.Append(Surface.ExtraUVs.GetData() + Vertex * Surface.ExtraUVChannels, Surface.ExtraUVChannels);
-					}
-					Mapped = &Found->Value.Add(Vertex, Piece.Positions.Num() - 1);
-					Cell.Bounds += FVector(Surface.Positions[Vertex]);
-				}
-				Piece.Indices.Add(*Mapped);
+				Keys.Add(Square.Key);
 			}
 		}
 	}
-
-	// Pieces by their origin, the lots' and the streets' apart.
-	const auto SplitPieces = [&CellAt, CellSize](const TArray<FDreamCityInstanceGroup>& Groups, TArray<FDreamCityInstanceGroup> FDreamCityCell::* Into)
+	TArray<FDreamCityCell> Out;
+	Out.Reserve(Keys.Num());
+	for (const FIntPoint& Key : Keys)
 	{
-		for (const FDreamCityInstanceGroup& Group : Groups)
+		Out.AddDefaulted_GetRef().Cell = Key;
+	}
+	Out.Sort([](const FDreamCityCell& A, const FDreamCityCell& B) { return A.Cell.Y != B.Cell.Y ? A.Cell.Y < B.Cell.Y : A.Cell.X < B.Cell.X; });
+
+	const auto SplitPieces = [](const TArray<FDreamCityInstanceGroup>& Groups, const TArray<FInSquares>& Squares, FDreamCityCell& Cell, TArray<FDreamCityInstanceGroup>& Into)
+	{
+		for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); ++GroupIndex)
 		{
-			TMap<FIntPoint, int32> GroupOf;
-			for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+			const TArray<int32>* Here = Squares[GroupIndex].Find(Cell.Cell);
+			if (!Here)
 			{
-				const FVector Origin = Group.Transforms[Index].GetLocation();
-				const FIntPoint Key = CellOf(Origin, CellSize);
-				FDreamCityCell& Cell = CellAt(Key);
-				TArray<FDreamCityInstanceGroup>& CellGroups = Cell.*Into;
-				int32* Found = GroupOf.Find(Key);
-				if (!Found)
-				{
-					FDreamCityInstanceGroup& Added = CellGroups.AddDefaulted_GetRef();
-					Added.Mesh = Group.Mesh;
-					Added.Materials = Group.Materials;
-					Found = &GroupOf.Add(Key, CellGroups.Num() - 1);
-				}
-				CellGroups[*Found].Transforms.Add(Group.Transforms[Index]);
+				continue;
+			}
+			const FDreamCityInstanceGroup& Group = Groups[GroupIndex];
+			FDreamCityInstanceGroup& Added = Into.AddDefaulted_GetRef();
+			Added.Mesh = Group.Mesh;
+			Added.Materials = Group.Materials;
+			for (const int32 Index : *Here)
+			{
+				Added.Transforms.Add(Group.Transforms[Index]);
 				if (Group.Instances.IsValidIndex(Index))
 				{
-					CellGroups[*Found].Instances.Add(Group.Instances[Index]);
+					Added.Instances.Add(Group.Instances[Index]);
 				}
 				if (Group.Lots.IsValidIndex(Index))
 				{
-					CellGroups[*Found].Lots.Add(Group.Lots[Index]);
+					Added.Lots.Add(Group.Lots[Index]);
 				}
 				if (!Group.Tints.IsEmpty())
 				{
-					CellGroups[*Found].Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+					Added.Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
 				}
-				Cell.Bounds += Origin;
+				Cell.Bounds += Group.Transforms[Index].GetLocation();
 			}
 		}
 	};
-	SplitPieces(Instances, &FDreamCityCell::Instances);
-	SplitPieces(StreetPieces, &FDreamCityCell::StreetPieces);
-
-	TArray<FDreamCityCell> Out;
-	Cells.GenerateValueArray(Out);
-	Out.Sort([](const FDreamCityCell& A, const FDreamCityCell& B) { return A.Cell.Y != B.Cell.Y ? A.Cell.Y < B.Cell.Y : A.Cell.X < B.Cell.X; });
+	ParallelFor(Out.Num(), [this, &Out, &SurfaceSquares, &InstanceSquares, &StreetSquares, &SplitPieces](const int32 CellIndex)
+	{
+		FDreamCityCell& Cell = Out[CellIndex];
+		// Each surface's triangles here, the vertices they use in the order they are first used.
+		TMap<int32, int32> Remap;
+		for (int32 SurfaceIndex = 0; SurfaceIndex < Surfaces.Num(); ++SurfaceIndex)
+		{
+			const TArray<int32>* Here = SurfaceSquares[SurfaceIndex].Find(Cell.Cell);
+			if (!Here)
+			{
+				continue;
+			}
+			const FDreamCitySurfaceMesh& Surface = Surfaces[SurfaceIndex];
+			FDreamCitySurfaceMesh& Piece = Cell.Surfaces.AddDefaulted_GetRef();
+			Piece.Kind = Surface.Kind;
+			Piece.Material = Surface.Material;
+			Piece.ExtraUVChannels = Surface.ExtraUVChannels;
+			Remap.Reset();
+			Piece.Indices.Reserve(Here->Num() * 3);
+			for (const int32 Triangle : *Here)
+			{
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					const int32 Vertex = Surface.Indices[Triangle * 3 + Corner];
+					int32* Mapped = Remap.Find(Vertex);
+					if (!Mapped)
+					{
+						Piece.Positions.Add(Surface.Positions[Vertex]);
+						Piece.UVs.Add(Surface.UVs.IsValidIndex(Vertex) ? Surface.UVs[Vertex] : FVector2f::ZeroVector);
+						// What a mesh authored goes with the vertex it was authored at.
+						if (!Surface.Normals.IsEmpty())
+						{
+							Piece.Normals.Add(Surface.Normals[Vertex]);
+						}
+						if (!Surface.Tangents.IsEmpty())
+						{
+							Piece.Tangents.Add(Surface.Tangents[Vertex]);
+						}
+						if (!Surface.Colors.IsEmpty())
+						{
+							Piece.Colors.Add(Surface.Colors[Vertex]);
+						}
+						if (!Surface.ExtraUVs.IsEmpty())
+						{
+							Piece.ExtraUVs.Append(Surface.ExtraUVs.GetData() + Vertex * Surface.ExtraUVChannels, Surface.ExtraUVChannels);
+						}
+						Mapped = &Remap.Add(Vertex, Piece.Positions.Num() - 1);
+						Cell.Bounds += FVector(Surface.Positions[Vertex]);
+					}
+					Piece.Indices.Add(*Mapped);
+				}
+			}
+		}
+		// Pieces by their origin, the lots' and the streets' apart.
+		SplitPieces(Instances, InstanceSquares, Cell, Cell.Instances);
+		SplitPieces(StreetPieces, StreetSquares, Cell, Cell.StreetPieces);
+	});
 	return Out;
 }
 
