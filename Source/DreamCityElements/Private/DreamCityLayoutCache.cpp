@@ -166,6 +166,7 @@ namespace DreamCityLayoutCachePrivate
 		Key.Put(Class.bDirections);
 		Key.Put(Class.NoParking);
 		Key.Put(Class.KeepClear);
+		Key.Put(Class.bCornerPosts);
 	}
 
 	void PutStreets(FKey& Key, const FDreamCityStreetSettings& Settings)

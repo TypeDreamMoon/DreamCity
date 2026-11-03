@@ -193,12 +193,14 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
 
 // A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each
 // end of a corner the traffic comes in by, and where a road stops or gives way instead, a stop or a give-way sign there -- its arm over the lanes coming in, the middle lens of its head marked for the
-// traffic to light -- and a bollard by the kerb in the middle of a long corner; nothing on a corner too short for them.
+// traffic to light -- and a bollard by the kerb in the middle of a long corner, or where a road's class says CornerPosts a
+// row of short posts along the kerb instead; nothing on a corner too short for them.
 profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.3m)
 {
     Section -> split(X) "[Path][Verge][Edge]"
     Path(Size = 40cm, Scalable) -> nil
-    Edge(Size = 30cm) -> nil
+    Edge(Size = 30cm) when corner.posts > 0 && corner.length > 3m -> split(Y) "[PostsClear][Posts][PostsClear]"
+    Edge -> nil
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
 
@@ -221,10 +223,18 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     StopEnd -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
     StopEndWord -> point("word", Offset = (0, -10.9cm, 2.25m), Facing = (0, 1, 0))
 
-    Middle(Size = 1m, Scalable) when corner.length > 8m -> split(Y) "[FirstName][Space][Bollard][Space][LastName]"
+    Middle(Size = 1m, Scalable) when corner.length > 8m && corner.posts > 0 -> split(Y) "[FirstName][Space][LastName]"
+    Middle when corner.length > 8m -> split(Y) "[FirstName][Space][Bollard][Space][LastName]"
     Middle -> nil
     Space(Size = 1m, Scalable) -> nil
     Bollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
+
+    // Where corner.posts says, a row of short posts along the kerb, a metre clear of either end, by the crossings, and
+    // 1.2 m or so apart, each 14 cm back from the kerb.
+    PostsClear(Size = 1m) -> nil
+    Posts(Size = 1m, Scalable) -> split(Y) "[Post][PostGap, Post]*"
+    PostGap(Size = 1.2m, Scalable) -> nil
+    Post(Size = Kit.HazardPost.Size.y) -> mesh(Kit.HazardPost, Fit = None, Place = 0)
 
     // A name plate by either end, for the road that comes in there where it has a title, written on both its faces.
     FirstName(Size = 1m) when corner.first_titled > 0 -> NamePlate NameFront NameBack
@@ -256,18 +266,26 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 }
 
 // The traffic lights alone, for a city whose roads have no profile of their own -- no bollards to go with them -- and the
-// direction signs a road's class asks for: a traffic
+// direction signs and the posts along the kerb a road's class asks for: a traffic
 // light by each end of a corner the traffic comes in by, where the junction has lights.
 profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.3m)
 {
     Section -> split(X) "[Path][Verge][Edge]"
     Path(Size = 40cm, Scalable) -> nil
-    Edge(Size = 30cm) -> nil
+    Edge(Size = 30cm) when corner.posts > 0 && corner.length > 3m -> split(Y) "[PostsClear][Posts][PostsClear]"
+    Edge -> nil
     Verge(Size = 60cm) when corner.length > 3m -> split(Y) "[Start][Middle][End]"
     Verge -> nil
     Middle(Size = 1m, Scalable) when corner.length > 6m -> split(Y) "[FirstName][Space][LastName]"
     Middle -> nil
     Space(Size = 1m, Scalable) -> nil
+
+    // Where corner.posts says, a row of short posts along the kerb, a metre clear of either end, by the crossings, and
+    // 1.2 m or so apart, each 14 cm back from the kerb.
+    PostsClear(Size = 1m) -> nil
+    Posts(Size = 1m, Scalable) -> split(Y) "[Post][PostGap, Post]*"
+    PostGap(Size = 1.2m, Scalable) -> nil
+    Post(Size = Kit.HazardPost.Size.y) -> mesh(Kit.HazardPost, Fit = None, Place = 0)
 
     // A name plate by either end, for the road that comes in there where it has a title, written on both its faces.
     FirstName(Size = 1m) when corner.first_titled > 0 -> NamePlate NameFront NameBack

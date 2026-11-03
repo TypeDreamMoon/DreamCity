@@ -679,6 +679,14 @@ namespace DreamCity
 				};
 				Section.Values.Add(CornerValues::FirstDirections, Directed(Corner.First, Section.Values[CornerValues::FirstIn]));
 				Section.Values.Add(CornerValues::LastDirections, Directed(Corner.Last, Section.Values[CornerValues::LastIn]));
+				// A row of posts along its kerb where either road's class says so, at a junction of three roads or more: not
+				// round a bend or a dead end.
+				const auto Posted = [&Network, &Classes](const int32 SubEdge)
+				{
+					const FDreamCityRoadClass* Class = ClassOf(Network, Classes, SubEdge);
+					return Class && Class->Street.bCornerPosts;
+				};
+				Section.Values.Add(CornerValues::Posts, Junction.Cuts.Num() >= 3 && (Posted(Corner.First) || Posted(Corner.Last)) ? 1.0 : 0.0);
 				Out.Add(MoveTemp(Corner));
 			}
 		}

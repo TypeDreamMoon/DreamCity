@@ -435,6 +435,19 @@ namespace DreamCity::KitMeshes
 			}
 		}
 
+		/** A short post round (8, 8) that keeps vehicles off a corner's sidewalk: dark, a foot a little wider, and amber and dark
+		 *  bands in turn over its upper part. */
+		void HazardPost(FPieceBuilder& B)
+		{
+			Column(B, 8, 8, 8, 0, 4, ESurface::Paint);
+			Column(B, 8, 8, 6.5, 4, 44, ESurface::Paint);
+			Column(B, 8, 8, 6.6, 44, 52, ESurface::Hazard);
+			Column(B, 8, 8, 6.5, 52, 58, ESurface::Paint);
+			Column(B, 8, 8, 6.6, 58, 66, ESurface::Hazard);
+			Column(B, 8, 8, 6.5, 66, 74, ESurface::Paint);
+			Column(B, 8, 8, 5, 74, 80, ESurface::Paint);
+		}
+
 		/** A post that marks a gore's middle round (10, 10): a dark foot, a white flexible stem and two amber bands near its top. */
 		void Delineator(FPieceBuilder& B)
 		{
@@ -501,6 +514,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("DirectionArm"), FVector(600, 18, 18), FVector(0, 0, 0), &StreetMeshes::DirectionArm),
 			StreetPiece(TEXT("DirectionPlate"), FVector(440, 12, 240), FVector(0, 0, 0), &StreetMeshes::DirectionPlate),
 			StreetPiece(TEXT("LightColumn"), FVector(30, 30, 340), FVector(15, 15, 0), &StreetMeshes::LightColumn),
+			StreetPiece(TEXT("HazardPost"), FVector(16, 16, 80), FVector(8, 8, 0), &StreetMeshes::HazardPost),
 		};
 	}
 }

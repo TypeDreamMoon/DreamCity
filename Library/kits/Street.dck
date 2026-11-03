@@ -69,4 +69,8 @@ kit "@dreamcity/kits/Street"
     // A column of light for a walk or a square: a dark plinth, a shaft 16 cm square milky white by day and lit a cool white
     // at night on every face, and a dark cap.
     LightColumn { Mesh = "/DreamCity/Kits/Street/SM_LightColumn"; Size = (30cm, 30cm, 340cm); Pivot = (15cm, 15cm, 0); Up = Y; }
+
+    // A short post that keeps vehicles off a corner's sidewalk, 80 cm high: dark, amber and dark bands in turn over its upper
+    // part. The library's corner profiles stand a row of them along the kerb where corner.posts says.
+    HazardPost { Mesh = "/DreamCity/Kits/Street/SM_HazardPost"; Size = (16cm, 16cm, 80cm); Pivot = (8cm, 8cm, 0); Up = Y; }
 }

@@ -108,6 +108,10 @@ struct FDreamCityStreetClass
 	/** The middle of the junctions of three roads or more its roads come into is a box nobody stops in, painted in yellow
 	 *  (Roads.md, Hatched zones). */
 	EDreamCityKeepClear KeepClear = EDreamCityKeepClear::None;
+
+	/** A row of short posts stands along the kerb round the corners of the junctions of three roads or more its roads come
+	 *  into, where a corner profile says so by corner.posts (Grammar.md, Corner profiles). */
+	bool bCornerPosts = false;
 };
 
 struct FDreamCityStreetSettings
