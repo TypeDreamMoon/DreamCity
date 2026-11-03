@@ -62,6 +62,16 @@ namespace DreamCityJunctionMergePrivate
 				Group.MinNode = Sites[Site].Node;
 				GroupOf[Site] = Site;
 			}
+			Stamps.Init(0, Groups.Num());
+			SiteLinks.SetNum(Sites.Num());
+			for (int32 Link = 0; Link < Links.Num(); ++Link)
+			{
+				if (Sites.IsValidIndex(Links[Link].SiteA) && Sites.IsValidIndex(Links[Link].SiteB))
+				{
+					SiteLinks[Links[Link].SiteA].Add(Link);
+					SiteLinks[Links[Link].SiteB].Add(Link);
+				}
+			}
 		}
 
 		/** Where the road on a leg leads: the site at the far end of its link, or a point far along it. */
@@ -238,6 +248,24 @@ namespace DreamCityJunctionMergePrivate
 			// What each group's face needs along its links, kept from round to round until a merge changes the group or
 			// moves a group its roads lead to.
 			TMap<int32, TMap<int32, double>> Needs;
+			const auto Forget = [this, &Needs](const int32 Group)
+			{
+				Needs.Remove(Group);
+				++Stamps[Group];
+			};
+			// What each link came to, kept from round to round while what it was made of is as it was: its two groups, each as
+			// it was stamped -- their members, their centres and the centres their roads lead to.
+			struct FKept
+			{
+				int32 GroupA = INDEX_NONE;
+				int32 GroupB = INDEX_NONE;
+				uint32 StampA = 0;
+				uint32 StampB = 0;
+				bool bOverlaps = false;
+				FCandidate Candidate;
+			};
+			TArray<FKept> Kept;
+			Kept.SetNum(Links.Num());
 			// Every round merges two groups or ends the plan, so there are never more rounds than sites: a city with
 			// hundreds of near junctions has every one of them merged or reported.
 			for (int32 Round = 0; Round < Sites.Num(); ++Round)
@@ -257,6 +285,15 @@ namespace DreamCityJunctionMergePrivate
 					{
 						continue;
 					}
+					FKept& Was = Kept[Link];
+					if (Was.GroupA == GroupA && Was.GroupB == GroupB && Was.StampA == Stamps[GroupA] && Was.StampB == Stamps[GroupB])
+					{
+						if (Was.bOverlaps)
+						{
+							Candidates.Add(Was.Candidate);
+						}
+						continue;
+					}
 					for (const int32 Group : { GroupA, GroupB })
 					{
 						if (!Needs.Contains(Group))
@@ -270,11 +307,17 @@ namespace DreamCityJunctionMergePrivate
 					Candidate.GroupB = GroupB;
 					Candidate.Needed = Needs[GroupA].FindRef(Link) + Needs[GroupB].FindRef(Link);
 					Candidate.Length = LengthNow(Link);
-					if (Candidate.Needed <= Candidate.Length + UE_KINDA_SMALL_NUMBER)
+					Was.GroupA = GroupA;
+					Was.GroupB = GroupB;
+					Was.StampA = Stamps[GroupA];
+					Was.StampB = Stamps[GroupB];
+					Was.bOverlaps = Candidate.Needed > Candidate.Length + UE_KINDA_SMALL_NUMBER;
+					if (!Was.bOverlaps)
 					{
 						continue;
 					}
 					Evaluate(Candidate);
+					Was.Candidate = Candidate;
 					Candidates.Add(Candidate);
 				}
 				if (Candidates.IsEmpty())
@@ -321,21 +364,21 @@ namespace DreamCityJunctionMergePrivate
 
 				// The merged group is shaped again, and so is every group with a road to it: a moved group aims its
 				// roads at where they lead, which is now the merged group's centre.
-				Needs.Remove(Into);
-				Needs.Remove(From);
-				for (const FDreamCityJunctionLink& Road : Links)
+				Forget(Into);
+				Forget(From);
+				for (const int32 Site : Groups[Into].Members)
 				{
-					if (!Sites.IsValidIndex(Road.SiteA) || !Sites.IsValidIndex(Road.SiteB))
+					for (const int32 Link : SiteLinks[Site])
 					{
-						continue;
-					}
-					if (GroupOf[Road.SiteA] == Into)
-					{
-						Needs.Remove(GroupOf[Road.SiteB]);
-					}
-					if (GroupOf[Road.SiteB] == Into)
-					{
-						Needs.Remove(GroupOf[Road.SiteA]);
+						const FDreamCityJunctionLink& Road = Links[Link];
+						if (GroupOf[Road.SiteA] == Into)
+						{
+							Forget(GroupOf[Road.SiteB]);
+						}
+						if (GroupOf[Road.SiteB] == Into)
+						{
+							Forget(GroupOf[Road.SiteA]);
+						}
 					}
 				}
 			}
@@ -380,6 +423,12 @@ namespace DreamCityJunctionMergePrivate
 		const FDreamCityJunctionMergeSettings& Settings;
 		TArray<FGroup> Groups;
 		TArray<int32> GroupOf;
+
+		/** Each group's stamp, changed whenever what its face needs may have: the group merged, or a group its roads lead to. */
+		TArray<uint32> Stamps;
+
+		/** For each site, the links that end at it. */
+		TArray<TArray<int32>> SiteLinks;
 	};
 }
 
