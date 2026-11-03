@@ -70,6 +70,11 @@ namespace DreamCityGeometry
 	TArray<FPolygon> Difference(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips, const FBox2D& Frame = FBox2D(ForceInit));
 	TArray<FPolygon> Intersection(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips, const FBox2D& Frame = FBox2D(ForceInit));
 
+	/** A frame no city reaches past, 2^30 cm (some 10,000 km) either way of the origin. Booleans framed by it snap to one grid,
+	 *  some 2.4e-7 cm fine, whatever else they or the city hold: what they make in one place stays as it was when something
+	 *  changes somewhere else -- a frame drawn round what a city holds moves when what lies at its edge moves. */
+	FBox2D WorldFrame();
+
 	/** Grows (positive) or shrinks (negative) polygons, mitred. */
 	TArray<FPolygon> Offset(TConstArrayView<FPolygon> Polygons, double Distance);
 

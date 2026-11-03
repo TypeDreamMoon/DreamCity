@@ -262,6 +262,12 @@ namespace DreamCityGeometry
 		}
 	}
 
+	FBox2D WorldFrame()
+	{
+		constexpr double Reach = 1073741824.0;
+		return FBox2D(FVector2D(-Reach, -Reach), FVector2D(Reach, Reach));
+	}
+
 	TArray<FPolygon> Union(const TConstArrayView<FPolygon> Polygons, const FBox2D& Frame)
 	{
 		TArray<FPolygon> Result;

@@ -200,11 +200,12 @@ namespace DreamCityDataPrivate
 	}
 
 	/** Square by square of a grid Step wide, each piece of the polygon within a square triangulated by itself, by a
-	 *  triangulation that copes with a hole touching the outline or another hole: whole. */
+	 *  triangulation that copes with a hole touching the outline or another hole: whole. The squares are cut on the world's
+	 *  grid, so a square the polygon changed nothing of comes out as it did. */
 	void AddSquareBySquare(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Step, TFunctionRef<double(const FVector2D&)> HeightAt)
 	{
 		const FBox2D Box = DreamCityGeometry::PolygonBounds(Polygon);
-		const FBox2D Frame = Box.ExpandBy(Step);
+		const FBox2D Frame = DreamCityGeometry::WorldFrame();
 		for (double Y = FMath::FloorToDouble(Box.Min.Y / Step) * Step; Y < Box.Max.Y; Y += Step)
 		{
 			for (double X = FMath::FloorToDouble(Box.Min.X / Step) * Step; X < Box.Max.X; X += Step)
