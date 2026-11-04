@@ -6,6 +6,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityKeptStreets.h"
+#include "DreamCityLayout.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
@@ -245,7 +246,7 @@ namespace DreamCityEditor
 		return Gone;
 	}
 
-	FDreamCityDrawnSmallRoads DrawSmallRoadsIn(ADreamCityActor& Actor, const FBox2D& Box)
+	FDreamCityDrawnSmallRoads DrawSmallRoadsIn(ADreamCityActor& Actor, const FBox2D& Box, const FDreamCityLayout* AsBuilt)
 	{
 		using namespace DreamCitySmallRoadsPrivate;
 		FDreamCityDrawnSmallRoads Out;
@@ -256,17 +257,20 @@ namespace DreamCityEditor
 			Out.Error = LOCTEXT("DrawNoCity", "compile the city before drawing its small roads.");
 			return Out;
 		}
-		if (!City->KeepsFills())
+		if (!AsBuilt && !City->KeepsFills())
 		{
 			Out.Error = LOCTEXT("DrawOlderBake", "it was baked by an older DreamCity, which did not keep the small roads its fills laid: compile it, then draw them.");
 			return Out;
 		}
+		const TArray<FDreamCityKeptArea>& FilledAreas = AsBuilt ? AsBuilt->FilledAreas : City->FilledAreas;
+		const TArray<FDreamCityKeptStreet>& FilledStreets = AsBuilt ? AsBuilt->Filled : City->FilledStreets;
+		const FDreamCityNetwork& Network = AsBuilt ? AsBuilt->Network : City->Network;
 		const FString File = DreamCity::Project::ResolveCity(Actor.Source);
 		Out.Folder = FPaths::GetBaseFilename(File) + TEXT("/Streets");
 
 		// The blocks the box touches, and the roads the fills laid in them.
 		TArray<FDreamCityKeptArea> Areas;
-		for (const FDreamCityKeptArea& Area : City->FilledAreas)
+		for (const FDreamCityKeptArea& Area : FilledAreas)
 		{
 			if (Area.Polygon.Num() >= 3 && FBox2D(Area.Polygon).Intersect(Box))
 			{
@@ -276,7 +280,7 @@ namespace DreamCityEditor
 		// A street along a landmark's ground follows the ground, not a hand: it is kept as it is, not drawn.
 		TArray<const FDreamCityKeptStreet*> Streets;
 		TArray<const FDreamCityKeptStreet*> Along;
-		for (const FDreamCityKeptStreet& Street : City->FilledStreets)
+		for (const FDreamCityKeptStreet& Street : FilledStreets)
 		{
 			const FVector2D Middle = Halfway(Street.Points);
 			if (Street.Points.Num() >= 2 && Areas.ContainsByPredicate([&Street, &Middle](const FDreamCityKeptArea& Area)
@@ -314,7 +318,7 @@ namespace DreamCityEditor
 
 		// The roads' heights where the city laid them.
 		TMap<FDreamCityId, TArray<FVector>> Laid;
-		for (const FDreamCitySubEdge& Edge : City->Network.SubEdges)
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
 		{
 			Laid.FindOrAdd(Edge.Parent).Append(Edge.Points);
 		}

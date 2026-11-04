@@ -25,8 +25,9 @@ struct FDreamCityCompiledCity;
  *   UnrealEditor-Cmd <project> -run=DreamCityDrawRoads -City=<file> -Streets [-Box=x0,y0,x1,y1] [-Map=/Game/...] [-Write [-Anyway]]
  *
  * Draws the small roads the city's fills laid instead, as the city actor's Draw Small Roads As Splines does
- * (DreamCityEditor::DrawSmallRoadsIn): those in the blocks the box touches, in metres, or every one; and writes only where
- * the city read from them is the same, lot for lot -- or, with -Anyway, saying how many lots are not.
+ * (DreamCityEditor::DrawSmallRoadsIn), as the city is built now rather than as it was last baked: those in the blocks the
+ * box touches, in metres, or every one; and writes only where the city read from them is the same, lot for lot -- or, with
+ * -Anyway, saying how many lots are not.
  */
 UCLASS()
 class UDreamCityDrawRoadsCommandlet : public UCommandlet

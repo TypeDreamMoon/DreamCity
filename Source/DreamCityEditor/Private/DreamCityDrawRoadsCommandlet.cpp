@@ -208,7 +208,7 @@ int32 UDreamCityDrawRoadsCommandlet::DrawStreets(UWorld& World, const FString& F
 	}
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City, nullptr, nullptr, Actor->Overrides);
 	const uint64 AsItWas = LotsPrint(Built);
-	const DreamCityEditor::FDreamCityDrawnSmallRoads Drawn = DreamCityEditor::DrawSmallRoadsIn(*Actor, Box);
+	const DreamCityEditor::FDreamCityDrawnSmallRoads Drawn = DreamCityEditor::DrawSmallRoadsIn(*Actor, Box, &Built.Layout);
 	if (!Drawn.Error.IsEmpty())
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("%s"), *Drawn.Error.ToString());

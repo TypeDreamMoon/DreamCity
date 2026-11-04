@@ -176,8 +176,9 @@ again as for any change to the level (`DreamCity.Editor.SmallRoads.DrawnAsSpline
 
     UnrealEditor-Cmd <project> -run=DreamCityDrawRoads -City=<file> -Streets [-Box=x0,y0,x1,y1] [-Write [-Anyway]]
 
-draws them the same way, in the box in metres, builds the city from the splines and writes only where its lots are the
-lots it had -- saying, else, which are cut otherwise, and writing all the same with `-Anyway`.
+draws them the same way, from the city as it builds now rather than as it was last baked, in the box in metres, builds the
+city from the splines and writes only where its lots are the lots it had -- saying, else, which are cut otherwise, and
+writing all the same with `-Anyway`.
 
 ## Reshaping a lot
 
