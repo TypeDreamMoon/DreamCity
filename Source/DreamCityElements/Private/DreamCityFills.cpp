@@ -1776,6 +1776,283 @@ FDreamCityFillResult FillFields(const FDreamCityFillFrame& Frame, const FDreamCi
 	return Result;
 }
 
+namespace DreamCityFillsPrivate
+{
+	/** A straight run of a block's outline, k counted from the anchor's corner. */
+	struct FLoopRun
+	{
+		int32 Index = 0;
+		FVector2D Start = FVector2D::ZeroVector;
+		FVector2D Direction = FVector2D(1, 0);
+		double Length = 0;
+
+		/** How far the road along it reaches out from its middle: the less, the quieter. */
+		double Reach = 0;
+	};
+
+	/** A corner of the outline turns more than this, radians. */
+	constexpr double LoopCorner = UE_DOUBLE_PI / 12.0;
+
+	/** A run bending more than this off its chord is parted where it does, cm. */
+	constexpr double LoopBend = 150.0;
+
+	/** How far apart a lane's checks along it lie, cm. */
+	constexpr double LoopStep = 100.0;
+
+	TArray<FLoopRun> LoopRunsOf(const FDreamCityFillFrame& Frame)
+	{
+		TArray<FLoopRun> Runs;
+		const TArray<FVector2D>& Ring = Frame.Polygon;
+		const int32 Num = Ring.Num();
+		const auto At = [&Ring, Num](const int32 Index) -> const FVector2D& { return Ring[((Index % Num) + Num) % Num]; };
+		const auto IsCorner = [&At](const int32 Index)
+		{
+			const FVector2D In = At(Index) - At(Index - 1);
+			const FVector2D Out = At(Index + 1) - At(Index);
+			if (In.IsNearlyZero() || Out.IsNearlyZero())
+			{
+				return false;
+			}
+			return FMath::Abs(FMath::Atan2(Cross(In, Out), FVector2D::DotProduct(In, Out))) > LoopCorner;
+		};
+		// From the corner at or after the point nearest the anchor; all round from that point where there is none.
+		int32 Nearest = 0;
+		for (int32 Index = 1; Index < Num; ++Index)
+		{
+			if (FVector2D::DistSquared(Ring[Index], Frame.Anchor) < FVector2D::DistSquared(Ring[Nearest], Frame.Anchor))
+			{
+				Nearest = Index;
+			}
+		}
+		int32 First = Nearest;
+		for (int32 Step = 0; Step < Num; ++Step)
+		{
+			if (IsCorner(Nearest + Step))
+			{
+				First = Nearest + Step;
+				break;
+			}
+		}
+		int32 From = First;
+		while (From < First + Num)
+		{
+			int32 To = From + 1;
+			while (To < First + Num && !IsCorner(To))
+			{
+				// Bending too far off the chord to the next point parts the run at this one.
+				const FVector2D A = At(From);
+				const FVector2D B = At(To + 1);
+				bool bBends = false;
+				for (int32 Between = From + 1; Between <= To && !bBends; ++Between)
+				{
+					bBends = FVector2D::Distance(At(Between), NearestOnSegment(A, B, At(Between))) > LoopBend;
+				}
+				if (bBends)
+				{
+					break;
+				}
+				++To;
+			}
+			const FVector2D A = At(From);
+			const FVector2D B = At(To);
+			if (FVector2D::Distance(A, B) > 1.0)
+			{
+				FLoopRun& Run = Runs.AddDefaulted_GetRef();
+				Run.Index = Runs.Num() - 1;
+				Run.Start = A;
+				Run.Direction = (B - A).GetSafeNormal();
+				Run.Length = FVector2D::Distance(A, B);
+				// The road nearest its middle.
+				const FVector2D Middle = (A + B) * 0.5;
+				double Best = TNumericLimits<double>::Max();
+				for (const FDreamCityFillStreet& Street : Frame.Streets)
+				{
+					if (Street.Line.Num() >= 2)
+					{
+						const double Distance = DreamCityGeometry::ClosestOnPolyline(Middle, Street.Line, false).Distance;
+						if (Distance < Best)
+						{
+							Best = Distance;
+							Run.Reach = Street.Reach;
+						}
+					}
+				}
+			}
+			From = To;
+		}
+		return Runs;
+	}
+
+	/** A lane's U: off the road at Base0, Depth in, along to Base1 and back, its turns Radius round. Its legs start a
+	 *  little outside the road's middle, to be cut where they cross it. */
+	TArray<FVector2D> LoopLane(const FVector2D& Base0, const FVector2D& Base1, const FVector2D& Along, const FVector2D& In, const double Depth, const double Radius)
+	{
+		constexpr int32 TurnSteps = 4;
+		constexpr double Outside = 300.0;
+		TArray<FVector2D> Points;
+		Points.Add(Base0 - In * Outside);
+		const FVector2D Turn0 = Base0 + In * (Depth - Radius) + Along * Radius;
+		for (int32 Step = 0; Step <= TurnSteps; ++Step)
+		{
+			const double Angle = UE_DOUBLE_HALF_PI * Step / TurnSteps;
+			Points.Add(Turn0 + (Along * -FMath::Cos(Angle) + In * FMath::Sin(Angle)) * Radius);
+		}
+		const FVector2D Turn1 = Base1 + In * (Depth - Radius) - Along * Radius;
+		for (int32 Step = 0; Step <= TurnSteps; ++Step)
+		{
+			const double Angle = UE_DOUBLE_HALF_PI * Step / TurnSteps;
+			Points.Add(Turn1 + (Along * FMath::Sin(Angle) + In * FMath::Cos(Angle)) * Radius);
+		}
+		Points.Add(Base1 - In * Outside);
+		return Points;
+	}
+
+	/** Points along a polyline, Step apart, its ends included. */
+	TArray<FVector2D> Samples(const TArray<FVector2D>& Line, const double Step)
+	{
+		TArray<FVector2D> Out;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const int32 Count = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(Line[Index], Line[Index + 1]) / Step));
+			for (int32 Sample = 0; Sample < Count; ++Sample)
+			{
+				Out.Add(FMath::Lerp(Line[Index], Line[Index + 1], double(Sample) / Count));
+			}
+		}
+		if (!Line.IsEmpty())
+		{
+			Out.Add(Line.Last());
+		}
+		return Out;
+	}
+}
+
+FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCityLoopSettings& Settings)
+{
+	using namespace DreamCityFillsPrivate;
+
+	FDreamCityFillResult Result;
+	if (Frame.Polygon.Num() < 3 || Settings.Depth <= 0 || Settings.Span <= 0)
+	{
+		return Result;
+	}
+	const FFillRegion Region = RegionOf(Frame);
+	TArray<FLoopRun> Runs = LoopRunsOf(Frame);
+	Runs.Sort([](const FLoopRun& A, const FLoopRun& B)
+	{
+		const int64 ReachA = FMath::RoundToInt64(A.Reach / 10.0);
+		const int64 ReachB = FMath::RoundToInt64(B.Reach / 10.0);
+		if (ReachA != ReachB)
+		{
+			return ReachA < ReachB;
+		}
+		const int64 LengthA = FMath::RoundToInt64(A.Length / 10.0);
+		const int64 LengthB = FMath::RoundToInt64(B.Length / 10.0);
+		return LengthA != LengthB ? LengthA > LengthB : A.Index < B.Index;
+	});
+
+	// Each lane laid: its points, and the ground it holds between it and its road, as far out as a road of the fill needs.
+	struct FLaid
+	{
+		TArray<FVector2D> Samples;
+		TArray<FVector2D> Held;
+	};
+	TArray<FLaid> Laid;
+	const double Room = Frame.Room;
+	const double Ends = Room + 200.0;
+	const double Gap = Settings.Depth;
+	for (const FLoopRun& Run : Runs)
+	{
+		const double Usable = Run.Length - 2.0 * Ends;
+		if (Run.Reach < 0.0 || Usable < Settings.MinSpan)
+		{
+			continue;
+		}
+		int32 Count = FMath::Max(1, FMath::CeilToInt32((Usable + Gap) / (Settings.Span + Gap)));
+		while (Count > 1 && (Usable - (Count - 1) * Gap) / Count < Settings.MinSpan)
+		{
+			--Count;
+		}
+		const double Each = (Usable - (Count - 1) * Gap) / Count;
+		const FVector2D In(-Run.Direction.Y, Run.Direction.X);
+		for (int32 Lane = 0; Lane < Count; ++Lane)
+		{
+			const FVector2D Base0 = Run.Start + Run.Direction * (Ends + Lane * (Each + Gap));
+			const FVector2D Base1 = Base0 + Run.Direction * Each;
+			// As deep as the block allows, down to half the depth asked, and never so shallow it runs beside its road.
+			for (double Depth = Settings.Depth; Depth >= Settings.Depth * 0.5 - 1.0 && Depth >= Room - 1.0; Depth -= Settings.Depth * 0.125)
+			{
+				const double Radius = FMath::Min3(Settings.Radius, Depth * 0.5, Each * 0.5);
+				TArray<FVector2D> Points = LoopLane(Base0, Base1, Run.Direction, In, Depth, Radius);
+				const TArray<FVector2D> Checks = Samples(Points, LoopStep);
+				const TArray<FVector2D> Held = {
+					Base0 - Run.Direction * Room - In * Room, Base1 + Run.Direction * Room - In * Room,
+					Base1 + Run.Direction * Room + In * (Depth + Room), Base0 - Run.Direction * Room + In * (Depth + Room) };
+				bool bFits = true;
+				for (const FVector2D& Point : Checks)
+				{
+					const double Deep = FVector2D::DotProduct(Point - Run.Start, In);
+					if (Deep <= 1.0)
+					{
+						continue;
+					}
+					// As far from the block's edge as a road needs; nearer its own road, no nearer anything else than to that,
+					// so a leg by a sharp corner does not run along the road beside.
+					const double Clear = Deep >= Room - 1.0 ? Room : Deep - LoopBend - 50.0;
+					if (!InsideRings(Region.Rings, Point) || DistanceToOutline(Region.Rings, Point) < Clear)
+					{
+						bFits = false;
+						break;
+					}
+					for (const FLaid& Other : Laid)
+					{
+						if (DreamCityGeometry::PointInRing(Point, Other.Held))
+						{
+							bFits = false;
+							break;
+						}
+					}
+					if (!bFits)
+					{
+						break;
+					}
+				}
+				for (int32 Other = 0; Other < Laid.Num() && bFits; ++Other)
+				{
+					bFits = !Laid[Other].Samples.ContainsByPredicate([&Held](const FVector2D& Point) { return DreamCityGeometry::PointInRing(Point, Held); });
+				}
+				if (!bFits)
+				{
+					continue;
+				}
+				// Its legs cut where they leave the block, on its road.
+				for (const bool bLast : { false, true })
+				{
+					const FVector2D Inner = bLast ? Points.Last(1) : Points[1];
+					for (const TPair<double, double>& Span : InsideSpans(Region.Rings, Inner, -In))
+					{
+						if (Span.Key <= 0.0 && Span.Value >= 0.0)
+						{
+							(bLast ? Points.Last() : Points[0]) = Inner - In * Span.Value;
+						}
+					}
+				}
+				FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+				Builder.Text(TEXT("loop")).Id(Frame.Face).Int(Run.Index).Int(Lane);
+				FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
+				Road.ParentEdge = Builder.Build();
+				Road.Recipe = Builder.Recipe();
+				Road.Class = Settings.Class;
+				Road.Points = MoveTemp(Points);
+				Laid.Add({ Checks, Held });
+				break;
+			}
+		}
+	}
+	Result.Roads.Sort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B) { return A.ParentEdge < B.ParentEdge; });
+	return Result;
+}
+
 namespace DreamCity
 {
 	FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District, const uint64 DistrictSeed,
@@ -1793,6 +2070,18 @@ namespace DreamCity
 			{
 				Frame.Holes.Add(Hole.Points);
 			}
+		}
+		for (const FDreamCityBlockSide& Side : Block.Sides)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			FDreamCityFillStreet& Street = Frame.Streets.AddDefaulted_GetRef();
+			for (const FVector& Point : Edge.Points)
+			{
+				Street.Line.Add(FVector2D(Point));
+			}
+			// The boundary, water and walls are no roads to leave by.
+			const bool bRoad = !Network.ParentEdges.IsValidIndex(Edge.ParentIndex) || Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
+			Street.Reach = bRoad ? Edge.Width * 0.5 + FMath::Max(Edge.Sidewalk, 0.0) : -1.0;
 		}
 
 		// The anchor: the boundary's node with the smallest identity.

@@ -122,10 +122,39 @@ Streets that follow a field: curved where the roads round the block curve, strai
   they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew, and what
   hands changed on the lots follows by place.
 
+## Loop -- `FillLoop`
+
+Lanes in a U, the way homes off a quiet street are reached: each lane leaves one of the block's quietest roads, runs
+along it a depth in, and comes back to it, a row of homes between the two -- a single lane round a row of houses, its
+mouth on the street.
+
+- The block's outline is taken as straight runs: a corner turns more than 15 degrees, and a run bending more than 1.5 m
+  off its chord is parted there too. Run k is counted from the corner at or after the one nearest the anchor.
+- The runs are tried quietest first -- the road along each reaching least out from its middle, half its width and its
+  sidewalk (`FDreamCityFillFrame::Streets`) -- then longest, then by k. A run along the city's boundary, water, a wall or
+  a way for people on foot alone has no lane leave it.
+- Along a run a lane keeps the room a road of the fill needs beside the block's from each end, and a run longer than
+  `Span` takes several, `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is
+  `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
+- A lane is laid where all of it lies in the block, clear of its holes and obstacles, as far from its edge as a road of
+  the fill needs wherever it is deeper in than that -- and no nearer any other edge than its own road where it is not,
+  so a leg by a sharp corner does not run along the road beside -- and clear of every lane laid before it. Else it is
+  laid shallower, down to half the depth or the room a road needs, and else not at all: a deep block takes a lane off
+  its far road too, a shallow one a shallower lane, a small one none.
+- Lane i along run k is `H(Edge, district, "loop", face, k, i)`. Nothing is random.
+
+```
+class Lane { Width = 5m; Sidewalk = 1.5m; }
+district Homes {
+    Fill    = grid(Cell = (80m, 55m), Class = Local);
+    Infill  = loop(Depth = 30m, Span = 90m, Class = Lane);
+}
+```
+
 ## Infill -- a fill inside the fill's blocks
 
-A district's `Infill` is a second fill, a grid or an old town's lanes, laid in each block its own fill (and its patches'
-fills) closed: the small roads of a big city's blocks -- ways on foot through them between the buildings, with a class
+A district's `Infill` is a second fill, a grid, an old town's lanes or lanes in a U, laid in each block its own fill (and
+its patches' fills) closed: the small roads of a big city's blocks -- ways on foot through them between the buildings, with a class
 `Foot = true`, or narrow lanes -- of a class of their own. The city's roads, the fills' and the patches' are planarized
 and refined first, as the layout will be, and every block they close whose district (or patch) has an `Infill` is laid
 again by it, keeping clear of what a fill keeps clear of. What it lays is numbered as the fill numbers its own, from the

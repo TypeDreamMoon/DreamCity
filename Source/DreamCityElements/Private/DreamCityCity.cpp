@@ -2304,6 +2304,7 @@ namespace DreamCity
 			case EDreamCityFillKind::Patchwork: Class = Rules.Patchwork.Class; break;
 			case EDreamCityFillKind::Tensor: Class = Rules.Tensor.Class; break;
 			case EDreamCityFillKind::Fields: Class = Rules.Fields.Class; break;
+			case EDreamCityFillKind::Loop: Class = Rules.Loop.Class; break;
 			case EDreamCityFillKind::None: break;
 			}
 			FDreamCityFillRoad Probe;
@@ -2354,14 +2355,18 @@ namespace DreamCity
 				}
 			}
 			// And the ways for people on foot alone round the block: no street of its ends on one, which no car goes on, nor
-			// crosses its steps; it is taken back from one as from a ramp.
-			for (const FDreamCityBlockSide& Side : Block.Sides)
+			// crosses its steps; it is taken back from one as from a ramp. No lane leaves the block by one.
+			for (int32 SideIndex = 0; SideIndex < Block.Sides.Num(); ++SideIndex)
 			{
-				const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Block.Sides[SideIndex].SubEdge];
 				const FDreamCityStreetClass* Way = Streets.Classes.Find(Edge.Class);
 				if (!Way || !Way->bFoot || Edge.Points.Num() < 2)
 				{
 					continue;
+				}
+				if (Frame.Streets.IsValidIndex(SideIndex))
+				{
+					Frame.Streets[SideIndex].Reach = -1.0;
 				}
 				TArray<FVector2D> Line;
 				for (const FVector& Point : Edge.Points)
@@ -2426,6 +2431,9 @@ namespace DreamCity
 					break;
 				}
 				Result = FillFields(Frame, Rules.Fields);
+				break;
+			case EDreamCityFillKind::Loop:
+				Result = FillLoop(Frame, Rules.Loop);
 				break;
 			case EDreamCityFillKind::None:
 				break;

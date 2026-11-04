@@ -50,6 +50,17 @@ struct FDreamCityFillOverhead
 	double HalfWidth = 0;
 };
 
+/** A road round the block, for a fill that asks which of them is the quietest (FillLoop). */
+struct FDreamCityFillStreet
+{
+	/** Its middle, in plan, cm. */
+	TArray<FVector2D> Line;
+
+	/** How far it reaches out from its middle -- its half width and its sidewalk -- cm: the narrower, the quieter. Negative
+	 *  for an edge no lane leaves by: the city's boundary, water, a wall, a way for people on foot alone. */
+	double Reach = 0;
+};
+
 /** Where a fill counts from. */
 struct FDreamCityFillFrame
 {
@@ -69,6 +80,9 @@ struct FDreamCityFillFrame
 
 	/** The raised roads its roads pass under. */
 	TArray<FDreamCityFillOverhead> Overheads;
+
+	/** The roads round it (DreamCity::FillFrameOf). */
+	TArray<FDreamCityFillStreet> Streets;
 
 	/** How far apart a road of the fill and one of the block's own need their centrelines to run side by side, cm: a gap
 	 *  narrower than this between the block's roads and what the fill keeps clear of holds no road, and is kept clear
@@ -248,6 +262,30 @@ struct FDreamCityFieldSettings
 	FName Class;
 };
 
+/**
+ * Lanes in a U, the way homes are reached off a quiet street: each lane leaves one of the block's quietest roads, runs
+ * along it a depth in, and comes back to it, a row of homes between the two. A road long enough takes several side by
+ * side, a depth apart; a block deep enough takes one off another of its roads too, where it keeps clear of the first.
+ */
+struct FDreamCityLoopSettings
+{
+	/** How far in from the road it leaves a lane runs along it, middle to middle, cm. A block too shallow for it takes a
+	 *  lane as deep as it allows, down to half of this or the room a road of the fill needs beside the block's, and none
+	 *  where it allows less. */
+	double Depth = 3000;
+
+	/** How far along its road one lane runs at most, cm: a longer road takes several. */
+	double Span = 12000;
+
+	/** How far along its road one lane runs at least, cm: a road too short for one takes none. */
+	double MinSpan = 3000;
+
+	/** The radius a lane turns on from its legs into its stretch along the road, cm. */
+	double Radius = 600;
+
+	FName Class;
+};
+
 /** One patch: a district of its own, H(District, district, "patch", face, i, j) from its lattice position. */
 struct FDreamCityPatch
 {
@@ -317,6 +355,18 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillTensor(const FDreamCityFillFrame&
  */
 DREAMCITYELEMENTS_API FDreamCityFillResult FillFields(const FDreamCityFillFrame& Frame, const FDreamCityFieldSettings& Settings);
 
+/**
+ * Lanes in a U. The block's outline is taken as straight runs, k counted from the corner at or after the one nearest its
+ * anchor -- a corner turns more than 15 degrees, and a run bending more than 1.5 m off its chord is parted there too --
+ * and the runs are tried quietest first (the road along each reaching least out from its middle, FDreamCityFillFrame::
+ * Streets), then longest, then by k. Along a run, the lanes keep the room a road of the fill needs from its ends; each is
+ * H(Edge, district, "loop", face, k, i), i counted along the run. A lane is laid where all of it lies in the block, clear
+ * of its holes and obstacles, as far from its edge as a road of the fill needs wherever it is deeper in than that and no
+ * nearer any other edge than its own road where it is not, and clear of every lane laid before it; else shallower, and
+ * else not at all. Nothing is random.
+ */
+DREAMCITYELEMENTS_API FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCityLoopSettings& Settings);
+
 struct FDreamCityNetwork;
 struct FDreamCityBlock;
 
@@ -325,8 +375,9 @@ namespace DreamCity
 	/**
 	 * The frame a fill counts from in a block: the block's outer outline and its other rings, its anchor -- the node on
 	 * its boundary with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the
-	 * road with the smallest parent edge identity among those that do. The seed is H(seed, district seed, block). It
-	 * keeps clear of nothing: what the block holds is the caller's to add (FDreamCityFillFrame::Obstacles).
+	 * road with the smallest parent edge identity among those that do; and its roads, as wide as each reaches. The seed is
+	 * H(seed, district seed, block). It keeps clear of nothing: what the block holds is the caller's to add
+	 * (FDreamCityFillFrame::Obstacles).
 	 */
 	DREAMCITYELEMENTS_API FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District,
 		uint64 DistrictSeed, bool bRecordRecipes = false);

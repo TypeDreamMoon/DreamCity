@@ -100,6 +100,7 @@ enum class EDreamCityFillKind : uint8
 	Organic,
 	Tensor,
 	Fields,
+	Loop,
 };
 
 struct FDreamCityFillRules
@@ -112,6 +113,7 @@ struct FDreamCityFillRules
 	FDreamCityOrganicSettings Organic;
 	FDreamCityTensorSettings Tensor;
 	FDreamCityFieldSettings Fields;
+	FDreamCityLoopSettings Loop;
 };
 
 struct FDreamCityDistrictRules

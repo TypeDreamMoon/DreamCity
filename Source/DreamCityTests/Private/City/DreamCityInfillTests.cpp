@@ -103,7 +103,7 @@ bool FDreamCityInfillKindsTest::RunTest(const FString& Parameters)
 	const FDreamCityCompiledCity Patchwork = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Patches));
 	TestTrue(TEXT("a patchwork is not"), Patchwork.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
 	{
-		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("Infill is grid(...), organic(...) or none"));
+		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("Infill is grid(...), organic(...), loop(...) or none"));
 	}));
 	return true;
 }

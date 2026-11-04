@@ -4211,12 +4211,12 @@ namespace DreamCity::Dct
 					}
 					else if (Name == TEXT("Infill"))
 					{
-						// Laid in the blocks the fill closes: streets of a grid or an old town's lanes, nothing that makes districts or
-						// fields or follows a field of its own.
+						// Laid in the blocks the fill closes: streets of a grid, an old town's lanes or lanes in a U, nothing that makes
+						// districts or fields or follows a field of its own.
 						const FAstCall* Call = CallOf(Statement);
-						if (WordOf(Statement) != TEXT("none") && !(Call && (Call->Name == TEXT("grid") || Call->Name == TEXT("organic"))))
+						if (WordOf(Statement) != TEXT("none") && !(Call && (Call->Name == TEXT("grid") || Call->Name == TEXT("organic") || Call->Name == TEXT("loop"))))
 						{
-							Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Infill is grid(...), organic(...) or none"));
+							Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Infill is grid(...), organic(...), loop(...) or none"));
 						}
 						else
 						{
@@ -4366,7 +4366,7 @@ namespace DreamCity::Dct
 
 			void CompileFill(const FDctStatement& Statement, FDreamCityFillRules& Fill)
 			{
-				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...), fields(...) or none");
+				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...), fields(...), loop(...) or none");
 				Fill = FDreamCityFillRules();
 				if (WordOf(Statement) == TEXT("none"))
 				{
@@ -4474,6 +4474,28 @@ namespace DreamCity::Dct
 						return;
 					}
 					Fill.Kind = EDreamCityFillKind::Fields;
+				}
+				else if (Call->Name == TEXT("loop"))
+				{
+					if (!Bind(*Call, { TEXT("Depth"), TEXT("Span"), TEXT("MinSpan"), TEXT("Radius"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityLoopSettings& Loop = Fill.Loop;
+					if ((Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Depth"), 500.0, TNumericLimits<double>::Max(), Loop.Depth))
+						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Span"), 500.0, TNumericLimits<double>::Max(), Loop.Span))
+						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Length, TEXT("MinSpan"), 500.0, TNumericLimits<double>::Max(), Loop.MinSpan))
+						|| (Bound[3] && !ReadBetween(Bound[3], EDim::Length, TEXT("Radius"), 0.0, TNumericLimits<double>::Max(), Loop.Radius))
+						|| !ReadFillClass(*Call, Bound[4], Loop.Class))
+					{
+						return;
+					}
+					if (Loop.MinSpan > Loop.Span)
+					{
+						Error(Codes::WrongArgument, (Bound[2] ? Bound[2] : Bound[1])->Pos, TEXT("a loop's MinSpan is at most its Span"));
+						return;
+					}
+					Fill.Kind = EDreamCityFillKind::Loop;
 				}
 				else
 				{
@@ -5400,7 +5422,7 @@ namespace DreamCity::Dct
 					return INDEX_NONE;
 				}
 				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),
-					TEXT("patchwork"), TEXT("tensor"), TEXT("fields"), TEXT("subdivide"), TEXT("water"), TEXT("wall") };
+					TEXT("patchwork"), TEXT("tensor"), TEXT("fields"), TEXT("loop"), TEXT("streets"), TEXT("subdivide"), TEXT("water"), TEXT("wall") };
 				for (const TCHAR* Word : NotValues)
 				{
 					if (Name.Equals(Word, ESearchCase::CaseSensitive))

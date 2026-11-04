@@ -641,7 +641,8 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
-  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)` or `none`. A grid's `Turn` and a
+  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)`, `loop(Depth, Span, MinSpan, Radius,
+  Class)` (lanes in a U off the block's quietest road, `Fills.md`) or `none`. A grid's `Turn` and a
   fields fill's `Orient` turn it from the block's own axis: a fixed angle, or one asked of each block --
   `Turn = follow(Arterial)`, `Turn = 0deg ± 4deg` -- that may read `follow()`, block.\*, `noise()`, `highest`,
   `center`, `dist()` and draw. Fields given an `Orient` are laid along it and across it; without one each piece is cut
@@ -651,9 +652,9 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
   `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
   declared after the district.
-- **Infill** is a second fill, `grid(...)` or `organic(...)`, or `none`: laid again inside each block the fill (and its
-  patches' fills) closes, with roads of a class of its own -- ways on foot through big blocks between their buildings, with
-  a class `Foot = true`, or narrow lanes. Its roads are numbered apart from the fill's, the lots face them, and a
+- **Infill** is a second fill, `grid(...)`, `organic(...)` or `loop(...)`, or `none`: laid again inside each block the
+  fill (and its patches' fills) closes, with roads of a class of its own -- ways on foot through big blocks between their
+  buildings, with a class `Foot = true`, narrow lanes, or lanes in a U round a row of homes. Its roads are numbered apart from the fill's, the lots face them, and a
   `Reserve` with an `Area` may keep a small block they close as a square (`Fills.md`, Infill).
 - **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea, MaxArea, Flag, Inner, MinWidth,
   Notch, MinCorner)`, or `whole`: each block one lot. `Inner` is `Lots`, `Courtyard` or `Merge`; `Flag` is `Allow` (a
