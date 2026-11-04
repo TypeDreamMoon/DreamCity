@@ -2,13 +2,15 @@
 
 // Small roads kept: a block mostly where they were kept takes them, as they lay, when a road round it moves -- what lies
 // inside left to the centimetre, each end that met the block's outline met to it again -- where a block filled again would
-// lay them anew; a locked end stays and is said; and let go, the blocks are filled again as if nothing had been kept.
+// lay them anew; a locked end stays and is said; and let go, the blocks are filled again as if nothing had been kept. Where
+// nothing moved, kept or drawn by hand from the fills, they leave the city as it was to the last bit.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityFills.h"
 #include "DreamCityKeptStreets.h"
 #include "DreamCityLayout.h"
+#include "Fixtures/DreamCityCityFixture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -209,6 +211,150 @@ bool FDreamCityKeptToTheBitTest::RunTest(const FString& Parameters)
 	const TArray<FDreamCityFillRoad> Round = DreamCity::Kept::Adapt({ Loop }, 0, Frame, Said);
 	TestTrue(TEXT("a loop comes back a loop, as it was"), Round.Num() == 1 && Round[0].bClosed && Round[0].Points == Loop.Points);
 	TestEqual(TEXT("nothing said"), Said.Num(), 0);
+	return true;
+}
+
+namespace DreamCityKeptStreetTests
+{
+	/** A main road along X through the origin, an avenue across it at a slant, a grid of streets turned to neither in each block,
+	 *  ways on foot through the blocks those close, open ground reserved, and a tower whose ground the streets run along; and
+	 *  the small roads of Exact/Streets drawn by hand. */
+	const TCHAR* Exact = TEXT(R"DCT(
+city Exact(Seed = 7)
+{
+    Boundary = rect(Size = (560m, 440m), Center = (0m, 0m));
+    network {
+        Main  = line((-290m, 0m), (290m, 0m), Class = Avenue);
+        Cross = line((-60m, -230m), (70m, 230m), Class = Avenue);
+        Hand  = streets("Exact/Streets", Class = Local);
+        class Avenue  { Width = 18m; Sidewalk = 4m; }
+        class Local   { Width = 10m; Sidewalk = 3m; }
+        class Passage { Width = 3m; Sidewalk = 0m; Foot = true; }
+    }
+    district All {
+        Fill    = grid(Cell = (110m, 80m), Turn = 17deg, Jitter = 0.05, Class = Local);
+        Infill  = grid(Cell = (30m, 400m), Merge = 20%, Class = Passage);
+        Lots    = subdivide(Frontage = 14m .. 24m, MaxDepth = 26m, MinArea = 100m2);
+        Reserve = { Plaza: 6%, Square(Area = 400m2 .. 2500m2): 10% };
+    }
+    landmark Tower { Footprint = rect(Size = (30m, 30m), Center = (150m, 110m)); Height = 60m; Setback = 14m; }
+}
+)DCT");
+
+	bool CompileExact(FAutomationTestBase& Test, const IDreamCityDctSplines& Splines, FDreamCityDefinition& Out)
+	{
+		const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Exact, &Splines);
+		for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				Test.AddError(Diagnostic.ToString());
+			}
+		}
+		Out = Compiled.City;
+		return !Compiled.HasErrors();
+	}
+
+	/** Whether two layouts are the same city to the last bit: every road the network was given, every lot. */
+	bool SameToTheBit(const FDreamCityLayout& A, const FDreamCityLayout& B, FString& OutWhy)
+	{
+		if (A.Network.ParentEdges.Num() != B.Network.ParentEdges.Num())
+		{
+			OutWhy = FString::Printf(TEXT("%d roads and %d"), A.Network.ParentEdges.Num(), B.Network.ParentEdges.Num());
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Network.ParentEdges.Num(); ++Index)
+		{
+			const FDreamCityParentEdge& Road = A.Network.ParentEdges[Index];
+			const FDreamCityParentEdge& Other = B.Network.ParentEdges[Index];
+			if (Road.Id != Other.Id || Road.Points != Other.Points)
+			{
+				OutWhy = FString::Printf(TEXT("road %s lies otherwise"), *Road.Id.ToString());
+				return false;
+			}
+		}
+		if (A.Lots.Num() != B.Lots.Num())
+		{
+			OutWhy = FString::Printf(TEXT("%d lots and %d"), A.Lots.Num(), B.Lots.Num());
+			return false;
+		}
+		TMap<FDreamCityId, const FDreamCityLot*> Of;
+		for (const FDreamCityLot& Lot : B.Lots)
+		{
+			Of.Add(Lot.Id, &Lot);
+		}
+		for (const FDreamCityLot& Lot : A.Lots)
+		{
+			const FDreamCityLot* const* Other = Of.Find(Lot.Id);
+			if (!Other || (*Other)->Polygon != Lot.Polygon)
+			{
+				OutWhy = FString::Printf(TEXT("lot %s %s"), *Lot.Id.ToString(), Other ? TEXT("is cut otherwise") : TEXT("is gone"));
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeptEverywhereTest, "DreamCity.Layout.KeptStreets.KeptOrDrawnWhereNothingMovedTheCityIsTheSameToTheBit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeptEverywhereTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FDctSplineTable Empty;
+	FDreamCityDefinition First;
+	if (!CompileExact(*this, Empty, First))
+	{
+		return false;
+	}
+	const FDreamCityLayout Laid = DreamCity::BuildCity(First);
+	const int32 Infilled = Laid.Filled.FilterByPredicate([](const FDreamCityKeptStreet& Each) { return Each.Pass == 2; }).Num();
+	const int32 Along = Laid.Filled.FilterByPredicate([](const FDreamCityKeptStreet& Each) { return Each.Along.IsValid(); }).Num();
+	if (!TestTrue(FString::Printf(TEXT("the fills laid streets (%d), ways on foot through the blocks they closed (%d) and streets along the tower's ground (%d)"),
+		Laid.Filled.Num(), Infilled, Along), Laid.Filled.Num() > 20 && Infilled > 4 && Along > 0))
+	{
+		return false;
+	}
+
+	// Every block kept, every road of the fills with it.
+	FDreamCityDefinition Keeping = First;
+	Keeping.KeptStreets = Laid.Filled;
+	Keeping.KeptAreas = Laid.FilledAreas;
+	FString Why;
+	const bool bKept = SameToTheBit(Laid, DreamCity::BuildCity(Keeping), Why);
+	TestTrue(FString::Printf(TEXT("kept, the city as it was to the bit%s%s"), bKept ? TEXT("") : TEXT(": "), *Why), bKept);
+
+	// Every road but the streets along the tower's ground drawn as a spline, its points where the road's lie; those streets
+	// kept, as Draw Small Roads As Splines does.
+	DreamCityTests::FDctSplineTable Splines;
+	FDreamCityDefinition Drawn;
+	for (const FDreamCityKeptStreet& Street : Laid.Filled)
+	{
+		if (Street.Along.IsValid())
+		{
+			Drawn.KeptStreets.Add(Street);
+			continue;
+		}
+		TArray<FVector> Points;
+		for (const FVector2D& Point : Street.Points)
+		{
+			Points.Add(FVector(Point, 0.0));
+		}
+		Splines.Add(TEXT("Exact/Streets"), DreamCity::Kept::DrawnGuid(Street), Points, Street.bClosed);
+		// Of its road's class, as Draw Small Roads As Splines draws it.
+		FDreamCityDctSpline& Spline = Splines.Paths[TEXT("Exact/Streets")].Last();
+		Spline.Road.bClass = true;
+		Spline.Road.Class = Street.Class;
+	}
+	const TArray<FDreamCityKeptStreet> Kept = Drawn.KeptStreets;
+	if (!CompileExact(*this, Splines, Drawn))
+	{
+		return false;
+	}
+	Drawn.KeptStreets = Kept;
+	Drawn.KeptAreas = Laid.FilledAreas;
+	const bool bDrawn = SameToTheBit(Laid, DreamCity::BuildCity(Drawn), Why);
+	TestTrue(FString::Printf(TEXT("drawn, the city as it was to the bit%s%s"), bDrawn ? TEXT("") : TEXT(": "), *Why), bDrawn);
 	return true;
 }
 

@@ -139,7 +139,9 @@ within reach is said too (`DCT5803`). **Replan Small Roads** lets the kept roads
 level stands, the box of it in plan, or everywhere with nothing else selected (`DreamCity::Kept::Replan`): every kept block
 the box touches and every kept road wholly in it go, so those blocks are filled again -- round a kept road crossing the box's
 edge, which stays, so the blocks beyond it are left alone -- and the city is compiled again. Let go everywhere, a city fills
-its blocks as if nothing had been kept (`DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove`).
+its blocks as if nothing had been kept (`DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove`). Where nothing
+moved, a city kept everywhere is the city it was to the last bit, every road and lot
+(`DreamCity.Layout.KeptStreets.KeptOrDrawnWhereNothingMovedTheCityIsTheSameToTheBit`).
 
 Kept roads are the fills' and nothing else's: a road drawn by hand is the level's, and the grid alleys of a kept block are not
 kept.
