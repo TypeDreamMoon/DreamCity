@@ -2299,6 +2299,11 @@ namespace DreamCity::Dct
 					CompileWall(Statement, *Call);
 					return;
 				}
+				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("streets"))
+				{
+					CompileStreets(Statement, *Call);
+					return;
+				}
 				FShape Shape;
 				if (!ReadShape(Statement, EShapeUse::Road, Shape))
 				{
@@ -2342,6 +2347,97 @@ namespace DreamCity::Dct
 					Road.Median = Own.bMedian ? FMath::Max(Own.Median, 0.0) : -1.0;
 					Road.Layer = Own.bLevel ? Own.Level : Road.Layer;
 					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+				}
+			}
+
+			/**
+			 * Name = streets("path", Class = Lane, Infill = false): every spline at the path, or in that folder or below, a small
+			 * road drawn by hand (FDreamCityDefinition::DrawnStreets), of the class its spline gives or else Class, and as wide as
+			 * its class: a width the spline gives is not read, with a warning. Laid with the fill of the blocks it lies in, or with
+			 * their Infill where Infill is true. A spline drawn from a road a fill laid keeps that road's identity, its fill and
+			 * how its ends met its block (DreamCity::Kept::DrawnFrom); one drawn new is H(Edge, H(Source, guid), "street"), its ends
+			 * meeting its block's edge where they come near it. A folder with nothing in it is no error: its streets are still to
+			 * be drawn.
+			 */
+			void CompileStreets(const FDctStatement& Statement, const FAstCall& Call)
+			{
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Path"), TEXT("Class"), TEXT("Infill") }, Bound))
+				{
+					return;
+				}
+				FString Path;
+				if (!Bound[0])
+				{
+					Error(Codes::MissingArgument, Call.Pos, TEXT("streets() needs a path, as in streets(\"City/Streets\", Class = Lane)"));
+					return;
+				}
+				if (!Bound[1])
+				{
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("the small roads %s need a Class"), *Statement.Name));
+					return;
+				}
+				FName Class;
+				bool bInfill = false;
+				if (!ReadString(Bound[0], TEXT("the path"), Path) || !ReadClass(Bound[1], Class) || (Bound[2] && !ReadBool(Bound[2], TEXT("Infill"), bInfill)))
+				{
+					return;
+				}
+				if (!Splines)
+				{
+					Error(Codes::SplineNotFound, Bound[0]->Pos, FString::Printf(TEXT("there is nothing to read %s from: compile with a spline source"), *Path));
+					return;
+				}
+				TArray<FDreamCityDctSpline> Read;
+				Splines->Read(Path, Read);
+				const auto ClassNamed = [this](const FName Name) { return City->Classes.ContainsByPredicate([Name](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Name; }); };
+				for (const FDreamCityDctSpline& Spline : Read)
+				{
+					const FString Source = Spline.Source.IsEmpty() ? Statement.Name : Spline.Source;
+					if (Spline.Points.Num() < (Spline.bClosed ? 3 : 2))
+					{
+						Error(Codes::BadShape, Bound[0]->Pos, FString::Printf(TEXT("the small road %s has too few points"), *Source));
+						continue;
+					}
+					const FString* Other = SourceOfId.Find(Spline.Guid);
+					if (Other && *Other != Spline.Source)
+					{
+						Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one (Issue New Identity on the spline, or its context menu)"),
+							**Other, *Spline.Source, *Spline.Guid.ToString()));
+						continue;
+					}
+					SourceOfId.Add(Spline.Guid, Spline.Source);
+					FDreamCityKeptStreet& Street = City->DrawnStreets.AddDefaulted_GetRef();
+					Street.bDrawn = true;
+					if (!DreamCity::Kept::DrawnFrom(Spline.Guid, Street))
+					{
+						Street.Id = DreamCity::Kept::DrawnId(Spline.Guid);
+						Street.Pass = bInfill ? 2 : 0;
+						Street.bMeetsNear = true;
+					}
+					Street.Class = Class;
+					const FDreamCityRoadOverrides& Own = Spline.Road;
+					if (Own.bClass)
+					{
+						if (ClassNamed(Own.Class))
+						{
+							Street.Class = Own.Class;
+						}
+						else
+						{
+							Error(Codes::UnknownName, Statement.Pos, FString::Printf(TEXT("the spline %s names the class %s, which the city does not declare"), *Source, *Own.Class.ToString()));
+						}
+					}
+					if (Own.bWidth || Own.bSidewalk || Own.bLanes || Own.bMedian || Own.bLevel)
+					{
+						Warning(Codes::StreetTakesClassWidths, Statement.Pos, FString::Printf(TEXT("the small road %s is as wide as its class, on the ground: what else its spline says of itself is not read"), *Source));
+					}
+					for (const FVector& Point : Spline.Points)
+					{
+						Street.Points.Add(FVector2D(Point));
+					}
+					Street.bClosed = Spline.bClosed;
+					City->DrawnAt.Add(Spline.Guid, PositionOf(Statement.Pos));
 				}
 			}
 

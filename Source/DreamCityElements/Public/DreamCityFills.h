@@ -122,6 +122,9 @@ struct FDreamCityFillRoad
 	/** Ends a hand holds where they are -- a kept road's locked ends (DreamCityKeptStreets.h): JoinFillEnds leaves them. */
 	bool bStartHeld = false;
 	bool bEndHeld = false;
+
+	/** Drawn by hand, a spline the city reads as a small road (DreamCityKeptStreets.h): the level's, so never kept. */
+	bool bDrawn = false;
 };
 
 /** A grid: two families of straight streets crossing at right angles. */

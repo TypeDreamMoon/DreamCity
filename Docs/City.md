@@ -614,6 +614,14 @@ made in this session gives way to the one loaded from disk). Two loaded from dis
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 
+`Name = streets("path", Class = Lane, Infill = false)` in the network reads every spline at the path, or in that folder or
+below, as a small road drawn by hand (`FDreamCityDefinition::DrawnStreets`): not a road that closes blocks, but one laid
+with the fill of the blocks it lies in -- with their `Infill` where `Infill` is true -- as a kept small road is, the fill's
+own laid round it and none along it ([Overrides.md](Overrides.md#small-roads-drawn-by-hand)). It is of the class its spline
+gives (its **Road** `Class`) or else `Class`, and as wide as that class, on the ground: a width, lanes, a median or a
+level its spline gives are not read (`DCT8007`, a warning). A folder with nothing in it is no error: the streets are still
+to be drawn there.
+
 A road read from a spline can say what it is over what its statement and its class give it, on the spline itself
 (the actor's **Road** values, `FDreamCityRoadOverrides`), each only where its box is ticked: another `Class` the city
 declares -- for everything a class gives, its corners, crossings, rank and profile, and what it passes as at a river
@@ -1027,6 +1035,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
 | | | DCT8005 | no ground to stand on (project compile) |
 | | | DCT8006 | no paint where the city names it, or no level to read it from |
+| | | DCT8007 | a small road drawn by hand whose spline gives it a width, lanes, a median or a level: as wide as its class, on the ground (warning) |
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |

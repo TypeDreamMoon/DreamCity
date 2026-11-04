@@ -9,6 +9,9 @@ namespace DreamCityKeptStreetsPrivate
 {
 	using namespace DreamCity::Kept;
 
+	/** An end this near another road is on it, cm. */
+	constexpr double OnRoad = 10.0;
+
 	bool InRing(const TConstArrayView<FVector2D> Ring, const FVector2D& Point)
 	{
 		bool bInside = false;
@@ -223,7 +226,8 @@ namespace DreamCity::Kept
 		return Held >= Area * KeptShare;
 	}
 
-	TArray<FDreamCityFillRoad> Adapt(const TConstArrayView<FDreamCityKeptStreet> Streets, const int32 Pass, const FDreamCityFillFrame& Frame, TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	TArray<FDreamCityFillRoad> Adapt(const TConstArrayView<FDreamCityKeptStreet> Streets, const int32 Pass, const FDreamCityFillFrame& Frame, TArray<FDreamCityDiagnostic>& OutDiagnostics,
+		const TConstArrayView<FDreamCityKeptStreet> Beside)
 	{
 		using namespace DreamCityKeptStreetsPrivate;
 		TArray<FDreamCityFillRoad> Out;
@@ -253,23 +257,37 @@ namespace DreamCity::Kept
 				Road.Points = Street.Points;
 				Road.bClosed = true;
 				Road.Along = Street.Along;
+				Road.bDrawn = Street.bDrawn;
 				continue;
 			}
 			int32 Kept = 0;
+			// A road drawn new by hand meets the edge wherever its end comes within a road's room of it.
+			const double Reach = Street.bMeetsNear ? FMath::Max(Frame.Room, MetWithin) : MostReach;
 			for (FPiece& Piece : Pieces)
 			{
 				// Each own end that met the outline when it was kept, met to it again where it no longer does.
 				for (const bool bStart : { true, false })
 				{
 					const bool bOwn = bStart ? Piece.bStartOwn : Piece.bEndOwn;
-					const bool bMet = bStart ? Street.bStartMet : Street.bEndMet;
-					if (!bOwn || !bMet || Street.bClosed || Piece.Points.Num() < 2)
+					if (!bOwn || Street.bClosed || Piece.Points.Num() < 2)
 					{
 						continue;
 					}
 					const FVector2D End = bStart ? Piece.Points[0] : Piece.Points.Last();
 					const FVector2D Before = bStart ? Piece.Points[1] : Piece.Points.Last(1);
-					if (ToEdge(Frame, End) <= MetWithin)
+					const double Off = ToEdge(Frame, End);
+					// An end drawn on another road of the hand's ends there, however near the edge it lies.
+					const auto OnAnother = [&Streets, &Beside, &Street, &End]()
+					{
+						const auto On = [&Street, &End](const FDreamCityKeptStreet& Other)
+						{
+							return &Other != &Street && Other.Points.Num() >= 2 && FBox2D(Other.Points).ExpandBy(OnRoad).IsInside(End)
+								&& DreamCityGeometry::ClosestOnPolyline(End, Other.Points, Other.bClosed).Distance <= OnRoad;
+						};
+						return Streets.ContainsByPredicate(On) || Beside.ContainsByPredicate(On);
+					};
+					const bool bMet = Street.bMeetsNear ? Off <= Reach && (Off <= MetWithin || !OnAnother()) : (bStart ? Street.bStartMet : Street.bEndMet);
+					if (!bMet || Off <= MetWithin)
 					{
 						continue;
 					}
@@ -282,15 +300,15 @@ namespace DreamCity::Kept
 					}
 					FVector2D Met;
 					const FVector2D Way = (End - Before).GetSafeNormal();
-					bool bReached = !Way.IsNearlyZero() && RayToEdge(Frame, End, Way, MostReach, Met);
-					if (!bReached && ToEdge(Frame, End, &Met) <= MostReach)
+					bool bReached = !Way.IsNearlyZero() && RayToEdge(Frame, End, Way, Street.bMeetsNear ? Reach * 1.5 : Reach, Met);
+					if (!bReached && ToEdge(Frame, End, &Met) <= Reach)
 					{
 						bReached = true;
 					}
 					if (!bReached)
 					{
 						OutDiagnostics.Add(Warning(TEXT("DCT5803"), FString::Printf(TEXT("kept road %s's end at (%.0f m, %.0f m) is more than %.0f m from its block's edge: it is left where it is"),
-							*Street.Id.ToString(), End.X / 100.0, End.Y / 100.0, MostReach / 100.0), Street.Id));
+							*Street.Id.ToString(), End.X / 100.0, End.Y / 100.0, Reach / 100.0), Street.Id));
 						continue;
 					}
 					if (bStart)
@@ -309,12 +327,21 @@ namespace DreamCity::Kept
 					continue;
 				}
 				FDreamCityFillRoad& Road = Out.AddDefaulted_GetRef();
-				Road.ParentEdge = Kept == 0 ? Street.Id : FDreamCityIdBuilder(EDreamCityIdKind::Edge).Id(Street.Id).Text(TEXT("kept")).Int(Kept).Build();
+				if (Street.bDrawn)
+				{
+					// Drawn across several blocks, a road keeps its identity in the one its first point lies in.
+					Road.ParentEdge = Piece.bStartOwn ? Street.Id : FDreamCityIdBuilder(EDreamCityIdKind::Edge).Id(Street.Id).Text(TEXT("drawn")).Id(Frame.Face).Int(Kept).Build();
+				}
+				else
+				{
+					Road.ParentEdge = Kept == 0 ? Street.Id : FDreamCityIdBuilder(EDreamCityIdKind::Edge).Id(Street.Id).Text(TEXT("kept")).Int(Kept).Build();
+				}
 				Road.Class = Street.Class;
 				Road.Points = MoveTemp(Piece.Points);
 				Road.Along = Street.Along;
 				Road.bStartHeld = Piece.bStartHeld;
 				Road.bEndHeld = Piece.bEndHeld;
+				Road.bDrawn = Street.bDrawn;
 				++Kept;
 			}
 		}
@@ -409,6 +436,35 @@ namespace DreamCity::Kept
 		Kept.Polygon = Patch.Polygon;
 		Kept.Seed = Patch.Seed;
 		return Kept;
+	}
+
+	/** What marks a spline's identity as a small road's a fill laid: "DCSR". */
+	constexpr uint32 DrawnMark = 0x44435352;
+
+	// B holds the kind, the pass, and which ends met: kind | pass << 8 | start met << 16 | end met << 17.
+	FGuid DrawnGuid(const FDreamCityKeptStreet& Street)
+	{
+		const uint32 Shape = static_cast<uint32>(Street.Id.Kind) | (static_cast<uint32>(FMath::Clamp(Street.Pass, 0, 255)) << 8)
+			| (Street.bStartMet ? 1u << 16 : 0u) | (Street.bEndMet ? 1u << 17 : 0u);
+		return FGuid(DrawnMark, Shape, static_cast<uint32>(Street.Id.Value >> 32), static_cast<uint32>(Street.Id.Value & 0xffffffffu));
+	}
+
+	bool DrawnFrom(const FGuid& Guid, FDreamCityKeptStreet& OutStreet)
+	{
+		if (Guid.A != DrawnMark || (Guid.B >> 18) != 0 || (Guid.B & 0xff) != static_cast<uint32>(EDreamCityIdKind::Edge))
+		{
+			return false;
+		}
+		OutStreet.Id = FDreamCityId(EDreamCityIdKind::Edge, (static_cast<uint64>(Guid.C) << 32) | Guid.D);
+		OutStreet.Pass = static_cast<int32>((Guid.B >> 8) & 0xff);
+		OutStreet.bStartMet = (Guid.B & (1u << 16)) != 0;
+		OutStreet.bEndMet = (Guid.B & (1u << 17)) != 0;
+		return true;
+	}
+
+	FDreamCityId DrawnId(const FGuid& Guid)
+	{
+		return FDreamCityIdBuilder(EDreamCityIdKind::Edge).Id(FDreamCityIdBuilder(EDreamCityIdKind::Source).Guid(Guid).Build()).Text(TEXT("street")).Build();
 	}
 
 	int32 Replan(TArray<FDreamCityKeptStreet>& Streets, TArray<FDreamCityKeptArea>& Areas, const FBox2D& Box)

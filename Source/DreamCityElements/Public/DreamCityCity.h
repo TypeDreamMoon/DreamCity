@@ -551,6 +551,10 @@ struct FDreamCityDefinition
 	TArray<FDreamCityKeptStreet> KeptStreets;
 	TArray<FDreamCityKeptArea> KeptAreas;
 
+	/** The small roads drawn by hand, the level's splines its .dct reads with streets() (DreamCityKeptStreets.h): each laid
+	 *  with the fill of the blocks it lies in, as a kept road is, the fill's own roads laid round it. */
+	TArray<FDreamCityKeptStreet> DrawnStreets;
+
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */
 	TArray<FDreamCityRoad> Roads;

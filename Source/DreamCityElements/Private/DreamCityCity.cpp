@@ -2391,8 +2391,9 @@ namespace DreamCity
 				return FMath::DegreesToRadians(DreamCity::Evaluate(Definition.Expressions, Expr, Host));
 			};
 			// A block mostly where small roads were kept takes those, met to it as it now lies, and is not filled again; any other
-			// is filled, round the kept roads that cross it, which stay.
+			// is filled, round the kept roads that cross it, which stay. The roads drawn by hand are laid as kept ones are.
 			TArray<FDreamCityFillRoad> KeptRoads = DreamCity::Kept::Adapt(Definition.KeptStreets, Pass, Frame, KeptSaid);
+			KeptRoads.Append(DreamCity::Kept::Adapt(Definition.DrawnStreets, Pass, Frame, KeptSaid, Definition.KeptStreets));
 			const bool bKeptBlock = Rules.Kind != EDreamCityFillKind::None && DreamCity::Kept::IsKept(Definition.KeptAreas, Pass, Frame);
 			FDreamCityFillResult Result;
 			if (bKeptBlock)
@@ -2457,7 +2458,11 @@ namespace DreamCity
 				}
 				for (const FDreamCityFillRoad& Road : Result.Roads)
 				{
-					FilledStreets.Add(DreamCity::Kept::Keep(Road, Pass, Frame));
+					// A road drawn by hand is the level's, not the fill's to keep.
+					if (!Road.bDrawn)
+					{
+						FilledStreets.Add(DreamCity::Kept::Keep(Road, Pass, Frame));
+					}
 				}
 			}
 			for (const FDreamCityFillRoad& Road : Result.Roads)

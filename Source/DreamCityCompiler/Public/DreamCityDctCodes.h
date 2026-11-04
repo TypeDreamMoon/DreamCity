@@ -40,6 +40,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const SplineIdShared = TEXT("DCT8004");
 	inline const TCHAR* const GroundNotFound = TEXT("DCT8005");
 	inline const TCHAR* const PaintNotFound = TEXT("DCT8006");
+	inline const TCHAR* const StreetTakesClassWidths = TEXT("DCT8007");
 
 	// Zones in the level.
 	inline const TCHAR* const ZoneDistrictNotFound = TEXT("DCT7001");

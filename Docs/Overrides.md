@@ -150,6 +150,18 @@ stood, so a junction of them moves whole, its roads with it -- in one undoable s
 (`DreamCityEditor::MoveKeptPoint`). An end moved stays met to its block where it still lies on the edge of a kept block; one
 moved off it is locked where the hand put it, as `bStartLocked` would.
 
+## Small roads drawn by hand
+
+Small roads can be drawn as the main roads are: Dream City splines in a folder of the level that the city's network reads
+with `streets()` (`City.md`), `HandStreets = streets("Town/Streets", Class = Local);`. Each is laid as a kept road is, in
+the blocks it lies in, by the fill of those blocks -- its `Infill` where the statement says `Infill = true` -- the fill's
+own roads laid round it and none along it: a road the fill would lay under its identity is the hand's, and one running
+alongside it -- a third of it within half a fill's room -- is left out. A road drawn new is `H(Edge, H(Source, guid),
+"street")`, from its spline's identity, and its ends meet its block's edge wherever they come within a road's room of it,
+unless they lie on another small road drawn or kept; one drawn across several blocks keeps its identity in the block its
+first point lies in, its pieces in the others `H(Edge, its identity, "drawn", block, k)`. Roads drawn by hand are the
+level's, never a fill's to keep (`DreamCity.Layout.DrawnStreets.TheFillLaysItsRoadsRoundAStreetDrawnByHand`).
+
 ## Reshaping a lot
 
 A lot can be grown on an outline a hand draws instead of the one the city cut. **Reshape Lot by Hand**, in the context menu of a
