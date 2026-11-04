@@ -2440,11 +2440,24 @@ void DreamCity::MeetObstacles(const FDreamCityFillFrame& Frame, FDreamCityFillRe
 		}
 	}
 
-	// A street along all of each stretch of a frontage the fill's roads reach.
+	// A street along all of each stretch of a frontage the fill's roads reach, unless one runs along it already: a street kept
+	// as a fill laid it before, which this is the fill's again.
 	TSet<FDreamCityId> Taken;
+	for (const FDreamCityFillRoad& Road : Roads)
+	{
+		if (Road.Along.IsValid())
+		{
+			Taken.Add(Road.ParentEdge);
+		}
+	}
 	for (int32 Stretch = 0; Stretch < Stretches.Num(); ++Stretch)
 	{
-		if (Reaching[Stretch].IsEmpty())
+		const FDreamCityId& Ground = Frame.Obstacles[Stretches[Stretch].Obstacle].Id;
+		const bool bLaid = Roads.ContainsByPredicate([&Stretches, Stretch, &Ground, &Near](const FDreamCityFillRoad& Road)
+		{
+			return Road.Along == Ground && Road.Points.Num() >= 2 && Near(Stretches[Stretch].Points, Stretches[Stretch].bClosed, Road.Points[Road.Points.Num() / 2]);
+		});
+		if (Reaching[Stretch].IsEmpty() || bLaid)
 		{
 			continue;
 		}

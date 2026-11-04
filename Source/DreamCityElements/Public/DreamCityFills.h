@@ -395,7 +395,8 @@ namespace DreamCity
 	 * Where a fill's roads end at an obstacle (FDreamCityFillObstacle), so that none ends on nothing. Each stretch of an
 	 * obstacle with a frontage that the fill's roads reach -- its edge between two of the block's roads, or all the way
 	 * round -- gets a street along all of it, of the class of the first road reaching it: H(Edge, district, "frontage",
-	 * face, obstacle, first road), the first by identity. A road reaching an obstacle without one is taken back to the
+	 * face, obstacle, first road), the first by identity -- unless a street runs along it already, one kept as a fill laid
+	 * it: met again, a fill's roads stay as they were. A road reaching an obstacle without one is taken back to the
 	 * last road it crosses or that meets it, or left out where none does; and a road that ended on one taken back or left
 	 * out is in turn, until none is left ending on nothing. Roads keep their identities, and the same fill gives the same
 	 * result.
