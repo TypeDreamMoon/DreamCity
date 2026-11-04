@@ -389,8 +389,11 @@ namespace DreamCity
 	 * Joins the ends of a fill's roads that stop short. An end that touches neither the block's outline nor another road of
 	 * the fill, and lies within Reach of one of them, moves to the nearest point of it, unless its road would then cross
 	 * another. Fills leave such ends where they drop a road that was too short: a patchwork's border that ran into the
-	 * dropped ones ends where they began, a hand's breadth from the outline. Roads keep their identities, and the same
-	 * fill gives the same result.
+	 * dropped ones ends where they began, a hand's breadth from the outline. Ends on the block's roads nearer each other than
+	 * two roads need side by side then meet halfway, on the nearest of them, the nearest two first; ends that meet already
+	 * are one junction and stay. Roads keep their identities, and the same fill gives the same result. A street along an
+	 * obstacle is MeetObstacles', laid after the fill's roads are joined: one kept with them is neither joined nor joined to,
+	 * so a block that takes its roads again joins them as its fill did.
 	 */
 	DREAMCITYELEMENTS_API void JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result, double Reach = 800.0);
 

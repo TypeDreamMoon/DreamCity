@@ -316,6 +316,61 @@ bool FDreamCityFillEndsMeetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillEndsStayJoinedTest, "DreamCity.Fills.Obstacles.EndsJoinedOnceStayAsTheyWereJoined",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillEndsStayJoinedTest::RunTest(const FString& Parameters)
+{
+	// Three of a fill's roads reaching the block's north road: West and Middle 6 m apart, which meet halfway, and East 12 m on,
+	// too near where they meet for two junctions but met by neither; and a street along something the block holds, kept with
+	// them, reaching the north road 15 m past East.
+	FDreamCityFillFrame Frame = Block();
+	Frame.Room = 2000.0;
+	const auto Road = [](const TCHAR* Name, const TArray<FVector2D>& Points)
+	{
+		FDreamCityFillRoad Out;
+		Out.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(Name).Build();
+		Out.Points = Points;
+		return Out;
+	};
+	FDreamCityFillResult Result;
+	Result.Roads = {
+		Road(TEXT("West"), { FVector2D(5000, 12000), FVector2D(9000, 24000) }),
+		Road(TEXT("Middle"), { FVector2D(13000, 12000), FVector2D(9600, 24000) }),
+		Road(TEXT("East"), { FVector2D(17000, 14000), FVector2D(10800, 24000) }),
+	};
+	const FDreamCityFillResult Laid = Result;
+
+	DreamCity::JoinFillEnds(Frame, Result);
+	TestTrue(TEXT("West and Middle meet at one place"), Result.Roads[0].Points.Last() == Result.Roads[1].Points.Last()
+		&& FMath::Abs(Result.Roads[0].Points.Last().X - 9300.0) < 1.0);
+	TestTrue(TEXT("East stays where it reached the road"), Result.Roads[2].Points == Laid.Roads[2].Points);
+
+	// Joined again, as a block that keeps its roads joins them: nothing moves, to the bit.
+	FDreamCityFillResult Again = Result;
+	DreamCity::JoinFillEnds(Frame, Again);
+	bool bSame = true;
+	for (int32 Index = 0; Index < Result.Roads.Num(); ++Index)
+	{
+		bSame &= Again.Roads[Index].Points == Result.Roads[Index].Points;
+	}
+	TestTrue(TEXT("joined again, the ends stay as they were joined"), bSame);
+
+	// With the street along what the block holds, which MeetObstacles laid after them, kept with them.
+	FDreamCityFillResult Kept = Laid;
+	Kept.Roads.Add(Road(TEXT("Along"), { FVector2D(20000, 23000), FVector2D(12300, 24000) }));
+	Kept.Roads.Last().Along = FDreamCityId(EDreamCityIdKind::Lot, 0x0B57);
+	DreamCity::JoinFillEnds(Frame, Kept);
+	bool bAsWithout = true;
+	for (int32 Index = 0; Index < Result.Roads.Num(); ++Index)
+	{
+		bAsWithout &= Kept.Roads[Index].Points == Result.Roads[Index].Points;
+	}
+	TestTrue(TEXT("the fill's roads join as they did without it"), bAsWithout);
+	TestTrue(TEXT("and it is neither joined nor joined to"), Kept.Roads[3].Points == TArray<FVector2D>({ FVector2D(20000, 23000), FVector2D(12300, 24000) }));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillNarrowGapTest, "DreamCity.Fills.Obstacles.AGapTooNarrowForARoadIsKeptClearWithTheObstacle",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

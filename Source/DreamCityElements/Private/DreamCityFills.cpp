@@ -2131,12 +2131,14 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 	// An end this near a road is on it.
 	constexpr double Touch = 1.0;
 	const FFillRegion Region = RegionOf(Frame);
+	// The streets along obstacles are MeetObstacles', laid after this: a kept one is no road of the fill's here.
+	const auto Joins = [&Result](const int32 Road) { return !Result.Roads[Road].Along.IsValid(); };
 	for (int32 Road = 0; Road < Result.Roads.Num(); ++Road)
 	{
 		for (const bool bLast : { false, true })
 		{
 			TArray<FVector2D>& Points = Result.Roads[Road].Points;
-			if (Points.Num() < 2 || (bLast ? Result.Roads[Road].bEndHeld : Result.Roads[Road].bStartHeld))
+			if (Points.Num() < 2 || !Joins(Road) || (bLast ? Result.Roads[Road].bEndHeld : Result.Roads[Road].bStartHeld))
 			{
 				continue;
 			}
@@ -2180,7 +2182,7 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 			for (int32 Other = 0; Other < Result.Roads.Num(); ++Other)
 			{
 				const TArray<FVector2D>& OtherPoints = Result.Roads[Other].Points;
-				for (int32 Index = 1; Other != Road && Index < OtherPoints.Num(); ++Index)
+				for (int32 Index = 1; Other != Road && Joins(Other) && Index < OtherPoints.Num(); ++Index)
 				{
 					Consider(OtherPoints[Index - 1], OtherPoints[Index]);
 				}
@@ -2195,7 +2197,7 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 			for (int32 Other = 0; Other < Result.Roads.Num() && !bCrosses; ++Other)
 			{
 				const TArray<FVector2D>& OtherPoints = Result.Roads[Other].Points;
-				for (int32 Index = 1; Other != Road && Index < OtherPoints.Num() && !bCrosses; ++Index)
+				for (int32 Index = 1; Other != Road && Joins(Other) && Index < OtherPoints.Num() && !bCrosses; ++Index)
 				{
 					double T = 0;
 					double U = 0;
@@ -2223,7 +2225,7 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 	TArray<FEnd> Ends;
 	for (int32 Road = 0; Road < Result.Roads.Num(); ++Road)
 	{
-		if (Result.Roads[Road].bClosed || Result.Roads[Road].Points.Num() < 2)
+		if (Result.Roads[Road].bClosed || Result.Roads[Road].Points.Num() < 2 || !Joins(Road))
 		{
 			continue;
 		}
@@ -2251,6 +2253,18 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 	Pairs.StableSort([](const TTuple<double, int32, int32>& X, const TTuple<double, int32, int32>& Y) { return X.Get<0>() < Y.Get<0>(); });
 	TArray<bool> Met;
 	Met.Init(false, Ends.Num());
+	// Ends that meet already are one junction, and none of them is taken off it to meet another: joined again, ends stay
+	// as they were joined.
+	for (int32 First = 0; First < Ends.Num(); ++First)
+	{
+		for (int32 Second = First + 1; Second < Ends.Num(); ++Second)
+		{
+			if (Ends[First].Road != Ends[Second].Road && FVector2D::Distance(PointOf(Ends[First]), PointOf(Ends[Second])) <= Touch)
+			{
+				Met[First] = Met[Second] = true;
+			}
+		}
+	}
 	const auto Length = [&Result](const int32 Road)
 	{
 		double Sum = 0;

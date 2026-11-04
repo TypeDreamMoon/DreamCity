@@ -194,8 +194,11 @@ unless the piece it adds would cross another road. A patchwork or an organic fil
 the border that ran into them is left ending where they began, a few metres short of the outline: it ends on it now. Ends
 on the block's roads nearer each other than `Room` -- two streets crossing just beyond the outline -- meet at one place on
 it, half way between, the nearest two first, so they make one junction there and not two whose surfaces run into each
-other; not two that would come to it side by side, within 30 degrees of each other, nor a road no longer than the room. A
-road keeps its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are.
+other; not two that would come to it side by side, within 30 degrees of each other, nor a road no longer than the room;
+and ends that meet already, within a centimetre, are one junction, none of them taken off it to meet another. A road keeps
+its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are. Joined again,
+a fill's roads stay as they were joined, so a block that takes its roads again -- kept, or drawn by hand -- joins them as its
+fill did; a street along an obstacle, which `MeetObstacles` lays after, is neither joined nor joined to.
 
 `DreamCity::MeetObstacles(Frame, Result)` runs after it, so that no road a fill lays ends on nothing. Each stretch of an
 obstacle's edge with a frontage -- a landmark's ground -- that the fill's roads reach gets a street along all of it, from
