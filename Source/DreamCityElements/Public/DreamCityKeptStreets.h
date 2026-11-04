@@ -113,7 +113,7 @@ namespace DreamCity::Kept
 	/** How far an end that met the outline is carried on to meet it again, at most, cm. */
 	constexpr double MostReach = 4000.0;
 
-	/** Shorter than this a kept road's piece is left out, cm. */
+	/** Shorter than this a piece its block cut off a kept road is left out, cm; a whole road stays however short. */
 	constexpr double LeastPiece = 500.0;
 
 	/** Whether the kept areas of a pass hold KeptShare of the block a frame fills. */
@@ -124,7 +124,7 @@ namespace DreamCity::Kept
 	 * one cut in several keeps its identity, the rest H(Edge, its identity, "kept", k) in order along it -- and each end
 	 * that met the outline when it was kept, and no longer does, carried on along its last stretch to the outline, else
 	 * straight to the nearest point of it, within MostReach. A locked end is left, and so is one with nothing within reach;
-	 * both are said (DCT5802, DCT5803). Pieces shorter than LeastPiece are left out.
+	 * both are said (DCT5802, DCT5803). Pieces the block cut shorter than LeastPiece are left out.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityFillRoad> Adapt(TConstArrayView<FDreamCityKeptStreet> Streets, int32 Pass, const FDreamCityFillFrame& Frame,
 		TArray<FDreamCityDiagnostic>& OutDiagnostics);

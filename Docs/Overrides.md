@@ -127,8 +127,8 @@ From then on a block that lies at least half within the kept blocks of its fill 
 Each is cut where it crosses the block's outline or a hole of it -- a road cut in several keeping its identity for its first
 piece, the rest H(Edge, its identity, "kept", k) in order along it; and each end that met the outline when it was kept and
 no longer does -- the road round the block moved away -- is carried on along its last stretch to the outline, else straight
-to the nearest point of it, within 40 m. What lies inside the block is left as it was, to the centimetre; pieces shorter than
-5 m are left out; a patchwork's patches are its kept ones. The roads then go on as a fill's do, ends joined and obstacles met.
+to the nearest point of it, within 40 m. What lies inside the block is left as it was, to the centimetre; a piece the block
+cut off a road shorter than 5 m is left out, a whole road however short stays; a patchwork's patches are its kept ones. The roads then go on as a fill's do, ends joined and obstacles met.
 A block mostly outside the kept ones is filled as ever, round the kept roads that cross it, which stay: a road its fill lays
 that runs alongside one of them -- a third of it within half a fill's room of it -- is left out.
 

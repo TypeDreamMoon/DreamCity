@@ -155,8 +155,9 @@ namespace DreamCityKeptStreetsPrivate
 				}
 				if (!bOpen)
 				{
+					// Its own first point even where the outline it lies on cuts it a hair along.
 					Current.Points.Add(FMath::Lerp(A, B, Cuts[Cut]));
-					Current.bStartOwn = Index == 0 && Cuts[Cut] == 0.0;
+					Current.bStartOwn = Index == 0 && FVector2D::Distance(Current.Points.Last(), A) < 1.0;
 					bOpen = true;
 				}
 				Current.Points.Add(FMath::Lerp(A, B, Cuts[Cut + 1]));
@@ -301,7 +302,9 @@ namespace DreamCity::Kept
 						Piece.Points.Add(Met);
 					}
 				}
-				if (Piece.Points.Num() < 2 || LengthOf(Piece.Points) < LeastPiece)
+				// A piece the block cut off it too short to be a road goes; a whole road, however short, stays, as its fill laid it.
+				const bool bWhole = Pieces.Num() == 1 && Piece.bStartOwn && Piece.bEndOwn;
+				if (Piece.Points.Num() < 2 || (!bWhole && LengthOf(Piece.Points) < LeastPiece))
 				{
 					continue;
 				}
