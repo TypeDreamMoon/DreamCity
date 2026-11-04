@@ -15,7 +15,9 @@
 #include "Components/SplineComponent.h"
 #include "DreamCityProject.h"
 #include "DreamCityReevaluation.h"
+#include "DreamCityLevelSplines.h"
 #include "DreamCitySmallRoads.h"
+#include "DreamCitySplineActor.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -692,6 +694,93 @@ bool FDreamCityKeepSmallRoadsTest::RunTest(const FString& Parameters)
 	Plain->City = Baked(Unfilled);
 	TestEqual(TEXT("a town that fills nothing keeps nothing"), DreamCityEditor::KeepSmallRoads(*Plain), 0);
 	TestNull(TEXT("and has no overrides made for it"), Plain->Overrides.Get());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDrawSmallRoadsTest, "DreamCity.Editor.SmallRoads.DrawnAsSplinesTheyLeaveTheTownAsItWas",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDrawSmallRoadsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotClaimTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("drawing needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/DrawSmallRoads"));
+	const FString File = Dir / TEXT("Town.dct");
+	ON_SCOPE_EXIT
+	{
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity draw small roads test")));
+		World->DestroyWorld(false);
+		IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	};
+
+	// The town as baked, its text on disk for the drawing to give a streets() to.
+	FTable Files;
+	const FDreamCityCompiledCity City = CompileBoxTown(Files);
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()) || !TestTrue(TEXT("its text written"), FFileHelper::SaveStringToFile(Files.Texts[TEXT("Cities/Town.dct")], *File)))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity AsItWas = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, AsItWas, *Data, [](const FString&) { return false; });
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	Town->City = Data;
+	Town->Source = File;
+	Town->Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage(), NAME_None, RF_Transactional);
+
+	const DreamCityEditor::FDreamCityDrawnSmallRoads Drawn = DreamCityEditor::DrawSmallRoadsIn(*Town, FBox2D(FVector2D(-1e9), FVector2D(1e9)));
+	TestTrue(FString::Printf(TEXT("drawn without a word against it (%s)"), *Drawn.Error.ToString()), Drawn.Error.IsEmpty());
+	TestEqual(TEXT("every small road drawn"), Drawn.Streets, Data->FilledStreets.Num());
+	TestEqual(TEXT("in the town's folder"), Drawn.Folder, FString(TEXT("Town/Streets")));
+	TestEqual(TEXT("every block kept"), Town->Overrides->KeptAreas.Num(), Data->FilledAreas.Num());
+	int32 Splines = 0;
+	int32 Holding = 0;
+	for (TActorIterator<ADreamCitySplineActor> It(World); It; ++It)
+	{
+		++Splines;
+		FDreamCityKeptStreet From;
+		Holding += DreamCity::Kept::DrawnFrom(It->SourceId, From) && Data->FilledStreets.ContainsByPredicate([&From](const FDreamCityKeptStreet& Each) { return Each.Id == From.Id; }) ? 1 : 0;
+		TestEqual(TEXT("in the folder"), It->GetFolderPath().ToString(), Drawn.Folder);
+	}
+	TestEqual(TEXT("a spline each"), Splines, Drawn.Streets);
+	TestEqual(TEXT("each holding the identity of the road it was drawn from"), Holding, Splines);
+
+	// The text reads them, and the town read from them is the town it was.
+	FString Text;
+	FFileHelper::LoadFileToString(Text, *File);
+	TestTrue(TEXT("the text reads the folder"), Drawn.bStatementAdded && Text.Contains(TEXT("HandStreets = streets(\"Town/Streets\", Class = Road);")));
+	Files.Texts[TEXT("Cities/Town.dct")] = Text;
+	const FDreamCityLevelSplines Level(*World);
+	FDreamCityProjectSources Sources;
+	Sources.Files = &Files;
+	Sources.Splines = &Level;
+	Sources.Packages.Roots = { { TEXT("dreamcity"), TEXT("Lib") } };
+	const FDreamCityCompiledCity FromSplines = DreamCity::Project::CompileCity(TEXT("Cities/Town.dct"), Sources);
+	if (!TestFalse(TEXT("it compiles"), FromSplines.HasErrors()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("each read as a small road drawn by hand"), FromSplines.Definition.DrawnStreets.Num(), Drawn.Streets);
+	const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(FromSplines, nullptr, nullptr, Town->Overrides);
+	bool bSame = Again.Layout.Lots.Num() == AsItWas.Layout.Lots.Num();
+	for (int32 Index = 0; bSame && Index < AsItWas.Layout.Lots.Num(); ++Index)
+	{
+		bSame &= Again.Layout.Lots[Index].Id == AsItWas.Layout.Lots[Index].Id && Again.Layout.Lots[Index].Polygon == AsItWas.Layout.Lots[Index].Polygon;
+	}
+	TestTrue(FString::Printf(TEXT("the town as it was, lot for lot (%d and %d lots)"), Again.Layout.Lots.Num(), AsItWas.Layout.Lots.Num()), bSame);
+
+	// Drawn again, nothing is added to the text twice.
+	const DreamCityEditor::FDreamCityDrawnSmallRoads Twice = DreamCityEditor::DrawSmallRoadsIn(*Town, FBox2D(FVector2D(-1e9), FVector2D(1e9)));
+	TestFalse(TEXT("the text read the folder already"), Twice.bStatementAdded);
 	return true;
 }
 

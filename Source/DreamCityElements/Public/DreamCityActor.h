@@ -194,9 +194,17 @@ public:
 	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
 	void ReplanSmallRoads();
 
-	/** What KeepSmallRoads and ReplanSmallRoads do; the editor module sets them. */
+	/** Draws the small roads its fills laid, as last baked, as Dream City splines in the folder <city>/Streets, in the blocks
+	 *  whatever else is selected in the level touches -- the box of it in plan -- or, with nothing else selected, everywhere:
+	 *  the city stays the same, and from then on they are shaped by hand as the splines are, new ones drawn among them (City.md,
+	 *  Small roads drawn by hand). */
+	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
+	void DrawSmallRoadsAsSplines();
+
+	/** What KeepSmallRoads, ReplanSmallRoads and DrawSmallRoadsAsSplines do; the editor module sets them. */
 	static TFunction<void(ADreamCityActor&)> KeepRoadsHandler;
 	static TFunction<void(ADreamCityActor&)> ReplanRoadsHandler;
+	static TFunction<void(ADreamCityActor&)> DrawRoadsHandler;
 #endif
 
 #if WITH_EDITORONLY_DATA

@@ -45,6 +45,7 @@ public:
 		ADreamCityActor::FarCellsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BuildFarCells(Actor); };
 		ADreamCityActor::KeepRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::KeepSmallRoads(Actor); };
 		ADreamCityActor::ReplanRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReplanSmallRoads(Actor); };
+		ADreamCityActor::DrawRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::DrawSmallRoads(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
 		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
 		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
@@ -93,6 +94,7 @@ public:
 		ADreamCityActor::FarCellsHandler = nullptr;
 		ADreamCityActor::KeepRoadsHandler = nullptr;
 		ADreamCityActor::ReplanRoadsHandler = nullptr;
+		ADreamCityActor::DrawRoadsHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();
 		DreamCityEditor::ShutdownCellBake();

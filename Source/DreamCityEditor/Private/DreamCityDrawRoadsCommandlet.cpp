@@ -3,6 +3,8 @@
 #include "DreamCityDrawRoadsCommandlet.h"
 
 #include "Components/SplineComponent.h"
+#include "DreamCityActor.h"
+#include "DreamCitySmallRoads.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLevelSplines.h"
@@ -179,6 +181,148 @@ namespace DreamCityDrawRoadsPrivate
 	}
 }
 
+int32 UDreamCityDrawRoadsCommandlet::DrawStreets(UWorld& World, const FString& File, const FString& Text, const FDreamCityCompiledCity& City, const FString& Params, const bool bWrite)
+{
+	using namespace DreamCityDrawRoadsPrivate;
+	// The city actor the map holds for the file.
+	ADreamCityActor* Actor = nullptr;
+	for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+	{
+		if (FPaths::IsSamePath(DreamCity::Project::ResolveCity(It->Source), File))
+		{
+			Actor = *It;
+			break;
+		}
+	}
+	if (!Actor || !Actor->City)
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("%s holds no city baked from %s"), *World.GetPathName(), *File);
+		return 1;
+	}
+	FBox2D Box(FVector2D(-1e12), FVector2D(1e12));
+	FString BoxText;
+	TArray<FString> Corners;
+	if (FParse::Value(*Params, TEXT("Box="), BoxText, /*bShouldStopOnSeparator=*/ false) && BoxText.ParseIntoArray(Corners, TEXT(",")) == 4)
+	{
+		Box = FBox2D(FVector2D(FCString::Atod(*Corners[0]), FCString::Atod(*Corners[1])) * 100.0, FVector2D(FCString::Atod(*Corners[2]), FCString::Atod(*Corners[3])) * 100.0);
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City, nullptr, nullptr, Actor->Overrides);
+	const uint64 AsItWas = LotsPrint(Built);
+	const DreamCityEditor::FDreamCityDrawnSmallRoads Drawn = DreamCityEditor::DrawSmallRoadsIn(*Actor, Box);
+	if (!Drawn.Error.IsEmpty())
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("%s"), *Drawn.Error.ToString());
+		return 1;
+	}
+	const auto PutTextBack = [&File, &Text, &Drawn]()
+	{
+		if (Drawn.bStatementAdded)
+		{
+			FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		}
+	};
+	FDreamCityProjectSources Sources;
+	const FDreamCityLevelSplines After(World);
+	Sources.Splines = &After;
+	const FDreamCityCompiledCity FromSplines = DreamCity::Project::CompileCity(File, Sources);
+	const FDreamCityBuiltCity Rebuilt = FromSplines.HasErrors() ? FDreamCityBuiltCity() : DreamCity::Project::BuildCity(FromSplines, nullptr, nullptr, Actor->Overrides);
+	if (FromSplines.HasErrors())
+	{
+		for (const FDreamCityDiagnostic& Each : FromSplines.Diagnostics)
+		{
+			if (Each.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				UE_LOG(LogDreamCity, Error, TEXT("%s"), *Each.ToString());
+			}
+		}
+		PutTextBack();
+		UE_LOG(LogDreamCity, Error, TEXT("Read from the %d splines drawn, %s does not compile: nothing written"), Drawn.Streets, *File);
+		return 1;
+	}
+	// Where the lots differ: each said by its middle, the first few.
+	int32 Differ = 0;
+	if (LotsPrint(Rebuilt) != AsItWas)
+	{
+		const auto Middle = [](const FDreamCityLot& Lot)
+		{
+			FVector2D Sum = FVector2D::ZeroVector;
+			for (const FVector2D& Point : Lot.Polygon)
+			{
+				Sum += Point / FMath::Max(Lot.Polygon.Num(), 1);
+			}
+			return Sum;
+		};
+		// The same outline, to a centimetre, from whichever corner it starts.
+		const auto SameOutline = [](const TArray<FVector2D>& A, const TArray<FVector2D>& B)
+		{
+			if (A.Num() != B.Num() || A.IsEmpty())
+			{
+				return A.Num() == B.Num();
+			}
+			for (int32 Shift = 0; Shift < B.Num(); ++Shift)
+			{
+				bool bSame = true;
+				for (int32 Index = 0; bSame && Index < A.Num(); ++Index)
+				{
+					bSame = FVector2D::Distance(A[Index], B[(Index + Shift) % B.Num()]) < 1.0;
+				}
+				if (bSame)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		TMap<FDreamCityId, const FDreamCityLot*> Were;
+		for (const FDreamCityLot& Lot : Built.Layout.Lots)
+		{
+			Were.Add(Lot.Id, &Lot);
+		}
+		TSet<FDreamCityId> Are;
+		for (const FDreamCityLot& Lot : Rebuilt.Layout.Lots)
+		{
+			Are.Add(Lot.Id);
+			const FDreamCityLot* const* Was = Were.Find(Lot.Id);
+			if ((!Was || !SameOutline((*Was)->Polygon, Lot.Polygon)) && Differ++ < 12)
+			{
+				const FVector2D At = Middle(Lot);
+				UE_LOG(LogDreamCity, Display, TEXT("Lot %s at (%.0f m, %.0f m): %s"), *Lot.Id.ToString(), At.X / 100.0, At.Y / 100.0, Was ? TEXT("cut otherwise") : TEXT("new"));
+			}
+		}
+		for (const FDreamCityLot& Lot : Built.Layout.Lots)
+		{
+			if (!Are.Contains(Lot.Id) && Differ++ < 12)
+			{
+				const FVector2D At = Middle(Lot);
+				UE_LOG(LogDreamCity, Display, TEXT("Lot %s at (%.0f m, %.0f m): gone"), *Lot.Id.ToString(), At.X / 100.0, At.Y / 100.0);
+			}
+		}
+	}
+	if (Differ > 0 && !FParse::Param(*Params, TEXT("Anyway")))
+	{
+		PutTextBack();
+		UE_LOG(LogDreamCity, Error, TEXT("Read from the %d splines drawn, %d of %s's %d lots are cut otherwise, new or gone: nothing written (-Anyway writes all the same)"),
+			Drawn.Streets, Differ, *File, Built.Layout.Lots.Num());
+		return 1;
+	}
+	if (!bWrite)
+	{
+		PutTextBack();
+		UE_LOG(LogDreamCity, Display, TEXT("Would draw %d small roads of %s in %d blocks into folder %s, %d lots cut otherwise: run again with -Write"),
+			Drawn.Streets, *File, Drawn.Blocks, *Drawn.Folder, Differ);
+		return 0;
+	}
+	if (!DreamCityEditor::SaveAll())
+	{
+		PutTextBack();
+		UE_LOG(LogDreamCity, Error, TEXT("Could not save %s"), *World.GetPathName());
+		return 1;
+	}
+	UE_LOG(LogDreamCity, Display, TEXT("Drew %d small roads of %s in %d blocks into folder %s%s; %d lots cut otherwise"), Drawn.Streets, *File, Drawn.Blocks, *Drawn.Folder,
+		Drawn.bStatementAdded ? TEXT(", read with streets()") : TEXT(""), Differ);
+	return 0;
+}
+
 UDreamCityDrawRoadsCommandlet::UDreamCityDrawRoadsCommandlet()
 {
 	IsClient = false;
@@ -193,7 +337,7 @@ int32 UDreamCityDrawRoadsCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityDrawRoads -City=<file.dct | @scope/package> [-Map=/Game/...] [-Folder=<City>/Roads] [-Write]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityDrawRoads -City=<file.dct | @scope/package> [-Streets [-Box=x0,y0,x1,y1]] [-Map=/Game/...] [-Folder=<City>/Roads] [-Write]"));
 		return 1;
 	}
 	const FString File = DreamCity::Project::ResolveCity(CityArgument);
@@ -233,6 +377,10 @@ int32 UDreamCityDrawRoadsCommandlet::Main(const FString& Params)
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("%s does not compile as it is"), *File);
 		return 1;
+	}
+	if (FParse::Param(*Params, TEXT("Streets")))
+	{
+		return DrawStreets(*World, File, Text, City, Params, bWrite);
 	}
 	const TArray<FWritten> Written = FindWritten(Text, City.Definition);
 	if (Written.IsEmpty())

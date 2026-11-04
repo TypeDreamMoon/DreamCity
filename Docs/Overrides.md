@@ -162,6 +162,22 @@ unless they lie on another small road drawn or kept; one drawn across several bl
 first point lies in, its pieces in the others `H(Edge, its identity, "drawn", block, k)`. Roads drawn by hand are the
 level's, never a fill's to keep (`DreamCity.Layout.DrawnStreets.TheFillLaysItsRoadsRoundAStreetDrawnByHand`).
 
+**Draw Small Roads As Splines** on the city actor draws the small roads its fills laid, as last baked, as splines in the
+folder `<city>/Streets`, in the blocks the box of whatever else is selected touches -- or everywhere with nothing else
+selected and no more than 500 roads (`DreamCityEditor::DrawSmallRoadsIn`). Each is of its road's class, its points straight
+ones where its fill laid them, and holds in its own identity the road's, the fill that laid it and which of its ends met its
+block's edge (`DreamCity::Kept::DrawnGuid`); a copy of one is a new road, as any copy is. Their blocks are kept in the
+overrides, so their fills lay nothing again, and any of their roads kept there before goes from there; a street along a
+landmark's ground follows the ground and is kept, not drawn. A .dct with no `streets()` reading the folder is given one in
+its network. From then on the splines are shaped, added to and deleted by hand as any spline is, and the city is compiled
+again as for any change to the level (`DreamCity.Editor.SmallRoads.DrawnAsSplinesTheyLeaveTheTownAsItWas`,
+`DreamCity.Layout.DrawnStreets.SmallRoadsDrawnFromTheFillsLeaveTheCityAsItWas`). Without the editor:
+
+    UnrealEditor-Cmd <project> -run=DreamCityDrawRoads -City=<file> -Streets [-Box=x0,y0,x1,y1] [-Write [-Anyway]]
+
+draws them the same way, in the box in metres, builds the city from the splines and writes only where its lots are the
+lots it had -- saying, else, which are cut otherwise, and writing all the same with `-Anyway`.
+
 ## Reshaping a lot
 
 A lot can be grown on an outline a hand draws instead of the one the city cut. **Reshape Lot by Hand**, in the context menu of a
