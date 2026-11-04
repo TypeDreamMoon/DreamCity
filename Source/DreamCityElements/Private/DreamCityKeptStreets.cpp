@@ -245,7 +245,7 @@ namespace DreamCity::Kept
 			TArray<FVector2D> Line = Street.Points;
 			if (Street.bClosed)
 			{
-				Line.Add(Line[0]);
+				Line.Add(Street.Points[0]);
 			}
 			TArray<FPiece> Pieces = CutToBlock(Line, Frame);
 			// One whole loop inside stays a loop.
