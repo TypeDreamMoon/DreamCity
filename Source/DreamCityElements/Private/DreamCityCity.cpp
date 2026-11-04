@@ -2395,6 +2395,7 @@ namespace DreamCity
 			TArray<FDreamCityFillRoad> KeptRoads = DreamCity::Kept::Adapt(Definition.KeptStreets, Pass, Frame, KeptSaid);
 			KeptRoads.Append(DreamCity::Kept::Adapt(Definition.DrawnStreets, Pass, Frame, KeptSaid, Definition.KeptStreets));
 			const bool bKeptBlock = Rules.Kind != EDreamCityFillKind::None && DreamCity::Kept::IsKept(Definition.KeptAreas, Pass, Frame);
+			const bool bHandRoads = !KeptRoads.IsEmpty();
 			FDreamCityFillResult Result;
 			if (bKeptBlock)
 			{
@@ -2441,8 +2442,24 @@ namespace DreamCity
 			}
 			if (!bKeptBlock && !KeptRoads.IsEmpty())
 			{
+				// What the fill lays again under a kept road's identity -- one a hand moved off it -- is the kept road's.
+				TSet<FDreamCityId> KeptIds;
+				for (const FDreamCityFillRoad& Road : KeptRoads)
+				{
+					KeptIds.Add(Road.ParentEdge);
+				}
+				Result.Roads.RemoveAll([&KeptIds](const FDreamCityFillRoad& Road) { return KeptIds.Contains(Road.ParentEdge); });
 				DreamCity::Kept::DropAlongside(Result.Roads, KeptRoads, Frame.Room * 0.5);
 				Result.Roads.Append(MoveTemp(KeptRoads));
+			}
+			// Roads a hand kept or drew go on in the order a fill lays its own -- by identity, its streets along what the block holds
+			// last -- so a block that takes them again lays them as its fill did, to the last tie.
+			if (bKeptBlock || bHandRoads)
+			{
+				Result.Roads.StableSort([](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B)
+				{
+					return A.Along.IsValid() != B.Along.IsValid() ? !A.Along.IsValid() : A.ParentEdge < B.ParentEdge;
+				});
 			}
 			JoinFillEnds(Frame, Result);
 			MeetObstacles(Frame, Result);
