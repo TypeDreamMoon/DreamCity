@@ -124,8 +124,9 @@ are made for it.
 
 From then on a block that lies at least half within the kept blocks of its fill is not filled again
 (`DreamCity::Kept::IsKept`): it takes the kept roads that lie in it, met to it as it now lies (`DreamCity::Kept::Adapt`).
-Each is cut where it crosses the block's outline or a hole of it -- a road cut in several keeping its identity for its first
-piece, the rest H(Edge, its identity, "kept", k) in order along it; and each end that met the outline when it was kept and
+Each is cut where it crosses the block's outline or a hole of it more than a centimetre from a point of its own -- a point
+that near the outline lies on it, and is the road's, to the last bit -- a road cut in several keeping its identity for its
+first piece, the rest H(Edge, its identity, "kept", k) in order along it; and each end that met the outline when it was kept and
 no longer does -- the road round the block moved away -- is carried on along its last stretch to the outline, else straight
 to the nearest point of it, within 40 m. What lies inside the block is left as it was, to the centimetre; a piece the block
 cut off a road shorter than 5 m is left out, a whole road however short stays; a patchwork's patches are its kept ones. The roads then go on as a fill's do, ends joined and obstacles met.

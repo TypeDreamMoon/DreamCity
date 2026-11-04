@@ -135,8 +135,9 @@ namespace DreamCity::Kept
 	DREAMCITYELEMENTS_API bool IsKept(TConstArrayView<FDreamCityKeptArea> Areas, int32 Pass, const FDreamCityFillFrame& Frame);
 
 	/**
-	 * The kept roads of a pass that lie in a frame's block, met to it as it now lies: each cut to the block -- a piece of
-	 * one cut in several keeps its identity, the rest H(Edge, its identity, "kept", k) in order along it -- and each end
+	 * The kept roads of a pass that lie in a frame's block, met to it as it now lies: each cut to the block where it crosses
+	 * the outline more than a centimetre from a point of its own, its own points taken as they are to the last bit -- a piece
+	 * of one cut in several keeps its identity, the rest H(Edge, its identity, "kept", k) in order along it -- and each end
 	 * that met the outline when it was kept, and no longer does, carried on along its last stretch to the outline, else
 	 * straight to the nearest point of it, within MostReach. A locked end is left, and so is one with nothing within reach;
 	 * both are said (DCT5802, DCT5803). Pieces the block cut shorter than LeastPiece are left out.

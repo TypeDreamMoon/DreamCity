@@ -12,6 +12,9 @@ namespace DreamCityKeptStreetsPrivate
 	/** An end this near another road is on it, cm. */
 	constexpr double OnRoad = 10.0;
 
+	/** Nearer a road's own point than this the outline cuts it nowhere: the point lies on the outline, and is the road's, cm. */
+	constexpr double Hair = 1.0;
+
 	bool InRing(const TConstArrayView<FVector2D> Ring, const FVector2D& Point)
 	{
 		bool bInside = false;
@@ -106,7 +109,9 @@ namespace DreamCityKeptStreetsPrivate
 		bool bEndHeld = false;
 	};
 
-	/** The parts of a polyline in the block, in order along it, each cut where it crosses the block's outline or a hole. */
+	/** The parts of a polyline in the block, in order along it, each cut where it crosses the block's outline or a hole more
+	 *  than a hair from a point of its own: its own points are taken as they are, to the last bit, so a road kept where its
+	 *  block has not moved comes back as it was laid. */
 	TArray<FPiece> CutToBlock(const TConstArrayView<FVector2D> Line, const FDreamCityFillFrame& Frame)
 	{
 		TArray<FPiece> Pieces;
@@ -117,6 +122,8 @@ namespace DreamCityKeptStreetsPrivate
 		{
 			const FVector2D& A = Line[Index];
 			const FVector2D& B = Line[Index + 1];
+			const double Length = FVector2D::Distance(A, B);
+			const auto At = [&A, &B](const double T) { return T == 0.0 ? A : T == 1.0 ? B : FMath::Lerp(A, B, T); };
 			TArray<double> Cuts = { 0.0, 1.0 };
 			for (const TArray<FVector2D>* Ring : Rings)
 			{
@@ -131,7 +138,7 @@ namespace DreamCityKeptStreetsPrivate
 					}
 					const double T = (((*Ring)[Previous] - A) ^ S) / Denominator;
 					const double U = (((*Ring)[Previous] - A) ^ R) / Denominator;
-					if (T > 0.0 && T < 1.0 && U >= 0.0 && U <= 1.0)
+					if (T * Length > Hair && (1.0 - T) * Length > Hair && U >= 0.0 && U <= 1.0)
 					{
 						Cuts.Add(T);
 					}
@@ -158,12 +165,11 @@ namespace DreamCityKeptStreetsPrivate
 				}
 				if (!bOpen)
 				{
-					// Its own first point even where the outline it lies on cuts it a hair along.
-					Current.Points.Add(FMath::Lerp(A, B, Cuts[Cut]));
-					Current.bStartOwn = Index == 0 && FVector2D::Distance(Current.Points.Last(), A) < 1.0;
+					Current.Points.Add(At(Cuts[Cut]));
+					Current.bStartOwn = Index == 0 && Cuts[Cut] == 0.0;
 					bOpen = true;
 				}
-				Current.Points.Add(FMath::Lerp(A, B, Cuts[Cut + 1]));
+				Current.Points.Add(At(Cuts[Cut + 1]));
 			}
 		}
 		if (bOpen)

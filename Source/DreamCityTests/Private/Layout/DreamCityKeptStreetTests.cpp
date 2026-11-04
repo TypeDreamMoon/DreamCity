@@ -6,6 +6,8 @@
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
+#include "DreamCityFills.h"
+#include "DreamCityKeptStreets.h"
 #include "DreamCityLayout.h"
 #include "Misc/AutomationTest.h"
 
@@ -172,6 +174,41 @@ bool FDreamCityKeptStreetsTest::RunTest(const FString& Parameters)
 		bSame &= Refilled.Filled[Index].Id == Plain.Filled[Index].Id && Refilled.Filled[Index].Points == Plain.Filled[Index].Points;
 	}
 	TestTrue(TEXT("let go, filled as if never kept"), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeptToTheBitTest, "DreamCity.Layout.KeptStreets.AKeptRoadWhoseBlockStayedComesBackToTheBit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeptToTheBitTest::RunTest(const FString& Parameters)
+{
+	// A block 200 m square, and a road kept in it: its points as a fill works them out, to no round figure, its last a hair past
+	// the block's east road, where the fill met it.
+	FDreamCityFillFrame Frame;
+	Frame.Face = FDreamCityId(EDreamCityIdKind::Face, 0xFACE);
+	Frame.Polygon = { FVector2D(0, 0), FVector2D(20000, 0), FVector2D(20000, 20000), FVector2D(0, 20000) };
+	FDreamCityKeptStreet Street;
+	Street.Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(TEXT("Kept")).Build();
+	Street.Class = TEXT("Lane");
+	Street.Points = { FVector2D(3000.1234567, 4000.7654321), FVector2D(9876.5432109, 11111.1111111), FVector2D(20000.4, 13579.2468) };
+	Street.bEndMet = true;
+	TArray<FDreamCityDiagnostic> Said;
+	const TArray<FDreamCityFillRoad> Again = DreamCity::Kept::Adapt({ Street }, 0, Frame, Said);
+	if (TestEqual(TEXT("one road"), Again.Num(), 1))
+	{
+		TestTrue(TEXT("its points as they were, to the bit"), Again[0].Points == Street.Points);
+	}
+
+	// A loop kept all round something, of as many points as its array holds room for.
+	FDreamCityKeptStreet Loop;
+	Loop.Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(TEXT("Loop")).Build();
+	Loop.Class = TEXT("Lane");
+	Loop.bClosed = true;
+	Loop.Points = { FVector2D(6000, 6000), FVector2D(14000, 6000), FVector2D(14000, 14000), FVector2D(6000, 14000) };
+	Loop.Points.Shrink();
+	const TArray<FDreamCityFillRoad> Round = DreamCity::Kept::Adapt({ Loop }, 0, Frame, Said);
+	TestTrue(TEXT("a loop comes back a loop, as it was"), Round.Num() == 1 && Round[0].bClosed && Round[0].Points == Loop.Points);
+	TestEqual(TEXT("nothing said"), Said.Num(), 0);
 	return true;
 }
 
