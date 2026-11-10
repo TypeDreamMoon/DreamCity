@@ -83,15 +83,33 @@ namespace DreamCityJunctionPrivate
 		}
 	}
 
-	/** The points strictly between the ends of an arc; the radius moves linearly from one end to the other. */
+	/** The points strictly between the ends of an arc, a quarter turn in PerQuarter steps; the radius moves linearly from one
+	 *  end to the other. They stand at bearings fixed for every arc -- multiples of the step -- not counted out from where this
+	 *  one begins: an arc a hair longer gains or loses a point by its end and keeps the rest where they were, where steps
+	 *  counted out from its start would each move along it, and every edge cut from it with them. None stands within a
+	 *  hundredth of a step of an end. */
 	void AppendArc(TArray<FVector2D>& Points, const FVector2D& Center, const double RadiusFrom, const double RadiusTo,
 		const double AngleFrom, const double Sweep, const int32 PerQuarter)
 	{
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt(FMath::Abs(Sweep) / UE_DOUBLE_HALF_PI * FMath::Max(PerQuarter, 1)));
-		for (int32 Step = 1; Step < Steps; ++Step)
+		if (FMath::Abs(Sweep) <= UE_DOUBLE_SMALL_NUMBER)
 		{
-			const double T = static_cast<double>(Step) / Steps;
-			const double Angle = AngleFrom + Sweep * T;
+			return;
+		}
+		const double Step = UE_DOUBLE_HALF_PI / FMath::Max(PerQuarter, 1);
+		const double Clear = Step * 0.01;
+		const double Low = FMath::Min(AngleFrom, AngleFrom + Sweep);
+		const double High = FMath::Max(AngleFrom, AngleFrom + Sweep);
+		const int64 First = FMath::FloorToInt64((Low + Clear) / Step) + 1;
+		const int64 Last = FMath::CeilToInt64((High - Clear) / Step) - 1;
+		for (int64 Index = 0; Index <= Last - First; ++Index)
+		{
+			// In the order the arc runs.
+			const double Angle = static_cast<double>(Sweep > 0 ? First + Index : Last - Index) * Step;
+			const double T = (Angle - AngleFrom) / Sweep;
+			if (T <= 0.0 || T >= 1.0)
+			{
+				continue;
+			}
 			AppendPoint(Points, Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * FMath::Lerp(RadiusFrom, RadiusTo, T));
 		}
 	}
