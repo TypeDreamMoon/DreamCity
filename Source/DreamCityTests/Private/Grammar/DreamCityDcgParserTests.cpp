@@ -97,7 +97,7 @@ grammar Second { Lot -> extrude(lognormal(Median = 10m, Spread = 0.3, Clamp = (5
 		{ TEXT("grammar G {\n  const H = 3m .. 4m;\n  Lot -> nil\n}"), Codes::NotConstant, 2, 16, false },
 		{ TEXT("grammar G {\n  Mass -> nil\n}"), Codes::NoStartSymbol, 1, 1, false },
 		{ TEXT("grammar G {\n  Lot -> extrude(3m) Mass\n  Mass -> comp(Faces) { Roof: nil }\n}"), Codes::BadComp, 3, 25, false },
-		{ TEXT("grammar G {\n  Lot -> extrude(3m) Mass\n  Mass -> comp(Edges) { Front: nil }\n}"), Codes::BadComp, 3, 11, false },
+		{ TEXT("grammar G {\n  Lot -> extrude(3m) Mass\n  Mass -> comp(Edges) { Top: nil }\n}"), Codes::BadComp, 3, 25, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Nope) }"), Codes::UnknownKitSlot, 1, 25, true },
 		{ TEXT("grammar G {\n  Lot -> geoscript(\"x\")\n}"), Codes::Reserved, 2, 10, false },
 		{ TEXT("grammar G { Lot -> mesh(Kit.Panel, Fit = Bend) }"), Codes::WrongArgument, 1, 36, false },

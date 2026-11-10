@@ -3,8 +3,10 @@
 // A lot claimed for a building made by hand stays where generation put it and grows nothing: its neighbours build their own
 // walls, a remake keeps the claim, a remake that no longer makes the lot says so, and clearing the claim gives the lot back.
 
+#include "DreamCityLayout.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
+#include "DreamCityZones.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 
@@ -249,6 +251,46 @@ bool FDreamCityClaimedRemakeTest::RunTest(const FString& Parameters)
 	const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(City, nullptr, nullptr, Overrides);
 	const int32 Back = Again.Layout.FindLot(Id);
 	TestTrue(TEXT("the city that makes the lot again finds it claimed"), Back != INDEX_NONE && IsEmpty(Again.Buildings[Back]) && CountCode(Again.Diagnostics, DreamCity::DctCodes::ClaimedLotGone) == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityClaimedLotParkTest, "DreamCity.City.Overrides.AClaimedLotAZoneMakesAParkOfIsSaidToBeGone",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityClaimedLotParkTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityClaimedLotTests;
+	FDreamCityCompiledCity City = CompileSmall(SmallCity);
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const int32 Index = BuiltLot(Built);
+	if (!TestTrue(TEXT("a lot with a building"), Index != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityId Id = Built.Layout.Lots[Index].Id;
+	const int32 Block = Built.Layout.FindBlock(Built.Layout.Lots[Index].Face);
+	if (!TestTrue(TEXT("in a block"), Block != INDEX_NONE))
+	{
+		return false;
+	}
+	UDreamCityOverrides* Overrides = Claim(Id);
+
+	// A zone over its block makes a park of it: the block is one open lot, the claimed one is not made, and that is said.
+	FDreamCityZone& Zone = City.Definition.Zones.AddDefaulted_GetRef();
+	Zone.Path = TEXT("Zones/Park");
+	const FVector2D Middle = Built.Layout.Blocks[Block].Centroid;
+	Zone.Ring = { Middle + FVector2D(-100.0, -100.0), Middle + FVector2D(100.0, -100.0), Middle + FVector2D(100.0, 100.0), Middle + FVector2D(-100.0, 100.0) };
+	Zone.Rules.bReserve = true;
+	Zone.Rules.Reserve = EDreamCityZoneReserve::Park;
+	const FDreamCityBuiltCity Parked = DreamCity::Project::BuildCity(City, nullptr, nullptr, Overrides);
+	TestTrue(TEXT("the block is a park"), Parked.Layout.Parks.ContainsByPredicate([&Built, Block](const FDreamCityOpenArea& Park) { return Park.Block == Built.Layout.Blocks[Block].Id; }));
+	TestEqual(TEXT("the claimed lot is not made"), Parked.Layout.FindLot(Id), INDEX_NONE);
+	const FDreamCityDiagnostic* Said = Parked.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == DreamCity::DctCodes::ClaimedLotGone; });
+	TestTrue(TEXT("and that is said, naming it"), Said && Said->Ids.Contains(Id));
 	return true;
 }
 

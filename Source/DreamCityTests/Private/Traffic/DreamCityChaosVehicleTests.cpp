@@ -2,16 +2,21 @@
 
 // A wheeled vehicle of the engine's as the traffic's, driven by the traffic's driver with no controller: City Sample's car,
 // where the project has it, goes along its way on its wheels and stays on it; moved along kinematically it does not fall;
-// put away it is hidden and collides with nothing.
+// put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall it is
+// wrecked, its panels bodies of their own, those it hit with loose; put away, it is whole again.
 
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Curves/CurveFloat.h"
 #include "DreamCityChaosVehicle.h"
 #include "DreamCityDriving.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "PhysicsEngine/ConstraintInstance.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -50,9 +55,9 @@ namespace DreamCityChaosVehicleTests
 		return Asset;
 	}
 
-	/** City Sample's second car with one box for its body, its wheels and engine as its Blueprint has them: null where the
-	 *  project does not have it. */
-	ADreamCityChaosVehicle* CitySampleCar(UWorld& World, const FTransform& Where)
+	/** City Sample's second car with one box for its body -- or, bPanels, its own panels -- its wheels and engine as its
+	 *  Blueprint has them: null where the project does not have it. */
+	ADreamCityChaosVehicle* CitySampleCar(UWorld& World, const FTransform& Where, const bool bPanels = false)
 	{
 		const FString Base = Car;
 		USkeletalMesh* Skeleton = Load<USkeletalMesh>(Base + TEXT("/Mesh/SKM_vehCar_vehicle02.SKM_vehCar_vehicle02"));
@@ -60,8 +65,9 @@ namespace DreamCityChaosVehicleTests
 		USkeletalMesh* Hull = Load<USkeletalMesh>(Base + TEXT("/Mesh/SKM_Collision_vehCar_vehicle02.SKM_Collision_vehCar_vehicle02"));
 		UClass* Front = Load<UClass>(Base + TEXT("/Physics/CVW_Front_Wheel_vehCar_vehicle02.CVW_Front_Wheel_vehCar_vehicle02_C"));
 		UClass* Rear = Load<UClass>(Base + TEXT("/Physics/CVW_Rear_Wheel_vehCar_vehicle02.CVW_Rear_Wheel_vehCar_vehicle02_C"));
+		UPhysicsAsset* Panels = Load<UPhysicsAsset>(Base + TEXT("/Physics/PA_Collision_vehCar_vehicle02.PA_Collision_vehCar_vehicle02"));
 		UCurveFloat* Torque = Load<UCurveFloat>(Base + TEXT("/Physics/FC_torque_curve_vehCar_vehicle02.FC_torque_curve_vehCar_vehicle02"));
-		if (!Skeleton || !Hull || !Front || !Rear || !Front->IsChildOf<UChaosVehicleWheel>() || !Rear->IsChildOf<UChaosVehicleWheel>())
+		if (!Skeleton || !Hull || !Front || !Rear || !Front->IsChildOf<UChaosVehicleWheel>() || !Rear->IsChildOf<UChaosVehicleWheel>() || (bPanels && !Panels))
 		{
 			return nullptr;
 		}
@@ -90,7 +96,15 @@ namespace DreamCityChaosVehicleTests
 		FBox Over = Hull->GetBounds().GetBox();
 		Over.Min.Z += 40.0;
 		Vehicle->GetMesh()->SetSkeletalMeshAsset(Skeleton);
-		Vehicle->GetMesh()->SetPhysicsAsset(OneBox(Over), /*bForceReInit*/ true);
+		if (bPanels)
+		{
+			Vehicle->Panels = Panels;
+			Vehicle->GetMesh()->SetPhysicsAsset(Panels, /*bForceReInit*/ true);
+		}
+		else
+		{
+			Vehicle->GetMesh()->SetPhysicsAsset(OneBox(Over), /*bForceReInit*/ true);
+		}
 		Vehicle->Exterior->SetSkeletalMeshAsset(Look);
 		Vehicle->FinishSpawning(Where);
 		// It was first set up as it registered, with no engine, which turns its engine off for good: on again, and set up
@@ -98,6 +112,45 @@ namespace DreamCityChaosVehicleTests
 		Movement->EnableMechanicalSim(true);
 		Movement->RecreatePhysicsState();
 		return Vehicle;
+	}
+}
+
+namespace DreamCityChaosVehicleTests
+{
+	/** Drives a vehicle east along y = 0 at Target, cm/s, for Ticks frames, or until Until says; the furthest it strayed from
+	 *  the way after the first three seconds. */
+	double DriveEast(DreamCityTests::FPhysicsWorld& World, ADreamCityChaosVehicle& Vehicle, const double Target, const int32 Ticks, TFunctionRef<bool()> Until)
+	{
+		TArray<FVector> Way;
+		for (double X = -12000.0; X < 40000.0; X += 100.0)
+		{
+			Way.Add(FVector(X, 0.0, 0.0));
+		}
+		FDreamCityDriverSettings Settings;
+		Settings.WheelBase = Vehicle.GetTrafficWheelBase();
+		FDreamCityPID Speed;
+		Speed.Proportional = 0.003;
+		Speed.Integral = 0.001;
+		double Worst = 0.0;
+		for (int32 Tick = 0; Tick < Ticks && !Until(); ++Tick)
+		{
+			const FTransform Frame0 = Vehicle.GetActorTransform();
+			TArray<FVector> Ahead;
+			for (const FVector& Point : Way)
+			{
+				if (Point.X > Frame0.GetLocation().X)
+				{
+					Ahead.Add(Point);
+				}
+			}
+			Vehicle.SetDriveInputs(DreamCity::Traffic::Drive(Frame0, Vehicle.GetMesh()->GetPhysicsLinearVelocity(), Ahead, Target, Settings, Speed, Frame));
+			World.Tick(Frame);
+			if (Tick > 180)
+			{
+				Worst = FMath::Max(Worst, FMath::Abs(Vehicle.GetActorLocation().Y));
+			}
+		}
+		return Worst;
 	}
 }
 
@@ -128,36 +181,7 @@ bool FDreamCityChaosVehicleDriveTest::RunTest(const FString& Parameters)
 
 	// A body, driven east along a straight way at 10 m/s by the traffic's driver.
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
-	TArray<FVector> Way;
-	for (double X = -12000.0; X < 20000.0; X += 100.0)
-	{
-		Way.Add(FVector(X, 0.0, 0.0));
-	}
-	FDreamCityDriverSettings Settings;
-	Settings.WheelBase = Vehicle->GetTrafficWheelBase();
-	FDreamCityPID Speed;
-	Speed.Proportional = 0.003;
-	Speed.Integral = 0.001;
-	double Worst = 0.0;
-	for (int32 Tick = 0; Tick < 60 * 12; ++Tick)
-	{
-		const FTransform Frame0 = Vehicle->GetActorTransform();
-		TArray<FVector> Ahead;
-		for (const FVector& Point : Way)
-		{
-			if (Point.X > Frame0.GetLocation().X)
-			{
-				Ahead.Add(Point);
-			}
-		}
-		Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(Frame0, Vehicle->GetMesh()->GetPhysicsLinearVelocity(), Ahead, 1000.0, Settings, Speed, Frame));
-		World.Tick(Frame);
-		if (Tick > 180)
-		{
-			Worst = FMath::Max(Worst, FMath::Abs(Vehicle->GetActorLocation().Y));
-		}
-
-	}
+	const double Worst = DriveEast(World, *Vehicle, 1000.0, 60 * 12, [] { return false; });
 	const FVector At = Vehicle->GetActorLocation();
 	TestTrue(FString::Printf(TEXT("it drives along its way: from -100 m to %.1f m"), At.X / 100.0), At.X > -10000.0 + 5000.0);
 	TestTrue(FString::Printf(TEXT("and stays on it: at most %.0f cm off"), Worst), Worst < 200.0);
@@ -166,6 +190,61 @@ bool FDreamCityChaosVehicleDriveTest::RunTest(const FString& Parameters)
 
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is hidden and collides with nothing"), Vehicle->IsHidden() && !Vehicle->GetActorEnableCollision());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehiclePanelsTest, "DreamCity.Traffic.Chaos.ACarOfPanelsIsDrivenWholeAndComesApartWhenWrecked",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehiclePanelsTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)), /*bPanels*/ true);
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	USkeletalMeshComponent* Body = Vehicle->GetMesh();
+	const int32 Panels = Vehicle->Panels->SkeletalBodySetups.Num();
+	TestTrue(FString::Printf(TEXT("made of %d panels, it is one body of them all"), Panels), Vehicle->GetWhole() && Body->Bodies.Num() == 1 && Panels > 10);
+
+	// Driven east at 10 m/s, it goes along its way whole.
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	const double Worst = DriveEast(World, *Vehicle, 1000.0, 60 * 8, [] { return false; });
+	TestTrue(FString::Printf(TEXT("driven, it goes along its way: to %.1f m, %.0f cm off at most"), Vehicle->GetActorLocation().X / 100.0, Worst),
+		Vehicle->GetActorLocation().X > -10000.0 + 3000.0 && Worst < 200.0);
+	TestTrue(TEXT("and stays whole"), !Vehicle->IsWrecked() && Body->Bodies.Num() == 1);
+
+	// Into a wall 40 m on, as fast as it goes: wrecked, its panels bodies of their own, those at its front loose.
+	AStaticMeshActor* Wall = World.Get().SpawnActor<AStaticMeshActor>(FVector(Vehicle->GetActorLocation().X + 4000.0, 0.0, 200.0), FRotator::ZeroRotator);
+	// Movable: a static one's mesh is not to be changed once play has begun.
+	Wall->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Wall->SetActorScale3D(FVector(2.0, 20.0, 4.0));
+	double Struck = 0.0;
+	DriveEast(World, *Vehicle, 2500.0, 60 * 10, [&]
+	{
+		Struck = FMath::Max(Struck, Vehicle->GetMesh()->GetPhysicsLinearVelocity().X);
+		return Vehicle->IsWrecked();
+	});
+	for (int32 Tick = 0; Tick < 30; ++Tick)
+	{
+		World.Tick(Frame);
+	}
+	int32 Loose = 0;
+	for (const FConstraintInstance* Joint : Body->Constraints)
+	{
+		Loose += Joint && Joint->IsTerminated() ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("into a wall at %.1f m/s, it is wrecked"), Struck / 100.0), Vehicle->IsWrecked());
+	TestEqual(TEXT("its panels each a body of its own"), Body->Bodies.Num(), Panels);
+	TestTrue(FString::Printf(TEXT("those it hit with loose: %d"), Loose), Loose > 0 && Loose < Body->Constraints.Num());
+
+	// Put away, whole again.
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Kinematic, FVector::ZeroVector);
+	TestTrue(TEXT("put away, it is whole again"), !Vehicle->IsWrecked() && Body->Bodies.Num() == 1 && Body->GetPhysicsAsset() == Vehicle->GetWhole());
 	return true;
 }
 

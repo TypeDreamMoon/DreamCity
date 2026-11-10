@@ -1,0 +1,141 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityDiagnostic.h"
+#include "DreamCityId.h"
+#include "DreamCityConnections.generated.h"
+
+struct FDreamCityLayout;
+struct FDreamCityRoadClass;
+struct FDreamCityFieldStamp;
+
+// How a building's ways out meet the streets: a garage's door, marked point("drive") by its grammar, by a driveway across
+// the sidewalk to the nearest carriageway it can reach; a door, point("door"), by a path to the nearest street line. The
+// grammar says where the way out is and which way it faces -- the city never guesses it from a mesh -- and the connection
+// is made once the buildings have grown and before the streets are dressed, so what stands on the sidewalk makes way.
+
+UENUM()
+enum class EDreamCityConnectionKind : uint8
+{
+	/** Cars: from a garage's door across the sidewalk, the kerb dropped, onto the carriageway. */
+	Vehicle,
+	/** People: from a door to the street line, onto the sidewalk. */
+	Foot,
+};
+
+/** One way out of a building and where it meets the street. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityConnection
+{
+	GENERATED_BODY()
+
+	/** H(Node, the point, "connection"): what follows it from one bake to the next. */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	/** The point its grammar marked, and the lot it stands on. */
+	UPROPERTY()
+	FDreamCityId Source;
+
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	UPROPERTY()
+	EDreamCityConnectionKind Kind = EDreamCityConnectionKind::Vehicle;
+
+	/** Whether it meets a street; Reason says why not. */
+	UPROPERTY()
+	bool bConnected = false;
+
+	UPROPERTY()
+	FString Reason;
+
+	/** The road it meets (its sub-edge), the side -- the road's right as it runs from its start node, or its left -- and how
+	 *  far along its centreline from that start, cm. */
+	UPROPERTY()
+	FDreamCityId Road;
+
+	UPROPERTY()
+	bool bRight = false;
+
+	UPROPERTY()
+	double Along = 0;
+
+	/** Where it starts, at the building; where it crosses the street line; and where it ends: the carriageway's edge for a
+	 *  vehicle, the street line for people. World space. */
+	UPROPERTY()
+	FVector From = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector StreetLine = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector To = FVector::ZeroVector;
+
+	/** How wide the way is, cm. */
+	UPROPERTY()
+	double Width = 0;
+};
+
+/** A way out a grammar marked, as connecting takes it. */
+struct FDreamCityConnectionAnchor
+{
+	FDreamCityId Source;
+	FDreamCityId Lot;
+	EDreamCityConnectionKind Kind = EDreamCityConnectionKind::Vehicle;
+	FVector Location = FVector::ZeroVector;
+
+	/** The way it faces, level. */
+	FVector Facing = FVector::ForwardVector;
+};
+
+namespace DreamCity::Connections
+{
+	/** How far a driveway reaches for a carriageway, and a path for a street line, cm. */
+	constexpr double VehicleReach = 3000.0;
+	constexpr double FootReach = 2000.0;
+
+	/** How wide a driveway and a path are, cm. */
+	constexpr double VehicleWidth = 300.0;
+	constexpr double FootWidth = 150.0;
+
+	/** How far from where the way out faces it may turn to meet its street, degrees. */
+	constexpr double MostTurn = 60.0;
+
+	/** How far a driveway keeps from either end of its road's own stretch -- the crossings and the junction -- cm. */
+	constexpr double KeepFromEnds = 300.0;
+
+	/** Shorter than this, a way out stands on its street already and lays nothing, cm. */
+	constexpr double LeastLength = 20.0;
+
+	/** The field a way out stamps open where it crosses: what a street profile's rail or hedge reads to make way. */
+	inline const FName OpeningField = TEXT("Opening");
+
+	/**
+	 * Each way out connected to the street it meets: of the roads on the ground -- for a vehicle, not a way on foot nor a
+	 * freeway -- the nearest edge, the carriageway's for a vehicle and the street line for people, within reach, no more than
+	 * MostTurn from the way it faces, reached in a straight line that crosses no other lot, no other road and no junction's
+	 * face -- not a ring's island kerb past the face of the junction beside it -- and for a
+	 * vehicle not by either end of the road; nearest first, then the road of the higher priority. One that meets none is
+	 * kept, unconnected, with why; a vehicle's is said (DCT5801). Ordered as the anchors are.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityConnection> Connect(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
+		TConstArrayView<FDreamCityConnectionAnchor> Anchors, TArray<FDreamCityDiagnostic>& OutDiagnostics);
+
+	/** The plan of a connection's way from A to B, Width across, counter-clockwise; Past more at each end. */
+	DREAMCITYELEMENTS_API TArray<FVector2D> Strip(const FVector& A, const FVector& B, double Width, double Past = 0.0);
+
+	/** What the connections open: an Opening stamp over each -- a driveway's from the street line to past the kerb, a path's
+	 *  up to just past the street line -- a little wider than the way, for the pieces either side to end clear of it. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityFieldStamp> OpeningStamps(TConstArrayView<FDreamCityConnection> Connections);
+
+	/** What the crossings between junctions open: an Opening stamp over each sidewalk a crossing comes to, from the kerb out past
+	 *  the street line and half a metre wider each way than the crossing, so that a rail or a hedge by the kerb ends clear of it.
+	 *  The crossings at a road's ends need none: a street's profile runs between them. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityFieldStamp> CrossingStamps(const FDreamCityLayout& Layout);
+
+	/** Where nothing a street profile stands may be: each driveway across the sidewalk, street line to kerb. */
+	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> Driveways(TConstArrayView<FDreamCityConnection> Connections);
+}

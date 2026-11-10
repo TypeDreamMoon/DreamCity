@@ -1,0 +1,93 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+struct FDreamCitySurfaceMesh;
+
+// Words drawn as the filled outlines of their glyphs, flat: a road's title on its name plates. The glyphs come from a
+// TrueType or OpenType font read with FreeType -- the engine's DroidSansFallback unless another is named, which holds
+// Chinese, Japanese and Korean as well as Latin -- each curve of an outline drawn as the fewest straight pieces that keep
+// within a three-hundredth of the em of it, the outlines filled as the font fills them, and each glyph drawn once a font
+// and kept.
+
+namespace DreamCity::Lettering
+{
+	/** How high a name plate's letters stand -- the font's em -- and how wide its words may run, cm: longer ones are drawn
+	 *  smaller to fit; and how far in front of the place marked for them they stand, off the plate's face. */
+	inline constexpr double NameHeight = 14.0;
+	inline constexpr double NameWidth = 80.0;
+	inline constexpr double NameLift = 0.4;
+
+	/** A stop sign's word: its em, the widest it runs, and how far in front of the face it stands, cm. */
+	inline constexpr double SignHeight = 26.0;
+	inline constexpr double SignWidth = 44.0;
+	inline constexpr double SignLift = 0.4;
+
+	/** The font the city letters with unless it names another: the engine's DroidSansFallback. */
+	DREAMCITYELEMENTS_API FString DefaultFont();
+
+	/**
+	 * The triangles of Text written in a plane, X to the right and Y up, three corners each wound counter-clockwise: the
+	 * middle of the line of text -- of its advance across and of the font's ascent and descent up -- at the origin, the em
+	 * Height high, all of it drawn smaller where it would run wider than Width. Characters the font has no glyph for are
+	 * left as a space and gathered in OutMissing. False where the font cannot be read. Coarse draws each curve of an outline
+	 * with fewer pieces -- within a fortieth of the em of it, three at most -- for words read from across a street, a sign's.
+	 */
+	DREAMCITYELEMENTS_API bool Shape(const FString& Text, const FString& FontFile, double Height, double Width, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr,
+		bool bCoarse = false);
+
+	/**
+	 * Adds Text to Mesh as Shape writes it, standing upright and facing Forward made level, its middle Lift in front of
+	 * Location: read from in front, it runs left to right. False, adding nothing, where Forward is upright or the font
+	 * cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool AddLettering(FDreamCitySurfaceMesh& Mesh, const FString& Text, const FVector& Location, const FVector& Forward, double Height, double Width,
+		double Lift, const FString& FontFile, FString* OutMissing = nullptr);
+
+	/** A sign's words keep this share of its face clear at each edge; written along one line, the em is this share of the
+	 *  height left; and they stand this far in front of the face, cm. */
+	inline constexpr double SignMargin = 0.08;
+	inline constexpr double SignLine = 0.8;
+	inline constexpr double SignWordsLift = 0.5;
+
+	/**
+	 * Text written on a sign's face Width wide and Height high, as Shape writes it, its middle at the origin, as big as the
+	 * face holds less SignMargin at each edge: along one line, or, on a face half again as high as it is wide, a character a
+	 * line down from the top, as an upright sign is written. Leading and trailing spaces are left out. False where the font
+	 * cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+
+	/** A timetable's lines: its title's em and the height of its line, the height of each stop's line, and the room before
+	 *  each stop's name for the mark, in stops' ems. */
+	inline constexpr double TimetableHead = 1.6;
+	inline constexpr double TimetableHeadLine = 2.2;
+	inline constexpr double TimetableLine = 1.35;
+	inline constexpr double TimetableIndent = 1.3;
+
+	/** What marks the stop a timetable stands at, before its name. */
+	inline const TCHAR* const TimetableHere = TEXT("●");
+
+	/**
+	 * A stop's timetable written on a face Width wide and Height high, as Shape writes it, its middle at the origin, SignMargin
+	 * of the face clear at each edge: the line's title across the top, TimetableHead stops' ems high, and under it each of its
+	 * stops a line, in the order the line runs them, from the left, the one at Here marked with TimetableHere before it -- all
+	 * at one size, as big as the face holds them, down it and across it. False where the font cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool ShapeTimetable(const FString& Title, TConstArrayView<FString> Stops, int32 Here, const FString& FontFile, double Width, double Height,
+		TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+
+	/** Flat triangles, counter-clockwise in X to the right and Y up, stood upright facing Forward made level, their origin Lift
+	 *  in front of Location: read from in front, X to the reader's right. Added to OutWorld three corners each, wound to face
+	 *  the reader, and their flat corners to OutUVs. False, adding nothing, where Forward is upright. */
+	DREAMCITYELEMENTS_API bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, double Lift, TArray<FVector>& OutWorld,
+		TArray<FVector2D>& OutUVs);
+
+	/** ShapeSign's triangles standing upright, facing Forward made level, their middle SignWordsLift in front of Location;
+	 *  added to OutCorners three corners each, wound to face the reader, and their flat corners to OutUVs. False, adding
+	 *  nothing, where Forward is upright or the font cannot be read. */
+	DREAMCITYELEMENTS_API bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, double Width, double Height, const FString& FontFile,
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing = nullptr);
+}

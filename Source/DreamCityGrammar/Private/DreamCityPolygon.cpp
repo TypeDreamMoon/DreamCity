@@ -35,6 +35,64 @@ namespace DreamCityPolygonPrivate
 		return Cross(B - A, C - A);
 	}
 
+	/** How nearly straight back an edge must run along the one before for the corner between them to be a spike's tip, as
+	 *  a sine; and how short an edge is none, cm. */
+	constexpr double SpikeSine = 1e-6;
+	constexpr double NoLength = 1e-3;
+
+	/**
+	 * Takes the spikes out of a polygon -- an edge running straight back along the one before encloses nothing -- and the
+	 * edges of no length: at a spike's tip the corner goes, and the edge from the corner before to the one after runs the
+	 * way the longer of the two did, with its tag and, where Distances is given, its distance. Whether any went.
+	 */
+	bool RemoveSpikes(FDreamCityTrackedPolygon& Polygon, TArray<double>* Distances)
+	{
+		bool bAny = false;
+		bool bChanged = true;
+		while (bChanged && Polygon.Num() >= 3)
+		{
+			bChanged = false;
+			const int32 Count = Polygon.Num();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const int32 Before = (Index + Count - 1) % Count;
+				const FVector2D In = Polygon.Points[Index] - Polygon.Points[Before];
+				const FVector2D Out = Polygon.Points[(Index + 1) % Count] - Polygon.Points[Index];
+				const double InLength = In.Size();
+				const double OutLength = Out.Size();
+				const bool bNone = OutLength <= NoLength;
+				const bool bTip = !bNone && InLength > NoLength && FVector2D::DotProduct(In, Out) < 0.0 && FMath::Abs(Cross(In, Out)) <= SpikeSine * InLength * OutLength;
+				if (!bNone && !bTip)
+				{
+					continue;
+				}
+				// The edge before now runs on to the corner after; where it ran back the shorter way, it takes the other's place.
+				if (bTip && OutLength > InLength)
+				{
+					Polygon.Edges[Before] = Polygon.Edges[Index];
+					if (Distances)
+					{
+						(*Distances)[Before] = (*Distances)[Index];
+					}
+				}
+				Polygon.Points.RemoveAt(Index);
+				Polygon.Edges.RemoveAt(Index);
+				if (Distances)
+				{
+					Distances->RemoveAt(Index);
+				}
+				bAny = bChanged = true;
+				break;
+			}
+		}
+		if (Polygon.Num() < 3)
+		{
+			Polygon.Points.Reset();
+			Polygon.Edges.Reset();
+		}
+		return bAny;
+	}
+
 	bool OnSegment(const FVector2D& A, const FVector2D& B, const FVector2D& P)
 	{
 		return FMath::Min(A.X, B.X) - ClipEpsilon <= P.X && P.X <= FMath::Max(A.X, B.X) + ClipEpsilon
@@ -483,6 +541,77 @@ namespace DreamCity::Polygon
 		return bInside;
 	}
 
+	double Inradius(const TArrayView<const FVector2D> Points, const double Precision)
+	{
+		const int32 Count = Points.Num();
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& Point : Points)
+		{
+			Bounds += Point;
+		}
+		const FVector2D Size = Count >= 3 ? Bounds.GetSize() : FVector2D::ZeroVector;
+		if (Size.X <= 0.0 || Size.Y <= 0.0)
+		{
+			return 0.0;
+		}
+		// How far a point is from the polygon's edges, inside it; negative outside.
+		const auto Reach = [&Points, Count](const FVector2D& Point)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, FMath::ClosestPointOnSegment2D(Point, Points[Index], Points[(Index + 1) % Count])));
+			}
+			return Contains(Points, Point) ? Nearest : -Nearest;
+		};
+		// Square cells, the most promising -- the furthest a point in it could be inside -- looked into first, each split in four
+		// until none could beat the best found by more than Precision.
+		struct FCell
+		{
+			FVector2D Middle;
+			double Half = 0.0;
+			double Here = 0.0;
+			double Most = 0.0;
+		};
+		const auto Make = [&Reach](const FVector2D& Middle, const double Half)
+		{
+			const double Here = Reach(Middle);
+			return FCell{ Middle, Half, Here, Here + Half * UE_SQRT_2 };
+		};
+		const auto Promising = [](const FCell& A, const FCell& B) { return A.Most > B.Most; };
+		TArray<FCell> Heap;
+		const double Side = FMath::Min(Size.X, Size.Y);
+		for (double X = Bounds.Min.X; X < Bounds.Max.X; X += Side)
+		{
+			for (double Y = Bounds.Min.Y; Y < Bounds.Max.Y; Y += Side)
+			{
+				Heap.HeapPush(Make(FVector2D(X, Y) + FVector2D(Side, Side) * 0.5, Side * 0.5), Promising);
+			}
+		}
+		FCell Best = Make(Centroid(Points), 0.0);
+		const FCell Middle = Make(Bounds.GetCenter(), 0.0);
+		Best = Middle.Here > Best.Here ? Middle : Best;
+		while (!Heap.IsEmpty())
+		{
+			FCell Cell;
+			Heap.HeapPop(Cell, Promising);
+			if (Cell.Here > Best.Here)
+			{
+				Best = Cell;
+			}
+			if (Cell.Most - Best.Here <= FMath::Max(Precision, 1e-3))
+			{
+				continue;
+			}
+			const double Quarter = Cell.Half * 0.5;
+			for (const FVector2D Step : { FVector2D(-1, -1), FVector2D(1, -1), FVector2D(-1, 1), FVector2D(1, 1) })
+			{
+				Heap.HeapPush(Make(Cell.Middle + Step * Quarter, Quarter), Promising);
+			}
+		}
+		return FMath::Max(Best.Here, 0.0);
+	}
+
 	TArray<TArray<FVector2D>> InsideBox(const TArrayView<const FVector2D> Points, const FBox2D& Box)
 	{
 		TArray<TArray<FVector2D>> Out;
@@ -566,6 +695,20 @@ namespace DreamCity::Polygon
 		{
 			return false;
 		}
+		// A spike encloses nothing and no edge of it can move: its tip goes first, and what is moved is what is left.
+		{
+			FDreamCityTrackedPolygon Unspiked = In;
+			TArray<double> UnspikedInward(Inward.GetData(), Inward.Num());
+			if (DreamCityPolygonPrivate::RemoveSpikes(Unspiked, &UnspikedInward))
+			{
+				return Unspiked.Num() >= 3 && Offset(Unspiked, UnspikedInward, Out);
+			}
+		}
+		const auto Finish = [&Out]()
+		{
+			DreamCityPolygonPrivate::RemoveSpikes(Out, nullptr);
+			return Out.Num() >= 3;
+		};
 		bool bAnyMove = false;
 		bool bAnyOutward = false;
 		for (const double Distance : Inward)
@@ -582,6 +725,23 @@ namespace DreamCity::Polygon
 			Out = In;
 			return true;
 		}
+
+		// Mitred: an edge of no length has no way to move, so it goes and its neighbours meet.
+		const auto Mitred = [&In, &Inward, Count](FDreamCityTrackedPolygon& Result)
+		{
+			FDreamCityTrackedPolygon Kept;
+			TArray<double> KeptInward;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				if (FVector2D::DistSquared(In.Points[Edge], In.Points[(Edge + 1) % Count]) > 1e-8)
+				{
+					Kept.Points.Add(In.Points[Edge]);
+					Kept.Edges.Add(In.Edges[Edge]);
+					KeptInward.Add(Inward[Edge]);
+				}
+			}
+			return Kept.Num() >= 3 && MiterOffset(Kept, KeptInward, Result);
+		};
 
 		if (IsConvex(In.Points))
 		{
@@ -635,11 +795,71 @@ namespace DreamCity::Polygon
 			{
 				return false;
 			}
+			// Moved out, two edges that run on almost straight at different distances meet far off, and the half-planes
+			// reach out to there: where a corner lies further from the polygon than a mitre may, it is mitred instead, and
+			// steps.
+			if (bAnyOutward)
+			{
+				double Most = 0;
+				for (const double Distance : Inward)
+				{
+					Most = FMath::Max(Most, FMath::Abs(Distance));
+				}
+				const bool bFar = Result.Points.ContainsByPredicate([&In, Count, Most](const FVector2D& Point)
+				{
+					double Nearest = TNumericLimits<double>::Max();
+					for (int32 Edge = 0; Edge < Count; ++Edge)
+					{
+						const FVector2D& A = In.Points[Edge];
+						const FVector2D& B = In.Points[(Edge + 1) % Count];
+						const FVector2D Along = B - A;
+						const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+						Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, A + Along * T));
+					}
+					return Nearest > MiterLimit * Most + 1.0;
+				});
+				FDreamCityTrackedPolygon Stepped;
+				if (bFar && Mitred(Stepped))
+				{
+					Out = MoveTemp(Stepped);
+					return Finish();
+				}
+			}
 			Out = MoveTemp(Result);
-			return true;
+			return Finish();
 		}
 
-		return bAnyOutward ? MiterOffset(In, Inward, Out) : BandInset(In, Inward, Out);
+		if (bAnyOutward)
+		{
+			if (Mitred(Out))
+			{
+				return Finish();
+			}
+			// Crossing itself: what moves out first, by itself, then what moves in, by the distance of the edge it came from.
+			TArray<double> Outward;
+			TMap<int32, double> InwardOf;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				Outward.Add(FMath::Min(Inward[Edge], 0.0));
+				if (Inward[Edge] > 1e-9)
+				{
+					double& Distance = InwardOf.FindOrAdd(In.Edges[Edge], 0.0);
+					Distance = FMath::Max(Distance, Inward[Edge]);
+				}
+			}
+			FDreamCityTrackedPolygon Grown;
+			if (InwardOf.IsEmpty() || !Offset(In, Outward, Grown))
+			{
+				return false;
+			}
+			TArray<double> Then;
+			for (const int32 Tag : Grown.Edges)
+			{
+				Then.Add(InwardOf.FindRef(Tag));
+			}
+			return Offset(Grown, Then, Out);
+		}
+		return BandInset(In, Inward, Out) && Finish();
 	}
 
 	void Clean(FDreamCityTrackedPolygon& Polygon, const double Tolerance)

@@ -108,6 +108,12 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	uint64 Seed = 0;
 
+	/** Where a way passes through a building, the building stands on several lots, each a piece of it: the lot it was cut
+	 *  from, whose identity the building keeps and whose seed every piece draws from. Invalid for a lot that is a building
+	 *  of its own, and for that lot itself. */
+	UPROPERTY()
+	FDreamCityId Building;
+
 	/**
 	 * The footprint, in centimetres, world X and Y, wound with a positive signed area (counter-clockwise with X
 	 * to the right and Y up). Polygon[0] is where the front anchor edge starts -- the front edge whose road has
@@ -133,6 +139,15 @@ struct DREAMCITYCORE_API FDreamCityLot
 	 *  square centimetres for lengths and areas. */
 	UPROPERTY()
 	TMap<FName, double> Values;
+
+	/** What the lot is for -- Home, Shop, Office, a reservation's name, a landmark's own -- as zoning chose it from its
+	 *  district's or zone's Use; none where nothing says. People and vehicles go to lots by it. */
+	UPROPERTY()
+	FName Use;
+
+	/** What the place is in a story, such as home: its plot's Story, for game code and the cast to find it by. */
+	UPROPERTY()
+	FName Story;
 };
 
 /** The keys of FDreamCityLot::Values that more than one part of DreamCity writes or reads. */
@@ -201,6 +216,24 @@ namespace DreamCity::LotValues
 
 	/** 1 for a tower's lot on a town wall. Written by zoning. */
 	inline const FName Tower = TEXT("tower");
+
+	/** How many bridges reach the building across its streets (DreamCitySkybridges.h), and the lowest one's floor over the
+	 *  lot's base, cm, for its grammar to open a door there. Written by zoning. */
+	inline const FName Bridges = TEXT("bridges");
+	inline const FName BridgeFloor = TEXT("bridge_floor");
+
+	/** How high a raised way for people on foot runs along the lot's front over its base, cm -- a walkway over the street's
+	 *  sidewalk (DreamCityWalkways.h) -- for its grammar to face it with a shop or a door. Written by zoning. */
+	inline const FName Walkway = TEXT("walkway");
+
+	/** 1 for a piece of a building under or over a way passing through it (DreamCityThrough.h), and for a megastructure's
+	 *  podium under the deck that is its roof (DreamCityMegastructures.h): its base and height are where the way or the deck
+	 *  leaves room, and a piece with nothing over it but the way or the deck has nothing on its roof. Written by the layout. */
+	inline const FName Through = TEXT("through");
+
+	/** For the piece of a building over a way passing through it, how high its floor stands over the base of the piece under
+	 *  the way, cm, for its grammar to know it starts in the air. Written by zoning. */
+	inline const FName Over = TEXT("over");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

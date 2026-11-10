@@ -83,6 +83,85 @@ bool FDreamCityPaint::Dab(const int32 Layer, const FVector2D& Centre, const doub
 	return bChanged;
 }
 
+double FDreamCityPaint::Amount(const int32 Layer, const FVector2D& Point, const double Auto) const
+{
+	if (!Layers.IsValidIndex(Layer) || CellSize <= 0)
+	{
+		return Auto;
+	}
+	const TMap<FIntPoint, uint8>& Cells = Layers[Layer].Cells;
+	const FVector2D Local = (Point - Origin) / CellSize - FVector2D(0.5, 0.5);
+	const FIntPoint Low(FMath::FloorToInt32(Local.X), FMath::FloorToInt32(Local.Y));
+	const double U = Local.X - Low.X;
+	const double V = Local.Y - Low.Y;
+	const auto At = [&Cells, Auto](const int32 X, const int32 Y)
+	{
+		const uint8* Found = Cells.Find(FIntPoint(X, Y));
+		return Found ? *Found / 255.0 : Auto;
+	};
+	return FMath::Lerp(FMath::Lerp(At(Low.X, Low.Y), At(Low.X + 1, Low.Y), U), FMath::Lerp(At(Low.X, Low.Y + 1), At(Low.X + 1, Low.Y + 1), U), V);
+}
+
+bool FDreamCityPaint::KindAt(const int32 Layer, const FVector2D& Point, int32& OutKind) const
+{
+	if (!Layers.IsValidIndex(Layer) || CellSize <= 0)
+	{
+		return false;
+	}
+	const uint8* Found = Layers[Layer].Cells.Find(CellOf(Point));
+	if (!Found)
+	{
+		return false;
+	}
+	OutKind = *Found;
+	return true;
+}
+
+bool FDreamCityPaint::Set(const int32 Layer, const FVector2D& Centre, const double Radius, const double Value, const double Hardness, const bool bErase)
+{
+	if (!Layers.IsValidIndex(Layer) || Radius <= 0 || CellSize <= 0)
+	{
+		return false;
+	}
+	FDreamCityPaintLayer& Painted = Layers[Layer];
+	const bool bKind = Painted.Kind == EDreamCityPaintKind::Kind;
+	const uint8 Wanted = static_cast<uint8>(bKind ? FMath::Clamp(FMath::RoundToInt32(Value), 0, 255) : FMath::Clamp(FMath::RoundToInt32(Value * 255.0), 0, 255));
+	const FIntPoint Low = CellOf(Centre - FVector2D(Radius));
+	const FIntPoint High = CellOf(Centre + FVector2D(Radius));
+	const double Solid = Radius * FMath::Clamp(Hardness, 0.0, 1.0);
+	bool bChanged = false;
+	for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+	{
+		for (int32 X = Low.X; X <= High.X; ++X)
+		{
+			const FIntPoint Cell(X, Y);
+			const double Away = FVector2D::Distance(CentreOf(Cell), Centre);
+			if (Away > Radius)
+			{
+				continue;
+			}
+			if (bErase)
+			{
+				bChanged |= Painted.Cells.Remove(Cell) > 0;
+				continue;
+			}
+			const double Share = bKind || Away <= Solid ? 1.0 : (Radius - Away) / FMath::Max(Radius - Solid, UE_KINDA_SMALL_NUMBER);
+			const uint8* Before = Painted.Cells.Find(Cell);
+			if (!Before && Share < 0.5)
+			{
+				continue;
+			}
+			const uint8 After = !Before || Share >= 1.0 ? Wanted : static_cast<uint8>(FMath::Clamp(FMath::RoundToInt32(FMath::Lerp(static_cast<double>(*Before), static_cast<double>(Wanted), Share)), 0, 255));
+			if (!Before || *Before != After)
+			{
+				Painted.Cells.Add(Cell, After);
+				bChanged = true;
+			}
+		}
+	}
+	return bChanged;
+}
+
 FBox2D FDreamCityPaint::Bounds() const
 {
 	FBox2D Box(ForceInit);

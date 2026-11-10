@@ -109,6 +109,30 @@ namespace DreamCityBakeSourcePrivate
 
 namespace DreamCityBakeSource
 {
+	FString SourceOf(const FString& Path)
+	{
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Mesh || !Mesh->IsSourceModelValid(0))
+		{
+			return FString();
+		}
+		const FStaticMeshSourceModel& Model = Mesh->GetSourceModel(0);
+		const FMeshDescriptionBulkData* Bulk = Model.GetMeshDescriptionBulkData();
+		if (!Bulk)
+		{
+			return FString();
+		}
+		// The settings as text: they name objects too, which binary could not write.
+		FString Settings;
+		FMeshBuildSettings::StaticStruct()->ExportText(Settings, &Model.BuildSettings, nullptr, nullptr, PPF_None, nullptr);
+		FString Key = FString::Printf(TEXT("%s|%08x|%d"), *Bulk->GetUnversionedIdString(), FCrc::StrCrc32(*Settings), Mesh->IsNaniteEnabled() ? 1 : 0);
+		for (const FStaticMaterial& Material : Mesh->GetStaticMaterials())
+		{
+			Key += TEXT("|") + GetPathNameSafe(Material.MaterialInterface);
+		}
+		return Key;
+	}
+
 	using namespace DreamCityBakeSourcePrivate;
 
 	FScope::FScope()
@@ -122,6 +146,40 @@ namespace DreamCityBakeSource
 	{
 		Active = static_cast<FMeshes*>(Outer);
 		delete static_cast<FMeshes*>(Meshes);
+	}
+
+	void Tint(const FDreamCityPlacedPiece& Piece, FDreamCitySurfaceLayout& Layout, TArray<FDreamCityMeshCorner>& Corners)
+	{
+		if (!Piece.bTinted)
+		{
+			return;
+		}
+		if (!Layout.bColors)
+		{
+			const int32 Was = Layout.Carried();
+			if (Was + 4 > FDreamCityMeshCorner::MaxCarried)
+			{
+				return;
+			}
+			for (FDreamCityMeshCorner& Corner : Corners)
+			{
+				for (int32 Index = Was - 1; Index >= Layout.ColorAt(); --Index)
+				{
+					Corner.Carried[Index + 4] = Corner.Carried[Index];
+				}
+				for (int32 Channel = 0; Channel < 4; ++Channel)
+				{
+					Corner.Carried[Layout.ColorAt() + Channel] = 1.0f;
+				}
+			}
+			Layout.bColors = true;
+		}
+		for (FDreamCityMeshCorner& Corner : Corners)
+		{
+			Corner.Carried[Layout.ColorAt()] *= Piece.Tint.R;
+			Corner.Carried[Layout.ColorAt() + 1] *= Piece.Tint.G;
+			Corner.Carried[Layout.ColorAt() + 2] *= Piece.Tint.B;
+		}
 	}
 
 	bool IsMirrored(const FTransform& Placed)

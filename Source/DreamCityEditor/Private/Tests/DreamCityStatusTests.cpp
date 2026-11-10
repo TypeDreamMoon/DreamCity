@@ -1,7 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A city's asset says why it should be baked again: a source changed or gone since the bake, or grammars baked in a
-// form this build no longer reads. The expansion that does not read back is marked so, not merely left empty.
+// A city's asset says why it should be baked again: a source changed or gone since the bake, grammars baked in a form
+// this build no longer reads, or what an older DreamCity did not bake that a bake now would give it -- not merely being
+// older. Grammars written beside their schema read back by it when the structs have changed since; written before
+// there was one, they are marked unreadable, not merely left empty.
 
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
@@ -12,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryWriter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -44,6 +47,27 @@ bool FDreamCityStatusReasonsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a source gone since the bake"), Says(Gone + TEXT(" gone")));
 	TestTrue(TEXT("grammars this build cannot read"), Says(TEXT("no longer reads")));
 	TestFalse(TEXT("an asset made in memory has no saved version to be old"), Says(TEXT("older DreamCity")));
+
+	// Saved by an older DreamCity, it lacks what a bake now would add: what every city has, and what it has itself asks for.
+	UDreamCityData* Plain = NewObject<UDreamCityData>();
+	TestFalse(TEXT("a city with no bus lines saved before the stops' places does not lack them"), Plain->LackingSince(27).Contains(TEXT("the places people wait at its stops")));
+	TestTrue(TEXT("one saved before the junctions' controls lacks them"), Plain->LackingSince(21).Contains(TEXT("how its roads come into junctions")));
+	Plain->Traffic.Lines.AddDefaulted();
+	TestTrue(TEXT("one with bus lines lacks the places people wait at its stops"), Plain->LackingSince(27).Contains(TEXT("the places people wait at its stops")));
+
+	// What it read of its level, the ways out of its lots, what its fills laid: lacking where it has a level, lots, blocks.
+	TestEqual(TEXT("a city of none of them saved before them lacks nothing"), Plain->LackingSince(30).Num(), 0);
+	Plain->LevelPaths.Add(TEXT("Town/Main"));
+	Plain->Lots.AddDefaulted();
+	Plain->Blocks.AddDefaulted();
+	const TArray<FString> Since = Plain->LackingSince(30);
+	TestTrue(TEXT("one that read its level lacks what it read"), Since.Contains(TEXT("what it read of its level, for telling when it falls behind it")));
+	TestTrue(TEXT("one with lots lacks their ways out"), Since.Contains(TEXT("the ways from its garages and doors to its streets")));
+	TestTrue(TEXT("one with blocks lacks what its fills laid"), Since.Contains(TEXT("what its fills laid, for keeping its small roads")));
+	TestEqual(TEXT("nothing at the latest version"), Plain->LackingSince(UDreamCityData::LatestVersion()).Num(), 0);
+
+	// Made in memory -- or baked since it was read -- it is this build's, and keeps what its fills laid.
+	TestTrue(TEXT("an asset made in memory is made at the latest version"), Plain->MadeVersion() == UDreamCityData::LatestVersion() && Plain->KeepsFills());
 	return true;
 }
 
@@ -70,16 +94,36 @@ bool FDreamCityUnreadableExpansionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("read back as written, it reads"), Same.bUnreadable);
 	TestEqual(TEXT("with its grammars"), Same.Grammars.Num(), 1);
 
-	// The layout fingerprint leads what is written: one written by a build whose structs differed.
+	// The layout fingerprint leads what is written: one written by a build whose structs differed reads by the schema
+	// written beside it.
 	if (!TestTrue(TEXT("a fingerprint was written"), Bytes.Num() > 8))
 	{
 		return false;
 	}
 	Bytes[0] ^= 0xFF;
-	AddExpectedMessage(TEXT("baked in a form this build no longer reads"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	const FDreamCityExpansion Other = Read();
-	TestTrue(TEXT("another form reads as unreadable"), Other.bUnreadable);
-	TestTrue(TEXT("and empty"), Other.IsEmpty() && Other.MissingMeshes.IsEmpty());
+	TestFalse(TEXT("another form reads by its schema"), Other.bUnreadable);
+	TestTrue(TEXT("with its grammars and missing meshes"), Other.Grammars.Num() == 1 && Other.MissingMeshes.Num() == 1);
+
+	// Written before there was a schema: a fingerprint, the names and the bytes, nothing beside them.
+	TArray<uint8> Older;
+	FMemoryWriter OlderWriter(Older);
+	uint64 Fingerprint = 1;
+	TArray<FString> Names;
+	TArray<uint8> Properties = { 1, 2, 3 };
+	OlderWriter << Fingerprint << Names;
+	Properties.BulkSerialize(OlderWriter);
+	FMemoryReader OlderReader(Older);
+	// 28: the data version before grammars were written beside their schema.
+	for (const FCustomVersion& Version : Writer.GetCustomVersions().GetAllVersions())
+	{
+		OlderReader.SetCustomVersion(Version.Key, Version.GetFriendlyName() == TEXT("DreamCityData") ? 28 : Version.Version, Version.GetFriendlyName());
+	}
+	AddExpectedMessage(TEXT("baked in a form this build no longer reads"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	FDreamCityExpansion Unread;
+	Unread.Serialize(OlderReader);
+	TestTrue(TEXT("another form with no schema reads as unreadable"), Unread.bUnreadable);
+	TestTrue(TEXT("and empty"), Unread.IsEmpty() && Unread.MissingMeshes.IsEmpty());
 	return true;
 }
 

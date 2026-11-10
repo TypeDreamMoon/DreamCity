@@ -1,0 +1,221 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those that shed light;
+// the library's lamps each marked where its light falls from, and those marks kept by the bake; and the library's
+// materials reading the time of day from one collection, its lamps, windows and neon lit at night.
+
+#include "DreamCityActor.h"
+#include "Components/PointLightComponent.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
+#include "DreamCityData.h"
+#include "DreamCityDckCompiler.h"
+#include "DreamCityNight.h"
+#include "DreamCityProject.h"
+#include "DreamCityStreetProfiles.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityNightTests
+{
+	FString LibraryFile(const TCHAR* Package, const TCHAR* Extension)
+	{
+		FString File;
+		FDreamCityPackages::Default().Resolve(Package, Extension, File);
+		return File;
+	}
+
+	/** Mesh bounds from the assets. */
+	class FAssetMeshes final : public IDreamCityDckMeshes
+	{
+	public:
+		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
+		{
+			const FString Object = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Mesh)
+			{
+				OutBounds = Mesh->GetBoundingBox();
+			}
+			return Mesh != nullptr;
+		}
+	};
+
+	float NightGlowOf(const TCHAR* Path)
+	{
+		const FString Object = FString(Path) + TEXT(".") + FPackageName::GetShortName(Path);
+		const UMaterialInstance* Material = LoadObject<UMaterialInstance>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		float Glow = -1.0f;
+		if (Material && !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), Glow))
+		{
+			Glow = 0.0f;
+		}
+		return Glow;
+	}
+}
+
+using namespace DreamCityNightTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightSunTest, "DreamCity.Night.ItIsDarkAsTheSunSinksAndTheNearestLightsShine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightSunTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Night;
+	TestEqual(TEXT("day with the sun high"), FromSunElevation(40.0), 0.0);
+	TestEqual(TEXT("and still at 4 degrees"), FromSunElevation(4.0), 0.0);
+	TestEqual(TEXT("night 6 degrees under the horizon"), FromSunElevation(-6.0), 1.0);
+	TestEqual(TEXT("and with the sun gone"), FromSunElevation(-60.0), 1.0);
+	TestEqual(TEXT("halfway at dusk"), FromSunElevation(-1.0), 0.5, 1e-9);
+	TestTrue(TEXT("darker as it sinks"), FromSunElevation(-3.0) > FromSunElevation(0.0) && FromSunElevation(0.0) > FromSunElevation(2.0));
+
+	const TArray<FVector> Lamps = { FVector(0, 0, 0), FVector(3000, 0, 0), FVector(1000, 0, 0), FVector(20000, 0, 0), FVector(-2000, 0, 0) };
+	TestTrue(TEXT("the nearest first, no farther than it reaches"), Nearest(Lamps, FVector(0, 0, 0), 10, 10000.0) == TArray<int32>({ 0, 2, 4, 1 }));
+	TestTrue(TEXT("as many as asked"), Nearest(Lamps, FVector(2900, 0, 0), 2, 10000.0) == TArray<int32>({ 1, 2 }));
+	TestEqual(TEXT("none asked, none"), Nearest(Lamps, FVector(0, 0, 0), 0, 10000.0).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLampsTest, "DreamCity.Night.TheLibrarysLampsAreMarkedWhereTheirLightFalls",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLampsTest::RunTest(const FString& Parameters)
+{
+	const FAssetMeshes Meshes;
+	FDreamCityProjectSources Sources;
+	Sources.Meshes = &Meshes;
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(LibraryFile(TEXT("@dreamcity/cities/Island"), TEXT(".dct")), Sources);
+	if (!TestFalse(TEXT("the island compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+
+	// On each street piece, a light for every lamp, under its lens: 1.29 m out from its post, 8.3 m up.
+	int32 Lamps = 0;
+	int32 Lights = 0;
+	int32 Astray = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		TArray<FVector> Posts;
+		for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+		{
+			if (Instance.Slot == TEXT("Lamp"))
+			{
+				Posts.Add(Instance.Transform.GetLocation());
+			}
+		}
+		Lamps += Posts.Num();
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			if (!Point.Tags.Contains(DreamCity::PointTags::Light))
+			{
+				continue;
+			}
+			++Lights;
+			const FVector At = Point.Transform.GetLocation();
+			const bool bUnder = Posts.ContainsByPredicate([&At](const FVector& Post)
+			{
+				return FMath::IsNearlyEqual(FVector::Dist2D(Post, At), 129.0, 5.0) && FMath::IsNearlyEqual(At.Z - Post.Z, 830.0, 5.0);
+			});
+			Astray += bUnder ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("lamps (%d)"), Lamps), Lamps > 20);
+	TestEqual(TEXT("a light for each"), Lights, Lamps);
+	TestEqual(TEXT("each under a lamp's lens"), Astray, 0);
+
+	// Kept by the bake, where the night component reads them.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	int32 Kept = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		Kept += Point.HasTag(DreamCity::PointTags::Light) ? 1 : 0;
+	}
+	TestEqual(TEXT("every light kept"), Kept, Lights);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightMaterialsTest, "DreamCity.Night.TheLibrarysMaterialsGiveLightAtNight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
+{
+	const UMaterialParameterCollection* Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (TestNotNull(TEXT("the collection the materials read"), Collection))
+	{
+		const FCollectionScalarParameter* Night = Collection->GetScalarParameterByName(DreamCity::Night::Parameter);
+		TestTrue(TEXT("its Night, day unless set"), Night && Night->DefaultValue == 0.0f);
+	}
+	for (const TCHAR* Lit : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_Glass"), TEXT("/DreamCity/Kits/Materials/MI_PaleGlass"),
+		TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"),
+		TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite") })
+	{
+		TestTrue(FString::Printf(TEXT("%s gives light at night"), Lit), NightGlowOf(Lit) > 0.0f);
+	}
+	TestEqual(TEXT("a wall gives none"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_Wall")), 0.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightShadowsTest, "DreamCity.Night.TheNearestStreetLightsCastShadowsAsAsked",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
+{
+	// Six street lights 10 m apart along a street; at night, the four nearest the view shine, the two nearest casting shadows.
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		FDreamCityPoint& Point = Data->Points.AddDefaulted_GetRef();
+		Point.Tags = { DreamCity::PointTags::Light };
+		Point.Location = FVector(1000.0 * Index, 0.0, 800.0);
+	}
+	ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
+	if (!TestNotNull(TEXT("a city"), City) || !TestNotNull(TEXT("its night"), City->Night.Get()))
+	{
+		return false;
+	}
+	City->City = Data;
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.bFollowSun = false;
+	Night.bSetMaterials = false;
+	Night.Night = 1.0f;
+	Night.MaxLights = 4;
+	Night.ShadowedLights = 2;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	TArray<UPointLightComponent*> Lights;
+	City->GetComponents(Lights);
+	TArray<double> Shadowed;
+	int32 Shining = 0;
+	for (const UPointLightComponent* Light : Lights)
+	{
+		if (Light->IsVisible())
+		{
+			++Shining;
+			if (Light->CastShadows)
+			{
+				Shadowed.Add(Light->GetComponentLocation().X);
+			}
+		}
+	}
+	Shadowed.Sort();
+	TestEqual(TEXT("the four nearest shine"), Shining, 4);
+	TestTrue(FString::Printf(TEXT("the two nearest cast shadows (%d)"), Shadowed.Num()), Shadowed.Num() == 2 && FMath::IsNearlyEqual(Shadowed[0], 0.0, 1.0) && FMath::IsNearlyEqual(Shadowed[1], 1000.0, 1.0));
+
+	// None, as the city has them by default.
+	Night.ShadowedLights = 0;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	TestFalse(TEXT("by default none"), Lights.ContainsByPredicate([](const UPointLightComponent* Light) { return Light->IsVisible() && Light->CastShadows; }));
+	return true;
+}
+
+#endif

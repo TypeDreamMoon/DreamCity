@@ -1,0 +1,35 @@
+// How someone of the crowd takes a hit, step by step, as they take it of their own: staggered, knocked down to lie and get
+// up, or thrown limp. A person's behaviour to start from; with none, people react as the crowd has them, the same way.
+StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=Person)
+{
+    Tags = { DreamCity.Event.Person.Hit; }
+
+    State Root {
+        do HitRule(AsGraded, ReactOfTheirOwn = false)
+        -> Staggering on Stagger
+        -> Falling on KnockDown
+        -> Limping on Thrown
+
+        State Walking { do Wait(Forever = true) }
+
+        // Hit only near the players, where they are actors.
+        State Staggering {
+            on Stagger
+            if Tier(Near)
+            do Stagger
+            -> Walking
+        }
+        State Falling {
+            on KnockDown
+            if Tier(Near)
+            do Fall
+            -> Walking
+        }
+        State Limping {
+            on Thrown
+            if Tier(Near)
+            do Limp
+            -> Walking
+        }
+    }
+}

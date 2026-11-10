@@ -4,11 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "DreamCityEnvironment.h"
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityNightComponent;
 class UDreamCityOverrides;
 class UDreamCityTrafficDrawingComponent;
 class UDynamicMeshComponent;
@@ -88,6 +90,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	TObjectPtr<UDreamCityOverrides> Overrides;
 
+	/** Lights the city at night: its materials' Night, and lights at the street lights near the view (DreamCityNight.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityNightComponent> Night;
+
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bPreview = true;
@@ -150,6 +156,64 @@ public:
 	/** What Compile and BakeIntoCells do; the editor module sets them. */
 	static TFunction<void(ADreamCityActor&)> CompileHandler;
 	static TFunction<void(ADreamCityActor&)> BakeHandler;
+
+	/** Writes the baked city into Landscape as LandscapeWrite says, in an edit layer of its own: the landscape under the
+	 *  city's ground lies just under it, eases back to its own height beyond it, and is painted where the city has built.
+	 *  What is said goes to the Dream City message log (Environment.md). */
+	UFUNCTION(CallInEditor, Category = "Dream City|Landscape")
+	void WriteToLandscape();
+
+	/** What WriteToLandscape does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> LandscapeHandler;
+
+	/** Looks for where the baked city's surfaces fail to meet inside its boundary -- holes nothing is drawn under, drops
+	 *  nothing stands across -- and lists them in the Dream City message log by the 20 m squares they lie in, each with a
+	 *  link that moves the view there (City.md, Seams). */
+	UFUNCTION(CallInEditor, Category = "Dream City")
+	void FindSeams();
+
+	/** What FindSeams does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> SeamsHandler;
+
+	/** Makes the baked city's far cells: each run-time cell's buildings as one simplified mesh kept in its asset, which a
+	 *  Dream City Runtime component draws far away instead of the lots' footprints raised (Runtime.md). A bake empties
+	 *  them: build them again after one. */
+	UFUNCTION(CallInEditor, Category = "Dream City|Runtime")
+	void BuildFarCells();
+
+	/** What BuildFarCells does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
+
+	/** Keeps the small roads its fills laid, as last baked, in its overrides: their blocks are not filled again when the
+	 *  roads round them change, their roads met to them as they then lie (City.md, Small roads kept). */
+	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
+	void KeepSmallRoads();
+
+	/** Lets the kept small roads go where whatever else is selected in the level stands -- the box of it in plan -- or, with
+	 *  nothing else selected, everywhere: those blocks are filled again, round a kept road that crosses the box's edge. */
+	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
+	void ReplanSmallRoads();
+
+	/** Draws the small roads its fills laid, as last baked, as Dream City splines in the folder <city>/Streets, in the blocks
+	 *  whatever else is selected in the level touches -- the box of it in plan -- or, with nothing else selected, everywhere:
+	 *  the city stays the same, and from then on they are shaped by hand as the splines are, new ones drawn among them (City.md,
+	 *  Small roads drawn by hand). */
+	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
+	void DrawSmallRoadsAsSplines();
+
+	/** What KeepSmallRoads, ReplanSmallRoads and DrawSmallRoadsAsSplines do; the editor module sets them. */
+	static TFunction<void(ADreamCityActor&)> KeepRoadsHandler;
+	static TFunction<void(ADreamCityActor&)> ReplanRoadsHandler;
+	static TFunction<void(ADreamCityActor&)> DrawRoadsHandler;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/** The landscape WriteToLandscape writes the city into. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Landscape", meta = (AllowedClasses = "/Script/Landscape.Landscape"))
+	TObjectPtr<AActor> Landscape;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City|Landscape")
+	FDreamCityLandscapeWrite LandscapeWrite;
 #endif
 
 	virtual void PostRegisterAllComponents() override;
@@ -232,7 +296,8 @@ private:
 #endif
 
 	void Clear();
-	void DrawSurfaces(const FDreamCityCell& Cell, FDreamCityPreviewCell& Out);
+	/** A square's surfaces drawn again, where what they draw (Fingerprint, DreamCity::SurfacesContentFingerprint) changed. */
+	void DrawSurfaces(const FDreamCityCell& Cell, uint64 Fingerprint, FDreamCityPreviewCell& Out);
 	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out);
 	UMaterialInterface* PreviewMaterial(uint8 Kind, const FString& Material);
 };

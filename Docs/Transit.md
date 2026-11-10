@@ -1,8 +1,10 @@
 # Transit
 
-A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers, and the
-trains that run on them at run time. A line meets no road, cuts no block and has no lanes; what it changes of the city is
-the ground under it, which it keeps open as a raised road does.
+A city's rail lines and their stations: a network of their own beside the roads, raised over the streets on piers, laid on
+the ground between walls or run in tunnels under them, and the trains that run on them at run time. A line has no junction with a road -- a road on the ground crosses one at a level crossing -- cuts no block and has no
+lanes; what it changes of the city is
+the ground under it, which it keeps open as a raised road does. Its buses and trams run along the roads, from stop to stop
+([Buses and trams](#buses-and-trams)).
 
 ## Writing it
 
@@ -35,10 +37,17 @@ A rail **class** says what its lines are built as, every value optional:
 | `Piers` | how far apart a raised line's piers stand at most, 5 m or more, or `0m` for none (30 m) |
 | `Platform`, `PlatformWidth` | a station's platforms, how long and how wide (90 m, 3.5 m) |
 | `Speed` | how fast its trains go at most, km/h (70) |
+| `Through` | `true`: a raised line of the class passes through the buildings along it, as a road can (`City.md`, Ways through buildings) |
+| `Stairs` | the class of its stations' stairs, a way on foot the network declares (`Foot = true`); none unless it says ([Stations' stairs](#stations-stairs)) |
+| `Escalator` | raised, the class of the escalator beside each of its stations' stairs: a way on foot that moves (`Foot = true; Moving = 0.5;`), and `Stairs` named too; none unless it says ([Stations' escalators](#stations-escalators)) |
+| `Hall` | raised, the grammar its stations' halls are drawn by, on the ground under their platforms; none unless it says ([Stations' halls](#stations-halls)) |
+| `Lift` | `true`: a lift by each of its stations' stairs, and `Stairs` named too ([Stations' lifts](#stations-lifts)) |
 
 A **line** is `Name = shape(..., Class = C, Level = n)`, as a road is: `line`, `polygon`, `circle` or `spline("...")`,
-its heights its points' own, the middle of its deck's top. A closed shape, or a line drawn back to its start, is a loop.
-`splines("...")` is not a line, nor is a level below 1: only raised lines are laid yet (`DCT2006`). A line's name is
+its heights its points' own, the middle of its deck's top -- or of an underground line's floor. A closed shape, or a line
+drawn back to its start, is a loop. `splines("...")` is not a line. A line is raised (`Level = 1` or more), on the ground
+(`Level = 0`) or underground (`Level = -1` or less). An underground line is drawn deep enough to be
+roofed over, 6.5 m below the ground and more; drawn rising to the ground, it comes up through a portal. A line's name is
 measured from as a road's is -- `dist(Loop)`, `near(Loop, 200m)`, `follow(Loop)` -- and is one of the network's names, so
 a road, a class or an area of the same name is an error (`DCT2002`).
 
@@ -59,8 +68,21 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
   line on the ground; one asked for more than 50 m from its line is said (`DCT5703`). On an open line, its platforms stay on
   the line: it stands at least half a platform from either end (`DCT5701`), at the middle of a line shorter than one
   (`DCT5704`). Two stations whose platforms meet are said (`DCT5702`) and stand where they are asked.
+- A line on the ground keeps its ground between walls (`DreamCity::Transit::CorridorHalfWidth`): its deck's half width, its
+  platforms' and a wall's either side of its middle. The lots keep off it and a metre more; a fill's streets cross it but
+  none runs along it, and a road on the ground that crosses it does so at a level crossing (`FDreamCityLevelCrossing`,
+  `DreamCity::Transit::LevelCrossings`): where the road's middle meets the line's, from one of its street lines to the other
+  along the line -- as far as the angle between them makes that, no further than an eighth of a turn would.
+  No street a fill lays crosses a station's platforms on the ground; a road drawn across them is said (`DCT5705`).
 - Nothing is grown under a raised line: the lots of a block it crosses keep off its deck and both platforms' width along
-  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads). A landmark stands
+  all of it, and 3 m either side for the piers, as under a raised road (`City.md`, Raised and sunken roads) -- as far
+  as its stations' stairs, the escalators and the lifts' bridges beside them come down through where they need more, 30 cm
+  either side of them (`FDreamCityRail::Margin`, `DreamCity::Transit::MarginOf`) -- unless
+  its class says `Through`: then it passes through the buildings, 3 m off their walls, a station's platforms inside them. Over an
+  underground line the lots stand as they would where it is roofed over; where it comes up -- less than a tunnel's headroom
+  and roof, 6.5 m, below the ground -- they keep off it out to a ground line's walls (`DreamCity::Transit::OpenStretches`).
+  No street a fill lays crosses its cutting, too shallow for a bridge over its trains; where it has come up onto the
+  ground, the fill's streets cross it at level crossings, as a ground line's. A landmark stands
   where it is put and takes the deck's height over it as its `lot.clearance`.
 
 | Code | | |
@@ -69,6 +91,7 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
 | `DCT5702` | Warning | two stations on a line stand closer than a platform's length |
 | `DCT5703` | Warning | a station is asked for more than 50 m from its line |
 | `DCT5704` | Warning | a line is shorter than a platform of its class: its stations stand at its middle |
+| `DCT5705` | Warning | a road crosses a station's platforms on the ground: move the station or the road |
 
 ## Baked
 
@@ -84,6 +107,21 @@ on piers (`BakeRails`, `DreamCityViaducts.h`):
 - a pier down to the ground at most every `Piers` along it, kept off the lanes of a ground road under it where it can, as
   a raised road's (`PlaceRailPiers`).
 
+A line on the ground has no deck and no piers: its tracks' beds lie on the ground and its rails on them, and either side a
+wall 1.2 m high and 20 cm thick outside its platforms' reach, closed at each end (`Viaduct`); across a road, at a level
+crossing, the beds and the walls stop and the rails lie flush in the road. A station's platforms stand on the ground.
+
+An underground line has no deck and no piers: its tracks lie on the floor of a tunnel (`Tunnel`, as a sunken road's), the
+floor at the line, a wall along either side half its `Width` out and a roof over it a sunken road's headroom up, 5.5 m,
+closed at an open line's ends, and a lamp along the middle of its roof every 6 m (`Lamp`). Round each station's platforms
+the tunnel widens into a hall out to their outer edges, a wall across where the hall meets the tunnel; the platforms are
+drawn as a raised line's.
+
+Where an underground line comes up, its tunnel ends in a portal over the mouth, from the roof up to the ground, as a sunken
+road's does; on from it a cutting: its floor, a wall along either side 50 cm thick up to the ground beside it, its coping out
+to where the ground is cut, and a railing along it where it drops more than a metre to the line, the ground drawn without it
+(`OpenCuts`). Where it has reached the ground, a ground line's walls; closed at an open line's end only below the ground.
+
 `surfaces { Trackbed = "..."; Rail = "..."; }` gives them the city's own materials; the plugin's are
 `/DreamCity/Materials/Streets/MI_Trackbed` and `MI_Rail`.
 
@@ -96,7 +134,8 @@ its line, by its identity, kept in the city's overrides (`FDreamCityStationOverr
 and the city is made again once. One undo puts it back.
 
 The share is of the line as it is drawn now: redraw the line, and the station stands as far along it as before. A station
-moved by hand stands there whatever its `At` or `Near` says, its platforms still held on an open line's ends; one the city
+moved by hand stands there whatever its `At` or `Near` says -- put there before the city is laid out, so that what is laid
+with it, its stairs, goes with it -- its platforms still held on an open line's ends; one the city
 no longer has is said (`DCT6004`) and kept. Clearing the override gives the station back to its text.
 
 ## Trains
@@ -124,7 +163,188 @@ Far off a car is an instance of its mesh. Near a player it is an actor (`ADreamC
 track, it pushes what it meets and is not pushed. `SetTime` puts the trains where the timetable has them at a moment;
 `SetViewers` keeps the cars near given points of view instead of the players'.
 
+A line's trains -- or every train -- can have a behaviour, a StateTree each runs, hearing it come to stations and leave
+them, holding it at one, passing one by, slowing it or stopping it where it is (`Behaviour.md`). A train so told goes by its
+timetable later -- or, passing a station by, earlier -- and keeps its distance from a later train ahead of it; told nothing,
+it is on its timetable to the instant. `GetDelay` says how late a train is.
+
+At a level crossing the trains close the road: from `CrossingWarning` (20 s) before a train reaches it at its line's speed
+-- 30 m short of it at the least -- until its tail is 3 m past (`DreamCity::Transit::CrossingClosed`, `IsCrossingClosed`). A
+gate stands on each side of the road, at the kerb a metre and a half outside the walls, its red boom up or, while the
+crossing is closed, down across the lanes coming up to it, and over it two red lamps facing them that flash by turns
+while it is closed. The traffic of the same city (`Traffic.md`) holds the road's
+lanes a metre short of the walls while it is closed; what is past that line when it closes goes on over.
+
+## Stations' stairs
+
+A line whose class names `Stairs = StationStair` -- `class StationStair { Width = 2.4m; Sidewalk = 0m; Foot = true; }` in the
+network -- has a stair from each platform of each station down to a sidewalk (`DreamCity::StationStairs`,
+`DreamCityStationStairs.h`):
+
+- On a raised line it leaves the platform 30 cm in from its outer edge, a little way in from its end, crosses out 30 cm beyond
+  it, and runs along the line, level as far as it must -- 60 m from the platform's end at most -- then down, 2 m for each
+  metre it climbs, onto the middle of a sidewalk: the first one each way along the line with room behind it for the flight,
+  within 120 m of the platforms -- of a street crossing the line, or of one running under it -- or under the platforms,
+  on the far side of a street crossing under them, come down to from beyond it. Out of the ground the line
+  keeps open it passes only over streets, and below 2.5 m never over a carriageway; where it has no such way beside the
+  platform it is moved out a metre at a time, ten at most.
+- On a line on the ground it runs on from the platform's end along the platform's middle, between the line's walls, to the
+  sidewalk of the street crossing it there, at the level crossing.
+- Under the ground it is an entrance: from a landing half a metre behind the street line of a street within 120 m of the
+  station, back to its own line its width behind the street line, down along the street 2 m for each metre to the
+  platform's level, then on under the ground, level, through the hall's wall onto the platform -- the wall open there. It
+  opens to the sky only where no street lies, keeps to its own side of the line, clear of the line's tunnel and of the
+  other entrances, and is drawn as any sunken way on foot is: open between walls where it is shallow, in steps, then a
+  tunnel with its lamps; the lots keep off where it is open.
+- A side with nowhere to come down to has none, nor does a line that passes through buildings.
+
+The stairs are laid with the city's roads after its streets are settled, a layer above everything else -- an entrance a layer
+below it -- so they are drawn
+as any raised way on foot is -- deck, parapets, piers, steps -- and meet nothing but the sidewalks they come down to and the
+platforms; a station moved by hand takes its stairs with it. Each platform a stair reaches is walked along as a deck is
+(`FDreamCityLayout::Platforms`), half a metre either side of its middle, and the stair steps onto it.
+
+## Stations' escalators
+
+A raised line whose class names `Escalator = StationEscalator` as well as its `Stairs` -- `class StationEscalator { Width =
+1.2m; Sidewalk = 0m; Foot = true; Piers = 12m; Moving = 0.5; Profile = Escalator; }` -- has an escalator beside each of its
+stations' stairs, outside it, 30 cm off (`DreamCity::EscalatorGap`, `FDreamCityStationStair::bEscalator`). The stair and
+the escalator are looked for room for as one flight as wide as both and the gap between; the escalator leaves the platform
+beside the stair's way off it, behind it by half of each and the gap, out past the stair's line to its own, level along
+it to the top of the stair's flight, and down beside the stair onto the same sidewalk. The two never meet.
+
+An underground line's entrance is looked for room for the same way, as one flight as wide as its stair, its escalator and the
+gap: the stair on the street's side of it, as it would be alone, the escalator behind it. The escalator has its own landing
+beside the stair's and runs down beside the stair's flight to the platforms' level; the stair runs on past its foot, level,
+as far as the flight is wide and a metre more, before it turns for the platforms, so that its way on leaves clear of the
+escalator's foot. Here too the two never meet -- a junction between them would need more of either than the gap leaves: an
+end of the escalator steps onto the stair beside it as any way on foot that ends in nothing steps onto the walk beside it
+([Roads.md](Roads.md)), so people coming up from the platforms walk from the stair's way on onto the escalator, ride it
+up and step across onto the stair's landing, and walk the stair down. It is laid below everything else, as the stair is. A line on the ground has none: its stairs run on from its platforms' ends,
+level with the street.
+
+`Moving` is how fast a class's ways carry people up them, m/s, whichever way they are drawn; a class that moves says
+`Foot = true` too (`DCT2006`). An escalator is built as any raised way on foot is -- deck, piers, steps -- but for its
+sides: no parapet stands along it, its profile dresses them -- the library's `Escalator` (`grammars/Streets.dcg`) a glass
+balustrade either side, the street kit's `Balustrade`.
+Baked, it is walked as one walkway of kind `Escalator` (`FDreamCityWalkway::Moving`, cm/s, signed: its Start to its End
+when above 0): a way is looked for along it only the way it moves, at `FDreamCityWalkGraph::EscalatorCost` of its length,
+so people going up ride it and people going down walk the stair. Someone on it stands, carried at its speed on their side
+of it: `FDreamCityCrowdSim::IsRiding`, and `WalkingSpeedOf` is 0 for their feet.
+
+## Stations' lifts
+
+A line whose class says `Lift = true` as well as naming its `Stairs` has a lift by each of its stations' stairs
+(`FDreamCityStationStair::bLift`, `FDreamCityLift`, `FDreamCityLayout::Lifts`). A raised station's is outermost: a bridge as
+wide as the stair, 30 cm outside the escalator -- or the stair -- (`DreamCity::LiftGap`), leaves the platform behind the
+escalator's way off it and runs level along the line to a glass shaft 2.2 m square (`LiftSize`) standing on the sidewalk
+where the flight comes down; the stair, the escalator and the bridge are looked for room for as one flight as wide as all
+three and the gaps between, the shaft's footprint on a sidewalk too. An underground entrance's is a glass kiosk on the
+sidewalk by the stair's landing, against the street line, before the flight, its door facing the kerb; from the bottom of
+its shaft a passage runs along the street under the sidewalk to abreast of the stair's foot, then across to it -- never
+alongside a flight, which it would be fused onto -- kept clear of the line's tunnel; an entrance whose sidewalk has no room
+for the kiosk has none. A line on the ground has none: its stairs are level with the street.
+
+Baked (`DreamCity::BakeLifts`), a raised station's shaft is glass from the street to 3 m over the bridge (`LiftHeadroom`),
+a post at each corner and a roof; an underground one's kiosk is glass 3 m high, roofed, its shaft walled down through the
+ground to over the passage's ceiling. Each lift is one walkway of kind `Lift`, from the sidewalk by its door -- the street's,
+parted there, never a way on foot's -- in at the door, up or down the middle of the shaft, and out at its way's end:
+walked either way, at `EscalatorCost` of its length and `LiftWait` (15 m) more, so people take it where it saves a long way
+round, not before the stair or the escalator beside it. Someone in it stands, carried at `LiftSpeed` (1.5 m/s). A lift is
+nobody's nearest way (`FindNearest`, `EdgesNear`): it is stepped into at its door. One with no way's end at its shaft, or
+no sidewalk by its door, is said and left out (`DCT5504`).
+
+## Stations' halls
+
+A raised line whose class names `Hall = StationHall` -- a grammar an import holds, the library's in
+`grammars/Stations.dcg` -- has a hall on the ground under each of its stations (`DreamCity::StationHalls`,
+`DreamCityStationHalls.h`): the station's length, out to its platforms' outer edges either side, less the roads drawn on the
+ground there, their sidewalks and 1 m more (`HallStreetGap`); each piece of 40 m² or more is a landmark under the line,
+named `hall <line> <station> <k>` along it, drawn by the class's grammar. It stands up to the underside of the line's deck
+less 50 cm (`HallUnderDeck`): its `lot.height`. A station over an avenue has a hall either side of it. The library's
+`StationHall` fronts it round with the tower kit's ground floor, the concourse's windows over them where it is tall enough,
+an aluminium fascia and a flat roof.
+
+## People going by train
+
+Every station has a way up from the street on each side of its line (`FDreamCityPlaces::StationAccess`): where its stairs come
+up to the platform, the way along it nearest its middle (`bOnPlatform`); else the walkway on the ground nearest the foot of
+its platform, within 40 m in plan. Each is found by the use `Station` and the tag `station` as any place is (`Agents.md`,
+Places), and the crowd walks to one on a platform up its stairs. Someone of the crowd come to one, sent there by the hour (`Trips`, `Station`), is handed to the trains
+(`Board`): up the stairs (`ClimbTime`, 20 s) to the platform of the track whose trains go to the station drawn for them the
+shorter way -- round a loop, or towards it on an open line -- where they wait; onto the first train that stands there on that
+track; off at their station, and down to the street on that train's side, back to their crowd (`IDreamCityRiders`), going on
+somewhere else. Nobody comes in `MaxWait` (15 min): they go back down where they are. Those on platforms and in cars within
+`RiderRadius` (200 m) of a player are drawn as their crowd draws them, standing along the platform facing the track, or in
+their car (`GetPassengers`, `NumPassengers`). Where the stairs are built, one who has walked up to the platform waits there --
+for the trains beside it round a loop or on a single track; on an open line, one whose trains go the other way crosses to the
+other platform out of sight -- and one who gets off is handed back on the platform at once, to walk down. Without stairs the
+climb is out of sight, and nobody is drawn on it.
+
+## Buses and trams
+
+A bus or tram line runs along the roads, from stop to stop and on from its last stop to its first, in the same `transit`
+block:
+
+```text
+transit {
+    bus Loop {
+        Title = "01";
+        Vehicles = 3;
+        Stop = BusStop;
+        stop Westside = (12m, 100m);
+        stop Southside = (100m, 12m);
+        stop Eastside { At = (188m, 100m); Title = "East Gate"; }
+    }
+    tram Toden { stop Minowa = (40m, 0m); stop Waseda = (900m, 0m); }
+}
+```
+
+`Title` is what its stops and vehicles show (its name unless it says), `Vehicles` how many run it (2), `Stop` the street
+profile each of its stops is dressed with (none unless it says), `StopBox` how long a box is hatched in yellow on the lane
+where its vehicles stand at each stop, 5 m at the least (none unless it says: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)),
+and each `stop Name = (x, y)` a stop, in the order they are
+run, two or more -- or `stop Name { At = (x, y); Title = "..."; }`, what the timetables at the line's stops call it, its
+name unless it says (`FDreamCityLineStop::Title`; [Grammar.md](Grammar.md), the library's `BusStop`). The order says which way round a line goes: round a loop with its stops drawn by its outer kerb, where
+traffic keeps right, that is clockwise -- the lanes by that kerb run so -- and listed the other way round its vehicles take
+the shortest way they can to each next stop, through side streets if they must. A line's name is one of the transit's: two lines of a name are an error.
+
+**Laid out** (`DreamCity::Lines::PlanLines`, `DreamCityLines.h`), after the traffic: each stop stands by the lane by the kerb
+-- a bus lane, where its road has one -- of one of the roads near where it is drawn, within 30 m, on the ground where one is
+near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre off where it is
+drawn counting three -- so a line drawn along an avenue keeps to it, and does not turn into a side street for a stop; a vehicle stands there with its front abreast of where it is
+drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m; on a lane too short
+for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its stop line lets it. People wait for it
+on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
+next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
+to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further; a tram never
+moves over, and keeps to the lanes its rails are laid along. Each line's stops (`FDreamCityLineStop`: its lane, how far
+along it, where people wait) and the way from each to the next (`FDreamCityLineLeg`: the tracks taken, numbered as the lane
+graph numbers them) are baked with the traffic (`FDreamCityTraffic::Lines`). A stop near no road is said, `DCT5510`, and
+left out; a line with fewer than two stops left, or no way from one of them to the next, is said, `DCT5511`, and left out.
+
+**Run.** The traffic runs each line with the vehicles of its role, there from the start, spread round it, standing at each
+stop in turn and going on to the next ([Traffic.md](Traffic.md#using-it), Buses and trams). Someone of the crowd sent to a
+stop (the tag `stop`, as in `Trips`) waits there, standing, up to `LineWait` (15 min) for a bus or tram of a line that stops
+there; gets on the first that stands there with room aboard, to another stop of its line drawn for them; and is back on the
+sidewalk there as it comes to it, going on somewhere else. Nobody comes in time: they go on on foot.
+
+**A tram's rails.** Along every lane and every way through a junction a tram line's way takes, once however many lines take
+it, the bake lays its rails in the road: one 71.75 cm either side of the lane's middle, a gauge of 1.435 m, each a strip 7 cm
+wide 2.5 cm over the carriageway as it lies, across a slope as well as along it, in the plugin's rail (`MI_Rail`,
+`DreamCity::Lines::AddTramRails`). A bus line lays none.
+
+**Its stops.** Each stop is a place people go to, tagged `stop`, where they wait, facing the road; its identity the stop's,
+`H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it
+on the stretch of sidewalk it takes: from the street line to the kerb, 12 m long, ending abreast of where a vehicle's front
+stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and nothing the road's own profile stands there is kept --
+a lamp, a tree, a bench and what stands with each are left out (`DreamCity::KeepClearOf`). A name a city's imports hold no
+street profile of is an error. The library's `BusStop` stands a sign on its pole by the kerb a little behind where a
+vehicle's front stands, the line's title written on both faces of its plate, and on a sidewalk 3 m wide or more a shelter
+behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
+
 ## Not yet
 
-- Lines on the ground and underground: what a line meets there -- level crossings, portals -- is not laid.
-- Stations' buildings, stairs and ways down to the street; people do not ride the trains.
+- A line keeps its level as drawn: a line on the ground does not go down into a tunnel, nor up onto a deck. The crowd does
+  not wait at a closed crossing.
+- Where a class names no stairs, the way up is a place on the walkway, and climbing it takes a while.

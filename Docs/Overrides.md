@@ -11,12 +11,14 @@ holds:
 
 | | By | What |
 | --- | --- | --- |
-| `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand |
+| `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand; `Outline`: grow it on an outline a hand drew ([Reshaping a lot](#reshaping-a-lot)) |
 | `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
 | `FDreamCityStationOverride` | station | `Share`: where along its line it stands, moved by hand in the viewport ([Transit.md](Transit.md#moving-a-station-by-hand)) |
+| `FDreamCityKeptStreet`, `FDreamCityKeptArea` | small road, block | the small roads the fills laid, kept as they were, and the blocks they were kept with: [Small roads kept](#small-roads-kept) |
 
-The layout -- roads, blocks, lots -- is never overridden; a station's place along its line is the one thing laid out that
-hands move.
+What hands hold of the layout: a station's place along its line; the small roads a hand kept, and where a hand moved their
+points; and a lot's outline, reshaped. The roads drawn by hand are the level's splines, and a block is where its roads put it:
+moving a road, drawn or kept, is moving the block.
 
 `DreamCity::Project::BuildCity` grows each overridden lot with its grammar and values; `Bake` hides, swaps or moves
 each overridden piece, the offset applied first, in the piece's own frame, so a piece nudged out of a wall stays nudged
@@ -46,6 +48,26 @@ after `Modify()`, inside the transaction; what is made from them is not, and is 
 An override whose lot or piece a compile no longer makes is reported, `DCT6001` or `DCT6002` (`DCT6003` for a claim,
 `DCT6004` for a station), and kept: changing a parameter back brings it back. On the Small test town, raising every height keeps all 118 test overrides; widening the
 lots' frontages, which cuts some lots differently, keeps 109 and reports the other 9.
+
+### Following a lot or a piece by place
+
+A fill's roads laid with other parameters -- an organic, fields or tensor fill's (`Fills.md`), whose identities are only
+promised while its parameters stay -- cut the same land into lots of other identities, and every override on them would go.
+So each override keeps an anchor (`FDreamCityOverrideAnchor`): where its lot or piece stood when a bake last found it -- a
+lot's footprint's centroid, its area and its district; a piece's origin, its largest scale and its slot. The editor's
+compile and the commandlet write it after each bake (`DreamCity::Project::AnchorOverrides`), where it moved a metre or
+more, and the asset is saved again.
+
+An override whose lot a compile no longer makes then follows the lot that stands where it stood: of its district, its
+centroid within 8 m, its area between half and twice, the nearest that no override of its own identity holds and no other
+override follows, the overrides taken in the order of their identities (`DreamCity::FollowLots`). An override whose piece is
+gone follows a piece of its slot within 2 m, its scale between half and twice, on the lot it stood on where that is still
+made, or on the lot that lot's override follows, else on any (`FollowPieces`). It applies to that one as that one's own --
+its grammar, values, claim or letting go; its offset, mesh or hiding -- and is said, `DCT6005` (info), instead of gone. Its
+identity is not written over: changing the parameters back makes its own lot or piece again, and it applies to that. What
+follows what is kept in the asset (`UDreamCityData::Followed`): a plot whose claimed lot is gone stands on the lot its claim
+follows, and growing a lot again at run time finds a piece's override under the piece it follows. The report of what a
+compile kept counts the overrides that follow as made again, and says how many.
 
 ## What a compile keeps
 
@@ -89,6 +111,95 @@ large the group; the next bake groups them again. Each action is one undoable tr
 made the first time it is needed. A bake never writes over hand edits: the city actor's Bake Into Cells opens the tab
 instead, and the commandlet fails unless told `-DiscardHandEdits`.
 
+## Small roads kept
+
+A city's fills lay its small roads anew from each block's outline: move a main road and the grid of a block beside it may
+turn, its lanes laid elsewhere, the buildings on them with them. **Keep Small Roads** on the city actor keeps them as they
+were last baked (`UDreamCityData::FilledStreets`, `FilledAreas`) in its overrides (`KeptStreets`, `KeptAreas`): each small
+road, by identity, its centreline, which fill laid it -- a block's own, or a patch's of a patchwork -- and whether each of
+its ends met its block's outline; and each block filled, as it lay, with its patches. A city baked by a DreamCity from
+before small roads were kept has none of them to keep until it is compiled again, and says so
+(`UDreamCityData::KeepsFills`); one none of whose districts fills its blocks says it has nothing to keep, and no overrides
+are made for it.
+
+From then on a block that lies at least half within the kept blocks of its fill is not filled again
+(`DreamCity::Kept::IsKept`): it takes the kept roads that lie in it, met to it as it now lies (`DreamCity::Kept::Adapt`).
+Each is cut where it crosses the block's outline or a hole of it more than a centimetre from a point of its own -- a point
+that near the outline lies on it, and is the road's, to the last bit -- a road cut in several keeping its identity for its
+first piece, the rest H(Edge, its identity, "kept", k) in order along it; and each end that met the outline when it was kept and
+no longer does -- the road round the block moved away -- is carried on along its last stretch to the outline, else straight
+to the nearest point of it, within 40 m. What lies inside the block is left as it was, to the centimetre; a piece the block
+cut off a road shorter than 5 m is left out, a whole road however short stays; a patchwork's patches are its kept ones. The roads then go on as a fill's do, ends joined and obstacles met.
+A block mostly outside the kept ones is filled as ever, round the kept roads that cross it, which stay: a road its fill lays
+that runs alongside one of them -- a third of it within half a fill's room of it -- is left out.
+
+An end a hand locks (`bStartLocked`, `bEndLocked` on a kept road, in the overrides' Details) stays where it is: where the
+outline moved off it, it is left there and said (`DCT5802`), and nothing joins it to a road nearby. An end nothing meets
+within reach is said too (`DCT5803`). **Replan Small Roads** lets the kept roads go where whatever else is selected in the
+level stands, the box of it in plan, or everywhere with nothing else selected (`DreamCity::Kept::Replan`): every kept block
+the box touches and every kept road wholly in it go, so those blocks are filled again -- round a kept road crossing the box's
+edge, which stays, so the blocks beyond it are left alone -- and the city is compiled again. Let go everywhere, a city fills
+its blocks as if nothing had been kept (`DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove`). Where nothing
+moved, a city kept everywhere is the city it was to the last bit, every road and lot
+(`DreamCity.Layout.KeptStreets.KeptOrDrawnWhereNothingMovedTheCityIsTheSameToTheBit`).
+
+Kept roads are the fills' and nothing else's: a road drawn by hand is the level's, and the grid alleys of a kept block are not
+kept.
+
+**Moving their points.** With a city actor selected, each point of its kept small roads within 500 m of the view is a handle in the
+viewport, 1.5 m over the street there, picked with a click and dragged with the move tool in plan
+(`DreamCityStationHandles.h`). Let go, the point moves in the overrides -- and every point of every kept road that stood where it
+stood, so a junction of them moves whole, its roads with it -- in one undoable step, and the city is made again
+(`DreamCityEditor::MoveKeptPoint`). An end moved stays met to its block where it still lies on the edge of a kept block; one
+moved off it is locked where the hand put it, as `bStartLocked` would.
+
+## Small roads drawn by hand
+
+Small roads can be drawn as the main roads are: Dream City splines in a folder of the level that the city's network reads
+with `streets()` (`City.md`), `HandStreets = streets("Town/Streets", Class = Local);`. Each is laid as a kept road is, in
+the blocks it lies in, by the fill of those blocks -- its `Infill` where the statement says `Infill = true` -- the fill's
+own roads laid round it and none along it: a road the fill would lay under its identity is the hand's, and one running
+alongside it -- a third of it within half a fill's room -- is left out. A road drawn new is `H(Edge, H(Source, guid),
+"street")`, from its spline's identity, and its ends meet its block's edge wherever they come within a road's room of it,
+unless they lie on another small road drawn or kept; one drawn across several blocks keeps its identity in the block its
+first point lies in, its pieces in the others `H(Edge, its identity, "drawn", block, k)`. Roads drawn by hand are the
+level's, never a fill's to keep (`DreamCity.Layout.DrawnStreets.TheFillLaysItsRoadsRoundAStreetDrawnByHand`).
+
+**Draw Small Roads As Splines** on the city actor draws the small roads its fills laid, as last baked, as splines in the
+folder `<city>/Streets`, in the blocks the box of whatever else is selected touches -- or everywhere with nothing else
+selected and no more than 500 roads (`DreamCityEditor::DrawSmallRoadsIn`). Each is of its road's class, its points straight
+ones where its fill laid them, and holds in its own identity the road's, the fill that laid it and which of its ends met its
+block's edge (`DreamCity::Kept::DrawnGuid`); a copy of one is a new road, as any copy is. Their blocks are kept in the
+overrides, so their fills lay nothing again, and any of their roads kept there before goes from there; a street along a
+landmark's ground follows the ground and is kept, not drawn. A .dct with no `streets()` reading the folder is given one in
+its network. From then on the splines are shaped, added to and deleted by hand as any spline is, and the city is compiled
+again as for any change to the level (`DreamCity.Editor.SmallRoads.DrawnAsSplinesTheyLeaveTheTownAsItWas`,
+`DreamCity.Layout.DrawnStreets.SmallRoadsDrawnFromTheFillsLeaveTheCityAsItWas`). Without the editor:
+
+    UnrealEditor-Cmd <project> -run=DreamCityDrawRoads -City=<file> -Streets [-Box=x0,y0,x1,y1] [-Write [-Anyway]]
+
+draws them the same way, from the city as it builds now rather than as it was last baked, in the box in metres, builds the
+city from the splines and writes only where its lots are the lots it had -- saying, else, which are cut otherwise, and
+writing all the same with `-Anyway`.
+
+## Reshaping a lot
+
+A lot can be grown on an outline a hand draws instead of the one the city cut. **Reshape Lot by Hand**, in the context menu of a
+city's building, preview or cell or of its ground, stands a plot on the lot (`ADreamCityPlotActor::bReshapes`) whose closed spline
+is the lot's outline, its corners straight, and keeps the outline in the city's overrides (`FDreamCityLotOverride::Outline`).
+Shape the spline in the viewport -- move, add or remove its points -- and, let go, the plot's footprint is the lot's outline
+(`DreamCityEditor::ReshapeFromPlot`) and the city is made again. The plot stays where it is put: it does not follow the lot, as
+a claiming plot does, and says only whether the city still makes the lot.
+
+The city grows the lot as itself -- its identity, its grammar, its values, its height -- on that outline (`DreamCity::Lots::Reshape`):
+each new edge that runs along one of the lot's old edges keeps what the city said of it -- its category, a front still a front,
+its tags, the wall it shares -- and every other is a side sharing nothing. The lots beside it give way
+(`DreamCity::Lots::GiveWay`): each that overlaps it keeps the largest piece of itself outside it, its edges as those of a reshaped
+lot; one left less than a tenth of its ground, or less than 20 m2, goes, said (`DCT6006`, an Info). Of two lots reshaped, the
+earlier keeps what both drew. Deleting the plot, or Give the Lot Back to the City, clears the outline, and the city grows the lot
+on its own outline again (`DreamCity.City.Overrides.AReshapedLotIsGrownOnItsOutlineAndItsNeighbourGivesWay`,
+`DreamCity.Editor.Plots.AReshapingPlotDrawsItsLotsOutline`).
+
 ## Claiming a lot
 
 A generated building can be given up for one made by hand. Select the city, or a baked cell of it, and right-click the building
@@ -106,7 +217,7 @@ stands in its label, in the details and in its colour:
 | `LotState` | |
 | --- | --- |
 | claimed | the city makes the lot and has it claimed: the plot stands on it |
-| its lot is gone | the city no longer makes the lot (`DCT6003`): the plot stays where the lot was, and the claim is kept |
+| its lot is gone | the city no longer makes the lot (`DCT6003`), nor one like it where it stood that the claim could follow: the plot stays where the lot was, and the claim is kept |
 | its lot is not claimed any more | the claim was cleared in the overrides: the city grows a building on the lot again, and the plot stays where it was |
 
 The lot goes back to the generator by deleting the plot, or by **Give the Lot Back to the City** in the same context menu or in

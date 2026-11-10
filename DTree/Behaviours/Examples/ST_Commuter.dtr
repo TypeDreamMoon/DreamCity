@@ -1,0 +1,29 @@
+// Someone with a day to keep: in the morning they go by whatever line stops nearest them, to a station or stop of it drawn
+// for them; in the evening they go home, in at their door; between, now and then they take a seat nobody else has and sit
+// Sit seconds, and by the shops they slow to look.
+StateTree(Name="Behaviours/Examples/ST_Commuter", Root="Plugin.DreamCity", Schema=Person)
+{
+    Parameters = { float Sit = 40; }
+
+    State Root {
+        -> Root
+
+        State Morning {
+            if Hour(7, 10)
+            do Board()
+        }
+        State Evening {
+            if Hour(17, 21)
+            do GoTo(Home, Enter = true)
+        }
+        State Resting {
+            if Chance(0.3)
+            do Use(seat), Wait(Params.Sit)
+        }
+        State Browsing {
+            if LotUse(Shop)
+            do Pace(0.6), Wait(20)
+        }
+        State Walking { do Wait(30) }
+    }
+}

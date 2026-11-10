@@ -161,7 +161,9 @@ void FDreamCityPaintMode::Dab(const bool bFirst)
 	}
 	LastDab = Brush;
 	const FVector2D Centre = FVector2D(Brush) - FVector2D(Paint->GetActorLocation());
-	if (Paint->Paint.Dab(Layer, Centre, Radius, bRubbing ? -Strength : Strength, Hardness))
+	// A field's layer is painted to the brush's value, and rubbed out back to what the city gives; a weight is added to.
+	const bool bField = Paint->Paint.Layers[Layer].Kind != EDreamCityPaintKind::Weight;
+	if (bField ? Paint->Paint.Set(Layer, Centre, Radius, Value, Hardness, bRubbing) : Paint->Paint.Dab(Layer, Centre, Radius, bRubbing ? -Strength : Strength, Hardness))
 	{
 		DreamCityPaintModePrivate::Changed(*Paint, EPropertyChangeType::Interactive);
 	}

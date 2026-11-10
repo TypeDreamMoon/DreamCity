@@ -146,6 +146,15 @@ bool FDreamCityStreetMaterialProblemsTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+	// What is not a kind says every kind there is, the newest too, and not a building's nor a street piece's.
+	const FDreamCityDctResult Unknown = DreamCity::Dct::Compile(TEXT("city A {\n  surfaces { Roof = \"/Game/M\"; }\n}"));
+	const FDreamCityDiagnostic* Said = Unknown.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == UnknownArgument; });
+	if (TestNotNull(TEXT("a kind that is not"), Said))
+	{
+		TestTrue(FString::Printf(TEXT("names every kind: %s"), *Said->Message), Said->Message.Contains(TEXT("Ground, Carriageway")) && Said->Message.Contains(TEXT("Cable"))
+			&& Said->Message.Contains(TEXT("Kerb")) && Said->Message.Contains(TEXT("BusLane, "))
+			&& Said->Message.EndsWith(TEXT(" or ") + StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByIndex(StaticEnum<EDreamCitySurfaceKind>()->NumEnums() - 2)) && !Said->Message.Contains(TEXT("Building")) && !Said->Message.Contains(TEXT("StreetPiece")));
+	}
 	return true;
 }
 

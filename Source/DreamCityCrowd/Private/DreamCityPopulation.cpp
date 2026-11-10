@@ -1,0 +1,138 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityPopulation.h"
+
+#include "Animation/AnimSequenceBase.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/UnrealType.h"
+
+namespace DreamCityPopulationPrivate
+{
+	/** The object a property of a struct holds, by its name: hard, or soft and loaded now; none where there is no such
+	 *  property, it holds no object, or what it holds is not a T. */
+	template <typename T>
+	T* ObjectNamed(const UStruct* Struct, const void* Container, const TCHAR* Name)
+	{
+		const FProperty* Property = Struct->FindPropertyByName(FName(Name));
+		UObject* Object = nullptr;
+		if (const FSoftObjectProperty* Soft = CastField<FSoftObjectProperty>(Property))
+		{
+			Object = Soft->GetPropertyValue_InContainer(Container).LoadSynchronous();
+		}
+		else if (const FObjectPropertyBase* Hard = CastField<FObjectPropertyBase>(Property))
+		{
+			Object = Hard->GetObjectPropertyValue_InContainer(Container);
+		}
+		return Cast<T>(Object);
+	}
+
+	/** A number property of a struct by its name, Default where there is none. */
+	double NumberNamed(const UStruct* Struct, const void* Container, const TCHAR* Name, const double Default)
+	{
+		const FNumericProperty* Property = CastField<FNumericProperty>(Struct->FindPropertyByName(FName(Name)));
+		if (!Property)
+		{
+			return Default;
+		}
+		const void* Value = Property->ContainerPtrToValuePtr<void>(Container);
+		return Property->IsFloatingPoint() ? Property->GetFloatingPointPropertyValue(Value) : static_cast<double>(Property->GetSignedIntPropertyValue(Value));
+	}
+
+	/** A name property of a struct by its name; a string one read as a name. None where there is neither. */
+	FName NameNamed(const UStruct* Struct, const void* Container, const TCHAR* Name)
+	{
+		const FProperty* Property = Struct->FindPropertyByName(FName(Name));
+		if (const FNameProperty* Named = CastField<FNameProperty>(Property))
+		{
+			return Named->GetPropertyValue_InContainer(Container);
+		}
+		if (const FStrProperty* Text = CastField<FStrProperty>(Property))
+		{
+			return FName(*Text->GetPropertyValue_InContainer(Container));
+		}
+		return NAME_None;
+	}
+
+	/** Whether an array of names, a property of a struct by its name, holds Wanted. */
+	bool NamesHold(const UStruct* Struct, const void* Container, const TCHAR* Name, const FName Wanted)
+	{
+		const FArrayProperty* Array = CastField<FArrayProperty>(Struct->FindPropertyByName(FName(Name)));
+		const FNameProperty* Inner = Array ? CastField<FNameProperty>(Array->Inner) : nullptr;
+		if (!Inner || Wanted.IsNone())
+		{
+			return false;
+		}
+		FScriptArrayHelper Items(Array, Array->ContainerPtrToValuePtr<void>(Container));
+		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		{
+			if (Inner->GetPropertyValue(Items.GetRawPtr(Index)) == Wanted)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+namespace DreamCity
+{
+	TArray<FDreamCityPersonType> ReadPopulation(const UObject* Population, const FName Platform, TArray<FString>* OutSaid)
+	{
+		using namespace DreamCityPopulationPrivate;
+
+		TArray<FDreamCityPersonType> Types;
+		const auto Say = [OutSaid](FString Text)
+		{
+			if (OutSaid)
+			{
+				OutSaid->Add(MoveTemp(Text));
+			}
+		};
+		if (!Population)
+		{
+			return Types;
+		}
+		const UClass* Class = Population->GetClass();
+		const FArrayProperty* Variants = CastField<FArrayProperty>(Class->FindPropertyByName(TEXT("Variants")));
+		const FStructProperty* Variant = Variants ? CastField<FStructProperty>(Variants->Inner) : nullptr;
+		if (!Variant)
+		{
+			Say(FString::Printf(TEXT("%s has no Variants: it is no population"), *Population->GetPathName()));
+			return Types;
+		}
+		UPhysicsAsset* Physics = ObjectNamed<UPhysicsAsset>(Class, Population, TEXT("PhysicsAsset"));
+		UAnimSequenceBase* Walk = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("WalkAnimation"));
+		UAnimSequenceBase* Idle = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("IdleAnimation"));
+		FScriptArrayHelper Items(Variants, Variants->ContainerPtrToValuePtr<void>(Population));
+		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		{
+			const void* Item = Items.GetRawPtr(Index);
+			const UScriptStruct* Struct = Variant->Struct;
+			const FName Id = NameNamed(Struct, Item, TEXT("Id"));
+			const FString Called = Id.IsNone() ? FString::Printf(TEXT("variant %d"), Index) : Id.ToString();
+			if (NamesHold(Struct, Item, TEXT("OverBudgetPlatforms"), Platform))
+			{
+				Say(FString::Printf(TEXT("%s of %s is over the budget of %s: left out"), *Called, *Population->GetName(), *Platform.ToString()));
+				continue;
+			}
+			UStaticMesh* Far = ObjectNamed<UStaticMesh>(Struct, Item, TEXT("FarMesh"));
+			if (!Far)
+			{
+				Say(FString::Printf(TEXT("%s of %s has no far mesh to be drawn by: left out"), *Called, *Population->GetName()));
+				continue;
+			}
+			FDreamCityPersonType& Type = Types.AddDefaulted_GetRef();
+			Type.Name = Id;
+			Type.Mesh = Far;
+			Type.Weight = static_cast<float>(FMath::Max(NumberNamed(Struct, Item, TEXT("Weight"), 1.0), 0.0));
+			Type.Body = ObjectNamed<USkeletalMesh>(Struct, Item, TEXT("SkeletalMesh"));
+			Type.PhysicsAsset = Physics;
+			Type.WalkAnimation = Walk;
+			Type.IdleAnimation = Idle;
+		}
+		return Types;
+	}
+}

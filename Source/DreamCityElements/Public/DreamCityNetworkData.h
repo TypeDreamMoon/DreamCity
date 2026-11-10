@@ -53,6 +53,7 @@ namespace DreamCity::NetworkAttributes
 	inline const FName SourceId = TEXT("DC/SourceId");
 	inline const FName Road = TEXT("DC/Road");
 	inline const FName RoadKind = TEXT("DC/RoadKind");
+	inline const FName Title = TEXT("DC/Title");
 
 	// On edges and paths both.
 	inline const FName ParentEdgeId = TEXT("DC/ParentEdgeId");
@@ -65,6 +66,9 @@ namespace DreamCity::NetworkAttributes
 	inline const FName ForwardLanes = TEXT("DC/ForwardLanes");
 	inline const FName BackwardLanes = TEXT("DC/BackwardLanes");
 	inline const FName Median = TEXT("DC/Median");
+
+	// A roundabout's ring: on edges and paths both.
+	inline const FName Roundabout = TEXT("DC/Roundabout");
 
 	// On vertices, edges and paths.
 	inline const FName Layer = TEXT("DC/Layer");

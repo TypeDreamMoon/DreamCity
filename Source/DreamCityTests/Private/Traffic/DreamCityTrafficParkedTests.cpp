@@ -57,10 +57,6 @@ namespace DreamCityTrafficParkedTests
 		for (int32 Index = 0; Index < Frames; ++Index)
 		{
 			Traffic.TickComponent(Frame, LEVELTICK_All, nullptr);
-			for (TActorIterator<ADreamCityVehicle> It(&World.Get()); It; ++It)
-			{
-				It->Drive(Frame);
-			}
 			World.Tick(Frame);
 		}
 	}

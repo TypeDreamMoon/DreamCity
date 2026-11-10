@@ -55,6 +55,10 @@ namespace DreamCityEditor
 		int32 Marked = 0;
 		for (ADreamCityActor* City : ToMake)
 		{
+			if (City->City && !City->bRemakeWhenLevelChanges && !bInteractive)
+			{
+				DreamCity::Reevaluation::TellUnfollowed(*City);
+			}
 			if (!City->bRemakeWhenLevelChanges || !City->City || (bInteractive && !City->bPreview))
 			{
 				continue;

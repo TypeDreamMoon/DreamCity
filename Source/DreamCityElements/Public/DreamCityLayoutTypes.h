@@ -7,6 +7,37 @@
 #include "DreamCityId.h"
 #include "DreamCityLayoutTypes.generated.h"
 
+/** How the traffic coming into a junction by a road is run (DreamCity::JunctionRules). */
+UENUM()
+enum class EDreamCityControl : uint8
+{
+	/** As the city's rule has it: lights where three roads or more come in and no freeway runs through. */
+	Auto,
+	/** Traffic lights. */
+	Signals,
+	/** A stop sign: stop at the line, then go when the way is clear. */
+	Stop,
+	/** A give-way sign: go when the way is clear. */
+	Yield,
+	/** Nothing: the way is the road's. */
+	None,
+};
+
+/** How finely the meshes a bake makes of a city's cells build their distance fields, which Lumen's software tracing and
+ *  distance field shadows and occlusion read (DistanceFields). A cell is large, and a mesh's distance field holds at most so
+ *  many voxels along a side however large it is: a cell's are at that most already. */
+UENUM()
+enum class EDreamCityDistanceFields : uint8
+{
+	/** As any mesh builds it. */
+	Full,
+	/** Half as many voxels along the cell's longest side as Full, each as large along every side: some 2 m in a cell of
+	 *  128 m, built several times faster. */
+	Half,
+	/** None: hardware ray tracing still sees the cells, the rest does not. */
+	Off,
+};
+
 UENUM()
 enum class EDreamCityRoadKind : uint8
 {
@@ -154,6 +185,17 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 
 	UPROPERTY()
 	EDreamCityRoadKind Kind = EDreamCityRoadKind::Road;
+
+	/** What the road is called where it is written up -- its name plates (DreamCity::Lettering); empty for none. A value, never
+	 *  part of an identity. */
+	UPROPERTY()
+	FString Title;
+
+	/** The ring of a roundabout, drawn the way its traffic runs round the island: no sidewalk on the island's side, no
+	 *  crossing over it, and at its junctions its traffic on its way while every road coming in gives way
+	 *  (DreamCityRoundabouts.h). */
+	UPROPERTY()
+	bool bRoundabout = false;
 };
 
 /** One line of the identity sidecar: how an identity was made. */

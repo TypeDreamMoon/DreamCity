@@ -7,8 +7,17 @@
 
 #include "DreamCityDctCompiler.h"
 
+#include "Algo/Find.h"
 #include "Dct/DreamCityDctSyntax.h"
 #include "DreamCityData.h"
+#include "DreamCityDecks.h"
+#include "DreamCityInterchanges.h"
+#include "DreamCityMegastructures.h"
+#include "DreamCityRandom.h"
+#include "DreamCityRoundabouts.h"
+#include "DreamCityThrough.h"
+#include "DreamCityUnderground.h"
+#include "DreamCityWalkways.h"
 #include "Hash/xxhash.h"
 #include "Misc/Optional.h"
 #include "Text/DreamCityTextExpr.h"
@@ -23,6 +32,9 @@ namespace DreamCity::Dct
 
 		/** A text circle cannot allocate an unbounded number of points before layout budgets apply. */
 		constexpr int64 MaxCircleSegments = 4096;
+
+		/** How far from the crossing a stack's flyovers leave and join their roads unless told, cm: room to climb two tiers. */
+		constexpr double StackReach = 40000.0;
 
 		/** What a shape is read for: the boundary and areas are closed and have no class; roads have one. */
 		enum class EShapeUse : uint8
@@ -45,6 +57,9 @@ namespace DreamCity::Dct
 			bool bInline = false;
 			FName Class;
 			int32 Level = 0;
+
+			/** A road's title, for its name plates. */
+			FString Title;
 		};
 
 		const TCHAR* const WhereAllows = TEXT("in a Where, which asks about a block: block.*, noise(), dist(), near(), inside(), outside(), east(), west() and draws");
@@ -106,12 +121,16 @@ namespace DreamCity::Dct
 
 			TMap<FString, FSourcePos> ClassNames;
 			TMap<FString, FSourcePos> AreaNames;
+			TMap<FString, FSourcePos> FieldNames;
 			TMap<FString, FSourcePos> DistrictNames;
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
+			TMap<FString, FSourcePos> DeckNames;
+			TMap<FString, FSourcePos> SkybridgeNames;
 			TMap<FString, FSourcePos> RailClassNames;
 			TMap<FString, FSourcePos> RailNames;
 			TMap<FString, FSourcePos> StationNames;
+			TMap<FString, FSourcePos> LineNames;
 
 			/** Every district's statement, by index into City->Districts. */
 			TArray<const FDctStatement*> DistrictBlocks;
@@ -119,6 +138,25 @@ namespace DreamCity::Dct
 			/** Every road and water the network declares, as the lines a tensor fill's field may follow: a road's
 			 *  centreline, a river's middle, a lake's shore. */
 			TMap<FString, TArray<TArray<FVector2D>>> RoadLines;
+
+			/** The first road each road statement drew, by index into City->Roads: what an interchange names. */
+			TMap<FString, int32> FirstRoads;
+
+			/** The classes that say their own Clearance. */
+			TSet<FName> ClearanceSaid;
+
+			/** Where each rail class names the class of its stations' stairs, for that to be a way on foot the network declares;
+			 *  and its escalators', for that to be one that moves. */
+			TMap<FName, FSourcePos> RailStairsAt;
+			TMap<FName, FSourcePos> RailEscalatorAt;
+			TMap<FName, FSourcePos> RailLiftAt;
+
+			/** The network's interchanges, made once the whole city is read: the side traffic keeps to says where their ramps go. */
+			TArray<int32> Interchanges;
+
+			/** The network's underground streets and walkways, made once the whole city is read, after the interchanges. */
+			TArray<int32> Undergrounds;
+			TArray<int32> Walkways;
 
 			/** A tensor fill's Field that names a road, an area or the boundary, read once the whole city is: the district
 			 *  being compiled leaves it in PendingField, and it is kept against the district's index. */
@@ -191,6 +229,51 @@ namespace DreamCity::Dct
 					return ExprAt(Statement.Value).Text;
 				}
 				return FString();
+			}
+
+			/** Title = "Old Town": what signs call a district or a landmark, a string with something in it. */
+			void ReadTitle(const FDctStatement& Statement, const TCHAR* Of, FString& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (Value && Value->Kind == EAstExpr::String && !Value->Text.TrimStartAndEnd().IsEmpty())
+				{
+					Out = Value->Text;
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s's Title is what direction signs call it, as in Title = \"Old Town\""), Of));
+			}
+
+			/** SignWords = ("Ramen", "Cafe"): the words signs are written with, each a string with something in it. */
+			void ReadSignWords(const FDctStatement& Statement, TArray<FString>& Out)
+			{
+				const TCHAR* const Usage = TEXT("SignWords are the words signs are written with, as in SignWords = (\"Ramen\", \"Cafe\", \"Books\");");
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				TArray<int32> Items;
+				if (Value && Value->Kind == EAstExpr::String)
+				{
+					Items.Add(Statement.Value);
+				}
+				else if (Value && Value->Kind == EAstExpr::Tuple)
+				{
+					Items = Value->Children;
+				}
+				TArray<FString> Words;
+				for (const int32 Item : Items)
+				{
+					const FAstExpr& Each = ExprAt(Item);
+					if (Each.Kind != EAstExpr::String || Each.Text.TrimStartAndEnd().IsEmpty())
+					{
+						Error(Codes::WrongArgument, Each.Pos, Usage);
+						return;
+					}
+					Words.Add(Each.Text);
+				}
+				if (Words.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					return;
+				}
+				Out = MoveTemp(Words);
 			}
 
 			/** The value's call, as in Fill = grid(...); null if it is something else. */
@@ -376,6 +459,36 @@ namespace DreamCity::Dct
 				return true;
 			}
 
+			/** Along = a .. b: the stretch of a street, from and to how far along it from its first point, a way under or over it
+			 *  keeps to. */
+			bool ReadAlong(const int32 AstIndex, double& OutFrom, double& OutTo)
+			{
+				if (AstIndex == INDEX_NONE)
+				{
+					return false;
+				}
+				const FAstExpr& Span = ExprAt(AstIndex);
+				if (Span.Kind != EAstExpr::Range || Span.Children.Num() != 2)
+				{
+					Error(Codes::WrongArgument, Span.Pos, TEXT("Along is a stretch of the street from its first point, as in Along = 200m .. 600m"));
+					return false;
+				}
+				double Low = 0;
+				double High = 0;
+				if (!ReadFixed(Span.Children[0], EDim::Length, TEXT("Along"), Low) || !ReadFixed(Span.Children[1], EDim::Length, TEXT("Along"), High))
+				{
+					return false;
+				}
+				if (Low < 0.0 || High <= Low)
+				{
+					Error(Codes::WrongArgument, Span.Pos, TEXT("Along runs from low to high, from 0m"));
+					return false;
+				}
+				OutFrom = Low;
+				OutTo = High;
+				return true;
+			}
+
 			/** A road class's name. */
 			/** true or false. */
 			bool ReadBool(const FAstArg* Arg, const TCHAR* What, bool& OutValue)
@@ -475,6 +588,23 @@ namespace DreamCity::Dct
 					{
 						DeclareName(AreaNames, Statement.Name, Statement.NamePos, TEXT("area"));
 					}
+					else if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("field"))
+					{
+						// A class or a district gives it a value by its name, so it may not be called as one of theirs is.
+						static const TCHAR* const Taken[] = { TEXT("Width"), TEXT("Sidewalk"), TEXT("Lanes"), TEXT("Median"), TEXT("Corner"), TEXT("Crossing"), TEXT("Parking"),
+							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
+							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
+							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Channelize"), TEXT("Tactile"), TEXT("Humps"),
+							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("Title") };
+						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
+						{
+							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
+						}
+						else
+						{
+							DeclareName(FieldNames, Statement.Name, Statement.NamePos, TEXT("field"));
+						}
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("network"))
 					{
 						for (const int32 Inner : Statement.Children)
@@ -487,6 +617,14 @@ namespace DreamCity::Dct
 							else if (Entry.Kind == EDctStatement::Property)
 							{
 								DeclareName(RoadNames, Entry.Name, Entry.NamePos, TEXT("road"));
+							}
+							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("interchange"))
+							{
+								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, TEXT("interchange"));
+							}
+							else if (Entry.Kind == EDctStatement::Block && (Entry.Keyword == TEXT("underground") || Entry.Keyword == TEXT("walkway")))
+							{
+								DeclareName(RoadNames, Entry.Name, Entry.Name.IsEmpty() ? Entry.Pos : Entry.NamePos, *Entry.Keyword);
 							}
 							else if (Entry.Kind == EDctStatement::Block && Entry.Keyword == TEXT("transit"))
 							{
@@ -502,6 +640,10 @@ namespace DreamCity::Dct
 									{
 										DeclareName(StationNames, Item.Name, At, TEXT("station"));
 									}
+									else if (Item.Kind == EDctStatement::Block && (Item.Keyword == TEXT("bus") || Item.Keyword == TEXT("tram")))
+									{
+										DeclareName(LineNames, Item.Name, At, TEXT("bus or tram line"));
+									}
 									else if (Item.Kind == EDctStatement::Property)
 									{
 										DeclareName(RailNames, Item.Name, Item.NamePos, TEXT("rail line"));
@@ -513,6 +655,15 @@ namespace DreamCity::Dct
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("landmark"))
 					{
 						DeclareName(LandmarkNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("landmark"));
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("skybridge"))
+					{
+						DeclareName(SkybridgeNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("skybridge"));
+					}
+					else if (Statement.Kind == EDctStatement::Block && (Statement.Keyword == TEXT("deck") || Statement.Keyword == TEXT("megastructure")))
+					{
+						// A megastructure's roof is a deck of its name.
+						DeclareName(DeckNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, *Statement.Keyword);
 					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("district"))
 					{
@@ -588,10 +739,20 @@ namespace DreamCity::Dct
 				}
 
 				Declare(Block);
+				// The fields first: a class or a district gives them values, wherever in the file it stands.
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("field") && FieldNames.Contains(Statement.Name))
+					{
+						CompileField(Statement);
+					}
+				}
 
 				TSet<FString> Given;
 				bool bNetwork = false;
 				bool bSurfaces = false;
+				TArray<int32> Megastructures;
 				for (const int32 Child : Block.Children)
 				{
 					const FDctStatement& Statement = StatementAt(Child);
@@ -614,9 +775,108 @@ namespace DreamCity::Dct
 						{
 							CompileDrive(Statement);
 						}
+						else if (Statement.Name == TEXT("Outskirts"))
+						{
+							// How far out round its boundary the city draws its ground: a world of its own.
+							const int32 Value = ExprOf(Statement, TEXT("a length"));
+							double Outskirts = 0;
+							if (Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, TEXT("Outskirts"), 0.0, Outskirts))
+							{
+								City->Outskirts = Outskirts;
+							}
+						}
+						else if (Statement.Name == TEXT("PierLights"))
+						{
+							// A panel of light on each face of every pier holding a raised road or rail line up.
+							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+							{
+								City->bPierLights = ExprAt(Statement.Value).bBool;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("PierLights is true, a panel of light on each face of every pier holding a raised road or rail line up, or false"));
+							}
+						}
+						else if (Statement.Name == TEXT("ParkTerraces"))
+						{
+							// On ground of its own, how high each terrace of a park on a slope stands above the next: 50 cm at the least.
+							const int32 Value = ExprOf(Statement, TEXT("a length"));
+							double Step = 0;
+							if (Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, TEXT("ParkTerraces"), 50.0, Step))
+							{
+								City->ParkTerraces = Step;
+							}
+						}
+						else if (Statement.Name == TEXT("PlazaGrammar") || Statement.Name == TEXT("ParkGrammar"))
+						{
+							// The grammar each plaza, or each park, is dressed with as a lot of its own.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is the name of the grammar the open ground is dressed with, as in %s = Gardens"), *Statement.Name, *Statement.Name));
+							}
+							else if (Statement.Name == TEXT("PlazaGrammar"))
+							{
+								City->PlazaGrammar = FName(Word);
+								City->PlazaGrammarPosition = PositionOf(Statement.ValuePos);
+							}
+							else
+							{
+								City->ParkGrammar = FName(Word);
+								City->ParkGrammarPosition = PositionOf(Statement.ValuePos);
+							}
+						}
+						else if (Statement.Name == TEXT("Kerb"))
+						{
+							// How high the sidewalks stand above the carriageways: up to a step's height.
+							const int32 Value = ExprOf(Statement, TEXT("a length"));
+							double Kerb = 0;
+							if (Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, TEXT("Kerb"), 0.0, Kerb))
+							{
+								if (Kerb > 30.0)
+								{
+									Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Kerb is how high a sidewalk stands above its road, from 0 to 30cm"));
+								}
+								else
+								{
+									City->Kerb = Kerb;
+								}
+							}
+						}
+						else if (Statement.Name == TEXT("StopWord") || Statement.Name == TEXT("BusWord"))
+						{
+							// What is painted before a stop line, and along a bus lane: STOP and BUS, or a city's own words for them.
+							const bool bStop = Statement.Name == TEXT("StopWord");
+							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String && !ExprAt(Statement.Value).Text.IsEmpty())
+							{
+								(bStop ? City->StopWord : City->BusWord) = ExprAt(Statement.Value).Text;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, bStop ? TEXT("StopWord is what is painted before a stop line, as in StopWord = \"STOP\";")
+									: TEXT("BusWord is what is painted along a bus lane, as in BusWord = \"BUS\";"));
+							}
+						}
+						else if (Statement.Name == TEXT("SignWords"))
+						{
+							ReadSignWords(Statement, City->SignWords);
+						}
+						else if (Statement.Name == TEXT("DistanceFields"))
+						{
+							// How finely its cells' meshes build their distance fields: a bake of a large city spends most of its time on them.
+							const FString Word = WordOf(Statement);
+							if (Word == TEXT("Full") || Word == TEXT("Half") || Word == TEXT("Off"))
+							{
+								City->DistanceFields = Word == TEXT("Full") ? EDreamCityDistanceFields::Full : Word == TEXT("Half") ? EDreamCityDistanceFields::Half : EDreamCityDistanceFields::Off;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("DistanceFields is Full, Half or Off: how finely its cells' meshes build their distance fields"));
+							}
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary and Drive"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar and ParkGrammar"), *Statement.Name));
 						}
 						break;
 
@@ -625,9 +885,9 @@ namespace DreamCity::Dct
 						{
 							CompileArea(Statement);
 						}
-						else
+						else if (Statement.Keyword != TEXT("field"))
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("unknown declaration %s: a city declares areas, as in area Old = polygon(...);"), *Statement.Keyword));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("unknown declaration %s: a city declares areas and fields, as in area Old = polygon(...); or field Damage = amount();"), *Statement.Keyword));
 						}
 						break;
 
@@ -650,6 +910,19 @@ namespace DreamCity::Dct
 						{
 							CompileLandmark(Statement);
 						}
+						else if (Statement.Keyword == TEXT("deck"))
+						{
+							CompileDeck(Statement);
+						}
+						else if (Statement.Keyword == TEXT("skybridge"))
+						{
+							CompileSkybridge(Statement);
+						}
+						else if (Statement.Keyword == TEXT("megastructure"))
+						{
+							// Once the network is read: its stairs climb from the streets.
+							Megastructures.Add(Child);
+						}
 						else if (Statement.Keyword == TEXT("surfaces") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
 						{
 							if (bSurfaces)
@@ -662,7 +935,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks and its surfaces, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges and its surfaces, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -675,6 +948,76 @@ namespace DreamCity::Dct
 				if (City->Districts.IsEmpty())
 				{
 					Warning(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("city %s has no district, so no block is zoned and no lot is made"), *Block.Name));
+				}
+				for (const int32 Interchange : Interchanges)
+				{
+					CompileInterchange(StatementAt(Interchange));
+				}
+				for (const int32 Underground : Undergrounds)
+				{
+					CompileUnderground(StatementAt(Underground));
+				}
+				for (const int32 Walkway : Walkways)
+				{
+					CompileWalkway(StatementAt(Walkway));
+				}
+				// The stairs a rail class names are a way on foot of the network's.
+				for (const FDreamCityRailClass& Rail : City->RailClasses)
+				{
+					const FSourcePos* At = RailStairsAt.Find(Rail.Name);
+					if (!At || Rail.Stairs.IsNone())
+					{
+						continue;
+					}
+					const FDreamCityRoadClass* Stairs = City->Classes.FindByPredicate([&Rail](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Rail.Stairs; });
+					if (!Stairs)
+					{
+						Error(Codes::UnknownName, *At, FString::Printf(TEXT("rail class %s: the network declares no class %s for its stairs"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+					else if (!Stairs->Street.bFoot)
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its stairs are for people on foot: class %s says Foot = true"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+					else if (Stairs->Street.Moving > 0.0)
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its stairs are walked, and class %s moves: name it as the class's Escalator"), *Rail.Name.ToString(), *Rail.Stairs.ToString()));
+					}
+				}
+				// Its escalators are a way on foot that moves, beside its stairs.
+				for (const FDreamCityRailClass& Rail : City->RailClasses)
+				{
+					const FSourcePos* At = RailEscalatorAt.Find(Rail.Name);
+					if (!At || Rail.Escalator.IsNone())
+					{
+						continue;
+					}
+					const FDreamCityRoadClass* Escalator = City->Classes.FindByPredicate([&Rail](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Rail.Escalator; });
+					if (!Escalator)
+					{
+						Error(Codes::UnknownName, *At, FString::Printf(TEXT("rail class %s: the network declares no class %s for its escalators"), *Rail.Name.ToString(), *Rail.Escalator.ToString()));
+					}
+					else if (!Escalator->Street.bFoot || Escalator->Street.Moving <= 0.0)
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: its escalators carry people on foot: class %s says Foot = true and how fast it moves, as Moving = 0.5"),
+							*Rail.Name.ToString(), *Rail.Escalator.ToString()));
+					}
+					else if (Rail.Stairs.IsNone())
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: an escalator stands beside a station's stairs: name its Stairs too"), *Rail.Name.ToString()));
+					}
+				}
+				// Its lifts stand beside its stairs, their ways of the stairs' class.
+				for (const FDreamCityRailClass& Rail : City->RailClasses)
+				{
+					const FSourcePos* At = RailLiftAt.Find(Rail.Name);
+					if (At && Rail.bLift && Rail.Stairs.IsNone())
+					{
+						Error(Codes::WrongArgument, *At, FString::Printf(TEXT("rail class %s: a lift stands beside a station's stairs, its ways built as they are: name its Stairs too"), *Rail.Name.ToString()));
+					}
+				}
+				for (const int32 Megastructure : Megastructures)
+				{
+					CompileMegastructure(StatementAt(Megastructure));
 				}
 				ResolveFields();
 				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
@@ -721,7 +1064,27 @@ namespace DreamCity::Dct
 					City->GroundPosition = PositionOf(Statement.Pos);
 					return;
 				}
-				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat or Project(Actor = \"Folder/Label\")"));
+				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("Height"))
+				{
+					TArray<const FAstArg*> Bound;
+					if (!Bind(*Call, { TEXT("Z") }, Bound))
+					{
+						return;
+					}
+					Bound.SetNumZeroed(1);
+					if (!Bound[0] || Bound[0]->Expr == INDEX_NONE)
+					{
+						Error(Codes::MissingArgument, Call->Pos, TEXT("Height() takes the ground's height at a place, as in Height(40m * noise(800m, 3))"));
+						return;
+					}
+					FAllowed Allowed;
+					Allowed.bPlace = true;
+					Allowed.Where = TEXT("in the ground's Height, which asks about a place: block.x, block.y, noise(), dist(), near(), inside(), outside(), east(), west(), center and paint()");
+					City->GroundHeight = CompileAs(Bound[0]->Expr, Allowed, EDim::Length, TEXT("the ground's Height"));
+					City->GroundPosition = PositionOf(Statement.Pos);
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Ground is Flat, Project(Actor = \"Folder/Label\") or Height(...), the ground's height at each place"));
 			}
 
 			/** A material per kind of street surface: a path, or material(path, Tile) to say how far its texture repeats. */
@@ -743,7 +1106,20 @@ namespace DreamCity::Dct
 					const int64 Kind = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Statement.Name, EGetByNameFlags::CaseSensitive);
 					if (Kind == INDEX_NONE || Kind == static_cast<int64>(EDreamCitySurfaceKind::Building) || Kind == static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: Ground, Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park, Viaduct, Trackbed or Rail"), *Statement.Name));
+						// Every kind there is, but a building's and what the street profiles place, which are drawn in their own.
+						const UEnum* Kinds = StaticEnum<EDreamCitySurfaceKind>();
+						TArray<FString> Names;
+						for (int32 Each = 0; Each < Kinds->NumEnums() - (Kinds->ContainsExistingMax() ? 1 : 0); ++Each)
+						{
+							const int64 Value = Kinds->GetValueByIndex(Each);
+							if (Value != static_cast<int64>(EDreamCitySurfaceKind::Building) && Value != static_cast<int64>(EDreamCitySurfaceKind::StreetPiece))
+							{
+								Names.Add(Kinds->GetNameStringByIndex(Each));
+							}
+						}
+						const FString Last = Names.Num() > 1 ? Names.Pop() : FString();
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("%s is not a kind of street surface: %s%s%s"), *Statement.Name,
+							*FString::Join(Names, TEXT(", ")), Last.IsEmpty() ? TEXT("") : TEXT(" or "), *Last));
 						continue;
 					}
 					FDreamCityStreetMaterial Street;
@@ -813,6 +1189,152 @@ namespace DreamCity::Dct
 				City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
 			}
 
+			/**
+			 * field Name = amount(Default = d); -- an amount, 0 to 1, d where nothing gives it another (0 without) -- or
+			 * field Name = kinds(A = 0, B = 1, Default = A); -- kinds, each named and numbered 0 to 255, the default the one it
+			 * names (the lowest numbered without).
+			 */
+			void CompileField(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || (Call->Name != TEXT("amount") && Call->Name != TEXT("kinds")))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("field %s is amount(Default = 0) or kinds(A = 0, B = 1, Default = A)"), *Statement.Name));
+					return;
+				}
+				FDreamCityFieldDefinition Field;
+				Field.Name = FName(Statement.Name);
+				Field.Position = PositionOf(Statement.NamePos);
+				Field.bKinds = Call->Name == TEXT("kinds");
+				const FAstArg* Default = nullptr;
+				TSet<int64> Numbers;
+				for (const FAstArg& Arg : Call->Args)
+				{
+					if (Arg.Name == TEXT("Default"))
+					{
+						Default = &Arg;
+						continue;
+					}
+					if (!Field.bKinds)
+					{
+						Error(Codes::UnknownArgument, Arg.Pos, TEXT("amount() takes a Default, from 0 to 1, and nothing else"));
+						continue;
+					}
+					if (Arg.Name.IsEmpty())
+					{
+						Error(Codes::MissingArgument, Arg.Pos, TEXT("a kind is named and numbered, as in Gravel = 2"));
+						continue;
+					}
+					if (Field.Kinds.Contains(FName(Arg.Name)))
+					{
+						Error(Codes::DuplicateArgument, Arg.Pos, FString::Printf(TEXT("field %s names the kind %s twice"), *Statement.Name, *Arg.Name));
+						continue;
+					}
+					int64 Number = 0;
+					if (!ReadWhole(ArgExpr(Arg, *Arg.Name), *Arg.Name, 0, Number, 255))
+					{
+						continue;
+					}
+					if (Numbers.Contains(Number))
+					{
+						Error(Codes::DuplicateArgument, Arg.Pos, FString::Printf(TEXT("field %s numbers two kinds %lld: a kind's number is what is painted, so each is its own"), *Statement.Name, Number));
+						continue;
+					}
+					Numbers.Add(Number);
+					Field.Kinds.Add(FName(Arg.Name), static_cast<int32>(Number));
+				}
+				if (Field.bKinds)
+				{
+					if (Field.Kinds.IsEmpty())
+					{
+						Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("field %s names its kinds, as in kinds(None = 0, Gravel = 1)"), *Statement.Name));
+						return;
+					}
+					int32 Lowest = TNumericLimits<int32>::Max();
+					for (const TPair<FName, int32>& Kind : Field.Kinds)
+					{
+						Lowest = FMath::Min(Lowest, Kind.Value);
+					}
+					Field.Default = Lowest;
+					if (Default)
+					{
+						const FString Word = Default->Expr != INDEX_NONE && ExprAt(Default->Expr).Kind == EAstExpr::Name ? ExprAt(Default->Expr).Text : FString();
+						if (const int32* Number = Field.Kinds.Find(FName(Word)))
+						{
+							Field.Default = *Number;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Default->Pos, FString::Printf(TEXT("field %s's Default is one of its kinds"), *Statement.Name));
+						}
+					}
+				}
+				else if (Default)
+				{
+					double Value = 0;
+					if (ReadFixedArg(Default, EDim::Scalar, TEXT("Default"), Value))
+					{
+						if (Value < 0.0 || Value > 1.0)
+						{
+							Error(Codes::WrongArgument, Default->Pos, FString::Printf(TEXT("field %s is an amount, from 0 to 1"), *Statement.Name));
+						}
+						else
+						{
+							Field.Default = Value;
+						}
+					}
+				}
+				// The paint a hand lays over it: a layer of its name holding amounts for an amount, kinds for kinds.
+				const int32 Painted = City->Paint.FindLayer(Field.Name);
+				const EDreamCityPaintKind Wanted = Field.bKinds ? EDreamCityPaintKind::Kind : EDreamCityPaintKind::Amount;
+				if (Painted != INDEX_NONE && City->Paint.Layers[Painted].Kind != Wanted)
+				{
+					Warning(Codes::PaintNotFound, Statement.NamePos, FString::Printf(TEXT("the paint's layer %s holds %s, so field %s does not read it: make it a layer of %s"),
+						*Statement.Name, City->Paint.Layers[Painted].Kind == EDreamCityPaintKind::Weight ? TEXT("weights") : Field.bKinds ? TEXT("amounts") : TEXT("kinds"),
+						*Statement.Name, Field.bKinds ? TEXT("kinds") : TEXT("amounts")));
+				}
+				City->Fields.Add(MoveTemp(Field));
+			}
+
+			/** What a class or a district gives one of the city's fields: one of its kinds by name, or an amount from 0 to 1. */
+			void CompileFieldValue(const FDctStatement& Statement, TMap<FName, double>& Out)
+			{
+				const FName Name(Statement.Name);
+				const FDreamCityFieldDefinition* Field = City->Fields.FindByPredicate([Name](const FDreamCityFieldDefinition& Each) { return Each.Name == Name; });
+				if (!Field)
+				{
+					// Its declaration was in error, and said so.
+					return;
+				}
+				if (Field->bKinds)
+				{
+					if (const int32* Number = Field->Kinds.Find(FName(WordOf(Statement))))
+					{
+						Out.Add(Name, *Number);
+						return;
+					}
+					TArray<FString> Kinds;
+					for (const TPair<FName, int32>& Kind : Field->Kinds)
+					{
+						Kinds.Add(Kind.Key.ToString());
+					}
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("field %s is one of its kinds: %s"), *Statement.Name, *FString::Join(Kinds, TEXT(", "))));
+					return;
+				}
+				double Value = 0;
+				if (ReadFixed(ExprOf(Statement, TEXT("an amount")), EDim::Scalar, *Statement.Name, Value))
+				{
+					if (Value < 0.0 || Value > 1.0)
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("field %s is an amount, from 0 to 1"), *Statement.Name));
+					}
+					else
+					{
+						Out.Add(Name, Value);
+					}
+				}
+			}
+
 			void CompileArea(const FDctStatement& Statement)
 			{
 				FShape Shape;
@@ -832,7 +1354,7 @@ namespace DreamCity::Dct
 
 			/**
 			 * line(points...) and polygon(points...), circle(Radius, Center, Segments), rect(Size, Center), spline("path")
-			 * and splines("path"); roads also take a Class and a Level.
+			 * and splines("path"); roads also take a Class and a Level, and a road -- not a rail line -- a Title.
 			 */
 			bool ReadShape(const FDctStatement& Statement, const EShapeUse Use, FShape& Out, const FAstCall* Inner = nullptr)
 			{
@@ -853,6 +1375,7 @@ namespace DreamCity::Dct
 				const FString& Kind = Call->Name;
 				const FAstArg* ClassArg = nullptr;
 				const FAstArg* LevelArg = nullptr;
+				const FAstArg* TitleArg = nullptr;
 
 				if (Kind == TEXT("line") || Kind == TEXT("polygon"))
 				{
@@ -875,10 +1398,11 @@ namespace DreamCity::Dct
 							Drawn.Points.Add(Point);
 							continue;
 						}
-						const FAstArg** Slot = bRoad && Arg.Name == TEXT("Class") ? &ClassArg : bRoad && Arg.Name == TEXT("Level") ? &LevelArg : nullptr;
+						const FAstArg** Slot = bRoad && Arg.Name == TEXT("Class") ? &ClassArg : bRoad && Arg.Name == TEXT("Level") ? &LevelArg
+							: bRoad && Arg.Name == TEXT("Title") ? &TitleArg : nullptr;
 						if (!Slot)
 						{
-							Error(Codes::UnknownArgument, Arg.Pos, FString::Printf(TEXT("%s() takes points%s, not %s"), *Kind, bRoad ? TEXT(", a Class and a Level") : TEXT(""), *Arg.Name));
+							Error(Codes::UnknownArgument, Arg.Pos, FString::Printf(TEXT("%s() takes points%s, not %s"), *Kind, bRoad ? TEXT(", a Class, a Level and a Title") : TEXT(""), *Arg.Name));
 							return false;
 						}
 						if (*Slot)
@@ -900,12 +1424,12 @@ namespace DreamCity::Dct
 				else if (Kind == TEXT("circle"))
 				{
 					TArray<const FAstArg*> Bound;
-					if (!(bRoad ? Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments"), TEXT("Class"), TEXT("Level") }, Bound)
+					if (!(bRoad ? Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments"), TEXT("Class"), TEXT("Level"), TEXT("Title") }, Bound)
 						: Bind(*Call, { TEXT("Radius"), TEXT("Center"), TEXT("Segments") }, Bound)))
 					{
 						return false;
 					}
-					Bound.SetNumZeroed(5);
+					Bound.SetNumZeroed(6);
 					double Radius = 0;
 					FVector Center = FVector::ZeroVector;
 					int64 Segments = 64;
@@ -936,16 +1460,17 @@ namespace DreamCity::Dct
 					Out.bInline = true;
 					ClassArg = Bound[3];
 					LevelArg = Bound[4];
+					TitleArg = Bound[5];
 				}
 				else if (Kind == TEXT("rect"))
 				{
 					TArray<const FAstArg*> Bound;
-					if (!(bRoad ? Bind(*Call, { TEXT("Size"), TEXT("Center"), TEXT("Class"), TEXT("Level") }, Bound)
+					if (!(bRoad ? Bind(*Call, { TEXT("Size"), TEXT("Center"), TEXT("Class"), TEXT("Level"), TEXT("Title") }, Bound)
 						: Bind(*Call, { TEXT("Size"), TEXT("Center") }, Bound)))
 					{
 						return false;
 					}
-					Bound.SetNumZeroed(4);
+					Bound.SetNumZeroed(5);
 					FVector2D Size = FVector2D::ZeroVector;
 					FVector Center = FVector::ZeroVector;
 					if (!Bound[0])
@@ -970,15 +1495,16 @@ namespace DreamCity::Dct
 					Out.bInline = true;
 					ClassArg = Bound[2];
 					LevelArg = Bound[3];
+					TitleArg = Bound[4];
 				}
 				else if (Kind == TEXT("spline") || Kind == TEXT("splines"))
 				{
 					TArray<const FAstArg*> Bound;
-					if (!(bRoad ? Bind(*Call, { TEXT("Path"), TEXT("Class"), TEXT("Level") }, Bound) : Bind(*Call, { TEXT("Path") }, Bound)))
+					if (!(bRoad ? Bind(*Call, { TEXT("Path"), TEXT("Class"), TEXT("Level"), TEXT("Title") }, Bound) : Bind(*Call, { TEXT("Path") }, Bound)))
 					{
 						return false;
 					}
-					Bound.SetNumZeroed(3);
+					Bound.SetNumZeroed(4);
 					FString Path;
 					if (!Bound[0])
 					{
@@ -1034,6 +1560,7 @@ namespace DreamCity::Dct
 					Out.Splines = MoveTemp(Read);
 					ClassArg = Bound[1];
 					LevelArg = Bound[2];
+					TitleArg = Bound[3];
 				}
 				else
 				{
@@ -1056,6 +1583,18 @@ namespace DreamCity::Dct
 					return false;
 				}
 				Out.Level = static_cast<int32>(Level);
+				if (TitleArg)
+				{
+					if (bRail)
+					{
+						Error(Codes::UnknownArgument, TitleArg->Pos, FString::Printf(TEXT("rail line %s takes no Title: a road's is written on its name plates"), *Statement.Name));
+						return false;
+					}
+					if (!ReadString(TitleArg, TEXT("the Title"), Out.Title))
+					{
+						return false;
+					}
+				}
 				return true;
 			}
 
@@ -1105,11 +1644,178 @@ namespace DreamCity::Dct
 						bTransit = true;
 						CompileTransit(Statement);
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("interchange"))
+					{
+						Interchanges.Add(Child);
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("underground"))
+					{
+						Undergrounds.Add(Child);
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("walkway"))
+					{
+						Walkways.Add(Child);
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("junction"))
+					{
+						CompileJunction(Statement);
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("roundabout"))
+					{
+						CompileRoundabout(Statement);
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, a pipeline and a transit, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a network holds roads, classes, interchanges, undergrounds, walkways, junctions, roundabouts, a pipeline and a transit, not %s"), *Describe(Statement)));
 					}
 				}
+			}
+
+			/** A control's word: Signals, Stop, Yield, None or Auto; false, said, for any other. */
+			bool ReadControl(const FDctStatement& Statement, EDreamCityControl& OutControl)
+			{
+				const FString Word = WordOf(Statement);
+				const TPair<const TCHAR*, EDreamCityControl> Words[] = {
+					{ TEXT("Auto"), EDreamCityControl::Auto }, { TEXT("Signals"), EDreamCityControl::Signals }, { TEXT("Stop"), EDreamCityControl::Stop },
+					{ TEXT("Yield"), EDreamCityControl::Yield }, { TEXT("None"), EDreamCityControl::None },
+				};
+				for (const TPair<const TCHAR*, EDreamCityControl>& Each : Words)
+				{
+					if (Word == Each.Key)
+					{
+						OutControl = Each.Value;
+						return true;
+					}
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Control is Signals, Stop, Yield, None or Auto"));
+				return false;
+			}
+
+			/** junction Name { At = (x, y); Control = Stop; }: the junction nearest At run as Control says, over its roads' classes. */
+			void CompileJunction(const FDctStatement& Block)
+			{
+				FDreamCityJunctionControl Junction;
+				Junction.Name = FName(Block.Name);
+				Junction.Position = PositionOf(Block.Name.IsEmpty() ? Block.Pos : Block.NamePos);
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a junction holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					if (Statement.Name == TEXT("At"))
+					{
+						FVector Point = FVector::ZeroVector;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("At"), Point))
+						{
+							Junction.At = FVector2D(Point);
+						}
+					}
+					else if (Statement.Name == TEXT("Control"))
+					{
+						ReadControl(Statement, Junction.Control);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a junction has no %s; it takes At and Control"), *Statement.Name));
+					}
+				}
+				if (!Given.Contains(TEXT("At")) || !Given.Contains(TEXT("Control")))
+				{
+					Error(Codes::MissingArgument, Block.Name.IsEmpty() ? Block.Pos : Block.NamePos, FString::Printf(TEXT("junction %s says where it is, At = (x, y), and how it is run, Control = Stop"), *Block.Name));
+					return;
+				}
+				City->JunctionControls.Add(Junction);
+			}
+
+			/** roundabout Name { At = (x, y); Radius = 18m; Class = Avenue; Island = RoundaboutIsland; }: a ring round an island in
+			 *  place of the junction nearest At (DreamCityRoundabouts.h). */
+			void CompileRoundabout(const FDctStatement& Block)
+			{
+				FDreamCityRoundaboutDefinition Roundabout;
+				Roundabout.Name = FName(Block.Name);
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				Roundabout.Position = PositionOf(At);
+				if (Block.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, At, TEXT("a roundabout has a name: roundabout Circus { At = (x, y); }"));
+					return;
+				}
+				if (City->Roundabouts.ContainsByPredicate([&Roundabout](const FDreamCityRoundaboutDefinition& Other) { return Other.Name == Roundabout.Name; }))
+				{
+					Error(Codes::DuplicateName, At, FString::Printf(TEXT("there is a roundabout %s already"), *Block.Name));
+					return;
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a roundabout holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					if (Statement.Name == TEXT("At"))
+					{
+						FVector Point = FVector::ZeroVector;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("At"), Point))
+						{
+							Roundabout.At = FVector2D(Point);
+						}
+					}
+					else if (Statement.Name == TEXT("Radius"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Radius"), DreamCity::RoundaboutLeast, Roundabout.Radius);
+					}
+					else if (Statement.Name == TEXT("Class"))
+					{
+						const FString Word = WordOf(Statement);
+						const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([&Word](const FDreamCityRoadClass& Each) { return Each.Name == FName(Word); });
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Class is a name, as in Class = Avenue"));
+						}
+						else if (!Class)
+						{
+							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("roundabout %s: the network declares no class %s"), *Block.Name, *Word));
+						}
+						else if (Class->Street.bFoot || Class->Street.bControlled)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("roundabout %s: its ring is a street traffic drives round, not a %s"), *Block.Name,
+								Class->Street.bFoot ? TEXT("way on foot") : TEXT("freeway")));
+						}
+						else
+						{
+							Roundabout.Class = Class->Name;
+						}
+					}
+					else if (Statement.Name == TEXT("Island"))
+					{
+						CompileGrammar(Statement, Roundabout.Island);
+						Roundabout.IslandPosition = PositionOf(Statement.Pos);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a roundabout has no %s; it takes At, Radius, Class and Island"), *Statement.Name));
+					}
+				}
+				if (!Given.Contains(TEXT("At")))
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("roundabout %s says where it is, At = (x, y): at a junction of roads on the ground"), *Block.Name));
+					return;
+				}
+				City->Roundabouts.Add(Roundabout);
 			}
 
 			// -------------------------------------------------------------- the transit
@@ -1141,11 +1847,176 @@ namespace DreamCity::Dct
 					{
 						CompileStation(Statement);
 					}
+					else if (Statement.Kind == EDctStatement::Block && (Statement.Keyword == TEXT("bus") || Statement.Keyword == TEXT("tram")))
+					{
+						CompileLine(Statement, Statement.Keyword == TEXT("tram"));
+					}
 					else if (!(Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("class")))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a transit holds rail classes, lines and stations, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a transit holds rail classes, lines, stations, and bus and tram lines, not %s"), *Describe(Statement)));
 					}
 				}
+			}
+
+			/** bus Name { Title = "01"; Vehicles = 3; Stop = BusStop; stop Market = (480m, 40m); ... }, or tram Name { ... }. */
+			void CompileLine(const FDctStatement& Block, const bool bTram)
+			{
+				FDreamCityLineDefinition Line;
+				Line.Name = FName(Block.Name);
+				Line.bTram = bTram;
+				Line.Position = PositionOf(Block.Name.IsEmpty() ? Block.Pos : Block.NamePos);
+				const TCHAR* const What = bTram ? TEXT("tram line") : TEXT("bus line");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("%s %s takes its values and stops in braces"), What, *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Declaration && Statement.Keyword == TEXT("stop"))
+					{
+						FDreamCityLineStopDefinition& Stop = Line.Stops.AddDefaulted_GetRef();
+						Stop.Name = FName(Statement.Name);
+						Stop.Position = PositionOf(Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos);
+						FVector Point = FVector::ZeroVector;
+						if (Statement.Name.IsEmpty())
+						{
+							Error(Codes::MissingArgument, Statement.Pos, TEXT("a stop needs a name, as in stop Market = (480m, 40m);"));
+							Line.Stops.Pop();
+						}
+						else if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("a stop"), Point))
+						{
+							Stop.At = FVector2D(Point);
+						}
+						else
+						{
+							Line.Stops.Pop();
+						}
+						continue;
+					}
+					// stop Market { At = (480m, 40m); Title = "市场"; }: a stop with what its timetables call it.
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("stop"))
+					{
+						FDreamCityLineStopDefinition Stop;
+						Stop.Name = FName(Statement.Name);
+						Stop.Position = PositionOf(Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos);
+						bool bGood = true;
+						bool bAt = false;
+						if (Statement.Name.IsEmpty() || Statement.Call != INDEX_NONE)
+						{
+							Error(Codes::MissingArgument, Statement.Pos, TEXT("a stop needs a name and its values in braces, as in stop Market { At = (480m, 40m); Title = \"Market\"; }"));
+							bGood = false;
+						}
+						TSet<FString> StopGiven;
+						for (const int32 Inner : Statement.Children)
+						{
+							const FDctStatement& Property = StatementAt(Inner);
+							if (Property.Kind != EDctStatement::Property)
+							{
+								Error(Codes::UnknownArgument, Property.Pos, FString::Printf(TEXT("a stop holds At and Title, not %s"), *Describe(Property)));
+								bGood = false;
+								continue;
+							}
+							if (!Once(StopGiven, Property))
+							{
+								continue;
+							}
+							if (Property.Name == TEXT("At"))
+							{
+								FVector Point = FVector::ZeroVector;
+								bAt = ReadPoint(ExprOf(Property, TEXT("a point")), TEXT("a stop"), Point);
+								Stop.At = FVector2D(Point);
+								bGood &= bAt;
+							}
+							else if (Property.Name == TEXT("Title"))
+							{
+								if (!Property.bSet && Tree.Exprs.IsValidIndex(Property.Value) && ExprAt(Property.Value).Kind == EAstExpr::String && !ExprAt(Property.Value).Text.IsEmpty())
+								{
+									Stop.Title = ExprAt(Property.Value).Text;
+								}
+								else
+								{
+									Error(Codes::WrongArgument, Property.ValuePos, TEXT("a stop's Title is what its line's timetables call it, as in Title = \"Market\";"));
+								}
+							}
+							else
+							{
+								Error(Codes::UnknownArgument, Property.NamePos, FString::Printf(TEXT("a stop has no %s; it takes At and Title"), *Property.Name));
+							}
+						}
+						if (bGood && !bAt)
+						{
+							Error(Codes::MissingArgument, Statement.NamePos, FString::Printf(TEXT("stop %s needs At, where it is, as in At = (480m, 40m);"), *Statement.Name));
+						}
+						else if (bGood)
+						{
+							Line.Stops.Add(MoveTemp(Stop));
+						}
+						continue;
+					}
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Title, Vehicles, Stop and StopBox, and its stops, as in stop Market = (480m, 40m); not %s"), What, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Title"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String && !ExprAt(Statement.Value).Text.IsEmpty())
+						{
+							Line.Title = ExprAt(Statement.Value).Text;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Title is what a line's stops and vehicles show, as in Title = \"01\";"));
+						}
+					}
+					else if (Name == TEXT("Vehicles"))
+					{
+						int64 Count = 0;
+						if (ReadWhole(ExprOf(Statement, TEXT("a count")), TEXT("Vehicles"), 1, Count, 100))
+						{
+							Line.Vehicles = static_cast<int32>(Count);
+						}
+					}
+					else if (Name == TEXT("Stop"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stop is the name of the street profile each stop is dressed with, as in Stop = BusStop"));
+						}
+						else
+						{
+							Line.Stop = FName(Word);
+							Line.StopPosition = PositionOf(Statement.ValuePos);
+						}
+					}
+					else if (Name == TEXT("StopBox"))
+					{
+						// A box painted on the lane where its vehicles stand at each stop: this long, 5 m at the least.
+						double Length = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("StopBox"), 500.0, Length))
+						{
+							Line.StopBox = Length;
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Title, Vehicles, Stop and StopBox, and its stops"), What, *Name));
+					}
+				}
+				if (Line.Stops.Num() < 2)
+				{
+					Error(Codes::MissingArgument, Block.Name.IsEmpty() ? Block.Pos : Block.NamePos, FString::Printf(TEXT("%s %s runs between two stops or more, as in stop Market = (480m, 40m);"), What, *Block.Name));
+					return;
+				}
+				City->Routes.Add(MoveTemp(Line));
 			}
 
 			void CompileRailClass(const FDctStatement& Block)
@@ -1170,7 +2041,7 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = ExprOf(Statement, TEXT("a value"));
+					const int32 Value = Name == TEXT("Through") || Name == TEXT("Stairs") || Name == TEXT("Escalator") || Name == TEXT("Hall") || Name == TEXT("Lift") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Tracks"))
 					{
@@ -1211,9 +2082,71 @@ namespace DreamCity::Dct
 							Class.Speed = Number / 3.6 * 100.0;
 						}
 					}
+					else if (Name == TEXT("Lift"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.bLift = ExprAt(Statement.Value).bBool;
+							RailLiftAt.Add(Class.Name, Statement.ValuePos);
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Lift is true, a lift beside each of its stations' stairs, or false"));
+						}
+					}
+					else if (Name == TEXT("Through"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.bThrough = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Through is true, a raised line that passes through the buildings along it, or false"));
+						}
+					}
+					else if (Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stairs is the class of a way on foot the network declares, as in Stairs = StationStair"));
+						}
+						else
+						{
+							Class.Stairs = FName(Word);
+							RailStairsAt.Add(Class.Name, Statement.ValuePos);
+						}
+					}
+					else if (Name == TEXT("Escalator"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Escalator is the class of a way on foot that moves the network declares, as in Escalator = StationEscalator"));
+						}
+						else
+						{
+							Class.Escalator = FName(Word);
+							RailEscalatorAt.Add(Class.Name, Statement.ValuePos);
+						}
+					}
+					else if (Name == TEXT("Hall"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Hall is the grammar of a raised station's hall, as in Hall = StationHall"));
+						}
+						else
+						{
+							Class.Hall = FName(Word);
+							Class.HallPosition = PositionOf(Statement.ValuePos);
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth and Speed"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rail class has no %s; it takes Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed, Through, Stairs, Escalator, Hall and Lift"), *Name));
 					}
 				}
 				// The deck holds its tracks: their spacing, and a rail's width either side.
@@ -1238,11 +2171,6 @@ namespace DreamCity::Dct
 					return;
 				}
 				const FDreamCityDctSpline& Spline = Shape.Splines[0];
-				if (Shape.Level < 1)
-				{
-					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("rail line %s lies on level %d: only raised lines are laid yet, give it Level = 1 or more"), *Statement.Name, Shape.Level));
-					return;
-				}
 				FDreamCityRailLine& Line = City->Rails.AddDefaulted_GetRef();
 				Line.Name = FName(Statement.Name);
 				Line.Class = Shape.Class;
@@ -1371,6 +2299,11 @@ namespace DreamCity::Dct
 					CompileWall(Statement, *Call);
 					return;
 				}
+				if (const FAstCall* Call = CallOf(Statement); Call && Call->Name == TEXT("streets"))
+				{
+					CompileStreets(Statement, *Call);
+					return;
+				}
 				FShape Shape;
 				if (!ReadShape(Statement, EShapeUse::Road, Shape))
 				{
@@ -1381,12 +2314,14 @@ namespace DreamCity::Dct
 				for (const FDreamCityDctSpline& Spline : Shape.Splines)
 				{
 					Lines.Add(LineOf(Spline.Points, Spline.bClosed));
+					FirstRoads.FindOrAdd(Statement.Name, City->Roads.Num());
 					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
 					Road.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
 					Road.Points = Spline.Points;
 					Road.bClosed = Spline.bClosed;
 					Road.Class = Shape.Class;
 					Road.Layer = Shape.Level;
+					Road.Title = Shape.Title;
 
 					// What the spline says of itself, over the statement and the class.
 					const FDreamCityRoadOverrides& Own = Spline.Road;
@@ -1412,6 +2347,536 @@ namespace DreamCity::Dct
 					Road.Median = Own.bMedian ? FMath::Max(Own.Median, 0.0) : -1.0;
 					Road.Layer = Own.bLevel ? Own.Level : Road.Layer;
 					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+				}
+			}
+
+			/**
+			 * Name = streets("path", Class = Lane, Infill = false): every spline at the path, or in that folder or below, a small
+			 * road drawn by hand (FDreamCityDefinition::DrawnStreets), of the class its spline gives or else Class, and as wide as
+			 * its class: a width the spline gives is not read, with a warning. Laid with the fill of the blocks it lies in, or with
+			 * their Infill where Infill is true. A spline drawn from a road a fill laid keeps that road's identity, its fill and
+			 * how its ends met its block (DreamCity::Kept::DrawnFrom); one drawn new is H(Edge, H(Source, guid), "street"), its ends
+			 * meeting its block's edge where they come near it. A folder with nothing in it is no error: its streets are still to
+			 * be drawn.
+			 */
+			void CompileStreets(const FDctStatement& Statement, const FAstCall& Call)
+			{
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Path"), TEXT("Class"), TEXT("Infill") }, Bound))
+				{
+					return;
+				}
+				FString Path;
+				if (!Bound[0])
+				{
+					Error(Codes::MissingArgument, Call.Pos, TEXT("streets() needs a path, as in streets(\"City/Streets\", Class = Lane)"));
+					return;
+				}
+				if (!Bound[1])
+				{
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("the small roads %s need a Class"), *Statement.Name));
+					return;
+				}
+				FName Class;
+				bool bInfill = false;
+				if (!ReadString(Bound[0], TEXT("the path"), Path) || !ReadClass(Bound[1], Class) || (Bound[2] && !ReadBool(Bound[2], TEXT("Infill"), bInfill)))
+				{
+					return;
+				}
+				if (!Splines)
+				{
+					Error(Codes::SplineNotFound, Bound[0]->Pos, FString::Printf(TEXT("there is nothing to read %s from: compile with a spline source"), *Path));
+					return;
+				}
+				TArray<FDreamCityDctSpline> Read;
+				Splines->Read(Path, Read);
+				const auto ClassNamed = [this](const FName Name) { return City->Classes.ContainsByPredicate([Name](const FDreamCityRoadClass& Candidate) { return Candidate.Name == Name; }); };
+				for (const FDreamCityDctSpline& Spline : Read)
+				{
+					const FString Source = Spline.Source.IsEmpty() ? Statement.Name : Spline.Source;
+					if (Spline.Points.Num() < (Spline.bClosed ? 3 : 2))
+					{
+						Error(Codes::BadShape, Bound[0]->Pos, FString::Printf(TEXT("the small road %s has too few points"), *Source));
+						continue;
+					}
+					const FString* Other = SourceOfId.Find(Spline.Guid);
+					if (Other && *Other != Spline.Source)
+					{
+						Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one (Issue New Identity on the spline, or its context menu)"),
+							**Other, *Spline.Source, *Spline.Guid.ToString()));
+						continue;
+					}
+					SourceOfId.Add(Spline.Guid, Spline.Source);
+					FDreamCityKeptStreet& Street = City->DrawnStreets.AddDefaulted_GetRef();
+					Street.bDrawn = true;
+					if (!DreamCity::Kept::DrawnFrom(Spline.Guid, Street))
+					{
+						Street.Id = DreamCity::Kept::DrawnId(Spline.Guid);
+						Street.Pass = bInfill ? 2 : 0;
+						Street.bMeetsNear = true;
+					}
+					Street.Class = Class;
+					const FDreamCityRoadOverrides& Own = Spline.Road;
+					if (Own.bClass)
+					{
+						if (ClassNamed(Own.Class))
+						{
+							Street.Class = Own.Class;
+						}
+						else
+						{
+							Error(Codes::UnknownName, Statement.Pos, FString::Printf(TEXT("the spline %s names the class %s, which the city does not declare"), *Source, *Own.Class.ToString()));
+						}
+					}
+					if (Own.bWidth || Own.bSidewalk || Own.bLanes || Own.bMedian || Own.bLevel)
+					{
+						Warning(Codes::StreetTakesClassWidths, Statement.Pos, FString::Printf(TEXT("the small road %s is as wide as its class, on the ground: what else its spline says of itself is not read"), *Source));
+					}
+					for (const FVector& Point : Spline.Points)
+					{
+						Street.Points.Add(FVector2D(Point));
+					}
+					Street.bClosed = Spline.bClosed;
+					City->DrawnAt.Add(Spline.Guid, PositionOf(Statement.Pos));
+				}
+			}
+
+			/**
+			 * interchange Name { Over = A; Under = B; Type = Diamond | Cloverleaf | Stack | Trumpet; Class = Ramp; Reach; Spread; Radius; Outer; }:
+			 * the ramps between a road passing over and one under it, each a road of the ramp class, named Name/<which>, on a
+			 * level of its own above both (DreamCityInterchanges.h). A stack reaches 400 m unless told.
+			 */
+			void CompileInterchange(const FDctStatement& Block)
+			{
+				FDreamCityInterchangeSpec Spec;
+				Spec.bKeepRight = City->bKeepRight;
+				FString OverName;
+				FString UnderName;
+				FName ClassName;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("an interchange holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Over") || Name == TEXT("Under") || Name == TEXT("Type") || Name == TEXT("Class"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a name, as in %s = %s"), *Name, *Name,
+								Name == TEXT("Type") ? TEXT("Diamond") : Name == TEXT("Class") ? TEXT("Ramp") : TEXT("Avenue")));
+						}
+						else if (Name == TEXT("Over"))
+						{
+							OverName = Word;
+						}
+						else if (Name == TEXT("Under"))
+						{
+							UnderName = Word;
+						}
+						else if (Name == TEXT("Class"))
+						{
+							ClassName = FName(Word);
+						}
+						else if (Word == TEXT("Diamond") || Word == TEXT("Cloverleaf") || Word == TEXT("Stack") || Word == TEXT("Trumpet"))
+						{
+							Spec.Type = Word == TEXT("Diamond") ? EDreamCityInterchangeType::Diamond
+								: Word == TEXT("Cloverleaf") ? EDreamCityInterchangeType::Cloverleaf
+								: Word == TEXT("Stack") ? EDreamCityInterchangeType::Stack : EDreamCityInterchangeType::Trumpet;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Type is Diamond, Cloverleaf, Stack or Trumpet"));
+						}
+					}
+					else if (Name == TEXT("Reach") || Name == TEXT("Spread") || Name == TEXT("Radius") || Name == TEXT("Outer"))
+					{
+						double Number = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, *Name, Name == TEXT("Outer") ? 0.0 : 1000.0, Number))
+						{
+							double& Field = Name == TEXT("Reach") ? Spec.Reach : Name == TEXT("Spread") ? Spec.Spread : Name == TEXT("Radius") ? Spec.Radius : Spec.Outer;
+							Field = Number;
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an interchange has no %s; it takes Over, Under, Type, Class, Reach, Spread, Radius and Outer"), *Name));
+					}
+				}
+				if (Spec.Type == EDreamCityInterchangeType::Stack && !Given.Contains(TEXT("Reach")))
+				{
+					Spec.Reach = StackReach;
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (OverName.IsEmpty() || UnderName.IsEmpty() || ClassName.IsNone())
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("interchange %s names the road Over, the road Under and the Class of its ramps"), *Block.Name));
+					return;
+				}
+				const int32* OverRoad = FirstRoads.Find(OverName);
+				const int32* UnderRoad = FirstRoads.Find(UnderName);
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == ClassName; });
+				if (!OverRoad || !UnderRoad || !Class)
+				{
+					Error(Codes::UnknownName, At, FString::Printf(TEXT("interchange %s: the city draws no road %s and declares no class %s"), *Block.Name,
+						*(!OverRoad ? OverName : !UnderRoad ? UnderName : FString(TEXT("--"))), *(Class ? FString(TEXT("--")) : ClassName.ToString())));
+					return;
+				}
+				const FDreamCityRoad Over = City->Roads[*OverRoad];
+				const FDreamCityRoad Under = City->Roads[*UnderRoad];
+				if (Over.Layer < 0 || Under.Layer < 0)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("interchange %s: its roads are on the ground or raised, not sunken"), *Block.Name));
+					return;
+				}
+				if (Over.Layer == Under.Layer)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("interchange %s: %s and %s are on one level, where they cross as a junction; draw %s on a level above %s"),
+						*Block.Name, *OverName, *UnderName, *OverName, *UnderName));
+					return;
+				}
+				Spec.OverHalfWidth = Over.Width * 0.5;
+				Spec.UnderHalfWidth = Under.Width * 0.5;
+				Spec.RampHalfWidth = Class->Width * 0.5;
+				TArray<FDreamCityRampLine> Ramps;
+				FString Why;
+				if (!DreamCity::MakeInterchange(Over.Points, Under.Points, Spec, Ramps, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("interchange %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				// Each ramp on a level of its own above both roads, so ramps that cross in plan never meet.
+				const int32 Base = FMath::Max(Over.Layer, Under.Layer) + 1;
+				TArray<TArray<FVector2D>>& Lines = RoadLines.FindOrAdd(Block.Name);
+				for (int32 Index = 0; Index < Ramps.Num(); ++Index)
+				{
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(Block.Name + TEXT("/") + Ramps[Index].Label);
+					Road.Points = Ramps[Index].Points;
+					Road.Class = ClassName;
+					Road.Layer = Base + Index;
+					Road.Width = Class->Width;
+					Road.Sidewalk = Class->Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Lines.Add(LineOf(Road.Points, false));
+				}
+			}
+
+			/**
+			 * underground Name { Under = A; Class = Concourse; Stairs = Stair; Depth = 7m; Entrances = 80m; Along = 0m .. 400m; }:
+			 * a way for people on foot under the street A, and stairs down to it from its sidewalks, each a road of its class,
+			 * sunken, on a level of its own below every other (DreamCityUnderground.h).
+			 */
+			void CompileUnderground(const FDctStatement& Block)
+			{
+				FDreamCityUndergroundSpec Spec;
+				FString UnderName;
+				FName ClassName;
+				FName StairsName;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("an underground holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Under") || Name == TEXT("Class") || Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a name, as in %s = %s"), *Name, *Name,
+								Name == TEXT("Under") ? TEXT("Avenue") : Name == TEXT("Class") ? TEXT("Concourse") : TEXT("Stair")));
+						}
+						else if (Name == TEXT("Under"))
+						{
+							UnderName = Word;
+						}
+						else if (Name == TEXT("Class"))
+						{
+							ClassName = FName(Word);
+						}
+						else
+						{
+							StairsName = FName(Word);
+						}
+					}
+					else if (Name == TEXT("Depth"))
+					{
+						// Deep enough to be roofed over as a tunnel, and no deeper than 30 m.
+						double Depth = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Depth"), 650.0, Depth))
+						{
+							if (Depth > 3000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("an underground's Depth is from 6.5m, deep enough to be roofed over, to 30m"));
+							}
+							else
+							{
+								Spec.Depth = Depth;
+							}
+						}
+					}
+					else if (Name == TEXT("Entrances"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 3000.0, Spec.Entrances);
+					}
+					else if (Name == TEXT("Along"))
+					{
+						ReadAlong(ExprOf(Statement, TEXT("a stretch")), Spec.AlongFrom, Spec.AlongTo);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an underground has no %s; it takes Under, Class, Stairs, Depth, Entrances and Along"), *Name));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (UnderName.IsEmpty() || ClassName.IsNone() || StairsName.IsNone())
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("underground %s names the street it is Under, the Class of its way and the class of its Stairs"), *Block.Name));
+					return;
+				}
+				const int32* UnderRoad = FirstRoads.Find(UnderName);
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == ClassName; });
+				const FDreamCityRoadClass* Stairs = City->Classes.FindByPredicate([StairsName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == StairsName; });
+				if (!UnderRoad || !Class || !Stairs)
+				{
+					Error(Codes::UnknownName, At, FString::Printf(TEXT("underground %s: the city draws no road %s or declares no class %s"), *Block.Name,
+						*(!UnderRoad ? UnderName : FString(TEXT("--"))), *(!Class ? ClassName.ToString() : !Stairs ? StairsName.ToString() : FString(TEXT("--")))));
+					return;
+				}
+				if (!Class->Street.bFoot || !Stairs->Street.bFoot)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("underground %s: its way and its stairs are for people on foot: classes %s and %s say Foot = true"),
+						*Block.Name, *ClassName.ToString(), *StairsName.ToString()));
+					return;
+				}
+				const FDreamCityRoad Under = City->Roads[*UnderRoad];
+				if (Under.Layer != 0)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("underground %s: %s is not on the ground"), *Block.Name, *UnderName));
+					return;
+				}
+				// Below every level the city draws on, so it meets nothing but itself.
+				int32 Level = 0;
+				for (const FDreamCityRoad& Road : City->Roads)
+				{
+					if (Road.Kind == EDreamCityRoadKind::Boundary)
+					{
+						for (const FVector& Point : Road.Points)
+						{
+							Spec.Boundary.Add(FVector2D(Point));
+						}
+						continue;
+					}
+					Level = FMath::Min(Level, Road.Layer);
+					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Source != Under.Source)
+					{
+						Spec.Others.Add(Road.Points);
+						Spec.OtherHalfWidths.Add(Road.Width * 0.5 + Road.Sidewalk);
+					}
+				}
+				Spec.StreetHalfWidth = Under.Width * 0.5 + Under.Sidewalk;
+				Spec.Kerb = Under.Sidewalk > 0.0 ? City->Kerb : 0.0;
+				Spec.StairWidth = Stairs->Width;
+				TArray<FDreamCityUndergroundLine> Lines;
+				FString Why;
+				if (!DreamCity::MakeUnderground(Under.Points, Spec, Lines, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("underground %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
+				for (const FDreamCityUndergroundLine& Line : Lines)
+				{
+					const FDreamCityRoadClass& Of = Line.bStair ? *Stairs : *Class;
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(Block.Name + TEXT("/") + Line.Label);
+					Road.Points = Line.Points;
+					Road.Class = Of.Name;
+					Road.Layer = Level - 1;
+					Road.Width = Of.Width;
+					Road.Sidewalk = Of.Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Drawn.Add(LineOf(Road.Points, false));
+				}
+			}
+
+			/**
+			 * walkway Name { Over = A; Class = Deck; Stairs = Stair; Height = 6m; Entrances = 80m; Crossings = 120m; Along = 0m ..
+			 * 400m; }: walkways over both of the street A's sidewalks, stairs down from them and bridges across between them, each
+			 * a road of its class, raised, on a level of its own above every other (DreamCityWalkways.h).
+			 */
+			void CompileWalkway(const FDctStatement& Block)
+			{
+				FDreamCityWalkwaySpec Spec;
+				FString OverName;
+				FName ClassName;
+				FName StairsName;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a walkway holds values, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Over") || Name == TEXT("Class") || Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is a name, as in %s = %s"), *Name, *Name,
+								Name == TEXT("Over") ? TEXT("Avenue") : Name == TEXT("Class") ? TEXT("Deck") : TEXT("Stair")));
+						}
+						else if (Name == TEXT("Over"))
+						{
+							OverName = Word;
+						}
+						else if (Name == TEXT("Class"))
+						{
+							ClassName = FName(Word);
+						}
+						else
+						{
+							StairsName = FName(Word);
+						}
+					}
+					else if (Name == TEXT("Height"))
+					{
+						// High enough to walk under, and no higher than 20 m.
+						double Height = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Height"), 300.0, Height))
+						{
+							if (Height > 2000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a walkway's Height is from 3m, high enough to walk under, to 20m"));
+							}
+							else
+							{
+								Spec.Height = Height;
+							}
+						}
+					}
+					else if (Name == TEXT("Entrances"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 3000.0, Spec.Entrances);
+					}
+					else if (Name == TEXT("Crossings"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Crossings"), 0.0, Spec.Crossings);
+					}
+					else if (Name == TEXT("Along"))
+					{
+						ReadAlong(ExprOf(Statement, TEXT("a stretch")), Spec.AlongFrom, Spec.AlongTo);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a walkway has no %s; it takes Over, Class, Stairs, Height, Entrances, Crossings and Along"), *Name));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (OverName.IsEmpty() || ClassName.IsNone() || StairsName.IsNone())
+				{
+					Error(Codes::MissingArgument, At, FString::Printf(TEXT("walkway %s names the street it is Over, the Class of its walkways and the class of its Stairs"), *Block.Name));
+					return;
+				}
+				const int32* OverRoad = FirstRoads.Find(OverName);
+				const FDreamCityRoadClass* Class = City->Classes.FindByPredicate([ClassName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == ClassName; });
+				const FDreamCityRoadClass* Stairs = City->Classes.FindByPredicate([StairsName](const FDreamCityRoadClass& Candidate) { return Candidate.Name == StairsName; });
+				if (!OverRoad || !Class || !Stairs)
+				{
+					Error(Codes::UnknownName, At, FString::Printf(TEXT("walkway %s: the city draws no road %s or declares no class %s"), *Block.Name,
+						*(!OverRoad ? OverName : FString(TEXT("--"))), *(!Class ? ClassName.ToString() : !Stairs ? StairsName.ToString() : FString(TEXT("--")))));
+					return;
+				}
+				if (!Class->Street.bFoot || !Stairs->Street.bFoot)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("walkway %s: its walkways and its stairs are for people on foot: classes %s and %s say Foot = true"),
+						*Block.Name, *ClassName.ToString(), *StairsName.ToString()));
+					return;
+				}
+				const FDreamCityRoad Over = City->Roads[*OverRoad];
+				if (Over.Layer != 0 || Over.Sidewalk <= 0.0)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("walkway %s: %s is not a street on the ground with sidewalks"), *Block.Name, *OverName));
+					return;
+				}
+				// Above every level the city draws on, so it meets nothing but itself.
+				int32 Level = 0;
+				for (const FDreamCityRoad& Road : City->Roads)
+				{
+					if (Road.Kind == EDreamCityRoadKind::Boundary)
+					{
+						for (const FVector& Point : Road.Points)
+						{
+							Spec.Boundary.Add(FVector2D(Point));
+						}
+						continue;
+					}
+					Level = FMath::Max(Level, Road.Layer);
+					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Source != Over.Source)
+					{
+						Spec.Others.Add(Road.Points);
+						Spec.OtherHalfWidths.Add(Road.Width * 0.5 + Road.Sidewalk);
+					}
+				}
+				Spec.HalfWidth = Over.Width * 0.5;
+				Spec.Sidewalk = Over.Sidewalk;
+				Spec.Kerb = City->Kerb;
+				Spec.WalkwayWidth = Class->Width;
+				Spec.StairWidth = Stairs->Width;
+				TArray<FDreamCityWalkwayLine> Lines;
+				FString Why;
+				if (!DreamCity::MakeWalkways(Over.Points, Spec, Lines, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("walkway %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				// Their piers stand on the sidewalk under them: the buildings along stand against them, keeping no ground clear,
+				// unless their classes say a Clearance.
+				for (FDreamCityRoadClass& Each : City->Classes)
+				{
+					if ((Each.Name == ClassName || Each.Name == StairsName) && !ClearanceSaid.Contains(Each.Name))
+					{
+						Each.Clearance = 0.0;
+					}
+				}
+				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
+				for (const FDreamCityWalkwayLine& Line : Lines)
+				{
+					const FDreamCityRoadClass& Of = Line.Kind == EDreamCityWalkwayLine::Stair ? *Stairs : *Class;
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(Block.Name + TEXT("/") + Line.Label);
+					Road.Points = Line.Points;
+					Road.Class = Of.Name;
+					Road.Layer = Level + 1;
+					Road.Width = Of.Width;
+					Road.Sidewalk = Of.Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
 
@@ -1648,13 +3113,186 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					const int32 Value = Name == TEXT("Profile") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
+					if (FieldNames.Contains(Name))
+					{
+						CompileFieldValue(Statement, Class.Fields);
+						continue;
+					}
+					const int32 Value = Name == TEXT("Profile") || Name == TEXT("Corners") || Name == TEXT("Gores") || Name == TEXT("Access") || Name == TEXT("Foot") || Name == TEXT("Through") || Name == TEXT("Control")
+						|| Name == TEXT("BusLane") || Name == TEXT("Guides") || Name == TEXT("CentreLine") || Name == TEXT("LaneLine") || Name == TEXT("Diamonds") || Name == TEXT("JunctionPaving") || Name == TEXT("Channelize") || Name == TEXT("Humps") || Name == TEXT("Directions")
+						|| Name == TEXT("NoParking") || Name == TEXT("KeepClear") || Name == TEXT("CornerPosts") ? INDEX_NONE : ExprOf(Statement, TEXT("a value"));
 					double Number = 0;
 					if (Name == TEXT("Width"))
 					{
 						if (ReadAtLeast(Value, EDim::Length, TEXT("Width"), 1.0, Number))
 						{
 							Class.Width = Number;
+						}
+					}
+					else if (Name == TEXT("Access"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word == TEXT("Controlled") || Word == TEXT("Open"))
+						{
+							Class.Street.bControlled = Word == TEXT("Controlled");
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Access is Controlled, a freeway's, or Open, a street's"));
+						}
+					}
+					else if (Name == TEXT("Speed"))
+					{
+						// km/h.
+						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Speed"), 1.0, Number))
+						{
+							Class.Street.Speed = Number;
+						}
+					}
+					else if (Name == TEXT("Guides"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bGuides = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Guides is true, guide lines through the junctions for the lanes turning across the oncoming, or false"));
+						}
+					}
+					else if (Name == TEXT("Diamonds"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bDiamonds = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Diamonds is true, a diamond in each lane before a crossing it comes to, or false"));
+						}
+					}
+					else if (Name == TEXT("JunctionPaving"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bJunctionPaving = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("JunctionPaving is true, the junctions its roads come into paved in colour, or false"));
+						}
+					}
+					else if (Name == TEXT("Channelize"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bChannelize = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Channelize is true, what no traffic crosses of the junctions its roads come into hatched, or false"));
+						}
+					}
+					else if (Name == TEXT("Humps"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bHumps = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Humps is true, a hump across its carriageway before each stop line, or false"));
+						}
+					}
+					else if (Name == TEXT("Directions"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bDirections = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Directions is true, a sign before each junction its roads come into showing which way leads where, or false"));
+						}
+					}
+					else if (Name == TEXT("CornerPosts"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bCornerPosts = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("CornerPosts is true, a row of short posts along the kerb round the corners of the junctions its roads come into, or false"));
+						}
+					}
+					else if (Name == TEXT("NoParking"))
+					{
+						const FString Word = WordOf(Statement);
+						static const TPair<const TCHAR*, EDreamCityNoParking> Lines[] = { { TEXT("None"), EDreamCityNoParking::None }, { TEXT("Solid"), EDreamCityNoParking::Solid },
+							{ TEXT("Dashed"), EDreamCityNoParking::Dashed } };
+						if (const TPair<const TCHAR*, EDreamCityNoParking>* Line = Algo::FindByPredicate(Lines, [&Word](const TPair<const TCHAR*, EDreamCityNoParking>& Each) { return Word == Each.Key; }))
+						{
+							Class.Street.NoParking = Line->Value;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("NoParking is Solid, an unbroken yellow line along each kerb nobody stops by; Dashed, a broken one nobody stays long by; or None"));
+						}
+					}
+					else if (Name == TEXT("KeepClear"))
+					{
+						const FString Word = WordOf(Statement);
+						static const TPair<const TCHAR*, EDreamCityKeepClear> Boxes[] = { { TEXT("None"), EDreamCityKeepClear::None }, { TEXT("Cross"), EDreamCityKeepClear::Cross },
+							{ TEXT("Grid"), EDreamCityKeepClear::Grid } };
+						if (const TPair<const TCHAR*, EDreamCityKeepClear>* Box = Algo::FindByPredicate(Boxes, [&Word](const TPair<const TCHAR*, EDreamCityKeepClear>& Each) { return Word == Each.Key; }))
+						{
+							Class.Street.KeepClear = Box->Value;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("KeepClear is Grid, a box in the middle of the junctions its roads come into with a yellow grid across it; Cross, one with an X across it; or None"));
+						}
+					}
+					else if (Name == TEXT("BusLane"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bBusLane = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("BusLane is true, the lane by the kerb each way for buses alone, or false"));
+						}
+					}
+					else if (Name == TEXT("Foot"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.Street.bFoot = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Foot is true, a way for people on foot alone, or false"));
+						}
+					}
+					else if (Name == TEXT("Moving"))
+					{
+						// m/s.
+						if (ReadAtLeast(Value, EDim::Scalar, TEXT("Moving"), 0.1, Number))
+						{
+							Class.Street.Moving = Number * 100.0;
+						}
+					}
+					else if (Name == TEXT("Through"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+						{
+							Class.bThrough = ExprAt(Statement.Value).bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Through is true, a raised road that passes through the buildings along it, or false"));
 						}
 					}
 					else if (Name == TEXT("Sidewalk") || Name == TEXT("Median") || Name == TEXT("Corner") || Name == TEXT("Crossing") || Name == TEXT("Parking"))
@@ -1664,6 +3302,38 @@ namespace DreamCity::Dct
 							double& Field = Name == TEXT("Sidewalk") ? Class.Sidewalk : Name == TEXT("Median") ? Class.Street.Median : Name == TEXT("Corner") ? Class.Street.CornerRadius
 								: Name == TEXT("Crossing") ? Class.Street.CrossingDepth : Class.Street.Parking;
 							Field = Number;
+						}
+					}
+					else if (Name == TEXT("Tactile"))
+					{
+						// How far in from the kerb its sidewalks' guiding strips run.
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Tactile"), 0.0, Number))
+						{
+							Class.Street.Tactile = Number;
+						}
+					}
+					else if (Name == TEXT("EdgeLine") || Name == TEXT("BikeLane"))
+					{
+						// A line this far in from each kerb, a shoulder outside it; a lane for bicycles inside that.
+						if (ReadAtLeast(Value, EDim::Length, *Name, 0.0, Number))
+						{
+							(Name == TEXT("EdgeLine") ? Class.Street.Shoulder : Class.Street.BikeLane) = Number;
+						}
+					}
+					else if (Name == TEXT("Midblock"))
+					{
+						// The crossings between junctions, one every so far: 10 m apart at the least.
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Midblock"), 1000.0, Number))
+						{
+							Class.Street.Midblock = Number;
+						}
+					}
+					else if (Name == TEXT("Clearance"))
+					{
+						// How far past its sidewalks the lots keep from a raised road of the class.
+						if (ReadAtLeast(Value, EDim::Length, TEXT("Clearance"), 0.0, Number))
+						{
+							Class.Clearance = Number;
 						}
 					}
 					else if (Name == TEXT("Piers"))
@@ -1707,10 +3377,78 @@ namespace DreamCity::Dct
 							Class.ProfileColumn = Statement.ValuePos.Column;
 						}
 					}
+					else if (Name == TEXT("Corners"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Corners is the name of a corner profile, as in Corners = Corner_City"));
+						}
+						else
+						{
+							Class.Corners = FName(Word);
+							Class.CornersLine = Statement.ValuePos.Line;
+							Class.CornersColumn = Statement.ValuePos.Column;
+						}
+					}
+					else if (Name == TEXT("Gores"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Gores is the name of a gore profile, as in Gores = Gore_City"));
+						}
+						else
+						{
+							Class.Gores = FName(Word);
+							Class.GoresLine = Statement.ValuePos.Line;
+							Class.GoresColumn = Statement.ValuePos.Column;
+						}
+					}
+					else if (Name == TEXT("Control"))
+					{
+						ReadControl(Statement, Class.Street.Control);
+					}
+					else if (Name == TEXT("CentreLine"))
+					{
+						const FString Word = WordOf(Statement);
+						static const TPair<const TCHAR*, EDreamCityCentreLine> Lines[] = { { TEXT("White"), EDreamCityCentreLine::White }, { TEXT("Yellow"), EDreamCityCentreLine::Yellow },
+							{ TEXT("DoubleYellow"), EDreamCityCentreLine::DoubleYellow }, { TEXT("Dashed"), EDreamCityCentreLine::Dashed } };
+						if (const TPair<const TCHAR*, EDreamCityCentreLine>* Line = Algo::FindByPredicate(Lines, [&Word](const TPair<const TCHAR*, EDreamCityCentreLine>& Each) { return Word == Each.Key; }))
+						{
+							Class.Street.CentreLine = Line->Value;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("CentreLine is White, one unbroken line; Yellow, one nobody overtakes across; DoubleYellow, two of those; or Dashed, a white line broken into dashes"));
+						}
+					}
+					else if (Name == TEXT("LaneLine"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word == TEXT("Solid") || Word == TEXT("Dashed"))
+						{
+							Class.Street.LaneLine = Word == TEXT("Dashed") ? EDreamCityLaneLine::Dashed : EDreamCityLaneLine::Solid;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("LaneLine is Solid, the lines between lanes unbroken, or Dashed, broken but for the last 30 m before a stop line"));
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Priority and Profile"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a road class has no %s; it takes Width, Sidewalk, Lanes, Median, Corner, Crossing, Parking, Piers, Clearance, Through, Priority, Access, Speed, Control, BusLane, Guides, Midblock, Foot, Moving, CentreLine, LaneLine, EdgeLine, BikeLane, Diamonds, JunctionPaving, Channelize, Tactile, Humps, Directions, NoParking, KeepClear, CornerPosts, Profile, Corners, Gores and the city's fields"), *Name));
 					}
+				}
+				// What moves people is a way on foot.
+				if (Class.Street.Moving > 0.0 && !Class.Street.bFoot)
+				{
+					const FDctStatement* At = nullptr;
+					for (const int32 Child : Block.Children)
+					{
+						At = StatementAt(Child).Name == TEXT("Moving") ? &StatementAt(Child) : At;
+					}
+					Error(Codes::WrongArgument, At ? At->ValuePos : Block.NamePos, FString::Printf(TEXT("class %s moves people on foot, an escalator: it says Foot = true too"), *Block.Name));
 				}
 				// Parking is by the kerbs, inside the carriageway: each lane beside it keeps 2 m at least.
 				if (Given.Contains(TEXT("Parking")) && Class.Street.Parking > 0)
@@ -1727,6 +3465,10 @@ namespace DreamCity::Dct
 						Error(Codes::WrongArgument, At ? At->ValuePos : Block.NamePos, FString::Printf(TEXT("Parking on both sides of class %s leaves its %d lanes %.0f cm in all; each lane keeps 2m at least"),
 							*Block.Name, Lanes, FMath::Max(Room, 0.0)));
 					}
+				}
+				if (Given.Contains(TEXT("Clearance")))
+				{
+					ClearanceSaid.Add(Class.Name);
 				}
 				City->Classes.Add(MoveTemp(Class));
 			}
@@ -1888,7 +3630,7 @@ namespace DreamCity::Dct
 					}
 					else if (Call.Name == TEXT("JunctionSpacing"))
 					{
-						if (!Bind(Call, { TEXT("Min") }, Bound))
+						if (!Bind(Call, { TEXT("Min"), TEXT("Hand") }, Bound) || (Bound[1] && !ReadBool(Bound[1], TEXT("Hand"), Step.bHand)))
 						{
 							continue;
 						}
@@ -1907,9 +3649,10 @@ namespace DreamCity::Dct
 					else if (Call.Name == TEXT("Realign"))
 					{
 						double MinAngle = 30.0;
-						if (!Bind(Call, { TEXT("MinAngle"), TEXT("Reach") }, Bound)
+						if (!Bind(Call, { TEXT("MinAngle"), TEXT("Reach"), TEXT("Hand") }, Bound)
 							|| (Bound[0] && !ReadBetween(Bound[0], EDim::Angle, TEXT("MinAngle"), 0.0, 90.0, MinAngle))
-							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Reach"), 1.0, TNumericLimits<double>::Max(), Step.Reach)))
+							|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Reach"), 1.0, TNumericLimits<double>::Max(), Step.Reach))
+							|| (Bound[2] && !ReadBool(Bound[2], TEXT("Hand"), Step.bHand)))
 						{
 							continue;
 						}
@@ -1938,7 +3681,8 @@ namespace DreamCity::Dct
 					}
 					else if (Call.Name == TEXT("JunctionRoom"))
 					{
-						if (!Bind(Call, { TEXT("Slack") }, Bound) || (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Slack"), 0.0, TNumericLimits<double>::Max(), Step.Slack)))
+						if (!Bind(Call, { TEXT("Slack"), TEXT("Hand") }, Bound) || (Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Slack"), 0.0, TNumericLimits<double>::Max(), Step.Slack))
+							|| (Bound[1] && !ReadBool(Bound[1], TEXT("Hand"), Step.bHand)))
 						{
 							continue;
 						}
@@ -1995,6 +3739,393 @@ namespace DreamCity::Dct
 				return true;
 			}
 
+			// -------------------------------------------------------------- decks
+
+			void CompileDeck(const FDctStatement& Block)
+			{
+				FDreamCityDeckDefinition Deck;
+				Deck.Name = FName(Block.Name);
+				Deck.Position = PositionOf(Block.Pos);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("deck %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a deck holds Area, Height and Spacing, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Area"))
+					{
+						FShape Shape;
+						if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							Deck.BaseZ = TNumericLimits<double>::Max();
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Deck.Outline.Add(FVector2D(Point));
+								Deck.BaseZ = FMath::Min(Deck.BaseZ, Point.Z);
+							}
+						}
+					}
+					else if (Name == TEXT("Height"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Height"), 1.0, Deck.Height);
+					}
+					else if (Name == TEXT("Spacing"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Spacing"), 100.0, Deck.Spacing);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a deck has no %s; it takes Area, Height and Spacing"), *Name));
+					}
+				}
+				if (!Given.Contains(TEXT("Area")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("deck %s needs an Area, as in Area = rect(Size = (60m, 40m), Center = (0m, 0m));"), *Block.Name));
+				}
+				if (Deck.Outline.IsEmpty())
+				{
+					Deck.BaseZ = 0;
+				}
+				City->Decks.Add(MoveTemp(Deck));
+			}
+
+			/**
+			 * skybridge Name { From = (x, y); To = (x, y); Floor; FloorHeight; Width; }: a bridge drawn by hand between the two
+			 * buildings whose lots hold its ends (DreamCity::PlaceDrawnSkybridges).
+			 */
+			void CompileSkybridge(const FDctStatement& Block)
+			{
+				FDreamCitySkybridgeDefinition Bridge;
+				Bridge.Name = FName(Block.Name);
+				Bridge.Position = PositionOf(Block.Pos);
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("skybridge %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a skybridge holds From, To, Floor, FloorHeight, Width and Profile, not %s"), *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					FVector Point = FVector::ZeroVector;
+					int64 Floor = 0;
+					if (Name == TEXT("From") || Name == TEXT("To"))
+					{
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), *Name, Point))
+						{
+							(Name == TEXT("From") ? Bridge.From : Bridge.To) = FVector2D(Point);
+						}
+					}
+					else if (Name == TEXT("Floor"))
+					{
+						if (ReadWhole(ExprOf(Statement, TEXT("a whole number")), TEXT("Floor"), 1, Floor, 200))
+						{
+							Bridge.Floor = static_cast<int32>(Floor);
+						}
+					}
+					else if (Name == TEXT("FloorHeight"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("FloorHeight"), 200.0, Bridge.FloorHeight);
+					}
+					else if (Name == TEXT("Width"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Width"), 100.0, Bridge.Width);
+					}
+					else if (Name == TEXT("Profile"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a skybridge's Profile is the name of a street profile, as in Profile = BridgeWalk;"));
+						}
+						Bridge.Profile = Word.IsEmpty() ? NAME_None : FName(Word);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a skybridge has no %s; it takes From, To, Floor, FloorHeight, Width and Profile"), *Name));
+					}
+				}
+				for (const TCHAR* Needed : { TEXT("From"), TEXT("To") })
+				{
+					if (!Given.Contains(Needed))
+					{
+						Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("skybridge %s needs %s, a point in a building's lot, as in %s = (40m, -12m);"), *Block.Name, Needed, Needed));
+					}
+				}
+				City->Skybridges.Add(MoveTemp(Bridge));
+			}
+
+			// -------------------------------------------------------------- megastructures
+
+			/**
+			 * megastructure Name { Footprint; Podium; Arch; Grammar; Towers = towers(Count, Size, Height, Grammar) | none; Stairs;
+			 * Entrances; Use; }: a deck of its name, Podium over the ground, the podium's roof; the podium, landmark Name/podium,
+			 * under it and arching Arch over the streets under it; its towers, landmarks Name/tower/k, standing on the deck; and
+			 * its stairs, ways on foot of the Stairs class from the sidewalks up onto the deck, Name/stair/k, on a level of their
+			 * own above every other (DreamCityMegastructures.h).
+			 */
+			void CompileMegastructure(const FDctStatement& Block)
+			{
+				FDreamCityMegastructureSpec Spec;
+				FDreamCityLandmark Podium;
+				Podium.Name = FName(Block.Name + TEXT("/podium"));
+				Podium.Position = PositionOf(Block.Pos);
+				Podium.Arch = 800.0;
+				Podium.bUnderDeck = true;
+				TArray<TPair<FName, double>> TowerGrammars;
+				int32 TowerHeight = INDEX_NONE;
+				FName StairsName;
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("megastructure %s takes its values in braces"), *Block.Name));
+				}
+				const TCHAR* const Takes = TEXT("Footprint, Podium, Arch, Grammar, Towers, Stairs, Entrances and Use");
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a megastructure holds %s, not %s"), Takes, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Footprint"))
+					{
+						FShape Shape;
+						if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							Spec.BaseZ = TNumericLimits<double>::Max();
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Spec.Footprint.Add(FVector2D(Point));
+								Spec.BaseZ = FMath::Min(Spec.BaseZ, Point.Z);
+							}
+						}
+					}
+					else if (Name == TEXT("Podium"))
+					{
+						double Height = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Podium"), 600.0, Height))
+						{
+							if (Height > 8000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a megastructure's Podium is how high its roof stands, from 6m to 80m"));
+							}
+							else
+							{
+								Spec.Podium = Height;
+							}
+						}
+					}
+					else if (Name == TEXT("Arch"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Arch"), 300.0, Podium.Arch);
+					}
+					else if (Name == TEXT("Grammar"))
+					{
+						CompileGrammar(Statement, Podium.Grammars);
+						Podium.GrammarPosition = PositionOf(Statement.Pos);
+					}
+					else if (Name == TEXT("Towers"))
+					{
+						if (WordOf(Statement) == TEXT("none"))
+						{
+							continue;
+						}
+						const FAstCall* Call = CallOf(Statement);
+						TArray<const FAstArg*> Bound;
+						if (!Call || Call->Name != TEXT("towers"))
+						{
+							Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Towers is towers(Count = 2, Size = 24m..32m, Height = 60m..120m, Grammar = Office), or none"));
+							continue;
+						}
+						if (!Bind(*Call, { TEXT("Count"), TEXT("Size"), TEXT("Height"), TEXT("Grammar") }, Bound))
+						{
+							continue;
+						}
+						Spec.Towers = 2;
+						if (Bound[0])
+						{
+							int64 Count = 0;
+							if (ReadWhole(ArgExpr(*Bound[0], TEXT("Count")), TEXT("Count"), 1, Count, 20))
+							{
+								Spec.Towers = static_cast<int32>(Count);
+							}
+						}
+						if (Bound[1] && !ReadSpan(Bound[1], EDim::Length, TEXT("Size"), Spec.MinSize, Spec.MaxSize, nullptr))
+						{
+							continue;
+						}
+						if (Spec.MinSize < 800.0)
+						{
+							Error(Codes::WrongArgument, Bound[1]->Pos, TEXT("a tower is 8m wide or more"));
+						}
+						if (Bound[2])
+						{
+							FAllowed Allowed;
+							Allowed.bPlace = true;
+							Allowed.bLot = true;
+							Allowed.bRandom = true;
+							Allowed.Where = HeightAllows;
+							const int32 Value = ArgExpr(*Bound[2], TEXT("Height"));
+							TowerHeight = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Length, TEXT("Height"));
+						}
+						if (Bound[3])
+						{
+							const int32 Value = ArgExpr(*Bound[3], TEXT("Grammar"));
+							if (Value != INDEX_NONE && ExprAt(Value).Kind == EAstExpr::Name)
+							{
+								TowerGrammars.Emplace(FName(ExprAt(Value).Text), 1.0);
+							}
+							else if (Value != INDEX_NONE)
+							{
+								Error(Codes::WrongArgument, ExprAt(Value).Pos, TEXT("a tower's Grammar is a grammar's name"));
+							}
+						}
+					}
+					else if (Name == TEXT("Stairs"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stairs is the class of its stairs, a way on foot, as in Stairs = Stair"));
+						}
+						StairsName = FName(Word);
+					}
+					else if (Name == TEXT("Entrances"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Entrances"), 2000.0, Spec.Entrances);
+					}
+					else if (Name == TEXT("Use"))
+					{
+						const FString Word = Statement.bSet ? FString() : WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a megastructure's Use is what its podium is for, a word, as in Use = Shop"));
+						}
+						else
+						{
+							Podium.Use = FName(Word);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a megastructure has no %s; it takes %s"), *Name, Takes));
+					}
+				}
+				const FSourcePos& At = Block.Name.IsEmpty() ? Block.Pos : Block.NamePos;
+				if (Spec.Footprint.Num() < 3)
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("megastructure %s needs a Footprint, as in Footprint = rect(Size = (160m, 120m), Center = (0m, 0m));"), *Block.Name));
+					return;
+				}
+				if (Podium.Arch + LeastPiece + DeckSlab > Spec.Podium)
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s arches %.1f m over its streets under a roof %.1f m up: its Podium stands 3.3 m over its Arch at least"),
+						*Block.Name, Podium.Arch / 100.0, Spec.Podium / 100.0));
+					return;
+				}
+				const FDreamCityRoadClass* Stairs = nullptr;
+				if (!StairsName.IsNone())
+				{
+					Stairs = City->Classes.FindByPredicate([StairsName](const FDreamCityRoadClass& Class) { return Class.Name == StairsName; });
+					if (!Stairs || !Stairs->Street.bFoot)
+					{
+						Error(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s: its Stairs are ways on foot: a class %s that says Foot = true"), *Block.Name, *StairsName.ToString()));
+						return;
+					}
+					Spec.StairWidth = Stairs->Width;
+				}
+
+				// Its roof, a deck; the podium under it; the towers on it.
+				FDreamCityDeckDefinition Deck;
+				Deck.Name = FName(Block.Name);
+				Deck.Outline = Spec.Footprint;
+				Deck.BaseZ = Spec.BaseZ;
+				Deck.Height = Spec.Podium;
+				Deck.Position = PositionOf(Block.Pos);
+				City->Decks.Add(MoveTemp(Deck));
+				Podium.Footprint = Spec.Footprint;
+				Podium.BaseZ = Spec.BaseZ;
+				Spec.Seed = DreamCity::SeedFor(static_cast<uint64>(City->Seed), FString(TEXT("megastructure/")) + Block.Name);
+				int32 Level = 0;
+				for (const FDreamCityRoad& Road : City->Roads)
+				{
+					Level = FMath::Max(Level, Road.Layer);
+					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Sidewalk > 0.0)
+					{
+						Spec.Streets.Add(Road.Points);
+						Spec.HalfWidths.Add(Road.Width * 0.5);
+						Spec.Sidewalks.Add(Road.Sidewalk);
+					}
+				}
+				Spec.Kerb = City->Kerb;
+				FDreamCityMegastructurePlan Plan;
+				FString Why;
+				if (!DreamCity::MakeMegastructure(Spec, Plan, Why))
+				{
+					Error(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s: %s"), *Block.Name, *Why));
+					return;
+				}
+				for (int32 Index = 0; Index < Plan.Towers.Num(); ++Index)
+				{
+					FDreamCityLandmark& Tower = City->Landmarks.AddDefaulted_GetRef();
+					Tower.Name = FName(FString::Printf(TEXT("%s/tower/%d"), *Block.Name, Index));
+					Tower.Position = PositionOf(Block.Pos);
+					Tower.Footprint = Plan.Towers[Index];
+					Tower.BaseZ = Spec.BaseZ;
+					Tower.Grammars = TowerGrammars.IsEmpty() ? Podium.Grammars : TowerGrammars;
+					Tower.GrammarPosition = Podium.GrammarPosition;
+					Tower.Height = TowerHeight;
+				}
+				if (Plan.Towers.Num() < Spec.Towers)
+				{
+					Warning(Codes::WrongArgument, At, FString::Printf(TEXT("megastructure %s has room on its roof for %d of its %d towers"), *Block.Name, Plan.Towers.Num(), Spec.Towers));
+				}
+				City->Landmarks.Add(MoveTemp(Podium));
+
+				// Its stairs, on a level of their own above every other.
+				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
+				for (int32 Index = 0; Stairs && Index < Plan.Stairs.Num(); ++Index)
+				{
+					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
+					Road.Source = InlineGuid(FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
+					Road.Points = Plan.Stairs[Index];
+					Road.Class = Stairs->Name;
+					Road.Layer = Level + 1;
+					Road.Width = Stairs->Width;
+					Road.Sidewalk = Stairs->Sidewalk;
+					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					Drawn.Add(LineOf(Road.Points, false));
+				}
+			}
+
 			// -------------------------------------------------------------- landmarks
 
 			void CompileLandmark(const FDctStatement& Block)
@@ -2012,7 +4143,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height and Setback, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height, Setback, Arch and Use, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -2052,9 +4183,41 @@ namespace DreamCity::Dct
 					{
 						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Setback"), 0.0, Landmark.Setback);
 					}
+					else if (Name == TEXT("Arch"))
+					{
+						// High enough over the streets under it to walk under, and no higher than 100 m.
+						double Arch = 0;
+						if (ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Arch"), 300.0, Arch))
+						{
+							if (Arch > 10000.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a landmark's Arch is how high it stands over the streets under it, from 3m to 100m"));
+							}
+							else
+							{
+								Landmark.Arch = Arch;
+							}
+						}
+					}
+					else if (Name == TEXT("Use"))
+					{
+						const FString Word = Statement.bSet ? FString() : WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a landmark's Use is what its lot is for, a word, as in Use = Station"));
+						}
+						else
+						{
+							Landmark.Use = FName(Word);
+						}
+					}
+					else if (Name == TEXT("Title"))
+					{
+						ReadTitle(Statement, TEXT("a landmark"), Landmark.Title);
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height and Setback"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback, Arch, Use and Title"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Footprint")))
@@ -2084,9 +4247,13 @@ namespace DreamCity::Dct
 					Rules.SideSetback = From.SideSetback;
 					Rules.RearSetback = From.RearSetback;
 					Rules.Coverage = From.Coverage;
+					Rules.Skybridges = From.Skybridges;
+					Rules.Spans = From.Spans;
 					Rules.Grammars = From.Grammars;
+					Rules.Uses = From.Uses;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
+					Rules.Fields = From.Fields;
 					Rules.LotsPosition = From.LotsPosition;
 					Rules.GrammarPosition = From.GrammarPosition;
 				}
@@ -2116,7 +4283,7 @@ namespace DreamCity::Dct
 					}
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Grammar, Reserve and Party%s, not %s"),
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a %s holds Where, Fill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Reserve and Party%s, not %s"),
 							*Block.Keyword, bPatch ? TEXT("") : TEXT(", and patches"), *Describe(Statement)));
 						continue;
 					}
@@ -2125,7 +4292,11 @@ namespace DreamCity::Dct
 						continue;
 					}
 					const FString& Name = Statement.Name;
-					if (Name == TEXT("Where"))
+					if (FieldNames.Contains(Name))
+					{
+						CompileFieldValue(Statement, Rules.Fields);
+					}
+					else if (Name == TEXT("Where"))
 					{
 						Rules.Where = CompileWhere(Statement);
 					}
@@ -2133,6 +4304,20 @@ namespace DreamCity::Dct
 					{
 						CompileFill(Statement, Rules.Fill);
 						Rules.FillPosition = PositionOf(Statement.Pos);
+					}
+					else if (Name == TEXT("Infill"))
+					{
+						// Laid in the blocks the fill closes: streets of a grid, an old town's lanes or lanes in a U, nothing that makes
+						// districts or fields or follows a field of its own.
+						const FAstCall* Call = CallOf(Statement);
+						if (WordOf(Statement) != TEXT("none") && !(Call && (Call->Name == TEXT("grid") || Call->Name == TEXT("organic") || Call->Name == TEXT("loop"))))
+						{
+							Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Infill is grid(...), organic(...), loop(...) or none"));
+						}
+						else
+						{
+							CompileFill(Statement, Rules.Infill);
+						}
 					}
 					else if (Name == TEXT("Lots"))
 					{
@@ -2164,10 +4349,30 @@ namespace DreamCity::Dct
 						const int32 Value = ExprOf(Statement, TEXT("a share"));
 						Rules.Coverage = Value == INDEX_NONE ? INDEX_NONE : CompileAs(Value, Allowed, EDim::Scalar, TEXT("Coverage"));
 					}
+					else if (Name == TEXT("Skybridges"))
+					{
+						CompileSkybridges(Statement, Rules.Skybridges);
+					}
+					else if (Name == TEXT("Spans"))
+					{
+						CompileSpans(Statement, Rules.Spans);
+					}
 					else if (Name == TEXT("Grammar"))
 					{
 						CompileGrammar(Statement, Rules.Grammars);
 						Rules.GrammarPosition = PositionOf(Statement.Pos);
+					}
+					else if (Name == TEXT("Use"))
+					{
+						CompileWeighted(Statement, Rules.Uses, TEXT("Use"), TEXT("use"), TEXT("Use is what the lots are for, as in Home, or a weighted set, as in { Home: 3, Shop: 1 }"));
+					}
+					else if (Name == TEXT("SignWords"))
+					{
+						ReadSignWords(Statement, Rules.SignWords);
+					}
+					else if (Name == TEXT("Title"))
+					{
+						ReadTitle(Statement, *FString::Printf(TEXT("a %s"), *Block.Keyword), Rules.Title);
 					}
 					else if (Name == TEXT("Reserve"))
 					{
@@ -2203,7 +4408,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Lots, Height, Setback, Coverage, Grammar, Reserve%s and Party"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
@@ -2257,7 +4462,7 @@ namespace DreamCity::Dct
 
 			void CompileFill(const FDctStatement& Statement, FDreamCityFillRules& Fill)
 			{
-				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...), fields(...) or none");
+				const TCHAR* Expected = TEXT("grid(...), organic(...), patchwork(...), tensor(...), fields(...), loop(...) or none");
 				Fill = FDreamCityFillRules();
 				if (WordOf(Statement) == TEXT("none"))
 				{
@@ -2292,6 +4497,8 @@ namespace DreamCity::Dct
 						Error(Codes::WrongArgument, Bound[0]->Pos, TEXT("a grid's cells are larger than nothing"));
 						return;
 					}
+					// A turn the city gives is the grid's; without one it squares to its block's main road.
+					Grid.bSquare = Bound[1] == nullptr;
 					Fill.Kind = EDreamCityFillKind::Grid;
 				}
 				else if (Call->Name == TEXT("organic"))
@@ -2363,6 +4570,28 @@ namespace DreamCity::Dct
 						return;
 					}
 					Fill.Kind = EDreamCityFillKind::Fields;
+				}
+				else if (Call->Name == TEXT("loop"))
+				{
+					if (!Bind(*Call, { TEXT("Depth"), TEXT("Span"), TEXT("MinSpan"), TEXT("Radius"), TEXT("Class") }, Bound))
+					{
+						return;
+					}
+					FDreamCityLoopSettings& Loop = Fill.Loop;
+					if ((Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Depth"), 500.0, TNumericLimits<double>::Max(), Loop.Depth))
+						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Length, TEXT("Span"), 500.0, TNumericLimits<double>::Max(), Loop.Span))
+						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Length, TEXT("MinSpan"), 500.0, TNumericLimits<double>::Max(), Loop.MinSpan))
+						|| (Bound[3] && !ReadBetween(Bound[3], EDim::Length, TEXT("Radius"), 0.0, TNumericLimits<double>::Max(), Loop.Radius))
+						|| !ReadFillClass(*Call, Bound[4], Loop.Class))
+					{
+						return;
+					}
+					if (Loop.MinSpan > Loop.Span)
+					{
+						Error(Codes::WrongArgument, (Bound[2] ? Bound[2] : Bound[1])->Pos, TEXT("a loop's MinSpan is at most its Span"));
+						return;
+					}
+					Fill.Kind = EDreamCityFillKind::Loop;
 				}
 				else
 				{
@@ -2504,6 +4733,153 @@ namespace DreamCity::Dct
 			}
 
 			/** Setback = 3m, all round, or setback(Street = 3m, Sides = 2m, Rear = 6m): each a length asked of each lot. */
+			/** Skybridges = bridges(Chance, Floors, FloorHeight, Width, Spacing, Profile): every value fixed, Floors a span of whole
+			 *  floors, Profile a street profile's name; none at all for a district whose lots are not bridged. */
+			void CompileSkybridges(const FDctStatement& Statement, FDreamCitySkybridgeRules& Bridges)
+			{
+				Bridges = FDreamCitySkybridgeRules();
+				if (WordOf(Statement) == TEXT("none"))
+				{
+					return;
+				}
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("bridges"))
+				{
+					Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Skybridges is bridges(Chance = 20%, Floors = 2..6, Width = 4m, Spacing = 60m), or none"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Chance"), TEXT("Floors"), TEXT("FloorHeight"), TEXT("Width"), TEXT("Spacing"), TEXT("Profile") }, Bound))
+				{
+					return;
+				}
+				FDreamCitySkybridgeRules Read;
+				Read.Chance = 0.2;
+				bool bGood = true;
+				if (Bound[0])
+				{
+					bGood &= ReadBetween(Bound[0], EDim::Scalar, TEXT("Chance"), 0, 1, Read.Chance);
+				}
+				if (Bound[1])
+				{
+					double Low = 0;
+					double High = 0;
+					if (ReadSpan(Bound[1], EDim::Scalar, TEXT("Floors"), Low, High, nullptr))
+					{
+						if (Low < 1 || Low != FMath::RoundToDouble(Low) || High != FMath::RoundToDouble(High) || High > 200)
+						{
+							Error(Codes::WrongArgument, Bound[1]->Pos, TEXT("a bridge's Floors are whole floors over the ground floor, from 1 up to 200, as in 2..6"));
+							bGood = false;
+						}
+						else
+						{
+							Read.MinFloor = static_cast<int32>(Low);
+							Read.MaxFloor = static_cast<int32>(High);
+						}
+					}
+					else
+					{
+						bGood = false;
+					}
+				}
+				if (Bound[2])
+				{
+					bGood &= ReadBetween(Bound[2], EDim::Length, TEXT("FloorHeight"), 250, 1000, Read.FloorHeight);
+				}
+				if (Bound[3])
+				{
+					bGood &= ReadBetween(Bound[3], EDim::Length, TEXT("Width"), 150, 2000, Read.Width);
+				}
+				if (Bound[4])
+				{
+					bGood &= ReadBetween(Bound[4], EDim::Length, TEXT("Spacing"), 0, TNumericLimits<double>::Max(), Read.Spacing);
+				}
+				if (Bound[5])
+				{
+					const int32 Value = ArgExpr(*Bound[5], TEXT("Profile"));
+					if (Value != INDEX_NONE && ExprAt(Value).Kind == EAstExpr::Name)
+					{
+						Read.Profile = FName(ExprAt(Value).Text);
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a bridge's Profile is the name of a street profile, as in Profile = BridgeWalk"));
+						bGood = false;
+					}
+				}
+				if (bGood)
+				{
+					Bridges = Read;
+				}
+			}
+
+			/** Spans = spans(Chance, Floors, FloorHeight, Width, Spacing): every value fixed, Floors a span of whole floors; none at
+			 *  all for a district whose buildings are not joined over their streets. */
+			void CompileSpans(const FDctStatement& Statement, FDreamCitySpanRules& Spans)
+			{
+				Spans = FDreamCitySpanRules();
+				if (WordOf(Statement) == TEXT("none"))
+				{
+					return;
+				}
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("spans"))
+				{
+					Error(Codes::WrongArgument, Call ? Call->Pos : Statement.ValuePos, TEXT("Spans is spans(Chance = 10%, Floors = 2..4, Width = 12m, Spacing = 80m), or none"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Chance"), TEXT("Floors"), TEXT("FloorHeight"), TEXT("Width"), TEXT("Spacing") }, Bound))
+				{
+					return;
+				}
+				FDreamCitySpanRules Read;
+				Read.Chance = 0.1;
+				bool bGood = true;
+				if (Bound[0])
+				{
+					bGood &= ReadBetween(Bound[0], EDim::Scalar, TEXT("Chance"), 0, 1, Read.Chance);
+				}
+				if (Bound[1])
+				{
+					double Low = 0;
+					double High = 0;
+					if (ReadSpan(Bound[1], EDim::Scalar, TEXT("Floors"), Low, High, nullptr))
+					{
+						if (Low < 1 || Low != FMath::RoundToDouble(Low) || High != FMath::RoundToDouble(High) || High > 200)
+						{
+							Error(Codes::WrongArgument, Bound[1]->Pos, TEXT("the Floors a building over a street stands from are whole floors over the ground floor, from 1 up to 200, as in 2..4"));
+							bGood = false;
+						}
+						else
+						{
+							Read.MinFloor = static_cast<int32>(Low);
+							Read.MaxFloor = static_cast<int32>(High);
+						}
+					}
+					else
+					{
+						bGood = false;
+					}
+				}
+				if (Bound[2])
+				{
+					bGood &= ReadBetween(Bound[2], EDim::Length, TEXT("FloorHeight"), 250, 1000, Read.FloorHeight);
+				}
+				if (Bound[3])
+				{
+					bGood &= ReadBetween(Bound[3], EDim::Length, TEXT("Width"), 300, 10000, Read.Width);
+				}
+				if (Bound[4])
+				{
+					bGood &= ReadBetween(Bound[4], EDim::Length, TEXT("Spacing"), 0, TNumericLimits<double>::Max(), Read.Spacing);
+				}
+				if (bGood)
+				{
+					Spans = Read;
+				}
+			}
+
 			void CompileSetback(const FDctStatement& Statement, FDreamCityDistrictRules& Rules)
 			{
 				FAllowed Allowed;
@@ -2650,13 +5026,20 @@ namespace DreamCity::Dct
 
 			void CompileGrammar(const FDctStatement& Statement, TArray<TPair<FName, double>>& Grammars)
 			{
+				CompileWeighted(Statement, Grammars, TEXT("Grammar"), TEXT("grammar"), TEXT("Grammar is a grammar's name, or a weighted set, as in { Kyoto: 3, Modern: 1 }"));
+			}
+
+			/** A name, or a weighted set of names, as in { Kyoto: 3, Modern: 1 }: Key's value, each a What; Usage says how it
+			 *  is written. */
+			void CompileWeighted(const FDctStatement& Statement, TArray<TPair<FName, double>>& Grammars, const TCHAR* Key, const TCHAR* What, const TCHAR* Usage)
+			{
 				Grammars.Reset();
 				if (!Statement.bSet)
 				{
 					const FString Word = WordOf(Statement);
 					if (Word.IsEmpty())
 					{
-						Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Grammar is a grammar's name, or a weighted set, as in { Kyoto: 3, Modern: 1 }"));
+						Error(Codes::WrongArgument, Statement.ValuePos, Usage);
 						return;
 					}
 					Grammars.Emplace(FName(Word), 1.0);
@@ -2664,7 +5047,7 @@ namespace DreamCity::Dct
 				}
 				if (Statement.Items.IsEmpty())
 				{
-					Error(Codes::MissingArgument, Statement.ValuePos, TEXT("a weighted set names at least one grammar"));
+					Error(Codes::MissingArgument, Statement.ValuePos, FString::Printf(TEXT("a weighted set names at least one %s"), What));
 					return;
 				}
 				TSet<FString> Seen;
@@ -3135,7 +5518,7 @@ namespace DreamCity::Dct
 					return INDEX_NONE;
 				}
 				static const TCHAR* const NotValues[] = { TEXT("line"), TEXT("polygon"), TEXT("circle"), TEXT("rect"), TEXT("spline"), TEXT("splines"), TEXT("grid"), TEXT("organic"),
-					TEXT("patchwork"), TEXT("tensor"), TEXT("fields"), TEXT("subdivide"), TEXT("water"), TEXT("wall") };
+					TEXT("patchwork"), TEXT("tensor"), TEXT("fields"), TEXT("loop"), TEXT("streets"), TEXT("subdivide"), TEXT("water"), TEXT("wall") };
 				for (const TCHAR* Word : NotValues)
 				{
 					if (Name.Equals(Word, ESearchCase::CaseSensitive))

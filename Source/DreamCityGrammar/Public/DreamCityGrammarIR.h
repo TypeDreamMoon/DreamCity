@@ -37,6 +37,7 @@ enum class EDreamCityFaceCategory : uint8
 	Bottom,
 	Ridge,
 	Hip,
+	Valley,
 };
 
 UENUM()
@@ -66,6 +67,8 @@ enum class EDreamCityOpKind : uint8
 	Rotate,
 	/** Args: Pitch, Overhang, each evaluated per edge; Flags: the gable categories, bit per EDreamCityFaceCategory. */
 	Roof,
+	/** Args: Radius. Rounds each convex corner of a footprint or a mass to an arc, each half of it its edge's. */
+	Fillet,
 };
 
 /** An operator applied to the scope before the rule's successors run. */
@@ -119,7 +122,7 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSplit
 	TArray<int32> Overrides;
 };
 
-/** comp(Faces) { Front: A  Side: B ... }. */
+/** comp(Faces) { Front: A  Side: B ... }, or comp(Edges) { Front: A ... }. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
 {
@@ -132,6 +135,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
 	/** An unmentioned Party is built as Side by both lots; a mentioned one follows the shared-wall rules. */
 	UPROPERTY()
 	bool bPartyMentioned = false;
+
+	/** comp(Edges): a footprint's edges, or a mass's round its top, each a line in its edge's category -- Front, Side,
+	 *  Back or Party, which only a Party entry builds -- instead of its faces. */
+	UPROPERTY()
+	bool bEdges = false;
 
 	/** comp(Faces, Bend = a): an expression, degrees, or INDEX_NONE for the default. Neighbouring edges of a footprint
 	 *  that turn by no more than it at their corner, of one category and facing the same road or neighbour, are one
@@ -151,6 +159,8 @@ enum class EDreamCityTerminalKind : uint8
 {
 	Mesh,
 	Poly,
+	/** A place people go to, marked with tags: a door, a seat, a stop. */
+	Point,
 };
 
 UENUM()
@@ -169,7 +179,7 @@ enum class EDreamCityMeshFit : uint8
 	Deform,
 };
 
-/** mesh(...) or poly(...). */
+/** mesh(...), poly(...) or point(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 {
@@ -210,10 +220,29 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	int32 Place = INDEX_NONE;
 
-	/** Mesh: three expressions, X, Y and Z, moving the placed piece along the scope's axes; empty where the source gives
-	 *  none. */
+	/** Mesh and point: three expressions, X, Y and Z, moving the placed piece or the point along the scope's axes; empty
+	 *  where the source gives none. */
 	UPROPERTY()
 	TArray<int32> Offset;
+
+	/** Point: what it is, as words -- door, seat, stop. */
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
+	 *  scope. */
+	UPROPERTY()
+	TArray<int32> Facing;
+
+	/** Point: two expressions, how wide and how high the words written there run, its middle at the point (a sign's face,
+	 *  DreamCity::LetterSigns); empty where the source gives none. */
+	UPROPERTY()
+	TArray<int32> Size;
+
+	/** Point: an expression, which of its city's words a sign is written with: the signs of a building that give one number
+	 *  say one word. INDEX_NONE is 0. */
+	UPROPERTY()
+	int32 Word = INDEX_NONE;
 };
 
 UENUM()
@@ -385,6 +414,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	/** Profiles: run from the road's end node towards its start, so the section's right is a driver's left. */
 	UPROPERTY()
 	bool bReverse = false;
+
+	/** Profiles: it dresses the corners of junctions, the sidewalk round each from one road to the next, and reads corner.*
+	 *  where a street profile reads road.*. */
+	UPROPERTY()
+	bool bCorner = false;
+
+	/** Profiles: it dresses the gores where roads part (FDreamCityGore), the wedge between them out to its nose, and reads
+	 *  gore.* where a street profile reads road.*. */
+	UPROPERTY()
+	bool bGore = false;
 
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()

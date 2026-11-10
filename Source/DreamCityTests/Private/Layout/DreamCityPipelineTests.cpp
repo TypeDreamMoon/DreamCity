@@ -89,7 +89,7 @@ namespace DreamCityPipelineTests
 			{
 				for (const TCHAR* Name : { TEXT("Through"), TEXT("Stub"), TEXT("Long"), TEXT("Stem"), TEXT("BranchA"), TEXT("BranchB"), TEXT("L1"), TEXT("L2"), TEXT("L3"),
 					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet"), TEXT("S100"), TEXT("N100"), TEXT("S120"), TEXT("N120"), TEXT("Bendable"), TEXT("Square"),
-					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul") })
+					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul"), TEXT("Converging"), TEXT("Beside") })
 				{
 					if (LaidRoadId(Name) == Road.ParentEdge)
 					{
@@ -104,9 +104,10 @@ namespace DreamCityPipelineTests
 
 	/**
 	 * Every sub-edge and node the refined network has, the network had, under the same identity; every sub-edge of a
-	 * road drawn by hand is still there with every point where it was, and so is every node such a road reaches.
+	 * road drawn by hand is still there -- unless bHand, with every point where it was, and so is every node such a road
+	 * reaches.
 	 */
-	void CheckKept(FAutomationTestBase& Test, const FDreamCityNetwork& Before, const FDreamCityNetwork& After)
+	void CheckKept(FAutomationTestBase& Test, const FDreamCityNetwork& Before, const FDreamCityNetwork& After, const bool bHand = false)
 	{
 		bool bSubEdges = true;
 		for (const FDreamCitySubEdge& Edge : After.SubEdges)
@@ -124,9 +125,9 @@ namespace DreamCityPipelineTests
 			if (Before.ParentEdges[Edge.ParentIndex].Source.IsValid())
 			{
 				const int32 Found = After.FindSubEdge(Edge.Id);
-				bDrawn &= Found != INDEX_NONE && After.SubEdges[Found].Points == Edge.Points
+				bDrawn &= Found != INDEX_NONE && (bHand || (After.SubEdges[Found].Points == Edge.Points
 					&& After.Nodes[After.SubEdges[Found].StartNode].Position == Before.Nodes[Edge.StartNode].Position
-					&& After.Nodes[After.SubEdges[Found].EndNode].Position == Before.Nodes[Edge.EndNode].Position;
+					&& After.Nodes[After.SubEdges[Found].EndNode].Position == Before.Nodes[Edge.EndNode].Position));
 			}
 		}
 		bool bSorted = true;
@@ -543,6 +544,55 @@ bool FDreamCityPipelineSpacingTest::RunTest(const FString& Parameters)
 	const FDreamCityPipelineResult FixedResult = DreamCity::RefineNetwork(Fixed, OneStep(Step), StreetClasses());
 	TestTrue(TEXT("junctions drawn by hand too near are reported"), Warns(FixedResult, TEXT("DCT5402")));
 	TestEqual(TEXT("and left as they are"), DumpNetwork(Fixed), Unchanged);
+
+	// Told Hand, one of the two junctions slides along the middle avenue until they are the spacing apart, and that is said.
+	Step.bHand = true;
+	const FDreamCityNetwork Drawn0 = NetworkOfRoads(*this, Drawn);
+	FDreamCityNetwork Slid = Drawn0;
+	const FDreamCityPipelineResult SlidResult = DreamCity::RefineNetwork(Slid, OneStep(Step), StreetClasses());
+	TestFalse(TEXT("told Hand, nothing to report"), Warns(SlidResult, TEXT("DCT5402")));
+	TestTrue(TEXT("but the slide is said"), SlidResult.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5208") && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Info;
+	}));
+	TestEqual(TEXT("nothing removed"), Slid.SubEdges.Num(), Drawn0.SubEdges.Num());
+	CheckKept(*this, Drawn0, Slid, true);
+	// The two junctions on the middle avenue: where the streets drawn from the south and from the north now end.
+	const auto EndOn = [&Slid](const FDreamCityId& Parent, const double Y)
+	{
+		for (const FDreamCitySubEdge& Edge : Slid.SubEdges)
+		{
+			if (Edge.Parent == Parent)
+			{
+				for (const int32 Node : { Edge.StartNode, Edge.EndNode })
+				{
+					if (FMath::IsNearlyEqual(Slid.Nodes[Node].Position.Y, Y, 1.0))
+					{
+						return FVector2D(Slid.Nodes[Node].Position);
+					}
+				}
+			}
+		}
+		return FVector2D(TNumericLimits<double>::Max());
+	};
+	const FVector2D South = EndOn(ParentOf(TEXT("SouthDrawn")), 10000.0);
+	const FVector2D North = EndOn(ParentOf(TEXT("NorthDrawn")), 10000.0);
+	TestEqual(TEXT("the two junctions now the spacing apart along the avenue"), FMath::Abs(South.X - North.X), 2500.0, 1.0);
+	TestTrue(TEXT("each still on the avenue"), FMath::IsNearlyEqual(South.Y, 10000.0, 1.0) && FMath::IsNearlyEqual(North.Y, 10000.0, 1.0));
+	// The street whose junction slid still starts where it was drawn, at the south or the north avenue.
+	bool bFarEnds = true;
+	for (const FDreamCitySubEdge& Edge : Slid.SubEdges)
+	{
+		if (Edge.Parent == ParentOf(TEXT("SouthDrawn")))
+		{
+			bFarEnds &= FVector2D(Edge.Points[0]).Equals(FVector2D(10000.0, 0.0), 1.0);
+		}
+		if (Edge.Parent == ParentOf(TEXT("NorthDrawn")))
+		{
+			bFarEnds &= FVector2D(Edge.Points.Last()).Equals(FVector2D(11000.0, 20000.0), 1.0);
+		}
+	}
+	TestTrue(TEXT("the streets keep their far ends"), bFarEnds);
 	return true;
 }
 
@@ -570,6 +620,17 @@ bool FDreamCityPipelineMinAngleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("roads drawn by hand at 10 degrees are reported"), Warns(Result, TEXT("DCT5401")));
 	TestTrue(TEXT("and stay"), HasParentEdge(After, ParentOf(TEXT("Sharp"))));
 	CheckKept(*this, Before, After);
+
+	// A Realign told Hand after it bends them instead, so MinAngle does not report them.
+	FDreamCityPipeline Then = OneStep(Step);
+	FDreamCityPipelineStep& Realign = Then.Steps.AddDefaulted_GetRef();
+	Realign.Op = EDreamCityPipelineOp::Realign;
+	Realign.MinAngle = FMath::DegreesToRadians(30.0);
+	Realign.bHand = true;
+	FDreamCityNetwork Bent = Before;
+	const FDreamCityPipelineResult BentResult = DreamCity::RefineNetwork(Bent, Then, StreetClasses());
+	TestFalse(TEXT("left to Realign told Hand, not reported"), Warns(BentResult, TEXT("DCT5401")));
+	TestTrue(TEXT("which bends the road drawn by hand"), BentResult.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5405"); }));
 	return true;
 }
 
@@ -674,6 +735,27 @@ bool FDreamCityPipelineRealignTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("and past its reach it runs where it ran"), bRejoins);
+
+	// Told Hand, the road drawn by hand at 10 degrees is bent too, and said, where it meets the north road; its nodes stay.
+	Step.bHand = true;
+	FDreamCityNetwork Tidied = Before;
+	const FDreamCityPipelineResult HandResult = DreamCity::RefineNetwork(Tidied, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("told Hand, both roads bent"), HandResult.Moved, 2);
+	TestFalse(TEXT("nothing left to report"), Warns(HandResult, TEXT("DCT5404")));
+	TestTrue(TEXT("the road drawn by hand bent, and said"), HandResult.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5405") && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Info;
+	}));
+	const FDreamCityId Sharp = ParentOf(TEXT("Sharp"));
+	const FDreamCitySubEdge* Drawn = Tidied.SubEdges.FindByPredicate([&Sharp](const FDreamCitySubEdge& Edge) { return Edge.Parent == Sharp; });
+	const FDreamCitySubEdge* DrawnWas = Before.SubEdges.FindByPredicate([&Sharp](const FDreamCitySubEdge& Edge) { return Edge.Parent == Sharp; });
+	if (TestNotNull(TEXT("the road drawn by hand"), Drawn) && TestNotNull(TEXT("as drawn"), DrawnWas))
+	{
+		const FVector2D Leaving = (FVector2D(Drawn->Points[1]) - FVector2D(Drawn->Points[0])).GetSafeNormal();
+		TestEqual(TEXT("it leaves the north road at 30 degrees"), FMath::RadiansToDegrees(FMath::Acos(FVector2D::DotProduct(Leaving, FVector2D(1, 0)))), 30.0, 0.01);
+		TestTrue(TEXT("from where it was drawn to where it went"), Drawn->Points[0] == DrawnWas->Points[0] && Drawn->Points.Last() == DrawnWas->Points.Last());
+	}
+	CheckKept(*this, Before, Tidied, true);
 	return true;
 }
 
@@ -1000,6 +1082,24 @@ bool FDreamCityPipelineJunctionRoomTest::RunTest(const FString& Parameters)
 	const FDreamCityPipelineResult FixedResult = DreamCity::RefineNetwork(Unchanged, OneStep(Step), StreetClasses());
 	TestEqual(TEXT("junctions drawn by hand are left as drawn"), FixedResult.Removed, 0);
 	TestEqual(TEXT("to the bit"), DumpNetwork(Unchanged), DumpNetwork(Fixed));
+
+	// Laid out, the crossings drawn overlap; told Hand, one slides along the avenue until they do not, and that is said.
+	FDreamCityLayoutInput DrawnInput;
+	DrawnInput.City = TEXT("Room");
+	DrawnInput.Roads = Drawn;
+	DrawnInput.Streets = StreetClasses();
+	DrawnInput.Pipeline = OneStep(Step);
+	const FDreamCityLayout AsDrawn = RunLayout(*this, DrawnInput);
+	TestTrue(TEXT("drawn, junctions overlap that may not be merged"), Said(AsDrawn, TEXT("DCT5207")) > 0 && Said(AsDrawn, TEXT("DCT5201")) > 0);
+	FDreamCityPipelineStep HandRoom = Step;
+	HandRoom.bHand = true;
+	DrawnInput.Pipeline = OneStep(HandRoom);
+	const FDreamCityLayout Slid = RunLayout(*this, DrawnInput);
+	TestEqual(TEXT("told Hand, no overlap is left (DCT5201)"), Said(Slid, TEXT("DCT5201")), 0);
+	TestEqual(TEXT("and none is refused (DCT5207)"), Said(Slid, TEXT("DCT5207")), 0);
+	TestTrue(TEXT("a junction slid, and said"), Said(Slid, TEXT("DCT5208")) > 0);
+	TestEqual(TEXT("nothing drawn left out"), Slid.Network.SubEdges.Num(), AsDrawn.Network.SubEdges.Num());
+	TestTrue(TEXT("the same layout to the bit"), LayoutToJson(Slid, 0) == LayoutToJson(RunLayout(*this, DrawnInput), 0));
 	return true;
 }
 
@@ -1082,6 +1182,29 @@ bool FDreamCityPipelineConformAnglesTest::RunTest(const FString& Parameters)
 	FDreamCityNetwork Left = Before;
 	DreamCity::RefineNetwork(Left, OneStep(Off), StreetClasses());
 	TestEqual(TEXT("with no angle, no clearance and no stub length it changes nothing"), DumpNetwork(Left), DumpNetwork(Before));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformConvergingTest, "DreamCity.Layout.Pipeline.ConformLeavesOutALaidDeadEndRunningIntoAnotherLaidRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineConformConvergingTest::RunTest(const FString& Parameters)
+{
+	// Across the square a laid road from the west road to the east; off the east road two laid dead ends running back along it
+	// at 6 degrees, one coming within its surface -- 12 m apart at the east road, 4 m at its end -- and one 17 m from it all
+	// along: their surfaces never meet, though they lie within Clearance of each other.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	Roads.Add(LaidRoad(TEXT("Through"), { FVector2D(0, 100), FVector2D(200, 100) }));
+	Roads.Add(LaidRoad(TEXT("Converging"), { FVector2D(200, 112), FVector2D(120, 104) }));
+	Roads.Add(LaidRoad(TEXT("Beside"), { FVector2D(200, 83), FVector2D(120, 83) }));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	FDreamCityNetwork After = Before;
+	FDreamCityPipelineStep Step = ConformStep();
+	Step.Clearance = 800.0;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("the dead end running into the road across goes; the road across and the one beside it stay"), LaidGone(After, Roads), TArray<FString>{ TEXT("Converging") });
+	TestEqual(TEXT("one sub-edge removed"), Result.Removed, 1);
+	CheckKept(*this, Before, After);
 	return true;
 }
 

@@ -1,0 +1,12 @@
+{
+    Parameters = { float Sit = 40; }
+
+    State Root {
+        -> Root
+        State Morning  { if Hour(To = 10)  do Board() }
+        State Evening  { if Hour(17, 21)  do GoTo("Home", true) }
+        State Resting  { if Chance(0.3)  do Use("seat"), Wait(Params.Sit) }
+        State Browsing { if LotUse("Shop")  do Pace(0.6), Wait(20) }
+        State Walking  { do Wait(30) }
+    }
+}

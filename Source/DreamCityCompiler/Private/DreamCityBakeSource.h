@@ -47,6 +47,17 @@ namespace DreamCityBakeSource
 	/** Whether Placed turns what it places inside out. */
 	bool IsMirrored(const FTransform& Placed);
 
+	/**
+	 * A tinted piece's tint into the colour its corners carry, as the instance's custom data would give it to the kit's
+	 * materials, which multiply their colour by both: a layout that carries no colour is given white first. Nothing for a
+	 * piece without a tint, or a layout with no room left.
+	 */
+	void Tint(const FDreamCityPlacedPiece& Piece, FDreamCitySurfaceLayout& Layout, TArray<FDreamCityMeshCorner>& Corners);
+
+	/** What Read reads of a mesh, as a key that changes whenever what it reads would: the mesh's source as last committed,
+	 *  the settings it is built with and its materials. Empty when it has no source to read. */
+	FString SourceOf(const FString& Mesh);
+
 	/** Within it, on this thread, a mesh is read once. A bake is one. */
 	class FScope
 	{

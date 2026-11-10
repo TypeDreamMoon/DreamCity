@@ -2,6 +2,7 @@
 
 #include "DreamCityWorldCompile.h"
 
+#include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -22,6 +23,7 @@
 #include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "Dom/JsonObject.h"
+#include "Hash/xxhash.h"
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/FileHelper.h"
@@ -201,12 +203,21 @@ namespace DreamCityEditor
 		return City.Overrides;
 	}
 
-	bool SaveAll()
+	bool SaveAll(const FString& Root)
 	{
+		// Saved as gathered here. The editor's own Save All collects garbage before it gathers, and outside a transaction
+		// nothing holds the empty package of a cell a bake removed: it would go, and its file would stay on disk, the
+		// cell coming back each time the map is opened. The cells' meshes build in the background; each is saved built, its
+		// distance field with it.
+		FAssetCompilingManager::Get().FinishAllCompilation();
 		TArray<UPackage*> Dirty;
 		FEditorFileUtils::GetDirtyWorldPackages(Dirty);
 		FEditorFileUtils::GetDirtyContentPackages(Dirty);
-		const bool bSaved = UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+		if (!Root.IsEmpty())
+		{
+			Dirty.RemoveAll([&Root](const UPackage* Package) { return !Package->GetName().StartsWith(Root); });
+		}
+		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Dirty, true);
 		UE_LOG(LogDreamCity, Display, TEXT("%s %d packages"), bSaved ? TEXT("Saved") : TEXT("Could not save all of"), Dirty.Num());
 		return bSaved;
 	}
@@ -280,6 +291,14 @@ namespace DreamCityEditor
 		{
 			Root->SetNumberField(TEXT("blocks"), Built->Layout.Blocks.Num());
 			Root->SetNumberField(TEXT("lots"), Built->Layout.Lots.Num());
+			// Which lots, as one hash of their identities in order: two builds with as many lots may still not have the same.
+			FXxHash64Builder LotIds;
+			for (const FDreamCityLot& Lot : Built->Layout.Lots)
+			{
+				const FString Id = Lot.Id.ToString();
+				LotIds.Update(*Id, Id.Len() * sizeof(TCHAR));
+			}
+			Root->SetStringField(TEXT("lotIds"), FString::Printf(TEXT("%016llx"), LotIds.Finalize().Hash));
 			int32 Pieces = 0;
 			for (const FDreamCityGrammarOutput& Building : Built->Buildings)
 			{
@@ -324,10 +343,13 @@ namespace DreamCityEditor
 		{
 			Why.Add(TEXT("its grammars were baked in a form this build no longer reads"));
 		}
-		const int32 Saved = Data.SavedVersion();
-		if (Saved != INDEX_NONE && Saved < UDreamCityData::LatestVersion())
+		// Made by an older DreamCity: only what a bake now would add makes it out of date.
+		const int32 Made = Data.MadeVersion();
+		const TArray<FString> Lacking = Made < UDreamCityData::LatestVersion() ? Data.LackingSince(Made) : TArray<FString>();
+		if (!Lacking.IsEmpty())
 		{
-			Why.Add(FString::Printf(TEXT("saved by an older DreamCity (data version %d, now %d)"), Saved, UDreamCityData::LatestVersion()));
+			Why.Add(FString::Printf(TEXT("saved by an older DreamCity (data version %d, now %d), which did not bake %s"), Made, UDreamCityData::LatestVersion(),
+				*FString::Join(Lacking, TEXT(", "))));
 		}
 		return Why;
 	}
@@ -456,6 +478,11 @@ namespace DreamCityEditor
 		}
 		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); }, Actor.Overrides, Cache.Get());
 		Data->MarkPackageDirty();
+		// Where each override's lot or piece now stands, for a later compile that no longer makes it to find one like it there.
+		if (Actor.Overrides && DreamCity::Project::AnchorOverrides(Built, *Actor.Overrides) > 0)
+		{
+			Actor.Overrides->MarkPackageDirty();
+		}
 		Actor.Modify();
 		Actor.City = Data;
 		// Only what changed is drawn again: a spline dragged redraws the squares round it.

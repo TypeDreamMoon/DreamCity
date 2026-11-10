@@ -7,13 +7,16 @@
 
 struct FDreamCityNetwork;
 struct FDreamCityStreetSettings;
+struct FDreamCityStreets;
 struct FDreamCitySubEdge;
 
 // The network's pipeline: what a .dct's pipeline { ... } asks of the roads once they are fused and before their
 // blocks are found, one operator after another in the order written. Every operator is an aesthetic refinement of the
 // roads fills laid. A road drawn by hand -- read from a spline or drawn in the text -- and the city's boundary are never
 // removed, moved or reshaped, and a node any of them reaches stays where it is; where an operator could only do its
-// work by changing one of them, it says so instead.
+// work by changing one of them, it says so instead -- unless it is told Hand: then Realign bends a road drawn by hand
+// too, and JunctionSpacing and JunctionRoom slide a junction where roads drawn by hand meet along the road that runs
+// straight through it, each change said. Nothing drawn by hand is ever removed, and the boundary never moves.
 //
 // Operators remove sub-edges and move points, and nothing else. A sub-edge that stays keeps its identity, as does every
 // node it reaches, wherever they moved to: moved geometry is a value. A removed sub-edge is simply gone, with any node
@@ -96,6 +99,10 @@ struct FDreamCityPipelineStep
 
 	/** JunctionRoom: an overlap of junctions smaller than this is left as it is, cm. */
 	double Slack = 10.0;
+
+	/** Realign, JunctionSpacing and JunctionRoom: roads drawn by hand are tidied too -- bent off an acute junction, and
+	 *  junctions where they meet slid apart along the road through them (DCT5405, DCT5208) -- rather than only said. */
+	bool bHand = false;
 };
 
 struct FDreamCityPipeline
@@ -133,15 +140,25 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API FDreamCityPipelineStep DefaultConform();
 
 	/**
-	 * Leaves out the sub-edges named, indices into the network's, and the dead ends a fill laid that leaves, each shorter than
-	 * MaxSpur; the nodes and parent edges left with no sub-edge go with them, and every node keeps the identity it had.
-	 * Returns how many sub-edges went.
+	 * Leaves out the sub-edges named, indices into the network's, and every dead end a fill laid that leaves; the nodes and
+	 * parent edges left with no sub-edge go with them, and every node keeps the identity it had. Returns how many sub-edges
+	 * went.
 	 */
-	DREAMCITYELEMENTS_API int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges, double MaxSpur);
+	DREAMCITYELEMENTS_API int32 RemoveSubEdges(FDreamCityNetwork& Network, const TArray<int32>& SubEdges);
 
 	/**
 	 * Whether two sub-edges cross anywhere but at a node both end at, a polyline's bends and either one's other ends
 	 * included. A meeting within a hundredth of a centimetre of both sub-edges' ends at their shared node is that node.
 	 */
 	DREAMCITYELEMENTS_API bool SubEdgesCross(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B);
+
+	/**
+	 * JunctionRoom with Hand, on the overlaps ShapeStreets found (FDreamCityStreets::Overlaps) that leaving out no road a fill
+	 * laid clears: for each road whose junctions ask more of it than it has, by more than Slack, one of them -- the lesser,
+	 * of the lower classes but the road through it, else the other -- slid along the road that runs straight on through it
+	 * from that road, as far as the overlap and Slack, where the road on beyond has the room and no road comes to cross
+	 * another; a junction once a round. Each slide is said in OutDiagnostics (DCT5208). Returns how many junctions slid.
+	 */
+	DREAMCITYELEMENTS_API int32 SlideOverlaps(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const FDreamCityStreets& Streets, double Slack,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics);
 }

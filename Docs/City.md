@@ -39,24 +39,42 @@ laid by a fill, takes its widths from it.
 
 Differences between lots of one district belong to the grammar, through `lot.*` in its conditions.
 
+What a lot is **for** -- `Home`, `Shop`, `Office`, `Industry`, any word a game reads -- is its `Use`
+(`FDreamCityLot::Use`): drawn from the district's `Use`, one word or a weighted set as `Grammar` is, from the lot's own stream
+(`".../use"`); a reserved block is for its reservation's name (`Park`, `Market`), a landmark for its own `Use`. A lot nothing
+says anything of is for nothing, and nobody goes to it. People and vehicles go to lots by it (`Agents.md`, Places).
+
 ## Landmarks
 
 `FDreamCityLandmark`: a building placed by hand, its footprint drawn rather than cut. It takes precedence over the
 districts:
 
-- A road a fill lays is cut where its surface would come nearer the footprint than the landmark's `Setback`; the
-  pieces end short of it, as dead ends do. The first piece keeps the road's identity, piece k after it is
-  `H(Edge, road, "clear", k)`.
+- A fill lays no road nearer the footprint than the landmark's `Setback`: its ground grown by that and by the road's
+  own half width and sidewalk is an obstacle of the block's ([Fills.md](Fills.md)). Where the fill's streets reach it,
+  a street of theirs runs along its edge, all the way round or from the block's road to the block's road, and they end on
+  that; a grid's street running alongside it within half a spacing gives way to it. The block that street closes round
+  the landmark is its ground.
 - The footprint grown by the setback is kept out of every block's buildable land, so no other lot takes it. It is open
   public ground (`Layout.md`, Open ground): the lots round it have their edges along it as fronts, tagged `open` and
-  `plaza`, so a tower is not ringed by blank backs. A landmark with no `Setback` keeps no ground.
+  `plaza`, and so do the lots across a street laid along it, so a tower is not ringed by blank backs. A landmark with no
+  `Setback` keeps no ground.
 - The footprint is a lot of its own, `H(Lot, city, "landmark", Name)`, in the block its centre lies in, with no
   district. It draws its grammar from the landmark's weighted set and evaluates the landmark's height as a district's
   lot does; `lot.landmark` is 1. An edge is a front when a ground road's centreline lies outward of its middle within
   the setback, the road's half width and sidewalk, and two metres more; the polygon starts at the front facing the
   road with the smallest identity.
 
-Roads drawn by hand are the author's: a landmark on one, or within its setback of one, is reported, not moved.
+Roads drawn by hand are the author's: a landmark on one, or within its setback of one, is reported, not moved -- unless it
+arches over the streets: `Arch = 8m`, 3 m to 100 m, stands it that high over the roads on the ground under it, their
+surfaces out to their street lines, the streets passing under (`DreamCity::CutLandmark`). Its lot is cut there into the
+pieces of its building: beside the streets from the ground, and over them from `Arch` over the highest of them to its top,
+for nothing, `lot.over` its floor's height over the landmark's base and its underside the roof over the street; a piece
+over them lower than 2.5 m is left out. Its block is the one its middle stands in, or, its middle over a street, the one
+a corner of it does. A raised way that passes through buildings passes through a landmark too, its lot cut as a block's
+lots are ([below](#ways-through-buildings)). The landmark keeps its identity on its largest piece beside them, the rest
+H(Lot, landmark, "piece", k); an edge of a piece along the footprint keeps what that edge faces -- a piece over the streets faces there the street it spans, running out under it -- and one between two pieces
+is a wall they share, which the piece beside builds; but beside a piece over the streets, the piece beside faces the
+street under it there, its front as high as it is, shopfronts along the street passing through.
 
 | Code | | |
 | --- | --- | --- |
@@ -64,6 +82,7 @@ Roads drawn by hand are the author's: a landmark on one, or within its setback o
 | `DCT5302` | Warning | two landmarks overlap |
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
 | `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
+| `DCT5305` | Warning | a bridge drawn by hand has an end in no lot with a building, both ends in one lot, its two lots touching where it would cross, or a floor too high for the lower building, and is left out |
 
 ## Plots
 
@@ -77,7 +96,8 @@ changes nowhere.
 | `Shape`, `Extent` | a box by default, `Extent` either side of the actor and turned with it; or a closed spline, shaped in the viewport, once `Shape` is switched to one -- it starts as the box was, and switching back forgets it |
 | `Setback` | the landmark's: open ground kept round the footprint |
 | `Grammar`, `Height` | a stand-in building until the real one is made: a grammar the city imports, grown on the lot to `Height` (`lot.height`). None leaves the lot an empty placeholder; a grammar no import holds is said (`DCT2092`) and leaves it empty too |
-| `Story` | a tag such as `home`, shown in the plot's label and found from game code with `ADreamCityPlotActor::FindByStory` |
+| `Use` | what the place is for, `Home` or `Station`: its lot's `Use`, claimed or drawn |
+| `Story` | a tag such as `home`, shown in the plot's label and found from game code with `ADreamCityPlotActor::FindByStory`; its lot keeps it too (`FDreamCityLot::Story`), for people sent there |
 | `City` | the city the plot is for; none is the city actor in the plot's own level |
 
 Its lot is `H(Lot, city, "landmark", Name)` like any landmark's, the name made from the plot's own identity
@@ -87,7 +107,16 @@ paths, whatever order the level holds the actors in. A plot on a road drawn by h
 reported as a landmark is (`DCT5301`, `DCT5302`, `DCT5303`), by the plot's path and story.
 
 A plot can also stand for a lot the city generated, claimed for a building made by hand instead of grown: it is no landmark then
-(`Overrides.md`, Claiming a lot).
+(`Overrides.md`, Claiming a lot). Or it can reshape such a lot, the city growing it as ever on the outline the plot is drawn as
+(`Overrides.md`, Reshaping a lot).
+
+A building made by hand marks its ways out with **Dream City Door** components (`UDreamCityDoorComponent`, Add Component on
+the plot or on anything attached to it, as deep as it goes): each where a way out meets the ground, its arrow pointing out of
+the building -- a door people walk through, or a garage's that cars come out of (`bGarage`, its arrow amber). A city reads
+them with the plot (`FDreamCityLandmark::Doors`; a claimed lot's, `FDreamCityDefinition::ClaimedDoors`, kept with the lot the
+claim follows) and takes each as the lot's `point("door")` or `point("drive")`: met to the street it faces and paved to it, as
+a grammar's are ([Ways out](#ways-out)), where people come and go. A building made by hand marking none has no way out
+(`DreamCity.City.Plots.ADoorMarkedOnABuildingMadeByHandIsItsWayOut`). The marks are the editor's: a game has none of them.
 
 What is attached to the plot -- child actors, static meshes, a Blueprint -- is the hands': the city never touches it, so
 moving the plot moves the building it holds and the city is made again round it (`Project.md`, Following the level). In the
@@ -111,6 +140,7 @@ ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rul
 | `Setback` | a span for each of `Street`, `Sides` and `Rear`, from which each lot draws its own (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`) | a lot |
 | `Coverage` | a span of percentages, from which each lot draws `lot.coverage` | a lot |
 | `Grammar` | a weighted set of grammars, drawn as a district's is; ticked in and empty, the lots are left without a building | a lot |
+| `Use` | a weighted set of uses, drawn as a district's `Use` is | a lot |
 
 - **Where a zone is heard.** A block is in a zone when the ring takes in its centroid, as `Where` asks a block; a lot,
   when it takes in the lot's centre (the centroid of its footprint). The ring is even-odd: a ring that crosses itself
@@ -173,7 +203,7 @@ city's names, measured at the block's or patch's centroid, or the lot's:
 | `block.area`, `block.x`, `block.y` | the block's (or patch's) area, cm2, and centroid, cm |
 | `lot.<name>` | the lot's values: area, frontage, depth, corner, ... |
 | `noise(Scale, Octaves, Seed)` | the city's noise field there, in [0, 1] |
-| `dist(Name)` | cm to the nearest road of that class, or to the named line or area |
+| `dist(Name)` | cm to the nearest road of that class in plan, raised, sunken or on the ground, or to the named line or area |
 | `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
@@ -255,14 +285,17 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label")`, `Drive = Right \| Left`; `area Name = shape`; one `network`; `district`s; one `surfaces` |
-| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail` -- as `"path"` or `material("path", Tile = 4m)` |
-| `network` | roads, `Name = shape(..., Class = C, Level = n)`; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
-| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Priority`, `Profile` |
-| `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }` ([Transit.md](Transit.md)) |
-| `district Name` | `Where`, `Fill`, `Lots`, `Height`, `Setback`, `Coverage`, `Grammar`, `Reserve`, `Party = Shared \| None`, and `patch`es |
-| `patch Name` | the same but patches, and `Weight`; it starts from its district's lots, height, grammars and reservations |
-| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane`, `MarkingYellow`, `BikeLane`, `ColourPaving`, `Tactile`, `Hump`, `LightPanel`, `HumpYellow` -- as `"path"` or `material("path", Tile = 4m)`; the plugin's own for the paint are decals ([Roads.md](Roads.md#paint----dreamcityroadpaint)) |
+| `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
+| `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `CentreLine` (`White`, `Yellow`, `DoubleYellow` or `Dashed`: how its centre line is painted, [Roads.md](Roads.md)), `LaneLine` (`Solid` or `Dashed`, broken but for the last 30 m before a stop line: the lines between its lanes, [Roads.md](Roads.md)), `EdgeLine` and `BikeLane` (lengths: a white line that far in from each kerb, a shoulder outside it, and a painted lane for bicycles inside that, [Roads.md](Roads.md)), `Diamonds` (`true`, a diamond in each lane before a crossing it comes to: [Roads.md](Roads.md)), `JunctionPaving` (`true`, the junctions its roads come into paved in colour: [Roads.md](Roads.md)), `Channelize` (`true`, what no traffic crosses of the junctions its roads come into hatched in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `Tactile` (a length: tactile paving on its sidewalks, a guiding strip that far in from the kerb and tiles warning of each crossing: [Roads.md](Roads.md)), `Humps` (`true`, a hump across its carriageway before each stop line: [Roads.md](Roads.md)), `NoParking` (`Solid` or `Dashed`: a yellow line along each kerb of its roads nobody parks by, [Roads.md](Roads.md)), `KeepClear` (`Grid` or `Cross`: a box in the middle of the junctions its roads come into nobody stops in, painted in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `CornerPosts` (`true`, a row of short posts along the kerb round the corners of those junctions, where their corner profile stands them: [Grammar.md](Grammar.md#corner-profiles)), `Directions` (`true`, a sign before each junction its roads come into showing which way leads where: [Grammar.md](Grammar.md#direction-signs)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
+| `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, StopBox, stop Name = (x, y) or stop Name { At, Title } ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
+| `district Name` | `Where`, `Fill`, `Infill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `SignWords` (its own words for its signs, in place of the city's), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
+| `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
+| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)) |
+| `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
+| `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
+| `skybridge Name` | `From = (x, y)` and `To = (x, y)`, a point in each of the two buildings' lots it joins; `Floor` (2), `FloorHeight` (3.5 m), `Width` (4 m), `Profile` (a street profile its floor is dressed with) ([below](#skybridges)) |
 
 Shapes are `line(points...)`, `polygon(points...)`, `circle(Radius, Center, Segments = 64)`, `rect(Size, Center)`,
 `spline("path")` and, for roads, `splines("path")`; a point is `(x, y)` or `(x, y, z)`. The boundary and areas are
@@ -282,24 +315,168 @@ block, since only the ground's roads close blocks. A rail drawn at 12 m over a r
 junction with the ring, and no warning of one. A rail line with stations is better drawn as one ([Transit.md](Transit.md)):
 it is a network of its own, not a road.
 
-Two levels meet at one place only: where a road comes down to the ground. An open road on another level joins the
-ground at each of its two ends that lies on a ground road -- within the fuse tolerance of it, at its end or along it --
-and has come down to the height of that road there, within a metre. The ground road is cut there, at a node of the
-ground that both belong to, and the other road starts or ends at that node, at its place and its height. An end in
-the air over a road (more than a metre above it) is no join, nor is one that meets a road of its own level; a closed
-road never joins, and roads on two levels other than the ground never join one another. A junction where a road joins
-is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
+Two levels meet at one place only: where a road comes down (or up) onto a road of a level nearer the ground on its
+side -- the ground for any level, a lower raised level for a raised road, a shallower sunken level for a sunken one. An
+open road on another level than the ground joins such a road at each of its two ends that lies on it -- within the
+fuse tolerance of it, at its end or along it -- and has come to the height of that road there, within a metre. That
+road is cut there, at a node of its level that both belong to, and the other road starts or ends at that node, at its
+place and its height. So a ramp drawn on level 2 leaves a raised road of level 1 and comes down to the ground, and the
+ramps of an interchange that would cross one another are drawn on levels of their own. An end in the air over a road
+(more than a metre above it) is no join, nor is one that meets a road of its own level; a closed road never joins. A
+junction where a road joins is left where it is, and is not merged into a near one ([Layout.md](Layout.md#the-network)).
+
+**Freeways.** `class Freeway { Width = 22m; Sidewalk = 0m; Lanes = (3, 3); Median = 2m; Priority = 5; Access = Controlled;
+Speed = 100; }` is a controlled-access road: no junction it runs through has lights, nobody crosses it on foot -- no
+crossing is paved at its junctions, whatever the other roads there have -- and a road that meets it only merges onto it or
+leaves it on the kerb's side: a ramp leaving its outermost lane, or joining it there and giving way to its traffic. Nothing
+turns across it, and nothing turns back on it. Ramps are a one-way class of their own, `class Ramp { Width = 5m; Sidewalk
+= 0m; Lanes = 1; Priority = 3; Speed = 60; }`, drawn the way their traffic runs, on a level above the freeway they leave or
+join ([Raised and sunken roads](#raised-and-sunken-roads)). Where a ramp meets a freeway it runs along, the freeway runs
+on through and the ramp joins it by a taper from its nose, not by a junction ([Roads.md](Roads.md#shaping-a-junction----shapejunction)).
+A freeway is drawn raised or sunken: on the ground it closes blocks as any road does, and the lots of those blocks face
+it.
+
+### Junctions
+
+A junction three roads or more come into is run by lights unless something says otherwise (`DreamCity::JunctionRules`,
+`DreamCityTraffic.h`). A road class says how its traffic comes into one with `Control`: `Signals`, lights; `Stop`, a stop
+sign, stopping at the line before going on when the way is clear; `Yield`, giving way; `None`, on its way; or `Auto`, the
+default. A junction a freeway runs through has no lights and no rule: traffic merges. Any other has lights where one of its
+roads says `Signals`, or every one says `Auto`; else each road comes in as its class says, and one that says `Auto` is on its
+way where its `Priority` is the highest of the junction's roads and gives way where it is not -- so `class Lane { ...;
+Control = Stop; }` leaves a junction of lanes stopping all round and one where a lane meets an avenue the avenue's, with
+no lights. `junction Name { At = (x, y); Control = Stop; }` in a network runs the junction of three roads or more on the
+ground nearest `At`, within 30 m, as it says over its roads' classes -- `Stop`, every road stopping; `Yield`, every road
+giving way; `None`, every road on its way; `Signals`, lights; `Auto`, as its roads say -- and one with no such junction
+near is said, `DCT5503`, and left out. How the traffic takes it is `Traffic.md`'s; a corner profile reads how each of its
+roads comes in (`corner.first_control`, `Grammar.md`); and before the stop line of each lane that stops the bake paints
+the city's `StopWord`, `STOP` unless it says (`StopWord = "..."`), drawn out along the lane for the driver coming up to it,
+ending 2 m before the line or before the arrows there (`DreamCity::Arrows::AddStopWords`) -- and on the face of each stop
+sign a profile stands there (`Grammar.md`, Name plates).
+
+**Ways on foot.** `class Stairs { Width = 3m; Sidewalk = 0m; Foot = true; }` is for people on foot alone: no lanes and no
+paint, paved as a sidewalk is and walked along its middle; where it climbs more than 8 in 100 it is paved in steps, none
+rising more than 17 cm. Where ways on foot alone meet, the junction is paved as they are, and none of them paves a
+crossing. A footbridge is one drawn raised over a street, its stairs coming down at its ends: an end that meets no other
+road, within 3 m of a sidewalk and 1.5 m above or below it, steps onto that sidewalk ([Roads.md](Roads.md#what-moves-along-the-streets----buildtraffic)).
+On the ground a way on foot closes blocks as any road does -- an alley of steps up a hill between two streets. One whose
+class says `Moving = 0.5` is an escalator: it carries people up it at that many metres a second, whichever way it is drawn,
+and nobody walks down it; it has no parapet, its profile dressing its sides ([Transit.md](Transit.md#stations-escalators)).
+
+**Decks.** `deck Podium { Area = rect(Size = (60m, 50m), Center = (40m, -50m)); Height = 6m; }` is a raised floor for
+people on foot, drawn over whatever lies under it -- a block, a street, a junction: flat, its floor `Height` over the
+lowest ground under its corners, `H(Lot, city, "deck", Name)`. No lot takes the ground under it: that is open public ground,
+paved, the lots round it facing it (`Layout.md`, Open ground), and a landmark standing partly under its edge takes the
+underside of its slab as its `lot.clearance`. A landmark whose footprint lies wholly on it stands on it, at its height: it
+keeps no ground below -- the fills lay roads under it as under the deck -- and is not said to stand on a road or in no
+block. A deck is walked round 2 m inside its edge, and a way on foot whose end lies over it, within 1.5 m of its height,
+steps onto that way however far in: its stairs are ways on foot drawn from a sidewalk up onto it. It is baked as a `Plaza`
+floor over a slab 80 cm deep, a parapet 1.1 m high along its edge, left open where a way on foot crosses the edge at its
+height or ends within 3 m of it, and a column every `Spacing` each way, kept off the lanes and junction faces under it and
+left out where the slab is less than 2.5 m over the ground ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
+
+### Roundabouts
+
+`roundabout Circus { At = (0m, 0m); Radius = 18m; Class = Avenue; Island = RoundaboutIsland; }` in a network puts a ring
+round an island in place of the junction of roads on the ground nearest `At`, within 30 m -- where two drawn roads cross, or
+where one ends on another (`DreamCity::LayRoundabouts`, `DreamCityRoundabouts.h`). Every road on the ground that comes into
+the circle of `Radius` round it is cut where it does, what lies inside left out: the first piece keeps the road's source,
+piece k after it is drawn from the 128-bit XXH3 of "<source>/roundabout/<name>/<k>", and both are the drawn road's as the
+editor finds them. The ring is a road along that circle, its middle `Radius` from the junction (10 m at least), a point every
+3 m and one where each road meets it, drawn from the XXH3 of "roundabout/<name>": of `Class` -- the most important of the
+roads that come in where it names none -- its lanes all one way, as many as the class has both ways, the way that leaves
+the island on the side away from the kerb: counter-clockwise seen from above where traffic keeps right, clockwise where it
+keeps left. It has no sidewalk on the island's side and no crossing over it, at its junctions or between them: people walk
+round it outside and cross the roads coming in, each where it meets the ring (`FDreamCityRoad::bRoundabout`). Its
+junctions are shaped for its curve, its kerbs and street line round the circle to them and through them, each road
+coming in meeting the outer kerb round a fillet ([Roads.md](Roads.md#the-streets-of-a-network----shapestreets)). Its
+junctions have no lights, whatever their roads' classes say: traffic on the ring is on its way, and every road coming in
+gives way -- stops first where its class or a `junction` there says `Stop` ([Traffic.md](Traffic.md)). The island is a
+landmark, `island <name>`, a circle 10 cm inside the ring's kerb that no other lot takes and no fill lays a road across,
+drawn by `Island` -- a grammar an import holds, the library's `RoundaboutIsland` (`grammars/Streets.dcg`) a kerb 15 cm
+high round grass and a street tree in its middle -- and left open where it names none; no road of its own is said to
+stand on it (`DCT5301`, `FDreamCityLandmark::bIsland`). Roundabouts are laid in the
+order they are drawn, before the boundary cuts the roads. One with no junction near `At`, a road running through its
+ring that does not come to its middle, a class the city does not have, or a ring too wide for an island 3 m in radius
+inside it is said, `DCT5505`, and left out.
+
+### Bus lanes
+
+`class Avenue { ...; Lanes = (3, 3); BusLane = true; }` keeps the lane by the kerb for buses alone each way that has two
+lanes or more; a way with one lane has none. No other traffic's movement through a junction leads onto a bus lane: the lane
+beside it is the outermost of those cars drive, and turns to the kerb's side across it, onto the outermost lane cars drive
+of the road it turns into. A bus lane goes straight on and turns to the kerb's side, onto the bus lane of the road it goes
+on to or, where that has none, its outermost lane, and turns back at a dead end so ([Traffic.md](Traffic.md#driving)).
+The bake paints it from crossing to crossing in `MI_BusLane`, a worn brick red, and writes the city's `BusWord`, `BUS`
+unless it says (`BusWord = "..."`), along it every 60 m as a stop word is written, the first 15 m from its start and the
+last 10 m short of its arrows or its stop line (`DreamCity::Arrows::AddBusWords`).
+
+### Interchanges
+
+`interchange Junction9 { Over = Way; Under = Avenue; Type = Diamond; Class = Ramp; }` draws the ramps between two roads of
+the network where the one passes over the other (`DreamCity::MakeInterchange`, `DreamCityInterchanges.h`): roads of the
+ramp class, one way each, named `Junction9/<which>`, each starting on the road its traffic leaves and ending on the one it
+joins, at their heights, climbing or falling evenly between them -- but where, in plan, a ramp crosses either road or
+another ramp away from its ends, it passes 5.5 m clear of it, over or under: over a road it runs higher than, or cannot get
+under, never below the lower road; of two ramps, the higher by those even lines over, unless only the other can be, the
+gap between them as near the middle of their heights there as the roads they pass over and under let them climb to;
+climbing no more steeply than 6 %. Every ramp is on a level of its own above both roads, so ramps that cross in plan never
+meet, and each joins both roads as a road comes down onto a level nearer the ground
+([above](#raised-and-sunken-roads)). Over and Under are the first roads their statements draw; Over is on a level above
+Under's, Under on the ground or raised, and where their lines first cross Over runs 5 m above Under at least. The ramps
+keep to the kerb's side of the traffic they carry, as the city's `Drive` says.
+
+| Property | |
+| --- | --- |
+| `Type` | `Diamond`: four ramps, two for each way along Over -- one leaving it `Reach` before the crossing and coming down to Under `Spread` along it on the kerb's side, one going up from there to join Over `Reach` after it; the two of a side meet Under at one junction, which has lights. `Cloverleaf`: eight ramps, each way along each road turning right onto the other by an outer ramp and left by a loop three quarters round, so that no traffic crosses another's way. A loop leaves its road after the crossing along a straight 25 degrees off its way, on past its nose, turns round on a circle of its radius kept 2 m clear of both roads' decks, and joins the other road along a straight 25 degrees off its way -- steeper where 25 degrees would meet a road on the other's deck -- so each of its ends is a taper, not a junction; the stretch of a freeway between two of its tapers is shared between their lanes, half each. `Stack`: eight ramps, each way along each road turning right onto the other by an outer ramp, as a cloverleaf's, and left by a flyover -- leaving its road `Reach` before the crossing on the kerb's side, sweeping over both roads a few tens of metres from the crossing, and joining the other road `Reach` beyond it on the kerb's side of the way it now goes. The flyovers off Over run 5.5 m above the higher of the two roads, those off Under 5.5 m above them, climbing to it at 6 % and down again, so the four that cross pass over one another: no loops, no weaving. `Trumpet`: four ramps where one road, the stem -- whichever of Over and Under ends nearer the crossing, past it -- ends just past the other: on the stem's end's side of the through road, the way whose kerb faces it turns left onto the stem by a loop, leaving after the crossing past the stem's deck and coming into the stem's end, and the stem's traffic turns left onto that way by a ramp leaving its end the other side and running round under the loop, 15 m off it, to join the through road beyond; the stem splits there into the two, 25 degrees either side of it. On the other side, each turns right onto the other by an outer ramp. The loop is of `Radius` at most, less where the stem ends too near the through road for it to keep 2 m clear of the through road's deck (20 m at least) |
+| `Class` | the ramps' class: one lane, no sidewalk, as `class Ramp { Width = 5m; Sidewalk = 0m; Lanes = 1; }` |
+| `Reach`, `Spread` | a diamond's: how far along Over from the crossing its ramps leave and join it, and along Under where they meet it (220 m, 60 m). A stack's flyovers leave and join their roads `Reach` from the crossing (400 m: room to climb two tiers) |
+| `Radius`, `Outer` | a cloverleaf's: its loops' radius, and its outer ramps' (45 m; six and a half times the loops', so the outer ramps pass outside them); a trumpet's loop's radius at most and its outer ramps', likewise. A stack's outer ramps leave and join `Outer` from the crossing (a quarter further than `Reach`, so they pass round the outside of the flyovers; at least as far as leaves them a ramp's width and 2 m off the road where the flyovers leave) |
+
+A ramp that would leave or join beyond a road's end, roads that do not cross, roads on one level, a ramp that cannot pass
+clear of what it crosses within its length, a trumpet's stem ending too near the through road for its loop or further past
+it than its outer ramps reach, and a class or road the city does not have are each said, and the interchange is left out.
+
+A raised or sunken road climbs as its points are drawn, straight between them, and where its grade changes at a point
+between its ends it is built round a vertical curve: a parabola from the grade before to the grade after, 10 m long for each
+1% the grade changes by, but no longer than either stretch it joins, a point every 5 m along it. Its ends keep the heights
+they are drawn at, so it meets what it was drawn to meet; a way on foot is not rounded, since it climbs in steps.
 
 A raised road leaves the land under it to the ground: the lots of a block it crosses stay off its deck, sidewalks included,
-and 3 m either side of it, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities
-they would have had; one cut apart keeps its larger part and one wholly under the road is gone. A sunken road takes no
-land. A landmark stands where it is put, deck or no deck, and takes the deck's height over it as its `lot.clearance`.
+and its class's `Clearance` either side of it, 3 m unless it says, the open ground being for its piers ([Layout.md](Layout.md#lots)). Lots keep the identities
+they would have had; one cut apart keeps its larger part and one wholly under the road is gone. A sunken road deep enough
+to be covered over -- 6.5 m below the ground, a tunnel's headroom and roof -- takes no land: the block's lots stand over it.
+Shallower, it is open to the sky between walls, and takes its surface out to its walls and a metre more as a raised road's
+piers do, the ground being the height of the ground road nearest it. A landmark stands where it is put, deck or no deck,
+and takes the deck's height over it as its `lot.clearance`. A road a fill lays passes under a raised road, or over a sunken
+one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
+street it lands on, or a road runs into its cutting, the fill keeps 3 m clear of it; and since nobody goes there, a street
+reaching it is taken back to where it meets the rest. So too a way for people on foot alone round a block: no street a
+fill lays ends on one, nor crosses its steps. A way on foot alone that runs near the ground off it -- a stair up to a
+walkway or a megastructure's roof, or down to an underground street -- is not kept clear of: where a street a fill lays
+comes within 3 m of it there, the way is left out, as one the `.dct` draws keeps off a street drawn there. Roads drawn by
+hand are the author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
 of its class (30 m when a class does not say; `Piers = 0m` for none, else 5 m or more), as surfaces of the `Viaduct` kind.
-A pier keeps off the lanes of a ground road under the deck where it can, and the road is left alone; a rail without a
+Where it is less than 8 m above the ground and no road of the ground runs under it, it stands on a solid fill between
+walls instead, and on ground of the city's own the ground rises to it as an embankment where it is under 4 m: a ramp
+lands on a fill, not on piers down to the street. A parapet 1.1 m high stands along every edge of a raised road open to the
+air, and along the edges of its junctions and tapers, which have faces down to their slab; two raised roads parting meet
+at a nose, their corner rounded a metre at most, and the gore between them is one deck out to where it is 3 m wide.
+A gore -- there, and on the ground where ramps meet a freeway -- is paved, lined along its sides and painted with
+chevrons pointing back to where it begins ([Roads.md](Roads.md#the-gore----gores)).
+No pier stands on the lanes of a road under the deck, which the deck spans with a pier each side, and the road is left
+alone; a rail without a
 sidewalk -- `class Rail { Width = 16m; Sidewalk = 0m; }` -- bakes none, and no crossing where it meets a junction, and
 has no street profile unless its class names one ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)).
+
+A sunken road is baked between walls: where it is open to the sky, a wall 50 cm thick along each edge from the road up to
+the ground, its coping meeting the ground, and a railing along it where it drops to the road; where it is covered, a
+tunnel, its walls up to a roof 5.5 m over the road, lamps along its roof's middle (`Lamp`, `/DreamCity/Materials/Streets/MI_Lamp`,
+giving light of its own); a portal over each mouth, from the roof up to the ground; and a wall across where it ends below
+the ground -- surfaces of the `Tunnel` kind. The ground is drawn without the land it is open over
+([Roads.md](Roads.md#a-sunken-roads-structure----opencuts-baketunnels)).
 
 `surfaces { Carriageway = material("/Game/City/MI_Asphalt", Tile = 5m); Sidewalk = "/Game/City/MI_Paving"; }` draws
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
@@ -345,7 +522,40 @@ shaped, and the project build does so for every road whose class names one it ho
   not change it, and nothing grows it again at run time.
 
 The library's island dresses its arterials as boulevards and its collectors as streets
-(`@dreamcity/grammars/Streets.dcg`, `Grammar.md`): `class Arterial { ...; Profile = Boulevard; }`.
+(`@dreamcity/grammars/Streets.dcg`, `Grammar.md`): `class Arterial { ...; Profile = Boulevard; }`. Their junctions'
+corners take the library's corner profile, `Corners = StreetCorner`: kerb stones round each, and a traffic light by each
+corner the traffic comes in by where the junction has lights. Its `CornerSignals` stands the traffic lights alone, for a city whose roads have no profile to carry kerb stones on round the corner.
+
+A class's `Corners = Corner_City` names the corner profile the corners of its junctions are dressed with: the signal
+posts, signs and bollards that stand where a sidewalk turns from one road to the next (`Grammar.md`, Corner profiles).
+Each corner lies between two roads, and takes the profile of the higher-ranked of their classes that names one (of two
+as high, the class whose name sorts first); a corner profile no import holds, a grammar or a street profile named in its
+place -- or a corner profile named as a class's `Profile` -- is an error where the class names it (`DCT2093`).
+`DreamCity::DressCorners` (`DreamCityStreetProfiles.h`) lays them, and the project build adds what they place to the
+roads' (`FDreamCityBuiltCity::Streets`, each marked a corner):
+
+- A corner runs along its kerb from where the first road's kerb meets the junction to where the last road's does, the
+  junction on its left and its sidewalk on its right, at the heights its sidewalk is drawn at; the section is the
+  sidewalk straightened as a street piece's right sidewalk is, X from the street line to the kerb, as wide as the
+  narrower of the two roads' sidewalks, Y along the kerb. Where ramps meet a freeway there are no corners.
+- A piece's identity hangs off the corner, H(Node, junction, "corner", first road, last road), and its draws come from
+  H(seed, city seed root, that identity).
+- What it places is baked with what the street profiles placed, each piece under the corner's first road; each point it
+  marks goes with the road whose end of the corner it stands nearer (`FDreamCityPoint::Road`) and its junction
+  (`FDreamCityPoint::Junction`), so a signal post's lamp shows that road's light at that junction (`Traffic.md`).
+- Whether a junction has lights is decided once, by `DreamCity::SignalledJunctions` (`DreamCityTraffic.h`), for its
+  corners as for the traffic that stops at them: every junction three roads or more come into, but those a freeway runs
+  through.
+
+A class's `Gores = Gore_City` names the gore profile the gores where its roads part from others are dressed with
+(`Grammar.md`, Gore profiles): the posts and crash cushions that stand in the wedge between a ramp and its freeway
+([Roads.md](Roads.md#the-gore----gores)). Each gore lies between two roads, and takes the profile of the higher-ranked of
+their classes that names one, as a corner does; a gore profile no import holds, or a profile of another kind named in
+its place, is an error where the class names it (`DCT2093`). `DreamCity::DressGores` lays them, and the project build adds
+what they place to the roads' (`FDreamCityBuiltCity::Streets`, each marked a gore, `FDreamCityDressedStreet::GoreNode`),
+each piece under the road whose class dressed it. The library's `FreewayGore` (`@dreamcity/grammars/Streets.dcg`), named
+as a freeway class's `Gores = FreewayGore`, stands a post on the gore's middle every 3 m or so, and a crash cushion against
+a nose the traffic drives at -- where a ramp parts, not where one joins.
 
 `River = water(line(...) | polygon(...) | spline("..."), Width = 36m, Bank = 8m, Bridges = Arterial | { A, B })` is a
 river (an open shape, its middle; Width required) or a lake (a closed shape, its shore). Its water grown by Bank on
@@ -354,7 +564,8 @@ street frontage: what lies inside it is not a block, and no lot reaches into the
 face the water and its promenade, though: their edges there are `Front`, tagged `open`, `water` and `boundary`
 (`Layout.md`, Open ground). Roads drawn by hand of
 the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
-below the ground and the banks as a promenade, both inside the boundary. A river's identity is its source, as a
+below the ground and the banks as a promenade, both inside the boundary (out to the outskirts where the city draws them),
+a quay along the water's edge from the bank down a metre into it. A river's identity is its source, as a
 road's.
 
 `Walls = wall(polygon(...) | line(...) | spline("..."), Width = 4m, Height = 9m, Gates = Arterial | { A, B } |
@@ -403,6 +614,14 @@ made in this session gives way to the one loaded from disk). Two loaded from dis
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 
+`Name = streets("path", Class = Lane, Infill = false)` in the network reads every spline at the path, or in that folder or
+below, as a small road drawn by hand (`FDreamCityDefinition::DrawnStreets`): not a road that closes blocks, but one laid
+with the fill of the blocks it lies in -- with their `Infill` where `Infill` is true -- as a kept small road is, the fill's
+own laid round it and none along it ([Overrides.md](Overrides.md#small-roads-drawn-by-hand)). It is of the class its spline
+gives (its **Road** `Class`) or else `Class`, and as wide as that class, on the ground: a width, lanes, a median or a
+level its spline gives are not read (`DCT8007`, a warning). A folder with nothing in it is no error: the streets are still
+to be drawn there.
+
 A road read from a spline can say what it is over what its statement and its class give it, on the spline itself
 (the actor's **Road** values, `FDreamCityRoadOverrides`), each only where its box is ticked: another `Class` the city
 declares -- for everything a class gives, its corners, crossings, rank and profile, and what it passes as at a river
@@ -430,7 +649,8 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
   `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
-  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)` or `none`. A grid's `Turn` and a
+  `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)`, `loop(Depth, Span, MinSpan, Radius,
+  Class)` (lanes in a U off the block's quietest road, `Fills.md`) or `none`. A grid's `Turn` and a
   fields fill's `Orient` turn it from the block's own axis: a fixed angle, or one asked of each block --
   `Turn = follow(Arterial)`, `Turn = 0deg ± 4deg` -- that may read `follow()`, block.\*, `noise()`, `highest`,
   `center`, `dist()` and draw. Fields given an `Orient` are laid along it and across it; without one each piece is cut
@@ -440,6 +660,10 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   road or water the network declares (a river's middle, a lake's shore), an area, `Boundary`, or `spline("path")` and
   `splines("path")`; with none, the block's own roads. A name is read once the whole city is, so what it names may be
   declared after the district.
+- **Infill** is a second fill, `grid(...)`, `organic(...)` or `loop(...)`, or `none`: laid again inside each block the
+  fill (and its patches' fills) closes, with roads of a class of its own -- ways on foot through big blocks between their
+  buildings, with a class `Foot = true`, narrow lanes, or lanes in a U round a row of homes. Its roads are numbered apart from the fill's, the lots face them, and a
+  `Reserve` with an `Area` may keep a small block they close as a square (`Fills.md`, Infill).
 - **Lots** is `subdivide(Frontage = a .. b ~ skew(k), Wide, MaxDepth, Angle, MinArea, MaxArea, Flag, Inner, MinWidth,
   Notch, MinCorner)`, or `whole`: each block one lot. `Inner` is `Lots`, `Courtyard` or `Merge`; `Flag` is `Allow` (a
   3 m pole), `Deny`, or a pole's width (`Layout.md`). `MinWidth`, `Notch` and `MinCorner` tidy the lots once they are
@@ -451,12 +675,18 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   `setback(Street = 3m, Sides = 2m .. 4m, Rear = 6m)`, each asked of each lot as `Height` is -- from its street edges,
   from its sides that no neighbour builds against, and from its back. A side shared with a neighbour (`Party = Shared`)
   stays on the line; with `Party = None` both neighbours keep their sides, so two buildings stand twice it apart.
-- **Coverage** is the most of its lot a building covers, a share asked of each lot (`Coverage = 50% .. 70%`): while the
+  `setback(...)` sets only what it names: `setback(Street = 3m)` leaves the sides and the back as they were -- none in a
+  district, its district's in a patch. A negative length is no setback.
+- **Coverage** is the most of its lot a building covers, a share asked of each lot (`Coverage = 50% .. 70%`), held to 0%
+  to 100% where it is used: while the
   building would cover more, its back and its open sides come in further, its street line kept.
   Zoning keeps both on the lot (`lot.street_setback`, `lot.side_setback`, `lot.rear_setback`, `lot.coverage`), and the
   grammar starts from the footprint they leave -- in the bake, in a lot grown at run time and in the PCG nodes alike.
-  A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to its
-  lines; what the building leaves of the lot stays open ground. A grammar's own `setback()` comes on top.
+  A building is never narrower than 5 m: its footprint holds a circle that wide, setbacks and coverage stopping short of
+  less. A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to
+  its lines -- or, narrower than 5 m itself, not built on at all, a sliver left by a raised road's clearance or a lot as
+  deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. A grammar's
+  own `setback()` comes on top.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
   blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written
@@ -479,17 +709,312 @@ and label as splines are: layers of weights a hand painted over the city, each a
 layer Shops where the expression is evaluated -- the four nearest cells blended by how near their centres are, 0 to 1
 -- so `Where = paint(Shops) > 0.5` puts a district where it is painted, `Height = lerp(10m, 60m, paint(Tall))` raises
 lots under the brush, and `Market: 1(Where = paint(Market))` reserves the block painted most. A layer the paint does not
-have yet reads 0, with a warning (`DCT2003`); `paint()` with no `Paint` is an error (`DCT2040`), and so is a `Paint`
+have yet reads 0, with a warning (`DCT2003`). A layer holds weights for `paint()` to read, or a field's amounts or kinds
+painted over what the city gives it ([Fields](#fields)). `paint()` with no `Paint` is an error (`DCT2040`), and so is a `Paint`
 with nothing there or no level to read it from (`DCT8006`). What the city read of the paint is part of what it read of
 the level, so painting compiles it again as moving a spline does (`Project.md`, Following the level); the Dream City
 Paint editor mode paints it (`DreamCity.City.Paint.*`).
 
+`Ground = Height(20m * noise(600m, 3) + 30m * center)` stands the city on ground of its own, as high at each place as the
+expression says there: it asks about a place as a district's `Where` does -- `block.x`, `block.y`, `noise()`, `dist()`,
+`near()`, `inside()`, `outside()`, `east()`, `west()`, `center`, `paint()` -- from the same noise field, and a range in it
+draws from a stream of the place's own, so the same place is always as high (`FDreamCityGroundField`). The city is set on
+it as on a level actor (below), without one, its ground roads and nodes at its height; but since the city owns this
+ground and fits it to its roads (below), the roads are engineered to it. No road climbs faster than its class allows --
+6% for a freeway, 10% for a main road (`Priority` 3 and over), 15% for a street, none for a way on foot, which climbs in
+steps: the nodes are held so no road between two is too steep. Each junction's face leans with the main road straight
+through it -- the two roads of the highest priority running on from each other within 30 degrees -- at the ground's grade
+along it, 8% at most, so the main road carries on at its grade and only the roads crossing it ease in; a dead end and the
+bend where one road becomes the next lean along their road the same way; elsewhere a face leans gently with the ground,
+3% at most (`FDreamCityJunction::Tilt`, `FDreamCityStreets::FaceHeight`). A road's surface takes one profile instead of
+being draped: the ground under its centreline, measured every 5 m and held to its class's grade, eased past where each
+junction cuts it to the face's height there -- over 15 m, and up to 40 m the more its grade parts from the face's -- and
+held to the grade again once eased; across, it is level from kerb to kerb with its sidewalks, but where it meets a face that
+leans across it, it leans with it at its cut and less as it eases away. Its carriageway, sidewalks, crossings, median,
+parking, paint and lanes all take their heights from that one profile. The layout keeps it sampled every 5 m (`FDreamCityLayout::Ground`); a raised road's piers stand on it,
+and a sunken road is measured below it, open to the sky or a tunnel ([Roads.md](Roads.md)). The ground is then fitted to
+the streets (`FDreamCityFittedGround`, `DreamCityTerrain.h`): under every road and junction on the ground as high as its
+surface -- over a junction's corner sidewalk as high as the corner is drawn, graded along its outline from where the roads
+are cut, not on the face's plane -- easing back to its own height within 10 m of their edges -- so the land meets each street line where the
+sidewalk lies and never comes up through a road, and a road climbing a hill runs through cuttings and over embankments of
+the ground's own. Each lot is a terrace, level at the height of the fitted ground where its first front meets its street,
+or at its middle where it faces none (`DreamCity::TerraceHeight`); what stands on a deck stays on it. The bake draws the
+blocks' land round the terraces, the plazas, the parks and the alleys over the fitted ground, a point every 5 m -- the
+ground's own cell -- within each and every 2.5 m along its outline, as often as a terrace's wall has a piece, so a hill is
+drawn as a hill and the walls measured from the fitted ground meet it piece by piece; where a triangulation of a piece of land would lose any of it, a lot touching its outline, it is
+drawn square by square of that grid instead -- a block runs to the middles of its roads, so the surfaces of
+the roads round it and of their junctions are cut out of its land and open ground first, and the land never comes up
+through them; each terrace level; and, along a terrace's edges, a wall where it
+and the land or the terrace beyond part by more than 5 cm -- looked at 30 cm out, in pieces of at most 2.5 m, each split
+again where what lies there changes, from another terrace to the land, and where the land there passes the terrace's
+height, so each part is walled on its own side -- standing from the lower up to the higher, the higher terrace of two
+standing it, reaching half a metre below the lower side, a coping 30 cm wide and 15 cm high along its top on the higher
+side where it is more than 30 cm high, stopping short where what lies under its back -- the terrace, another, the land
+or a road -- is more than 30 cm below its top, as by a corner where the next wall turns away or at a sharp one. Land left
+in a gap between two terraces narrower than the 30 cm a wall looks across lies at the ground's height: each terrace
+closes it along its own edge, up or down from its top, where the wall between the two does not stand over it. All of it
+is a surface of the `Retaining` kind, `/DreamCity/Materials/Streets/MI_Retaining` unless the city's `surfaces` says. A junction's face leaning across a road can bring a corner's sidewalk over the
+carriageway at a sharp corner; a corner's sidewalk is drawn without the face and the surfaces of the roads meeting there.
+
+### Fields
+
+What the pieces along a street are, where they stand -- whether a rail is broken, a verge gravel or grass,
+how busy a sidewalk is -- is a field of the city's, which a street or corner profile reads as `field.<Name>` where it
+lays each piece (`Grammar.md`, Street profiles). The city declares each:
+
+```text
+field Damage   = amount(Default = 0);
+field Shoulder = kinds(None = 0, Grass = 1, Gravel = 2, Default = Grass);
+```
+
+An amount runs from 0 to 1; kinds are each named and numbered, 0 to 255, and the number is what is painted and kept, so
+reordering them changes nothing. A road class and a district give a field a value by its name, an amount or a kind's
+name -- `class Lane { Width = 6m; Shoulder = Gravel; }`, `district Old { ...; Damage = 0.3; }` -- and a patch starts from
+its district's. Where a profile reads a field, it is, first to last: what a hand painted over it, a layer of the city's
+paint of the field's name (an `Amount` layer for an amount, a `Kind` layer for kinds, laid over the roads on its `Level`,
+0 the ground's, so a raised road over painted ground reads none of it); what stands there and gives it a value of its
+own; what the class of the road being dressed gives it; what the district of the lot nearest gives it, within 20 m; and
+its default (`DreamCity::FDreamCityFields`). A painted amount is blended with what the city gives as `paint()` blends its
+cells, an unpainted cell standing for the city's own; a painted kind is the cell's, never blended. Painting 0 -- no
+damage, no shoulder -- holds that 0 against what the city would give, while rubbing the paint out lets the city's own
+show again: the two are not the same. A paint layer of a field's name holding the wrong thing -- weights, or amounts for
+kinds -- is not read, with a warning (`DCT8006`). A field cannot take the name of a class's or a district's own value
+(`Width`, `Height`, ...), and a value of one the city does not declare, or a kind it does not name, is an error.
+
+### Ways out
+
+A building's grammar says where its ways out are: a door with `point("door")`, a garage's door with `point("drive")`
+(`Grammar.md`, Points). Once the buildings have grown, and before the streets are dressed, each is met to the street it
+faces (`DreamCity::Connections::Connect`): of the roads on the ground -- for a garage, not a way on foot nor a freeway --
+the nearest, its carriageway's edge for a garage and its street line for a door, within 30 m (20 m for a door), no more
+than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot, no other road and no
+junction's face -- a door by a roundabout's junction never meets the island's kerb past it -- and for a garage not within
+3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
+the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
+building made by hand marks its own with Dream City Doors ([Plots](#plots)).
+
+The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling
+from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk
+lowered from its street line to a kerb 1 cm over the road the driveway's width, rising again over a 50 cm flare each side,
+the kerb's face left out there and following the flares down. What a street profile stands on the sidewalk across a
+driveway is left out, as under a stop's shelter; and each way stamps the field `Opening` with 1 over it (a driveway's from
+the street line to past the kerb, a path's up to just past the street line, a little wider than each), so a profile that
+reads `field.Opening.max` -- in a city that declares `field Opening = amount();` -- ends its rail or hedge clear of it
+([Fields](#fields)). A garage's door that meets no street is kept, unconnected, with why, and said (`DCT5801`); a door
+that meets none is not said, since most face a yard. The asset keeps every connection (`UDreamCityData::Connections`,
+`FDreamCityConnection`): the road it meets and on which side, how far along it, where it leaves the building, crosses the
+street line and ends -- where a game's car comes out of a garage and its people out of a door. Cars do not drive into the
+garages yet, and a door's path is not a way of the walk graph.
+
+### Seams
+
+Where surfaces drawn apart fail to meet, `DreamCity::FindSeams` (`DreamCitySeams.h`) finds them, looking from above on a
+grid inside a ring: a hole, a place nothing is drawn under, and a step, two neighbouring places whose highest floors part
+by more than a kerb all at once -- not over a slope -- with no face standing across it from the higher floor's edge, at
+least half a metre down or the whole drop. Faces standing one over another there -- a sloping wall drawn as triangles, a
+parapet over the wall under it -- stand across it together, each taken as high as it stands where the step crosses it. The
+city actor's **Find Seams** (`ADreamCityActor::FindSeams`) lists them in the Dream City message log, gathered by the 20 m
+squares they lie in, the squares with the most first, each with how many holes and steps it has, its deepest drop and the
+kinds of floor its first step parts, and a **Look** that moves the editor's views there (`DreamCity::GatherSeams`); the
+host's plan tool prints them with `-Seams`. The tests of raised merges, tunnels, hillside junctions, terraces and
+outskirts ask their cities to have none.
+
+### Underground streets
+
+`underground Mall { Under = Avenue; Class = Concourse; Stairs = Stair; Depth = 7m; Entrances = 80m; }` lays a way for people
+on foot under a street the network draws on the ground, and stairs down to it from its sidewalks (`DreamCity::MakeUnderground`,
+`DreamCityUnderground.h`). `Class` and `Stairs` name the classes they are drawn as, each `Foot = true`; `Depth`, from 6.5 m --
+deep enough to be roofed over -- to 30 m (7 m), is how far the way's floor lies under the street's middle; `Entrances`, 30 m
+or more (80 m), how far apart the stairs stand along it; `Along`, `a .. b`, the stretch of the street it keeps to, from `a`
+to `b` along it from its first point (all of it unless it says). The way runs under the street's middle along as much of
+that as lies inside the boundary, 15 m short of either end. Every `Entrances` along it, starting half that in, a stair, each on the other
+side from the last kept, right first as the street runs: from a landing level with the sidewalk, half a metre behind the
+street line -- so people step onto it from the sidewalk -- back to the stair's line, its width behind the street line, along it
+the landing's width, then down along the street, two of run to one of depth, and on under the sidewalk and the street to
+the way's middle. A stair that would leave the boundary or come within 3 m of another street drawn on the ground is left out.
+Each is a road of its class, named `Mall/way` and `Mall/stair/k`, on a level of its own below every other the city draws on,
+so it meets nothing but its own: the city builds it as it builds any sunken road -- the stairs open to the sky between walls
+where they are shallow, in steps, the rest roofed over as a tunnel with its lamps ([Roads.md](Roads.md#a-sunken-roads-structure----opencuts-baketunnels)) --
+and lots keep off where it is open. A profile on its class dresses the way as any road's.
+
+### Walkways
+
+`walkway Upper { Over = Avenue; Class = Deck; Stairs = DeckStair; Height = 6m; Entrances = 80m; Crossings = 120m; }` lays a
+second street for people on foot a floor up over a street the network draws on the ground with sidewalks: a walkway along
+each side, stairs down from them onto the sidewalks, and bridges across between them (`DreamCity::MakeWalkways`,
+`DreamCityWalkways.h`). `Class` and `Stairs` name the classes they are drawn as, each `Foot = true`, a walkway as wide as
+`Class`, a stair as `Stairs`; the two side by side, and 25 cm by the kerb, must fit on the sidewalk. `Height`, 3 m to 20 m
+(6 m), is how high the walkways' floors stand over the sidewalk; `Entrances`, 30 m or more (80 m), how far apart the stairs
+stand along each side; `Crossings` (120 m) how far apart the bridges across, `0m` for none; `Along`, `a .. b`, the stretch
+of the street they keep to, from `a` to `b` along it from its first point (all of it unless it says). Each walkway runs
+against its street line, its middle half its width in, along as much of that as lies inside the boundary, 15 m short of
+either end. Every `Entrances` along each side, starting half that in on the right and a whole one on the left, a stair: across
+from the walkway's middle to the stair's, 25 cm and half its width from the kerb, along the street a landing its width,
+then down along it, two of run to one of height, onto the sidewalk. A stair that would leave the boundary or come within
+3 m of another street drawn on the ground is left out. Every `Crossings` along the street, starting half that in, a bridge
+straight across from one walkway's middle to the other's, moved on past any stair it would cross. Each is a road of its
+class, named `Upper/right`, `Upper/left`, `Upper/right/stair/k` and `Upper/crossing/k`, on a level of its own above every
+other the city draws on, so it meets nothing but its own: the city builds it as any raised road, its deck, parapets and
+piers -- on the sidewalk -- and its stairs in steps ([Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)),
+and people walk up from the sidewalks to it. The buildings along stand against it: lots keep no ground clear beside its
+classes, unless a class says its own `Clearance`.
+
+A lot a raised way for people on foot runs along -- out in front of one of its fronts, within 10 m of the front's middle,
+passing in front of it within 20 degrees of its way -- is told how high the nearest such way runs there over its base,
+`lot.walkway`, the highest of its fronts' (`DreamCity::MarkWalkways`), for its grammar to face it with a shop or a door.
+Where such a way's floor lies just out of a front of a lot told so, as high, the building opens onto it there
+(`DreamCity::WalkwayFronts`): the way's parapet on that side stands aside, and the strip the lot stands back from its front
+across -- its street setback -- is floored at the way's height, paved as the way is, a slab under it and a parapet across an
+end the next lot's strip does not carry on from; under it, along the street, the strip is a covered walk.
+
+### Ways through buildings
+
+A raised road of a class that says `Through = true` -- `class Skyway { Width = 12m; Sidewalk = 0m; Clearance = 1m; Through
+= true; }` -- or a raised rail line of a class that says so ([Transit.md](Transit.md)) passes through the buildings of the
+blocks it crosses, instead of the lots keeping off the ground under it (`DreamCityThrough.h`). Its deck, sidewalks and
+platforms and its clearance either side are cut out of every lot they lie in once the block is cut, and the lot stands in
+pieces of one building: beside the way, built as the building is, and under it, the piece of the building that stands
+under the way and over it. A piece beside it smaller than the district's `MinArea` or thinner than its `MinWidth` joins
+the piece under it that it touches. The lot's largest piece beside the way keeps its identity -- the largest under it,
+where none is beside -- and the rest are pieces of its building, H(Lot, building, "piece", k), numbered from the frame's
+corner by their middles to the metre, those beside first. Every piece draws from the building's seed and takes its
+grammar, use, height and setbacks; no piece, nor the building's own lot, covers less than its whole lot. The walls between
+the pieces of one building are shared walls, whatever the district says ([Grammar.md](Grammar.md), Shared walls).
+
+A piece under the way (`lot.through`) stands up to half a metre under the underside of the way's deck where it is lowest
+over it, with nothing on its roof nor rising over it, and is left out where that is less than 2.5 m. Over the way, from
+5.5 m over it where it is highest up to the building's top, if that is 2.5 m or more, stands another piece, H(Lot, piece
+under, "over"): its floor's height over the piece under it is `lot.over`, it is for nothing, and it builds none of the
+walls it shares, so the pieces beside the way build theirs whole -- what the way passes through is walled with their
+faces, windows and all. Its underside is the roof over the way, drawn as a `Tunnel` surface, a lamp under it every 8 m in rows along its longest edge (`Lamp`, lit at night). `FDreamCityLot::Building`
+names the lot whose identity the building keeps; on ground of its own, the pieces under and over a way stay where the way
+leaves them room.
+
+A street passes under a building too, where a district says its buildings are joined over their streets: `Spans =
+spans(Chance = 10%, Floors = 2..4, FloorHeight = 3.5m, Width = 12m, Spacing = 80m);`, each value optional (those are
+the defaults), or `none`; a patch takes its district's unless it says (`DreamCity::PlaceSpans`). The pairs are the
+skybridges' -- two lots across a street on the ground that cars use from each other, overlapping along it by `Width`
+and a metre either side ([below](#skybridges)) -- neither of them a piece of a building a way passes through. Each pair
+draws from its own stream, H(Lot, "span", the two lots' identities), whether it is joined, at its `Chance`, and from
+which floor, from `Floors` over the higher lot's base, with the rules of the lot whose identity is the lesser; that floor
+is raised while it would stand less than 5.5 m over the street, and the pair is left out where it passes the highest of
+`Floors` or less than two floors are left under the lower building's top; along each street, one nearer than its
+`Spacing` to one kept before it is left out. What joins them is a piece of the lesser lot's building, `Width` along the
+street and straight across it at the middle of the overlap, from one building's street line to the other's and on into
+each by its `lot.street_setback` and half a metre, from its floor to the lower building's top: it builds none of the
+walls it shares with the two, its sides face along the street, `lot.over` is its floor's height over the lesser lot's
+base, and its underside is the roof the street passes under. The lots it joins are bridged no more.
+
+### Megastructures
+
+`megastructure Hive { Footprint = rect(Size = (120m, 126m), Center = (0m, 0m)); Podium = 18m; Arch = 8m; Grammar = Shops;
+Towers = towers(Count = 3, Size = 24m..32m, Height = 60m..110m, Grammar = Office); Stairs = Stair; Entrances = 50m; }`
+is one building across several blocks and the streets between them, made of what the city already builds
+(`DreamCityMegastructures.h`):
+
+- Its roof is a deck of its name over the whole footprint, `Podium` (6 m to 80 m) over the ground -- walked, its parapet
+  along its edge, its columns down through the podium and onto the sidewalks of the streets under it.
+- Its podium is a landmark, `Name/podium`, of its `Grammar` and `Use`, standing under that deck -- not on it -- up to the
+  underside of its slab, with nothing on its roof (`lot.through`), and arching `Arch` (8 m) over the streets on the ground
+  under it, drawn or laid by a fill -- it keeps no ground from one ([Landmarks](#landmarks)): they run through it, its shopfronts along them, its roof over them lit. `Podium`
+  stands 3.3 m over `Arch` at least.
+- Its towers, `Name/tower/k`, `Count` of them (2 unless it says), are landmarks standing on the deck: squares as wide as
+  each draws from `Size` (24 m to 32 m), turned to the footprint's longest edge, each in turn drawn over it, H(seed,
+  city seed, "megastructure/Name"), until it lies 8 m in from the footprint's edge and half its width from every tower
+  before it -- left out after 200 draws, which is said. Each draws its height from `Height` as a landmark does, and grows
+  its tower's `Grammar` or the podium's.
+- Its stairs, `Name/stair/k`, ways on foot of the `Stairs` class on a level of their own above every other: along each
+  edge of the footprint that fronts a street -- one running along it on its outside, within 20 degrees, the edge within
+  2 m of its street line -- whose sidewalk holds the stair and 25 cm, every `Entrances` (60 m) starting half that in, a
+  stair beside the edge on the sidewalk, from the sidewalk up to the roof, two of run for each of height, and on 2 m onto
+  the roof. One that would run off the edge or within 3 m of another street's line is left out. People step from the
+  sidewalks onto them and from them onto the deck.
+
+So a megastructure is entered from the streets through it and along it, and from its roof, a floor up, where its towers
+stand. Landmarks under and on one deck are not said to overlap.
+
+### Skybridges
+
+A district whose buildings are joined across their streets says so: `Skybridges = bridges(Chance = 20%, Floors = 2..6,
+FloorHeight = 3.5m, Width = 4m, Spacing = 60m, Profile = BridgeWalk);`, each value optional (those are the defaults, and
+no `Profile`), or `none`; a patch takes its district's unless it says. `Profile` names a street profile the bridge's floor is
+dressed with, as a road is ([Grammar.md](Grammar.md#street-profiles)). The city finds the pairs (`DreamCity::PlaceSkybridges`, `DreamCitySkybridges.h`): two lots
+fronting one street on the ground that cars use, from either side, their fronts facing each other across it, 4 m to 60 m
+apart, and overlapping along it by the bridge's width and a metre either side, both in districts that bridge their lots.
+Each pair draws from its own stream whether it is bridged, at its `Chance`, and at which floor, from `Floors` -- counted
+up from the ground floor, 0, `FloorHeight` each, over the higher lot's base -- with the rules of the lot whose identity is
+the lesser; its floor is lowered while either building would not rise a metre over its roof, and the pair is left out
+where no floor is left or the bridge would stand less than 5 m over the street. Along each street, a bridge nearer than
+its `Spacing` to one kept before it is left out. A bridge runs straight across the street at the middle of the overlap,
+from one lot's street line to the other's and on into each by its `lot.street_setback` and half a metre, to meet its
+building; its identity is H(Lot, "skybridge", the two lots' identities). Each lot it reaches is told: `lot.bridges` how
+many, and `lot.bridge_floor` the lowest one's floor over its base, for its grammar to open a door there.
+
+The bake draws a bridge 4 m wide inside its glass (`Width`) as a walk 3.2 m high: its floor paved as a plaza, a slab 60 cm
+deep under it and a roof 30 cm deep over it as a viaduct's, and glass along both sides, seen from the street and from
+the walk, a surface of the kind `Glazing` (`MI_Glazing`, the offices' pale glass, every bridge lit inside at night).
+A bridge may also be drawn by hand, between any two buildings -- across a street, a courtyard or a gap:
+`skybridge Link { From = (40m, -12m); To = (40m, 18m); Floor = 3; }` joins the building whose lot holds `From` to the one
+whose lot holds `To`, straight from the one to the other at `Floor` (counted from the ground floor of the higher of the
+two, each `FloorHeight` high), from where the line between its ends leaves the first lot to where it reaches the second and
+on into each by the setback of the edge it crosses and 50 cm (`DreamCity::PlaceDrawnSkybridges`); one the districts would
+have put between the same two buildings gives way to it. One that cannot be built is left out with `DCT5305`.
+
+People walk them: each is a way on foot of its own along the middle of its floor (a `Bridge` walkway,
+`DreamCity::WalkSkybridges`), from a door into the building at one end to a door into the building at the other, both
+made by the bake at its floor (`DreamCity::SkybridgeDoors`) -- so a grammar need not mark them.
+
+### Kerb
+
+How high the sidewalks stand above the carriageways: `Kerb = 15cm;`, which is what a city that does not say has, from 0
+to 30 cm (DCT2006 past that). The blocks whose roads have sidewalks stand as high, their lots, land, alleys, plazas and parks
+with them, and the bake draws a kerb's face where the carriageway meets them; what a street or corner profile lays on a
+sidewalk stands on it (`Roads.md`, A road's surface; `Grammar.md`, Street profiles). `Kerb = 0cm;` lays the streets
+flush.
+
+### Outskirts
+
+A city that is a world of its own, not set into a level that goes on round it, says how far out round its boundary to draw
+its ground: `Outskirts = 300m;`. Its land is carried on past its edge that far -- the ground the city gives, fitted to its
+streets, where it gives one, else flat -- and its rivers, lakes and sea too, as far as they reach; and a barrier a metre
+high stands across each road where it meets the boundary, kerb to kerb with its sidewalks, so nothing drives off the edge
+of the world. The ground is sampled out to the outskirts (`FDreamCityLayout::Outskirts`). Without it the city stops at its
+boundary.
+
+### Terraced parks
+
+On ground of its own (`Ground = Height(...)`), a city that says `ParkTerraces = 1.5m;` (50 cm at the least) cuts each park
+whose ground climbs that much or more across it into level terraces (`DreamCity::Parks::Terraces`, `DreamCityParks.h`):
+where the ground passes each multiple of the step -- its contours, the ground sampled every 2 m and drawn straight between
+-- each piece level halfway between the two, a piece of less than 8 m² given to the terrace beside it that it borders most,
+and a piece round another cut open so none has a hole. Each terrace is drawn as a lot is on ground of its own, as the park
+is, its walls standing where the land beyond it is higher or lower, a coping along their tops. Between each two terraces a
+step apart, at the middle of the longest run of edge they share, a flight of steps 2.4 m wide goes down from the upper's edge
+out across the lower, risers 16 cm at most and treads 32 cm deep; and where that run holds a straight stretch long enough,
+a ramp 1.8 m wide runs down along it on the lower's side, from 1.5 m in from the run's end towards the flight, falling 1 in
+8. Both are paved as plazas are, their sides as walls. A park that does not climb a step follows the ground as before. A
+block reserved whole as a park, a plaza or a square is open ground on ground of its own too, not a lot's terrace.
+
+### Dressing open ground
+
+`PlazaGrammar = Gardens;` and `ParkGrammar = Grove;` name grammars the open ground is dressed with: each plaza and square
+-- a block reserved as one, the ground a landmark's setback keeps clear -- with the first, each park with the second, and
+each terrace of a terraced park as a park of its own. Each is expanded as a lot of its own, in no block's lots (its `Use`
+`Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed its own), at the height it is drawn at;
+where it follows ground of its own, each piece it places, each polygon and each place it marks stands on the ground where it
+lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
+(`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).
+
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
-the highest hit), their surfaces and paint cut every 5 m so they follow it, and every lot stands at the lowest ground
-under its corners; lot bases and clearance are set before district and landmark `Height` expressions run. The bake
-leaves the blocks' land to the ground itself. Raised and sunken roads keep their own heights. It compiles only in the
-level that holds the actor (`DCT8005` otherwise).
+the highest hit), and every lot stands at the lowest ground under its corners; lot bases and clearance are set before
+district and landmark `Height` expressions run. Nothing reshapes the actor, so a road's surface is draped on it: its
+carriageway, sidewalks, crossings, median, parking, paint and lanes cut every 5 m and each point set at the ground's height
+under it. Either way the traffic is laid again from the roads as they then lie -- lanes, walkways and parking on the
+ground, not at the heights the roads were drawn at. The bake
+leaves the blocks' land to the ground itself. Raised and sunken roads keep their own heights; a sunken road's cuttings and
+the approaches to its tunnels lie under the actor until **Write To Landscape** opens them in a landscape's edit layer of the
+city's own (`Environment.md`). It compiles only in the level that holds the actor (`DCT8005` otherwise).
 
 In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and is an error in a city (`DCT2006`);
 `highest()` and `center()` are written without brackets, and `every()` and `where()` belong to a wall.
@@ -510,9 +1035,11 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
 | | | DCT8005 | no ground to stand on (project compile) |
 | | | DCT8006 | no paint where the city names it, or no level to read it from |
+| | | DCT8007 | a small road drawn by hand whose spline gives it a width, lanes, a median or a level: as wide as its class, on the ground (warning) |
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
+| | | DCT6005 | an override whose lot or piece is gone follows one like it where it stood (info; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |

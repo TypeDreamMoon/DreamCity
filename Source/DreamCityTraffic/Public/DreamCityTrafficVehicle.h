@@ -69,4 +69,16 @@ public:
 	{
 		return 270.0;
 	}
+
+	/** The furthest its wheels turn, degrees, for steering: the driver's full lock. */
+	virtual double GetTrafficMaxSteerAngle() const
+	{
+		return 35.0;
+	}
+
+	/** Whether it is wrecked, no car to drive: the traffic lets go of it, and never takes it up again until it is put away. */
+	virtual bool IsWrecked() const
+	{
+		return false;
+	}
 };

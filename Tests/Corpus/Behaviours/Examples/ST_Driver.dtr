@@ -1,0 +1,13 @@
+{
+    Parameters = { float Speed = 1; float Headway = 1; float Politeness = 0.3; float Patience = 10; }
+
+    State Root {
+        -> Root
+        State Impatient { if StandingFor(Params.Patience) and Tier()  do Honk(), Wait(Params.Patience) }
+        State ByTheShops {
+            if LotUse("Shop")
+            do Drive(Params.Speed * 0.7, Params.Headway * 1.3, Politeness = Params.Politeness), Wait(5)
+        }
+        State Driving { do Drive(Params.Speed, Params.Headway, Politeness = Params.Politeness), Wait(5) }
+    }
+}

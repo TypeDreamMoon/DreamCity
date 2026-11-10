@@ -128,6 +128,8 @@ bool FDreamCityLandmarkGroundLotsTest::RunTest(const FString& Parameters)
 	const FDreamCityId Id = DreamCity::LandmarkId(DreamCity::CityId(TEXT("Twin")), TEXT("Tower"));
 	TestFalse(TEXT("no errors"), With.HasErrors());
 
+	// The new town's grid reaches the tower's ground, and lays a street along it: the lots round it face its ground across
+	// that street, as lots across a street from a plaza do -- fronts of the street, tagged open and plaza.
 	int32 Along = 0;
 	int32 Tagged = 0;
 	for (const FDreamCityLot& Lot : With.Lots)
@@ -141,26 +143,20 @@ bool FDreamCityLandmarkGroundLotsTest::RunTest(const FString& Parameters)
 			const FVector2D& A = Lot.Polygon[Edge];
 			const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
 			const FDreamCityLotEdge& Out = Lot.Edges[Edge];
+			const double Reach = FMath::Max(FromBox(Footprint, A), FromBox(Footprint, B));
 			// Not the plazas and parks reserved elsewhere in the city, whose streets are tagged too.
-			const bool bOpen = Out.Tags.Contains(DreamCity::LotEdgeTags::Open) && Out.Tags.Contains(DreamCity::LotEdgeTags::Plaza) && !Out.Neighbor.IsValid();
-			// The setback ground is the footprint grown by the setback, mitred: its straight sides lie a setback from the box.
-			const bool bOnSide = FMath::Abs(FromBox(Footprint, A) - Setback) < 3.0 && FMath::Abs(FromBox(Footprint, B) - Setback) < 3.0
-				&& FMath::Abs(FromBox(Footprint, (A + B) * 0.5) - Setback) < 3.0;
-			if (bOnSide)
+			if (!Out.Tags.Contains(DreamCity::LotEdgeTags::Open) || Reach > 4000.0)
 			{
-				++Along;
-				TestTrue(FString::Printf(TEXT("%s: an edge along the tower's ground is a front, tagged open and plaza"), *Lot.Id.ToString()),
-					Out.Category == EDreamCityEdgeCategory::Front && bOpen && Out.Tags.Contains(DreamCity::LotEdgeTags::Plaza) && !Out.Neighbor.IsValid());
+				continue;
 			}
-			if (bOpen)
-			{
-				++Tagged;
-				const double Reach = FMath::Max(FromBox(Footprint, A), FromBox(Footprint, B));
-				TestTrue(FString::Printf(TEXT("%s: an open edge lies on the tower's ground (%.0f cm out)"), *Lot.Id.ToString(), Reach), Reach > Setback - 3.0 && Reach < Setback * 1.5);
-			}
+			++Tagged;
+			TestTrue(FString::Printf(TEXT("%s: an edge facing the tower's ground is a front, tagged plaza"), *Lot.Id.ToString()),
+				Out.Category == EDreamCityEdgeCategory::Front && Out.Tags.Contains(DreamCity::LotEdgeTags::Plaza));
+			TestTrue(FString::Printf(TEXT("%s: off its ground (%.0f cm out)"), *Lot.Id.ToString(), Reach), FMath::Min(FromBox(Footprint, A), FromBox(Footprint, B)) > Setback - 3.0);
+			Along += Out.Neighbor.IsValid() ? 1 : 0;
 		}
 	}
-	TestTrue(FString::Printf(TEXT("lots stand along the tower's ground (%d edges, %d open)"), Along, Tagged), Along >= 4 && Tagged >= Along);
+	TestTrue(FString::Printf(TEXT("lots face the tower's ground (%d edges, %d across a street)"), Tagged, Along), Tagged >= 4 && Along >= 4);
 	return true;
 }
 
@@ -249,7 +245,9 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 {
 	// The tower's 6 m of ground, paved: its footprint grown by the setback, 52 m by 42 m, wholly in its block.
 	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
+	// Its streets flush: open ground lies over the whole of its block, the roads drawn over it.
 	FDreamCityDefinition Definition = TwinTowns();
+	Definition.Kerb = 0.0;
 	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
 	Tower.Name = TEXT("Tower");
 	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), Footprint.Max, FVector2D(Footprint.Min.X, Footprint.Max.Y) };
@@ -306,6 +304,7 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 	for (const TCHAR* Name : { TEXT("Plaza"), TEXT("Square") })
 	{
 		FDreamCityDefinition Reserved = TwinTowns();
+		Reserved.Kerb = 0.0;
 		Reserved.Districts[NewDistrict].Reserve[0].Name = Name;
 		const FDreamCityLayout Paved = DreamCity::BuildCity(Reserved);
 		TArray<FDreamCitySurfaceMesh> Bare;
@@ -316,6 +315,23 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 		if (Paving)
 		{
 			TestEqual(TEXT("all of it"), AreaOf(*Paving, Down), AreaOf(Paved.Plazas), AreaOf(Paved.Plazas) * 0.001);
+		}
+	}
+
+	// A kerb above its roads, it is cut round them, as high as the land round it: none of it under a road.
+	{
+		FDreamCityDefinition Reserved = TwinTowns();
+		Reserved.Districts[NewDistrict].Reserve[0].Name = TEXT("Plaza");
+		const FDreamCityLayout Paved = DreamCity::BuildCity(Reserved);
+		TArray<FDreamCitySurfaceMesh> Bare;
+		DreamCity::BakeStreets(Paved, Bare);
+		const FDreamCitySurfaceMesh* Paving = SurfaceOf(Bare, EDreamCitySurfaceKind::Plaza);
+		if (TestNotNull(TEXT("kerbed, the plaza is paved"), Paving))
+		{
+			const double Whole = AreaOf(Paved.Plazas);
+			const double Area = AreaOf(*Paving, Down);
+			TestTrue(FString::Printf(TEXT("off the roads round it (%.0f of %.0f m2)"), Area / 1e4, Whole / 1e4), Area < Whole * 0.95 && Area > Whole * 0.4);
+			TestFalse(TEXT("a kerb above them"), Paving->Positions.ContainsByPredicate([](const FVector3f& Point) { return !FMath::IsNearlyEqual(Point.Z, 13.0f, 0.5f); }));
 		}
 	}
 

@@ -8,6 +8,12 @@ every piece, for the bake and for everything after it.
 
 ## What the asset keeps
 
+`UDreamCityData::Points` holds the places people and vehicles go to (`FDreamCityPoint`): every point a grammar or a street
+profile marked (`Grammar.md`, Points), on its lot or its road; and, on every lot that is built, or for something, and
+marked no door, a door the bake made in the middle of its front, at the line its building stands back to -- an inner lot's
+on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Each lot keeps what it is
+for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
+
 `UDreamCityData::Expansion` holds, as the bake left them:
 
 - the city's compiled grammars and the kits they are built from (the compiler, `DreamCityCompiler`, is UncookedOnly and
@@ -19,9 +25,13 @@ A lot's own overrides (another grammar, lot.* values) are already in the asset's
 (`Overrides.md`) grows nothing: it has an actor of its own.
 
 The expansion is written in bulk, as the asset's surfaces and pieces are: the structs' properties in binary, each name
-once, behind a fingerprint of the structs' layout -- 26 KB for the library's island, two grammars and two kits. An
-asset whose fingerprint does not match the build reading it reads as empty and says so (`LogDreamCity`); baking it
-again brings it back.
+once, behind a fingerprint of the structs' layout and beside a schema of it, each struct's properties in order by name
+and kind (`DreamCityBinarySchema.h`) -- 26 KB for the library's island, two grammars and two kits. A build whose
+structs are as the fingerprint says reads it straight back; one whose structs have changed since reads it by the
+schema, field by field by name: a field added since keeps its default, one gone or of another kind it cannot take is
+passed over, an integer becomes a floating point, an enumerator is found by its name. An asset written before there
+was a schema (data version 28 and older) whose fingerprint does not match reads as empty and says so
+(`LogDreamCity`); baking it again brings it back.
 
 The asset also keeps the meshes and materials drawing may load as soft references in `RuntimeAssets`, outside the
 bulk data. Cooking follows those references even when the level has no baked cell actors: kit alternatives, palettes,
@@ -33,11 +43,13 @@ grammar's kit and places its pieces with `DreamCity::PlacePiece`: the mesh given
 rule's; turned into the scope's axes and stretched along them; the engine's unit cube made the slot's box where there is
 no mesh; moved by hand last. It runs on any thread. Pinned by `DreamCity.Runtime.Expand.*`: the whole small test town,
 with every kind of override, grown again from its asset and gathered as the bake gathers, is the baked town, every
-transform to the bit and every triangle. A piece laid with `Fit = Deform` where its scope is bent is the one exception:
-the bake draws its mesh bent along the curve, as triangles that keep the mesh's normals, tangents, colours and texture
-coordinates (`Project.md`, Baking), and a lot grown at run time has no
-mesh source to bend -- a cooked game keeps none -- so it lays that piece on its chord, as the Expand Building and City
-Street Pieces nodes do.
+transform to the bit and every triangle. A piece laid with `Fit = Deform` where its scope is bent, and one cut where its
+tiling ends, the bake draws as triangles of its mesh -- bent along the curve, keeping the mesh's normals, tangents,
+colours and texture coordinates, or cut out of it (`Project.md`, Baking) -- and a lot grown at run time has no mesh
+source to bend or cut, a cooked game keeping none; so the bake keeps those triangles in the asset as well, by the piece's
+identity (`UDreamCityData::MadePieces`), and the run-time component, growing the lot again, draws them instead of
+laying the piece, as the baked cells do (`FDreamCityBuildingTarget::MadeOf`). The Expand Building and City Street Pieces
+nodes, which give points, still give such a piece on its chord.
 
 ## In PCG
 
@@ -46,7 +58,9 @@ Street Pieces nodes do.
 | A lot | a Polygon2D, its fields as `DC/*` attributes | `DreamCityLotData.h` |
 | A road network | a PCGEx cluster and its roads as paths | `DreamCityNetworkData.h`, `PCGEx.md` |
 | A building's pieces | points | Expand Building |
+| A building's polygons | a dynamic mesh | Expand Building |
 | A road's street pieces | points | City Street Pieces |
+| The streets and the ground | a dynamic mesh | City Surfaces |
 
 **Expand Building** (`UDreamCityExpandBuildingSettings`, a runtime module, so a packaged game can run it) takes lots on
 its Lots pin and the city's asset (`City`, overridable) and gives, per lot and in their order, a point data with the
@@ -56,8 +70,13 @@ lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh
 the mesh's own; always at least four of them, so a spawner set to four finds every one -- and `DC/Tint`, the piece's
 tint as a linear colour, white when its rule gives none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
 material overrides from those and its instance data from `DC/Tint` (the instance data packer by attribute) draws
-them. The asset is loaded on the game thread;
-lots grow on any. Preparation snapshots the expansion and detached lot identities on the game thread, so every time
+them. On its `Polygons` pin it gives what the lots' grammars made of polygons -- a `poly()`, a roof, a tiling's cut
+edge -- every lot's of the execution in one dynamic mesh (`UPCGDynamicMeshData`), gathered as the bake gathers them, a
+section per material in the material it is drawn in: as many triangles as the bake drew of them. The materials, and the
+first material of every mesh a kit or a rule names, which a tiling's cut edge is drawn in, are found when the node
+prepares, so nothing is loaded on a worker; a mesh given by hand to a piece whose cut edge is drawn in it is the one thing
+looked up there. The PCG Geometry Script Interop plugin's Spawn Dynamic Mesh draws it. The asset is loaded on the game
+thread; lots grow on any. Preparation snapshots the expansion and detached lot identities on the game thread, so every time
 slice uses the same revision even if the editor rebakes the asset during generation. The expansion is not copied per
 execution: every execution and runtime component of one revision shares one immutable copy
 (`UDreamCityData::GetExpansionSnapshot`), made again when the revision changes or the asset is loaded or undone. The
@@ -81,7 +100,16 @@ points Expand Building gives, so one spawner draws both: a point per piece at th
 the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
 and half-open, so a cell holds the pieces the bake and the run-time component put in it (`DreamCity::StreetPiecesInBounds`)
 -- or every piece with `bInBounds` off, in one point data. Preparation copies them before worker execution, as City Lots
-does. The streets' own surfaces are not in PCG: the bake and the run-time component draw those.
+does. They are the bake's, not grown again: a street profile dresses the scopes of a road the layout shaped, which the
+asset does not keep, so there is nothing for a graph to grow them from but what the bake grew.
+
+**City Surfaces** (`UDreamCitySurfacesSettings`) gives the streets and the ground -- every surface of the asset but the
+buildings', which Expand Building gives: carriageways, sidewalks, the ground, markings, decks and tunnels, what the street
+profiles made of triangles -- as one dynamic mesh, a section per surface in the material the bake drew it in: the
+triangles whose middles lie in the bounds the graph runs in, as City Street Pieces counts its pieces, or every one with
+`bInBounds` off (`DreamCity::SurfacesInBounds`). Its materials are loaded when it prepares. So a graph can draw a whole city
+from its asset -- City Surfaces, City Lots and Expand Building, City Street Pieces -- with a Static Mesh Spawner and Spawn
+Dynamic Mesh.
 
 The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to
@@ -139,12 +167,40 @@ proxies, and prepares the new revision.
   go, 26.6 of its 28.4 ms (`DreamCity.Runtime.Stream.PlacedPiecesAreAddedAFewAnUpdate`).
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
-- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy: each lot's footprint
-  raised to its height, one dynamic mesh a cell, of the boxes' muted material, with no collision and no shadow -- the
-  city's skyline before its buildings. One cell's proxy is made per update, nearest first; it stays while its cell grows
-  and goes once the cell is grown, or once the cell is further than `FarRange` and half a cell. A city grown at run time
-  has no HLODs built from its meshes; the proxies stand in for them
-  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`).
+- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy, one dynamic mesh a
+  cell, of the boxes' muted material, with no collision and no shadow -- the city's skyline before its buildings: the
+  cell's far mesh where the asset has one made at the component's `CellSize` (below), else each lot's footprint raised
+  to its height. One cell's proxy is made per update, nearest first; it stays while its cell grows and goes once the cell
+  is grown, or once the cell is further than `FarRange` and half a cell
+  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`,
+  `DreamCity.Runtime.Stream.ProxiesDrawTheFarCellsMadeAtTheirCellSize`).
+
+### Far cells
+
+What a baked city's cells have in their HLODs, a city grown at run time has in its far cells: each cell's buildings as one
+coarse mesh, kept in the asset (`UDreamCityData::FarCells`, `FarCellSize`). The city actor's **Build Far Cells** button
+(`ADreamCityActor::BuildFarCells`) makes them at its Dream City Runtime component's `CellSize` -- with none, the size they
+were made at last, else 128 m -- and the commandlet with `-FarCells`, or `-FarCells=<cm>` (`Project.md`, The commandlet).
+For each cell with lots -- the lots the component would grow there, those let go of left out -- every building is grown
+again from the asset as the bake grew it and gathered whole: its polygons, the triangles the bake made of a piece it bent
+or cut, every other piece's mesh as the engine builds it to draw it, the unit cube for a slot without one; a mesh that is
+not there is drawn nowhere, so not there either. A cell of more than 4000 triangles is then made one closed shell: the
+voxels its triangles pass through -- the cell's size over 96, a metre at least -- and every voxel the outside cannot reach
+past them, the rooms behind a building's walls whatever they are made of, are solid, and its surface is found by marching
+cubes midway between solid and not and turned to face out. Thousands of pieces a few centimetres apart are one surface, as
+they look from far off, which quadric error then simplifies towards 4000 triangles; a vertex a collapse would put past what
+the cell holds, a voxel round it, is taken back to it (`DreamCity::Project::MakeFarCells`). Simplifying the pieces as they
+are could not: a closed piece keeps four triangles at least, and a cell of the island city ten thousand pieces. As many
+cells are made side by side as there are worker threads. The triangles are kept flat, a building's corners left sharp, and
+are drawn in one material, as the footprints are. Reading meshes' sources, they are made in the editor and its commandlets
+only.
+
+A bake empties them -- they would no longer be its buildings -- and keeps the size they were made at: build them again after
+one, or bake with `-FarCells`. Until then the component draws the lots' footprints
+(`DreamCity.Runtime.Far.FarCellsAreEachCellsBuildingsSimplified`,
+`DreamCity.Runtime.Far.FarCellsReadThePiecesMeshesAndWhatTheBakeBent`: every triangle of every building there before it is
+simplified, each piece's faces covered facing out; a cell of more than its target after, a closed shell facing out of no
+more than a quarter past it, none beyond the cell's buildings by more than two voxels).
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
@@ -176,9 +232,22 @@ dropping a cell took 22.2 ms.
 hundredths of a millisecond, the total by up to one -- and are printed every run (`LogDreamCity`), so they can be read
 again on other hardware.
 
+## By night
+
+The library's materials read the time of day from one collection of parameters, `/DreamCity/Materials/MPC_DreamCity`:
+its `Night` is 0 by day and 1 at night, between at dusk and dawn, and what gives light at night gives it as it darkens
+(`Kits.md`, The library's meshes). A city's actor sets it with its `UDreamCityNightComponent` (`DreamCityNight.h`): from
+the level's sun -- its directional light that is the atmosphere's sun, else its first -- light with the sun 4 degrees up
+and dark from 6 degrees under the horizon, smoothly between (`DreamCity::Night::FromSunElevation`), or as its `Night`
+says with `bFollowSun` off; a level whose own day and night sets the collection turns `bSetMaterials` off.
+
+A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
+place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. While it is dark the component
+stands a light of its own at each of the `MaxLights` street lights nearest the view (32, up to 256), within `Reach`
+(120 m): point lights, the `ShadowedLights` nearest of them casting shadows (none unless asked: each costs a shadow of its
+own), `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
+as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit by their lenses alone.
+
 ## Not yet
 
-- Expand Building gives pieces only, not the grammars' polygons; the runtime component draws those itself. In the
-  graph editor the node says how many polygons the lots it grew made and left out.
-- Cells grown at run time have proxies of their lots' masses (`FarRange`), not HLODs built from their meshes; a baked
-  city's cells have those.
+- Far cells are made whole, every cell, and a bake empties them all: one lot changed is every cell made again.

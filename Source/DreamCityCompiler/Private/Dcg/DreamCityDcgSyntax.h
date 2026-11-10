@@ -48,7 +48,11 @@ namespace DreamCity::Dcg
 
 	struct FAstRule
 	{
+		/** Qualified by the groups it is written in: L00.Cell for a rule of Cell written in L00 { ... }. */
 		FString Symbol;
+		/** The group it is written in, qualified -- L00, or L00.Bay -- or empty at the grammar's top. A name it reads is
+		 *  looked for in its own symbol's group first, then in each group it is written in, inner first, then at the top. */
+		FString Group;
 		FSourcePos Pos;
 		TArray<FAstAttr> Attrs;
 		int32 Condition = INDEX_NONE;
@@ -103,6 +107,6 @@ namespace DreamCity::Dcg
 	/** Builds the syntax tree. Errors become diagnostics; the parser skips to the next rule and carries on. */
 	FAstFile Parse(TArray<FToken> Tokens, TArray<FDreamCityDiagnostic>& Diagnostics);
 
-	/** The words that begin an operator, a tail or a terminal in a rule body. */
+	/** The words that begin an operator, a tail or a terminal in a rule body, or a case of a switch. */
 	bool IsBodyKeyword(FStringView Word);
 }

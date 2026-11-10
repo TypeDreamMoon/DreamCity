@@ -121,8 +121,11 @@ A grammar tints with them (`Grammar.md`, Terminals): `mesh(Kit.Shutter, Tint = p
 piece draws its colour from a stream of its own identity, so the colours never move a piece or change what else is
 drawn. The colour reaches the material as the instance's custom data 0 to 2, linear -- a Per Instance Custom Data 3
 Vector node with index 0 and a white default reads it -- on every path that draws pieces: the preview, the cell bake,
-a city grown at run time, and the PCG graph's spawner. The plugin's own surfaces (`M_Surface`) multiply their colour by
-it; a pack's materials show it only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
+a city grown at run time, and the PCG graph's spawner. A piece the bake makes of triangles -- bent along a curve, or cut
+where its tiling ends -- is a surface, with no custom data: its tint goes into its corners' colour instead, white given them
+first where its mesh has none (`DreamCityBakeSource::Tint`). The plugin's own surfaces (`M_Surface`, `M_RoofTiles`) multiply
+their colour by both, the custom data and the vertex colour's RGB, which the kit's own meshes and a grammar's polygons leave
+white; a pack's materials show a tint only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
 one declared twice too (`DCK2002`).
 
 ## The kit editor
@@ -150,6 +153,12 @@ cell a property not written, with what the slot compiles to greyed in it and in 
   to be made on what is there.
 - While the tab is open the roots are watched: a file changed by a text editor or a pull shows as it is now, and a
   file added or removed appears or goes. The tab's own writes read back as what it holds, and change nothing.
+- **Undo** and **Redo** over the table (Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, in the tab; a cell being typed in undoes its
+  own typing first) put back what an edit wrote and write it again, an edit at a time: a cell committed, a slot added or
+  removed, the pivots set, a rename -- the kit and every grammar it changed, as one. The tab keeps the last 100 edits
+  since it opened (`FDreamCityKitFiles::Undo`). An edit is undone only while every file it wrote is still as it left
+  it: one changed since by a text editor or a pull is not written over, and nothing is undone; a new edit forgets what
+  was undone.
 - A file that does not lex or parse is listed with its diagnostics and is not edited until its text is fixed.
   Double-clicking a diagnostic, or **Open file**, opens the file in VS Code at its line (`DreamCitySourceLinks.h`;
   without VS Code, in whatever opens the file's type).
@@ -255,7 +264,7 @@ piece.
 ### Importing a kit
 
 ```powershell
-UnrealEditor-Cmd <project> -run=DreamCityImportKit -Folder=/Game/Fence/Meshes -Kit=@game/kits/Fence [-Recursive] [-Force]
+UnrealEditor-Cmd <project> -run=DreamCityImportKit -Folder=/Game/Fence/Meshes -Kit=@game/kits/Fence [-Recursive] [-Force] [-Rules=<file.ini>] [-Preset=CitySample]
 ```
 
 writes the file the kit's package names (here `<project>/DCity/kits/Fence.dck`) with a slot per static mesh in the
@@ -279,12 +288,31 @@ PascalCase, a name that would start with a digit starts with `Slot`, and names t
 (`Window`, `Window2`). Every slot says above it that its name is a guess. The kit is compiled with the meshes' bounds
 before it is written; a file already there is replaced only with `-Force`.
 
+**Import rules** guess more of a slot from its mesh's name without its `SM_` prefix -- `-Rules=<file>`, else the project's
+`DCity/kits/_import-rules.ini`, else the plugin's own `Library/kits/_import-rules.ini` (`DreamCity::Dck::ParseImportRules`).
+Each is a regular expression matched ignoring case: under `[Categories]`, `Windows = Win(dow)?` puts a slot whose mesh's name
+matches in the category `Windows` -- the first that matches, in order -- written under the slots as `category Windows =
+{ ... };` unless a slot has that name; under `[Tileable]`, a match makes the slot `Tileable`; under `[Tags]`, `inside =
+(^|_)In($|_)` tags it; and under `[Pairs]`, `Sides = L, R` makes two meshes whose names differ only in their last part, one
+`L` and the other `R`, mirror images, both `Mirrorable` and each tagged `pair:<the other slot>`. Each guess is said above its
+slot (`/// guessed: name; Windows by Win(dow)?; Tileable by Tile`). The modulus four in five of the pieces 50 cm wide or more
+are a whole number of wide, within 2% each, is said at the top for a grammar's header (`// header: Modulus = 100cm.`,
+`DreamCity::Dck::GuessModulus`); a kit's own arguments mean nothing
+(`DreamCity.Grammar.Dck.ImportRulesGuessCategoriesTilesTagsAndPairs`).
+
+**City Sample's building meshes**, `SM_BLDG_<City>_L<Level>_<Variant>_<Part>_<Index>_N<LOD>` under its `Content/Building`,
+come in with `-Preset=CitySample` as a kit per city and variant, the package `-Kit` gives as a prefix: `-Kit=@game/kits/CitySample`
+writes `CitySample_NY_A`, `CitySample_SF_B` and so on. A slot per mesh of the finest detail, `N1` -- the others are left out --
+named `L<Level>_<Part>_<Index>`, tagged `city:<City>` and `level:<Level>`, in a category per part (`Walls`, `CornerExs`); a
+`CornerEx` or `CornerIn` is `Mirrorable`. Each kit says City Sample's content is for Unreal Engine projects only
+(`DreamCity::Dck::WriteCitySampleKits`, `DreamCity.Grammar.Dck.CitySampleMeshesComeInAsAKitPerCityAndVariant`).
+
 ### Importing City Sample's shape grammars
 
-City Sample grows its buildings with UE's PCG shape grammars. A shape grammar definition (an `SGD_` asset) stacks
-slots up a building's walls, one per level, and names for each the rule (a `RULE_` asset) that splits it along the
-face: a fit string, in the spelling DreamCity's fitter reads, and the modules its symbols stand for, each a length
-that places a mesh or is left empty.
+City Sample grows its buildings and dresses its streets with UE's PCG shape grammars. A shape grammar definition (an
+`SGD_` asset) stacks slots up a building's walls, one per level, or lays them side by side across a road, and names for
+each the rules (`RULE_` assets) that split it along the face or the road: a fit string, in the spelling DreamCity's
+fitter reads, and the modules its symbols stand for, each a length that places a mesh or is left empty.
 
 ```powershell
 pwsh -NoProfile -File Tools\dcc.ps1 import-sgd -Sgd /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A -Kit @game/kits/CHA_A -Grammar @game/grammars/CHA_A
@@ -339,7 +367,7 @@ grammar Example(Kit = "@game/kits/Example", MinFrontage = 500cm)
 Both files are compiled before either is written, the kit with the meshes and the grammar against the kit; a mesh
 that is not in the project is reported, and a city built with the kit reports it too (`DCK8002`) until it is
 brought in. A file already there is replaced only with `-Force`. A horizontal definition -- a road's cross-section,
-City Sample's `Roads/` -- is refused: roads are not imported.
+City Sample's `Roads/` -- is a street profile ([below](#importing-city-samples-streets)).
 
 What a building grammar has no place for is listed at the top of the grammar and printed by the import: a slot's
 offset, a corner slot, a slot the main grammar does not stack, a rule's position on its slot, up vector, random
@@ -352,20 +380,63 @@ ranges, offset, scale and spline meshes, and a definition that runs its spline r
   module with a mesh, or else a `C_CE`, writes its `FC` as that piece, unscaled, starting at the face's start, its
   origin where the module puts it (`FC(Size = 0.1cm) -> mesh(Kit.L01_CornerEx_01, Fit = None, Place = 0)`), mirrored
   when the slot is. A footprint's corner is where one face begins, so each gets the piece once and `LC` stays a gap.
-  The inside corners, halves and variants are in the kit and nothing places them: a corner that turns the other way,
-  or by another angle, gets the outside piece too.
+  Where the face begins at an inside corner, a level whose rule has a `C_I` module with a mesh, or else a `C_CI`,
+  places that piece instead, as a rule of its own before the outside one (`FC(Size = 0.1cm) when edge.start_turn < 0deg
+  -> mesh(Kit.L01_CornerIn_01, ...)`). The halves and variants at other angles are in the kit and nothing places them: a
+  corner turning by another angle takes the outside or the inside piece, as it turns.
 - **Narrow faces.** A level whose string needs more than its face has places nothing there (`DCG5021`), and some of
   City Sample's strings need faces over 30 m wide. The grammar says, above the levels, which level needs the widest
   face and how wide, and so does the import; give such a grammar lots that wide and deep.
 
 City Sample's content is never part of DreamCity. A project imports from it with City Sample's
 `Plugins/Experimental/CitySamplePCG` copied into its `Plugins` and enabled -- the definitions and rules alone need
-only PCG and PCG Primitives of its dependencies -- and City Sample's `Content/Building` copied into its own for the
-meshes most rules name. The definitions' and rules' classes are Blueprints of the engine's PCG Primitives plugin
+only PCG and PCG Primitives of its dependencies; the definitions' and rules' folder, `Content/PCG/DataAssets`, is all the
+import reads -- and City Sample's `Content/Building` copied into its own for the meshes most rules name, its `Road`,
+`Prop` and `Megascans` for the streets'. The definitions' and rules' classes are Blueprints of the engine's PCG Primitives plugin
 (`/PCGPrimitives/Grammar/BP/BP_ShapeGrammarDefinition`), read by their fields' names (`DreamCity::Sgd::Read`); a
 project that cannot enable the engine's plugin without rebuilding engine modules can carry a plugin of the same name
 with its `Content/Grammar` alone. The test `DreamCity.Grammar.Sgd.ReadsAndImportsACitySampleBuilding` reads and
 imports SGD_CHA_A where the plugin is, and says it skipped where it is not.
+
+### Importing City Sample's streets
+
+```powershell
+pwsh -NoProfile -File Tools\dcc.ps1 import-sgd -Sgd /CitySamplePCG/PCG/DataAssets/Roads/Sidewalk_A/SGD_Sidewalk_A -Kit @game/kits/Sidewalk_A -Grammar @game/grammars/Sidewalk_A
+```
+
+writes a horizontal definition as a kit and a street profile ([Grammar.md](Grammar.md), Street profiles), the profile
+named as its file (`DreamCity::Sgd::Write`). It dresses each sidewalk where one of the definition's slots holds a curb --
+a rule of it named for one, as City Sample's are -- and the carriageway otherwise; `-Part=Sidewalk` or `-Part=Road` says
+which instead.
+
+- **A sidewalk's** slots run from the street line to the kerb: as the definition lists them where it runs its spline
+  reversed, as City Sample's sidewalks do, the other way round where not. Those past the last slot that holds a curb lie
+  on the carriageway -- `SGD_Sidewalk_A`'s parked cars and their marks -- and are left out: DreamCity lays its own
+  parking (`City.md`, Road classes) and parks its own cars. The right sidewalk (`RightWalk`) is split across into the
+  slots in that order, the left one (`LeftWalk`) in the other, its pieces mirrored; a slot that is `Scalable` takes up
+  what the sidewalk's width leaves over, the widest where none is. Heights are over the sidewalk's top -- its highest
+  slot's -- so `Sidewalk_A`'s curb stands 4 cm below it. The carriageway is left to the road's own surfaces.
+- **A carriageway's** slots are split across the road (`Road`) as the main grammar says -- `Road_City`'s "C,Sep,C", a lane
+  either side of its separator -- its heights over its lowest slot's, and the sidewalks are left bare. A definition's
+  shortest width is the profile's `MinWidth`.
+- **Along the road** each slot is split by each of its rules, module symbols prefixed with the slot's and the side's --
+  `Right_Sidewalk_R2_A` -- any character a `.dcg` cannot write a `_` (City Sample's paving modules are `1-5A`). A module
+  of a scalable length is a strip: it fills its cell, across its slot and along its length, bent along the road
+  (`Fit = Deform`) -- paving, a curb. Any other with a mesh is a piece at its own size (`Fit = None`), standing the
+  rule's position of the way across its slot -- `Place = 0.8421` for `Sidewalk_A`'s lamps -- `1 - ` that where its side
+  or its slot is mirrored, and its rule's offset over its slot's height (`Offset`); a module without one is a gap.
+- **The kit** has a slot per mesh, in a road's section's axes -- X across, Y along, Z up -- its `Up` the module's axis
+  along the road and its `Forward` the one across, the mesh standing on Z. `Size` is the piece's own, from its mesh's
+  bounds scaled as its rule says, a strip's its slot's width and its module's length, and `Pivot` where the module puts
+  the mesh's origin. A slot is named as a building's are (`GuessSlotName`), or after the mesh's folder where that leaves
+  a single lower-case word, as a scanned asset's does (`uh4ocfafa_LOD0` in `Fire_Hydrant_02/` is `Fire_Hydrant_02`). A
+  piece whose mesh is not in the project stands in at its slot's width and its module's length: import again once the
+  meshes are brought in, for the pieces' own sizes and their places across their slots.
+
+What a profile has no place for is listed at its top and printed by the import: a rule's up vector, random ranges and
+spline meshes, and a corner slot -- `SGD_Sidewalk_Corners` -- laid along the road as any other, since a road's corners
+are a corner profile's (Grammar.md, Corner profiles). The test `DreamCity.Grammar.Sgd.ReadsAndImportsCitySamplesStreets`
+reads and imports `SGD_Sidewalk_A` and `SGD_Road_City` where the plugin is.
 
 ## The library's meshes
 
@@ -389,14 +460,61 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
   up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
-- The street kit -- a lamp post, a street tree, a bollard, a bench and a kerb stone -- is modelled as a street
+- The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
+  street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
   onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
   mesh is cut at every joint of the road, so one with few triangles follows a curve as well as one with many. The lamp's arm reaches
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
   they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
-  green, drawn once per road.
+  green, drawn once per road. The vending machine stands with its back on the street line, X = 0, and its front to the
+  road; its cabinet, its first material slot, is the ceramic a kit recolours.
+- The street kit's traffic lights, `SignalStart` and `SignalEnd`, stand at a corner's start and end as a corner profile
+  has its axes (X from the street line to the kerb, Y along it): a post, an arm reaching 4 m along +X over the
+  carriageway, and a head of three dark lenses across its end, facing -Y and +Y -- back at the traffic coming in by
+  the corner's start, and by its end. The traffic draws the lamp lit over a lens (`Traffic.md`, The lamps), the kit's
+  `SM_SignalLamp`, a 24 cm disc facing +X about its middle, in `MI_SignalGreen`, `MI_SignalYellow` or `MI_SignalRed`.
+- Its `NamePlate` is a slender post with a plate on its top, 90 cm along Y, 24 cm high and 2 cm thick about the post's
+  axis, a dark blue-grey enamel (`MI_SignPlate`): its faces lie 1 cm either side of the axis, their middles 2.64 m up,
+  where a profile marks them with `point("name")` for the bake to write the road's title on (`Grammar.md`, Name plates).
+  Its `Stain` is a slab a metre square and a centimetre thick, in the palette `Grime` -- oil, nearly black and a little
+  glossy, or a dull brown-grey grime -- drawn by the masked master `/DreamCity/Materials/M_Stain`: solid at the
+  middle, fading to nothing at the edge, which a coarser noise over the world makes ragged and a dither, moving from
+  frame to frame, softens. Stretched to any size, a piece stays a stain.
+- Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
+  start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats, blank -- the library's
+  corner profiles mark its face with `point("word")` and the bake writes the city's `StopWord` on it in the name plates'
+  lettering (`Grammar.md`, Name plates); `YieldStart` and `YieldEnd`, a triangle point down 60 cm along
+  each side, red round a white middle; each on a post, its face 3 mm behind the front of its box -- a blank one's at it (`MI_SignRed`,
+  `MI_SignWhite`).
+- Its direction sign, each modelled from its corner at the origin: `DirectionPost`, 20 cm square and 7.3 m high, capped;
+  `DirectionArm`, 6 m along X over the carriageway,
+  18 cm square; and `DirectionPlate`, 4.4 m along X, 12 cm thick and 2.4 m high, its face along -Y a guide sign's blue
+  (`MI_GuideBlue`) framed in white --
+  where a corner profile marks its face with `point("directions")` the bake draws which way leads where (`Grammar.md`,
+  Direction signs).
+- Its bus and tram stops' pieces: `BusSign`, a pole on a foot with a round plate 50 cm across on its top in the name plates'
+  enamel, its faces 1 cm either side of the pole's axis along Y and their middles 2.45 m up -- where the library's stop
+  profile marks them with `point("title")` and the bake writes the line's title -- and below it a timetable's case, its
+  two faces 36 cm wide and 79 cm high in `Timetable` (a deep navy behind glass, every one softly lit at night), 3.5 cm
+  either side of the axis and their middles 1.375 m up, where the profile marks them with `point("timetable")` and the
+  bake writes the line's stops; and `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street
+  line, X = 0, glazed along the first two-thirds of its back and part of the way out at its first end, a bench along the
+  back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
+  its back, facing the road and the street line, and across its last end, facing out along the street and in.
+- Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 1 m along Y -- a sill on the
+  ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
+  `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
+  sheets of paper, a few cans on their sides and a crushed carton scattered over a metre square, none more than 6 cm high.
+- What stands in a gore (`Grammar.md`, Gore profiles): `Cushion`, a crash cushion 80 cm wide and 4.5 m long along Y,
+  its face to the traffic at Y = 0 -- a dark panel with amber stripes leaning out from its middle -- and its back against
+  the nose at Y = 4.5 m, six amber bays between dark diaphragms on two steel skids; and `Delineator`, a white post 80 cm
+  high on a dark foot with two amber bands near its top (`MI_Hazard`, a muted amber).
+- A short post that keeps vehicles off a corner's sidewalk, `HazardPost`, 16 cm across and 80 cm high: dark, a foot a little
+  wider, and amber (`MI_Hazard`) and dark bands in turn over its upper part (`Grammar.md`, Corner profiles, `corner.posts`).
+- A column of light for a walk or a square, `LightColumn`: a dark plinth 30 cm square and 50 cm high, a shaft 16 cm square
+  up to 3.2 m in `LightStrip` -- a milky white by day, every one lit a cool white at night -- and a dark cap, 3.4 m high.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
@@ -405,9 +523,27 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
-  modelled in it), Leaves and Lens -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
-  kind of street surface, a town wall's and a viaduct's among them. Texture
+  modelled in it), Leaves, Lens, and a modern city's Ceramic (nearly white, for a kit's colours to tint), PaleGlass and
+  Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
+  `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
+- Both masters give light of their own as `Emissive` says -- a traffic light's lamps, a tunnel's -- and at night as
+  `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`
+  times `NightGlow`, in `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
+  all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
+  gives its corners, from its identity, in their colour's alpha -- white otherwise. A street lamp's `Lens` lights at night, every one; two windows in five
+  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
+  materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
+  `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
+  name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
+- A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
+  changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
+  sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
+  random; lit `Day` by day (2) and `AtNight` at night (6), as the collection's `Night` says. Positions in the world say where on
+  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
+  shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
+  day, as a poster lit from behind is, and 4 at night, each held 12 s.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

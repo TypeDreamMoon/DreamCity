@@ -90,6 +90,36 @@ namespace DreamCityIds
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Face).Text(TEXT("inner")).Int(Ordinal));
 	}
 
+	FMade WholeLot(const FDreamCityId& Face, const FDreamCityId& Edge, const int32 Ordinal, const bool bRecord)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord);
+		Builder.Id(Face).Text(TEXT("whole"));
+		if (Edge.IsValid())
+		{
+			Builder.Id(Edge);
+		}
+		else
+		{
+			Builder.Text(TEXT("inner"));
+		}
+		return Make(Builder.Int(Ordinal));
+	}
+
+	FMade LotPiece(const FDreamCityId& Building, const int32 Ordinal, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Building).Text(TEXT("piece")).Int(Ordinal));
+	}
+
+	FMade LotOver(const FDreamCityId& Piece, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Piece).Text(TEXT("over")));
+	}
+
+	FMade LotSpan(const FDreamCityId& A, const FDreamCityId& B, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Text(TEXT("span")).Id(Smaller(A, B)).Id(Larger(A, B)));
+	}
+
 	FMade Party(const FDreamCityId& A, const FDreamCityId& B, const int32 Ordinal, const bool bRecord)
 	{
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Party, FDreamCityId(), bRecord).Id(Smaller(A, B)).Id(Larger(A, B)).Int(Ordinal));

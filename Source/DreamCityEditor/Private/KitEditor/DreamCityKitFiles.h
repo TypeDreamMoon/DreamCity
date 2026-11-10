@@ -100,7 +100,63 @@ public:
 	/** Writes a text source in the encoding it was read in. */
 	static bool WriteText(const FString& Path, const FString& Text, EDreamCityKitFileEncoding Encoding);
 
+	/**
+	 * What the edits wrote, a step at a time, to be undone and done again: a step is everything one edit wrote -- the
+	 * .dck, and for a rename the grammars that name the slot too -- each file as it was before and after. A write made
+	 * outside BeginStep and EndStep is a step of its own. A step that wrote nothing is none.
+	 */
+	void BeginStep(const FString& What);
+	void EndStep();
+
+	/** Writes another text source -- a grammar a rename changes -- from Before to NewText, in its encoding, as a write of
+	 *  the open step. False when it is not Before on disk any more, is read-only, or could not be written. */
+	bool WriteSource(const FString& Path, const FString& Before, const FString& NewText, EDreamCityKitFileEncoding Encoding);
+
+	/** What Undo would undo and Redo do again; empty when there is nothing to. */
+	FString UndoName() const;
+	FString RedoName() const;
+
+	/**
+	 * Puts every file the last step wrote back as it was before it -- only when each is still as the step left it, else
+	 * nothing is written and OutError says which changed -- and keeps the step to be done again. Redo does the step done
+	 * last again, likewise. A new step forgets every step undone.
+	 */
+	bool Undo(FString& OutWhat, FString& OutError);
+	bool Redo(FString& OutWhat, FString& OutError);
+
+	/** How many steps are kept to undo; the oldest go past it. */
+	static constexpr int32 MaxSteps = 100;
+
 private:
+	/** One file a step wrote, as it was before and after. */
+	struct FChange
+	{
+		FString Path;
+		FString Before;
+		FString After;
+		EDreamCityKitFileEncoding Encoding{};
+	};
+
+	struct FStep
+	{
+		FString What;
+		TArray<FChange> Changes;
+	};
+
+	TArray<FStep> Done;
+	TArray<FStep> Undone;
+	int32 OpenSteps = 0;
+	FString OpenWhat;
+	/** Whether the open step has written anything yet: its first write makes it a step. */
+	bool bOpenRecorded = false;
+	bool bReplaying = false;
+
+	/** A file written, into the open step or a step of its own. */
+	void Record(const FString& Path, const FString& Before, const FString& After, EDreamCityKitFileEncoding Encoding);
+
+	/** Writes each file of Step back as it was before it (Back) or after it, when each is as the other side has it. */
+	bool Replay(const FStep& Step, bool bBack, FString& OutError);
+
 	FDreamCityPackages Packages;
 	TArray<TSharedRef<FDreamCityKitFile>> KitFiles;
 

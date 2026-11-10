@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDeform.h"
+#include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
@@ -16,10 +18,13 @@
 #include "DreamCityData.generated.h"
 
 class FObjectPreSaveContext;
+class FDreamCityFittedGround;
+class UTexture2D;
 class UInstancedStaticMeshComponent;
 class UMeshComponent;
 struct FDreamCityBakeCache;
 struct FDreamCityLayout;
+struct FDreamCityWire;
 
 // A compiled city, as an asset: its layout -- network, blocks, lots, each with its identity -- and what a bake made of
 // it: the streets and the grammars' polygons as triangles, the kit pieces as instances grouped by mesh, and what the
@@ -36,7 +41,7 @@ enum class EDreamCitySurfaceKind : uint8
 	Sidewalk,
 	Crossing,
 	Median,
-	/** Lane, centre and stop lines. */
+	/** Lane, centre and stop lines, turn arrows and words: white paint (DreamCity::RoadPaint). */
 	Marking,
 	/** A grammar's poly(...), of the material it names. */
 	Building,
@@ -59,6 +64,40 @@ enum class EDreamCitySurfaceKind : uint8
 	Trackbed,
 	/** A rail line's rails. */
 	Rail,
+	/** What a sunken road runs between: the walls of its cutting, a tunnel's walls and roof, and the portals over its mouths
+	 *  (DreamCityViaducts.h). */
+	Tunnel,
+	/** The walls between a city's terraces on ground of its own, where a lot stands above or below the land round it
+	 *  (DreamCityTerrain.h). */
+	Retaining,
+	/** What gives light of its own: the lamps along a tunnel's roof (DreamCityViaducts.h). */
+	Lamp,
+	/** Overhead wires a street profile hangs from point to point (DreamCityStreetProfiles.h). */
+	Cable,
+	/** A kerb's face, where the carriageway meets the sidewalk or the block that stands above it (FDreamCityStreets::Kerb). */
+	Kerb,
+	/** The glass along a bridge between buildings (DreamCitySkybridges.h). */
+	Glazing,
+	/** Words written on what a profile placed: a road's title on its name plates (DreamCityLettering.h). */
+	Lettering,
+	/** A lane for buses alone, painted from crossing to crossing (FDreamCityRoadSurface::LeftBusLane). */
+	BusLane,
+	/** Lines painted yellow: a centre line nobody overtakes across (FDreamCityRoadMarking::bYellow). */
+	MarkingYellow,
+	/** A lane for bicycles by the kerb, painted from crossing to crossing (FDreamCityRoadSurface::LeftBikeLane). */
+	BikeLane,
+	/** A junction's face paved in colour, in place of its carriageway (FDreamCityJunction::bPaved). */
+	ColourPaving,
+	/** Tactile paving on a sidewalk: its guiding strip, and the tiles warning of a crossing (FDreamCityRoadSurface::LeftTactile). */
+	Tactile,
+	/** The dark blocks of a hump across the carriageway before a stop line, between its yellow ones (FDreamCityRoadSurface::Humps):
+	 *  rubber standing on the carriageway, not paint. */
+	Hump,
+	/** Panels of light on the faces of the piers holding the raised roads and rail lines up, where the city says PierLights
+	 *  (DreamCity::BakePierLights). */
+	LightPanel,
+	/** A hump's yellow blocks, between its dark ones. */
+	HumpYellow,
 };
 
 /**
@@ -230,6 +269,20 @@ struct TStructOpsTypeTraits<FDreamCityInstanceGroup> : TStructOpsTypeTraitsBase2
 	};
 };
 
+/** Where a sunken road or line is open to the sky -- a cutting, out to the outsides of its walls -- each corner at the height of
+ *  its floor there (DreamCity::OpenCuts). */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityOpenCut
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector> Ring;
+
+	UPROPERTY()
+	FBox2D Bounds = FBox2D(ForceInit);
+};
+
 /** A lot the city let go of (FDreamCityLotOverride::bDetached), as it was last grown: its building's polygons and
  *  pieces, for a lot actor of its own. */
 USTRUCT()
@@ -246,6 +299,53 @@ struct DREAMCITYELEMENTS_API FDreamCityDetachedLot
 	UPROPERTY()
 	TArray<FDreamCityInstanceGroup> Instances;
 };
+
+/** A lot's piece the bake made of triangles -- bent along a curve (Fit = Deform), or cut where its tiling ends -- as it
+ *  drew them, world space: for whatever grows the lot again to draw it so. A game has no mesh source to bend or cut. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityMadePiece
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Instance;
+
+	UPROPERTY()
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+};
+
+/** One cell's buildings as one coarse mesh, world space, for a city grown at run time to draw far away
+ *  (DreamCity::Project::MakeFarCells): the lots in the cell, as UDreamCityRuntimeComponent counts them, simplified. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityFarCell
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FIntPoint Cell = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	FDreamCitySurfaceMesh Mesh;
+};
+
+/** The words a district's signs are written with (DreamCity::LetterSigns); the city's where District is invalid. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCitySignWords
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId District;
+
+	UPROPERTY()
+	TArray<FString> Words;
+};
+
+namespace DreamCity
+{
+	/** The words the signs of a lot are written with: its district's where SignWords gives some, else the city's. */
+	DREAMCITYELEMENTS_API TConstArrayView<FString> SignWordsFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+}
 
 /**
  * What growing a lot needs once the compiler is gone, as the bake kept it: the grammars the city compiled and the kits
@@ -276,6 +376,11 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FString> MissingMeshes;
 
+	/** The words signs are written with (DreamCity::LetterSigns): the city's, its district invalid, and each district's that
+	 *  gives its own. */
+	UPROPERTY()
+	TArray<FDreamCitySignWords> SignWords;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;
@@ -287,6 +392,9 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 
 	const FDreamCityGrammarIR* FindGrammar(FName Name) const;
 	const FDreamCityKit* FindKit(FStringView Name) const;
+
+	/** The words the signs of a lot are written with: its district's where it gives some, else the city's. */
+	TConstArrayView<FString> WordsFor(const FDreamCityLot& Lot) const;
 	const FDreamCityInstanceOverride* FindPiece(const FDreamCityId& Instance) const;
 	bool MeshExists(const FString& Mesh) const;
 
@@ -363,6 +471,102 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	/** How wide the strip by each kerb cars park in is, cm; 0 for none. */
 	UPROPERTY()
 	double Parking = 0;
+
+	/** A controlled-access road, a freeway's: no lights where it runs, and traffic merging onto it gives way. */
+	UPROPERTY()
+	bool bControlled = false;
+
+	/** Its speed limit, km/h; 0 takes its Rank's. */
+	UPROPERTY()
+	double Speed = 0;
+
+	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
+	UPROPERTY()
+	EDreamCityControl Control = EDreamCityControl::Auto;
+};
+
+/** The tags of FDreamCityPoint the city itself reads. */
+namespace DreamCity::PointTags
+{
+	/** A way into a building: the city lays a path from it to the nearest street line it faces (DreamCityConnections.h). */
+	inline const FName Door(TEXT("door"));
+	/** Where a car comes out of a building, a garage's door: the city lays a driveway from it across the sidewalk, the kerb
+	 *  dropped, to the nearest carriageway it faces (DreamCityConnections.h). */
+	inline const FName Drive(TEXT("drive"));
+	/** A way onto open ground: a park, a plaza, a square. */
+	inline const FName Entry(TEXT("entry"));
+	/** Somewhere to sit. */
+	inline const FName Seat(TEXT("seat"));
+	/** Somewhere to wait for a bus or a tram. */
+	inline const FName Stop(TEXT("stop"));
+	/** Where a street profile hangs an overhead wire: the bake hangs a cable from it to the next point of its line, and keeps
+	 *  no point there (DreamCity::HangWires). */
+	inline const FName Wire(TEXT("wire"));
+	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
+	inline const FName Light(TEXT("light"));
+	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
+	 *  and keeps no point there (DreamCity::Lettering). */
+	inline const FName Name(TEXT("name"));
+	/** The face of a stop sign: the bake writes the city's stop word on it, facing its way, and keeps no point there. */
+	inline const FName Word(TEXT("word"));
+	/** The face of a bus or tram stop's sign: the bake writes the title of the stop's line on it, facing its way, and keeps no
+	 *  point there. */
+	inline const FName Title(TEXT("title"));
+
+	/** A stop sign's timetable's face, point("timetable", Size = ...): the bake writes its line's title and stops there, the
+	 *  stop it stands at marked (DreamCity::Lettering::ShapeTimetable). */
+	inline const FName Timetable(TEXT("timetable"));
+	/** Something people do not step past from a sidewalk onto its road: a guard rail along the kerb, marked at its middle.
+	 *  No way over the road away from its crossings is laid by one (FDreamCityWalkGraph), and it is no place to go to. */
+	inline const FName Barrier(TEXT("barrier"));
+}
+
+/**
+ * A place people and vehicles go to: as a grammar or a street profile marked it with point(...), or as the bake made it
+ * where a lot marked none -- a door in the middle of a built lot's front, at its building's line, an entry in the middle of
+ * each street side of open ground.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityPoint
+{
+	GENERATED_BODY()
+
+	/** H(Instance, scope) of the point(...) that marked it; for one the bake made, of the scope "door[k]" or "entry[k]" of
+	 *  its lot. */
+	UPROPERTY()
+	FDreamCityId Id;
+
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** Where it stands, cm. */
+	UPROPERTY()
+	FVector Location = FVector::ZeroVector;
+
+	/** The way it faces, level: out of the building, from a seat. */
+	UPROPERTY()
+	FVector Forward = FVector::ForwardVector;
+
+	/** The lot it is on; none for a street profile's. */
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	/** A street profile's: the road's sub-edge it was placed along; a corner profile's, the road whose end it stands nearer. */
+	UPROPERTY()
+	FDreamCityId Road;
+
+	/** A corner profile's: the node of the junction whose corner it stands on. */
+	UPROPERTY()
+	FDreamCityId Junction;
+
+	/** Made by the bake where none was marked. */
+	UPROPERTY()
+	bool bMade = false;
+
+	bool HasTag(const FName Tag) const
+	{
+		return Tags.Contains(Tag);
+	}
 };
 
 UCLASS(BlueprintType)
@@ -381,9 +585,17 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityBakedRoadClass> RoadClasses;
 
+	/** The junctions the .dct runs as it says, over their roads' classes, by node: indices into Network's nodes. */
+	UPROPERTY()
+	TMap<int32, EDreamCityControl> JunctionControls;
+
 	/** Whether traffic keeps to the right (Drive = Right): a road's forward lanes lie on the right of the way it is drawn. */
 	UPROPERTY()
 	bool bKeepRight = true;
+
+	/** How finely the meshes a bake makes of its cells build their distance fields (DistanceFields in the .dct). */
+	UPROPERTY()
+	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;
 
 	/** The root every seed of the city derives from (DreamCity::SeedFor), for what draws its randomness from identities
 	 *  at run time as the bake did. */
@@ -418,9 +630,50 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityInstanceGroup> StreetPieces;
 
+	/** The places people and vehicles go to (FDreamCityPoint): what the grammars and street profiles marked with point(...),
+	 *  and the doors and entries the bake made where they marked none. */
+	UPROPERTY()
+	TArray<FDreamCityPoint> Points;
+
 	/** The lots let go of, apart from the rest: never in Surfaces or Instances. */
 	UPROPERTY()
 	TArray<FDreamCityDetachedLot> Detached;
+
+	/** The lots' pieces the bake made of triangles, by identity: drawn so where a lot grows again (Runtime.md), as they
+	 *  are in Surfaces. */
+	UPROPERTY()
+	TArray<FDreamCityMadePiece> MadePieces;
+
+	/** The cells a city grown at run time draws far away, ordered by Y and then X, made in the editor from the lots' buildings
+	 *  (DreamCity::Project::MakeFarCells). A bake empties them, as they would no longer be its buildings; a runtime
+	 *  component with no far cell of its cell size draws the lots' footprints raised instead. */
+	UPROPERTY()
+	TArray<FDreamCityFarCell> FarCells;
+
+	/** The buildings' ways out and where they meet the streets, as the bake laid them: where a car leaves a garage onto
+	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
+	UPROPERTY()
+	TArray<FDreamCityConnection> Connections;
+
+	/** What the fills laid when it was baked, as keeping its small roads keeps them (FDreamCityLayout::Filled). */
+	UPROPERTY()
+	TArray<FDreamCityKeptStreet> FilledStreets;
+
+	UPROPERTY()
+	TArray<FDreamCityKeptArea> FilledAreas;
+
+	/** The cell size (cm) the far cells were made at, kept when a bake empties them: what making them again makes them at. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	double FarCellSize = 0.0;
+
+	/** Where its sunken roads and lines are open to the sky: what writing it into a landscape opens the landscape in. */
+	UPROPERTY()
+	TArray<FDreamCityOpenCut> Cuts;
+
+	/** The overrides whose lot or piece the city no longer makes, by the identity each keeps, and the lot or piece each
+	 *  follows: one like it where it stood. A plot whose claimed lot is gone follows it there too. */
+	UPROPERTY()
+	TMap<FDreamCityId, FDreamCityId> Followed;
 
 	/** What its lots are grown with at run time. */
 	UPROPERTY()
@@ -440,6 +693,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FString> LevelPaths;
 
+	/** What it read of its level when it was compiled, as one number: the editor tells the city fell behind its level when
+	 *  what is there now no longer gives it (DreamCity::Project::LevelFingerprint). 0 compiled without a level. */
+	UPROPERTY()
+	uint64 LevelFingerprint = 0;
+
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	int32 Errors = 0;
 
@@ -453,6 +711,29 @@ public:
 	UPROPERTY()
 	int32 Revision = 0;
 
+	/** What the city is to what grows and lies round it: where it has built, how far from that and from its edge a place is,
+	 *  and the ground it draws (DreamCityEnvironment.h). */
+	UPROPERTY()
+	FDreamCityEnvironment Environment;
+
+	/** The city's environment at a place: how built it is, how far from what is built and from the city's edge, the ground
+	 *  the city draws there. Nothing built, and far, where the city was baked with none. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dream City|Environment")
+	FDreamCityEnvironmentSample SampleEnvironment(FVector Location) const;
+
+	/**
+	 * The environment as a texture, for a material -- a landscape's, its grass's -- to read: red how built a place is, green
+	 * how far from what is built as a share of Range, blue how far from the city's edge, 0.5 on it, less inside and more
+	 * outside, as a share of twice Range, alpha whether the city draws ground. Its texture coordinates over the world are
+	 * (X, Y) less Min, over Size (GetEnvironmentArea). None where the city was baked with no environment.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Environment")
+	UTexture2D* MakeEnvironmentTexture(float Range = 10000.0f) const;
+
+	/** The rectangle the environment covers, cm. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dream City|Environment")
+	void GetEnvironmentArea(FVector2D& Min, FVector2D& Size) const;
+
 	int32 InstanceCount() const;
 
 	/** Whether an actor at ActorPath ("Folder/Label") is something it read: one of LevelPaths, or in a folder that is. */
@@ -464,8 +745,17 @@ public:
 	/** A lot by identity; INDEX_NONE when the city has none. */
 	int32 FindLot(const FDreamCityId& Lot) const;
 
+	/** A lot by identity, or, gone, the lot its override follows (Followed); INDEX_NONE when the city has neither. */
+	int32 FindLotOrFollowed(const FDreamCityId& Lot) const;
+
 	/** Whether a lot was let go of: it has an actor of its own, and nothing grows it again. */
 	bool IsDetached(const FDreamCityId& Lot) const;
+
+	/** The triangles the bake made a piece of, by its identity: null for a piece laid as an instance. */
+	const TArray<FDreamCitySurfaceMesh>* FindMadePiece(const FDreamCityId& Instance) const;
+
+	/** A cell's far mesh, made at CellSize: null when there is none, or the far cells were made at another size. */
+	const FDreamCitySurfaceMesh* FindFarCell(const FIntPoint& Cell, double CellSize) const;
 
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
 	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use; street
@@ -485,10 +775,25 @@ public:
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
 
-	/** The data version the asset was saved at, INDEX_NONE when it was not loaded from a package; and the one this build
-	 *  writes. An asset saved at an older one lacks what later versions added, and a bake brings it up to date. */
-	int32 SavedVersion() const;
+	/** The data version what it holds was made at: the one it was saved at while it is as it was read, this build's once
+	 *  it is baked again or when it was never read from a package; and the one this build writes. An asset made at an
+	 *  older one lacks what later versions added, and a bake brings it up to date. */
+	int32 MadeVersion() const;
 	static int32 LatestVersion();
+
+	/** Whether it was made by a DreamCity that keeps what its fills laid (FilledStreets): one saved before has none to
+	 *  keep, whatever its fills laid, until it is baked again. */
+	bool KeepsFills() const;
+
+	/**
+	 * What this asset, made at data version Made, lacks that a bake now would give it: what later versions bake for every
+	 * city, and what they bake from what this one has -- the lamps of its tunnels, the crossings of its rail lines on the
+	 * ground, the portals of those under it, the places people wait at its bus stops, what it read of its level, the ways
+	 * out of its lots, what its fills laid. What a later version bakes only for a city whose sources ask for it, it does
+	 * not lack while its sources are as they were: they could not have asked then. Nothing lacking, the asset is up to
+	 * date, older as it is, and saving it again writes it at the latest version.
+	 */
+	TArray<FString> LackingSince(int32 Made) const;
 
 	virtual void PostLoad() override;
 
@@ -501,6 +806,9 @@ public:
 private:
 	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
 	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
+
+	/** The revision it was read at: another, it has been baked since, and holds what this build makes (MadeVersion). */
+	int32 ReadRevision = INDEX_NONE;
 };
 
 namespace DreamCity
@@ -510,9 +818,31 @@ namespace DreamCity
 	 *  not load. */
 	DREAMCITYELEMENTS_API FString SurfaceMaterialPath(const FDreamCitySurfaceMesh& Surface);
 
+	/** The ends of the roads at a node as its junction is drawn to meet them: each road's carriageway's and sidewalks' corners
+	 *  where it is cut there, at their heights. */
+	DREAMCITYELEMENTS_API TArray<FVector> JunctionCuts(const FDreamCityLayout& Layout, int32 Node);
+
+	/** How thick an overhead wire is drawn, cm, round how many sides, and how far apart its joints are along it at most. */
+	inline constexpr double WireRadius = 1.5;
+	inline constexpr int32 WireSides = 6;
+	inline constexpr double WireJoint = 100.0;
+
+	/** An overhead wire drawn as a thin tube along the curve it hangs in, its texture running along it in centimetres. */
+	DREAMCITYELEMENTS_API void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire);
+
+	/** A ring of a junction at the heights it is drawn at: a corner that is one of Cuts at its height, those between two such
+	 *  graded along the ring between them; with none, each corner on the face, at DefaultAt. */
+	DREAMCITYELEMENTS_API TArray<double> GradedRingHeights(TConstArrayView<FVector2D> Ring, TConstArrayView<FVector> Cuts, TFunctionRef<double(const FVector2D&)> DefaultAt);
+
 	/** A fingerprint of everything surfaces are drawn from: their kinds and materials, their triangles, and what a mesh
 	 *  authored once a surface keeps it. */
 	DREAMCITYELEMENTS_API uint64 SurfacesFingerprint(TConstArrayView<FDreamCitySurfaceMesh> Surfaces);
+
+	/** A fingerprint of what surfaces draw, whatever order their triangles, or the surfaces themselves, come in: each
+	 *  triangle's corners -- where they are, their texture coordinates, and what a mesh authored -- in its kind and material.
+	 *  A square of a city made again where nothing changed but the order of what lies in it, as when a road elsewhere moves,
+	 *  keeps it: the preview does not draw it again, nor a cell bake it again. */
+	DREAMCITYELEMENTS_API uint64 SurfacesContentFingerprint(TConstArrayView<FDreamCitySurfaceMesh> Surfaces);
 
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
 	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
@@ -540,7 +870,17 @@ namespace DreamCity
 	 * road's strips keeping their texture coordinates; paint as thin strips a little above; and town walls, standing
 	 * their height from below the ground, or laid on it where their grammars build them. Given a cache, a junction
 	 * whose face and cuts are as they were is taken from it instead of being triangulated again; the surfaces come out
-	 * the same to the bit.
+	 * the same to the bit. Into OutCuts, where given, where the sunken roads and lines are open to the sky (OpenCuts).
 	 */
-	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache = nullptr);
+	/** The height a block's land is drawn at on flat ground: the mean of the heights along the roads round it, a kerb above
+	 *  them where they have sidewalks, and a little below, cm. */
+	DREAMCITYELEMENTS_API double BlockLandHeight(const FDreamCityLayout& Layout, int32 Block);
+
+	/** The height open ground -- a plaza, a square, a park not cut into terraces -- is drawn at, at a point of the block it
+	 *  lies in: the ground fitted to the streets there where the city has ground of its own, else its block's land; a little
+	 *  above either, cm. */
+	DREAMCITYELEMENTS_API double OpenGroundHeight(const FDreamCityLayout& Layout, const FDreamCityFittedGround& Ground, int32 Block, const FVector2D& Point);
+
+	DREAMCITYELEMENTS_API void BakeStreets(const FDreamCityLayout& Layout, TArray<FDreamCitySurfaceMesh>& OutSurfaces, FDreamCityBakeCache* Cache = nullptr,
+		TArray<FDreamCityOpenCut>* OutCuts = nullptr);
 }

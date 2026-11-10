@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "DreamCityDiagnostic.h"
 #include "DreamCityJunction.h"
+#include "DreamCityLayoutTypes.h"
 #include "DreamCityRoadSurface.h"
 
+struct FDreamCityBlock;
 struct FDreamCityIdentityRecord;
 struct FDreamCityNetwork;
 
@@ -41,6 +43,75 @@ struct FDreamCityStreetClass
 
 	/** Higher is more important. Merged junctions stand where their most important roads met. */
 	int32 Rank = 1;
+
+	/** A controlled-access road, a freeway: no lights where it runs and nobody crossing it on foot, and a road that meets it
+	 *  only merges onto it or leaves it on the kerb's side (Roads.md, What moves along the streets). */
+	bool bControlled = false;
+
+	/** A way for people on foot alone: no lanes and no paint, its carriageway paved and walked along its middle, in steps
+	 *  where it climbs steeply (Roads.md, A pedestrian way). */
+	bool bFoot = false;
+
+	/** The lane by the kerb each way is for buses alone, where that way has two lanes or more (Traffic.md, Bus lanes). */
+	bool bBusLane = false;
+
+	/** Its lanes turning across the oncoming are painted with guide lines through the junctions they come into
+	 *  (DreamCityGuides.h; Roads.md, Guide lines). */
+	bool bGuides = false;
+
+	/** How far apart the crossings over its roads away from their junctions are, cm: one every so far between the crossings at
+	 *  its ends, where there is room; 0 for none (Roads.md, Crossings between junctions). */
+	double Midblock = 0;
+
+	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
+	EDreamCityControl Control = EDreamCityControl::Auto;
+
+	/** Its traffic's speed limit, km/h; 0 takes the limit of its Rank. */
+	double Speed = 0;
+
+	/** A way on foot that carries people up it, an escalator: how fast, cm/s; 0 for a way they walk. People stand on it,
+	 *  going up it only (Transit.md, Stations' escalators). */
+	double Moving = 0;
+
+	/** How its centre line and the lines between its lanes are painted (Roads.md, The paint). */
+	EDreamCityCentreLine CentreLine = EDreamCityCentreLine::White;
+	EDreamCityLaneLine LaneLine = EDreamCityLaneLine::Solid;
+
+	/** A shoulder by each kerb this wide, a line along its inside, and a lane for bicycles inside that this wide, cm: the
+	 *  carriageway's, its lanes beside them; 0 for none (Roads.md, The paint). */
+	double Shoulder = 0;
+	double BikeLane = 0;
+
+	/** Each lane coming to a crossing is painted with a diamond 38 m and 58 m before it, where there is room (Roads.md, The paint). */
+	bool bDiamonds = false;
+
+	/** The faces of the junctions its roads come into are paved in colour (Roads.md, The paint). */
+	bool bJunctionPaving = false;
+
+	/** What no traffic crosses of the faces of the junctions its roads come into is hatched (Roads.md, Hatched zones). */
+	bool bChannelize = false;
+
+	/** Tactile paving on its sidewalks: a guiding strip this far in from the kerb, cm, and tiles warning of each crossing by it; 0 for
+	 *  none (Roads.md, Tactile paving). */
+	double Tactile = 0;
+
+	/** A hump across its carriageway a little before each stop line (Roads.md, The paint). */
+	bool bHumps = false;
+
+	/** Traffic coming into a junction of three roads or more by its roads is shown which way leads where, on a sign a corner
+	 *  profile stands before the junction (corner.first_directions; Grammar.md, Direction signs). */
+	bool bDirections = false;
+
+	/** A yellow line along each kerb of its roads with no parking beside it (Roads.md, The paint). */
+	EDreamCityNoParking NoParking = EDreamCityNoParking::None;
+
+	/** The middle of the junctions of three roads or more its roads come into is a box nobody stops in, painted in yellow
+	 *  (Roads.md, Hatched zones). */
+	EDreamCityKeepClear KeepClear = EDreamCityKeepClear::None;
+
+	/** A row of short posts stands along the kerb round the corners of the junctions of three roads or more its roads come
+	 *  into, where a corner profile says so by corner.posts (Grammar.md, Corner profiles). */
+	bool bCornerPosts = false;
 };
 
 struct FDreamCityStreetSettings
@@ -50,6 +121,9 @@ struct FDreamCityStreetSettings
 	FDreamCityStreetClass Default;
 
 	bool bKeepRight = true;
+
+	/** How high a kerb stands above the carriageway, cm (FDreamCityStreets::Kerb). */
+	double Kerb = 0;
 
 	const FDreamCityStreetClass& ClassOf(FName Class) const
 	{
@@ -76,11 +150,40 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 	/** One per sub-edge: how much more of it, cm, the junctions at its two ends asked for than it has (DCT5201); 0 where they fit. */
 	TArray<double> Overlaps;
 
+	/** One per sub-edge: how much of it, cm, the junctions at its two ends leave over -- its length less what they ask of it,
+	 *  less than 0 where they overlap; 0 for the boundary. */
+	TArray<double> Spare;
+
+	/**
+	 * How high a kerb stands above the carriageway, cm. A road's strips and a junction's face and kerbs lie at the
+	 * carriageway's height; a sidewalk -- a road's, or round a junction's corner -- stands Kerb above it, as does a block
+	 * whose roads have sidewalks, with what lies in it: its land, its lots, its alleys, plazas and parks. Where the
+	 * carriageway meets what stands above it, a kerb's face. 0: flush from wall to wall.
+	 */
+	double Kerb = 0;
+
+	/** How high a road's sidewalk on one side stands above its carriageway: Kerb where it has one, else 0. */
+	double KerbOf(int32 SubEdge, bool bRight) const;
+
+	/** How high a block stands above its roads: Kerb where a road round it has a sidewalk on its side, else 0. */
+	double BlockKerb(const FDreamCityBlock& Block) const;
+
+	/** How high the sidewalks round a node's corners stand above its face: Kerb, but where ways for people on foot alone
+	 *  meet, whose face is paved as they are. */
+	double CornerKerb(const FDreamCityNetwork& Network, int32 Node) const;
+
 	TArray<FDreamCityDiagnostic> Diagnostics;
 
 	/** Everything paved or walked on at a node: its face, as a fan of pieces round the node, and the sidewalk
 	 *  round each of its corners, each counter-clockwise. The pieces overlap; their union is the surface. */
 	TArray<TArray<FVector2D>> NodeSurface(int32 Node) const;
+
+	/** NodeSurface's pieces at their heights: a face's on its plane through Z, its node's height (FaceHeight); a taper's
+	 *  corners at the freeway's. */
+	TArray<TArray<FVector>> NodeRings(int32 Node, double Z) const;
+
+	/** The height of a node's face at a point: on the plane through Z, its node's height, at the node, leaning by its Tilt. */
+	double FaceHeight(int32 Node, double Z, const FVector2D& Point) const;
 
 	/** Everything paved or walked on along a sub-edge between its junctions: the carriageway and its sidewalks,
 	 *  each counter-clockwise. */
@@ -91,6 +194,25 @@ namespace DreamCity
 {
 	/** Shapes every junction and every road of the network. A pure function of its inputs. */
 	DREAMCITYELEMENTS_API FDreamCityStreets ShapeStreets(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings);
+
+	/**
+	 * Where ramps meet a freeway (FDreamCityJunction::bMerge): brings each ramp to the freeway's height at its nose, easing
+	 * back to its own by its far end -- its surface, its paint and its lanes with it -- and sets the tapers' corners at the
+	 * freeway's heights where they lie. A ramp's heights are drawn from its far end to the node, and its nose lies far short of
+	 * the node, so without it the ramp meets the freeway below it or above. ShapeStreets runs it; run it again whenever the
+	 * roads' heights change after.
+	 */
+	DREAMCITYELEMENTS_API void FitMerges(const FDreamCityNetwork& Network, FDreamCityStreets& Streets);
+
+	/**
+	 * Where a raised or sunken road meets a junction, brings it to the junction face's height where it is cut, easing back to
+	 * its own by its far end -- its surface, its paint and its lanes with it. A road's heights run to its node, but it is cut
+	 * short of it, the more so the more sharply it meets the others: a ramp coming down to a street was still metres up where
+	 * the junction began, and the face and its corners were graded steeply up to meet it. Roads on the ground meet their
+	 * faces as their ground sets them; a merge's ramps meet their freeway as FitMerges brings them. ShapeStreets runs it; run
+	 * it again whenever the heights change after.
+	 */
+	DREAMCITYELEMENTS_API void FitLandings(const FDreamCityNetwork& Network, FDreamCityStreets& Streets);
 
 	/**
 	 * Merges junctions too near each other to be shaped apart, as PlanJunctionMerges plans: each group becomes one

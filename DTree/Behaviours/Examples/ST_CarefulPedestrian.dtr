@@ -1,0 +1,25 @@
+// Someone who steps onto a road only with time to spare: asked at every crossing, they go where nothing comes and, at lights,
+// where the road has red for longer than crossing takes them and Spare seconds more.
+StateTree(Name="Behaviours/Examples/ST_CarefulPedestrian", Root="Plugin.DreamCity", Schema=Person)
+{
+    Parameters = { float Spare = 6; }
+    Tags       = { DreamCity.Decide.Person; }
+
+    State Root {
+        do CrossRule(Ask)
+        -> Answer on Cross
+
+        State Walking { do Wait(Forever = true) }
+        State Answer {
+            on Cross
+            -> Walking
+
+            State Go {
+                if Event.bTrafficClear
+                   and (not Event.bLights or (Event.Light == Red and Event.LightLeft > Event.Takes + Params.Spare))
+                do AnswerCross(true)
+            }
+            State Stay { do AnswerCross(false) }
+        }
+    }
+}

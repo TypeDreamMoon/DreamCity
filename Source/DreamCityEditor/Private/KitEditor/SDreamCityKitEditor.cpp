@@ -19,6 +19,7 @@
 #include "KitEditor/SDreamCityKitViewport.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
@@ -540,6 +541,46 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText_Lambda([this]
+						{
+							const FString What = Files->UndoName();
+							return What.IsEmpty() ? LOCTEXT("NothingToUndo", "Nothing to undo") : FText::Format(LOCTEXT("UndoTip", "Undo {0} (Ctrl+Z)"), FText::FromString(What));
+						})
+						.IsEnabled_Lambda([this] { return !Files->UndoName().IsEmpty(); })
+						.OnClicked_Lambda([this] { Undo(); return FReply::Handled(); })
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("GenericCommands.Undo"))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText_Lambda([this]
+						{
+							const FString What = Files->RedoName();
+							return What.IsEmpty() ? LOCTEXT("NothingToRedo", "Nothing to do again") : FText::Format(LOCTEXT("RedoTip", "Do {0} again (Ctrl+Y)"), FText::FromString(What));
+						})
+						.IsEnabled_Lambda([this] { return !Files->RedoName().IsEmpty(); })
+						.OnClicked_Lambda([this] { Redo(); return FReply::Handled(); })
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("GenericCommands.Redo"))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
 						.Text(LOCTEXT("AddSlot", "Add slot"))
 						.ToolTipText(LOCTEXT("AddSlotTip", "Add an empty slot after the kit's last one; name it in its row"))
 						.IsEnabled_Lambda([this] { const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile(); return File && File->Outline.Find(SelectedKit) != nullptr; })
@@ -861,13 +902,62 @@ bool SDreamCityKitEditor::Write(FDreamCityKitFile& File, const FDreamCityDckEdit
 		return true;
 	}
 	FString Error;
-	if (!Files->Write(File, Edit.Text, Error))
+	Files->BeginStep(Done);
+	const bool bWritten = Files->Write(File, Edit.Text, Error);
+	Files->EndStep();
+	if (!bWritten)
 	{
 		SetStatus(Error, true);
 		return false;
 	}
 	SetStatus(FString::Printf(TEXT("%s: %s"), *FPaths::GetCleanFilename(File.Path), *Done), false);
 	return true;
+}
+
+void SDreamCityKitEditor::Undo()
+{
+	FString What;
+	FString Error;
+	if (!Files->Undo(What, Error))
+	{
+		SetStatus(Error, true);
+		return;
+	}
+	Refresh();
+	SetStatus(FString::Printf(TEXT("Undid %s"), *What), false);
+}
+
+void SDreamCityKitEditor::Redo()
+{
+	FString What;
+	FString Error;
+	if (!Files->Redo(What, Error))
+	{
+		SetStatus(Error, true);
+		return;
+	}
+	Refresh();
+	SetStatus(FString::Printf(TEXT("Did %s again"), *What), false);
+}
+
+FReply SDreamCityKitEditor::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	// What a cell being typed in did not take: the tab's own undo.
+	const FModifierKeysState& Keys = Event.GetModifierKeys();
+	if (Keys.IsControlDown() && !Keys.IsAltDown())
+	{
+		if (Event.GetKey() == EKeys::Z && !Keys.IsShiftDown())
+		{
+			Undo();
+			return FReply::Handled();
+		}
+		if (Event.GetKey() == EKeys::Y || (Event.GetKey() == EKeys::Z && Keys.IsShiftDown()))
+		{
+			Redo();
+			return FReply::Handled();
+		}
+	}
+	return SCompoundWidget::OnKeyDown(Geometry, Event);
 }
 
 void SDreamCityKitEditor::SetStatus(const FString& Message, const bool bError)
@@ -1335,10 +1425,17 @@ void SDreamCityKitEditor::ApplyRename(FDreamCityKitFile& File, const FString& Ki
 		Targets.Add(Grammar);
 	}
 
+	// The kit and its grammars written as one edit, undone and done again as one.
 	const FString OldName = Row->Name;
 	FDreamCityDckEdit Edit;
 	Edit.Text = Rename.Files[0].Text;
-	if (!Write(File, Edit, FString::Printf(TEXT("renamed %s to %s"), *OldName, *NewName)))
+	const FString Done = FString::Printf(TEXT("renamed %s to %s"), *OldName, *NewName);
+	Files->BeginStep(Done);
+	ON_SCOPE_EXIT
+	{
+		Files->EndStep();
+	};
+	if (!Write(File, Edit, Done))
 	{
 		return;
 	}
@@ -1354,7 +1451,7 @@ void SDreamCityKitEditor::ApplyRename(FDreamCityKitFile& File, const FString& Ki
 	for (int32 Index = 1; Index < Rename.Files.Num(); ++Index)
 	{
 		const FDreamCityRenamedFile& Renamed = Rename.Files[Index];
-		if (FDreamCityKitFiles::WriteText(Renamed.Path, Renamed.Text, Targets[Index - 1]->Encoding))
+		if (Files->WriteSource(Renamed.Path, Targets[Index - 1]->Text, Renamed.Text, Targets[Index - 1]->Encoding))
 		{
 			++Written;
 			Names += Renamed.Names.Num();

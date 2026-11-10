@@ -9,16 +9,19 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityFarCells.h"
 #include "DreamCityLog.h"
 #include "DreamCityRuntimeComponent.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityBakedTown.h"
+#include "Fixtures/DreamCityProjectFixture.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -406,6 +409,9 @@ bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
 	// Small ones empty within the first update's budget and go in it; the rest wait, hidden.
 	const auto Gone = [](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return !Mesh.IsValid() || Mesh->IsBeingDestroyed(); };
 	TestTrue(TEXT("and its instanced meshes hidden at once, or gone"), Algo::AllOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return Gone(Mesh) || !Mesh->IsVisible(); }));
+	// Out of the navigation, whole, before a piece is taken out: each one taken out of a mesh that bears on it would update
+	// the navigation round it.
+	TestTrue(TEXT("and out of the navigation"), Algo::AllOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return Gone(Mesh) || !Mesh->CanEverAffectNavigation(); }));
 	TestTrue(TEXT("some still waiting to be emptied"), Algo::AnyOf(Meshes, [&Gone](const TWeakObjectPtr<UInstancedStaticMeshComponent>& Mesh) { return !Gone(Mesh); }));
 	if (TestTrue(TEXT("their pieces are taken out and they go"), Growing.Settle()))
 	{
@@ -498,7 +504,73 @@ bool FDreamCityRuntimeProxiesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeWorldSpaceTest, "DreamCity.Runtime.Stream.OwnerTransformsDoNotMoveTheCityAwayFromItsWorldCoordinates",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeFarCellsTest, "DreamCity.Runtime.Stream.ProxiesDrawTheFarCellsMadeAtTheirCellSize",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeFarCellsTest::RunTest(const FString& Parameters)
+{
+	// The small town, its panels slots with no mesh: every cell's buildings drawn far.
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(SmallFiles()));
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
+	constexpr double CellSize = 5000.0;
+	DreamCity::Project::MakeFarCells(*Data, CellSize, 60);
+	if (!TestTrue(TEXT("far cells made"), Data->FarCells.Num() > 4))
+	{
+		return false;
+	}
+
+	// Every proxy is its cell's far mesh, triangle for triangle, where it is in the world.
+	const auto CheckProxies = [this, &Data](const double Size, const bool bFar)
+	{
+		FGrowingWorld Growing(*Data, Size, 1.0, 4);
+		Growing.Runtime->FarRange = 30000.0;
+		Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
+		for (int32 Update = 0; Update < 40; ++Update)
+		{
+			Growing.Runtime->Update();
+		}
+		int32 Proxies = 0;
+		int32 Wrong = 0;
+		for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Each : Growing.Runtime->GetProxies())
+		{
+			const UDynamicMeshComponent* Proxy = Each.Value;
+			const FDreamCitySurfaceMesh* Far = Data->FindFarCell(Each.Key, Size);
+			if (!Proxy || bFar != (Far != nullptr))
+			{
+				++Wrong;
+				continue;
+			}
+			++Proxies;
+			if (!Far)
+			{
+				continue;
+			}
+			TSet<FVector> Corners;
+			for (const FVector3f& Position : Far->Positions)
+			{
+				Corners.Add(FVector(Position));
+			}
+			Wrong += Proxy->GetMesh()->TriangleCount() == Far->Indices.Num() / 3 ? 0 : 1;
+			for (const int32 Vertex : Proxy->GetMesh()->VertexIndicesItr())
+			{
+				Wrong += Corners.Contains(FVector(FVector3f(Proxy->GetComponentTransform().TransformPosition(Proxy->GetMesh()->GetVertex(Vertex))))) ? 0 : 1;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("proxies at %.0f m (%d)"), Size / 100.0, Proxies), Proxies >= 4);
+		TestEqual(FString::Printf(TEXT("at %.0f m, each %s"), Size / 100.0, bFar ? TEXT("its far cell") : TEXT("the lots' masses")), Wrong, 0);
+	};
+	CheckProxies(CellSize, true);
+	// At another size there are none to draw: the lots' masses are.
+	CheckProxies(4000.0, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeWorldSpaceTest,"DreamCity.Runtime.Stream.OwnerTransformsDoNotMoveTheCityAwayFromItsWorldCoordinates",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityRuntimeWorldSpaceTest::RunTest(const FString& Parameters)

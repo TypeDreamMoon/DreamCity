@@ -27,8 +27,27 @@ int32 UDreamCityImportSgdCommandlet::Main(const FString& Params)
 	FString Grammar;
 	if (!FParse::Value(*Params, TEXT("Sgd="), Sgd) || !FParse::Value(*Params, TEXT("Kit="), Kit) || !FParse::Value(*Params, TEXT("Grammar="), Grammar))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityImportSgd -Sgd=<object path, such as /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A> -Kit=<package, such as @game/kits/CHA_A> -Grammar=<package, such as @game/grammars/CHA_A> [-Force]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityImportSgd -Sgd=<object path, such as /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A> -Kit=<package, such as @game/kits/CHA_A> -Grammar=<package, such as @game/grammars/CHA_A> [-Part=Sidewalk|Road] [-Force]"));
 		return 1;
+	}
+	// Which part of a street a road's cross-section dresses: as its slots say unless this says.
+	FString PartWord;
+	EDreamCitySgdPart Part = EDreamCitySgdPart::Auto;
+	if (FParse::Value(*Params, TEXT("Part="), PartWord))
+	{
+		if (PartWord.Equals(TEXT("Sidewalk"), ESearchCase::IgnoreCase))
+		{
+			Part = EDreamCitySgdPart::Sidewalk;
+		}
+		else if (PartWord.Equals(TEXT("Road"), ESearchCase::IgnoreCase))
+		{
+			Part = EDreamCitySgdPart::Road;
+		}
+		else
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("-Part is Sidewalk or Road, not %s"), *PartWord);
+			return 1;
+		}
 	}
 
 	// Where the files go: those their packages name, which are never silently replaced.
@@ -61,12 +80,7 @@ int32 UDreamCityImportSgdCommandlet::Main(const FString& Params)
 		UE_LOG(LogDreamCity, Error, TEXT("%s"), *Error);
 		return 1;
 	}
-	if (Definition.Orientation == EDreamCitySgdOrientation::Horizontal)
-	{
-		UE_LOG(LogDreamCity, Error, TEXT("%s is a horizontal definition, a road's cross-section, and roads are not imported yet: only buildings, vertical definitions, are"), *Definition.Path);
-		return 1;
-	}
-	const FDreamCitySgdImport Import = DreamCity::Sgd::Write(Definition, Kit, GrammarName, LINE_TERMINATOR);
+	const FDreamCitySgdImport Import = DreamCity::Sgd::Write(Definition, Kit, GrammarName, LINE_TERMINATOR, Part);
 	for (const FString& Each : Import.Errors)
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("%s"), *Each);
@@ -142,6 +156,12 @@ int32 UDreamCityImportSgdCommandlet::Main(const FString& Params)
 			Import.MissingMeshes.Num(), *FString::Join(First, TEXT(", ")), Import.MissingMeshes.Num() > First.Num() ? TEXT(" and more") : TEXT(""));
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Wrote %s: kit %s, %d slots"), *KitFile, *Kit, Import.Slots);
+	if (Import.bProfile)
+	{
+		UE_LOG(LogDreamCity, Display, TEXT("Wrote %s: street profile %s dressing %s, %d slots across it"), *GrammarFile, *GrammarName,
+			Import.Part == EDreamCitySgdPart::Sidewalk ? TEXT("each sidewalk") : TEXT("the carriageway"), Import.Levels);
+		return 0;
+	}
 	UE_LOG(LogDreamCity, Display, TEXT("Wrote %s: grammar %s, %d levels; %s's string needs the widest face, %.2f m, and on a narrower face a level places nothing"),
 		*GrammarFile, *GrammarName, Import.Levels, *Import.WidestLevel, Import.WidestFace / 100.0);
 	return 0;

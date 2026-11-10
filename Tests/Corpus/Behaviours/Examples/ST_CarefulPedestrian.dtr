@@ -1,0 +1,19 @@
+{
+    Parameters = { float Spare = 6; }
+
+    State Root {
+        do CrossRule(Ask)
+        -> Answer on DreamCity.Decide.Person.Cross(DreamCityCrossQuestion)
+        State Walking { do Wait(Forever = true) }
+        State Answer {
+            on DreamCity.Decide.Person.Cross(DreamCityCrossQuestion)
+            -> Walking
+            State Go {
+                if Event.bTrafficClear
+                   and (not Event.bLights or Event.Light == Red and Event.LightLeft > Event.Takes + Params.Spare)
+                do AnswerCross()
+            }
+            State Stay { do AnswerCross(false) }
+        }
+    }
+}

@@ -93,6 +93,16 @@ enum class EDreamCityExprOp : uint8
 	RoadValue,
 	/** Name: how much of the city's paint layer of that name lies where it is evaluated, from 0 to 1. */
 	Paint,
+	/** How high the bottom of the scope's box stands over the lot's base -- in a street profile, over the road. */
+	ScopeElevation,
+	/** How far the scope's polygon reaches in from its edges at most: the radius of the largest circle it holds. */
+	ScopeInradius,
+	/** Name: field.<Name>, in a street or corner profile -- the city's field there (IDreamCityFields). Index: where in
+	 *  the scope's box: 0 its middle, 1 the most along its Y, 2 the least. */
+	Field,
+	/** Index: how far the outline turns where the face the scope is of begins (0) or ends (1), degrees: 90 at a square
+	 *  outside corner, -90 at an inside one; 0 for a scope that is of no side face or edge. */
+	EdgeTurn,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

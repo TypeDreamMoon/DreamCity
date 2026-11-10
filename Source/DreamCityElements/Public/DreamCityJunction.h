@@ -22,6 +22,10 @@
 // Each road is cut as far out as its two corners need (the fillets' tangent points), but no further than the
 // length the road has before the next junction's share of it begins. A road that had to be cut short is
 // reported: it means two junctions overlap and belong merged, or moved apart, before they are shaped.
+//
+// Where a roundabout's ring runs through the node (FDreamCityJunctionLeg::Ring), its two legs are no straight roads:
+// the face follows the ring's kerbs round its circle, from one ring leg's cut to the other's along the island and
+// round to each road coming in along the outer kerb, a fillet between that and the road's kerb.
 
 /** One road leaving the junction. Left and right are as seen driving away from the node. */
 struct FDreamCityJunctionLeg
@@ -48,6 +52,19 @@ struct FDreamCityJunctionLeg
 	/** Kerb to street line on each side, cm: the sidewalk the corners carry round to the next road. */
 	double LeftSidewalk = 0;
 	double RightSidewalk = 0;
+
+	/** The road is a freeway: where it carries straight on through a node and every other road there meets it at an acute
+	 *  angle -- ramps merging onto it or leaving it, one each side at most -- the node is no junction but tapers
+	 *  (FDreamCityJunction::bMerge). */
+	bool bControlled = false;
+
+	/** Where the road runs round a roundabout's ring (FDreamCityRoad::bRoundabout), as one other leg at the node does, every
+	 *  other road there coming in from outside it: its centreline from the node, points on the circle round RingCenter.
+	 *  Empty for any other road. The junction is then shaped for the ring's curve: its kerbs follow the circle, the roads
+	 *  coming in meet its outer kerb round fillets, and the ring is cut at one of these points, square to it as the ring's
+	 *  surface lies there -- the mitre of the stretches either side, as a road's surface turns at a bend. */
+	TArray<FVector2D> Ring;
+	FVector2D RingCenter = FVector2D::ZeroVector;
 };
 
 struct FDreamCityJunctionInput
@@ -68,6 +85,11 @@ struct FDreamCityJunctionInput
 	 *  roads' own corner radius there would push the junction far down both of them. Between AcuteAngle and twice it,
 	 *  the radius grows evenly from this to the roads' own. */
 	double NoseRadius = 50.0;
+
+	/** Where a ramp meets a freeway (FDreamCityJunction::bMerge), how far past the node the lane of its own runs beside the
+	 *  freeway, and over how much more it eases into the freeway's kerb, cm. */
+	double AuxiliaryLength = 6000.0;
+	double AuxiliaryTaper = 3000.0;
 
 	/** Width changes at a degree-two node smaller than this need no face, cm. */
 	double WidthTolerance = 10.0;
@@ -131,6 +153,20 @@ struct FDreamCityJunctionCut
 	FVector2D StreetRight = FVector2D::ZeroVector;
 };
 
+/** How the box in the middle of a junction nobody stops in is painted, in yellow within a line round it. In order of how much
+ *  paint: where the roads meeting there say two, the more. */
+enum class EDreamCityKeepClear : uint8
+{
+	/** No box. */
+	None,
+
+	/** Its two diagonals, an X across it. */
+	Cross,
+
+	/** A grid of lines across it at 45 degrees to its sides. */
+	Grid,
+};
+
 struct FDreamCityJunction
 {
 	FDreamCityId Node;
@@ -138,6 +174,24 @@ struct FDreamCityJunction
 	/** The paved face, counter-clockwise (positive signed area in X/Y terms). Empty where the node needs none:
 	 *  a dead end, or a road carrying straight on at the same width. */
 	TArray<FVector2D> Polygon;
+
+	/** Ramps meeting a freeway they run along: the freeway carries straight on, cut at the node, and has no face; each ramp
+	 *  is cut at its nose, where its kerb nearer the freeway meets the freeway's kerb, and paved from its nose by a taper
+	 *  beside the freeway's kerb, counter-clockwise: on past the node as a lane of its own as wide as the ramp, AuxiliaryLength
+	 *  along the freeway, then easing into its kerb over AuxiliaryTaper -- the lane a ramp merging on speeds up in, or one
+	 *  leaving slows down in; or, where the freeway beyond has no room for that, as far as where the ramp's other kerb meets
+	 *  the freeway's. */
+	bool bMerge = false;
+	TArray<TArray<FVector2D>> Tapers;
+
+	/** The heights of each taper's corners, cm, one per corner: the freeway's where it lies, so that a taper lies level with
+	 *  the freeway beside it whatever its grade (DreamCity::FitMerges, which also gives each taper a corner beside each of
+	 *  the freeway's rows, so that it bends where the freeway's grade does). Empty until fitted. */
+	TArray<TArray<double>> TaperHeights;
+
+	/** How the face leans, cm up per cm along X and along Y, through its node's height at its node: on ground of the city's
+	 *  own with the main road that runs straight on through it, or gently with the ground where none does; level elsewhere. */
+	FVector2D Tilt = FVector2D::ZeroVector;
 
 	/** One per input leg, in input order. */
 	TArray<FDreamCityJunctionCut> Cuts;
@@ -152,6 +206,14 @@ struct FDreamCityJunction
 	TArray<TArray<FVector2D>> StreetLines;
 
 	TArray<FDreamCityJunctionIssue> Issues;
+
+	/** Its face is paved in colour: a road meeting it is of a class that says so (FDreamCityStreetClass::bJunctionPaving). Set
+	 *  by the streets, not by shaping. */
+	bool bPaved = false;
+
+	/** The middle of its face is a box nobody stops in: a road meeting it is of a class that says so, the most any says
+	 *  (FDreamCityStreetClass::KeepClear). Set by the streets, not by shaping. */
+	EDreamCityKeepClear KeepClear = EDreamCityKeepClear::None;
 };
 
 /** Shapes one junction. A pure function of its input: legs in any order give the same face. */

@@ -8,6 +8,7 @@
 class UMaterial;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
+class UMaterialParameterCollection;
 
 namespace DreamCity::KitMeshes
 {
@@ -25,13 +26,31 @@ namespace DreamCity::KitMeshes
 		float WorldVariation = 0.0f;
 		/** A fine mottle, a few centimetres across. */
 		float Grain = 0.0f;
+		/** How brightly it gives light of its own, its colour times this; 0 for none. */
+		float Emissive = 0.0f;
+		/** How brightly it gives light at night (DreamCity::Night), NightColour times this; 0 for none. Of the pieces drawn in
+		 *  it, NightShare are lit, at random -- a lit window here and a dark one there -- each a little brighter or dimmer
+		 *  than the next where not all are. */
+		float NightGlow = 0.0f;
+		float NightShare = 1.0f;
+		FColor NightColour = FColor(255, 214, 160);
 	};
 
 	/** The master every library material instance is made from. */
 	constexpr const TCHAR* MasterPath = TEXT("/DreamCity/Materials/M_Surface");
 
+	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
+	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
+
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
+
+	/** The stains' master (CreateStainMaster). */
+	constexpr const TCHAR* StainMasterPath = TEXT("/DreamCity/Materials/M_Stain");
+
+	/** The screens' master (CreateScreenMaster), and the instance kits draw a screen in. */
+	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
+	constexpr const TCHAR* ScreenPath = TEXT("/DreamCity/Kits/Materials/MI_Screen");
 
 	/**
 	 * How a roof's tiles are drawn into a flat surface whose texture runs along its eaves (U) and up its slope (V), in
@@ -65,18 +84,80 @@ namespace DreamCity::KitMeshes
 
 	FSurfaceLook LookOf(ESurface Surface);
 
-	/** The streets' surfaces, one per kind of street surface, by their paths under /DreamCity/Materials/Streets. */
+	/** The streets' surfaces, one per kind of street surface but paint, by their paths under /DreamCity/Materials/Streets. */
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks();
+
+	/** The paint master's path (CreatePaintMaster). */
+	constexpr const TCHAR* PaintMasterPath = TEXT("/DreamCity/Materials/M_Paint");
+
+	/** How a coat of paint looks: its colour, sRGB, and roughness; a fine mottle; how much of it there is at most, and how
+	 *  much of that is worn away in patches over the world, the carriageway showing through. */
+	struct FPaintLook
+	{
+		FColor Colour = FColor(220, 218, 208);
+		float Roughness = 0.6f;
+		float Grain = 0.06f;
+		float Opacity = 0.95f;
+		float Wear = 0.3f;
+	};
+
+	/** The streets' paint (DreamCity::RoadPaint::CoatOf), one per kind, by their paths under /DreamCity/Materials/Streets. */
+	TArray<TPair<FString, FPaintLook>> PaintLooks();
+
+	/**
+	 * A decal master for the paint on the streets (DreamCity::RoadPaint): drawn on whatever lies under it, colouring it and
+	 * making it smoother but leaving its bumps, and casting no shadow. Its colour mottled finely over the world by Grain; as
+	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer.
+	 */
+	UMaterial* CreatePaintMaster(UObject* Outer, FName Name);
+
+	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FPaintLook& Look);
+
+	/** The letters and panels of signs, by their paths under /DreamCity/Kits/Materials: a colour each, painted by day and
+	 *  lit by night as neon is. */
+	TArray<TPair<FString, FSurfaceLook>> SignLooks();
+
+	/** The stains but the oil's (ESurface::Stain), by their paths under /DreamCity/Kits/Materials: instances of the stain master. */
+	TArray<TPair<FString, FSurfaceLook>> StainLooks();
+
+	/** The street surfaces laid in blocks rather than poured: a retaining wall's coursed stone, a sidewalk's pavers, a
+	 *  plaza's flags -- drawn by the roof tiles' master, its tiles their blocks, joints between them and no waves. */
+	TArray<TPair<FString, FRoofLook>> StreetPatterns();
 
 	/**
 	 * An opaque master: a base colour, roughness, metallic and specular, its brightness varied per instance, over the
-	 * world and in a fine grain, by parameters that default to none.
+	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
+	 * Night says, none by default.
 	 */
-	UMaterial* CreateMaster(UObject* Outer, FName Name);
+	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
-	UMaterial* CreateRoofMaster(UObject* Outer, FName Name);
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * A masked master for a stain on the ground: the base colour, mottled finely over the world by Grain, its roughness and
+	 * specular; solid at the middle of a piece modelled a metre across from its corner -- its texture running a unit to the
+	 * metre, so its middle is at (0.5, -0.5) -- fading to nothing half a unit out, its edge made ragged by a coarser noise over
+	 * the world and dithered, so the frames between soften it.
+	 */
+	UMaterial* CreateStainMaster(UObject* Outer, FName Name);
+
+	/**
+	 * The master a screen on a wall is drawn with: a dark glass panel showing a picture of its own that changes every Hold
+	 * seconds -- two colours of a muted wheel graded down it, a band sweeping across and the grid of its pixels, faded in and
+	 * out -- each piece at a time of its own (its per-instance random), lit Day by day and AtNight at night, as Parameters'
+	 * Night says.
+	 */
+	UMaterial* CreateScreenMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * The master the crowd's baked walks are drawn with (DreamCity::Crowd::BakeWalk, DreamCity::Crowd::WalkMasterPath): each
+	 * vertex, numbered in the mesh's second texture coordinates, moved by its offset in the walk's texture at the frame of
+	 * the cycle how far the person has walked comes to, between two frames, by the stride -- the instance's first custom
+	 * data float -- and as it stands where they walk no faster than a shuffle -- its second; drawn in the walk's colour.
+	 */
+	UMaterial* CreateCrowdWalkMaster(UObject* Outer, FName Name);
 
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);

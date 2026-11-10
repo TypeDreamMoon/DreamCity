@@ -10,10 +10,12 @@
 #include "DreamCityData.h"
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
+#include "DreamCityUnusedMeshes.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Hash/xxhash.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -314,12 +316,39 @@ namespace DreamCityCellBakePrivate
 	};
 
 	/**
+	 * The distance field resolution scale of a mesh this large, as a city asks (EDreamCityDistanceFields): Full, as any mesh;
+	 * Half, the scale at which its longest side has half the voxels the engine allows a mesh along a side -- a cell has as many
+	 * as that at Full already, so half its scale would build the same -- and each voxel as large along every side; Off, none.
+	 */
+	float DistanceFieldScale(const EDreamCityDistanceFields DistanceFields, const FVector3f& Size)
+	{
+		if (DistanceFields == EDreamCityDistanceFields::Off)
+		{
+			return 0.0f;
+		}
+		if (DistanceFields == EDreamCityDistanceFields::Full)
+		{
+			return 1.0f;
+		}
+		// As the engine counts them (MeshUtilities): at a scale of 1 or less, at most half MaxPerMeshResolution along a side, at
+		// DefaultVoxelDensity a centimetre.
+		const IConsoleVariable* Most = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields.MaxPerMeshResolution"));
+		const IConsoleVariable* Density = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields.DefaultVoxelDensity"));
+		const float Longest = FMath::Max3(Size.X, Size.Y, Size.Z);
+		if (!Most || !Density || Longest <= 0.0f || Density->GetFloat() <= 0.0f)
+		{
+			return 0.5f;
+		}
+		return 0.5f * FMath::Min(1.0f, Most->GetInt() * 0.5f / (Longest * Density->GetFloat()));
+	}
+
+	/**
 	 * Writes a cell's surfaces into a static mesh asset, relative to Origin: a section per surface, its material the
 	 * one the surface asks for. Normals and tangents are left to the build, except where a surface kept what a mesh
 	 * authored -- its normals, tangents, vertex colours and texture coordinates past the first -- which are written as
-	 * they are; collision is the mesh itself, so the streets can be walked on.
+	 * they are; collision is the mesh itself, so the streets can be walked on. Its distance field is as fine as the city asks.
 	 */
-	UStaticMesh* WriteSurfaces(const FString& Path, TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin)
+	UStaticMesh* WriteSurfaces(const FString& Path, TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin, const EDreamCityDistanceFields DistanceFields)
 	{
 		const FString Name = FPackageName::GetShortName(Path);
 		UPackage* Package = PackageAt(Path);
@@ -362,6 +391,7 @@ namespace DreamCityCellBakePrivate
 		UVs.SetNumChannels(Channels);
 		TArray<FStaticMaterial> Materials;
 		const FVector3f Offset(Origin);
+		FBox3f Bounds(ForceInit);
 		for (int32 Section = 0; Section < Surfaces.Num(); ++Section)
 		{
 			const FDreamCitySurfaceMesh& Surface = Surfaces[Section];
@@ -376,6 +406,7 @@ namespace DreamCityCellBakePrivate
 			{
 				const FVertexID Vertex = Description.CreateVertex();
 				Positions[Vertex] = Position - Offset;
+				Bounds += Position;
 				Vertices.Add(Vertex);
 			}
 			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
@@ -424,11 +455,13 @@ namespace DreamCityCellBakePrivate
 		Source.BuildSettings.bRecomputeTangents = !bKept;
 		Source.BuildSettings.bUseMikkTSpace = true;
 		Source.BuildSettings.bGenerateLightmapUVs = false;
+		Source.BuildSettings.DistanceFieldResolutionScale = DistanceFieldScale(DistanceFields, Bounds.IsValid ? Bounds.GetSize() : FVector3f::ZeroVector);
 		Mesh->CreateMeshDescription(0, MoveTemp(Description));
 		Mesh->CommitMeshDescription(0);
 		Mesh->CreateBodySetup();
 		Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
-		Mesh->Build(true);
+		// PostEditChange builds it, once, and in the background: the next cell's mesh is laid while this one builds, and its
+		// distance field after it. Built here as well, it would wait for the build it began and build again.
 		Mesh->PostEditChange();
 		Mesh->MarkPackageDirty();
 		return Mesh;
@@ -481,14 +514,21 @@ namespace DreamCityCellBakePrivate
 	/** How WriteSurfaces lays a cell's surfaces into its mesh: a change to that changes it, and every cell is written again. */
 	constexpr uint64 SurfacesFormat = 1;
 
-	/** A fingerprint of the mesh WriteSurfaces makes of these surfaces about Origin. */
-	uint64 SurfacesFingerprintAt(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin)
+	/** A fingerprint of what the mesh WriteSurfaces makes of these surfaces about Origin draws -- in whatever order its triangles
+	 *  come, so a cell whose triangles only moved in order is not written again -- its distance field as fine as asked: Full
+	 *  fingerprinted as before there was a choice, so a city that makes none is not written again for it. */
+	uint64 SurfacesFingerprintAt(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FVector& Origin, const EDreamCityDistanceFields DistanceFields)
 	{
-		const uint64 Parts[] = { SurfacesFormat, DreamCity::SurfacesFingerprint(Surfaces) };
+		const uint64 Parts[] = { SurfacesFormat, DreamCity::SurfacesContentFingerprint(Surfaces) };
 		const double Where[] = { Origin.X, Origin.Y, Origin.Z };
 		FXxHash64Builder Hash;
 		Hash.Update(Parts, sizeof(Parts));
 		Hash.Update(Where, sizeof(Where));
+		if (DistanceFields != EDreamCityDistanceFields::Full)
+		{
+			const uint64 Fineness = 1 + static_cast<uint64>(DistanceFields);
+			Hash.Update(&Fineness, sizeof(Fineness));
+		}
 		return Hash.Finalize().Hash;
 	}
 
@@ -638,7 +678,7 @@ namespace DreamCityEditor
 		{
 			const FVector Origin((Cell.Cell.X + 0.5) * Options.CellSize, (Cell.Cell.Y + 0.5) * Options.CellSize, 0.0);
 			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
-			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin);
+			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin, Data.DistanceFields);
 			const FString Label = FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3));
 			const FName Folder(*FString::Printf(TEXT("%s/Cells"), *Data.City));
 			ADreamCityCellActor* Actor = nullptr;
@@ -677,7 +717,7 @@ namespace DreamCityEditor
 			Actor->SetHLODLayer(Options.HLODLayer);
 			if (!bSurfaces)
 			{
-				Actor->Surfaces->SetStaticMesh(Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(MeshPath, Cell.Surfaces, Origin));
+				Actor->Surfaces->SetStaticMesh(Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(MeshPath, Cell.Surfaces, Origin, Data.DistanceFields));
 				Actor->BakedSurfaces = Fingerprint;
 			}
 			if (!bPieces)
@@ -739,7 +779,7 @@ namespace DreamCityEditor
 			Actor->SetActorLabel(FString::Printf(TEXT("%s_%s"), *Data.City, *Name.RightChop(3)));
 			Actor->SetFolderPath(*FString::Printf(TEXT("%s/Lots"), *Data.City));
 #endif
-			Actor->Surfaces->SetStaticMesh(Detached.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s/Lots/%s"), *MeshRoot, *Name), Detached.Surfaces, Origin));
+			Actor->Surfaces->SetStaticMesh(Detached.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(FString::Printf(TEXT("%s/Lots/%s"), *MeshRoot, *Name), Detached.Surfaces, Origin, Data.DistanceFields));
 			SetPieces(*Actor, Actor->Pieces, Detached.Instances);
 			Actor->MarkPackageDirty();
 			++Result.LetGo;
@@ -758,6 +798,10 @@ namespace DreamCityEditor
 		}
 		UE_LOG(LogDreamCity, Display, TEXT("Baked %s into %d cells (%d new, %d removed, %d unchanged)%s"), *Data.City, Result.Cells, Result.Added, Result.Removed, Result.Unchanged,
 			Result.LetGo > 0 ? *FString::Printf(TEXT("; %d lots let go of"), Result.LetGo) : TEXT(""));
+
+		// The city's meshes no map uses any more go: an older bake's shared ones once every map using them was baked again
+		// and saved, and those of maps gone or saved under another name.
+		RemoveUnusedMeshes(CityPath);
 	}
 }
 

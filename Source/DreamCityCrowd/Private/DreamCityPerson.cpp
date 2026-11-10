@@ -139,6 +139,7 @@ void ADreamCityPerson::SetCrowdMode(const EDreamCityPersonMode InMode)
 		Capsule->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		Become(EDreamCityPersonState::Walking, 0.0);
 		Speed = 0.0f;
+		Standing = nullptr;
 		SetActorHiddenInGame(true);
 		SetActorEnableCollision(false);
 		SetActorTickEnabled(false);
@@ -164,10 +165,20 @@ void ADreamCityPerson::SetCrowdWalk(const FTransform& Feet, const float InSpeed,
 	{
 		Play(WalkAnimation, true, Speed / FMath::Max(WalkAnimationSpeed, 1.0f));
 	}
+	else if (Standing)
+	{
+		Play(Standing, bStandingLoops);
+	}
 	else
 	{
 		Play(IdleAnimation ? IdleAnimation.Get() : WalkAnimation.Get(), true, IdleAnimation ? 1.0f : 0.0f);
 	}
+}
+
+void ADreamCityPerson::SetCrowdAnimation(UAnimSequenceBase* Animation, const bool bLoop)
+{
+	Standing = Animation;
+	bStandingLoops = bLoop;
 }
 
 void ADreamCityPerson::ReactToHit(const EDreamCityHit Hit, const FVector& Velocity)
@@ -178,38 +189,140 @@ void ADreamCityPerson::ReactToHit(const EDreamCityHit Hit, const FVector& Veloci
 		return;
 	}
 	OnHit(Hit, Velocity);
-	const FVector Along = Flat(Velocity).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, GetActorForwardVector());
-	Speed = 0.0f;
-	if (Hit == EDreamCityHit::Stagger)
+	switch (Hit)
 	{
-		// Pushed back from what brushed it, turning to it.
-		SetActorRotation(FRotator(0.0, (-Along).Rotation().Yaw, 0.0));
-		Push = Along * StaggerPush;
-		Become(EDreamCityPersonState::Staggering, StaggerTime);
-		Play(StaggerAnimation ? StaggerAnimation.Get() : IdleAnimation.Get(), false);
+	case EDreamCityHit::Stagger:
+		Stagger(Velocity, StaggerTime);
+		break;
+	case EDreamCityHit::KnockDown:
+		Fall(Velocity, LieTime);
+		break;
+	default:
+		Throw(Velocity, MaxLimpTime);
+		break;
+	}
+}
+
+bool ADreamCityPerson::React(const FDreamCityReaction& Reaction)
+{
+	const auto Or = [](const float Duration, const float Own) { return Duration > 0.0f ? double(Duration) : double(Own); };
+	switch (Reaction.Step)
+	{
+	case EDreamCityReaction::Hold:
+		Hold(Reaction.Duration);
+		return true;
+	case EDreamCityReaction::Stagger:
+		Stagger(Reaction.Velocity, Or(Reaction.Duration, StaggerTime));
+		return true;
+	case EDreamCityReaction::Fall:
+		Fall(Reaction.Velocity, Or(Reaction.Duration, LieTime));
+		return true;
+	case EDreamCityReaction::Limp:
+		Throw(Reaction.Velocity, Or(Reaction.Duration, MaxLimpTime));
+		return true;
+	case EDreamCityReaction::GetUp:
+		GetUpNow();
+		return true;
+	default:
+		return false;
+	}
+}
+
+void ADreamCityPerson::Stagger(const FVector& Velocity, const double Duration)
+{
+	using namespace DreamCityPersonPrivate;
+	if (State == EDreamCityPersonState::Limp || State == EDreamCityPersonState::Down)
+	{
 		return;
 	}
-	if (Hit == EDreamCityHit::KnockDown && FallAnimation && DrivesItsAnimation())
+	// Pushed back from what brushed it, turning to it.
+	const FVector Along = Flat(Velocity).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, GetActorForwardVector());
+	Speed = 0.0f;
+	SetActorRotation(FRotator(0.0, (-Along).Rotation().Yaw, 0.0));
+	Push = Along * StaggerPush;
+	Become(EDreamCityPersonState::Staggering, Duration);
+	Play(StaggerAnimation ? StaggerAnimation.Get() : IdleAnimation.Get(), false);
+}
+
+void ADreamCityPerson::Fall(const FVector& Velocity, const double LieFor)
+{
+	using namespace DreamCityPersonPrivate;
+	if (State == EDreamCityPersonState::Limp || State == EDreamCityPersonState::Down)
+	{
+		return;
+	}
+	Speed = 0.0f;
+	if (FallAnimation && DrivesItsAnimation())
 	{
 		// Falling back, away from what hit it.
+		const FVector Along = Flat(Velocity).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, GetActorForwardVector());
 		SetActorRotation(FRotator(0.0, (-Along).Rotation().Yaw, 0.0));
 		bFaceUp = true;
 		Play(FallAnimation, false);
-		Become(EDreamCityPersonState::Down, FallAnimation->GetPlayLength() + LieTime);
+		Become(EDreamCityPersonState::Down, FallAnimation->GetPlayLength() + LieFor);
 		return;
 	}
 	if (CanGoLimp())
 	{
-		GoLimp(Hit == EDreamCityHit::Thrown ? Velocity : Velocity * 0.5);
+		GoLimp(Velocity * 0.5, MaxLimpTime);
 		return;
 	}
 	// Nothing to fall with: it tips over where it stands, and lies.
 	bFaceUp = true;
 	Look->AddLocalRotation(FRotator(-90.0, 0.0, 0.0));
+	Become(EDreamCityPersonState::Down, LieFor);
+}
+
+void ADreamCityPerson::Throw(const FVector& Velocity, const double MaxTime)
+{
+	if (State == EDreamCityPersonState::Limp)
+	{
+		return;
+	}
+	if (State == EDreamCityPersonState::Down)
+	{
+		// Knocked down already, with nothing to fall with: it lies as it lies.
+		if (!CanGoLimp())
+		{
+			return;
+		}
+		Look->SetRelativeTransform(LookOnCapsule);
+	}
+	Speed = 0.0f;
+	if (CanGoLimp())
+	{
+		GoLimp(Velocity, MaxTime);
+		return;
+	}
+	bFaceUp = true;
+	Look->AddLocalRotation(FRotator(-90.0, 0.0, 0.0));
 	Become(EDreamCityPersonState::Down, LieTime);
 }
 
-void ADreamCityPerson::GoLimp(const FVector& Velocity)
+void ADreamCityPerson::Hold(const double Duration)
+{
+	if (IsReacting())
+	{
+		return;
+	}
+	Speed = 0.0f;
+	Play(IdleAnimation ? IdleAnimation.Get() : WalkAnimation.Get(), true, IdleAnimation ? 1.0f : 0.0f);
+	Become(EDreamCityPersonState::Held, Duration > 0.0 ? Duration : 1.0);
+}
+
+void ADreamCityPerson::GetUpNow()
+{
+	if (State == EDreamCityPersonState::Limp)
+	{
+		GetUp();
+	}
+	else if (State == EDreamCityPersonState::Down)
+	{
+		Left = 0.0;
+	}
+}
+
+void ADreamCityPerson::GoLimp(const FVector& Velocity, const double MaxTime)
 {
 	using namespace DreamCityPersonPrivate;
 	Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -221,7 +334,8 @@ void ADreamCityPerson::GoLimp(const FVector& Velocity)
 	Playing = nullptr;
 	Still = 0.0;
 	LimpFor = 0.0;
-	Become(EDreamCityPersonState::Limp, MaxLimpTime);
+	LimpLimit = MaxTime;
+	Become(EDreamCityPersonState::Limp, MaxTime);
 }
 
 void ADreamCityPerson::GetUp()
@@ -294,12 +408,20 @@ void ADreamCityPerson::Tick(const float DeltaSeconds)
 		const FBodyInstance* Root = Body->GetBodyInstance();
 		const double Moving = Root ? Root->GetUnrealWorldVelocity().Size() : 0.0;
 		Still = Moving < StillSpeed ? Still + DeltaSeconds : 0.0;
-		if (Still >= StillFor || LimpFor >= MaxLimpTime)
+		if (Still >= StillFor || LimpFor >= LimpLimit)
 		{
 			GetUp();
 		}
 		break;
 	}
+
+	case EDreamCityPersonState::Held:
+		Left -= DeltaSeconds;
+		if (Left <= 0.0)
+		{
+			Become(EDreamCityPersonState::Walking, 0.0);
+		}
+		break;
 
 	case EDreamCityPersonState::GettingUp:
 		Left -= DeltaSeconds;
@@ -317,12 +439,28 @@ void ADreamCityPerson::Tick(const float DeltaSeconds)
 bool ADreamCityPerson::IsReacting() const
 {
 	return State == EDreamCityPersonState::Staggering || State == EDreamCityPersonState::Down || State == EDreamCityPersonState::Limp
-		|| State == EDreamCityPersonState::GettingUp;
+		|| State == EDreamCityPersonState::GettingUp || State == EDreamCityPersonState::Held;
 }
 
 FTransform ADreamCityPerson::GetCrowdFeet() const
 {
 	return FTransform(FRotator(0.0, GetActorRotation().Yaw, 0.0), GetActorLocation() - FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight()));
+}
+
+void ADreamCityPerson::SetCrowdBody(USkeletalMesh* InBody, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle)
+{
+	if (InBody)
+	{
+		Body->SetSkeletalMeshAsset(InBody);
+		Body->SetHiddenInGame(false);
+		Playing = nullptr;
+	}
+	if (Physics)
+	{
+		Body->SetPhysicsAsset(Physics);
+	}
+	WalkAnimation = Walk ? Walk : WalkAnimation.Get();
+	IdleAnimation = Idle ? Idle : IdleAnimation.Get();
 }
 
 void ADreamCityPerson::SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement)

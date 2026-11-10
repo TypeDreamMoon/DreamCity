@@ -49,6 +49,18 @@ namespace DreamCityIds
 	/** H(Lot, face, "inner", k). */
 	FMade InnerLot(const FDreamCityId& Face, int32 Ordinal, bool bRecord);
 
+	/** H(Lot, face, "whole", frontage parent edge, k), and H(Lot, face, "whole", "inner", k) for a part that faces no street:
+	 *  a part of a block taken whole -- reserved for one grammar, or a field -- which is no lot a cut block would make. */
+	FMade WholeLot(const FDreamCityId& Face, const FDreamCityId& Edge, int32 Ordinal, bool bRecord);
+
+	/** H(Lot, building, "piece", k): a piece of a building a way passes through, cut from its lot; and H(Lot, piece, "over"),
+	 *  the piece over the way of the piece under it. */
+	FMade LotPiece(const FDreamCityId& Building, int32 Ordinal, bool bRecord);
+	FMade LotOver(const FDreamCityId& Piece, bool bRecord);
+
+	/** H(Lot, "span", smaller lot, larger lot): the piece of a building over a street, joining two lots across it. */
+	FMade LotSpan(const FDreamCityId& A, const FDreamCityId& B, bool bRecord);
+
 	/** H(Party, smaller lot, larger lot, k). */
 	FMade Party(const FDreamCityId& A, const FDreamCityId& B, int32 Ordinal, bool bRecord);
 

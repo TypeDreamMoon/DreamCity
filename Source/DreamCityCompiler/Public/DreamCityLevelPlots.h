@@ -36,6 +36,12 @@ public:
 private:
 	TArray<FDreamCityLandmark> Landmarks;
 
+	/** The lots claimed by plots, and the plots' Use and Story. */
+	TMap<FDreamCityId, TPair<FName, FName>> Claimed;
+
+	/** The ways out marked on the buildings made by hand on the lots plots claimed. */
+	TMap<FDreamCityId, TArray<FDreamCityHandDoor>> ClaimedDoors;
+
 	/** Per landmark, the height of its stand-in, cm; 0 for none. */
 	TArray<double> Heights;
 };

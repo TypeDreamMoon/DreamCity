@@ -6,6 +6,9 @@
 #include "UObject/Interface.h"
 #include "DreamCityCrowdPerson.generated.h"
 
+class UAnimSequenceBase;
+class UPhysicsAsset;
+class USkeletalMesh;
 class UStaticMesh;
 
 /** What a person actor is to the crowd at a moment. */
@@ -34,6 +37,35 @@ enum class EDreamCityHit : uint8
 
 	/** Thrown, limp, to get up once they stop. */
 	Thrown,
+};
+
+/** One step of how someone reacts, as a behaviour has them: what a hit sets going of its own, step by step. */
+UENUM(BlueprintType)
+enum class EDreamCityReaction : uint8
+{
+	/** Standing where they are, for the behaviour to say what next; on their own again when it is over. */
+	Hold,
+
+	/** Staggering back from what brushed them. */
+	Stagger,
+
+	/** Knocked down, to lie a while and get up. */
+	Fall,
+
+	/** Thrown, limp, to get up once they stop. */
+	Limp,
+
+	/** Up from lying, now. */
+	GetUp,
+};
+
+/** A step of a reaction: which, what it is from -- the velocity of what hit them -- and how long it lasts, s; its own
+ *  length where it is 0. */
+struct FDreamCityReaction
+{
+	EDreamCityReaction Step = EDreamCityReaction::Hold;
+	FVector Velocity = FVector::ZeroVector;
+	float Duration = 0.0f;
 };
 
 UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
@@ -68,6 +100,24 @@ public:
 
 	/** Looks like a kind of the crowd's people: Mesh drawn with Placement from its feet. One that draws itself has nothing to do. */
 	virtual void SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement)
+	{
+	}
+
+	/** Wears the skinned body of a kind of the crowd's people, before its look: Body, limp by Physics, walking by Walk and
+	 *  standing by Idle; any of them none, its own. One with a body of its own has nothing to do. */
+	virtual void SetCrowdBody(USkeletalMesh* Body, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle)
+	{
+	}
+
+	/** Takes one step of a reaction, as a behaviour says: it is Reacting while the step lasts, and while one follows. False
+	 *  where it cannot, as one that has nothing but ReactToHit. */
+	virtual bool React(const FDreamCityReaction& Reaction)
+	{
+		return false;
+	}
+
+	/** Plays Animation while it stands, instead of standing as it would; none for its own again. */
+	virtual void SetCrowdAnimation(UAnimSequenceBase* Animation, bool bLoop)
 	{
 	}
 };

@@ -5,16 +5,39 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityAgentsState.h"
+#include "DreamCityBehaviour.h"
 #include "DreamCityDriving.h"
+#include "DreamCityPlaces.h"
+#include "DreamCityRiders.h"
 #include "DreamCityTrafficVehicle.h"
+#include "GameplayTagContainer.h"
+#include "StateTreeReference.h"
+#include "DreamCitySignalLamps.h"
 #include "DreamCityVehicleSim.h"
 #include "DreamCityTrafficComponent.generated.h"
 
+class FDreamCityRandom;
 class UDreamCityData;
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
 class UPrimitiveComponent;
 class UStaticMesh;
 struct FHitResult;
+
+/** What a kind of vehicle is to the traffic. */
+UENUM(BlueprintType)
+enum class EDreamCityVehicleRole : uint8
+{
+	/** Made where the traffic wants a vehicle, by its weight. */
+	Car,
+
+	/** Runs the city's bus lines, and drives its bus lanes; made for them alone. */
+	Bus,
+
+	/** Runs the city's tram lines; made for them alone. */
+	Tram,
+};
 
 /** A kind of vehicle the traffic is made of. */
 USTRUCT(BlueprintType)
@@ -30,10 +53,58 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
 	float Weight = 1.0f;
 
+	/** A car, or a bus or a tram that runs the city's lines (Transit.md, Buses and trams): each line takes the types of its
+	 *  role in turn, whatever their weight. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityVehicleRole Role = EDreamCityVehicleRole::Car;
+
 	/** What it is near the players: an actor that is an IDreamCityTrafficVehicle, a game's own car to drive. Unset, a Dream
 	 *  City Vehicle wearing Mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (MustImplement = "/Script/DreamCityTraffic.DreamCityTrafficVehicle"))
 	TSubclassOf<AActor> Actor;
+
+	/** What each of them does -- a vehicle's StateTree, with what its parameters are for this type -- over the traffic's
+	 *  Behaviour. Unset, the traffic's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
+	FStateTreeReference Behaviour;
+};
+
+/** What a traffic keeps over a save: the car parked in each of the city's spots, by kind, INDEX_NONE for none; and whether it
+ *  is gone, knocked away or taken. And what moves, written as it is. */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityTrafficSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TArray<int32> Kinds;
+
+	UPROPERTY(SaveGame)
+	TArray<bool> Gone;
+
+	/** The vehicles on the roads, where each is going, the buses and trams and who rides them, the cars knocked loose where
+	 *  they lie: for the traffic to go on from there. Empty, or written for other roads, they are made again round the players. */
+	UPROPERTY(SaveGame)
+	TArray<uint8> Moving;
+};
+
+/** A bus or tram running one of the city's lines. */
+struct FDreamCityLineVehicle
+{
+	/** Its line, by its index in the traffic's lines, and the stop it last stood at, going on from it to the next. */
+	int32 Line = INDEX_NONE;
+	int32 Stop = 0;
+
+	/** Its kind, among the traffic's. */
+	int32 Kind = INDEX_NONE;
+
+	FDreamCityAgentHandle Handle;
+
+	/** Seconds it still stands at that stop; below 0, on its way. */
+	double Standing = -1.0;
+
+	/** Who rides it. */
+	TArray<FDreamCityPassenger> Riders;
 };
 
 /**
@@ -43,12 +114,15 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
  * next. Within ActorRadius of a player a vehicle is an actor, moved along its lane; within PhysicsRadius, or hit, or with a
  * player at its side, a body in the physics scene, driven along its lane. A body that loses its way -- knocked off it,
  * turned round, on its side -- drives no more; once it stands still it takes up its lane again where it can, and is put
- * away where no player sees it.
+ * away where no player sees it. A vehicle of a type with a behaviour runs it (DreamCityBehaviour.h, DreamCityVehicleBehaviour.h):
+ * which way it turns, how it drives, when it stops or leaves are its behaviour's to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Traffic"))
-class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent
+class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityAgentsSaved
 {
 	GENERATED_BODY()
+
+	friend class FDreamCityVehicleBehaviourPolicy;
 
 public:
 	UDreamCityTrafficComponent();
@@ -60,6 +134,17 @@ public:
 	/** The vehicles it is made of; with none, boxes the size of a car. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
 	TArray<FDreamCityVehicleType> Vehicles;
+
+	/** How long a bus or tram stands at each of its stops, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (Units = "s", ClampMin = "0"))
+	float StopDwell = 20.0f;
+
+	/** How many ride a bus or tram at most; and how long it stands for someone getting on after it would have gone, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (ClampMin = "1"))
+	int32 LineCapacity = 40;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (Units = "s", ClampMin = "0"))
+	float BoardTime = 2.0f;
 
 	/** How many vehicles there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (ClampMin = "0"))
@@ -107,6 +192,38 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float AllRed = 2.0f;
+
+	/** Whether the lamps of the city's traffic lights are lit as their junctions' lights change: the lamp each shows drawn over
+	 *  the lens a corner profile marked (DreamCitySignalLamps.h). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	bool bSignalLamps = true;
+
+	/** What a lamp lit is drawn with, facing +X about its middle; unset, the plugin's disc. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UStaticMesh> SignalLamp;
+
+	/** What it is lit in for green, yellow and red; unset, the plugin's. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UMaterialInterface> GreenLamp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UMaterialInterface> YellowLamp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals")
+	TObjectPtr<UMaterialInterface> RedLamp;
+
+	/** How far apart a head's lamps are, middle to middle: the plugin's traffic lights' 32 cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Signals", meta = (Units = "cm", ClampMin = "0"))
+	float SignalLampSpacing = 32.0f;
+
+	/** Merging onto a freeway, a vehicle gives way to whoever on it would reach where it joins before it, or within this long
+	 *  after; and so where no lights stand, to whoever has the way over it (Traffic.md, Junctions without lights). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
+	float YieldTime = 3.0f;
+
+	/** At a stop sign, how long a vehicle stands at the line before it goes on when the way is clear. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
+	float StopTime = 1.0f;
 
 	/** How fast vehicles take a turn through a junction, and turn back at a dead end. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "km/h", ClampMin = "1"))
@@ -224,6 +341,42 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Dream City|Near", meta = (ClampMin = "0"))
 	float ThrottleBuildUp = 0.001f;
 
+	/** What every vehicle does whose type has no behaviour of its own: a vehicle's StateTree, with its parameters. Unset, and
+	 *  none of the types', vehicles do what the traffic does. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
+	FStateTreeReference Behaviour;
+
+	/** How many times a second the behaviour of a vehicle far off runs; near the players it runs every step. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
+	float FarThinkRate = 1.0f;
+
+	/** Of the vehicles the traffic makes, how many drive somewhere -- an office, a shop, home -- by the shortest way, and park
+	 *  there, rather than wander: a share. Those whose behaviour sends them somewhere, or turns them, go as it says. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
+	float TripShare = 0.5f;
+
+	/** Where vehicles go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
+	 *  hour. A goal the city has no place for is left out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
+	TArray<FDreamCityTripHours> Trips;
+
+	/** How many vehicles come where and when, and of what types: by what the lots along the way are for, their districts and the
+	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	TArray<FDreamCityDensityRule> DensityRules;
+
+	/** How far a vehicle goes at most, and at least, in a straight line. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float TripDistance = 150000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float MinTripDistance = 10000.0f;
+
+	/** Come where it was going, a vehicle parks in a free spot this near, where no player is near; else it drives on until no
+	 *  player sees it, and goes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float ParkReach = 6000.0f;
+
 	/** Of the city's parking spots, the share a car stands parked in; which ones, and what car, the seed says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (ClampMin = "0", ClampMax = "1"))
 	float ParkedShare = 0.6f;
@@ -293,10 +446,84 @@ public:
 	 *  it goes. */
 	void GetMovers(TArray<FDreamCityMover>& Out) const;
 
+	/** The baked city its vehicles drive: City, or the city actor's this is on. */
+	UDreamCityData* GetCity() const
+	{
+		return SourceCity();
+	}
+
+	/** Who answers for its vehicles where they decide -- which way at a junction -- from the next decision on
+	 *  (DreamCityTrafficPolicy.h); none puts back the traffic's own. Kept when the traffic is made again. */
+	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
+
 	/** The traffic as numbers; null until it is made. */
+	/**
+	 * A place for a vehicle at From to drive to, of the city's (FDreamCityPlaces): the way into the lot whose story is Story,
+	 * where Story is given; else one of the nearest few for Goal -- a lot's use or a place's tag -- within MaxDistance, drawn
+	 * from Random. INDEX_NONE for none, or none reached by road.
+	 */
+	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
+
+	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const override;
+	virtual FInstancedStruct CaptureAgents() const override;
+	virtual void RestoreAgents(const FInstancedStruct& State) override;
+
+	/** The city's places, as the traffic was made; null before. */
+	const FDreamCityPlaces* GetPlaces() const
+	{
+		return Places.Get();
+	}
+
 	const FDreamCityVehicleSim* GetSim() const
 	{
 		return Sim.Get();
+	}
+
+	/** The buses and trams running the city's lines, line by line, as the traffic was made. */
+	const TArray<FDreamCityLineVehicle>& GetLineVehicles() const
+	{
+		return LineVehicles;
+	}
+
+	/** Whether one of the city's lines stops at the stop of identity Stop (FDreamCityLineStop::Id). */
+	bool ServesStop(const FDreamCityId& Stop) const;
+
+	/**
+	 * Someone of From -- a crowd, an IDreamCityRiders -- of its Kind, Who where they are someone, getting on the bus or tram that
+	 * stands at the stop of identity Stop now with room aboard: to Off, another stop of its line by its index, or, where Off is
+	 * none or that stop itself, one drawn from Draw, where they are taken back (IDreamCityRiders::TakeBack). False where
+	 * nothing stands there with room.
+	 */
+	bool Board(UObject* From, int32 Kind, FName Who, const FDreamCityId& Stop, uint64 Draw, int32 Off = INDEX_NONE);
+
+	/** How many have got off a bus or tram since the traffic was made. */
+	int32 NumCarried() const
+	{
+		return Carried;
+	}
+
+	/** The vehicle of Number, as its behaviours last ran; null when it is gone, or behaviours do not run. */
+	const FDreamCityVehicle* FindVehicle(int32 Number) const;
+
+	/** The rank of the class of a track's road: a lane's road's, a movement's the lane it comes from's. */
+	int32 GetRoadRank(int32 Track) const;
+
+	virtual EDreamCityAgentKind GetAgentKind() const override
+	{
+		return EDreamCityAgentKind::Vehicle;
+	}
+
+	virtual UDreamCityData* GetAgentsCity() const override
+	{
+		return SourceCity();
+	}
+
+	virtual bool SendToAgent(int32 Number, FGameplayTag Tag, FConstStructView Payload) override;
+	virtual void SendToAll(FGameplayTag Tag, FConstStructView Payload) override;
+
+	virtual const FDreamCityBrains* GetBrains() const override
+	{
+		return &Brains;
 	}
 
 	/** How many times the traffic was made: once at first, and again for every bake of the city and every restart. */
@@ -311,7 +538,20 @@ public:
 		return Meshes;
 	}
 
+	/** The city's traffic lights the traffic lights the lamps of; and the lamps lit, green, yellow and red, an instance of each
+	 *  per head, by head: the one a head shows where it is, the others hidden. Empty without bSignalLamps, or lights. */
+	const TArray<FDreamCitySignalHead>& GetSignalHeads() const
+	{
+		return SignalHeads;
+	}
+
+	const TArray<TObjectPtr<UInstancedStaticMeshComponent>>& GetSignalLamps() const
+	{
+		return LampMeshes;
+	}
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 
 #if WITH_EDITOR
@@ -330,6 +570,11 @@ private:
 	/** Puts every vehicle's instance where it stands, Alpha of the way into the next step. */
 	void Draw(double Alpha);
 
+	/** Finds the city's traffic lights and makes their lamps, all hidden; and lights each head's lamp for what it shows now,
+	 *  where that changed. */
+	void PrepareSignals(const UDreamCityData& Data);
+	void DrawSignals();
+
 	void Discard();
 
 	/** Bodies tell the traffic where they are along their way; one that lost it is let go. */
@@ -338,14 +583,31 @@ private:
 	/** What is in the lanes besides the traffic: the players, and the bodies the traffic let go of or a player took. */
 	TArray<FDreamCityObstacle> GatherObstacles() const;
 
+	/** Where each lane of a road crosses a rail line on the ground, the line a closed crossing holds it at: the crossing, the
+	 *  lane, how far along it the line is, and how thick, cm. */
+	struct FCrossingStop
+	{
+		int32 Crossing = INDEX_NONE;
+		int32 Track = INDEX_NONE;
+		double Distance = 0.0;
+		double Length = 0.0;
+	};
+	TArray<FCrossingStop> CrossingStops;
+
+	/** The level crossings the trains have closed, as obstacles in the lanes that cross them. */
+	TArray<FDreamCityObstacle> CrossingObstacles() const;
+
 	/** Each vehicle made what its tier says: drawn, an actor, a body. */
 	void UpdateTiers(TConstArrayView<FDreamCityViewer> Viewers);
 
-	/** Actors put where the traffic says, bodies driven along their way. */
-	void PlaceAndDrive(double Alpha, float DeltaTime);
+	/** Actors put where the traffic has them, Alpha of the way into the next step. */
+	void PlaceNear(double Alpha);
 
-	/** Bodies let go of: back into a lane once they stand still, or put away where no player sees them. */
-	void TendLoose(TConstArrayView<FDreamCityViewer> Viewers, float DeltaTime);
+	/** Bodies told how to drive along their way, for a step of the traffic's. */
+	void DriveBodies();
+
+	/** Bodies let go of: back into a lane once they stand still, or put away where no player sees them. A step's worth. */
+	void TendLoose(TConstArrayView<FDreamCityViewer> Viewers);
 
 	/** Which spots a car stands parked in, and what car, from the seed. */
 	void PrepareParked(const UDreamCityData& Data);
@@ -377,7 +639,17 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
 
+	/** The traffic lights, the lamps lit -- green, yellow, red -- and what each head shows, as last drawn. */
+	TArray<FDreamCitySignalHead> SignalHeads;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> LampMeshes;
+
+	TArray<EDreamCitySignal> SignalsShown;
+	bool bKeepRight = true;
+
 	TUniquePtr<FDreamCityVehicleSim> Sim;
+	TSharedPtr<IDreamCityTrafficPolicy> Policy;
 	int32 TimesMade = 0;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;
@@ -385,6 +657,122 @@ private:
 	/** The city and revision the traffic was made for. */
 	TWeakObjectPtr<UDreamCityData> PreparedCity;
 	int32 PreparedRevision = INDEX_NONE;
+
+	/** The round of the city's clock the traffic was made in. */
+	int32 PreparedRound = INDEX_NONE;
+
+	/** Tells the city's agents what happened. */
+	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
+
+	/** Whether any vehicle has a behaviour; the behaviour a kind of vehicle runs, null when none. */
+	bool HasBehaviours() const;
+	const FStateTreeReference* BehaviourOf(int32 Kind) const;
+
+	/** The traffic asks the vehicles' behaviours where they decide, the game's policy -- or its own -- where they do not. */
+	void InstallPolicy();
+
+	/** Runs the vehicles' behaviours that are to run this step, made for vehicles that came, ended for those that went; and
+	 *  tells the traffic what their rules say. */
+	void Think(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A vehicle as its behaviour sees it, by its slot. */
+	FDreamCityAgent AgentOf(int32 Slot, const FDreamCityVehicle& Vehicle) const;
+	AActor* ActorOf(int32 Slot, const FDreamCityVehicle& Vehicle) const;
+
+	/** A vehicle's behaviour, started when it has none yet: one just made, choosing its way. */
+	FDreamCityBrain* BrainFor(const FDreamCityVehicle& Vehicle);
+
+	/** The movement a vehicle's behaviour takes, by its index in the choice; INDEX_NONE where it leaves it to the traffic. */
+	int32 ChooseTurnByBehaviour(const FDreamCityVehicleSim& Traffic, const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random);
+
+	/** What happens to the city's agents: what happens to a vehicle near the players its behaviour hears. */
+	void HearEvent(const FDreamCityAgentEvent& Event);
+
+	/** Where a vehicle is going: by its behaviour's rule, or a trip of the traffic's own. */
+	struct FTrip
+	{
+		int32 Place = INDEX_NONE;
+		bool bByBehaviour = false;
+		bool bPark = true;
+		bool bTold = false;
+		int32 Leg = 0;
+	};
+
+	/** Newcomers sent on their trips, and those come where they were going parked, or left to go. After each step's
+	 *  behaviours. */
+	void TendTrips(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** The lines' vehicles, LineKinds[L] the kind of line L's: each line's spread evenly round it, from its first stop on,
+	 *  each on its way to the next stop. As the traffic is made. */
+	void PlaceLines(const UDreamCityData& Data, TConstArrayView<int32> LineKinds);
+
+	/** Each line's vehicles standing at the stops they come to, StopDwell, and going on to the next; one gone, made again at
+	 *  the start of its way where no player sees it. After each step. */
+	void TendLines(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Sends a line's vehicle from the stop it stands at along its way to the next. */
+	void SendOn(FDreamCityLineVehicle& Vehicle);
+
+	TArray<FDreamCityLineVehicle> LineVehicles;
+
+	/** Each line's stop, by its identity: the line and the stop, by their indices. */
+	TMap<FDreamCityId, TPair<int32, int32>> StopsById;
+
+	/** The riders taken so far, and those let off. */
+	int32 NextRider = 0;
+	int32 Carried = 0;
+
+	/** Sends a vehicle on a trip of the traffic's own, as the hour says; false where there is nowhere to go. */
+	bool SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityVehicle& Vehicle, FTrip& Trip);
+
+	/** Parks a vehicle in a free spot within ParkReach of Where, where no player is within ActorRadius of it; false where it
+	 *  cannot. */
+	bool Park(const FDreamCityAgentHandle& Handle, const FVector& Where, TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Whether a vehicle's behaviour leaves where it goes to the traffic. */
+	bool LeavesTheWay(const FDreamCityVehicle& Vehicle) const;
+
+	/** What a save gave back, for the traffic as it is made next. */
+	TOptional<FDreamCityTrafficSaved> Restoring;
+
+	/** Writes what moves to Ar, as it is; or, the traffic just made, takes it back from one: false, and the traffic as it was
+	 *  made, where it was written for other roads or lines, or any of it is amiss. */
+	bool SerializeMoving(FArchive& Ar);
+
+	/** What the density rules make of the ways, as the hour last had them: which rules held. */
+	TArray<int32> DensityHeld;
+	bool bDensityMade = false;
+
+	/** The density rules that hold now, told to the traffic as they change. */
+	void TendDensity();
+
+	/** The trips, by vehicles' Numbers; the first Number not yet seen; and what trips are drawn from. */
+	TMap<uint32, FTrip> TripsByNumber;
+	uint32 NextToSend = 0;
+	uint64 TripSeed = 0;
+	TSharedPtr<const FDreamCityPlaces> Places;
+
+	/** The vehicles' behaviours. */
+	UPROPERTY(Transient)
+	FDreamCityBrains Brains;
+
+	/** Each kind's index among Vehicles; INDEX_NONE for the box the traffic makes when it names none. */
+	TArray<int32> KindTypes;
+
+	/** Each track's road's rank. */
+	TArray<int32> TrackRanks;
+
+	/** Each vehicle's slot, by its Number, as the behaviours last ran; and those whose behaviour would not start. */
+	TMap<int32, int32> SlotsByNumber;
+	TSet<int32> Unstarted;
+
+	/** Steps the behaviours have run at. */
+	int64 ThinkSteps = 0;
+
+	/** Telling what the behaviours told: none of it is sent back to them. */
+	bool bFlushing = false;
+
+	FDelegateHandle Hearing;
 
 	/** How each kind's mesh is put on a vehicle's place: moved and scaled to stand its bounds on the road, centred. */
 	TArray<FTransform> MeshPlacements;
@@ -403,6 +791,9 @@ private:
 
 	/** Where each kind's instances stand, as last drawn, by instance. */
 	TArray<TArray<FTransform>> Placed;
+
+	/** What each kind's instances were last sent as: only what changed is sent again. */
+	TArray<TArray<FTransform>> Sent;
 
 	/** Each kind's mesh, size -- length, width, height -- and actor class. */
 	UPROPERTY(Transient)

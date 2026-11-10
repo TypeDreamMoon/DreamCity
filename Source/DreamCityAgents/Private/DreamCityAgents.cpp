@@ -2,10 +2,12 @@
 
 #include "DreamCityAgents.h"
 
+#include "DreamCityAgentsStats.h"
 #include "Camera/PlayerCameraManager.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityPlaces.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ObjectKey.h"
@@ -40,6 +42,23 @@ double FDreamCityFixedStep::Alpha() const
 	return Step > 0.0 ? FMath::Clamp(Pending / Step, 0.0, 1.0) : 0.0;
 }
 
+DEFINE_LOG_CATEGORY(LogDreamCityAgents);
+DEFINE_STAT(STAT_DreamCityTraffic);
+DEFINE_STAT(STAT_DreamCityTrafficSteps);
+DEFINE_STAT(STAT_DreamCityTrafficNear);
+DEFINE_STAT(STAT_DreamCityTrafficDraw);
+DEFINE_STAT(STAT_DreamCityCrowd);
+DEFINE_STAT(STAT_DreamCityCrowdSteps);
+DEFINE_STAT(STAT_DreamCityCrowdNear);
+DEFINE_STAT(STAT_DreamCityCrowdDraw);
+DEFINE_STAT(STAT_DreamCityTrains);
+DEFINE_STAT(STAT_DreamCityBehaviours);
+DEFINE_STAT(STAT_DreamCityTrips);
+DEFINE_STAT(STAT_DreamCityVehicles);
+DEFINE_STAT(STAT_DreamCityPeople);
+DEFINE_STAT(STAT_DreamCityPassengers);
+DEFINE_STAT(STAT_DreamCityBrains);
+
 namespace DreamCityAgentsPrivate
 {
 	struct FCached
@@ -73,10 +92,64 @@ FDreamCityAgentGraphs DreamCity::Agents::GraphsOf(const UDreamCityData& City)
 	{
 		Entry.Revision = City.Revision;
 		Entry.Graphs.Lanes = MakeShared<const FDreamCityLaneGraph>(City.Traffic);
-		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic);
+		// Where people do not step past onto a road.
+		TArray<FVector> Barriers;
+		for (const FDreamCityPoint& Point : City.Points)
+		{
+			if (Point.HasTag(DreamCity::PointTags::Barrier))
+			{
+				Barriers.Add(Point.Location);
+			}
+		}
+		// The open ground people walk across: its parks, plazas and squares.
+		TArray<FDreamCityOpenLot> OpenGround;
+		for (const FDreamCityLot& Lot : City.Lots)
+		{
+			if (Lot.Use == TEXT("Park") || Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Square"))
+			{
+				OpenGround.Add({ Lot.Polygon, Lot.BaseZ });
+			}
+		}
+		Entry.Graphs.Walks = MakeShared<const FDreamCityWalkGraph>(City.Traffic, Barriers, OpenGround);
 		Entry.Graphs.Crossings = MakeShared<const FDreamCityCrossings>(City.Traffic, *Entry.Graphs.Lanes, *Entry.Graphs.Walks);
+		Entry.Graphs.Places = MakeShared<const FDreamCityPlaces>(City, *Entry.Graphs.Walks, *Entry.Graphs.Lanes);
 	}
 	return Entry.Graphs;
+}
+
+bool DreamCity::Agents::ChangedRange(const TConstArrayView<FTransform> Now, TArray<FTransform>& Sent, int32& OutFirst, int32& OutLast)
+{
+	OutFirst = INDEX_NONE;
+	OutLast = INDEX_NONE;
+	for (int32 Index = 0; Index < Now.Num(); ++Index)
+	{
+		const bool bSame = Index < Sent.Num() && Now[Index].GetTranslation() == Sent[Index].GetTranslation()
+			&& Now[Index].GetRotation() == Sent[Index].GetRotation() && Now[Index].GetScale3D() == Sent[Index].GetScale3D();
+		if (!bSame)
+		{
+			OutFirst = OutFirst == INDEX_NONE ? Index : OutFirst;
+			OutLast = Index;
+		}
+	}
+	Sent = TArray<FTransform>(Now.GetData(), Now.Num());
+	return OutFirst != INDEX_NONE;
+}
+
+bool DreamCity::Agents::ChangedRange(const TConstArrayView<float> Now, TArray<float>& Sent, const int32 PerInstance, int32& OutFirst, int32& OutLast)
+{
+	OutFirst = INDEX_NONE;
+	OutLast = INDEX_NONE;
+	const int32 Per = FMath::Max(PerInstance, 1);
+	for (int32 Index = 0; Index < Now.Num(); ++Index)
+	{
+		if (Index >= Sent.Num() || Now[Index] != Sent[Index])
+		{
+			OutFirst = OutFirst == INDEX_NONE ? Index / Per : OutFirst;
+			OutLast = Index / Per;
+		}
+	}
+	Sent = TArray<float>(Now.GetData(), Now.Num());
+	return OutFirst != INDEX_NONE;
 }
 
 TArray<FDreamCityViewer> DreamCity::Agents::ViewersOf(const UWorld& World)

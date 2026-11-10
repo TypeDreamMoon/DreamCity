@@ -4,10 +4,99 @@
 
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+
+namespace DreamCityChaosVehiclePrivate
+{
+	/**
+	 * One body on Mesh's root of every shape of Panels' bodies, each where its bone is as the mesh was made: the car whole.
+	 * A convex shape is its bounds' box -- no hull is made at run time.
+	 */
+	UPhysicsAsset* MakeWhole(UObject* Outer, const UPhysicsAsset& Panels, const USkeletalMesh& Mesh)
+	{
+		const FReferenceSkeleton& Skeleton = Mesh.GetRefSkeleton();
+		const TArray<FTransform>& Local = Skeleton.GetRefBonePose();
+		if (Local.IsEmpty())
+		{
+			return nullptr;
+		}
+		TArray<FTransform> Made;
+		Made.SetNum(Local.Num());
+		for (int32 Bone = 0; Bone < Local.Num(); ++Bone)
+		{
+			const int32 Parent = Skeleton.GetParentIndex(Bone);
+			Made[Bone] = Parent == INDEX_NONE ? Local[Bone] : Local[Bone] * Made[Parent];
+		}
+		const FName Root = Skeleton.GetBoneName(0);
+		UPhysicsAsset* Whole = NewObject<UPhysicsAsset>(Outer, NAME_None, RF_Transient);
+		USkeletalBodySetup* Body = NewObject<USkeletalBodySetup>(Whole, NAME_None, RF_Transient);
+		Body->BoneName = Root;
+		Body->PhysicsType = PhysType_Default;
+		for (const USkeletalBodySetup* Each : Panels.SkeletalBodySetups)
+		{
+			const int32 Bone = Each ? Skeleton.FindBoneIndex(Each->BoneName) : INDEX_NONE;
+			if (Bone == INDEX_NONE)
+			{
+				continue;
+			}
+			if (Each->BoneName == Root)
+			{
+				// As the frame collides and is made of.
+				Body->CollisionTraceFlag = Each->CollisionTraceFlag;
+				Body->PhysMaterial = Each->PhysMaterial;
+				Body->DefaultInstance.CopyBodyInstancePropertiesFrom(&Each->DefaultInstance);
+			}
+			const FTransform Where = Made[Bone].GetRelativeTransform(Made[0]);
+			const FKAggregateGeom& Geometry = Each->AggGeom;
+			for (FKBoxElem Box : Geometry.BoxElems)
+			{
+				const FTransform At = FTransform(Box.Rotation, Box.Center) * Where;
+				Box.Center = At.GetLocation();
+				Box.Rotation = At.Rotator();
+				Body->AggGeom.BoxElems.Add(Box);
+			}
+			for (FKSphylElem Sphyl : Geometry.SphylElems)
+			{
+				const FTransform At = FTransform(Sphyl.Rotation, Sphyl.Center) * Where;
+				Sphyl.Center = At.GetLocation();
+				Sphyl.Rotation = At.Rotator();
+				Body->AggGeom.SphylElems.Add(Sphyl);
+			}
+			for (FKSphereElem Sphere : Geometry.SphereElems)
+			{
+				Sphere.Center = Where.TransformPosition(Sphere.Center);
+				Body->AggGeom.SphereElems.Add(Sphere);
+			}
+			for (const FKConvexElem& Convex : Geometry.ConvexElems)
+			{
+				const FBox Bounds = Convex.ElemBox;
+				if (!Bounds.IsValid)
+				{
+					continue;
+				}
+				const FTransform At = FTransform(Bounds.GetCenter()) * Convex.GetTransform() * Where;
+				FKBoxElem Box(float(Bounds.GetSize().X), float(Bounds.GetSize().Y), float(Bounds.GetSize().Z));
+				Box.Center = At.GetLocation();
+				Box.Rotation = At.Rotator();
+				Body->AggGeom.BoxElems.Add(Box);
+			}
+		}
+		// It tells of its hits: what wrecks it.
+		Body->DefaultInstance.SetInstanceNotifyRBCollision(true);
+		Whole->SkeletalBodySetups.Add(Body);
+		Whole->UpdateBodySetupIndexMap();
+		Whole->UpdateBoundsBodiesArray();
+		return Whole;
+	}
+}
 
 ADreamCityChaosVehicle::ADreamCityChaosVehicle(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	PrimaryActorTick.bCanEverTick = true;
 	AutoPossessAI = EAutoPossessAI::Disabled;
 	Exterior = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Exterior"));
 	Exterior->SetupAttachment(GetMesh());
@@ -32,6 +121,122 @@ void ADreamCityChaosVehicle::PostInitializeComponents()
 	{
 		Exterior->SetLeaderPoseComponent(GetMesh());
 	}
+	// A car of panels is driven whole, one body of them all.
+	USkeletalMeshComponent* Body = GetMesh();
+	if (Panels && Body && Body->GetSkeletalMeshAsset())
+	{
+		Whole = DreamCityChaosVehiclePrivate::MakeWhole(this, *Panels, *Body->GetSkeletalMeshAsset());
+		if (Whole)
+		{
+			Become(Whole, Body->IsSimulatingPhysics());
+		}
+		Body->SetNotifyRigidBodyCollision(true);
+		Body->OnComponentHit.AddUniqueDynamic(this, &ADreamCityChaosVehicle::OnBodyHit);
+	}
+}
+
+void ADreamCityChaosVehicle::Tick(const float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (bWreckWaiting)
+	{
+		Wreck(WreckAt, WreckSpeed);
+	}
+}
+
+void ADreamCityChaosVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, const FVector NormalImpulse, const FHitResult& Hit)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Whole || bWrecked || Mode != EDreamCityVehicleMode::Physics || !Body)
+	{
+		return;
+	}
+	// How much the hit changed its speed: what a crash is, whatever hit what.
+	const float Mass = Body->GetMass();
+	const float Speed = Mass > 0.0f ? float(NormalImpulse.Size()) / Mass : 0.0f;
+	if (Speed >= CrashSpeed && Speed > WreckSpeed)
+	{
+		bWreckWaiting = true;
+		WreckAt = Hit.ImpactPoint;
+		WreckSpeed = Speed;
+	}
+}
+
+void ADreamCityChaosVehicle::Become(UPhysicsAsset* Asset, const bool bSimulate)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const bool bWasSimulating = Body->IsSimulatingPhysics();
+	const FVector Velocity = bWasSimulating ? Body->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+	const FVector Turning = bWasSimulating ? Body->GetPhysicsAngularVelocityInRadians() : FVector::ZeroVector;
+	Body->SetPhysicsAsset(Asset, /*bForceReInit*/ true);
+	// Its bodies made again, each tells of its hits.
+	Body->SetNotifyRigidBodyCollision(true);
+	Body->SetSimulatePhysics(bSimulate);
+	if (bSimulate)
+	{
+		// Going on as it went, every panel with it.
+		Body->SetAllPhysicsLinearVelocity(Velocity);
+		Body->SetAllPhysicsAngularVelocityInRadians(Turning);
+	}
+	if (UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement())
+	{
+		Movement->RecreatePhysicsState();
+	}
+}
+
+void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
+{
+	bWreckWaiting = false;
+	WreckSpeed = 0.0f;
+	USkeletalMeshComponent* Body = GetMesh();
+	if (bWrecked || !Panels || !Body)
+	{
+		return;
+	}
+	bWrecked = true;
+	if (UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement())
+	{
+		Movement->SetThrottleInput(0.0f);
+		Movement->SetSteeringInput(0.0f);
+	}
+	Become(Panels, Body->IsSimulatingPhysics());
+	if (Speed < LooseSpeed)
+	{
+		return;
+	}
+	// The panels near the hit come loose, each from what held it.
+	const FName Root = Body->GetBoneName(0);
+	TArray<FName> Loose;
+	for (const FConstraintInstance* Joint : Body->Constraints)
+	{
+		const FName Child = Joint ? Joint->GetChildBoneName() : NAME_None;
+		const FBodyInstance* Panel = Child.IsNone() || Child == Root ? nullptr : Body->GetBodyInstance(Child);
+		if (Panel && FVector::Dist(Panel->GetUnrealWorldTransform().GetLocation(), Where) < LooseReach)
+		{
+			Loose.Add(Joint->JointName);
+		}
+	}
+	for (const FName Joint : Loose)
+	{
+		Body->BreakConstraint(FVector::ZeroVector, Where, Joint);
+	}
+}
+
+void ADreamCityChaosVehicle::Mend()
+{
+	bWreckWaiting = false;
+	WreckSpeed = 0.0f;
+	if (!bWrecked)
+	{
+		return;
+	}
+	bWrecked = false;
+	if (Whole)
+	{
+		Become(Whole, Mode == EDreamCityVehicleMode::Physics);
+	}
+	// Its panels where they were made: none of them a body.
+	GetMesh()->RefreshBoneTransforms();
 }
 
 UPrimitiveComponent* ADreamCityChaosVehicle::GetTrafficBody() const
@@ -65,6 +270,11 @@ void ADreamCityChaosVehicle::SetDriveInputs(const FDreamCityDriveInputs& Inputs)
 void ADreamCityChaosVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const FVector& Velocity)
 {
 	Mode = InMode;
+	// Moved along or put away, it is whole again.
+	if (Mode != EDreamCityVehicleMode::Physics)
+	{
+		Mend();
+	}
 	USkeletalMeshComponent* Body = GetMesh();
 	UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement();
 	if (Movement)

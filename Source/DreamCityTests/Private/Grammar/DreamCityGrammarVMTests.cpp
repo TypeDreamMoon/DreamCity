@@ -124,6 +124,21 @@ profile Kerbs(Align = Right)
     Section -> split(X) "[Kerb][Kerb]"
     Kerb(Size = 1m) -> mesh(Kit.Cap, Fit = None)
 }
+
+grammar Elevation
+{
+    Lot  -> extrude(10m) split(Z) "[Low][High]"
+    Low(Size = 4m) -> comp(Faces) { Front: Face }
+    High(Size = 1m, Scalable) -> comp(Faces) { Front: Face }
+    Face when scope.elevation > 3m -> mesh(Kit.Cap)
+    Face -> mesh(Kit.Panel)
+}
+
+grammar Marks
+{
+    Lot when lot.over > 0 || lot.walkway > 0 -> poly(Material = "raised")
+    Lot -> poly(Material = "ground")
+}
 )DCG");
 
 	/** A straight piece of road 30 m long: a 12 m carriageway between two 4 m sidewalks. */
@@ -330,6 +345,37 @@ bool FDreamCityVMConditionsTest::RunTest(const FString& Parameters)
 		const FDreamCityGrammarOutput Skipped = ExpandForTest(MakeRectLot(TEXT("Sliver"), FVector2D(0, 0), 0, 350, 900, 600), Height, FDreamCityKit());
 		TestEqual(TEXT("a sliver is skipped"), Skipped.Polygons.Num(), 0);
 		TestTrue(TEXT("and says so"), HasDiagnostic(Skipped.Diagnostics, DreamCity::GrammarCodes::BadLot));
+	}
+
+	// How high a scope starts over the lot's base, wherever the lot stands.
+	FDreamCityGrammarIR Elevation;
+	if (CompileOperators(*this, TEXT("Elevation"), Elevation))
+	{
+		FDreamCityLot Lot = MakeRectLot(TEXT("Elevation"), FVector2D(0, 0), 0, 500, 500, 1000);
+		for (const double Base : { 0.0, 750.0 })
+		{
+			Lot.BaseZ = Base;
+			const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Elevation, TestKit());
+			TArray<FString> Slots;
+			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+			{
+				Slots.Add(Instance.Slot.ToString());
+			}
+			TestEqual(FString::Printf(TEXT("the face on the ground and the one 4 m up, the lot at %.0f"), Base), FString::Join(Slots, TEXT(" ")), FString(TEXT("Panel Cap")));
+		}
+	}
+
+	// What the city marks only some lots with is 0 on the rest, and nothing is said of it.
+	FDreamCityGrammarIR Marks;
+	if (CompileOperators(*this, TEXT("Marks"), Marks))
+	{
+		FDreamCityLot Lot = MakeRectLot(TEXT("Marks"), FVector2D(0, 0), 0, 500, 500, 1000);
+		const FDreamCityGrammarOutput Plain = ExpandForTest(Lot, Marks, FDreamCityKit());
+		TestTrue(TEXT("a lot of no mark is on the ground"), Plain.Polygons.Num() == 1 && Plain.Polygons[0].Material == TEXT("ground"));
+		TestEqual(FString::Printf(TEXT("and nothing is said: %s"), *DescribeDiagnostics(Plain.Diagnostics)), Plain.Diagnostics.Num(), 0);
+		Lot.Values.Add(DreamCity::LotValues::Over, 700.0);
+		const FDreamCityGrammarOutput Raised = ExpandForTest(Lot, Marks, FDreamCityKit());
+		TestTrue(TEXT("a piece over a way is told"), Raised.Polygons.Num() == 1 && Raised.Polygons[0].Material == TEXT("raised"));
 	}
 	return true;
 }

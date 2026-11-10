@@ -31,6 +31,9 @@ enum class EDreamCityPersonState : uint8
 	Limp,
 
 	GettingUp,
+
+	/** Hit, standing where it is, for its behaviour to say how it reacts. */
+	Held,
 };
 
 /**
@@ -38,7 +41,8 @@ enum class EDreamCityPersonState : uint8
  * Walking, it is put where the crowd says and plays its walk or idle animation, at the rate its speed asks -- or its body's
  * own animation Blueprint, which reads its state and speed. Hit, it reacts on its own: staggers back; is knocked down and
  * lies a moment; or, thrown, goes limp in the physics scene with its body's physics asset until it stops. Then it gets up,
- * face up or face down, and the crowd walks it back to the walkways.
+ * face up or face down, and the crowd walks it back to the walkways. A behaviour can take each of these steps itself
+ * (React), and play an animation of its own while it stands (SetCrowdAnimation).
  */
 UCLASS(Blueprintable, ClassGroup = "Dream City")
 class DREAMCITYCROWD_API ADreamCityPerson : public AActor, public IDreamCityCrowdPerson
@@ -145,6 +149,9 @@ public:
 	virtual bool IsReacting() const override;
 	virtual FTransform GetCrowdFeet() const override;
 	virtual void SetCrowdLook(UStaticMesh* Mesh, const FTransform& Placement) override;
+	virtual void SetCrowdBody(USkeletalMesh* InBody, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle) override;
+	virtual bool React(const FDreamCityReaction& Reaction) override;
+	virtual void SetCrowdAnimation(UAnimSequenceBase* Animation, bool bLoop) override;
 
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -162,20 +169,31 @@ private:
 	/** Plays Animation on the body, unless it plays already. */
 	void Play(UAnimSequenceBase* Animation, bool bLoop, float Rate = 1.0f);
 
-	void GoLimp(const FVector& Velocity);
+	/** Each step of a reaction: staggered back from Velocity for Duration; knocked down, to lie LieFor; thrown limp, at most
+	 *  MaxTime; standing where it is for Duration. */
+	void Stagger(const FVector& Velocity, double Duration);
+	void Fall(const FVector& Velocity, double LieFor);
+	void Throw(const FVector& Velocity, double MaxTime);
+	void Hold(double Duration);
+
+	void GoLimp(const FVector& Velocity, double MaxTime);
 
 	/** Back on its feet where the limp body lies, getting up. */
 	void GetUp();
+
+	/** Up from lying, however it lies. */
+	void GetUpNow();
 
 	void Become(EDreamCityPersonState InState, double For);
 
 	EDreamCityPersonState State = EDreamCityPersonState::Walking;
 	EDreamCityPersonMode Mode = EDreamCityPersonMode::Walking;
 
-	/** Seconds left of what it is doing; and how long a limp body has been still. */
+	/** Seconds left of what it is doing; how long a limp body has been still, has been limp, and may be at most. */
 	double Left = 0.0;
 	double Still = 0.0;
 	double LimpFor = 0.0;
+	double LimpLimit = 0.0;
 
 	float Speed = 0.0f;
 	bool bFaceUp = true;
@@ -189,4 +207,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> Playing;
+
+	/** What its behaviour has it play standing; none for its own idle. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> Standing;
+
+	bool bStandingLoops = true;
 };

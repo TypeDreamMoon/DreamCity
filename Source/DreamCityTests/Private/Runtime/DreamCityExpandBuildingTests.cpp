@@ -5,7 +5,9 @@
 
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPolygon2DData.h"
+#include "Data/PCGDynamicMeshData.h"
 #include "DreamCityExpandBuilding.h"
+#include "UDynamicMesh.h"
 #include "DreamCityLotData.h"
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityPCGElementRunner.h"
@@ -106,6 +108,25 @@ bool FDreamCityExpandBuildingNodeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("every piece of every lot"), Points, Data.InstanceCount());
 	TestEqual(TEXT("each where the bake put it, with its mesh, its identity and its lot"), Wrong, 0);
+
+	// The lots' polygons -- the roofs -- as one dynamic mesh, as many triangles as the bake drew of them, a section each.
+	const TArray<FPCGTaggedData> Drawn = Run.Output.GetInputsByPin(UDreamCityExpandBuildingSettings::PolygonsPin);
+	if (TestEqual(TEXT("one dynamic mesh of the polygons"), Drawn.Num(), 1))
+	{
+		const UPCGDynamicMeshData* Mesh = Cast<UPCGDynamicMeshData>(Drawn[0].Data);
+		int32 Baked = 0;
+		int32 Sections = 0;
+		for (const FDreamCitySurfaceMesh& Surface : Data.Surfaces)
+		{
+			Baked += Surface.Kind == EDreamCitySurfaceKind::Building ? Surface.Indices.Num() / 3 : 0;
+			Sections += Surface.Kind == EDreamCitySurfaceKind::Building ? 1 : 0;
+		}
+		if (TestNotNull(TEXT("a dynamic mesh"), Mesh))
+		{
+			TestEqual(TEXT("the bake's triangles of them"), Mesh->GetDynamicMesh()->GetMeshRef().TriangleCount(), Baked);
+			TestEqual(TEXT("a material for each of the bake's surfaces of them"), Mesh->GetMaterials().Num(), Sections);
+		}
+	}
 	return true;
 }
 

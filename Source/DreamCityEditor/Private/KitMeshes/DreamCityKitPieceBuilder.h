@@ -38,6 +38,34 @@ namespace DreamCity::KitMeshes
 		Leaves,
 		/** A street lamp's lens. */
 		Lens,
+		/** A modern city's cladding: a smooth, nearly white ceramic, whatever colour a kit tints it. */
+		Ceramic,
+		/** A modern city's glazing: pale, glossy and a little reflective. */
+		PaleGlass,
+		/** Satin aluminium: frames, fins, rails. */
+		Aluminium,
+		/** A traffic light's lens unlit: a smoked glass, nearly black; what is lit is drawn over it as the traffic runs. */
+		SignalLens,
+		/** A street sign's plate: a dark blue-grey enamel, the bake writing its words over it. */
+		SignPlate,
+		/** A traffic sign's red enamel: a stop sign's, a give-way sign's border. */
+		SignRed,
+		/** A traffic sign's white enamel: its letters, a give-way sign's middle. */
+		SignWhite,
+		/** A stain on the ground, oil dark and glossy, drawn by the stain master (CreateStainMaster): solid at the piece's middle,
+		 *  ragged towards its edge and gone at it. */
+		Stain,
+		/** What warns traffic off: a crash cushion's body, a post's bands -- a muted amber. */
+		Hazard,
+		/** A guide sign's blue enamel: a direction sign's plate, the bake drawing its ways over it. */
+		GuideBlue,
+		/** A stop's timetable: a dark navy panel lit from behind at night, the bake writing its line's stops over it. */
+		Timetable,
+		/** A lit advertisement, a shelter's: the screens' master's (M_Screen), its pictures fuller and less bright by day than a
+		 *  wall's screen (MI_Lightbox). Not of the surface master. */
+		Lightbox,
+		/** A column of light's shaft: a milky white by day, every one lit a cool white at night. */
+		LightStrip,
 		Num,
 	};
 

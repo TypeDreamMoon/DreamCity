@@ -4,11 +4,12 @@
 
 #include "CoreMinimal.h"
 
-// Importing UE's PCG shape grammars -- City Sample's buildings are written in them -- as a kit and a building grammar.
-// A shape grammar definition (an SGD asset) stacks slots up a building, one per level, and names for each the rule (a
-// RULE asset) that splits it along the face: a fit string and the modules its symbols stand for, each a length that
-// places a mesh, or nothing. The structs below hold what the assets say, plain; Write turns them into a .dck with a slot
-// per module mesh and a .dcg with a rule per level and per module, and needs nothing loaded.
+// Importing UE's PCG shape grammars -- City Sample's buildings and streets are written in them -- as a kit and a building
+// grammar or a street profile. A shape grammar definition (an SGD asset) stacks slots up a building, one per level, or lays
+// them side by side across a road, and names for each the rules (RULE assets) that split it along the face or the road: a
+// fit string and the modules its symbols stand for, each a length that places a mesh, or nothing. The structs below hold
+// what the assets say, plain; Write turns them into a .dck with a slot per module mesh and a .dcg with a rule per level or
+// slot and per module, and needs nothing loaded.
 
 /** One module of a rule (STC_Module): a symbol of the rule's fit string and the mesh it places there. */
 struct FDreamCitySgdModule
@@ -96,6 +97,17 @@ enum class EDreamCitySgdOrientation : uint8
 	Horizontal,
 };
 
+/** Which part of a street a horizontal definition dresses (DreamCity::Sgd::Write). */
+enum class EDreamCitySgdPart : uint8
+{
+	/** Each sidewalk where a slot holds a curb -- one of its rules named for one, as City Sample's are -- else the carriageway. */
+	Auto,
+	/** Each sidewalk, from the street line to the kerb. */
+	Sidewalk,
+	/** The carriageway. */
+	Road,
+};
+
 /** A shape grammar definition (BP_ShapeGrammarDefinition) and the rules its slots name. */
 struct FDreamCitySgdDefinition
 {
@@ -132,9 +144,13 @@ struct FDreamCitySgdImport
 	FString Kit;
 	FString Grammar;
 
-	/** The kit's slots and the grammar's levels. */
+	/** The kit's slots and the grammar's levels -- a profile's slots across the road, on each side it dresses. */
 	int32 Slots = 0;
 	int32 Levels = 0;
+
+	/** Grammar holds a street profile, of a horizontal definition; and the part of the street it dresses. */
+	bool bProfile = false;
+	EDreamCitySgdPart Part = EDreamCitySgdPart::Auto;
 
 	/** The widest face a level's string needs, cm, and that level: on a narrower face a level places nothing. */
 	double WidestFace = 0;
@@ -186,8 +202,8 @@ namespace DreamCity::Sgd
 	DREAMCITYCOMPILER_API FString GuessSlotName(FStringView Mesh);
 
 	/**
-	 * A vertical definition as a kit and a building grammar. Kit is the kit's package, the string the grammar's header
-	 * names; Grammar the grammar's name. Every line ends in LineBreak.
+	 * A definition as a kit and a building grammar, or a street profile. Kit is the kit's package, the string the grammar's
+	 * header names; Grammar the grammar's or the profile's name. Every line ends in LineBreak.
 	 *
 	 * The kit has a slot per mesh the used levels' modules place -- modules alike in mesh, length, height and pivot
 	 * share one -- named after its level and its mesh, Size its length along the face and its level's height up it,
@@ -196,10 +212,26 @@ namespace DreamCity::Sgd
 	 * along it as its rule says, module symbols prefixed with their level's; a module with a mesh is a mesh terminal,
 	 * Size = auto, one without a gap of its size.
 	 *
-	 * Errors: a horizontal definition, a name or symbol that cannot be written, a symbol no slot or module stands
-	 * for, a fit string that does not parse, a module with no length or modelled along Z.
+	 * A horizontal definition is a street profile dressing the Part of the street it says, Auto by its slots. A sidewalk's
+	 * slots run from the street line to the kerb -- as the definition lists them where it runs its spline reversed, as
+	 * City Sample's sidewalks do, the other way round where not -- up to the last that holds a curb; those past it lie on
+	 * the carriageway, where DreamCity lays its own parking, and are left out. The right sidewalk is split across into them
+	 * in that order and the left one in the other, mirrored; the widest is Scalable where none is. The carriageway is split
+	 * across as the main grammar says. Each slot is split along the road by each of its rules, module symbols prefixed with
+	 * their slot's and side's, any character a .dcg cannot write a '_'. A module of a Scalable length fills its cell --
+	 * across its slot, along its length -- bent along the road (Fit = Deform); any other with a mesh stands at its own size
+	 * (Fit = None) the rule's position of the way across its slot, mirrored on a mirrored side or slot. The kit has a slot
+	 * per mesh, in a road's section's axes -- X across, Y along, Z up -- its Up the module's axis along the road and its
+	 * Forward the one across: Size its own size from the mesh's bounds scaled by the rule, or the slot's width and the
+	 * module's length where the mesh is not in the project, and Pivot where the module puts the mesh's origin. Heights are
+	 * the slots' over the sidewalk's -- the highest of its slots -- or the carriageway's -- its lowest -- and the rules'
+	 * offsets.
+	 *
+	 * Errors: a name or symbol that cannot be written, a symbol no slot or module stands for, a fit string that does not
+	 * parse, a module with no length or modelled along Z, a sidewalk whose main grammar is not a plain row of slots.
 	 */
-	DREAMCITYCOMPILER_API FDreamCitySgdImport Write(const FDreamCitySgdDefinition& Definition, FStringView Kit, FStringView Grammar, FStringView LineBreak = TEXT("\r\n"));
+	DREAMCITYCOMPILER_API FDreamCitySgdImport Write(const FDreamCitySgdDefinition& Definition, FStringView Kit, FStringView Grammar, FStringView LineBreak = TEXT("\r\n"),
+		EDreamCitySgdPart Part = EDreamCitySgdPart::Auto);
 
 	/**
 	 * Reads a shape grammar definition -- an object path, "/CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A" -- and

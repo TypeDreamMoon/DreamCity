@@ -535,4 +535,48 @@ bool FDreamCityWallProblemsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWallGateJunctionTest, "DreamCity.City.Walls.AJunctionJustInsideAGateIsCutShortAgainstItUnsaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWallGateJunctionTest::RunTest(const FString& Parameters)
+{
+	// A street along the inside of a wall, 5 m from its face, crossing the arterial that comes in at its gate: the junction
+	// needs more of the arterial than lies between it and the wall, and is cut short against the gate. There is nothing at the
+	// gate to merge it with or move it from, so that is not said.
+	const TCHAR* const Source = TEXT(R"DCT(city Gate(Seed = 12)
+{
+    Boundary = rect(Size = (400m, 300m));
+
+    network {
+        Walls = wall(line((-100m, -140m), (-100m, 140m)), Width = 4m, Height = 9m, Gates = Arterial);
+        Main  = line((-190m, 0m), (190m, 0m), Class = Arterial);
+        Inner = line((-93m, -120m), (-93m, 120m), Class = Lane);
+        class Arterial { Width = 12m; Sidewalk = 3m; Crossing = 4m; }
+        class Lane     { Width = 6m;  Sidewalk = 1.5m; }
+    }
+
+    district Town { Fill = none; Lots = subdivide(Frontage = 8m .. 12m, MaxDepth = 20m, MinArea = 50m2); }
+}
+)DCT");
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	if (!TestFalse(TEXT("it compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout City = DreamCity::BuildCity(Compiled.City);
+	bool bCutShort = false;
+	for (int32 Node = 0; Node < City.Network.Nodes.Num() && Node < City.Streets.Junctions.Num(); ++Node)
+	{
+		if (FVector2D::Distance(FVector2D(City.Network.Nodes[Node].Position), FVector2D(-9300.0, 0.0)) < 100.0)
+		{
+			bCutShort |= City.Streets.Junctions[Node].Cuts.ContainsByPredicate([](const FDreamCityJunctionCut& Cut) { return Cut.bClamped; });
+		}
+	}
+	TestTrue(TEXT("the junction inside the gate is cut short against it"), bCutShort);
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		TestNotEqual(FString::Printf(TEXT("and that is not said: %s"), *Diagnostic.ToString()), Diagnostic.Code, FString(TEXT("DCT5201")));
+	}
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS

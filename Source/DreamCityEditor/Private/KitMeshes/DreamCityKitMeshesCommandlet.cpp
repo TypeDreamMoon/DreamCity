@@ -3,11 +3,14 @@
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
 #include "DreamCityLog.h"
+#include "DreamCityNight.h"
+#include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "KitMeshes/DreamCityKitPieces.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/PackageName.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
@@ -140,30 +143,97 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
-	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)));
+	// The time of day every material reads, then the masters reading it.
+	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
+	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
+	Failed += Save(Parameters) ? 0 : 1;
+	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters);
 	Failed += Save(Master) ? 0 : 1;
+	UMaterial* StainMaster = CreateStainMaster(PackageFor(StainMasterPath), FName(FPackageName::GetShortName(StainMasterPath)));
+	Failed += Save(StainMaster) ? 0 : 1;
+	// The crowd's walks' master, every baked walk an instance of it.
+	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
+	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
+	// The screens' master, and the instance a kit names: as the master is.
+	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);
+	Failed += Save(ScreenMaster) ? 0 : 1;
+	{
+		UMaterialInstanceConstant* Screen = NewObject<UMaterialInstanceConstant>(PackageFor(ScreenPath), FName(FPackageName::GetShortName(ScreenPath)), RF_Public | RF_Standalone);
+		Screen->SetParentEditorOnly(ScreenMaster);
+		Screen->PostEditChange();
+		Failed += Save(Screen) ? 0 : 1;
+	}
+	// The piers' panels of light (the LightPanel street surface): the screens' master, their colours full, dim by day and
+	// glowing at night, each held half a minute.
+	{
+		const FString Path = TEXT("/DreamCity/Materials/Streets/MI_LightPanel");
+		UMaterialInstanceConstant* Panel = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+		Panel->SetParentEditorOnly(ScreenMaster);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Saturation")), 0.9f);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Day")), 0.25f);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtNight")), 4.0f);
+		Panel->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Hold")), 30.0f);
+		Panel->PostEditChange();
+		Failed += Save(Panel) ? 0 : 1;
+	}
 
 	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)
 	{
 		const ESurface Surface = static_cast<ESurface>(Index);
 		const FString Path = SurfaceMaterialPath(Surface);
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Master, LookOf(Surface));
+		// A lit advertisement is of the screens' master: its pictures in their full colour, as bright as a poster lit from
+		// behind by day and less than a wall's screen at night, held longer.
+		if (Surface == ESurface::Lightbox)
+		{
+			UMaterialInstanceConstant* Lightbox = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+			Lightbox->SetParentEditorOnly(ScreenMaster);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Saturation")), 1.0f);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Day")), 0.8f);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtNight")), 4.0f);
+			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Hold")), 12.0f);
+			Lightbox->PostEditChange();
+			Materials.Add(Surface, Lightbox);
+			Failed += Save(Lightbox) ? 0 : 1;
+			continue;
+		}
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Surface == ESurface::Stain ? StainMaster : Master, LookOf(Surface));
 		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;
 	}
-	for (const TPair<FString, FSurfaceLook>& Street : StreetLooks())
+	TArray<TPair<FString, FSurfaceLook>> Looks = StreetLooks();
+	Looks.Append(SignLooks());
+	for (const TPair<FString, FSurfaceLook>& Each : Looks)
 	{
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), Master, Street.Value);
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Master, Each.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
+	for (const TPair<FString, FSurfaceLook>& Each : StainLooks())
+	{
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), StainMaster, Each.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
+	// The streets' paint, decals of the paint master.
+	UMaterial* PaintMaster = CreatePaintMaster(PackageFor(PaintMasterPath), FName(FPackageName::GetShortName(PaintMasterPath)));
+	Failed += Save(PaintMaster) ? 0 : 1;
+	for (const TPair<FString, FPaintLook>& Each : PaintLooks())
+	{
+		UMaterialInstanceConstant* Instance = CreatePaintInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), PaintMaster, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 
 	// The tiled roofs a game draws flat (the kits' Flat materials).
-	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)));
+	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters);
 	Failed += Save(RoofMaster) ? 0 : 1;
 	for (const TPair<FString, FRoofLook>& Roof : RoofLooks())
 	{
 		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Roof.Key), FName(FPackageName::GetShortName(Roof.Key)), RoofMaster, Roof.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
+	// And the street surfaces laid in blocks.
+	for (const TPair<FString, FRoofLook>& Street : StreetPatterns())
+	{
+		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), RoofMaster, Street.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 

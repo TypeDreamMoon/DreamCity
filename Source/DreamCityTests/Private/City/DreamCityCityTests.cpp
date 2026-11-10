@@ -239,7 +239,8 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no road on its ground or its setback"), Near, 0);
 	TestTrue(TEXT("and streets cut short to reach it"), Cut > 0);
 
-	// The other districts do not notice.
+	// The other districts do not notice, but across the arterials the new town shares with them: a street its grid lays, or
+	// leaves to the street round the tower, meets those where it will, and the lots across them face its junctions.
 	TSet<FDreamCityId> Elsewhere;
 	const FDreamCityId City = DreamCity::CityId(TEXT("Twin"));
 	for (const FDreamCityDistrictRules& Rules : Definition.Districts)
@@ -249,11 +250,16 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 			Elsewhere.Add(DreamCity::DistrictId(City, Rules.Name));
 		}
 	}
+	const auto ByTheArterials = [](const FDreamCityLot& Lot)
+	{
+		// Cross runs along y = 150 m, Spine along x = 200 m.
+		return Lot.Polygon.ContainsByPredicate([](const FVector2D& Point) { return FMath::Abs(Point.Y - 15000.0) < 5000.0 || FMath::Abs(Point.X - 20000.0) < 5000.0; });
+	};
 	int32 Compared = 0;
 	int32 Moved = 0;
 	for (const FDreamCityLot& Before : Without.Lots)
 	{
-		if (!Elsewhere.Contains(Before.District))
+		if (!Elsewhere.Contains(Before.District) || ByTheArterials(Before))
 		{
 			continue;
 		}
@@ -266,11 +272,45 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 		{
 			bMoved = !With.Lots[After].Polygon[Point].Equals(Before.Polygon[Point], 0.1);
 		}
+		if (bMoved)
+		{
+			AddInfo(FString::Printf(TEXT("moved: %s at (%.0f, %.0f)"), *Before.Id.ToString(), Before.Polygon[0].X, Before.Polygon[0].Y));
+		}
 		Moved += bMoved ? 1 : 0;
 	}
-	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot (%d of %d moved by more than a millimetre)"), Moved, Compared), Compared > 0 && Moved == 0);
+	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot away from the arterials (%d of %d moved by more than a millimetre)"), Moved, Compared),
+		Compared > 100 && Moved == 0);
 
 	DrawLayout(*this, TEXT("City_TwinLandmark"), With);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkCornersTest, "DreamCity.City.ALandmarkHasEachCornerOnce",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkCornersTest::RunTest(const FString& Parameters)
+{
+	// The tower again, drawn with a corner twice, a hair apart, and closed back on its first: its lot has each corner once, no
+	// edge of no length a grammar would refuse.
+	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
+	FDreamCityDefinition Definition = TwinTowns();
+	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
+	Tower.Name = TEXT("Tower");
+	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), FVector2D(Footprint.Max.X, Footprint.Min.Y) + FVector2D(0.0, 1e-4), Footprint.Max,
+		FVector2D(Footprint.Min.X, Footprint.Max.Y), Footprint.Min };
+	Tower.Setback = 600.0;
+	const FDreamCityLayout Layout = DreamCity::BuildCity(Definition);
+	const int32 Found = Layout.FindLot(DreamCity::LandmarkId(DreamCity::CityId(TEXT("Twin")), TEXT("Tower")));
+	if (!TestTrue(TEXT("the tower has a lot"), Found != INDEX_NONE))
+	{
+		return false;
+	}
+	const TArray<FVector2D>& Polygon = Layout.Lots[Found].Polygon;
+	TestEqual(TEXT("four corners"), Polygon.Num(), 4);
+	for (int32 Index = 0; Index < Polygon.Num(); ++Index)
+	{
+		TestTrue(TEXT("every edge some length"), FVector2D::Distance(Polygon[Index], Polygon[(Index + 1) % Polygon.Num()]) > 1.0);
+	}
 	return true;
 }
 
@@ -342,6 +382,34 @@ bool FDreamCityLandmarkReachTest::RunTest(const FString& Parameters)
 	};
 	TestFalse(TEXT("a landmark diagonally off a corner, beyond its reach, is not on the road"), Says(DreamCity::LandmarkId(Id, TEXT("Diagonal"))));
 	TestTrue(TEXT("one within its reach is"), Says(DreamCity::LandmarkId(Id, TEXT("Beside"))));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkOnRingTest, "DreamCity.City.ALandmarkIsOnAClosedRoadAsOnAnOpenOne",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandmarkOnRingTest::RunTest(const FString& Parameters)
+{
+	// A ring road 200 m across, 10 m wide with 2 m sidewalks; a landmark on its closing side, the one from its last point
+	// back to its first.
+	FDreamCityDefinition Definition;
+	Definition.City = TEXT("Ring");
+	Definition.Seed = 3;
+	FDreamCityRoad& Road = Definition.Roads.AddDefaulted_GetRef();
+	Road.Source = FGuid(1, 2, 3, 4);
+	Road.Points = { FVector(-10000, -10000, 0), FVector(10000, -10000, 0), FVector(10000, 10000, 0), FVector(-10000, 10000, 0) };
+	Road.bClosed = true;
+	Road.Width = 1000;
+	Road.Sidewalk = 200;
+	FDreamCityLandmark& Landmark = Definition.Landmarks.AddDefaulted_GetRef();
+	Landmark.Name = TEXT("OnTheRing");
+	Landmark.Footprint = { FVector2D(-11000, -1000), FVector2D(-9000, -1000), FVector2D(-9000, 1000), FVector2D(-11000, 1000) };
+	const FDreamCityLayout City = DreamCity::BuildCity(Definition);
+	const FDreamCityId Id = DreamCity::LandmarkId(DreamCity::CityId(TEXT("Ring")), TEXT("OnTheRing"));
+	TestTrue(TEXT("a landmark on a ring road's closing side is on it"), City.Diagnostics.ContainsByPredicate([&Id](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5301") && Diagnostic.Ids.Contains(Id);
+	}));
 	return true;
 }
 

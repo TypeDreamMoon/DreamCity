@@ -88,6 +88,9 @@ namespace DreamCityTests::Grammar
 		/** The path a piece names the mesh by. */
 		FString Path() const;
 
+		/** Commits its source again, as an edit of the mesh would: what it is made of then is another. */
+		void Commit() const;
+
 		static FVector Size()
 		{
 			return FVector(100.0, 30.0, 20.0);

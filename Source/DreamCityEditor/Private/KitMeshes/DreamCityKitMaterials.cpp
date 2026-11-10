@@ -2,19 +2,33 @@
 
 #include "KitMeshes/DreamCityKitMaterials.h"
 
+#include "DreamCityNight.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDistance.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
+#include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTime.h"
+#include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "DreamCityWalkBake.h"
+#include "Engine/Texture2D.h"
 
 namespace DreamCity::KitMeshes
 {
@@ -39,6 +53,18 @@ namespace DreamCity::KitMeshes
 		const FName InstanceVariationName(TEXT("InstanceVariation"));
 		const FName WorldVariationName(TEXT("WorldVariation"));
 		const FName GrainName(TEXT("Grain"));
+		const FName EmissiveName(TEXT("Emissive"));
+		const FName NightGlowName(TEXT("NightGlow"));
+		const FName NightShareName(TEXT("NightShare"));
+		const FName NightColourName(TEXT("NightColour"));
+
+		// How lit a piece is at night, as Night darkens: lit or not at random by its instance -- a grammar's polygon by the
+		// random its corners carry in their colour's alpha, an instanced piece's colour white -- Share of them lit, and where
+		// not all are, each a little brighter or dimmer than the next.
+		const TCHAR* const NightLit = TEXT(
+			"float r = frac(Random + Shade);\n"
+			"if (r >= Share) { return 0.0; }\n"
+			"return Night * (Share < 1.0 ? 0.6 + 0.8 * frac(r * 7.31) : 1.0);\n");
 
 		// A roof's tiles, as FRoofLook says them.
 		const FName TileWidthName(TEXT("TileWidth"));
@@ -107,8 +133,12 @@ namespace DreamCity::KitMeshes
 			return Look(FColor(198, 192, 180), 0.7f, 0.0f, 0.0f, 0.08f, 0.04f);
 		case ESurface::Glass:
 		{
+			// At night two windows in five lit, a warm lamplight behind them.
 			FSurfaceLook Glass = Look(FColor(36, 44, 52), 0.06f, 0.4f, 0.45f, 0.1f);
 			Glass.Specular = 0.6f;
+			Glass.NightGlow = 2.5f;
+			Glass.NightShare = 0.4f;
+			Glass.NightColour = FColor(255, 204, 148);
 			return Glass;
 		}
 		case ESurface::Metal:
@@ -120,7 +150,14 @@ namespace DreamCity::KitMeshes
 		case ESurface::Plaster:
 			return Look(FColor(212, 204, 186), 0.9f, 0.0f, 0.0f, 0.1f, 0.05f);
 		case ESurface::Shoji:
-			return Look(FColor(222, 216, 198), 0.85f);
+		{
+			// Half the rooms behind them lit at night, the paper glowing with it.
+			FSurfaceLook Shoji = Look(FColor(222, 216, 198), 0.85f);
+			Shoji.NightGlow = 1.2f;
+			Shoji.NightShare = 0.5f;
+			Shoji.NightColour = FColor(255, 200, 140);
+			return Shoji;
+		}
 		case ESurface::Noren:
 			return Look(FColor(52, 62, 84), 0.95f, 0.0f, 0.1f);
 		case ESurface::RoofTile:
@@ -144,7 +181,71 @@ namespace DreamCity::KitMeshes
 		case ESurface::Leaves:
 			return Look(FColor(78, 96, 60), 0.9f, 0.0f, 0.14f, 0.12f, 0.2f);
 		case ESurface::Lens:
-			return Look(FColor(226, 220, 204), 0.3f);
+		{
+			// Every lamp lit at night.
+			FSurfaceLook Lens = Look(FColor(226, 220, 204), 0.3f);
+			Lens.NightGlow = 25.0f;
+			Lens.NightColour = FColor(255, 226, 184);
+			return Lens;
+		}
+		case ESurface::Ceramic:
+			// Nearly white, so a kit's colours tint it to any pale shade; a faint drift from panel to panel.
+			return Look(FColor(240, 240, 238), 0.5f, 0.0f, 0.03f, 0.04f, 0.02f);
+		case ESurface::PaleGlass:
+		{
+			// Offices: nearly half lit at night, a cooler white.
+			FSurfaceLook Glass = Look(FColor(132, 146, 156), 0.08f, 0.2f, 0.04f);
+			Glass.Specular = 0.7f;
+			Glass.NightGlow = 2.0f;
+			Glass.NightShare = 0.45f;
+			Glass.NightColour = FColor(236, 238, 244);
+			return Glass;
+		}
+		case ESurface::Aluminium:
+			return Look(FColor(186, 190, 194), 0.38f, 0.9f, 0.02f);
+		case ESurface::SignalLens:
+		{
+			FSurfaceLook Lens = Look(FColor(22, 24, 26), 0.12f);
+			Lens.Specular = 0.6f;
+			return Lens;
+		}
+		case ESurface::SignPlate:
+			return Look(FColor(40, 56, 74), 0.4f, 0.0f, 0.0f, 0.0f, 0.02f);
+		case ESurface::SignRed:
+			// A red that reads as a sign's, a little worn.
+			return Look(FColor(162, 40, 36), 0.45f, 0.0f, 0.0f, 0.0f, 0.03f);
+		case ESurface::SignWhite:
+			return Look(FColor(232, 232, 226), 0.45f);
+		case ESurface::GuideBlue:
+			// A guide sign's blue, an enamel a little worn.
+			return Look(FColor(34, 76, 138), 0.42f, 0.0f, 0.0f, 0.0f, 0.03f);
+		case ESurface::LightStrip:
+		{
+			// A column of light: a milky white by day, every one lit a cool white at night.
+			FSurfaceLook Strip = Look(FColor(228, 232, 236), 0.3f);
+			Strip.NightGlow = 12.0f;
+			Strip.NightColour = FColor(226, 236, 255);
+			return Strip;
+		}
+		case ESurface::Timetable:
+		{
+			// A timetable's panel: a deep navy behind glass, every one softly lit from behind at night.
+			FSurfaceLook Panel = Look(FColor(26, 38, 64), 0.12f);
+			Panel.Specular = 0.6f;
+			Panel.NightGlow = 1.5f;
+			Panel.NightColour = FColor(120, 150, 220);
+			return Panel;
+		}
+		case ESurface::Hazard:
+			// Amber that reads from a distance without shouting: a little dulled, a little worn.
+			return Look(FColor(156, 122, 62), 0.6f, 0.0f, 0.03f, 0.0f, 0.04f);
+		case ESurface::Stain:
+		{
+			// Oil: nearly black, and a little glossier than the asphalt under it.
+			FSurfaceLook Oil = Look(FColor(20, 20, 21), 0.32f, 0.0f, 0.0f, 0.0f, 0.15f);
+			Oil.Specular = 0.55f;
+			return Oil;
+		}
 		default:
 			return FSurfaceLook();
 		}
@@ -152,26 +253,154 @@ namespace DreamCity::KitMeshes
 
 	TArray<TPair<FString, FSurfaceLook>> StreetLooks()
 	{
-		// One per EDreamCitySurfaceKind but Building: dark asphalt, warm grey paving, off-white paint, grey-green ground,
+		// One per EDreamCitySurfaceKind but Building and paint (PaintLooks): dark asphalt, warm grey paving, grey-green ground,
 		// water a dark blue-grey, smooth and a little more specular, so it reads as water from above, a town wall's
 		// weathered sandstone, a plaza's paving, lighter and warmer than the sidewalk's, a park's lawn, a viaduct's concrete, a
-		// track's ballast a brown-grey, and its rails a dull steel.
+		// track's ballast a brown-grey, its rails a dull steel, and a kerb's face a
+		// pale concrete grey, lighter than the paving above it.
 		FSurfaceLook Water = Look(FColor(46, 56, 64), 0.08f, 0.0f, 0.0f, 0.12f);
 		Water.Specular = 0.65f;
+		// A tunnel lamp's panel, a warm white giving light of its own: bright against the tunnel's walls, but not so bright that,
+		// the eye opened up for the dark, each one blooms over the roof round it.
+		FSurfaceLook Lamp = Look(FColor(255, 236, 206), 0.5f);
+		Lamp.Emissive = 8.0f;
+		// A bridge's glass between buildings: the offices' pale glazing, every one lit inside at night.
+		FSurfaceLook Glazing = LookOf(ESurface::PaleGlass);
+		Glazing.NightShare = 1.0f;
+		// A traffic light's lamps lit, drawn over their dark lenses as the traffic runs (DreamCityTrafficComponent.h): bright
+		// enough to read at noon from a block away, the go lamp the blue-green a city's lights have.
+		const auto Signal = [](const FColor& Colour)
+		{
+			FSurfaceLook Lit = Look(Colour, 0.4f);
+			Lit.Emissive = 40.0f;
+			return Lit;
+		};
 		return {
+			{ TEXT("/DreamCity/Materials/Streets/MI_SignalRed"), Signal(FColor(255, 48, 36)) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_SignalYellow"), Signal(FColor(255, 166, 24)) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_SignalGreen"), Signal(FColor(40, 214, 150)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Sidewalk"), Look(FColor(150, 146, 138), 0.85f, 0.0f, 0.0f, 0.1f, 0.1f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Crossing"), Look(FColor(200, 198, 188), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Median"), Look(FColor(86, 98, 74), 0.95f, 0.0f, 0.0f, 0.25f, 0.12f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Look(FColor(205, 203, 192), 0.7f, 0.0f, 0.0f, 0.05f, 0.08f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Plaza"), Look(FColor(176, 168, 152), 0.8f, 0.0f, 0.0f, 0.1f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Viaduct"), Look(FColor(128, 126, 120), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Tunnel"), Look(FColor(158, 156, 150), 0.85f, 0.0f, 0.0f, 0.1f, 0.12f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Lamp"), Lamp },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Cable"), Look(FColor(26, 26, 28), 0.55f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Kerb"), Look(FColor(150, 148, 142), 0.8f, 0.0f, 0.0f, 0.08f, 0.1f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Glazing"), Glazing },
+			// A name plate's words, an off-white enamel over its dark plate.
+			{ TEXT("/DreamCity/Materials/Streets/MI_Lettering"), Look(FColor(232, 232, 226), 0.45f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
+			// A junction paved in colour, a dull oxblood over the asphalt.
+			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
+			// Tactile paving, the yellow of its tiles, rough and a little worn.
+			{ TEXT("/DreamCity/Materials/Streets/MI_Tactile"), Look(FColor(204, 168, 46), 0.8f, 0.0f, 0.0f, 0.05f, 0.1f) },
+			// A hump's dark blocks, black rubber gone grey with tyres; its yellow ones, the yellow paint's amber in rubber.
+			{ TEXT("/DreamCity/Materials/Streets/MI_Hump"), Look(FColor(34, 34, 36), 0.92f, 0.0f, 0.0f, 0.1f, 0.2f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_HumpYellow"), Look(FColor(196, 150, 50), 0.85f, 0.0f, 0.0f, 0.05f, 0.1f) },
+		};
+	}
+
+	TArray<TPair<FString, FPaintLook>> PaintLooks()
+	{
+		const auto Paint = [](const FColor& Colour, const float Roughness, const float Opacity, const float Wear)
+		{
+			FPaintLook Out;
+			Out.Colour = Colour;
+			Out.Roughness = Roughness;
+			Out.Opacity = Opacity;
+			Out.Wear = Wear;
+			return Out;
+		};
+		// White paint, an off-white a little smoother than the asphalt and a little worn; a crossing's bars more worn, by
+		// feet as well as tyres; yellow paint a deep amber; and the coloured lanes and a flush median thinner, laid over
+		// the whole lane, the asphalt showing through more -- a dull brick red for buses, a terracotta for bicycles.
+		return {
+			{ TEXT("/DreamCity/Materials/Streets/MI_Marking"), Paint(FColor(214, 212, 202), 0.55f, 0.95f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Crossing"), Paint(FColor(210, 208, 198), 0.55f, 0.95f, 0.4f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_MarkingYellow"), Paint(FColor(204, 154, 48), 0.55f, 0.95f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_BusLane"), Paint(FColor(88, 54, 48), 0.7f, 0.9f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_BikeLane"), Paint(FColor(136, 74, 60), 0.7f, 0.9f, 0.3f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Median"), Paint(FColor(86, 98, 74), 0.75f, 0.9f, 0.25f) },
+		};
+	}
+
+	TArray<TPair<FString, FSurfaceLook>> StainLooks()
+	{
+		// Grime: a dull brown-grey, as rough as the ground it lies on.
+		return {
+			{ TEXT("/DreamCity/Kits/Materials/MI_StainGrime"), Look(FColor(54, 50, 44), 0.9f, 0.0f, 0.0f, 0.0f, 0.2f) },
+		};
+	}
+
+	TArray<TPair<FString, FSurfaceLook>> SignLooks()
+	{
+		// A sign's letters, a painted acrylic by day and lit neon by night: red, amber, teal, pink and white, each its own
+		// colour lit, a little softer than a sign's full glare.
+		const auto Neon = [](const FColor& Colour)
+		{
+			FSurfaceLook Lit = Look(Colour, 0.35f);
+			Lit.Specular = 0.6f;
+			Lit.NightGlow = 12.0f;
+			Lit.NightColour = Colour;
+			return Lit;
+		};
+		return {
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), Neon(FColor(228, 96, 156)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), Neon(FColor(240, 236, 226)) },
+		};
+	}
+
+	TArray<TPair<FString, FRoofLook>> StreetPatterns()
+	{
+		// A retaining wall's coursed stone: blocks 60 cm long in 30 cm courses, broken joint to joint, each block a shade of
+		// its own and dark joints between, as a hillside town's walls are built.
+		FRoofLook Stone;
+		Stone.Surface = Look(FColor(150, 144, 134), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f);
+		Stone.TileWidth = 60.0f;
+		Stone.Course = 30.0f;
+		Stone.CourseLift = 0.0f;
+		Stone.Joint = 1.5f;
+		Stone.bStaggered = true;
+		Stone.LapShade = 0.0f;
+		Stone.JointShade = 0.55f;
+		Stone.TileVariation = 0.14f;
+
+		// A sidewalk's pavers, its steps' treads and risers too: 40 by 20 cm, laid across the way and broken joint to joint,
+		// their joints faint.
+		FRoofLook Pavers;
+		Pavers.Surface = Look(FColor(150, 146, 138), 0.85f, 0.0f, 0.0f, 0.1f, 0.1f);
+		Pavers.TileWidth = 40.0f;
+		Pavers.Course = 20.0f;
+		Pavers.CourseLift = 0.0f;
+		Pavers.Joint = 0.6f;
+		Pavers.bStaggered = true;
+		Pavers.LapShade = 0.0f;
+		Pavers.JointShade = 0.3f;
+		Pavers.TileVariation = 0.06f;
+
+		// A plaza's flags, a deck's floor with them: large slabs 80 by 60 cm, lighter and warmer than the sidewalk's.
+		FRoofLook Flags;
+		Flags.Surface = Look(FColor(176, 168, 152), 0.8f, 0.0f, 0.0f, 0.1f, 0.12f);
+		Flags.TileWidth = 80.0f;
+		Flags.Course = 60.0f;
+		Flags.CourseLift = 0.0f;
+		Flags.Joint = 1.0f;
+		Flags.bStaggered = true;
+		Flags.LapShade = 0.0f;
+		Flags.JointShade = 0.4f;
+		Flags.TileVariation = 0.1f;
+
+		return {
+			{ TEXT("/DreamCity/Materials/Streets/MI_Retaining"), Stone },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Sidewalk"), Pavers },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Plaza"), Flags },
 		};
 	}
 
@@ -220,7 +449,20 @@ namespace DreamCity::KitMeshes
 		};
 	}
 
-	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles)
+	UMaterialParameterCollection* CreateParameters(UObject* Outer, const FName Name)
+	{
+		UMaterialParameterCollection* Parameters = NewObject<UMaterialParameterCollection>(Outer, Name, RF_Public | RF_Standalone);
+		FCollectionScalarParameter& Night = Parameters->ScalarParameters.AddDefaulted_GetRef();
+		Night.ParameterName = DreamCity::Night::Parameter;
+		// The same identity every time it is made: the masters read it by its identity, and a master made again with a
+		// collection made again must still find it in the collection it is committed with, made before or after.
+		Night.Id = FGuid(0x4E696768, 0x74447265, 0x616D4369, 0x74790001);
+		Night.DefaultValue = 0.0f;
+		Parameters->PostEditChange();
+		return Parameters;
+	}
+
+	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -284,7 +526,9 @@ namespace DreamCity::KitMeshes
 		Tint->DataIndex = 0;
 		Tint->ConstDefaultValue = FLinearColor::White;
 
-		UMaterialExpression* BaseColour = Product(Product(Colour, Brightness), Tint);
+		// And the vertex colour's: white on the kit's own meshes, a tinted piece's tint where the bake made the piece of
+		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data.
+		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Make(UMaterialExpressionVertexColor::StaticClass()));
 		if (bRoofTiles)
 		{
 			// The tiles, from the texture coordinate: their shade over the colour, their normal.
@@ -322,6 +566,39 @@ namespace DreamCity::KitMeshes
 			UMaterialEditingLibrary::ConnectMaterialProperty(Custom(FString(RoofPlace) + RoofNormal, CMOT_Float3, TEXT("Tile normal")), FString(), MP_Normal);
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(BaseColour, FString(), MP_BaseColor);
+		// Light of its own, a lamp's: its colour times Emissive, none by default; and at night, as the collection's Night
+		// says, NightColour times NightGlow where the piece is lit.
+		UMaterialExpression* Glow = Product(Colour, Scalar(EmissiveName, 0.0f));
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Night->Collection = Parameters;
+			Night->ParameterName = DreamCity::Night::Parameter;
+			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			UMaterialExpressionCustom* Lit = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Lit->Code = NightLit;
+			Lit->OutputType = CMOT_Float1;
+			Lit->Description = TEXT("Lit at night");
+			Lit->Inputs.Reset();
+			const TPair<FName, UMaterialExpression*> Inputs[] = {
+				{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
+				{ TEXT("Shade"), Make(UMaterialExpressionVertexColor::StaticClass()) },
+				{ TEXT("Share"), Scalar(NightShareName, 1.0f) },
+				{ TEXT("Night"), Night },
+			};
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Added = Lit->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				// The vertex colour's alpha is its fifth output.
+				Added.Input.Connect(Input.Key == TEXT("Shade") ? 4 : 0, Input.Value);
+			}
+			UMaterialExpressionVectorParameter* NightColour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+			NightColour->ParameterName = NightColourName;
+			NightColour->DefaultValue = FLinearColor::White;
+			Glow = Sum(Glow, Product(Product(NightColour, Scalar(NightGlowName, 0.0f)), Lit));
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
@@ -336,14 +613,369 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateMaster(UObject* Outer, const FName Name)
+	UMaterial* CreateStainMaster(UObject* Outer, const FName Name)
 	{
-		return MakeMaster(Outer, Name, false);
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		Material->BlendMode = BLEND_Masked;
+		Material->OpacityMaskClipValue = 0.5f;
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Constant = [&Make](const float Value)
+		{
+			UMaterialExpressionConstant* Expression = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Expression->R = Value;
+			return Expression;
+		};
+		const auto Connect = [](UMaterialExpression* From, UMaterialExpression* To, const TCHAR* Input)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(From, FString(), To, Input);
+		};
+		const auto Product = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionMultiply::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Sum = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionAdd::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Noise = [&Make](const float Scale, const int32 Levels)
+		{
+			UMaterialExpressionNoise* Expression = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+			Expression->Scale = Scale;
+			Expression->Levels = Levels;
+			Expression->NoiseFunction = NOISEFUNCTION_GradientTex;
+			Expression->OutputMin = -1.0f;
+			Expression->OutputMax = 1.0f;
+			return Expression;
+		};
+
+		// Its colour, mottled finely over the world.
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = BaseColorName;
+		Colour->DefaultValue = FLinearColor(0.01f, 0.01f, 0.01f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.0f)))), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.4f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
+
+		// How much of it is there: solid at the middle of the piece, gone half a unit out, ragged between by a coarser noise.
+		UMaterialExpressionConstant2Vector* Middle = CastChecked<UMaterialExpressionConstant2Vector>(Make(UMaterialExpressionConstant2Vector::StaticClass()));
+		Middle->R = 0.5f;
+		Middle->G = -0.5f;
+		UMaterialExpression* Out = Make(UMaterialExpressionDistance::StaticClass());
+		Connect(Make(UMaterialExpressionTextureCoordinate::StaticClass()), Out, TEXT("A"));
+		Connect(Middle, Out, TEXT("B"));
+		UMaterialExpression* Fade = Sum(Constant(1.0f), Product(Out, Constant(-2.0f)));
+		UMaterialExpression* Ragged = Product(Noise(0.012f, 2), Scalar(TEXT("Ragged"), 0.55f));
+		UMaterialExpression* Alpha = Make(UMaterialExpressionSaturate::StaticClass());
+		Connect(Sum(Product(Fade, Scalar(TEXT("Edge"), 2.4f)), Ragged), Alpha, TEXT(""));
+		// Dithered against the clip value, the pattern moving from frame to frame, so temporal anti-aliasing softens the edge.
+		UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Dither->OutputType = CMOT_Float1;
+		Dither->Code = TEXT(
+			"float2 p = Parameters.SvPosition.xy + float(View.StateFrameIndexMod8) * float2(32.665, 11.815);\n"
+			"float n = frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));\n"
+			"return saturate(Alpha * Strength) + 0.5 - n;\n");
+		Dither->Description = TEXT("Dithered edge");
+		Dither->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Alpha"), Alpha },
+			{ TEXT("Strength"), Scalar(TEXT("Strength"), 1.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Dither->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Dither, FString(), MP_OpacityMask);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
 	}
 
-	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name)
+	UMaterial* CreatePaintMaster(UObject* Outer, const FName Name)
 	{
-		return MakeMaster(Outer, Name, true);
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		Material->MaterialDomain = MD_DeferredDecal;
+		Material->BlendMode = BLEND_Translucent;
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Constant = [&Make](const float Value)
+		{
+			UMaterialExpressionConstant* Expression = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Expression->R = Value;
+			return Expression;
+		};
+		const auto Connect = [](UMaterialExpression* From, UMaterialExpression* To, const TCHAR* Input)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(From, FString(), To, Input);
+		};
+		const auto Product = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionMultiply::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Sum = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionAdd::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Noise = [&Make](const float Scale, const int32 Levels)
+		{
+			UMaterialExpressionNoise* Expression = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+			Expression->Scale = Scale;
+			Expression->Levels = Levels;
+			Expression->NoiseFunction = NOISEFUNCTION_GradientTex;
+			Expression->OutputMin = -1.0f;
+			Expression->OutputMax = 1.0f;
+			return Expression;
+		};
+
+		// Its colour, mottled finely over the world; smoother than what it lies on, which keeps its bumps: no normal is written.
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = BaseColorName;
+		Colour->DefaultValue = FLinearColor(0.7f, 0.7f, 0.65f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.06f)))), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.6f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
+
+		// How much of it is there: Opacity, less where it is worn -- in patches a few metres across, flecked finer within them.
+		UMaterialExpressionCustom* Worn = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Worn->OutputType = CMOT_Float1;
+		Worn->Description = TEXT("Worn paint");
+		Worn->Code = TEXT(
+			"float patch = smoothstep(0.1, 0.8, Patches * 0.5 + 0.5);\n"
+			"float fleck = Flecks * 0.5 + 0.5;\n"
+			"return saturate(Opacity * (1.0 - Wear * patch * (0.4 + 0.6 * fleck)));\n");
+		Worn->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Patches"), Noise(0.0035f, 2) },
+			{ TEXT("Flecks"), Noise(0.12f, 2) },
+			{ TEXT("Opacity"), Scalar(TEXT("Opacity"), 0.95f) },
+			{ TEXT("Wear"), Scalar(TEXT("Wear"), 0.3f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Worn->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Worn, FString(), MP_Opacity);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FPaintLook& Look)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Master);
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(BaseColorName), FLinearColor::FromSRGBColor(Look.Colour));
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(RoughnessName), Look.Roughness);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrainName), Look.Grain);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Opacity")), Look.Opacity);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Wear")), Look.Wear);
+		Instance->PostEditChange();
+		return Instance;
+	}
+
+	UMaterial* CreateCrowdWalkMaster(UObject* Outer, const FName Name)
+	{
+		namespace Walk = DreamCity::Crowd::WalkParameters;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+
+		// The walk's texture, read texel by texel.
+		UMaterialExpressionTextureObjectParameter* Offsets = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Offsets->ParameterName = Walk::Offsets;
+		Offsets->SamplerType = SAMPLERTYPE_LinearColor;
+		Offsets->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		// Each vertex's number, in the mesh's second texture coordinates.
+		UMaterialExpressionTextureCoordinate* Number = CastChecked<UMaterialExpressionTextureCoordinate>(Make(UMaterialExpressionTextureCoordinate::StaticClass()));
+		Number->CoordinateIndex = 1;
+
+		UMaterialExpressionCustom* Offset = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Offset->OutputType = CMOT_Float3;
+		Offset->Description = TEXT("Walk offset");
+		Offset->Code = TEXT(
+			"float Id = floor(Number.x + 0.5);\n"
+			"float2 Texel = 1.0 / float2(max(Width, 1.0), max(Height, 1.0));\n"
+			"float2 Cell = float2(fmod(Id, Width), floor(Id / Width));\n"
+			"float Count = max(Frames, 1.0);\n"
+			"float Phase = frac(Walked / max(Stride, 1.0)) * Count;\n"
+			"float First = floor(Phase);\n"
+			"float Next = fmod(First + 1.0, Count);\n"
+			"float3 A = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, First * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"float3 B = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Next * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"float3 Standing = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Count * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"return lerp(Standing, lerp(A, B, Phase - First), saturate((Speed - 10.0) / 30.0));\n");
+		Offset->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Tex"), Offsets },
+			{ TEXT("Number"), Number },
+			{ TEXT("Walked"), Data(0) },
+			{ TEXT("Speed"), Data(1) },
+			{ TEXT("Width"), Scalar(Walk::Width, 1.0f) },
+			{ TEXT("Height"), Scalar(Walk::Height, 1.0f) },
+			{ TEXT("Rows"), Scalar(Walk::Rows, 1.0f) },
+			{ TEXT("Frames"), Scalar(Walk::Frames, 1.0f) },
+			{ TEXT("Stride"), Scalar(Walk::Stride, 150.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Offset->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		// Baked about the mesh, moved as the instance is turned and scaled.
+		UMaterialExpressionTransform* World = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		World->TransformSourceType = TRANSFORMSOURCE_Local;
+		World->TransformType = TRANSFORM_World;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Offset, FString(), World, FString());
+		UMaterialEditingLibrary::ConnectMaterialProperty(World, FString(), MP_WorldPositionOffset);
+
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = Walk::Colour;
+		Colour->DefaultValue = FLinearColor(0.32f, 0.32f, 0.35f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Drawn by the crowd's instances, never Nanite: Nanite moves no vertex cheaply.
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateScreenMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+
+		// A dark glass panel, a little glossy, as a screen switched off is.
+		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Colour->ParameterName = BaseColorName;
+		Colour->DefaultValue = FLinearColor(0.012f, 0.013f, 0.015f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.18f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.6f), FString(), MP_Specular);
+
+		// What it shows: a picture every eight seconds, each two colours from a muted wheel graded down the screen, a band
+		// sweeping across it and a fine grid of its pixels, faded in and out; each screen at a time of its own. Brighter at
+		// night, as Parameters' Night says.
+		UMaterialExpressionCustom* Picture = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Picture->OutputType = CMOT_Float3;
+		Picture->Description = TEXT("Screen picture");
+		Picture->Code = TEXT(
+			"float t = Time / max(Hold, 0.1) + Random * 17.0;\n"
+			"float frame = floor(t);\n"
+			"float phase = frac(t);\n"
+			"float hue = frac(frame * 0.618034 + Random * 3.7);\n"
+			"float3 a = 0.5 + 0.5 * cos(6.28318 * (float3(0.0, 0.33, 0.67) + hue));\n"
+			"float3 b = 0.5 + 0.5 * cos(6.28318 * (float3(0.0, 0.33, 0.67) + hue + 0.42));\n"
+			"float along = (Pos.x + Pos.y) / 100.0;\n"
+			"float up = Pos.z / 100.0;\n"
+			"float3 c = lerp(a, b, smoothstep(0.0, 1.0, frac(up / 4.0)));\n"
+			"c = lerp(dot(c, float3(0.3, 0.59, 0.11)).xxx, c, Saturation);\n"
+			"float band = smoothstep(0.35, 0.5, abs(frac(along / 6.0 - phase * 1.5) - 0.5));\n"
+			"c *= 0.7 + 0.3 * band;\n"
+			"float2 cell = frac(float2(along, up) * 16.0);\n"
+			"c *= 0.8 + 0.2 * step(0.18, min(cell.x, cell.y));\n"
+			"float fade = smoothstep(0.0, 0.06, phase) * smoothstep(1.0, 0.94, phase);\n"
+			"return c * lerp(Day, AtNight, Night) * (0.35 + 0.65 * fade);\n");
+		Picture->Inputs.Reset();
+		UMaterialExpression* NightInput = Scalar(TEXT("NightValue"), 0.0f);
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Night->Collection = Parameters;
+			Night->ParameterName = DreamCity::Night::Parameter;
+			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			NightInput = Night;
+		}
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
+			{ TEXT("Time"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
+			{ TEXT("Night"), NightInput },
+			{ TEXT("Hold"), Scalar(TEXT("Hold"), 8.0f) },
+			{ TEXT("Saturation"), Scalar(TEXT("Saturation"), 0.7f) },
+			{ TEXT("Day"), Scalar(TEXT("Day"), 2.0f) },
+			{ TEXT("AtNight"), Scalar(TEXT("AtNight"), 6.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Picture->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Picture, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		return MakeMaster(Outer, Name, false, Parameters);
+	}
+
+	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		return MakeMaster(Outer, Name, true, Parameters);
 	}
 
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)
@@ -373,6 +1005,16 @@ namespace DreamCity::KitMeshes
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(InstanceVariationName), Look.InstanceVariation);
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WorldVariationName), Look.WorldVariation);
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrainName), Look.Grain);
+		if (Look.Emissive > 0.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(EmissiveName), Look.Emissive);
+		}
+		if (Look.NightGlow > 0.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightGlowName), Look.NightGlow);
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightShareName), Look.NightShare);
+			Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(NightColourName), FLinearColor::FromSRGBColor(Look.NightColour));
+		}
 		Instance->PostEditChange();
 		return Instance;
 	}

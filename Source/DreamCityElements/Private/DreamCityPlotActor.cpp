@@ -73,7 +73,7 @@ ADreamCityPlotActor* ADreamCityPlotActor::FindByStory(const UObject* WorldContex
 TArray<FVector2D> ADreamCityPlotActor::GetFootprint(double& OutBaseZ) const
 {
 	TArray<FVector> Corners;
-	if (IsClaimed())
+	if (IsClaimed() && !bReshapes)
 	{
 		const FTransform Where = GetActorTransform();
 		for (const FVector2D& Point : LotOutline)
@@ -90,7 +90,8 @@ TArray<FVector2D> ADreamCityPlotActor::GetFootprint(double& OutBaseZ) const
 			// Closed on its first point, so that the straight run across it is seen as one; the repeat goes after.
 			if (Corners.Num() > 1 && !Corners.Last().Equals(Corners[0], 0.01))
 			{
-				Corners.Add(Corners[0]);
+				const FVector First = Corners[0];
+				Corners.Add(First);
 			}
 			DreamCityPlotActorPrivate::DropStraightPoints(Corners);
 			if (Corners.Num() > 1)
@@ -136,6 +137,10 @@ FString ADreamCityPlotActor::GetCaption() const
 	{
 		return Named;
 	}
+	if (bReshapes)
+	{
+		return Named + (LotState == EDreamCityLotState::Gone ? TEXT(" - its lot is gone") : TEXT(" - reshaped lot"));
+	}
 	switch (LotState)
 	{
 	case EDreamCityLotState::Gone:
@@ -166,7 +171,21 @@ void ADreamCityPlotActor::FollowLot(const UDreamCityData& Data, const bool bClai
 	{
 		return;
 	}
-	const int32 Found = Data.FindLot(ClaimedLot);
+	const int32 Found = Data.FindLotOrFollowed(ClaimedLot);
+	// A plot reshaping its lot is where the hand put it: it only says whether the lot is still made.
+	if (bReshapes)
+	{
+		const EDreamCityLotState Now = Found != INDEX_NONE ? EDreamCityLotState::Claimed : EDreamCityLotState::Gone;
+		if (Now != LotState)
+		{
+			Modify();
+			LotState = Now;
+#if WITH_EDITOR
+			RefreshDrawing();
+#endif
+		}
+		return;
+	}
 	EDreamCityLotState State = EDreamCityLotState::Gone;
 	bool bPlace = false;
 	FVector Location = GetActorLocation();

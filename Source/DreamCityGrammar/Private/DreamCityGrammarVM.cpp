@@ -66,7 +66,8 @@ namespace DreamCityGrammarVMPrivate
 		Mass,
 		Face,
 		Roof,
-		/** A roof's ridge or hip: X along it, Y up across it, no extent but its length. */
+		/** A roof's ridge, hip or valley, or an edge of a footprint or of a mass's top: X along it, Y up across it, no
+		 *  extent but its length. */
 		Line,
 	};
 
@@ -83,7 +84,7 @@ namespace DreamCityGrammarVMPrivate
 		case EShape::Roof:
 			return TEXT("a roof");
 		case EShape::Line:
-			return TEXT("a ridge or a hip");
+			return TEXT("a line, a ridge, a hip or an edge");
 		}
 		return TEXT("a scope");
 	}
@@ -108,6 +109,8 @@ namespace DreamCityGrammarVMPrivate
 			return TEXT("ridge");
 		case EDreamCityFaceCategory::Hip:
 			return TEXT("hip");
+		case EDreamCityFaceCategory::Valley:
+			return TEXT("valley");
 		}
 		return TEXT("face");
 	}
@@ -274,6 +277,10 @@ namespace DreamCityGrammarVMPrivate
 		TSharedPtr<const FRoofShape> Roof;
 		/** A face: the lot edge it stands on, and its category, for edge.* and the roof's gable sets. */
 		int32 FaceEdge = INDEX_NONE;
+		/** A side face or an edge's line, and what is under it: how far the outline turns where it begins and where it ends,
+		 *  degrees, for edge.start_turn and edge.end_turn. */
+		double StartTurn = 0.0;
+		double EndTurn = 0.0;
 		EDreamCityFaceCategory FaceCategory = EDreamCityFaceCategory::Side;
 		bool bHasFaceCategory = false;
 		/** Set on a face round a bend of its footprint and on everything under it: its frame is in the bend's
@@ -446,9 +453,10 @@ namespace DreamCityGrammarVMPrivate
 				return MoveTemp(Output);
 			}
 			MeasureLot();
-			if (!Section)
+			if (!Section && !ApplyEnvelope(Root.Geo))
 			{
-				ApplyEnvelope(Root.Geo);
+				// A lot its district placed a building on too narrow to hold one: left open.
+				return MoveTemp(Output);
 			}
 
 			if (Section && Grammar.MinWidth > 0 && Section->Width < Grammar.MinWidth)
@@ -726,6 +734,18 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return Lot.bInner ? 1.0 : 0.0;
 			}
+			// What the city marks only the lots it is so of with -- a piece over a way, a lot along a walkway or a bridge, a
+			// field, a gate -- is 0 on every other: no lot need say it is not.
+			namespace Values = DreamCity::LotValues;
+			static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
+				Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag };
+			for (const FName& Mark : Marks)
+			{
+				if (Name == Mark)
+				{
+					return 0;
+				}
+			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column,
 				FString::Printf(TEXT("lot.%s is not set on lot %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
 			return 0;
@@ -738,23 +758,77 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return *Found;
 			}
-			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column,
-				FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
+			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bCorner
+				? FString::Printf(TEXT("corner.%s is not set on the corner of %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
+				: Grammar.bGore ? FString::Printf(TEXT("gore.%s is not set on the gore %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
+				: FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
 			return 0;
+		}
+
+		/** How far apart along a scope field.<Name>.max and .min look, cm: an opening narrower than this may be missed. */
+		static constexpr double FieldStep = 10.0;
+
+		/**
+		 * field.<Name>: the city's field where the scope lies, its straightened place carried onto the road -- at the
+		 * middle of its box, or the most or the least of it along the box's Y, every FieldStep and at both ends. 0, with a
+		 * warning, where the city has no such field or the piece of road no fields at all.
+		 */
+		double FieldNumber(const FDreamCityExprNode& Node, const FScope* Scope, const int32 Line, const int32 Column)
+		{
+			const IDreamCityFields* Fields = Section ? Options.Fields : nullptr;
+			if (!Scope)
+			{
+				return 0;
+			}
+			const auto OnRoad = [this](const FVector& Straight)
+			{
+				return Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
+			};
+			const FFrame& Frame = Scope->Geo.Frame;
+			const FVector& Size = Scope->Geo.Size;
+			const auto Read = [&](const double Along, double& OutValue)
+			{
+				return Fields && Fields->Sample(Node.Name, OnRoad(Frame.ToWorld(FVector(Size.X * 0.5, Along, Size.Z * 0.5))), Section->Class, Section->Layer, OutValue);
+			};
+			double Value = 0;
+			if (!Read(Size.Y * 0.5, Value))
+			{
+				Report(Codes::MissingField, EDreamCityDiagnosticSeverity::Warning, Line, Column,
+					FString::Printf(TEXT("field.%s: the city has no field %s: 0 is used"), *Node.Name.ToString(), *Node.Name.ToString()));
+				return 0;
+			}
+			if (Node.Index != 1 && Node.Index != 2)
+			{
+				return Value;
+			}
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Size.Y / FieldStep));
+			for (int32 Step = 0; Step <= Steps; ++Step)
+			{
+				double At = 0;
+				if (Read(Size.Y * Step / Steps, At))
+				{
+					Value = Node.Index == 1 ? FMath::Max(Value, At) : FMath::Min(Value, At);
+				}
+			}
+			return Value;
 		}
 
 		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
 		static constexpr double SmallestEnvelope = 0.1;
 
+		/** Narrower than this, cm, a district's building is no building but a wall: its footprint holds no circle this wide. */
+		static constexpr double LeastWidth = 500.0;
+
 		/**
 		 * The footprint a grammar starts from, as its district places the building on the lot (lot.street_setback,
 		 * lot.side_setback, lot.rear_setback and lot.coverage, which zoning keeps on the lot): back from the lot's street
 		 * edges, its open sides and its back by those -- a side built against a neighbour stays on the line -- and, while
-		 * it would cover more of the lot than its coverage, its back and open sides further in, the street line kept. A lot
-		 * too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to its
-		 * lines. Without any of those values the footprint is the lot's.
+		 * it would cover more of the lot than its coverage, its back and open sides further in, the street line kept; never
+		 * narrower than LeastWidth. A lot too small for its setbacks takes half of them, then a quarter, and one too small
+		 * even for that is built to its lines -- or, narrower than LeastWidth itself, not built on at all: false. Without any
+		 * of those values the footprint is the lot's.
 		 */
-		void ApplyEnvelope(FGeometry& Geo)
+		bool ApplyEnvelope(FGeometry& Geo)
 		{
 			const double* Street = Lot.Values.Find(NameStreetSetback);
 			const double* Sides = Lot.Values.Find(NameSideSetback);
@@ -762,7 +836,7 @@ namespace DreamCityGrammarVMPrivate
 			const double* CoverageValue = Lot.Values.Find(NameCoverage);
 			if (!Street && !Sides && !Rear && !CoverageValue)
 			{
-				return;
+				return true;
 			}
 			const double StreetDistance = Street ? FMath::Max(0.0, *Street) : 0.0;
 			const double SideDistance = Sides ? FMath::Max(0.0, *Sides) : 0.0;
@@ -798,10 +872,18 @@ namespace DreamCityGrammarVMPrivate
 				}
 				return Distances;
 			};
+			// Whether a footprint holds a circle LeastWidth across: whether it is left anything moved in by half that.
+			const auto Wide = [](const FDreamCityTrackedPolygon& Footprint)
+			{
+				TArray<double> Half;
+				Half.Init(LeastWidth * 0.5, Footprint.Num());
+				FDreamCityTrackedPolygon Core;
+				return DreamCity::Polygon::Offset(Footprint, Half, Core) && Core.Num() >= 3;
+			};
 			const auto Place = [&](const double Scale, const double Extra, FDreamCityTrackedPolygon& Out)
 			{
 				return DreamCity::Polygon::Offset(In, Inward(Scale, Extra), Out) && Out.Num() >= 3
-					&& DreamCity::Polygon::SignedArea(Out.Points) >= Whole * SmallestEnvelope;
+					&& DreamCity::Polygon::SignedArea(Out.Points) >= Whole * SmallestEnvelope && Wide(Out);
 			};
 
 			FDreamCityTrackedPolygon Placed;
@@ -816,7 +898,7 @@ namespace DreamCityGrammarVMPrivate
 			}
 			if (Scale == 0.0)
 			{
-				return;
+				return Wide(In);
 			}
 			const double Most = Whole * Coverage;
 			if (DreamCity::Polygon::SignedArea(Placed.Points) > Most + 1.0)
@@ -853,6 +935,7 @@ namespace DreamCityGrammarVMPrivate
 			Geo.Polygon = MoveTemp(Placed.Points);
 			Geo.Edges = MoveTemp(Placed.Edges);
 			NormalizeBounds(Geo);
+			return true;
 		}
 
 		EDreamCityFaceCategory CategoryOfLotEdge(const int32 LotEdge) const
@@ -923,6 +1006,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.LotNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::RoadValue:
 						return Self.RoadNumber(Node.Name, Line, Column);
+					case EDreamCityExprOp::Field:
+						return Self.FieldNumber(Node, Scope, Line, Column);
 					case EDreamCityExprOp::ScopeSize:
 						return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
 					case EDreamCityExprOp::ScopeIndex:
@@ -935,10 +1020,25 @@ namespace DreamCityGrammarVMPrivate
 						return Scope && Scope->bLast ? 1.0 : 0.0;
 					case EDreamCityExprOp::ScopeLevel:
 						return Scope ? Scope->Level : 0.0;
+					case EDreamCityExprOp::ScopeElevation:
+					{
+						if (!Scope)
+						{
+							return 0.0;
+						}
+						// The lowest corner of its box.
+						const FFrame& Frame = Scope->Geo.Frame;
+						const FVector& Size = Scope->Geo.Size;
+						return Frame.Origin.Z + FMath::Min(0.0, Frame.X.Z * Size.X) + FMath::Min(0.0, Frame.Y.Z * Size.Y) + FMath::Min(0.0, Frame.Z.Z * Size.Z) - Self.Lot.BaseZ;
+					}
+					case EDreamCityExprOp::ScopeInradius:
+						return Scope ? DreamCity::Polygon::Inradius(Scope->Geo.Polygon) : 0.0;
 					case EDreamCityExprOp::EdgeTag:
 						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeCategory:
 						return Edge.bValid && static_cast<int32>(Edge.Category) == Node.Index ? 1.0 : 0.0;
+					case EDreamCityExprOp::EdgeTurn:
+						return Scope ? (Node.Index == 0 ? Scope->Geo.StartTurn : Scope->Geo.EndTurn) : 0.0;
 					case EDreamCityExprOp::KitSize:
 					{
 						const int32 Slot = Self.Kit.FindSlot(Node.Name);
@@ -1196,7 +1296,97 @@ namespace DreamCityGrammarVMPrivate
 
 			case EDreamCityOpKind::Roof:
 				return ApplyRoof(Op, Scope);
+
+			case EDreamCityOpKind::Fillet:
+				return ApplyFillet(Op, Scope);
 			}
+			return true;
+		}
+
+		/** fillet(Radius) rounds a corner in steps that turn by no more than this, degrees: less than comp(Faces)'s Bend, so
+		 *  a face runs on round it. */
+		static constexpr double FilletStep = 10.0;
+
+		/**
+		 * fillet(Radius): each convex corner of a footprint or an untapered mass rounded to an arc of Radius -- less where
+		 * the arc would take more than half of either edge -- in steps of at most FilletStep, the arc's first half its
+		 * incoming edge's and its second half its outgoing edge's, so each face runs on round its half of the corner. A
+		 * concave corner, and one that hardly turns, is left as it is.
+		 */
+		bool ApplyFillet(const FDreamCityGrammarOp& Op, FScope& Scope)
+		{
+			FGeometry& Geo = Scope.Geo;
+			if ((Geo.Shape != EShape::Footprint && Geo.Shape != EShape::Mass) || (Geo.Shape == EShape::Mass && Geo.Taper != 1.0))
+			{
+				NotApplicable(Scope, TEXT("fillet"), Op.Line, Op.Column);
+				return false;
+			}
+			const double Radius = EvalArg(Op, 0, Scope, EdgeOf(Scope), 0.0);
+			const int32 Count = Geo.Polygon.Num();
+			if (Radius <= Tiny || Count < 3)
+			{
+				return true;
+			}
+			FDreamCityTrackedPolygon Out;
+			for (int32 Corner = 0; Corner < Count; ++Corner)
+			{
+				const FVector2D& Before = Geo.Polygon[(Corner + Count - 1) % Count];
+				const FVector2D& At = Geo.Polygon[Corner];
+				const FVector2D& After = Geo.Polygon[(Corner + 1) % Count];
+				const int32 In = Geo.Edges.IsValidIndex((Corner + Count - 1) % Count) ? Geo.Edges[(Corner + Count - 1) % Count] : INDEX_NONE;
+				const int32 OutEdge = Geo.Edges.IsValidIndex(Corner) ? Geo.Edges[Corner] : INDEX_NONE;
+				const FVector2D Incoming = At - Before;
+				const FVector2D Outgoing = After - At;
+				const double InLength = Incoming.Size();
+				const double OutLength = Outgoing.Size();
+				const FVector2D InWay = Incoming.GetSafeNormal();
+				const FVector2D OutWay = Outgoing.GetSafeNormal();
+				// The turn, counter-clockwise; a convex corner of a counter-clockwise polygon turns left.
+				const double Turn = FMath::Atan2(FVector2D::CrossProduct(InWay, OutWay), FVector2D::DotProduct(InWay, OutWay));
+				if (Turn <= FMath::DegreesToRadians(1.0) || InLength <= Tiny || OutLength <= Tiny)
+				{
+					Out.Points.Add(At);
+					Out.Edges.Add(OutEdge);
+					continue;
+				}
+				const double Half = FMath::Tan(Turn * 0.5);
+				const double Reach = FMath::Min(Radius * Half, 0.5 * FMath::Min(InLength, OutLength));
+				const double Bent = Reach / Half;
+				const FVector2D Start = At - InWay * Reach;
+				const FVector2D Centre = Start + FVector2D(-InWay.Y, InWay.X) * Bent;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FMath::RadiansToDegrees(Turn) / FilletStep - 1e-6));
+				for (int32 Step = 0; Step <= Steps; ++Step)
+				{
+					const double Angle = Turn * Step / Steps;
+					const FVector2D From = Start - Centre;
+					const double Cos = FMath::Cos(Angle);
+					const double Sin = FMath::Sin(Angle);
+					const FVector2D Point = Centre + FVector2D(From.X * Cos - From.Y * Sin, From.X * Sin + From.Y * Cos);
+					// The arc's steps: the first half the incoming edge's, the rest the outgoing's; from its end, the outgoing edge.
+					const int32 Tag = Step < Steps && 2 * Step < Steps ? In : OutEdge;
+					// Where two arcs each took half an edge they meet: one point.
+					if (!Out.Points.IsEmpty() && FVector2D::Distance(Out.Points.Last(), Point) <= Tiny)
+					{
+						Out.Edges.Last() = Tag;
+						continue;
+					}
+					Out.Points.Add(Point);
+					Out.Edges.Add(Tag);
+				}
+			}
+			if (Out.Points.Num() > 1 && FVector2D::Distance(Out.Points.Last(), Out.Points[0]) <= Tiny)
+			{
+				Out.Points.Pop();
+				Out.Edges.Pop();
+			}
+			DreamCity::Polygon::StartAtSmallestTag(Out);
+			Geo.Polygon = MoveTemp(Out.Points);
+			Geo.Edges = MoveTemp(Out.Edges);
+			if (Geo.Shape == EShape::Mass)
+			{
+				Geo.TaperCenter = DreamCity::Polygon::Centroid(Geo.Polygon);
+			}
+			NormalizeBounds(Geo);
 			return true;
 		}
 
@@ -1256,69 +1446,6 @@ namespace DreamCityGrammarVMPrivate
 			return true;
 		}
 
-		/** How much of its convex hull a concave footprint must fill to be roofed over the hull, eaves over its notches. */
-		static constexpr double RoofHullShare = 0.85;
-
-		/** A footprint's convex hull, counter-clockwise from the earliest of its corners on it; each hull edge keeps the tag
-		 *  of the longest footprint edge it passes over. */
-		static FDreamCityTrackedPolygon HullOf(const FDreamCityTrackedPolygon& Footprint)
-		{
-			const int32 Count = Footprint.Num();
-			TArray<int32> Order;
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				Order.Add(Index);
-			}
-			const TArray<FVector2D>& P = Footprint.Points;
-			Order.Sort([&P](const int32 A, const int32 B) { return P[A].X != P[B].X ? P[A].X < P[B].X : (P[A].Y != P[B].Y ? P[A].Y < P[B].Y : A < B); });
-			const auto Turn = [&P](const int32 O, const int32 A, const int32 B) { return FVector2D::CrossProduct(P[A] - P[O], P[B] - P[O]); };
-			TArray<int32> Hull;
-			for (int32 Pass = 0; Pass < 2; ++Pass)
-			{
-				const int32 Floor = Hull.Num();
-				for (int32 Step = 0; Step < Count; ++Step)
-				{
-					const int32 Index = Order[Pass == 0 ? Step : Count - 1 - Step];
-					while (Hull.Num() >= Floor + 2 && Turn(Hull[Hull.Num() - 2], Hull.Last(), Index) <= Tiny)
-					{
-						Hull.Pop();
-					}
-					Hull.Add(Index);
-				}
-				Hull.Pop();
-			}
-			FDreamCityTrackedPolygon Out;
-			if (Hull.Num() < 3)
-			{
-				return Out;
-			}
-			// Hull order follows the footprint's own; start at its earliest corner.
-			int32 First = 0;
-			for (int32 Index = 1; Index < Hull.Num(); ++Index)
-			{
-				First = Hull[Index] < Hull[First] ? Index : First;
-			}
-			for (int32 Step = 0; Step < Hull.Num(); ++Step)
-			{
-				const int32 From = Hull[(First + Step) % Hull.Num()];
-				const int32 To = Hull[(First + Step + 1) % Hull.Num()];
-				int32 Tag = Footprint.Edges.IsValidIndex(From) ? Footprint.Edges[From] : INDEX_NONE;
-				double Longest = -1;
-				for (int32 Edge = From; Edge != To; Edge = (Edge + 1) % Count)
-				{
-					const double Length = FVector2D::Distance(P[Edge], P[(Edge + 1) % Count]);
-					if (Length > Longest && Footprint.Edges.IsValidIndex(Edge))
-					{
-						Longest = Length;
-						Tag = Footprint.Edges[Edge];
-					}
-				}
-				Out.Points.Add(P[From]);
-				Out.Edges.Add(Tag);
-			}
-			return Out;
-		}
-
 		static bool IsGableCategory(const EDreamCityFaceCategory Category, const int32 Mask)
 		{
 			// In a gable set Side also covers shared edges: a row house's party walls are its gable ends.
@@ -1371,27 +1498,16 @@ namespace DreamCityGrammarVMPrivate
 				return Edges;
 			};
 
-			FDreamCityRoofResult Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
-			if (Solved.Fallback == EDreamCityRoofFallback::Concave)
-			{
-				// Nearly convex -- a notch a scrap of land left, a corner cut -- the roof spans the hull, its eaves over the
-				// notch, rather than going flat.
-				FDreamCityTrackedPolygon Hull = HullOf(Footprint);
-				if (Hull.Num() >= 3 && DreamCity::Polygon::SignedArea(Footprint.Points) >= RoofHullShare * DreamCity::Polygon::SignedArea(Hull.Points))
-				{
-					Footprint = MoveTemp(Hull);
-					Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
-				}
-			}
+			const FDreamCityRoofResult Solved = DreamCity::Roof::Solve(Footprint.Points, RoofEdgesOf(Footprint));
 			switch (Solved.Fallback)
 			{
 			case EDreamCityRoofFallback::Concave:
 				Report(Codes::RoofConcave, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
-					FString::Printf(TEXT("the footprint is concave, so the roof is flat (at %s)"), *Scope.Path));
+					FString::Printf(TEXT("the concave footprint's skeleton could not be had, so the roof is flat (at %s)"), *Scope.Path));
 				break;
 			case EDreamCityRoofFallback::NoPitchedEdge:
 				Report(Codes::RoofNoPitch, EDreamCityDiagnosticSeverity::Warning, Op.Line, Op.Column,
-					FString::Printf(TEXT("every edge is a gable, so the roof is flat (at %s)"), *Scope.Path));
+					FString::Printf(TEXT("every edge stands at 90 degrees or more, so the roof is flat (at %s)"), *Scope.Path));
 				break;
 			case EDreamCityRoofFallback::Degenerate:
 				NotApplicable(Scope, TEXT("roof (the footprint has no area)"), Op.Line, Op.Column);
@@ -1415,6 +1531,11 @@ namespace DreamCityGrammarVMPrivate
 				{
 					const FVector2D Along = (Footprint.Points[(Face.Edge + 1) % Footprint.Num()] - Footprint.Points[Face.Edge]).GetSafeNormal();
 					X = FVector(Along.X, Along.Y, 0.0);
+				}
+				else if (Face.bGable)
+				{
+					// A step, on no edge of the footprint: along it, its outside to the right.
+					X = FVector(-Face.Normal.Y, Face.Normal.X, 0.0).GetSafeNormal();
 				}
 				FFrame& Frame = Out.Frame;
 				Frame.X = X;
@@ -1449,8 +1570,8 @@ namespace DreamCityGrammarVMPrivate
 				Face.Count = Counts[Face.Category == EDreamCityFaceCategory::Side ? 1 : 0];
 			}
 
-			// The ridges and hips, as lines for comp to hand on: X along each, Y up across it.
-			int32 LineCounts[2] = { 0, 0 };
+			// The ridges, hips and valleys, as lines for comp to hand on: X along each, Y up across it.
+			int32 LineCounts[3] = { 0, 0, 0 };
 			for (const FDreamCityRoofLine& Line : Solved.Lines)
 			{
 				const FVector Along = Line.B - Line.A;
@@ -1461,10 +1582,10 @@ namespace DreamCityGrammarVMPrivate
 				{
 					continue;
 				}
-				const bool bRidge = Line.Kind == EDreamCityRoofLineKind::Ridge;
+				const int32 Kind = Line.Kind == EDreamCityRoofLineKind::Ridge ? 0 : Line.Kind == EDreamCityRoofLineKind::Hip ? 1 : 2;
 				FRoofLineShape& Out = Shape->Lines.AddDefaulted_GetRef();
-				Out.Category = bRidge ? EDreamCityFaceCategory::Ridge : EDreamCityFaceCategory::Hip;
-				Out.Ordinal = LineCounts[bRidge ? 0 : 1]++;
+				Out.Category = Kind == 0 ? EDreamCityFaceCategory::Ridge : Kind == 1 ? EDreamCityFaceCategory::Hip : EDreamCityFaceCategory::Valley;
+				Out.Ordinal = LineCounts[Kind]++;
 				Out.Length = Length;
 				Out.Frame.Origin = Line.A;
 				Out.Frame.X = X;
@@ -1473,7 +1594,7 @@ namespace DreamCityGrammarVMPrivate
 			}
 			for (FRoofLineShape& Line : Shape->Lines)
 			{
-				Line.Count = LineCounts[Line.Category == EDreamCityFaceCategory::Ridge ? 0 : 1];
+				Line.Count = LineCounts[Line.Category == EDreamCityFaceCategory::Ridge ? 0 : Line.Category == EDreamCityFaceCategory::Hip ? 1 : 2];
 			}
 
 			// The roof scope's box is the roof's bounds, overhang included.
@@ -1550,7 +1671,18 @@ namespace DreamCityGrammarVMPrivate
 			}
 
 			case EDreamCityRuleTail::Comp:
-				if (Scope.Geo.Shape == EShape::Mass)
+				if (Rule.Comp.bEdges)
+				{
+					if (Scope.Geo.Shape == EShape::Footprint || Scope.Geo.Shape == EShape::Mass)
+					{
+						CompEdges(Rule, Scope);
+					}
+					else
+					{
+						NotApplicable(Scope, TEXT("comp(Edges)"), Rule.TailLine, Rule.TailColumn);
+					}
+				}
+				else if (Scope.Geo.Shape == EShape::Mass)
 				{
 					CompMass(Rule, Scope);
 				}
@@ -1831,6 +1963,15 @@ namespace DreamCityGrammarVMPrivate
 			return Runs;
 		}
 
+		/** How far a counter-clockwise outline turns at its Vertex, degrees: positive where it turns out, at a convex corner. */
+		static double TurnAt(const TArray<FVector2D>& Polygon, const int32 Vertex)
+		{
+			const int32 Count = Polygon.Num();
+			const FVector2D In = (Polygon[(Vertex + Count) % Count] - Polygon[(Vertex + Count - 1) % Count]).GetSafeNormal();
+			const FVector2D Out = (Polygon[(Vertex + 1) % Count] - Polygon[(Vertex + Count) % Count]).GetSafeNormal();
+			return FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(In, Out), FVector2D::DotProduct(In, Out)));
+		}
+
 		void CompMass(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarComp& Comp = Rule.Comp;
@@ -1856,6 +1997,8 @@ namespace DreamCityGrammarVMPrivate
 				Face.LotEdge = Mass.Edges[Edge];
 				Face.Geo.FaceCategory = Category;
 				Face.Geo.bHasFaceCategory = true;
+				Face.Geo.StartTurn = TurnAt(Mass.Polygon, Edge);
+				Face.Geo.EndTurn = TurnAt(Mass.Polygon, Edge + 1);
 				Faces.Add(MoveTemp(Face));
 			};
 			const auto AddBent = [&](const int32 First, const int32 Edges, const EDreamCityFaceCategory Category, const int32 Ordinal, const double Past)
@@ -1870,6 +2013,8 @@ namespace DreamCityGrammarVMPrivate
 				Face.LotEdge = Mass.Edges[First];
 				Face.Geo.FaceCategory = Category;
 				Face.Geo.bHasFaceCategory = true;
+				Face.Geo.StartTurn = TurnAt(Mass.Polygon, First);
+				Face.Geo.EndTurn = TurnAt(Mass.Polygon, First + Edges);
 				Faces.Add(MoveTemp(Face));
 			};
 
@@ -2014,6 +2159,96 @@ namespace DreamCityGrammarVMPrivate
 							FString::Printf(TEXT("a shared edge of lot %s has no party identity: its wall hangs off the building"), *Lot.Id.ToString()));
 					}
 				}
+				ExpandScope(Child);
+				if (bAborted)
+				{
+					return;
+				}
+			}
+		}
+
+		/**
+		 * comp(Edges): each edge of a footprint, or of a mass round its top -- scaled by its taper -- a line in its edge's
+		 * category, X along it counter-clockwise, Z out of the building as a side face's, Y up across it (up the wall, on a
+		 * mass), its length the edge's. Ordinals count counter-clockwise from the polygon's first edge within each category;
+		 * a shared edge is Party, built only where the comp names Party. A cut edge counts as Side.
+		 */
+		void CompEdges(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FGeometry& Shape = Scope.Geo;
+			const int32 Count = Shape.Polygon.Num();
+			const bool bMass = Shape.Shape == EShape::Mass;
+			const double Height = bMass ? Shape.Height : 0.0;
+			const auto At = [&Shape, Height](const FVector2D& Point, const double Z)
+			{
+				const double Scale = 1.0 + (Shape.Taper - 1.0) * (Shape.Height > 0 ? Z / Shape.Height : 0.0);
+				const FVector2D Scaled = Shape.TaperCenter + (Point - Shape.TaperCenter) * Scale;
+				return FVector(Scaled.X, Scaled.Y, Z);
+			};
+			struct FEdgeLine
+			{
+				FFrame Frame;
+				double Length = 0;
+				EDreamCityFaceCategory Category = EDreamCityFaceCategory::Side;
+				int32 Ordinal = 0;
+				int32 LotEdge = INDEX_NONE;
+				double StartTurn = 0.0;
+				double EndTurn = 0.0;
+			};
+			TArray<FEdgeLine> Lines;
+			int32 Counters[4] = { 0, 0, 0, 0 };
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				const int32 LotEdge = Shape.Edges.IsValidIndex(Edge) ? Shape.Edges[Edge] : INDEX_NONE;
+				const EDreamCityFaceCategory Category = CategoryOfLotEdge(LotEdge);
+				const int32 Ordinal = Counters[static_cast<int32>(Category)]++;
+				const FVector Start = At(Shape.Polygon[Edge], Height);
+				const FVector End = At(Shape.Polygon[(Edge + 1) % Count], Height);
+				// Up the wall where it stands -- a tapered mass's leans -- else up.
+				const FVector Up = bMass ? At(Shape.Polygon[Edge], Height) - At(Shape.Polygon[Edge], 0.0) : FVector::UpVector;
+				FFrame Local;
+				Local.Origin = Start;
+				Local.X = (End - Start).GetSafeNormal();
+				Local.Z = FVector::CrossProduct(Local.X, Up).GetSafeNormal();
+				if (Local.X.IsZero() || Local.Z.IsZero())
+				{
+					continue;
+				}
+				Local.Y = FVector::CrossProduct(Local.Z, Local.X);
+				FEdgeLine& Line = Lines.AddDefaulted_GetRef();
+				Line.Frame = Local;
+				Line.Length = FVector::Dist(Start, End);
+				Line.Category = Category;
+				Line.Ordinal = Ordinal;
+				Line.LotEdge = LotEdge;
+				Line.StartTurn = TurnAt(Shape.Polygon, Edge);
+				Line.EndTurn = TurnAt(Shape.Polygon, Edge + 1);
+			}
+			for (const FEdgeLine& Line : Lines)
+			{
+				const int32 Symbol = Rule.Comp.Successors.IsValidIndex(static_cast<int32>(Line.Category)) ? Rule.Comp.Successors[static_cast<int32>(Line.Category)] : INDEX_NONE;
+				if (!Grammar.Symbols.IsValidIndex(Symbol))
+				{
+					continue;
+				}
+				FGeometry Geo;
+				Geo.Shape = EShape::Line;
+				Geo.Frame = Shape.Frame.Compose(Line.Frame);
+				Geo.Size = FVector(Line.Length, 0.0, 0.0);
+				Geo.FaceEdge = Line.LotEdge;
+				Geo.FaceCategory = Line.Category;
+				Geo.bHasFaceCategory = true;
+				Geo.Bend = Shape.Bend;
+				Geo.StartTurn = Line.StartTurn;
+				Geo.EndTurn = Line.EndTurn;
+				TStringBuilder<32> Selector;
+				Selector << TEXT("[edge.") << CategoryName(Line.Category) << TEXT('.') << Line.Ordinal << TEXT(']');
+				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Geo));
+				const int32 Total = Counters[static_cast<int32>(Line.Category)];
+				Child.Index = Line.Ordinal;
+				Child.Count = Total;
+				Child.bFirst = Line.Ordinal == 0;
+				Child.bLast = Line.Ordinal == Total - 1;
 				ExpandScope(Child);
 				if (bAborted)
 				{
@@ -2342,6 +2577,18 @@ namespace DreamCityGrammarVMPrivate
 				}
 				break;
 			}
+			// Along a road, what stands off its carriageway stands on a sidewalk, a kerb above it.
+			if (Section && Section->Kerb > 0.0)
+			{
+				for (FTarget& Target : Targets)
+				{
+					const double Middle = Target.Frame.ToWorld(Target.Size * 0.5).X;
+					if (!(Middle > Section->RoadFrom && Middle < Section->RoadTo))
+					{
+						Target.Frame.Origin.Z += Section->Kerb;
+					}
+				}
+			}
 			return Targets;
 		}
 
@@ -2581,6 +2828,94 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/**
+		 * point(...): a point on the ground of each box of the scope -- at the foot of a side face, at the middle of a level
+		 * one -- Place of the way across it (the middle where none is given), moved by Offset along the scope's axes, facing
+		 * out of a side face or along a level scope's Y unless Facing says otherwise; upright, its way made level. In a bent
+		 * scope it goes onto the bend as a piece at its own size does.
+		 */
+		void LayPoints(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
+			double Across = 0.5;
+			if (Terminal.Place != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Place, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Given >= 0.0 && Given <= 1.0))
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Place runs from 0 to 1, got %g (first at %s): it is clamped"), Given, *Scope.Path));
+				}
+				Across = FMath::Clamp(FMath::IsFinite(Given) ? Given : 0.0, 0.0, 1.0);
+			}
+			FVector Offset = FVector::ZeroVector;
+			FVector Facing = FVector::ZeroVector;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if (Terminal.Offset.IsValidIndex(Axis) && Terminal.Offset[Axis] != INDEX_NONE)
+				{
+					Offset[Axis] = Eval(Terminal.Offset[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+				if (Terminal.Facing.IsValidIndex(Axis) && Terminal.Facing[Axis] != INDEX_NONE)
+				{
+					Facing[Axis] = Eval(Terminal.Facing[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+			}
+			// A sign's words: how big, which, in what -- a palette drawn for the building.
+			FVector2D Size = FVector2D::ZeroVector;
+			for (int32 Axis = 0; Axis < 2 && Axis < Terminal.Size.Num(); ++Axis)
+			{
+				if (Terminal.Size[Axis] != INDEX_NONE)
+				{
+					const double Given = Eval(Terminal.Size[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+					Size[Axis] = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
+				}
+			}
+			int32 Word = 0;
+			if (Terminal.Word != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Word, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Word = FMath::IsFinite(Given) ? static_cast<int32>(FMath::Clamp(FMath::RoundToDouble(Given), -1e9, 1e9)) : 0;
+			}
+			const FName Material = Terminal.Material.IsNone() || Kit.FindPalette(Terminal.Material) == INDEX_NONE ? Terminal.Material : PaletteChoice(Terminal.Material);
+			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
+			int32 Ordinal = 0;
+			for (const FTarget& Target : TargetsOf(Scope, false))
+			{
+				const bool bLevel = FMath::Abs(Target.Frame.Z.Z) > 0.7;
+				const FVector Local = FVector(Across * Target.Size.X, bLevel ? 0.5 * Target.Size.Y : 0.0, 0.0) + Offset;
+				const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
+				FVector Where = Target.Frame.ToWorld(Local);
+				FVector Forward = Target.Frame.Direction(Way);
+				if (Scope.Geo.Bend)
+				{
+					const FTransform Placed(Target.Frame.Rotation(), Where);
+					const FTransform Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
+					Where = Onto.TransformPosition(Where);
+					Forward = Onto.TransformVectorNoScale(Forward);
+				}
+				FVector Level(Forward.X, Forward.Y, 0.0);
+				if (!Level.Normalize())
+				{
+					Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+				}
+				FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
+				Point.Tags = Terminal.Tags;
+				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level, FVector::UpVector).ToQuat(), Where);
+				Point.Rule = RuleName;
+				Point.Size = Size;
+				Point.Word = Word;
+				Point.Material = Material;
+				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
+				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);
+				if (Options.bRecordPaths)
+				{
+					Point.Path = Path;
+				}
+			}
+		}
+
 		void LayTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
@@ -2614,6 +2949,12 @@ namespace DreamCityGrammarVMPrivate
 						Polygon.Path = Path;
 					}
 				}
+				return;
+			}
+
+			if (Terminal.Kind == EDreamCityTerminalKind::Point)
+			{
+				LayPoints(Rule, Scope);
 				return;
 			}
 
@@ -2890,7 +3231,19 @@ namespace DreamCity::Grammar
 	FDreamCityGrammarOutput Expand(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
 	{
 		DreamCityGrammarVMPrivate::FExpander Expander(Lot, Grammar, Kit, Options);
-		return Expander.Run();
+		FDreamCityGrammarOutput Output = Expander.Run();
+		// The piece of a building under a way passing through it has the way over its roof: nothing stands on it, nor rises
+		// over it.
+		if (Lot.Values.Contains(DreamCity::LotValues::Through) && !Lot.Values.Contains(DreamCity::LotValues::Over))
+		{
+			const double Top = Lot.BaseZ + Lot.Values.FindRef(DreamCity::LotValues::Height);
+			const auto Over = [Top](const FVector& Point) { return Point.Z > Top + 1.0; };
+			Output.Instances.RemoveAll([Top](const FDreamCityGrammarInstance& Instance) { return Instance.Transform.GetLocation().Z >= Top - 1.0; });
+			Output.Polygons.RemoveAll([&Over](const FDreamCityGrammarPolygon& Polygon) { return Polygon.Points.ContainsByPredicate(Over); });
+			Output.Points.RemoveAll([Top](const FDreamCityGrammarPoint& Point) { return Point.Transform.GetLocation().Z >= Top - 1.0; });
+			Output.RoofLines.RemoveAll([&Over](const FDreamCityGrammarRoofLine& Line) { return Over(Line.A) || Over(Line.B); });
+		}
+		return Output;
 	}
 
 	FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)

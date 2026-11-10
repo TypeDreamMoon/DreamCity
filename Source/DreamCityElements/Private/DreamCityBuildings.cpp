@@ -3,6 +3,8 @@
 #include "DreamCityBuildings.h"
 
 #include "DreamCityGrammarVM.h"
+#include "DreamCityLettering.h"
+#include "DreamCityRandom.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -34,8 +36,14 @@ void FDreamCityBuildingTarget::Add(const FDreamCityBuilding& Building)
 	{
 		AddPolygon(Polygon);
 	}
+	AddLetters(Building.Letters);
 	for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
 	{
+		if (const TArray<FDreamCitySurfaceMesh>* Made = MadeOf ? MadeOf(Piece.Instance) : nullptr)
+		{
+			Append(*Made, {});
+			continue;
+		}
 		AddPiece(Piece, Building.Lot);
 	}
 }
@@ -61,12 +69,30 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 			MaterialOfMesh.Add(Polygon.Mesh, Material);
 		}
 	}
-	SurfaceFor(Material).AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin, Polygon.UVOffset);
+	// White, and in its corners' alpha a random of its own, from its identity, as an instanced piece has one: of the
+	// windows a material lights at night, which are lit (Kits.md).
+	FDreamCitySurfaceLayout Coloured;
+	Coloured.bColors = true;
+	FDreamCitySurfaceMesh& Surface = SurfaceFor(Material, Coloured);
+	Surface.AddPolygon(Polygon.Points, Polygon.Normal, Polygon.UAxis, Polygon.VAxis, Polygon.UVOrigin, Polygon.UVOffset);
+	const FColor Shade(255, 255, 255, static_cast<uint8>((Polygon.Instance.Value >> 24) & 0xFF));
+	while (Surface.Colors.Num() < Surface.Positions.Num())
+	{
+		Surface.Colors.Add(Shade);
+	}
 }
 
 void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
 {
 	SurfaceFor(Material).AddTriangles(Corners, CornerUVs);
+}
+
+void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetters> Letters)
+{
+	for (const FDreamCityLetters& Sign : Letters)
+	{
+		AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+	}
 }
 
 void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, const TConstArrayView<FDreamCityMeshCorner> Corners)
@@ -76,8 +102,8 @@ void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const F
 
 FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout)
 {
-	// A surface keeps one layout: what a mesh authored is not made up for a polygon, and a mesh without colours is not
-	// given them. The key adds the layout to the material by a character no path has.
+	// A surface keeps one layout: what a mesh authored is not made up for a polygon, a polygon's colour is its own, and a
+	// mesh without colours is not given them. The key adds the layout to the material by a character no path has.
 	const FString Key = Layout.IsPlain() ? Material : Material + TEXT('|') + Layout.Key();
 	int32* Found = SurfaceOf.Find(Key);
 	if (!Found)
@@ -266,8 +292,11 @@ namespace DreamCity
 					Bend->Curve = Deform->Curve;
 					Piece.Bend = Bend;
 				}
-				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there.
-				if (!Piece.Mesh.IsEmpty() && !(Override && !Override->Mesh.IsEmpty()))
+				// A mesh given by hand is drawn as it is; so is a box standing in for a mesh not there. A slot that names no mesh
+				// is a box by design, in the materials its slot and its rule give it.
+				const int32 SlotIndex = Kit && Instance.Asset.IsEmpty() && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+				const bool bBoxByDesign = Piece.Mesh.IsEmpty() && SlotIndex != INDEX_NONE && Kit->Slots[SlotIndex].Mesh.IsEmpty();
+				if ((!Piece.Mesh.IsEmpty() || bBoxByDesign) && !(Override && !Override->Mesh.IsEmpty()))
 				{
 					for (const FName& Material : Instance.Materials)
 					{
@@ -278,6 +307,42 @@ namespace DreamCity
 			}
 		}
 		return Pieces;
+	}
+
+	FString SignWord(const FDreamCityLot& Lot, const int32 Word, const TConstArrayView<FString> Words)
+	{
+		if (Words.IsEmpty())
+		{
+			return FString();
+		}
+		const uint64 Seed = DreamCity::SeedFor(Lot.Seed, FString::Printf(TEXT("sign/%d"), Word));
+		return Words[static_cast<int32>(Seed % static_cast<uint64>(Words.Num()))];
+	}
+
+	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words, FString* OutMissing)
+	{
+		TArray<FDreamCityLetters> Out;
+		const FString Font = Lettering::DefaultFont();
+		for (const FDreamCityGrammarPoint& Point : Points)
+		{
+			if (!Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
+			{
+				continue;
+			}
+			const FString Word = SignWord(Lot, Point.Word, Words);
+			if (Word.TrimStartAndEnd().IsEmpty())
+			{
+				continue;
+			}
+			FDreamCityLetters Sign;
+			Sign.Material = Point.Material.IsNone() ? FString(SignLettersMaterial) : Point.Material.ToString();
+			if (Lettering::StandSign(Word, Point.Transform.GetLocation(), Point.Transform.GetUnitAxis(EAxis::X), Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, OutMissing)
+				&& !Sign.Corners.IsEmpty())
+			{
+				Out.Add(MoveTemp(Sign));
+			}
+		}
+		return Out;
 	}
 
 	FDreamCityBuilding GrowBuilding(const FDreamCityLot& Lot, const FDreamCityExpansion& Expansion)
@@ -295,6 +360,7 @@ namespace DreamCity
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
 		Building.Polygons = MoveTemp(Expanded.Polygons);
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot));
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

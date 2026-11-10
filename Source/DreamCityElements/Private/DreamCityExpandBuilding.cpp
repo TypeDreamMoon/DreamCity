@@ -4,12 +4,15 @@
 
 #include "Async/PCGAsyncLoadingContext.h"
 #include "Data/PCGBasePointData.h"
+#include "Data/PCGDynamicMeshData.h"
 #include "Data/PCGPolygon2DData.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityCityLots.h"
 #include "DreamCityData.h"
+#include "DreamCityDrawing.h"
 #include "DreamCityLotData.h"
 #include "DreamCityPieceData.h"
+#include "Materials/MaterialInterface.h"
 #include "Metadata/PCGMetadata.h"
 #include "PCGContext.h"
 #include "PCGElement.h"
@@ -20,6 +23,7 @@
 
 const FName UDreamCityExpandBuildingSettings::LotsPin = TEXT("Lots");
 const FName UDreamCityExpandBuildingSettings::PiecesPin = TEXT("Pieces");
+const FName UDreamCityExpandBuildingSettings::PolygonsPin = TEXT("Polygons");
 
 namespace DreamCityExpandBuildingPrivate
 {
@@ -32,8 +36,21 @@ namespace DreamCityExpandBuildingPrivate
 		/** The input grown next. */
 		int32 Next = 0;
 
-		/** The polygons the lots grown so far made, which this node does not give out. */
-		int32 PolygonsLeftOut = 0;
+		/** The polygons of the lots grown so far, gathered as the bake gathers them; the first material of every mesh a
+		 *  polygon may be drawn in, and every material a polygon may be drawn in, found on the game thread. */
+		TArray<FDreamCitySurfaceMesh> Polygons;
+		TArray<FDreamCityInstanceGroup> NoPieces;
+		TUniquePtr<FDreamCityBuildingTarget> Gathered;
+		TMap<FString, FString> FirstMaterials;
+		TMap<FString, TObjectPtr<UMaterialInterface>> Materials;
+
+		virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override
+		{
+			for (TPair<FString, TObjectPtr<UMaterialInterface>>& Material : Materials)
+			{
+				Collector.AddReferencedObject(Material.Value);
+			}
+		}
 	};
 
 	class FElement : public IPCGElementWithCustomContext<FContext>
@@ -109,6 +126,43 @@ namespace DreamCityExpandBuildingPrivate
 			{
 				Context->Detached.Add(Lot.Lot);
 			}
+			// What the polygons may be drawn in, found here so nothing is loaded on a worker: the first material of every mesh
+			// a kit or a rule names -- a tiling's cut edge is drawn in its pieces' -- and every material a rule names.
+			TSet<FString> Paths;
+			const auto AddMesh = [Context, &Paths](const FString& Mesh)
+			{
+				if (!Mesh.IsEmpty() && !Context->FirstMaterials.Contains(Mesh) && Context->Expansion->MeshExists(Mesh))
+				{
+					const FString First = DreamCity::FirstMaterialOf(Mesh);
+					Context->FirstMaterials.Add(Mesh, First);
+					Paths.Add(First);
+				}
+			};
+			for (const FDreamCityKit& Kit : Context->Expansion->Kits)
+			{
+				for (const FDreamCityKitSlot& Slot : Kit.Slots)
+				{
+					AddMesh(Slot.Mesh);
+				}
+			}
+			for (const FDreamCityGrammarIR& Grammar : Context->Expansion->Grammars)
+			{
+				for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+				{
+					AddMesh(Rule.Terminal.Asset);
+					if (!Rule.Terminal.Material.IsNone())
+					{
+						Paths.Add(Rule.Terminal.Material.ToString());
+					}
+				}
+			}
+			for (const FString& Path : Paths)
+			{
+				if (!Path.IsEmpty() && !Context->Materials.Contains(Path))
+				{
+					Context->Materials.Add(Path, LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet));
+				}
+			}
 		}
 		return true;
 	}
@@ -127,7 +181,12 @@ namespace DreamCityExpandBuildingPrivate
 			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("NoGrammars", "The city's asset keeps no grammars: bake it again."));
 		}
 
-		// A lot at a time, handing control back when the time is up.
+		// A lot at a time, handing control back when the time is up; the polygons gathered as the bake gathers them.
+		if (!Context->Gathered)
+		{
+			Context->Gathered = MakeUnique<FDreamCityBuildingTarget>(Context->Polygons, Context->NoPieces);
+			Context->Gathered->KnownMaterials = &Context->FirstMaterials;
+		}
 		const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(UDreamCityExpandBuildingSettings::LotsPin);
 		while (Context->Next < Inputs.Num())
 		{
@@ -142,7 +201,10 @@ namespace DreamCityExpandBuildingPrivate
 				{
 					const FDreamCityBuilding Building = DreamCity::GrowBuilding(Lot, *Context->Expansion);
 					WritePieces(*Points, Building);
-					Context->PolygonsLeftOut += Building.Polygons.Num();
+					for (const FDreamCityGrammarPolygon& Made : Building.Polygons)
+					{
+						Context->Gathered->AddPolygon(Made);
+					}
 				}
 			}
 			else
@@ -157,15 +219,21 @@ namespace DreamCityExpandBuildingPrivate
 				return false;
 			}
 		}
-		// The grammars' polygons -- a poly(), a roof -- are drawn by the runtime component and the bake, not given here:
-		// said on the node in the graph editor, not in the log, which a game streaming many cells would fill.
-#if WITH_EDITOR
-		if (Context->PolygonsLeftOut > 0)
+		// The grammars' polygons, every lot's in one dynamic mesh, a section per material.
+		if (!Context->Polygons.IsEmpty())
 		{
-			Context->LogVisual(ELogVerbosity::Warning, FText::Format(LOCTEXT("PolygonsLeftOut", "The lots' grammars made {0} polygons (poly(), roofs), which Expand Building does not give out: it gives the pieces only. Grow the city with a Dream City Runtime component, or bake it, to have them drawn."),
-				FText::AsNumber(Context->PolygonsLeftOut)));
+			UPCGDynamicMeshData* Mesh = FPCGContext::NewObject_AnyThread<UPCGDynamicMeshData>(Context);
+			TArray<UMaterialInterface*> Materials;
+			for (const FDreamCitySurfaceMesh& Surface : Context->Polygons)
+			{
+				const TObjectPtr<UMaterialInterface>* Found = Context->Materials.Find(DreamCity::SurfaceMaterialPath(Surface));
+				Materials.Add(Found ? Found->Get() : nullptr);
+			}
+			Mesh->Initialize(DreamCityDrawing::MeshOf(Context->Polygons), Materials);
+			FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
+			Output.Data = Mesh;
+			Output.Pin = UDreamCityExpandBuildingSettings::PolygonsPin;
 		}
-#endif
 		return true;
 	}
 }
@@ -193,6 +261,7 @@ TArray<FPCGPinProperties> UDreamCityExpandBuildingSettings::OutputPinProperties(
 {
 	TArray<FPCGPinProperties> Pins;
 	Pins.Emplace(PiecesPin, EPCGDataType::Point);
+	Pins.Emplace(PolygonsPin, EPCGDataType::DynamicMesh);
 	return Pins;
 }
 

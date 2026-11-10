@@ -6,8 +6,10 @@
 #include "DreamCityExpr.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
+#include "DreamCityKeptStreets.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
+#include "DreamCityThrough.h"
 #include "DreamCityZones.h"
 
 class FDreamCityPCGRunner;
@@ -33,6 +35,14 @@ struct FDreamCityRoadClass
 	double Width = 1000;
 	double Sidewalk = 200;
 
+	/** How far past its sidewalks the ground under a raised road of the class is kept clear of lots, for its piers and the
+	 *  light round it, cm. */
+	double Clearance = 300;
+
+	/** A raised road of the class passes through the buildings of the blocks it crosses, Clearance off its deck, instead of
+	 *  the lots keeping off the ground under it (DreamCityThrough.h). */
+	bool bThrough = false;
+
 	FDreamCityStreetClass Street;
 
 	/** The street profile the class's roads are dressed with, by name: a profile the city imports, laid along each road
@@ -42,6 +52,44 @@ struct FDreamCityRoadClass
 	/** Where the .dct names the profile, for a compile that finds no such profile to say so. */
 	int32 ProfileLine = 0;
 	int32 ProfileColumn = 0;
+
+	/** The corner profile the corners of the class's junctions are dressed with, by name: each corner by the profile of the
+	 *  higher-ranked of the two roads it lies between (DreamCity::DressCorners). */
+	FName Corners;
+	int32 CornersLine = 0;
+	int32 CornersColumn = 0;
+
+	/** The gore profile the gores where the class's roads part from others are dressed with, by name: each gore by the profile
+	 *  of the higher-ranked of its two roads (DreamCity::DressGores). */
+	FName Gores;
+	int32 GoresLine = 0;
+	int32 GoresColumn = 0;
+
+	/** What the class's roads give the city's fields along them, by field (FDreamCityFieldDefinition): an amount, or a
+	 *  kind's number. A field it gives nothing keeps the block's, else its default. */
+	TMap<FName, double> Fields;
+};
+
+/**
+ * A field of the city's, declared `field Name = amount(Default = d);` or `field Name = kinds(A = 0, B = 1, Default = A);`:
+ * what its street and corner profiles read as field.<Name> wherever they lay a piece (DreamCityFields.h). An amount runs
+ * from 0 to 1 and is blended where it is painted; a kind is one of the field's named numbers, never blended.
+ */
+struct FDreamCityFieldDefinition
+{
+	FName Name;
+
+	/** Whether its values are kinds rather than amounts. */
+	bool bKinds = false;
+
+	/** Where nothing gives it another: an amount, or a kind's number. */
+	double Default = 0;
+
+	/** A kinds field's kinds, each its number, 0 to 255: the number is what is painted and kept, so it stays the kind's
+	 *  however the list is ordered. */
+	TMap<FName, int32> Kinds;
+
+	FDreamCitySourcePosition Position;
 };
 
 enum class EDreamCityFillKind : uint8
@@ -52,6 +100,7 @@ enum class EDreamCityFillKind : uint8
 	Organic,
 	Tensor,
 	Fields,
+	Loop,
 };
 
 struct FDreamCityFillRules
@@ -64,6 +113,7 @@ struct FDreamCityFillRules
 	FDreamCityOrganicSettings Organic;
 	FDreamCityTensorSettings Tensor;
 	FDreamCityFieldSettings Fields;
+	FDreamCityLoopSettings Loop;
 };
 
 struct FDreamCityDistrictRules
@@ -79,6 +129,10 @@ struct FDreamCityDistrictRules
 	double Weight = 1.0;
 
 	FDreamCityFillRules Fill;
+
+	/** What it lays again inside each block its Fill closes -- lanes, ways on foot through the blocks -- with roads of a class
+	 *  of its own: a grid or an organic fill, or none. */
+	FDreamCityFillRules Infill;
 
 	/** For a patchwork fill: the districts its patches may be, by index, asked in order. */
 	TArray<int32> PatchDistricts;
@@ -97,14 +151,34 @@ struct FDreamCityDistrictRules
 	/** The most of its lot a building covers (lot.coverage), 0 to 1, asked of each lot; INDEX_NONE sets no limit. */
 	int32 Coverage = INDEX_NONE;
 
+	/** Whether and how its lots are bridged to those across their streets (DreamCitySkybridges.h); unset for none. */
+	FDreamCitySkybridgeRules Skybridges;
+
+	/** Whether and how its buildings are joined over their streets by a piece of one of them (DreamCityThrough.h); unset for
+	 *  none. */
+	FDreamCitySpanRules Spans;
+
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;
+
+	/** What its lots are for, by weight, each lot drawing its own (FDreamCityLot::Use); empty says nothing. */
+	TArray<TPair<FName, double>> Uses;
+
+	/** The words its signs are written with (SignWords; DreamCity::LetterSigns); empty takes the city's. */
+	TArray<FString> SignWords;
+
+	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
+	FString Title;
 
 	/** Blocks reserved whole, by share or by merit: a reserved block is one lot whose grammar is the reservation's
 	 *  name. A reservation with a count chooses by the score its expression gives each block (ReserveScores, in the
 	 *  same order; INDEX_NONE for a share). */
 	TArray<FDreamCityReservation> Reserve;
 	TArray<int32> ReserveScores;
+
+	/** What its blocks give the city's fields, by field, where the road being dressed gives nothing: an amount, or a kind's
+	 *  number. A patch starts from its district's. */
+	TMap<FName, double> Fields;
 
 	/** Where the .dct declares the district, gives its Fill, the Lots its blocks are cut by and the Grammar its lots draw
 	 *  -- a patch that gives no Lots or Grammar of its own, its district's -- so a problem with a road its fill laid, a
@@ -115,6 +189,15 @@ struct FDreamCityDistrictRules
 	FDreamCitySourcePosition GrammarPosition;
 };
 
+/** A way out of a building made by hand, marked on it (UDreamCityDoorComponent): where it stands, facing out along its X, and
+ *  whether it is a garage's, which cars come out of, or a door people walk through. Its name tells it from the others. */
+struct FDreamCityHandDoor
+{
+	FString Name;
+	FTransform Transform;
+	bool bGarage = false;
+};
+
 /**
  * A building placed by hand. It takes precedence over the districts: no road a fill lays crosses its footprint or
  * comes nearer than its setback, no other lot takes that land, and the footprint is a lot of its own,
@@ -123,6 +206,9 @@ struct FDreamCityDistrictRules
 struct FDreamCityLandmark
 {
 	FName Name;
+
+	/** The ways out marked on the building a plot stands for (FDreamCityLevelPlots): its lot's, as a grammar's doors are. */
+	TArray<FDreamCityHandDoor> Doors;
 
 	/** Counter-clockwise or not, cm. */
 	TArray<FVector2D> Footprint;
@@ -137,15 +223,116 @@ struct FDreamCityLandmark
 	/** Open ground kept round the footprint: road surfaces and other lots stay this far away, cm. */
 	double Setback = 0;
 
+	/** Over the streets on the ground it stands on, how high it stands from them, cm, the streets passing under it
+	 *  (DreamCity::CutLandmark); 0 for one that stands on no street. */
+	double Arch = 0;
+
+	/** It stands under the deck its footprint lies on, from the ground up to the underside of the deck's slab, its roof
+	 *  that deck -- a megastructure's podium (DreamCityMegastructures.h) -- instead of on it. */
+	bool bUnderDeck = false;
+
+	/** It stands under a raised rail line's deck, from the ground up to HallUnderDeck below the deck's underside -- a
+	 *  station's hall (DreamCityStationHalls.h). */
+	bool bUnderLine = false;
+
+	/** A roundabout's island (DreamCityRoundabouts.h): it stands inside its ring's kerb, where the ring and the roads coming
+	 *  into it put it, so none of them is said to stand on it (DCT5301). */
+	bool bIsland = false;
+
 	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
 	TArray<TPair<FName, double>> Grammars;
 
 	/** lot.height, asked of its lot as a district's is; INDEX_NONE leaves it unset. */
 	int32 Height = INDEX_NONE;
 
+	/** What its lot is for, and what the place is in a story (FDreamCityLot::Use, Story); none says nothing. */
+	FName Use;
+	FName Story;
+
+	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
+	FString Title;
+
 	/** Where the .dct declares the landmark and gives its Grammar. */
 	FDreamCitySourcePosition Position;
 	FDreamCitySourcePosition GrammarPosition;
+};
+
+/** A raised floor for people on foot: `deck Name { Area = ...; Height = ...; }`. The layout keeps it as an FDreamCityDeck, its
+ *  floor Height over the lowest ground under its corners. */
+struct FDreamCityDeckDefinition
+{
+	FName Name;
+
+	/** Counter-clockwise or not, cm. */
+	TArray<FVector2D> Outline;
+
+	/** The ground under it where the city stands on none of its own: the lowest of its points, cm. */
+	double BaseZ = 0;
+
+	/** How high its floor stands over the ground, cm. */
+	double Height = 600.0;
+
+	/** How far apart the columns under it stand, cm. */
+	double Spacing = 1200.0;
+
+	/** Where the .dct declares it. */
+	FDreamCitySourcePosition Position;
+};
+
+/** A bridge between two buildings drawn by hand: `skybridge Name { From = (x, y); To = (x, y); Floor = 2; FloorHeight = 3.5m;
+ *  Width = 4m; }`, joining the buildings whose lots hold its two ends (DreamCity::PlaceDrawnSkybridges). */
+struct FDreamCitySkybridgeDefinition
+{
+	FName Name;
+
+	/** A point in each of the two lots it joins, cm. */
+	FVector2D From = FVector2D::ZeroVector;
+	FVector2D To = FVector2D::ZeroVector;
+
+	/** Its floor, counted up from the ground floor of the higher of the two, 0, each FloorHeight high; how wide its walk is
+	 *  inside its glass, cm. */
+	int32 Floor = 2;
+	double FloorHeight = 350.0;
+	double Width = 400.0;
+
+	/** The street profile its floor is dressed with, none for bare. */
+	FName Profile;
+
+	/** Where the .dct declares it. */
+	FDreamCitySourcePosition Position;
+};
+
+/** How a junction is run, drawn by hand: `junction Name { At = (x, y); Control = Stop; }`, over what its roads' classes say,
+ *  for the junction nearest At within JunctionReach (DreamCity::ResolveJunctionControls). */
+struct FDreamCityJunctionControl
+{
+	FName Name;
+	FVector2D At = FVector2D::ZeroVector;
+	EDreamCityControl Control = EDreamCityControl::Auto;
+
+	/** Where the .dct declares it. */
+	FDreamCitySourcePosition Position;
+};
+
+/** A roundabout drawn by hand: `roundabout Name { At = (x, y); Radius = 18m; Class = Avenue; Island = RoundaboutIsland; }`, a
+ *  ring round an island in place of the junction of roads on the ground nearest At (DreamCity::LayRoundabouts). */
+struct FDreamCityRoundaboutDefinition
+{
+	FName Name;
+	FVector2D At = FVector2D::ZeroVector;
+
+	/** How far from its middle the middle of its ring runs, cm. */
+	double Radius = 1800.0;
+
+	/** The ring's class; none takes the most important of the roads that come into it. */
+	FName Class;
+
+	/** The grammar its island draws, by weight; none leaves it open. */
+	TArray<TPair<FName, double>> Island;
+
+	/** Where the .dct declares it, and names its island's grammar. */
+	FDreamCitySourcePosition Position;
+	FDreamCitySourcePosition IslandPosition;
 };
 
 /** A river or a lake: water() in a network. */
@@ -238,6 +425,26 @@ struct FDreamCityRailClass
 
 	/** How fast its trains go at most, cm/s. */
 	double Speed = 70.0 / 3.6 * 100.0;
+
+	/** A raised line of the class passes through the buildings of the blocks it crosses, RailMargin off its deck and
+	 *  platforms, instead of the lots keeping off the ground under it (DreamCityThrough.h). */
+	bool bThrough = false;
+
+	/** The class of the stairs from its stations' platforms to the street, a way on foot (DreamCityStationStairs.h); none
+	 *  where it names none, and its riders climb to the platforms out of sight. */
+	FName Stairs;
+
+	/** The class of an escalator beside each of a raised station's stairs, up from the street, a way on foot that moves
+	 *  (FDreamCityStreetClass::Moving); none where it names none. */
+	FName Escalator;
+
+	/** The grammar of the hall a raised station stands over, built on the ground under its platforms (DreamCityStationHalls.h);
+	 *  none where it names none; and where the .dct names it. */
+	FName Hall;
+	FDreamCitySourcePosition HallPosition;
+
+	/** Each of its stations' stairs has a lift beside it, from the street to its platform (DreamCityStationStairs.h). */
+	bool bLift = false;
 };
 
 /** A rail line: its middle as drawn, from its start, at its points' own heights; one that closes on itself is a loop. */
@@ -274,6 +481,48 @@ struct FDreamCityStationDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** A stop of a line, as the .dct gives it: stop Market = (480m, 40m). */
+struct FDreamCityLineStopDefinition
+{
+	FName Name;
+
+	/** Where it is, cm: the line's vehicles stop by the kerb of the road nearest it. */
+	FVector2D At = FVector2D::ZeroVector;
+
+	/** What the timetables of the line's stops call it, as "东门"; empty for its name. */
+	FString Title;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** A line buses or trams run along the roads, from stop to stop and on from the last to the first: bus Name { ... } or
+ *  tram Name { ... } in a network's transit (Transit.md, Buses and trams). */
+struct FDreamCityLineDefinition
+{
+	FName Name;
+
+	/** Its vehicles are trams: they keep to the lanes their rails are laid along, never moving over. */
+	bool bTram = false;
+
+	/** What its stops and vehicles show, as "01"; empty for its name. */
+	FString Title;
+
+	/** How many vehicles run it. */
+	int32 Vehicles = 2;
+
+	/** The street profile each of its stops is dressed with; none for none. */
+	FName Stop;
+	FDreamCitySourcePosition StopPosition;
+
+	/** How long a box is painted on the lane where its vehicles stand at each stop, cm; 0 for none (Roads.md, Hatched zones). */
+	double StopBox = 0;
+
+	/** In the order they are run, two or more. */
+	TArray<FDreamCityLineStopDefinition> Stops;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -287,8 +536,24 @@ struct FDreamCityDefinition
 	/** Where the .dct gives the Ground, for a compile that finds nothing there to stand on to say so. */
 	FDreamCitySourcePosition GroundPosition;
 
+	/** The ground's height where the .dct gives it as an expression, Ground = Height(...): one of Expressions, evaluated at a
+	 *  place in plan (FDreamCityGroundField). INDEX_NONE for none. */
+	int32 GroundHeight = INDEX_NONE;
+
 	/** What a hand painted over the city, where it lies, for paint(Layer) to read; no layers when it names none. */
 	FDreamCityPaint Paint;
+
+	/** Its fields, in the order the .dct declares them. */
+	TArray<FDreamCityFieldDefinition> Fields;
+
+	/** The small roads a hand kept, and the blocks they were kept with (DreamCityKeptStreets.h): a block mostly within those
+	 *  is not filled again but takes its kept roads, met to it as it now lies. From the city's overrides. */
+	TArray<FDreamCityKeptStreet> KeptStreets;
+	TArray<FDreamCityKeptArea> KeptAreas;
+
+	/** The small roads drawn by hand, the level's splines its .dct reads with streets() (DreamCityKeptStreets.h): each laid
+	 *  with the fill of the blocks it lies in, as a kept road is, the fill's own roads laid round it. */
+	TArray<FDreamCityKeptStreet> DrawnStreets;
 
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */
@@ -296,6 +561,42 @@ struct FDreamCityDefinition
 
 	TArray<FDreamCityRoadClass> Classes;
 	bool bKeepRight = true;
+
+	/** How high a kerb stands above the carriageway, cm: the sidewalks, and the blocks behind them, are this much above their
+	 *  roads (FDreamCityStreets::Kerb). 0 for streets flush from wall to wall. */
+	double Kerb = 15.0;
+
+	/** What is painted on a lane before a stop line where its road stops before a junction (StopWord). */
+	FString StopWord = TEXT("STOP");
+
+	/** What is painted along a bus lane (BusWord). */
+	FString BusWord = TEXT("BUS");
+
+	/** The words the signs of its buildings are written with, where a district gives none of its own (SignWords;
+	 *  DreamCity::LetterSigns). */
+	TArray<FString> SignWords;
+
+	/** How finely the meshes of its cells build their distance fields (DistanceFields). */
+	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;
+
+	/** How far out round its boundary a city that is a world of its own draws its ground, cm: its land carried on past its
+	 *  edge, its water too, and a barrier across each road where it meets the edge. 0 for none: a city set into a level that
+	 *  goes on round it. */
+	double Outskirts = 0;
+
+	/** Each pier holding a raised road or rail line up carries a panel of light on each face, lit at night (PierLights). */
+	bool bPierLights = false;
+
+	/** On ground of its own, a park on a slope is cut into level terraces this far apart in height, cm (ParkTerraces); 0 for
+	 *  none. */
+	double ParkTerraces = 0;
+
+	/** The grammars the open ground is dressed with: each plaza's and square's, and each park's -- each terrace of a terraced
+	 *  one -- as a lot of its own (PlazaGrammar, ParkGrammar); none for none. */
+	FName PlazaGrammar;
+	FName ParkGrammar;
+	FDreamCitySourcePosition PlazaGrammarPosition;
+	FDreamCitySourcePosition ParkGrammarPosition;
 
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
@@ -318,7 +619,7 @@ struct FDreamCityDefinition
 	TArray<FDreamCityExprNode> Expressions;
 
 	/** The materials kinds of street surface are drawn with, by the kind's name (EDreamCitySurfaceKind: Ground,
-	 *  Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park, Viaduct, Trackbed, Rail); a kind not named is drawn with the plugin's own. */
+	 *  Carriageway, Sidewalk, Crossing, Median, Marking, Water, Wall, Plaza, Park, Viaduct, Trackbed, Rail, Tunnel, Retaining); a kind not named is drawn with the plugin's own. */
 	TMap<FName, FDreamCityStreetMaterial> StreetMaterials;
 
 	/** In declaration order: the first district whose Where holds takes a block. */
@@ -326,14 +627,35 @@ struct FDreamCityDefinition
 
 	TArray<FDreamCityLandmark> Landmarks;
 
+	/** Raised floors for people on foot. */
+	TArray<FDreamCityDeckDefinition> Decks;
+
+	/** The bridges between buildings drawn by hand. */
+	TArray<FDreamCitySkybridgeDefinition> Skybridges;
+
+	/** The junctions run as the .dct says, over their roads' classes. */
+	TArray<FDreamCityJunctionControl> JunctionControls;
+
+	/** The roundabouts drawn in place of junctions. */
+	TArray<FDreamCityRoundaboutDefinition> Roundabouts;
+
 	/** The rail lines, a network of their own that meets no road, their classes, and their stations. */
 	TArray<FDreamCityRailClass> RailClasses;
 	TArray<FDreamCityRailLine> Rails;
 	TArray<FDreamCityStationDefinition> Stations;
 
+	/** The bus and tram lines along the roads. */
+	TArray<FDreamCityLineDefinition> Routes;
+
 	/** Zones laid over the city that say, where they lie, what its districts say (FDreamCityZone). They are in no .dct: the
 	 *  project compile reads them from the level and keeps here those that belong to this city. */
 	TArray<FDreamCityZone> Zones;
+
+	/** What the lots claimed by plots drawn in the level are for, and are in a story, by lot: the plots' Use and Story. */
+	TMap<FDreamCityId, TPair<FName, FName>> ClaimedPlaces;
+
+	/** The ways out marked on the buildings made by hand on lots plots claimed, by lot. */
+	TMap<FDreamCityId, TArray<FDreamCityHandDoor>> ClaimedDoors;
 
 	double FuseTolerance = 50.0;
 
@@ -360,6 +682,28 @@ struct FDreamCityOrigins
 	TMap<FDreamCityId, int32> Zoned;
 };
 
+/**
+ * The height of a city's ground where its .dct gives it as an expression (Ground = Height(...)): evaluated at a place in plan
+ * as zoning evaluates a block's expressions there -- noise(), dist(), inside(), center, paint() -- a draw from a stream of
+ * the place's own, so the same place is always as high.
+ */
+class DREAMCITYELEMENTS_API FDreamCityGroundField
+{
+public:
+	explicit FDreamCityGroundField(const FDreamCityDefinition& Definition);
+	~FDreamCityGroundField();
+
+	bool IsSet() const;
+	double At(const FVector2D& Point) const;
+
+	/** Sampled every Cell over Bounds, and a sample beyond each of its edges. */
+	FDreamCityGroundGrid Sample(const FBox2D& Bounds, double Cell) const;
+
+private:
+	struct FImpl;
+	TUniquePtr<FImpl> Impl;
+};
+
 namespace DreamCity
 {
 	/** H(District, city, name). */
@@ -367,6 +711,9 @@ namespace DreamCity
 
 	/** A landmark's lot: H(Lot, city, "landmark", name). */
 	DREAMCITYELEMENTS_API FDreamCityId LandmarkId(const FDreamCityId& City, FName Name, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
+
+	/** A deck: H(Lot, city, "deck", name). */
+	DREAMCITYELEMENTS_API FDreamCityId DeckId(const FDreamCityId& City, FName Name, bool bRecordRecipe = false, FString* OutRecipe = nullptr);
 
 	/** Gate k of a wall on a road drawn by hand, counted along the road: H(Lot, city, "gate", wall source, road's
 	 *  parent edge, k). Its gatehouse's lot, when the wall has a grammar, takes it. */

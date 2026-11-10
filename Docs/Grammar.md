@@ -34,13 +34,54 @@ any dimension. Readable values:
 
 | | |
 | --- | --- |
-| `lot.<name>` | the lot's `Values`; `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given. Zoning adds `height`, `reserved`, `landmark`, a district's `street_setback`, `side_setback`, `rear_setback` and `coverage`, a field's `field` and `hedge`, and a town wall's lots' `wall`, `gate` and `opening` (`City.md`). The setbacks and coverage are applied before the first rule: `Lot`'s scope is the footprint they leave, while `lot.area`, `frontage` and `depth` stay the lot's |
-| `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level` | the current scope; `level` is the index of the last vertical split |
+| `lot.<name>` | the lot's `Values`; `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given. Zoning adds `height`, `reserved`, `landmark`, a district's `street_setback`, `side_setback`, `rear_setback` and `coverage`, a field's `field` and `hedge`, a town wall's lots' `wall`, `gate` and `opening`, a skybridge's lots' `bridges` and `bridge_floor`, the lots a walkway runs along `walkway`, a flag lot -- an inner lot that reaches a street through a pole -- `flag` (from the layout), and the pieces of a building a way passes through `through` and `over` (`City.md`); what the rules of a piece under a way (`through` without `over`) place on its roof or over it is left out, the way running there. A value the city writes only on the lots it is so of -- `over`, `walkway`, `bridges`, `bridge_floor`, `through`, `claimed`, `reserved`, `landmark`, `field`, `hedge`, `wall`, `gate`, `opening`, `tower`, `flag` -- is 0 on every other; any other value a lot does not have is 0 too, with a warning (DCG5051). The setbacks and coverage are applied before the first rule: `Lot`'s scope is the footprint they leave, while `lot.area`, `frontage` and `depth` stay the lot's |
+| `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level`, `scope.elevation`, `scope.inradius` | the current scope; `level` is the index of the last vertical split; `elevation` how high the bottom of its box stands over the lot's base -- over the road in a street profile -- so that a face of a wall that starts in the air, above a lower neighbour where the two share the wall, can be told from one that starts on the ground; `inradius` how far its polygon reaches in from its edges at most, the radius of the largest circle it holds, so that a rule can ask whether `offset(-4m)` leaves anything -- a thin or bent footprint may have a large box and no room |
 | `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore, `wall` along a town wall, and `open` with `plaza`, `park` or `water` an edge that faces open public ground, which is `Front` (`Layout.md`, Open ground) |
+| `edge.start_turn`, `edge.end_turn` | how far the outline turns where the side face the scope is of -- or the edge `comp(Edges)` gave -- begins and where it ends, degrees: 90 at a square outside corner, -90 at an inside one, 0 for a scope of no side face or edge; so a corner piece tells the two apart (`DreamCity.Grammar.Comp.AFaceReadsHowItsOutlineTurnsWhereItBeginsAndEnds`) |
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
 
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
 evaluated in, left to right.
+
+## Switches and groups
+
+A symbol's rules are tried in the order they are written, the first whose condition holds -- `when`, or none -- applying.
+Two ways of writing them the compiled grammar holds as the rules they stand for:
+
+**switch.** `Mass -> switch (lot.area) { case < 200m2: Small  case < 800m2: Medium  else: Large }` is the rules
+`Mass when lot.area < 200m2 -> Small`, `Mass when lot.area < 800m2 -> Medium` and `Mass -> Large`, in that order, and grows
+what they grow to the bit. A case compares the subject by `<`, `<=`, `>`, `>=`, `==` or `!=` -- by `==` where it says
+none; without a subject, `switch { case lot.height > 30m: High  case lot.frontage > 20m: Wide }`, each case is a condition
+of its own. A case's rule takes the rule's own condition and attributes, and its operators before the switch, then the
+case's body, operators and a tail: `Mass when lot.tower > 0 -> extrude(3m) switch (...) { ... }`. `else` is the last case,
+the rule with the rule's own condition; without one, a scope no case holds for goes on to the symbol's next rule. The
+subject is read again for each case, so it cannot draw (DCG2040): a weighted choice, `{ A: 1, B: 2 }`, draws once. Nothing
+follows a switch, and a case's body is not one.
+
+**Groups.** `L00 { Cell -> ... }` writes the rules in its braces as its own symbols', qualified by its name: a rule of
+`L00.Cell`. A rule reads a name -- a successor, an entry of `comp` or of a weighted choice, a symbol of a fit string -- in its
+own symbol's group first (the rule of `L00` reads `Cell` as `L00.Cell` where the group `L00` holds one), then in each group
+it is written in, inner first, then at the grammar's top; a successor or a fit string may name one in full, `L01.Pane`. So
+each floor of a building can have a `Cell` of its own instead of prefixing its symbols by hand, and a group holds groups
+of its own. A const belongs to the grammar, not to a group. The compiled grammar's symbols are named in full.
+
+```text
+grammar Floors
+{
+    Lot -> extrude(8m) split(Z) "[L00][L01][Cap]"
+    L00(Size = 3m) -> split(X) "[Cell]*"
+    L00 {
+        Cell(Size = 2m, Scalable) -> mesh(Kit.Shop)
+    }
+    L01(Size = 4m, Scalable) -> split(X) "[Cell]*"
+    L01 {
+        Cell(Size = 3m, Scalable) -> Pane
+        Pane(Size = 1m, Scalable) -> mesh(Kit.Window)
+    }
+    Cap(Size = 1m) -> split(X) "[Cell][L01.Pane]"
+    Cell(Size = 1m, Scalable) -> mesh(Kit.Parapet)
+}
+```
 
 ## Scopes and operators
 
@@ -57,8 +98,9 @@ local Z:
 
 | Operator | Applies to | Does |
 | --- | --- | --- |
-| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out. On a concave footprint a needle narrower than its two setbacks goes, and two edges at different distances that run on almost straight step rather than meet far off |
-| `offset(D)` | footprint, face, mass | moves every edge out by D (in when negative) |
+| `setback(Street, Sides, Rear)` | footprint, mass | moves each edge in by the distance for its category (Front: Street, Back: Rear, the rest: Sides), evaluated per edge; a negative distance moves it out. On a concave footprint a needle narrower than its two setbacks goes, an edge moved in across a neck narrower than its distance cuts it there and the larger part is kept, and two edges at different distances that run on almost straight step rather than meet far off -- and a convex one moved out, whose corners would otherwise reach far off, steps too |
+| `offset(D)` | footprint, face, mass | moves every edge out by D (in when negative). Before and after it, as before and after a setback, a spike -- an edge that runs straight back along the one before, enclosing nothing -- is taken out, the edge that runs on keeping its category |
+| `fillet(Radius)` | footprint, untapered mass | rounds each convex corner to an arc of Radius -- less where the arc would take more than half of either edge -- in steps of 10 degrees at most, the arc's first half its incoming edge's and its second half its outgoing edge's, so `comp(Faces)` runs each face on round its half of the corner: a curved facade, bent as a face round a bend is (below), and with a radius as large as the lot a round end. A concave corner, and one that hardly turns, is left as it is (`DreamCity.Grammar.Fillet.RoundedCornersBendAFaceRoundEachHalf`) |
 | `extrude(H)` | footprint, face | becomes a mass of height H along Z |
 | `translate(x, y, z)` | any | moves the scope along its own axes |
 | `size(x, y, z)` | not a roof | sets the box; a length is absolute, a plain number a factor; geometry scales with it |
@@ -66,9 +108,11 @@ local Z:
 | `rotate(Axis, Angle)` | any | turns the scope about its own axis through its centre |
 | `roof(Type, Pitch, Overhang, Gable)` | level footprint, top face, mass (its top) | see Roofs |
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
+| `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -108,10 +152,19 @@ above its base; the other lot builds nothing in that interval. Exposed parts bel
 own Side faces, or one full Side face when the buildings' height ranges do not overlap. A Party edge always takes a
 Side ordinal, so a neighbour's height never renumbers other side faces. The upper face keeps `side.n`; an additional
 lower face uses `side.n.below`, with the same category ordinal, to keep its instances distinct. Without a `Party` entry the shared edge is
-built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end, and `Ridge`
-and `Hip` each ridge and hip: a line, X along it and Y up across it, with no extent but its length. A mesh stands on
-a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as ridge tiles are
-laid. A line cannot be split.
+built as Side by both lots, with a warning. On a roof, `Top` is each facet and `Side` each gable end or step, and `Ridge`,
+`Hip` and `Valley` each ridge, hip and valley: a line, X along it and Y up across it, with no extent but its length.
+A mesh stands on a line, the line running through the middle of its depth; `Fit = Tile` repeats it along the line, as
+ridge tiles are laid. A line cannot be split.
+
+**comp(Edges)** gives each edge of a footprint -- on the ground -- or of a mass round its top -- scaled by its taper -- as a
+line in its edge's category, `Front`, `Side`, `Back` or `Party`: X along it counter-clockwise, Y up across it (up the wall
+on a mass), Z out of the building as a side face's, no extent but its length. A kerb along a lot's edges, a cornice round a
+building's top: `Base -> comp(Edges) { Front: Kerb  Side: Kerb  Back: Kerb }`, `Lot -> Base Building`. Ordinals count
+counter-clockwise from the polygon's first edge within each category; an edge a split cut is Side; a shared edge is Party,
+and built only where the comp names Party -- not as Side by both lots, as a face is. Each edge is a line of its own, round a
+bend too, and nothing is carried past a corner: `comp(Edges)` takes neither `Bend` nor `Wrap`. A mesh stands on it as on a
+roof's line, the line through the middle of its depth (`DreamCity.Grammar.Comp.EdgesAreLinesAlongAFootprintAndRoundAMassTop`).
 
 **Terminals.** `mesh` scales the slot to the box (`Stretch`, the default; a face's depth keeps the piece's own),
 places it at its own size (`None`) or centred (`Center`), divides the box into `round(length / piece)` equal cells
@@ -140,6 +193,18 @@ or one of the kit's palettes, and goes over the piece's first material slot; the
 colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an error when the kit is known
 (`DCG2070`) and leaves the piece untinted when it is not.
 
+**Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
+foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
+(the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
+scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
+it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` the
+city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, and a building's `sign` and a corner's `directions`
+(Corner profiles, Overhead wires, Name plates, Signs, Direction signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
+successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
+`FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
+(`Project.md`); nothing is drawn.
+
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
 a bend of its footprint (`comp(Faces)` above) or the centreline of the road a street profile dresses (Street profiles
@@ -164,9 +229,10 @@ it lies. A bake draws a piece that
 carries a curve as the triangles of its mesh, bent (`Project.md`, Baking), with what the mesh was built with at each
 vertex: its normals and tangents turned with the frame of the curve there, so that a wall's glass and normal maps lie as
 they do on the piece laid straight, and its vertex colours and texture coordinates kept; what a tint would do to an
-instance it cannot, since a surface has no custom data -- it would take the kit's materials reading the tint from a
-vertex colour or a texture coordinate, and one surface per tint. A mesh with no source to read, as in a cooked game, a box
-standing in for a mesh, and the Expand Building node draw it on its chord (`Runtime.md`).
+instance it does through its corners' colour, since a surface has no custom data: the tint multiplies it, and the kit's
+materials multiply their colour by it (`Kits.md`, Colours). The bake keeps those triangles by the piece's identity, so that a lot
+grown again at run time, in a cooked game too, draws the piece bent as the bake did (`Runtime.md`). A mesh with no source
+to read, a box standing in for a mesh, and the Expand Building node draw it on its chord.
 
 ## The fitter
 
@@ -207,10 +273,23 @@ emitted as roof lines. A gable edge (pitch 90 degrees) never attains the minimum
 and the wall under them is a gable end, whose outline is the lower envelope of the slopes along the edge. `Pitch` is
 evaluated per edge; `Gable = { ... }` lists the categories that are gables (Side also covers Party edges); `Type =
 Gable` is `Gable = { Side }`, `Type = Hip` none, `Type = Flat` a pitch of 0. `Overhang` moves each eave out and the
-formula carries on below it. A level edge flattens the whole roof. A concave footprint that fills 85% or more of its
-convex hull -- a notch a scrap of land left, a corner cut -- is roofed over the hull, its eaves reaching over the notch,
-each hull edge taking the category of the longest footprint edge it spans; a more concave one gets a flat roof and DCG5030;
-a roof whose every edge is a gable is flat with DCG5031.
+formula carries on below it. A level edge flattens the whole roof.
+A line that rises less than 1 in 50 is a ridge too: the eaves either side of it are seldom quite parallel.
+
+The formula holds over convex footprints only -- over a concave one a far edge's plane would undercut a near one's -- so
+a concave footprint is roofed by its weighted straight skeleton: each pitched edge's eave moves in by `1 / tan(pitch)`
+for every unit the roof rises, each gable stands where it is, and each facet is what its eave sweeps before it meets
+another; where two meet over a convex corner it is a hip, over a reflex corner a valley, level a ridge. An L, a T or a
+U is hipped and valleyed as it would be built, each wing's ridge as high as its own width makes it; a notch is roofed
+round, never over, unless it is narrower than the overhangs either side of it, which then close over it. Where the roof
+comes to stand at two heights side by side -- two edges in a line at different pitches or overhangs, or a slope come
+into line with a gable beside it -- a step stands between them, a `Side` face as a gable end is. A sliver of footprint
+narrower than 10 cm, where its outline turns back on itself, is no part of the roof: its overhang would reach far off.
+Over a convex footprint the skeleton's roof is the formula's. Should the skeleton fail, the roof is flat with DCG5030.
+
+Where every edge is a gable -- a lot all of side edges under `Type = Gable` -- the edges that run along the longest,
+within 45 degrees of it, slope after all, and the roof runs the footprint's length with gables at its ends; only a roof
+whose every edge stands at 90 degrees or more is flat, with DCG5031.
 
 ## Identity and randomness
 
@@ -236,7 +315,9 @@ weighted pick, but no identity above one.
 A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled
 into the same `FDreamCityGrammarIR` (with `bProfile`) and run by the same interpreter. A road class names one with
 `Profile = Name` (`City.md`), and the city imports the `.dcg` that holds it as it imports its grammars; grammars and
-profiles share one set of names.
+profiles share one set of names. A bridge between buildings may name one too, for its floor: its section is the walk inside
+its glass, all of it sidewalk with no kerb -- `road.width` its width, `road.sidewalk` 0 -- X across from its right side as one
+walks from its first building to its second, Y along it (`DreamCity::DressSkybridges`).
 
 ```text
 // The library's collectors (@dreamcity/grammars/Streets.dcg), but for their benches. X runs from the street line on a
@@ -278,13 +359,31 @@ a grammar's read the lot:
 | `road.median` | the raised strip between the two directions, cm; 0 for a painted line |
 | `road.length` | the piece of road dressed, along its centreline, cm |
 | `road.layer` | 0 on the ground, above it for raised roads, below for sunken ones |
+| `road.titled` | 1 where the road has a `Title` to write on its name plates (`City.md`), else 0 |
+
+A profile reads the city's fields (`City.md`, Fields) where it lays a piece: `field.Shoulder` at the middle of the scope's
+box, carried from the straightened section onto the road, and `field.Damage.max` and `field.Damage.min` the most and the
+least of it along the box's Y, looked at every 10 cm and at both ends -- so a rail does not run on across an opening
+narrower than itself whose middle it missed. A corner profile reads them too. A field the city does not declare reads 0,
+with a warning (DCG5052), and a building's grammar cannot read one (DCG2040): what a lot is grown from is its own.
+
+```text
+    Post(Size = 40cm) when field.Damage > 0.5 -> mesh(Kit.BrokenPost, Fit = Center, Place = 0.5)
+    Post when field.Shoulder == 2 -> mesh(Kit.Lamp, Fit = Center, Place = 0.5)
+    Post -> nil
+```
 
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
-what runs along the road -- a kerb, a hedge -- is split along Y into short pieces, or says `Fit = Deform` and has its
-mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds two profiles over `@dreamcity/kits/Street`, `Boulevard` and
-`Street` (`@dreamcity/grammars/Streets.dcg`).
+what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its
+mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds three profiles over `@dreamcity/kits/Street`, `Boulevard`,
+`Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`). `Guarded` reads the fields `Opening`, `Crowd` and `Litter`, which a
+city that names it declares (`City.md`, Fields): a rail along each kerb, a span every metre or so between posts, a span or a
+post any of whose length an opening reaches left out, so the rail ends at a post either side of a driveway or a door's path
+(`City.md`, Ways out) or of what a hand opened, a metre from it at most; a litter bin every 12 m where `Crowd` is more than
+the place's own draw, and litter every 4 m where `Litter` is; no lamp and no bin in an opening. Each place's draw is its own, from its scope's stream, so a busier street stands more
+bins and moves none (`DreamCity.Library.Guarded.MoreCrowdAddsBinsAndMovesNoneAndTheRailStopsAtItsOpenings`).
 
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure
 function of its inputs. The section (`FDreamCityRoadSection`) is the piece straightened: a rectangle footprint, X
@@ -297,6 +396,259 @@ along; a section without one leaves `Deform` as `Stretch`. A
 section narrower than `MinWidth` is skipped with DCG5001, said at `Section`. Its scopes hang off the road where a
 building's hang off its lot: scope id = H(Scope, sub-edge, path), its paths starting `Section/...`, instance id =
 H(Instance, scope), scope seed = H(seed, piece's seed, path); each palette is drawn once per piece.
+
+What a profile lays on a sidewalk stands on it. Where the city's kerb (`Kerb`, `City.md`) raises the sidewalks above the
+carriageway, a piece or a point laid in a box whose middle lies off the carriageway is lifted by it
+(`FDreamCityRoadSection::Kerb`, between `RoadFrom` and `RoadTo` across the section the carriageway) -- a traffic light and
+the lens marked 3.6 m out from it over the road alike, both laid in the same box -- while what is laid on the carriageway,
+a drain in the gutter or a manhole, stays on the road. A corner's section is sidewalk all across. The kerb itself is the
+bake's (`Roads.md`), so a profile keeps a strip clear by it rather than laying stones there.
+
+What a profile lays under something over the street keeps clear of it: under a building over the street or over a way
+through it (`lot.over`, `City.md`), a raised road's or rail line's deck, a raised junction, a station's platform, a deck for
+people on foot, a bridge between buildings, or a tunnel's roof (`DreamCityCeilings.h`). A piece whose box rises from below
+one to within 50 cm of it is left out, and so is a point marked as high over the street there; and with either goes
+everything laid in the same cell of a split -- a pole, the lamp on its arm and the light and the wires marked on it go
+together, as a cell `Pole(Size = 60cm) -> Post Arm Glow Wire` lays them. What stands on the raised road's own deck is
+not under it, and stays (`DreamCity::KeepUnderCeilings`).
+
+### Overhead wires
+
+A street or corner profile hangs overhead wires by marking where each hangs: `point(("wire", "power"), Offset = (0, 0,
+7m))` on a pole's top, `wire` and the line's name -- the point's other tags -- so that a pole can carry several lines.
+The bake keeps no place there; it hangs a wire from each such point to the next of its line along the piece, of the
+points that stand as far across it to within a metre -- a line on each sidewalk -- and, where two pieces meet at a
+junction, from an end of a line on one to the nearest end of the same line on the other, each end once: round each corner
+from one road's last pole to the next road's first. No span is longer than 40 m, none passes through something over the
+street or within 50 cm under it, and each sags at its middle by 2.5% of it (`DreamCity::HangWires`,
+`DreamCityStreetProfiles.h`). It is drawn as a thin tube, a surface of the kind `Cable`, in
+the city's material for it or the plugin's near-black `MI_Cable`.
+
+```text
+// A utility pole every 15 m or so on the right sidewalk, two lines on it, the power above the telephone.
+    RightVerge(Size = 60cm) -> split(Y) "[Gap, Pole]*[Gap]"
+    Gap(Size = 15m, Scalable) -> nil
+    Pole(Size = 30cm) -> Post Power Phone
+    Post -> mesh(Kit.Pole, Fit = None, Place = 0.5)
+    Power -> point(("wire", "power"), Offset = (0, 0, 8.5m))
+    Phone -> point(("wire", "phone"), Offset = (0, 0, 6.5m))
+```
+
+### Corner profiles
+
+A profile whose header says `Corner = true` dresses the corners of junctions instead of roads: the sidewalk round each
+corner, from where one road's kerb meets the junction to where the next road's does. A road class names it with
+`Corners = Name` (`City.md`). Its piece is the corner's sidewalk straightened as a street profile's right sidewalk is: X
+from the street line, 0, to the kerb, `corner.sidewalk`; Y along the kerb, the junction on its left; Z up. Its
+expressions read the corner, and neither `road.*` nor `lot.*` (DCG2040), nor can a street profile read `corner.*`; it
+takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reversed.
+
+```text
+// The library's (@dreamcity/grammars/Streets.dcg), but for its bollards: a traffic light by each end of a
+// corner the traffic comes in by, where the junction has lights, the middle lens of its head marked.
+profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.3m)
+{
+    Section -> split(X) "[Path][Verge][Edge]"
+    Path(Size = 40cm, Scalable) -> nil
+    Edge(Size = 30cm) -> nil
+    Verge(Size = 60cm) -> split(Y) "[Start][Middle][End]"
+    Middle(Size = 1m, Scalable) -> nil
+    Start(Size = 40cm) when corner.signals > 0 && corner.first_in > 0 -> StartSignal StartLight
+    Start -> nil
+    End(Size = 40cm) when corner.signals > 0 && corner.last_in > 0 -> EndSignal EndLight
+    End -> nil
+    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
+    StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
+    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
+    EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
+}
+```
+
+| | |
+| --- | --- |
+| `corner.length` | along the kerb, from the first road's cut to the last's, cm |
+| `corner.sidewalk` | kerb to street line: the narrower of the two roads' sidewalks, cm |
+| `corner.legs` | how many roads meet at the junction |
+| `corner.signals` | 1 where the junction has traffic lights, else 0 |
+| `corner.angle` | how wide the corner opens between its roads: 90 at a square corner, more than 180 outside a bend, 360 round a dead end |
+| `corner.first_rank`, `corner.last_rank` | the two roads' classes' `Priority` |
+| `corner.first_in`, `corner.last_in` | the lanes on the corner's side of each road that come into the junction: where traffic arrives by the corner -- by its start where traffic keeps right, by its end where it keeps left |
+| `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
+| `corner.first_control`, `corner.last_control` | how each road comes into the junction (`City.md`, Junctions): 0 on its way, 1 giving way, 2 stopping first, 3 by lights |
+| `corner.posts` | 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its roads says `CornerPosts`, the junction has three roads or more and the corner opens less than 150 degrees -- not the straight kerb across from a road that ends on another -- else 0: the library's `StreetCorner` and `CornerSignals` stand the street kit's `HazardPost` along the kerb 1.2 m or so apart and as far from either end (`StreetCorner` with no bollard in the middle then) |
+| `corner.first_directions`, `corner.last_directions` | 1 where the traffic each road brings in by the corner is to be shown which way leads where -- its class says `Directions`, it comes in by the corner and the junction has three roads or more -- else 0 ([Direction signs](#direction-signs)) |
+
+Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
+marks is kept with the road whose end of the corner it stands nearer and the junction (`City.md`): `point("signal")` is
+where a traffic light shows that road's light -- the middle lamp of its head, facing the traffic it is for
+(`Traffic.md`, The lamps). The street kit's `SignalStart` and `SignalEnd` are traffic lights whose middle lens stands
+where the profile above marks it.
+
+### Gore profiles
+
+A profile whose header says `Gore = true` dresses the gores where roads part instead -- where a ramp parts from its
+freeway or joins it, or a raised road forks (`Roads.md`, The gore). A road class names it with `Gores = Name` (`City.md`).
+Its piece is the gore straightened along its middle: Y from where its sides part, 0, out to its nose, `gore.length` --
+less the parapet across the nose of one on a deck; X across it from its right side, 0, to its left, `gore.width`, as one
+looks out along it; Z up. The section is as wide as the nose, and where the gore is narrower what is laid in it is laid
+across it in proportion -- a piece laid at `Place = 0.5` stands on its middle wherever along it, one at X = 0 on its right
+side -- its origin's place, not the piece itself. It is paved as its roads are, with no kerb: nothing stands a kerb up.
+Its expressions read the gore and the city's fields, and neither `road.*`, `corner.*` nor `lot.*` (DCG2040), nor can a
+street or corner profile read `gore.*`; it takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be
+reversed, nor be a corner profile too.
+
+```text
+// The library's (@dreamcity/grammars/Streets.dcg): a post on its middle every 3 m or so from where it is 60 cm wide, and
+// where traffic drives at its nose a crash cushion against the nose instead of the last of them -- alone, where the gore
+// is too short for posts before it.
+profile FreewayGore(Kit = "@dreamcity/kits/Street", Gore = true)
+{
+    Section -> split(Y) "[Narrow][Rest]"
+    Narrow(Size = gore.length * (60cm / max(gore.width, 60cm))) -> nil
+    Rest(Size = 1m, Scalable) when gore.faced > 0 -> split(Y) "<[Posts, Nose], [Lead, Nose]>"
+    Rest -> Posts
+    Posts(Size = 1m, Scalable) -> split(Y) "[Gap, Post]*[Gap]"
+    Gap(Size = 3m, Scalable) -> nil
+    Lead(Size = 1cm, Scalable) -> nil
+    Post(Size = Kit.Delineator.Size.y) -> mesh(Kit.Delineator, Fit = None, Place = 0.5)
+    Nose(Size = Kit.Cushion.Size.y) -> mesh(Kit.Cushion, Fit = None, Place = 0.5)
+}
+```
+
+| | |
+| --- | --- |
+| `gore.length` | along its middle from where its sides part to its nose, less the parapet across the nose of one on a deck, cm |
+| `gore.width` | across its nose, cm: 3 m |
+| `gore.angle` | how wide it opens between its sides, degrees |
+| `gore.faced` | 1 where traffic beside it runs out along it towards its nose -- a road parting from another -- so that the nose faces it; 0 where the two join |
+| `gore.layer` | 0 on the ground, above it on a deck, below it for sunken roads |
+
+Its scopes hang off the gore, scope id = H(Scope, gore, path), scope seed = H(seed, gore's seed, path), the gore's identity
+H(Node, node, "gore", first road, last road) (`DreamCity::GorePieces`, `DreamCityStreetProfiles.h`).
+
+### Name plates
+
+A street or corner profile stands a road's name plates by marking each face of a plate with `point("name", Facing = ...)`:
+the bake writes the title of the road the point is kept with -- a corner's by the road whose end it stands nearer, a
+street's by its own -- on the face, standing upright and facing the way the point faces, in the font's em
+`DreamCity::Lettering::NameHeight` (14 cm) high, centred on the point 4 mm in front of it, and drawn smaller where it
+would run wider than `NameWidth` (80 cm); a road with no `Title` (`City.md`) gets nothing written, and the point is kept
+as no place (`DreamCityLettering.h`). The words are the filled outlines of the font's glyphs -- the engine's
+DroidSansFallback, which holds Chinese, Japanese and Korean as well as Latin -- each curve drawn as straight pieces; a
+character it has no glyph for is left as a space, which the bake says. They are a surface of the kind `Lettering`, in
+the city's material for it or the plugin's off-white `MI_Lettering`. `road.titled` and `corner.first_titled` /
+`corner.last_titled` say where there is something to write, for a profile to stand plates only there. The street kit's
+`NamePlate` has its faces where the library's corner profiles mark them:
+
+```text
+    FirstName(Size = 1m) when corner.first_titled > 0 -> NamePlate NameFront NameBack
+    FirstName -> nil
+    NamePlate -> mesh(Kit.NamePlate, Fit = None, Place = 0.5)
+    NameFront -> point("name", Offset = (1cm, 0, 2.64m), Facing = (1, 0, 0))
+    NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
+```
+
+The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
+stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+
+A guard rail along a kerb is marked with `point("barrier")` at the middle of each piece of it, 2 m or so long: nobody crosses
+the road through it away from its crossings -- no way over is laid within 1.2 m of one (`Traffic.md`, the walk graph) --
+and it is no place to go to. Where the rail stops, at an opening, people may.
+
+A bus or tram stop's sign is marked the same way with `point("title")`: the bake writes the title of the stop's line
+(`Transit.md`, Buses and trams) on it as it writes the stop word below, and keeps no point. A stop is dressed with its line's
+profile (`Stop`) on its stretch of sidewalk, from the street line to the kerb (`DreamCity::StopPiece`); `road.forward` is 1
+where its vehicles' fronts stand at the section's end and 0 where they stand at its start, and `road.titled` is 1. The
+library's `BusStop`:
+
+```text
+    Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
+    Kerbside -> split(Y) "[Ahead][Pole][Space]"
+    Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
+    Sign(Size = 50cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
+    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
+    SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
+    SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
+    TimetableFront -> point("timetable", Size = (36cm, 79cm), Offset = (0, 3.5cm, 1.375m), Facing = (0, 1, 0))
+    TimetableBack  -> point("timetable", Size = (36cm, 79cm), Offset = (0, -3.5cm, 1.375m), Facing = (0, -1, 0))
+```
+
+Its timetable is marked with `point("timetable", Size = (w, h))`: on a face that size the bake writes the line's title across
+the top and under it each of its stops a line, in the order the line runs them, from the left -- each by its `Title`, else
+its name -- the one the sign stands at marked with a dot before it, as big as the face holds them all
+(`DreamCity::Lettering::ShapeTimetable`), and keeps no point.
+
+A stop sign's face is marked the same way with `point("word")`: the bake writes the city's `StopWord` (`City.md`,
+Junctions) there, `SignHeight` (26 cm) high at most and no wider than `SignWidth` (44 cm), and keeps no point. The street
+kit's `StopStart` and `StopEnd` are blank, their faces where the library's corner profiles mark them:
+
+```text
+    Start when corner.first_control == 2 && corner.first_in > 0 -> StopStart StopStartWord
+    StopStart -> mesh(Kit.StopStart, Fit = None, Place = 0.5)
+    StopStartWord -> point("word", Offset = (0, -20.1cm, 2.25m), Facing = (0, -1, 0))
+```
+
+## Signs
+
+A building's grammar marks the face of a sign with `point("sign", Size = (w, h))`: the city's words are written there
+(`DreamCity::LetterSigns`, `DreamCityBuildings.h`), as big as a face `w` wide and `h` high holds less 8% at each edge, its
+middle at the point, standing upright and facing the way the point faces, half a centimetre in front of it -- along one
+line, or, on a face half again as high as it is wide, a character a line down from the top, as an upright sign is
+written (`DreamCity::Lettering::ShapeSign`). A sign says its `Size`; one that does not is an error. The words are the city's
+`SignWords`, or its district's where it gives its own (`City.md`); a city with none writes nothing. Which word is
+`H(the building's seed, "sign/<Word>")` of them, so the signs of a building that give one `Word` -- 0 unless they say --
+say one word: a shop's name on its fascia and down its upright sign alike, and `Word = scope.level` a name for each floor
+of a building let floor by floor. `Material` is what its words are drawn in, a material's path or one of the kit's
+palettes, drawn once for the building as a mesh's is; the plugin's white neon, `MI_NeonWhite`, unless it says. A sign is no
+place to go to: the bake keeps no point there.
+
+The words are part of the building wherever it is made -- the bake, the Expand Building node, a city grown at run time
+(`FDreamCityBuilding::Letters`) -- since the asset keeps the words (`FDreamCityExpansion::SignWords`), and are drawn into the
+building's surfaces, in their material, after its polygons. A sign stands out from its wall on a piece of the kit; its words
+are marked on each face that is read -- here a blade sign standing out from a bay 50 cm wide:
+
+```text
+    Blade     -> BladeBox BladeLeft BladeRight
+    BladeBox  -> translate(0, 4m, 0) size(50cm, 2.4m, 1.2m) mesh(Kit.BladeSign)
+    BladeLeft  -> point("sign", Size = (1m, 2.2m), Offset = (-26cm, 5.2m, 60cm), Facing = (-1, 0, 0), Material = "Neon")
+    BladeRight -> point("sign", Size = (1m, 2.2m), Offset = (26cm, 5.2m, 60cm), Facing = (1, 0, 0), Material = "Neon")
+```
+
+A sign's words are read from across a street, and there are many of them: each curve of their glyphs is drawn with fewer
+pieces than a name plate's -- within a fortieth of the em of it, three at most (`DreamCity::Lettering::Shape`, Coarse).
+
+### Direction signs
+
+Traffic coming into a junction of three roads or more by a road whose class says `Directions = true` (`City.md`) is shown
+which way leads where. `corner.first_directions` and `corner.last_directions` are 1 where the traffic each of a corner's two
+roads brings in by it is to be shown, and a corner profile stands a sign for it and marks its face with
+`point("directions", Size = (w, h))`; the bake draws there, for the traffic coming in by the road the point stands nearer the
+end of, its ways out (`DreamCity::Directions::WaysOut`, `DreamCityDirections.h`): of the junction's other roads with a lane
+leaving it, the one nearest straight on within 35 degrees, and on either side the one nearest square to the way in. Each
+says, a line each, its road's `Title` -- not straight on where it is the road coming in -- and where it leads, followed from
+the junction for 800 m as straight as the roads let it: the `Title` of the first landmark whose lot comes within 60 m of
+it, else of the first district other than the one coming in -- the district of most of the lots beside the road it comes by
+-- with a lot facing the way and beside it, within 60 m; first by how far along the way, past the junction's own corners,
+20 m on, whose lots face every way out of it (`City.md`); where every way leads to one place, none says it. The face is
+drawn as a diagram
+in the city's lettering (`DreamCity::Directions::ShapeSign`): an arrow up from the bottom of the middle to a junction a
+little under the middle, on up to a head where there is a way straight on and out to a head on either side where there is a
+way that way, what each way says above its head straight on and beside its head each side. Like the name plates, the signs
+are the bake's: a city grown at run time draws its streets as baked.
+
+The library's `StreetCorner` stands one 12 m back along the road coming in, before its crossing and stop line: a post by
+the kerb, an arm over the lanes and a plate in a guide sign's blue hanging from it, 4.4 m by 2.4 m with its bottom 4.7 m up,
+facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `DirectionPlate`). The pieces are placed from the start of the
+40 cm the corner's start gives them, and the point, on a level scope, from its middle, 20 cm on:
+
+```text
+    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays -> nil
+    WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
+    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
+    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
+    WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.33m, 5.9m), Facing = (0, -1, 0))
+```
 
 ## Diagnostics
 
@@ -311,7 +663,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1004 | malformed number or unknown unit | DCG2033 | Override for a symbol not in the string (warning) |
 | DCG1005 | unknown escape | DCG2040 | not constant where it must be, or not read where it stands |
 | DCG1010 | expected a token | DCG2050 | no `Lot` rule (`Section` in a profile) |
-| DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `comp(Edges)`) |
+| DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `Bend` or `Wrap` on `comp(Edges)`) |
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
 | DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |
 | DCG2001 | unknown symbol | DCG2090 | import not resolved (warning) |
@@ -322,13 +674,12 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2006 | wrong kind of argument | DCG5012 | shared edge built twice, no Party entry (warning) |
 | DCG2007 | argument given twice | DCG5020 / 5021 | split leaves a gap / is too short (warning) |
 | DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
-| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: concave / no pitched edge (warning) |
+| DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / every edge upright (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
-that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a flat roof on a concave
-footprint (DCG5030), a lot set back to nothing (DCG5010). The library's cities show them -- the island's office
-levels on narrow side faces, flat roofs on concave lots, one medieval lot too small for its setback -- and are built
-as meant; each warning names its first place and counts the rest. A layout's warnings about roads and junctions are
+that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing
+(DCG5010). The library's cities show one -- a medieval lot too small for its setback -- and it is built as meant; each
+warning names its first place and counts the rest. A layout's warnings about roads and junctions are
 another matter (`Roads.md`).

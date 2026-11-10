@@ -48,6 +48,10 @@ namespace DreamCity::Text
 		bool bLot = false;
 		/** Street profiles: road.*. */
 		bool bRoad = false;
+		/** Corner profiles: corner.*. */
+		bool bCorner = false;
+		/** Gore profiles: gore.*. */
+		bool bGore = false;
 		/** Grammars: scope.*. */
 		bool bScope = false;
 		/** Grammars: Kit.*. */

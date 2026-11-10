@@ -80,6 +80,18 @@ public:
 	/** Shows what renaming the slot in its kit and its kit's grammars will change, and renames it once confirmed. */
 	void RenameEverywhere(const TSharedPtr<FSlotRow>& Row);
 
+	/** Puts back what the last edit wrote, or writes again what was put back (FDreamCityKitFiles::Undo, Redo); Ctrl+Z and
+	 *  Ctrl+Y (or Ctrl+Shift+Z) in the tab. */
+	void Undo();
+	void Redo();
+
+	virtual bool SupportsKeyboardFocus() const override
+	{
+		return true;
+	}
+
+	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+
 private:
 	/** A grammar file as read for a rename, so it is written back in its encoding. */
 	struct FGrammarText

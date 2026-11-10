@@ -537,6 +537,8 @@ bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
 		double Lowest = TNumericLimits<double>::Max();
 		double Highest = TNumericLimits<double>::Lowest();
 		double Off = 0;
+		// On the sidewalks, a kerb above the road.
+		const double Lift = Curved.Layout.Streets.Kerb;
 		for (const FVector3f& Position : Surfaces[0].Positions)
 		{
 			const FVector At(Position);
@@ -544,7 +546,7 @@ bool FDreamCityStreetProfileDeformTest::RunTest(const FString& Parameters)
 			Off = FMath::Max(Off, FMath::Max(600.0 - Away, Away - 1000.0));
 			Lowest = FMath::Min(Lowest, FMath::RadiansToDegrees(FMath::Atan2(At.Y, At.X)));
 			Highest = FMath::Max(Highest, FMath::RadiansToDegrees(FMath::Atan2(At.Y, At.X)));
-			if (At.Z < -0.01 || At.Z > FTestBoxMesh::Size().Z + 0.01)
+			if (At.Z < Lift - 0.01 || At.Z > FTestBoxMesh::Size().Z + Lift + 0.01)
 			{
 				Off = TNumericLimits<double>::Max();
 			}
@@ -588,7 +590,7 @@ city Elevated(Seed = 4)
 	TestTrue(FString::Printf(TEXT("the deck, whose class names a profile, is dressed (%d)"), OnDeck.Num()), OnDeck.Num() >= 10);
 	for (const FDreamCityGrammarInstance* Lamp : OnDeck)
 	{
-		TestTrue(TEXT("on the deck, 12 m up"), FMath::IsNearlyEqual(Lamp->Transform.GetTranslation().Z, 1200.0, 1.0));
+		TestTrue(TEXT("on the deck's sidewalks, 12 m up and a kerb"), FMath::IsNearlyEqual(Lamp->Transform.GetTranslation().Z, 1200.0 + Town.Layout.Streets.Kerb, 1.0));
 	}
 	TestTrue(TEXT("and so is the avenue on the ground"), PiecesOn(Town, TEXT("Avenue")).Num() >= 10);
 	return true;

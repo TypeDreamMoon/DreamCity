@@ -8,6 +8,7 @@
 #include "DreamCityTransit.generated.h"
 
 struct FDreamCityDefinition;
+struct FDreamCityNetwork;
 struct FDreamCityOverhead;
 
 // The city's rail lines and their stations, from what its definition draws: a network of its own that meets no road, laid
@@ -66,6 +67,15 @@ struct DREAMCITYELEMENTS_API FDreamCityRail
 	/** How fast its trains go at most, cm/s. */
 	UPROPERTY()
 	float Speed = 1944.4f;
+
+	/** Raised, it passes through the buildings of the blocks it crosses (FDreamCityRailClass::bThrough). */
+	UPROPERTY()
+	bool bThrough = false;
+
+	/** Raised, how far beside its deck and platforms the ground under it is kept open, cm: RailMargin, or as far as a
+	 *  station's stair and the escalator beside it come down through (Transit::MarginOf); 0, as baked before, RailMargin. */
+	UPROPERTY()
+	float Margin = 0.0f;
 };
 
 /** A station: where its middle is along its line. */
@@ -90,6 +100,34 @@ struct DREAMCITYELEMENTS_API FDreamCityStation
 	float Along = 0.0f;
 };
 
+/** Where a road on the ground crosses a rail line on the ground: a level crossing. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityLevelCrossing
+{
+	GENERATED_BODY()
+
+	/** The line, an index into the lines; how far along its middle the road's middle crosses it, and where along it the road's
+	 *  street lines do, cm. */
+	UPROPERTY()
+	int32 Line = INDEX_NONE;
+
+	UPROPERTY()
+	float Along = 0.0f;
+
+	UPROPERTY()
+	float From = 0.0f;
+
+	UPROPERTY()
+	float To = 0.0f;
+
+	/** The road's sub-edge, and where its middle meets the line's. */
+	UPROPERTY()
+	FDreamCityId Road;
+
+	UPROPERTY()
+	FVector Point = FVector::ZeroVector;
+};
+
 /** The rail lines and their stations, the stations in the order the definition gives them. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityTransit
@@ -105,6 +143,10 @@ struct DREAMCITYELEMENTS_API FDreamCityTransit
 	/** Trains keep to the right, running the way a line is drawn on the track to the right of its middle. */
 	UPROPERTY()
 	bool bKeepRight = true;
+
+	/** Where the lines on the ground cross the roads on the ground, by line, then along it (DreamCity::Transit::LevelCrossings). */
+	UPROPERTY()
+	TArray<FDreamCityLevelCrossing> Crossings;
 
 	int32 FindStation(const FDreamCityId& Id) const;
 };
@@ -124,6 +166,12 @@ namespace DreamCity
 
 	/** How far either side of a deck the ground under it is kept open for its piers, cm. */
 	inline constexpr double RailMargin = 300.0;
+
+	/** A line on the ground runs between walls this high and this thick, outside its platforms' reach, broken where a road
+	 *  crosses it; and the lots keep this far off them, cm. */
+	inline constexpr double CorridorWallHeight = 120.0;
+	inline constexpr double CorridorWallThickness = 20.0;
+	inline constexpr double CorridorMargin = 100.0;
 
 	/** The rail lines and stations a definition draws: each line from its class, each station where it says, its platforms
 	 *  on its line and kept apart from the others'. A pure function of its inputs. */
@@ -151,10 +199,75 @@ namespace DreamCity
 		/** The track trains running the way a line is drawn take: the right one where they keep right. */
 		DREAMCITYELEMENTS_API int32 ForwardTrack(const FDreamCityTransit& Transit, const FDreamCityRail& Line);
 
+		/**
+		 * Where the lines cross the roads on the ground at the ground: every meeting of the middle of a line on the ground --
+		 * or of an underground line where it has come up onto the ground, no more than LeastCutDepth below GroundAt -- with the
+		 * middle of a road's sub-edge, the road's street lines along the line as far from it as the angle between the two makes
+		 * them, no further than a quarter of a right angle would. By line, then along it.
+		 */
+		DREAMCITYELEMENTS_API TArray<FDreamCityLevelCrossing> LevelCrossings(const FDreamCityTransit& Transit, const FDreamCityNetwork& Network,
+			TFunctionRef<double(const FVector2D&)> GroundAt);
+
+		/** How far a line on the ground keeps out from its middle to the outside of its walls: its deck's half width, its
+		 *  platforms' and a wall's. */
+		DREAMCITYELEMENTS_API double CorridorHalfWidth(const FDreamCityRail& Line);
+
+		/** How far beside a raised line's deck and platforms the ground is kept open, cm (FDreamCityRail::Margin). */
+		DREAMCITYELEMENTS_API double MarginOf(const FDreamCityRail& Line);
+
+		/** How far short of a level crossing a train closes it at the least, and how far past it its tail is before it opens, cm. */
+		inline constexpr double CrossingLeastWarning = 3000.0;
+		inline constexpr double CrossingClearance = 300.0;
+
+		/**
+		 * Whether a level crossing is closed for a train whose front is Along its line, running Direction (1 the way the line
+		 * is drawn, -1 the other), TrainLength long, at Speed, cm/s: from WarnTime short of the crossing at that speed --
+		 * CrossingLeastWarning at the least -- until its tail is CrossingClearance past it; round a loop, coming round to it.
+		 */
+		DREAMCITYELEMENTS_API bool CrossingClosed(const FDreamCityRail& Line, const FDreamCityLevelCrossing& Crossing, double Along, int32 Direction,
+			double TrainLength, double Speed, double WarnTime);
+
+		/** How high a platform's top stands over its line, and how far its edge keeps from the middle of the track beside it, cm. */
+		inline constexpr double PlatformHeight = 110.0;
+		inline constexpr double PlatformEdge = 160.0;
+
+		/** How far out from its line's middle a station's platforms reach on either side: from their edges by the tracks to
+		 *  their outer edges, cm. */
+		DREAMCITYELEMENTS_API void PlatformReach(const FDreamCityRail& Line, double& OutInner, double& OutOuter);
+
+		/** H(Station, city, its name): a station's identity. */
+		DREAMCITYELEMENTS_API FDreamCityId StationId(const FDreamCityId& City, FName Name);
+
 		/** Puts a station at Along its line, its platforms held on an open line's ends. True when that is where it was asked. */
 		DREAMCITYELEMENTS_API bool PlaceStation(const FDreamCityTransit& Transit, FDreamCityStation& Station, double Along);
 
-		/** The decks of the raised lines, for the lots under them to keep from. */
-		DREAMCITYELEMENTS_API TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit);
+		/**
+		 * The platforms of the stations not roofed over -- on the ground, or in a cutting: each as the index of its line and
+		 * its middle's points along it, a platform long, at most SunkenRowStep apart. No street a fill lays crosses them.
+		 */
+		DREAMCITYELEMENTS_API TArray<TPair<int32, TArray<FVector>>> OpenPlatforms(const FDreamCityTransit& Transit, TFunctionRef<double(const FVector2D&)> GroundAt);
+
+		/** A road crossing a station's platforms on the ground, at each of the level crossings that does (DCT5705). */
+		DREAMCITYELEMENTS_API TArray<FDreamCityDiagnostic> CrossingsAtStations(const FDreamCityTransit& Transit);
+
+		/** Which of a line's stretches open to the sky: in a cutting, on the ground, or either. */
+		enum class EOpen : uint8
+		{
+			Cutting = 1,
+			Ground = 2,
+			Any = Cutting | Ground,
+		};
+		ENUM_CLASS_FLAGS(EOpen)
+
+		/**
+		 * The stretches of a line open to the sky, each as its middle's points: all of a line on the ground; of an underground
+		 * line, where it is less than a tunnel's headroom and roof below the ground (GroundAt) -- out of a portal into a cutting,
+		 * below the ground by more than LeastCutDepth at either end of a stretch, then on the ground; none of a raised line. Those
+		 * Which asks for, measured at its points and at most SunkenRowStep apart between.
+		 */
+		DREAMCITYELEMENTS_API TArray<TArray<FVector>> OpenStretches(const FDreamCityRail& Line, TFunctionRef<double(const FVector2D&)> GroundAt, EOpen Which = EOpen::Any);
+
+		/** What the lots keep from: the decks of the raised lines, and the open stretches of the others out to their walls. */
+		DREAMCITYELEMENTS_API TArray<FDreamCityOverhead> OverheadOf(const FDreamCityTransit& Transit, TFunctionRef<double(const FVector2D&)> GroundAt);
 	}
 }

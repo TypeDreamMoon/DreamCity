@@ -3,9 +3,14 @@
 #include "Dcg/DreamCityDcgSyntax.h"
 
 // Rules have no terminator: a rule's body runs until the next thing that can only start a rule -- a symbol
-// followed by "->", by "when" or by its attribute list -- or a const, or the grammar's closing brace. Inside a body a
-// lower-case keyword starts an operator, a tail or a terminal, and any other name is a successor. A street profile is
-// written as a grammar is, under the word profile.
+// followed by "->", by "when", by its attribute list or by the "{" of a group -- or a const, or the closing brace of the
+// grammar or the group. Inside a body a lower-case keyword starts an operator, a tail or a terminal, and any other name
+// is a successor. A street profile is written as a grammar is, under the word profile.
+//
+// Two things are written here that the checker never sees as such. A group, Name { rules }, qualifies the symbols of the
+// rules in it -- L00 { Cell -> ... } is a rule of L00.Cell -- and a rule remembers the group it was written in, for the
+// checker to look names up in. A switch, R when C -> ops switch (Subject) { case < V: body ... else: body }, is the rules
+// R when C && Subject < V -> ops body, one per case in order, the else's R when C -> ops body.
 
 namespace DreamCity::Dcg
 {
@@ -13,8 +18,12 @@ namespace DreamCity::Dcg
 
 	namespace
 	{
-		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof") };
-		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("geoscript") };
+		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof"), TEXT("fillet") };
+		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("geoscript") };
+		/** A switch, and the words of its cases. */
+		const TCHAR* const SwitchWords[] = { TEXT("switch"), TEXT("case"), TEXT("else") };
+		/** What a case of a switch with a subject may compare it by; a case with none compares it by ==. */
+		const TCHAR* const CaseComparisons[] = { TEXT("<"), TEXT("<="), TEXT(">"), TEXT(">="), TEXT("=="), TEXT("!=") };
 
 		bool IsIn(const FStringView Word, const TArrayView<const TCHAR* const> Words)
 		{
@@ -78,7 +87,7 @@ namespace DreamCity::Dcg
 					return false;
 				}
 				const FToken& Next = Peek(Index - Cursor + 1);
-				return IsPunct(Next, TEXT("->")) || IsWord(Next, TEXT("when")) || IsPunct(Next, TEXT("("));
+				return IsPunct(Next, TEXT("->")) || IsWord(Next, TEXT("when")) || IsPunct(Next, TEXT("(")) || IsPunct(Next, TEXT("{"));
 			}
 
 			/** After an error: skip to something a grammar body can go on from. */
@@ -136,30 +145,51 @@ namespace DreamCity::Dcg
 					File.Grammars.Add(MoveTemp(Grammar));
 					return;
 				}
+				ParseRules(Grammar, FString());
+				Expect(TEXT("}"), Grammar.bProfile ? TEXT("to close the profile") : TEXT("to close the grammar"));
+				File.Grammars.Add(MoveTemp(Grammar));
+			}
+
+			/** The rules, consts and groups of a grammar's block or of a group Group in it, up to its closing brace. */
+			void ParseRules(FAstGrammar& Grammar, const FString& Group)
+			{
 				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")))
 				{
 					if (IsWord(Peek(), TEXT("const")))
 					{
+						if (!Group.IsEmpty())
+						{
+							Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("a const belongs to the grammar, not to group %s: write it at the grammar's top"), *Group));
+						}
 						if (!ParseConst(Grammar))
 						{
 							Synchronize();
 						}
 					}
+					else if (Peek().Kind == ETokenKind::Identifier && IsPunct(Peek(1), TEXT("{")) && !IsBodyKeyword(Peek().Text))
+					{
+						// A group: the rules in it are its symbols'.
+						FString Name;
+						FSourcePos NamePos;
+						ExpectIdentifier(TEXT("the group's name"), Name, NamePos);
+						Advance();
+						const FString Inner = Group.IsEmpty() ? Name : Group + TEXT(".") + Name;
+						ParseRules(Grammar, Inner);
+						Expect(TEXT("}"), FString::Printf(TEXT("to close group %s"), *Inner));
+					}
 					else if (Peek().Kind == ETokenKind::Identifier)
 					{
-						if (!ParseRule(Grammar))
+						if (!ParseRule(Grammar, Group))
 						{
 							Synchronize();
 						}
 					}
 					else if (!Accept(TEXT(";")))
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected a rule or a const, found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected a rule, a group or a const, found %s"), *Describe(Peek())));
 						Synchronize();
 					}
 				}
-				Expect(TEXT("}"), Grammar.bProfile ? TEXT("to close the profile") : TEXT("to close the grammar"));
-				File.Grammars.Add(MoveTemp(Grammar));
 			}
 
 			bool ParseConst(FAstGrammar& Grammar)
@@ -180,11 +210,12 @@ namespace DreamCity::Dcg
 				return true;
 			}
 
-			bool ParseRule(FAstGrammar& Grammar)
+			bool ParseRule(FAstGrammar& Grammar, const FString& Group)
 			{
 				FAstRule Rule;
 				Rule.Pos = Peek().Pos;
-				Rule.Symbol = Advance().Text;
+				Rule.Group = Group;
+				Rule.Symbol = Group.IsEmpty() ? Advance().Text : Group + TEXT(".") + Advance().Text;
 
 				if (Accept(TEXT("(")))
 				{
@@ -238,14 +269,211 @@ namespace DreamCity::Dcg
 					return false;
 				}
 
-				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")) && !IsWord(Peek(), TEXT("const")))
+				TArray<FAstRule> Cases;
+				if (!ParseBody(Rule, /*bInCase=*/false, Cases))
+				{
+					return false;
+				}
+				if (Cases.IsEmpty())
+				{
+					Grammar.Rules.Add(MoveTemp(Rule));
+				}
+				else
+				{
+					Grammar.Rules.Append(MoveTemp(Cases));
+				}
+				return true;
+			}
+
+			/** Whether the body of a rule -- of a case, InCase -- ends here. */
+			bool AtBodyEnd(const bool bInCase) const
+			{
+				return AtEnd() || IsPunct(Peek(), TEXT("}")) || IsWord(Peek(), TEXT("const")) || IsRuleStart(Cursor)
+					|| (bInCase && (IsWord(Peek(), TEXT("case")) || IsWord(Peek(), TEXT("else"))));
+			}
+
+			/** Whether the expression draws -- a range, rand() or lognormal() -- anywhere in it. */
+			bool Draws(const int32 Index) const
+			{
+				if (!Tree.Exprs.IsValidIndex(Index))
+				{
+					return false;
+				}
+				const FAstExpr& Expr = Tree.Exprs[Index];
+				if (Expr.Kind == EAstExpr::Range)
+				{
+					return true;
+				}
+				if (Expr.Kind == EAstExpr::Call && Tree.Calls.IsValidIndex(Expr.Call))
+				{
+					const FAstCall& Call = Tree.Calls[Expr.Call];
+					if (Call.Name == TEXT("rand") || Call.Name == TEXT("lognormal"))
+					{
+						return true;
+					}
+					for (const FAstArg& Arg : Call.Args)
+					{
+						if (Draws(Arg.Expr))
+						{
+							return true;
+						}
+					}
+				}
+				return Expr.Children.ContainsByPredicate([this](const int32 Child) { return Draws(Child); });
+			}
+
+			int32 Joined(const TCHAR* Op, const FSourcePos& Pos, const int32 Left, const int32 Right)
+			{
+				FAstExpr Expr;
+				Expr.Kind = EAstExpr::Binary;
+				Expr.Pos = Pos;
+				Expr.Text = Op;
+				Expr.Children = { Left, Right };
+				return AddExpr(MoveTemp(Expr));
+			}
+
+			/**
+			 * switch [(Subject)] { case [<|<=|>|>=|==|!=] Value: body ... else: body }, the cursor on switch: each case
+			 * Rule's symbol, attributes -- on the first only -- condition and operators, its own condition and the
+			 * operators and tail of its body after them, into OutCases in order.
+			 */
+			bool ParseSwitch(const FAstRule& Rule, TArray<FAstRule>& OutCases)
+			{
+				const FToken& Word = Advance();
+				int32 Subject = INDEX_NONE;
+				if (Accept(TEXT("(")))
+				{
+					Subject = ParseExpr();
+					if (Subject == INDEX_NONE || !Expect(TEXT(")"), TEXT("to close the switch's subject")))
+					{
+						return false;
+					}
+					// Each case reads it again: what draws would draw anew for each.
+					if (Draws(Subject))
+					{
+						Error(Word, Codes::NotConstant, TEXT("a switch's subject is read again for each case, and cannot draw: draw a weighted choice, { A: 1, B: 2 }, instead"));
+					}
+				}
+				if (!Expect(TEXT("{"), TEXT("to open the switch's cases")))
+				{
+					return false;
+				}
+				bool bElse = false;
+				while (!AtEnd() && !IsPunct(Peek(), TEXT("}")))
+				{
+					FAstRule Case;
+					Case.Symbol = Rule.Symbol;
+					Case.Group = Rule.Group;
+					Case.Pos = Rule.Pos;
+					if (OutCases.IsEmpty())
+					{
+						Case.Attrs = Rule.Attrs;
+					}
+					Case.Ops = Rule.Ops;
+					const FToken& Head = Peek();
+					if (bElse)
+					{
+						Error(Head, Codes::UnexpectedToken, TEXT("else is a switch's last case: nothing follows it but the switch's closing brace"));
+						return false;
+					}
+					if (IsWord(Head, TEXT("case")))
+					{
+						Advance();
+						int32 Condition = INDEX_NONE;
+						if (Subject != INDEX_NONE)
+						{
+							const TCHAR* Op = TEXT("==");
+							for (const TCHAR* Comparison : CaseComparisons)
+							{
+								if (IsPunct(Peek(), Comparison))
+								{
+									Op = Comparison;
+									Advance();
+									break;
+								}
+							}
+							const int32 Value = ParseExpr();
+							if (Value == INDEX_NONE)
+							{
+								return false;
+							}
+							Condition = Joined(Op, Head.Pos, Subject, Value);
+						}
+						else
+						{
+							Condition = ParseExpr();
+							if (Condition == INDEX_NONE)
+							{
+								return false;
+							}
+						}
+						Case.Condition = Rule.Condition == INDEX_NONE ? Condition : Joined(TEXT("&&"), Head.Pos, Rule.Condition, Condition);
+					}
+					else if (IsWord(Head, TEXT("else")))
+					{
+						Advance();
+						bElse = true;
+						Case.Condition = Rule.Condition;
+					}
+					else
+					{
+						Error(Head, Codes::Expected, FString::Printf(TEXT("expected case or else in the switch, found %s"), *Describe(Head)));
+						return false;
+					}
+					if (!Expect(TEXT(":"), TEXT("after the case")))
+					{
+						return false;
+					}
+					TArray<FAstRule> Nested;
+					if (!ParseBody(Case, /*bInCase=*/true, Nested))
+					{
+						return false;
+					}
+					if (!Nested.IsEmpty())
+					{
+						Error(Head, Codes::UnexpectedToken, TEXT("a case's body cannot be a switch: write its cases as the outer switch's, or name a symbol whose rule switches"));
+						return false;
+					}
+					if (Case.Tail == EAstTail::None && Case.Ops.Num() == Rule.Ops.Num())
+					{
+						Error(Head, Codes::Expected, TEXT("a case needs a body: a successor, a tail, or nil"));
+						return false;
+					}
+					OutCases.Add(MoveTemp(Case));
+				}
+				if (!Expect(TEXT("}"), TEXT("to close the switch")))
+				{
+					return false;
+				}
+				if (OutCases.IsEmpty())
+				{
+					Error(Word, Codes::Expected, TEXT("a switch needs a case"));
+					return false;
+				}
+				return true;
+			}
+
+			/** The operators and the tail of Rule, up to where its body ends -- a case's, InCase; a switch's cases into
+			 *  OutCases instead. */
+			bool ParseBody(FAstRule& Rule, const bool bInCase, TArray<FAstRule>& OutCases)
+			{
+				while (!AtBodyEnd(bInCase))
 				{
 					const FToken& Token = Peek();
 					if (Token.Kind == ETokenKind::Identifier)
 					{
-						if (IsRuleStart(Cursor))
+						if (IsWord(Token, TEXT("switch")))
 						{
-							break;
+							if (!CheckNothingBefore(Rule, Token) || !ParseSwitch(Rule, OutCases))
+							{
+								return false;
+							}
+							if (!AtBodyEnd(bInCase))
+							{
+								Error(Peek(), Codes::NothingMayFollow, FString::Printf(TEXT("nothing may follow a switch, found %s"), *Describe(Peek())));
+								return false;
+							}
+							return true;
 						}
 						if (IsWord(Token, TEXT("nil")))
 						{
@@ -326,6 +554,12 @@ namespace DreamCity::Dcg
 						FAstItem& Successor = Rule.Successors.AddDefaulted_GetRef();
 						Successor.Pos = Token.Pos;
 						Successor.Name = Advance().Text;
+						// A name qualified by its groups: L00.Cell.
+						while (IsPunct(Peek(), TEXT(".")) && Peek(1).Kind == ETokenKind::Identifier)
+						{
+							Advance();
+							Successor.Name += TEXT(".") + Advance().Text;
+						}
 						continue;
 					}
 					if (IsPunct(Token, TEXT("{")))
@@ -345,7 +579,6 @@ namespace DreamCity::Dcg
 					Error(Token, Codes::UnexpectedToken, FString::Printf(TEXT("expected an operator, a successor or the next rule, found %s"), *Describe(Token)));
 					return false;
 				}
-				Grammar.Rules.Add(MoveTemp(Rule));
 				return true;
 			}
 
@@ -430,7 +663,7 @@ namespace DreamCity::Dcg
 
 	bool IsBodyKeyword(const FStringView Word)
 	{
-		return IsIn(Word, Operators) || IsIn(Word, Tails) || Word.Equals(TEXT("nil"), ESearchCase::CaseSensitive);
+		return IsIn(Word, Operators) || IsIn(Word, Tails) || IsIn(Word, SwitchWords) || Word.Equals(TEXT("nil"), ESearchCase::CaseSensitive);
 	}
 
 	FAstFile Parse(TArray<FToken> Tokens, TArray<FDreamCityDiagnostic>& Diagnostics)

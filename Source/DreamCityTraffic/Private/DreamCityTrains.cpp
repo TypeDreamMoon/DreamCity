@@ -224,6 +224,86 @@ double FDreamCityTrainLine::CycleOf(const int32 Train) const
 	return Locate(Train, Round, Index) ? Rounds[Round].Cycle : 0.0;
 }
 
+double FDreamCityTrainLine::RoundTime(const FRound& Round, const int32 Index, const double Time) const
+{
+	double T = FMath::Fmod(Time + Round.Offset + Index * Round.Cycle / Round.Trains, Round.Cycle);
+	return T < 0.0 ? T + Round.Cycle : T;
+}
+
+double FDreamCityTrainLine::DistanceOf(const FLeg& Leg) const
+{
+	return Line.bLoop ? DreamCityTrainsPrivate::AheadOnLoop(Leg.From, Leg.To, Leg.Direction, Length) : FMath::Abs(Leg.To - Leg.From);
+}
+
+double FDreamCityTrainLine::RouteAt(const int32 Train, const double Time, int32* OutRound, double* OutLength) const
+{
+	int32 RoundIndex = 0;
+	int32 Index = 0;
+	if (!Locate(Train, RoundIndex, Index))
+	{
+		return 0.0;
+	}
+	const FRound& Round = Rounds[RoundIndex];
+	double Route = 0.0;
+	double Whole = 0.0;
+	for (const FLeg& Leg : Round.Legs)
+	{
+		Whole += DistanceOf(Leg);
+	}
+	if (OutRound)
+	{
+		*OutRound = RoundIndex;
+	}
+	if (OutLength)
+	{
+		*OutLength = Whole;
+	}
+	double T = RoundTime(Round, Index, Time);
+	for (const FLeg& Leg : Round.Legs)
+	{
+		const double Distance = DistanceOf(Leg);
+		if (T < Leg.Run)
+		{
+			double Speed = 0.0;
+			return Route + (Round.bCruise ? Line.Speed * T : Covered(Distance, T, Speed));
+		}
+		T -= Leg.Run;
+		Route += Distance;
+		if (T < Leg.Dwell)
+		{
+			return Route;
+		}
+		T -= Leg.Dwell;
+	}
+	return Route;
+}
+
+double FDreamCityTrainLine::DwellLeft(const int32 Train, const double Time) const
+{
+	int32 RoundIndex = 0;
+	int32 Index = 0;
+	if (!Locate(Train, RoundIndex, Index))
+	{
+		return 0.0;
+	}
+	const FRound& Round = Rounds[RoundIndex];
+	double T = RoundTime(Round, Index, Time);
+	for (const FLeg& Leg : Round.Legs)
+	{
+		if (T < Leg.Run)
+		{
+			return 0.0;
+		}
+		T -= Leg.Run;
+		if (T < Leg.Dwell)
+		{
+			return Leg.Dwell - T;
+		}
+		T -= Leg.Dwell;
+	}
+	return 0.0;
+}
+
 FDreamCityTrainPlace FDreamCityTrainLine::PlaceOf(const int32 Train, const double Time) const
 {
 	FDreamCityTrainPlace Place;
@@ -285,4 +365,168 @@ FTransform FDreamCityTrainLine::CarAt(const int32 Train, const int32 Car, const 
 	const FVector Behind = OffsetAt(Line, Back, Across);
 	const FVector Facing = (Ahead - Behind).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
 	return FTransform(FRotationMatrix::MakeFromX(Facing).ToQuat(), (Ahead + Behind) * 0.5 + FVector(0.0, 0.0, DreamCity::RailTop));
+}
+
+void FDreamCityTrainRuns::Reset(const TConstArrayView<FDreamCityTrainLine> Lines, const double Time)
+{
+	Runs.Reset();
+	StepTime = Time;
+	for (int32 Line = 0; Line < Lines.Num(); ++Line)
+	{
+		for (int32 Train = 0; Train < Lines[Line].NumTrains(); ++Train)
+		{
+			FDreamCityTrainRun& Run = Runs.AddDefaulted_GetRef();
+			Run.Line = Line;
+			Run.Train = Train;
+		}
+	}
+}
+
+double FDreamCityTrainRuns::TimetableOf(const int32 Number, const double Time) const
+{
+	if (!Runs.IsValidIndex(Number))
+	{
+		return Time;
+	}
+	const FDreamCityTrainRun& Run = Runs[Number];
+	// On time and told nothing, the clock's own time to the instant.
+	if (Run.Delay == 0.0 && Run.Rate == 1.0)
+	{
+		return Time;
+	}
+	return StepTime - Run.Delay + (Time - StepTime) * Run.Rate;
+}
+
+bool FDreamCityTrainRuns::SetRun(const int32 Number, const double Delay, const double Rate)
+{
+	if (!Runs.IsValidIndex(Number))
+	{
+		return false;
+	}
+	Runs[Number].Delay = Delay;
+	Runs[Number].Rate = FMath::Clamp(Rate, 0.0, 1.0);
+	return true;
+}
+
+bool FDreamCityTrainRuns::SetOrders(const int32 Number, const FDreamCityTrainOrders& Orders)
+{
+	if (!Runs.IsValidIndex(Number))
+	{
+		return false;
+	}
+	Runs[Number].Orders = Orders;
+	return true;
+}
+
+void FDreamCityTrainRuns::Step(const TConstArrayView<FDreamCityTrainLine> Lines, const double DeltaSeconds, const TFunctionRef<FDreamCityStationStop(int32 Number, int32 Station)> Arrive)
+{
+	if (DeltaSeconds <= 0.0)
+	{
+		return;
+	}
+	const double Before = StepTime;
+	StepTime += DeltaSeconds;
+
+	// Where each was at the step's start: on its timetable, and along its round, for the distance to the one ahead.
+	struct FAt
+	{
+		FDreamCityTrainPlace Place;
+		double Route = 0.0;
+		double Length = 0.0;
+		int32 Round = INDEX_NONE;
+	};
+	TArray<FAt> At;
+	At.SetNum(Runs.Num());
+	for (int32 Number = 0; Number < Runs.Num(); ++Number)
+	{
+		const FDreamCityTrainRun& Run = Runs[Number];
+		const FDreamCityTrainLine& Line = Lines[Run.Line];
+		const double Timetable = Before - Run.Delay;
+		At[Number].Place = Line.PlaceOf(Run.Train, Timetable);
+		At[Number].Route = Line.RouteAt(Run.Train, Timetable, &At[Number].Round, &At[Number].Length);
+	}
+
+	for (int32 Number = 0; Number < Runs.Num(); ++Number)
+	{
+		FDreamCityTrainRun& Run = Runs[Number];
+		const FDreamCityTrainLine& Line = Lines[Run.Line];
+		const FAt& Here = At[Number];
+		const bool bStanding = Here.Place.Station != INDEX_NONE;
+		double Target = 1.0;
+		if (bStanding && (Run.HeldFor > 0.0 || Run.Orders.bHold))
+		{
+			Target = 0.0;
+		}
+		if (!bStanding)
+		{
+			Target = FMath::Min(Target, FMath::Max(Run.Orders.SlowFactor, 0.0));
+		}
+		if (Run.Orders.bHalt)
+		{
+			Target = 0.0;
+		}
+
+		// The one ahead on its round. Later than this one, it is nearer than the timetable keeps them: this one slows for it
+		// within the distance it would brake in, and stands MinGap behind it.
+		int32 Leader = INDEX_NONE;
+		double Gap = TNumericLimits<double>::Max();
+		for (int32 Other = 0; Other < Runs.Num(); ++Other)
+		{
+			if (Other == Number || Runs[Other].Line != Run.Line || At[Other].Round != Here.Round || Here.Length <= 0.0)
+			{
+				continue;
+			}
+			const double Ahead = FMath::Fmod(At[Other].Route - Here.Route + Here.Length, Here.Length);
+			if (Ahead > 0.0 && Ahead - Line.GetSettings().TrainLength() < Gap)
+			{
+				Gap = Ahead - Line.GetSettings().TrainLength();
+				Leader = Other;
+			}
+		}
+		const bool bCatchingUp = Leader != INDEX_NONE && Runs[Leader].Delay > Run.Delay + UE_DOUBLE_KINDA_SMALL_NUMBER;
+		const double Speed = FMath::Max(double(Line.GetLine().Speed), 1.0);
+		const double Slowing = MinGap + Speed * Speed / (2.0 * FMath::Max(Line.GetSettings().Braking, 1.0));
+		if (bCatchingUp && Gap < Slowing)
+		{
+			Target = FMath::Min(Target, FMath::Clamp((Gap - MinGap) / FMath::Max(Slowing - MinGap, 1.0), 0.0, 1.0));
+		}
+
+		// Standing, it goes or waits at once; moving, it speeds up and slows down as a train can, but never into the one ahead.
+		if (bStanding)
+		{
+			Run.Rate = Target;
+		}
+		else
+		{
+			const double Most = DeltaSeconds / RampTime;
+			Run.Rate = FMath::Clamp(Run.Rate + FMath::Clamp(Target - Run.Rate, -Most, Most), 0.0, 1.0);
+		}
+		if (bCatchingUp && Gap <= MinGap)
+		{
+			Run.Rate = 0.0;
+		}
+		Run.Delay += DeltaSeconds * (1.0 - Run.Rate);
+		if (bStanding && Run.HeldFor > 0.0)
+		{
+			Run.HeldFor = FMath::Max(Run.HeldFor - DeltaSeconds, 0.0);
+		}
+
+		// Come to a station this step: what it does there.
+		const double Now = StepTime - Run.Delay;
+		const FDreamCityTrainPlace There = Line.PlaceOf(Run.Train, Now);
+		if (!bStanding && There.Station != INDEX_NONE)
+		{
+			const FDreamCityStationStop Answer = Arrive(Number, There.Station);
+			Run.HeldFor += FMath::Max(Answer.ExtraDwell, 0.0);
+			if (Answer.bSkip)
+			{
+				Run.Delay -= Line.DwellLeft(Run.Train, Now);
+			}
+		}
+		// Back on time, it is on its clock exactly again.
+		if (FMath::Abs(Run.Delay) < UE_DOUBLE_KINDA_SMALL_NUMBER && Run.Rate == 1.0)
+		{
+			Run.Delay = 0.0;
+		}
+	}
 }

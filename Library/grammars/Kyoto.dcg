@@ -12,6 +12,10 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     // A front too narrow for a shop's door between its posts is plastered; one too narrow for a shoji beside the
     // door widens the door to meet the posts.
     Facade when scope.size.x < 2.06m -> Plaster
+    // A front that starts in the air -- a piece of the house over a street -- has no shop: its lattice storeys, or plaster
+    // where it is lower than one.
+    Facade when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < FloorH -> Plaster
+    Facade when lot.over > 0 || scope.elevation > 50cm -> split(Y) "[Koshi]+"
     Facade -> split(Y) "[Shop][Koshi]+"
     Shop(Size = FloorH) when scope.size.x < 2.97m -> split(X) "[Post][WideNoren][Post]"
     Shop -> split(X) "[Post][Noren][Shoji]*[Post]"

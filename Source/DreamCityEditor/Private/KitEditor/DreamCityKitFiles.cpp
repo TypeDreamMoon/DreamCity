@@ -326,8 +326,144 @@ bool FDreamCityKitFiles::Write(FDreamCityKitFile& File, const FString& NewText, 
 		OutError = FString::Printf(TEXT("%s could not be written"), *Name);
 		return false;
 	}
+	if (!bReplaying)
+	{
+		Record(File.Path, File.Text, NewText, File.Encoding);
+	}
 	File.Text = NewText;
 	Derive(File);
+	return true;
+}
+
+void FDreamCityKitFiles::BeginStep(const FString& What)
+{
+	if (OpenSteps++ == 0)
+	{
+		OpenWhat = What;
+		bOpenRecorded = false;
+	}
+}
+
+void FDreamCityKitFiles::EndStep()
+{
+	if (OpenSteps > 0 && --OpenSteps == 0)
+	{
+		bOpenRecorded = false;
+	}
+}
+
+void FDreamCityKitFiles::Record(const FString& Path, const FString& Before, const FString& After, const EDreamCityKitFileEncoding Encoding)
+{
+	// The first write of an open step makes the step; a write outside one is one.
+	if (OpenSteps == 0 || !bOpenRecorded)
+	{
+		FStep& Step = Done.AddDefaulted_GetRef();
+		Step.What = OpenSteps > 0 && !OpenWhat.IsEmpty() ? OpenWhat : FString::Printf(TEXT("edit of %s"), *FPaths::GetCleanFilename(Path));
+		bOpenRecorded = OpenSteps > 0;
+		Undone.Reset();
+		if (Done.Num() > MaxSteps)
+		{
+			Done.RemoveAt(0);
+		}
+	}
+	Done.Last().Changes.Add({ Path, Before, After, Encoding });
+}
+
+bool FDreamCityKitFiles::WriteSource(const FString& Path, const FString& Before, const FString& NewText, const EDreamCityKitFileEncoding Encoding)
+{
+	FString OnDisk;
+	EDreamCityKitFileEncoding Read = Encoding;
+	if (!ReadText(Path, OnDisk, Read) || !OnDisk.Equals(Before, ESearchCase::CaseSensitive) || IFileManager::Get().IsReadOnly(*Path) || !WriteText(Path, NewText, Encoding))
+	{
+		return false;
+	}
+	if (!bReplaying)
+	{
+		Record(Path, Before, NewText, Encoding);
+	}
+	return true;
+}
+
+FString FDreamCityKitFiles::UndoName() const
+{
+	return Done.IsEmpty() ? FString() : Done.Last().What;
+}
+
+FString FDreamCityKitFiles::RedoName() const
+{
+	return Undone.IsEmpty() ? FString() : Undone.Last().What;
+}
+
+bool FDreamCityKitFiles::Replay(const FStep& Step, const bool bBack, FString& OutError)
+{
+	// Every file as the other side of the step has it, before anything is written: a file changed since by something
+	// else -- a text editor, a pull -- leaves them all as they are.
+	for (const FChange& Change : Step.Changes)
+	{
+		const FString& Expected = bBack ? Change.After : Change.Before;
+		const TSharedPtr<FDreamCityKitFile> Known = Find(Change.Path);
+		FString Now;
+		EDreamCityKitFileEncoding Encoding = Change.Encoding;
+		const bool bRead = Known ? true : ReadText(Change.Path, Now, Encoding);
+		if (!bRead || !(Known ? Known->Text : Now).Equals(Expected, ESearchCase::CaseSensitive))
+		{
+			OutError = FString::Printf(TEXT("%s changed since \"%s\"; nothing was %s"), *FPaths::GetCleanFilename(Change.Path), *Step.What, bBack ? TEXT("undone") : TEXT("done again"));
+			return false;
+		}
+		if (IFileManager::Get().IsReadOnly(*Change.Path))
+		{
+			OutError = FString::Printf(TEXT("%s is read-only: check it out or make it writable; nothing was %s"), *FPaths::GetCleanFilename(Change.Path), bBack ? TEXT("undone") : TEXT("done again"));
+			return false;
+		}
+	}
+	TGuardValue<bool> Replaying(bReplaying, true);
+	for (int32 Index = 0; Index < Step.Changes.Num(); ++Index)
+	{
+		const FChange& Change = Step.Changes[bBack ? Step.Changes.Num() - 1 - Index : Index];
+		const FString& Target = bBack ? Change.Before : Change.After;
+		const TSharedPtr<FDreamCityKitFile> Known = Find(Change.Path);
+		const bool bWritten = Known ? Write(*Known, Target, OutError) : WriteSource(Change.Path, bBack ? Change.After : Change.Before, Target, Change.Encoding);
+		if (!bWritten)
+		{
+			if (OutError.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("%s could not be written"), *FPaths::GetCleanFilename(Change.Path));
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FDreamCityKitFiles::Undo(FString& OutWhat, FString& OutError)
+{
+	if (Done.IsEmpty())
+	{
+		OutError = TEXT("nothing to undo");
+		return false;
+	}
+	OutWhat = Done.Last().What;
+	if (!Replay(Done.Last(), true, OutError))
+	{
+		return false;
+	}
+	Undone.Add(Done.Pop());
+	return true;
+}
+
+bool FDreamCityKitFiles::Redo(FString& OutWhat, FString& OutError)
+{
+	if (Undone.IsEmpty())
+	{
+		OutError = TEXT("nothing to do again");
+		return false;
+	}
+	OutWhat = Undone.Last().What;
+	if (!Replay(Undone.Last(), false, OutError))
+	{
+		return false;
+	}
+	Done.Add(Undone.Pop());
 	return true;
 }
 

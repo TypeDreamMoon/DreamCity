@@ -4,6 +4,7 @@
 // it. Lots are cut as they would be and the open ground carved out of them, so they keep their identities.
 
 #include "DreamCityLayout.h"
+#include "DreamCityViaducts.h"
 #include "Fixtures/DreamCityLayoutFixture.h"
 #include "Fixtures/DreamCityRoadFixture.h"
 #include "Misc/AutomationTest.h"
@@ -68,15 +69,32 @@ bool FDreamCityOverpassStreetTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("nor any footprint"), Lot.Polygon == Old.Polygon);
 	}
 
-	// A sunken road across a block: the land above it is the block's.
+	// A sunken road across a block, deep enough to be covered over: the land above it is the block's.
 	FDreamCityLayoutInput Under = Input;
-	Under.Roads.Add(MakeRoad3D(TEXT("Under"), { FVector(150, -20, -6), FVector(160, 220, -6) }, 10.0, 0.0, -1));
+	Under.Roads.Add(MakeRoad3D(TEXT("Under"), { FVector(150, -20, -8), FVector(160, 220, -8) }, 10.0, 0.0, -1));
 	const FDreamCityLayout Tunnelled = RunLayout(*this, Under);
-	TestTrue(FString::Printf(TEXT("a sunken road takes nothing from the lots (%s)"), *CompareLayouts(Before, Tunnelled).Lots.Describe()), CompareLayouts(Before, Tunnelled).Lots.Unchanged());
+	TestTrue(FString::Printf(TEXT("a tunnel takes nothing from the lots (%s)"), *CompareLayouts(Before, Tunnelled).Lots.Describe()), CompareLayouts(Before, Tunnelled).Lots.Unchanged());
 	for (const FDreamCityLot& Lot : Tunnelled.Lots)
 	{
 		TestTrue(TEXT("and no footprint"), Lot.Polygon == Before.Lots[Before.FindLot(Lot.Id)].Polygon);
 	}
+
+	// Shallower, it is open to the sky between its walls, and takes the land it runs through as a raised road's piers do.
+	FDreamCityLayoutInput Cutting = Input;
+	Cutting.Roads.Add(MakeRoad3D(TEXT("Under"), { FVector(150, -20, -4), FVector(160, 220, -4) }, 10.0, 0.0, -1));
+	const FDreamCityLayout Cut = RunLayout(*this, Cutting);
+	int32 Over = 0;
+	for (const FDreamCityLot& Lot : Cut.Lots)
+	{
+		for (const FVector2D& Point : Lot.Polygon)
+		{
+			// Within its half width and its walls of its middle, between the H roads it crosses.
+			const double Middle = 15000.0 + (Point.Y + 2000.0) * (1000.0 / 24000.0);
+			Over += FMath::Abs(Point.X - Middle) < 500.0 + DreamCity::TunnelWall - 1.0 && Point.Y > 1000.0 && Point.Y < 19000.0 ? 1 : 0;
+		}
+	}
+	TestFalse(FString::Printf(TEXT("a cutting changes the lots it runs through (%s)"), *CompareLayouts(Before, Cut).Lots.Describe()), CompareLayouts(Before, Cut).Lots.Unchanged());
+	TestEqual(TEXT("and no lot reaches into it"), Over, 0);
 	return true;
 }
 

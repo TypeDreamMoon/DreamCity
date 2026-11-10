@@ -82,7 +82,8 @@ Every road edge carries a layer -- 0 for the ground, positive for elevated level
 in the network data, in `UDreamCityData` and in the PCG attributes (`DC/Layer`). Planarization connects only
 edges of the same layer; blocks are the faces of the ground layer alone; an elevated road's footprint reaches
 the lots below it only as a value (`lot.clearance`). Spline heights are kept, not flattened on the way in. The
-first version only produces layer 0.
+first version only produced layer 0; raised and sunken roads, interchanges and decks came on 2026-10-18 ([City.md](City.md),
+Raised and sunken roads).
 
 The layer is a value, not part of any identity: parent edges, sub-edges, nodes, blocks and lots keep the
 recipes they have. A road changed from ground to elevated changes identities exactly as the topology changes
@@ -136,12 +137,16 @@ and a node that loses roads keeps the name it had.
 The bake writes the compiled grammars and kits, the overrides of pieces and the meshes it did not find into
 `UDreamCityData::Expansion`, and places every piece through `DreamCity::PlacePiece`, which whatever grows the lots again
 calls too. The expansion is written as properties in binary, names once each, behind a fingerprint of the structs'
-layout; an asset whose fingerprint does not match reads as empty and asks to be baked again.
+layout and beside a schema of it: each struct reached, its properties in the order written, by name and kind
+(`DreamCityBinarySchema.h`). A build whose structs match reads it straight back; one whose structs have changed reads
+it by the schema, field by field by name. Only an asset written before the schema, whose fingerprint does not match,
+reads as empty and asks to be baked again.
 
 Why: the compiler is UncookedOnly, so a game has only the asset; and "the same buildings to the bit" holds only if the
 grammars, the kits and the placing are the bake's own, not copies of them. Tagged properties would spend a name and a
 size on every field of every expression node; binary without the fingerprint would misread an asset after a field
-was added.
+was added; and binary with only the fingerprint made every change to those structs -- a field added to an expression
+node -- a reason to bake every city again. The schema is a few kilobytes once per asset.
 
 ### Growing at run time paces itself
 
@@ -199,8 +204,8 @@ the lots under it.
 ### A raised road is drawn standing on piers
 
 The bake draws a raised road with a slab under it and piers at its class's spacing, as surfaces of a kind of their own
-(`Viaduct`), not as kit pieces. A pier stands on the ground the bake draws under it and keeps off the lanes of a ground
-road under the deck where it can; a rail with no sidewalk has no sidewalk, kerb or crossing.
+(`Viaduct`), not as kit pieces. A pier stands on the ground the bake draws under it and never on the lanes of a road
+under the deck: the deck spans those, a pier each side; a rail with no sidewalk has no sidewalk, kerb or crossing.
 
 Why: the deck is the roads' own surfaces and the structure under it is geometry of the same sort, found from the
 layout alone -- it needs no kit, no grammar and no mesh the bake might not find -- and a city gives it a material the way
@@ -211,7 +216,8 @@ of one class under a rail and the roads of another over a river would each want 
 
 ### Traffic is planned on what the asset keeps
 
-Traffic -- vehicles and people moving along the generated streets -- is not built yet; what it will need that a baked
+Traffic -- vehicles and people moving along the generated streets -- was not built yet (it was the same day: below, and
+[Traffic.md](Traffic.md), [Crowd.md](Crowd.md)); what it would need that a baked
 city would otherwise lack is kept now. The asset keeps the road classes its roads were built with
 (`UDreamCityData::RoadClasses`: lanes each way, median, corners, crossings, rank), the side traffic keeps to
 (`bKeepRight`) and the seed root (`SeedRoot`), at data version 7. The identity kinds `Lane` and `Movement` are reserved
@@ -224,8 +230,8 @@ for what traffic will say.
 Why: the asset is all a game has, and its sub-edges already carry the network; but a road whose lanes are its class's
 says -1, and without the classes and the side traffic keeps to no lane can be placed from the asset alone. Keeping them
 now spares a migration later -- baking again is the migration, and a version bump says which assets need it. The lane
-graph itself waits on choices not yet made: a simulator of DreamCity's own or Mass and ZoneGraph, how a `.dct` says
-speeds and signals, how far people walking go.
+graph itself waited on choices made the same day, below: a simulator of DreamCity's own rather than Mass and ZoneGraph,
+speeds and signals on the road classes, people walking the sidewalks, crossings and ways on foot.
 
 ### The traffic graph is DreamCity's own, and baked
 
@@ -254,9 +260,20 @@ Every vehicle can be hit and driven, as in open-world games: one vehicle is, by 
 place on a lane far off, an actor following its lane near, and a body in the physics scene where it is hit or driven or
 near the player's car; it goes from one to the other and back. So can every person be knocked down: a place on a walkway
 far off, an actor near, which a vehicle or a player hitting it sends staggering, down, or limp in the physics scene by
-how fast it came, and which then gets up and walks back. Only the far tiers -- vehicles on lanes, people on walkways --
-are the same every run for the same seed and players, and only they are tested headlessly to the bit; what the physics
-scene does is held to what must not happen.
+how fast it came, and which then gets up and walks back.
+
+What is the same, and where it stops. The far tiers -- vehicles on lanes, people on walkways -- are numbers stepped at a
+fixed rate from seeds: the same every run, at any frame rate, on any machine, for the same players, and over a save; they
+are tested headlessly to the bit. Near the players everything decided is decided on those same steps and from them: which
+vehicles and people are actors and which bodies, who is hit and who gets out of the way, how they walk back, how each body
+is told to drive, when one let go of takes its lane again -- spawning and choosing from seeds, never from the frame. So the
+near tiers are the same at any frame rate no lower than the step rate (each frame takes at most one step of each), for the
+same players at each step; that too is tested to the bit, with nothing a body. Bodies are driven each step of the physics
+scene rather than each frame. Where it stops is the physics scene: with physics stepped at a fixed rate, the same frames
+and the same players give the same bodies every run on the same machine and build, and that is tested; across frame rates
+the players' own motion and the hand-over between the game's frames and the physics steps differ, and across machines and
+builds Chaos promises nothing -- its solver order, its threads and the processor's floating point may each differ. How an
+actor reacts to a hit is its own, on the world's frames.
 
 Why: Mass and ZoneGraph are experimental in every engine version from 5.3 to 5.8, their API changes with each, they
 give the cheap parts -- storage, queries, LOD, instances -- and none of what traffic is -- following, junctions, lights,
@@ -268,8 +285,8 @@ is, grows with the city cell by cell, and costs what it does.
 
 A city's rail lines are drawn in the network's `transit` block, with classes of their own -- tracks, gauge, platforms, a
 speed -- and stations placed along them by a share, a distance or a point, and they are laid out and kept apart from the
-roads (`FDreamCityTransit`, `UDreamCityData::Transit`, data version 10). A line meets no road: it has no junction, cuts no
-block and has no lanes in the traffic graph. What it shares with a raised road is the ground under it, kept open from
+roads (`FDreamCityTransit`, `UDreamCityData::Transit`, data version 10). A line has no junction with a road -- a road on the
+ground crosses one at a level crossing (`Transit.md`) -- cuts no block and has no lanes in the traffic graph. What it shares with a raised road is the ground under it, kept open from
 the lots by the same carving, and the bake's deck and piers. A station is named by its name, not by where it stands, and
 a station dragged in the editor is an override of its share of the line, not an edit of the text. Its trains run by a
 timetable, a function of time alone, not by the traffic's step.
@@ -281,6 +298,78 @@ lot it does not cover. Overriding a share rather than writing the text back keep
 as hand edits of lots and pieces do; a share, not a distance, keeps the station where it was along a line redrawn
 longer or shorter. Trains on a timetable cost nothing far off and are the same every run; nothing on the streets stops
 them, so nothing needs to step them.
+
+### Agents decide through policies, on one city clock
+
+Where a vehicle or a person has a choice the numbers do not make -- which way at a junction, which way on, when to cross,
+how to take a hit, whether to run -- the traffic and the crowd ask a policy and do as it says; their own policy is what
+they always did, and draws from their own random stream, so the same seed still makes the same city. A world's traffic,
+crowd and trains move by one clock, the world's Dream City Agents subsystem's, which can run faster or slower, stand, hold
+the hour and start a new round; and what happens to them is told as events tagged under `DreamCity.Event`.
+
+Why: the behaviour of what moves in the city is to be authored -- in StateTree, by a language of its own -- not written
+into the simulations; a policy at each decision is where a behaviour plugs in, and leaves the numbers, the part that has to
+be fast and the same every run, as they are. A story's time -- a city held at 9:17, rounds that start it again -- has to hold
+for the lights, the trains and the people together, so there is one clock for them. Events as gameplay tags are what
+StateTree's own events are, so a behaviour can hear the city as it is.
+
+## 2026-10-17
+
+### Behaviours set rules; the simulations read them
+
+A vehicle's, a person's or a train's behaviour is a StateTree it runs of its own, in its simulation's fixed steps -- near
+the players every step, far off a few times a second -- from its own seed. Where an agent decides, its simulation does not
+run the tree: the states active set rules -- turn this way, never cross, drive slower -- and the simulation reads the rule
+that holds. A rule can ask instead, and then the tree is sent the question as an event and run at once to answer it, the
+answering state giving way, in the same run, to the state it took the agent from. What a behaviour has an agent do over
+time -- drive slower, stand, turn back -- reaches the simulation the same way, as orders it reads each step.
+
+Why: thousands of agents far off decide at every junction; running a tree for each decision would cost what the
+simulations are tiered to save, and a decision made between steps would not be the same every run. Rules are read where
+they are needed, cost nothing, and change only as the behaviour does, in its steps. Asking is there for what a rule cannot
+say; answered in one run, it leaves the agent where it was. The simulations do not know StateTree: they ask a policy and
+read orders, as a game could set them.
+
+## 2026-10-18
+
+### A train off its timetable is on it, late
+
+A train told something -- held, slowed, stopped where it is, standing longer at a station or passing it by -- still goes by
+its timetable. What it keeps is how late it is and how fast it goes through its timetable (1 on time, 0 standing), stepped
+a fixed 1/30 s at a time from what it is told (`FDreamCityTrainRuns`); where it is is where the timetable has it at the
+clock's time less its delay. A train later than the one ahead of it on its round keeps its distance from it, by their
+places along the round; a train told nothing is on its timetable to the instant.
+
+Why: the timetable is what makes trains cost nothing far off and the same every run. A delay keeps both -- a number or two
+a train, stepped in fixed steps -- and leaves the places, the stations, the speeding up and slowing down to the timetable
+as they were. Only a later train ahead can be nearer than the timetable keeps them, so trains on time need nothing more
+than they had.
+
+### Places, trips and the people the city keeps
+
+What a lot is for is a word a district, a zone, a landmark or a plot says, drawn for each lot as its grammar is; where people go
+in it is what a grammar marks with `point(...)`, a door made on its front where it marks none. At run time the places are
+found by their use, their tags or their story, each joined to the walkways and the lanes it is reached by; people and
+vehicles go to them by the graphs' A*, and a station's way up hands people to the trains. The cast are kept as data a crowd
+is given, and what a save keeps is gathered by the city's agents from each component by its path in the world.
+
+Why: a grammar knows where its doors are and a district what its lots are for; one word and one terminal say it where it is
+already said, rather than a table kept beside the city. Trips, density and residents all read the same places, so a city
+that says nothing of uses is the city it was: nobody goes anywhere, as before. A save game is the game's: the city gives it
+what to keep -- what moves written as the simulations hold it, slot by slot, for them to go on as they would have; only the
+behaviours, whose StateTrees keep nothing over a save, start again.
+
+### A level joins any level nearer the ground
+
+The 2026-10-15 rule, that levels meet only where one comes down to the ground, is now its first case: a road joins a road
+of a level nearer the ground on its side -- the ground, a lower raised level, a shallower sunken one -- at an end that lies
+on it and has come to its height, within a metre. The layers are fused in order of how far they are from the ground, so the
+node a road joins at is made, and named, before the road that joins it is.
+
+Why: an interchange's ramps leave one raised road for another or for the ground, and those that would cross one another
+in plan have to be kept apart; levels do that already, one fuse to a layer, so a ramp is drawn on a level above both roads
+it joins. Joining only nearer the ground keeps the order the layers are fused in a line -- no layer waits for one that waits
+for it -- and keeps what the earlier entry kept: a road meets another only where it reaches it.
 
 ## The PCGEx fork
 

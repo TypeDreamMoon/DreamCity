@@ -9,7 +9,8 @@
       build   build the host's editor target (the host module, DreamCity, the PCGEx fork)
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
-              -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards; -Offline builds and
+              -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards, -FarCells the
+              asset's far cells for a city grown at run time (-FarCellSize, cm); -Offline builds and
               bakes it for an offline render: tiled roofs laid tile by tile, those at an edge cut out of their meshes
       status  say whether a city's asset (-City, -Asset) is still what its sources compile to: exit 0 when it is, 2
               when a .dct, .dcg or .dck it was compiled from changed or went since the bake, its grammars were baked in
@@ -27,8 +28,10 @@
       import-sgd
               import a shape grammar definition (-Sgd, an object path such as
               /CitySamplePCG/PCG/DataAssets/Buildings/CHA/SGD_CHA_A) as a kit (-Kit, a package such as
-              @game/kits/CHA_A) and a building grammar (-Grammar, a package such as @game/grammars/CHA_A); both are
-              compiled before they are written, and a file already there is replaced only with -Force
+              @game/kits/CHA_A) and a building grammar (-Grammar, a package such as @game/grammars/CHA_A) -- a road's
+              cross-section as a street profile, dressing each sidewalk or the carriageway as its slots say or -Part
+              (Sidewalk or Road) says; both are compiled before they are written, and a file already there is replaced
+              only with -Force
       ci      the gate: check the tools, build, run every test, compile each library city into an asset (no map), and
               fail if any step fails or a golden comparison left a .actual file behind
 
@@ -89,6 +92,11 @@ param(
     # compile: build the map's HLODs once the city is baked into it.
     [switch] $HLOD,
 
+    # compile: make the asset's far cells once it is baked, for a city grown at run time (Docs/Runtime.md, Far cells);
+    # at FarCellSize (cm) when it is given, else the size they were made at last, else 128 m.
+    [switch] $FarCells,
+    [double] $FarCellSize = 0,
+
     # compile: write the asset only, no map.
     [switch] $NoMap,
 
@@ -99,10 +107,13 @@ param(
     # in another style. import-sgd: the grammar's package, which names its file and the grammar in it.
     [string] $Grammar,
 
-    # import-sgd: the shape grammar definition, an object path; the kit's package; replace files already there.
+    # import-sgd: the shape grammar definition, an object path; the kit's package; replace files already there; which part
+    # of a street a road's cross-section dresses, when not as its slots say.
     [string] $Sgd,
     [string] $Kit,
     [switch] $Force,
+    [ValidateSet('', 'Sidewalk', 'Road')]
+    [string] $Part = '',
 
     # shot: where the camera stands, "X Y Z Pitch Yaw Roll"; the PNG to write; how long to run first, seconds.
     [string] $Camera,
@@ -252,6 +263,7 @@ switch ($Command) {
         if ($NoMap) { $Arguments += '-NoMap' }
         if ($Report) { $Arguments += "-Report=$Report" }
         if ($Grammar) { $Arguments += "-Grammar=$Grammar" }
+        if ($FarCellSize -gt 0) { $Arguments += "-FarCells=$FarCellSize" } elseif ($FarCells) { $Arguments += '-FarCells' }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')
@@ -378,6 +390,7 @@ switch ($Command) {
         $Arguments = @($UProject, '-run=DreamCityImportSgd', "-Sgd=$Sgd", "-Kit=$Kit", "-Grammar=$Grammar", '-log=DreamCityImportSgd.log',
             '-stdout', '-FullStdOutLogOutput', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
         if ($Force) { $Arguments += '-Force' }
+        if ($Part) { $Arguments += "-Part=$Part" }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE
         Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'Fatal', 'Assertion failed')

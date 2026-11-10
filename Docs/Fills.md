@@ -17,15 +17,25 @@ roads go back into the layout as `FDreamCityRoad`s carrying the identity the fil
 `ParentRecipe` when recipes are recorded) instead of a source GUID; the network keeps that identity for their
 parent edges and cuts them into sub-edges like any other road.
 
-A fill lays its roads across the holes of its block, so a loop of road lying loose in it is joined to the rest; but
-zoning cuts them where they would enter water or a town wall lying loose in the block, and what it encloses: the first
-piece keeps the road's identity, piece k after it is `H(Edge, road, "hole", k)`.
+A fill lays its roads only where they may run (`FDreamCityFillFrame::Holes`, `Obstacles`): inside the block and outside
+its holes -- the roads round a block lying in it, water or a town wall lying loose in it -- which its roads end on as on
+the block's outline; and clear of what the city tells it the block holds: a landmark's ground, the strip under a raised
+road too low to pass under, a way for people on foot alone along the block's edge, each grown by how far the fill's
+roads keep off it and their own half width and sidewalk. Where those cut the block, a gap left between them and the
+block's roads narrower than a road of the fill and the widest of the block's need side by side (`Room`) is kept clear
+with them. A generator counts what it lays as before: a grid's piece is its run between the edges of where it may run, a
+field's track its run along the cut, the parts after the first that a hole or an obstacle breaks it into numbered after
+it.
 
 ## Grid -- `FillGrid`
 
 Two families of straight streets at right angles, `Cell` apart, turned `Turn` from the axis. Zoning asks a `Turn`
 that is not fixed of each block before the fill runs, `follow()` among it (`City.md`), so the fill itself always gets
-an angle.
+an angle. Where the city gives no `Turn`, the grid runs square to the block's main road: of the directions the
+stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its length
+and its width, street line to street line, a way on foot by nothing -- when the axis runs more than 15 degrees off it;
+nearer, the axis decides, as it always has. A block on an avenue with a slanting road at its back gets streets that meet
+the avenue square, not ones that run off the slant and cut it into triangles.
 
 - Street k of axis U runs along the grid's first direction, k spacings across from the anchor; axis V runs
   across it. A street the outline cuts into pieces, or a merge breaks into runs, gives one road per run:
@@ -56,7 +66,9 @@ up to `Jitter` of half the spacing, cut to the block.
 Lanes along the borders of a heavily jittered lattice's cells, as in an old town: they meet three at a time at
 odd angles. Each border is `H(Edge, district, "organic", face, i, j, i', j', piece)` from its two cells'
 lattice positions, earlier row first. `Drop` is the chance a border carries no lane, joining plots into larger
-blocks. Short lanes are kept: junction merging turns their two ends into one crossing.
+blocks. Short lanes are kept: junction merging turns their two ends into one crossing. Identities are promised only while
+the parameters and the block stay as they are: another spacing or jitter draws other lanes, and what hands changed on the
+lots follows the lots that stand where theirs stood (`Overrides.md`).
 
 ## Fields -- `FillFields`
 
@@ -71,9 +83,10 @@ piece is no longer than the size it drew; each field is then a block the tracks 
   longer than its size is cut across that longer side.
 - Each run of the cut inside the piece is a track, `H(Edge, district, "fields", face, path, run)`; a run shorter than
   0.15 of the smallest size is left out, joining the two fields either side of it.
-- As for organic lanes, identities are promised only while the parameters and the block stay as they are: a new size
-  range draws other cuts, and a block dragged far enough to make a piece longer or shorter than its size cuts it, or
-  not, anew. Short of that, the cuts move with the block and keep their names.
+- As for organic lanes, identities are promised only while the parameters and the block stay as they are (what hands
+  changed on the lots follows them by place, `Overrides.md`): a new size range draws other cuts, and a block dragged far
+  enough to make a piece longer or shorter than its size cuts it, or not, anew. Short of that, the cuts move with the
+  block and keep their names.
 
 Zoning makes each block of a fields district one lot, `lot.field` 1 and `lot.hedge` the hedge's width, for a grammar
 to plant crops and hedges.
@@ -106,19 +119,94 @@ Streets that follow a field: curved where the roads round the block curve, strai
   number when a seed elsewhere is used or not; a street left out keeps its number too.
 - Nothing is drawn at random: the same block, field and settings give the same streets to the bit, whatever the seed
   or the class. As for organic lanes, identities are only promised while the fill's parameters and the block stay as
-  they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew.
+  they are: a new spacing, or a field moved enough to start a street from another seed, numbers streets anew, and what
+  hands changed on the lots follows by place.
+
+## Loop -- `FillLoop`
+
+Lanes in a U, the way homes off a quiet street are reached: each lane leaves one of the block's quietest roads, runs
+along it a depth in, and comes back to it, a row of homes between the two -- a single lane round a row of houses, its
+mouth on the street.
+
+- The block's outline is taken as straight runs: a corner turns more than 15 degrees, and a run bending more than 1.5 m
+  off its chord is parted there too. Run k is counted from the corner at or after the one nearest the anchor.
+- The runs are tried quietest first -- the road along each reaching least out from its middle, half its width and its
+  sidewalk (`FDreamCityFillFrame::Streets`) -- then longest, then by k. A run along the city's boundary, water, a wall or
+  a way for people on foot alone has no lane leave it.
+- Along a run a lane keeps the room a road of the fill needs beside the block's from each end, and a run longer than
+  `Span` takes several, `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is
+  `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
+- A lane is laid where all of it lies in the block, clear of its holes and obstacles, as far from its edge as a road of
+  the fill needs wherever it is deeper in than that -- and no nearer any other edge than its own road where it is not,
+  so a leg by a sharp corner does not run along the road beside -- and clear of every lane laid before it. Else it is
+  laid shallower, down to half the depth or the room a road needs, and else not at all: a deep block takes a lane off
+  its far road too, a shallow one a shallower lane, a small one none.
+- Lane i along run k is `H(Edge, district, "loop", face, k, i)`. Nothing is random.
+
+```
+class Lane { Width = 5m; Sidewalk = 1.5m; }
+district Homes {
+    Fill    = grid(Cell = (80m, 55m), Class = Local);
+    Infill  = loop(Depth = 30m, Span = 90m, Class = Lane);
+}
+```
+
+## Infill -- a fill inside the fill's blocks
+
+A district's `Infill` is a second fill, a grid, an old town's lanes or lanes in a U, laid in each block its own fill (and
+its patches' fills) closed: the small roads of a big city's blocks -- ways on foot through them between the buildings, with a class
+`Foot = true`, or narrow lanes -- of a class of their own. The city's roads, the fills' and the patches' are planarized
+and refined first, as the layout will be, and every block they close whose district (or patch) has an `Infill` is laid
+again by it, keeping clear of what a fill keeps clear of. What it lays is numbered as the fill numbers its own, from the
+block's anchor, but from the district's or the patch's identity with `"infill"` after it -- `H(District, district,
+"infill")` -- so it never takes a number a fill gave, and from a stream seeded likewise. A road it lays is a road like any
+other: it closes blocks, the lots face it, a `Reserve` with an `Area` may keep one of the small blocks it closes as a
+square (`City.md`). Kept streets record it as pass 2.
+
+```
+class Passage { Width = 3m; Sidewalk = 0m; Foot = true; }
+district Downtown {
+    Fill    = grid(Cell = (140m, 110m), Class = Avenue);
+    Infill  = grid(Cell = (45m, 400m), Merge = 30%, Class = Passage);
+    Reserve = { Square(Area = 300m2 .. 1500m2): 10% };
+}
+```
 
 ## The roads a fill meets
 
-A fill lays its roads from the block's outline alone: it knows nothing of the width of what it meets, nor of the junctions
-already on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
-outline bends away from, or stop where a short border was dropped, the layout puts them right in two places.
+A fill knows the block's roads only as the centrelines round it: not the width of what it meets, nor the junctions already
+on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
+outline bends away from, or stop where a short border was dropped, it and the layout put them right.
+
+A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
+than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots. A
+raised road high enough to pass under (5.7 m and more over the ground) is no obstacle: the grid's streets cross under it,
+but one that would run along it -- within 45 degrees of it, square to a stretch of its middle -- nearer than half its
+spacing past the ground its class keeps open under it (its deck, sidewalks and `Clearance` either side, and the street's
+own half width and sidewalk) is left out the same way: no street runs under a freeway's edge, nor in the slip of land
+beside it the lots then keep off (`FDreamCityFillFrame::Overheads`). And a
+street of a grid ends only where another runs on, or at the edge: one that would end at a crossing the street across left
+out on both sides is left out back to the crossing before.
 
 `DreamCity::JoinFillEnds(Frame, Result, Reach = 8 m)` runs on each fill's roads before they are laid out. An end that touches
 neither the outline nor another road of the fill, and lies within `Reach` of one of them, moves to the nearest point of it,
 unless the piece it adds would cross another road. A patchwork or an organic fill drops borders shorter than `MinRoad`, and
-the border that ran into them is left ending where they began, a few metres short of the outline: it ends on it now. A road
-keeps its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are.
+the border that ran into them is left ending where they began, a few metres short of the outline: it ends on it now. Ends
+on the block's roads nearer each other than `Room` -- two streets crossing just beyond the outline -- meet at one place on
+it, half way between, the nearest two first, so they make one junction there and not two whose surfaces run into each
+other; not two that would come to it side by side, within 30 degrees of each other, nor a road no longer than the room;
+and ends that meet already, within a centimetre, are one junction, none of them taken off it to meet another. A road keeps
+its identity, its other end and its points between; ends that touch, as every grid's do, stay where they are. Joined again,
+a fill's roads stay as they were joined, so a block that takes its roads again -- kept, or drawn by hand -- joins them as its
+fill did; a street along an obstacle, which `MeetObstacles` lays after, is neither joined nor joined to.
+
+`DreamCity::MeetObstacles(Frame, Result)` runs after it, so that no road a fill lays ends on nothing. Each stretch of an
+obstacle's edge with a frontage -- a landmark's ground -- that the fill's roads reach gets a street along all of it, from
+the block's road to the block's road, or all the way round: of the class of the first road reaching it by identity,
+`H(Edge, district, "frontage", face, obstacle, first road)`. The block it closes round the landmark is its ground, open for
+the lots across the street to face. A road reaching an obstacle with none -- a ramp's strip, a way on foot -- is taken back
+to the nearest road that crosses it or ends on it, or left out where none does; and a road that ended on one taken back or
+left out is in turn.
 
 The steps `Conform` and `JunctionRoom` run on the network the roads fuse into, unless a city names them (`Layout.md`, the
 pipeline). What they ask of a fill's roads, each only of a road a fill laid, never of one drawn by hand:

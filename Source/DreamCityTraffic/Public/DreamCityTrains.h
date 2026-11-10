@@ -7,6 +7,8 @@
 
 // The trains on a city's rail lines, as a timetable: where each one is is a function of the time and nothing else, so it is
 // the same in a test as in a game, the same every time for the same seed, and costs nothing to ask of a train no one sees.
+// A train held, slowed or stopped falls behind its timetable (FDreamCityTrainRuns): where it is is then where its timetable
+// has it at a time of its own, behind the clock by how late it is.
 // On a loop trains go round, one way on each track; on an open line they go to its end and back, coming back on the other
 // track, or on the same one where there is only one. They stop at every station, and at the ends of an open line, for as
 // long as Dwell says, and go between at the line's speed, speeding up and slowing down as they can.
@@ -61,6 +63,13 @@ public:
 	/** How long one train takes to come round to where it was, s. */
 	double CycleOf(int32 Train) const;
 
+	/** How far along its round a train is at Time, cm, from where the round starts; its round, whose trains follow one
+	 *  another, and how long the round is, cm. */
+	double RouteAt(int32 Train, double Time, int32* OutRound = nullptr, double* OutLength = nullptr) const;
+
+	/** How long more a train stands at the station it stands at at Time, s; 0 between stations. */
+	double DwellLeft(int32 Train, double Time) const;
+
 	const FDreamCityRail& GetLine() const
 	{
 		return Line;
@@ -104,8 +113,109 @@ private:
 	/** The round and the train on it that a train is. */
 	bool Locate(int32 Train, int32& OutRound, int32& OutIndex) const;
 
+	/** How far into its round a train is at Time, s. */
+	double RoundTime(const FRound& Round, int32 Index, double Time) const;
+
+	/** How long a leg runs, cm. */
+	double DistanceOf(const FLeg& Leg) const;
+
 	FDreamCityRail Line;
 	double Length = 0.0;
 	FDreamCityTrainSettings Settings;
 	TArray<FRound> Rounds;
+};
+
+/** What a train is told, over its timetable: by its behaviour, say. */
+struct FDreamCityTrainOrders
+{
+	/** It stands at the station it stands at, or at the next it comes to, until told otherwise. */
+	bool bHold = false;
+
+	/** It stops where it is, as soon as it can, and stands. */
+	bool bHalt = false;
+
+	/** Between stations it goes this share of its timetable's speed. */
+	double SlowFactor = 1.0;
+
+	bool operator==(const FDreamCityTrainOrders& Other) const = default;
+};
+
+/** What a train does at a station it comes to: stands ExtraDwell longer than its timetable says, s, or does not stand. */
+struct FDreamCityStationStop
+{
+	double ExtraDwell = 0.0;
+	bool bSkip = false;
+};
+
+/** A train as it runs: its line and which of the line's trains it is, how late it is, how fast it goes through its timetable
+ *  -- 1 on time, 0 standing --, how long it is still held at its station, and what it is told. */
+struct FDreamCityTrainRun
+{
+	int32 Line = INDEX_NONE;
+	int32 Train = INDEX_NONE;
+
+	/** s behind its timetable, as of the last step; below 0, ahead of it. */
+	double Delay = 0.0;
+
+	double Rate = 1.0;
+	double HeldFor = 0.0;
+	FDreamCityTrainOrders Orders;
+};
+
+/**
+ * The trains of a city's lines as they run, by Number -- over every line's trains, in order -- a fixed step at a time. Each
+ * goes by its timetable but for what it is told: held at a station, slowed, stopped where it is, standing longer at a station
+ * or not at all. A train late keeps its distance from the one ahead of it on its round: slowing as it comes within the
+ * distance it would brake in, standing MinGap behind it. A train told nothing is on its timetable to the instant; the same
+ * steps make the same trains.
+ */
+class DREAMCITYTRAFFIC_API FDreamCityTrainRuns
+{
+public:
+	/** The least gap a train keeps behind the one ahead, cm; and how long it takes to come to a stand from its timetable's
+	 *  speed, or up to it again, s. */
+	static constexpr double MinGap = 3000.0;
+	static constexpr double RampTime = 6.0;
+
+	/** Every train of Lines on its timetable at Time, told nothing. */
+	void Reset(TConstArrayView<FDreamCityTrainLine> Lines, double Time);
+
+	/** One step of DeltaSeconds. Arrive is asked, for each train come to a station, what it does there: by its Number and
+	 *  the station. */
+	void Step(TConstArrayView<FDreamCityTrainLine> Lines, double DeltaSeconds, TFunctionRef<FDreamCityStationStop(int32 Number, int32 Station)> Arrive);
+
+	/** A train's own time on its timetable when the clock is at Time, between one step and the next. */
+	double TimetableOf(int32 Number, double Time) const;
+
+	/** How late a train is when the clock is at Time, s. */
+	double DelayOf(int32 Number, double Time) const
+	{
+		return Time - TimetableOf(Number, Time);
+	}
+
+	/** Tells a train, from the next step on. False when there is none of that Number. */
+	bool SetOrders(int32 Number, const FDreamCityTrainOrders& Orders);
+
+	/** Puts a train Delay behind its timetable, going through it at Rate: one taken back from a save. */
+	bool SetRun(int32 Number, double Delay, double Rate);
+
+	int32 Num() const
+	{
+		return Runs.Num();
+	}
+
+	const FDreamCityTrainRun& operator[](const int32 Number) const
+	{
+		return Runs[Number];
+	}
+
+	/** The clock's time at the last step, s. */
+	double GetStepTime() const
+	{
+		return StepTime;
+	}
+
+private:
+	TArray<FDreamCityTrainRun> Runs;
+	double StepTime = 0.0;
 };

@@ -10,6 +10,7 @@
 #include "Dcg/DreamCityDcgSyntax.h"
 #include "Text/DreamCityTextExpr.h"
 #include "DreamCityFit.h"
+#include "DreamCityGrammarOutput.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityKit.h"
 
@@ -21,8 +22,8 @@ namespace DreamCity::Dcg
 	{
 		using namespace DreamCity::Text;
 
-		const TCHAR* const CategoryNames[] = { TEXT("Front"), TEXT("Side"), TEXT("Back"), TEXT("Party"), TEXT("Top"), TEXT("Bottom"), TEXT("Ridge"), TEXT("Hip") };
-		constexpr int32 NumCategories = 8;
+		const TCHAR* const CategoryNames[] = { TEXT("Front"), TEXT("Side"), TEXT("Back"), TEXT("Party"), TEXT("Top"), TEXT("Bottom"), TEXT("Ridge"), TEXT("Hip"), TEXT("Valley") };
+		constexpr int32 NumCategories = 9;
 		static_assert(UE_ARRAY_COUNT(CategoryNames) == NumCategories, "one name per EDreamCityFaceCategory");
 
 		int32 CategoryIndex(const FStringView Name)
@@ -112,6 +113,9 @@ namespace DreamCity::Dcg
 			TArray<EDim> ConstDims;
 			TArray<FString> SymbolNames;
 
+			/** The rule being compiled, whose groups the names it reads are looked for in. */
+			const FAstRule* CurrentRule = nullptr;
+
 			struct FSymbolInfo
 			{
 				bool bSizeDeclared = false;
@@ -138,6 +142,34 @@ namespace DreamCity::Dcg
 					}
 				}
 				return INDEX_NONE;
+			}
+
+			/**
+			 * The symbol a name the rule being compiled reads stands for: looked for in its own symbol's group first -- the
+			 * rule of L00 reads Cell as L00.Cell where a group L00 holds a rule of Cell -- then in each group it is written in,
+			 * inner first, then at the grammar's top.
+			 */
+			int32 ResolveSymbol(const FString& Name) const
+			{
+				if (CurrentRule)
+				{
+					TArray<FString> Groups = { CurrentRule->Symbol };
+					for (FString Group = CurrentRule->Group; !Group.IsEmpty();)
+					{
+						Groups.Add(Group);
+						int32 Dot = INDEX_NONE;
+						Group = Group.FindLastChar(TEXT('.'), Dot) ? Group.Left(Dot) : FString();
+					}
+					for (const FString& Group : Groups)
+					{
+						const int32 Found = FindSymbol(Group + TEXT(".") + Name);
+						if (Found != INDEX_NONE)
+						{
+							return Found;
+						}
+					}
+				}
+				return FindSymbol(Name);
 			}
 
 			int32 FindSymbol(const FString& Name) const
@@ -199,9 +231,10 @@ namespace DreamCity::Dcg
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
-				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road"))
+				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -212,7 +245,8 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bProfile ? TEXT("road, scope and Kit") : TEXT("lot, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -246,17 +280,90 @@ namespace DreamCity::Dcg
 					}
 					using namespace DreamCity::RoadValues;
 					const FName Lengths[] = { Width, Sidewalk, Median, Length };
-					const FName Counts[] = { Lanes, Forward, Backward, Layer };
+					const FName Counts[] = { Lanes, Forward, Backward, Layer, Titled };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
 					{
 						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length and layer"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length, layer and titled"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// The city's fields where the scope lies along the road: field.Name at the middle of its box, field.Name.max and
+				// field.Name.min the most and least along its Y. Which fields there are is the city's to say, not the grammar's.
+				if (Root.Equals(TEXT("field"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("field.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					const bool bWhere = Parts.Num() == 3 && (Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) || Parts[2].Equals(TEXT("min"), ESearchCase::CaseSensitive));
+					if (Parts.Num() != 2 && !bWhere)
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a field is read as field.<Name>, or field.<Name>.max or .min along the scope"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::Field);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					IR->Expressions[Node].Index = !bWhere ? 0 : Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) ? 1 : 2;
+					return Node;
+				}
+
+				// A corner's values, read as a road's are: from the section's values, by name.
+				if (Root.Equals(TEXT("corner"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bCorner, Pos, TEXT("corner.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::CornerValues;
+					const FName Lengths[] = { Length, Sidewalk };
+					const FName Angles[] = { Angle };
+					const FName Counts[] = { Legs, Signals, FirstRank, LastRank, FirstIn, LastIn, FirstTitled, LastTitled, FirstControl, LastControl, FirstDirections, LastDirections, Posts };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions and posts"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// A gore's values, read as a corner's are.
+				if (Root.Equals(TEXT("gore"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bGore, Pos, TEXT("gore.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::GoreValues;
+					const FName Lengths[] = { Length, Width };
+					const FName Angles[] = { Angle };
+					const FName Counts[] = { Faced, Layer };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a gore has length, width, angle, faced and layer"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
 					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					return Node;
@@ -308,12 +415,22 @@ namespace DreamCity::Dcg
 							Op = EDreamCityExprOp::ScopeLast;
 							Dim = EDim::Bool;
 						}
+						else if (Name.Equals(TEXT("elevation"), ESearchCase::CaseSensitive))
+						{
+							Op = EDreamCityExprOp::ScopeElevation;
+							Dim = EDim::Length;
+						}
+						else if (Name.Equals(TEXT("inradius"), ESearchCase::CaseSensitive))
+						{
+							Op = EDreamCityExprOp::ScopeInradius;
+							Dim = EDim::Length;
+						}
 						if (Op != EDreamCityExprOp::Constant)
 						{
 							return Emit(Op);
 						}
 					}
-					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first and last"), *Joined));
+					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last, elevation and inradius"), *Joined));
 					return INDEX_NONE;
 				}
 
@@ -325,8 +442,16 @@ namespace DreamCity::Dcg
 					}
 					if (Parts.Num() != 2)
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: an edge test is edge.<Category> or edge.<tag>"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: an edge test is edge.<Category> or edge.<tag>, or edge.start_turn or edge.end_turn"), *Joined));
 						return INDEX_NONE;
+					}
+					// How far the outline turns where the face begins or ends.
+					if (Parts[1].Equals(TEXT("start_turn"), ESearchCase::CaseSensitive) || Parts[1].Equals(TEXT("end_turn"), ESearchCase::CaseSensitive))
+					{
+						Dim = EDim::Angle;
+						const int32 Node = Emit(EDreamCityExprOp::EdgeTurn);
+						IR->Expressions[Node].Index = Parts[1].StartsWith(TEXT("start")) ? 0 : 1;
+						return Node;
 					}
 					Dim = EDim::Bool;
 					const int32 Category = CategoryIndex(Parts[1]);
@@ -476,12 +601,12 @@ namespace DreamCity::Dcg
 				}
 			}
 
-			/** profile Name(Kit = "...", Align = Center | Left | Right, MinWidth = <length>, Reverse = <bool>). */
+			/** profile Name(Kit = "...", Align = Center | Left | Right, MinWidth = <length>, Reverse = <bool>, Corner = <bool>, Gore = <bool>). */
 			void ProfileHeader()
 			{
 				const FAstCall& Call = File.Calls[GrammarAst.Header];
 				TArray<const FAstArg*> Bound;
-				Bind(Call, { TEXT("Kit"), TEXT("Align"), TEXT("MinWidth"), TEXT("Reverse") }, Bound);
+				Bind(Call, { TEXT("Kit"), TEXT("Align"), TEXT("MinWidth"), TEXT("Reverse"), TEXT("Corner"), TEXT("Gore") }, Bound);
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
@@ -494,13 +619,14 @@ namespace DreamCity::Dcg
 				}
 				FAllowed Plain;
 				Plain.Where = TEXT("in the profile's header, which takes plain values");
-				for (const int32 Slot : { 2, 3 })
+				for (const int32 Slot : { 2, 3, 4, 5 })
 				{
 					if (!Bound[Slot])
 					{
 						continue;
 					}
-					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 2 ? EDim::Length : EDim::Bool, Slot == 2 ? TEXT("MinWidth") : TEXT("Reverse"));
+					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 2 ? EDim::Length : EDim::Bool, Slot == 2 ? TEXT("MinWidth") : Slot == 3 ? TEXT("Reverse")
+						: Slot == 4 ? TEXT("Corner") : TEXT("Gore"));
 					double Value = 0;
 					if (Node != INDEX_NONE && !FoldConstant(Node, Value))
 					{
@@ -510,10 +636,31 @@ namespace DreamCity::Dcg
 					{
 						IR->MinWidth = Value;
 					}
-					else
+					else if (Slot == 3)
 					{
 						IR->bReverse = Value != 0;
 					}
+					else if (Slot == 4)
+					{
+						IR->bCorner = Value != 0;
+					}
+					else
+					{
+						IR->bGore = Value != 0;
+					}
+				}
+				// A corner runs one way only, from the first road's cut round to the next road's; a gore out to its nose.
+				if (IR->bCorner && IR->bReverse)
+				{
+					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a corner profile runs round its junction from one road to the next, and cannot be reversed"));
+				}
+				if (IR->bGore && IR->bReverse)
+				{
+					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a gore profile runs out along its gore to its nose, and cannot be reversed"));
+				}
+				if (IR->bCorner && IR->bGore)
+				{
+					Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a profile dresses a junction's corners or the gores where roads part, not both"));
 				}
 			}
 
@@ -524,16 +671,26 @@ namespace DreamCity::Dcg
 				FAllowed Allowed;
 				Allowed.bScope = true;
 				Allowed.bLot = !IR->bProfile;
-				Allowed.bRoad = IR->bProfile;
+				Allowed.bRoad = IR->bProfile && !IR->bCorner && !IR->bGore;
+				Allowed.bCorner = IR->bCorner;
+				Allowed.bGore = IR->bGore;
 				Allowed.bRandom = true;
 				Allowed.bKit = true;
 				Allowed.Consts = MAX_int32;
-				Allowed.Where = IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead") : TEXT("in a grammar: road.* is a street profile's");
+				Allowed.Where = IR->bCorner ? TEXT("in a corner profile, which dresses a junction's corner and reads corner.* instead")
+					: IR->bGore ? TEXT("in a gore profile, which dresses a gore where roads part and reads gore.* instead")
+					: IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead")
+					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's");
 				return Allowed;
 			}
 
 			void CompileRule(const FAstRule& Ast)
 			{
+				CurrentRule = &Ast;
+				ON_SCOPE_EXIT
+				{
+					CurrentRule = nullptr;
+				};
 				const int32 SymbolIndex = FindSymbol(Ast.Symbol);
 				const int32 RuleIndex = IR->Rules.AddDefaulted();
 				IR->Symbols[SymbolIndex].Rules.Add(RuleIndex);
@@ -656,11 +813,12 @@ namespace DreamCity::Dcg
 					}
 					return true;
 				}
-				if (Name == TEXT("extrude") || Name == TEXT("offset") || Name == TEXT("taper"))
+				if (Name == TEXT("extrude") || Name == TEXT("offset") || Name == TEXT("taper") || Name == TEXT("fillet"))
 				{
 					const bool bTaper = Name == TEXT("taper");
-					Op.Kind = Name == TEXT("extrude") ? EDreamCityOpKind::Extrude : Name == TEXT("offset") ? EDreamCityOpKind::Offset : EDreamCityOpKind::Taper;
-					const TCHAR* Param = Name == TEXT("extrude") ? TEXT("Height") : Name == TEXT("offset") ? TEXT("Distance") : TEXT("Top");
+					Op.Kind = Name == TEXT("extrude") ? EDreamCityOpKind::Extrude : Name == TEXT("offset") ? EDreamCityOpKind::Offset
+						: Name == TEXT("fillet") ? EDreamCityOpKind::Fillet : EDreamCityOpKind::Taper;
+					const TCHAR* Param = Name == TEXT("extrude") ? TEXT("Height") : Name == TEXT("offset") ? TEXT("Distance") : Name == TEXT("fillet") ? TEXT("Radius") : TEXT("Top");
 					if (!Bind(Call, { Param }, Bound))
 					{
 						return false;
@@ -809,7 +967,7 @@ namespace DreamCity::Dcg
 				IR->Rules[RuleIndex].Tail = EDreamCityRuleTail::Successors;
 				for (const FAstItem& Item : Ast.Successors)
 				{
-					const int32 Symbol = FindSymbol(Item.Name);
+					const int32 Symbol = ResolveSymbol(Item.Name);
 					if (Symbol == INDEX_NONE)
 					{
 						Error(Codes::UnknownSymbol, Item.Pos, FString::Printf(TEXT("%s has no rule"), *Item.Name));
@@ -840,7 +998,7 @@ namespace DreamCity::Dcg
 					int32 Symbol = INDEX_NONE;
 					if (!Item.bNil)
 					{
-						Symbol = FindSymbol(Item.Name);
+						Symbol = ResolveSymbol(Item.Name);
 						if (Symbol == INDEX_NONE)
 						{
 							Error(Codes::UnknownSymbol, Item.Pos, FString::Printf(TEXT("%s has no rule"), *Item.Name));
@@ -874,15 +1032,16 @@ namespace DreamCity::Dcg
 				Rule.Comp.Wrap = ReadValue(Bound[2], InRule(), EDim::Length, TEXT("Wrap"));
 				const FString Selector = Bound[0] && !Bound[0]->bBraced && File.Exprs.IsValidIndex(Bound[0]->Expr) && ExprAt(Bound[0]->Expr).Kind == EAstExpr::Name
 					? ExprAt(Bound[0]->Expr).Text : FString();
-				if (Selector.Equals(TEXT("Edges"), ESearchCase::CaseSensitive))
+				Rule.Comp.bEdges = Selector.Equals(TEXT("Edges"), ESearchCase::CaseSensitive);
+				if (!Rule.Comp.bEdges && !Selector.Equals(TEXT("Faces"), ESearchCase::CaseSensitive))
 				{
-					Error(Codes::BadComp, Call.Pos, TEXT("comp(Edges) is not supported yet; use comp(Faces)"));
+					Error(Codes::BadComp, Bound[0] ? Bound[0]->Pos : Call.Pos, TEXT("comp splits a mass into its Faces, or a footprint or a mass into its Edges: write comp(Faces) or comp(Edges)"));
 					return;
 				}
-				if (!Selector.Equals(TEXT("Faces"), ESearchCase::CaseSensitive))
+				// An edge is a line of its own: round a bend each edge is one, and nothing is carried past a corner.
+				if (Rule.Comp.bEdges && (Bound[1] || Bound[2]))
 				{
-					Error(Codes::BadComp, Bound[0] ? Bound[0]->Pos : Call.Pos, TEXT("comp splits a mass into its Faces: write comp(Faces)"));
-					return;
+					Error(Codes::BadComp, (Bound[1] ? Bound[1] : Bound[2])->Pos, TEXT("comp(Edges) takes neither Bend nor Wrap: each edge is a line of its own"));
 				}
 
 				TArray<bool> Seen;
@@ -892,7 +1051,12 @@ namespace DreamCity::Dcg
 					const int32 Category = CategoryIndex(Entry.Name);
 					if (Category == INDEX_NONE)
 					{
-						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not a face category: Front, Side, Back, Party, Top or Bottom, or on a roof Ridge or Hip"), *Entry.Name));
+						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not a face category: Front, Side, Back, Party, Top or Bottom, or on a roof Ridge, Hip or Valley"), *Entry.Name));
+						continue;
+					}
+					if (Rule.Comp.bEdges && Category > static_cast<int32>(EDreamCityFaceCategory::Party))
+					{
+						Error(Codes::BadComp, Entry.Pos, FString::Printf(TEXT("%s is not an edge's category: comp(Edges) gives Front, Side, Back and Party"), *Entry.Name));
 						continue;
 					}
 					if (Seen[Category])
@@ -910,7 +1074,7 @@ namespace DreamCity::Dcg
 						continue;
 					}
 					const FAstExpr& Symbol = ExprAt(Entry.Value);
-					const int32 SymbolIndex = FindSymbol(Symbol.Text);
+					const int32 SymbolIndex = ResolveSymbol(Symbol.Text);
 					if (SymbolIndex == INDEX_NONE)
 					{
 						Error(Codes::UnknownSymbol, Symbol.Pos, FString::Printf(TEXT("%s has no rule"), *Symbol.Text));
@@ -971,14 +1135,15 @@ namespace DreamCity::Dcg
 				{
 					const int32 Offset = Split.Pattern.SymbolOffsets[Index];
 					int32 End = Offset;
-					while (End < Ast.Pattern.Len() && (FChar::IsAlnum(Ast.Pattern[End]) || Ast.Pattern[End] == TEXT('_')))
+					while (End < Ast.Pattern.Len() && (FChar::IsAlnum(Ast.Pattern[End]) || Ast.Pattern[End] == TEXT('_')
+						|| (Ast.Pattern[End] == TEXT('.') && End + 1 < Ast.Pattern.Len() && (FChar::IsAlpha(Ast.Pattern[End + 1]) || Ast.Pattern[End + 1] == TEXT('_')))))
 					{
 						++End;
 					}
 					Written.Add(Ast.Pattern.Mid(Offset, End - Offset));
 					const FSourcePos Pos = PatternPos(Ast, Offset);
 					Pending.SymbolPos.Add(Pos);
-					const int32 Symbol = FindSymbol(Written.Last());
+					const int32 Symbol = ResolveSymbol(Written.Last());
 					if (Symbol == INDEX_NONE)
 					{
 						Error(Codes::UnknownSymbol, Pos, FString::Printf(TEXT("%s has no rule"), *Written.Last()));
@@ -1048,6 +1213,112 @@ namespace DreamCity::Dcg
 					return;
 				}
 
+				// Three expressions along the scope's axes, of Dim: Offset, Facing.
+				const auto ReadAxes = [this, &Allowed](const FAstArg& Arg, const EDim Dim, const TCHAR* Name, const TCHAR* Usage, TArray<int32>& Out)
+				{
+					const FAstExpr* Tuple = !Arg.bBraced && File.Exprs.IsValidIndex(Arg.Expr) ? &ExprAt(Arg.Expr) : nullptr;
+					if (!Tuple || Tuple->Kind != EAstExpr::Tuple || Tuple->Children.Num() != 3)
+					{
+						Error(Codes::WrongArgument, Arg.Pos, Usage);
+						return;
+					}
+					for (const int32 Child : Tuple->Children)
+					{
+						Out.Add(CompileAs(Child, Allowed, Dim, Name));
+					}
+				};
+
+				if (Call.Name == TEXT("point"))
+				{
+					Terminal.Kind = EDreamCityTerminalKind::Point;
+					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material") }, Bound))
+					{
+						return;
+					}
+					const TCHAR* const TagsUsage = TEXT("point says what it is in words, as in point(\"door\") or point((\"seat\", \"shade\"))");
+					if (!Bound[0] || Bound[0]->bBraced || !File.Exprs.IsValidIndex(Bound[0]->Expr))
+					{
+						Error(Codes::MissingArgument, Call.Pos, TagsUsage);
+						return;
+					}
+					const FAstExpr& Tags = ExprAt(Bound[0]->Expr);
+					TArray<int32> Words;
+					if (Tags.Kind == EAstExpr::String)
+					{
+						Words.Add(Bound[0]->Expr);
+					}
+					else if (Tags.Kind == EAstExpr::Tuple)
+					{
+						Words = Tags.Children;
+					}
+					for (const int32 Word : Words)
+					{
+						const FAstExpr& Each = ExprAt(Word);
+						bool bWord = Each.Kind == EAstExpr::String && !Each.Text.IsEmpty();
+						for (const TCHAR Char : Each.Text)
+						{
+							bWord &= FChar::IsAlnum(Char) || Char == TEXT('_');
+						}
+						if (!bWord)
+						{
+							Error(Codes::WrongArgument, Each.Pos, TagsUsage);
+							return;
+						}
+						Terminal.Tags.AddUnique(FName(Each.Text));
+					}
+					if (Terminal.Tags.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Bound[0]->Pos, TagsUsage);
+						return;
+					}
+					if (Bound[1])
+					{
+						Terminal.Place = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Place"));
+					}
+					if (Bound[2])
+					{
+						ReadAxes(*Bound[2], EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
+					}
+					if (Bound[3])
+					{
+						ReadAxes(*Bound[3], EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
+					}
+					// What a sign is written with: how wide and high its words run, which of the city's words, in what.
+					const TCHAR* const SizeUsage = TEXT("Size is how wide and how high the words written there run, their middle at the point, as in Size = (60cm, 2.4m)");
+					if (Bound[4])
+					{
+						const FAstExpr* Pair = !Bound[4]->bBraced && File.Exprs.IsValidIndex(Bound[4]->Expr) ? &ExprAt(Bound[4]->Expr) : nullptr;
+						if (!Pair || Pair->Kind != EAstExpr::Tuple || Pair->Children.Num() != 2)
+						{
+							Error(Codes::WrongArgument, Bound[4]->Pos, SizeUsage);
+						}
+						else
+						{
+							for (const int32 Child : Pair->Children)
+							{
+								Terminal.Size.Add(CompileAs(Child, Allowed, EDim::Length, TEXT("a Size")));
+							}
+						}
+					}
+					else if (Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::DirectionsTag))
+					{
+						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a sign says how big its face is: %s"), SizeUsage));
+					}
+					if (Bound[5])
+					{
+						Terminal.Word = ReadValue(Bound[5], Allowed, EDim::Scalar, TEXT("Word"));
+					}
+					if (Bound[6])
+					{
+						FString Material;
+						if (ReadString(Bound[6], TEXT("Material"), Material))
+						{
+							Terminal.Material = FName(Material);
+						}
+					}
+					return;
+				}
+
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset") }, Bound))
 				{
@@ -1106,16 +1377,7 @@ namespace DreamCity::Dcg
 				}
 				if (Bound[6])
 				{
-					const FAstExpr* Tuple = !Bound[6]->bBraced && File.Exprs.IsValidIndex(Bound[6]->Expr) ? &ExprAt(Bound[6]->Expr) : nullptr;
-					if (!Tuple || Tuple->Kind != EAstExpr::Tuple || Tuple->Children.Num() != 3)
-					{
-						Error(Codes::WrongArgument, Bound[6]->Pos, TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"));
-						return;
-					}
-					for (const int32 Child : Tuple->Children)
-					{
-						Terminal.Offset.Add(CompileAs(Child, Allowed, EDim::Length, TEXT("an Offset")));
-					}
+					ReadAxes(*Bound[6], EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
 				}
 			}
 

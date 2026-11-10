@@ -6,12 +6,14 @@
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityFootprint.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityLotTidy.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
+#include "DreamCityViaducts.h"
 #include "Hash/xxhash.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -50,6 +52,12 @@ namespace DreamCityLotsPrivate
 
 	/** A lot takes a scrap only if it stays at least this share of its convex hull. */
 	constexpr double ScrapHullShare = 0.85;
+
+	/** Land that loses less than this to having its thin arms taken off keeps its outline as it is, cm2. */
+	constexpr double ArmMinArea = 10000.0;
+
+	/** Land this near land kept out lies beside it, cm. */
+	constexpr double BesideKept = 5.0;
 
 	/** Inner lots are ordered by centroids quantised to this, cm. */
 	constexpr double TieQuantum = 100.0;
@@ -138,21 +146,103 @@ namespace DreamCityLotsPrivate
 		return Street;
 	}
 
-	/** Whether the street MakeStreet makes of a sub-edge lies within its radius of a block's bounds, found without making
-	 *  it: most of a network is far from any one block. */
-	bool ReachesBounds(const FDreamCityNetwork& Network, const int32 SubEdgeIndex, const FBox2D& BlockBounds)
+	/** How far past its radius a street within its radius of a block's bounds is still gathered for the block, from the
+	 *  block's land itself, cm: its junctions' faces and the sidewalks round their corners reach past its radius, and what
+	 *  lies along it is matched within a tolerance. Nothing further off is cut back from or faced: a block cuts the same
+	 *  lots without it. */
+	constexpr double ReachSlack = 5000.0;
+
+	/** The square of the distance between segments AB and CD in plan: none where they cross. */
+	double SegmentsDistSquared(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
+	{
+		const FVector2D R = B - A;
+		const FVector2D S = D - C;
+		const double Denominator = FVector2D::CrossProduct(R, S);
+		if (FMath::Abs(Denominator) > UE_SMALL_NUMBER)
+		{
+			const double T = FVector2D::CrossProduct(C - A, S) / Denominator;
+			const double U = FVector2D::CrossProduct(C - A, R) / Denominator;
+			if (T >= 0.0 && T <= 1.0 && U >= 0.0 && U <= 1.0)
+			{
+				return 0.0;
+			}
+		}
+		const auto ToSegment = [](const FVector2D& P, const FVector2D& X, const FVector2D& Y)
+		{
+			const FVector2D Along = Y - X;
+			const double Length = Along.SizeSquared();
+			const double T = Length > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(P - X, Along) / Length, 0.0, 1.0) : 0.0;
+			return FVector2D::DistSquared(P, X + Along * T);
+		};
+		return FMath::Min(FMath::Min(ToSegment(A, C, D), ToSegment(B, C, D)), FMath::Min(ToSegment(C, A, B), ToSegment(D, A, B)));
+	}
+
+	/** Whether the street MakeStreet makes of a sub-edge lies within its radius of a block's bounds, and within ReachSlack
+	 *  past that of the block's land -- the outlines of its areas, holes and all -- found without making it: most of a
+	 *  network is far from any one block, and a block shaped as a ring or a long arc holds in its bounds most of the
+	 *  streets it is nowhere near, each a street to cut its land back from and a change anywhere to cut it again. */
+	bool ReachesLand(const FDreamCityNetwork& Network, const int32 SubEdgeIndex, const FBox2D& BlockBounds, const TConstArrayView<FDreamCityArea> Shape)
 	{
 		const FDreamCitySubEdge& SubEdge = Network.SubEdges[SubEdgeIndex];
-		if (Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+		if (Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road || SubEdge.Points.IsEmpty())
 		{
 			return false;
 		}
+		const double Reach = SubEdge.Width * 0.5 + SubEdge.Sidewalk;
+		const double Radius = Reach + ReachSlack;
 		FBox2D Bounds(ForceInit);
 		for (const FVector& Point : SubEdge.Points)
 		{
 			Bounds += FVector2D(Point.X, Point.Y);
 		}
-		return Bounds.ExpandBy(SubEdge.Width * 0.5 + SubEdge.Sidewalk).Intersect(BlockBounds);
+		if (!Bounds.ExpandBy(Reach).Intersect(BlockBounds))
+		{
+			return false;
+		}
+		// On the land: a point of it inside an area and in none of its holes.
+		const FVector2D First(SubEdge.Points[0].X, SubEdge.Points[0].Y);
+		for (const FDreamCityArea& Area : Shape)
+		{
+			if (DreamCityGeometry::PointInRing(First, Area.Outer.Points) && !Area.Holes.ContainsByPredicate([&First](const FDreamCityRing& Hole) { return DreamCityGeometry::PointInRing(First, Hole.Points); }))
+			{
+				return true;
+			}
+		}
+		// Else within its radius of an outline, or crossing one: no piece of it nearer than that, none reaches the land.
+		const double Within = Radius * Radius;
+		const auto Near = [&SubEdge, Within](const TArray<FVector2D>& Ring)
+		{
+			for (int32 Edge = 0; Edge < Ring.Num(); ++Edge)
+			{
+				const FVector2D& C = Ring[Edge];
+				const FVector2D& D = Ring[(Edge + 1) % Ring.Num()];
+				for (int32 Index = 0; Index + 1 < SubEdge.Points.Num() || (SubEdge.Points.Num() == 1 && Index == 0); ++Index)
+				{
+					const FVector2D A(SubEdge.Points[Index].X, SubEdge.Points[Index].Y);
+					const FVector2D B = SubEdge.Points.IsValidIndex(Index + 1) ? FVector2D(SubEdge.Points[Index + 1].X, SubEdge.Points[Index + 1].Y) : A;
+					if (SegmentsDistSquared(A, B, C, D) <= Within)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		for (const FDreamCityArea& Area : Shape)
+		{
+			if (Near(Area.Outer.Points))
+			{
+				return true;
+			}
+			for (const FDreamCityRing& Hole : Area.Holes)
+			{
+				if (Near(Hole.Points))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	TArray<FPolygon> Surface(const FStreet& Street)
@@ -531,6 +621,29 @@ namespace DreamCityLotsPrivate
 	}
 
 	/** Splits a polygon along a vertical line through a hole, until no part has a hole. */
+	/** Land less its arms narrower than Width -- what a circle that wide rolled about inside it never reaches: each part, holes
+	 *  kept as WithoutHoles keeps them. Land that loses less than ArmMinArea so is itself, as it is. */
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame);
+	TArray<FPolygon> WithoutArms(const FPolygon& Land, const double Width, const FBox2D& Frame)
+	{
+		if (Width <= 0.0)
+		{
+			return { Land };
+		}
+		const TArray<FPolygon> Opened = DreamCityGeometry::Intersection(
+			DreamCityGeometry::Offset(DreamCityGeometry::Offset({ Land }, -Width * 0.5), Width * 0.5), { Land }, Frame);
+		if (DreamCityGeometry::PolygonArea(Land) - DreamCityGeometry::PolygonsArea(Opened) < ArmMinArea)
+		{
+			return { Land };
+		}
+		TArray<FPolygon> Parts;
+		for (const FPolygon& Each : Opened)
+		{
+			Parts.Append(WithoutHoles(Each, Frame));
+		}
+		return Parts;
+	}
+
 	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame)
 	{
 		TArray<FPolygon> Done;
@@ -636,6 +749,13 @@ namespace DreamCityLotsPrivate
 		int32 FrontageParent = INDEX_NONE;
 		int32 Ordinal = 0;
 		FVector2D Centroid = FVector2D::ZeroVector;
+
+		/** A piece of a building a way passes through, other than the piece that keeps the lot's identity: the lot it was cut
+		 *  from (FDreamCityLot::Building). */
+		FDreamCityId Building;
+
+		/** The piece under the way, which stands under it and over it. */
+		bool bColumn = false;
 
 		// Per edge of Ring, once the lots are final.
 		TArray<int32> NeighborLot;
@@ -990,6 +1110,14 @@ namespace DreamCityLotsPrivate
 			Street.bCorridor = !Block.Spikes.Contains(Street.SubEdge) && (SpikeNodes.Contains(Edge.StartNode) || SpikeNodes.Contains(Edge.EndNode));
 		}
 
+		/** Whether two lots build the wall between them once, a shared wall: where the district builds its lots against each
+		 *  other, and always between the pieces of one building. */
+		bool SharesWall(const int32 A, const int32 B) const
+		{
+			const auto BuildingOf = [](const FWorkLot& Lot) -> const FDreamCityId& { return Lot.Building.IsValid() ? Lot.Building : Lot.Id; };
+			return Rules.bPartyWalls || BuildingOf(Lots[A]) == BuildingOf(Lots[B]);
+		}
+
 		/** Whether any edge of a ring runs along a street a lot can face. */
 		bool FacesFrontage(const TArray<FVector2D>& Ring) const
 		{
@@ -1029,17 +1157,25 @@ namespace DreamCityLotsPrivate
 		}
 
 		/**
-		 * The ground under a raised road that reaches into the block: its deck, sidewalks included, grown by
-		 * OverpassMargin on each side, is kept open for its piers. The lots are cut as they would be and the open ground
-		 * carved out of them afterwards, as a dead end's surface is, so they keep their identities.
+		 * The ground under a raised road that reaches into the block: its deck, sidewalks included, grown by its class's
+		 * clearance (FDreamCityLotRules::RaisedClearance), OverpassMargin unless it says, on each side, is kept open for its piers. The lots are cut as they would be and the open ground
+		 * carved out of them afterwards, as a dead end's surface is, so they keep their identities. A road of a class that
+		 * passes through the buildings (FDreamCityLotRules::Through) keeps that ground for the pieces of the buildings it
+		 * passes through instead.
 		 */
 		void GatherOverpass(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
 		{
-			if (SubEdge.Layer < 0 || SubEdge.Width <= 0 || !Network.ParentEdges.IsValidIndex(SubEdge.ParentIndex) || Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+			if (SubEdge.Width <= 0 || !Network.ParentEdges.IsValidIndex(SubEdge.ParentIndex) || Network.ParentEdges[SubEdge.ParentIndex].Kind != EDreamCityRoadKind::Road)
 			{
 				return;
 			}
-			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + OverpassMargin;
+			if (SubEdge.Layer < 0)
+			{
+				GatherCutting(SubEdge, BlockBounds);
+				return;
+			}
+			const double* Clearance = Rules.RaisedClearance.Find(SubEdge.Class);
+			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + (Clearance ? *Clearance : OverpassMargin);
 			TArray<FVector2D> Centreline;
 			FBox2D Bounds(ForceInit);
 			for (const FVector& Point : SubEdge.Points)
@@ -1049,8 +1185,96 @@ namespace DreamCityLotsPrivate
 			}
 			if (Bounds.ExpandBy(Radius).Intersect(BlockBounds))
 			{
-				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, /*bClosed=*/false, Radius));
+				(Rules.Through.Contains(SubEdge.Class) ? Throughs : Overpasses).Append(DreamCityGeometry::Buffer(Centreline, /*bClosed=*/false, Radius));
 			}
+		}
+
+		/**
+		 * The land a sunken road takes where it is open to the sky: its surface out to the outsides of its walls, and a metre
+		 * more, along each stretch less deep than a tunnel's headroom and roof below the ground -- the height of the ground road
+		 * nearest it. Where it is deeper it is covered over, and the land above is the block's. Carved out of the lots as an
+		 * overpass's ground is.
+		 */
+		void GatherCutting(const FDreamCitySubEdge& SubEdge, const FBox2D& BlockBounds)
+		{
+			const double Radius = SubEdge.Width * 0.5 + FMath::Max(SubEdge.Sidewalk, 0.0) + DreamCity::TunnelWall + 100.0;
+			FBox2D Bounds(ForceInit);
+			for (const FVector& Point : SubEdge.Points)
+			{
+				Bounds += FVector2D(Point);
+			}
+			if (!Bounds.ExpandBy(Radius).Intersect(BlockBounds))
+			{
+				return;
+			}
+			const auto GroundAt = [this](const FVector2D& Point)
+			{
+				if (Rules.GroundAt)
+				{
+					return Rules.GroundAt(Point);
+				}
+				double Nearest = TNumericLimits<double>::Max();
+				double Z = 0.0;
+				for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+				{
+					if (Edge.Layer != 0 || !Network.ParentEdges.IsValidIndex(Edge.ParentIndex) || Network.ParentEdges[Edge.ParentIndex].Kind != EDreamCityRoadKind::Road)
+					{
+						continue;
+					}
+					const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Edge.Points, false);
+					if (Hit.Distance < Nearest)
+					{
+						Nearest = Hit.Distance;
+						Z = DreamCityGeometry::PointAtParam(Edge.Points, false, Hit.Param()).Z;
+					}
+				}
+				return Z;
+			};
+			TArray<FVector2D> Run;
+			const auto Flush = [this, &Run, Radius]()
+			{
+				if (Run.Num() >= 2)
+				{
+					Overpasses.Append(DreamCityGeometry::Buffer(Run, /*bClosed=*/false, Radius));
+				}
+				Run.Reset();
+			};
+			// Its line, a point at most SunkenRowStep apart.
+			TArray<FVector> Points;
+			for (int32 Index = 0; Index < SubEdge.Points.Num(); ++Index)
+			{
+				if (Index > 0)
+				{
+					const FVector& From = SubEdge.Points[Index - 1];
+					const FVector& To = SubEdge.Points[Index];
+					const int32 Steps = FMath::CeilToInt32(FVector2D::Distance(FVector2D(From), FVector2D(To)) / DreamCity::SunkenRowStep);
+					for (int32 Step = 1; Step < Steps; ++Step)
+					{
+						Points.Add(FMath::Lerp(From, To, double(Step) / Steps));
+					}
+				}
+				Points.Add(SubEdge.Points[Index]);
+			}
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const FVector& Point = Points[Index];
+				const bool bOpen = GroundAt(FVector2D(Point)) - Point.Z < DreamCity::TunnelHeadroom + DreamCity::TunnelRoof;
+				if (bOpen)
+				{
+					// From where it was covered, out of the mouth.
+					if (Run.IsEmpty() && Index > 0)
+					{
+						Run.Add(FVector2D(Points[Index - 1]));
+					}
+					Run.Add(FVector2D(Point));
+				}
+				else if (!Run.IsEmpty())
+				{
+					Run.Add(FVector2D(Point));
+					Flush();
+				}
+			}
+			Flush();
 		}
 
 		void CutFrontages(const TArray<FPolygon>& Buildable, TArray<FPolygon>& Available);
@@ -1061,6 +1285,7 @@ namespace DreamCityLotsPrivate
 		TArray<FPolygon> SpikeSurfaces() const;
 		void AssignIdentities(FDreamCityLotsResult& Result);
 		void Carve();
+		void PassThrough(FDreamCityLotsResult& Result);
 		void Conform();
 		void Tidy();
 		void Classify(FDreamCityLotsResult& Result);
@@ -1085,6 +1310,10 @@ namespace DreamCityLotsPrivate
 
 		/** The ground under the raised roads that reach into the block, cut to the frame: carved out of the lots afterwards. */
 		TArray<FPolygon> Overpasses;
+
+		/** The ground under the raised ways that pass through the buildings of the block, out to their clearance, cut to the
+		 *  frame: the lots it lies in are cut into the pieces of their buildings beside it and under it afterwards. */
+		TArray<FPolygon> Throughs;
 
 		TArray<FWorkLot> Lots;
 		double Depth = 0;
@@ -1125,7 +1354,7 @@ namespace DreamCityLotsPrivate
 			const double Radius = Over.HalfWidth + Over.Margin;
 			if (Centreline.Num() >= 2 && Bounds.ExpandBy(Radius).Intersect(BlockBounds))
 			{
-				Overpasses.Append(DreamCityGeometry::Buffer(Centreline, Over.bClosed, Radius));
+				(Over.bThrough ? Throughs : Overpasses).Append(DreamCityGeometry::Buffer(Centreline, Over.bClosed, Radius));
 			}
 		}
 		for (int32 SubEdgeIndex = 0; SubEdgeIndex < Network.SubEdges.Num(); ++SubEdgeIndex)
@@ -1145,7 +1374,7 @@ namespace DreamCityLotsPrivate
 				}
 				continue;
 			}
-			if (bSide || ReachesBounds(Network, SubEdgeIndex, BlockBounds))
+			if (bSide || ReachesLand(Network, SubEdgeIndex, BlockBounds, Block.Shape))
 			{
 				Streets.Add(MakeStreet(Network, SubEdgeIndex));
 			}
@@ -1174,16 +1403,20 @@ namespace DreamCityLotsPrivate
 		}
 		Depth = Rules.MaxDepth > 0 ? Rules.MaxDepth : BlockBounds.GetSize().Size() + 1.0;
 		Frame = BlockBounds.ExpandBy(Depth + 10000.0);
-		if (!Overpasses.IsEmpty())
+		for (TArray<FPolygon>* Corridors : { &Overpasses, &Throughs })
 		{
+			if (Corridors->IsEmpty())
+			{
+				continue;
+			}
 			// Cut to the frame, so every boolean of the block snaps alike.
 			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 			TArray<FPolygon> Clipped;
-			for (const FPolygon& Corridor : Overpasses)
+			for (const FPolygon& Corridor : *Corridors)
 			{
 				Clipped.Append(DreamCityGeometry::Intersection({ Corridor }, { FrameBox }, Frame));
 			}
-			Overpasses = MoveTemp(Clipped);
+			*Corridors = MoveTemp(Clipped);
 		}
 	}
 
@@ -1589,7 +1822,9 @@ namespace DreamCityLotsPrivate
 		{
 			FWorkLot& Lot = Lots[FrontLots[Rank]];
 			Lot.Ordinal = Rank > 0 && Lots[FrontLots[Rank - 1]].FrontageEdge == Lot.FrontageEdge ? Lots[FrontLots[Rank - 1]].Ordinal + 1 : 0;
-			const DreamCityIds::FMade Made = DreamCityIds::FrontageLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord);
+			// A block taken whole is no block cut into lots: its parts are named apart from the lots a cut would make there.
+			const DreamCityIds::FMade Made = Rules.bWhole ? DreamCityIds::WholeLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord)
+				: DreamCityIds::FrontageLot(Block.Id, Lot.FrontageEdge, Lot.Ordinal, bRecord);
 			Lot.Id = Made.Id;
 			Result.Identities.Add(DreamCityIds::Record(Made, Block.Id));
 		}
@@ -1616,7 +1851,7 @@ namespace DreamCityLotsPrivate
 		{
 			FWorkLot& Lot = Lots[InnerLots[Rank]];
 			Lot.Ordinal = Rank;
-			const DreamCityIds::FMade Made = DreamCityIds::InnerLot(Block.Id, Rank, bRecord);
+			const DreamCityIds::FMade Made = Rules.bWhole ? DreamCityIds::WholeLot(Block.Id, FDreamCityId(), Rank, bRecord) : DreamCityIds::InnerLot(Block.Id, Rank, bRecord);
 			Lot.Id = Made.Id;
 			Result.Identities.Add(DreamCityIds::Record(Made, Block.Id, /*bPositionAnchored=*/true));
 		}
@@ -1720,6 +1955,140 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::PassThrough(FDreamCityLotsResult& Result)
+	{
+		if (Throughs.IsEmpty())
+		{
+			return;
+		}
+		TArray<FBox2D> Reaches;
+		for (const FPolygon& Through : Throughs)
+		{
+			Reaches.Add(DreamCityGeometry::PolygonBounds(Through));
+		}
+		const auto PartsOf = [this](const TArray<FPolygon>& Pieces)
+		{
+			TArray<FPolygon> Parts;
+			for (const FPolygon& Piece : Pieces)
+			{
+				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+				{
+					// Hairlines the booleans leave along the way's edge are no piece.
+					if (DreamCityGeometry::PolygonArea(Part) >= ScrapMinArea)
+					{
+						Parts.Add(Part);
+					}
+				}
+			}
+			return Parts;
+		};
+		const int32 Cut = Lots.Num();
+		for (int32 Index = 0; Index < Cut; ++Index)
+		{
+			const FBox2D Bounds = RingBounds(Lots[Index].Ring);
+			if (!Reaches.ContainsByPredicate([&Bounds](const FBox2D& Reach) { return Reach.Intersect(Bounds); }))
+			{
+				continue;
+			}
+			const FPolygon Ring = DreamCityGeometry::RingPolygon(Lots[Index].Ring);
+			TArray<FPolygon> Under = PartsOf(DreamCityGeometry::Intersection({ Ring }, Throughs, Frame));
+			if (Under.IsEmpty())
+			{
+				continue;
+			}
+			// A piece beside the way too small or too thin to be built on is the building's under the way: it joins the piece
+			// under the way it touches.
+			TArray<FPolygon> Beside;
+			for (const FPolygon& Part : PartsOf(DreamCityGeometry::Difference({ Ring }, Throughs, Frame)))
+			{
+				if (DreamCityGeometry::PolygonArea(Part) >= Rules.MinArea && (Rules.MinWidth <= 0.0 || DreamCity::FootprintWidth(OuterRing(Part)) >= Rules.MinWidth))
+				{
+					Beside.Add(Part);
+					continue;
+				}
+				bool bJoined = false;
+				for (FPolygon& Column : Under)
+				{
+					const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Column, Part }, Frame);
+					if (Joined.Num() == 1 && Joined[0].GetHoles().IsEmpty())
+					{
+						Column = Joined[0];
+						bJoined = true;
+						break;
+					}
+				}
+				if (!bJoined)
+				{
+					Beside.Add(Part);
+				}
+			}
+
+			// The lot keeps its identity on its largest piece beside the way, or under it where none is beside; the rest are
+			// pieces of its building, numbered from the frame's corner by their middles to the metre, those beside first.
+			struct FPart
+			{
+				TArray<FVector2D> Ring;
+				bool bColumn = false;
+				double Area = 0.0;
+				FVector2D Centroid = FVector2D::ZeroVector;
+			};
+			TArray<FPart> Parts;
+			for (const TArray<FPolygon>* Group : { &Beside, &Under })
+			{
+				for (const FPolygon& Part : *Group)
+				{
+					FPart& Each = Parts.AddDefaulted_GetRef();
+					Each.Ring = OuterRing(Part);
+					Each.bColumn = Group == &Under;
+					Each.Area = DreamCityGeometry::PolygonArea(Part);
+					Each.Centroid = DreamCityGeometry::Centroid(Each.Ring);
+				}
+			}
+			int32 Kept = INDEX_NONE;
+			for (int32 Part = 0; Part < Parts.Num(); ++Part)
+			{
+				if (Kept == INDEX_NONE || (Parts[Kept].bColumn && !Parts[Part].bColumn) || (Parts[Kept].bColumn == Parts[Part].bColumn && Parts[Part].Area > Parts[Kept].Area))
+				{
+					Kept = Part;
+				}
+			}
+			const FPart Keep = Parts[Kept];
+			Parts.RemoveAt(Kept);
+			Parts.Sort([](const FPart& A, const FPart& B)
+			{
+				if (A.bColumn != B.bColumn)
+				{
+					return !A.bColumn;
+				}
+				const int64 AX = FMath::RoundToInt64(A.Centroid.X / TieQuantum);
+				const int64 BX = FMath::RoundToInt64(B.Centroid.X / TieQuantum);
+				if (AX != BX)
+				{
+					return AX < BX;
+				}
+				const int64 AY = FMath::RoundToInt64(A.Centroid.Y / TieQuantum);
+				const int64 BY = FMath::RoundToInt64(B.Centroid.Y / TieQuantum);
+				return AY != BY ? AY < BY : (A.Centroid.X != B.Centroid.X ? A.Centroid.X < B.Centroid.X : A.Centroid.Y < B.Centroid.Y);
+			});
+			Lots[Index].Ring = Keep.Ring;
+			Lots[Index].bColumn = Keep.bColumn;
+			Lots[Index].Centroid = Keep.Centroid;
+			const FWorkLot Whole = Lots[Index];
+			for (int32 Piece = 0; Piece < Parts.Num(); ++Piece)
+			{
+				FWorkLot& Made = Lots.Add_GetRef(Whole);
+				Made.Ring = Parts[Piece].Ring;
+				Made.bColumn = Parts[Piece].bColumn;
+				Made.bFlag = false;
+				Made.Building = Whole.Id;
+				Made.Centroid = Parts[Piece].Centroid;
+				const DreamCityIds::FMade Id = DreamCityIds::LotPiece(Whole.Id, Piece, bRecord);
+				Made.Id = Id.Id;
+				Result.Identities.Add(DreamCityIds::Record(Id, Whole.Id));
+			}
+		}
+	}
+
 	void FBlockCutter::Conform()
 	{
 		for (FWorkLot& Lot : Lots)
@@ -1816,8 +2185,9 @@ namespace DreamCityLotsPrivate
 				Item.Ring = Lot.Ring;
 				Item.Id = Lot.Id;
 				Item.Street = Lot.bInner ? INDEX_NONE : Lot.FrontageParent;
-				// A flag lot is a pole and a body, and its pole is no sliver.
-				Item.bFrozen = Lot.bFlag;
+				// A flag lot is a pole and a body, and its pole is no sliver; the piece of a building under a way is where the way
+				// passes, and nothing else takes it.
+				Item.bFrozen = Lot.bFlag || Lot.bColumn;
 			}
 		};
 		const auto Store = [this, &Items]()
@@ -2021,7 +2391,13 @@ namespace DreamCityLotsPrivate
 			Lot.Ordinal = Work.Ordinal;
 			Lot.bPositionAnchored = Work.bInner;
 			Lot.FrontageEdge = Work.bInner ? FDreamCityId() : Work.FrontageEdge;
-			Lot.Seed = DreamCity::SeedFor(SeedRoot, Work.Id);
+			// The pieces of a building draw from its seed, so they are built alike.
+			Lot.Building = Work.Building;
+			Lot.Seed = DreamCity::SeedFor(SeedRoot, Work.Building.IsValid() ? Work.Building : Work.Id);
+			if (Work.bColumn)
+			{
+				Lot.Values.Add(DreamCity::LotValues::Through, 1.0);
+			}
 			for (int32 Step = 0; Step < Count; ++Step)
 			{
 				Lot.Polygon.Add(Work.Ring[(Shift + Step) % Count]);
@@ -2049,7 +2425,7 @@ namespace DreamCityLotsPrivate
 				if (Work.NeighborLot[Edge] != INDEX_NONE)
 				{
 					Out.Neighbor = Lots[Work.NeighborLot[Edge]].Id;
-					Out.Category = Rules.bPartyWalls ? EDreamCityEdgeCategory::Party : (bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side);
+					Out.Category = SharesWall(Index, Work.NeighborLot[Edge]) ? EDreamCityEdgeCategory::Party : (bFacingAway ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side);
 				}
 				else if (Work.Street[Edge] != INDEX_NONE && Faced[Work.Street[Edge]].bFrontage)
 				{
@@ -2125,7 +2501,6 @@ namespace DreamCityLotsPrivate
 
 		// Shared walls: named from the smaller lot, numbered along its boundary from its Polygon[0], and built
 		// by it.
-		if (Rules.bPartyWalls)
 		{
 			for (int32 Index = 0; Index < Lots.Num(); ++Index)
 			{
@@ -2136,7 +2511,7 @@ namespace DreamCityLotsPrivate
 				{
 					const int32 Edge = (Rotation[Index] + Step) % Count;
 					const int32 Other = Lots[Index].NeighborLot[Edge];
-					if (Other == INDEX_NONE || !(Lot.Id < Lots[Other].Id))
+					if (Other == INDEX_NONE || !(Lot.Id < Lots[Other].Id) || !SharesWall(Index, Other))
 					{
 						continue;
 					}
@@ -2240,11 +2615,14 @@ namespace DreamCityLotsPrivate
 			Id(Entry.Key);
 			Value(Entry.Value);
 		}
-		Value(Overpasses.Num());
-		for (const FPolygon& Overpass : Overpasses)
+		for (const TArray<FPolygon>* Corridors : { &Overpasses, &Throughs })
 		{
-			Ring(Overpass.GetOuter().GetVertices());
-			Value(Overpass.GetHoles().Num());
+			Value(Corridors->Num());
+			for (const FPolygon& Corridor : *Corridors)
+			{
+				Ring(Corridor.GetOuter().GetVertices());
+				Value(Corridor.GetHoles().Num());
+			}
 		}
 		Value(SeedRoot);
 		Value(bRecord);
@@ -2360,6 +2738,7 @@ namespace DreamCityLotsPrivate
 			}
 			AssignIdentities(Result);
 			Carve();
+			PassThrough(Result);
 			AbsorbLeftovers();
 			Conform();
 			Classify(Result);
@@ -2368,15 +2747,27 @@ namespace DreamCityLotsPrivate
 
 		CutFrontages(Buildable, Available);
 
-		// What no frontage reached, if big enough: inner lots, a courtyard, or the lots around it grown into it.
+		// What no frontage reached, if big enough: inner lots, a courtyard, or the lots around it grown into it. Beside land
+		// kept out -- a landmark, a building drawn by hand -- not its arms too thin to build on, the strip left between the
+		// building's front and the street, the ground round it: they stay open, else the lot would wrap round the building.
 		TArray<FPolygon> Inner;
+		FBox2D KeptBounds(ForceInit);
+		for (const FPolygon& Each : KeptOut)
+		{
+			KeptBounds += DreamCityGeometry::PolygonBounds(Each);
+		}
 		for (const FPolygon& Piece : Available)
 		{
 			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
 			{
-				if (DreamCityGeometry::PolygonArea(Part) >= Rules.MinArea)
+				const bool bBesideKept = KeptBounds.bIsValid && KeptBounds.Intersect(DreamCityGeometry::PolygonBounds(Part).ExpandBy(BesideKept))
+					&& !DreamCityGeometry::Intersection(DreamCityGeometry::Offset({ Part }, BesideKept), KeptOut, Frame).IsEmpty();
+				for (const FPolygon& Kept : bBesideKept ? WithoutArms(Part, Rules.MinWidth, Frame) : TArray<FPolygon>{ Part })
 				{
-					Inner.Add(Part);
+					if (DreamCityGeometry::PolygonArea(Kept) >= Rules.MinArea)
+					{
+						Inner.Add(Kept);
+					}
 				}
 			}
 		}
@@ -2398,6 +2789,8 @@ namespace DreamCityLotsPrivate
 
 		AssignIdentities(Result);
 		Carve();
+		// The lots a way passes through, cut into the pieces of their buildings beside it and under it.
+		PassThrough(Result);
 		// The scraps too small to be lots join the lot they share the most boundary with, so no sliver of open ground
 		// is left between lots and streets.
 		AbsorbLeftovers();
@@ -2487,8 +2880,15 @@ namespace DreamCity
 			Entry.Build = Cache->Build;
 			++(Kept[Index] ? Cache->Kept : Cache->Cut);
 		}
-		for (FDreamCityLotsResult& Block : Cut)
+		for (int32 Index = 0; Index < Cut.Num(); ++Index)
 		{
+			FDreamCityLotsResult& Block = Cut[Index];
+			// A block whose roads have sidewalks stands a kerb above them, its lots with it.
+			const double Kerb = Streets ? Streets->BlockKerb(Blocks[Index]) : 0.0;
+			for (FDreamCityLot& Lot : Block.Lots)
+			{
+				Lot.BaseZ += Kerb;
+			}
 			Result.Lots.Append(MoveTemp(Block.Lots));
 			Result.Diagnostics.Append(MoveTemp(Block.Diagnostics));
 			Result.Identities.Append(MoveTemp(Block.Identities));

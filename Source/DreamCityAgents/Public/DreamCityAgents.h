@@ -8,6 +8,7 @@
 
 class FDreamCityCrossings;
 class FDreamCityLaneGraph;
+class FDreamCityPlaces;
 class AActor;
 class FDreamCityWalkGraph;
 class UDreamCityData;
@@ -87,9 +88,12 @@ struct FDreamCityAgentGraphs
 	TSharedPtr<const FDreamCityWalkGraph> Walks;
 	TSharedPtr<const FDreamCityCrossings> Crossings;
 
+	/** The places people and vehicles go to, where they are reached on foot and by road. */
+	TSharedPtr<const FDreamCityPlaces> Places;
+
 	bool IsValid() const
 	{
-		return Lanes.IsValid() && Walks.IsValid() && Crossings.IsValid();
+		return Lanes.IsValid() && Walks.IsValid() && Crossings.IsValid() && Places.IsValid();
 	}
 };
 
@@ -103,6 +107,13 @@ namespace DreamCity::Agents
 
 	/** The local players' views: each player controller's camera and its field of view. */
 	DREAMCITYAGENTS_API TArray<FDreamCityViewer> ViewersOf(const UWorld& World);
+
+	/**
+	 * The first and last of Now that differ from Sent -- every one beyond Sent's end differs -- and Sent made Now: what of a
+	 * component's instances to send again. False, nothing to send, when none differs.
+	 */
+	DREAMCITYAGENTS_API bool ChangedRange(TConstArrayView<FTransform> Now, TArray<FTransform>& Sent, int32& OutFirst, int32& OutLast);
+	DREAMCITYAGENTS_API bool ChangedRange(TConstArrayView<float> Now, TArray<float>& Sent, int32 PerInstance, int32& OutFirst, int32& OutLast);
 
 	/** How far Point is from the nearest viewer; the largest double when there is none. */
 	DREAMCITYAGENTS_API double NearestViewer(const FVector& Point, TConstArrayView<FDreamCityViewer> Viewers);

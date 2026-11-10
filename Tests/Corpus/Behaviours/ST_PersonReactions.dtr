@@ -1,0 +1,27 @@
+{
+    State Root {
+        do HitRule(ReactOfTheirOwn = false)
+        -> Staggering on DreamCity.Event.Person.Hit.Stagger(DreamCityAgentEvent)
+        -> Falling on DreamCity.Event.Person.Hit.KnockDown(DreamCityAgentEvent)
+        -> Limping on DreamCity.Event.Person.Hit.Thrown(DreamCityAgentEvent)
+        State Walking { do Wait(Forever = true) }
+        State Staggering {
+            on DreamCity.Event.Person.Hit.Stagger(DreamCityAgentEvent)
+            if Tier()
+            do Stagger()
+            -> Walking
+        }
+        State Falling {
+            on DreamCity.Event.Person.Hit.KnockDown(DreamCityAgentEvent)
+            if Tier()
+            do Fall()
+            -> Walking
+        }
+        State Limping {
+            on DreamCity.Event.Person.Hit.Thrown(DreamCityAgentEvent)
+            if Tier()
+            do Limp()
+            -> Walking
+        }
+    }
+}

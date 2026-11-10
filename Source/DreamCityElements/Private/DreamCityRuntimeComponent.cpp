@@ -155,6 +155,9 @@ bool UDreamCityRuntimeComponent::Prepare()
 	PreparedExpansion = Data->GetExpansionSnapshot();
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
+	Prepared->MadePieces = Data->MadePieces;
+	Prepared->FarCells = Data->FarCells;
+	Prepared->FarCellSize = Data->FarCellSize;
 	for (const FDreamCityDetachedLot& Lot : Data->Detached)
 	{
 		Prepared->Detached.AddDefaulted_GetRef().Lot = Lot.Lot;
@@ -339,7 +342,9 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 		return;
 	}
 	// Its instanced meshes hidden at once and their pieces taken out a budget an update (RemoveDoomed): destroying
-	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not.
+	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not. Each leaves the
+	// navigation first, whole: a piece taken out of a mesh that bears on it updates the navigation round the piece, and a
+	// thousand such cost a hundred times what taking the pieces out does.
 	for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Pieces, &Cell.StreetPieces })
 	{
 		for (const FDreamCityCellPieces& Pieces : *Groups)
@@ -347,6 +352,7 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 			if (Pieces.Component)
 			{
 				Pieces.Component->SetVisibility(false);
+				Pieces.Component->SetCanEverAffectNavigation(false);
 				Doomed.Add(Pieces.Component);
 				Pending.RemoveAll([this, Component = Pieces.Component.Get()](const FPendingPieces& Each)
 				{
@@ -436,10 +442,12 @@ void UDreamCityRuntimeComponent::DropProxies()
 
 UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cell)
 {
-	// Each lot's footprint raised to its height: a top, and a wall down each edge facing out.
+	// The cell's buildings simplified, where the editor made them at this cell size; else each lot's footprint raised to
+	// its height: a top, and a wall down each edge facing out.
 	FDreamCitySurfaceMesh Masses;
 	Masses.Kind = EDreamCitySurfaceKind::Building;
-	for (const int32 Index : LotsByCell.FindRef(Cell))
+	const FDreamCitySurfaceMesh* Far = Prepared->FindFarCell(Cell, CellSize);
+	for (const int32 Index : Far ? TArray<int32>() : LotsByCell.FindRef(Cell))
 	{
 		const FDreamCityLot& Lot = Prepared->Lots[Index];
 		const double Height = Lot.Values.FindRef(DreamCity::LotValues::Height);
@@ -469,13 +477,14 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 			Masses.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, Out);
 		}
 	}
-	if (Masses.Indices.IsEmpty())
+	const FDreamCitySurfaceMesh& Drawn = Far ? *Far : Masses;
+	if (Drawn.Indices.IsEmpty())
 	{
 		return nullptr;
 	}
 	UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(GetOwner(), NAME_None, RF_Transient);
 	DreamCityRuntimePrivate::AttachInWorldSpace(*Component, *this);
-	Component->SetMesh(DreamCityDrawing::MeshOf({ Masses }));
+	Component->SetMesh(DreamCityDrawing::MeshOf({ Drawn }));
 	Component->ConfigureMaterialSet({ MaterialFor(DreamCityDrawing::BoxKind, FString()) });
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Component->SetCastShadow(false);
@@ -709,6 +718,8 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		{
 			Batch = &Batches.Emplace_GetRef(Each.Key, MakeUnique<FBatch>());
 			Batch->Value->Target = FDreamCityBuildingTarget(Batch->Value->Surfaces, Batch->Value->Groups);
+			// A piece the bake bent or cut is drawn as the triangles it made of it, as the baked cells draw it.
+			Batch->Value->Target.MadeOf = [Made = Prepared.Get()](const FDreamCityId& Instance) { return Made->FindMadePiece(Instance); };
 		}
 		Batch->Value->Target.Add(Each.Value);
 		++Cell->Placed;

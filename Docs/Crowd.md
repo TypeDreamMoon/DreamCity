@@ -14,21 +14,31 @@ with people round the players at once, and keep them as they move.
 
 | | |
 | --- | --- |
-| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds, its width the room they take; a weight for how often they come; and the actor they are near the players (below). With none, plain figures |
+| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds, its width the room they take; a weight for how often they come; the actor they are near the players, and the skinned body, physics asset and walk and idle animations a Dream City Person wears for them (below). With none, and no `Population`, plain figures |
+| `Population`, `Platform` | more kinds, after `People`: a population another tool made -- DreamVEd's `DA_<crowd>` -- read by its properties' names (below); a variant over the budget of `Platform` (`PC_High`, `PC_Low`) left out |
 | `MaxPeople`, `Density` | at most this many at once, as many as `Density` asks of the walkways round the players: people to a kilometre of walkway (300, 40) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new people come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees someone out to `ViewDistance` (150 m, 40 m, 180 m, 200 m) |
 | `WalkSpeed` | how fast people like to walk, each a share faster or slower (1.35 m/s) |
 | `Seed` | with the city's seed, what the crowd's randomness is drawn from |
 | `StepRate` | steps a second (30) |
+| `bStepAhead` | whether the next step is begun as the crowd's tick ends, on other threads while the rest of the frame goes on (on: Walking below) |
 | `bActors`, `ActorRadius`, `MaxActors` | whether people near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest (on, 50 m, 60) |
+| `WayBackReach` | how far off the walkways someone near the players looks for the way back to them, where a way can be found (150 m: below) |
 | `StaggerSpeed`, `KnockDownSpeed`, `ThrowSpeed` | how fast something must come at someone to make them stagger, knock them down, throw them (0.8 m/s, 4 m/s, 9 m/s) |
 | `DodgeTime`, `DodgeSpeed` | someone a vehicle would reach within this long runs out of its way this fast (1.5 s, 4.5 m/s) |
 | `DodgeFromSpeed`, `DodgeClearance` | what moves slower than this sends nobody running; someone runs from what would pass this near them, beyond its half width and their room (3 m/s, 1 m) |
 | `SpawnsPerStep`, `StuckTime` | new people a step at most; someone stood still this long where no player sees them is taken away (4, 120 s) |
 | `SpeedSpread`, `Acceleration`, `Deceleration` | how much faster or slower than `WalkSpeed` each walks; how fast they get up to speed and how hard they slow down (15%, 2 m/s², 5 m/s²) |
 | `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
-| `AlongWeight`, `CornerWeight`, `CrossingWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner or over the road; 0 for a way never taken where there is another (2, 1, 1) |
+| `AlongWeight`, `CornerWeight`, `CrossingWeight`, `OpenWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner, over the road or across open ground -- a park, a plaza, a square; 0 for a way never taken where there is another (2, 1, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
+| `JaywalkShare`, `JaywalkGap`, `JaywalkMaxLanes` | away from its crossings, how likely people are to cross a road from each stretch of sidewalk they come onto; only into a gap in its traffic that leaves them this long when they are over each lane; never a road of more lanes than this (0.1, 3 s, 4) |
+| `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
+| `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
+| `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
+| `LineWait` | how long someone come to a bus or tram stop waits for one before going on on foot (15 min: [Transit.md](Transit.md#buses-and-trams)) |
+| `DensityRules` | how many people come where and when, and of what types (`Agents.md`, Where and when) |
+| `Characters` | the people of a story the crowd keeps, always somewhere (`Agents.md`, The people the city knows) |
 
 Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
 people there walk and come and go, or what is near the players, is taken on at once by the crowd walking, each keeping the
@@ -39,6 +49,11 @@ again, filled at once, on the next tick, as it is when the city is baked again. 
 own -- a vehicle not of the traffic -- for people to keep out of the way of and be hit by; the traffic's vehicles and the
 players count already.
 
+Which way people go on, when they cross, how they take a hit and whether they run from what comes at them a game can answer
+for them; the crowd runs on the world's city clock, finds the traffic of its city wherever it is, and tells what happens to
+its people (`Agents.md`). A type of person -- or the crowd -- can have a behaviour, a StateTree each of them runs: where
+they go, when they cross, how fast they walk, how they take a hit, step by step (`Behaviour.md`).
+
 ## Walking
 
 `FDreamCityCrowdSim` (`DreamCityCrowdSim.h`) is the crowd as numbers: each person a place on the walk graph -- the edge,
@@ -46,24 +61,46 @@ how far along it, which way, how far to one side of its middle -- and a speed. I
 and loads nothing, so it runs the same in a test as in a game. Each step:
 
 - **The way on.** Coming onto a walkway, someone chooses where they go at its end: along the next sidewalk twice as
-  often as round a corner or over a road, back the way they came only at a dead end.
+  often as round a corner, over a road or across open ground, back the way they came only at a dead end. Across a park, a
+  plaza or a square they walk from a corner of the sidewalks round it to its middle, and on from there to another corner
+  (the walk graph's ways across open ground, `Traffic.md`); people come there as they come on the sidewalks, and a place
+  in it -- a bench in a park -- is reached by them.
 - **Keeping out of each other's way.** Everyone keeps to their side of the way -- the right, or the left where the city
   keeps left -- each at a distance of their own from the middle. From where everyone stood at the step's start, measured
-  where they stand rather than along the walkways, which bend at the kerbs: they slow behind whoever is ahead going their
-  way, and pass the slow on the other side where nobody is coming; step to their side of whoever is coming, squeezing by
-  slowly where there is no room; let whoever came first by where their ways cross; and, near the end of a walkway, look
-  round the corner as they will face on the next. Someone to one side of a bending way goes round the bend on its mitred
-  side.
+  where they stand rather than along the walkways, which bend at the kerbs -- but along them for whoever is on the same
+  walkway, or on the next where they are about to go onto it, so that two coming at each other round a sharp corner, on
+  its two arms, see each other coming rather than crossing: they slow behind whoever is ahead going their way, and
+  pass the slow on the other side where nobody is coming; step to their side of whoever is coming, and keep there until
+  they are past, squeezing by slowly where there is no room; let whoever came first by where their ways cross; and, near
+  the end of a walkway, look round the corner as they will face on the next. Someone to one side of a bending way goes
+  round the bend on its mitred side.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
   comfortably. Otherwise they wait at the kerb, facing the road. A road with no traffic, they cross as they come to it.
+- **Over a road away from its crossings.** Coming onto a stretch of sidewalk, now and then someone crosses its road
+  straight over instead (`JaywalkShare`; the walk graph's ways over the roads, `Traffic.md`): someone going somewhere, where
+  that saves them 20 m or more of the way round by a crossing to the sidewalk across it; someone going nowhere in
+  particular, at a way over it ahead of them. Never over a road of more lanes than `JaywalkMaxLanes`. They step over to the
+  kerb as they come to it, where nobody coming is in the way, and ask as at a crossing: there are no lights, and they go
+  only into a gap in the traffic -- nothing on a lane they cross reaching where they cross it until `JaywalkGap` after
+  they are over it -- or wait at the kerb, facing the road, ten seconds at most before walking on. Over, they wait up on
+  the far kerb for room on the sidewalk, three seconds at most, and walk on along it the way they were walking, or on
+  their way. Drawn from who they are and where, not from the crowd's own stream.
 - **Coming and going.** People beyond `DespawnRadius` of every player, or stood still two minutes, where none sees them,
   go. New ones come, a few a step, on sidewalks and corners round the players, where none sees them, never within
   `MinSpawnDistance`, with room where they stand. When the crowd is first made the walkways fill at once, seen or not.
 
-Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them.
+Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them. On
+their way over a road away from its crossings, only on the lanes they have still to cross.
 
-The same seed, players and traffic make the same people: everything is done in slot order, from one random stream.
+The same seed, players and traffic make the same people: everything is done in slot order, from one random stream. How
+fast each walks and where across the way is worked out for everyone at once on the task graph, each reading only where
+everyone stood; what they are let do at the roads -- which a game's or a behaviour's answer may decide -- and the moving
+follow, one by one in slot order. With `bStepAhead`, the next step's working out is begun as the crowd's tick ends, on
+other threads while the rest of the frame goes on, and taken up as the step is taken; anything told the crowd in between
+-- someone added, ordered, put back on the walkways -- waits for it, and the step is worked out again. Written
+(`FDreamCityCrowdSim::Serialize`) -- everyone in their slot, the stream where it is -- and read back into a crowd made for the
+same walkways and kinds, it goes on as it would have (`Agents.md`, Over a save).
 
 ## Near the players
 
@@ -76,8 +113,17 @@ wearing its mesh, walked where the crowd says. Off the walkways it stays an acto
   it it comes from, and takes it up. Someone down, or about, in a lane is an obstacle there: the traffic stops for them.
 - **Out of the way.** Someone a vehicle would pass within its half width and a metre of, in `DodgeTime`, runs across its
   path, away from it, for a second, and walks back.
-- **Nowhere to go back to.** Someone further than 30 m from any walkway stays where they are, and goes once nobody sees
-  them.
+- **Getting back.** Someone off the walkways -- got up again, run from a car -- goes back to the walkway nearest them by a
+  way found: over the world's navigation mesh, where it has one (the city on it: Navigation below), or by the game's own,
+  `FindWayBack`; from as far off as `WayBackReach`, along its points, found afresh every few seconds. With no way to be
+  found, they walk straight back from no further than 30 m; further off, or with no way there, they stay where they are,
+  and go once nobody sees them.
+
+Who is an actor, who is hit, who gets out of the way and how they walk back are worked out on the crowd's own steps, from
+where everyone and everything moving stood at the step -- someone off the walkways where their own steps have taken them
+-- and each frame only puts the actors between two steps. So what the people near a player do is the same at any frame
+rate no lower than the step rate, for the same players at each step; how an actor reacts to a hit -- staggering, falling,
+limp in the physics scene, getting up -- is its own, on the world's frames (`Architecture.md`, Traffic and people are simulated by DreamCity).
 
 **People of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityCrowdPerson` (`DreamCityCrowdPerson.h`):
 it is told what it is -- put away, walked, left to react -- where its feet go and how fast it walks while walked, and that
@@ -102,6 +148,19 @@ lies. `OnHit` is for a Blueprint to add a cry or a sound.
 `Outfit`, and any other skinned mesh on the actor, follows the body's pose: for people like City Sample's, whose body is a
 bare skeleton dressed by other meshes, the body is then moved and not drawn, its pose kept up all the same.
 
+**A population.** `Population` is a data asset of people another tool made, read by the names of its properties, so that DreamCity and the tool depend on nothing of each other's (`DreamCityPopulation.h`): DreamVEd's population, `UDreamVEdPopulation`, is one. Each of its `Variants` is a kind -- its `FarMesh` far off, by its `Weight`; its `SkeletalMesh` the body a Dream City Person wears near the players, limp by the population's `PhysicsAsset`, walking and standing by its `WalkAnimation` and `IdleAnimation`; named by its `Id` -- after the kinds of `People`, so `DensityRules` and `Characters` name them by their place after those. A variant whose `OverBudgetPlatforms` names `Platform` is left out, and so is one with no far mesh, which the crowd draws its people by; what is left out is said in the log. A reference the asset holds soft is loaded as the crowd is made.
+
+## Navigation
+
+A **Dream City Navigation** component (`UDreamCityNavigationComponent`, `DreamCityNavigation.h`) puts a city on the
+navigation mesh a world builds over it -- over its ground, streets and buildings, which the mesh is built on as on any
+collision, where the world's navigation bounds say: it marks each triangle of its carriageways and bus lanes as
+`RoadArea`, `UDreamCityNavAreaRoad` unless it says, walked at ten times the cost, and each of its crossings over them
+as `CrossingArea`, `UDreamCityNavAreaCrossing`, walked as the sidewalks are: a way found over the city keeps to its
+sidewalks, crossings, plazas and parks unless the road is far the shorter. Add it to a city's actor, or set its `City`;
+`Refresh` tells the mesh again of a city baked anew. The crowd finds its ways back over the mesh it marks, and so can a
+game's own characters.
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
@@ -109,7 +168,22 @@ hidden and kept for the next. A person is drawn between where they were a step a
 has two custom data floats -- how far its person has walked, cm, and how fast they walk, cm/s -- for a material that
 animates the mesh in step with them.
 
+**A walk baked for far off.** A type's `Body` walking by its `WalkAnimation` is made such a mesh and material by baking
+it (`DreamCity::Crowd::BakeWalk`, `DreamCityWalkBake.h`), in the editor or by
+
+    -run=DreamCityBakeWalk -Body=/Game/.../SKM_Body -Walk=/Game/.../Walk [-Idle=/Game/.../Idle] -Out=/Game/Crowd/Walks
+        [-Name=] [-Frames=24] [-LOD=] [-Speed=150] [-Facing=-90]
+
+which writes, under `Out`, `SM_<Name>` -- the body as it was made, of its fewest vertices unless `LOD` says, turned to
+face +X, each vertex numbered in its second texture coordinates -- `T_<Name>`, each vertex's offset from there at each of
+`Frames` frames of the walk's cycle and once more standing by `Idle` (or as the walk begins), its root held where it stands
+however the walk moves it on; and `MI_<Name>`, an instance of `/DreamCity/Materials/M_CrowdWalk` that moves each vertex so,
+between two frames, by how far its person has walked over the walk's stride, and as standing below a shuffle. The stride is
+how far the walk's root moves over it, where it does; else its length at `Speed`, a Dream City Person's
+`WalkAnimationSpeed`. `SM_<Name>` is the type's `Mesh`. Far off it is drawn in one colour, the instance's `Colour`, with the
+normals it was made with; a game wanting more makes its own material read the walk's texture the same way.
+
 ## Not yet
 
-- Somewhere to go: people wander; none walks from a door to a door.
-- Crossing away from a crossing, and people on raised or sunken walkways meeting those below.
+- People on raised or sunken walkways meeting those below.
+- Ways across the open ground a landmark keeps round it: only parks, plazas and squares taken whole have them.

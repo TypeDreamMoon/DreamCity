@@ -50,6 +50,17 @@ public:
 		return Seed;
 	}
 
+	/** Where the stream is, for SetState to take it back there: what it draws from then on is what it would have. */
+	uint32 GetState() const
+	{
+		return uint32(Stream.GetCurrentSeed());
+	}
+
+	void SetState(const uint32 State)
+	{
+		Stream.Initialize(int32(State));
+	}
+
 private:
 	uint64 Seed = 0;
 	FRandomStream Stream;

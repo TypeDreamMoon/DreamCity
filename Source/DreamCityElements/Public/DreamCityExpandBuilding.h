@@ -10,8 +10,9 @@
 class UDreamCityData;
 
 // Expand Building: lots in, as the polygons DreamCityLotData.h makes of them, and each lot's kit pieces out, as points,
-// grown from the grammars and kits a city's asset keeps (UDreamCityData::Expansion) exactly as the bake grew them. It is
-// runtime code, so a packaged game can run it in a graph.
+// grown from the grammars and kits a city's asset keeps (UDreamCityData::Expansion) exactly as the bake grew them; and the
+// polygons their grammars made -- a poly(), a roof, a tiling's cut edge -- as one dynamic mesh, gathered as the bake
+// gathers them. It is runtime code, so a packaged game can run it in a graph.
 
 namespace DreamCity::PieceAttributes
 {
@@ -87,4 +88,7 @@ public:
 
 	static const FName LotsPin;
 	static const FName PiecesPin;
+
+	/** The polygons the lots' grammars made, as one dynamic mesh: a section per material, as the bake draws them. */
+	static const FName PolygonsPin;
 };

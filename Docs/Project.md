@@ -61,12 +61,24 @@ them in the editor instead (below). The editor tells of a
 city that has fallen behind when a map is opened and whenever a `.dct`, `.dcg` or `.dck` under the roots is written:
 a notification for each out-of-date city actor of the level, naming what changed, with a link that compiles it.
 `dcc.ps1 status -City <city> [-Asset /Game/...]` says the same headlessly: exit 0 when the asset is up to date, 2 when
-it is not, 1 when there is no asset. It also counts as out of date an asset whose grammars were baked in a form this
-build no longer reads (`FDreamCityExpansion::bUnreadable`: the struct layout changed, so the asset cannot grow its lots
-at run time) and one saved at an older data version, which lacks what later versions add. `dcc.ps1 status` with no
+it is not, 1 when there is no asset. In the editor, a city compiled with its level is out of date too once what it read of the level is not what is there now
+(`UDreamCityData::LevelFingerprint`, `DreamCity::Project::LevelFingerprint`): the Dream City splines and paint at the
+paths it read and in the folders among them, the actors of its ground, its zones and its plots, each by its properties and
+its components' -- moved, reshaped, a rule or a property edited, renamed, added or deleted, whether in this session or in
+a map opened since; sculpting a landscape it stands on is not seen. It also counts as out of date an asset whose grammars were baked in a form this
+build no longer reads (`FDreamCityExpansion::bUnreadable`: written before its schema was written beside it, by a build
+whose structs differed, so the asset cannot grow its lots at run time; [Runtime.md](Runtime.md)) and one made at an
+older data version that lacks what a bake now would give it (`UDreamCityData::LackingSince`): what later versions bake
+for every city -- its lanes, its kerbs, how its roads come into junctions, ... -- and what they bake from what it has --
+the lamps of its tunnels, the crossings of its rail lines on the ground, the portals of those under it, the places people
+wait at its bus stops, what it read of its level, the ways out of its lots, what its fills laid in its blocks. What a later
+version bakes only for a city whose sources ask for it, an asset whose sources are as they were does not lack: they could
+not have asked for it then. An asset is made at the data version it was saved at while it is as it was read, and at this
+build's once it is baked again in the editor (`UDreamCityData::MadeVersion`). An older asset that lacks nothing is up to
+date as it is, and saving it again writes it at the latest version. `dcc.ps1 status` with no
 `-City` checks every city asset in the project (`-run=DreamCityCompile -Status -All`), one line each with its reasons,
-and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. There is no
-migration beyond that: the sources are the city, and baking again is the migration
+and exits 2 when any should be baked again: after an upgrade of DreamCity, the list of what to bake. What it lacks it
+gets only from its sources: the sources are the city, and baking again is the rest of the migration
 (`DreamCityEditor::WhyToBakeAgain`, `DreamCity.Editor.Status.*`).
 
 ## Baking
@@ -82,7 +94,7 @@ migration beyond that: the sources are the city, and baking again is the migrati
 - kit pieces as transforms grouped by mesh. A slot's mesh is the kit's, turned into the scope's axes and stretched
   along them as the grammar fit the slot's box, whichever of its own axes the mesh was modelled along. A slot with no
   mesh, or a mesh `MeshExists` does not know, is the engine's unit cube made the slot's box, where the slot's pivot puts
-  it;
+  it -- a slot with no mesh in the materials it and its rule give it, a box standing in for a mesh not there in the box's own;
 - what the street profiles placed along the roads (`UDreamCityData::StreetPieces`): placed as the kit pieces are, with
   their slots' materials and the palettes each road drew from, grouped by mesh and materials apart from the lots' pieces,
   each under its road's sub-edge;
@@ -90,7 +102,9 @@ migration beyond that: the sources are the city, and baking again is the migrati
   (`FDreamCityGrammarInstance::Deform`, an entry of the expansion's `Deforms`; a placed piece carries it as `Bend`) -- as surface, not as an instance: the triangles of its mesh's source, placed,
   cut where they cross a joint of the curve, each corner gone where the curve puts it
   (`DreamCity::Project::DeformPiece`), into the city's surfaces in the materials the piece is made of -- in a game's bake
-  and an offline one alike, so the preview and the baked cells draw the same. A street profile's go into the city's
+  and an offline one alike, so the preview and the baked cells draw the same. A lot's piece made so, bent or cut where its
+  tiling ends (`CutPiece`), is kept apart as well, its triangles by its identity (`UDreamCityData::MadePieces`, data
+  version 30), for a lot grown again at run time to draw it so ([Runtime.md](Runtime.md)). A street profile's go into the city's
   surfaces too, of a kind of their own (`StreetPiece`) that is not a building's, so that a city grown at run time draws
   them with its streets and grows only its buildings again (`Runtime.md`). They are untinted: a tint is custom data of
   an instance, and a surface has none. A mesh with no source to read, or a box standing in for a mesh, is laid on its
@@ -135,7 +149,13 @@ be walked on; a section whose surface kept what a mesh authored is written with 
 is built without computing normals and tangents over it, only where none were kept, which is the polygons' and the
 streets' -- those computed along the texture without MikkTSpace, as there is nothing else to blend over. The channels
 the mesh has past the first are the mesh's own, so its second is what the engine takes for lightmap coordinates, as for
-the piece itself; none are generated) and its pieces as an
+the piece itself; none are generated; it builds in the background, the next cell laid while it does, and the bake saves
+once every mesh and its distance field is built. A cell is large, and a mesh's distance field has at most so many voxels
+along a side, which a cell's has already: most of a bake of a large city goes on them. The city's `DistanceFields` says
+how finely they are built: `Full`, as any mesh; `Half`, half as many voxels along the cell's longest side, each as large
+along every side -- some 2 m in a cell of 128 m -- built several times faster, for software tracing and distance field
+shadows and occlusion a little coarser; `Off`, none, which hardware ray tracing does without. Changing it builds every
+cell again) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
@@ -158,9 +178,12 @@ that keep their GUID, and however deep the map lies, the paths stay short enough
 city's content mount even before the map is saved. In a partitioned world a bake loads only its own city's cell and lot actors, whose
 descriptors name their city (`DreamCityCity`); actors saved before descriptors did are loaded to be read until they
 are saved again. Rebaking an older map moves its cells off the shared `<asset>_Cells` meshes. Those legacy meshes,
-legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are retained because another map may still
-reference them. Existing detached lot actors remain untouched. Unreferenced old meshes can be removed separately
-after checking their referencers.
+legacy `<asset>_Lots` meshes, and namespaces left behind by Save As are kept while another map may still use them.
+Existing detached lot actors remain untouched. Once no map uses one of those meshes any more -- it is on disk, no
+package the asset registry knows of refers to it, and nothing has it loaded, as an unsaved map's are -- a bake of the
+city removes it (`DreamCityEditor::RemoveUnusedMeshes`): so the old shared meshes go once every map that drew them has
+been baked again and saved. In the editor nothing goes while the registry is still finding assets; a commandlet's bake
+searches them all first.
 
 ## In the editor
 
@@ -180,9 +203,9 @@ city's last compile found -- this session's, or the report on disk when it is of
 from -- filtered by severity or text; double-click one to open its line in VS Code (`DreamCityEditor::OpenSource`:
 VS Code's command line on the PATH or where its installer puts it, else what the system opens the file with).
 **Compile**, **Bake Into Cells**, **Open Source** and **Select** act on the chosen city. **Live**
-(`bRemakeWhenSourcesChange`) compiles a city drawn as a preview again, quietly, as soon as one of its sources is
-written -- what is saved in a text editor shows in the level -- and tries again on every write while it does not
-compile; a city baked into cells is only said to be out of date. **Level** is `bRemakeWhenLevelChanges` (below).
+(`bRemakeWhenSourcesChange`) compiles a city again, quietly, as soon as one of its sources is written -- what is saved
+in a text editor shows in the level -- and tries again on every write while it does not compile; a city baked into cells
+is baked into them again, as following the level bakes it. **Level** is `bRemakeWhenLevelChanges` (below).
 **Show Traffic** on the city's actor draws its lanes, the ways across its junctions and its walkways over it
 (`Roads.md`, What moves along the streets).
 
@@ -209,7 +232,7 @@ too. While
 a spline or a point of it is dragged, a city drawn as a preview follows it every frame; a city baked into cells is
 baked again when the drag ends. Made again this way, a city shows no progress and writes nothing to the message log;
 its report is written as always. `bRemakeWhenLevelChanges` on the actor turns it off
-(`DreamCity.City.LevelEdits.*`).
+(`DreamCity.City.LevelEdits.*`): such a city is then only told of, once a change ends, as having fallen behind its level.
 
 A Dream City Plot (`City.md`, Plots) is followed the same way, whatever paths the city reads: it is a landmark of the cities
 it is for, so moving it, reshaping it (a box's extent, a spline's points), editing its setback, grammar or height, renaming it,
@@ -239,15 +262,18 @@ shape, grammar and kit are as they were is not grown again. The bake keeps every
 under a fingerprint of what gathering them read -- the lot's building, the slots of its kit, the hands on its pieces,
 whether the meshes they ask for are there; the face of the junction, its kerbs and the cuts its roads make in it -- and
 gathers a lot or a junction again only when one of those changed; the asset comes out the same as one baked from nothing,
-in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve is
-gathered every time. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
+in content and in order, with the same identities. A lot with a piece cut out of its mesh or bent along a curve is kept
+too, with what each mesh it read was then -- its source as last committed, the settings it is built with, its materials
+-- and gathered again once one of those is not. The preview then draws again only what moved (above). A compile asked for by hand starts afresh.
 
 A rule, a height, a grammar or a dab of paint changed, with the roads left alone, fuses and shapes nothing again: the
 island is built in 16 ms where it took 41, the medieval town in 60 ms where it took 141 (the rule changes its lots,
 which are cut again, and their buildings grown again). Built again unchanged, the island takes 12 ms and the medieval
-town 21, growing their buildings 5 ms and 4 where it took 9 and 12. A road moved gains nothing from the layout cache --
-fusing is the whole city's work, not a road's, and every round of the layout fuses it again -- and only the blocks it
-reaches are cut again, and the lots on them grown and baked again: moving a point of an arterial a few metres builds the
+town 21, growing their buildings 5 ms and 4 where it took 9 and 12. A road moved gains little from the layout cache --
+fusing a level is the whole level's work, not a road's, and every round of the layout fuses it again -- but the levels it
+is not on are taken as PCGEx fused them before (`FDreamCityLevelCache`, under the lines each level gave PCGEx): a ramp of
+an interchange moved fuses that ramp's level again and nothing else, and a street moved fuses the ground and none of the
+raised or sunken roads. Only the blocks a moved road reaches are cut again, and the lots on them grown and baked again: moving a point of an arterial a few metres builds the
 island in 47 ms and the medieval town in 100, and remakes them, baked and drawn, in 0.10 s and 0.19 s (the Tokyo quarter
 (152 lots) in 0.03 s). Of that the island's bake is 16 ms, where gathering every lot and junction took 44, and the
 medieval town's 34 ms, where it took 59. What is left is mostly fusing the network, cutting the blocks the road reaches
@@ -269,6 +295,19 @@ drawn over the level in its layers' colours, seen through what stands on it, the
 drawn as a preview whose `.dct` reads the paint follows each dab as the stroke is made; a city baked into cells is
 baked again when the stroke ends.
 
+### Drawing a city's roads as splines
+
+A city whose roads its `.dct` writes out point by point, `Name = line(...)`, has them drawn as Dream City splines in its map
+by `-run=DreamCityDrawRoads -City=<file> [-Map=/Game/...] [-Folder=<City>/Roads] [-Write]`, so a hand can shape them in the
+level (above, Following the level). Each road of the network becomes a spline labelled with its name in the folder, its
+points as written -- each a straight one, heights kept, closed where the road is -- and its identity, the hash of its name a
+road written in the text has, so every block and lot that hangs off it is kept; its statement becomes
+`spline("Folder/Name", Class = ..., Level = ..., Title = ...)`. Without `-Write` it says what it would draw and changes
+nothing; a spline already at one of the paths stops it. With it, it builds the city from the text as it was and from the
+splines, and writes the map and the `.dct` -- the text as it was kept beside it, `<file>.before-splines` -- only where the
+two are the same city, every lot in identity and outline. A road it draws is a polyline to start with: a point switched to a
+curve in the viewport is read as the curve, within 10 cm. The map defaults to the asset's, `/Game/DreamCity/<file name>_Map`.
+
 ## The commandlet
 
 ```powershell
@@ -276,7 +315,9 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
 runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview]
-[-CellSize=<cm>] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly. `-Grammar`
+[-CellSize=<cm>] [-FarCells[=<cm>]] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly.
+`-FarCells` makes the asset's far cells once it is baked, for a city grown at run time to draw far away (`Runtime.md`, Far
+cells): at the size given, else the size they were made at last, else 128 m. `-Grammar`
 grows every lot a grammar builds with the one named instead -- the same lots in another style, for comparing styles --
 through overrides that last only the run; the city must import it, and reserved lots and landmarks keep theirs. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
 `_Map`. A map that is already there is loaded first and the city's splines, and the plots for its city actor (`City.md`,

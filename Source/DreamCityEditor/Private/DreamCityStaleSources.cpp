@@ -6,6 +6,7 @@
 #include "DirectoryWatcherModule.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLevelFingerprint.h"
 #include "DreamCityReevaluation.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
@@ -36,6 +37,8 @@ namespace DreamCityStaleSourcesPrivate
 		FWatch()
 		{
 			MapOpened = FEditorDelegates::OnMapOpened.AddRaw(this, &FWatch::OnMapOpened);
+			// A city that does not follow its level is looked at again when what it read of it changes.
+			PreviousUnfollowed = DreamCity::Reevaluation::SetUnfollowedHandler([this](ADreamCityActor&) { Schedule(false); });
 			FDirectoryWatcherModule& Module = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
 			IDirectoryWatcher* Watcher = Module.Get();
 			if (!Watcher)
@@ -56,6 +59,7 @@ namespace DreamCityStaleSourcesPrivate
 
 		~FWatch()
 		{
+			DreamCity::Reevaluation::SetUnfollowedHandler(MoveTemp(PreviousUnfollowed));
 			FEditorDelegates::OnMapOpened.Remove(MapOpened);
 			FTSTicker::GetCoreTicker().RemoveTicker(Pending);
 			FDirectoryWatcherModule* Module = FModuleManager::GetModulePtr<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
@@ -70,6 +74,7 @@ namespace DreamCityStaleSourcesPrivate
 
 	private:
 		FDelegateHandle MapOpened;
+		TFunction<void(ADreamCityActor&)> PreviousUnfollowed;
 		TArray<TPair<FString, FDelegateHandle>> Watches;
 		FTSTicker::FDelegateHandle Pending;
 
@@ -124,7 +129,7 @@ namespace DreamCityStaleSourcesPrivate
 				for (TActorIterator<ADreamCityActor> It(World); It; ++It)
 				{
 					const FDreamCityCompileRecord* Record = LastCompile(**It);
-					if (Record && !Record->bBuilt && It->bPreview && It->bRemakeWhenSourcesChange)
+					if (Record && !Record->bBuilt && It->bRemakeWhenSourcesChange)
 					{
 						DreamCity::Reevaluation::MarkDirty(**It);
 					}
@@ -137,13 +142,10 @@ namespace DreamCityStaleSourcesPrivate
 				{
 					continue;
 				}
-				TArray<FString> Names;
-				for (const FDreamCitySourceChange& Change : Stale.Changes)
-				{
-					Names.Add(Change.bMissing ? FString::Printf(TEXT("%s (gone)"), *Change.Source) : Change.Source);
-				}
-				// Live: a city drawn as a preview compiles again on the write, quietly; what it found is in Dream City.
-				if (bFollow && Actor->bPreview && Actor->bRemakeWhenSourcesChange)
+				const TArray<FString> Names = Stale.Names();
+				// Live: a city compiles again on the write, quietly -- baked into its cells again where it is baked into them;
+				// what it found is in Dream City.
+				if (bFollow && Actor->bRemakeWhenSourcesChange && !Stale.Changes.IsEmpty())
 				{
 					DreamCity::Reevaluation::MarkDirty(*Actor);
 					continue;
@@ -179,6 +181,20 @@ namespace DreamCityStaleSourcesPrivate
 
 namespace DreamCityEditor
 {
+	TArray<FString> FDreamCityStaleCity::Names() const
+	{
+		TArray<FString> Out;
+		for (const FDreamCitySourceChange& Change : Changes)
+		{
+			Out.Add(Change.bMissing ? FString::Printf(TEXT("%s (gone)"), *Change.Source) : Change.Source);
+		}
+		if (bLevel)
+		{
+			Out.Add(TEXT("what it read of the level"));
+		}
+		return Out;
+	}
+
 	TArray<FDreamCityStaleCity> StaleCities(UWorld& World, const FDreamCityProjectSources& Sources)
 	{
 		TArray<FDreamCityStaleCity> Out;
@@ -188,10 +204,15 @@ namespace DreamCityEditor
 			{
 				continue;
 			}
-			TArray<FDreamCitySourceChange> Changes = DreamCity::Project::ChangedSources(It->City->Sources, Sources);
-			if (!Changes.IsEmpty())
+			FDreamCityStaleCity Stale;
+			Stale.Actor = *It;
+			Stale.Changes = DreamCity::Project::ChangedSources(It->City->Sources, Sources);
+			// A city compiled with this level: what it read of it then against what is there now.
+			const uint64 Read = It->City->LevelFingerprint;
+			Stale.bLevel = Read != 0 && DreamCity::Project::LevelFingerprint(World, *It, It->City->LevelPaths) != Read;
+			if (!Stale.Changes.IsEmpty() || Stale.bLevel)
 			{
-				Out.Add({ *It, MoveTemp(Changes) });
+				Out.Add(MoveTemp(Stale));
 			}
 		}
 		return Out;

@@ -41,6 +41,32 @@ namespace DreamCityDrawingPrivate
 			return FLinearColor(0.13f, 0.22f, 0.10f);
 		case EDreamCitySurfaceKind::Viaduct:
 			return FLinearColor(0.30f, 0.29f, 0.27f);
+		case EDreamCitySurfaceKind::Tunnel:
+			return FLinearColor(0.36f, 0.35f, 0.33f);
+		case EDreamCitySurfaceKind::Retaining:
+			return FLinearColor(0.42f, 0.40f, 0.37f);
+		case EDreamCitySurfaceKind::Cable:
+			return FLinearColor(0.02f, 0.02f, 0.02f);
+		case EDreamCitySurfaceKind::Kerb:
+			return FLinearColor(0.45f, 0.44f, 0.42f);
+		case EDreamCitySurfaceKind::Glazing:
+			return FLinearColor(0.30f, 0.36f, 0.40f);
+		case EDreamCitySurfaceKind::Lettering:
+			return FLinearColor(0.85f, 0.85f, 0.82f);
+		case EDreamCitySurfaceKind::BusLane:
+			return FLinearColor(0.16f, 0.07f, 0.05f);
+		case EDreamCitySurfaceKind::MarkingYellow:
+			return FLinearColor(0.62f, 0.40f, 0.05f);
+		case EDreamCitySurfaceKind::BikeLane:
+			return FLinearColor(0.27f, 0.08f, 0.05f);
+		case EDreamCitySurfaceKind::ColourPaving:
+			return FLinearColor(0.17f, 0.05f, 0.04f);
+		case EDreamCitySurfaceKind::Tactile:
+			return FLinearColor(0.62f, 0.45f, 0.04f);
+		case EDreamCitySurfaceKind::Hump:
+			return FLinearColor(0.02f, 0.02f, 0.02f);
+		case EDreamCitySurfaceKind::HumpYellow:
+			return FLinearColor(0.62f, 0.40f, 0.05f);
 		case EDreamCitySurfaceKind::Building:
 		case EDreamCitySurfaceKind::StreetPiece:
 		{

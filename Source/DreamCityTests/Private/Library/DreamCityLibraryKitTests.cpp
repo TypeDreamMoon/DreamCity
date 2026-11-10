@@ -3,7 +3,8 @@
 // The library's kits against the meshes made for them (-run=DreamCityKitMeshes, in the plugin's content): every slot
 // names a mesh that is there, each mesh fills exactly the box its slot gives, every material a slot or a palette names
 // is there, and the island compiles with them read from the assets, its polygons' materials and every street surface's
-// there too; its arterials and collectors are dressed by the library's street profiles.
+// there too; its arterials and collectors are dressed by the library's street profiles, and their junctions' corners by
+// its corner profile.
 
 #include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
@@ -207,8 +208,28 @@ bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
 		FDreamCityStreetPiece Piece;
 		Roads.FindOrAdd(Class) += RoadClass && DreamCity::StreetPiece(Built.Layout, SubEdge, *RoadClass, false, Piece) ? 1 : 0;
 	}
+	int32 Corners = 0;
+	int32 CornersWrong = 0;
+	int32 Signals = 0;
+	int32 SignalPoints = 0;
 	for (const FDreamCityDressedStreet& Street : Built.Streets)
 	{
+		// The corners of their junctions, by the library's corner profile: a traffic light, its middle lens marked, where
+		// the junction has lights.
+		if (Street.IsCorner())
+		{
+			++Corners;
+			CornersWrong += Street.Profile == TEXT("StreetCorner") ? 0 : 1;
+			for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				Signals += Instance.Slot == TEXT("SignalStart") || Instance.Slot == TEXT("SignalEnd") ? 1 : 0;
+			}
+			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				SignalPoints += Point.Tags.Contains(TEXT("signal")) ? 1 : 0;
+			}
+			continue;
+		}
 		const FName Class = Built.Layout.Network.SubEdges[Street.SubEdge].Class;
 		const FName* Expected = ProfileOf.Find(Class);
 		Wrong += Expected && *Expected == Street.Profile ? 0 : 1;
@@ -225,7 +246,11 @@ bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
 			Roads.FindRef(Class.Key) > 0 && Dressed.FindRef(Class.Key) == Roads.FindRef(Class.Key));
 	}
 	TestEqual(TEXT("no local is"), Dressed.FindRef(TEXT("Local")), 0);
-	for (const TCHAR* Slot : { TEXT("Lamp"), TEXT("Tree"), TEXT("Bollard"), TEXT("Bench"), TEXT("Kerb") })
+	TestTrue(FString::Printf(TEXT("their junctions' corners are dressed (%d)"), Corners), Corners > 0);
+	TestEqual(TEXT("each by the library's corner profile"), CornersWrong, 0);
+	TestTrue(FString::Printf(TEXT("traffic lights stand at the corners (%d)"), Signals), Signals > 0);
+	TestEqual(TEXT("each with its middle lens marked"), SignalPoints, Signals);
+	for (const TCHAR* Slot : { TEXT("Lamp"), TEXT("Tree"), TEXT("Bollard"), TEXT("Bench") })
 	{
 		TestTrue(FString::Printf(TEXT("%ss stand along them (%d)"), Slot, Slots.FindRef(Slot)), Slots.FindRef(Slot) > 0);
 	}
@@ -236,9 +261,8 @@ bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
 			AddError(Diagnostic.ToString());
 		}
 	}
-	AddInfo(FString::Printf(TEXT("%d arterials and %d collectors dressed: %d lamps, %d trees, %d bollards, %d benches, %d kerb stones"), Dressed.FindRef(TEXT("Arterial")),
-		Dressed.FindRef(TEXT("Collector")), Slots.FindRef(TEXT("Lamp")), Slots.FindRef(TEXT("Tree")), Slots.FindRef(TEXT("Bollard")), Slots.FindRef(TEXT("Bench")),
-		Slots.FindRef(TEXT("Kerb"))));
+	AddInfo(FString::Printf(TEXT("%d arterials and %d collectors dressed: %d lamps, %d trees, %d bollards, %d benches"), Dressed.FindRef(TEXT("Arterial")),
+		Dressed.FindRef(TEXT("Collector")), Slots.FindRef(TEXT("Lamp")), Slots.FindRef(TEXT("Tree")), Slots.FindRef(TEXT("Bollard")), Slots.FindRef(TEXT("Bench"))));
 	return true;
 }
 

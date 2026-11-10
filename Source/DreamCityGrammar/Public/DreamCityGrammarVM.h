@@ -8,6 +8,21 @@
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
 
+/**
+ * What a street or corner profile reads as field.<Name>: a city's fields where a place is, as a road of a class on a layer
+ * sees them -- what was painted over them, what stands there, the road's class, the block, each field's default
+ * (FDreamCityFields). Read from any thread while roads are dressed.
+ */
+class IDreamCityFields
+{
+public:
+	virtual ~IDreamCityFields() = default;
+
+	/** The field's value at a point of the world for a road of Class on Layer: an amount, or a kind's number. False for a
+	 *  field the city does not have. */
+	virtual bool Sample(FName Field, const FVector& Point, FName Class, int32 Layer, double& OutValue) const = 0;
+};
+
 struct FDreamCityExpandOptions
 {
 	/** The symbol the lot starts as; none means the grammar's own start symbol (Lot). */
@@ -30,6 +45,9 @@ struct FDreamCityExpandOptions
 	 *  grammar that runs away on a lot it was not written for builds nothing rather than millions of pieces. */
 	int32 MaxScopes = 1 << 20;
 	int32 MaxInstances = 1 << 18;
+
+	/** The city's fields, for a profile's field.<Name>; none, and every field reads 0 with a warning. Not owned. */
+	const IDreamCityFields* Fields = nullptr;
 };
 
 /** What a street profile reads of the road it dresses, as road.<name>: centimetres for lengths. */
@@ -54,6 +72,83 @@ namespace DreamCity::RoadValues
 
 	/** 0 on the ground, above it for raised roads, below for sunken ones. */
 	inline const FName Layer = TEXT("layer");
+
+	/** 1 where the road has a title to write on its name plates, else 0. */
+	inline const FName Titled = TEXT("titled");
+}
+
+/**
+ * What a corner profile reads of the corner it dresses, as corner.<name>: centimetres for lengths, degrees for angles. A
+ * corner runs along its kerb from where the first road's kerb meets the junction to where the last road's does, the junction
+ * on its left and the sidewalk on its right (FDreamCityCornerPiece).
+ */
+namespace DreamCity::CornerValues
+{
+	/** Along the kerb, from the first road's cut to the last's. */
+	inline const FName Length = TEXT("length");
+
+	/** Kerb to street line: the narrower of the two roads' sidewalks. */
+	inline const FName Sidewalk = TEXT("sidewalk");
+
+	/** How many roads meet at the junction. */
+	inline const FName Legs = TEXT("legs");
+
+	/** 1 where the junction has traffic lights, else 0. */
+	inline const FName Signals = TEXT("signals");
+
+	/** How wide the corner opens between its two roads: 90 at a square corner, more than 180 outside a bend, 360 round a
+	 *  dead end. */
+	inline const FName Angle = TEXT("angle");
+
+	/** The two roads' classes' ranks. */
+	inline const FName FirstRank = TEXT("first_rank");
+	inline const FName LastRank = TEXT("last_rank");
+
+	/** The lanes on the corner's side of each road that run into the junction: where traffic arrives by the corner. */
+	inline const FName FirstIn = TEXT("first_in");
+	inline const FName LastIn = TEXT("last_in");
+
+	/** 1 where each of the two roads has a title to write on its name plates, else 0. */
+	inline const FName FirstTitled = TEXT("first_titled");
+	inline const FName LastTitled = TEXT("last_titled");
+
+	/** How each of the two roads comes into the junction (DreamCity::JunctionRules): 0 on its way, 1 giving way, 2 stopping
+	 *  first, 3 by lights. */
+	inline const FName FirstControl = TEXT("first_control");
+	inline const FName LastControl = TEXT("last_control");
+
+	/** 1 where traffic coming in by each of the two roads is to be shown which way leads where -- its class says Directions,
+	 *  it comes in by the corner and the junction has three roads or more -- else 0 (Grammar.md, Direction signs). */
+	inline const FName FirstDirections = TEXT("first_directions");
+	inline const FName LastDirections = TEXT("last_directions");
+
+	/** 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its two roads says
+	 *  CornerPosts, the junction has three roads or more and the corner opens less than 150 degrees, one traffic turns
+	 *  round -- else 0 (Grammar.md, Corner profiles). */
+	inline const FName Posts = TEXT("posts");
+}
+
+/**
+ * What a gore profile reads of the gore it dresses, as gore.<name>: centimetres for lengths, degrees for angles. A gore runs
+ * from where two roads' facing edges part out to its nose, where they are 3 m apart (FDreamCityGore).
+ */
+namespace DreamCity::GoreValues
+{
+	/** Along its middle from where its sides part to its nose, less the parapet across the nose of one on a deck. */
+	inline const FName Length = TEXT("length");
+
+	/** Across its nose. */
+	inline const FName Width = TEXT("width");
+
+	/** How wide it opens between its sides. */
+	inline const FName Angle = TEXT("angle");
+
+	/** 1 where traffic beside it runs out along it towards its nose -- a road parting from another -- so that the nose faces
+	 *  it; 0 where the two join. */
+	inline const FName Faced = TEXT("faced");
+
+	/** 0 on the ground, above it on a deck, below it for sunken roads. */
+	inline const FName Layer = TEXT("layer");
 }
 
 /**
@@ -73,7 +168,8 @@ struct FDreamCityRoadSection
 	double Width = 0;
 	double Length = 0;
 
-	/** road.<name>, by the names DreamCity::RoadValues gives. */
+	/** road.<name>, by the names DreamCity::RoadValues gives; for a corner, corner.<name>, by DreamCity::CornerValues; for a
+	 *  gore, gore.<name>, by DreamCity::GoreValues. */
 	TMap<FName, double> Values;
 
 	/** The road the section is laid along, world space: its centreline from the section's start to its end, a joint to
@@ -82,6 +178,18 @@ struct FDreamCityRoadSection
 	 *  one that runs straight and level, Deform is Stretch. */
 	FDreamCityDeformCurve Road;
 	double Right = 0;
+
+	/** How high a sidewalk stands above the carriageway, cm, and where across the section the carriageway lies, from RoadFrom
+	 *  to RoadTo: what a profile lays in a box whose middle is off the carriageway stands on a sidewalk, Kerb higher -- a
+	 *  piece and the points laid with it alike. A corner's section is sidewalk all across, and has no carriageway. */
+	double Kerb = 0;
+	double RoadFrom = 0;
+	double RoadTo = 0;
+
+	/** The road's class and its layer -- 0 on the ground -- as the city's fields see them (FDreamCityExpandOptions::Fields):
+	 *  what the class gives a field, and which layer's paint lies over it. */
+	FName Class;
+	int32 Layer = 0;
 };
 
 namespace DreamCity::Grammar

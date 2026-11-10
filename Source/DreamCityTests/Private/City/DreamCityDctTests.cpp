@@ -535,12 +535,25 @@ bool FDreamCityDctJunctionRoomTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("JunctionRoom, as given"), Given.City.Pipeline.Steps[0].Op == EDreamCityPipelineOp::JunctionRoom && Given.City.Pipeline.Steps[0].Slack == 30.0);
 	}
 
-	// Left out, its Slack is the one a step has without being told.
+	// Left out, its Slack is the one a step has without being told, and it leaves roads drawn by hand as they are.
 	const FDreamCityDctResult Plain = CompilePipeline(TEXT("JunctionRoom();"));
 	if (TestEqual(TEXT("one operator, with nothing said"), Plain.City.Pipeline.Steps.Num(), 1))
 	{
 		TestEqual(TEXT("its Slack"), Plain.City.Pipeline.Steps[0].Slack, FDreamCityPipelineStep().Slack);
+		TestFalse(TEXT("not told Hand"), Plain.City.Pipeline.Steps[0].bHand);
 	}
+
+	// Told Hand, it and the two others that may be tidy roads drawn by hand too.
+	const FDreamCityDctResult Hand = CompilePipeline(TEXT("Realign(MinAngle = 30deg, Hand = true); JunctionSpacing(Min = 25m, Hand = true); JunctionRoom(Hand = true);"));
+	LogDiagnostics(*this, Hand);
+	if (TestEqual(TEXT("three operators told Hand"), Hand.City.Pipeline.Steps.Num(), 3))
+	{
+		TestTrue(TEXT("Realign"), Hand.City.Pipeline.Steps[0].Op == EDreamCityPipelineOp::Realign && Hand.City.Pipeline.Steps[0].bHand);
+		TestTrue(TEXT("JunctionSpacing"), Hand.City.Pipeline.Steps[1].Op == EDreamCityPipelineOp::JunctionSpacing && Hand.City.Pipeline.Steps[1].bHand
+			&& Hand.City.Pipeline.Steps[1].MinSpacing == 2500.0);
+		TestTrue(TEXT("JunctionRoom"), Hand.City.Pipeline.Steps[2].Op == EDreamCityPipelineOp::JunctionRoom && Hand.City.Pipeline.Steps[2].bHand);
+	}
+	TestTrue(TEXT("Hand is a yes or a no"), CompilePipeline(TEXT("JunctionRoom(Hand = 3m);")).HasErrors());
 
 	const FDreamCityDctResult Wrong = CompilePipeline(TEXT("JunctionRoom(Reach = 5m);"));
 	TestEqual(TEXT("an argument it does not take is an error"), Wrong.Diagnostics.Num(), 1);
@@ -702,7 +715,9 @@ bool FDreamCityDctDemoTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d lots: %d in the core, %d in the fringe"), City.Lots.Num(), Core, Fringe));
-	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 50 && Plazas > 0);
+	// How many lots its few core blocks are cut into turns on where the fills' streets fall, to the micron: 45 of them since
+	// the city is laid out from its points to a micron, 64 before.
+	TestTrue(FString::Printf(TEXT("the core has lots (%d) and plazas (%d)"), Core, Plazas), Core > 30 && Plazas > 0);
 	TestTrue(FString::Printf(TEXT("the fringe has lots (%d) and parks (%d)"), Fringe, Parks), Fringe > 100 && Parks > 0);
 	// A block that two quarters' streets no longer part -- a street a fill laid leaves along an arterial or at a sharp angle goes --
 	// takes the district of the nearer site, so a few core lots reach a little past a quarter.
@@ -809,7 +824,7 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("city A {\n  network { pipeline { Straighten(MaxTurn = 60deg); } }\n}"), WrongArgument, 2, 35, Error },
 		{ TEXT("city A {\n  network { pipeline { Fuse(MinAngle = 3m); } }\n}"), Dimension, 2, 40, Error },
 		{ TEXT("city A {\n  network { class L { Profile = 3m; } }\n}"), WrongArgument, 2, 33, Error },
-		{ TEXT("city A {\n  network { transit { class M { } L = circle(Radius = 50m, Class = M); } }\n}"), WrongArgument, 2, 39, Error },
+		{ TEXT("city A {\n  network { transit { class M { } L = splines(\"Rails\", Class = M); } }\n}"), WrongArgument, 2, 39, Error },
 		{ TEXT("city A {\n  network { transit { L = circle(Radius = 50m, Class = Q, Level = 1); } }\n}"), UnknownName, 2, 56, Error },
 		{ TEXT("city A {\n  network { transit { class M { Width = 2m; } } }\n}"), WrongArgument, 2, 29, Error },
 		{ TEXT("city A {\n  network { transit { class M { Tracks = 3; } } }\n}"), WrongArgument, 2, 42, Error },

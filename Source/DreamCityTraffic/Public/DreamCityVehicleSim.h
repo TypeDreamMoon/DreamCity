@@ -5,7 +5,10 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentPool.h"
 #include "DreamCityAgents.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTraffic.h"
+#include "DreamCityTrafficPolicy.h"
 
 class FDreamCityLaneGraph;
 
@@ -22,6 +25,9 @@ struct FDreamCityVehicleKind
 	double Width = 180.0;
 
 	double Weight = 1.0;
+
+	/** A bus: it may drive the lanes for buses alone. The traffic makes none of its own: they are added, and run lines. */
+	bool bBus = false;
 };
 
 /** How traffic drives, how its junctions are run and how many vehicles there are, round which viewers. */
@@ -46,6 +52,10 @@ struct FDreamCityTrafficSettings
 	/** How fast a vehicle takes a turn through a junction, and turns back at a dead end, cm/s. */
 	double TurnSpeed = 700.0;
 	double UTurnSpeed = 300.0;
+
+	/** How hard a turn through a junction pushes a vehicle sideways at most, cm/s²: it takes the turn no faster than its
+	 *  tightest bend allows, the square root of this and the bend's radius. */
+	double TurnLateral = 300.0;
 
 	// Lane changes, as MOBIL has them: a vehicle moves over to a lane beside its own going the same way where it would speed
 	// up more there, by ChangeGain, counting at Politeness what it costs the vehicle it pulls in ahead of, which need brake no
@@ -78,6 +88,13 @@ struct FDreamCityTrafficSettings
 	/** Between one road's yellow and the next one's green, every road waits, for the junction to clear. */
 	double AllRed = 2.0;
 
+	/** Merging onto a freeway, a vehicle gives way to whoever on it would reach where it joins before it, or within this
+	 *  many seconds after; and so where no lights stand, to whoever has the way over it (DreamCity::JunctionRules). */
+	double YieldTime = 3.0;
+
+	/** At a stop sign, how long a vehicle stands at the line before it goes on when the way is clear, s. */
+	double StopTime = 1.0;
+
 	// The vehicles there are: as many as Density asks of the lanes within SpawnRadius of the viewers, MaxVehicles at most.
 
 	/** Vehicles to a kilometre of lane. */
@@ -100,6 +117,35 @@ struct FDreamCityTrafficSettings
 
 	/** A vehicle stood still this long where no viewer sees it is taken away, s: what is stuck does not stay stuck. */
 	double StuckTime = 60.0;
+};
+
+/** What a vehicle is told of how it drives, over what the traffic's settings say: by its behaviour, say. */
+struct FDreamCityVehicleOrders
+{
+	/** How fast it likes to go, and the time it keeps behind the vehicle ahead, as shares of what it would. */
+	double SpeedFactor = 1.0;
+	double HeadwayFactor = 1.0;
+
+	/** How much it counts what moving over costs the vehicle it pulls in ahead of; below 0, as the traffic does. */
+	double Politeness = -1.0;
+
+	/** Whether it moves over to other lanes: as the traffic does (0), whether the traffic does or not (1), never (-1). */
+	int8 ChangeLanes = 0;
+
+	/** It stops where it is, and stays stopped. */
+	bool bHold = false;
+
+	/** It goes the first step no viewer sees it. */
+	bool bLeave = false;
+
+	/** It stays however far it is from every viewer and however long it stands: a line's bus or tram, whose traffic takes it
+	 *  away itself. */
+	bool bStay = false;
+
+	/** It stops with its front at its goal, as at a stop line, and stands there once it comes to it: a bus at its stop. */
+	bool bStopAtGoal = false;
+
+	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
 };
 
 /** Where a vehicle's front is on the tracks: the track, how far along it, and the track it came off, where its back may still be. */
@@ -151,6 +197,21 @@ struct FDreamCityVehicle
 	int32 ChangedFrom = INDEX_NONE;
 	double ChangeDelta = 0.0;
 	double SinceChange = TNumericLimits<double>::Max();
+
+	/** What it is told, over the traffic's settings. */
+	FDreamCityVehicleOrders Orders;
+
+	/** Where it is going -- a lane, and how far along it -- and the tracks it goes on by from the one it is on, that one first;
+	 *  GoalTrack INDEX_NONE for nowhere in particular. */
+	int32 GoalTrack = INDEX_NONE;
+	double GoalDistance = 0.0;
+	TArray<int32> Route;
+
+	/** It came to its goal: it drives on as it chooses, until told otherwise. */
+	bool bArrived = false;
+
+	/** It has stood at the stop line of a road that stops before the junction ahead: it may go on when the way is clear. */
+	bool bStoppedAtLine = false;
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -187,10 +248,12 @@ class DREAMCITYTRAFFIC_API FDreamCityVehicleSim
 public:
 	/**
 	 * Traffic on Graph. SpeedLimits are each track's, cm/s, by track; Kinds the vehicles it makes, by weight; one made at
-	 * 4.5 by 1.8 m when there are none.
+	 * 4.5 by 1.8 m when there are none. Controlled says, lane by lane, which are a freeway's: no junction one runs through
+	 * has lights, and a movement onto one from a lane that is not gives way.
 	 */
 	FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph> InGraph, TArray<double> InSpeedLimits, TArray<FDreamCityVehicleKind> InKinds,
-		const FDreamCityTrafficSettings& InSettings, uint64 Seed);
+		const FDreamCityTrafficSettings& InSettings, uint64 Seed, TArray<bool> InControlled = TArray<bool>(),
+		TArray<FDreamCityLaneRule> InLaneRules = TArray<FDreamCityLaneRule>(), TMap<int32, EDreamCityControl> InNodeControls = TMap<int32, EDreamCityControl>());
 
 	/** One step of DeltaSeconds, round Viewers. */
 	void Step(double DeltaSeconds, TConstArrayView<FDreamCityViewer> Viewers);
@@ -205,6 +268,28 @@ public:
 
 	/** Makes a vehicle's place told from outside, or the traffic's again. */
 	bool SetExternal(const FDreamCityAgentHandle& Vehicle, bool bExternal);
+
+	/** Tells a vehicle how to drive, from the next step on, until told again. */
+	bool SetOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityVehicleOrders& Orders);
+
+	/** Sends a vehicle Distance along the lane Track by the shortest way, turning at each junction as it goes; it drives on
+	 *  as it chooses once it comes there (bArrived). False, and nowhere in particular, where there is no way there. */
+	bool SetGoal(const FDreamCityAgentHandle& Vehicle, int32 Track, double Distance);
+
+	/** Sends a vehicle nowhere in particular. */
+	bool ClearGoal(const FDreamCityAgentHandle& Vehicle);
+
+	/**
+	 * Sends a vehicle along Tracks, the track it is on among them, to Distance along the last, a lane: through the junctions
+	 * as they go, and over to the lane beside its own where the next of them is that lane, as soon as there is room -- told
+	 * never to move over itself (FDreamCityVehicleOrders::ChangeLanes), or not. Where it does not come onto a track of its way
+	 * it is sent there by the shortest way, as SetGoal sends it. False where it is on none of Tracks or the last is no lane.
+	 */
+	bool SetWay(const FDreamCityAgentHandle& Vehicle, TConstArrayView<int32> Tracks, double Distance);
+
+	/** How many come where, and of what kinds: per lane, a factor of the density and the kinds' weights there
+	 *  (FDreamCityPlaces::Density); empty, everywhere as the settings say. Vehicles already about stay. */
+	void SetDensity(FDreamCityDensity InDensity);
 
 	/**
 	 * How far along a vehicle's way the point of it nearest Location is, from its front's place -- back as far as Back, on as
@@ -243,6 +328,20 @@ public:
 		return Settings;
 	}
 
+	/** Sets the traffic's time, s: the lights turn by it. For traffic just made, so that it runs on the city's clock. */
+	void SetTime(const double InTime)
+	{
+		Time = InTime;
+	}
+
+	/** Who answers for the vehicles where they decide (DreamCityTrafficPolicy.h); none puts back the traffic's own. */
+	void SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolicy);
+
+	IDreamCityTrafficPolicy& GetPolicy() const
+	{
+		return *Policy;
+	}
+
 	/** Takes these settings from the next step on: how vehicles drive and change lanes, and how many come and go where. The
 	 *  lights' times, the speeds through junctions and the side traffic keeps to stay as the traffic was made with. */
 	void SetSettings(const FDreamCityTrafficSettings& InSettings);
@@ -276,6 +375,15 @@ public:
 	/** A digest of every vehicle's state, for telling two runs apart. */
 	uint32 Digest() const;
 
+	/**
+	 * Writes all the traffic is now to Ar -- every vehicle in its slot, the count it numbers them by, its time, where its stream
+	 * is, the lanes it last found round the viewers -- or, loading, takes that back, to go on from there as it would have: the
+	 * same steps after as there would have been. Loading takes only what was written for the same lanes and kinds, and none of
+	 * it where any is amiss: false, and the traffic as it was. What it is told from outside -- its policy, its obstacles, its
+	 * density -- it is told again.
+	 */
+	bool Serialize(FArchive& Ar);
+
 	/** The junctions run by lights and the roads into each, in the order they get green: track lanes' FromNode. */
 	const TMap<int32, TArray<int32>>& GetSignalled() const
 	{
@@ -299,6 +407,12 @@ private:
 	/** What a vehicle has ahead of it, from where everything was at the step's start. */
 	FAhead Ahead(int32 Slot) const;
 
+	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
+	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
+	 *  whoever comes up to such a way with the way over its own, as YieldTime asks; and for one with no more way than its own
+	 *  that came first. */
+	bool WaitsForWay(int32 Slot, double ToLine) const;
+
 	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in
 	 *  the lane. Where it would move over to. */
 	FAhead AheadOn(int32 Track, double Here, int32 Skip) const;
@@ -313,14 +427,23 @@ private:
 	/** How far along Track the point of it nearest Point is. */
 	double Along(int32 Track, const FVector& Point) const;
 
+	/** Notes a vehicle that has stood at the stop line of a road that stops before the junction ahead long enough to go on. */
+	void NoteStop(FDreamCityVehicle& Vehicle) const;
+
 	/** The intelligent driver model's acceleration. */
 	double Accelerate(const FDreamCityVehicle& Vehicle, const FAhead& What) const;
 
 	/** How free the start of a track is: from its start to the back of the last vehicle on it, or its length. */
 	double FreeAtStart(int32 Track) const;
 
-	/** The movement a vehicle takes at the end of Lane, drawn by how traffic tends to go on. */
-	int32 ChooseMovement(int32 Lane);
+	/** The movement Vehicle takes at the end of Lane, as the policy says: drawn by how traffic tends to go on, by its own. */
+	int32 ChooseMovement(int32 Lane, const FDreamCityVehicle& Vehicle);
+
+	/** The movement a vehicle takes at the end of Lane: on its way, where it is going somewhere, else as it chooses. */
+	int32 ChooseNext(int32 Lane, FDreamCityVehicle& Vehicle);
+
+	/** Whether Other is a lane beside the lane Lane, going the same way. */
+	bool IsBeside(int32 Lane, int32 Other) const;
 
 	/** Where on the tracks a vehicle's back is, Distance back from its front. */
 	FVector PointBehind(const FDreamCityVehiclePlace& Place, double Back, FVector* OutDirection) const;
@@ -345,16 +468,38 @@ private:
 	/** The lanes round the viewers new vehicles may come onto, and the vehicles they ask for. */
 	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
 
+	/** What a save of the traffic was written for: its tracks, how long each, and its kinds. */
+	uint32 Signature() const;
+
+public:
+	/** How fast vehicles may go on a track, cm/s: its road's limit, or a turn's. */
+	double LimitOf(const int32 Track) const
+	{
+		return SpeedLimits.IsValidIndex(Track) ? SpeedLimits[Track] : 0.0;
+	}
+
+private:
 	TSharedRef<const FDreamCityLaneGraph> Graph;
 	TArray<double> SpeedLimits;
 	TArray<FDreamCityVehicleKind> Kinds;
 	FDreamCityTrafficSettings Settings;
 	FDreamCityRandom Random;
 	uint64 SeedRoot = 0;
+	TSharedRef<IDreamCityTrafficPolicy> Policy;
 
 	TDreamCityAgentPool<FDreamCityVehicle> Vehicles;
 	uint32 Made = 0;
 	double Time = 0.0;
+
+	/** The movements that give way, merging onto a freeway, by track. */
+	TArray<bool> Yields;
+
+	/** Where no lights stand at a junction, by movement track: how its road comes in (0 where the junction has lights, or no
+	 *  rule; else 1 + EDreamCityApproach), whether it turns across the traffic coming the other way, and the movements through
+	 *  the junction from other roads whose ways cross its own or end on its lane. */
+	TArray<uint8> Approach;
+	TArray<bool> TurnsAcross;
+	TArray<TArray<int32>> Conflicts;
 
 	/** Signalled junctions: their roads in, in turn; the turn each movement's road has; each junction's offset in the cycle. */
 	TMap<int32, TArray<int32>> Legs;
@@ -377,6 +522,7 @@ private:
 	/** The lanes new vehicles may come onto, their lengths added up, and where the viewers stood when they were found. */
 	TArray<int32> Candidates;
 	TArray<double> CandidateLengths;
+	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
 };

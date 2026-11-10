@@ -150,7 +150,60 @@ public:
 		Count = 0;
 	}
 
+	/**
+	 * Writes every slot, held or free -- each agent by Item(Ar, Agent) -- and the order the free ones are taken in; or, loading,
+	 * reads them back over what the pool held: the adds and removes after give the slots they would have. What does not hold
+	 * together sets an error on Ar.
+	 */
+	template <typename FItem>
+	void Serialize(FArchive& Ar, FItem&& Item)
+	{
+		int32 NumSlots = Items.Num();
+		Ar << NumSlots;
+		if (Ar.IsLoading())
+		{
+			if (NumSlots < 0 || NumSlots > MaxSlots)
+			{
+				Ar.SetError();
+				return;
+			}
+			Reset();
+			Items.SetNum(NumSlots);
+			Serials.SetNumZeroed(NumSlots);
+			Alive.Init(false, NumSlots);
+		}
+		for (int32 Index = 0; Index < NumSlots && !Ar.IsError(); ++Index)
+		{
+			bool bAlive = Alive[Index];
+			Ar << bAlive << Serials[Index];
+			if (bAlive)
+			{
+				Alive[Index] = true;
+				Item(Ar, Items[Index]);
+			}
+		}
+		Ar << Free;
+		if (Ar.IsLoading())
+		{
+			Count = 0;
+			for (int32 Index = 0; Index < NumSlots; ++Index)
+			{
+				Count += Alive[Index] ? 1 : 0;
+			}
+			for (const int32 Slot : Free)
+			{
+				if (!Items.IsValidIndex(Slot) || Alive[Slot])
+				{
+					Ar.SetError();
+				}
+			}
+		}
+	}
+
 private:
+	/** More slots than any city's agents take: what a save says past this is no pool. */
+	static constexpr int32 MaxSlots = 1 << 20;
+
 	TArray<T> Items;
 	TArray<uint32> Serials;
 	TBitArray<> Alive;

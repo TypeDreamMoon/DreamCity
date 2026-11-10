@@ -3,7 +3,7 @@
 // A city built again with a layout cache takes the networks and layouts it made from the same roads and settings, and
 // comes out the same to the bit as built afresh: unchanged, nothing is made again; with a road moved, removed and put back,
 // or its class widened, everything is, and still comes out as built afresh; with only a rule changed, the roads are the
-// same and so is everything made from them.
+// same and so is everything made from them. A road moved on one level fuses only that level again.
 
 #include "DreamCityCity.h"
 #include "DreamCityLayout.h"
@@ -11,6 +11,7 @@
 #include "DreamCityLots.h"
 #include "DreamCityProject.h"
 #include "Fixtures/DreamCityLayoutBytes.h"
+#include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -170,6 +171,61 @@ bool FDreamCityLayoutCacheTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutCacheLevelsTest, "DreamCity.City.LayoutCache.ARoadMovedFusesOnlyItsOwnLevelAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLayoutCacheLevelsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityLayoutCacheTests;
+	// Streets on the ground, a road raised over them and one sunken under them.
+	DreamCityTests::FFileTable Files;
+	Files.Texts.Add(TEXT("Cities/Levels.dct"), TEXT(R"DCT(city Levels(Seed = 5)
+{
+    Boundary = rect(Size = (400m, 400m), Center = (0m, 0m));
+    network {
+        Main  = line((-190m, 0m), (190m, 0m), Class = Street);
+        Cross = line((0m, -190m), (0m, 190m), Class = Street);
+        High  = line((-190m, 50m, 8m), (190m, 60m, 8m), Class = Raised, Level = 1);
+        Low   = line((-190m, -50m, -8m), (190m, -50m, -8m), Class = Sunk, Level = -1);
+        class Street { Width = 10m; Sidewalk = 2m; }
+        class Raised { Width = 10m; Sidewalk = 0m; }
+        class Sunk   { Width = 8m; Sidewalk = 0m; }
+    }
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Levels.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	FCaches Caches;
+	Build(City.Definition, &Caches);
+	TestTrue(TEXT("the first build fuses every level"), Caches.Layout.Levels.LevelsMade >= 3);
+
+	// The raised road moved: the network is fused again, the ground and the sunken level taken as they were.
+	FDreamCityDefinition Moved = City.Definition;
+	FDreamCityRoad* High = Moved.Roads.FindByPredicate([](const FDreamCityRoad& Road) { return Road.Layer == 1; });
+	if (!TestNotNull(TEXT("the raised road"), High))
+	{
+		return false;
+	}
+	High->Points.Last().Y += 2000.0;
+	CheckSame(*this, TEXT("the raised road moved"), Build(Moved, &Caches), Build(Moved));
+	TestTrue(TEXT("the network is fused again"), Caches.Layout.NetworksMade > 0);
+	TestTrue(FString::Printf(TEXT("only the raised level is fused again (%d made, %d taken)"), Caches.Layout.Levels.LevelsMade, Caches.Layout.Levels.LevelsKept),
+		Caches.Layout.Levels.LevelsKept >= 2 && Caches.Layout.Levels.LevelsKept >= 2 * Caches.Layout.Levels.LevelsMade);
+
+	// Built again unchanged, the networks are taken whole, and the levels kept for the next move.
+	Build(Moved, &Caches);
+	TestEqual(TEXT("unchanged, no network is fused again"), Caches.Layout.NetworksMade, 0);
+	TestTrue(TEXT("and the levels are still kept"), Caches.Layout.Levels.Num() >= 3);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutCacheBuildingsTest, "DreamCity.City.LayoutCache.TheBuildingsGrownOnACityBuiltAgainAreTheSame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -272,6 +328,7 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("road median"), [](FDreamCityLayoutInput& In) { In.Roads[0].Median = 100.0; });
 	Differs(TEXT("road layer"), [](FDreamCityLayoutInput& In) { In.Roads[0].Layer = 1; });
 	Differs(TEXT("road kind"), [](FDreamCityLayoutInput& In) { In.Roads[0].Kind = EDreamCityRoadKind::Boundary; });
+	Differs(TEXT("road roundabout"), [](FDreamCityLayoutInput& In) { In.Roads[0].bRoundabout = true; });
 	Differs(TEXT("road count"), [](FDreamCityLayoutInput& In)
 	{
 		const FDreamCityRoad Twin = In.Roads[0];
@@ -307,6 +364,7 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("step iterations"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].Iterations += 1; });
 	Differs(TEXT("step strength"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].Strength += 0.1; });
 	Differs(TEXT("step minimum spacing"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].MinSpacing += 1.0; });
+	Differs(TEXT("step told hand"), [](FDreamCityLayoutInput& In) { In.Pipeline.Steps[0].bHand = !In.Pipeline.Steps[0].bHand; });
 
 	// What a layout does not read is not in the key: the city, its seed and its lot rules only matter once the blocks are cut.
 	FDreamCityLayoutInput Elsewhere = Input;

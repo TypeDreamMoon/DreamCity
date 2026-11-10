@@ -161,6 +161,18 @@ bool FDreamCityCellRebakeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the second cell's mesh is built again"), RightMesh->GetPackage()->IsDirty());
 	TestTrue(TEXT("and its boxes are the ones it had"), Right->Pieces[0].Component == RightBoxesNow);
 	TestTrue(TEXT("and the first cell is still not touched"), !LeftMesh->GetPackage()->IsDirty() && Left->Pieces[0].Component == LeftBoxes);
+
+	// The city asks for its cells' distance fields at half: every cell is built again, its distance field coarser than a mesh's
+	// and finer than none; then for none.
+	const auto Fineness = [Left]() { return Left->Surfaces->GetStaticMesh()->GetSourceModel(0).BuildSettings.DistanceFieldResolutionScale; };
+	TestEqual(TEXT("a distance field as any mesh's"), Fineness(), 1.0f);
+	Data->DistanceFields = EDreamCityDistanceFields::Half;
+	const FDreamCityBakeResult Halved = Bake();
+	TestEqual(TEXT("half as fine, no cell left as it was"), Halved.Unchanged, 0);
+	TestTrue(FString::Printf(TEXT("built coarser (%.3f)"), Fineness()), Fineness() > 0.0f && Fineness() < 1.0f);
+	Data->DistanceFields = EDreamCityDistanceFields::Off;
+	Bake();
+	TestEqual(TEXT("and none at all"), Fineness(), 0.0f);
 	return true;
 }
 

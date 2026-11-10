@@ -11,8 +11,13 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityPlotActor.h"
 #include "DreamCityPlotClaims.h"
+#include "DreamCityStationHandles.h"
+#include "Components/SplineComponent.h"
 #include "DreamCityProject.h"
 #include "DreamCityReevaluation.h"
+#include "DreamCityLevelSplines.h"
+#include "DreamCitySmallRoads.h"
+#include "DreamCitySplineActor.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -492,6 +497,290 @@ bool FDreamCityPlotClaimFollowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the town compiles unclaimed"), DreamCityEditor::CompileActor(*Town, true));
 	TestEqual(TEXT("the plot says its lot is not claimed any more"), Plot->LotState, EDreamCityLotState::Released);
 	TestTrue(TEXT("in its label"), Plot->GetCaption().Contains(TEXT("not claimed any more")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlotReshapeTest, "DreamCity.Editor.Plots.AReshapingPlotDrawsItsLotsOutline",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlotReshapeTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotClaimTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("reshaping needs the editor"));
+		return true;
+	}
+	const bool bInstalled = DreamCityEditor::RegisterPlotClaims();
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	TFunction<void(ADreamCityActor&)> Previous = DreamCity::Reevaluation::SetHandler([](ADreamCityActor&) {});
+	ON_SCOPE_EXIT
+	{
+		DreamCity::Reevaluation::Flush();
+		DreamCity::Reevaluation::SetHandler(MoveTemp(Previous));
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity plot reshape test")));
+		World->DestroyWorld(false);
+		if (bInstalled)
+		{
+			DreamCityEditor::UnregisterPlotClaims();
+		}
+	};
+
+	FTable Files;
+	const FDreamCityCompiledCity City = CompileBoxTown(Files);
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, Plain, *Data, [](const FString&) { return false; });
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	Town->City = Data;
+	Town->Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage(), NAME_None, RF_Transactional);
+	int32 Chosen = INDEX_NONE;
+	for (int32 Index = 0; Index < Plain.Buildings.Num() && Chosen == INDEX_NONE; ++Index)
+	{
+		Chosen = Plain.Buildings[Index].Instances.IsEmpty() ? INDEX_NONE : Index;
+	}
+	if (!TestTrue(TEXT("a lot with a building"), Chosen != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityLot& Was = Plain.Layout.Lots[Chosen];
+
+	// A plot on the lot, its spline the lot's outline, kept in the overrides as the lot's outline.
+	ADreamCityPlotActor* Plot = DreamCityEditor::ReshapeLot(*Town, Was.Id);
+	if (!TestNotNull(TEXT("reshaping gives a plot"), Plot))
+	{
+		return false;
+	}
+	TestTrue(TEXT("reshaping its lot"), Plot->IsReshaping() && Plot->ClaimedLot == Was.Id && Plot->Shape == EDreamCityPlotShape::Spline);
+	const FDreamCityLotOverride* Override = Town->Overrides->FindLot(Was.Id);
+	TestTrue(TEXT("the lot's outline in the overrides, not claimed"), Override && Override->Outline == Was.Polygon && !Override->bClaimed);
+	double BaseZ = 0;
+	const TArray<FVector2D> Drawn = Plot->GetFootprint(BaseZ);
+	TestTrue(TEXT("the plot drawn as the lot"), Drawn.Num() == Was.Polygon.Num() && FMath::IsNearlyEqual(RingArea(Drawn), RingArea(Was.Polygon), 1.0));
+
+	// Its first corner dragged 2 m out: the lot's outline follows, and the city grows the lot on it.
+	const FVector Corner = Plot->Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::World);
+	const FVector2D Out = (FVector2D(Corner) - RingMiddle(Was.Polygon)).GetSafeNormal() * 200.0;
+	Plot->Spline->SetLocationAtSplinePoint(0, Corner + FVector(Out, 0.0), ESplineCoordinateSpace::World, true);
+	TestTrue(TEXT("drawn anew, the outline changes"), DreamCityEditor::ReshapeFromPlot(*Plot));
+	Override = Town->Overrides->FindLot(Was.Id);
+	const TArray<FVector2D> Now = Plot->GetFootprint(BaseZ);
+	TestTrue(TEXT("to the plot's footprint"), Override && Override->Outline == Now && RingArea(Now) > RingArea(Was.Polygon) + 1e4);
+	const FDreamCityBuiltCity Reshaped = DreamCity::Project::BuildCity(City, nullptr, nullptr, Town->Overrides);
+	const FDreamCityLot* Grown = Reshaped.Layout.Lots.FindByPredicate([&Was](const FDreamCityLot& Each) { return Each.Id == Was.Id; });
+	TestTrue(TEXT("the lot grown on it, as itself"), Grown && FMath::IsNearlyEqual(RingArea(Grown->Polygon), RingArea(Now), 1.0) && Grown->Grammar == Was.Grammar);
+
+	// The city made again: the plot stays where the hand put it.
+	const FVector Before = Plot->GetActorLocation();
+	Plot->FollowLot(*Data);
+	TestTrue(TEXT("a reshaping plot stays where it is"), Plot->GetActorLocation().Equals(Before, 0.01) && Plot->LotState == EDreamCityLotState::Claimed);
+
+	// Given back: the lot's own outline again, and no override left.
+	TestTrue(TEXT("given back"), DreamCityEditor::Unclaim(*Plot));
+	TestNull(TEXT("no override left"), Town->Overrides->FindLot(Was.Id));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeptPointTest, "DreamCity.Editor.SmallRoads.MovingAKeptPointMovesItsJunction",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeptPointTest::RunTest(const FString& Parameters)
+{
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("moving needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	TFunction<void(ADreamCityActor&)> Previous = DreamCity::Reevaluation::SetHandler([](ADreamCityActor&) {});
+	ON_SCOPE_EXIT
+	{
+		DreamCity::Reevaluation::Flush();
+		DreamCity::Reevaluation::SetHandler(MoveTemp(Previous));
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity kept point test")));
+		World->DestroyWorld(false);
+	};
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	UDreamCityOverrides* Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage(), NAME_None, RF_Transactional);
+	Town->Overrides = Overrides;
+	// A road along X from the block's west edge, and one north from its middle: a junction there.
+	FDreamCityKeptStreet& Along = Overrides->KeptStreets.AddDefaulted_GetRef();
+	Along.Points = { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(2000, 0) };
+	Along.bStartMet = true;
+	FDreamCityKeptStreet& North = Overrides->KeptStreets.AddDefaulted_GetRef();
+	North.Points = { FVector2D(1000, 0), FVector2D(1000, 1000) };
+	FDreamCityKeptArea& Block = Overrides->KeptAreas.AddDefaulted_GetRef();
+	Block.Polygon = { FVector2D(0, -500), FVector2D(3000, -500), FVector2D(3000, 1500), FVector2D(0, 1500) };
+
+	TestTrue(TEXT("the junction moved"), DreamCityEditor::MoveKeptPoint(*Town, 0, 1, FVector2D(1100, 50)));
+	TestTrue(TEXT("on both its roads"), Overrides->KeptStreets[0].Points[1] == FVector2D(1100, 50) && Overrides->KeptStreets[1].Points[0] == FVector2D(1100, 50));
+	TestEqual(TEXT("the rest where they were"), Overrides->KeptStreets[0].Points[2], FVector2D(2000, 0));
+
+	DreamCityEditor::MoveKeptPoint(*Town, 0, 0, FVector2D(300, 0));
+	TestTrue(TEXT("an end moved off the block's edge is held where the hand put it"), !Overrides->KeptStreets[0].bStartMet && Overrides->KeptStreets[0].bStartLocked);
+	DreamCityEditor::MoveKeptPoint(*Town, 0, 0, FVector2D(0, 200));
+	TestTrue(TEXT("and moved back onto it, met again"), Overrides->KeptStreets[0].bStartMet && !Overrides->KeptStreets[0].bStartLocked);
+	TestFalse(TEXT("a point the city does not keep"), DreamCityEditor::MoveKeptPoint(*Town, 5, 0, FVector2D::ZeroVector));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeepSmallRoadsTest, "DreamCity.Editor.SmallRoads.KeepingTakesWhatTheFillsLaidAndNothingWhereThereIsNone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeepSmallRoadsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotClaimTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("keeping needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity keep small roads test")));
+		World->DestroyWorld(false);
+	};
+	const auto Baked = [](const FDreamCityCompiledCity& City)
+	{
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+		DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
+		return Data;
+	};
+
+	// The town's grid fills: what it laid kept, in the overrides it has.
+	FTable Files;
+	const FDreamCityCompiledCity Filled = CompileBoxTown(Files);
+	if (!TestFalse(TEXT("the town compiles"), Filled.HasErrors()))
+	{
+		return false;
+	}
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	Town->City = Baked(Filled);
+	Town->Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage(), NAME_None, RF_Transactional);
+	TestTrue(TEXT("a city baked by this build keeps what its fills laid"), Town->City->KeepsFills() && !Town->City->FilledStreets.IsEmpty());
+	TestEqual(TEXT("its small roads kept"), DreamCityEditor::KeepSmallRoads(*Town), Town->City->FilledStreets.Num());
+	TestEqual(TEXT("in its overrides"), Town->Overrides->KeptStreets.Num(), Town->City->FilledStreets.Num());
+
+	// The same town filling nothing: nothing to keep, and no overrides made for it.
+	FTable Bare;
+	CompileBoxTown(Bare);
+	Bare.Texts[TEXT("Cities/Town.dct")].ReplaceInline(TEXT("Fill    = grid(Cell = (60m, 40m), Class = Road);"), TEXT("Fill    = none;"));
+	FDreamCityProjectSources Sources;
+	Sources.Files = &Bare;
+	Sources.Packages.Roots = { { TEXT("dreamcity"), TEXT("Lib") } };
+	const FDreamCityCompiledCity Unfilled = DreamCity::Project::CompileCity(TEXT("Cities/Town.dct"), Sources);
+	if (!TestFalse(TEXT("the town compiles without its grid"), Unfilled.HasErrors()))
+	{
+		return false;
+	}
+	ADreamCityActor* Plain = World->SpawnActor<ADreamCityActor>();
+	Plain->City = Baked(Unfilled);
+	TestEqual(TEXT("a town that fills nothing keeps nothing"), DreamCityEditor::KeepSmallRoads(*Plain), 0);
+	TestNull(TEXT("and has no overrides made for it"), Plain->Overrides.Get());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDrawSmallRoadsTest, "DreamCity.Editor.SmallRoads.DrawnAsSplinesTheyLeaveTheTownAsItWas",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDrawSmallRoadsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityPlotClaimTests;
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("drawing needs the editor"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("an editor world"), World))
+	{
+		return false;
+	}
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/DrawSmallRoads"));
+	const FString File = Dir / TEXT("Town.dct");
+	ON_SCOPE_EXIT
+	{
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity draw small roads test")));
+		World->DestroyWorld(false);
+		IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	};
+
+	// The town as baked, its text on disk for the drawing to give a streets() to.
+	FTable Files;
+	const FDreamCityCompiledCity City = CompileBoxTown(Files);
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()) || !TestTrue(TEXT("its text written"), FFileHelper::SaveStringToFile(Files.Texts[TEXT("Cities/Town.dct")], *File)))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity AsItWas = DreamCity::Project::BuildCity(City);
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage());
+	DreamCity::Project::Bake(City, AsItWas, *Data, [](const FString&) { return false; });
+	ADreamCityActor* Town = World->SpawnActor<ADreamCityActor>();
+	Town->City = Data;
+	Town->Source = File;
+	Town->Overrides = NewObject<UDreamCityOverrides>(GetTransientPackage(), NAME_None, RF_Transactional);
+
+	const DreamCityEditor::FDreamCityDrawnSmallRoads Drawn = DreamCityEditor::DrawSmallRoadsIn(*Town, FBox2D(FVector2D(-1e9), FVector2D(1e9)));
+	TestTrue(FString::Printf(TEXT("drawn without a word against it (%s)"), *Drawn.Error.ToString()), Drawn.Error.IsEmpty());
+	TestEqual(TEXT("every small road drawn"), Drawn.Streets, Data->FilledStreets.Num());
+	TestEqual(TEXT("in the town's folder"), Drawn.Folder, FString(TEXT("Town/Streets")));
+	TestEqual(TEXT("every block kept"), Town->Overrides->KeptAreas.Num(), Data->FilledAreas.Num());
+	int32 Splines = 0;
+	int32 Holding = 0;
+	for (TActorIterator<ADreamCitySplineActor> It(World); It; ++It)
+	{
+		++Splines;
+		FDreamCityKeptStreet From;
+		Holding += DreamCity::Kept::DrawnFrom(It->SourceId, From) && Data->FilledStreets.ContainsByPredicate([&From](const FDreamCityKeptStreet& Each) { return Each.Id == From.Id; }) ? 1 : 0;
+		TestEqual(TEXT("in the folder"), It->GetFolderPath().ToString(), Drawn.Folder);
+	}
+	TestEqual(TEXT("a spline each"), Splines, Drawn.Streets);
+	TestEqual(TEXT("each holding the identity of the road it was drawn from"), Holding, Splines);
+
+	// The text reads them, and the town read from them is the town it was.
+	FString Text;
+	FFileHelper::LoadFileToString(Text, *File);
+	TestTrue(TEXT("the text reads the folder"), Drawn.bStatementAdded && Text.Contains(TEXT("HandStreets = streets(\"Town/Streets\", Class = Road);")));
+	Files.Texts[TEXT("Cities/Town.dct")] = Text;
+	const FDreamCityLevelSplines Level(*World);
+	FDreamCityProjectSources Sources;
+	Sources.Files = &Files;
+	Sources.Splines = &Level;
+	Sources.Packages.Roots = { { TEXT("dreamcity"), TEXT("Lib") } };
+	const FDreamCityCompiledCity FromSplines = DreamCity::Project::CompileCity(TEXT("Cities/Town.dct"), Sources);
+	if (!TestFalse(TEXT("it compiles"), FromSplines.HasErrors()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("each read as a small road drawn by hand"), FromSplines.Definition.DrawnStreets.Num(), Drawn.Streets);
+	const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(FromSplines, nullptr, nullptr, Town->Overrides);
+	bool bSame = Again.Layout.Lots.Num() == AsItWas.Layout.Lots.Num();
+	for (int32 Index = 0; bSame && Index < AsItWas.Layout.Lots.Num(); ++Index)
+	{
+		bSame &= Again.Layout.Lots[Index].Id == AsItWas.Layout.Lots[Index].Id && Again.Layout.Lots[Index].Polygon == AsItWas.Layout.Lots[Index].Polygon;
+	}
+	TestTrue(FString::Printf(TEXT("the town as it was, lot for lot (%d and %d lots)"), Again.Layout.Lots.Num(), AsItWas.Layout.Lots.Num()), bSame);
+
+	// Drawn again, nothing is added to the text twice.
+	const DreamCityEditor::FDreamCityDrawnSmallRoads Twice = DreamCityEditor::DrawSmallRoadsIn(*Town, FBox2D(FVector2D(-1e9), FVector2D(1e9)));
+	TestFalse(TEXT("the text read the folder already"), Twice.bStatementAdded);
 	return true;
 }
 

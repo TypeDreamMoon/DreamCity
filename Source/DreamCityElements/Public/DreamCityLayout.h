@@ -4,12 +4,16 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityConnections.h"
+#include "DreamCityDecks.h"
 #include "DreamCityId.h"
+#include "DreamCityKeptStreets.h"
 #include "DreamCityLayoutCache.h"
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
 #include "DreamCityPipeline.h"
+#include "DreamCitySkybridges.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 #include "DreamCityTraffic.h"
@@ -56,6 +60,19 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 	/** Road ends closer than this fuse, and a road end this close to another road joins it, cm. */
 	UPROPERTY()
 	double FuseTolerance = 50.0;
+
+	/** Raised floors for people on foot, walked round with the streets. */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Decks;
+
+	/** The platforms of the stations whose stairs the roads lay, walked along as decks are, drawn as their lines draw them
+	 *  (DreamCityStationStairs.h). */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Platforms;
+
+	/** The lifts beside the stations' stairs, between the sidewalks and the ways the roads lay to them (DreamCityStationStairs.h). */
+	UPROPERTY()
+	TArray<FDreamCityLift> Lifts;
 
 	/** Record readable recipes for the identity sidecar. */
 	UPROPERTY()
@@ -143,6 +160,52 @@ struct DREAMCITYELEMENTS_API FDreamCityGate
 	TArray<FVector2D> Footprint;
 };
 
+/**
+ * The height of the ground over a city, sampled on a square grid: what a city whose ground is an expression (Ground =
+ * Height(...)) is set on, its land drawn over and its piers and cuttings measured from.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityGroundGrid
+{
+	GENERATED_BODY()
+
+	/** The sample at the grid's smallest X and Y, and how far apart the samples are, cm. */
+	UPROPERTY()
+	FVector2D Origin = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	double Cell = 0.0;
+
+	/** How many samples there are along X and along Y; their heights row by row, X fastest, cm. */
+	UPROPERTY()
+	int32 Columns = 0;
+
+	UPROPERTY()
+	int32 Rows = 0;
+
+	UPROPERTY()
+	TArray<float> Heights;
+
+	bool IsSet() const
+	{
+		return Columns >= 2 && Rows >= 2 && Cell > 0.0 && Heights.Num() == Columns * Rows;
+	}
+
+	/** The height at a point, between the four samples round it; beyond the grid, the nearest edge's. */
+	double At(const FVector2D& Point) const
+	{
+		const double U = FMath::Clamp((Point.X - Origin.X) / Cell, 0.0, double(Columns - 1));
+		const double V = FMath::Clamp((Point.Y - Origin.Y) / Cell, 0.0, double(Rows - 1));
+		const int32 C = FMath::Min(FMath::FloorToInt32(U), Columns - 2);
+		const int32 R = FMath::Min(FMath::FloorToInt32(V), Rows - 2);
+		const double S = U - C;
+		const double T = V - R;
+		const double Low = FMath::Lerp<double>(Heights[R * Columns + C], Heights[R * Columns + C + 1], S);
+		const double High = FMath::Lerp<double>(Heights[(R + 1) * Columns + C], Heights[(R + 1) * Columns + C + 1], S);
+		return FMath::Lerp(Low, High, T);
+	}
+};
+
 /** Roads in, identified blocks and lots out. Every array is sorted by identity. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityLayout
@@ -198,12 +261,63 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	TArray<FDreamCityWallPiece> Walls;
 
+	/** The ground the city stands on, where its .dct gives it as an expression (Ground = Height(...)): its land is drawn over
+	 *  it, and its piers and cuttings measured from it. Empty for flat ground, and for ground a level actor gives. */
+	UPROPERTY()
+	FDreamCityGroundGrid Ground;
+
+	/** How far out round its boundary its ground is drawn, cm (FDreamCityDefinition::Outskirts); 0 for none. */
+	UPROPERTY()
+	double Outskirts = 0;
+
+	/** The piers of its raised roads and rail lines carry panels of light (FDreamCityDefinition::bPierLights). */
+	UPROPERTY()
+	bool bPierLights = false;
+
+	/** On ground of its own, how high each terrace of a park on a slope stands above the next, cm (DreamCity::Parks); 0 for
+	 *  parks that follow the ground. */
+	UPROPERTY()
+	double ParkTerraces = 0;
+
+	/** Raised floors for people on foot, as the input gave them. */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Decks;
+
+	/** The platforms walked along, as the input gave them. */
+	UPROPERTY()
+	TArray<FDreamCityDeck> Platforms;
+
+	/** The lifts, as the input gave them. */
+	UPROPERTY()
+	TArray<FDreamCityLift> Lifts;
+
+	/** The bridges between buildings across their streets, as their districts asked (DreamCitySkybridges.h). */
+	UPROPERTY()
+	TArray<FDreamCitySkybridge> Skybridges;
+
+	/** The junctions the .dct runs as it says, over their roads' classes, by node (DreamCity::ResolveJunctionControls). */
+	UPROPERTY()
+	TMap<int32, EDreamCityControl> JunctionControls;
+
 	UPROPERTY()
 	TArray<FDreamCityGate> Gates;
 
 	/** The rail lines and their stations: a network of their own, raised over the streets. */
 	UPROPERTY()
 	FDreamCityTransit Transit;
+
+	/** The buildings' ways out and where they meet the streets, once the buildings have grown (DreamCityConnections.h): a
+	 *  driveway the bake drops the kerb for and paves, a path it paves. */
+	UPROPERTY()
+	TArray<FDreamCityConnection> Connections;
+
+	/** What the fills laid, as it would be kept (DreamCityKeptStreets.h): each small road, and each block filled -- or that
+	 *  took its kept roads -- with its patches. What keeping a city's small roads keeps. */
+	UPROPERTY()
+	TArray<FDreamCityKeptStreet> Filled;
+
+	UPROPERTY()
+	TArray<FDreamCityKeptArea> FilledAreas;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

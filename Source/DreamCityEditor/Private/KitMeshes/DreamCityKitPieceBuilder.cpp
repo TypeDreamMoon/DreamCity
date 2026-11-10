@@ -52,6 +52,32 @@ namespace DreamCity::KitMeshes
 			return TEXT("Leaves");
 		case ESurface::Lens:
 			return TEXT("Lens");
+		case ESurface::Ceramic:
+			return TEXT("Ceramic");
+		case ESurface::PaleGlass:
+			return TEXT("PaleGlass");
+		case ESurface::Aluminium:
+			return TEXT("Aluminium");
+		case ESurface::SignalLens:
+			return TEXT("SignalLens");
+		case ESurface::SignPlate:
+			return TEXT("SignPlate");
+		case ESurface::SignRed:
+			return TEXT("SignRed");
+		case ESurface::SignWhite:
+			return TEXT("SignWhite");
+		case ESurface::Stain:
+			return TEXT("Stain");
+		case ESurface::Hazard:
+			return TEXT("Hazard");
+		case ESurface::GuideBlue:
+			return TEXT("GuideBlue");
+		case ESurface::Timetable:
+			return TEXT("Timetable");
+		case ESurface::Lightbox:
+			return TEXT("Lightbox");
+		case ESurface::LightStrip:
+			return TEXT("LightStrip");
 		default:
 			return TEXT("Surface");
 		}

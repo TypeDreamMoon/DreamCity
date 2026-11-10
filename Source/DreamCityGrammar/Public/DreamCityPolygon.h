@@ -44,6 +44,10 @@ namespace DreamCity::Polygon
 	/** Even-odd containment. */
 	DREAMCITYGRAMMAR_API bool Contains(TArrayView<const FVector2D> Points, const FVector2D& Point);
 
+	/** How far into a polygon its inside reaches from its edges at most: the radius of the largest circle it holds, to within
+	 *  Precision. Set in by that much or more all round, nothing of it is left. */
+	DREAMCITYGRAMMAR_API double Inradius(TArrayView<const FVector2D> Points, double Precision = 1.0);
+
 	/** What of a polygon lies inside an axis-aligned box: each piece counter-clockwise, none where the two do not meet. */
 	DREAMCITYGRAMMAR_API TArray<TArray<FVector2D>> InsideBox(TArrayView<const FVector2D> Points, const FBox2D& Box);
 
@@ -56,13 +60,16 @@ namespace DreamCity::Polygon
 
 	/**
 	 * Moves each edge along its inward normal by Inward[i] (negative moves it out) and reconnects them. A convex
-	 * polygon is offset exactly, as the intersection of the moved half-planes, so an edge that shrinks to nothing
-	 * simply disappears. A concave one moved only in loses what each edge sweeps and, at each corner, the mitre
-	 * between its moved edges -- or, where that mitre would lie past twice their distance, only the triangle to their
-	 * moved ends, so a needle narrower than its setbacks goes and two edges at different distances that run on almost
-	 * straight step; of several pieces the largest is kept. A concave one that moves out anywhere is mitred, with the
-	 * same steps; an edge that turns round is removed and its neighbours met directly, and a result that crosses itself
-	 * fails. Every edge keeps the tag of the edge it was moved from.
+	 * polygon is offset exactly, as the intersection of the moved half-planes, so an edge that shrinks to nothing simply
+	 * disappears -- but where, moved out, a corner of that would lie further from it than twice the furthest distance, two
+	 * of its edges running on almost straight at different distances, it is mitred as a concave one is. A concave one moved
+	 * only in loses what each edge sweeps and, at each corner, the mitre between its moved edges -- or, where that mitre
+	 * would lie past twice their distance, only the triangle to their moved ends, so a needle narrower than its setbacks
+	 * goes and two edges at different distances that run on almost straight step; of several pieces the largest is kept. A
+	 * concave one that moves out anywhere is mitred, with the same steps; an edge of no length goes, an edge that turns round
+	 * is removed and its neighbours met directly. Where that crosses itself -- an edge moved in across a neck narrower than
+	 * its distance -- the edges that move out are moved first, alone, and then those that move in, each by the distance of
+	 * the edge it was moved from, as an inset takes them. Every edge keeps the tag of the edge it was moved from.
 	 */
 	DREAMCITYGRAMMAR_API bool Offset(const FDreamCityTrackedPolygon& In, TArrayView<const double> Inward, FDreamCityTrackedPolygon& Out);
 

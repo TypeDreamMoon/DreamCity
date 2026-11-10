@@ -17,6 +17,9 @@
 #include "Paths/PCGExPathsCommon.h"
 #include "Paths/PCGExPathsHelpers.h"
 #include "PCGExH.h"
+#include "Hash/xxhash.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace DreamCityNetworkPrivate
@@ -81,8 +84,8 @@ namespace DreamCityNetworkPrivate
 		int32 Parent = INDEX_NONE;
 		bool bStart = false;
 
-		/** The ground road it joins, the authored segment of it the end lies on, how far along that segment, and where on
-		 *  it, within the fuse tolerance of the end. */
+		/** The road it joins, on a level nearer the ground, the authored segment of it the end lies on, how far along that
+		 *  segment, and where on it, within the fuse tolerance of the end. */
 		int32 Host = INDEX_NONE;
 		int32 Segment = INDEX_NONE;
 		double Along = 0;
@@ -95,7 +98,7 @@ namespace DreamCityNetworkPrivate
 		bool bInsert = false;
 	};
 
-	/** The end of a road that joined, seen from its own level: the node on the ground that it is. */
+	/** The end of a road that joined, seen from its own level: the node of the level it joined that it is. */
 	struct FLanding
 	{
 		int32 Parent = INDEX_NONE;
@@ -129,11 +132,20 @@ namespace DreamCityNetworkPrivate
 		return false;
 	}
 
+	/** Whether a road on level Host is on a level nearer the ground than one on level Joiner, and on its side of it: the
+	 *  ground for any level, a lower raised level for a raised one, a shallower sunken one for a sunken one. */
+	bool NearerTheGround(const int32 Host, const int32 Joiner)
+	{
+		return Host == 0 || ((Host > 0) == (Joiner > 0) && FMath::Abs(Host) < FMath::Abs(Joiner));
+	}
+
 	/**
-	 * The ends of roads on other levels that join the ground: an open road's first or last point, on a level other than
-	 * the ground, within the fuse tolerance of a ground road (the nearest, then the smaller identity) and no more than
-	 * JoinHeight from its height there. Roads on one level that is not the ground do not join one another, and an end
-	 * that meets a road of its own level is that level's.
+	 * The ends of roads that join a level nearer the ground: an open road's first or last point, on a level other than the
+	 * ground, within the fuse tolerance of a road on a level nearer the ground on its side (NearerTheGround; of several, the
+	 * one on the level nearest the ground, then the nearest, then the smaller identity) and no more than JoinHeight from its
+	 * height there. A ramp on level 2 so comes down onto a
+	 * raised road of level 1 as one of level 1 comes down onto the ground. Roads on one level do not join each other this
+	 * way -- they fuse -- and an end that meets a road of its own level is that level's.
 	 */
 	TArray<FJoin> FindJoins(const TArray<FDreamCityParentEdge>& Parents, const FDreamCityNetworkSettings& Settings)
 	{
@@ -154,24 +166,30 @@ namespace DreamCityNetworkPrivate
 				}
 				FJoin Best;
 				double BestDistance = TNumericLimits<double>::Max();
+				int32 BestDepth = TNumericLimits<int32>::Max();
 				for (int32 Host = 0; Host < Parents.Num(); ++Host)
 				{
-					const FDreamCityParentEdge& Ground = Parents[Host];
-					if (Ground.Layer != 0 || Ground.Kind != EDreamCityRoadKind::Road)
+					const FDreamCityParentEdge& Nearer = Parents[Host];
+					if (!NearerTheGround(Nearer.Layer, Other.Layer) || Nearer.Kind != EDreamCityRoadKind::Road)
 					{
 						continue;
 					}
-					for (int32 Segment = 0; Segment < NumSegments(Ground); ++Segment)
+					for (int32 Segment = 0; Segment < NumSegments(Nearer); ++Segment)
 					{
-						const FVector& A = Ground.Points[Segment];
-						const FVector& B = Ground.Points[(Segment + 1) % Ground.Points.Num()];
+						const FVector& A = Nearer.Points[Segment];
+						const FVector& B = Nearer.Points[(Segment + 1) % Nearer.Points.Num()];
 						double Along = 0;
 						const double Distance = DreamCityGeometry::DistanceToSegment(FVector2D(End), FVector2D(A), FVector2D(B), Along);
-						// Hosts come in identity order, so of two as near the first, the smaller, stays.
-						if (Distance > Settings.FuseTolerance || Distance >= BestDistance || FMath::Abs(End.Z - FMath::Lerp(A.Z, B.Z, Along)) > Settings.JoinHeight)
+						// The level nearest the ground first, so two ramps that come down to a street at one place both join the
+						// street, not each other; then the nearest. Hosts come in identity order, so of two as near the first, the
+						// smaller, stays.
+						const int32 Depth = FMath::Abs(Nearer.Layer);
+						if (Distance > Settings.FuseTolerance || Depth > BestDepth || (Depth == BestDepth && Distance >= BestDistance)
+							|| FMath::Abs(End.Z - FMath::Lerp(A.Z, B.Z, Along)) > Settings.JoinHeight)
 						{
 							continue;
 						}
+						BestDepth = Depth;
 						BestDistance = Distance;
 						Best.Host = Host;
 						Best.Segment = Segment;
@@ -342,7 +360,7 @@ namespace DreamCityNetworkPrivate
 	};
 
 	/** What one layer's graph turned into. Node indices of the sub-edges are local to the layer, except that a sub-edge
-	 *  ending at a node of the ground, where its road joined it, names the landing, as -1 less its index. */
+	 *  ending at a node of a level nearer the ground, where its road joined it, names the landing, as -1 less its index. */
 	struct FLayerResult
 	{
 		TArray<FDreamCityNode> Nodes;
@@ -375,7 +393,7 @@ namespace DreamCityNetworkPrivate
 	{
 	public:
 		/** Joins are the roads of other levels that join this layer, Landings the ends of this layer's roads that joined
-		 *  the ground. */
+		 *  a level nearer the ground. */
 		FLayerBuilder(const TArray<FDreamCityParentEdge>& InParents, FLayerGraph&& InGraph, const int32 InLayer, const FDreamCityNetworkSettings& InSettings,
 			const TConstArrayView<FJoin> InJoins = TConstArrayView<FJoin>(), const TConstArrayView<FLanding> InLandings = TConstArrayView<FLanding>())
 			: Parents(InParents)
@@ -425,7 +443,7 @@ namespace DreamCityNetworkPrivate
 	{
 		// A fused vertex may sit up to the fuse tolerance from where it was drawn.
 		const double Tolerance = Settings.FuseTolerance + TieSlack;
-		const FSegmentGrid Grid(Parents, LayerParents, Tolerance);
+		const FSegmentGrid Grid(Parents, LayerParents, 2.0 * Tolerance);
 
 		struct FCandidate
 		{
@@ -443,6 +461,8 @@ namespace DreamCityNetworkPrivate
 		TArray<FFit> Fits;
 		Fits.SetNum(Graph.Edges.Num());
 		int32 Unmatched = 0;
+		FVector2D FirstUnmatchedA = FVector2D::ZeroVector;
+		FVector2D FirstUnmatchedB = FVector2D::ZeroVector;
 
 		const auto Assign = [this, &Grid](FFineEdge& Edge, const FCandidate& Candidate)
 		{
@@ -464,21 +484,34 @@ namespace DreamCityNetworkPrivate
 			const FVector2D U = Graph.Positions[Edge.A];
 			const FVector2D V = Graph.Positions[Edge.B];
 
-			for (const int32 SegmentIndex : Grid.Near(U))
+			// Where points within the tolerance of each other fused in a chain, their vertex may sit further than that from
+			// one of them: an edge that lies on no segment within the tolerance is looked for again within twice it.
+			for (const double Reach : { Tolerance, 2.0 * Tolerance })
 			{
-				const FSegmentGrid::FSegment& Segment = Grid.Segments[SegmentIndex];
-				double TU = 0;
-				double TV = 0;
-				const double DU = DreamCityGeometry::DistanceToSegment(U, Segment.A, Segment.B, TU);
-				const double DV = DreamCityGeometry::DistanceToSegment(V, Segment.A, Segment.B, TV);
-				if (DU <= Tolerance && DV <= Tolerance)
+				for (const int32 SegmentIndex : Grid.Near(U))
 				{
-					Fit.Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
+					const FSegmentGrid::FSegment& Segment = Grid.Segments[SegmentIndex];
+					double TU = 0;
+					double TV = 0;
+					const double DU = DreamCityGeometry::DistanceToSegment(U, Segment.A, Segment.B, TU);
+					const double DV = DreamCityGeometry::DistanceToSegment(V, Segment.A, Segment.B, TV);
+					if (DU <= Reach && DV <= Reach)
+					{
+						Fit.Candidates.Add({ SegmentIndex, FMath::Max(DU, DV), TU, TV });
+					}
+				}
+				if (!Fit.Candidates.IsEmpty())
+				{
+					break;
 				}
 			}
 			if (Fit.Candidates.IsEmpty())
 			{
-				++Unmatched;
+				if (Unmatched++ == 0)
+				{
+					FirstUnmatchedA = U;
+					FirstUnmatchedB = V;
+				}
 				continue;
 			}
 
@@ -486,8 +519,8 @@ namespace DreamCityNetworkPrivate
 			{
 				Fit.BestScore = FMath::Min(Fit.BestScore, Candidate.Score);
 			}
-			// Among the fits as good as the best, the smallest parent edge wins; within one road, the closest
-			// segment, then the earliest.
+			// Among the fits as good as the best, a road drawn by hand wins over one a fill laid, then the smallest parent
+			// edge; within one road, the closest segment, then the earliest.
 			const FCandidate* Chosen = nullptr;
 			for (const FCandidate& Candidate : Fit.Candidates)
 			{
@@ -502,8 +535,10 @@ namespace DreamCityNetworkPrivate
 				}
 				const FSegmentGrid::FSegment& Mine = Grid.Segments[Candidate.Segment];
 				const FSegmentGrid::FSegment& Theirs = Grid.Segments[Chosen->Segment];
+				const bool bMineDrawn = Parents[Mine.Parent].Source.IsValid();
+				const bool bTheirsDrawn = Parents[Theirs.Parent].Source.IsValid();
 				const bool bBetter = Mine.Parent != Theirs.Parent
-					? LessParentIndex(Mine.Parent, Theirs.Parent)
+					? (bMineDrawn != bTheirsDrawn ? bMineDrawn : LessParentIndex(Mine.Parent, Theirs.Parent))
 					: Candidate.Score < Chosen->Score || (Candidate.Score == Chosen->Score && Mine.Segment < Theirs.Segment);
 				if (bBetter)
 				{
@@ -591,7 +626,7 @@ namespace DreamCityNetworkPrivate
 			FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
 			Diagnostic.Code = TEXT("DCT5101");
-			Diagnostic.Message = FString::Printf(TEXT("Two roads overlap on layer %d: the shared stretch belongs to %s, the smaller identity, and %s has no edge there."),
+			Diagnostic.Message = FString::Printf(TEXT("Two roads overlap on layer %d: the shared stretch belongs to %s -- one drawn by hand before one a fill laid, else the smaller identity -- and %s has no edge there."),
 				Layer, *Parents[Overlap.Kept].Id.ToString(), *Parents[Overlap.Other].Id.ToString());
 			Diagnostic.Ids = { Parents[Overlap.Kept].Id, Parents[Overlap.Other].Id };
 		}
@@ -600,7 +635,8 @@ namespace DreamCityNetworkPrivate
 			FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
 			Diagnostic.Code = TEXT("DCT5102");
-			Diagnostic.Message = FString::Printf(TEXT("%d fused edge(s) on layer %d lie on no authored road segment and were left out."), Unmatched, Layer);
+			Diagnostic.Message = FString::Printf(TEXT("%d fused edge(s) on layer %d lie on no authored road segment and were left out, the first from (%.0f, %.0f) to (%.0f, %.0f) cm."),
+				Unmatched, Layer, FirstUnmatchedA.X, FirstUnmatchedA.Y, FirstUnmatchedB.X, FirstUnmatchedB.Y);
 		}
 	}
 
@@ -968,6 +1004,7 @@ namespace DreamCityNetworkPrivate
 			Out.ForwardLanes = Parent.ForwardLanes;
 			Out.BackwardLanes = Parent.BackwardLanes;
 			Out.Median = Parent.Median;
+			Out.bRoundabout = Parent.bRoundabout;
 			Out.Points.Reserve(Chain.Vertices.Num());
 			for (int32 Step = 0; Step < Chain.Vertices.Num(); ++Step)
 			{
@@ -1044,6 +1081,50 @@ int32 FDreamCityNetwork::FindParentEdge(const FDreamCityId& Id) const
 	return ParentEdges.IsValidIndex(Index) && ParentEdges[Index].Id == Id ? Index : INDEX_NONE;
 }
 
+void FDreamCityLevelCache::BeginBuild()
+{
+	++Build;
+	LevelsKept = 0;
+	LevelsMade = 0;
+}
+
+void FDreamCityLevelCache::EndBuild()
+{
+	// A build whose networks were all taken whole asked for no level: what is kept is still what the next one may want.
+	if (LevelsKept + LevelsMade == 0)
+	{
+		return;
+	}
+	for (auto It = Levels.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Build != Build)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+const TArray<uint8>* FDreamCityLevelCache::Find(const TArray<uint8>& Key)
+{
+	FEntry* Found = Levels.Find(FXxHash64::HashBuffer(Key.GetData(), Key.Num()).Hash);
+	if (!Found || Found->Key != Key)
+	{
+		++LevelsMade;
+		return nullptr;
+	}
+	Found->Build = Build;
+	++LevelsKept;
+	return &Found->Value;
+}
+
+void FDreamCityLevelCache::Keep(TArray<uint8>&& Key, TArray<uint8>&& Value)
+{
+	FEntry& Entry = Levels.FindOrAdd(FXxHash64::HashBuffer(Key.GetData(), Key.Num()).Hash);
+	Entry.Key = MoveTemp(Key);
+	Entry.Value = MoveTemp(Value);
+	Entry.Build = Build;
+}
+
 namespace DreamCity
 {
 	FDreamCityId SourceId(const FGuid& Guid)
@@ -1094,7 +1175,8 @@ namespace DreamCity
 		}
 	}
 
-	FDreamCityNetworkResult BuildRoadNetwork(const TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings, FDreamCityPCGRunner* Runner)
+	FDreamCityNetworkResult BuildRoadNetwork(const TConstArrayView<FDreamCityRoad> Roads, const FDreamCityNetworkSettings& Settings, FDreamCityPCGRunner* Runner,
+		FDreamCityLevelCache* Levels)
 	{
 		using namespace DreamCityNetworkPrivate;
 
@@ -1138,6 +1220,8 @@ namespace DreamCity
 			Parent.Median = bEdge ? -1.0 : Road.Median;
 			Parent.Layer = bEdge ? 0 : Road.Layer;
 			Parent.bClosed = Road.bClosed;
+			Parent.Title = bEdge ? FString() : Road.Title;
+			Parent.bRoundabout = !bEdge && Road.bRoundabout;
 			Parent.Points = Road.Points;
 			if (!bLaid)
 			{
@@ -1150,16 +1234,17 @@ namespace DreamCity
 			return A.Id != B.Id ? A.Id < B.Id : A.Road < B.Road;
 		});
 
-		// The ground first: the ends of roads on other levels that join it are nodes of the ground, which those levels
-		// then end at.
+		// The ground first, then each level the further from it: the ends of roads that join a level nearer the ground are
+		// nodes of that level, built before theirs, which they then end at.
 		TArray<int32> Layers;
 		for (const FDreamCityParentEdge& Parent : Network.ParentEdges)
 		{
 			Layers.AddUnique(Parent.Layer);
 		}
-		Layers.Sort([](const int32 A, const int32 B) { return (A != 0) != (B != 0) ? A == 0 : A < B; });
+		Layers.Sort([](const int32 A, const int32 B) { return FMath::Abs(A) != FMath::Abs(B) ? FMath::Abs(A) < FMath::Abs(B) : A < B; });
 		const TArray<FJoin> Joins = FindJoins(Network.ParentEdges, Settings);
 		TArray<int32> JoinNodes;
+		JoinNodes.Init(INDEX_NONE, Joins.Num());
 
 		for (const int32 Layer : Layers)
 		{
@@ -1174,21 +1259,20 @@ namespace DreamCity
 
 			// Each layer is fused on its own and flat: on one layer every crossing is a junction whatever the
 			// heights, and roads on different layers never meet. Heights come back from the authored points. Where a
-			// road of another level joins a ground road away from any vertex of it, the ground road is given one there,
+			// road of another level joins a road of this one away from any vertex of it, that road is given one there,
 			// on its own line, for the join to be a node.
-			TArray<TStrongObjectPtr<UPCGBasePointData>> Paths;
-			FPCGDataCollection Inputs;
+			TArray<TArray<FVector2D>> Lines;
 			for (const int32 ParentIndex : LayerParents)
 			{
 				const FDreamCityParentEdge& Parent = Network.ParentEdges[ParentIndex];
-				TArray<FVector2D> Line;
+				TArray<FVector2D>& Line = Lines.AddDefaulted_GetRef();
 				for (int32 Point = 0; Point < Parent.Points.Num(); ++Point)
 				{
 					Line.Emplace(Parent.Points[Point].X, Parent.Points[Point].Y);
 					TArray<const FJoin*, TInlineAllocator<4>> Here;
 					for (const FJoin& Join : Joins)
 					{
-						if (Layer == 0 && Join.bInsert && Join.Host == ParentIndex && Join.Segment == Point)
+						if (Join.bInsert && Join.Host == ParentIndex && Join.Segment == Point)
 						{
 							Here.Add(&Join);
 						}
@@ -1199,58 +1283,108 @@ namespace DreamCity
 						Line.Add(Join->Position);
 					}
 				}
-				UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
-				Path->SetNumPoints(Line.Num());
-				TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
-				for (int32 Point = 0; Point < Line.Num(); ++Point)
+			}
+
+			// What PCGEx is given, as bytes: a level fused before from the same is taken as it fused it.
+			TArray<uint8> Key;
+			if (Levels)
+			{
+				FMemoryWriter Writer(Key);
+				double Tolerance = Settings.FuseTolerance;
+				Writer << Tolerance;
+				for (int32 Index = 0; Index < Lines.Num(); ++Index)
 				{
-					Transforms[Point] = FTransform(FVector(Line[Point].X, Line[Point].Y, 0.0));
+					uint8 bClosed = Network.ParentEdges[LayerParents[Index]].bClosed ? 1 : 0;
+					Writer << Lines[Index] << bClosed;
 				}
-				PCGExPaths::Helpers::SetClosedLoop(Path, Parent.bClosed);
-				Paths.Emplace(Path);
-				FDreamCityPCGRunner::AddInput(Inputs, PCGExPaths::Labels::SourcePathsLabel, Path);
 			}
-
-			const TStrongObjectPtr<UPCGExPathToClustersSettings> ToClusters(NewObject<UPCGExPathToClustersSettings>());
-			ToClusters->bFusePaths = true;
-			ToClusters->PointPointIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
-			ToClusters->bFindPointEdgeIntersections = true;
-			ToClusters->PointEdgeIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
-			ToClusters->bFindEdgeEdgeIntersections = true;
-			const FDreamCityPCGRun Run = Runner->Run(ToClusters.Get(), Inputs);
-
 			FLayerGraph Graph;
-			FString Error;
-			if (!Run.bCompleted || !ReadClusters(Run, Graph, Error))
+			const TArray<uint8>* Kept = Levels ? Levels->Find(Key) : nullptr;
+			if (Kept)
 			{
-				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
-				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
-				Diagnostic.Code = TEXT("DCT5901");
-				Diagnostic.Message = Run.bCompleted
-					? FString::Printf(TEXT("Path : To Clusters gave layer %d back in a form the layout cannot read: %s."), Layer, *Error)
-					: FString::Printf(TEXT("Path : To Clusters did not finish layer %d."), Layer);
-				return Result;
-			}
-
-			// The ground's joins, and the ends of this layer's roads that came to be nodes of the ground.
-			TArray<FJoin> LayerJoins;
-			TArray<FLanding> Landings;
-			if (Layer == 0)
-			{
-				LayerJoins = Joins;
+				FMemoryReader Reader(*Kept);
+				TArray<FIntPoint> Ends;
+				Reader << Graph.Positions << Ends;
+				for (const FIntPoint& End : Ends)
+				{
+					FFineEdge& Edge = Graph.Edges.AddDefaulted_GetRef();
+					Edge.A = End.X;
+					Edge.B = End.Y;
+				}
 			}
 			else
 			{
-				for (int32 JoinIndex = 0; JoinIndex < Joins.Num(); ++JoinIndex)
+				TArray<TStrongObjectPtr<UPCGBasePointData>> Paths;
+				FPCGDataCollection Inputs;
+				for (int32 Index = 0; Index < Lines.Num(); ++Index)
 				{
-					if (Network.ParentEdges[Joins[JoinIndex].Parent].Layer == Layer && JoinNodes.IsValidIndex(JoinIndex) && JoinNodes[JoinIndex] != INDEX_NONE)
+					const FDreamCityParentEdge& Parent = Network.ParentEdges[LayerParents[Index]];
+					const TArray<FVector2D>& Line = Lines[Index];
+					UPCGBasePointData* Path = NewObject<UPCGPointArrayData>();
+					Path->SetNumPoints(Line.Num());
+					TPCGValueRange<FTransform> Transforms = Path->GetTransformValueRange();
+					for (int32 Point = 0; Point < Line.Num(); ++Point)
 					{
-						FLanding& Landing = Landings.AddDefaulted_GetRef();
-						Landing.Parent = Joins[JoinIndex].Parent;
-						Landing.bStart = Joins[JoinIndex].bStart;
-						Landing.Node = JoinNodes[JoinIndex];
-						Landing.Id = Network.Nodes[Landing.Node].Id;
+						Transforms[Point] = FTransform(FVector(Line[Point].X, Line[Point].Y, 0.0));
 					}
+					PCGExPaths::Helpers::SetClosedLoop(Path, Parent.bClosed);
+					Paths.Emplace(Path);
+					FDreamCityPCGRunner::AddInput(Inputs, PCGExPaths::Labels::SourcePathsLabel, Path);
+				}
+
+				const TStrongObjectPtr<UPCGExPathToClustersSettings> ToClusters(NewObject<UPCGExPathToClustersSettings>());
+				ToClusters->bFusePaths = true;
+				ToClusters->PointPointIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
+				ToClusters->bFindPointEdgeIntersections = true;
+				ToClusters->PointEdgeIntersectionDetails.FuseDetails.Tolerance = Settings.FuseTolerance;
+				ToClusters->bFindEdgeEdgeIntersections = true;
+				const FDreamCityPCGRun Run = Runner->Run(ToClusters.Get(), Inputs);
+
+				FString Error;
+				if (!Run.bCompleted || !ReadClusters(Run, Graph, Error))
+				{
+					FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
+					Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+					Diagnostic.Code = TEXT("DCT5901");
+					Diagnostic.Message = Run.bCompleted
+						? FString::Printf(TEXT("Path : To Clusters gave layer %d back in a form the layout cannot read: %s."), Layer, *Error)
+						: FString::Printf(TEXT("Path : To Clusters did not finish layer %d."), Layer);
+					return Result;
+				}
+				if (Levels)
+				{
+					TArray<uint8> Value;
+					FMemoryWriter Writer(Value);
+					TArray<FIntPoint> Ends;
+					for (const FFineEdge& Edge : Graph.Edges)
+					{
+						Ends.Emplace(Edge.A, Edge.B);
+					}
+					Writer << Graph.Positions << Ends;
+					Levels->Keep(MoveTemp(Key), MoveTemp(Value));
+				}
+			}
+
+			// The joins onto this layer's roads, and the ends of this layer's roads that came to be nodes of a level
+			// nearer the ground, built already.
+			TArray<FJoin> LayerJoins;
+			TArray<int32> LayerJoinIndices;
+			TArray<FLanding> Landings;
+			for (int32 JoinIndex = 0; JoinIndex < Joins.Num(); ++JoinIndex)
+			{
+				const FJoin& Join = Joins[JoinIndex];
+				if (Network.ParentEdges[Join.Host].Layer == Layer)
+				{
+					LayerJoins.Add(Join);
+					LayerJoinIndices.Add(JoinIndex);
+				}
+				else if (Network.ParentEdges[Join.Parent].Layer == Layer && JoinNodes[JoinIndex] != INDEX_NONE)
+				{
+					FLanding& Landing = Landings.AddDefaulted_GetRef();
+					Landing.Parent = Join.Parent;
+					Landing.bStart = Join.bStart;
+					Landing.Node = JoinNodes[JoinIndex];
+					Landing.Id = Network.Nodes[Landing.Node].Id;
 				}
 			}
 
@@ -1259,18 +1393,15 @@ namespace DreamCity
 			FLayerResult LayerResult = Builder.Build();
 
 			const int32 NodeOffset = Network.Nodes.Num();
-			if (Layer == 0)
+			for (int32 LayerJoin = 0; LayerJoin < LayerJoinIndices.Num(); ++LayerJoin)
 			{
-				JoinNodes = MoveTemp(LayerResult.JoinNodes);
-				for (int32& Node : JoinNodes)
-				{
-					Node = Node == INDEX_NONE ? Node : Node + NodeOffset;
-				}
+				const int32 Node = LayerResult.JoinNodes[LayerJoin];
+				JoinNodes[LayerJoinIndices[LayerJoin]] = Node == INDEX_NONE ? Node : Node + NodeOffset;
 			}
 			Network.Nodes.Append(MoveTemp(LayerResult.Nodes));
 			for (FDreamCitySubEdge& SubEdge : LayerResult.SubEdges)
 			{
-				// An end that joined the ground is the ground's node, and takes its place and its height.
+				// An end that joined a level nearer the ground is that level's node, and takes its place and its height.
 				for (const bool bStart : { true, false })
 				{
 					int32& Node = bStart ? SubEdge.StartNode : SubEdge.EndNode;

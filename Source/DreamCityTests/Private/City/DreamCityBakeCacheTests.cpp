@@ -40,6 +40,7 @@ namespace DreamCityBakeCacheTests
 		WriteStructs(Writer, Data.Instances);
 		WriteStructs(Writer, Data.StreetPieces);
 		WriteStructs(Writer, Data.Detached);
+		WriteStructs(Writer, Data.MadePieces);
 		WriteStructs(Writer, Data.Expansion.Grammars);
 		WriteStructs(Writer, Data.Expansion.Kits);
 		WriteStructs(Writer, Data.Expansion.Pieces);
@@ -292,7 +293,7 @@ bool FDreamCityBakeCacheSourcesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBakeCacheBentTest, "DreamCity.City.BakeCache.ALotWithAPieceBentFromItsMeshIsMadeAgainEveryTime",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBakeCacheBentTest, "DreamCity.City.BakeCache.ALotWithAPieceBentFromItsMeshIsKeptWhileTheMeshIsAsItWas",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
@@ -340,7 +341,7 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("straight: nothing is bent"), Bent(*Bakes.Cached));
 
 	// A piece of a lot bent along a curve is the triangles of its mesh, which no fingerprint of the lot says: the lot is
-	// made again every time, and the others are taken.
+	// kept with what the mesh was, taken while the mesh is as it was, and made again once it is not.
 	FDreamCityBuiltCity Bending = Built;
 	for (int32 Index = 0; Index < 3 && Index < Bending.Buildings[Lots[0]].Instances.Num(); ++Index)
 	{
@@ -349,11 +350,16 @@ bool FDreamCityBakeCacheBentTest::RunTest(const FString& Parameters)
 	Bakes.Bake(TEXT("a lot bent"), City, Bending, BoxThere);
 	TestTrue(TEXT("a lot bent: its pieces are surface"), Bent(*Bakes.Cached));
 	TestEqual(TEXT("a lot bent: its lot is made again"), Bakes.Made(), 1);
+	TestEqual(TEXT("a lot bent: the asset keeps its bent pieces"), Bakes.Cached->MadePieces.Num(), 3);
 	Bakes.Bake(TEXT("a lot bent again"), City, Bending, BoxThere);
-	TestEqual(TEXT("a lot bent again: its lot is made again"), Bakes.Made(), 1);
-	TestEqual(TEXT("a lot bent again: the others are taken"), Bakes.Kept(), Count - 1);
-	TestEqual(TEXT("a lot bent again: it is not kept"), Bakes.Cache.Baked.Lots.Num(), Count - 1);
+	TestEqual(TEXT("a lot bent again: nothing is made again"), Bakes.Made(), 0);
+	TestEqual(TEXT("a lot bent again: every lot is taken"), Bakes.Kept(), Count);
+	TestEqual(TEXT("a lot bent again: its bent pieces with it"), Bakes.Cached->MadePieces.Num(), 3);
 	TestEqual(TEXT("a lot bent again: the junctions are taken"), Bakes.Cache.Baked.JunctionsMade, 0);
+	Box.Commit();
+	Bakes.Bake(TEXT("its mesh edited"), City, Bending, BoxThere);
+	TestEqual(TEXT("its mesh edited: its lot is made again"), Bakes.Made(), 1);
+	TestEqual(TEXT("its mesh edited: the others are taken"), Bakes.Kept(), Count - 1);
 
 	// And straight again: the lot is kept once it holds nothing bent.
 	Bakes.Bake(TEXT("straight again"), City, Built, BoxThere);

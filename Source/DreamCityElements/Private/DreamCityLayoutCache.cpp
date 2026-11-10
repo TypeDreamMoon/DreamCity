@@ -10,9 +10,9 @@ namespace DreamCityLayoutCachePrivate
 {
 	// The keys write the fields of these by hand. A field added to one changes its size: write it in the key below, and
 	// then the size here.
-	static_assert(sizeof(FDreamCityPipelineStep) == 112, "write the new field of FDreamCityPipelineStep in PutPipeline");
-	static_assert(sizeof(FDreamCityStreetClass) == 56, "write the new field of FDreamCityStreetClass in PutStreetClass");
-	static_assert(sizeof(FDreamCityStreetSettings) == 144, "write the new field of FDreamCityStreetSettings in PutStreets");
+	static_assert(sizeof(FDreamCityPipelineStep) == 120, "write the new field of FDreamCityPipelineStep in PutPipeline");
+	static_assert(sizeof(FDreamCityStreetClass) == 136, "write the new field of FDreamCityStreetClass in PutStreetClass");
+	static_assert(sizeof(FDreamCityStreetSettings) == 232, "write the new field of FDreamCityStreetSettings in PutStreets");
 	static_assert(sizeof(FDreamCityNetworkSettings) == 24, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
 	static_assert(sizeof(FVector) == 3 * sizeof(double), "points are written as they lie in memory");
 
@@ -102,6 +102,8 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Road.Median);
 			Key.Put(Road.Layer);
 			Key.Put(Road.Kind);
+			Key.Put(Road.Title);
+			Key.Put(Road.bRoundabout);
 		}
 	}
 
@@ -130,6 +132,7 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Step.MinSpacing);
 			Key.Put(Step.Clearance);
 			Key.Put(Step.Slack);
+			Key.Put(Step.bHand);
 		}
 	}
 
@@ -143,6 +146,27 @@ namespace DreamCityLayoutCachePrivate
 		Key.Put(Class.PierSpacing);
 		Key.Put(Class.Rank);
 		Key.Put(Class.Parking);
+		Key.Put(Class.bControlled);
+		Key.Put(Class.bFoot);
+		Key.Put(Class.Moving);
+		Key.Put(Class.bBusLane);
+		Key.Put(Class.bGuides);
+		Key.Put(Class.Midblock);
+		Key.Put(Class.Control);
+		Key.Put(Class.Speed);
+		Key.Put(Class.CentreLine);
+		Key.Put(Class.LaneLine);
+		Key.Put(Class.Shoulder);
+		Key.Put(Class.BikeLane);
+		Key.Put(Class.bDiamonds);
+		Key.Put(Class.bJunctionPaving);
+		Key.Put(Class.bChannelize);
+		Key.Put(Class.Tactile);
+		Key.Put(Class.bHumps);
+		Key.Put(Class.bDirections);
+		Key.Put(Class.NoParking);
+		Key.Put(Class.KeepClear);
+		Key.Put(Class.bCornerPosts);
 	}
 
 	void PutStreets(FKey& Key, const FDreamCityStreetSettings& Settings)
@@ -159,6 +183,7 @@ namespace DreamCityLayoutCachePrivate
 		}
 		PutStreetClass(Key, Settings.Default);
 		Key.Put(Settings.bKeepRight);
+		Key.Put(Settings.Kerb);
 	}
 
 	uint64 HashOf(const TArray<uint8>& Bytes)
@@ -174,10 +199,12 @@ void FDreamCityLayoutCache::BeginBuild()
 	NetworksMade = 0;
 	LayoutsKept = 0;
 	LayoutsMade = 0;
+	Levels.BeginBuild();
 }
 
 void FDreamCityLayoutCache::EndBuild()
 {
+	Levels.EndBuild();
 	for (auto It = Networks.CreateIterator(); It; ++It)
 	{
 		if (It.Value().Build != Build)
@@ -216,7 +243,7 @@ FDreamCityNetworkResult FDreamCityLayoutCache::RoadNetwork(const TConstArrayView
 			return Found->Value;
 		}
 	}
-	FDreamCityNetworkResult Made = DreamCity::BuildRoadNetwork(Roads, Settings, Runner);
+	FDreamCityNetworkResult Made = DreamCity::BuildRoadNetwork(Roads, Settings, Runner, &Levels);
 	++NetworksMade;
 	if (Made.bCompleted)
 	{

@@ -184,6 +184,10 @@ FString ADreamCityZoneActor::Describe() const
 	{
 		Parts.Add(TEXT("grammar"));
 	}
+	if (Rules.bUse)
+	{
+		Parts.Add(TEXT("use"));
+	}
 	if (Rules.bParty)
 	{
 		Parts.Add(Rules.Party == EDreamCityZoneParty::Shared ? TEXT("shared walls") : TEXT("detached"));

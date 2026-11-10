@@ -5,6 +5,9 @@
 // reported instead.
 
 #include "DreamCityJunctionMerge.h"
+#include "DreamCityLayout.h"
+#include "Fixtures/DreamCityLayoutFixture.h"
+#include "Fixtures/DreamCityRoadFixture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -254,6 +257,60 @@ bool FDreamCityMergeManyTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("each of the pair's two junctions"), Crosses, Pairs);
 	TestTrue(TEXT("and no overlap left standing unsaid"), Plan.Conflicts.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeSameRoadsTwiceTest, "DreamCity.Junctions.Merging.TwoMergedWhereTheSameRoadsMeetAreToldApart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMergeSameRoadsTwiceTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+
+	// A ring an avenue crosses twice, and inside it a street from the ring to the ring that meets it 17 m from each of the
+	// avenue's crossings: on each side the two junctions overlap and are merged, and both merged junctions are where the
+	// same three roads meet. Two short roads cross the street's middle and the ring's foot, so each road leaving a merged
+	// junction leads somewhere near and none is taken to leave along the avenue.
+	FDreamCityLayoutInput Input;
+	Input.City = TEXT("Twice");
+	Input.Seed = 5;
+	Input.bRecordRecipes = true;
+	Input.Lots = TownLotRules();
+	Input.Streets.Classes.Add(TEXT("Ring")).Rank = 4;
+	Input.Streets.Classes.Add(TEXT("Avenue")).Rank = 3;
+	TArray<FVector2D> Loop;
+	for (int32 Step = 0; Step <= 180; ++Step)
+	{
+		const double Angle = FMath::DegreesToRadians(90.0 + 2.0 * (Step % 180));
+		Loop.Emplace(200.0 * FMath::Cos(Angle), 200.0 * FMath::Sin(Angle));
+	}
+	const auto OnRing = [](const double Degrees) { return FVector2D(200.0 * FMath::Cos(FMath::DegreesToRadians(Degrees)), 200.0 * FMath::Sin(FMath::DegreesToRadians(Degrees))); };
+	Input.Roads = {
+		MakeRoad(TEXT("Ring"), Loop, 20.0, 5.0, false, 0, TEXT("Ring")),
+		MakeRoad(TEXT("Avenue"), { FVector2D(-320, -10), FVector2D(320, -10) }, 18.0, 4.0, false, 0, TEXT("Avenue")),
+		MakeRoad(TEXT("Street"), { OnRing(178.0), FVector2D(-120, 100), FVector2D(120, 100), OnRing(2.0) }, 10.0, 2.0),
+		MakeRoad(TEXT("Middle"), { FVector2D(0, 60), FVector2D(0, 160) }, 10.0, 2.0),
+		MakeRoad(TEXT("Foot"), { FVector2D(0, -320), FVector2D(0, -150) }, 10.0, 2.0),
+	};
+	const FDreamCityLayout Layout = RunLayout(*this, Input);
+
+	const FDreamCityId Ring = ParentOf(TEXT("Ring"));
+	const FDreamCityId Avenue = ParentOf(TEXT("Avenue"));
+	const FDreamCityId Street = ParentOf(TEXT("Street"));
+	TArray<FDreamCityId> Merged;
+	for (const FDreamCityNode& Node : Layout.Network.Nodes)
+	{
+		if (Node.Parents.Num() == 3 && Node.Parents.Contains(Ring) && Node.Parents.Contains(Avenue) && Node.Parents.Contains(Street))
+		{
+			Merged.Add(Node.Id);
+		}
+	}
+	if (TestEqual(TEXT("on each side the avenue's crossing and the street's meeting are merged into one junction of the three"), Merged.Num(), 2))
+	{
+		TestNotEqual(TEXT("and the two have identities of their own"), Merged[0], Merged[1]);
+	}
+	TestFalse(TEXT("no two things share an identity (DCT5103)"),
+		Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5103"); }));
 	return true;
 }
 

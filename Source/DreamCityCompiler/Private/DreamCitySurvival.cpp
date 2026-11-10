@@ -67,6 +67,10 @@ FString FDreamCitySurvival::ToString() const
 	if (Overrides.Before > 0)
 	{
 		Text += FString::Printf(TEXT("; %d of %d overrides"), Overrides.Kept, Overrides.Before);
+		if (Followed > 0)
+		{
+			Text += FString::Printf(TEXT(", %d of them following a lot or piece like their own where it stood"), Followed);
+		}
 		TArray<FString> Why;
 		for (const EDreamCityOverrideLoss Loss : { EDreamCityOverrideLoss::BlockGone, EDreamCityOverrideLoss::LotCutAgain, EDreamCityOverrideLoss::LotGone,
 			EDreamCityOverrideLoss::GrownWithout, EDreamCityOverrideLoss::NotBaked })
@@ -144,9 +148,10 @@ namespace DreamCity::Project
 		for (const FDreamCityLotOverride& Override : Overrides->Lots)
 		{
 			++Out.Overrides.Before;
-			if (Lots.Contains(Override.Lot))
+			if (Lots.Contains(Override.Lot) || After.Followed.Contains(Override.Lot))
 			{
 				++Out.Overrides.Kept;
+				Out.Followed += Lots.Contains(Override.Lot) ? 0 : 1;
 				continue;
 			}
 			Out.Lost.Emplace(Override.Lot, LotLoss(Override.Lot));
@@ -154,9 +159,10 @@ namespace DreamCity::Project
 		for (const FDreamCityInstanceOverride& Override : Overrides->Instances)
 		{
 			++Out.Overrides.Before;
-			if (Pieces.Contains(Override.Instance))
+			if (Pieces.Contains(Override.Instance) || After.Followed.Contains(Override.Instance))
 			{
 				++Out.Overrides.Kept;
+				Out.Followed += Pieces.Contains(Override.Instance) ? 0 : 1;
 				continue;
 			}
 			FDreamCityId Lot = Override.Lot;
@@ -168,5 +174,51 @@ namespace DreamCity::Project
 				: Lots.Contains(Lot) ? EDreamCityOverrideLoss::GrownWithout : EDreamCityOverrideLoss::LotGone);
 		}
 		return Out;
+	}
+}
+
+namespace DreamCity::Project
+{
+	int32 AnchorOverrides(const FDreamCityBuiltCity& Built, UDreamCityOverrides& Overrides)
+	{
+		int32 Written = 0;
+		const auto Write = [&Written](FDreamCityOverrideAnchor& Anchor, const FDreamCityOverrideAnchor& Now)
+		{
+			if (Now.bSet && !DreamCity::SameAnchor(Anchor, Now))
+			{
+				Anchor = Now;
+				++Written;
+			}
+		};
+		for (FDreamCityLotOverride& Override : Overrides.Lots)
+		{
+			const FDreamCityId* Followed = Built.Followed.Find(Override.Lot);
+			const int32 Lot = Built.Layout.FindLot(Followed ? *Followed : Override.Lot);
+			if (Lot != INDEX_NONE)
+			{
+				Write(Override.Anchor, DreamCity::AnchorOf(Built.Layout.Lots[Lot]));
+			}
+		}
+		if (Overrides.Instances.IsEmpty())
+		{
+			return Written;
+		}
+		TMap<FDreamCityId, const FDreamCityGrammarInstance*> Pieces;
+		for (const FDreamCityGrammarOutput& Building : Built.Buildings)
+		{
+			for (const FDreamCityGrammarInstance& Instance : Building.Instances)
+			{
+				Pieces.Add(Instance.Instance, &Instance);
+			}
+		}
+		for (FDreamCityInstanceOverride& Override : Overrides.Instances)
+		{
+			const FDreamCityId* Followed = Built.Followed.Find(Override.Instance);
+			if (const FDreamCityGrammarInstance* const* Piece = Pieces.Find(Followed ? *Followed : Override.Instance))
+			{
+				Write(Override.Anchor, DreamCity::AnchorOf(**Piece));
+			}
+		}
+		return Written;
 	}
 }

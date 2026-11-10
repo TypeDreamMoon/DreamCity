@@ -43,6 +43,14 @@ public class DreamCityEditor : ModuleRules
 			"PropertyEditor",
 			"Json",
 			"PCG",
+			"GameplayTags",
+			"StateTreeModule",
+			"StateTreeEditorModule",
+			"PropertyBindingUtils",
+			"DreamCityAgents",
+			"DreamCityTraffic",
+			"DreamCityCrowd",
+			"Landscape",
 		});
 	}
 }

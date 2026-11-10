@@ -3,6 +3,7 @@
 #include "DreamCityVehicle.h"
 
 #include "Components/BoxComponent.h"
+#include "DreamCityDrivingSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
@@ -12,20 +13,55 @@ namespace DreamCityVehiclePrivate
 {
 	/** How far below its body a vehicle looks for the road, beyond its own half height, cm. */
 	constexpr double GroundReach = 40.0;
+
+	/** The share of its speed the air takes a second, on its wheels. */
+	constexpr float BodyDamping = 0.05f;
+}
+
+using DreamCityVehiclePrivate::BodyDamping;
+
+void FDreamCityBodyDriving::Push(const FDreamCityDriveInputs& Inputs, const FTransform& Frame, const FVector& Velocity, const FVector& Turning,
+	const double Seconds, FVector& OutLinear, FVector& OutAngular) const
+{
+	OutLinear = FVector::ZeroVector;
+	OutAngular = FVector::ZeroVector;
+	if (Seconds <= 0.0)
+	{
+		return;
+	}
+	const FVector Forward = Frame.GetUnitAxis(EAxis::X);
+	const FVector Right = Frame.GetUnitAxis(EAxis::Y);
+	const FVector Up = Frame.GetUnitAxis(EAxis::Z);
+	const double Along = FVector::DotProduct(Velocity, Forward);
+	const double Across = FVector::DotProduct(Velocity, Right);
+
+	// Along: throttle, brake -- never past standing still -- and rolling.
+	double Ahead = Inputs.Throttle * Acceleration - Along * RollingResistance;
+	if (Inputs.Brake > 0.0f || Inputs.bHandbrake)
+	{
+		const double Stop = FMath::Abs(Along) / Seconds;
+		Ahead -= FMath::Sign(Along) * FMath::Min(FMath::Max(Inputs.Brake, Inputs.bHandbrake ? 0.5f : 0.0f) * Braking, Stop);
+	}
+	// Across: the road's grip, as much of it as it has; less with the handbrake, so it slides.
+	const double Hold = Inputs.bHandbrake ? Grip / 3.0 : Grip;
+	OutLinear = Forward * Ahead + Right * FMath::Clamp(-Across / Seconds, -Hold, Hold);
+
+	// Turning about its up, as its speed and its wheels' angle say.
+	const double Wanted = Along / WheelBase * FMath::Tan(Inputs.Steering * MaxSteerAngle);
+	OutAngular = Up * FMath::Clamp((Wanted - FVector::DotProduct(Turning, Up)) * SteerResponse, -MaxTurnChange, MaxTurnChange);
 }
 
 ADreamCityVehicle::ADreamCityVehicle()
 {
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = false;
-	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	// Driven by the physics scene's steps, not its own tick.
+	PrimaryActorTick.bCanEverTick = false;
 	AutoPossessAI = EAutoPossessAI::Disabled;
 
 	Body = CreateDefaultSubobject<UBoxComponent>(TEXT("Body"));
 	Body->SetBoxExtent(FVector(225.0, 90.0, 75.0));
 	Body->SetCollisionProfileName(UCollisionProfile::Vehicle_ProfileName);
 	Body->SetNotifyRigidBodyCollision(true);
-	Body->SetLinearDamping(0.05f);
+	Body->SetLinearDamping(DreamCityVehiclePrivate::BodyDamping);
 	Body->SetAngularDamping(1.0f);
 	Body->SetCanEverAffectNavigation(false);
 	Body->SetMobility(EComponentMobility::Movable);
@@ -65,6 +101,11 @@ double ADreamCityVehicle::GetTrafficWheelBase() const
 	return WheelBase;
 }
 
+double ADreamCityVehicle::GetTrafficMaxSteerAngle() const
+{
+	return MaxSteerAngle;
+}
+
 void ADreamCityVehicle::SetTrafficLook(UStaticMesh* Mesh, const FTransform& Placement, const FVector& Size)
 {
 	Body->SetBoxExtent(Size * 0.5);
@@ -85,13 +126,11 @@ void ADreamCityVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const
 		Body->SetSimulatePhysics(false);
 		SetActorEnableCollision(false);
 		SetActorHiddenInGame(true);
-		SetActorTickEnabled(false);
 		break;
 	case EDreamCityVehicleMode::Kinematic:
 		Body->SetSimulatePhysics(false);
 		SetActorEnableCollision(true);
 		SetActorHiddenInGame(false);
-		SetActorTickEnabled(false);
 		break;
 	case EDreamCityVehicleMode::Physics:
 		SetActorEnableCollision(true);
@@ -109,10 +148,25 @@ void ADreamCityVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const
 		}
 		Body->SetSimulatePhysics(true);
 		Body->SetMassOverrideInKg(NAME_None, Mass, true);
+		// A body that begins to move lying in another is pushed out of it slowly, and a fast one is not let through.
+		Body->SetMaxDepenetrationVelocity(NAME_None, MaxPushOut);
+		Body->SetUseCCD(true);
+		Body->SetLinearDamping(BodyDamping);
 		Body->SetPhysicsLinearVelocity(Velocity);
 		Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
-		SetActorTickEnabled(true);
 		break;
+	}
+	// A body is driven each step of the physics scene; anything else not.
+	if (UDreamCityDrivingSubsystem* Driving = UDreamCityDrivingSubsystem::Get(this))
+	{
+		if (Mode == EDreamCityVehicleMode::Physics)
+		{
+			Driving->Drive(this);
+		}
+		else
+		{
+			Driving->LetGo(this);
+		}
 	}
 }
 
@@ -134,43 +188,38 @@ bool ADreamCityVehicle::IsOnItsWheels() const
 	return World->LineTraceSingleByObjectType(Hit, From, To, Objects, Params);
 }
 
-void ADreamCityVehicle::Drive(const float DeltaSeconds)
+FDreamCityBodyDriving ADreamCityVehicle::GetBodyDriving() const
 {
-	using namespace DreamCityVehiclePrivate;
-	if (Mode != EDreamCityVehicleMode::Physics || !Body->IsSimulatingPhysics() || DeltaSeconds <= 0.0f || !IsOnItsWheels())
-	{
-		return;
-	}
-	const FTransform Frame = Body->GetComponentTransform();
-	const FVector Forward = Frame.GetUnitAxis(EAxis::X);
-	const FVector Right = Frame.GetUnitAxis(EAxis::Y);
-	const FVector Up = Frame.GetUnitAxis(EAxis::Z);
-	const FVector Velocity = Body->GetPhysicsLinearVelocity();
-	const double Along = FVector::DotProduct(Velocity, Forward);
-	const double Across = FVector::DotProduct(Velocity, Right);
-
-	// Along: throttle, brake -- never past standing still -- and rolling.
-	double Push = Inputs.Throttle * Acceleration - Along * RollingResistance;
-	if (Inputs.Brake > 0.0f || Inputs.bHandbrake)
-	{
-		const double Stop = FMath::Abs(Along) / DeltaSeconds;
-		Push -= FMath::Sign(Along) * FMath::Min(FMath::Max(Inputs.Brake, Inputs.bHandbrake ? 0.5f : 0.0f) * Braking, Stop);
-	}
-	Body->AddForce(Forward * Push, NAME_None, /*bAccelChange*/ true);
-
-	// Across: the road's grip, as much of it as it has; less with the handbrake, so it slides.
-	const double Hold = Inputs.bHandbrake ? Grip / 3.0 : Grip;
-	Body->AddForce(Right * FMath::Clamp(-Across / DeltaSeconds, -Hold, Hold), NAME_None, true);
-
-	// Turning: as its speed and its wheels' angle say, the way a car on four wheels turns about its rear axle.
-	const double Wheels = Inputs.Steering * FMath::DegreesToRadians(MaxSteerAngle);
-	const double Wanted = Along / WheelBase * FMath::Tan(Wheels);
-	const double Turning = FVector::DotProduct(Body->GetPhysicsAngularVelocityInRadians(), Up);
-	Body->AddTorqueInRadians(Up * FMath::Clamp((Wanted - Turning) * SteerResponse, -MaxTurnChange, MaxTurnChange), NAME_None, true);
+	FDreamCityBodyDriving Driving;
+	Driving.Acceleration = Acceleration;
+	Driving.Braking = Braking;
+	Driving.Grip = Grip;
+	Driving.WheelBase = FMath::Max(WheelBase, 1.0f);
+	Driving.MaxSteerAngle = FMath::DegreesToRadians(MaxSteerAngle);
+	Driving.SteerResponse = SteerResponse;
+	Driving.RollingResistance = RollingResistance;
+	Driving.MaxTurnChange = MaxTurnChange;
+	return Driving;
 }
 
-void ADreamCityVehicle::Tick(const float DeltaSeconds)
+bool ADreamCityVehicle::PrepareToDrive()
 {
-	Super::Tick(DeltaSeconds);
-	Drive(DeltaSeconds);
+	using namespace DreamCityVehiclePrivate;
+	if (Mode != EDreamCityVehicleMode::Physics || !Body->IsSimulatingPhysics())
+	{
+		return false;
+	}
+	// Off its wheels no road holds it, and its body slides on nothing: it is slowed as if dragged.
+	const bool bOnWheels = IsOnItsWheels();
+	Body->SetLinearDamping(bOnWheels ? BodyDamping : OffWheelsDamping);
+	return bOnWheels;
+}
+
+void ADreamCityVehicle::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (UDreamCityDrivingSubsystem* Driving = UDreamCityDrivingSubsystem::Get(this))
+	{
+		Driving->LetGo(this);
+	}
+	Super::EndPlay(Reason);
 }

@@ -1,0 +1,23 @@
+// Stations: the hall a raised station stands over, on the ground under its platforms (Transit.md, Stations' halls).
+
+// A hall: the tower kit's ground floor fronts round it, as tall as theirs; over them, where it is tall enough, the concourse's
+// windows, a storey of the tower kit's; an aluminium fascia up to its roof; and a flat roof under the line's deck. A face too
+// narrow for a front, or a hall too low for one, is glazed.
+grammar StationHall(Kit = "@dreamcity/kits/Tower")
+{
+    const Front = Kit.L00_Foundation_02.Size.y;
+    const Storey = Kit.L01_Window_01.Size.y;
+
+    Lot  -> extrude(lot.height) Mass
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Party: Wall  Top: Roof }
+
+    Wall when scope.size.y < Front || scope.size.x < Kit.L00_Foundation_02.Size.x -> poly(Material = "/DreamCity/Kits/Materials/MI_PaleGlass")
+    Wall when scope.size.y < Front + Storey + 50cm -> split(Y) "[Fronts][Fascia]"
+    Wall -> split(Y) "[Fronts][Concourse][Fascia]"
+    Fronts(Size = Front) -> split(X) "[Bay]+"
+    Bay(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> mesh(Kit.L00_Foundation_02)
+    Concourse(Size = Storey) -> split(X) "[Pane]+"
+    Pane(Size = Kit.L01_Window_01.Size.x, Scalable) -> mesh(Kit.L01_Window_01)
+    Fascia(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Aluminium")
+    Roof -> poly(Material = "/DreamCity/Kits/Materials/MI_Metal")
+}

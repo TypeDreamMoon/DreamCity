@@ -2,15 +2,24 @@
 
 #include "DreamCityProject.h"
 
+#include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "DreamCityCeilings.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityFields.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLevelZones.h"
+#include "DreamCityLines.h"
+#include "DreamCityLotReshape.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
+#include "DreamCitySkybridges.h"
+#include "DreamCityTerrain.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -300,6 +309,7 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.bInner);
 		Fingerprint.Put(Lot.bPositionAnchored);
 		Fingerprint.Put(Lot.Seed);
+		Fingerprint.Put(Lot.Building);
 		Fingerprint.Put(Lot.Polygon);
 		Fingerprint.Put(Lot.Edges.Num());
 		for (const FDreamCityLotEdge& Edge : Lot.Edges)
@@ -316,6 +326,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.BaseZ);
 		Fingerprint.Put(Lot.Grammar);
 		Fingerprint.Put(Lot.Values);
+		Fingerprint.Put(Lot.Use);
+		Fingerprint.Put(Lot.Story);
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();
@@ -333,45 +345,383 @@ namespace DreamCityProjectPrivate
 		}
 	}
 
-	/** A line cut every GroundStep and set on the ground. */
-	void SetOnGround(TArray<FVector>& Line, const IDreamCityGround& Ground)
+	/** How far past where its junction cuts it a road eases from its junction's face to the ground's height, cm, at least; and
+	 *  how much further for each unit the road's grade there parts from the face's along it, up to MostEase in all: a road
+	 *  meeting a face steeply eases in over a longer vertical curve. */
+	constexpr double JunctionEase = 1500.0;
+	constexpr double EaseGrowth = 25000.0;
+	constexpr double MostEase = 4000.0;
+
+	/** How far either way of a node a junction reads the ground's slope, and a road its grade past its cut, cm. */
+	constexpr double SlopeReach = 1500.0;
+
+	/** How steeply a junction's face may lean with the main road straight through it, and with the ground where none runs
+	 *  straight through; and how nearly two roads must run on from each other to be one road through it. */
+	constexpr double MostTilt = 0.08;
+	constexpr double MostLean = 0.03;
+	const double StraightThrough = FMath::Cos(FMath::DegreesToRadians(30.0));
+
+	/** The steepest a road on the ground may climb, by its class, cm per cm: a freeway's gently, a main road's less steeply
+	 *  than a street's; 0 for none, a way for people on foot, which climbs in steps. */
+	double MaxGrade(const FDreamCityStreetClass& Class)
+	{
+		return Class.bFoot ? 0.0 : Class.bControlled ? 0.06 : Class.Rank >= 3 ? 0.10 : 0.15;
+	}
+
+	/**
+	 * The heights along a road on the ground, the one source every part of its surface takes them from. On ground of the
+	 * city's own, which is fitted to the roads after: the ground under its centreline, measured every GroundStep and held to
+	 * its class's grade, eased past where its junctions cut it to their faces' heights there -- over a longer stretch the more
+	 * its grade parts from theirs -- and one height across, the road level from kerb to kerb with its sidewalks, but where it
+	 * meets a face that leans across it, leaning with it at its cut and less as it eases away. On ground a level actor gives,
+	 * which nothing reshapes: draped, each point at the ground's height under it.
+	 */
+	struct FRoadHeights
+	{
+		TArray<FVector2D> Line;
+		TArray<double> Along;
+		TArray<double> Terrain;
+		double StartZ = 0;
+		double EndZ = 0;
+		double StartCut = 0;
+		double EndCut = 0;
+		double StartEase = JunctionEase;
+		double EndEase = JunctionEase;
+		TFunction<double(const FVector2D&)> StartFace;
+		TFunction<double(const FVector2D&)> EndFace;
+		/** The middle's heights at the samples once eased and held (HoldCentre); empty until then. */
+		TArray<double> Centre;
+		const IDreamCityGround& Draped;
+		bool bDrape = false;
+
+		FRoadHeights(const TArray<FVector>& Centreline, const double InStartZ, const double InEndZ, const IDreamCityGround& Ground, const bool bInDrape)
+			: StartZ(InStartZ)
+			, EndZ(InEndZ)
+			, Draped(Ground)
+			, bDrape(bInDrape)
+		{
+			for (int32 Index = 0; Index < Centreline.Num(); ++Index)
+			{
+				const FVector2D Point(Centreline[Index]);
+				if (Index > 0)
+				{
+					const FVector2D From(Centreline[Index - 1]);
+					const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(From, Point) / GroundStep));
+					for (int32 Piece = 1; Piece < Pieces; ++Piece)
+					{
+						Add(FMath::Lerp(From, Point, static_cast<double>(Piece) / Pieces), Ground);
+					}
+				}
+				Add(Point, Ground);
+			}
+		}
+
+		void Add(const FVector2D& Point, const IDreamCityGround& Ground)
+		{
+			Along.Add(Line.IsEmpty() ? 0.0 : Along.Last() + FVector2D::Distance(Line.Last(), Point));
+			Line.Add(Point);
+			double Z = 0;
+			Ground.Height(Point, Z);
+			Terrain.Add(Z);
+		}
+
+		/** A sample at a station, on the centreline between the two either side of it and at the ground's height between theirs,
+		 *  where none lies within a centimetre: the road's heights run straight between its samples and turn only at them, so a
+		 *  junction's cut made one is a place they turn, and the road meets its face there as its every strip does. */
+		void AddKnot(const double S)
+		{
+			if (Line.Num() < 2 || S <= Along[0] + 1.0 || S >= Along.Last() - 1.0)
+			{
+				return;
+			}
+			const int32 After = Algo::UpperBound(Along, S);
+			if (Along[After - 1] > S - 1.0 || Along[After] < S + 1.0)
+			{
+				return;
+			}
+			const double T = (S - Along[After - 1]) / (Along[After] - Along[After - 1]);
+			const FVector2D Point = FMath::Lerp(Line[After - 1], Line[After], T);
+			const double Ground = FMath::Lerp(Terrain[After - 1], Terrain[After], T);
+			Line.Insert(Point, After);
+			Terrain.Insert(Ground, After);
+			Along.Insert(S, After);
+		}
+
+		/** Where to cut the piece of a line or a strip of the road from one place to the next, as fractions of the way there, in
+		 *  order: where it passes each of the road's samples, so that between two of its points the road's heights run straight;
+		 *  draped, every GroundStep. */
+		void CutsBetween(const FVector2D& From, const FVector2D& To, TArray<double>& OutCuts) const
+		{
+			OutCuts.Reset();
+			if (bDrape)
+			{
+				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(From, To) / GroundStep));
+				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				{
+					OutCuts.Add(static_cast<double>(Piece) / Pieces);
+				}
+				return;
+			}
+			const double A = Station(From);
+			const double B = Station(To);
+			const double Run = FMath::Abs(B - A);
+			if (Run < 2.0)
+			{
+				return;
+			}
+			for (const double S : Along)
+			{
+				const double T = (S - A) / (B - A);
+				if (T * Run > 1.0 && (1.0 - T) * Run > 1.0)
+				{
+					OutCuts.Add(T);
+				}
+			}
+			OutCuts.Sort();
+		}
+
+		/** How far along the centreline a point lies, where it comes nearest. */
+		double Station(const FVector2D& Point) const
+		{
+			double Best = TNumericLimits<double>::Max();
+			double Station = 0;
+			for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+			{
+				const FVector2D Segment = Line[Index + 1] - Line[Index];
+				const double Length2 = Segment.SizeSquared();
+				const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - Line[Index], Segment) / Length2, 0.0, 1.0) : 0.0;
+				const double Distance = FVector2D::DistSquared(Point, Line[Index] + Segment * T);
+				if (Distance < Best)
+				{
+					Best = Distance;
+					Station = FMath::Lerp(Along[Index], Along[Index + 1], T);
+				}
+			}
+			return Station;
+		}
+
+		/** Where on the centreline a station lies. */
+		FVector2D PointAt(const double S) const
+		{
+			if (Line.Num() < 2)
+			{
+				return Line.IsEmpty() ? FVector2D::ZeroVector : Line[0];
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Line[After - 1], Line[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** Holds the ground's samples to a grade, pinned at its start node's height and its end's: forward from the one, then back
+		 *  from the other, so no two samples part by more than the grade allows where its nodes are held to it. */
+		void HoldToGrade(const double Grade, const double StartNodeZ, const double EndNodeZ)
+		{
+			if (Grade <= 0 || Terrain.Num() < 2)
+			{
+				return;
+			}
+			Terrain[0] = StartNodeZ;
+			Terrain.Last() = EndNodeZ;
+			for (int32 Index = 1; Index + 1 < Terrain.Num(); ++Index)
+			{
+				const double Most = Grade * (Along[Index] - Along[Index - 1]);
+				Terrain[Index] = FMath::Clamp(Terrain[Index], Terrain[Index - 1] - Most, Terrain[Index - 1] + Most);
+			}
+			for (int32 Index = Terrain.Num() - 2; Index > 0; --Index)
+			{
+				const double Most = Grade * (Along[Index + 1] - Along[Index]);
+				Terrain[Index] = FMath::Clamp(Terrain[Index], Terrain[Index + 1] - Most, Terrain[Index + 1] + Most);
+			}
+		}
+
+		/** How far past its cut the road eases from a face to the ground: further the more its grade there parts from the
+		 *  face's along it. Toward is 1 from its start, -1 from its end. */
+		double EaseFrom(const double Cut, const double Toward, const TFunction<double(const FVector2D&)>& Face) const
+		{
+			if (Along.IsEmpty())
+			{
+				return JunctionEase;
+			}
+			const double Far = FMath::Clamp(Cut + Toward * SlopeReach, 0.0, Along.Last());
+			const double Run = FMath::Abs(Far - Cut);
+			if (Run < 1.0)
+			{
+				return JunctionEase;
+			}
+			const double RoadGrade = (GroundAt(Far) - GroundAt(Cut)) / Run;
+			const double FaceGrade = Face ? (Face(PointAt(Far)) - Face(PointAt(Cut))) / Run : 0.0;
+			return FMath::Clamp(JunctionEase + EaseGrowth * FMath::Abs(RoadGrade - FaceGrade), JunctionEase, MostEase);
+		}
+
+		/** The ground's height at a station, between the samples. */
+		double GroundAt(const double S) const
+		{
+			if (Line.Num() < 2)
+			{
+				return Terrain.IsEmpty() ? StartZ : Terrain[0];
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Terrain[After - 1], Terrain[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** How far the road has eased away from its start's face at a station: 0 to its cut, 1 past its ease. */
+		double AwayFromStart(const double S) const
+		{
+			const double Room = FMath::Max((EndCut - StartCut) * 0.5, 1.0);
+			return FMath::SmoothStep(0.0, 1.0, FMath::Clamp((S - StartCut) / FMath::Max(FMath::Min(StartEase, Room), 1.0), 0.0, 1.0));
+		}
+
+		double AwayFromEnd(const double S) const
+		{
+			const double Room = FMath::Max((EndCut - StartCut) * 0.5, 1.0);
+			return FMath::SmoothStep(0.0, 1.0, FMath::Clamp((EndCut - S) / FMath::Max(FMath::Min(EndEase, Room), 1.0), 0.0, 1.0));
+		}
+
+		/** The middle's height at a station as it eases: its faces' at either end, carried on along it as far as its junctions
+		 *  reach, easing to the ground's beyond. */
+		double Eased(const double S) const
+		{
+			double Z = GroundAt(S);
+			Z = FMath::Lerp(StartFace ? StartFace(PointAt(S)) : StartZ, Z, AwayFromStart(S));
+			Z = FMath::Lerp(EndFace ? EndFace(PointAt(S)) : EndZ, Z, AwayFromEnd(S));
+			return Z;
+		}
+
+		/** The middle, eased, held again to a grade between its cuts, where it meets its faces: easing from a face that climbs
+		 *  more gently than the ground would otherwise climb faster than either, mid-way. */
+		void HoldCentre(const double Grade)
+		{
+			Centre.Reset();
+			for (const double S : Along)
+			{
+				Centre.Add(Eased(S));
+			}
+			if (Grade <= 0)
+			{
+				return;
+			}
+			const auto Inside = [this](const int32 Index) { return Along[Index] > StartCut && Along[Index] < EndCut; };
+			for (int32 Index = 1; Index < Centre.Num(); ++Index)
+			{
+				if (Inside(Index))
+				{
+					const double Most = Grade * (Along[Index] - Along[Index - 1]);
+					Centre[Index] = FMath::Clamp(Centre[Index], Centre[Index - 1] - Most, Centre[Index - 1] + Most);
+				}
+			}
+			for (int32 Index = Centre.Num() - 2; Index >= 0; --Index)
+			{
+				if (Inside(Index))
+				{
+					const double Most = Grade * (Along[Index + 1] - Along[Index]);
+					Centre[Index] = FMath::Clamp(Centre[Index], Centre[Index + 1] - Most, Centre[Index + 1] + Most);
+				}
+			}
+		}
+
+		/** The road's height at a station, along its middle: as it eases, held where it has been. */
+		double At(const double S) const
+		{
+			if (Centre.Num() != Along.Num() || Along.Num() < 2 || S <= StartCut || S >= EndCut)
+			{
+				return Eased(S);
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Centre[After - 1], Centre[After], Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** How much of a face's lean across the road is left at a station: all of it up to the cut, none past the ease; straight
+		 *  between the samples, as the middle's height is. */
+		double LeanLeft(const double S, const bool bStart) const
+		{
+			const auto Left = [this, bStart](const double At) { return 1.0 - (bStart ? AwayFromStart(At) : AwayFromEnd(At)); };
+			if (Along.Num() < 2 || S <= StartCut || S >= EndCut)
+			{
+				return Left(S);
+			}
+			const int32 After = FMath::Clamp(Algo::UpperBound(Along, S), 1, Along.Num() - 1);
+			const double Span = Along[After] - Along[After - 1];
+			return FMath::Lerp(Left(Along[After - 1]), Left(Along[After]), Span > 0 ? FMath::Clamp((S - Along[After - 1]) / Span, 0.0, 1.0) : 0.0);
+		}
+
+		/** Its height at a point of its surface: its middle's there, and where a face it meets leans across it, the lean across
+		 *  with it, fading as the road eases away. Between two samples it runs straight along the road, and across it too. */
+		double AtPoint(const FVector2D& Point) const
+		{
+			const double S = Station(Point);
+			double Z = At(S);
+			const FVector2D Middle = PointAt(S);
+			if (StartFace)
+			{
+				Z += (StartFace(Point) - StartFace(Middle)) * LeanLeft(S, true);
+			}
+			if (EndFace)
+			{
+				Z += (EndFace(Point) - EndFace(Middle)) * LeanLeft(S, false);
+			}
+			return Z;
+		}
+
+		void Set(FVector& Point) const
+		{
+			if (bDrape)
+			{
+				double Z = Point.Z;
+				Draped.Height(FVector2D(Point), Z);
+				Point.Z = Z;
+				return;
+			}
+			Point.Z = AtPoint(FVector2D(Point));
+		}
+
+		void Set(TArray<FVector>& Points) const
+		{
+			for (FVector& Point : Points)
+			{
+				Set(Point);
+			}
+		}
+	};
+
+	/** A line cut where it passes the road's samples (FRoadHeights::CutsBetween) and given the road's heights: it lies on every
+	 *  strip of the road, cut there too, not through them where the road turns between two of its points. */
+	void SetOnRoad(TArray<FVector>& Line, const FRoadHeights& Heights)
 	{
 		TArray<FVector> Cut;
+		TArray<double> Cuts;
 		for (int32 Index = 0; Index < Line.Num(); ++Index)
 		{
 			if (Index > 0)
 			{
-				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Line[Index - 1], Line[Index]) / GroundStep));
-				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				Heights.CutsBetween(FVector2D(Line[Index - 1]), FVector2D(Line[Index]), Cuts);
+				for (const double Along : Cuts)
 				{
-					Cut.Add(FMath::Lerp(Line[Index - 1], Line[Index], static_cast<double>(Piece) / Pieces));
+					Cut.Add(FMath::Lerp(Line[Index - 1], Line[Index], Along));
 				}
 			}
 			Cut.Add(Line[Index]);
 		}
-		for (FVector& Point : Cut)
-		{
-			SetOnGround(Point, Ground);
-		}
+		Heights.Set(Cut);
 		Line = MoveTemp(Cut);
 	}
 
-	/** A strip cut across every GroundStep along its longer side, its texture coordinates following, and set on the
-	 *  ground. */
-	void SetOnGround(FDreamCityRoadStrip& Strip, const IDreamCityGround& Ground)
+	/** A strip cut across where its rows' middles pass the road's samples (FRoadHeights::CutsBetween), its texture coordinates
+	 *  following, and given the road's heights: one strip laid over another, the paint over the carriageway, lies on it. */
+	void SetOnRoad(FDreamCityRoadStrip& Strip, const FRoadHeights& Heights)
 	{
 		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
 		const bool bUVs = Strip.LeftUV.Num() >= Count && Strip.RightUV.Num() >= Count;
 		FDreamCityRoadStrip Cut;
+		TArray<double> Cuts;
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			if (Index > 0)
 			{
-				const double Length = FMath::Max(FVector::Dist2D(Strip.Left[Index - 1], Strip.Left[Index]), FVector::Dist2D(Strip.Right[Index - 1], Strip.Right[Index]));
-				const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / GroundStep));
-				for (int32 Piece = 1; Piece < Pieces; ++Piece)
+				Heights.CutsBetween(FVector2D(Strip.Left[Index - 1] + Strip.Right[Index - 1]) * 0.5, FVector2D(Strip.Left[Index] + Strip.Right[Index]) * 0.5, Cuts);
+				for (const double Along : Cuts)
 				{
-					const double Along = static_cast<double>(Piece) / Pieces;
 					Cut.Left.Add(FMath::Lerp(Strip.Left[Index - 1], Strip.Left[Index], Along));
 					Cut.Right.Add(FMath::Lerp(Strip.Right[Index - 1], Strip.Right[Index], Along));
 					if (bUVs)
@@ -389,14 +739,10 @@ namespace DreamCityProjectPrivate
 				Cut.RightUV.Add(Strip.RightUV[Index]);
 			}
 		}
-		for (FVector& Point : Cut.Left)
-		{
-			SetOnGround(Point, Ground);
-		}
-		for (FVector& Point : Cut.Right)
-		{
-			SetOnGround(Point, Ground);
-		}
+		// Each row at the road's heights: level across, but leaning with a face that leans across it near its junction; or
+		// draped.
+		Heights.Set(Cut.Left);
+		Heights.Set(Cut.Right);
 		Strip = MoveTemp(Cut);
 	}
 
@@ -416,12 +762,181 @@ namespace DreamCityProjectPrivate
 	}
 
 	/**
+	 * Node heights held so no road on the ground climbs faster than its class allows from one end to the other: a road too
+	 * steep for it brings its ends toward each other, the excess shared between them, until none is too steep, a few dozen
+	 * rounds at most. A node a raised or sunken road meets stays where it is.
+	 */
+	void HoldNodesToGrade(FDreamCityNetwork& Network, const TFunctionRef<double(FName)> MaxGradeOf)
+	{
+		TArray<bool> bFixed;
+		bFixed.Init(false, Network.Nodes.Num());
+		for (const FDreamCitySubEdge& Sub : Network.SubEdges)
+		{
+			if (Sub.Layer != 0)
+			{
+				for (const int32 Node : { Sub.StartNode, Sub.EndNode })
+				{
+					if (bFixed.IsValidIndex(Node))
+					{
+						bFixed[Node] = true;
+					}
+				}
+			}
+		}
+		for (int32 Round = 0; Round < 32; ++Round)
+		{
+			bool bMoved = false;
+			for (const FDreamCitySubEdge& Sub : Network.SubEdges)
+			{
+				const double Grade = Sub.Layer == 0 ? MaxGradeOf(Sub.Class) : 0.0;
+				if (Grade <= 0 || !Network.Nodes.IsValidIndex(Sub.StartNode) || !Network.Nodes.IsValidIndex(Sub.EndNode) || Sub.StartNode == Sub.EndNode
+					|| (bFixed[Sub.StartNode] && bFixed[Sub.EndNode]))
+				{
+					continue;
+				}
+				double Length = 0;
+				for (int32 Index = 1; Index < Sub.Points.Num(); ++Index)
+				{
+					Length += FVector2D::Distance(FVector2D(Sub.Points[Index - 1]), FVector2D(Sub.Points[Index]));
+				}
+				double& StartZ = Network.Nodes[Sub.StartNode].Position.Z;
+				double& EndZ = Network.Nodes[Sub.EndNode].Position.Z;
+				const double Rise = EndZ - StartZ;
+				const double Excess = FMath::Abs(Rise) - Grade * Length;
+				if (Excess <= 1.0)
+				{
+					continue;
+				}
+				const double Share = bFixed[Sub.StartNode] ? 0.0 : bFixed[Sub.EndNode] ? 1.0 : 0.5;
+				StartZ += FMath::Sign(Rise) * Excess * Share;
+				EndZ -= FMath::Sign(Rise) * Excess * (1.0 - Share);
+				bMoved = true;
+			}
+			if (!bMoved)
+			{
+				break;
+			}
+		}
+	}
+
+	/**
+	 * On ground of its own, each junction on the ground leans with the main road straight through it -- the two roads of the
+	 * highest rank that run on from each other -- at the ground's grade along it, MostTilt at most, so that road carries on at
+	 * its grade through it and only the roads crossing it ease in; a road's dead end, or the bend where one road becomes the
+	 * next, leans along it the same way; elsewhere, where none runs straight through, it leans gently with the ground, MostLean
+	 * at most. A node a raised or sunken road meets, and a taper, stay level.
+	 */
+	void TiltJunctions(FDreamCityLayout& Layout, const IDreamCityGround& Ground, const TFunctionRef<int32(FName)> RankOf)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		FDreamCityStreets& Streets = Layout.Streets;
+		const auto GroundAt = [&Ground](const FVector2D& Point)
+		{
+			double Z = 0;
+			Ground.Height(Point, Z);
+			return Z;
+		};
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			const FDreamCityNode& Here = Network.Nodes[Node];
+			FDreamCityJunction& Junction = Streets.Junctions[Node];
+			Junction.Tilt = FVector2D::ZeroVector;
+			if (Here.Layer != 0 || Junction.bMerge)
+			{
+				continue;
+			}
+			const FVector2D Center(Here.Position);
+			TArray<TPair<FVector2D, int32>> Ways;
+			bool bOff = false;
+			for (const FDreamCityNodeLink& Link : Here.Links)
+			{
+				if (!Network.SubEdges.IsValidIndex(Link.SubEdge) || !Streets.Roads.IsValidIndex(Link.SubEdge) || Streets.Roads[Link.SubEdge].Carriageway.IsEmpty())
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& Sub = Network.SubEdges[Link.SubEdge];
+				if (Sub.Layer != 0)
+				{
+					bOff = true;
+					continue;
+				}
+				// The way it leaves: toward where it is SlopeReach along, or its far end where it is shorter.
+				TArray<FVector> FromNode = Sub.Points;
+				if (!Link.bLeaves)
+				{
+					Algo::Reverse(FromNode);
+				}
+				FVector2D Toward = FVector2D(FromNode.Last());
+				double Walked = 0;
+				for (int32 Index = 1; Index < FromNode.Num(); ++Index)
+				{
+					const double Step = FVector2D::Distance(FVector2D(FromNode[Index - 1]), FVector2D(FromNode[Index]));
+					if (Walked + Step >= SlopeReach && Step > 0)
+					{
+						Toward = FMath::Lerp(FVector2D(FromNode[Index - 1]), FVector2D(FromNode[Index]), (SlopeReach - Walked) / Step);
+						break;
+					}
+					Walked += Step;
+				}
+				const FVector2D Way = (Toward - Center).GetSafeNormal();
+				if (!Way.IsNearlyZero())
+				{
+					Ways.Emplace(Way, RankOf(Sub.Class));
+				}
+			}
+			if (bOff || Ways.IsEmpty())
+			{
+				continue;
+			}
+			// The main road straight through: the pair running on from each other of the highest rank, the straighter first.
+			int32 BestA = INDEX_NONE;
+			int32 BestB = INDEX_NONE;
+			int32 BestRank = TNumericLimits<int32>::Lowest();
+			double BestDot = 0;
+			for (int32 A = 0; A < Ways.Num(); ++A)
+			{
+				for (int32 B = A + 1; B < Ways.Num(); ++B)
+				{
+					const double Dot = FVector2D::DotProduct(Ways[A].Key, Ways[B].Key);
+					const int32 Rank = FMath::Min(Ways[A].Value, Ways[B].Value);
+					if (Dot <= -StraightThrough && (Rank > BestRank || (Rank == BestRank && Dot < BestDot)))
+					{
+						BestA = A;
+						BestB = B;
+						BestRank = Rank;
+						BestDot = Dot;
+					}
+				}
+			}
+			if (BestA == INDEX_NONE && Ways.Num() <= 2)
+			{
+				BestA = 0;
+				BestB = Ways.Num() - 1;
+			}
+			if (BestA != INDEX_NONE)
+			{
+				const FVector2D Through = BestA == BestB ? Ways[BestA].Key : (Ways[BestA].Key - Ways[BestB].Key).GetSafeNormal();
+				const double Grade = (GroundAt(Center + Through * SlopeReach) - GroundAt(Center - Through * SlopeReach)) / (2.0 * SlopeReach);
+				Junction.Tilt = Through * FMath::Clamp(Grade, -MostTilt, MostTilt);
+			}
+			else
+			{
+				const FVector2D Slope((GroundAt(Center + FVector2D(SlopeReach, 0.0)) - GroundAt(Center - FVector2D(SlopeReach, 0.0))) / (2.0 * SlopeReach),
+					(GroundAt(Center + FVector2D(0.0, SlopeReach)) - GroundAt(Center - FVector2D(0.0, SlopeReach))) / (2.0 * SlopeReach));
+				Junction.Tilt = Slope.GetClampedToMaxSize(MostLean);
+			}
+		}
+	}
+
+	/**
 	 * A layout set on the ground: the ground layer's nodes and roads at its height (their points only moved, since a
 	 * place along a road is counted in its points), their surfaces and paint cut so they follow it, and each piece of
 	 * town wall at the lowest ground under its corners. Lots were projected before zoning drew their heights.
-	 * Raised and sunken layers keep their own heights.
+	 * Raised and sunken layers keep their own heights. On ground of its own, which is fitted to the roads after, the roads are
+	 * held to their classes' grades and their junctions lean with the main roads through them.
 	 */
-	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground)
+	void SetOnGround(FDreamCityLayout& Layout, const IDreamCityGround& Ground, const bool bFitted, const TFunctionRef<double(FName)> MaxGradeOf,
+		const TFunctionRef<int32(FName)> RankOf)
 	{
 		FDreamCityNetwork& Network = Layout.Network;
 		for (FDreamCityNode& Node : Network.Nodes)
@@ -430,6 +945,11 @@ namespace DreamCityProjectPrivate
 			{
 				SetOnGround(Node.Position, Ground);
 			}
+		}
+		if (bFitted)
+		{
+			HoldNodesToGrade(Network, MaxGradeOf);
+			TiltJunctions(Layout, Ground, RankOf);
 		}
 		TSet<FDreamCityId> Raised;
 		for (FDreamCityParentEdge& Parent : Network.ParentEdges)
@@ -455,21 +975,56 @@ namespace DreamCityProjectPrivate
 				SetOnGround(Point, Ground);
 			}
 		}
-		for (FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+		// Every part of a road's surface takes its heights from the road's one profile.
+		for (int32 Index = 0; Index < Layout.Streets.Roads.Num() && Index < Network.SubEdges.Num(); ++Index)
 		{
-			if (Raised.Contains(Road.SubEdge))
+			FDreamCityRoadSurface& Road = Layout.Streets.Roads[Index];
+			const FDreamCitySubEdge& Sub = Network.SubEdges[Index];
+			if (Raised.Contains(Road.SubEdge) || Sub.Points.Num() < 2 || !Network.Nodes.IsValidIndex(Sub.StartNode) || !Network.Nodes.IsValidIndex(Sub.EndNode))
 			{
 				continue;
 			}
-			for (FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk, &Road.StartCrossing, &Road.EndCrossing, &Road.Median })
+			const double StartNodeZ = Network.Nodes[Sub.StartNode].Position.Z;
+			const double EndNodeZ = Network.Nodes[Sub.EndNode].Position.Z;
+			FRoadHeights Heights(Sub.Points, StartNodeZ, EndNodeZ, Ground, !bFitted);
+			Heights.EndCut = Heights.Along.IsEmpty() ? 0.0 : Heights.Along.Last();
+			const FDreamCityRoadStrip& Face = Road.Carriageway.Left.IsEmpty() ? Road.LeftSidewalk : Road.Carriageway;
+			if (!Face.Left.IsEmpty() && !Face.Right.IsEmpty())
 			{
-				SetOnGround(*Strip, Ground);
+				Heights.StartCut = Heights.Station(FVector2D((Face.Left[0] + Face.Right[0]) * 0.5));
+				Heights.EndCut = Heights.Station(FVector2D((Face.Left.Last() + Face.Right.Last()) * 0.5));
+				Heights.AddKnot(Heights.StartCut);
+				Heights.AddKnot(Heights.EndCut);
 			}
+			if (bFitted)
+			{
+				// Held to its class's grade; meeting its junctions' faces at their heights where it is cut, leaning with them.
+				Heights.HoldToGrade(MaxGradeOf(Sub.Class), StartNodeZ, EndNodeZ);
+				const FDreamCityStreets& Streets = Layout.Streets;
+				const int32 StartNode = Sub.StartNode;
+				const int32 EndNode = Sub.EndNode;
+				Heights.StartFace = [&Streets, StartNode, StartNodeZ](const FVector2D& Point) { return Streets.FaceHeight(StartNode, StartNodeZ, Point); };
+				Heights.EndFace = [&Streets, EndNode, EndNodeZ](const FVector2D& Point) { return Streets.FaceHeight(EndNode, EndNodeZ, Point); };
+				Heights.StartZ = Heights.StartFace(Heights.PointAt(Heights.StartCut));
+				Heights.EndZ = Heights.EndFace(Heights.PointAt(Heights.EndCut));
+				Heights.StartEase = Heights.EaseFrom(Heights.StartCut, 1.0, Heights.StartFace);
+				Heights.EndEase = Heights.EaseFrom(Heights.EndCut, -1.0, Heights.EndFace);
+				Heights.HoldCentre(MaxGradeOf(Sub.Class));
+			}
+			Road.ForEachStrip([&Heights](FDreamCityRoadStrip& Strip) { SetOnRoad(Strip, Heights); });
 			for (FDreamCityRoadMarking& Marking : Road.Markings)
 			{
-				SetOnGround(Marking.Points, Ground);
+				SetOnRoad(Marking.Points, Heights);
+			}
+			for (FDreamCityRoadLane& Lane : Road.Lanes)
+			{
+				SetOnRoad(Lane.Points, Heights);
 			}
 		}
+		// A ramp on the ground meets its freeway level at its nose, as a raised one does; and a raised road meets the faces of
+		// the junctions on the ground it comes down to as they now lean.
+		DreamCity::FitMerges(Network, Layout.Streets);
+		DreamCity::FitLandings(Network, Layout.Streets);
 		for (FDreamCityWallPiece& Wall : Layout.Walls)
 		{
 			Wall.BaseZ = LowestGround(Wall.Area.Outer.Points, Ground, Wall.BaseZ);
@@ -692,6 +1247,25 @@ namespace DreamCity::Project
 		{
 			Note(Wall.Grammars, Out.Definition.DrawnAt.FindRef(Wall.Source));
 		}
+		for (const FDreamCityRoundaboutDefinition& Roundabout : Out.Definition.Roundabouts)
+		{
+			Note(Roundabout.Island, Roundabout.IslandPosition);
+		}
+		for (const FDreamCityRailClass& Rail : Out.Definition.RailClasses)
+		{
+			if (!Rail.Hall.IsNone())
+			{
+				Note({ { Rail.Hall, 1.0 } }, Rail.HallPosition);
+			}
+		}
+		if (!Out.Definition.PlazaGrammar.IsNone())
+		{
+			Note({ { Out.Definition.PlazaGrammar, 1.0 } }, Out.Definition.PlazaGrammarPosition);
+		}
+		if (!Out.Definition.ParkGrammar.IsNone())
+		{
+			Note({ { Out.Definition.ParkGrammar, 1.0 } }, Out.Definition.ParkGrammarPosition);
+		}
 		for (const FName Name : Named)
 		{
 			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(Name);
@@ -708,23 +1282,71 @@ namespace DreamCity::Project
 			}
 		}
 
-		// The profiles the road classes name, said where each class names it.
+		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile
+		// for its corners, a gore profile for its gores.
+		enum class EDresses : uint8 { Roads, Corners, Gores };
+		const auto Dresses = [](const FDreamCityGrammarIR& Profile)
+		{
+			return Profile.bCorner ? EDresses::Corners : Profile.bGore ? EDresses::Gores : EDresses::Roads;
+		};
+		const auto WhatOf = [](const EDresses What)
+		{
+			return What == EDresses::Corners ? TEXT("corners") : What == EDresses::Gores ? TEXT("gores") : TEXT("roads");
+		};
 		for (const FDreamCityRoadClass& Class : Out.Definition.Classes)
 		{
-			const FDreamCityGrammarIR* Profile = Class.Profile.IsNone() ? nullptr : Out.Grammars.Find(Class.Profile);
-			if (Class.Profile.IsNone() || (Profile && Profile->bProfile))
+			for (const EDresses Wanted : { EDresses::Roads, EDresses::Corners, EDresses::Gores })
 			{
-				continue;
+				const FName Name = Wanted == EDresses::Corners ? Class.Corners : Wanted == EDresses::Gores ? Class.Gores : Class.Profile;
+				const FDreamCityGrammarIR* Profile = Name.IsNone() ? nullptr : Out.Grammars.Find(Name);
+				if (Name.IsNone() || (Profile && Profile->bProfile && Dresses(*Profile) == Wanted))
+				{
+					continue;
+				}
+				const TCHAR* Kind = Wanted == EDresses::Corners ? TEXT("corner profile") : Wanted == EDresses::Gores ? TEXT("gore profile") : TEXT("street profile");
+				const TCHAR* Property = Wanted == EDresses::Corners ? TEXT("Corners") : Wanted == EDresses::Gores ? TEXT("Gores") : TEXT("Profile");
+				FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
+				Diagnostic.Code = ProfileNotFound;
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
+				Diagnostic.File = File;
+				Diagnostic.Line = Wanted == EDresses::Corners ? Class.CornersLine : Wanted == EDresses::Gores ? Class.GoresLine : Class.ProfileLine;
+				Diagnostic.Column = Wanted == EDresses::Corners ? Class.CornersColumn : Wanted == EDresses::Gores ? Class.GoresColumn : Class.ProfileColumn;
+				Diagnostic.Message = !Profile ? FString::Printf(TEXT("no import holds %s %s, which class %s names"), Kind, *Name.ToString(), *Class.Name.ToString())
+					: !Profile->bProfile ? FString::Printf(TEXT("%s is a grammar, not a %s: class %s cannot be dressed with it"), *Name.ToString(), Kind, *Class.Name.ToString())
+					: FString::Printf(TEXT("%s dresses %s, not %s: class %s names it as its %s; a corner profile says Corner = true, a gore profile Gore = true"),
+						*Name.ToString(), WhatOf(Dresses(*Profile)), WhatOf(Wanted), *Class.Name.ToString(), Property);
+			}
+		}
+
+		// The profiles the bridges between buildings name, a district's and one drawn by hand: a street profile each.
+		const auto BridgeProfile = [&Out, &File](const FName Name, const FDreamCitySourcePosition& Where, const FString& Whose)
+		{
+			const FDreamCityGrammarIR* Profile = Name.IsNone() ? nullptr : Out.Grammars.Find(Name);
+			if (Name.IsNone() || (Profile && Profile->bProfile && !Profile->bCorner && !Profile->bGore))
+			{
+				return;
 			}
 			FDreamCityDiagnostic& Diagnostic = Out.Diagnostics.AddDefaulted_GetRef();
 			Diagnostic.Code = ProfileNotFound;
 			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Error;
 			Diagnostic.File = File;
-			Diagnostic.Line = Class.ProfileLine;
-			Diagnostic.Column = Class.ProfileColumn;
-			Diagnostic.Message = Profile
-				? FString::Printf(TEXT("%s is a grammar, not a street profile: class %s cannot be dressed with it"), *Class.Profile.ToString(), *Class.Name.ToString())
-				: FString::Printf(TEXT("no import holds street profile %s, which class %s names"), *Class.Profile.ToString(), *Class.Name.ToString());
+			Diagnostic.Line = Where.Line;
+			Diagnostic.Column = Where.Column;
+			Diagnostic.Message = !Profile ? FString::Printf(TEXT("no import holds street profile %s, which %s names"), *Name.ToString(), *Whose)
+				: FString::Printf(TEXT("%s is no street profile: %s cannot be dressed with it"), *Name.ToString(), *Whose);
+		};
+		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+		{
+			BridgeProfile(District.Skybridges.Profile, District.Position, FString::Printf(TEXT("the bridges of district %s"), *District.Name.ToString()));
+		}
+		for (const FDreamCitySkybridgeDefinition& Bridge : Out.Definition.Skybridges)
+		{
+			BridgeProfile(Bridge.Profile, Bridge.Position, FString::Printf(TEXT("skybridge %s"), *Bridge.Name.ToString()));
+		}
+		// And the bus and tram lines their stops.
+		for (const FDreamCityLineDefinition& Line : Out.Definition.Routes)
+		{
+			BridgeProfile(Line.Stop, Line.StopPosition, FString::Printf(TEXT("the stops of line %s"), *Line.Name.ToString()));
 		}
 
 		// The zones the level lays over it.
@@ -743,27 +1365,135 @@ namespace DreamCity::Project
 		Out.bOffline = bOffline;
 		double Started = FPlatformTime::Seconds();
 		FDreamCityOrigins Origins;
-		Out.bOnGround = Ground && !City.Definition.Ground.IsEmpty();
+		// Ground the .dct gives as an expression stands in for a level's, where there is none.
+		const FDreamCityGroundField Field(City.Definition);
+		struct FFieldGround final : IDreamCityGround
+		{
+			const FDreamCityGroundField& Field;
+			explicit FFieldGround(const FDreamCityGroundField& InField) : Field(InField) {}
+			virtual bool Height(const FVector2D& Point, double& OutZ) const override
+			{
+				OutZ = Field.At(Point);
+				return true;
+			}
+		};
+		const FFieldGround FieldGround(Field);
+		if (Field.IsSet() && City.Definition.Ground.IsEmpty())
+		{
+			Ground = &FieldGround;
+		}
+		Out.bOnGround = Ground && (!City.Definition.Ground.IsEmpty() || Field.IsSet());
 		TFunction<double(const FDreamCityLot&)> LotBaseZ;
 		if (Out.bOnGround)
 		{
 			LotBaseZ = [Ground](const FDreamCityLot& Lot) { return LowestGround(Lot.Polygon, *Ground, Lot.BaseZ); };
 		}
-		Out.Layout = DreamCity::BuildCity(City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
+		// Stations moved by hand stand where they were put before the city is laid out, and what is laid with them -- their
+		// stairs -- goes with them: as far along their lines as they were put.
+		TOptional<FDreamCityDefinition> Moved;
+		// The small roads kept are the city's fills where they were kept.
+		if (Overrides && (!Overrides->KeptStreets.IsEmpty() || !Overrides->KeptAreas.IsEmpty()))
+		{
+			Moved.Emplace(City.Definition);
+			Moved->KeptStreets = Overrides->KeptStreets;
+			Moved->KeptAreas = Overrides->KeptAreas;
+		}
+		if (Overrides && !Overrides->Stations.IsEmpty())
+		{
+			if (!Moved)
+			{
+				Moved.Emplace(City.Definition);
+			}
+			const FDreamCityId CityId = DreamCity::CityId(City.Definition.City);
+			for (FDreamCityStationDefinition& Station : Moved->Stations)
+			{
+				if (const FDreamCityStationOverride* Put = Overrides->FindStation(DreamCity::Transit::StationId(CityId, Station.Name)))
+				{
+					Station.Share = Put->Share;
+					Station.Along = INDEX_NONE;
+					Station.bNear = false;
+				}
+			}
+		}
+		Out.Layout = DreamCity::BuildCity(Moved ? *Moved : City.Definition, Runner, &Origins, MoveTemp(LotBaseZ), Cache ? &Cache->Lots : nullptr, Cache ? &Cache->Layout : nullptr);
 		if (Out.bOnGround)
 		{
-			SetOnGround(Out.Layout, *Ground);
+			const auto ClassOf = [&City](const FName Name) -> const FDreamCityStreetClass*
+			{
+				const FDreamCityRoadClass* Found = City.Definition.Classes.FindByPredicate([Name](const FDreamCityRoadClass& Class) { return Class.Name == Name; });
+				return Found ? &Found->Street : nullptr;
+			};
+			SetOnGround(Out.Layout, *Ground, Field.IsSet() && City.Definition.Ground.IsEmpty(),
+				[&ClassOf](const FName Name) { const FDreamCityStreetClass* Class = ClassOf(Name); return MaxGrade(Class ? *Class : FDreamCityStreetClass()); },
+				[&ClassOf](const FName Name) { const FDreamCityStreetClass* Class = ClassOf(Name); return Class ? Class->Rank : FDreamCityStreetClass().Rank; });
+			// What moves along the streets, made again from them as they now lie: on the ground, not at the heights they were
+			// drawn at.
+			TArray<FName> Controlled;
+			for (const FDreamCityRoadClass& Class : City.Definition.Classes)
+			{
+				if (Class.Street.bControlled)
+				{
+					Controlled.Add(Class.Name);
+				}
+			}
+			TArray<FDreamCityDeck> Walked = Out.Layout.Decks;
+			Walked.Append(Out.Layout.Platforms);
+			Out.Layout.Traffic = DreamCity::BuildTraffic(Out.Layout.Network, Out.Layout.Streets, City.Definition.bKeepRight, Controlled, Walked, Out.Layout.Lifts).Traffic;
+			// And the lines along them, as they now lie; what the layout said of them it says still.
+			Out.Layout.Traffic.Lines = DreamCity::Lines::PlanLines(Out.Layout.Traffic, Out.Layout.Network, Out.Layout.Streets, City.Definition.Routes,
+				DreamCity::CityId(City.Definition.City), City.Definition.bKeepRight).Lines;
+
+			// On ground of its own, each lot is a terrace, level at the height its street meets it, the ground fitted to the
+			// streets; what stands on a deck stays on it, and the pieces of a building under and over a way through it where
+			// the way leaves room.
+			if (Field.IsSet() && City.Definition.Ground.IsEmpty())
+			{
+				const FDreamCityFittedGround Fitted(Out.Layout);
+				for (FDreamCityLot& Lot : Out.Layout.Lots)
+				{
+					FVector2D Middle = FVector2D::ZeroVector;
+					for (const FVector2D& Corner : Lot.Polygon)
+					{
+						Middle += Corner / FMath::Max(Lot.Polygon.Num(), 1);
+					}
+					if (DreamCity::DeckAt(Out.Layout.Decks, FVector(Middle, Lot.BaseZ), 100.0) != INDEX_NONE || Lot.Values.Contains(DreamCity::LotValues::Through))
+					{
+						continue;
+					}
+					const double BaseZ = DreamCity::TerraceHeight(Lot, Fitted);
+					if (double* Clearance = Lot.Values.Find(DreamCity::LotValues::Clearance))
+					{
+						*Clearance += Lot.BaseZ - BaseZ;
+					}
+					Lot.BaseZ = BaseZ;
+				}
+			}
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
 
-		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand.
+		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand. An override
+		// whose lot is gone applies to the lot like it that stands where its anchor says it stood, as that lot's own.
 		TSet<FDreamCityId> LotsMade;
+		TMap<FDreamCityId, FDreamCityId> LotsFollowed;
+		TMap<FDreamCityId, FDreamCityId> FollowedBy;
 		if (Overrides)
 		{
-			const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides->LotsById();
-			for (FDreamCityLot& Lot : Out.Layout.Lots)
+			TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides->LotsById();
+			LotsFollowed = DreamCity::FollowLots(*Overrides, Out.Layout.Lots);
+			for (const TPair<FDreamCityId, FDreamCityId>& Follows : LotsFollowed)
 			{
+				if (const FDreamCityLotOverride* Override = LotOverrides.FindRef(Follows.Key))
+				{
+					LotOverrides.Add(Follows.Value, Override);
+				}
+				FollowedBy.Add(Follows.Value, Follows.Key);
+			}
+			Out.Followed = LotsFollowed;
+			TArray<int32> Reshaped;
+			for (int32 LotIndex = 0; LotIndex < Out.Layout.Lots.Num(); ++LotIndex)
+			{
+				FDreamCityLot& Lot = Out.Layout.Lots[LotIndex];
 				LotsMade.Add(Lot.Id);
 				const FDreamCityLotOverride* const* Found = LotOverrides.Find(Lot.Id);
 				if (!Found)
@@ -783,19 +1513,43 @@ namespace DreamCity::Project
 					Lot.Values.Add(DreamCity::LotValues::Height, 0.0);
 					Lot.Values.Add(DreamCity::LotValues::Claimed, 1.0);
 				}
+				// Reshaped by hand: grown on the outline drawn, as itself.
+				if ((*Found)->Outline.Num() >= 3 && DreamCity::Lots::Reshape(Lot, (*Found)->Outline))
+				{
+					Reshaped.Add(LotIndex);
+				}
+			}
+			// And the lots beside those give way.
+			if (!Reshaped.IsEmpty())
+			{
+				DreamCity::Lots::GiveWay(Out.Layout.Lots, Reshaped, Out.Diagnostics);
 			}
 		}
 
-		// Stations moved by hand, as far along their lines as they were put.
+		// What the lots plots claimed are for, and are in a story: the plots'.
+		if (!City.Definition.ClaimedPlaces.IsEmpty())
+		{
+			for (FDreamCityLot& Lot : Out.Layout.Lots)
+			{
+				const TPair<FName, FName>* Place = City.Definition.ClaimedPlaces.Find(Lot.Id);
+				const FDreamCityId* Was = Place ? nullptr : FollowedBy.Find(Lot.Id);
+				Place = Was ? City.Definition.ClaimedPlaces.Find(*Was) : Place;
+				if (Place)
+				{
+					if (!Place->Key.IsNone())
+					{
+						Lot.Use = Place->Key;
+					}
+					Lot.Story = Place->Value;
+				}
+			}
+		}
+
+		// The stations the city has, for those moved by hand that it no longer has to be said.
 		TSet<FDreamCityId> StationsMade;
-		for (FDreamCityStation& Station : Out.Layout.Transit.Stations)
+		for (const FDreamCityStation& Station : Out.Layout.Transit.Stations)
 		{
 			StationsMade.Add(Station.Id);
-			const FDreamCityStationOverride* Moved = Overrides ? Overrides->FindStation(Station.Id) : nullptr;
-			if (Moved && Out.Layout.Transit.Lines.IsValidIndex(Station.Line))
-			{
-				DreamCity::Transit::PlaceStation(Out.Layout.Transit, Station, Moved->Share * DreamCity::Transit::LengthOf(Out.Layout.Transit.Lines[Station.Line]));
-			}
 		}
 
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
@@ -907,20 +1661,136 @@ namespace DreamCity::Project
 		Out.BuildingsSeconds = FPlatformTime::Seconds() - Started;
 		Started = FPlatformTime::Seconds();
 
-		// Every road whose class's profile the city holds, each a pure function of its piece of street, the profile and
-		// the kit.
-		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes,
-			[&City](const FName Profile) { return City.Grammars.Find(Profile); },
-			[&City](const FString& Kit) { return City.Kits.Find(Kit); });
+		// Every road whose class's profile the city holds, and every corner whose roads' classes name a corner profile it
+		// holds, each a pure function of its piece of street, the profile and the kit.
+		// The bridges between buildings, walked across: from a door at one end to the door at the other.
+		DreamCity::WalkSkybridges(Out.Layout.Traffic, Out.Layout.Skybridges);
+
+		const auto ProfileOf = [&City](const FName Profile) { return City.Grammars.Find(Profile); };
+		const auto KitOf = [&City](const FString& Kit) { return City.Kits.Find(Kit); };
+		// Dressed with their paths, so that what reaches something over a street goes with what stands with it; the paths are
+		// let go once that is done.
+		FDreamCityExpandOptions Dressing;
+		Dressing.bRecordPaths = true;
+		// The ways out marked on the buildings made by hand, each its lot's as a grammar's doors are: a landmark's on its lot, a
+		// claimed lot's on it, or on the lot it follows.
+		{
+			TMap<FDreamCityId, const TArray<FDreamCityHandDoor>*> HandDoors;
+			for (const FDreamCityLandmark& Landmark : City.Definition.Landmarks)
+			{
+				if (!Landmark.Doors.IsEmpty())
+				{
+					HandDoors.Add(DreamCity::LandmarkId(Out.Layout.City, Landmark.Name), &Landmark.Doors);
+				}
+			}
+			for (const TPair<FDreamCityId, TArray<FDreamCityHandDoor>>& Claimed : City.Definition.ClaimedDoors)
+			{
+				HandDoors.Add(Claimed.Key, &Claimed.Value);
+			}
+			for (int32 Index = 0; !HandDoors.IsEmpty() && Index < Out.Buildings.Num() && Index < Out.Layout.Lots.Num(); ++Index)
+			{
+				const FDreamCityId& Lot = Out.Layout.Lots[Index].Id;
+				const TArray<FDreamCityHandDoor>* const* Doors = HandDoors.Find(Lot);
+				const FDreamCityId* Was = Doors ? nullptr : FollowedBy.Find(Lot);
+				Doors = Was ? HandDoors.Find(*Was) : Doors;
+				for (const FDreamCityHandDoor& Door : Doors ? **Doors : TArray<FDreamCityHandDoor>())
+				{
+					FDreamCityGrammarPoint& Point = Out.Buildings[Index].Points.AddDefaulted_GetRef();
+					Point.Tags = { Door.bGarage ? DreamCity::PointTags::Drive : DreamCity::PointTags::Door };
+					Point.Transform = Door.Transform;
+					Point.Instance = FDreamCityIdBuilder(EDreamCityIdKind::Instance, Lot).Text(TEXT("door by hand")).Text(Door.Name).Build();
+				}
+			}
+		}
+		// The buildings' ways out, each met to its street: a garage's driveway, a door's path. What they open the profiles read.
+		{
+			TArray<FDreamCityConnectionAnchor> Anchors;
+			for (int32 Index = 0; Index < Out.Buildings.Num() && Index < Out.Layout.Lots.Num(); ++Index)
+			{
+				for (const FDreamCityGrammarPoint& Point : Out.Buildings[Index].Points)
+				{
+					const bool bDrive = Point.Tags.Contains(DreamCity::PointTags::Drive);
+					if (!bDrive && !Point.Tags.Contains(DreamCity::PointTags::Door))
+					{
+						continue;
+					}
+					FDreamCityConnectionAnchor& Anchor = Anchors.AddDefaulted_GetRef();
+					Anchor.Source = Point.Instance;
+					Anchor.Lot = Out.Layout.Lots[Index].Id;
+					Anchor.Kind = bDrive ? EDreamCityConnectionKind::Vehicle : EDreamCityConnectionKind::Foot;
+					Anchor.Location = Point.Transform.GetLocation();
+					Anchor.Facing = Point.Transform.GetUnitAxis(EAxis::X);
+				}
+			}
+			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
+		}
+		// The city's fields, as its profiles read them where they lay a piece: what the ways out and the crossings between
+		// junctions open among them.
+		TArray<FDreamCityFieldStamp> Openings = DreamCity::Connections::OpeningStamps(Out.Layout.Connections);
+		Openings.Append(DreamCity::Connections::CrossingStamps(Out.Layout));
+		const FDreamCityFields Fields(City.Definition, Out.Layout, Openings);
+		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
+		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
+		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
+		Out.Streets.Append(DreamCity::DressGores(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
+		Out.Streets.Append(DreamCity::DressSkybridges(Out.Layout, ProfileOf, KitOf, Dressing));
+		const auto SlotOf = [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
+		{
+			const FDreamCityGrammarIR* Grammar = ProfileOf(Profile);
+			const FDreamCityKit* Kit = Grammar ? KitOf(Grammar->Kit) : nullptr;
+			const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
+			return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
+		};
+		const FDreamCityCeilings Over = DreamCity::Ceilings(Out.Layout);
+		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, Over, SlotOf);
+		// Nothing stands across a driveway.
+		const TArray<TArray<FVector2D>> Driveways = DreamCity::Connections::Driveways(Out.Layout.Connections);
+		if (!Driveways.IsEmpty())
+		{
+			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Driveways, SlotOf);
+		}
+		// The bus and tram stops, each dressed with its line's profile; what the road's profile stood there first left out.
+		TArray<FDreamCityDressedStreet> Stops = DreamCity::DressStops(Out.Layout, City.Definition.Routes, City.Definition.bKeepRight, ProfileOf, KitOf, Dressing);
+		if (!Stops.IsEmpty())
+		{
+			TArray<TArray<FVector2D>> Taken;
+			for (const FDreamCityDressedStreet& Stop : Stops)
+			{
+				FDreamCityStreetPiece Piece;
+				if (DreamCity::StopPiece(Out.Layout, Stop.Line, Stop.Stop, City.Definition.bKeepRight, Piece))
+				{
+					Taken.Add(DreamCity::StopGround(Piece));
+				}
+			}
+			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Taken, SlotOf);
+			DreamCity::KeepUnderCeilings(Stops, Out.Layout, Over, SlotOf);
+			Out.Streets.Append(MoveTemp(Stops));
+		}
+		for (FDreamCityDressedStreet& Street : Out.Streets)
+		{
+			for (FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				Instance.Path.Empty();
+			}
+			for (FDreamCityGrammarPoint& Point : Street.Output.Points)
+			{
+				Point.Path.Empty();
+			}
+			for (FDreamCityGrammarPolygon& Polygon : Street.Output.Polygons)
+			{
+				Polygon.Path.Empty();
+			}
+		}
 		Out.StreetsSeconds = FPlatformTime::Seconds() - Started;
 
 		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on
-		// many lots or roads is said once, counting them all and naming every one.
+		// many lots or roads is said once, counting them all and naming every one, and saying where the first is.
 		TMap<FString, int32> Said;
 		TArray<int32> HowMany;
 		TArray<const TCHAR*> What;
 		const int32 First = Out.Diagnostics.Num();
-		const auto Say = [&Said, &HowMany, &What, &Out, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things)
+		const auto Say = [&Said, &HowMany, &What, &Out, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things,
+			const FVector2D& Where)
 		{
 			Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
 			const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity));
@@ -936,6 +1806,7 @@ namespace DreamCity::Project
 				return;
 			}
 			Diagnostic.Ids.AddUnique(About);
+			Diagnostic.Message += FString::Printf(TEXT(" (near %.0f m, %.0f m)"), Where.X / 100.0, Where.Y / 100.0);
 			Said.Add(Key, Out.Diagnostics.Num());
 			HowMany.Add(1);
 			What.Add(Things);
@@ -946,7 +1817,7 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 			for (const FDreamCityDiagnostic& Diagnostic : Out.Buildings[Index].Diagnostics)
 			{
-				Say(Diagnostic, Grammar, Lots[Index].Id, TEXT("lots"));
+				Say(Diagnostic, Grammar, Lots[Index].Id, TEXT("lots"), DreamCity::Polygon::Centroid(Lots[Index].Polygon));
 			}
 		}
 		for (const FDreamCityDressedStreet& Street : Out.Streets)
@@ -954,7 +1825,26 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
 			{
-				Say(Diagnostic, Profile, Out.Layout.Network.SubEdges[Street.SubEdge].Id, TEXT("roads"));
+				if (Street.IsBridge())
+				{
+					const FDreamCitySkybridge& Bridge = Out.Layout.Skybridges[Street.Bridge];
+					Say(Diagnostic, Profile, Bridge.Id, TEXT("bridges"), FVector2D((Bridge.From + Bridge.To) * 0.5));
+				}
+				else if (Street.IsCorner())
+				{
+					const FDreamCityNode& Node = Out.Layout.Network.Nodes[Street.Node];
+					Say(Diagnostic, Profile, Node.Id, TEXT("corners"), FVector2D(Node.Position));
+				}
+				else if (Street.IsGore())
+				{
+					const FDreamCityNode& Node = Out.Layout.Network.Nodes[Street.GoreNode];
+					Say(Diagnostic, Profile, Node.Id, TEXT("gores"), FVector2D(Node.Position));
+				}
+				else
+				{
+					const FDreamCitySubEdge& Road = Out.Layout.Network.SubEdges[Street.SubEdge];
+					Say(Diagnostic, Profile, Road.Id, TEXT("roads"), Road.Points.IsEmpty() ? FVector2D::ZeroVector : FVector2D(Road.Points[Road.Points.Num() / 2]));
+				}
 			}
 		}
 		for (int32 Index = First; Index < Out.Diagnostics.Num(); ++Index)
@@ -965,20 +1855,34 @@ namespace DreamCity::Project
 			}
 		}
 
-		// Overrides whose lot or piece the city no longer makes: said, and kept for when it makes them again.
+		// Overrides whose lot or piece the city no longer makes: following one like it where their anchor says it stood, else
+		// said, and kept for when it makes them again.
 		if (Overrides)
 		{
-			TSet<FDreamCityId> PiecesMade;
+			TMap<FDreamCityId, const FDreamCityGrammarInstance*> PiecesMade;
 			for (const FDreamCityGrammarOutput& Building : Out.Buildings)
 			{
 				for (const FDreamCityGrammarInstance& Instance : Building.Instances)
 				{
-					PiecesMade.Add(Instance.Instance);
+					PiecesMade.Add(Instance.Instance, &Instance);
 				}
 			}
+			const TMap<FDreamCityId, FDreamCityId> PiecesFollowed = DreamCity::FollowPieces(*Overrides, Out.Layout.Lots, Out.Buildings, LotsFollowed);
+			Out.Followed.Append(PiecesFollowed);
 			for (const FDreamCityLotOverride& Override : Overrides->Lots)
 			{
-				if (!LotsMade.Contains(Override.Lot))
+				const FDreamCityId* Now = LotsFollowed.Find(Override.Lot);
+				const int32 NowLot = Now ? Out.Layout.FindLot(*Now) : INDEX_NONE;
+				if (NowLot != INDEX_NONE)
+				{
+					Report(Out.Diagnostics, OverrideFollows, EDreamCityDiagnosticSeverity::Info, Overrides->GetPathName(),
+						FString::Printf(TEXT("lot %s was %s by hand, and the city no longer makes it: the override follows lot %s, %.1f m from where it stood"),
+							*Override.Lot.ToString(), Override.bClaimed ? TEXT("claimed for a building made") : TEXT("overridden"), *Now->ToString(),
+							FVector2D::Distance(FVector2D(DreamCity::AnchorOf(Out.Layout.Lots[NowLot]).Where), FVector2D(Override.Anchor.Where)) / 100.0));
+					Out.Diagnostics.Last().Ids.Add(Override.Lot);
+					Out.Diagnostics.Last().Ids.Add(*Now);
+				}
+				else if (!LotsMade.Contains(Override.Lot))
 				{
 					Report(Out.Diagnostics, Override.bClaimed ? ClaimedLotGone : OverriddenLotGone, EDreamCityDiagnosticSeverity::Warning, Overrides->GetPathName(),
 						FString::Printf(TEXT("lot %s was %s by hand, and the city no longer makes it"), *Override.Lot.ToString(),
@@ -988,7 +1892,17 @@ namespace DreamCity::Project
 			}
 			for (const FDreamCityInstanceOverride& Override : Overrides->Instances)
 			{
-				if (!PiecesMade.Contains(Override.Instance))
+				const FDreamCityId* Now = PiecesFollowed.Find(Override.Instance);
+				const FDreamCityGrammarInstance* const* NowPiece = Now ? PiecesMade.Find(*Now) : nullptr;
+				if (NowPiece)
+				{
+					Report(Out.Diagnostics, OverrideFollows, EDreamCityDiagnosticSeverity::Info, Overrides->GetPathName(),
+						FString::Printf(TEXT("piece %s was overridden by hand, and the city no longer makes it: the override follows piece %s, %.0f cm from where it stood"),
+							*Override.Instance.ToString(), *Now->ToString(), FVector::Distance((*NowPiece)->Transform.GetLocation(), Override.Anchor.Where)));
+					Out.Diagnostics.Last().Ids.Add(Override.Instance);
+					Out.Diagnostics.Last().Ids.Add(*Now);
+				}
+				else if (!PiecesMade.Contains(Override.Instance))
 				{
 					const FString Why = !Override.Lot.IsValid() ? FString()
 						: LotsMade.Contains(Override.Lot) ? FString::Printf(TEXT(": its lot %s is grown without it"), *Override.Lot.ToString())

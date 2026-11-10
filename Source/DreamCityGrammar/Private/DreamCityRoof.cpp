@@ -104,6 +104,97 @@ namespace DreamCityRoofPrivate
 		return Slopes;
 	}
 
+	/** How narrow a sliver of footprint is, cm, where it turns back on itself, to be no part of the roof. */
+	constexpr double NeedleWidth = 10.0;
+
+	/**
+	 * A footprint without its needles -- a corner where the outline turns back along a sliver narrower than NeedleWidth,
+	 * which its overhang would carry far out -- or its edges of no length: the corner goes, the edges either side of it
+	 * one, the longer's. Kept[i] is the edge of the footprint the i-th edge of what is left was. False where none went.
+	 */
+	bool DropNeedles(const TArrayView<const FVector2D> Polygon, const TArrayView<const FDreamCityRoofEdge> Edges, TArray<FVector2D>& OutPolygon, TArray<FDreamCityRoofEdge>& OutEdges, TArray<int32>& Kept)
+	{
+		OutPolygon = TArray<FVector2D>(Polygon.GetData(), Polygon.Num());
+		OutEdges = TArray<FDreamCityRoofEdge>(Edges.GetData(), Edges.Num());
+		Kept.Reset();
+		for (int32 Edge = 0; Edge < Polygon.Num(); ++Edge)
+		{
+			Kept.Add(Edge);
+		}
+		bool bDropped = false;
+		while (OutPolygon.Num() > 3)
+		{
+			const int32 Count = OutPolygon.Num();
+			int32 Needle = INDEX_NONE;
+			for (int32 Corner = 0; Corner < Count && Needle == INDEX_NONE; ++Corner)
+			{
+				const FVector2D In = OutPolygon[Corner] - OutPolygon[(Corner + Count - 1) % Count];
+				const FVector2D Out = OutPolygon[(Corner + 1) % Count] - OutPolygon[Corner];
+				const double Longer = FMath::Max(In.Size(), Out.Size());
+				const bool bNoLength = FMath::Min(In.Size(), Out.Size()) <= 1e-6;
+				// How far the shorter side's far end lies from the longer's line: the sliver's width.
+				const bool bSliver = FVector2D::DotProduct(In, Out) < 0.0 && FMath::Abs(In.X * Out.Y - In.Y * Out.X) < NeedleWidth * Longer;
+				Needle = bNoLength || bSliver ? Corner : INDEX_NONE;
+			}
+			if (Needle == INDEX_NONE)
+			{
+				break;
+			}
+			const int32 Before = (Needle + Count - 1) % Count;
+			const double BeforeLength = FVector2D::Distance(OutPolygon[Before], OutPolygon[Needle]);
+			const double NeedleLength = FVector2D::Distance(OutPolygon[Needle], OutPolygon[(Needle + 1) % Count]);
+			if (NeedleLength > BeforeLength)
+			{
+				OutEdges[Before] = OutEdges[Needle];
+				Kept[Before] = Kept[Needle];
+			}
+			OutPolygon.RemoveAt(Needle);
+			OutEdges.RemoveAt(Needle);
+			Kept.RemoveAt(Needle);
+			bDropped = true;
+		}
+		return bDropped;
+	}
+
+	/** Every edge a gable, no roof could rise: the edges that run along the longest one -- within 45 degrees of it, either
+	 *  way -- slope instead, so the roof runs the footprint's length with gables at its ends. Empty where an edge slopes
+	 *  already, or none could: every one at 90 degrees or more. */
+	TArray<FDreamCityRoofEdge> PitchAlongLongest(const TArrayView<const FVector2D> Polygon, const TArrayView<const FDreamCityRoofEdge> Edges)
+	{
+		const int32 Count = Polygon.Num();
+		int32 Longest = INDEX_NONE;
+		double LongestLength = 0;
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			if (!IsGable(Edges[Edge]))
+			{
+				return {};
+			}
+			// Of edges as long as each other, the first: a square runs along its first edge whatever the rounding.
+			const double Length = FVector2D::Distance(Polygon[Edge], Polygon[(Edge + 1) % Count]);
+			if (Edges[Edge].Pitch < DreamCity::Roof::GablePitch && Length > LongestLength * (1.0 + 1e-9))
+			{
+				Longest = Edge;
+				LongestLength = Length;
+			}
+		}
+		if (Longest == INDEX_NONE)
+		{
+			return {};
+		}
+		const FVector2D Axis = (Polygon[(Longest + 1) % Count] - Polygon[Longest]).GetSafeNormal();
+		TArray<FDreamCityRoofEdge> Along(Edges.GetData(), Count);
+		for (int32 Edge = 0; Edge < Count; ++Edge)
+		{
+			const FVector2D Direction = (Polygon[(Edge + 1) % Count] - Polygon[Edge]).GetSafeNormal();
+			if (Along[Edge].Pitch < DreamCity::Roof::GablePitch && FMath::Abs(FVector2D::DotProduct(Direction, Axis)) > UE_HALF_SQRT_2 + 1e-9)
+			{
+				Along[Edge].bGable = false;
+			}
+		}
+		return Along;
+	}
+
 	void AddFlat(FDreamCityRoofResult& Result, const FDreamCityTrackedPolygon& Domain)
 	{
 		Result.bFlat = true;
@@ -148,6 +239,34 @@ namespace DreamCity::Roof
 			Result.Fallback = EDreamCityRoofFallback::Degenerate;
 			return Result;
 		}
+		TArray<FVector2D> Kept;
+		TArray<FDreamCityRoofEdge> KeptEdges;
+		TArray<int32> From;
+		if (DropNeedles(Polygon, Edges, Kept, KeptEdges, From))
+		{
+			// Roofed without them, each face and line told by the footprint's own edges.
+			FDreamCityRoofResult Without = Solve(Kept, KeptEdges);
+			for (FDreamCityRoofFace& Face : Without.Faces)
+			{
+				Face.Edge = From.IsValidIndex(Face.Edge) ? From[Face.Edge] : Face.Edge;
+			}
+			for (FDreamCityRoofLine& Line : Without.Lines)
+			{
+				Line.EdgeA = From.IsValidIndex(Line.EdgeA) ? From[Line.EdgeA] : Line.EdgeA;
+				Line.EdgeB = From.IsValidIndex(Line.EdgeB) ? From[Line.EdgeB] : Line.EdgeB;
+				if (Line.EdgeA > Line.EdgeB)
+				{
+					Swap(Line.EdgeA, Line.EdgeB);
+				}
+			}
+			Without.Faces.StableSort([](const FDreamCityRoofFace& A, const FDreamCityRoofFace& B) { return A.bGable != B.bGable ? !A.bGable : A.Edge < B.Edge; });
+			return Without;
+		}
+		const TArray<FDreamCityRoofEdge> Along = PitchAlongLongest(Polygon, Edges);
+		if (!Along.IsEmpty())
+		{
+			return Solve(Polygon, Along);
+		}
 
 		FDreamCityTrackedPolygon Footprint;
 		Footprint.Points = TArray<FVector2D>(Polygon.GetData(), Count);
@@ -165,9 +284,8 @@ namespace DreamCity::Roof
 
 		if (!DreamCity::Polygon::IsConvex(Polygon))
 		{
-			Result.Fallback = EDreamCityRoofFallback::Concave;
-			AddFlat(Result, Domain);
-			return Result;
+			// The closed form holds over convex footprints only: a concave one by its skeleton.
+			return SolveBySkeleton(Polygon, Edges);
 		}
 
 		const TArray<FSlope> Slopes = MakeSlopes(Polygon, Edges);
@@ -234,8 +352,7 @@ namespace DreamCity::Roof
 				Line.B = Face.Points[(Index + 1) % Facet.Num()];
 				Line.EdgeA = Slope.Edge;
 				Line.EdgeB = Tag - BisectorTag;
-				const double Rise = FMath::Abs(Line.A.Z - Line.B.Z);
-				Line.Kind = Rise <= 1e-6 * FMath::Max(1.0, FVector::Distance(Line.A, Line.B)) ? EDreamCityRoofLineKind::Ridge : EDreamCityRoofLineKind::Hip;
+				Line.Kind = IsLevel(Line) ? EDreamCityRoofLineKind::Ridge : EDreamCityRoofLineKind::Hip;
 			}
 		}
 

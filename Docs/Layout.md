@@ -27,7 +27,8 @@ Each layer is fused on its own by PCGEx's Path : To Clusters (run through `FDrea
 layer every crossing is a junction whatever the heights, and roads on different layers never meet. The result is
 read back from `PCGEx/VData` and `PCGEx/EData`, and each fused edge's parent edge is found geometrically: the
 authored segment both its ends lie on, within the fuse tolerance. Where several fit equally (roads drawn over one
-another), the smallest parent edge takes the stretch and `DCT5101` reports it. A road drawn by hand keeps its whole
+another), a road drawn by hand takes the stretch from one a fill laid -- a grid laid along a path never swallows it --
+else the smallest parent edge, and `DCT5101` reports it. A road drawn by hand keeps its whole
 length, though: where roads a fill laid start a hair apart on it and meet each other within the fuse tolerance of it,
 its own way between them is fused onto their short pieces, which fit them better; a piece shorter than twice the fuse
 tolerance that runs along it rather than across, where nothing of it runs, is its. Heights come back from the authored
@@ -35,17 +36,22 @@ points: a sub-edge's points carry its own road's heights, a node the height of i
 node's own layer.
 
 Roads on different layers never fuse, cross or form a junction, whether one passes over the other, across it or along
-it, and none of them cuts a block or shapes a street of another layer. They meet in one way only, and only the ground
-is met: an open road on another layer than the ground **joins** at each of its two ends that lies within the fuse
-tolerance of a ground road -- at its end, at a node, or along it -- and has come down to within
-`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there. The ground is fused first. Where a
-road joins away from any vertex of the ground road, that road is given one there, on its own line, so that the join is
-a node: a node of the ground layer, of the roads that run through it and the roads that joined, named as any node of
-those roads is (`node(smaller, larger, k)` for two parent edges, `node({edges})` for more). The sub-edge of the road that
-joined ends at that node, taking its position and its height, and the ground road is cut there. An end that meets no
-ground road, or one it has not come down to, or a road of its own layer, is a loose end of its own layer; a closed road
-never joins; roads on two layers other than the ground never join one another. Where a road joined, a junction is
-not merged into another near it (`Roads.md`), the layout leaving it where the join was made.
+it, and none of them cuts a block or shapes a street of another layer. They meet in one way only: an open road on
+another layer than the ground **joins** a layer nearer the ground on its side -- the ground for any layer, a lower
+raised layer for a raised one, a shallower sunken one for a sunken one -- at each of its two ends that lies within the
+fuse tolerance of a road of that layer -- at its end, at a node, or along it -- and has come to within
+`FDreamCityNetworkSettings::JoinHeight` (1 m) of that road's height there; of several such roads the one on the layer
+nearest the ground, so that two ramps coming down to a street at one place both join the street, then the nearest, then
+the smaller identity. The layers are fused the ground first, then each the further from it, so the layer joined is fused
+before the road that joins it. Where a road joins away from any vertex of the road it joins, that road is given one
+there, on its own line, so that the join is a node: a node of the layer joined, of the roads that run through it and
+the roads that joined, named as any node of those roads is (`node(smaller, larger, k)` for two parent edges,
+`node({edges})` for more). The sub-edge of the road that joined ends at that node, taking its position and its height,
+and the road it joined is cut there. An end that meets no road of a layer nearer the ground, or one it has not come to,
+or a road of its own layer, is a loose end of its own layer; a closed road never joins. A ramp on layer 2 so comes down
+onto a raised road of layer 1 as a road of layer 1 comes down onto the ground; two roads of one layer meet only as that
+layer fuses them. Where a road joined, a junction is not merged into another near it (`Roads.md`), the layout leaving it
+where the join was made.
 
 A vertex is a node where the network branches or ends, where one parent edge hands over to another, or where a
 road starts or stops. Bends are geometry. A closed road meeting nothing gets one node where it comes closest to
@@ -59,6 +65,9 @@ width and sidewalk on every sub-edge, for junction shaping.
 `BuildRoadNetwork`, before near junctions are merged and blocks are found (`FDreamCityLayoutInput::Pipeline`).
 `BuildCity` runs it on the network its patchwork's blocks are found in as well, so patches fill the blocks it leaves.
 
+A fill's roads come to it already clear of what its block holds, ending on roads ([Fills.md](Fills.md)): nothing is cut
+after them.
+
 A city runs two steps it need not name: `Conform` before the steps it wrote and `JunctionRoom` after them
 (`DreamCity::WithDefaultSteps`). A city that names either runs it where it wrote it, with its values;
 `Conform(MinAngle = 0deg, Clearance = 0m)` and `JunctionRoom(Slack = 100000m)` do nothing. `BuildCity` adds them to the
@@ -66,8 +75,10 @@ pipeline its layout runs but not to the one that finds the blocks a patchwork is
 steps that decide which of a fill's roads stay, so that a change to one road does not number every street of a patch anew.
 
 The operators refine what fills laid. A road drawn by hand and the boundary are never removed, moved or reshaped, and a
-node one of them reaches stays where it is; where an operator could only do its work by changing one, it says so. An
-operator removes sub-edges and moves points, and nothing else. Every sub-edge and node that stays keeps its identity
+node one of them reaches stays where it is; where an operator could only do its work by changing one, it says so --
+unless it is told `Hand = true`, which `Realign`, `JunctionSpacing` and `JunctionRoom` may be: then it tidies roads drawn
+by hand too, as each says below, and says each change it makes to one (`DCT5405`, `DCT5208`). Nothing drawn by hand is
+ever left out, and the boundary never moves. An operator removes sub-edges and moves points, and nothing else. Every sub-edge and node that stays keeps its identity
 wherever it moved: moved geometry is a value. A removed sub-edge is gone, with any node left with no road and any parent
 edge left with no sub-edge, and their records leave the layout's identities. A node that roads leave keeps its identity,
 and its `Parents` become those of the sub-edges still reaching it. A parent edge keeps the polyline it was laid with --
@@ -83,10 +94,10 @@ shorter, then the larger identity.
 | `Thin(Method = Gabriel)` | a road a fill laid goes when a node of its layer lies inside the circle its two ends are a diameter of, as PCGEx's Refine : Gabriel does; nodes on the circle, as at the corners of a square grid, do not count |
 | `Straighten(MaxTurn = 10deg, Damping = 0.5)` | a node only laid roads reach, where one road or two run through turning less than `MaxTurn`, moves towards where they would be straight: onto the line between its neighbours along the one road, or where the lines of the two cross. `Damping` holds back that share of the move; no node moves more than a quarter of its shortest road |
 | `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |
-| `JunctionSpacing(Min)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near |
-| `Realign(MinAngle = 30deg, Reach = 30m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once |
-| `Conform(MinAngle = 40deg, MaxTurn = 10deg, Reach = 30m, Clearance = 8m, Stub = 8m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart -- each measured towards where it runs `Reach` along, where a street runs once its junction has had its room -- one a fill laid is bent to run straight for `Reach` at `MinAngle` from the other and then curve back onto where it ran, a bend of `Reach` over 0.6 in all that takes 45% of the road at most, when that takes a turn of `MaxTurn` at most, the far side has the room and the bend crosses nothing; otherwise it is left out, and with it any dead end that leaves shorter than twice `Reach`. A road a fill laid that runs nearly parallel -- within `MinAngle` less `MaxTurn` -- to a road drawn by hand for 20 m or more, nearer than their two surfaces and `Clearance` more, goes as well; `Clearance = 0m` leaves such roads. A dead end a fill laid shorter than `Stub`, a stub left past a crossing, goes too; `Stub = 0m` leaves them. Two roads drawn by hand are left as they are drawn |
-| `JunctionRoom(Slack = 10cm)` | junctions that need more of the road between them than it has, by more than `Slack`, and may not be merged (`Roads.md`) are parted: the road between them goes if a fill laid it, else the road a fill laid at one of them that asks most of it -- the lowest class, the one meeting the road between them at the sharpest angle, the shorter, the larger identity -- with any dead end that leaves shorter than twice 30 m; again until no pair is left. Roads drawn by hand are never named |
+| `JunctionSpacing(Min, Hand = false)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near. Told `Hand`, where none is a fill's, one junction slides along the road carrying it straight on until they are `Min` apart: the lesser -- of the lower class of roads crossing it, then of the larger identity -- else the other, where the road on beyond keeps `Min` to a junction at its far end, or a metre to a bend or a dead end; every other road there moves with it for the first 20 m and curves back onto where it ran by 40 m (45% of it at most), so it meets the junction as it did. A slide that would make a road cross another is not made |
+| `Realign(MinAngle = 30deg, Reach = 30m, Hand = false)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once. Told `Hand`, of two roads drawn by hand the lower class, then the shorter, is bent so too, and `Fuse`'s `MinAngle` before it leaves two drawn too close to it rather than say so |
+| `Conform(MinAngle = 40deg, MaxTurn = 10deg, Reach = 30m, Clearance = 8m, Stub = 8m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart -- each measured towards where it runs `Reach` along, where a street runs once its junction has had its room -- one a fill laid is bent to run straight for `Reach` at `MinAngle` from the other and then curve back onto where it ran, a bend of `Reach` over 0.6 in all that takes 45% of the road at most, when that takes a turn of `MaxTurn` at most, the far side has the room and the bend crosses nothing; otherwise it is left out, and with it every dead end a fill laid that leaves, however long. A road a fill laid that runs nearly parallel -- within `MinAngle` less `MaxTurn` -- to a road drawn by hand for 20 m or more, nearer than their two surfaces and `Clearance` more, goes as well, and so does a dead end a fill laid that runs so along another road a fill laid for 20 m or more, their surfaces meeting -- where two fills' streets come together and neither crosses nor joins the other; `Clearance = 0m` leaves such roads. A dead end a fill laid shorter than `Stub`, a stub left past a crossing, goes too; `Stub = 0m` leaves them. Two roads drawn by hand are left as they are drawn |
+| `JunctionRoom(Slack = 10cm, Hand = false)` | junctions that need more of the road between them than it has, by more than `Slack`, and may not be merged (`Roads.md`) are parted: the road between them goes if a fill laid it, else the road a fill laid at one of them that asks most of it -- the lowest class, the one meeting the road between them at the sharpest angle, the shorter, the larger identity -- with every dead end a fill laid that leaves; again until no pair is left. Roads drawn by hand are never named. Told `Hand`, a pair that leaving out no road parts -- once the junctions are merged, aimed and shaped -- is parted by sliding one of them along the road through it, as `JunctionSpacing` slides, as far as they overlap and `Slack`, where the road on beyond keeps what its own junctions ask of it; a junction once a round, the streets shaped again after |
 
 
 `Straighten`, `Smooth` and `Realign` never make a road cross another: a node, a run or a bend whose move would is left
@@ -101,7 +112,8 @@ so when it merges any, `MinAngle`, `Realign` and `Conform` run once more on what
 - `Straighten` moves nodes, never the points between them; a sub-edge's points follow its ends in proportion to how far
   along it they lie.
 - `JunctionSpacing` leaves a side street out rather than moving or merging the junctions: a moved junction drags every
-  road there with it, and a merged one is a new junction. Junction merging (`Roads.md`) still merges what overlaps.
+  road there with it, and a merged one is a new junction. Only told `Hand`, and only where no side street is a fill's, does it
+  move one. Junction merging (`Roads.md`) still merges what overlaps.
 - `Conform` bends a road only as far as its junction reaches. A junction is shaped for the way a road goes where its cut ends
   (`Roads.md`), so a bend that curved back before that would leave the angle where it was; a road too short to spare the
   bend goes instead, as does one the bend would put across another. Where a grid is laid in a sector between two rings and two
@@ -138,10 +150,33 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Landmark lot | `lot("landmark", name)` | a plot drawn in the level (`City.md`, Plots) is named `Plot-<its PlotId>`, so that moving or reshaping it keeps its lot |
 | Lot | `lot(face, frontage edge, k)` | frontage edge = the smallest street the lot faces; k counts along it in its direction |
 | Inner lot | `lot(face, "inner", k)` | k by centroid quantised to 1 m: position-anchored |
+| Part of a block taken whole | `lot(face, "whole", frontage edge, k)`, or `lot(face, "whole", "inner", k)` facing no street | a block reserved for one grammar, or a field: never the identity of a lot the block cut into lots would have, so that what was said of one -- a claim, an override -- does not fall on the park or the field made of it |
 | Shared wall | `party(smaller lot, larger lot, k)` | k counts the pair's walls along the smaller lot from its `Polygon[0]` |
 
 Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is
 the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing else in the layout reads the seed.
+
+### A nudged input
+
+The same input gives the same layout to the bit; a nudged one should give the same identities. `DreamCity.*.Perturbation.*`
+lays a layout out again with every point drawn by hand moved by the last bit of each coordinate, and again by a tenth of a
+millimetre, each its own way, and compares:
+
+- The network and the blocks keep every identity, and the lots kept draw the same grammars.
+- A lot comes or goes only at the end of its street, as a frontage that grows or shrinks makes it do: the lots are laid
+  along a street one after another, so a frontage a hair longer can leave room for one more at its end.
+- The test town (`MixedInput`) holds to both, its nodes within a hundredth of a millimetre.
+
+A city is laid out from its points to a micron (`DreamCity::BuildCity`): every point its roads, waters, walls, areas,
+lines, landmarks, decks and rails are drawn with is rounded to a ten-thousandth of a centimetre first. Finer than that is
+the last bits of how a point was drawn or moved, and the booleans that cut blocks into lots, and the fusing that makes the
+network, turn on those bits -- a slit left where two surfaces touch, or not, parts a frontage in two and draws every lot
+after it again. So the library's island, its points moved by their last bit, is laid out the same, lot for lot. A river's
+shore is its line buffered once, out to its bank, so its rounded end is the same however its points fall -- the water's
+outline offset again by the bank turned each step of the round into a corner of its own, which moved the shore's straight
+side, and the junctions of the roads crossing it, by centimetres. Moved by a tenth of a millimetre, a real move, the
+island keeps its network, its nodes within a centimetre, and some 18 of its 322 lots are cut again, a few not at the end
+of their street; it is held to no more than 8% of its lots coming or going, so that worse shows.
 
 ## Lots
 
@@ -180,8 +215,9 @@ Each lot draws its frontage, wide roll and cut angle, in that order, from a stre
 alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
 than half a minimum frontage would remain. Where another street lies across less than two lots deep and the
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
-onto the boundary or open ground is taken whole. What no frontage reaches, if at least `MinArea`, becomes inner
-lots; or, with `Inner = Courtyard`, stays open ground; or, with `Inner = Merge`, is taken by the lots around it
+onto the boundary or open ground is taken whole. What no frontage reaches, less its arms narrower than `MinWidth`
+-- such as the strip a building drawn by hand leaves between its front and the street -- which stay open ground,
+is, where at least `MinArea`, inner lots; or, with `Inner = Courtyard`, stays open ground; or, with `Inner = Merge`, is taken by the lots around it
 once every frontage is cut, each growing deeper along its own cell -- to the middle of the block where a street
 lies opposite -- what is still left joining a lot as a scrap would (below).
 
@@ -197,10 +233,12 @@ faces the street through its pole (its `frontage` is the pole's width) and has `
 
 Dead ends and loose roads in a block do not re-cut it: they are carved
 out of the lots they cross, which keep their identities (a lot carved away entirely is gone). So is the ground under a
-raised road: a road on a layer above the ground that reaches into the block keeps its deck, sidewalks included, and 3 m
-either side of it open, for its piers (`Roads.md`, A raised road's structure). The lots are cut as if it were not there
+raised road: a road on a layer above the ground that reaches into the block keeps its deck, sidewalks included, and its
+class's clearance either side of it (3 m unless the class says) open, for its piers (`Roads.md`, A raised road's structure). The lots are cut as if it were not there
 and what it keeps open is carved out of them afterwards, a lot cut apart keeping its larger part; a sunken road keeps
-nothing open. What is left of the
+nothing open. A raised road or rail line whose class passes through buildings keeps nothing open either: the lots it lies
+in are cut, at that ground, into the pieces of their buildings beside it and under it (`City.md`, Ways through buildings),
+each piece under it frozen against tidying. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
 corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
 stays open ground otherwise; the lot keeps its identity.
@@ -273,13 +311,14 @@ that the file makes (`Project.md`, Compiling).
 
 | Code | Severity | |
 | --- | --- | --- |
-| `DCT5101` | Warning | roads overlap; the smaller parent edge keeps the stretch |
+| `DCT5101` | Warning | roads overlap; one drawn by hand keeps the stretch from one a fill laid, else the smaller parent edge |
 | `DCT5102` | Error | a fused edge lies on no authored segment and was left out |
 | `DCT5103` | Error | two things share an identity |
 | `DCT5104` | Error | a road with too few points was left out |
 | `DCT5105` | Info | blocks share their parent edges and are told apart by position |
 | `DCT5401` | Warning | roads drawn by hand leave a node closer together than `Fuse`'s `MinAngle`, and are left as drawn |
-| `DCT5402` | Warning | junctions are nearer each other than `JunctionSpacing`'s `Min`, and no side street a fill laid is there to leave out |
+| `DCT5402` | Warning | junctions are nearer each other than `JunctionSpacing`'s `Min`, and no side street a fill laid is there to leave out -- nor, told `Hand`, room to slide either |
 | `DCT5403` | Warning | `Straighten`, `Smooth` or `Realign` left a node, a run or a road where it was: moving it would have made a road cross another |
 | `DCT5404` | Warning | roads drawn by hand leave a node closer together than `Realign`'s `MinAngle`, and are left as drawn |
+| `DCT5405` | Info | `Realign`, told `Hand`, bent a road drawn by hand |
 | `DCT5901` | Error | Path : To Clusters did not finish or gave back something unreadable |

@@ -2,6 +2,7 @@
 
 #include "DreamCitySgdImport.h"
 
+#include "Algo/Reverse.h"
 #include "DreamCityDckPatch.h"
 #include "DreamCityFit.h"
 
@@ -415,6 +416,16 @@ namespace DreamCity::Sgd
 			return Symbol.Equals(TEXT("C_CE"), ESearchCase::IgnoreCase) ? 1 : INDEX_NONE;
 		}
 
+		/** The same of its inside corners: C_I, else C_CI. */
+		int32 InsideCornerRank(const FString& Symbol)
+		{
+			if (Symbol.Equals(TEXT("C_I"), ESearchCase::IgnoreCase))
+			{
+				return 0;
+			}
+			return Symbol.Equals(TEXT("C_CI"), ESearchCase::IgnoreCase) ? 1 : INDEX_NONE;
+		}
+
 		/** One slot of the kit: a mesh as one or more modules place it. */
 		struct FKitSlot
 		{
@@ -436,6 +447,9 @@ namespace DreamCity::Sgd
 			FString Symbol;
 			FString Arguments;
 			FString Tail;
+			/** A level's first corner where its face begins at an inside corner: written as a rule of its own before this
+			 *  one, taking the arguments, when edge.start_turn < 0deg. */
+			FString InsideTail;
 		};
 
 		/** One level's rules: the level's own, then its modules'. */
@@ -466,7 +480,13 @@ namespace DreamCity::Sgd
 				{
 					Head += FString::ChrN(SymbolWidth - Line.Symbol.Len(), TEXT(' ')) + Line.Arguments;
 				}
-				Out += TEXT("    ") + Head + FString::ChrN(HeadWidth - Head.Len(), TEXT(' ')) + TEXT(" -> ") + Line.Tail + Break;
+				if (!Line.InsideTail.IsEmpty())
+				{
+					// The inside corner first, then the rule for every other: the arguments are the first's.
+					Out += TEXT("    ") + Head + TEXT(" when edge.start_turn < 0deg -> ") + Line.InsideTail + Break;
+					Head = Line.Symbol;
+				}
+				Out += TEXT("    ") + Head + FString::ChrN(FMath::Max(HeadWidth - Head.Len(), 0), TEXT(' ')) + TEXT(" -> ") + Line.Tail + Break;
 			}
 		}
 
@@ -660,7 +680,566 @@ namespace DreamCity::Sgd
 		return Out;
 	}
 
-	FDreamCitySgdImport Write(const FDreamCitySgdDefinition& Definition, const FStringView KitPackage, const FStringView GrammarName, const FStringView LineBreak)
+	namespace
+	{
+		// -------------------------------------------------------------- street profiles
+
+		/** Symbol as a .dcg can write it: its letters, digits and '_', every other character a '_'. */
+		FString SymbolOf(const FString& Symbol)
+		{
+			FString Out;
+			for (const TCHAR Character : Symbol)
+			{
+				Out.AppendChar(FChar::IsAlnum(Character) || Character == TEXT('_') ? Character : TEXT('_'));
+			}
+			return Out;
+		}
+
+		/** A signed axis as a .dck writes it: "X", "-Y". */
+		FString SignedAxis(const FVector& Axis)
+		{
+			const TCHAR* Name = FMath::Abs(Axis.X) > 0.5 ? TEXT("X") : FMath::Abs(Axis.Y) > 0.5 ? TEXT("Y") : TEXT("Z");
+			return FString::Printf(TEXT("%s%s"), Axis.X + Axis.Y + Axis.Z < 0.0 ? TEXT("-") : TEXT(""), Name);
+		}
+
+		/** A number as a .dcg writes a share: "0.84". */
+		FString Share(const double Value)
+		{
+			FString Text = FString::Printf(TEXT("%.4f"), FMath::RoundToDouble(Value * 10000.0) / 10000.0);
+			while (Text.EndsWith(TEXT("0")))
+			{
+				Text.LeftChopInline(1);
+			}
+			Text.RemoveFromEnd(TEXT("."));
+			return Text == TEXT("-0") ? TEXT("0") : Text;
+		}
+
+		/**
+		 * What a profile's kit names a mesh's slot: as GuessSlotName says, or where that is a single word of small letters and
+		 * digits -- a scanned asset's, "uh4ocfafa_LOD0" -- the name of the folder the mesh is in, "Fire_Hydrant_02".
+		 */
+		FString ProfileSlotName(const FString& Mesh)
+		{
+			const FString Guess = SymbolOf(GuessSlotName(Mesh));
+			const bool bWord = !Guess.IsEmpty() && !Guess.Contains(TEXT("_")) && Guess.ToLower().Equals(Guess, ESearchCase::CaseSensitive);
+			TArray<FString> Folders;
+			Mesh.ParseIntoArray(Folders, TEXT("/"));
+			if (bWord && Folders.Num() >= 2)
+			{
+				const FString Folder = SymbolOf(Folders[Folders.Num() - 2]);
+				if (!Folder.IsEmpty() && FChar::IsAlpha(Folder[0]) && !Folder.Equals(TEXT("Mesh"), ESearchCase::IgnoreCase) && !Folder.Equals(TEXT("Meshes"), ESearchCase::IgnoreCase))
+				{
+					return Folder;
+				}
+			}
+			return Guess;
+		}
+
+		/** One slot of a profile's kit: a mesh as one or more modules place it, in a road's section's axes -- X across, Y
+		 *  along, Z up. */
+		struct FProfileSlot
+		{
+			FString Name;
+			FString Mesh;
+			bool bFound = false;
+			/** Across, along and up; up below 0 leaves it to the mesh's bounds. */
+			FVector Size = FVector::ZeroVector;
+			FVector Pivot = FVector::ZeroVector;
+			FString Forward;
+			FString Up;
+			/** Its modules, by the rule that places them: "Right_Sidewalk_R2: A". */
+			TArray<TPair<FString, TArray<FString>>> Uses;
+		};
+
+		/** Whether a slot holds a curb: one of its rules named for one, as City Sample's are. */
+		bool HoldsCurb(const FDreamCitySgdDefinition& Definition, const FDreamCitySgdSlot& Slot)
+		{
+			return Slot.Rules.ContainsByPredicate([&Definition](const int32 Rule)
+			{
+				return Definition.Rules.IsValidIndex(Rule) && AssetName(Definition.Rules[Rule].Path).Contains(TEXT("Curb"), ESearchCase::IgnoreCase);
+			});
+		}
+
+		FDreamCitySgdImport WriteProfile(const FDreamCitySgdDefinition& Definition, const FStringView KitPackage, const FStringView ProfileName, const FString& Break,
+			const EDreamCitySgdPart Asked)
+		{
+			FDreamCitySgdImport Import;
+			Import.bProfile = true;
+			const FString Source = AssetName(Definition.Path);
+			const auto Fail = [&Import](const FString& Error)
+			{
+				Import.Errors.Add(Error);
+			};
+			if (!IsSymbol(ProfileName))
+			{
+				Fail(FString::Printf(TEXT("%.*s cannot name a profile: a letter or '_', then letters, digits and '_'"), ProfileName.Len(), ProfileName.GetData()));
+				return Import;
+			}
+			for (int32 Slot = 0; Slot < Definition.Slots.Num(); ++Slot)
+			{
+				if (FindBySymbol(Definition.Slots, Definition.Slots[Slot].Symbol) != Slot)
+				{
+					Fail(FString::Printf(TEXT("%s has two slots %s"), *Source, *Definition.Slots[Slot].Symbol));
+				}
+			}
+
+			// The slots across, as the main grammar lays them, or each once.
+			const FString Main = Definition.bUseGrammar ? Definition.MainGrammar
+				: FString::JoinBy(Definition.Slots, TEXT(", "), [](const FDreamCitySgdSlot& Slot) { return Slot.Symbol; });
+			FFitString Row;
+			FString Error;
+			if (Main.TrimStartAndEnd().IsEmpty())
+			{
+				Fail(FString::Printf(TEXT("%s has no main grammar and no slots to lay"), *Source));
+			}
+			else if (!TranslateFitString(Main, [](const FString& Symbol) { return TEXT("Road_") + SymbolOf(Symbol); }, Row, Error))
+			{
+				Fail(FString::Printf(TEXT("%s's main grammar: %s"), *Source, *Error));
+			}
+			TArray<int32> Laid;
+			for (const FString& Symbol : Row.Symbols)
+			{
+				const int32 Slot = FindBySymbol(Definition.Slots, Symbol);
+				if (Slot == INDEX_NONE)
+				{
+					Fail(FString::Printf(TEXT("%s's main grammar names %s, and no slot is called that"), *Source, *Symbol));
+					continue;
+				}
+				Laid.AddUnique(Slot);
+			}
+			if (!Import.IsValid())
+			{
+				return Import;
+			}
+			for (const FString& Note : Row.Notes)
+			{
+				Import.LeftOut.Add(FString::Printf(TEXT("In the main grammar, %s."), *Note));
+			}
+			for (int32 Slot = 0; Slot < Definition.Slots.Num(); ++Slot)
+			{
+				if (!Laid.Contains(Slot))
+				{
+					Import.LeftOut.Add(FString::Printf(TEXT("Slot %s is not in the main grammar: it is left out, with its rules."), *Definition.Slots[Slot].Symbol));
+				}
+			}
+
+			const bool bSidewalk = Asked == EDreamCitySgdPart::Sidewalk
+				|| (Asked == EDreamCitySgdPart::Auto && Laid.ContainsByPredicate([&Definition](const int32 Slot) { return HoldsCurb(Definition, Definition.Slots[Slot]); }));
+			Import.Part = bSidewalk ? EDreamCitySgdPart::Sidewalk : EDreamCitySgdPart::Road;
+
+			// A sidewalk's slots from the street line to the kerb: as the definition lists them where it runs its spline
+			// reversed, the other way round where not; those past the last that holds a curb lie on the carriageway.
+			const bool bFlipped = bSidewalk && !Definition.bReverseSpline;
+			TArray<int32> Across = Laid;
+			if (bSidewalk)
+			{
+				const bool bPlain = !Main.Contains(TEXT("*")) && !Main.Contains(TEXT("+")) && !Main.Contains(TEXT("{")) && !Main.Contains(TEXT("<"))
+					&& Laid.Num() == Row.Symbols.Num();
+				if (!bPlain)
+				{
+					Fail(FString::Printf(TEXT("%s's main grammar, %s, is not a plain row of slots each once, which a sidewalk is laid across as"), *Source, *Main));
+					return Import;
+				}
+				if (bFlipped)
+				{
+					Algo::Reverse(Across);
+				}
+				int32 Kerb = Across.Num() - 1;
+				for (int32 Index = Across.Num() - 1; Index >= 0; --Index)
+				{
+					if (HoldsCurb(Definition, Definition.Slots[Across[Index]]))
+					{
+						Kerb = Index;
+						break;
+					}
+				}
+				for (int32 Index = Kerb + 1; Index < Across.Num(); ++Index)
+				{
+					Import.LeftOut.Add(FString::Printf(TEXT("Slot %s lies past the kerb, on the carriageway, and is left out with its rules: DreamCity lays its own parking and parks its own cars."),
+						*Definition.Slots[Across[Index]].Symbol));
+				}
+				Across.SetNum(Kerb + 1);
+			}
+			// The widest of a sidewalk's slots takes up what its width leaves over where none says it does.
+			int32 Widest = INDEX_NONE;
+			if (bSidewalk && !Across.ContainsByPredicate([&Definition](const int32 Slot) { return Definition.Slots[Slot].bScalable; }))
+			{
+				for (const int32 Slot : Across)
+				{
+					Widest = Widest == INDEX_NONE || Definition.Slots[Slot].Size > Definition.Slots[Widest].Size ? Slot : Widest;
+				}
+				Import.LeftOut.Add(FString::Printf(TEXT("No slot of the sidewalk is scalable: %s, the widest, takes up what the sidewalk's width leaves over."),
+					*Definition.Slots[Widest].Symbol));
+			}
+			// What the heights are measured from: the sidewalk's top, the highest of its slots, or the carriageway, its lowest.
+			double Ground = bSidewalk ? TNumericLimits<double>::Lowest() : TNumericLimits<double>::Max();
+			for (const int32 Slot : Across)
+			{
+				Ground = bSidewalk ? FMath::Max(Ground, Definition.Slots[Slot].Offset.Z) : FMath::Min(Ground, Definition.Slots[Slot].Offset.Z);
+			}
+
+			struct FSide
+			{
+				const TCHAR* Prefix;
+				bool bLeft;
+			};
+			const TArray<FSide> Sides = bSidewalk ? TArray<FSide>{ { TEXT("Right"), false }, { TEXT("Left"), true } } : TArray<FSide>{ { TEXT("Road"), false } };
+			const TArray<FString> Own = { TEXT("Section"), TEXT("Road"), TEXT("RightWalk"), TEXT("LeftWalk") };
+			TSet<FString> Symbols;
+			Symbols.Append(Own);
+			TArray<FProfileSlot> Kit;
+			TMap<FString, int32> KitByKey;
+			TSet<FString> KitNames;
+			TArray<FLevelBlock> Blocks;
+			TArray<FString> RulesSaid;
+			TArray<FString> Walk[2];
+			bool bPropsUnmeasured = false;
+			for (const FSide& Side : Sides)
+			{
+				for (const int32 SlotIndex : Across)
+				{
+					const FDreamCitySgdSlot& Slot = Definition.Slots[SlotIndex];
+					if (Slot.Size <= 0.0)
+					{
+						Fail(FString::Printf(TEXT("%s's slot %s has no width"), *Source, *Slot.Symbol));
+						continue;
+					}
+					if (Slot.bCorner && !Side.bLeft)
+					{
+						Import.LeftOut.Add(FString::Printf(TEXT("%s is a corner slot, laid along the road as any other: its corners are a corner profile's to dress."), *Slot.Symbol));
+					}
+					const FString Cell = FString::Printf(TEXT("%s_%s"), Side.Prefix, *SymbolOf(Slot.Symbol));
+					if (Symbols.Contains(Cell))
+					{
+						Fail(FString::Printf(TEXT("%s would be written twice"), *Cell));
+						continue;
+					}
+					Symbols.Add(Cell);
+					Walk[Side.bLeft ? 1 : 0].Add(Cell);
+					++Import.Levels;
+					// Laid the other way from the definition's, its pieces mirrored and their places across their slot too.
+					const bool bTurned = bFlipped != Side.bLeft;
+					const bool bMirror = bTurned != Slot.bMirror;
+					const double Rise = Slot.Offset.Z - Ground;
+
+					FLevelBlock& Block = Blocks.AddDefaulted_GetRef();
+					FRuleLine& Level = Block.Splits.AddDefaulted_GetRef();
+					Level.Symbol = Cell;
+					Level.Arguments = FString::Printf(TEXT("(Size = %s%s)"), *Length(Slot.Size), Slot.bScalable || SlotIndex == Widest ? TEXT(", Scalable") : TEXT(""));
+					Level.Tail = TEXT("nil");
+					TArray<FString> Successors;
+					TArray<FRuleLine> Parts;
+					for (int32 Part = 0; Part < Slot.Rules.Num(); ++Part)
+					{
+						if (!Definition.Rules.IsValidIndex(Slot.Rules[Part]))
+						{
+							Fail(FString::Printf(TEXT("%s's slot %s names a rule that is not there"), *Source, *Slot.Symbol));
+							continue;
+						}
+						const FDreamCitySgdRule& Rule = Definition.Rules[Slot.Rules[Part]];
+						const FString RuleName = AssetName(Rule.Path);
+						const FString Prefix = Slot.Rules.Num() > 1 ? FString::Printf(TEXT("%s_R%d"), *Cell, Part + 1) : Cell;
+						const auto Rename = [&Prefix](const FString& Symbol) { return Prefix + TEXT("_") + SymbolOf(Symbol); };
+						const FString& String = Rule.bOverrideGrammar ? Rule.Grammar : Definition.RuleGrammar;
+						FFitString Along;
+						if (String.TrimStartAndEnd().IsEmpty())
+						{
+							Fail(FString::Printf(TEXT("%s has no grammar%s"), *RuleName, Rule.bOverrideGrammar ? TEXT("") : TEXT(", and the definition no rule grammar")));
+							continue;
+						}
+						if (!TranslateFitString(String, Rename, Along, Error))
+						{
+							Fail(FString::Printf(TEXT("%s's grammar: %s"), *RuleName, *Error));
+							continue;
+						}
+						if (Slot.Rules.Num() > 1)
+						{
+							Successors.Add(Prefix);
+							Parts.Add({ Prefix, FString(), FString::Printf(TEXT("split(Y) \"%s\""), *Along.Text) });
+						}
+						else
+						{
+							Level.Tail = FString::Printf(TEXT("split(Y) \"%s\""), *Along.Text);
+						}
+						const bool bSay = !RulesSaid.Contains(RuleName);
+						RulesSaid.AddUnique(RuleName);
+						if (bSay)
+						{
+							for (const FString& Note : Along.Notes)
+							{
+								Import.LeftOut.Add(FString::Printf(TEXT("In %s's grammar, %s."), *RuleName, *Note));
+							}
+							TArray<FString> Extras;
+							if (Rule.bUseUpVector)
+							{
+								Extras.Add(TEXT("up vector"));
+							}
+							if (!Rule.RandomPosition.IsNearlyZero() || !Rule.RandomRotation.IsNearlyZero() || !Rule.RandomScale.IsNearlyZero())
+							{
+								Extras.Add(TEXT("random ranges"));
+							}
+							if (Rule.bSplineMesh)
+							{
+								Extras.Add(TEXT("spline meshes"));
+							}
+							if (!Extras.IsEmpty())
+							{
+								Import.LeftOut.Add(FString::Printf(TEXT("%s's %s %s left out."), *RuleName, *FString::Join(Extras, TEXT(", ")), Extras.Num() > 1 ? TEXT("are") : TEXT("is")));
+							}
+						}
+
+						// The modules: a kit slot for each mesh, and a terminal for each symbol the string names.
+						TArray<FString> Seen;
+						for (const FDreamCitySgdModule& Module : Rule.Modules)
+						{
+							if (Seen.ContainsByPredicate([&Module](const FString& Symbol) { return Symbol.Equals(Module.Symbol, ESearchCase::IgnoreCase); }))
+							{
+								continue;
+							}
+							Seen.Add(Module.Symbol);
+							const bool bInString = Along.Symbols.ContainsByPredicate([&Module](const FString& Symbol) { return Symbol.Equals(Module.Symbol, ESearchCase::IgnoreCase); });
+							if (!bInString)
+							{
+								continue;
+							}
+							// Along the road and across it, in the mesh's axes: across is the one that, with up, makes along.
+							const FVector AlongAxis = AxisVector(Module.ForwardAxis) * (Module.bFlipForward ? -1.0 : 1.0);
+							const FVector AcrossAxis = FVector::CrossProduct(AlongAxis, FVector::ZAxisVector);
+							double ModuleLength = Module.Size;
+							double Centre = -FVector::DotProduct(Module.PivotOffset, AlongAxis);
+							if (Module.bGuessSize || (Module.bGuessPivotOffset && !Module.Mesh.IsEmpty()))
+							{
+								if (!Module.bMeshFound)
+								{
+									Fail(FString::Printf(TEXT("%s's module %s is measured from its mesh, which is not in the project"), *RuleName, *Module.Symbol));
+									continue;
+								}
+								const double A = FVector::DotProduct(Module.Bounds.Min, AlongAxis);
+								const double B = FVector::DotProduct(Module.Bounds.Max, AlongAxis);
+								ModuleLength = Module.bGuessSize ? FMath::Abs(B - A) : ModuleLength;
+								Centre = Module.bGuessPivotOffset ? (A + B) * 0.5 : Centre;
+							}
+							if (ModuleLength <= 0.0)
+							{
+								Fail(FString::Printf(TEXT("%s's module %s has no length"), *RuleName, *Module.Symbol));
+								continue;
+							}
+							FRuleLine Terminal;
+							Terminal.Symbol = Rename(Module.Symbol);
+							Terminal.Arguments = FString::Printf(TEXT("(Size = %s%s)"), *Length(ModuleLength), Module.bScalable ? TEXT(", Scalable") : TEXT(""));
+							if (Module.Mesh.IsEmpty())
+							{
+								Terminal.Tail = TEXT("nil");
+								Block.Terminals.Add(MoveTemp(Terminal));
+								continue;
+							}
+							if (Module.ForwardAxis == EAxis::Z)
+							{
+								Fail(FString::Printf(TEXT("%s's module %s is modelled along Z, and what a road's section lays stands on Z"), *RuleName, *Module.Symbol));
+								continue;
+							}
+							// Its own size, scaled as the rule says, where its mesh is in the project; else, standing in, the slot's
+							// width and the module's length.
+							FProfileSlot Candidate;
+							Candidate.Mesh = Module.Mesh;
+							Candidate.bFound = Module.bMeshFound && Module.Bounds.IsValid;
+							const FVector Scale = Rule.Scale;
+							const FVector Min = Candidate.bFound ? Module.Bounds.Min * Scale : FVector::ZeroVector;
+							const FVector Max = Candidate.bFound ? Module.Bounds.Max * Scale : FVector::ZeroVector;
+							const double Width = Candidate.bFound ? FMath::Abs(FVector::DotProduct(Max - Min, AcrossAxis)) : Slot.Size;
+							const double Long = Candidate.bFound ? FMath::Abs(FVector::DotProduct(Max - Min, AlongAxis)) : ModuleLength;
+							const double Tall = Candidate.bFound ? FMath::Abs(Max.Z - Min.Z) : -1.0;
+							// Where the module puts the mesh's origin: Place of the way across its slot and the pivot offset from
+							// there, at the middle of its length.
+							const double Place = Rule.PositionOnSlot;
+							const double Off = FVector::DotProduct(Module.PivotOffset, AcrossAxis);
+							const bool bFill = Module.bScalable;
+							Candidate.Size = bFill ? FVector(Slot.Size, ModuleLength, Tall) : FVector(Width, Long, Tall);
+							bPropsUnmeasured |= !bFill && !Candidate.bFound;
+							Candidate.Pivot = FVector((bFill ? Slot.Size : Width) * Place + Off, ModuleLength * 0.5 - Centre, Module.PivotOffset.Z);
+							Candidate.Forward = SignedAxis(AcrossAxis);
+							Candidate.Up = SignedAxis(AlongAxis);
+							const FString Key = FString::Printf(TEXT("%s|%s|%s|%s|%s"), *Candidate.Mesh, *VectorText(Candidate.Size), *VectorText(Candidate.Pivot), *Candidate.Forward, *Candidate.Up);
+							int32 KitIndex = INDEX_NONE;
+							if (const int32* Found = KitByKey.Find(Key))
+							{
+								KitIndex = *Found;
+							}
+							else
+							{
+								const FString Guess = ProfileSlotName(Candidate.Mesh);
+								FString Name = Guess.IsEmpty() || !FChar::IsAlpha(Guess[0]) ? SymbolOf(Slot.Symbol) + TEXT("_") + SymbolOf(Module.Symbol) : Guess;
+								const FString Stem = Name;
+								for (int32 Suffix = 2; KitNames.Contains(Name); ++Suffix)
+								{
+									Name = FString::Printf(TEXT("%s_%d"), *Stem, Suffix);
+								}
+								if (!DreamCity::Dck::IsName(Name))
+								{
+									Fail(FString::Printf(TEXT("%s's module %s would name a kit slot %s, which a .dck cannot write"), *RuleName, *Module.Symbol, *Name));
+									continue;
+								}
+								KitNames.Add(Name);
+								Candidate.Name = Name;
+								KitIndex = Kit.Add(MoveTemp(Candidate));
+								KitByKey.Add(Key, KitIndex);
+							}
+							FProfileSlot& KitSlot = Kit[KitIndex];
+							TPair<FString, TArray<FString>>* Use = KitSlot.Uses.FindByPredicate([&Prefix](const TPair<FString, TArray<FString>>& Each) { return Each.Key == Prefix; });
+							(Use ? *Use : KitSlot.Uses.Emplace_GetRef(Prefix, TArray<FString>())).Value.AddUnique(Module.Symbol);
+
+							// Laid the other way, across the slot from its other side; its offsets as the rule says, over its slot's height.
+							const FVector Offset((bTurned ? -1.0 : 1.0) * Rule.PositionOffset.Y, Rule.PositionOffset.X, Rise + Rule.PositionOffset.Z);
+							FString Tail = FString::Printf(TEXT("mesh(Kit.%s"), *KitSlot.Name);
+							Tail += bFill ? TEXT(", Fit = Deform") : FString::Printf(TEXT(", Fit = None, Place = %s"), *Share(bMirror ? 1.0 - Place : Place));
+							Tail += bMirror ? TEXT(", Mirror = true") : TEXT("");
+							Tail += Offset.IsNearlyZero() ? FString() : FString::Printf(TEXT(", Offset = %s"), *VectorText(Offset));
+							Terminal.Tail = Tail + TEXT(")");
+							Block.Terminals.Add(MoveTemp(Terminal));
+						}
+						for (const FString& Symbol : Along.Symbols)
+						{
+							if (!Seen.ContainsByPredicate([&Symbol](const FString& Each) { return Each.Equals(Symbol, ESearchCase::IgnoreCase); }))
+							{
+								Fail(FString::Printf(TEXT("%s's grammar names %s, and no module of it is called that"), *RuleName, *Symbol));
+							}
+						}
+						Block.Comments.AddUnique(RuleName);
+					}
+					if (!Successors.IsEmpty())
+					{
+						Level.Tail = FString::Join(Successors, TEXT(" "));
+					}
+					Block.Splits.Append(MoveTemp(Parts));
+				}
+			}
+			for (const FLevelBlock& Block : Blocks)
+			{
+				for (const FRuleLine& Line : Block.Splits)
+				{
+					if (Line.Symbol != Block.Splits[0].Symbol && Symbols.Contains(Line.Symbol))
+					{
+						Fail(FString::Printf(TEXT("%s would be written twice"), *Line.Symbol));
+					}
+					Symbols.Add(Line.Symbol);
+				}
+				for (const FRuleLine& Line : Block.Terminals)
+				{
+					if (Symbols.Contains(Line.Symbol))
+					{
+						Fail(FString::Printf(TEXT("%s would be written twice"), *Line.Symbol));
+					}
+					Symbols.Add(Line.Symbol);
+				}
+			}
+			if (!Import.IsValid())
+			{
+				return Import;
+			}
+			if (Definition.bReverseSpline && !bSidewalk)
+			{
+				Import.LeftOut.Add(TEXT("The definition runs its spline reversed: here the carriageway is laid across from its right as the main grammar runs."));
+			}
+			if (bPropsUnmeasured)
+			{
+				Import.LeftOut.Add(TEXT("Some pieces' meshes are not in the project: their kit slots stand in with their slot's width and their module's length. Run the import again once they are brought in, for the pieces' own sizes and their places across their slots."));
+			}
+
+			// The kit.
+			{
+				int32 Width = 0;
+				for (const FProfileSlot& Slot : Kit)
+				{
+					Width = FMath::Max(Width, Slot.Name.Len());
+				}
+				FString& Out = Import.Kit;
+				AppendComment(Out, FString(), TEXT("//"), TEXT(""), FString::Printf(TEXT("Imported from %s: a slot per mesh its slots' modules place, in a road's section's ")
+					TEXT("axes -- X across, Y along, Z up. Size is the piece's own -- a strip's, its slot's width and its module's length -- or, where its mesh was not in the project, those standing in; ")
+					TEXT("Pivot puts the mesh's origin where the module does. The meshes keep the license of the project they come from."), *Definition.Path), Break);
+				Out += TEXT("kit ") + DreamCity::Dck::Quote(KitPackage) + Break + TEXT("{") + Break;
+				for (const FProfileSlot& Slot : Kit)
+				{
+					const FString Uses = FString::JoinBy(Slot.Uses, TEXT("; "), [](const TPair<FString, TArray<FString>>& Use)
+					{
+						return Use.Key + TEXT(": ") + FString::Join(Use.Value, TEXT(", "));
+					});
+					const FString Size = Slot.Size.Z < 0.0 ? FString::Printf(TEXT("(%s, %s)"), *Length(Slot.Size.X), *Length(Slot.Size.Y)) : VectorText(Slot.Size);
+					Out += TEXT("    /// ") + Uses + Break;
+					Out += TEXT("    ") + Slot.Name + FString::ChrN(Width - Slot.Name.Len() + 1, TEXT(' ')) + FString::Printf(TEXT("{ Mesh = %s; Size = %s; Pivot = %s; Forward = %s; Up = %s; }"),
+						*DreamCity::Dck::Quote(Slot.Mesh), *Size, *VectorText(Slot.Pivot), *Slot.Forward, *Slot.Up) + Break;
+					if (!Slot.bFound)
+					{
+						Import.MissingMeshes.AddUnique(Slot.Mesh);
+					}
+				}
+				Out += TEXT("}") + Break;
+				Import.Slots = Kit.Num();
+			}
+
+			// The profile.
+			{
+				FString& Out = Import.Grammar;
+				AppendComment(Out, FString(), TEXT("//"), TEXT(""), FString::Printf(TEXT("Imported from %s, a shape grammar definition, with its rules: its slots are laid ")
+					TEXT("across %s and split along the road as their rules say. Module symbols carry their slot's and side's names; a module without a mesh is a gap."),
+					*Definition.Path, bSidewalk ? TEXT("each sidewalk, from the street line to the kerb,") : TEXT("the carriageway as its main grammar says,")), Break);
+				if (!Import.LeftOut.IsEmpty())
+				{
+					Out += TEXT("//") + Break + TEXT("// Left out:") + Break;
+					for (const FString& Note : Import.LeftOut)
+					{
+						AppendComment(Out, FString(), TEXT("//"), TEXT("- "), Note, Break);
+					}
+				}
+				if (!Definition.Description.TrimStartAndEnd().IsEmpty())
+				{
+					AppendComment(Out, FString(), TEXT("///"), TEXT(""), Definition.Description, Break);
+				}
+				Out += FString::Printf(TEXT("profile %.*s(Kit = %s"), ProfileName.Len(), ProfileName.GetData(), *DreamCity::Dck::Quote(KitPackage));
+				if (!bSidewalk && Definition.MinimumSize > 0.0)
+				{
+					Out += TEXT(", MinWidth = ") + Length(Definition.MinimumSize);
+				}
+				Out += TEXT(")") + Break + TEXT("{") + Break;
+				const auto Bracketed = [](const TArray<FString>& Cells)
+				{
+					return FString::JoinBy(Cells, TEXT(""), [](const FString& Cell) { return TEXT("[") + Cell + TEXT("]"); });
+				};
+				TArray<FString> LeftCells = Walk[1];
+				Algo::Reverse(LeftCells);
+				AppendAligned(Out, {
+					{ TEXT("Section"), FString(), TEXT("split(X) \"[RightWalk][Road][LeftWalk]\"") },
+					{ TEXT("RightWalk"), TEXT("(Size = road.sidewalk)"), bSidewalk ? FString::Printf(TEXT("split(X) \"%s\""), *Bracketed(Walk[0])) : TEXT("nil") },
+					{ TEXT("Road"), TEXT("(Size = road.width, Scalable)"), bSidewalk ? TEXT("nil") : FString::Printf(TEXT("split(X) \"%s\""), *Row.Text) },
+					{ TEXT("LeftWalk"), TEXT("(Size = road.sidewalk)"), bSidewalk ? FString::Printf(TEXT("split(X) \"%s\""), *Bracketed(LeftCells)) : TEXT("nil") },
+				}, Break);
+				Out += Break;
+				AppendComment(Out, TEXT("    "), TEXT("//"), TEXT(""), bSidewalk
+					? TEXT("Each slot of each sidewalk, split along the road by each of its rules; the left one's laid the other way round, mirrored.")
+					: TEXT("Each slot across the carriageway, split along the road by each of its rules."), Break);
+				TArray<FRuleLine> Cells;
+				for (const FLevelBlock& Block : Blocks)
+				{
+					Cells.Append(Block.Splits);
+				}
+				AppendAligned(Out, Cells, Break);
+				for (const FLevelBlock& Block : Blocks)
+				{
+					if (Block.Terminals.IsEmpty())
+					{
+						continue;
+					}
+					Out += Break;
+					AppendComment(Out, TEXT("    "), TEXT("//"), TEXT(""), Block.Splits[0].Symbol + TEXT(": ") + FString::Join(Block.Comments, TEXT(", ")), Break);
+					AppendAligned(Out, Block.Terminals, Break);
+				}
+				Out += TEXT("}") + Break;
+			}
+			return Import;
+		}
+	}
+
+	FDreamCitySgdImport Write(const FDreamCitySgdDefinition& Definition, const FStringView KitPackage, const FStringView GrammarName, const FStringView LineBreak,
+		const EDreamCitySgdPart Part)
 	{
 		FDreamCitySgdImport Import;
 		const FString Break(LineBreak);
@@ -670,10 +1249,10 @@ namespace DreamCity::Sgd
 			Import.Errors.Add(Error);
 		};
 
+		// A road's cross-section is a street profile.
 		if (Definition.Orientation == EDreamCitySgdOrientation::Horizontal)
 		{
-			Fail(FString::Printf(TEXT("%s is a horizontal definition, a road's cross-section: only buildings (vertical definitions) are imported yet"), *Source));
-			return Import;
+			return WriteProfile(Definition, KitPackage, GrammarName, Break, Part);
 		}
 		if (!IsSymbol(GrammarName))
 		{
@@ -858,6 +1437,8 @@ namespace DreamCity::Sgd
 				// The rule's outside corner, as the terminal that places it: the first corner of the row is that piece.
 				int32 CornerRank = INDEX_NONE;
 				FString CornerTail;
+				int32 InsideRank = INDEX_NONE;
+				FString InsideTail;
 				for (const FDreamCitySgdModule& Module : Rule.Modules)
 				{
 					if (Seen.ContainsByPredicate([&Module](const FString& Symbol) { return Symbol.Equals(Module.Symbol, ESearchCase::IgnoreCase); }))
@@ -994,6 +1575,12 @@ namespace DreamCity::Sgd
 							CornerRank = Rank;
 							CornerTail = FString::Printf(TEXT("mesh(Kit.%s, Fit = None, Place = 0%s)"), *KitSlot.Name, Slot.bMirror ? TEXT(", Mirror = true") : TEXT(""));
 						}
+						const int32 Inner = InsideCornerRank(Module.Symbol);
+						if (Inner != INDEX_NONE && (InsideRank == INDEX_NONE || Inner < InsideRank))
+						{
+							InsideRank = Inner;
+							InsideTail = FString::Printf(TEXT("mesh(Kit.%s, Fit = None, Place = 0%s)"), *KitSlot.Name, Slot.bMirror ? TEXT(", Mirror = true") : TEXT(""));
+						}
 					}
 					if (bInString)
 					{
@@ -1002,7 +1589,8 @@ namespace DreamCity::Sgd
 				}
 				// A level's first corner is where City Sample places the footprint's corner there: one face begins at each, so one
 				// piece each, and the last corner stays a gap. A slot's second rule grows over the same face and leaves it be.
-				if (!CornerTail.IsEmpty() && Part == 0)
+				// Where the face begins at an inside corner, the rule's inside corner piece instead, where it has one.
+				if ((!CornerTail.IsEmpty() || !InsideTail.IsEmpty()) && Part == 0)
 				{
 					FRuleLine* FirstCorner = Block.Terminals.FindByPredicate([&Rename](const FRuleLine& Line)
 					{
@@ -1010,7 +1598,8 @@ namespace DreamCity::Sgd
 					});
 					if (FirstCorner)
 					{
-						FirstCorner->Tail = CornerTail;
+						FirstCorner->Tail = CornerTail.IsEmpty() ? FirstCorner->Tail : CornerTail;
+						FirstCorner->InsideTail = InsideTail;
 					}
 				}
 				for (const FString& Symbol : Row.Symbols)
