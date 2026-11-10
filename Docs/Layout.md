@@ -163,20 +163,32 @@ lays a layout out again with every point drawn by hand moved by the last bit of 
 millimetre, each its own way, and compares:
 
 - The network and the blocks keep every identity, and the lots kept draw the same grammars.
-- A lot comes or goes only at the end of its street, as a frontage that grows or shrinks makes it do: the lots are laid
-  along a street one after another, so a frontage a hair longer can leave room for one more at its end.
-- The test town (`MixedInput`) holds to both, its nodes within a hundredth of a millimetre.
+- Moved by its last bits, a layout is the same lot for lot: no lot comes, goes, moves or gains a corner.
+- Moved by a tenth of a millimetre, a real move, few lots come or go: a frontage a hair longer or shorter leaves room for a
+  lot more or less, and a scrap can tip over a threshold. What the test town (`MixedInput`, 1 of some 170) and the
+  library's island (7 of some 320, its nodes within half a centimetre) do today is their ceiling -- 5% and 3% -- so that
+  worse shows.
+
+The last bits never reach a decision because nothing that decides reads them:
+
+- Every boolean -- union, difference, intersection, offset, the buffer that gives a road its surface -- works on one grid
+  for the whole world, some 2.4e-7 cm fine, and what it gives back is rounded to a millionth of a centimetre, corners
+  closer than a micron one corner. A point moved by its last bits snaps where it did. (Each boolean on a grid of its own,
+  scaled to what it was given, moved every corner it made whenever any input moved at all, by its own last bits; a slit
+  left where two surfaces touch, or not, then parted a frontage in two and drew every lot after it again.)
+- A junction's rounded corners have their points at bearings fixed for every arc, a quarter turn in equal steps, not
+  counted out from where the arc begins: an arc a hair longer gains or loses a point at its end and keeps the rest.
+- A scrap is cleaned of the hairline cracks it trails along the lots and streets beside it before the lot it joins is
+  chosen, and the scraps are taken largest first, then by where they lie -- not in the order a boolean listed them.
+- A ring of land along one street all the way round -- round a road lying loose in its block -- is opened across from the
+  street's start, where the line through it crosses the ring, not at whichever of the corners round that start a boolean
+  listed first.
 
 A city is laid out from its points to a micron (`DreamCity::BuildCity`): every point its roads, waters, walls, areas,
-lines, landmarks, decks and rails are drawn with is rounded to a ten-thousandth of a centimetre first. Finer than that is
-the last bits of how a point was drawn or moved, and the booleans that cut blocks into lots, and the fusing that makes the
-network, turn on those bits -- a slit left where two surfaces touch, or not, parts a frontage in two and draws every lot
-after it again. So the library's island, its points moved by their last bit, is laid out the same, lot for lot. A river's
-shore is its line buffered once, out to its bank, so its rounded end is the same however its points fall -- the water's
-outline offset again by the bank turned each step of the round into a corner of its own, which moved the shore's straight
-side, and the junctions of the roads crossing it, by centimetres. Moved by a tenth of a millimetre, a real move, the
-island keeps its network, its nodes within a centimetre, and some 18 of its 322 lots are cut again, a few not at the end
-of their street; it is held to no more than 8% of its lots coming or going, so that worse shows.
+lines, landmarks, decks and rails are drawn with is rounded to a ten-thousandth of a centimetre first. A river's shore is
+its line buffered once, out to its bank, so its rounded end is the same however its points fall -- the water's outline
+offset again by the bank turned each step of the round into a corner of its own, which moved the shore's straight side,
+and the junctions of the roads crossing it, by centimetres.
 
 ## Lots
 
