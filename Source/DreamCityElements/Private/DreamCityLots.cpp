@@ -1714,8 +1714,38 @@ namespace DreamCityLotsPrivate
 		// How far a scrap is grown to find what it touches: past the booleans' snapping, short of reaching across a
 		// street.
 		constexpr double Reach = 5.0;
-		for (const FPolygon& Scrap : Scraps)
+		// Each scrap cleaned as a lot's ring is: the lots beside it were, so it can trail hairline cracks along their edges and
+		// the streets', joined to it at a corner they touch. A crack along a lot's front would count as a side the scrap shares
+		// with that lot, and would stretch the hull of the lot that took it.
+		// The largest first, then by where it lies, not in the order a boolean happened to leave them: one a lot takes changes
+		// what the next can join.
+		struct FScrap
 		{
+			FPolygon Polygon;
+			double Area = 0;
+			FVector2D Min = FVector2D::ZeroVector;
+		};
+		TArray<FScrap> Ordered;
+		for (const FPolygon& Each : Scraps)
+		{
+			const TArray<FVector2D> Ring = OuterRing(Each);
+			if (Ring.Num() >= 3)
+			{
+				const FPolygon Scrap = DreamCityGeometry::RingPolygon(Ring);
+				Ordered.Add({ Scrap, DreamCityGeometry::PolygonArea(Scrap), DreamCityGeometry::PolygonBounds(Scrap).Min });
+			}
+		}
+		Ordered.Sort([](const FScrap& A, const FScrap& B)
+		{
+			if (FMath::Abs(A.Area - B.Area) > 1.0)
+			{
+				return A.Area > B.Area;
+			}
+			return A.Min.X != B.Min.X ? A.Min.X < B.Min.X : A.Min.Y < B.Min.Y;
+		});
+		for (const FScrap& Each : Ordered)
+		{
+			const FPolygon& Scrap = Each.Polygon;
 			const TArray<FPolygon> Grown = DreamCityGeometry::Offset({ Scrap }, Reach);
 			const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Scrap).ExpandBy(Reach);
 			int32 Best = INDEX_NONE;
