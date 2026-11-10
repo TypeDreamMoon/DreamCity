@@ -62,7 +62,7 @@ namespace DreamCityParksPrivate
 			const double From = bLeft ? Box.Min.X : Cut;
 			const double To = bLeft ? Cut : Box.Max.X;
 			const FPolygon Side = DreamCityGeometry::RingPolygon({ FVector2D(From, Box.Min.Y), FVector2D(To, Box.Min.Y), FVector2D(To, Box.Max.Y), FVector2D(From, Box.Max.Y) });
-			for (const FPolygon& Part : DreamCityGeometry::Intersection({ Piece }, { Side }, Box))
+			for (const FPolygon& Part : DreamCityGeometry::Intersection({ Piece }, { Side }))
 			{
 				ParkWithoutHoles(Part, Out, Depth + 1);
 			}
@@ -128,7 +128,6 @@ namespace DreamCity::Parks
 			const FDreamCityOpenArea& Open = Layout.Parks[Park];
 			const FPolygon Shape = DreamCityGeometry::ToPolygon(Open.Area);
 			const FBox2D Box = DreamCityGeometry::PolygonBounds(Shape);
-			const FBox2D Frame = Box.ExpandBy(Sample * 2.0);
 			const int32 Columns = FMath::Max(1, FMath::CeilToInt32(Box.GetSize().X / Sample));
 			const int32 Rows = FMath::Max(1, FMath::CeilToInt32(Box.GetSize().Y / Sample));
 			const double DX = Box.GetSize().X / Columns;
@@ -191,7 +190,7 @@ namespace DreamCity::Parks
 			}
 			for (TArray<FPolygon>& Level : Levels)
 			{
-				Level = Level.IsEmpty() ? Level : DreamCityGeometry::Intersection(DreamCityGeometry::Union(Level, Frame), { Shape }, Frame);
+				Level = Level.IsEmpty() ? Level : DreamCityGeometry::Intersection(DreamCityGeometry::Union(Level), { Shape });
 			}
 			// A piece too small to walk on goes to the level beside it that it borders most.
 			for (int32 Level = 0; Level < Levels.Num(); ++Level)
@@ -210,7 +209,7 @@ namespace DreamCity::Parks
 					{
 						if (Levels.IsValidIndex(Beside) && !Levels[Beside].IsEmpty())
 						{
-							const double Shared = DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Grown, Levels[Beside], Frame));
+							const double Shared = DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Grown, Levels[Beside]));
 							if (Shared > Most)
 							{
 								Most = Shared;
@@ -223,7 +222,7 @@ namespace DreamCity::Parks
 						Levels[Level].RemoveAt(Index);
 						TArray<FPolygon> Joined = Levels[Best];
 						Joined.Append(DreamCityGeometry::Offset({ Piece }, 1.0));
-						Levels[Best] = DreamCityGeometry::Intersection(DreamCityGeometry::Union(Joined, Frame), { Shape }, Frame);
+						Levels[Best] = DreamCityGeometry::Intersection(DreamCityGeometry::Union(Joined), { Shape });
 					}
 				}
 			}

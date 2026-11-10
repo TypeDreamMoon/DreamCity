@@ -60,10 +60,10 @@ namespace DreamCityLotTidy
 	/**
 	 * Each lot narrower than Rules.MinWidth, the thinnest first, joins the lot it shares the longest boundary with when
 	 * the two together are wide enough -- preferring a lot on its own street -- and is given up to open ground when no
-	 * such lot is there. The lot it joins keeps its identity. Frame is the block's, so the lots meet as they were cut.
+	 * such lot is there. The lot it joins keeps its identity.
 	 * Returns whether any lot changed.
 	 */
-	DREAMCITYELEMENTS_API bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules, const FBox2D& Frame);
+	DREAMCITYELEMENTS_API bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules);
 
 	/**
 	 * Folds away what is too small to mean anything on the boundaries lots share with each other, and on the edges they

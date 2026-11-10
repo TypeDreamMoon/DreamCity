@@ -261,24 +261,21 @@ namespace DreamCityFillsPrivate
 		}
 		// The block cut by them; and a gap left between them and the block's roads too narrow for a road to run along either
 		// kept clear with them -- what an opening of the block by the room a road needs takes away, where it touches one.
-		FBox2D Pinned = Bounds;
 		TArray<DreamCityGeometry::FPolygon> Clips;
 		for (const int32 Obstacle : Within)
 		{
-			Pinned += FBox2D(Frame.Obstacles[Obstacle].Ring);
 			Clips.Add(DreamCityGeometry::RingPolygon(Frame.Obstacles[Obstacle].Ring));
 		}
 		for (int32 Hole = 1; Hole < Region.Rings.Num(); ++Hole)
 		{
 			Clips.Add(DreamCityGeometry::RingPolygon(Region.Rings[Hole]));
 		}
-		Pinned = Pinned.ExpandBy(Frame.Room + 100.0);
-		TArray<DreamCityGeometry::FPolygon> Open = DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Clips, Pinned);
+		TArray<DreamCityGeometry::FPolygon> Open = DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Clips);
 		if (Frame.Room > 0 && !Open.IsEmpty())
 		{
 			const TArray<DreamCityGeometry::FPolygon> Opened = DreamCityGeometry::Offset(DreamCityGeometry::Offset(Open, -0.5 * Frame.Room), 0.5 * Frame.Room);
 			TArray<DreamCityGeometry::FPolygon> Gaps;
-			for (const DreamCityGeometry::FPolygon& Gap : DreamCityGeometry::Difference(Open, Opened, Pinned))
+			for (const DreamCityGeometry::FPolygon& Gap : DreamCityGeometry::Difference(Open, Opened))
 			{
 				const TArray<FVector2D>& Outline = Gap.GetOuter().GetVertices();
 				const bool bTouches = Within.ContainsByPredicate([&Frame, &Outline](const int32 Obstacle)
@@ -292,7 +289,7 @@ namespace DreamCityFillsPrivate
 			}
 			if (!Gaps.IsEmpty())
 			{
-				Open = DreamCityGeometry::Difference(Open, Gaps, Pinned);
+				Open = DreamCityGeometry::Difference(Open, Gaps);
 			}
 		}
 		Region.Rings.Reset();

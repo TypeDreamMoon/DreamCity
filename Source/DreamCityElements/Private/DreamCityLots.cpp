@@ -623,15 +623,15 @@ namespace DreamCityLotsPrivate
 	/** Splits a polygon along a vertical line through a hole, until no part has a hole. */
 	/** Land less its arms narrower than Width -- what a circle that wide rolled about inside it never reaches: each part, holes
 	 *  kept as WithoutHoles keeps them. Land that loses less than ArmMinArea so is itself, as it is. */
-	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame);
-	TArray<FPolygon> WithoutArms(const FPolygon& Land, const double Width, const FBox2D& Frame)
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon);
+	TArray<FPolygon> WithoutArms(const FPolygon& Land, const double Width)
 	{
 		if (Width <= 0.0)
 		{
 			return { Land };
 		}
 		const TArray<FPolygon> Opened = DreamCityGeometry::Intersection(
-			DreamCityGeometry::Offset(DreamCityGeometry::Offset({ Land }, -Width * 0.5), Width * 0.5), { Land }, Frame);
+			DreamCityGeometry::Offset(DreamCityGeometry::Offset({ Land }, -Width * 0.5), Width * 0.5), { Land });
 		if (DreamCityGeometry::PolygonArea(Land) - DreamCityGeometry::PolygonsArea(Opened) < ArmMinArea)
 		{
 			return { Land };
@@ -639,12 +639,12 @@ namespace DreamCityLotsPrivate
 		TArray<FPolygon> Parts;
 		for (const FPolygon& Each : Opened)
 		{
-			Parts.Append(WithoutHoles(Each, Frame));
+			Parts.Append(WithoutHoles(Each));
 		}
 		return Parts;
 	}
 
-	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon, const FBox2D& Frame)
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon)
 	{
 		TArray<FPolygon> Done;
 		TArray<FPolygon> Pending = { Polygon };
@@ -676,8 +676,8 @@ namespace DreamCityLotsPrivate
 			const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Current).ExpandBy(100.0);
 			const FPolygon Left = DreamCityGeometry::RingPolygon({ Bounds.Min, FVector2D(CutX, Bounds.Min.Y), FVector2D(CutX, Bounds.Max.Y), FVector2D(Bounds.Min.X, Bounds.Max.Y) });
 			const FPolygon Right = DreamCityGeometry::RingPolygon({ FVector2D(CutX, Bounds.Min.Y), FVector2D(Bounds.Max.X, Bounds.Min.Y), Bounds.Max, FVector2D(CutX, Bounds.Max.Y) });
-			Pending.Append(DreamCityGeometry::Intersection({ Current }, { Left }, Frame));
-			Pending.Append(DreamCityGeometry::Intersection({ Current }, { Right }, Frame));
+			Pending.Append(DreamCityGeometry::Intersection({ Current }, { Left }));
+			Pending.Append(DreamCityGeometry::Intersection({ Current }, { Right }));
 		}
 		return Done;
 	}
@@ -833,13 +833,13 @@ namespace DreamCityLotsPrivate
 	}
 
 	/** The largest outer ring of the pieces, or an empty one. */
-	TArray<FVector2D> LargestRing(const TArray<FPolygon>& Pieces, const FBox2D& Frame)
+	TArray<FVector2D> LargestRing(const TArray<FPolygon>& Pieces)
 	{
 		TArray<FVector2D> Best;
 		double BestArea = 0;
 		for (const FPolygon& Piece : Pieces)
 		{
-			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+			for (const FPolygon& Part : WithoutHoles(Piece))
 			{
 				const double Area = DreamCityGeometry::PolygonArea(Part);
 				if (Area > BestArea)
@@ -856,7 +856,7 @@ namespace DreamCityLotsPrivate
 	 * A ring cut in two across the longer side of its smallest bounding rectangle, through that rectangle's middle:
 	 * the larger piece on either side of the cut. False when a side keeps nothing.
 	 */
-	bool Halve(const TArray<FVector2D>& Ring, const FBox2D& Frame, TArray<FVector2D>& OutBefore, TArray<FVector2D>& OutAfter)
+	bool Halve(const TArray<FVector2D>& Ring, TArray<FVector2D>& OutBefore, TArray<FVector2D>& OutAfter)
 	{
 		const TArray<FVector2D> Hull = ConvexHull(Ring);
 		if (Hull.Num() < 3)
@@ -899,13 +899,11 @@ namespace DreamCityLotsPrivate
 			return false;
 		}
 
-		// The land before the middle and after it: rectangles reaching past the ring, kept inside the block's frame so
-		// the cut snaps as every other boolean of the block does.
+		// The land before the middle and after it: rectangles reaching past the ring.
 		const FVector2D Across(-Long.Y, Long.X);
 		const FBox2D Bounds = RingBounds(Ring);
 		const double Reach = Bounds.GetSize().Size() + 100.0;
 		const FVector2D Centre = Long * ((LongMin + LongMax) * 0.5) + Across * FVector2D::DotProduct(Bounds.GetCenter(), Across);
-		const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 		const FPolygon Lot = DreamCityGeometry::RingPolygon(Ring);
 		const auto Side = [&](const double Sign)
 		{
@@ -915,8 +913,7 @@ namespace DreamCityLotsPrivate
 			{
 				Algo::Reverse(Box);
 			}
-			const TArray<FPolygon> Half = DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Box) }, { FrameBox });
-			return LargestRing(DreamCityGeometry::Intersection({ Lot }, Half, Frame), Frame);
+			return LargestRing(DreamCityGeometry::Intersection({ Lot }, { DreamCityGeometry::RingPolygon(Box) }));
 		};
 		OutBefore = Side(-1.0);
 		OutAfter = Side(1.0);
@@ -1308,7 +1305,7 @@ namespace DreamCityLotsPrivate
 		/** The block's dead ends and loose roads, carved out of the lots afterwards. */
 		TArray<FStreet> Spikes;
 
-		/** The ground under the raised roads that reach into the block, cut to the frame: carved out of the lots afterwards. */
+		/** The ground under the raised roads that reach into the block, cut to its frame: carved out of the lots afterwards. */
 		TArray<FPolygon> Overpasses;
 
 		/** The ground under the raised ways that pass through the buildings of the block, out to their clearance, cut to the
@@ -1318,8 +1315,8 @@ namespace DreamCityLotsPrivate
 		TArray<FWorkLot> Lots;
 		double Depth = 0;
 
-		/** Every boolean of the block snaps to the grid of this frame, so the pieces cut from one another share
-		 *  their edges exactly. */
+		/** The block and well past it: ground the lots keep clear of that reaches further -- a raised road's, a landmark's -- is
+		 *  cut to it, so no boolean of the block carries the rest. */
 		FBox2D Frame = FBox2D(ForceInit);
 
 		/** The block's land, and what of it landmarks keep. */
@@ -1409,12 +1406,12 @@ namespace DreamCityLotsPrivate
 			{
 				continue;
 			}
-			// Cut to the frame, so every boolean of the block snaps alike.
+			// Cut to the block's frame: what lies further off is no business of its lots.
 			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 			TArray<FPolygon> Clipped;
 			for (const FPolygon& Corridor : *Corridors)
 			{
-				Clipped.Append(DreamCityGeometry::Intersection({ Corridor }, { FrameBox }, Frame));
+				Clipped.Append(DreamCityGeometry::Intersection({ Corridor }, { FrameBox }));
 			}
 			*Corridors = MoveTemp(Clipped);
 		}
@@ -1513,12 +1510,12 @@ namespace DreamCityLotsPrivate
 					const FPolygon Cell = MakeCell(Run, CellStart, CellEnd, AngleStart, AngleEnd, CellDepth);
 
 					const FVector2D Probe = Run.PointAt((S + E) * 0.5) + Run.Inward(Run.SegmentAt((S + E) * 0.5)) * ProbeInset;
-					TArray<FPolygon> Pieces = DreamCityGeometry::Intersection({ Cell }, Available, Frame);
+					TArray<FPolygon> Pieces = DreamCityGeometry::Intersection({ Cell }, Available);
 					const int32 Chosen = PieceHolding(Pieces, Probe);
 					if (Chosen != INDEX_NONE)
 					{
 						// A lot never keeps a hole; what the cut leaves beside the frontage stays available.
-						TArray<FPolygon> Parts = WithoutHoles(Pieces[Chosen], Frame);
+						TArray<FPolygon> Parts = WithoutHoles(Pieces[Chosen]);
 						const int32 Kept = PieceHolding(Parts, Probe);
 						if (Kept != INDEX_NONE && DreamCityGeometry::PolygonArea(Parts[Kept]) >= Rules.MinArea)
 						{
@@ -1526,7 +1523,7 @@ namespace DreamCityLotsPrivate
 							FWorkLot& Lot = Lots.AddDefaulted_GetRef();
 							Lot.Ring = OuterRing(Parts[Kept]);
 							Lot.SlotParent = Run.Parent;
-							Available = DreamCityGeometry::Difference(Available, { Parts[Kept] }, Frame);
+							Available = DreamCityGeometry::Difference(Available, { Parts[Kept] });
 							++Slot;
 						}
 					}
@@ -1561,19 +1558,19 @@ namespace DreamCityLotsPrivate
 			const double Reach = FacesStreet(From + Inward * Hit) ? Across * 0.5 : Across + FrontageOverhang;
 			const FPolygon Cell = MakeCell(Run, Column.Start, Column.End, Column.AngleStart, Column.AngleEnd, Reach);
 			FWorkLot& Lot = Lots[Column.Lot];
-			for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Cell }, Available, Frame))
+			for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Cell }, Available))
 			{
-				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+				for (const FPolygon& Part : WithoutHoles(Piece))
 				{
 					if (DreamCityGeometry::PolygonArea(Part) < ScrapMinArea)
 					{
 						continue;
 					}
-					const TArray<FPolygon> Joined = DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Lot.Ring), Part }, Frame);
+					const TArray<FPolygon> Joined = DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Lot.Ring), Part });
 					if (Joined.Num() == 1 && !Joined[0].HasHoles())
 					{
 						Lot.Ring = OuterRing(Joined[0]);
-						Available = DreamCityGeometry::Difference(Available, { Part }, Frame);
+						Available = DreamCityGeometry::Difference(Available, { Part });
 					}
 				}
 			}
@@ -1600,7 +1597,7 @@ namespace DreamCityLotsPrivate
 			TPair<FWorkLot, int32> Item = Pending.Pop(EAllowShrinking::No);
 			TArray<FVector2D> Before;
 			TArray<FVector2D> After;
-			if (Item.Value >= MaxHalvings || DreamCityGeometry::SignedArea(Item.Key.Ring) <= Rules.MaxArea || !Halve(Item.Key.Ring, Frame, Before, After)
+			if (Item.Value >= MaxHalvings || DreamCityGeometry::SignedArea(Item.Key.Ring) <= Rules.MaxArea || !Halve(Item.Key.Ring, Before, After)
 				|| DreamCityGeometry::SignedArea(Before) < Rules.MinArea || DreamCityGeometry::SignedArea(After) < Rules.MinArea)
 			{
 				Lots.Add(MoveTemp(Item.Key));
@@ -1624,7 +1621,6 @@ namespace DreamCityLotsPrivate
 		{
 			return;
 		}
-		const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 		for (int32 InnerIndex = 0; InnerIndex < Lots.Num(); ++InnerIndex)
 		{
 			FWorkLot& Inner = Lots[InnerIndex];
@@ -1649,7 +1645,7 @@ namespace DreamCityLotsPrivate
 					continue;
 				}
 				const FPolygon FrontPolygon = DreamCityGeometry::RingPolygon(Front.Ring);
-				if (DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(InnerReach, { FrontPolygon }, Frame)) < Rules.Flag * 5.0)
+				if (DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(InnerReach, { FrontPolygon })) < Rules.Flag * 5.0)
 				{
 					continue;
 				}
@@ -1678,15 +1674,14 @@ namespace DreamCityLotsPrivate
 						// From a little out in the street, so the pole takes the whole of its stretch of frontage.
 						const TArray<FVector2D> Box = { Base - Inward * FrontageOverhang, Base + Along * Rules.Flag - Inward * FrontageOverhang,
 							Base + Along * Rules.Flag + Inward * Reach, Base + Inward * Reach };
-						const TArray<FPolygon> Pole = DreamCityGeometry::Intersection({ FrontPolygon },
-							DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Box) }, { FrameBox }), Frame);
+						const TArray<FPolygon> Pole = DreamCityGeometry::Intersection({ FrontPolygon }, { DreamCityGeometry::RingPolygon(Box) });
 						if (Pole.Num() != 1 || Pole[0].HasHoles())
 						{
 							continue;
 						}
 						// It must open onto the inner lot, and leave the frontage lot whole and big enough.
-						const TArray<FPolygon> Opening = DreamCityGeometry::Intersection(DreamCityGeometry::Offset(Pole, 5.0), { InnerPolygon }, Frame);
-						const TArray<FPolygon> Left = DreamCityGeometry::Difference({ FrontPolygon }, Pole, Frame);
+						const TArray<FPolygon> Opening = DreamCityGeometry::Intersection(DreamCityGeometry::Offset(Pole, 5.0), { InnerPolygon });
+						const TArray<FPolygon> Left = DreamCityGeometry::Difference({ FrontPolygon }, Pole);
 						const double Area = DreamCityGeometry::PolygonArea(Pole[0]);
 						if (DreamCityGeometry::PolygonsArea(Opening) < Rules.Flag * 4.0 || Left.Num() != 1 || Left[0].HasHoles()
 							|| DreamCityGeometry::PolygonArea(Left[0]) < Rules.MinArea || Area >= BestArea - 1.0)
@@ -1703,12 +1698,12 @@ namespace DreamCityLotsPrivate
 			{
 				continue;
 			}
-			const TArray<FPolygon> Joined = DreamCityGeometry::Union({ InnerPolygon, BestPole[0] }, Frame);
+			const TArray<FPolygon> Joined = DreamCityGeometry::Union({ InnerPolygon, BestPole[0] });
 			if (Joined.Num() != 1 || Joined[0].HasHoles())
 			{
 				continue;
 			}
-			Lots[BestLot].Ring = LargestRing(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Lots[BestLot].Ring) }, BestPole, Frame), Frame);
+			Lots[BestLot].Ring = LargestRing(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Lots[BestLot].Ring) }, BestPole));
 			Inner.Ring = OuterRing(Joined[0]);
 			Inner.bFlag = true;
 		}
@@ -1732,7 +1727,7 @@ namespace DreamCityLotsPrivate
 					continue;
 				}
 				// Overlap of the grown scrap with the lot: about the length they share times the reach.
-				const double Shared = DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Grown, { DreamCityGeometry::RingPolygon(Lots[Index].Ring) }, Frame));
+				const double Shared = DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Grown, { DreamCityGeometry::RingPolygon(Lots[Index].Ring) }));
 				if (Shared > BestShared)
 				{
 					Best = Index;
@@ -1744,7 +1739,7 @@ namespace DreamCityLotsPrivate
 			{
 				continue;
 			}
-			const TArray<FPolygon> Joined = DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Lots[Best].Ring), Scrap }, Frame);
+			const TArray<FPolygon> Joined = DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Lots[Best].Ring), Scrap });
 			if (Joined.Num() != 1 || !Joined[0].GetHoles().IsEmpty())
 			{
 				continue;
@@ -1892,9 +1887,9 @@ namespace DreamCityLotsPrivate
 			Taken.Add(DreamCityGeometry::RingPolygon(Lot.Ring));
 		}
 		TArray<FPolygon> Scraps;
-		for (const FPolygon& Piece : DreamCityGeometry::Difference(Land, Taken, Frame))
+		for (const FPolygon& Piece : DreamCityGeometry::Difference(Land, Taken))
 		{
-			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+			for (const FPolygon& Part : WithoutHoles(Piece))
 			{
 				// Hairlines between lots the cleaning of rings left are not land.
 				const double Area = DreamCityGeometry::PolygonArea(Part);
@@ -1931,9 +1926,9 @@ namespace DreamCityLotsPrivate
 				continue;
 			}
 			TArray<FPolygon> Parts;
-			for (const FPolygon& Piece : DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Lot.Ring) }, Surfaces, Frame))
+			for (const FPolygon& Piece : DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Lot.Ring) }, Surfaces))
 			{
-				Parts.Append(WithoutHoles(Piece, Frame));
+				Parts.Append(WithoutHoles(Piece));
 			}
 			int32 Largest = INDEX_NONE;
 			double LargestArea = 0;
@@ -1971,7 +1966,7 @@ namespace DreamCityLotsPrivate
 			TArray<FPolygon> Parts;
 			for (const FPolygon& Piece : Pieces)
 			{
-				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+				for (const FPolygon& Part : WithoutHoles(Piece))
 				{
 					// Hairlines the booleans leave along the way's edge are no piece.
 					if (DreamCityGeometry::PolygonArea(Part) >= ScrapMinArea)
@@ -1991,7 +1986,7 @@ namespace DreamCityLotsPrivate
 				continue;
 			}
 			const FPolygon Ring = DreamCityGeometry::RingPolygon(Lots[Index].Ring);
-			TArray<FPolygon> Under = PartsOf(DreamCityGeometry::Intersection({ Ring }, Throughs, Frame));
+			TArray<FPolygon> Under = PartsOf(DreamCityGeometry::Intersection({ Ring }, Throughs));
 			if (Under.IsEmpty())
 			{
 				continue;
@@ -1999,7 +1994,7 @@ namespace DreamCityLotsPrivate
 			// A piece beside the way too small or too thin to be built on is the building's under the way: it joins the piece
 			// under the way it touches.
 			TArray<FPolygon> Beside;
-			for (const FPolygon& Part : PartsOf(DreamCityGeometry::Difference({ Ring }, Throughs, Frame)))
+			for (const FPolygon& Part : PartsOf(DreamCityGeometry::Difference({ Ring }, Throughs)))
 			{
 				if (DreamCityGeometry::PolygonArea(Part) >= Rules.MinArea && (Rules.MinWidth <= 0.0 || DreamCity::FootprintWidth(OuterRing(Part)) >= Rules.MinWidth))
 				{
@@ -2009,7 +2004,7 @@ namespace DreamCityLotsPrivate
 				bool bJoined = false;
 				for (FPolygon& Column : Under)
 				{
-					const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Column, Part }, Frame);
+					const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Column, Part });
 					if (Joined.Num() == 1 && Joined[0].GetHoles().IsEmpty())
 					{
 						Column = Joined[0];
@@ -2207,7 +2202,7 @@ namespace DreamCityLotsPrivate
 		};
 
 		Load();
-		if (DreamCityLotTidy::JoinSlivers(Items, Tidiness, Frame))
+		if (DreamCityLotTidy::JoinSlivers(Items, Tidiness))
 		{
 			Store();
 			Load();
@@ -2693,21 +2688,21 @@ namespace DreamCityLotsPrivate
 				Surfaces.Append(SurfaceOf(Street));
 			}
 		}
-		// And less the land landmarks keep, cut to the frame so every boolean of the block snaps alike.
+		// And less the land landmarks keep, cut to the block's frame.
 		if (!Rules.OpenGround.IsEmpty() || !Rules.KeepOut.IsEmpty())
 		{
 			const FPolygon FrameBox = DreamCityGeometry::RingPolygon({ Frame.Min, FVector2D(Frame.Max.X, Frame.Min.Y), Frame.Max, FVector2D(Frame.Min.X, Frame.Max.Y) });
 			for (const FDreamCityOpenGround& Ground : Rules.OpenGround)
 			{
-				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ground.Ring) }, { FrameBox }, Frame));
+				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ground.Ring) }, { FrameBox }));
 			}
 			for (const TArray<FVector2D>& Ring : Rules.KeepOut)
 			{
-				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ring) }, { FrameBox }, Frame));
+				KeptOut.Append(DreamCityGeometry::Intersection({ DreamCityGeometry::RingPolygon(Ring) }, { FrameBox }));
 			}
 			Surfaces.Append(KeptOut);
 		}
-		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(Land, Surfaces, Frame);
+		const TArray<FPolygon> Buildable = DreamCityGeometry::Difference(Land, Surfaces);
 		TArray<FPolygon> Available = Buildable;
 
 		if (Rules.bWhole)
@@ -2715,7 +2710,7 @@ namespace DreamCityLotsPrivate
 			// Reserved whole: each part of the buildable land is one lot, named by the smallest street it faces.
 			for (const FPolygon& Piece : Buildable)
 			{
-				for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+				for (const FPolygon& Part : WithoutHoles(Piece))
 				{
 					// Hairlines the booleans leave between the streets are not land.
 					if (DreamCityGeometry::PolygonArea(Part) < ScrapMinArea)
@@ -2758,11 +2753,11 @@ namespace DreamCityLotsPrivate
 		}
 		for (const FPolygon& Piece : Available)
 		{
-			for (const FPolygon& Part : WithoutHoles(Piece, Frame))
+			for (const FPolygon& Part : WithoutHoles(Piece))
 			{
 				const bool bBesideKept = KeptBounds.bIsValid && KeptBounds.Intersect(DreamCityGeometry::PolygonBounds(Part).ExpandBy(BesideKept))
-					&& !DreamCityGeometry::Intersection(DreamCityGeometry::Offset({ Part }, BesideKept), KeptOut, Frame).IsEmpty();
-				for (const FPolygon& Kept : bBesideKept ? WithoutArms(Part, Rules.MinWidth, Frame) : TArray<FPolygon>{ Part })
+					&& !DreamCityGeometry::Intersection(DreamCityGeometry::Offset({ Part }, BesideKept), KeptOut).IsEmpty();
+				for (const FPolygon& Kept : bBesideKept ? WithoutArms(Part, Rules.MinWidth) : TArray<FPolygon>{ Part })
 				{
 					if (DreamCityGeometry::PolygonArea(Kept) >= Rules.MinArea)
 					{

@@ -48,19 +48,6 @@ namespace DreamCityLotTidyTests
 		return Out;
 	}
 
-	FBox2D FrameOf(const TArray<FLot>& Lots)
-	{
-		FBox2D Frame(ForceInit);
-		for (const FLot& Lot : Lots)
-		{
-			for (const FVector2D& Point : Lot.Ring)
-			{
-				Frame += Point;
-			}
-		}
-		return Frame.ExpandBy(10000.0);
-	}
-
 	bool HasCorner(const FLot& Lot, const FVector2D& Corner)
 	{
 		return Lot.Ring.ContainsByPredicate([&Corner](const FVector2D& Point) { return FVector2D::Distance(Point, Corner) < 0.5; });
@@ -200,7 +187,7 @@ bool FDreamCityLotTidySliverTest::RunTest(const FString& Parameters)
 
 	TArray<FLot> Lots = Make(INDEX_NONE, INDEX_NONE, INDEX_NONE);
 	const double Area = RingArea(Lots[0].Ring) + RingArea(Lots[1].Ring);
-	TestTrue(TEXT("the sliver is joined"), DreamCityLotTidy::JoinSlivers(Lots, Rules, FrameOf(Lots)));
+	TestTrue(TEXT("the sliver is joined"), DreamCityLotTidy::JoinSlivers(Lots, Rules));
 	TestTrue(TEXT("it is gone"), Lots[1].bGone);
 	TestFalse(TEXT("the lot it shares most with stays"), Lots[0].bGone);
 	TestEqual(TEXT("and has its land"), RingArea(Lots[0].Ring), Area, 1.0);
@@ -210,7 +197,7 @@ bool FDreamCityLotTidySliverTest::RunTest(const FString& Parameters)
 
 	// Of lots it is wide enough with, one on its own street comes first.
 	TArray<FLot> Street = Make(7, 3, 7);
-	TestTrue(TEXT("the sliver is joined again"), DreamCityLotTidy::JoinSlivers(Street, Rules, FrameOf(Street)));
+	TestTrue(TEXT("the sliver is joined again"), DreamCityLotTidy::JoinSlivers(Street, Rules));
 	TestTrue(TEXT("the lot on its own street takes it"), Street[1].bGone && !Street[2].bGone && FMath::IsNearlyEqual(RingArea(Street[2].Ring), 1000.0 * 1200.0 + 200.0 * 2000.0, 1.0));
 	TestEqual(TEXT("the other is as it was"), RingArea(Street[0].Ring), 1000.0 * 2000.0, 1.0);
 
@@ -218,7 +205,7 @@ bool FDreamCityLotTidySliverTest::RunTest(const FString& Parameters)
 	TArray<FLot> Strips;
 	Strips.Add(MakeLot(TEXT("One"), Rectangle(0, 0, 1.5, 20)));
 	Strips.Add(MakeLot(TEXT("Two"), Rectangle(1.5, 0, 3, 20)));
-	TestTrue(TEXT("thin strips are tidied"), DreamCityLotTidy::JoinSlivers(Strips, Rules, FrameOf(Strips)));
+	TestTrue(TEXT("thin strips are tidied"), DreamCityLotTidy::JoinSlivers(Strips, Rules));
 	TestTrue(TEXT("all of them given up when no two are wide enough"), Strips[0].bGone && Strips[1].bGone);
 
 	// A lot that is wide enough is left alone, and so is one that is left as it is.
@@ -226,7 +213,7 @@ bool FDreamCityLotTidySliverTest::RunTest(const FString& Parameters)
 	Wide.Add(MakeLot(TEXT("Wide"), Rectangle(0, 0, 4.5, 20)));
 	Wide.Add(MakeLot(TEXT("Pole"), Rectangle(4.5, 0, 6, 20)));
 	Wide[1].bFrozen = true;
-	TestFalse(TEXT("a lot that is wide enough, and one that is frozen, stay"), DreamCityLotTidy::JoinSlivers(Wide, Rules, FrameOf(Wide)));
+	TestFalse(TEXT("a lot that is wide enough, and one that is frozen, stay"), DreamCityLotTidy::JoinSlivers(Wide, Rules));
 	return true;
 }
 

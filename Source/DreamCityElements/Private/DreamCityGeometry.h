@@ -61,21 +61,18 @@ namespace DreamCityGeometry
 	TArray<FPolygon> Buffer(TConstArrayView<FVector2D> Polyline, bool bClosed, double Radius);
 
 	/**
-	 * Booleans. The engine snaps each call's input to an integer grid spanning that call's bounds, so the same
-	 * boundary used in two calls can land on two grids and leave hairline slivers between pieces that should
-	 * meet. Passing a Frame that contains every input pins the grid: calls with one frame snap alike, and
-	 * pieces cut from one another share their edges exactly.
+	 * Booleans, every one on one grid: the engine snaps a call's input to an integer grid spanning that call's bounds, and
+	 * each call here spans the same frame, 2^30 cm (some 10,000 km) either way of the origin, so the grid is some 2.4e-7 cm
+	 * fine whatever the call holds. The same boundary in two calls lands on the same grid, and pieces cut from one another
+	 * share their edges exactly; a point moved by its last bits -- some 1e-11 cm in a city -- stays where it snapped, so
+	 * nothing cut from it turns on them, as it would were the grid drawn round each call's input and moved with it.
 	 */
-	TArray<FPolygon> Union(TConstArrayView<FPolygon> Polygons, const FBox2D& Frame = FBox2D(ForceInit));
-	TArray<FPolygon> Difference(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips, const FBox2D& Frame = FBox2D(ForceInit));
-	TArray<FPolygon> Intersection(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips, const FBox2D& Frame = FBox2D(ForceInit));
+	TArray<FPolygon> Union(TConstArrayView<FPolygon> Polygons);
+	TArray<FPolygon> Difference(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips);
+	TArray<FPolygon> Intersection(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips);
 
-	/** A frame no city reaches past, 2^30 cm (some 10,000 km) either way of the origin. Booleans framed by it snap to one grid,
-	 *  some 2.4e-7 cm fine, whatever else they or the city hold: what they make in one place stays as it was when something
-	 *  changes somewhere else -- a frame drawn round what a city holds moves when what lies at its edge moves. */
-	FBox2D WorldFrame();
-
-	/** Grows (positive) or shrinks (negative) polygons, mitred. */
+	/** Grows (positive) or shrinks (negative) polygons, mitred; on the booleans' grid, as Buffer's surfaces and ClipPolylines'
+	 *  pieces are. */
 	TArray<FPolygon> Offset(TConstArrayView<FPolygon> Polygons, double Distance);
 
 	/** The parts of open polylines inside the polygons. */

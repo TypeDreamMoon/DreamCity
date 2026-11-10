@@ -210,13 +210,12 @@ namespace DreamCityDataPrivate
 	void AddSquareBySquare(FDreamCitySurfaceMesh& Mesh, const FPolygon& Polygon, const double Step, TFunctionRef<double(const FVector2D&)> HeightAt)
 	{
 		const FBox2D Box = DreamCityGeometry::PolygonBounds(Polygon);
-		const FBox2D Frame = DreamCityGeometry::WorldFrame();
 		for (double Y = FMath::FloorToDouble(Box.Min.Y / Step) * Step; Y < Box.Max.Y; Y += Step)
 		{
 			for (double X = FMath::FloorToDouble(Box.Min.X / Step) * Step; X < Box.Max.X; X += Step)
 			{
 				const FPolygon Square = DreamCityGeometry::RingPolygon({ FVector2D(X, Y), FVector2D(X + Step, Y), FVector2D(X + Step, Y + Step), FVector2D(X, Y + Step) });
-				for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Polygon }, { Square }, Frame))
+				for (const FPolygon& Piece : DreamCityGeometry::Intersection({ Polygon }, { Square }))
 				{
 					AddTriangulated(Mesh, Piece, HeightAt);
 				}

@@ -246,41 +246,88 @@ namespace DreamCityGeometry
 		{
 			return {};
 		}
-		return Offset.Result;
+		// On the booleans' grid: the engine grew it on a grid of its own, drawn round the path.
+		return Union(Offset.Result);
 	}
 
 	namespace
 	{
-		/** A polygon with no area spanning the frame: it widens the call's bounds and changes nothing else. */
-		void AddFrame(TArray<FPolygon>& Polygons, const FBox2D& Frame)
+		/** Two polygons with no area at the world's far corners: they widen a call's bounds to the one frame every boolean snaps
+		 *  to, and change nothing else -- a hair at each corner, some 10,000 km from any city, crossing nothing a city holds. One
+		 *  line spanning the frame would cross it, and the boolean would leave a corner on every edge it crossed. */
+		void AddWorld(TArray<FPolygon>& Polygons)
 		{
-			if (Frame.bIsValid)
+			constexpr double Reach = 1073741824.0;
+			for (const double Corner : { -Reach, Reach })
 			{
-				TArray<FVector2D> Degenerate = { Frame.Min, Frame.Max, Frame.Min };
+				TArray<FVector2D> Degenerate = { FVector2D(Corner, Corner), FVector2D(Corner - FMath::Sign(Corner), Corner), FVector2D(Corner, Corner) };
 				Polygons.Add(FPolygon(FPolygon2d(Degenerate)));
 			}
 		}
+
+		/** What a boolean makes, to a hundredth of a micron: the grid's snapping brings a point back a hair short of where
+		 *  it was given -- 0 as -1.2e-7 -- and rounded it is where it was given again, a corner a city's points are drawn to
+		 *  a micron with among them. And without corners nearer each other than a micron, which the snapping can leave where
+		 *  two edges cross at one point twice, each crossing snapped to its own grid point: two such are one corner, with no
+		 *  edge between that a lot or a building could turn on. */
+		TArray<FPolygon> Settled(TArray<FPolygon>&& Polygons)
+		{
+			constexpr double Step = 1.0e-6;
+			constexpr double Same = 1.0e-4;
+			const auto Ring = [](const TArray<FVector2D>& Points)
+			{
+				TArray<FVector2D> Out;
+				Out.Reserve(Points.Num());
+				for (const FVector2D& Point : Points)
+				{
+					const FVector2D Rounded(FMath::RoundToDouble(Point.X / Step) * Step, FMath::RoundToDouble(Point.Y / Step) * Step);
+					if (Out.IsEmpty() || FVector2D::Distance(Out.Last(), Rounded) >= Same)
+					{
+						Out.Add(Rounded);
+					}
+				}
+				while (Out.Num() > 1 && FVector2D::Distance(Out[0], Out.Last()) < Same)
+				{
+					Out.Pop();
+				}
+				return Out;
+			};
+			TArray<FPolygon> Out;
+			Out.Reserve(Polygons.Num());
+			for (const FPolygon& Polygon : Polygons)
+			{
+				const TArray<FVector2D> Outer = Ring(Polygon.GetOuter().GetVertices());
+				if (Outer.Num() < 3)
+				{
+					continue;
+				}
+				FPolygon& Made = Out.Emplace_GetRef(FPolygon2d(Outer));
+				for (const FPolygon2d& Hole : Polygon.GetHoles())
+				{
+					const TArray<FVector2D> Inner = Ring(Hole.GetVertices());
+					if (Inner.Num() >= 3)
+					{
+						Made.AddHole(FPolygon2d(Inner), /*bCheckContainment=*/false, /*bCheckOrientation=*/false);
+					}
+				}
+			}
+			return Out;
+		}
 	}
 
-	FBox2D WorldFrame()
-	{
-		constexpr double Reach = 1073741824.0;
-		return FBox2D(FVector2D(-Reach, -Reach), FVector2D(Reach, Reach));
-	}
-
-	TArray<FPolygon> Union(const TConstArrayView<FPolygon> Polygons, const FBox2D& Frame)
+	TArray<FPolygon> Union(const TConstArrayView<FPolygon> Polygons)
 	{
 		TArray<FPolygon> Result;
 		if (!Polygons.IsEmpty())
 		{
 			TArray<FPolygon> Subjects(Polygons.GetData(), Polygons.Num());
-			AddFrame(Subjects, Frame);
+			AddWorld(Subjects);
 			UE::Geometry::PolygonsUnion(Subjects, Result, /*bCopyInputOnFailure=*/false);
 		}
-		return Result;
+		return Settled(MoveTemp(Result));
 	}
 
-	TArray<FPolygon> Difference(const TConstArrayView<FPolygon> Subjects, const TConstArrayView<FPolygon> Clips, const FBox2D& Frame)
+	TArray<FPolygon> Difference(const TConstArrayView<FPolygon> Subjects, const TConstArrayView<FPolygon> Clips)
 	{
 		TArray<FPolygon> Result;
 		if (Subjects.IsEmpty())
@@ -288,16 +335,12 @@ namespace DreamCityGeometry
 			return Result;
 		}
 		TArray<FPolygon> Framed(Clips.GetData(), Clips.Num());
-		AddFrame(Framed, Frame);
-		if (Framed.IsEmpty())
-		{
-			return Union(Subjects, Frame);
-		}
+		AddWorld(Framed);
 		UE::Geometry::PolygonsDifference(Subjects, Framed, Result);
-		return Result;
+		return Settled(MoveTemp(Result));
 	}
 
-	TArray<FPolygon> Intersection(const TConstArrayView<FPolygon> Subjects, const TConstArrayView<FPolygon> Clips, const FBox2D& Frame)
+	TArray<FPolygon> Intersection(const TConstArrayView<FPolygon> Subjects, const TConstArrayView<FPolygon> Clips)
 	{
 		TArray<FPolygon> Result;
 		if (Subjects.IsEmpty() || Clips.IsEmpty())
@@ -305,9 +348,9 @@ namespace DreamCityGeometry
 			return Result;
 		}
 		TArray<FPolygon> Framed(Clips.GetData(), Clips.Num());
-		AddFrame(Framed, Frame);
+		AddWorld(Framed);
 		UE::Geometry::PolygonsIntersection(Subjects, Framed, Result);
-		return Result;
+		return Settled(MoveTemp(Result));
 	}
 
 	TArray<FPolygon> Offset(const TConstArrayView<FPolygon> Polygons, const double Distance)
@@ -318,7 +361,9 @@ namespace DreamCityGeometry
 			UE::Geometry::PolygonsOffset(Distance, Polygons, Result, /*bCopyInputOnFailure=*/false, /*MiterLimit=*/2.0,
 				UE::Geometry::EPolygonOffsetJoinType::Miter, UE::Geometry::EPolygonOffsetEndType::Polygon);
 		}
-		return Result;
+		// On the booleans' grid: the engine offset it on a grid of its own, drawn round the input, so an edge it kept where it
+		// was would lie a hair off the same edge cut by a boolean.
+		return Union(Result);
 	}
 
 	TArray<TArray<FVector2D>> ClipPolylines(const TConstArrayView<TArray<FVector2D>> Polylines, const TConstArrayView<FPolygon> Polygons)
@@ -334,7 +379,9 @@ namespace DreamCityGeometry
 		{
 			Views.Add(Copy);
 		}
-		UE::Geometry::PathsIntersection(Views, Polygons, Result);
+		TArray<FPolygon> Clips(Polygons.GetData(), Polygons.Num());
+		AddWorld(Clips);
+		UE::Geometry::PathsIntersection(Views, Clips, Result);
 		return Result;
 	}
 

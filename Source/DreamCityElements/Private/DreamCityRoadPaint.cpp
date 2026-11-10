@@ -387,7 +387,7 @@ namespace DreamCityRoadPaintPrivate
 
 	/** The triangle laid on the triangles under it, each piece on the plane of the one under it, Lift above; what lies over
 	 *  none of them where it was made, Lift above. True where it was cut. */
-	bool Drape(const FFlat& Made, const FGrid& Under, const FBox2D& Frame, FDreamCitySurfaceMesh& Into)
+	bool Drape(const FFlat& Made, const FGrid& Under, FDreamCitySurfaceMesh& Into)
 	{
 		using namespace DreamCity::RoadPaint;
 		TArray<int32> Found;
@@ -414,14 +414,14 @@ namespace DreamCityRoadPaintPrivate
 		}
 		if (Made.Area - Covered > FMath::Max(LeastPiece, Made.Area * LeftOver))
 		{
-			const TArray<FPolygon> Rest = Pieces.IsEmpty() ? TArray<FPolygon>{ Made.Polygon() } : DreamCityGeometry::Difference({ Made.Polygon() }, Pieces, Frame);
+			const TArray<FPolygon> Rest = Pieces.IsEmpty() ? TArray<FPolygon>{ Made.Polygon() } : DreamCityGeometry::Difference({ Made.Polygon() }, Pieces);
 			AddShapes(Into, Rest, [&Made](const FVector2D& Point) { return Made.HeightAt(Point) + Lift; }, Made);
 		}
 		return Pieces.Num() != 1 || Covered < Made.Area * (1.0 - LeftOver);
 	}
 
 	/** A laid triangle with what the coats over it cover of it, nearer than Reach, taken out. True where any is. */
-	bool CutAway(const FFlat& Lower, const TConstArrayView<const FFlat*> Over, const FBox2D& Frame, FDreamCitySurfaceMesh& Into)
+	bool CutAway(const FFlat& Lower, const TConstArrayView<const FFlat*> Over, FDreamCitySurfaceMesh& Into)
 	{
 		using namespace DreamCity::RoadPaint;
 		const FRing Ring = Lower.Ring();
@@ -449,7 +449,7 @@ namespace DreamCityRoadPaintPrivate
 			AddFan(Into, Ring, OnIt, Lower);
 			return false;
 		}
-		AddShapes(Into, DreamCityGeometry::Difference({ Lower.Polygon() }, Above, Frame), OnIt, Lower);
+		AddShapes(Into, DreamCityGeometry::Difference({ Lower.Polygon() }, Above), OnIt, Lower);
 		return true;
 	}
 
@@ -498,9 +498,6 @@ DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMe
 	// What the paint is painted on, triangle by triangle; and the paint.
 	FGrid Under;
 	TArray<int32> Paint;
-	// Every cut snapped to one grid, whatever the city holds: a piece cut here comes out the same when the paint at the city's
-	// edge moves.
-	const FBox2D Frame = DreamCityGeometry::WorldFrame();
 	for (int32 Index = 0; Index < Surfaces.Num(); ++Index)
 	{
 		const FDreamCitySurfaceMesh& Surface = Surfaces[Index];
@@ -646,7 +643,7 @@ DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMe
 		for (const int32 Each : Near)
 		{
 			FDreamCitySurfaceMesh& Into = DrapedOf.Add(Each);
-			const bool bCut = Drape(Triangles[Each].Flat, Under, Frame, Into);
+			const bool bCut = Drape(Triangles[Each].Flat, Under, Into);
 			if (bCut && Mine.Contains(Each))
 			{
 				++Draped;
@@ -693,7 +690,7 @@ DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMe
 				FFlat Lower;
 				if (Lower.Make(Mesh, First))
 				{
-					bCut |= CutAway(Lower, Upper, Frame, Into);
+					bCut |= CutAway(Lower, Upper, Into);
 				}
 			}
 			Covered += bCut ? 1 : 0;

@@ -424,7 +424,7 @@ namespace DreamCityLotTidy
 		}
 	}
 
-	bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules, const FBox2D& Frame)
+	bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules)
 	{
 		if (Rules.MinWidth <= 0)
 		{
@@ -495,7 +495,7 @@ namespace DreamCityLotTidy
 				{
 					continue;
 				}
-				const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Sliver, DreamCityGeometry::RingPolygon(Lots[Other].Ring) }, Frame);
+				const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Sliver, DreamCityGeometry::RingPolygon(Lots[Other].Ring) });
 				if (Joined.Num() != 1 || Joined[0].HasHoles())
 				{
 					continue;

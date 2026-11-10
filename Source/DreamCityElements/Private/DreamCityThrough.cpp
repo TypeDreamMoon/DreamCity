@@ -224,8 +224,6 @@ namespace DreamCity
 	{
 		using DreamCityGeometry::FPolygon;
 		const FPolygon Footprint = DreamCityGeometry::RingPolygon(Landmark.Polygon);
-		const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Footprint);
-		const FBox2D Frame = Bounds.ExpandBy(100000.0);
 		const auto Touches = [&Footprint](const TArray<FPolygon>& Corridor)
 		{
 			return DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, Corridor)) > 1.0;
@@ -316,9 +314,9 @@ namespace DreamCity
 				Piece.Centroid = DreamCityGeometry::Centroid(Piece.Ring);
 			}
 		};
-		Add(DreamCityGeometry::Difference({ Footprint }, Passing, Frame), EKind::Beside);
-		Add(DreamCityGeometry::Intersection({ Footprint }, Through, Frame), EKind::Column);
-		Add(DreamCityGeometry::Difference(DreamCityGeometry::Intersection({ Footprint }, Under, Frame), Through, Frame), EKind::Arch);
+		Add(DreamCityGeometry::Difference({ Footprint }, Passing), EKind::Beside);
+		Add(DreamCityGeometry::Intersection({ Footprint }, Through), EKind::Column);
+		Add(DreamCityGeometry::Difference(DreamCityGeometry::Intersection({ Footprint }, Under), Through), EKind::Arch);
 		if (Pieces.IsEmpty())
 		{
 			return { Landmark };

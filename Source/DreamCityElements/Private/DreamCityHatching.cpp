@@ -174,8 +174,7 @@ namespace DreamCity::Hatching
 				}
 			}
 			const FPolygon Face = DreamCityGeometry::RingPolygon(Junction.Polygon);
-			const FBox2D Frame = DreamCityGeometry::PolygonBounds(Face).ExpandBy(KerbMargin + 2000.0);
-			for (const FPolygon& Piece : DreamCityGeometry::Difference({ Face }, Taken, Frame))
+			for (const FPolygon& Piece : DreamCityGeometry::Difference({ Face }, Taken))
 			{
 				// One the ways through ring round in the middle is left: only what reaches the face's edge is hatched.
 				const bool bEdge = Piece.GetOuter().GetVertices().ContainsByPredicate([&Junction](const FVector2D& Corner)
