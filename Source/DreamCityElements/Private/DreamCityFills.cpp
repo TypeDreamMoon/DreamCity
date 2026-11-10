@@ -219,6 +219,28 @@ namespace DreamCityFillsPrivate
 	/** An edge of the region this near an obstacle's ring runs along it, cm. */
 	constexpr double AlongObstacle = 2.0;
 
+	/** A ring as a cut leaves it without the hairs it leaves where two edges lie on one another: points that are one, and a
+	 *  spike where the ring runs out along an edge and back -- the edge of nothing, which a street along an obstacle would
+	 *  run out along and back. Its other corners stay, those on a line too: one may part an edge along a road from one along
+	 *  an obstacle. */
+	TArray<FVector2D> WithoutHairs(const TArray<FVector2D>& Ring)
+	{
+		constexpr double Same = 0.001;
+		TArray<FVector2D> Out;
+		for (const FVector2D& Point : Ring)
+		{
+			if (Out.IsEmpty() || FVector2D::Distance(Out.Last(), Point) > Same)
+			{
+				Out.Add(Point);
+			}
+		}
+		while (Out.Num() > 1 && FVector2D::Distance(Out[0], Out.Last()) <= Same)
+		{
+			Out.Pop();
+		}
+		return Out.Num() > 3 ? DreamCityGeometry::RemoveCracks(Out, 0.1) : Out;
+	}
+
 	FFillRegion RegionOf(const FDreamCityFillFrame& Frame)
 	{
 		FFillRegion Region;
@@ -331,7 +353,8 @@ namespace DreamCityFillsPrivate
 				}
 			}
 			// A ring the cut left whole -- every corner of one given, and any other point only on its edges -- is the one
-			// given, as given: its edges are crossed as they were.
+			// given, as given: its edges are crossed as they were. Any other is the cut's, without its hairs.
+			bool bGiven = false;
 			for (const TArray<FVector2D>* Corners : Given)
 			{
 				const bool bWhole = !Corners->ContainsByPredicate([&Ring](const FVector2D& Corner) { return !Ring.Contains(Corner); })
@@ -339,8 +362,13 @@ namespace DreamCityFillsPrivate
 				if (bWhole)
 				{
 					Ring = *Corners;
+					bGiven = true;
 					break;
 				}
+			}
+			if (!bGiven)
+			{
+				Ring = WithoutHairs(Ring);
 			}
 		}
 		// An edge lying along the block's roads runs along a road; any other runs along the obstacle nearest it, the edges of
