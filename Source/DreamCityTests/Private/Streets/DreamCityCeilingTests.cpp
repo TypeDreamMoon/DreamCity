@@ -122,7 +122,8 @@ city Ceilings(Seed = 9)
 					continue;
 				}
 				++Out.Posts;
-				// Its middle, and its top.
+				// Its middle, its top, and the square it stands on: under a ceiling is any of that square under it, as what
+				// keeps clear of one has it, not its middle only -- a pole astride a span's edge reaches it too.
 				const FVector Middle = Instance.Transform.TransformPosition(FVector(15.0, 15.0, 0.0));
 				const FVector Top = Instance.Transform.TransformPosition(FVector(15.0, 15.0, 800.0));
 				if (Middle.Z > SkywayZ - 100.0)
@@ -130,12 +131,20 @@ city Ceilings(Seed = 9)
 					++Out.OnSkyway;
 					continue;
 				}
+				const TArray<FVector2D> Foot = { FVector2D(Instance.Transform.TransformPosition(FVector(0.0, 0.0, 0.0))), FVector2D(Instance.Transform.TransformPosition(FVector(30.0, 0.0, 0.0))),
+					FVector2D(Instance.Transform.TransformPosition(FVector(30.0, 30.0, 0.0))), FVector2D(Instance.Transform.TransformPosition(FVector(0.0, 30.0, 0.0))) };
 				Out.UnderSpans += Lots.ContainsByPredicate([&](const FDreamCityLot& Lot)
 				{
 					return Lot.Values.Contains(DreamCity::LotValues::Over) && Middle.Z < Lot.BaseZ && Top.Z > Lot.BaseZ - DreamCity::CeilingRoom
-						&& InRing(Lot.Polygon, FVector2D(Middle));
+						&& (Foot.ContainsByPredicate([&Lot](const FVector2D& Corner) { return InRing(Lot.Polygon, Corner); })
+							|| Lot.Polygon.ContainsByPredicate([&Foot](const FVector2D& Corner) { return InRing(Foot, Corner); }));
 				}) ? 1 : 0;
-				Out.UnderSkyway += FMath::Abs(Middle.X - SkywayX) < SkywayHalf - 30.0 ? 1 : 0;
+				double Least = TNumericLimits<double>::Max();
+				for (const FVector2D& Corner : Foot)
+				{
+					Least = FMath::Min(Least, FMath::Abs(Corner.X - SkywayX));
+				}
+				Out.UnderSkyway += Least < SkywayHalf ? 1 : 0;
 			}
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
@@ -223,7 +232,8 @@ bool FDreamCityCeilingStreetsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no pole under a building over the street"), After.UnderSpans, 0);
 	TestEqual(TEXT("no pole under the skyway"), After.UnderSkyway, 0);
 	TestEqual(TEXT("no point up there"), After.PointsUnder, 0);
-	TestTrue(FString::Printf(TEXT("the rest stand (%d of %d)"), After.Posts, Before.Posts), After.Posts > 0 && After.Posts + Before.UnderSpans + Before.UnderSkyway >= Before.Posts);
+	TestTrue(FString::Printf(TEXT("the rest stand (%d of %d, %d under the buildings, %d under the skyway)"), After.Posts, Before.Posts, Before.UnderSpans, Before.UnderSkyway),
+		After.Posts > 0 && After.Posts + Before.UnderSpans + Before.UnderSkyway >= Before.Posts);
 	TestEqual(TEXT("as many poles on the skyway"), After.OnSkyway, Before.OnSkyway);
 	TestTrue(FString::Printf(TEXT("poles on the skyway (%d)"), After.OnSkyway), After.OnSkyway > 0);
 	TestEqual(TEXT("each pole with its lamp"), After.Arms, After.Posts);
