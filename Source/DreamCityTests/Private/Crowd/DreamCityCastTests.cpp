@@ -195,9 +195,11 @@ namespace DreamCityCastTests
 		Town.Traffic->MaxVehicles = 60;
 		Town.Crowd->bActors = true;
 		Town.Crowd->ActorRadius = 5000.0f;
-		// Everyone crossing straight over into the least of gaps: cars come at them.
+		// Everyone crossing straight over into the least of gaps: cars come at them. Out of the way of one three seconds off, not
+		// the second and a half by default: at that, in this town, a car came at someone once in a run or not at all.
 		Town.Crowd->JaywalkShare = 1.0f;
 		Town.Crowd->JaywalkGap = 0.5f;
+		Town.Crowd->DodgeTime = 3.0f;
 		Town.Traffic->Density = 40.0f;
 		Town.Crowd->SetPolicy(MakeShared<FNoHits>());
 		const FDelegateHandle Hearing = Town.Agents->OnAgentEvent.AddLambda([&Out](const FDreamCityAgentEvent& Event)
