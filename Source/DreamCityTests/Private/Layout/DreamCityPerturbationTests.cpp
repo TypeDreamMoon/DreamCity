@@ -1,10 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // How much a layout moves when its input does, by next to nothing: every point drawn by hand nudged by the last bit of
-// its coordinates, or by a tenth of a millimetre, each its own way. The network and the blocks keep every identity, the lots
-// kept draw the same grammars, and a lot comes or goes only at the end of its street -- what a frontage that grew or shrank
-// does. A difference here is the layout breaking a tie by rounding: a hand that drags a point by nothing must not renumber
-// the city. The island is held to what it does today (Layout.md, A nudged input).
+// its coordinates, or by a tenth of a millimetre, each its own way. The network and the blocks keep every identity and the
+// lots kept draw the same grammars. Moved by its last bits a layout is the same, lot for lot -- a difference is the layout
+// breaking a tie by rounding: a hand that drags a point by nothing must not renumber the city. Moved by a tenth of a
+// millimetre, a real move, few of its lots come or go, held to what it does today (Layout.md, A nudged input).
 
 #include "DreamCityCity.h"
 #include "DreamCityLayout.h"
@@ -78,10 +78,6 @@ namespace DreamCityPerturbationTests
 		/** Each lot lost or gained, and of which block. */
 		TArray<FString> Blocks;
 
-		/** Whether a lot that appears or disappears is only ever the last of its street's, and why not. */
-		bool bOnlyTrailing = false;
-		FString NotTrailing;
-
 		bool NetworkKept() const
 		{
 			return Survival.ParentEdges.Unchanged() && Survival.Nodes.Unchanged() && Survival.SubEdges.Unchanged() && Survival.Blocks.Unchanged();
@@ -117,7 +113,6 @@ namespace DreamCityPerturbationTests
 		Report.Counts = CountsOf(Before) + TEXT(" -> ") + CountsOf(After);
 		Report.bSameCounts = CountsOf(Before) == CountsOf(After);
 		Report.Survival = CompareLayouts(Before, After);
-		Report.bOnlyTrailing = OnlyTrailingLotsDiffer(Before, After, Report.NotTrailing);
 		for (const TPair<const TArray<FDreamCityId>*, const FDreamCityLayout*>& Side : { TPair<const TArray<FDreamCityId>*, const FDreamCityLayout*>(&Report.Survival.Lots.Removed, &Before),
 			TPair<const TArray<FDreamCityId>*, const FDreamCityLayout*>(&Report.Survival.Lots.Added, &After) })
 		{
@@ -279,8 +274,18 @@ bool FDreamCityPerturbedLayoutTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
 		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 1.0);
-		TestTrue(FString::Printf(TEXT("%s: a lot comes or goes only at the end of its street %s"), *Nudge.Key, *Report.NotTrailing), Report.bOnlyTrailing);
 		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
+		const int32 Changed = Report.Survival.Lots.Removed.Num() + Report.Survival.Lots.Added.Num();
+		if (Nudge.Key == TEXT("the last bit"))
+		{
+			// The last bits are no move: every boolean snaps to one grid, and they snap where they did (Layout.md, A nudged input).
+			TestTrue(FString::Printf(TEXT("the last bit: every lot kept, and where it was (%d come or go, %d moved, %d with another number of corners)"), Changed,
+				Report.LotsMoved, Report.LotsReshaped), Changed == 0 && Report.LotsMoved == 0 && Report.LotsReshaped == 0);
+			continue;
+		}
+		// A tenth of a millimetre is a move: a frontage a hair longer or shorter leaves room for a lot more or less, and a scrap
+		// or the land within a block can tip over a threshold -- what it does today a ceiling, so that worse shows.
+		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Layout.Lots.Num()), Changed * 100 <= Layout.Lots.Num() * 5);
 	}
 	return true;
 }
@@ -317,9 +322,8 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 				Changed == 0 && Report.LotsMoved == 0);
 			continue;
 		}
-		// A tenth of a millimetre is a move: a few of its lots are cut again, some not at the end of their street -- what it
-		// does today a ceiling, so that worse shows.
-		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Built.Layout.Lots.Num()), Changed * 100 <= Built.Layout.Lots.Num() * 8);
+		// A tenth of a millimetre is a move: a few of its lots are cut again -- what it does today a ceiling, so that worse shows.
+		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Built.Layout.Lots.Num()), Changed * 100 <= Built.Layout.Lots.Num() * 3);
 	}
 	return true;
 }
