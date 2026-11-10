@@ -420,6 +420,84 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	/** A ring that runs along one street all the way round, opened into a run that starts and ends across from the
+	 *  street's start: where the ring is first crossed by the line through that start square to the street, through the
+	 *  middle of the turn a closed street makes there; behind it, along the street, for a street with ends. Not at the
+	 *  corner nearest the start: round it a whole arc of the ring's corners lies as near, and which of them came first
+	 *  would be whichever a boolean happened to list first. Empty if the line misses the ring. */
+	TArray<FVector2D> OpenAtStreetStart(const TArray<FVector2D>& Ring, const FDreamCityParentEdge& Parent)
+	{
+		const TArray<FVector>& Points = Parent.Points;
+		if (Points.Num() < 2 || Ring.Num() < 3)
+		{
+			return {};
+		}
+		const FVector2D Start(Points[0]);
+		const FVector2D Out = (FVector2D(Points[1]) - Start).GetSafeNormal();
+		FVector2D Along = -Out;
+		if (Parent.bClosed)
+		{
+			const FVector2D In = (Start - FVector2D(Points.Last())).GetSafeNormal();
+			const FVector2D Turn = In + Out;
+			Along = Turn.IsNearlyZero() ? In : FVector2D(-Turn.Y, Turn.X).GetSafeNormal();
+		}
+		if (Along.IsNearlyZero())
+		{
+			return {};
+		}
+		// A crossing this near a corner is that corner, as a fraction of the edge.
+		constexpr double AtCorner = 1e-9;
+		int32 Edge = INDEX_NONE;
+		double Fraction = 0;
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			const FVector2D& A = Ring[Index];
+			const FVector2D Side = Ring[(Index + 1) % Ring.Num()] - A;
+			const double Denominator = FVector2D::CrossProduct(Along, Side);
+			if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const double Distance = FVector2D::CrossProduct(A - Start, Side) / Denominator;
+			const double U = FVector2D::CrossProduct(A - Start, Along) / Denominator;
+			if (U < -AtCorner || U > 1.0 + AtCorner || (!Parent.bClosed && Distance < 0))
+			{
+				continue;
+			}
+			// Across a closed street the line runs both ways: the ring lies on one side of the street or the other.
+			if (FMath::Abs(Distance) < Nearest)
+			{
+				Nearest = FMath::Abs(Distance);
+				Edge = Index;
+				Fraction = U;
+			}
+		}
+		if (Edge == INDEX_NONE)
+		{
+			return {};
+		}
+		const int32 Count = Ring.Num();
+		TArray<FVector2D> Run;
+		if (Fraction <= AtCorner || Fraction >= 1.0 - AtCorner)
+		{
+			const int32 First = Fraction <= AtCorner ? Edge : (Edge + 1) % Count;
+			for (int32 Offset = 0; Offset <= Count; ++Offset)
+			{
+				Run.Add(Ring[(First + Offset) % Count]);
+			}
+			return Run;
+		}
+		const FVector2D Opening = FMath::Lerp(Ring[Edge], Ring[(Edge + 1) % Count], Fraction);
+		Run.Add(Opening);
+		for (int32 Offset = 1; Offset <= Count; ++Offset)
+		{
+			Run.Add(Ring[(Edge + Offset) % Count]);
+		}
+		Run.Add(Opening);
+		return Run;
+	}
+
 	/** The frontage runs of one ring of buildable land (counter-clockwise outer or clockwise hole: the land
 	 *  lies to the left of the ring's direction either way). */
 	void RunsOfRing(const TArray<FVector2D>& Ring, const TConstArrayView<FStreet> Streets, const FDreamCityNetwork& Network, TArray<FRun>& OutRuns)
@@ -453,25 +531,30 @@ namespace DreamCityLotsPrivate
 			{
 				return;
 			}
-			// One street all the way round: open the ring where it comes closest to the street's start.
+			// One street all the way round: open the ring across from the street's start.
 			const FDreamCityParentEdge& Parent = Network.ParentEdges[Owner[0]];
-			int32 First = 0;
-			double FirstParam = TNumericLimits<double>::Max();
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				const double Param = ParamOnParent(Parent, Ring[Index]);
-				if (Param < FirstParam)
-				{
-					FirstParam = Param;
-					First = Index;
-				}
-			}
 			FRun Run;
 			Run.Parent = Owner[0];
 			Run.ParentId = Parent.Id;
-			for (int32 Offset = 0; Offset <= Count; ++Offset)
+			Run.Points = OpenAtStreetStart(Ring, Parent);
+			if (Run.Points.IsEmpty())
 			{
-				Run.Points.Add(Ring[(First + Offset) % Count]);
+				// The line misses the ring: where it comes closest to the street's start.
+				int32 First = 0;
+				double FirstParam = TNumericLimits<double>::Max();
+				for (int32 Index = 0; Index < Count; ++Index)
+				{
+					const double Param = ParamOnParent(Parent, Ring[Index]);
+					if (Param < FirstParam)
+					{
+						FirstParam = Param;
+						First = Index;
+					}
+				}
+				for (int32 Offset = 0; Offset <= Count; ++Offset)
+				{
+					Run.Points.Add(Ring[(First + Offset) % Count]);
+				}
 			}
 			AddRun(MoveTemp(Run), Network, OutRuns);
 			return;
