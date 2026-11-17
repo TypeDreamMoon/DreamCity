@@ -602,8 +602,8 @@ nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own 
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
 what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its
 mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds four profiles over `@dreamcity/kits/Street`, `Boulevard`,
-`BoulevardMidpoint`, `Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`), and two settle tables, `EastAsia` and `NYC`
-(Settle tables above). A `Boulevard`'s lamps and trees stand in turn on one line along each verge, as Beijing and Shanghai
+`BoulevardMidpoint`, `Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`), two settle tables, `EastAsia` and `NYC`
+(Settle tables above), and four presets that take them, `Tokyo`, `NewYork`, `Beijing` and `Shanghai` (City.md, Presets). A `Boulevard`'s lamps and trees stand in turn on one line along each verge, as Beijing and Shanghai
 plant them, its footpath walked at least 1.5 m wide; a `BoulevardMidpoint`'s trees midway between lamps far enough apart for
 `NYC`'s 25 ft between a tree and a lamp. A `Street` stands a bench within 8 m of a stop or 6 m of a crossing and nowhere else,
 and a bin by each crossing (`near.*` above; `DreamCity.Library.Settle.BinsAndBenchesGatherByStopsAndCrossings`). `Guarded` reads the fields `Opening`, `Crowd` and `Litter`, which a

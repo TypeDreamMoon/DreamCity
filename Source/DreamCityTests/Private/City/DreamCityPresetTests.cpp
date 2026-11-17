@@ -2,7 +2,7 @@
 
 // Presets: a city that takes one is the city that writes by hand what it takes, baked to the byte; what the city says itself
 // stands over the preset; a preset's kit palettes paint the city's pieces; a preset no import holds, or one holding what a city
-// does not say of itself, is said.
+// does not say of itself, is said; and each of the library's four presets compiles the library's wards.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCodes.h"
@@ -160,6 +160,60 @@ bool FDreamCityPresetSaysTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("a kerb too high, said in the preset's file at its line (%s)"), Said ? *Said->ToString() : TEXT("nothing")),
 		Said && Said->File.EndsWith(TEXT("Streets.dcg")) && Said->Line == Lines - 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPresetLibraryTest, "DreamCity.Preset.TheLibrarysFourPresetsEachDressTheWards",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPresetLibraryTest::RunTest(const FString& Parameters)
+{
+	FString File;
+	FDreamCityPackages::Default().Resolve(TEXT("@dreamcity/cities/Wards"), TEXT(".dct"), File);
+	FString Wards;
+	if (!TestTrue(TEXT("the wards are there"), FFileHelper::LoadFileToString(Wards, *File)))
+	{
+		return false;
+	}
+	struct FExpected
+	{
+		const TCHAR* Preset;
+		const TCHAR* Settle;
+		bool bKeepRight;
+	};
+	for (const FExpected& Each : { FExpected{ TEXT("Tokyo"), TEXT("EastAsia"), false }, FExpected{ TEXT("NewYork"), TEXT("NYC"), true },
+		FExpected{ TEXT("Beijing"), TEXT("EastAsia"), true }, FExpected{ TEXT("Shanghai"), TEXT("EastAsia"), true } })
+	{
+		DreamCityTests::FFileTable Table;
+		Table.Texts.Add(File, TownSaying(Wards, *FString::Printf(TEXT("Preset = %s;"), Each.Preset)));
+		FDreamCityProjectSources Sources;
+		// The library's own files read from disk; the wards' from the table.
+		struct FBoth final : IDreamCityTextFiles
+		{
+			const DreamCityTests::FFileTable* Table = nullptr;
+			virtual bool Read(const FString& Path, FString& OutText) const override
+			{
+				return Table->Read(Path, OutText) || FFileHelper::LoadFileToString(OutText, *Path);
+			}
+		} Both;
+		Both.Table = &Table;
+		Sources.Files = &Both;
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File, Sources);
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error || Diagnostic.Code == DreamCity::DctCodes::PresetNotFound)
+			{
+				AddError(FString::Printf(TEXT("%s: %s"), Each.Preset, *Diagnostic.ToString()));
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s settles the wards by its table"), Each.Preset), City.Definition.Settle, FName(Each.Settle));
+		TestEqual(FString::Printf(TEXT("%s drives on its side"), Each.Preset), City.Definition.bKeepRight, Each.bKeepRight);
+		const auto Declares = [&City](const TCHAR* Name, const double Default)
+		{
+			return City.Definition.Fields.ContainsByPredicate([Name, Default](const FDreamCityFieldDefinition& Field) { return Field.Name == Name && (Default < 0.0 || Field.Default == Default); });
+		};
+		TestTrue(FString::Printf(TEXT("%s says how busy with trade they are, and the wards their own upkeep"), Each.Preset), Declares(TEXT("Commerce"), -1.0) && Declares(TEXT("Upkeep"), 1.0));
+	}
 	return true;
 }
 

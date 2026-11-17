@@ -1187,6 +1187,9 @@ are drawn instead of the kit's own of those names for this city alone, the kit t
 is said, and the city takes none (`DCT2098`, a warning), as is a kit, a palette or a colour it gives that the city does not draw
 with.
 
+The library's street profiles (`@dreamcity/grammars/Streets.dcg`) hold four: `Tokyo`, `NewYork`, `Beijing` and `Shanghai`
+(`Grammar.md`, Street profiles).
+
 ### Seasons
 
 `Season = Autumn;` dresses the city for a season: `Spring`, `Summer`, `Autumn` or `Winter`. Its grammars and profiles read it
