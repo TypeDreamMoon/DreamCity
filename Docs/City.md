@@ -1162,7 +1162,17 @@ nothing away and is kept from nothing; only a limit holds it. The order is the w
 and what a piece keeps or loses turns only on what was placed near it, so a change somewhere changes the dressing only as far
 as what stands near it in turn (`DreamCity.Settle.MovingADoorChangesOnlyWhatIsNearIt`).
 
-What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap -- how
+Before any piece is placed, the ground each occupant holds (`Grammar.md`, Occupying) is settled: what it held, less every walk
+and every way out a `Door` or a `Drive` zone keeps clear, and less what was held before it -- the occupants in the order their
+pieces are, the earliest stage first, the larger first, by identity -- so no two hold the same ground; what is left narrower
+than a sliver, under a tenth of a square metre, is none. An occupant's pieces stand on its ground, moved along their rows
+there as far as they may slide, else left out; they are not kept apart from one another, as one occupant arranges its own;
+and a table's `Territory` zone keeps the ground clear of everyone else's (`DreamCity.Life.Occupy.APieceKeepsToItsGroundAndOthersKeepOff`,
+`DreamCity.Life.Occupy.EachShopHoldsGroundBesideItsDoorAndNoTwoOverlap`). The report keeps each occupant's ground as it was
+settled (`FDreamCitySettleReport::Territories`).
+
+What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap, its
+occupant's ground -- how
 many were kept and moved, which anchors stand in a zone and in which, and how many a zone left out, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
 log and, for a city that names a table, at its `Settle` (`DCT9001`, info). A table no import holds, or a grammar or a profile
 named as one, is said there too (`DCT2094`, a warning), and the dressing settled by the built-in table; as is a limit a

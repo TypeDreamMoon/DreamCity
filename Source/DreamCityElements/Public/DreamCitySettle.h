@@ -33,6 +33,8 @@ enum class EDreamCitySettleReason : uint8
 	Limit,
 	/** A cap has as many of its classes on that stretch of the street. */
 	Cap,
+	/** It is an occupant's and stands off the ground its occupant holds. */
+	Territory,
 };
 
 /** One piece left out. */
@@ -57,6 +59,16 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleLeft
 	TArray<FName> Tags;
 };
 
+/** The ground an occupant holds, as it is settled: what occupy held, less the walks, the ways out and what was held before. */
+struct FDreamCitySettleTerritory
+{
+	FDreamCityId Owner;
+	EDreamCityDressingSource Source = EDreamCityDressingSource::Street;
+
+	/** Its outlines in plan, world space, none holed; none where nothing of it is left. */
+	TArray<TArray<FVector2D>> Ground;
+};
+
 /** What settling did. */
 struct DREAMCITYELEMENTS_API FDreamCitySettleReport
 {
@@ -73,6 +85,9 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleReport
 	/** The anchors that stand where a zone that keeps them keeps ground clear, kept there all the same: what is said of each
 	 *  as of a piece left out, What the zone. */
 	TArray<FDreamCitySettleLeft> InZone;
+
+	/** Each occupant's ground as it was settled, in the order it was held. */
+	TArray<FDreamCitySettleTerritory> Territories;
 
 	double Seconds = 0;
 

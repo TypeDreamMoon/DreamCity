@@ -38,6 +38,7 @@ namespace DreamCity::Dcg
 		Terminal,
 		Nil,
 		Scatter,
+		Occupy,
 	};
 
 	struct FAstAttr

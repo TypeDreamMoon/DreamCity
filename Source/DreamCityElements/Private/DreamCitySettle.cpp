@@ -253,6 +253,8 @@ namespace DreamCitySettlePrivate
 	{
 		/** Its rule's index in the table's zones; INDEX_NONE for the built-in table's. */
 		int32 Rule = INDEX_NONE;
+		/** A Territory zone's: the occupant whose ground it is, whose pieces it lets stand. */
+		int32 Territory = INDEX_NONE;
 		EDreamCitySettleZone Kind = EDreamCitySettleZone::Door;
 		TArray<FVector2D> Ring;
 		FBox2D Box = FBox2D(ForceInit);
@@ -441,6 +443,10 @@ namespace DreamCitySettlePrivate
 			}
 			break;
 		case EDreamCitySettleZone::Painted:
+			// Read where a piece stands, from the city's fields.
+			break;
+		case EDreamCitySettleZone::Territory:
+			// Each occupant's ground, as it is settled (BuildTerritories).
 			break;
 		}
 		Rings.RemoveAll([](const TArray<FVector2D>& Ring) { return Ring.Num() < 3; });
@@ -500,6 +506,8 @@ namespace DreamCitySettlePrivate
 		TArray<FName> Limits;
 		/** Of its stage, the higher placed the earlier: its members' highest. */
 		double Rank = 0.0;
+		/** The occupant whose ground it was laid on, by its index in Territories; INDEX_NONE for none. */
+		int32 Territory = INDEX_NONE;
 		FPlace Laid;
 		FVector At = FVector::ZeroVector;
 		FName Class;
@@ -554,6 +562,7 @@ namespace DreamCitySettlePrivate
 			Prepare();
 			BuildZones();
 			BuildPieces();
+			BuildTerritories(Report);
 			Report.Pieces = Pieces.Num();
 
 			// The whole city's order: the earliest stage first, of one stage the larger first, of one size by identity.
@@ -606,6 +615,19 @@ namespace DreamCitySettlePrivate
 
 		TArray<FZone> Zones;
 		FGrid ZoneGrid;
+
+		/** An occupant's ground (occupy): the entry and its index there, who holds it, and what is left of it, holed or not. */
+		struct FTerritory
+		{
+			int32 Entry = INDEX_NONE;
+			int32 Local = INDEX_NONE;
+			FDreamCityId Owner;
+			EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
+			double Area = 0.0;
+			TArray<TArray<FVector2D>> Ground;
+			FBox2D Box = FBox2D(ForceInit);
+		};
+		TArray<FTerritory> Territories;
 		TArray<FPiece> Pieces;
 		TArray<FOutcome> Outcomes;
 		/** The pieces placed, by their ground. */
@@ -722,6 +744,246 @@ namespace DreamCitySettlePrivate
 				const FDreamCitySettleZoneRule& Zone = Rules->Zones[Rule];
 				Add(Rule, Zone.Zone, Zone.Margin, Zone.Reach);
 			}
+		}
+
+		// ---------------------------------------------------------------- the occupants' ground
+
+		/**
+		 * What each occupant holds (occupy), settled before any piece is placed: its ground less every walk and every way
+		 * out a Door or a Drive zone keeps clear, and less the ground held before it -- the occupants in the order their
+		 * pieces are, the earliest stage first, the larger first, by identity -- what is narrower than a sliver left out. Its
+		 * pieces say whose they are; under a table with a Territory zone, the ground is kept clear for them.
+		 */
+		void BuildTerritories(FDreamCitySettleReport& Report)
+		{
+			using namespace DreamCityGeometry;
+			TArray<int32> First;
+			First.Init(INDEX_NONE, Streets.Num());
+			for (int32 Entry = 0; Entry < Streets.Num(); ++Entry)
+			{
+				First[Entry] = Territories.Num();
+				const TArray<FDreamCityGrammarTerritory>& Held = Streets[Entry].Output.Territories;
+				for (int32 Local = 0; Local < Held.Num(); ++Local)
+				{
+					FTerritory& Territory = Territories.AddDefaulted_GetRef();
+					Territory.Entry = Entry;
+					Territory.Local = Local;
+					Territory.Owner = Held[Local].Owner;
+					TArray<FVector2D> Ring;
+					for (const FVector& Point : Held[Local].Ring)
+					{
+						Ring.Add(FVector2D(Point));
+					}
+					if (Ring.Num() >= 3)
+					{
+						Territory.Ground.Add(MoveTemp(Ring));
+					}
+				}
+			}
+			if (Territories.IsEmpty())
+			{
+				return;
+			}
+			// Whose each piece is, and each occupant's stage, its pieces' earliest.
+			for (FPiece& Piece : Pieces)
+			{
+				for (const FMember& Member : Piece.Members)
+				{
+					if (Member.Said && Member.Said->Territory != INDEX_NONE && Streets[Piece.Entry].Output.Territories.IsValidIndex(Member.Said->Territory))
+					{
+						Piece.Territory = First[Piece.Entry] + Member.Said->Territory;
+						break;
+					}
+				}
+				if (Piece.Territory != INDEX_NONE)
+				{
+					EDreamCitySettleStage& Stage = Territories[Piece.Territory].Stage;
+					Stage = Stage == EDreamCitySettleStage::Unset || Piece.Stage < Stage ? Piece.Stage : Stage;
+				}
+			}
+			// What no occupant holds: the walks, and the ways out a Door or a Drive zone keeps clear.
+			TArray<FPolygon> Kept;
+			FGrid KeptGrid;
+			const auto Keep = [&Kept, &KeptGrid](const TArray<FVector2D>& Ring)
+			{
+				if (Ring.Num() >= 3)
+				{
+					KeptGrid.Add(FBox2D(Ring), Kept.Num());
+					Kept.Add(RingPolygon(Ring));
+				}
+			};
+			for (const FDreamCityDressedStreet& Street : Streets)
+			{
+				for (const FDreamCityGrammarWalk& Walk : Street.Output.Walks)
+				{
+					TArray<FVector2D> Ring;
+					for (const FVector& Point : Walk.From)
+					{
+						Ring.Add(FVector2D(Point));
+					}
+					for (int32 Index = Walk.To.Num() - 1; Index >= 0; --Index)
+					{
+						Ring.Add(FVector2D(Walk.To[Index]));
+					}
+					Keep(Ring);
+				}
+			}
+			for (const FZone& Zone : Zones)
+			{
+				if (Zone.Kind == EDreamCitySettleZone::Door || Zone.Kind == EDreamCitySettleZone::Drive)
+				{
+					Keep(Zone.Ring);
+				}
+			}
+			for (FTerritory& Territory : Territories)
+			{
+				Territory.Ground = Cut(Territory.Ground, Kept, KeptGrid);
+				Territory.Area = AreaOf(Territory.Ground);
+			}
+			// Each less what was held before it.
+			TArray<int32> Order;
+			for (int32 Index = 0; Index < Territories.Num(); ++Index)
+			{
+				Order.Add(Index);
+			}
+			Algo::Sort(Order, [this](const int32 A, const int32 B)
+			{
+				const FTerritory& TA = Territories[A];
+				const FTerritory& TB = Territories[B];
+				if (TA.Stage != TB.Stage)
+				{
+					return TA.Stage < TB.Stage;
+				}
+				if (TA.Area != TB.Area)
+				{
+					return TA.Area > TB.Area;
+				}
+				if (TA.Owner != TB.Owner)
+				{
+					return TA.Owner < TB.Owner;
+				}
+				return A < B;
+			});
+			TArray<FPolygon> Held;
+			FGrid HeldGrid;
+			for (const int32 Index : Order)
+			{
+				FTerritory& Territory = Territories[Index];
+				Territory.Ground = Cut(Territory.Ground, Held, HeldGrid);
+				Territory.Box = FBox2D(ForceInit);
+				for (const TArray<FVector2D>& Ring : Territory.Ground)
+				{
+					Territory.Box += FBox2D(Ring);
+					HeldGrid.Add(FBox2D(Ring), Held.Num());
+					Held.Add(RingPolygon(Ring));
+				}
+				FDreamCitySettleTerritory& Said = Report.Territories.AddDefaulted_GetRef();
+				Said.Owner = Territory.Owner;
+				Said.Source = Streets[Territory.Entry].Source;
+				Said.Ground = Territory.Ground;
+			}
+			// Kept clear for each occupant's own pieces, as the table says.
+			const int32 Rule = Rules ? Rules->Zones.IndexOfByPredicate([](const FDreamCitySettleZoneRule& Each) { return Each.Zone == EDreamCitySettleZone::Territory; }) : INDEX_NONE;
+			for (int32 Index = 0; Rule != INDEX_NONE && Index < Territories.Num(); ++Index)
+			{
+				for (const TArray<FVector2D>& Ring : Territories[Index].Ground)
+				{
+					FZone& Zone = Zones.AddDefaulted_GetRef();
+					Zone.Rule = Rule;
+					Zone.Territory = Index;
+					Zone.Kind = EDreamCitySettleZone::Territory;
+					Zone.Box = FBox2D(Ring);
+					Zone.Ring = Ring;
+					ZoneGrid.Add(Zone.Box, Zones.Num() - 1);
+				}
+			}
+		}
+
+		/** Ground less the clips near it, as rings with no holes; a sliver -- under a tenth of a square metre -- none. */
+		static TArray<TArray<FVector2D>> Cut(const TArray<TArray<FVector2D>>& Ground, const TArray<DreamCityGeometry::FPolygon>& Clips, const FGrid& ClipGrid)
+		{
+			using namespace DreamCityGeometry;
+			FBox2D Box(ForceInit);
+			TArray<FPolygon> Subjects;
+			for (const TArray<FVector2D>& Ring : Ground)
+			{
+				Box += FBox2D(Ring);
+				Subjects.Add(RingPolygon(Ring));
+			}
+			TArray<int32> Near;
+			ClipGrid.Find(Box, Near);
+			TArray<FPolygon> Nearby;
+			for (const int32 Index : Near)
+			{
+				Nearby.Add(Clips[Index]);
+			}
+			const TArray<FPolygon> Left = Nearby.IsEmpty() ? Subjects : Difference(Subjects, Nearby);
+			TArray<TArray<FVector2D>> Out;
+			for (const FPolygon& Part : Left)
+			{
+				for (const FPolygon& Whole : WithoutHoles(Part))
+				{
+					TArray<FVector2D> Ring;
+					for (const FVector2d& Point : Whole.GetOuter().GetVertices())
+					{
+						Ring.Add(FVector2D(Point));
+					}
+					if (Ring.Num() >= 3 && FMath::Abs(SignedArea(Ring)) >= LeastGround)
+					{
+						Out.Add(MoveTemp(Ring));
+					}
+				}
+			}
+			return Out;
+		}
+
+		static double AreaOf(const TArray<TArray<FVector2D>>& Ground)
+		{
+			double Area = 0.0;
+			for (const TArray<FVector2D>& Ring : Ground)
+			{
+				Area += FMath::Abs(DreamCityGeometry::SignedArea(Ring));
+			}
+			return Area;
+		}
+
+		/** The least piece of ground an occupant holds, cm2: less is a sliver, and none. */
+		static constexpr double LeastGround = 1000.0;
+
+		/** Whether every corner a piece's zones judge it by, and every point, stands on its occupant's ground -- or within a
+		 *  centimetre of its edge. */
+		bool OnItsGround(const FPiece& Piece, const FPlace& Place) const
+		{
+			const FTerritory& Territory = Territories[Piece.Territory];
+			const auto On = [&Territory](const FVector2D& Point)
+			{
+				for (const TArray<FVector2D>& Ring : Territory.Ground)
+				{
+					if (DreamCityGeometry::PointInRing(Point, Ring) || DreamCityGeometry::ClosestOnPolyline(Point, Ring, true).Distance <= 1.0)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			for (const FShape& Shape : Place.Zone)
+			{
+				for (const FVector2D& Point : Shape.Points)
+				{
+					if (!On(Point))
+					{
+						return false;
+					}
+				}
+			}
+			for (const FTransform& Transform : Place.Transforms)
+			{
+				if (!On(FVector2D(Transform.GetLocation())))
+				{
+					return false;
+				}
+			}
+			return true;
 		}
 
 		// ---------------------------------------------------------------- the pieces
@@ -1125,6 +1387,13 @@ namespace DreamCitySettlePrivate
 					}
 				}
 			}
+			// An occupant's piece stands on the ground its occupant holds.
+			if (Piece.Territory != INDEX_NONE && !OnItsGround(Piece, Place))
+			{
+				OutReason = EDreamCitySettleReason::Territory;
+				OutWhat = TEXT("Territory");
+				return true;
+			}
 			// The zones; an anchor -- a lamp, a signal, a stop's sign -- where a zone keeps anchors stands where it was laid all
 			// the same, and is said.
 			if (InZone(Piece, Street, Place, OutWhat, OutInZone))
@@ -1163,8 +1432,12 @@ namespace DreamCitySettlePrivate
 			{
 				const FPiece& Them = Pieces[Other];
 				const FOutcome& Theirs = Outcomes[Other];
-				// One split's cells, laid as written, keep the rhythm their profile gave them.
+				// One split's cells, laid as written, keep the rhythm their profile gave them; and one occupant arranges its own.
 				if (Them.Entry == Piece.Entry && !Piece.Parent.IsEmpty() && Them.Parent == Piece.Parent && !bMoved && !Theirs.bMoved)
+				{
+					continue;
+				}
+				if (Piece.Territory != INDEX_NONE && Them.Territory == Piece.Territory)
 				{
 					continue;
 				}
@@ -1247,6 +1520,10 @@ namespace DreamCitySettlePrivate
 			for (const int32 Index : Near)
 			{
 				const FZone& Zone = Zones[Index];
+				if (Zone.Territory != INDEX_NONE && Zone.Territory == Piece.Territory)
+				{
+					continue;
+				}
 				if (!Allows(Piece, Street, Place, Zone.Rule, Zone.Kind))
 				{
 					for (const FShape& Shape : Place.Zone)
@@ -1343,6 +1620,8 @@ namespace DreamCitySettlePrivate
 				return TEXT("Stop");
 			case EDreamCitySettleZone::Painted:
 				return TEXT("Painted");
+			case EDreamCitySettleZone::Territory:
+				return TEXT("Territory");
 			}
 			return NAME_None;
 		}
@@ -1766,10 +2045,15 @@ FString FDreamCitySettleReport::Summary() const
 	{
 		Anchors += Each.Reason == EDreamCitySettleReason::Zone && Each.Stage == EDreamCitySettleStage::Anchor ? 1 : 0;
 	}
-	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept"),
+	FString Held;
+	if (!Territories.IsEmpty())
+	{
+		Held = FString::Printf(TEXT("; %d occupants hold ground, %d of their pieces left out off it"), Territories.Num(), LeftFor(EDreamCitySettleReason::Territory));
+	}
+	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept%s"),
 		Pieces, *By, Kept, Moved, Left.Num(),
 		LeftFor(EDreamCitySettleReason::Zone), Anchors, LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
-		LeftFor(EDreamCitySettleReason::Cap), InZone.Num());
+		LeftFor(EDreamCitySettleReason::Cap), InZone.Num(), *Held);
 }
 
 namespace DreamCity

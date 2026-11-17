@@ -249,6 +249,31 @@ DCG5002.
     Butt  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Butt, Fit = Center, Scale = 1 .. 2.5)
 ```
 
+**Occupying.** `occupy(Of, Reach) Symbol` holds ground for an occupant, and `Symbol` grows on it: what a shop sets out before
+its door, what a household hangs out in its yard, a stall's stretch of pavement. Each occupant holds ground of its own, no
+other's: what is laid on it is its occupant's, and the city settles it there (Settling, below; `City.md`, Settling).
+`occupy()`, `Of = Scope`, holds the scope's own ground -- a lot, a yard, a square's piece, a cell a profile's split cut --
+the scope holding it, `Symbol[held]`. In a street profile, a band of its section along the road holds ground by the ways out
+along it, on its side of the road: `Of = Door` by each door into anything, `Shop` by each shop's, `Home` by each home's
+(`FDreamCityConnection::Door`). A door whose path crosses the street line along the band holds the band either side of its
+own way, each to the next way out that way -- halfway to a door, to a driveway's edge, never over a way's own ground -- and
+`Reach` (6 m unless it says) at most: two scopes, `Symbol[<door>.0]` before it along the road and `Symbol[<door>.1]` after
+it, `scope.index` 0 and 1, what is shorter than 10 cm none. Their identities and their streams hang off the door's place in
+the band, so the same door sets out the same, however the rest of the street changes. The ground each holds is the output's
+(`FDreamCityGrammarOutput::Territories`, its outline bent onto the road with the rest), and every piece and point laid on it
+says whose it is (`FDreamCityGrammarSettle::Territory`)
+(`DreamCity.Life.Occupy.AScopeHoldsItsOwnGroundAndAShopEitherSideOfItsDoor`). A grammar holds no doors' ground
+(`DCG5063`), and a scope that is not level -- a face, a roof -- holds none (`DCG5064`).
+
+```text
+    // A cafe's ground before each shop's door, as deep as the sidewalk spares beyond its furniture and a walk half its
+    // width -- 2.44 m at the least -- then the walk, then the furniture by the kerb.
+    RightWalk(Size = road.sidewalk) -> split(X) "[RightCafe][RightPath][RightKerb]"
+    RightCafe(Size = max(0, road.sidewalk - 1m - max(0.5 * road.sidewalk, 2.44m))) -> occupy(Of = Shop) Cafe
+    RightPath(Size = 1m, Scalable) -> walk(Min = 1.5m)
+    RightKerb(Size = 1m) -> nil
+```
+
 **Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
@@ -321,7 +346,8 @@ kerb where no walk is marked, `Margin` wider either side (`DreamCity.Settle.ADoo
 either way; `Corner`, each corner's sidewalk and `Reach` of it back along each road -- not for what a corner profile lays
 there; `Sight`, the triangle from where each corner's street lines meet to its kerb `Reach` back along each road, of what
 stands higher than `Height`; `Stop`, the stretch of sidewalk each stop takes, `Margin` longer either way -- not for what the
-stop's profile lays there; and `Painted`, wherever the city's field `Field` reads more than `Above`. An anchor -- a lamp, a
+stop's profile lays there; `Painted`, wherever the city's field `Field` reads more than `Above`; and `Territory`, the ground
+each occupant holds (Occupying, above) as it is settled, for all but that occupant's own pieces. An anchor -- a lamp, a
 signal, a stop's sign -- stands in a zone all the same, and the report says so (`FDreamCitySettleReport::InZone`, counted in
 `DCT9001`), where the zone says `Anchors = Keep` or nothing, as the built-in table's zones say nothing; what is over the street
 leaves it out as it does anything else (`DreamCity.Settle.AnAnchorStandsInAZoneAndIsSaid`). A zone that says
@@ -937,6 +963,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
 | | | DCG5052 / 5061 | field the city does not declare / decal on a scope that is not level (warnings) |
 | | | DCG5062 | a pack laid with a Fit that would stretch, tile or deform it: none of it is laid |
+| | | DCG5063 / 5064 | `occupy` by doors outside a street profile / on a scope that is not level: nothing is held |
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split

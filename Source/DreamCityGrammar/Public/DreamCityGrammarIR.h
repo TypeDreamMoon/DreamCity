@@ -346,6 +346,34 @@ enum class EDreamCityRuleTail : uint8
 	Nil,
 	/** The one successor on places strewn over the scope. */
 	Scatter,
+	/** The one successor on ground an occupant holds: the scope's, or a street's either side of its doors. */
+	Occupy,
+};
+
+/** Whose ground occupy holds (Grammar.md, Occupying). */
+UENUM()
+enum class EDreamCityOccupyOf : uint8
+{
+	/** The scope's own, held by the scope. */
+	Scope,
+	/** Along a street, either side of each way out on foot: of a door into anything, a shop's, a home's. */
+	Door,
+	Shop,
+	Home,
+};
+
+/** occupy(Of, Reach). */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarOccupy
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityOccupyOf Of = EDreamCityOccupyOf::Scope;
+
+	/** An expression: how far along the street a door's ground reaches either side of it at most, cm; INDEX_NONE for 6 m. */
+	UPROPERTY()
+	int32 Reach = INDEX_NONE;
 };
 
 USTRUCT()
@@ -388,6 +416,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarRule
 	/** Scatter only. */
 	UPROPERTY()
 	FDreamCityGrammarScatter Scatter;
+
+	/** Occupy only. */
+	UPROPERTY()
+	FDreamCityGrammarOccupy Occupy;
 
 	/** Comp only. */
 	UPROPERTY()
@@ -497,6 +529,8 @@ enum class EDreamCitySettleZone : uint8
 	Stop,
 	/** Wherever a field of the city reads more than Above. */
 	Painted,
+	/** The ground each occupant holds (occupy), as it is settled: kept clear for its occupant's pieces alone. */
+	Territory,
 };
 
 /** What a zone does with an anchor standing in it. */

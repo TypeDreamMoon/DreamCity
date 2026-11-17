@@ -1059,4 +1059,104 @@ bool FDreamCitySettleRankTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleTerritoryTest, "DreamCity.Life.Occupy.APieceKeepsToItsGroundAndOthersKeepOff",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleTerritoryTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	// Ground held by two occupants, the second over the first's edge and crossed by a walk: the first 4 m square, the second
+	// 4 m from 3 m along, the walk across its last metre.
+	const auto Lay = []()
+	{
+		FGround Ground;
+		FDreamCityGrammarOutput& Output = Ground.Streets[0].Output;
+		const auto Hold = [&Output](const uint64 Owner, const double From, const double To)
+		{
+			FDreamCityGrammarTerritory& Held = Output.Territories.AddDefaulted_GetRef();
+			Held.Owner = FDreamCityId(EDreamCityIdKind::Scope, Owner);
+			Held.Ring = { FVector(From, 0.0, 0.0), FVector(To, 0.0, 0.0), FVector(To, 400.0, 0.0), FVector(From, 400.0, 0.0) };
+		};
+		Hold(1, 0.0, 400.0);
+		Hold(2, 300.0, 700.0);
+		FDreamCityGrammarWalk& Walk = Output.Walks.AddDefaulted_GetRef();
+		Walk.Min = 50.0;
+		for (double Y = -100.0; Y <= 500.0; Y += 50.0)
+		{
+			Walk.From.Add(FVector(600.0, Y, 0.0));
+			Walk.To.Add(FVector(700.0, Y, 0.0));
+		}
+		return Ground;
+	};
+	FDreamCityGrammarSettle First;
+	First.Territory = 0;
+	FDreamCityGrammarSettle Second;
+	Second.Territory = 1;
+	FDreamCityGrammarSettle Sliding = Second;
+	Sliding.Slide = 200.0;
+	Sliding.Along = FVector::XAxisVector;
+	FDreamCityGrammarSettle Bench;
+	Bench.Stage = EDreamCitySettleStage::Fixture;
+
+	// Kept clear for each occupant's own, but for lamps.
+	FDreamCitySettleRules Keeping = Rules;
+	FDreamCitySettleZoneRule& Kept = Keeping.Zones.AddDefaulted_GetRef();
+	Kept.Zone = EDreamCitySettleZone::Territory;
+	Kept.Allow = { TEXT("lamp") };
+	FGround Ground = Lay();
+	const FDreamCityId Seat = Ground.Add(TEXT("Bench"), FVector2D(100.0, 200.0), &First);
+	const FDreamCityId Bin = Ground.Add(TEXT("Bin"), FVector2D(60.0, 200.0), &First);
+	const FDreamCityId OnTheFirsts = Ground.Add(TEXT("Bin"), FVector2D(350.0, 200.0), &Second);
+	const FDreamCityId OnItsOwn = Ground.Add(TEXT("Bin"), FVector2D(450.0, 200.0), &Second);
+	const FDreamCityId OnTheWalk = Ground.Add(TEXT("Bin"), FVector2D(650.0, 200.0), &Second);
+	const FDreamCityId Slides = Ground.Add(TEXT("Bin"), FVector2D(350.0, 80.0), &Sliding);
+	const FDreamCityId Stranger = Ground.Add(TEXT("Bench"), FVector2D(200.0, 330.0), &Bench);
+	const FDreamCityId Lamp = Ground.Add(TEXT("Lamp"), FVector2D(380.0, 380.0));
+	const FDreamCitySettleReport Report = Ground.Settle(&Keeping);
+	const auto LeftFor = [&Report](const FDreamCityId& Id) { return Report.Left.FindByPredicate([&Id](const FDreamCitySettleLeft& Each) { return Each.Id == Id; }); };
+
+	// The ground as settled: the first's whole, the second's between the first's and the walk.
+	if (TestEqual(TEXT("two grounds held"), Report.Territories.Num(), 2))
+	{
+		const auto AreaOf = [](const FDreamCitySettleTerritory& Territory)
+		{
+			double Area = 0.0;
+			for (const TArray<FVector2D>& Ring : Territory.Ground)
+			{
+				for (int32 Index = 0; Index < Ring.Num(); ++Index)
+				{
+					Area += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]) * 0.5;
+				}
+			}
+			return FMath::Abs(Area);
+		};
+		TestTrue(FString::Printf(TEXT("the first holds its 4 m by 4 m (%.0f cm2)"), AreaOf(Report.Territories[0])), Report.Territories[0].Owner == FDreamCityId(EDreamCityIdKind::Scope, 1)
+			&& FMath::IsNearlyEqual(AreaOf(Report.Territories[0]), 160000.0, 1.0));
+		TestTrue(FString::Printf(TEXT("the second 2 m by 4 m, less the first's and the walk (%.0f cm2)"), AreaOf(Report.Territories[1])),
+			FMath::IsNearlyEqual(AreaOf(Report.Territories[1]), 80000.0, 1.0));
+	}
+	TestTrue(TEXT("one occupant's pieces stand together, over one another"), Ground.Find(Seat) && Ground.Find(Bin));
+	TestTrue(TEXT("the second's on the first's ground is left out, off its own"), !Ground.Find(OnTheFirsts) && LeftFor(OnTheFirsts)
+		&& LeftFor(OnTheFirsts)->Reason == EDreamCitySettleReason::Territory);
+	TestTrue(TEXT("on its own, kept"), Ground.Find(OnItsOwn) != nullptr);
+	TestTrue(TEXT("on the walk across it, left out"), !Ground.Find(OnTheWalk) && LeftFor(OnTheWalk) && LeftFor(OnTheWalk)->Reason == EDreamCitySettleReason::Territory);
+	const FDreamCityGrammarInstance* Slid = Ground.Find(Slides);
+	TestTrue(TEXT("one that may slide moves onto its own"), Slid && Slid->Transform.GetLocation().X >= 425.0 && Slid->Transform.GetLocation().X <= 550.0);
+	TestTrue(TEXT("a stranger is kept off an occupant's ground"), !Ground.Find(Stranger) && LeftFor(Stranger) && LeftFor(Stranger)->Reason == EDreamCitySettleReason::Zone
+		&& LeftFor(Stranger)->What == TEXT("Territory"));
+	TestTrue(TEXT("a lamp the zone allows stands"), Ground.Find(Lamp) != nullptr);
+	TestTrue(FString::Printf(TEXT("the summary says so (%s)"), *Report.Summary()), Report.Summary().Contains(TEXT("2 occupants hold ground, 2 of their pieces left out off it")));
+
+	// With no Territory zone, a stranger stands on it.
+	FGround Open = Lay();
+	const FDreamCityId Again = Open.Add(TEXT("Bench"), FVector2D(200.0, 330.0), &Bench);
+	Open.Settle(&Rules);
+	TestTrue(TEXT("with no Territory zone a stranger stands"), Open.Find(Again) != nullptr);
+	return true;
+}
+
 #endif

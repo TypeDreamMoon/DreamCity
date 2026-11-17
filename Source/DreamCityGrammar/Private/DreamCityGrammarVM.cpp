@@ -316,6 +316,9 @@ namespace DreamCityGrammarVMPrivate
 		/** It is a place a scatter strewed, or in one: what is laid in it is settled as clutter, or last as a decal, unless its
 		 *  terminal says when. */
 		bool bScattered = false;
+		/** The ground an occupant holds that it is, or is in (occupy), by its index in the output's Territories: what is laid
+		 *  in it says so, and is settled there. */
+		int32 Territory = INDEX_NONE;
 	};
 
 	struct FEdgeContext
@@ -1259,6 +1262,7 @@ namespace DreamCityGrammarVMPrivate
 			Child.ParentRecord = Parent.Record;
 			Child.Row = Parent.Row;
 			Child.bScattered = Parent.bScattered;
+			Child.Territory = Parent.Territory;
 			return Child;
 		}
 
@@ -1867,6 +1871,10 @@ namespace DreamCityGrammarVMPrivate
 				RunScatter(Rule, Scope);
 				break;
 
+			case EDreamCityRuleTail::Occupy:
+				RunOccupy(Rule, Scope);
+				break;
+
 			default:
 				break;
 			}
@@ -2004,6 +2012,154 @@ namespace DreamCityGrammarVMPrivate
 				ExpandScope(Child);
 			}
 		}
+
+		/**
+		 * occupy(Of, Reach) Symbol: ground an occupant holds, Symbol growing in it. Of the scope: the scope itself, held by it,
+		 * Symbol[held]. Of a street's doors (a street profile's band along its road): either side of each way out on foot of
+		 * that kind whose path crosses the street line along the band, on the band's side of the road -- from the door's own
+		 * way out to the next way out each way, halfway to a door, to a driveway's edge, Reach at most -- each a scope of its
+		 * own held by the door, Symbol[<door>.0] before it along the road and Symbol[<door>.1] after, scope.index 0 and 1.
+		 * The ground held is the output's (Territories), and what is laid on it says whose it is.
+		 */
+		void RunOccupy(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FGeometry& Geo = Scope.Geo;
+			const int32 Symbol = Rule.Successors.IsEmpty() ? INDEX_NONE : Rule.Successors[0].Symbol;
+			if (!Grammar.Symbols.IsValidIndex(Symbol))
+			{
+				return;
+			}
+			if (Geo.Shape != EShape::Footprint || !(Geo.Frame.Z.Z > LevelCosine) || Geo.Bend)
+			{
+				Report(Codes::OccupyNotLevel, EDreamCityDiagnosticSeverity::Error, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("occupy holds ground, a level scope's -- a lot, a yard, a band of a street -- not %s (at %s): nothing is held"), ShapeName(Geo.Shape), *Scope.Path));
+				return;
+			}
+			const auto Box = [](const FVector& Size)
+			{
+				return TArray<FVector2D>{ FVector2D::ZeroVector, FVector2D(Size.X, 0.0), FVector2D(Size.X, Size.Y), FVector2D(0.0, Size.Y) };
+			};
+			// Its outline where the scope stands, a point every metre along an edge at most, so that along a road it bends on
+			// as the road does.
+			const auto RingOf = [](const FGeometry& Ground, const TArray<FVector2D>& Outline)
+			{
+				TArray<FVector> Ring;
+				for (int32 Index = 0; Index < Outline.Num(); ++Index)
+				{
+					const FVector2D& From = Outline[Index];
+					const FVector2D& To = Outline[(Index + 1) % Outline.Num()];
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / 100.0));
+					for (int32 Step = 0; Step < Steps; ++Step)
+					{
+						Ring.Add(Ground.Frame.ToWorld(FVector(FMath::Lerp(From, To, double(Step) / Steps), 0.0)));
+					}
+				}
+				return Ring;
+			};
+			const auto Hold = [this](const FDreamCityId& Owner, const EDreamCityTerritoryKind Kind, TArray<FVector> Ring)
+			{
+				FDreamCityGrammarTerritory& Held = Output.Territories.AddDefaulted_GetRef();
+				Held.Owner = Owner;
+				Held.Kind = Kind;
+				Held.Ring = MoveTemp(Ring);
+				return Output.Territories.Num() - 1;
+			};
+			const FDreamCityGrammarOccupy& Occupy = Rule.Occupy;
+			if (Occupy.Of == EDreamCityOccupyOf::Scope)
+			{
+				const int32 Held = Hold(DreamCity::Grammar::ScopeId(Scope.Root, Scope.Path), EDreamCityTerritoryKind::Ground, RingOf(Geo, Geo.Polygon.Num() >= 3 ? Geo.Polygon : Box(Geo.Size)));
+				FScope Child = MakeChild(Scope, Symbol, TEXT("[held]"), FGeometry(Geo));
+				Child.Territory = Held;
+				ExpandScope(Child);
+				return;
+			}
+			if (!Section)
+			{
+				return;
+			}
+			// The band in its section, X across from the street line on a driver's right and Y along the road, its own axes
+			// the section's.
+			if (!(Geo.Frame.X.X > LevelCosine && Geo.Frame.Y.Y > LevelCosine))
+			{
+				Report(Codes::OccupyNotLevel, EDreamCityDiagnosticSeverity::Error, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("occupy holds ground by a street's doors in a band laid along the road, its axes the section's (at %s): nothing is held"), *Scope.Path));
+				return;
+			}
+			double Reach = 600.0;
+			if (Occupy.Reach != INDEX_NONE)
+			{
+				const double Given = Eval(Occupy.Reach, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Reach = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
+			}
+			const double Y0 = Geo.Frame.Origin.Y;
+			const double Y1 = Geo.Frame.Origin.Y + Geo.Size.Y;
+			const bool bRight = Geo.Frame.Origin.X + Geo.Size.X * 0.5 < Section->Width * 0.5;
+			TArray<const FDreamCitySectionWay*> Side;
+			for (const FDreamCitySectionWay& Way : Section->Ways)
+			{
+				if (Way.bRight == bRight)
+				{
+					Side.Add(&Way);
+				}
+			}
+			Side.Sort([](const FDreamCitySectionWay& A, const FDreamCitySectionWay& B) { return A.Along != B.Along ? A.Along < B.Along : A.Id < B.Id; });
+			const auto Holds = [&Occupy](const FDreamCitySectionWay& Way)
+			{
+				return Occupy.Of == EDreamCityOccupyOf::Door ? Way.Kind != EDreamCityWayKind::Drive
+					: Occupy.Of == EDreamCityOccupyOf::Shop ? Way.Kind == EDreamCityWayKind::Shop : Way.Kind == EDreamCityWayKind::Home;
+			};
+			for (int32 Index = 0; Index < Side.Num() && !bAborted; ++Index)
+			{
+				const FDreamCitySectionWay& Way = *Side[Index];
+				if (!Holds(Way) || Way.Along < Y0 || Way.Along >= Y1)
+				{
+					continue;
+				}
+				// To the next way out each way: halfway to a door, to a driveway's edge, never over a way's own ground.
+				double From = FMath::Max(Y0, Way.Along - Reach);
+				if (Index > 0)
+				{
+					const FDreamCitySectionWay& Before = *Side[Index - 1];
+					const double Edge = Before.Along + Before.Width * 0.5;
+					From = FMath::Max(From, Before.Kind == EDreamCityWayKind::Drive ? Edge : FMath::Max(Edge, (Before.Along + Way.Along) * 0.5));
+				}
+				double To = FMath::Min(Y1, Way.Along + Reach);
+				if (Index + 1 < Side.Num())
+				{
+					const FDreamCitySectionWay& After = *Side[Index + 1];
+					const double Edge = After.Along - After.Width * 0.5;
+					To = FMath::Min(To, After.Kind == EDreamCityWayKind::Drive ? Edge : FMath::Min(Edge, (After.Along + Way.Along) * 0.5));
+				}
+				const double Cells[2][2] = { { From, Way.Along - Way.Width * 0.5 }, { Way.Along + Way.Width * 0.5, To } };
+				for (int32 Cell = 0; Cell < 2 && !bAborted; ++Cell)
+				{
+					const double A = Cells[Cell][0];
+					const double B = Cells[Cell][1];
+					if (B - A < LeastHeld)
+					{
+						continue;
+					}
+					FGeometry Ground = Geo;
+					Ground.Frame.Origin = Geo.Frame.ToWorld(FVector(0.0, A - Y0, 0.0));
+					Ground.Size = FVector(Geo.Size.X, B - A, Geo.Size.Z);
+					Ground.Polygon = Box(Ground.Size);
+					Ground.Edges.Init(INDEX_NONE, 4);
+					const int32 Held = Hold(Way.Id, EDreamCityTerritoryKind::Door, RingOf(Ground, Ground.Polygon));
+					TStringBuilder<48> Selector;
+					Selector << TEXT('[') << Way.Id.ToString() << TEXT('.') << Cell << TEXT(']');
+					FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Ground));
+					Child.Index = Cell;
+					Child.Count = 2;
+					Child.bFirst = Cell == 0;
+					Child.bLast = Cell == 1;
+					Child.Territory = Held;
+					ExpandScope(Child);
+				}
+			}
+		}
+
+		/** The least length along a street a door's ground is held at, cm: less is none. */
+		static constexpr double LeastHeld = 10.0;
 
 		/** How far a point is from the nearest edge of an outline. */
 		static double DistanceToOutline(const TArray<FVector2D>& Outline, const FVector2D& Point)
@@ -3273,7 +3429,14 @@ namespace DreamCityGrammarVMPrivate
 			const FName Material = Terminal.Material.IsNone() || Kit.FindPalette(Terminal.Material) == INDEX_NONE ? Terminal.Material : PaletteChoice(Terminal.Material);
 			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
 			FDreamCityGrammarSettle Settle;
-			const bool bSettle = SettleOf(Rule, Scope, Settle);
+			bool bSettle = SettleOf(Rule, Scope, Settle);
+			// What is marked on ground an occupant holds is the occupant's.
+			if (Scope.Territory != INDEX_NONE)
+			{
+				Settle.bPoint = true;
+				Settle.Territory = Scope.Territory;
+				bSettle = true;
+			}
 			int32 Ordinal = 0;
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
@@ -3490,6 +3653,16 @@ namespace DreamCityGrammarVMPrivate
 			const bool bClears = Terminal.Fit == EDreamCityMeshFit::None || Terminal.Fit == EDreamCityMeshFit::Center;
 			FDreamCityGrammarSettle Settle;
 			bool bSettle = SettleOf(Rule, Scope, Settle);
+			// What is laid on ground an occupant holds is the occupant's.
+			if (Scope.Territory != INDEX_NONE)
+			{
+				if (!bSettle)
+				{
+					Settle.Tags = Terminal.Tags;
+				}
+				Settle.Territory = Scope.Territory;
+				bSettle = true;
+			}
 			// What a pack is tagged, each piece of it is.
 			if (Slot && Slot->IsPack() && !Slot->Tags.IsEmpty())
 			{

@@ -291,6 +291,26 @@ namespace DreamCity::YardStarts
  * line on a driver's right to the one on the left, Y along it from where the piece starts, and Z up; its origin where X
  * and Y start. Whoever lays the profile along the road bends what it places back onto the road's centreline.
  */
+/** What a way out along a road opens from, as occupy(Of) reads it. */
+enum class EDreamCityWayKind : uint8
+{
+	Other,
+	Shop,
+	Home,
+	Drive,
+};
+
+/** A way out along a road, where its path crosses the street line: Along the section's Y, its width, on a driver's right or
+ *  left as the section runs, what it opens from, and its identity. */
+struct FDreamCitySectionWay
+{
+	FDreamCityId Id;
+	double Along = 0.0;
+	double Width = 0.0;
+	bool bRight = true;
+	EDreamCityWayKind Kind = EDreamCityWayKind::Other;
+};
+
 struct FDreamCityRoadSection
 {
 	/** Every scope's identity hangs off it, H(Scope, Id, path): the sub-edge the piece lies on. */
@@ -325,6 +345,9 @@ struct FDreamCityRoadSection
 	 *  what the class gives a field, and which layer's paint lies over it. */
 	FName Class;
 	int32 Layer = 0;
+
+	/** A road's: its ways out, connected, along it, in no order; none for a corner, a gore, a bridge or a stop. */
+	TArray<FDreamCitySectionWay> Ways;
 };
 
 namespace DreamCity::Grammar

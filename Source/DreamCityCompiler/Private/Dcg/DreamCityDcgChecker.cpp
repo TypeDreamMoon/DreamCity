@@ -906,6 +906,9 @@ namespace DreamCity::Dcg
 				case EAstTail::Scatter:
 					CompileScatter(Ast, RuleIndex);
 					break;
+				case EAstTail::Occupy:
+					CompileOccupy(Ast, RuleIndex);
+					break;
 				case EAstTail::Terminal:
 					CompileTerminal(Ast, RuleIndex);
 					break;
@@ -1242,6 +1245,46 @@ namespace DreamCity::Dcg
 				if (Symbol == INDEX_NONE)
 				{
 					Error(Codes::UnknownSymbol, Strewn.Pos, FString::Printf(TEXT("%s has no rule"), *Strewn.Name));
+					return;
+				}
+				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
+			}
+
+			/** occupy(Of, Reach) Symbol: Of the scope's own ground, or a street's by its doors, its shops' or its homes'. */
+			void CompileOccupy(const FAstRule& Ast, const int32 RuleIndex)
+			{
+				const FAstCall& Call = File.Calls[Ast.TailCall];
+				const FAllowed Allowed = InRule();
+				FDreamCityGrammarRule& Rule = IR->Rules[RuleIndex];
+				Rule.Tail = EDreamCityRuleTail::Occupy;
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Of"), TEXT("Reach") }, Bound))
+				{
+					return;
+				}
+				if (Bound[0])
+				{
+					// In the order EDreamCityOccupyOf has them.
+					const int32 Of = ReadWord(Bound[0], { TEXT("Scope"), TEXT("Door"), TEXT("Shop"), TEXT("Home") }, TEXT("what occupy holds ground of"));
+					Rule.Occupy.Of = Of == INDEX_NONE ? EDreamCityOccupyOf::Scope : static_cast<EDreamCityOccupyOf>(Of);
+					if (Rule.Occupy.Of != EDreamCityOccupyOf::Scope && !Allowed.bRoad)
+					{
+						Error(Codes::OccupyNotHere, Bound[0]->Pos, TEXT("occupy holds ground by the doors along a street in a street profile; here it holds the scope's own: occupy()"));
+					}
+				}
+				if (Bound[1])
+				{
+					Rule.Occupy.Reach = ReadValue(Bound[1], Allowed, EDim::Length, TEXT("Reach"));
+				}
+				if (Ast.Successors.Num() != 1)
+				{
+					return;
+				}
+				const FAstItem& Grown = Ast.Successors[0];
+				const int32 Symbol = ResolveSymbol(Grown.Name);
+				if (Symbol == INDEX_NONE)
+				{
+					Error(Codes::UnknownSymbol, Grown.Pos, FString::Printf(TEXT("%s has no rule"), *Grown.Name));
 					return;
 				}
 				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
@@ -2035,7 +2078,7 @@ namespace DreamCity::Dcg
 				}
 				if (Statement.Keyword == TEXT("zone"))
 				{
-					const TCHAR* const Kinds[] = { TEXT("Door"), TEXT("Drive"), TEXT("Crossing"), TEXT("Corner"), TEXT("Sight"), TEXT("Stop"), TEXT("Painted") };
+					const TCHAR* const Kinds[] = { TEXT("Door"), TEXT("Drive"), TEXT("Crossing"), TEXT("Corner"), TEXT("Sight"), TEXT("Stop"), TEXT("Painted"), TEXT("Territory") };
 					int32 Kind = INDEX_NONE;
 					for (int32 Index = 0; Index < UE_ARRAY_COUNT(Kinds); ++Index)
 					{

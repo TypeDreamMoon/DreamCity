@@ -203,6 +203,38 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
 	/** How early of its stage it is placed: of one stage the higher first; 0 where its rule gives none. */
 	UPROPERTY()
 	double Rank = 0.0;
+
+	/** The ground an occupant holds that it was laid in, by its index in the output's Territories; INDEX_NONE in none. */
+	UPROPERTY()
+	int32 Territory = INDEX_NONE;
+};
+
+/** Whose ground a territory is: a scope's own, or a street's by a door. */
+UENUM()
+enum class EDreamCityTerritoryKind : uint8
+{
+	Ground,
+	Door,
+};
+
+/**
+ * Ground an occupant holds (Grammar.md, Occupying): who holds it -- the scope, or the door it lies by -- and its outline in
+ * the output's frame, along a road bent on with the rest. What is laid in it says so (FDreamCityGrammarSettle::Territory),
+ * and the city settles it there.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerritory
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Owner;
+
+	UPROPERTY()
+	EDreamCityTerritoryKind Kind = EDreamCityTerritoryKind::Ground;
+
+	UPROPERTY()
+	TArray<FVector> Ring;
 };
 
 /** A way a walk() marks along its scope (Grammar.md, Walks): across it every WalkStep along its Y, from where its X starts
@@ -363,6 +395,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	/** The ways walk() marked, to be kept clear. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarWalk> Walks;
+
+	/** The ground occupy held, each for its occupant. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarTerritory> Territories;
 
 	/** The bottoms of the masses the building stands on, in the order they were built: what of its lot it covers, and so
 	 *  what is left for its yards. A lot's only: a street profile's is empty. */

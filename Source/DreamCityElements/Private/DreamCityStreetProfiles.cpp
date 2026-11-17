@@ -8,7 +8,9 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDoors.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLines.h"
@@ -111,6 +113,13 @@ namespace DreamCityStreetProfilesPrivate
 				{
 					Point = Piece.Bend(FTransform(Point)).GetLocation();
 				}
+			}
+		}
+		for (FDreamCityGrammarTerritory& Territory : Output.Territories)
+		{
+			for (FVector& Point : Territory.Ring)
+			{
+				Point = Piece.Bend(FTransform(Point)).GetLocation();
 			}
 		}
 		for (FDreamCityGrammarInstance& Instance : Output.Instances)
@@ -301,6 +310,28 @@ namespace DreamCity
 			Section.Values.Add(RoadValues::OnSide(RoadValues::ShopDoors, bProfileRight), Side ? Side->Per100m(Side->Shop) : 0.0);
 			Section.Values.Add(RoadValues::OnSide(RoadValues::HomeDoors, bProfileRight), Side ? Side->Per100m(Side->Home) : 0.0);
 			Section.Values.Add(RoadValues::OnSide(RoadValues::Drives, bProfileRight), Side ? Side->Per100m(Side->Drives) : 0.0);
+		}
+		// Its ways out, connected, as occupy reads them: how far along the piece each path crosses the street line, on which
+		// side of it as the profile runs, and what each opens from.
+		for (const FDreamCityConnection& Connection : Layout.Connections)
+		{
+			if (!Connection.bConnected || Connection.Road != Edge.Id)
+			{
+				continue;
+			}
+			const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(FVector2D(Connection.StreetLine), Piece.Points, false);
+			if (Hit.Segment == INDEX_NONE || !Piece.Stations.IsValidIndex(Hit.Segment + 1))
+			{
+				continue;
+			}
+			FDreamCitySectionWay& Way = Section.Ways.AddDefaulted_GetRef();
+			Way.Id = Connection.Id;
+			Way.Along = FMath::Lerp(Piece.Stations[Hit.Segment], Piece.Stations[Hit.Segment + 1], Hit.T);
+			Way.Width = Connection.Width;
+			Way.bRight = bReverse ? !Connection.bRight : Connection.bRight;
+			Way.Kind = Connection.Kind == EDreamCityConnectionKind::Vehicle ? EDreamCityWayKind::Drive
+				: Connection.Door == EDreamCityDoorKind::Shop ? EDreamCityWayKind::Shop : Connection.Door == EDreamCityDoorKind::Home ? EDreamCityWayKind::Home
+				: EDreamCityWayKind::Other;
 		}
 		// The carriageway across the section, its sidewalks a kerb above it.
 		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
