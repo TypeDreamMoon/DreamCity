@@ -365,3 +365,39 @@ namespace DreamCity::Grammar
 	DREAMCITYGRAMMAR_API FTransform PlaceInBox(const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, EDreamCityMeshFit Fit, bool bMirror = false,
 		TOptional<double> Across = TOptional<double>(), const FVector& Offset = FVector::ZeroVector);
 }
+
+/**
+ * A building's windows as they are lit at night: what the part of the building a window is in is for, as its material reads it
+ * (Kits.md, Lit windows) -- a shop's front low on a building that has shops, else what its lot is for -- and two randoms, its
+ * building's and its own, from their identities alone, so the same window of the same building is lit alike every time it is
+ * grown.
+ */
+namespace DreamCity::Windows
+{
+	inline constexpr float Home = 1.0f;
+	inline constexpr float Shop = 2.0f;
+	inline constexpr float Office = 3.0f;
+	inline constexpr float Other = 4.0f;
+
+	/** What a kit slot's Tags or a rule's say of a piece that is a window. */
+	inline const FName Tag = TEXT("window");
+
+	/** How high a shop's front reaches over its building's foot, cm: a window lower on a building that has shops is a shop's. */
+	inline constexpr double ShopFront = 450.0;
+
+	/** What a lot's Use says it is for: Shop, Home, Office. */
+	inline const FName ShopUse = TEXT("Shop");
+	inline const FName HomeUse = TEXT("Home");
+	inline const FName OfficeUse = TEXT("Office");
+
+	/** What a lot's value says of one that has shops on its ground floor whatever its Use (lot.shops). */
+	inline const FName ShopsValue = TEXT("shops");
+
+	/** What the part of Lot's building a window Rise cm over its foot is in is for: a shop's front where the lot has shops --
+	 *  its Use Shop, or lot.shops above 0 -- and the window is lower than ShopFront; else Home for a home or a shop's upper
+	 *  floors, Office for an office, Other for anything else or nothing. */
+	DREAMCITYGRAMMAR_API float UseOf(const FDreamCityLot& Lot, double Rise);
+
+	/** The window's light: UseOf, its building's random and its own. */
+	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise);
+}

@@ -164,13 +164,24 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 		}
 		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
 	}
-	if (Piece.Grime > 0.0f || !Group.Grimes.IsEmpty())
+	// A window keeps how high it stands, grimy or not: its material tells its floor by it.
+	const bool bLit = Piece.Light.X > 0.0f;
+	if (Piece.Grime > 0.0f || bLit || !Group.Grimes.IsEmpty())
 	{
 		while (Group.Grimes.Num() < Group.Transforms.Num() - 1)
 		{
 			Group.Grimes.Add(FVector2f::ZeroVector);
 		}
-		Group.Grimes.Add(Piece.Grime > 0.0f ? FVector2f(Piece.Grime, Piece.Rise) : FVector2f::ZeroVector);
+		Group.Grimes.Add(Piece.Grime > 0.0f || bLit ? FVector2f(Piece.Grime, Piece.Rise) : FVector2f::ZeroVector);
+	}
+	// And windows' light once one is a window, the others none.
+	if (bLit || !Group.Lights.IsEmpty())
+	{
+		while (Group.Lights.Num() < Group.Transforms.Num() - 1)
+		{
+			Group.Lights.Add(FVector3f::ZeroVector);
+		}
+		Group.Lights.Add(Piece.Light);
 	}
 }
 
@@ -226,6 +237,18 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 			else
 			{
 				Group.Grimes.Append(Part.Grimes);
+			}
+		}
+		if (!Part.Lights.IsEmpty() || !Group.Lights.IsEmpty())
+		{
+			Group.Lights.SetNumZeroed(Before);
+			if (Part.Lights.IsEmpty())
+			{
+				Group.Lights.AddZeroed(Part.Transforms.Num());
+			}
+			else
+			{
+				Group.Lights.Append(Part.Lights);
 			}
 		}
 	}
@@ -312,6 +335,7 @@ namespace DreamCity
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
 				Piece.Grime = Instance.Grime;
+				Piece.Light = Instance.Light;
 				// A piece moved by hand stands as much higher over its ground as it was moved up.
 				Piece.Rise = Instance.Rise + (Override ? static_cast<float>(Piece.Transform.GetLocation().Z - Instance.Transform.GetLocation().Z) : 0.0f);
 				Piece.Clip = Instance.Clip;

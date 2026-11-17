@@ -43,6 +43,10 @@ struct FDreamCityPlacedPiece
 	float Grime = 0.0f;
 	float Rise = 0.0f;
 
+	/** A window's light (FDreamCityGrammarInstance::Light): what its part of its building is for and its randoms; zero for
+	 *  anything that is no window. */
+	FVector3f Light = FVector3f::ZeroVector;
+
 	/** It is a decal (FDreamCityKitSlot::bDecal), its group drawn with nothing colliding with it and no shadow. */
 	bool bDecal = false;
 

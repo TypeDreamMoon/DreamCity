@@ -142,9 +142,9 @@ one declared twice too (`DCK2002`).
 
 How worn a piece is (`Grammar.md`, Terminals: `mesh(..., Grime = ...)`, by default as its place is kept) reaches the material
 as the instance's custom data 3, from 0, clean, to 1, and how high the piece's origin stands over the ground it stands on, cm,
-as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries five floats
-of custom data an instance once one of them has grime, its tint white where it has none; three once one is tinted; else none,
-as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
+as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries eight floats
+of custom data an instance once one of them is a window (Lit windows, below), five once one has grime, its tint white where
+it has none; three once one is tinted; else none, as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
 `GrimeWash` of it and darken it towards `DirtColour`, a dull grey-brown, before it is lit -- so that it shows in the sun and in
 the shade alike -- and roughen it: all of it at its foot, up to a fifth of `GrimeHeight` (1.7 m) over its ground, then fading
 smoothly out by it --
@@ -152,6 +152,29 @@ higher here and lower there over the world -- with dust on what faces up, sills 
 of it a surface takes (glass half, a lamp's lens, a light's shaft and a sign's lit letters none). A piece with no grime is
 drawn as it always was, to the pixel. A piece the bake makes of triangles -- bent, or cut where its tiling ends -- and a
 grammar's polygons carry none: a surface has no custom data, and its corners' colour is the tint's and the night's.
+
+### Lit windows
+
+A building's window is a piece whose kit slot or rule says `window` among its `Tags` (`Window { ...; Tags = "window"; }`,
+`mesh(Kit.Glass, Tags = "window")`): what a material lights it by at night reaches it as the instance's custom data 5 to 7
+(`FDreamCityGrammarInstance::Light`, `DreamCity::Windows`, `DreamCityGrammarVM.h`), and its rise, 4, whatever its grime:
+
+| Custom data | What |
+| --- | --- |
+| 4 | how high its origin stands over its building's foot, cm: its floor, to a material that knows how high a storey is |
+| 5 | what the part of its building it is in is for: 1 a home -- a home's, or a shop's floors over its front -- 2 a shop's front, 3 an office, 4 anything else or nothing |
+| 6 | a random of its building's, 0 to 1: `H(seed, building, "night/building")` -- the same for every window of it, and of every piece of a building a way passes through |
+| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` |
+
+A window is a shop's front where its building has shops -- its lot is for `Shop`, or says `lot.shops` -- and it stands lower
+than 4.5 m over the building's foot (`DreamCity::Windows::ShopFront`); else it is as its lot is for, `Home`, `Shop` -- its
+floors over its front homes -- and `Office`. They come from identities alone, so a window is lit alike every time its building
+is grown, by the bake, at run time and in the PCG graphs (`DC/Light`, `Runtime.md`); a piece that is no window carries none,
+and a group of pieces none of which is a window, nothing more than before
+(`DreamCity.Night.Windows.AWindowCarriesWhatItsBuildingIsForAndRandomsOfItsOwn`,
+`DreamCity.Night.Windows.TheBakeKeepsEachWindowsLightAndRiseForItsMaterial`). A material of a pack's own -- a room seen
+through the glass -- reads them as these indices with a Per Instance Custom Data node, default 0. The library's kits say
+`window` of their glass and their shop fronts.
 
 ## The kit editor
 

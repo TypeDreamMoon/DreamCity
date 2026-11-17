@@ -3510,6 +3510,11 @@ namespace DreamCityGrammarVMPrivate
 				// A bend turns about the upright, so the height placed is the height laid.
 				Instance.Grime = static_cast<float>(Grime);
 				Instance.Rise = static_cast<float>(Placed.GetLocation().Z - Ground);
+				// A building's window, lit at night as what it is in is used.
+				if (!Section && !Grammar.bYard && ((Slot && Slot->Tags.Contains(DreamCity::Windows::Tag.ToString())) || Terminal.Tags.Contains(DreamCity::Windows::Tag)))
+				{
+					Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise);
+				}
 				if (Options.bRecordPaths)
 				{
 					Instance.Path = Path;
@@ -3817,5 +3822,33 @@ namespace DreamCity::RoadValues
 	FName OnSide(const FName Name, const bool bRight)
 	{
 		return FName(*FString::Printf(TEXT("%s.%s"), *Name.ToString(), bRight ? TEXT("right") : TEXT("left")));
+	}
+}
+
+namespace DreamCity::Windows
+{
+	namespace
+	{
+		/** A seed's top 24 bits as a float from 0 to just under 1: exact, the same on every machine. */
+		float Unit(const uint64 Seed)
+		{
+			return static_cast<float>(static_cast<double>(Seed >> 40) / 16777216.0);
+		}
+	}
+
+	float UseOf(const FDreamCityLot& Lot, const double Rise)
+	{
+		const bool bShops = Lot.Use == ShopUse || Lot.Values.FindRef(ShopsValue) > 0.0;
+		if (bShops && Rise < ShopFront)
+		{
+			return Shop;
+		}
+		return Lot.Use == HomeUse || Lot.Use == ShopUse ? Home : Lot.Use == OfficeUse ? Office : Other;
+	}
+
+	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise)
+	{
+		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
+		return FVector3f(UseOf(Lot, Rise), Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Unit(DreamCity::SeedFor(Instance.Value, TEXT("night/window"))));
 	}
 }

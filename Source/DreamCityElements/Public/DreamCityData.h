@@ -252,6 +252,11 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	TArray<FVector2f> Grimes;
 
+	/** Per instance, a window's light (FDreamCityPlacedPiece::Light), once a piece of the group is a window -- the others none;
+	 *  empty when none is. A window keeps its rise in Grimes, grimy or not. */
+	UPROPERTY()
+	TArray<FVector3f> Lights;
+
 	/** Its pieces are decals (FDreamCityKitSlot::bDecal): nothing collides with them, and they cast no shadow. */
 	UPROPERTY()
 	bool bDecal = false;
@@ -889,11 +894,12 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API void ApplyMaterials(UMeshComponent& Component, TConstArrayView<FString> Materials);
 
 	/** Gives an instanced mesh's instances from First on their tints, as custom data 0 to 2 where a material reads them,
-	 *  white past the end of Tints, and their grime and rise, as custom data 3 and 4, none past the end of Grimes. A mesh
-	 *  given tints for the first time carries three floats of custom data from then on, and given grime five, the instances
-	 *  it had white and clean. Nothing when both are empty and the mesh carries none. */
+	 *  white past the end of Tints, their grime and rise, as custom data 3 and 4, none past the end of Grimes, and their
+	 *  windows' light, as custom data 5 to 7, none past the end of Lights. A mesh given tints for the first time carries three
+	 *  floats of custom data from then on, given grime five, and given light eight, the instances it had white, clean and
+	 *  unlit. Nothing when all are empty and the mesh carries none. */
 	DREAMCITYELEMENTS_API void ApplyCustomData(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints,
-		TConstArrayView<FVector2f> Grimes = TConstArrayView<FVector2f>());
+		TConstArrayView<FVector2f> Grimes = TConstArrayView<FVector2f>(), TConstArrayView<FVector3f> Lights = TConstArrayView<FVector3f>());
 
 	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
 	 *  casts no shadow. */

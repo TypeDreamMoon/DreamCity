@@ -7,8 +7,8 @@ kit "@dreamcity/kits/Kyoto_A"
     /// Posts stand on the foot of their centre line.
     Post        { Mesh = "/DreamCity/Kits/Kyoto/SM_Post";        Size = (12cm, 280cm, 12cm); Pivot = (6cm, 0, 6cm); }
     NorenDoor   { Mesh = "/DreamCity/Kits/Kyoto/SM_NorenDoor";   Size = (182cm, 220cm, 6cm); }
-    ShojiPanel  { Mesh = "/DreamCity/Kits/Kyoto/SM_ShojiPanel";  Size = (91cm, 220cm, 4cm); }
-    KoshiWindow { Mesh = "/DreamCity/Kits/Kyoto/SM_KoshiWindow"; Size = (91cm, 280cm, 8cm); }
+    ShojiPanel  { Mesh = "/DreamCity/Kits/Kyoto/SM_ShojiPanel";  Size = (91cm, 220cm, 4cm); Tags = "window"; }
+    KoshiWindow { Mesh = "/DreamCity/Kits/Kyoto/SM_KoshiWindow"; Size = (91cm, 280cm, 8cm); Tags = "window"; }
     RoofTile    { Mesh = "/DreamCity/Kits/Kyoto/SM_RoofTile";    Size = (91cm, 91cm, 6cm); Up = Y; Flat = "/DreamCity/Kits/Materials/MI_KawaraRoof"; }
     /// Stands on the ridge, which runs through the middle of its depth.
     RidgeTile   { Mesh = "/DreamCity/Kits/Kyoto/SM_RidgeTile";   Size = (91cm, 30cm, 36cm); }
