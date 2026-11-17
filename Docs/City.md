@@ -688,6 +688,8 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. A grammar's
   own `setback()` comes on top.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
+- **Yard** is the yard grammar the ground round its buildings is dressed with, by name, or `none` (a patch that keeps none
+  of its district's): every yard and way out of its lots, and the courtyards and spare land of its blocks ([Yards](#yards)).
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
   blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written
   as a percentage and a count as a whole number.
@@ -805,6 +807,72 @@ that meets none is not said, since most face a yard. The asset keeps every conne
 `FDreamCityConnection`): the road it meets and on which side, how far along it, where it leaves the building, crosses the
 street line and ends -- where a game's car comes out of a garage and its people out of a door. Cars do not drive into the
 garages yet, and a door's path is not a way of the walk graph.
+
+### Yards
+
+A district that says `Yard = Gardens;` has the ground round its buildings laid out and dressed with the yard grammar
+`Gardens` (`Grammar.md`, Yard grammars), once the buildings have grown and their ways out are met to the streets
+([Ways out](#ways-out)), before the streets are dressed (`DreamCity::Yards::Lay`, `DreamCityYards.h`). A district that says
+none lays nothing out, and is built as it was.
+
+Each of its lots is three kinds of ground that meet edge to edge, with nothing over and nothing left out:
+
+- its building's: the bottom of every mass it is built of that stands upright on the lot's ground, within a centimetre of
+  its base (`FDreamCityGrammarOutput::Footprints`) -- not what stands out of a wall, a cornice, an awning, nor a mass that
+  starts in the air -- on the lot;
+- its ways out's: each door's and garage's way, from the building to the street line it meets, as the bake paves it, or,
+  for one that meets no street -- a door at the back -- a landing before it as wide as the way and 1.5 m deep (5 m before a
+  garage), on its yard or its block's open land (below);
+- its yards: the rest, cut round the building. The box of the building's ground, in the lot's frame -- X along its front
+  street, Y in from it -- cuts the lot into nine cells: the one before the building, the one behind, one beside it each side,
+  four corners and the building's own. Before the building is its **front** yard, behind it its **back** yard, beside it its
+  **side** yards, the gaps between it and the lots beside; beside or behind it on another street -- a corner lot's second
+  street, a lot through from one street to the next -- is a front yard too. A corner cell is a **corner** of its own where
+  both cells beside it are front yards, at the corner of a lot two streets meet at; else it is part of the cell beside it that
+  is a front, else a back, else a side yard. What lies within the building's box -- the crook of an L, the land between a
+  curved front and its chord -- is part of the yard it opens onto most, and what the building closes round is a
+  **courtyard** of the lot's. The ways are taken out of the yards: a door's path parts its front yard in two.
+
+A yard no wider than 10 cm -- the largest circle in it -- is no yard: it is left to the building. A lot reserved whole, a
+landmark, a field, a town wall's stretch, gate or tower, a lot claimed for a building made by hand or let go of, and a piece
+of a building a way passes through have no yards; a lot whose grammar builds nothing on it is all **spare** land, one yard,
+and one built on without a mass on its ground is its grammar's, all of it.
+
+The land of a block no lot holds (`FDreamCityLayout::OpenLand`) -- what `Inner = Courtyard` leaves, a scrap no lot took --
+is laid out too, where the block's lots are of a district with a `Yard`, less the landings on it: a **courtyard** where it
+faces no street, shut in by the lots round it, **spare** land where it does.
+
+Every yard, way and piece of open land knows what lies across each of its edges, its edge parted where that changes, as a
+lot's edges do (`FDreamCityYard::Edges`): its category, what is across (`Neighbor`) and tags (`DreamCity::YardEdgeTags`).
+
+| Across | Category | Tags | Neighbor |
+| --- | --- | --- | --- |
+| a street | `Front` | the lot's edge's: `open` and `plaza`, `park` or `water` across from open public ground | its parent edge |
+| open public ground | `Front` | `open` and its kind | none |
+| its own building -- or, for open land, the building of a lot round it | `Back` | `building` | the lot |
+| a lot beside it: its building, a yard of it, a way of it | `Side` | `lot` and `building`, `yard`, `path` or `drive` | the lot |
+| another yard of the same lot | `Side` | `seam` | that yard |
+| a way of the same lot | `Side` | `path`, or `drive` | the way |
+| the block's courtyard or spare land | `Side` | `courtyard` or `spare` | it |
+| the city's edge, a town wall | `Side` | `boundary`, `wall` | none |
+
+On a line two lots share, one side builds what stands on it -- a fence, a hedge -- and its edge says `own`: the side whose
+neighbour's building stands on the line, or whose neighbour lays out no yards; where both have yards there, the lot of the
+smaller identity, as a shared wall's owner is; a lot's yard against a block's open land. A yard grammar that stands a fence
+on its lot's line where it does not own it -- `Line when edge.lot && !edge.own -> nil` -- stands one fence, not two.
+
+Each starts at its outer edge, its scope's X along it (`Grammar.md`): the longest run of it along a street or open public
+ground; else along its lot's line; a courtyard at its longest edge; a way at its building, X across the way and Y out from
+the door. Its identity is its lot's and its place there, not its shape: `H(Lot, lot, "yard", cell, k)` for a lot's yard, by
+the cell it lies in -- 0 before the building, counted round counter-clockwise, 8 the building's own -- and its order there;
+`H(Lot, lot, "yard", "whole")` for a lot built on nowhere; `H(Lot, point, "way")` for a way, by the point its building's
+grammar marked; `H(Lot, block, "open land", k)` for a block's land, k by its centroid quantised to a metre, position-anchored.
+Its seed is `SeedFor(seed root, identity)`. So a door moved moves its way and the yards beside it, and nothing else; a street
+nudged by a tenth of a millimetre leaves the yards of the lots it leaves with their identities
+(`DreamCity.Yards.Perturbation.YardsKeepTheirIdentitiesNudgedEightWays`).
+
+The layout keeps them (`FDreamCityLayout::Yards`), and the asset (`UDreamCityData::Yards`, data version 34): where each yard
+is, of which lot and what kind, for a game, the places people go to and whatever else is laid on them.
 
 ### Seams
 
@@ -1042,6 +1110,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | | | DCT2093 | a profile no import holds, or a grammar and a profile named one for the other (project compile) |
+| | | DCT2095 | a district's `Yard` names no yard grammar, or lots are to be built with a yard grammar (project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

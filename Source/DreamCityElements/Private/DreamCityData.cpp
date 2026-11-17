@@ -1626,8 +1626,10 @@ namespace DreamCityDataVersion
 		WaysOut = 32,
 		/** What its fills laid, for keeping its small roads. */
 		Fills = 33,
+		/** The ground round its buildings: each lot's yards and ways out, and its blocks' courtyards and spare land. */
+		Yards = 34,
 
-		Latest = Fills,
+		Latest = Yards,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

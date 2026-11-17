@@ -343,6 +343,7 @@ namespace DreamCity::Project
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;
 		Out.Connections = Layout.Connections;
+		Out.Yards = Layout.Yards;
 		Out.FilledStreets = Layout.Filled;
 		Out.FilledAreas = Layout.FilledAreas;
 		TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();

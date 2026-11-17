@@ -166,10 +166,31 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	FDreamCityId District;
 };
 
+/**
+ * Land of a block that no lot holds once its lots are cut -- a courtyard the lots shut in, a scrap no lot took, a strip left
+ * open before a building drawn by hand -- as the block's mesh of lots has it, so that it meets the lots round it edge to edge.
+ * What the yards are laid on (DreamCityYards.h); not kept in the asset.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityOpenLand
+{
+	FDreamCityId Block;
+
+	/** Counter-clockwise, without holes, cm. */
+	TArray<FVector2D> Ring;
+
+	/** Per edge, Ring[i] to Ring[i + 1], what lies across it, as a lot's edges say: a lot (Side, its identity), a street (Front,
+	 *  its parent edge), open public ground (Front, tagged open and its kind), or nothing (Side, tagged boundary or wall where
+	 *  the city's edge or a town wall is across). */
+	TArray<FDreamCityLotEdge> Edges;
+};
+
 struct DREAMCITYELEMENTS_API FDreamCityLotsResult
 {
 	/** Sorted by identity. */
 	TArray<FDreamCityLot> Lots;
+
+	/** Each block's land no lot holds, in the blocks' order, each block's from the westmost, then the southmost corner. */
+	TArray<FDreamCityOpenLand> OpenLand;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 	TArray<FDreamCityIdentityRecord> Identities;
 };

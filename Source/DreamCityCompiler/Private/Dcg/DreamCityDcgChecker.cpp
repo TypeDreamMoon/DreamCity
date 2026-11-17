@@ -90,6 +90,16 @@ namespace DreamCity::Dcg
 				ResolveAutoSizes();
 				CheckSplitSizes();
 
+				// A yard grammar starts each piece of ground as the symbol of its kind, and has no Lot.
+				if (Out.bYard)
+				{
+					if (!DreamCity::YardStarts::All().ContainsByPredicate([this](const FName& Kind) { return FindSymbol(Kind.ToString()) != INDEX_NONE; }))
+					{
+						Error(Codes::NoStartSymbol, GrammarAst.Pos, FString::Printf(TEXT("yard grammar %s has a rule for no kind of ground: it starts each as FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door or Drive"),
+							*GrammarAst.Name));
+					}
+					return;
+				}
 				Out.Start = FindSymbol(Out.bProfile ? TEXT("Section") : TEXT("Lot"));
 				if (Out.Start == INDEX_NONE)
 				{
@@ -232,9 +242,9 @@ namespace DreamCity::Dcg
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -246,7 +256,7 @@ namespace DreamCity::Dcg
 			virtual const TCHAR* MemberRoots() const override
 			{
 				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
+					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, scope, edge and Kit") : TEXT("lot, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -338,6 +348,32 @@ namespace DreamCity::Dcg
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// A yard's values, read as a corner's are: from the values its expansion is given.
+				if (Root.Equals(TEXT("yard"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bYard, Pos, TEXT("yard.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::YardValues;
+					const FName Lengths[] = { Depth, Length };
+					const FName Areas[] = { Area };
+					const FName Counts[] = { Doors, Street, Connected };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Areas) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a yard has area, depth, length, doors, street and connected"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : Has(Areas) ? EDim::Area : EDim::Scalar;
 					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					return Node;
@@ -573,7 +609,7 @@ namespace DreamCity::Dcg
 				}
 				const FAstCall& Call = File.Calls[GrammarAst.Header];
 				TArray<const FAstArg*> Bound;
-				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage") }, Bound);
+				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage"), TEXT("Yard") }, Bound);
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
@@ -585,19 +621,31 @@ namespace DreamCity::Dcg
 				}
 				FAllowed Plain;
 				Plain.Where = TEXT("in the grammar's header, which takes plain values");
-				for (const int32 Slot : { 1, 3 })
+				for (const int32 Slot : { 1, 3, 4 })
 				{
 					if (!Bound[Slot])
 					{
 						continue;
 					}
-					const int32 Node = ReadValue(Bound[Slot], Plain, EDim::Length, Slot == 1 ? TEXT("Modulus") : TEXT("MinFrontage"));
+					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 4 ? EDim::Bool : EDim::Length, Slot == 1 ? TEXT("Modulus") : Slot == 3 ? TEXT("MinFrontage") : TEXT("Yard"));
 					double Value = 0;
 					if (Node != INDEX_NONE && !FoldConstant(Node, Value))
 					{
 						Error(Codes::NotConstant, Bound[Slot]->Pos, TEXT("the grammar's header takes plain values"));
 					}
-					(Slot == 1 ? IR->Modulus : IR->MinFrontage) = Value;
+					if (Slot == 4)
+					{
+						IR->bYard = Value != 0;
+					}
+					else
+					{
+						(Slot == 1 ? IR->Modulus : IR->MinFrontage) = Value;
+					}
+				}
+				// A yard is not a lot a building stands on at its front.
+				if (IR->bYard && Bound[3])
+				{
+					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a yard grammar dresses the ground round buildings, and has no MinFrontage"));
 				}
 			}
 
@@ -674,13 +722,15 @@ namespace DreamCity::Dcg
 				Allowed.bRoad = IR->bProfile && !IR->bCorner && !IR->bGore;
 				Allowed.bCorner = IR->bCorner;
 				Allowed.bGore = IR->bGore;
+				Allowed.bYard = IR->bYard;
 				Allowed.bRandom = true;
 				Allowed.bKit = true;
 				Allowed.Consts = MAX_int32;
 				Allowed.Where = IR->bCorner ? TEXT("in a corner profile, which dresses a junction's corner and reads corner.* instead")
 					: IR->bGore ? TEXT("in a gore profile, which dresses a gore where roads part and reads gore.* instead")
 					: IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead")
-					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's");
+					: IR->bYard ? TEXT("in a yard grammar, which dresses the ground round buildings and reads yard.* and lot.*")
+					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's, yard.* a yard grammar's");
 				return Allowed;
 			}
 

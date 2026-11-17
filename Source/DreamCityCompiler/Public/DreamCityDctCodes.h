@@ -32,6 +32,9 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const NotSupported = TEXT("DCT2091");
 	inline const TCHAR* const GrammarNotFound = TEXT("DCT2092");
 	inline const TCHAR* const ProfileNotFound = TEXT("DCT2093");
+	/** A district's Yard names a grammar that is not a yard grammar, or a district, a landmark or a wall names a yard grammar as
+	 *  the grammar its lots are built with. */
+	inline const TCHAR* const NotAYardGrammar = TEXT("DCT2095");
 
 	// Assets.
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");

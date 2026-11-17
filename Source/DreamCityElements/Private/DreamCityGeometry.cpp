@@ -353,6 +353,44 @@ namespace DreamCityGeometry
 		return Settled(MoveTemp(Result));
 	}
 
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon)
+	{
+		TArray<FPolygon> Done;
+		TArray<FPolygon> Pending = { Polygon };
+		for (int32 Guard = 0; !Pending.IsEmpty() && Guard < 64; ++Guard)
+		{
+			const FPolygon Current = Pending.Pop(EAllowShrinking::No);
+			if (!Current.HasHoles())
+			{
+				Done.Add(Current);
+				continue;
+			}
+			// A point strictly inside the first hole: off the middle of its longest edge, on the hole's side.
+			const TArray<FVector2D>& Hole = Current.GetHoles()[0].GetVertices();
+			int32 Longest = 0;
+			for (int32 Index = 1; Index < Hole.Num(); ++Index)
+			{
+				if (FVector2D::DistSquared(Hole[Index], Hole[(Index + 1) % Hole.Num()]) > FVector2D::DistSquared(Hole[Longest], Hole[(Longest + 1) % Hole.Num()]))
+				{
+					Longest = Index;
+				}
+			}
+			const FVector2D A = Hole[Longest];
+			const FVector2D B = Hole[(Longest + 1) % Hole.Num()];
+			const FVector2D Along = (B - A).GetSafeNormal();
+			const bool bClockwise = SignedArea(Hole) < 0;
+			const FVector2D IntoHole = bClockwise ? FVector2D(Along.Y, -Along.X) : FVector2D(-Along.Y, Along.X);
+			const double CutX = ((A + B) * 0.5 + IntoHole * 0.5).X;
+
+			const FBox2D Bounds = PolygonBounds(Current).ExpandBy(100.0);
+			const FPolygon Left = RingPolygon({ Bounds.Min, FVector2D(CutX, Bounds.Min.Y), FVector2D(CutX, Bounds.Max.Y), FVector2D(Bounds.Min.X, Bounds.Max.Y) });
+			const FPolygon Right = RingPolygon({ FVector2D(CutX, Bounds.Min.Y), FVector2D(Bounds.Max.X, Bounds.Min.Y), Bounds.Max, FVector2D(CutX, Bounds.Max.Y) });
+			Pending.Append(Intersection({ Current }, { Left }));
+			Pending.Append(Intersection({ Current }, { Right }));
+		}
+		return Done;
+	}
+
 	TArray<FPolygon> Offset(const TConstArrayView<FPolygon> Polygons, const double Distance)
 	{
 		TArray<FPolygon> Result;

@@ -456,7 +456,8 @@ namespace DreamCityGrammarVMPrivate
 				return MoveTemp(Output);
 			}
 			MeasureLot();
-			if (!Section && !ApplyEnvelope(Root.Geo))
+			// A district places its buildings on their lots; a yard is the ground they leave, dressed as it is.
+			if (!Section && !Grammar.bYard && !ApplyEnvelope(Root.Geo))
 			{
 				// A lot its district placed a building on too narrow to hold one: left open.
 				return MoveTemp(Output);
@@ -469,7 +470,7 @@ namespace DreamCityGrammarVMPrivate
 					*Section->Id.ToString(), Section->Width, *Grammar.Name.ToString(), Grammar.MinWidth));
 				return MoveTemp(Output);
 			}
-			if (!Section && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
+			if (!Section && !Grammar.bYard && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
 			{
 				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Warning, 0, 0, FString::Printf(TEXT("lot %s is narrower at the front than the grammar's MinFrontage (%.1f cm): skipped"),
 					*Lot.Id.ToString(), Grammar.MinFrontage));
@@ -757,11 +758,15 @@ namespace DreamCityGrammarVMPrivate
 		/** road.<Name>: what the piece of road says of itself. */
 		double RoadNumber(const FName Name, const int32 Line, const int32 Column)
 		{
-			if (const double* Found = Section ? Section->Values.Find(Name) : nullptr)
+			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
+			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
+			if (const double* Found = Values ? Values->Find(Name) : nullptr)
 			{
 				return *Found;
 			}
-			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bCorner
+			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bYard
+				? FString::Printf(TEXT("yard.%s is not set on the yard %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
+				: Grammar.bCorner
 				? FString::Printf(TEXT("corner.%s is not set on the corner of %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: Grammar.bGore ? FString::Printf(TEXT("gore.%s is not set on the gore %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));

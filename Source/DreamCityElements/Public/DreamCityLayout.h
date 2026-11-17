@@ -18,6 +18,7 @@
 #include "DreamCityStreets.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
+#include "DreamCityYards.h"
 #include "DreamCityLayout.generated.h"
 
 class FDreamCityPCGRunner;
@@ -230,6 +231,15 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	UPROPERTY()
 	TArray<FDreamCityLot> Lots;
+
+	/** Each block's land no lot holds, as its lots were cut (FDreamCityOpenLand): what its courtyards and spare land are laid on.
+	 *  Not kept in the asset. */
+	TArray<FDreamCityOpenLand> OpenLand;
+
+	/** The ground round the buildings, once they have grown, where their districts dress it (DreamCityYards.h): each lot's yards
+	 *  and ways out, and the courtyards and spare land of its blocks, sorted by identity. */
+	UPROPERTY()
+	TArray<FDreamCityYard> Yards;
 
 	/** The junctions and road surfaces, when the input asked for them. */
 	FDreamCityStreets Streets;

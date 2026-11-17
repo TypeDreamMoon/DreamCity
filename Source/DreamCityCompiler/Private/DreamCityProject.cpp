@@ -22,6 +22,7 @@
 #include "DreamCityRoadSurface.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
+#include "DreamCityYards.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -1282,6 +1283,35 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a street profile, which a road class names as its Profile; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bYard)
+			{
+				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a yard grammar, which dresses the ground round buildings and a district names as its Yard; its lots are built with a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
+		}
+
+		// The yard grammars the districts name, said where each first names one.
+		TSet<FName> YardsSaid;
+		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+		{
+			if (District.Yard.IsNone() || YardsSaid.Contains(District.Yard))
+			{
+				continue;
+			}
+			YardsSaid.Add(District.Yard);
+			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(District.Yard);
+			if (!Grammar)
+			{
+				Report(Out.Diagnostics, GrammarNotFound, EDreamCityDiagnosticSeverity::Warning, File,
+					FString::Printf(TEXT("no import holds yard grammar %s: the ground round its buildings is left as it is"), *District.Yard.ToString()), District.YardPosition);
+			}
+			else if (!Grammar->bYard)
+			{
+				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is not a yard grammar: a district's Yard names one written grammar %s(..., Yard = true)"), *District.Yard.ToString(), *District.Yard.ToString()),
+					District.YardPosition);
+			}
 		}
 
 		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile
@@ -1725,6 +1755,55 @@ namespace DreamCity::Project
 				}
 			}
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
+		}
+		// The ground round the buildings where their districts dress it (DreamCityYards.h): each lot's yards and ways out, and its
+		// block's land no lot holds. A lot let go of is the hands' now, all of it.
+		{
+			TMap<FDreamCityId, FName> YardOf;
+			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			{
+				const FDreamCityGrammarIR* Grammar = District.Yard.IsNone() ? nullptr : City.Grammars.Find(District.Yard);
+				if (Grammar && Grammar->bYard)
+				{
+					YardOf.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), District.Yard);
+				}
+			}
+			if (!YardOf.IsEmpty())
+			{
+				const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
+				TArray<FDreamCityYardLot> YardLots;
+				YardLots.SetNum(Lots.Num());
+				TSet<FDreamCityId> YardBlocks;
+				for (int32 Index = 0; Index < Lots.Num(); ++Index)
+				{
+					const FDreamCityLot& Lot = Lots[Index];
+					const FDreamCityGrammarOutput& Building = Out.Buildings[Index];
+					FDreamCityYardLot& Yard = YardLots[Index];
+					for (const FDreamCityGrammarFootprint& Footprint : Building.Footprints)
+					{
+						Yard.Footprints.Add(Footprint.Points);
+					}
+					if (!YardOf.Contains(Lot.District))
+					{
+						continue;
+					}
+					YardBlocks.Add(Lot.Face);
+					const FDreamCityId* Was = FollowedBy.Find(Lot.Id);
+					const FDreamCityLotOverride* Override = LotOverrides.FindRef(Was ? *Was : Lot.Id);
+					Yard.bYards = !(Override && Override->bDetached);
+					Yard.bEmpty = Building.Instances.IsEmpty() && Building.Polygons.IsEmpty() && Building.Footprints.IsEmpty();
+				}
+				TArray<FDreamCityIdentityRecord> Records;
+				Out.Layout.Yards = DreamCity::Yards::Lay(Out.Layout, YardLots, YardBlocks, &Records);
+				if (!Records.IsEmpty())
+				{
+					Out.Layout.Identities.Append(MoveTemp(Records));
+					Out.Layout.Identities.Sort([](const FDreamCityIdentityRecord& A, const FDreamCityIdentityRecord& B)
+					{
+						return A.Id != B.Id ? A.Id < B.Id : A.Recipe < B.Recipe;
+					});
+				}
+			}
 		}
 		// The city's fields, as its profiles read them where they lay a piece: what the ways out and the crossings between
 		// junctions open among them.

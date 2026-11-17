@@ -161,6 +161,10 @@ struct FDreamCityDistrictRules
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;
 
+	/** The yard grammar the ground round its buildings is dressed with (Yard; DreamCityYards.h): every yard and way out of its
+	 *  lots, and the courtyards and spare land of its blocks. None leaves that ground as it is. */
+	FName Yard;
+
 	/** What its lots are for, by weight, each lot drawing its own (FDreamCityLot::Use); empty says nothing. */
 	TArray<TPair<FName, double>> Uses;
 
@@ -187,6 +191,7 @@ struct FDreamCityDistrictRules
 	FDreamCitySourcePosition FillPosition;
 	FDreamCitySourcePosition LotsPosition;
 	FDreamCitySourcePosition GrammarPosition;
+	FDreamCitySourcePosition YardPosition;
 };
 
 /** A way out of a building made by hand, marked on it (UDreamCityDoorComponent): where it stands, facing out along its X, and

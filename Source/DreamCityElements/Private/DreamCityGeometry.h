@@ -71,6 +71,9 @@ namespace DreamCityGeometry
 	TArray<FPolygon> Difference(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips);
 	TArray<FPolygon> Intersection(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips);
 
+	/** A polygon split along a vertical line through a hole, and its parts again, until no part has a hole. */
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon);
+
 	/** Grows (positive) or shrinks (negative) polygons, mitred; on the booleans' grid, as Buffer's surfaces and ClipPolylines'
 	 *  pieces are. */
 	TArray<FPolygon> Offset(TConstArrayView<FPolygon> Polygons, double Distance);

@@ -4256,6 +4256,8 @@ namespace DreamCity::Dct
 					Rules.Fields = From.Fields;
 					Rules.LotsPosition = From.LotsPosition;
 					Rules.GrammarPosition = From.GrammarPosition;
+					Rules.Yard = From.Yard;
+					Rules.YardPosition = From.YardPosition;
 				}
 				Rules.Name = FName(Block.Name);
 				Rules.Position = PositionOf(Block.Pos);
@@ -4366,6 +4368,20 @@ namespace DreamCity::Dct
 					{
 						CompileWeighted(Statement, Rules.Uses, TEXT("Use"), TEXT("use"), TEXT("Use is what the lots are for, as in Home, or a weighted set, as in { Home: 3, Shop: 1 }"));
 					}
+					else if (Name == TEXT("Yard"))
+					{
+						// One yard grammar, by name, or none: a patch that keeps none of its district's yards.
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty() || (!FChar::IsUpper(Word[0]) && Word != TEXT("none")))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Yard is the name of a yard grammar, as in Yard = Gardens, or none"));
+						}
+						else
+						{
+							Rules.Yard = Word == TEXT("none") ? NAME_None : FName(Word);
+							Rules.YardPosition = PositionOf(Statement.Pos);
+						}
+					}
 					else if (Name == TEXT("SignWords"))
 					{
 						ReadSignWords(Statement, Rules.SignWords);
@@ -4408,7 +4424,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
