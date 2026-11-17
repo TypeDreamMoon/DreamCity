@@ -1153,7 +1153,7 @@ imports hold (Grammar.md, Settle tables); a city that names none is settled by t
 pieces and the points of one split's cell, a lamp's post with its light -- is one piece of it, and every piece of the city is
 placed in one order: the earliest stage first, of one stage the one that takes the most ground, of as much the least
 identity. Each stands where it was laid if nothing keeps that ground clear of it -- a zone of the table, or what is over the
-street (Ceilings); an anchor stands in a zone all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if its limit
+street (Ceilings); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if its limit
 and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
 as far as its `Slide` lets it -- along a street on the street, bent on again where it comes to, and on ground of its own no
 farther than its ground -- to the first place it may stand; else it is left out. The cells of one split, laid as the profile
@@ -1163,7 +1163,7 @@ and what a piece keeps or loses turns only on what was placed near it, so a chan
 as what stands near it in turn (`DreamCity.Settle.MovingADoorChangesOnlyWhatIsNearIt`).
 
 What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap -- how
-many were kept and moved, and which anchors stand in a zone and in which, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
+many were kept and moved, which anchors stand in a zone and in which, and how many a zone left out, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
 log and, for a city that names a table, at its `Settle` (`DCT9001`, info). A table no import holds, or a grammar or a profile
 named as one, is said there too (`DCT2094`, a warning), and the dressing settled by the built-in table; as is a limit a
 grammar or a profile counts against that the table does not declare, which then holds nothing.
