@@ -45,6 +45,9 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleLeft
 	EDreamCityDressingSource Source = EDreamCityDressingSource::Street;
 	EDreamCitySettleReason Reason = EDreamCitySettleReason::Zone;
 
+	/** When it was placed. */
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Filler;
+
 	/** The zone's, the limit's or the cap's name; for Apart, the first class of the piece it stood too near. */
 	FName What;
 
@@ -67,15 +70,16 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleReport
 	int32 Moved = 0;
 	TArray<FDreamCitySettleLeft> Left;
 
-	/** The anchors that stand where a zone keeps ground clear, kept there all the same: what is said of each as of a piece
-	 *  left out, What the zone. */
+	/** The anchors that stand where a zone that keeps them keeps ground clear, kept there all the same: what is said of each
+	 *  as of a piece left out, What the zone. */
 	TArray<FDreamCitySettleLeft> InZone;
 
 	double Seconds = 0;
 
 	int32 LeftFor(EDreamCitySettleReason Reason) const;
 
-	/** One line: how many kept, moved and left out, and why, and how many anchors stand in a zone. */
+	/** One line: how many kept, moved and left out, and why -- of those left out of a zone, how many anchors -- and how many
+	 *  anchors stand in a zone. */
 	FString Summary() const;
 };
 

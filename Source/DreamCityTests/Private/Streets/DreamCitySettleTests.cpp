@@ -1,11 +1,11 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The city's dressing settled among itself (DreamCity::Settle): a table read as it is written; any two pieces it keeps as far
-// apart as their classes say; nothing a zone forbids standing in it; an anchor never pushed out by a filler, and of one stage
-// the larger kept; the same city settled the same, to the bit, whatever order its dressing comes in; a change somewhere
-// changing only what stands near it; a piece moved along its row before it is left out; a limit and a cap holding; a walk
-// too narrow, or stood in, said; a city that names no table dressed as it always was; and how far near.* reads it is from
-// what the city made.
+// apart as their classes say; nothing a zone forbids standing in it, an anchor only where the zone keeps anchors, else moved
+// out of it or left out; an anchor never pushed out by a filler, and of one stage the larger kept; the same city settled the
+// same, to the bit, whatever order its dressing comes in; a change somewhere changing only what stands near it; a piece moved
+// along its row before it is left out; a limit and a cap holding; a walk too narrow, or stood in, said; a city that names no
+// table dressed as it always was; and how far near.* reads it is from what the city made.
 
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
@@ -46,12 +46,12 @@ settle Test
     class "stain"  { Stage = Decal; }
 
     zone Door     { Margin = 0.3m; }
-    zone Drive    { Margin = 0.5m; }
+    zone Drive    { Margin = 0.5m; Anchors = Clear; }
     zone Crossing { Margin = 1m; Allow = ("signal"); }
     zone Corner   { Reach = 3m; Allow = ("lamp", "signal", "sign", "bollard", "post", "name"); }
     zone Sight    { Reach = 9m; Height = 1m; Allow = ("lamp", "signal", "sign", "post", "name"); }
     zone Stop     { Margin = 1m; Allow = ("bench", "bin"); }
-    zone Painted  { Field = Opening; Above = 0.5; }
+    zone Painted  { Field = Opening; Above = 0.5; Anchors = Clear; }
 
     limit Kiosk  { Count = 1; Per = City; }
     cap Uprights { Of = ("lamp"); Count = 2; Within = 20m; }
@@ -287,6 +287,9 @@ bool FDreamCitySettleTableTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the sight triangle 9 m back, what is no higher than a metre allowed"), Sight && Sight->Reach == 900.0 && Sight->Height == 100.0 && Sight->Allow.Num() == 5);
 	const FDreamCitySettleZoneRule* Painted = Rules.FindZone(EDreamCitySettleZone::Painted);
 	TestTrue(TEXT("where the field Opening reads more than a half"), Painted && Painted->Field == TEXT("Opening") && Painted->Above == 0.5);
+	const FDreamCitySettleZoneRule* Drive = Rules.FindZone(EDreamCitySettleZone::Drive);
+	TestTrue(TEXT("a driveway and painted ground clear anchors; a crossing, saying nothing, keeps them"), Drive && Drive->Anchors == EDreamCitySettleAnchors::Clear
+		&& Painted && Painted->Anchors == EDreamCitySettleAnchors::Clear && Crossing && Crossing->Anchors == EDreamCitySettleAnchors::Keep);
 	TestEqual(TEXT("seven zones"), Rules.Zones.Num(), 7);
 	const FDreamCitySettleLimit* Kiosk = Rules.FindLimit(TEXT("Kiosk"));
 	TestTrue(TEXT("one kiosk in the city"), Kiosk && Kiosk->Count == 1 && Kiosk->Per == EDreamCitySettlePer::City);
@@ -307,6 +310,7 @@ bool FDreamCitySettleTableTest::RunTest(const FString& Parameters)
 		{ TEXT("settle T\n{\n    Default = 1m;\n    Default = 2m;\n}"), DuplicateArgument },
 		{ TEXT("settle T\n{\n    limit K { Per = Planet; }\n}"), WrongArgument },
 		{ TEXT("settle T\n{\n    zone Painted { Above = 0.5; }\n}"), MissingArgument },
+		{ TEXT("settle T\n{\n    zone Door { Anchors = Move; }\n}"), WrongArgument },
 		{ TEXT("grammar T\n{\n    Lot -> nil\n}\nsettle T\n{\n}"), DuplicateName },
 	};
 	for (const FWrong& Wrong : Wrongs)
@@ -386,7 +390,7 @@ bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
 	Inputs.Classes = City.Definition.Classes;
 	Inputs.bKeepRight = City.Definition.bKeepRight;
 	// Of each zone the town makes: what stood in it as the profiles laid it, and what stands in it settled -- a piece by its
-	// origin, unless the zone allows it, it was laid for that very place, or it is an anchor, which stands there all the same.
+	// origin, unless the zone allows it, it was laid for that very place, or it is an anchor and the zone keeps anchors.
 	for (const FDreamCitySettleZoneRule& Zone : Table->Settle.Zones)
 	{
 		if (Zone.Zone == EDreamCitySettleZone::Painted)
@@ -411,7 +415,8 @@ bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
 					const int32 Slot = Kit ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 					const bool bAllowed = Slot != INDEX_NONE && Kit->Slots[Slot].Tags.ContainsByPredicate([&Zone](const FString& Tag) { return Zone.Allow.Contains(FName(Tag)); });
 					const bool bLow = Zone.Zone == EDreamCitySettleZone::Sight && Slot != INDEX_NONE && Kit->Slots[Slot].Size.Z <= Zone.Height;
-					const bool bAnchor = Slot != INDEX_NONE && Kit->Slots[Slot].Tags.ContainsByPredicate([Table](const FString& Tag)
+					const bool bAnchor = Zone.Anchors == EDreamCitySettleAnchors::Keep && Slot != INDEX_NONE
+						&& Kit->Slots[Slot].Tags.ContainsByPredicate([Table](const FString& Tag)
 					{
 						const FDreamCitySettleClass* Class = Table->Settle.FindClass(FName(Tag));
 						return Class && Class->Stage == EDreamCitySettleStage::Anchor;
@@ -432,9 +437,9 @@ bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("nothing %s forbids stands in it"), *Name), After, 0);
 	}
 	TestTrue(FString::Printf(TEXT("pieces were left out for the zones (%s)"), *Built.Settled.Summary()), Built.Settled.LeftFor(EDreamCitySettleReason::Zone) > 0);
-	TestFalse(TEXT("what stands in a zone all the same is an anchor, a lamp"), Built.Settled.InZone.ContainsByPredicate([](const FDreamCitySettleLeft& Each)
+	TestFalse(TEXT("what stands in a zone all the same is an anchor, a lamp, in a zone that keeps anchors"), Built.Settled.InZone.ContainsByPredicate([](const FDreamCitySettleLeft& Each)
 	{
-		return !Each.Tags.Contains(TEXT("lamp")) || Each.What.IsNone();
+		return !Each.Tags.Contains(TEXT("lamp")) || Each.What.IsNone() || Each.What == TEXT("Drive") || Each.What == TEXT("Painted");
 	}));
 	TestTrue(TEXT("and said at the city's Settle"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
 	{
@@ -953,6 +958,53 @@ bool FDreamCitySettleDoorWalkTest::RunTest(const FString& Parameters)
 	const FDreamCityId Kerbside = Bare.Add(TEXT("Bin"), FVector2D(0.0, -100.0));
 	Bare.Settle(&Rules);
 	TestTrue(TEXT("where no walk is marked, a bin by the kerb in the way is left out"), !Bare.Find(Kerbside));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleClearAnchorsTest, "DreamCity.Settle.AZoneThatClearsAnchorsMovesThemOutOrLeavesThemOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleClearAnchorsTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	// Two driveways 3 m wide, kept clear half a metre more either side, a lamp across each, the first free to slide 3 m along X;
+	// a lamp in a door's way, which keeps anchors; and a lamp where Opening is painted, which clears them.
+	FGround Ground;
+	Ground.AddDoor(FVector2D(1000.0, 300.0), FVector2D(1000.0, -300.0), true);
+	Ground.AddDoor(FVector2D(3000.0, 300.0), FVector2D(3000.0, -300.0), true);
+	Ground.AddDoor(FVector2D(5000.0, 300.0), FVector2D(5000.0, -300.0));
+	FDreamCityGrammarSettle Slides;
+	Slides.Slide = 300.0;
+	Slides.Along = FVector::XAxisVector;
+	const FDreamCityId Moving = Ground.Add(TEXT("Lamp"), FVector2D(1000.0, 0.0), &Slides);
+	const FDreamCityId Staying = Ground.Add(TEXT("Lamp"), FVector2D(3000.0, 0.0));
+	const FDreamCityId Kept = Ground.Add(TEXT("Lamp"), FVector2D(5000.0, 0.0));
+	const FDreamCityId Painted = Ground.Add(TEXT("Lamp"), FVector2D(200.0, 0.0));
+	const FPainted Field;
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules, &Field);
+	const auto LeftOut = [&Report](const FDreamCityId& Id)
+	{
+		return Report.Left.FindByPredicate([&Id](const FDreamCitySettleLeft& Each) { return Each.Id == Id; });
+	};
+	// Clear of the driveway: half its width, its margin and half the lamp.
+	const FDreamCityGrammarInstance* Moved = Ground.Find(Moving);
+	TestTrue(TEXT("the lamp that may slide is moved out of the driveway, along its row"), Moved && FMath::Abs(Moved->Transform.GetLocation().X - 1000.0) >= 150.0 + 50.0 + 20.0
+		&& FMath::Abs(Moved->Transform.GetLocation().X - 1000.0) <= 300.0 && Moved->Transform.GetLocation().Y == 0.0);
+	const FDreamCitySettleLeft* Out = LeftOut(Staying);
+	TestTrue(TEXT("the one that may not is left out, for the driveway, and said an anchor"), !Ground.Find(Staying) && Out && Out->Reason == EDreamCitySettleReason::Zone
+		&& Out->What == TEXT("Drive") && Out->Stage == EDreamCitySettleStage::Anchor);
+	const FDreamCitySettleLeft* Unpainted = LeftOut(Painted);
+	TestTrue(TEXT("the lamp where Opening is painted is left out, for it"), !Ground.Find(Painted) && Unpainted && Unpainted->What == TEXT("Painted"));
+	const FDreamCityGrammarInstance* InTheWay = Ground.Find(Kept);
+	TestTrue(TEXT("the lamp in the door's way stands where it was laid, and is said"), InTheWay && InTheWay->Transform.GetLocation().X == 5000.0
+		&& Report.InZone.Num() == 1 && Report.InZone[0].Id == Kept && Report.InZone[0].What == TEXT("Door"));
+	TestEqual(TEXT("one moved"), Report.Moved, 1);
+	TestTrue(FString::Printf(TEXT("the summary counts the anchors left out of a zone apart (%s)"), *Report.Summary()),
+		Report.Summary().Contains(TEXT("2 in a zone, 2 of them anchors")));
 	return true;
 }
 

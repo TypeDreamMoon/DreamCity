@@ -455,6 +455,16 @@ enum class EDreamCitySettleZone : uint8
 	Painted,
 };
 
+/** What a zone does with an anchor standing in it. */
+UENUM()
+enum class EDreamCitySettleAnchors : uint8
+{
+	/** It stands where it was laid all the same, and is said. */
+	Keep,
+	/** It is kept out as anything else is: moved along its row out of the zone as far as it may slide, else left out. */
+	Clear,
+};
+
 /** Of what a limit counts its pieces. */
 UENUM()
 enum class EDreamCitySettlePer : uint8
@@ -534,6 +544,10 @@ struct DREAMCITYGRAMMAR_API FDreamCitySettleZoneRule
 	/** The classes that may stand in it. */
 	UPROPERTY()
 	TArray<FName> Allow;
+
+	/** What it does with an anchor that stands in it, a class it does not allow. */
+	UPROPERTY()
+	EDreamCitySettleAnchors Anchors = EDreamCitySettleAnchors::Keep;
 };
 
 /** At most Count pieces of one limit in each city, district, block, road or street. */

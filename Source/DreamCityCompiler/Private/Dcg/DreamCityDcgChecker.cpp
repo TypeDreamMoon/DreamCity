@@ -1896,7 +1896,7 @@ namespace DreamCity::Dcg
 						const FStatement& Each = File.Statements[Child];
 						if (!Once(Each, Inner) || Each.Kind != EStatement::Property)
 						{
-							Unknown(Each, TEXT("a zone"), TEXT("Margin, Reach, Height, Field, Above and Allow"));
+							Unknown(Each, TEXT("a zone"), TEXT("Margin, Reach, Height, Field, Above, Allow and Anchors"));
 							continue;
 						}
 						if (Each.Name == TEXT("Margin"))
@@ -1931,9 +1931,15 @@ namespace DreamCity::Dcg
 						{
 							Names(Each, Zone.Allow);
 						}
+						else if (Each.Name == TEXT("Anchors"))
+						{
+							const TCHAR* const Ways[] = { TEXT("Keep"), TEXT("Clear") };
+							const int32 Way = Word(Each, Ways, TEXT("what a zone does with an anchor"));
+							Zone.Anchors = Way == INDEX_NONE ? Zone.Anchors : static_cast<EDreamCitySettleAnchors>(Way);
+						}
 						else
 						{
-							Unknown(Each, TEXT("a zone"), TEXT("Margin, Reach, Height, Field, Above and Allow"));
+							Unknown(Each, TEXT("a zone"), TEXT("Margin, Reach, Height, Field, Above, Allow and Anchors"));
 						}
 					}
 					if (Zone.Zone == EDreamCitySettleZone::Painted && Zone.Field.IsNone())

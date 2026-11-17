@@ -235,12 +235,12 @@ settle NYC
     class "decal"   { Stage = Decal; }
 
     zone Door     { Margin = 0.3m; }
-    zone Drive    { Margin = 1.52m; }
+    zone Drive    { Margin = 1.52m; Anchors = Clear; }
     zone Crossing { Margin = 1.52m; Allow = ("signal"); }
     zone Corner   { Reach = 3.05m; Allow = ("lamp", "signal", "sign"); }
     zone Sight    { Reach = 9.1m; Height = 1m; Allow = ("lamp", "signal", "sign"); }
     zone Stop     { Allow = ("shelter", "bench", "bin"); }
-    zone Painted  { Field = Opening; Above = 0.5; }
+    zone Painted  { Field = Opening; Above = 0.5; Anchors = Clear; }
 
     limit Kiosk  { Count = 1; Per = District; }
     cap Uprights { Of = ("lamp", "signal", "sign"); Count = 4; Within = 30m; }
@@ -260,8 +260,11 @@ there; `Sight`, the triangle from where each corner's street lines meet to its k
 stands higher than `Height`; `Stop`, the stretch of sidewalk each stop takes, `Margin` longer either way -- not for what the
 stop's profile lays there; and `Painted`, wherever the city's field `Field` reads more than `Above`. An anchor -- a lamp, a
 signal, a stop's sign -- stands in a zone all the same, and the report says so (`FDreamCitySettleReport::InZone`, counted in
-`DCT9001`); what is over the street leaves it out as it does anything else
-(`DreamCity.Settle.AnAnchorStandsInAZoneAndIsSaid`). A `limit` lets at most
+`DCT9001`), where the zone says `Anchors = Keep` or nothing, as the built-in table's zones say nothing; what is over the street
+leaves it out as it does anything else (`DreamCity.Settle.AnAnchorStandsInAZoneAndIsSaid`). A zone that says
+`Anchors = Clear` keeps anchors out as it does all else: one is moved along its row out of it as far as its `Slide` lets
+it, else left out, and `DCT9001` counts the anchors a zone left out apart
+(`DreamCity.Settle.AZoneThatClearsAnchorsMovesThemOutOrLeavesThemOut`). A `limit` lets at most
 `Count` pieces that name it with `Limit` stand in each `City`, `District`, `Block`, `Road` -- a road as drawn -- or `Street`,
 one piece of road from junction to junction (`Per`); a `cap` at most `Count` pieces of the classes it names `Of` in any
 `Within` of one side of a street, a corner a side of its own. A table's errors are said as a grammar's: an unknown property
@@ -475,8 +478,8 @@ and a bin by each crossing (`near.*` above; `DreamCity.Library.Settle.BinsAndBen
 city that names it declares (`City.md`, Fields): a rail along each kerb, a span every metre or so between posts, a span or a
 post any of whose length an opening reaches left out, so the rail ends at a post either side of a driveway or a door's path
 (`City.md`, Ways out) or of what a hand opened, a metre from it at most; a litter bin every 12 m where `Crowd` is more than
-the place's own draw, and litter every 4 m where `Litter` is; no lamp where an opening is, for a lamp is an anchor, which
-no zone takes away; a bin in an opening is the city's table's to keep out (`zone Painted`, as both of the library's do). Each place's draw is its own, from its scope's stream, so a busier street stands more
+the place's own draw, and litter every 4 m where `Litter` is; a lamp or a bin in an opening is the city's table's to keep
+out (`zone Painted` with `Anchors = Clear`, as both of the library's do; they clear anchors out of a driveway too). Each place's draw is its own, from its scope's stream, so a busier street stands more
 bins and moves none (`DreamCity.Library.Guarded.MoreCrowdAddsBinsAndMovesNoneAndTheRailStopsAtItsOpenings`).
 
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure

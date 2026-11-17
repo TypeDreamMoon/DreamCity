@@ -1090,9 +1090,8 @@ namespace DreamCitySettlePrivate
 
 		// ---------------------------------------------------------------- placing
 
-		/** Why a piece cannot stand at Place; false where it can. */
-		/** Why a piece cannot stand at Place; false where it can -- an anchor where a zone keeps ground clear too, the zone in
-		 *  OutInZone. */
+		/** Why a piece cannot stand at Place; false where it can -- an anchor where a zone that keeps anchors keeps ground clear
+		 *  too, the zone in OutInZone. */
 		bool Forbidden(const int32 Index, const FPlace& Place, const bool bMoved, EDreamCitySettleReason& OutReason, FName& OutWhat, FDreamCityId& OutOther,
 			FName& OutInZone) const
 		{
@@ -1114,17 +1113,12 @@ namespace DreamCitySettlePrivate
 					}
 				}
 			}
-			// The zones; an anchor -- a lamp, a signal, a stop's sign -- stands where it was laid all the same, and is said.
-			FName Zone;
-			if (InZone(Piece, Street, Place, Zone))
+			// The zones; an anchor -- a lamp, a signal, a stop's sign -- where a zone keeps anchors stands where it was laid all
+			// the same, and is said.
+			if (InZone(Piece, Street, Place, OutWhat, OutInZone))
 			{
-				if (Piece.Stage != EDreamCitySettleStage::Anchor)
-				{
-					OutReason = EDreamCitySettleReason::Zone;
-					OutWhat = Zone;
-					return true;
-				}
-				OutInZone = Zone;
+				OutReason = EDreamCitySettleReason::Zone;
+				return true;
 			}
 			if (!Rules)
 			{
@@ -1218,7 +1212,9 @@ namespace DreamCitySettlePrivate
 			return false;
 		}
 
-		bool InZone(const FPiece& Piece, const FDreamCityDressedStreet& Street, const FPlace& Place, FName& OutWhat) const
+		/** Whether a piece stands where a zone keeps it out, the zone in OutWhat. An anchor where a zone keeps anchors is not kept
+		 *  out by it, the first such zone in OutKeptIn. */
+		bool InZone(const FPiece& Piece, const FDreamCityDressedStreet& Street, const FPlace& Place, FName& OutWhat, FName& OutKeptIn) const
 		{
 			if (Place.Zone.IsEmpty())
 			{
@@ -1233,6 +1229,7 @@ namespace DreamCitySettlePrivate
 			{
 				Box += Shape.Box;
 			}
+			const bool bAnchor = Piece.Stage == EDreamCitySettleStage::Anchor;
 			TArray<int32> Near;
 			ZoneGrid.Find(Box, Near);
 			for (const int32 Index : Near)
@@ -1244,6 +1241,11 @@ namespace DreamCitySettlePrivate
 					{
 						if (Zone.Box.Intersect(Shape.Box) && DreamCityGeometry::Overlaps(Zone.Ring, Shape.View()))
 						{
+							if (bAnchor && KeepsAnchors(Zone.Rule))
+							{
+								OutKeptIn = OutKeptIn.IsNone() ? ZoneName(Zone.Kind) : OutKeptIn;
+								break;
+							}
 							OutWhat = ZoneName(Zone.Kind);
 							return true;
 						}
@@ -1258,7 +1260,8 @@ namespace DreamCitySettlePrivate
 				{
 					continue;
 				}
-				for (int32 Shape = 0; Shape < Place.Zone.Num(); ++Shape)
+				bool bPainted = false;
+				for (int32 Shape = 0; !bPainted && Shape < Place.Zone.Num(); ++Shape)
 				{
 					const double Z = Place.Bottom;
 					for (const FVector2D& Point : Place.Zone[Shape].Points)
@@ -1266,13 +1269,29 @@ namespace DreamCitySettlePrivate
 						double Value = 0.0;
 						if (Inputs.Fields->Sample(Zone.Field, FVector(Point, Z), Piece.Class, Piece.Layer, Value) && Value > Zone.Above)
 						{
-							OutWhat = ZoneName(Zone.Zone);
-							return true;
+							bPainted = true;
+							break;
 						}
 					}
 				}
+				if (bPainted && bAnchor && KeepsAnchors(Rule))
+				{
+					OutKeptIn = OutKeptIn.IsNone() ? ZoneName(Zone.Zone) : OutKeptIn;
+				}
+				else if (bPainted)
+				{
+					OutWhat = ZoneName(Zone.Zone);
+					return true;
+				}
 			}
 			return false;
+		}
+
+		/** Whether a zone lets an anchor stand in it where it was laid: as its rule says, Keep where it says nothing, as the
+		 *  built-in table's do. */
+		bool KeepsAnchors(const int32 Rule) const
+		{
+			return !Rules || Rule == INDEX_NONE || Rules->Zones[Rule].Anchors == EDreamCitySettleAnchors::Keep;
 		}
 
 		/** Whether a zone lets a piece stand in it: what it allows, a place's own, or no higher than Sight's Height. */
@@ -1465,6 +1484,7 @@ namespace DreamCitySettlePrivate
 			Said.At = Piece.At;
 			Said.Source = Streets[Piece.Entry].Source;
 			Said.Reason = Reason;
+			Said.Stage = Piece.Stage;
 			Said.What = What;
 			Said.Other = Other;
 			Said.Tags = Piece.Tags;
@@ -1728,9 +1748,14 @@ int32 FDreamCitySettleReport::LeftFor(const EDreamCitySettleReason Reason) const
 FString FDreamCitySettleReport::Summary() const
 {
 	const FString By = Table.IsNone() ? FString(TEXT("the built-in table")) : FString::Printf(TEXT("settle table %s"), *Table.ToString());
-	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept"),
+	int32 Anchors = 0;
+	for (const FDreamCitySettleLeft& Each : Left)
+	{
+		Anchors += Each.Reason == EDreamCitySettleReason::Zone && Each.Stage == EDreamCitySettleStage::Anchor ? 1 : 0;
+	}
+	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept"),
 		Pieces, *By, Kept, Moved, Left.Num(),
-		LeftFor(EDreamCitySettleReason::Zone), LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
+		LeftFor(EDreamCitySettleReason::Zone), Anchors, LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
 		LeftFor(EDreamCitySettleReason::Cap), InZone.Num());
 }
 
