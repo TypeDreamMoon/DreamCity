@@ -6,6 +6,7 @@
 #include "KitMeshes/DreamCityKitPieceBuilder.h"
 
 class UMaterial;
+class UMaterialFunction;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
 class UMaterialParameterCollection;
@@ -44,6 +45,15 @@ namespace DreamCity::KitMeshes
 
 	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
+
+	/** Where a pack's own material for a window -- a room seen through its glass -- finds how the library lights it at night. */
+	inline constexpr const TCHAR* WindowFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWindow");
+
+	/** A window as the library's masters light it at night (Kits.md, Lit windows), for a pack's own material to light its glass
+	 *  the same: Lit, how bright the window is lit -- Night times its own light, 0 where it is not lit or is no window -- and
+	 *  Colour, the colour it is lit in, white for no window. It reads the instance's custom data 4 to 7 and Parameters' Hour
+	 *  and Night. */
+	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");

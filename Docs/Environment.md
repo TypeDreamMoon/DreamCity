@@ -62,3 +62,22 @@ The layer holds what the city changes against the landscape's other visible laye
 so writing again after the city is baked again writes it afresh, the landscape's own layers stay as they were, and taking
 the layer away takes the city out. It can be undone, and what is said goes to the Dream City message log. In C++,
 `DreamCityEditor::WriteCityToLandscape`; `DreamCity::LandscapeHeightAt` says the height it gives a point.
+
+## The time of day
+
+A city has one time, the hour of the day, and how dark it is is worked out from it (`Runtime.md`, By night): its night
+component's `Hour` -- from the level's sun, the agents' clock or as set, the clock kept to it -- and its `Night`, as
+`/DreamCity/Materials/MPC_DreamCity` has them both for materials. From the hour, the sun stands
+`90 - 15 * |Hour - 12|` degrees up, and `Night` is `FromSunElevation` of that: 0 with the sun 4 degrees up or more, 1
+with it 6 under or more, `t * t * (3 - 2t)` between, `t` being `(4 - elevation) / 10`.
+
+| Hour | The sun | Night |
+| --- | --- | --- |
+| 6:16 to 17:44 | 4 degrees up or more | 0 |
+| 18:00, 6:00 | on the horizon | 0.35 |
+| 18:04, 5:56 | a degree under | 0.5 |
+| 18:24 to 5:36 | 6 degrees under or more | 1 |
+
+What changes with the night goes by this: windows lit as the hour says, lamps as `Night` does, and what a game or the
+agents change at dusk -- a stall packed away as `Night` passes a half, a shop shut at its hour -- read the component's
+`Hour` and `Night`, or the collection's, never a clock of their own.

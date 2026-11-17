@@ -187,8 +187,9 @@ bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
 	City->City = Data;
 	UDreamCityNightComponent& Night = *City->Night;
 	Night.bFollowSun = false;
+	Night.bFollowClock = false;
 	Night.bSetMaterials = false;
-	Night.Night = 1.0f;
+	Night.Hour = 22.0f;
 	Night.MaxLights = 4;
 	Night.ShadowedLights = 2;
 	Night.Refresh(FVector(-500.0, 0.0, 200.0));

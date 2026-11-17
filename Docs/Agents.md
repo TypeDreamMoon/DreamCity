@@ -121,6 +121,11 @@ traffic or crowd made later starts where it is, so its lights are where they wou
 How it starts is the project's: **Project Settings → Plugins → Dream City Agents** (`UDreamCityAgentsSettings`): the hour
 a round begins at, how long a day lasts on the clock, whether the hour is held and at what, how fast the clock runs.
 
+It is the world's city clock (`IDreamCityClock`, `DreamCityNight.h`), the one a city's night goes by too (`Runtime.md`, By
+night): where a level's sun says the hour -- when it is first seen and whenever it moves -- or a city's night is set to an
+hour of its own, the clock is set to it, and between, the night goes by the clock; so the windows are lit, and the agents
+move, by one hour.
+
 ## Finding one another
 
 Every traffic, crowd and trains component is the subsystem's while it is registered (`FindAgents`). A crowd crosses by

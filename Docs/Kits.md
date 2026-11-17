@@ -176,6 +176,28 @@ and a group of pieces none of which is a window, nothing more than before
 through the glass -- reads them as these indices with a Per Instance Custom Data node, default 0. The library's kits say
 `window` of their glass and their shop fronts.
 
+The library's masters light a window at night as the hour (`Runtime.md`, By night) and what it is for say
+(`DreamCity::Night::WindowShare`, `WindowLit`, `DreamCityNight.h`): of the windows of a use, the share its table gives for the
+hour -- an hour apart, straight between -- are lit, those whose own random is under it, each a little brighter or dimmer than
+the next, times `Night`:
+
+| | Lit |
+| --- | --- |
+| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning |
+| A shop's front | while it is open, ten to ten (97 %), few after |
+| An office | through the working day (90 %), few after; and whole floors stay lit into the evening -- a fifth to a quarter of them from six to nine, fewer into the small hours -- every window of a floor, by its building's random and the floor, 3.2 m a storey (`StoreyHeight`) |
+| Anything else | as a home, fewer |
+
+A home's are lit warm, a shop's nearly white, an office's cool, each building leaning its own way (`WindowColour`). A piece
+that is no window is lit as before, as its material's `NightShare` says
+(`DreamCity.Night.WindowsAreLitAsTheHourAndWhatTheyAreForSay`).
+
+A pack's own window material lights its glass the same with the material function `/DreamCity/Materials/MF_DreamCityWindow`:
+its `Lit` is how bright the window is lit -- `Night` times its own light, 0 where it is not lit or is no window -- and its
+`Colour` the colour it is lit in; its glow is `Colour` times `Lit` times as bright as it likes. The function and the masters
+are made from the same code (`WindowLitCode`, `WindowColourCode`), so they light a window alike
+(`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
+
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
@@ -596,7 +618,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`
   times `NightGlow`, in `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
-  gives its corners, from its identity, in their colour's alpha -- white otherwise. A street lamp's `Lens` lights at night, every one; two windows in five
+  gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
+  is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
   of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to

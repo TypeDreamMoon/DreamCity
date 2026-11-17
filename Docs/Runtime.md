@@ -245,11 +245,28 @@ again on other hardware.
 ## By night
 
 The library's materials read the time of day from one collection of parameters, `/DreamCity/Materials/MPC_DreamCity`:
-its `Night` is 0 by day and 1 at night, between at dusk and dawn, and what gives light at night gives it as it darkens
-(`Kits.md`, The library's meshes). A city's actor sets it with its `UDreamCityNightComponent` (`DreamCityNight.h`): from
-the level's sun -- its directional light that is the atmosphere's sun, else its first -- light with the sun 4 degrees up
-and dark from 6 degrees under the horizon, smoothly between (`DreamCity::Night::FromSunElevation`), or as its `Night`
-says with `bFollowSun` off; a level whose own day and night sets the collection turns `bSetMaterials` off.
+its `Hour`, the hour of the day, 0 to 24 (noon unless set), and its `Night`, how dark that hour is, 0 by day and 1 at
+night, between at dusk and dawn. What gives light at night gives it as it darkens (`Kits.md`, The library's meshes), and a
+building's windows are lit as the hour says (`Kits.md`, Lit windows). A city's actor sets both with its
+`UDreamCityNightComponent` (`DreamCityNight.h`).
+
+There is one time, the component's `Hour`, and `Night` is always worked out from it: the sun stands 90 degrees up at noon
+and 15 an hour lower either side (`DreamCity::Night::ElevationAt`), and it is light with it 4 degrees up, dark from 6
+under the horizon, smoothly between (`FromSunElevation`, `FromHour`) -- light from 6:16 to 17:44, dark from 18:24 to
+5:36, half dark at 18:04 and 5:56 (`Environment.md`, The time of day). The hour comes from, in turn:
+
+- the level's sun, with `bFollowSun` (on): its directional light that is the atmosphere's sun, else its first, at the
+  hour it stands at on that path (`HourFromSun`) -- after noon while it sinks, before while it climbs, and when first seen
+  on the side of noon `Hour` is on. It sets the hour when it is first seen and whenever it moves, and all the while where
+  no clock is followed, so a sun that stands still does not hold the day back;
+- else the world's city clock, with `bFollowClock` (on), where the world has one (`IDreamCityClock`): the agents'
+  (`Agents.md`, The city's clock), in a game and in Play In Editor; the hour runs on as the clock does;
+- else `Hour` as it is set.
+
+Where the hour is not the clock's, the clock is set to it, so the agents, and what goes by them, go by the hour the
+windows are lit by: a city's night and its agents keep one time
+(`DreamCity.Night.TheCityGoesByOneHourTheSunsTheClocksOrTheOneSet`). A level whose own day and night sets the collection
+turns `bSetMaterials` off, and sets `Hour` and `Night` together as `FromHour` does.
 
 A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
 place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. While it is dark the component
