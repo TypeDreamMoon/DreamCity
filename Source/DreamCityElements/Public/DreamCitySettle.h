@@ -67,11 +67,15 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleReport
 	int32 Moved = 0;
 	TArray<FDreamCitySettleLeft> Left;
 
+	/** The anchors that stand where a zone keeps ground clear, kept there all the same: what is said of each as of a piece
+	 *  left out, What the zone. */
+	TArray<FDreamCitySettleLeft> InZone;
+
 	double Seconds = 0;
 
 	int32 LeftFor(EDreamCitySettleReason Reason) const;
 
-	/** One line: how many kept, moved and left out, and why. */
+	/** One line: how many kept, moved and left out, and why, and how many anchors stand in a zone. */
 	FString Summary() const;
 };
 

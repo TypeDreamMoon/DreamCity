@@ -1091,7 +1091,10 @@ namespace DreamCitySettlePrivate
 		// ---------------------------------------------------------------- placing
 
 		/** Why a piece cannot stand at Place; false where it can. */
-		bool Forbidden(const int32 Index, const FPlace& Place, const bool bMoved, EDreamCitySettleReason& OutReason, FName& OutWhat, FDreamCityId& OutOther) const
+		/** Why a piece cannot stand at Place; false where it can -- an anchor where a zone keeps ground clear too, the zone in
+		 *  OutInZone. */
+		bool Forbidden(const int32 Index, const FPlace& Place, const bool bMoved, EDreamCitySettleReason& OutReason, FName& OutWhat, FDreamCityId& OutOther,
+			FName& OutInZone) const
 		{
 			const FPiece& Piece = Pieces[Index];
 			const FDreamCityDressedStreet& Street = Streets[Piece.Entry];
@@ -1111,11 +1114,17 @@ namespace DreamCitySettlePrivate
 					}
 				}
 			}
-			// The zones.
-			if (InZone(Piece, Street, Place, OutWhat))
+			// The zones; an anchor -- a lamp, a signal, a stop's sign -- stands where it was laid all the same, and is said.
+			FName Zone;
+			if (InZone(Piece, Street, Place, Zone))
 			{
-				OutReason = EDreamCitySettleReason::Zone;
-				return true;
+				if (Piece.Stage != EDreamCitySettleStage::Anchor)
+				{
+					OutReason = EDreamCitySettleReason::Zone;
+					OutWhat = Zone;
+					return true;
+				}
+				OutInZone = Zone;
 			}
 			if (!Rules)
 			{
@@ -1371,7 +1380,8 @@ namespace DreamCitySettlePrivate
 					return;
 				}
 			}
-			bool bPlaced = !Forbidden(Index, Piece.Laid, false, Reason, What, Other);
+			FName KeptIn;
+			bool bPlaced = !Forbidden(Index, Piece.Laid, false, Reason, What, Other, KeptIn);
 			if (bPlaced)
 			{
 				Outcome.Place = Piece.Laid;
@@ -1388,7 +1398,8 @@ namespace DreamCitySettlePrivate
 					EDreamCitySettleReason Ignored;
 					FName IgnoredWhat;
 					FDreamCityId IgnoredOther;
-					if (TryAt(Piece, Sign * Step * SettleStep, Tried, Straight, World) && !Forbidden(Index, Tried, true, Ignored, IgnoredWhat, IgnoredOther))
+					KeptIn = NAME_None;
+					if (TryAt(Piece, Sign * Step * SettleStep, Tried, Straight, World) && !Forbidden(Index, Tried, true, Ignored, IgnoredWhat, IgnoredOther, KeptIn))
 					{
 						bPlaced = true;
 						Outcome.bMoved = true;
@@ -1405,6 +1416,10 @@ namespace DreamCitySettlePrivate
 				return;
 			}
 			Outcome.bKept = true;
+			if (!KeptIn.IsNone())
+			{
+				Note(Report.InZone, Index, EDreamCitySettleReason::Zone, KeptIn, FDreamCityId());
+			}
 			if (Outcome.bMoved)
 			{
 				++Report.Moved;
@@ -1438,15 +1453,21 @@ namespace DreamCitySettlePrivate
 
 		void Leave(const int32 Index, const EDreamCitySettleReason Reason, const FName What, const FDreamCityId& Other, FDreamCitySettleReport& Report)
 		{
+			Note(Report.Left, Index, Reason, What, Other);
+		}
+
+		/** What is said of a piece, into List. */
+		void Note(TArray<FDreamCitySettleLeft>& List, const int32 Index, const EDreamCitySettleReason Reason, const FName What, const FDreamCityId& Other) const
+		{
 			const FPiece& Piece = Pieces[Index];
-			FDreamCitySettleLeft& Left = Report.Left.AddDefaulted_GetRef();
-			Left.Id = Piece.Id;
-			Left.At = Piece.At;
-			Left.Source = Streets[Piece.Entry].Source;
-			Left.Reason = Reason;
-			Left.What = What;
-			Left.Other = Other;
-			Left.Tags = Piece.Tags;
+			FDreamCitySettleLeft& Said = List.AddDefaulted_GetRef();
+			Said.Id = Piece.Id;
+			Said.At = Piece.At;
+			Said.Source = Streets[Piece.Entry].Source;
+			Said.Reason = Reason;
+			Said.What = What;
+			Said.Other = Other;
+			Said.Tags = Piece.Tags;
 		}
 
 		// ---------------------------------------------------------------- the walks
@@ -1707,10 +1728,10 @@ int32 FDreamCitySettleReport::LeftFor(const EDreamCitySettleReason Reason) const
 FString FDreamCitySettleReport::Summary() const
 {
 	const FString By = Table.IsNone() ? FString(TEXT("the built-in table")) : FString::Printf(TEXT("settle table %s"), *Table.ToString());
-	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d under what is over a street, %d too near another, %d over a limit, %d over a cap)"),
+	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept"),
 		Pieces, *By, Kept, Moved, Left.Num(),
 		LeftFor(EDreamCitySettleReason::Zone), LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
-		LeftFor(EDreamCitySettleReason::Cap));
+		LeftFor(EDreamCitySettleReason::Cap), InZone.Num());
 }
 
 namespace DreamCity

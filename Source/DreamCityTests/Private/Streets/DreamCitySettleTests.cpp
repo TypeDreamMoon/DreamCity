@@ -386,7 +386,7 @@ bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
 	Inputs.Classes = City.Definition.Classes;
 	Inputs.bKeepRight = City.Definition.bKeepRight;
 	// Of each zone the town makes: what stood in it as the profiles laid it, and what stands in it settled -- a piece by its
-	// origin, unless the zone allows it or it was laid for that very place.
+	// origin, unless the zone allows it, it was laid for that very place, or it is an anchor, which stands there all the same.
 	for (const FDreamCitySettleZoneRule& Zone : Table->Settle.Zones)
 	{
 		if (Zone.Zone == EDreamCitySettleZone::Painted)
@@ -411,12 +411,17 @@ bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
 					const int32 Slot = Kit ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 					const bool bAllowed = Slot != INDEX_NONE && Kit->Slots[Slot].Tags.ContainsByPredicate([&Zone](const FString& Tag) { return Zone.Allow.Contains(FName(Tag)); });
 					const bool bLow = Zone.Zone == EDreamCitySettleZone::Sight && Slot != INDEX_NONE && Kit->Slots[Slot].Size.Z <= Zone.Height;
+					const bool bAnchor = Slot != INDEX_NONE && Kit->Slots[Slot].Tags.ContainsByPredicate([Table](const FString& Tag)
+					{
+						const FDreamCitySettleClass* Class = Table->Settle.FindClass(FName(Tag));
+						return Class && Class->Stage == EDreamCitySettleStage::Anchor;
+					});
 					const FVector2D At(Instance.Transform.GetLocation());
 					if (Instance.Transform.GetLocation().Z > 100.0)
 					{
 						continue;
 					}
-					Count += !bAllowed && !bLow && Rings.ContainsByPredicate([&At](const TArray<FVector2D>& Ring) { return FDreamCityDressingGround{ { Ring }, {} }.Holds(At); }) ? 1 : 0;
+					Count += !bAllowed && !bLow && !bAnchor && Rings.ContainsByPredicate([&At](const TArray<FVector2D>& Ring) { return FDreamCityDressingGround{ { Ring }, {} }.Holds(At); }) ? 1 : 0;
 				}
 			}
 			return Count;
@@ -427,6 +432,10 @@ bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("nothing %s forbids stands in it"), *Name), After, 0);
 	}
 	TestTrue(FString::Printf(TEXT("pieces were left out for the zones (%s)"), *Built.Settled.Summary()), Built.Settled.LeftFor(EDreamCitySettleReason::Zone) > 0);
+	TestFalse(TEXT("what stands in a zone all the same is an anchor, a lamp"), Built.Settled.InZone.ContainsByPredicate([](const FDreamCitySettleLeft& Each)
+	{
+		return !Each.Tags.Contains(TEXT("lamp")) || Each.What.IsNone();
+	}));
 	TestTrue(TEXT("and said at the city's Settle"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
 	{
 		return Each.Code == DreamCity::DctCodes::Settled && Each.Severity == EDreamCityDiagnosticSeverity::Info && Each.Line > 0;
@@ -874,6 +883,33 @@ bool FDreamCitySettleNearTest::RunTest(const FString& Parameters)
 	const double Near = Nodes.Near(EDreamCityNear::Stop, FVector(10000.0, 6000.0, 0.0), 0);
 	TestTrue(FString::Printf(TEXT("a block's middle is some way from the nearest stop (%.0f cm)"), Near), Near > 500.0 && Near < DreamCity::NearReach);
 	TestEqual(TEXT("and far out of town, as far as it looks"), Nodes.Near(EDreamCityNear::Door, FVector(100000.0, 100000.0, 0.0), 0), DreamCity::NearReach);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleAnchorTest, "DreamCity.Settle.AnAnchorStandsInAZoneAndIsSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleAnchorTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	// A lamp, an anchor, and a bin each in a door's way; and a lamp under what is over the street.
+	FGround Ground;
+	Ground.AddDoor(FVector2D(0.0, 300.0), FVector2D(0.0, -300.0));
+	Ground.AddDoor(FVector2D(1000.0, 300.0), FVector2D(1000.0, -300.0));
+	const FDreamCityId Lamp = Ground.Add(TEXT("Lamp"), FVector2D(0.0, 0.0));
+	const FDreamCityId Bin = Ground.Add(TEXT("Bin"), FVector2D(1000.0, 0.0));
+	const FDreamCityId Under = Ground.Add(TEXT("Lamp"), FVector2D(2000.0, 0.0));
+	const FDreamCityCeilings Over(TArray<FDreamCityCeiling>{ FDreamCityCeiling::Level({ FVector2D(1900, -100), FVector2D(2100, -100), FVector2D(2100, 100), FVector2D(1900, 100) }, 400.0, 100.0) });
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules, nullptr, &Over);
+	TestTrue(TEXT("the lamp stands in the door's way all the same"), Ground.Find(Lamp) != nullptr);
+	TestTrue(TEXT("and is said, with the zone"), Report.InZone.Num() == 1 && Report.InZone[0].Id == Lamp && Report.InZone[0].What == TEXT("Door"));
+	TestTrue(TEXT("the bin, a filler, is left out"), !Ground.Find(Bin));
+	TestTrue(TEXT("a lamp under what is over the street is left out all the same"), !Ground.Find(Under) && Report.LeftFor(EDreamCitySettleReason::Overhead) == 1);
+	TestTrue(FString::Printf(TEXT("the summary counts it (%s)"), *Report.Summary()), Report.Summary().Contains(TEXT("1 anchors stand in a zone")));
 	return true;
 }
 

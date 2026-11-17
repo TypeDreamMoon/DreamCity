@@ -148,8 +148,9 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 // The rail is a span every metre or so with a post between; a span or a post any of whose length an opening reaches is left
 // out, so the rail ends at a post on either side of it, a metre from it at most. A bin stands every 12 m where Crowd is more
 // than its own draw, and litter lies every 4 m where Litter is: each place's draw is its own, so more of either adds to what
-// stands, and moves nothing. Lamps as a Street's. What else stands in an opening is the city's table's to keep out of it
-// (Grammar.md, Settle tables: zone Painted).
+// stands, and moves nothing. Lamps as a Street's, though none in an opening: a lamp is an anchor, which no zone takes away,
+// so the profile keeps it out itself. What else stands in an opening is the city's table's to keep out of it (Grammar.md,
+// Settle tables: zone Painted).
 profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
@@ -174,8 +175,10 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
     LeftVerge -> nil
     Gap(Size = 10m, Scalable) -> nil
-    RightLamp(Size = 40cm) -> RightPost RightGlow
-    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightLamp(Size = 40cm) when field.Opening.max > 0.5 -> nil
+    RightLamp -> RightPost RightGlow
+    LeftLamp(Size = 40cm) when field.Opening.max > 0.5 -> nil
+    LeftLamp -> LeftPost LeftGlow
     RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
     LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
