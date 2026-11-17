@@ -19,6 +19,7 @@
 #include "DreamCityNodes.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityPlay.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
 #include "DreamCitySettle.h"
@@ -1640,6 +1641,27 @@ namespace DreamCity::Project
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
 
+		// The lots the city's rules of play keep open (City.md, Rules of play): laid out with nothing to grow on them, before
+		// anything grows -- so no way out opens from them, and what is dressed and settled round them is as round open ground. A
+		// lot a hand changed is the hand's, kept as it changed it.
+		Out.Played.SetNum(City.Definition.Rules.Num());
+		if (City.Definition.Rules.ContainsByPredicate([](const FDreamCityPlayRule& Rule) { return Rule.Play == EDreamCityPlay::Open; }))
+		{
+			TSet<FDreamCityId> Held;
+			if (Overrides)
+			{
+				for (const TPair<FDreamCityId, const FDreamCityLotOverride*>& Each : Overrides->LotsById())
+				{
+					Held.Add(Each.Key);
+				}
+				for (const TPair<FDreamCityId, FDreamCityId>& Follows : DreamCity::FollowLots(*Overrides, Out.Layout.Lots))
+				{
+					Held.Add(Follows.Value);
+				}
+			}
+			DreamCity::Play::OpenLots(Out.Layout, City.Definition.Rules, Held, Out.Played);
+		}
+
 		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand. An override
 		// whose lot is gone applies to the lot like it that stands where its anchor says it stood, as that lot's own.
 		TSet<FDreamCityId> LotsMade;
@@ -2035,7 +2057,23 @@ namespace DreamCity::Project
 			Settling.Fields = Dressing.Fields;
 			Settling.Classes = City.Definition.Classes;
 			Settling.bKeepRight = City.Definition.bKeepRight;
+			// The cover the rules of play keep along their roads laid first, as anchors the rest gives way to; and once all is
+			// settled, what stands too high where a rule lowers the dressing taken away. Hands come after, at the bake.
+			DreamCity::Play::LayCover(Out.Streets, Out.Layout, City.Definition.Rules, SlotOf, Out.Played);
 			Out.Settled = DreamCity::Settle(Out.Streets, Out.Layout, Settling, SlotOf);
+			DreamCity::Play::CountCover(Out.Streets, City.Definition.Rules, Out.Played);
+			DreamCity::Play::Lower(Out.Streets, City.Definition.Rules, SlotOf, Out.Played);
+			for (int32 Index = 0; Index < City.Definition.Rules.Num(); ++Index)
+			{
+				const FDreamCityPlayRule& Rule = City.Definition.Rules[Index];
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::RulePlayed;
+				Said.Severity = EDreamCityDiagnosticSeverity::Info;
+				Said.File = City.File;
+				Said.Line = Rule.Position.Line;
+				Said.Column = Rule.Position.Column;
+				Said.Message = Out.Played[Index].Summary(Rule);
+			}
 			UE_LOG(LogDreamCity, Display, TEXT("%s (%.2f s)"), *Out.Settled.Summary(), Out.Settled.Seconds);
 			if (Settling.Rules)
 			{

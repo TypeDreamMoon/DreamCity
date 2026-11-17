@@ -11,6 +11,7 @@
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityGrowCache.h"
 #include "DreamCityKit.h"
+#include "DreamCityPlay.h"
 #include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
 
@@ -126,6 +127,9 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 
 	/** What settling the dressing kept, moved and left out, and why. */
 	FDreamCitySettleReport Settled;
+
+	/** What each of the city's rules of play did, by its index (City.md, Rules of play). */
+	TArray<FDreamCityPlayReport> Played;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a

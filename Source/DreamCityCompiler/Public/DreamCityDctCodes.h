@@ -39,6 +39,10 @@ namespace DreamCity::DctCodes
 	/** A preset no import holds, or a grammar named as one; or a preset's kit the city draws nothing with, or a palette or colour
 	 *  of it the kit does not have. */
 	inline const TCHAR* const PresetNotFound = TEXT("DCT2098");
+	/** A rule of play that does not say one thing to do, or where: no Area, no road drawn by its Along, no Every or Lay. */
+	inline const TCHAR* const RuleWrong = TEXT("DCT2099");
+	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
+	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 
 	// Assets.
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");
