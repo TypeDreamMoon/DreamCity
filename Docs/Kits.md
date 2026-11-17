@@ -507,7 +507,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
   onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The tree is drawn for the
-  city's season (Seasons above): in autumn its crown in `MI_LeavesAutumn`, rust going to ochre, and in winter
+  city's season (Seasons above): in autumn its crown in `MI_LeavesAutumn`, a dull brownish rust going to ochre, of a kind with the fallen leaves, and in winter
   `SM_TreeBare`, its grate, trunk and bare boughs in the same box; and `SnowPile` is snow shovelled into a heap along a kerb,
   40 cm across, 1.2 m down Y and 25 cm high, in `MI_Snow`. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
