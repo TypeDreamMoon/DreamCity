@@ -1626,8 +1626,11 @@ namespace DreamCityDataVersion
 		WaysOut = 32,
 		/** What its fills laid, for keeping its small roads. */
 		Fills = 33,
+		/** Its dressing settled among itself, as its table says: what stands where it was laid, where it was moved to, what was
+		 *  left out. */
+		Settled = 35,
 
-		Latest = Fills,
+		Latest = Settled,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1787,6 +1790,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::WaysOut, !Lots.IsEmpty(), TEXT("the ways from its garages and doors to its streets") },
 		// Fills are as old as blocks: one could have laid roads in any of them.
 		{ Version::Fills, !Blocks.IsEmpty(), TEXT("what its fills laid, for keeping its small roads") },
+		{ Version::Settled, !StreetPieces.IsEmpty(), TEXT("its dressing settled among itself") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

@@ -138,4 +138,8 @@ namespace DreamCity::Connections
 
 	/** Where nothing a street profile stands may be: each driveway across the sidewalk, street line to kerb. */
 	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> Driveways(TConstArrayView<FDreamCityConnection> Connections);
+
+	/** Where a way on foot out of a building comes to the kerb: from where it crosses the street line, across the sidewalk to
+	 *  the nearer edge of its road's carriageway; its end, at the street line, where its road has none. */
+	DREAMCITYELEMENTS_API FVector Kerb(const FDreamCityLayout& Layout, const FDreamCityConnection& Connection);
 }

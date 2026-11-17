@@ -20,6 +20,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
+#include "DreamCitySettle.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
 #include "Hash/xxhash.h"
@@ -1776,38 +1777,8 @@ namespace DreamCity::Project
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
 		Out.Streets.Append(DreamCity::DressGores(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
 		Out.Streets.Append(DreamCity::DressSkybridges(Out.Layout, ProfileOf, KitOf, Dressing));
-		const auto SlotOf = [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
-		{
-			const FDreamCityGrammarIR* Grammar = ProfileOf(Profile);
-			const FDreamCityKit* Kit = Grammar ? KitOf(Grammar->Kit) : nullptr;
-			const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
-			return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
-		};
-		const FDreamCityCeilings Over = DreamCity::Ceilings(Out.Layout);
-		DreamCity::KeepUnderCeilings(Out.Streets, Out.Layout, Over, SlotOf);
-		// Nothing stands across a driveway.
-		const TArray<TArray<FVector2D>> Driveways = DreamCity::Connections::Driveways(Out.Layout.Connections);
-		if (!Driveways.IsEmpty())
-		{
-			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Driveways, SlotOf);
-		}
-		// The bus and tram stops, each dressed with its line's profile; what the road's profile stood there first left out.
-		TArray<FDreamCityDressedStreet> Stops = DreamCity::DressStops(Out.Layout, City.Definition.Routes, City.Definition.bKeepRight, ProfileOf, KitOf, Dressing);
-		if (!Stops.IsEmpty())
-		{
-			TArray<TArray<FVector2D>> Taken;
-			for (const FDreamCityDressedStreet& Stop : Stops)
-			{
-				FDreamCityStreetPiece Piece;
-				if (DreamCity::StopPiece(Out.Layout, Stop.Line, Stop.Stop, City.Definition.bKeepRight, Piece))
-				{
-					Taken.Add(DreamCity::StopGround(Piece));
-				}
-			}
-			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Taken, SlotOf);
-			DreamCity::KeepUnderCeilings(Stops, Out.Layout, Over, SlotOf);
-			Out.Streets.Append(MoveTemp(Stops));
-		}
+		// The bus and tram stops, each dressed with its line's profile.
+		Out.Streets.Append(DreamCity::DressStops(Out.Layout, City.Definition.Routes, City.Definition.bKeepRight, ProfileOf, KitOf, Dressing));
 		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar), each piece of it as a lot of its
 		// own; what each grammar said of it, each thing once.
 		{
@@ -1815,24 +1786,56 @@ namespace DreamCity::Project
 			TArray<FDreamCityDressedStreet> Grounds = DreamCity::DressOpenGround(Out.Layout, City.Definition, ProfileOf, KitOf, Dressing, &Open);
 			int32 Placed = 0;
 			TSet<FString> Said;
-			for (FDreamCityDressedStreet& Ground : Grounds)
+			for (FDreamCityDressedStreet& Piece : Grounds)
 			{
-				for (const FDreamCityDiagnostic& Diagnostic : Ground.Output.Diagnostics)
+				for (const FDreamCityDiagnostic& Diagnostic : Piece.Output.Diagnostics)
 				{
 					if (Said.Num() < 16 && !Said.Contains(Diagnostic.Message))
 					{
 						Said.Add(Diagnostic.Message);
-						UE_LOG(LogDreamCity, Warning, TEXT("Dressing open ground with %s: %s"), *Ground.Profile.ToString(), *Diagnostic.ToString());
+						UE_LOG(LogDreamCity, Warning, TEXT("Dressing open ground with %s: %s"), *Piece.Profile.ToString(), *Diagnostic.ToString());
 					}
 				}
-				Ground.Output.Diagnostics.Reset();
-				Placed += Ground.Output.Instances.Num();
+				Piece.Output.Diagnostics.Reset();
+				Placed += Piece.Output.Instances.Num();
 			}
 			if (Open > 0)
 			{
 				UE_LOG(LogDreamCity, Display, TEXT("Dressed %d of %d pieces of open ground with the city's grammars: %d pieces placed"), Grounds.Num(), Open, Placed);
 			}
 			Out.Streets.Append(MoveTemp(Grounds));
+		}
+		// All of it settled among itself as the city's table says (City.md, Settling): what stands where a zone keeps clear,
+		// under what is over a street, or too near what was placed before it, moved along its row or left out.
+		{
+			const auto SlotOf = [&ProfileOf, &KitOf](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
+			{
+				const FDreamCityGrammarIR* Grammar = ProfileOf(Profile);
+				const FDreamCityKit* Kit = Grammar ? KitOf(Grammar->Kit) : nullptr;
+				const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
+				return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
+			};
+			const FDreamCityCeilings Over = DreamCity::Ceilings(Out.Layout);
+			const FDreamCityGrammarIR* Table = City.Definition.Settle.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Settle);
+			FDreamCitySettleInputs Settling;
+			Settling.Rules = Table && Table->bSettle ? &Table->Settle : nullptr;
+			Settling.Table = Settling.Rules ? City.Definition.Settle : NAME_None;
+			Settling.Ceilings = &Over;
+			Settling.Fields = Dressing.Fields;
+			Settling.Classes = City.Definition.Classes;
+			Settling.bKeepRight = City.Definition.bKeepRight;
+			Out.Settled = DreamCity::Settle(Out.Streets, Out.Layout, Settling, SlotOf);
+			UE_LOG(LogDreamCity, Display, TEXT("%s (%.2f s)"), *Out.Settled.Summary(), Out.Settled.Seconds);
+			if (Settling.Rules)
+			{
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = Settled;
+				Said.Severity = EDreamCityDiagnosticSeverity::Info;
+				Said.File = City.File;
+				Said.Line = City.Definition.SettlePosition.Line;
+				Said.Column = City.Definition.SettlePosition.Column;
+				Said.Message = Out.Settled.Summary();
+			}
 		}
 		for (FDreamCityDressedStreet& Street : Out.Streets)
 		{

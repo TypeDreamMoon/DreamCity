@@ -54,4 +54,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ClaimedLotGone = TEXT("DCT6003");
 	inline const TCHAR* const MovedStationGone = TEXT("DCT6004");
 	inline const TCHAR* const OverrideFollows = TEXT("DCT6005");
+
+	// Settling the dressing.
+	inline const TCHAR* const Settled = TEXT("DCT9001");
 }

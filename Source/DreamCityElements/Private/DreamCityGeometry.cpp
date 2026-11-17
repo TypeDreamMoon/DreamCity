@@ -82,6 +82,45 @@ namespace DreamCityGeometry
 		return bInside;
 	}
 
+	bool Overlaps(const TConstArrayView<FVector2D> Ring, const TConstArrayView<FVector2D> Footprint)
+	{
+		for (const FVector2D& Point : Footprint)
+		{
+			if (PointInRing(Point, Ring))
+			{
+				return true;
+			}
+		}
+		if (Footprint.Num() < 3)
+		{
+			return false;
+		}
+		for (const FVector2D& Point : Ring)
+		{
+			if (PointInRing(Point, Footprint))
+			{
+				return true;
+			}
+		}
+		// Two edges crossing: each one's ends either side of the other.
+		const auto Side = [](const FVector2D& P, const FVector2D& Q, const FVector2D& R) { return FVector2D::CrossProduct(Q - P, R - P); };
+		for (int32 A = 0; A < Ring.Num(); ++A)
+		{
+			const FVector2D& P = Ring[A];
+			const FVector2D& Q = Ring[(A + 1) % Ring.Num()];
+			for (int32 B = 0; B < Footprint.Num(); ++B)
+			{
+				const FVector2D& R = Footprint[B];
+				const FVector2D& S = Footprint[(B + 1) % Footprint.Num()];
+				if ((Side(R, S, P) > 0.0) != (Side(R, S, Q) > 0.0) && (Side(P, Q, R) > 0.0) != (Side(P, Q, S) > 0.0))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	bool PointInPolygon(const FVector2D& Point, const FPolygon& Polygon)
 	{
 		if (!PointInRing(Point, Polygon.GetOuter().GetVertices()))

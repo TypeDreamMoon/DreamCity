@@ -261,6 +261,29 @@ namespace DreamCity::Connections
 		return Out;
 	}
 
+	FVector Kerb(const FDreamCityLayout& Layout, const FDreamCityConnection& Connection)
+	{
+		using namespace DreamCityConnectionsPrivate;
+		const TArray<FDreamCitySubEdge>& SubEdges = Layout.Network.SubEdges;
+		int32 SubEdge = INDEX_NONE;
+		for (int32 Index = 0; Index < SubEdges.Num() && SubEdge == INDEX_NONE; ++Index)
+		{
+			SubEdge = SubEdges[Index].Id == Connection.Road ? Index : SubEdge;
+		}
+		if (!Layout.Streets.Roads.IsValidIndex(SubEdge))
+		{
+			return Connection.To;
+		}
+		const FDreamCityRoadStrip& Carriageway = Layout.Streets.Roads[SubEdge].Carriageway;
+		FNearest Best;
+		for (const TArray<FVector>* Edge : { &Carriageway.Left, &Carriageway.Right })
+		{
+			const FNearest Here = NearestOn(*Edge, FVector2D(Connection.StreetLine));
+			Best = Here.Distance < Best.Distance ? Here : Best;
+		}
+		return Best.Piece == INDEX_NONE ? Connection.To : FVector(Best.Point.X, Best.Point.Y, Connection.StreetLine.Z);
+	}
+
 	TArray<FDreamCityConnection> Connect(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
 		const TConstArrayView<FDreamCityConnectionAnchor> Anchors, TArray<FDreamCityDiagnostic>& OutDiagnostics)
 	{

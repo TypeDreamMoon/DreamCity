@@ -467,7 +467,7 @@ people on foot, a bridge between buildings, or a tunnel's roof (`DreamCityCeilin
 one to within 50 cm of it is left out, and so is a point marked as high over the street there; and with either goes
 everything laid in the same cell of a split -- a pole, the lamp on its arm and the light and the wires marked on it go
 together, as a cell `Pole(Size = 60cm) -> Post Arm Glow Wire` lays them. What stands on the raised road's own deck is
-not under it, and stays (`DreamCity::KeepUnderCeilings`).
+not under it, and stays. It is left out as the city settles its dressing, by any table (`City.md`, Settling).
 
 ### Overhead wires
 

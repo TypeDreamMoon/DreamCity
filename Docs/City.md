@@ -797,7 +797,7 @@ The bake paves each from the building to the street line, 3 m wide for a garage 
 from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk
 lowered from its street line to a kerb 1 cm over the road the driveway's width, rising again over a 50 cm flare each side,
 the kerb's face left out there and following the flares down. What a street profile stands on the sidewalk across a
-driveway is left out, as under a stop's shelter; and each way stamps the field `Opening` with 1 over it (a driveway's from
+driveway is left out, as on a stop's stretch of it, as the city settles its dressing ([Settling](#settling)); and each way stamps the field `Opening` with 1 over it (a driveway's from
 the street line to past the kerb, a path's up to just past the street line, a little wider than each), so a profile that
 reads `field.Opening.max` -- in a city that declares `field Opening = amount();` -- ends its rail or hedge clear of it
 ([Fields](#fields)). A garage's door that meets no street is kept, unconnected, with why, and said (`DCT5801`); a door
@@ -995,6 +995,34 @@ a ramp 1.8 m wide runs down along it on the lower's side, from 1.5 m in from the
 8. Both are paved as plazas are, their sides as walls. A park that does not climb a step follows the ground as before. A
 block reserved whole as a park, a plaza or a square is open ground on ground of its own too, not a lot's terrace.
 
+### Settling
+
+Once the streets, the corners, the gores, the bridges, the stops and the open ground are dressed, the dressing is settled
+among itself, as the city's table says (`DreamCity::Settle`, `DreamCitySettle.h`): `Settle = EastAsia;` names a table the
+imports hold (Grammar.md, Settle tables); a city that names none is settled by the built-in one. What stands together -- the
+pieces and the points of one split's cell, a lamp's post with its light -- is one piece of it, and every piece of the city is
+placed in one order: the earliest stage first, of one stage the one that takes the most ground, of as much the least
+identity. Each stands where it was laid if nothing keeps that ground clear of it -- a zone of the table, or what is over the
+street (Ceilings) -- if it stands clear of every piece placed before it as far as their classes keep apart, and if its limit
+and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
+as far as its `Slide` lets it -- along a street on the street, bent on again where it comes to, and on ground of its own no
+farther than its ground -- to the first place it may stand; else it is left out. The cells of one split, laid as the profile
+wrote them, keep the rhythm it gave them: they are not kept apart from one another unless one of them moved. A decal keeps
+nothing away and is kept from nothing; only a limit holds it. The order is the whole city's and the same whatever the threads,
+and what a piece keeps or loses turns only on what was placed near it, so a change somewhere changes the dressing only as far
+as what stands near it in turn (`DreamCity.Settle.MovingADoorChangesOnlyWhatIsNearIt`).
+
+What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap -- and
+how many were kept and moved, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
+log and, for a city that names a table, at its `Settle` (`DCT9001`, info). A table no import holds, or a grammar or a profile
+named as one, is said there too (`DCT2094`, a warning), and the dressing settled by the built-in table; as is a limit a
+grammar or a profile counts against that the table does not declare, which then holds nothing.
+
+The built-in table is the dressing as it always was: no classes and nothing kept apart; the streets' dressing -- not the
+stops', not the open ground's -- kept clear of every driveway and of the stretch each stop takes, and everything but the open
+ground's clear of what is over the street; each piece measured by its slot's box and each point where it is, whatever
+footprint its terminal gave. A piece tagged `decal` is a decal under it too (`DreamCity.Settle.ACityWithoutATableIsAsItWas`).
+
 ### Dressing open ground
 
 `PlazaGrammar = Gardens;` and `ParkGrammar = Grove;` name grammars the open ground is dressed with: each plaza and square
@@ -1058,6 +1086,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |
 | | | DCT7002 | a zone names a grammar no import holds: left out (warning; project compile) |
 | | | DCT7003 | a zone covers no ground -- fewer than three points, or points in a line: left out (warning; project compile) |
+| | | DCT9001 | what settling the dressing by the city's table kept, moved and left out, and why (info; at `Settle`) |
 
 Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;

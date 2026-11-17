@@ -1,11 +1,28 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A settle table read as it is written.
+// The city's dressing settled among itself (DreamCity::Settle): a table read as it is written; any two pieces it keeps as far
+// apart as their classes say; nothing a zone forbids standing in it; an anchor never pushed out by a filler, and of one stage
+// the larger kept; the same city settled the same, to the bit, whatever order its dressing comes in; a change somewhere
+// changing only what stands near it; a piece moved along its row before it is left out; a limit and a cap holding; and a
+// city that names no table dressed as it always was.
 
+#include "DreamCityCeilings.h"
+#include "DreamCityConnections.h"
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityDctCodes.h"
 #include "DreamCityGrammarCodes.h"
+#include "DreamCityGroundDressing.h"
+#include "DreamCityLayout.h"
+#include "DreamCityProject.h"
+#include "DreamCitySettle.h"
+#include "DreamCityTerrain.h"
+#include "Fixtures/DreamCityProjectFixture.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Interfaces/IPluginManager.h"
+#include "Algo/Reverse.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -50,6 +67,197 @@ settle Test
 		}
 		Out = IR->Settle;
 		return true;
+	}
+
+	/** Pieces standing on a piece of open ground of their own, each alone in a cell of a split of its own unless a row is
+	 *  given, boxes of a kit -- a lamp 40 cm square, a tree 2 m, a bench 1.8 m by 70 cm, a bin 50 cm, a kiosk 2 m -- each
+	 *  its box's middle on its origin. */
+	struct FGround
+	{
+		FDreamCityLayout Layout;
+		TArray<FDreamCityDressedStreet> Streets;
+		FDreamCityKit Kit;
+		int32 Next = 0;
+
+		FGround()
+		{
+			const auto Slot = [this](const TCHAR* Name, const FVector& Size, const TCHAR* Tag)
+			{
+				FDreamCityKitSlot& Each = Kit.AddSlot(Name, Size, FVector(Size.X * 0.5, Size.Y * 0.5, 0.0));
+				Each.Tags.Add(Tag);
+			};
+			Slot(TEXT("Lamp"), FVector(40, 40, 600), TEXT("lamp"));
+			Slot(TEXT("Tree"), FVector(200, 200, 500), TEXT("tree"));
+			Slot(TEXT("Bench"), FVector(180, 70, 80), TEXT("bench"));
+			Slot(TEXT("Bin"), FVector(50, 50, 90), TEXT("bin"));
+			Slot(TEXT("Kiosk"), FVector(200, 200, 300), TEXT("kiosk"));
+			Slot(TEXT("Stain"), FVector(100, 100, 1), TEXT("stain"));
+			FDreamCityDressedStreet& Ground = Streets.AddDefaulted_GetRef();
+			Ground.Source = EDreamCityDressingSource::Plaza;
+			Ground.Lot = FDreamCityId(EDreamCityIdKind::Lot, 1);
+			Ground.Profile = TEXT("Ground");
+		}
+
+		/** A piece of Slot at At, what Said says for settling it; its identity's value Order, else the next. */
+		FDreamCityId Add(const FName Slot, const FVector2D& At, const FDreamCityGrammarSettle* Said = nullptr, const FString& Row = FString(), const uint64 Order = 0)
+		{
+			++Next;
+			FDreamCityGrammarInstance& Instance = Streets[0].Output.Instances.AddDefaulted_GetRef();
+			Instance.Slot = Slot;
+			Instance.Transform = FTransform(FVector(At, 0.0));
+			Instance.Instance = FDreamCityId(EDreamCityIdKind::Instance, Order ? Order : 1000 + Next);
+			Instance.Path = Row.IsEmpty() ? FString::Printf(TEXT("Lot/P%d/Cell[0]/mesh[0]"), Next) : FString::Printf(TEXT("Lot/%s/Cell[%d]/mesh[0]"), *Row, Next);
+			if (Said)
+			{
+				FDreamCityGrammarSettle& Settle = Streets[0].Output.Settles.Add_GetRef(*Said);
+				Settle.Of = Instance.Instance;
+			}
+			return Instance.Instance;
+		}
+
+		FDreamCitySettleReport Settle(const FDreamCitySettleRules* Rules, const IDreamCityFields* Fields = nullptr, const FDreamCityCeilings* Ceilings = nullptr)
+		{
+			FDreamCitySettleInputs Inputs;
+			Inputs.Rules = Rules;
+			Inputs.Table = Rules ? FName(TEXT("Test")) : NAME_None;
+			Inputs.Fields = Fields;
+			Inputs.Ceilings = Ceilings;
+			return DreamCity::Settle(Streets, Layout, Inputs, [this](FName, const FName Slot) -> const FDreamCityKitSlot*
+			{
+				const int32 Index = Kit.FindSlot(Slot);
+				return Index == INDEX_NONE ? nullptr : &Kit.Slots[Index];
+			});
+		}
+
+		const FDreamCityGrammarInstance* Find(const FDreamCityId& Id) const
+		{
+			return Streets[0].Output.Instances.FindByPredicate([&Id](const FDreamCityGrammarInstance& Each) { return Each.Instance == Id; });
+		}
+
+		/** A way out of a building on foot from From to the street line at To, a metre and a half wide. */
+		void AddDoor(const FVector2D& From, const FVector2D& To, const bool bDrive = false)
+		{
+			FDreamCityConnection& Way = Layout.Connections.AddDefaulted_GetRef();
+			Way.Kind = bDrive ? EDreamCityConnectionKind::Vehicle : EDreamCityConnectionKind::Foot;
+			Way.bConnected = true;
+			Way.From = FVector(From, 0.0);
+			Way.StreetLine = FVector(From, 0.0);
+			Way.To = FVector(To, 0.0);
+			Way.Width = bDrive ? 300.0 : 150.0;
+		}
+	};
+
+	/** How far apart two axis-aligned boxes standing on their middles are, edge to edge; 0 where they overlap. */
+	double BoxesApart(const FVector2D& A, const FVector2D& HalfA, const FVector2D& B, const FVector2D& HalfB)
+	{
+		const FVector2D Gap((FMath::Abs(A.X - B.X) - HalfA.X - HalfB.X), (FMath::Abs(A.Y - B.Y) - HalfA.Y - HalfB.Y));
+		return FVector2D(FMath::Max(Gap.X, 0.0), FMath::Max(Gap.Y, 0.0)).Size();
+	}
+
+	/** Opening is 1 west of x = 5 m, else 0. */
+	class FPainted final : public IDreamCityFields
+	{
+	public:
+		virtual bool Sample(const FName Field, const FVector& Point, FName, int32, double& OutValue) const override
+		{
+			OutValue = Point.X < 500.0 ? 1.0 : 0.0;
+			return Field == TEXT("Opening");
+		}
+	};
+
+	/** A square of avenues with crossings at its junctions, a bus round it with a stop on each side, its lots shops with a door
+	 *  on their fronts and garages with a way out for a car; dressed by the library's Street, StreetCorner and BusStop, settled by
+	 *  the table Settle names, none for none. */
+	FDreamCityBuiltCity BuildTown(FAutomationTestBase& Test, const FString& Settle, FDreamCityCompiledCity* OutCity = nullptr)
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+		for (const TCHAR* Library : { TEXT("grammars/Streets.dcg"), TEXT("kits/Street.dck") })
+		{
+			FString Read;
+			Test.TestTrue(FString::Printf(TEXT("the library's %s"), Library), Plugin.IsValid() && FFileHelper::LoadFileToString(Read, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), Library)));
+			Files.Texts.Add(FString(TEXT("Lib/")) + Library, Read);
+		}
+		Files.Texts.Add(TEXT("Lib/grammars/Shops.dcg"), FString(TEXT(R"DCG(grammar Shop(Kit = "@dreamcity/kits/Box")
+{
+    Lot   -> extrude(6m) Mass
+    Mass  -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }
+    Front -> Wall Door
+    Door  -> point("door")
+    Wall  -> mesh(Kit.Panel, Fit = Stretch)
+    Roof  -> poly(Material = "/Game/M_Roof")
+}
+
+grammar Garage(Kit = "@dreamcity/kits/Box")
+{
+    Lot   -> extrude(4m) Mass
+    Mass  -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }
+    Front -> Wall Way
+    Way   -> point("drive")
+    Wall  -> mesh(Kit.Panel, Fit = Stretch)
+    Roof  -> poly(Material = "/Game/M_Roof")
+}
+)DCG")) + TestTable);
+		FString Town = TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
+import "@dreamcity/grammars/Streets.dcg";
+import "@dreamcity/grammars/Shops.dcg";
+
+city Settled(Seed = 12)
+{
+    Boundary = rect(Size = (330m, 330m), Center = (100m, 100m));
+    %SETTLE%
+    network {
+        South = line((-70m, 0m), (270m, 0m), Class = Avenue);
+        North = line((-70m, 200m), (270m, 200m), Class = Avenue);
+        West = line((0m, -70m), (0m, 270m), Class = Avenue);
+        East = line((200m, -70m), (200m, 270m), Class = Avenue);
+        class Avenue { Width = 14m; Sidewalk = 4m; Lanes = (1, 1); Crossing = 3m; Profile = Street; Corners = StreetCorner; }
+        transit {
+            bus Loop {
+                Stop = BusStop;
+                Vehicles = 2;
+                stop Westside = (8m, 100m);
+                stop Southside = (100m, 8m);
+                stop Eastside = (192m, 100m);
+                stop Northside = (100m, 192m);
+            }
+        }
+    }
+    district Market {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+        Grammar = { Shop: 2, Garage: 1 };
+    }
+}
+)DCT");
+		Files.Texts.Add(TEXT("Cities/Settled.dct"), Town.Replace(TEXT("%SETTLE%"), *Settle));
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Settled.dct"), DreamCityTests::SmallSources(Files));
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				Test.AddError(Diagnostic.ToString());
+			}
+		}
+		if (OutCity)
+		{
+			*OutCity = City;
+		}
+		return DreamCity::Project::BuildCity(City);
+	}
+
+	/** Each piece's origin by its identity, and what it is: the slot it was laid as. */
+	TMap<FDreamCityId, FTransform> PiecesOf(const FDreamCityBuiltCity& Built)
+	{
+		TMap<FDreamCityId, FTransform> Out;
+		for (const FDreamCityDressedStreet& Street : Built.Streets)
+		{
+			for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				Out.Add(Instance.Instance, Instance.Transform);
+			}
+		}
+		return Out;
 	}
 }
 
@@ -106,6 +314,454 @@ bool FDreamCitySettleTableTest::RunTest(const FString& Parameters)
 			AddInfo(DreamCityTests::Grammar::DescribeDiagnostics(Diagnostics));
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleApartTest, "DreamCity.Settle.AnyTwoKeepTheTableApart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleApartTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	// Lamps, trees, benches and bins strewn 1.5 m apart and less: far nearer than the table keeps them.
+	FGround Ground;
+	const FName Slots[] = { TEXT("Lamp"), TEXT("Tree"), TEXT("Bench"), TEXT("Bin") };
+	for (int32 Index = 0; Index < 60; ++Index)
+	{
+		const FVector2D At(Index % 10 * 150.0 + (Index * 37 % 11) * 7.0, Index / 10 * 150.0 + (Index * 53 % 13) * 5.0);
+		Ground.Add(Slots[Index * 7 % 4], At);
+	}
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules);
+	TestTrue(FString::Printf(TEXT("some are left out for standing too near (%d)"), Report.LeftFor(EDreamCitySettleReason::Apart)), Report.LeftFor(EDreamCitySettleReason::Apart) > 0);
+	TestEqual(TEXT("every piece kept or left out"), Report.Kept + Report.Moved + Report.Left.Num(), 60);
+	const TArray<FDreamCityGrammarInstance>& Kept = Ground.Streets[0].Output.Instances;
+	TestEqual(TEXT("what is left out is taken out"), Kept.Num(), Report.Kept + Report.Moved);
+	const auto ClearOf = [](const FName A, const FName B)
+	{
+		const auto Is = [&](const TCHAR* X, const TCHAR* Y) { return (A == X && B == Y) || (A == Y && B == X); };
+		if (Is(TEXT("Tree"), TEXT("Lamp")))
+		{
+			return 300.0;
+		}
+		const auto Own = [](const FName Slot) { return Slot == TEXT("Lamp") ? 100.0 : Slot == TEXT("Tree") ? 150.0 : 50.0; };
+		return FMath::Max(Own(A), Own(B));
+	};
+	int32 Near = 0;
+	for (int32 A = 0; A < Kept.Num(); ++A)
+	{
+		for (int32 B = A + 1; B < Kept.Num(); ++B)
+		{
+			const FDreamCityKitSlot& SA = Ground.Kit.Slots[Ground.Kit.FindSlot(Kept[A].Slot)];
+			const FDreamCityKitSlot& SB = Ground.Kit.Slots[Ground.Kit.FindSlot(Kept[B].Slot)];
+			const double Apart = BoxesApart(FVector2D(Kept[A].Transform.GetLocation()), FVector2D(SA.Size) * 0.5, FVector2D(Kept[B].Transform.GetLocation()), FVector2D(SB.Size) * 0.5);
+			Near += Apart + 0.01 < ClearOf(Kept[A].Slot, Kept[B].Slot) ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("no two kept stand nearer than their classes keep"), Near, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleZonesTest, "DreamCity.Settle.NothingForbiddenStandsInAZone",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleZonesTest::RunTest(const FString& Parameters)
+{
+	FDreamCityCompiledCity City;
+	const FDreamCityBuiltCity Bare = BuildTown(*this, FString());
+	const FDreamCityBuiltCity Built = BuildTown(*this, TEXT("Settle = Test;"), &City);
+	const FDreamCityGrammarIR* Table = City.Grammars.Find(TEXT("Test"));
+	if (!TestTrue(TEXT("the town is settled by its table"), Table && Table->bSettle && Built.Settled.Table == TEXT("Test")))
+	{
+		return false;
+	}
+	FDreamCitySettleInputs Inputs;
+	Inputs.Rules = &Table->Settle;
+	Inputs.Classes = City.Definition.Classes;
+	Inputs.bKeepRight = City.Definition.bKeepRight;
+	// Of each zone the town makes: what stood in it as the profiles laid it, and what stands in it settled -- a piece by its
+	// origin, unless the zone allows it or it was laid for that very place.
+	for (const FDreamCitySettleZoneRule& Zone : Table->Settle.Zones)
+	{
+		if (Zone.Zone == EDreamCitySettleZone::Painted)
+		{
+			continue;
+		}
+		const TArray<TArray<FVector2D>> Rings = DreamCity::SettleZoneGround(Built.Layout, Built.Streets, Zone, Inputs);
+		const FString Name = StaticEnum<EDreamCitySettleZone>()->GetNameStringByValue(static_cast<int64>(Zone.Zone));
+		TestTrue(FString::Printf(TEXT("the town has ground %s keeps clear (%d)"), *Name, Rings.Num()), Rings.Num() > 0);
+		const auto Within = [&](const FDreamCityBuiltCity& Town)
+		{
+			int32 Count = 0;
+			for (const FDreamCityDressedStreet& Street : Town.Streets)
+			{
+				if ((Zone.Zone == EDreamCitySettleZone::Stop && Street.IsStop()) || (Zone.Zone == EDreamCitySettleZone::Corner && Street.IsCorner()))
+				{
+					continue;
+				}
+				const FDreamCityKit* Kit = City.Kits.Find(City.Grammars.FindRef(Street.Profile).Kit);
+				for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+				{
+					const int32 Slot = Kit ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+					const bool bAllowed = Slot != INDEX_NONE && Kit->Slots[Slot].Tags.ContainsByPredicate([&Zone](const FString& Tag) { return Zone.Allow.Contains(FName(Tag)); });
+					const bool bLow = Zone.Zone == EDreamCitySettleZone::Sight && Slot != INDEX_NONE && Kit->Slots[Slot].Size.Z <= Zone.Height;
+					const FVector2D At(Instance.Transform.GetLocation());
+					if (Instance.Transform.GetLocation().Z > 100.0)
+					{
+						continue;
+					}
+					Count += !bAllowed && !bLow && Rings.ContainsByPredicate([&At](const TArray<FVector2D>& Ring) { return FDreamCityDressingGround{ { Ring }, {} }.Holds(At); }) ? 1 : 0;
+				}
+			}
+			return Count;
+		};
+		const int32 Before = Within(Bare);
+		const int32 After = Within(Built);
+		AddInfo(FString::Printf(TEXT("%s: %d stood in it as laid, %d settled"), *Name, Before, After));
+		TestEqual(FString::Printf(TEXT("nothing %s forbids stands in it"), *Name), After, 0);
+	}
+	TestTrue(FString::Printf(TEXT("pieces were left out for the zones (%s)"), *Built.Settled.Summary()), Built.Settled.LeftFor(EDreamCitySettleReason::Zone) > 0);
+	TestTrue(TEXT("and said at the city's Settle"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == DreamCity::DctCodes::Settled && Each.Severity == EDreamCityDiagnosticSeverity::Info && Each.Line > 0;
+	}));
+
+	// Where a field is painted, and under what is over the street, on ground of its own.
+	FDreamCitySettleRules Rules = Table->Settle;
+	FGround Ground;
+	const FDreamCityId Painted = Ground.Add(TEXT("Bin"), FVector2D(200.0, 0.0));
+	const FDreamCityId Clear = Ground.Add(TEXT("Bin"), FVector2D(900.0, 0.0));
+	const FDreamCityId Under = Ground.Add(TEXT("Lamp"), FVector2D(2000.0, 0.0));
+	const FDreamCityCeilings Over(TArray<FDreamCityCeiling>{ FDreamCityCeiling::Level({ FVector2D(1900, -100), FVector2D(2100, -100), FVector2D(2100, 100), FVector2D(1900, 100) }, 400.0, 100.0) });
+	const FPainted Field;
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules, &Field, &Over);
+	TestTrue(TEXT("a bin where the field is painted is left out, one clear of it kept"), !Ground.Find(Painted) && Ground.Find(Clear));
+	TestTrue(TEXT("a lamp reaching what is over it is left out"), !Ground.Find(Under) && Report.LeftFor(EDreamCitySettleReason::Overhead) == 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleStagesTest, "DreamCity.Settle.AnAnchorIsNeverPushedOutByAFillerAndOfOneStageTheLargerStays",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleStagesTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	FGround Ground;
+	// A tree over a lamp, the tree's identity the least and its box the larger: the lamp, an anchor, stays.
+	const FDreamCityId Tree = Ground.Add(TEXT("Tree"), FVector2D(0.0, 0.0), nullptr, FString(), 1);
+	const FDreamCityId Lamp = Ground.Add(TEXT("Lamp"), FVector2D(50.0, 0.0), nullptr, FString(), 2);
+	// A bin on a bench, both fillers, the bin's identity the less: the bench, the larger, stays.
+	const FDreamCityId Bin = Ground.Add(TEXT("Bin"), FVector2D(5000.0, 0.0), nullptr, FString(), 3);
+	const FDreamCityId Bench = Ground.Add(TEXT("Bench"), FVector2D(5030.0, 0.0), nullptr, FString(), 4);
+	// A stain on the bench: a decal keeps nothing away and is kept from nothing.
+	FDreamCityGrammarSettle Decal;
+	Decal.Stage = EDreamCitySettleStage::Decal;
+	const FDreamCityId Stain = Ground.Add(TEXT("Stain"), FVector2D(5030.0, 0.0), &Decal);
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules);
+	TestTrue(TEXT("the lamp stays and the tree goes"), Ground.Find(Lamp) && !Ground.Find(Tree));
+	TestTrue(TEXT("the bench stays and the bin goes"), Ground.Find(Bench) && !Ground.Find(Bin));
+	TestTrue(TEXT("the stain stays"), Ground.Find(Stain) != nullptr);
+	const FDreamCitySettleLeft* Left = Report.Left.FindByPredicate([&Tree](const FDreamCitySettleLeft& Each) { return Each.Id == Tree; });
+	TestTrue(TEXT("the tree was too near the lamp"), Left && Left->Reason == EDreamCitySettleReason::Apart && Left->Other == Lamp && Left->What == TEXT("lamp"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleSameTest, "DreamCity.Settle.TheSameCitySettlesTheSameToTheBit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleSameTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityBuiltCity First = BuildTown(*this, TEXT("Settle = Test;"));
+	const FDreamCityBuiltCity Second = BuildTown(*this, TEXT("Settle = Test;"));
+	const TMap<FDreamCityId, FTransform> A = PiecesOf(First);
+	const TMap<FDreamCityId, FTransform> B = PiecesOf(Second);
+	bool bSame = A.Num() == B.Num() && A.Num() > 0;
+	for (const TPair<FDreamCityId, FTransform>& Each : A)
+	{
+		const FTransform* Other = B.Find(Each.Key);
+		bSame &= Other && Other->Equals(Each.Value, 0.0);
+	}
+	TestTrue(FString::Printf(TEXT("built twice, the same pieces where they were (%d)"), A.Num()), bSame);
+
+	// The dressing settled again in the other order: the same, for its order is the city's, not the list's.
+	FDreamCityCompiledCity City;
+	FDreamCityBuiltCity Bare = BuildTown(*this, FString(), &City);
+	const FDreamCityGrammarIR* Table = City.Grammars.Find(TEXT("Test"));
+	if (!TestNotNull(TEXT("the table"), Table))
+	{
+		return false;
+	}
+	const auto SlotOf = [&City](const FName Profile, const FName Slot) -> const FDreamCityKitSlot*
+	{
+		const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Profile);
+		const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+		const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
+		return Index == INDEX_NONE ? nullptr : &Kit->Slots[Index];
+	};
+	FDreamCitySettleInputs Inputs;
+	Inputs.Rules = &Table->Settle;
+	Inputs.Classes = City.Definition.Classes;
+	Inputs.bKeepRight = City.Definition.bKeepRight;
+	TArray<FDreamCityDressedStreet> Forward = Bare.Streets;
+	TArray<FDreamCityDressedStreet> Backward = Bare.Streets;
+	Algo::Reverse(Backward);
+	const FDreamCitySettleReport One = DreamCity::Settle(Forward, Bare.Layout, Inputs, SlotOf);
+	const FDreamCitySettleReport Other = DreamCity::Settle(Backward, Bare.Layout, Inputs, SlotOf);
+	TMap<FDreamCityId, FTransform> Ahead;
+	TMap<FDreamCityId, FTransform> Behind;
+	for (const TArray<FDreamCityDressedStreet>* Streets : { &Forward, &Backward })
+	{
+		for (const FDreamCityDressedStreet& Street : *Streets)
+		{
+			for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				(Streets == &Forward ? Ahead : Behind).Add(Instance.Instance, Instance.Transform);
+			}
+		}
+	}
+	bool bOrder = Ahead.Num() == Behind.Num() && One.Left.Num() == Other.Left.Num() && One.Moved == Other.Moved;
+	for (const TPair<FDreamCityId, FTransform>& Each : Ahead)
+	{
+		const FTransform* There = Behind.Find(Each.Key);
+		bOrder &= There && There->Equals(Each.Value, 0.0);
+	}
+	TestTrue(FString::Printf(TEXT("whatever order the dressing comes in (%s)"), *One.Summary()), bOrder);
+
+	// Pieces strewn far nearer than the table keeps them, laid in one order and in the other: the same kept, where they were.
+	const FDreamCitySettleRules Rules = Table->Settle;
+	const auto Strew = [&Rules](const bool bBackward, FDreamCitySettleReport& OutReport)
+	{
+		FGround Ground;
+		const FName Slots[] = { TEXT("Lamp"), TEXT("Tree"), TEXT("Bench"), TEXT("Bin") };
+		for (int32 Index = 0; Index < 60; ++Index)
+		{
+			Ground.Add(Slots[Index * 7 % 4], FVector2D(Index % 10 * 150.0 + (Index * 37 % 11) * 7.0, Index / 10 * 150.0 + (Index * 53 % 13) * 5.0));
+		}
+		if (bBackward)
+		{
+			Algo::Reverse(Ground.Streets[0].Output.Instances);
+		}
+		OutReport = Ground.Settle(&Rules);
+		return Ground;
+	};
+	FDreamCitySettleReport Once;
+	FDreamCitySettleReport Again;
+	const FGround Forth = Strew(false, Once);
+	const FGround Back = Strew(true, Again);
+	bool bStrewn = Forth.Streets[0].Output.Instances.Num() == Back.Streets[0].Output.Instances.Num() && Once.Left.Num() > 0;
+	for (const FDreamCityGrammarInstance& Each : Forth.Streets[0].Output.Instances)
+	{
+		const FDreamCityGrammarInstance* There = Back.Find(Each.Instance);
+		bStrewn &= There && There->Transform.Equals(Each.Transform, 0.0);
+	}
+	TestTrue(FString::Printf(TEXT("pieces strewn close, in either order (%d left out, then %d)"), Once.Left.Num(), Again.Left.Num()), bStrewn);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleLocalTest, "DreamCity.Settle.MovingADoorChangesOnlyWhatIsNearIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleLocalTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	// A row of benches and trees 4 m apart and 236 m long, every one of them free to slide 2 m along it, and a door out across it.
+	FDreamCityGrammarSettle Slides;
+	Slides.Slide = 200.0;
+	Slides.Along = FVector::XAxisVector;
+	const auto Lay = [&Slides](const double Door)
+	{
+		FGround Ground;
+		for (int32 Index = 0; Index < 60; ++Index)
+		{
+			Ground.Add(Index % 3 == 0 ? TEXT("Tree") : TEXT("Bench"), FVector2D(Index * 400.0, 0.0), &Slides);
+		}
+		Ground.AddDoor(FVector2D(Door, 300.0), FVector2D(Door, -300.0));
+		return Ground;
+	};
+	FGround Here = Lay(1200.0);
+	FGround There = Lay(1600.0);
+	FDreamCitySettleRules Doors = Rules;
+	Here.Settle(&Doors);
+	There.Settle(&Doors);
+	int32 Far = 0;
+	int32 Changed = 0;
+	int32 Near = 0;
+	for (const FDreamCityGrammarInstance& Each : Here.Streets[0].Output.Instances)
+	{
+		const FDreamCityGrammarInstance* Other = There.Find(Each.Instance);
+		const double X = Each.Transform.GetLocation().X;
+		if (X > 1600.0 + 5000.0)
+		{
+			++Far;
+			Changed += Other && Other->Transform.Equals(Each.Transform, 0.0) ? 0 : 1;
+		}
+		else
+		{
+			Near += Other && Other->Transform.Equals(Each.Transform, 0.0) ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("there is a row beyond 50 m of either door (%d)"), Far), Far > 10);
+	TestEqual(TEXT("beyond 50 m of either, to the bit as it was"), Changed, 0);
+	TestTrue(FString::Printf(TEXT("near them, the door moved something (%d)"), Near), Near > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleSlideTest, "DreamCity.Settle.APieceSlidesBeforeItIsLeftOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleSlideTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	FGround Ground;
+	// A tree free to slide 3 m along X across a door's way, and one that may not move.
+	FDreamCityGrammarSettle Slides;
+	Slides.Slide = 300.0;
+	Slides.Along = FVector::XAxisVector;
+	const FDreamCityId Moving = Ground.Add(TEXT("Tree"), FVector2D(0.0, 0.0), &Slides);
+	const FDreamCityId Staying = Ground.Add(TEXT("Tree"), FVector2D(3000.0, 0.0));
+	Ground.AddDoor(FVector2D(0.0, 300.0), FVector2D(0.0, -300.0));
+	Ground.AddDoor(FVector2D(3000.0, 300.0), FVector2D(3000.0, -300.0));
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules);
+	const FDreamCityGrammarInstance* Moved = Ground.Find(Moving);
+	// Clear of the way: half the way, its margin and half the tree.
+	TestTrue(TEXT("the tree that may slide is moved clear of the way, along its row"), Moved && FMath::Abs(Moved->Transform.GetLocation().X) >= 75.0 + 30.0 + 100.0
+		&& FMath::Abs(Moved->Transform.GetLocation().X) <= 300.0 && Moved->Transform.GetLocation().Y == 0.0);
+	TestTrue(TEXT("the one that may not is left out, for the door's zone"), !Ground.Find(Staying) && Report.Left.Num() == 1 && Report.Left[0].Reason == EDreamCitySettleReason::Zone
+		&& Report.Left[0].What == TEXT("Door"));
+	TestEqual(TEXT("one moved"), Report.Moved, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleLimitTest, "DreamCity.Settle.ALimitKeepsOneInTheCityAndNoStretchHoldsMoreThanItsCap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleLimitTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	FGround Ground;
+	FDreamCityGrammarSettle Kiosk;
+	Kiosk.Limit = TEXT("Kiosk");
+	const FDreamCityId First = Ground.Add(TEXT("Kiosk"), FVector2D(0.0, 0.0), &Kiosk, FString(), 30);
+	const FDreamCityId Second = Ground.Add(TEXT("Kiosk"), FVector2D(10000.0, 0.0), &Kiosk, FString(), 20);
+	const FDreamCityId Third = Ground.Add(TEXT("Kiosk"), FVector2D(20000.0, 0.0), &Kiosk, FString(), 40);
+	const FDreamCitySettleReport Report = Ground.Settle(&Rules);
+	TestTrue(TEXT("of three kiosks as large, the least identity's alone"), Ground.Find(Second) && !Ground.Find(First) && !Ground.Find(Third)
+		&& Report.LeftFor(EDreamCitySettleReason::Limit) == 2);
+
+	// Lamps every 5 m along the right of a street 100 m long: at most two in any 20 m of it.
+	FGround Street;
+	FDreamCitySubEdge& Road = Street.Layout.Network.SubEdges.AddDefaulted_GetRef();
+	Road.Id = FDreamCityId(EDreamCityIdKind::Edge, 7);
+	Road.Points = { FVector(0, 0, 0), FVector(10000, 0, 0) };
+	FDreamCityDressedStreet& Dressed = Street.Streets[0];
+	Dressed.Source = EDreamCityDressingSource::Street;
+	Dressed.SubEdge = 0;
+	Dressed.Lot = FDreamCityId();
+	TArray<FDreamCityId> Lamps;
+	for (int32 Index = 0; Index < 20; ++Index)
+	{
+		Lamps.Add(Street.Add(TEXT("Lamp"), FVector2D(Index * 500.0 + 250.0, -400.0)));
+	}
+	// And one on the other side, which caps nothing on this one.
+	Street.Add(TEXT("Lamp"), FVector2D(250.0, 400.0));
+	Street.Settle(&Rules);
+	TArray<double> Along;
+	int32 Left = 0;
+	for (const FDreamCityGrammarInstance& Each : Street.Streets[0].Output.Instances)
+	{
+		(Each.Transform.GetLocation().Y < 0.0 ? Along.Add_GetRef(Each.Transform.GetLocation().X) : ++Left);
+	}
+	Along.Sort();
+	int32 Over = 0;
+	for (int32 Index = 0; Index + 2 < Along.Num(); ++Index)
+	{
+		Over += Along[Index + 2] - Along[Index] <= 2000.0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("some lamps stay on the right (%d)"), Along.Num()), Along.Num() >= 5);
+	TestEqual(TEXT("no 20 m of it holds more than two"), Over, 0);
+	TestEqual(TEXT("the left's lamp stays"), Left, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleNoneTest, "DreamCity.Settle.ACityWithoutATableIsAsItWas",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleNoneTest::RunTest(const FString& Parameters)
+{
+	// On a street: a tree across a driveway, one whose footprint is clear of it but whose box is not, a bench over a tree --
+	// kept apart by nothing -- and a stain across the driveway, a decal.
+	FGround Street;
+	FDreamCitySubEdge& Road = Street.Layout.Network.SubEdges.AddDefaulted_GetRef();
+	Road.Id = FDreamCityId(EDreamCityIdKind::Edge, 7);
+	Road.Points = { FVector(0, 0, 0), FVector(10000, 0, 0) };
+	Street.Streets[0].Source = EDreamCityDressingSource::Street;
+	Street.Streets[0].SubEdge = 0;
+	Street.AddDoor(FVector2D(1000.0, -800.0), FVector2D(1000.0, -500.0), true);
+	FDreamCityGrammarSettle Small;
+	Small.Footprint = FVector2D(20.0, 20.0);
+	Street.Streets[0].Output.Instances.Reserve(8);
+	const FDreamCityId Across = Street.Add(TEXT("Tree"), FVector2D(1000.0, -650.0));
+	const FDreamCityId Boxed = Street.Add(TEXT("Tree"), FVector2D(1240.0, -650.0), &Small);
+	const FDreamCityId Tree = Street.Add(TEXT("Tree"), FVector2D(5000.0, -650.0));
+	const FDreamCityId Bench = Street.Add(TEXT("Bench"), FVector2D(5050.0, -650.0));
+	Street.Kit.Slots[Street.Kit.FindSlot(TEXT("Stain"))].Tags.Add(TEXT("decal"));
+	const FDreamCityId Stain = Street.Add(TEXT("Stain"), FVector2D(1000.0, -650.0));
+	// The same on ground of its own, which no zone of the built-in table reaches.
+	FDreamCityDressedStreet& Plaza = Street.Streets.AddDefaulted_GetRef();
+	Plaza.Source = EDreamCityDressingSource::Plaza;
+	FDreamCityGrammarInstance& Open = Plaza.Output.Instances.AddDefaulted_GetRef();
+	Open.Slot = TEXT("Tree");
+	Open.Transform = FTransform(FVector(1000.0, -650.0, 0.0));
+	Open.Instance = FDreamCityId(EDreamCityIdKind::Instance, 99);
+	Open.Path = TEXT("Lot/Cell[0]/mesh[0]");
+	const FDreamCitySettleReport Report = Street.Settle(nullptr);
+	TestTrue(TEXT("a tree across the driveway is left out"), !Street.Find(Across));
+	TestTrue(TEXT("and one whose box reaches it, whatever footprint it was given"), !Street.Find(Boxed));
+	TestTrue(TEXT("a bench over a tree: both kept, nothing kept apart"), Street.Find(Tree) && Street.Find(Bench));
+	TestTrue(TEXT("a stain, a decal, kept"), Street.Find(Stain) != nullptr);
+	TestEqual(TEXT("the open ground's tree kept"), Street.Streets[1].Output.Instances.Num(), 1);
+	TestTrue(TEXT("by the built-in table, nothing moved"), Report.Table.IsNone() && Report.Moved == 0 && Report.LeftFor(EDreamCitySettleReason::Zone) == 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleNamedTest, "DreamCity.City.Settle.ACityNamesItsTableOrIsToldWhy",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleNamedTest::RunTest(const FString& Parameters)
+{
+	FDreamCityCompiledCity City;
+	BuildTown(*this, TEXT("Settle = Nowhere;"), &City);
+	TestTrue(TEXT("a table no import holds is said"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == DreamCity::DctCodes::SettleNotFound && Each.Severity == EDreamCityDiagnosticSeverity::Warning && Each.Line > 0;
+	}));
+	FDreamCityCompiledCity Shop;
+	BuildTown(*this, TEXT("Settle = Shop;"), &Shop);
+	TestTrue(TEXT("and a grammar named as one"), Shop.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == DreamCity::DctCodes::SettleNotFound && Each.Message.Contains(TEXT("grammar"));
+	}));
+	const FDreamCityBuiltCity Built = BuildTown(*this, TEXT("Settle = Test;"));
+	TestTrue(FString::Printf(TEXT("a table it names settles it (%s)"), *Built.Settled.Summary()), Built.Settled.Table == TEXT("Test") && Built.Settled.Pieces > 0);
 	return true;
 }
 

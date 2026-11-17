@@ -4,8 +4,6 @@
 
 #include "CoreMinimal.h"
 
-struct FDreamCityDressedStreet;
-struct FDreamCityKitSlot;
 struct FDreamCityLayout;
 
 // What is over the streets: the decks of the raised roads and walkways, of their raised junctions and of the raised rail lines
@@ -86,20 +84,4 @@ namespace DreamCity
 	 * slab's underside to its roof; and every deck for people on foot, its slab under its floor.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityCeilings Ceilings(const FDreamCityLayout& Layout);
-
-	/**
-	 * Leaves out of the dressed streets what reaches a ceiling, and what stands with it. A piece reaches one where its box, as
-	 * SlotOf gives it and its transform places it, does (FDreamCityCeilings::Reaches), its footprint the box's base; a point,
-	 * where it stands as high, rising from the street under it -- its road's middle where it is nearest, or its junction's
-	 * node. What stands with either is everything placed in the same cell of a split, as its path says: the pole, the lamp on
-	 * its arm and the points marked on it go together. A piece SlotOf knows nothing of reaches nothing itself; a street dressed
-	 * without paths leaves out what reaches alone.
-	 */
-	DREAMCITYELEMENTS_API void KeepUnderCeilings(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, const FDreamCityCeilings& Ceilings,
-		TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf);
-
-	/** Leaves out of the dressed streets but the stops' what stands in any of Rings in plan, and what stands with it, as
-	 *  KeepUnderCeilings does: the stretch of sidewalk a bus or tram stop takes, kept for its own dressing. */
-	DREAMCITYELEMENTS_API void KeepClearOf(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, TConstArrayView<TArray<FVector2D>> Rings,
-		TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf);
 }
