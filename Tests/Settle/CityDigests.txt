@@ -1,5 +1,5 @@
 == Island
-street pieces 2781 dfebf086edbf76d0
+street pieces 2781 87601c0c083fe8dc
 points 954 b1e4d821ff3f79c3
 surfaces 16 52820 3cec0336ef8292a6
 == Medieval
