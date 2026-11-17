@@ -20,9 +20,10 @@ namespace DreamCity
 	 * A piece of ground dressed as a lot of its own: Lot expanded with Grammar and Kit, at its BaseZ. Where it follows the
 	 * ground (bFollow), each polygon, point and piece it places stands on the ground where it lies -- OpenGroundHeight in Block
 	 * there, against the lot's BaseZ -- a polygon by its middle and a piece by where its mesh stands; what it places off Ground
-	 * -- in none of its rings, or in one of its holes -- is left out, judged at the same places. Its Source is Source, its Lot
-	 * the lot's identity, its Profile the grammar's name; the grammar's diagnostics are kept in its Output. A pure function of
-	 * its inputs.
+	 * -- in none of its rings, or in one of its holes -- is left out, judged at the same places. Where Options carry the city's
+	 * fields the lot has them as a building's lot does (IDreamCityFields::SampleLot), each its grammar reads; else it keeps its
+	 * own. Its Source is Source, its Lot the lot's identity, its Profile the grammar's name; the grammar's diagnostics are kept
+	 * in its Output. A pure function of its inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityDressedStreet DressGround(const FDreamCityLayout& Layout, const FDreamCityFittedGround& Fitted, const FDreamCityLot& Lot,
 		FDreamCityDressingGround Ground, int32 Block, bool bFollow, EDreamCityDressingSource Source, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit,

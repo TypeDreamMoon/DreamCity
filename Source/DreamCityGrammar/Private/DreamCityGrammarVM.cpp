@@ -26,6 +26,9 @@ namespace DreamCityGrammarVMPrivate
 	/** A piece at its own size in a bend is not moved out by less than this, cm, nor by a joint this close to the end of its box. */
 	constexpr double Flush = 1e-3;
 
+	/** A scope whose normal is within half a degree of up is level: a decal lies on it. */
+	constexpr double LevelCosine = 0.99996;
+
 	struct FFrame
 	{
 		FVector Origin = FVector::ZeroVector;
@@ -317,12 +320,15 @@ namespace DreamCityGrammarVMPrivate
 		bool bValid = false;
 	};
 
-	/** A place a terminal puts something: a box in a frame, and the polygon inside it when there is one. */
+	/** A place a terminal puts something: a box in a frame, and the polygon inside it when there is one; and how high the
+	 *  ground it stands on is -- its lot's base, along a road the carriageway or a sidewalk -- for how high what it lays
+	 *  stands over it. */
 	struct FTarget
 	{
 		FFrame Frame;
 		FVector Size = FVector::ZeroVector;
 		TArray<FVector2D> Polygon;
+		double Ground = 0.0;
 	};
 
 	/** Less of a tiled cell than this, cm², is not cut off it, and a cut piece smaller is not drawn. */
@@ -794,10 +800,6 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return 0;
 			}
-			const auto OnRoad = [this](const FVector& Straight)
-			{
-				return Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
-			};
 			const FFrame& Frame = Scope->Geo.Frame;
 			const FVector& Size = Scope->Geo.Size;
 			const auto Read = [&](const double Along, double& OutValue)
@@ -825,6 +827,32 @@ namespace DreamCityGrammarVMPrivate
 				}
 			}
 			return Value;
+		}
+
+		/**
+		 * How grimy a piece is that says no Grime: as its place is let go, 1 - field.Upkeep -- on a lot as the lot has the field,
+		 * along a road where the middle of the scope's box lies -- and clean, with nothing said, where the city has no Upkeep.
+		 */
+		double UpkeepGrime(const FScope& Scope) const
+		{
+			double Upkeep = 1.0;
+			if (!Section)
+			{
+				const double* Found = Lot.Fields.Find(DreamCity::Grammar::UpkeepField);
+				Upkeep = Found ? *Found : 1.0;
+			}
+			else if (!Options.Fields || !Options.Fields->Sample(DreamCity::Grammar::UpkeepField, OnRoad(Scope.Geo.Frame.ToWorld(Scope.Geo.Size * 0.5)),
+				Section->Class, Section->Layer, Upkeep))
+			{
+				Upkeep = 1.0;
+			}
+			return FMath::IsFinite(Upkeep) ? FMath::Clamp(1.0 - Upkeep, 0.0, 1.0) : 0.0;
+		}
+
+		/** A place of a road's straightened frame, on the road. */
+		FVector OnRoad(const FVector& Straight) const
+		{
+			return Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
 		}
 
 		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
@@ -2594,6 +2622,10 @@ namespace DreamCityGrammarVMPrivate
 				}
 				break;
 			}
+			for (FTarget& Target : Targets)
+			{
+				Target.Ground = Lot.BaseZ;
+			}
 			// Along a road, what stands off its carriageway stands on a sidewalk, a kerb above it.
 			if (Section && Section->Kerb > 0.0)
 			{
@@ -2603,6 +2635,7 @@ namespace DreamCityGrammarVMPrivate
 					if (!(Middle > Section->RoadFrom && Middle < Section->RoadTo))
 					{
 						Target.Frame.Origin.Z += Section->Kerb;
+						Target.Ground += Section->Kerb;
 					}
 				}
 			}
@@ -3073,18 +3106,59 @@ namespace DreamCityGrammarVMPrivate
 					Placing.Offset[Axis] = Eval(Terminal.Offset[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
 				}
 			}
+			double Scale = 1.0;
+			if (Terminal.Scale != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Scale, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (Given > 0.0 && FMath::IsFinite(Given))
+				{
+					Scale = Given;
+				}
+				else
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Scale is a factor over 0, got %g (first at %s): the piece is laid at the size it is placed"), Given, *Scope.Path));
+				}
+			}
+			// A decal takes no dirt: what it draws is the dirt.
+			double Grime = 0.0;
+			if (Terminal.Grime != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Grime, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Given >= 0.0 && Given <= 1.0))
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Grime runs from 0 to 1, got %g (first at %s): it is clamped"), Given, *Scope.Path));
+				}
+				Grime = FMath::Clamp(FMath::IsFinite(Given) ? Given : 0.0, 0.0, 1.0);
+			}
+			else if (!(Slot && Slot->bDecal))
+			{
+				Grime = UpkeepGrime(Scope);
+			}
+			if (Slot && Slot->bDecal)
+			{
+				Grime = 0.0;
+			}
 
 			int32 Ordinal = 0;
 			int32 Cuts = 0;
+			// The ground under the target a piece is laid in, for how high it stands over it.
+			double Ground = 0.0;
 			// A piece placed in a box of the scope; one given a Clip is a piece laid offline in a cell its tiling's edge
 			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it, and a piece at its
 			// own size stands clear of the bend; a piece laid with Fit = Deform carries the bend's curve besides, for its
-			// mesh to be bent along.
+			// mesh to be bent along. A Scale makes it bigger about its own origin where it is placed.
 			const bool bClears = Terminal.Fit == EDreamCityMeshFit::None || Terminal.Fit == EDreamCityMeshFit::Center;
 			FDreamCityGrammarSettle Settle;
 			const bool bSettle = SettleOf(Rule, Scope, Settle);
-			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, TArray<FVector> Clip = {})
+			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& AsPlaced, TArray<FVector> Clip = {})
 			{
+				FTransform Placed = AsPlaced;
+				if (Scale != 1.0)
+				{
+					Placed.SetScale3D(AsPlaced.GetScale3D() * Scale);
+				}
 				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize, Placed, Slot, bClears);
 				const FTransform Transform = Scope.Geo.Bend ? Placed * Onto : Placed;
 				for (FVector& Point : Clip)
@@ -3121,6 +3195,9 @@ namespace DreamCityGrammarVMPrivate
 				{
 					Instance.bTinted = TintOf(Instance.Instance, Terminal, Instance.Tint);
 				}
+				// A bend turns about the upright, so the height placed is the height laid.
+				Instance.Grime = static_cast<float>(Grime);
+				Instance.Rise = static_cast<float>(Placed.GetLocation().Z - Ground);
 				if (Options.bRecordPaths)
 				{
 					Instance.Path = Path;
@@ -3199,6 +3276,15 @@ namespace DreamCityGrammarVMPrivate
 			const FVector Start(0.0, 0.0, Scope.Geo.Shape == EShape::Line && Slot ? -Slot->Size.Z * 0.5 : 0.0);
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
+				// A decal lies on level ground: up a wall or a roof's slope it is not laid at all.
+				if (Slot && Slot->bDecal && !(Target.Frame.Z.Z > LevelCosine))
+				{
+					Report(Codes::DecalNotLevel, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("%s is a decal and lies on level ground only: none is laid on a scope that is not level (first at %s)"),
+							*Slot->Name.ToString(), *Scope.Path));
+					continue;
+				}
+				Ground = Target.Ground;
 				if (Terminal.Fit != EDreamCityMeshFit::Tile || !Slot)
 				{
 					// A piece at its own size stands only where its cell's outline holds it: on a roof that is not its
@@ -3342,6 +3428,14 @@ namespace DreamCity::Grammar
 			{
 				Read.AddUnique(Node.Name);
 			}
+		}
+		const bool bGrimedByUpkeep = Grammar.Rules.ContainsByPredicate([](const FDreamCityGrammarRule& Rule)
+		{
+			return Rule.Tail == EDreamCityRuleTail::Terminal && Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh && Rule.Terminal.Grime == INDEX_NONE;
+		});
+		if (bGrimedByUpkeep)
+		{
+			Read.AddUnique(UpkeepField);
 		}
 		Read.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 		return Read;

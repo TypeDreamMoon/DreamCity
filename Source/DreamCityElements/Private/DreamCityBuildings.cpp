@@ -311,6 +311,9 @@ namespace DreamCity
 				Piece.Instance = Instance.Instance;
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
+				Piece.Grime = Instance.Grime;
+				// A piece moved by hand stands as much higher over its ground as it was moved up.
+				Piece.Rise = Instance.Rise + (Override ? static_cast<float>(Piece.Transform.GetLocation().Z - Instance.Transform.GetLocation().Z) : 0.0f);
 				Piece.Clip = Instance.Clip;
 				const int32 SlotOf = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 				Piece.bDecal = SlotOf != INDEX_NONE && Kit->Slots[SlotOf].bDecal;

@@ -46,7 +46,25 @@ namespace DreamCity
 		Dressed.Source = Source;
 		Dressed.Lot = Lot.Id;
 		Dressed.Profile = Grammar.Name;
-		Dressed.Output = Grammar::Expand(Lot, Grammar, Kit, Options);
+		// The city's fields as the ground has them, where they are to be had: a lot's fields read as a building's lot's are.
+		if (Options.Fields)
+		{
+			FDreamCityLot Read = Lot;
+			Read.Fields.Reset();
+			for (const FName& Field : Grammar::FieldsRead(Grammar))
+			{
+				double Value = 0.0;
+				if (Options.Fields->SampleLot(Field, Lot, Value))
+				{
+					Read.Fields.Add(Field, Value);
+				}
+			}
+			Dressed.Output = Grammar::Expand(Read, Grammar, Kit, Options);
+		}
+		else
+		{
+			Dressed.Output = Grammar::Expand(Lot, Grammar, Kit, Options);
+		}
 		FDreamCityGrammarOutput& Output = Dressed.Output;
 
 		// How far a thing at a point of it stands below the ground there, where it follows the ground.

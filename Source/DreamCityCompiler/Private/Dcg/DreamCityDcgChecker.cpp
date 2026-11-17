@@ -1390,7 +1390,7 @@ namespace DreamCity::Dcg
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
-					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit") }, Bound))
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime") }, Bound))
 				{
 					return;
 				}
@@ -1454,6 +1454,8 @@ namespace DreamCity::Dcg
 					ReadTags(*Bound[7], TEXT("a mesh's Tags are words, as in Tags = \"tree\" or Tags = (\"bin\", \"recycling\")"), Terminal.Tags);
 				}
 				ReadSettle(8);
+				Terminal.Scale = ReadValue(Bound[12], Allowed, EDim::Scalar, TEXT("Scale"));
+				Terminal.Grime = ReadValue(Bound[13], Allowed, EDim::Scalar, TEXT("Grime"));
 			}
 
 			/** Tint = Rust, palette(Rust, Slate) or { Rust: 3, Slate }: the kit's colours each piece draws one of. */

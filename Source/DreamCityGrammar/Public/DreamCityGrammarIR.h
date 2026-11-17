@@ -243,6 +243,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	TArray<int32> Offset;
 
+	/** Mesh: an expression, how much bigger the piece is made, the same along every axis, about its own origin once it is
+	 *  placed; INDEX_NONE leaves it as placed. */
+	UPROPERTY()
+	int32 Scale = INDEX_NONE;
+
+	/** Mesh: an expression, how grimy the piece is, from 0 to 1 (Kits.md, Grime); INDEX_NONE for as grimy as its place is
+	 *  let go, 1 - field.Upkeep, and clean where the city has no field Upkeep. */
+	UPROPERTY()
+	int32 Grime = INDEX_NONE;
+
 	/** Point: what it is, as words -- door, seat, stop. Mesh: what the piece is besides what its kit slot's Tags say, as
 	 *  the city settles its dressing -- tree, bench. */
 	UPROPERTY()

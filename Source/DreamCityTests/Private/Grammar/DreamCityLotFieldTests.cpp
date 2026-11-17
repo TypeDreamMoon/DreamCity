@@ -184,7 +184,8 @@ bool FDreamCityLotFieldMissingTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestTrue(TEXT("it says which fields it reads"), DreamCity::Grammar::FieldsRead(*Grammar) == TArray<FName>({ TEXT("Missing"), TEXT("Wealth") }));
+	// And Upkeep, which a piece that says no grime of its own is as grimy by.
+	TestTrue(TEXT("it says which fields it reads"), DreamCity::Grammar::FieldsRead(*Grammar) == TArray<FName>({ TEXT("Missing"), TEXT("Upkeep"), TEXT("Wealth") }));
 
 	FDreamCityKit Kit;
 	Kit.Name = TEXT("@test/kits/Box");

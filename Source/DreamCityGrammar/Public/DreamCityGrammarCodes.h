@@ -60,4 +60,5 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const MissingLotValue = TEXT("DCG5051");
 	inline const TCHAR* const MissingField = TEXT("DCG5052");
 	inline const TCHAR* const BadValue = TEXT("DCG5060");
+	inline const TCHAR* const DecalNotLevel = TEXT("DCG5061");
 }

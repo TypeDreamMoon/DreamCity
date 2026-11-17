@@ -81,6 +81,15 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	FLinearColor Tint = FLinearColor::White;
 
+	/** How grimy it is, from 0, clean, to 1 (mesh(..., Grime)), and how high its origin stands over the ground it stands on,
+	 *  cm -- a building's lot's base, a street's carriageway or sidewalk: what a material reads as the instance's custom data
+	 *  3 and 4 to dirty its foot and its ledges (Kits.md, Grime). */
+	UPROPERTY()
+	float Grime = 0.0f;
+
+	UPROPERTY()
+	float Rise = 0.0f;
+
 	/** World space, empty for a whole piece: of a piece laid offline in a cell its tiling's polygon cuts, the part of
 	 *  the cell inside the polygon, in the scope's plane. Only what of the piece lies over it is drawn. */
 	UPROPERTY()

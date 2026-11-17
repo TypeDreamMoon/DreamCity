@@ -11,7 +11,8 @@
 /**
  * What a street or corner profile reads as field.<Name>: a city's fields where a place is, as a road of a class on a layer
  * sees them -- what was painted over them, what stands there, the road's class, the block, each field's default
- * (FDreamCityFields). Read from any thread while roads are dressed.
+ * (FDreamCityFields); and what ground dressed as a lot of its own reads, as the lot has them. Read from any thread while
+ * roads are dressed.
  */
 class IDreamCityFields
 {
@@ -21,6 +22,10 @@ public:
 	/** The field's value at a point of the world for a road of Class on Layer: an amount, or a kind's number. False for a
 	 *  field the city does not have. */
 	virtual bool Sample(FName Field, const FVector& Point, FName Class, int32 Layer, double& OutValue) const = 0;
+
+	/** The field's value as a lot has it, for a grammar to read as field.<Name> (FDreamCityLot::Fields). False for a field the
+	 *  city does not have. */
+	virtual bool SampleLot(FName Field, const FDreamCityLot& Lot, double& OutValue) const = 0;
 };
 
 struct FDreamCityExpandOptions
@@ -214,8 +219,12 @@ namespace DreamCity::Grammar
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 
-	/** The city's fields a grammar reads, each once, sorted: what a lot it grows must have in FDreamCityLot::Fields before
-	 *  it grows. */
+	/** The field a piece that says no Grime is as grimy as its place is let go by: 1 - field.Upkeep (City.md, The district's
+	 *  character). */
+	inline const FName UpkeepField = TEXT("Upkeep");
+
+	/** The city's fields a grammar reads, each once, sorted -- Upkeep too where one of its meshes says no Grime: what a lot it
+	 *  grows must have in FDreamCityLot::Fields before it grows. */
 	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);
 
 	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */

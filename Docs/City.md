@@ -803,7 +803,10 @@ field Commerce = amount(Default = 0);    // how much trade: 0 none, 1 the busies
 ```
 
 A district gives each its value -- `district Docks { ...; Upkeep = 0.2; Wealth = 0.3; Age = 0.8; }` -- a hand paints them
-over it, and a zone that names a district gives the district's. Nothing in the city itself reads any of them.
+over it, and a zone that names a district gives the district's. The city itself reads one of them: a piece whose rule says
+no `Grime` is as grimy as its place is let go, `1 - Upkeep` -- its lot's, or along a road where it is laid (`Grammar.md`,
+Terminals) -- so a city that declares `Upkeep` has its let-go districts drawn dirtier at the foot of their walls and on their
+ledges, and one that does not is drawn as it was.
 
 
 ### Ways out
@@ -1027,7 +1030,9 @@ block reserved whole as a park, a plaza or a square is open ground on ground of 
 each terrace of a terraced park as a park of its own. Each is expanded as a lot of its own, in no block's lots (its `Use`
 `Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed its own), at the height it is drawn at;
 where it follows ground of its own, each piece it places, each polygon and each place it marks stands on the ground where it
-lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
+lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. It reads
+the city's fields as a building's lot does, once, at its middle, the district of the lot nearest giving it theirs (Fields
+above), so a square in a let-go district is strewn with more litter and its benches are grimier. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
 (`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).
 
 The open ground is dressed as the city is built, after its streets (`DreamCity::DressOpenGround`, `DreamCityGroundDressing.h`):

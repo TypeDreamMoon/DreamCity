@@ -59,7 +59,7 @@ public:
 	 * of the city's (open ground, a landmark), the district of the lot nearest, as along a road -- else the field's default.
 	 * Neither a road's class nor what stands there: those are the streets'. False for a field the city does not declare.
 	 */
-	bool SampleLot(FName Field, const FDreamCityLot& Lot, double& OutValue) const;
+	virtual bool SampleLot(FName Field, const FDreamCityLot& Lot, double& OutValue) const override;
 
 	/** Every field Read names that the city declares, as the lot has it, into its FDreamCityLot::Fields, which it replaces. */
 	void FillLot(FDreamCityLot& Lot, TConstArrayView<FName> Read) const;

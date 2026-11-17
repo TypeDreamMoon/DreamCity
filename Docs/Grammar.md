@@ -194,6 +194,17 @@ or one of the kit's palettes, and goes over the piece's first material slot; the
 colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an error when the kit is known
 (`DCG2070`) and leaves the piece untinted when it is not.
 
+`Scale = f` makes the placed piece `f` times bigger along every axis about its own origin, once it is placed -- a tree by
+its trunk's foot, a leaf by its middle -- after `Place` and `Offset`; it is a factor over 0, and any other is 1, with
+DCG5060. `Grime = g`, from 0 to 1 -- out of that range it is clamped, with DCG5060 -- is how worn the piece is drawn
+(`Kits.md`, Grime): a piece whose rule says none is as grimy as its place is let go, `1 - field.Upkeep`, where the city
+declares the field `Upkeep` (`City.md`, The district's character) -- its lot's, or along a road where the middle of the
+scope's box lies -- and clean where it does not, so a city that says nothing of its upkeep is drawn as it was. With the
+grime each piece keeps how high its origin stands over its ground, which the grime is laid from: its lot's base for a
+building's, the carriageway or the sidewalk under it for a profile's. A decal (`Kits.md`, `Decal = true`) takes no grime,
+and lies on level ground only: in a scope that is not level -- a wall's face, a roof's slope -- none is laid, with DCG5061,
+said once where the rule is.
+
 **Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
@@ -694,6 +705,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / every edge upright (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
+| | | DCG5052 / 5061 | field the city does not declare / decal on a scope that is not level (warnings) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing
