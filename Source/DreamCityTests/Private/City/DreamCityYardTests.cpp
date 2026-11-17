@@ -896,4 +896,44 @@ bool FDreamCityYardsBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsLibraryTest, "DreamCity.Library.Medieval.TheOldTownsYardsAndCourtyardsAreDressedWithTheLibrarysYards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsLibraryTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Medieval")));
+	TestFalse(TEXT("the town compiles"), City.HasErrors());
+	const FDreamCityGrammarIR* Yards = City.Grammars.Find(TEXT("Yards"));
+	TestTrue(TEXT("with the library's yards"), Yards && Yards->bYard && City.Kits.Contains(TEXT("@dreamcity/kits/Yard")));
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	TMap<EDreamCityYardKind, int32> Kinds;
+	for (const FDreamCityYard& Yard : Built.Layout.Yards)
+	{
+		++Kinds.FindOrAdd(Yard.Kind);
+	}
+	int32 Dressed = 0;
+	int32 Pieces = 0;
+	int32 Polygons = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		if (Street.Source == EDreamCityDressingSource::Yard)
+		{
+			++Dressed;
+			Pieces += Street.Output.Instances.Num();
+			Polygons += Street.Output.Polygons.Num();
+		}
+	}
+	int32 Said = 0;
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		Said += Diagnostic.File.EndsWith(TEXT("Yards.dcg")) ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("%d yards: %d behind the houses, %d courtyards, %d spare; %d dressed with %d pieces and %d polygons"), Built.Layout.Yards.Num(),
+		Kinds.FindRef(EDreamCityYardKind::Back), Kinds.FindRef(EDreamCityYardKind::Courtyard), Kinds.FindRef(EDreamCityYardKind::Spare), Dressed, Pieces, Polygons));
+	TestTrue(TEXT("the houses have yards behind them"), Kinds.FindRef(EDreamCityYardKind::Back) >= 100);
+	TestTrue(TEXT("the blocks have courtyards"), Kinds.FindRef(EDreamCityYardKind::Courtyard) >= 20);
+	TestTrue(TEXT("they are dressed"), Dressed >= 100 && Polygons >= 100);
+	TestEqual(TEXT("and the library's yards have nothing to say of them"), Said, 0);
+	return true;
+}
+
 #endif

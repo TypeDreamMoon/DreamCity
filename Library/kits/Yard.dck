@@ -1,0 +1,28 @@
+// The yard kit: what stands round a town's houses, in their yards, the gaps beside them and the courtyards of their blocks.
+// The street kit's tree, bench and bin where it has them; the rest boxes the size of what they stand in for -- a hedge, a
+// fence, a garden wall, an air conditioner, a drying rack, a bicycle shed, a play frame, a bed, a pot, a letter box -- until
+// meshes are made for them. A box is measured in the axes of the scope it is laid in: on a yard, X along its outer edge, Y in
+// from it and Z up; along a line of its edges (comp(Edges)), X along the line, Y up and Z out across it -- so the pieces laid
+// along a lot's lines, HedgeLine, FenceLine and WallLine, are sized for a line.
+kit "@dreamcity/kits/Yard"
+{
+    palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
+
+    Tree      { Mesh = "/DreamCity/Kits/Street/SM_Tree";  Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; }
+    Bench     { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); }
+    Bin       { Mesh = "/DreamCity/Kits/Street/SM_Bin";   Size = (50cm, 50cm, 90cm);    Pivot = (25cm, 25cm, 0);   Up = Y; Materials = ("", Paint); }
+
+    // Along a line: X along it, Y up, Z across.
+    HedgeLine { Size = (100cm, 110cm, 60cm); Material = "/DreamCity/Kits/Materials/MI_Hedge"; }
+    FenceLine { Size = (100cm, 120cm, 8cm);  Material = Paint; }
+    WallLine  { Size = (100cm, 180cm, 20cm); Material = "/DreamCity/Kits/Materials/MI_Plaster"; }
+
+    // On the ground: X along, Y in, Z up.
+    AirCon    { Size = (80cm, 30cm, 60cm);    Material = "/DreamCity/Kits/Materials/MI_Aluminium"; }
+    Rack      { Size = (200cm, 60cm, 170cm);  Material = "/DreamCity/Kits/Materials/MI_Metal"; }
+    Shed      { Size = (300cm, 200cm, 220cm); Material = "/DreamCity/Kits/Materials/MI_Wood"; }
+    Play      { Size = (400cm, 400cm, 250cm); Material = Paint; }
+    Bed       { Size = (50cm, 100cm, 45cm);   Material = "/DreamCity/Kits/Materials/MI_Stone"; }
+    Pot       { Size = (40cm, 40cm, 50cm);    Material = "/DreamCity/Kits/Materials/MI_Ceramic"; }
+    Letters   { Size = (40cm, 30cm, 120cm);   Material = Paint; }
+}

@@ -4,6 +4,7 @@
 //
 // Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Medieval
 import "@dreamcity/grammars/Medieval.dcg";
+import "@dreamcity/grammars/Yards.dcg";
 
 city Medieval(Seed = 1214)
 {
@@ -34,7 +35,7 @@ city Medieval(Seed = 1214)
     }
 
     // Inside the wall: crooked lanes, narrow deep plots built against each other, and the town's one market, castle
-    // and cathedral, each the block that suits it best.
+    // and cathedral, each the block that suits it best. Behind the houses, yards; in each block, a courtyard.
     district OldTown {
         Where   = inside(Walls);
         Fill    = organic(Spacing = 46m, Jitter = 0.8, Drop = 12%, Class = Lane);
@@ -42,6 +43,7 @@ city Medieval(Seed = 1214)
         Party   = Shared;
         Height  = 8m .. 12m;
         Grammar = Medieval;
+        Yard    = Yards;
         Reserve = {
             Market(Area = 600m2 .. 5000m2): 1(Where = -dist(Centre)),
             Castle(Area = 1500m2 .. 12000m2): 1(Where = -dist(Rise)),

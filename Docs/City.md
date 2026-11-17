@@ -888,6 +888,13 @@ baked by a city grown at run time and in the PCG graphs' street pieces (`Runtime
 `seat` -- are its lot's. What a yard grammar says of a yard is said once per place in it, as a lot's grammar is
 (`DreamCity.Yards.Dress.WhatAYardPlacesStandsOnItsLotsYardsAndNowhereElse`).
 
+The library's yards (`@dreamcity/grammars/Yards.dcg`, over `@dreamcity/kits/Yard`) pave a front yard and hedge it along the
+street, stand a bed either side of a door's way and a letter box by the street, a fence along each lot's line the lot owns, an
+air conditioner on the wall and a bin in a gap a metre and a fifth wide or more -- nothing in one under 80 cm -- a drying rack
+and a bicycle shed in a back yard with the room, a tree at a corner lot's corner, rows of trees and benches either side of a
+play frame in a block's courtyard, and grass on spare land; the library's medieval town dresses its old town's yards and
+courtyards with them.
+
 ### Seams
 
 Where surfaces drawn apart fail to meet, `DreamCity::FindSeams` (`DreamCitySeams.h`) finds them, looking from above on a
