@@ -35,8 +35,8 @@ namespace DreamCity::Zones
 {
 	/**
 	 * Takes into the city's definition the zones of Source, and says, as warnings against File, those it leaves out: one that names a district the city lacks (DCT7001), one that
-	 * names a grammar no import holds (DCT7002), one that covers no ground -- fewer than three points, or points in a line (DCT7003) -- each with the zone as its Object. Call it once the city's
-	 * grammars are in.
+	 * names a grammar no import holds (DCT7002), one that covers no ground -- fewer than three points, or points in a line (DCT7003) -- one whose Yard is not a yard grammar an import
+	 * holds (DCT7004), each with the zone as its Object. Call it once the city's grammars are in.
 	 */
 	DREAMCITYCOMPILER_API void Take(const IDreamCityZoneSource& Source, FDreamCityCompiledCity& City, const FString& File);
 }

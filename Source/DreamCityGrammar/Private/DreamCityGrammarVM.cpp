@@ -456,7 +456,8 @@ namespace DreamCityGrammarVMPrivate
 				return MoveTemp(Output);
 			}
 			MeasureLot();
-			if (!Section && !ApplyEnvelope(Root.Geo))
+			// A district places its buildings on their lots; a yard is the ground they leave, dressed as it is.
+			if (!Section && !Grammar.bYard && !ApplyEnvelope(Root.Geo))
 			{
 				// A lot its district placed a building on too narrow to hold one: left open.
 				return MoveTemp(Output);
@@ -469,7 +470,7 @@ namespace DreamCityGrammarVMPrivate
 					*Section->Id.ToString(), Section->Width, *Grammar.Name.ToString(), Grammar.MinWidth));
 				return MoveTemp(Output);
 			}
-			if (!Section && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
+			if (!Section && !Grammar.bYard && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
 			{
 				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Warning, 0, 0, FString::Printf(TEXT("lot %s is narrower at the front than the grammar's MinFrontage (%.1f cm): skipped"),
 					*Lot.Id.ToString(), Grammar.MinFrontage));
@@ -757,11 +758,15 @@ namespace DreamCityGrammarVMPrivate
 		/** road.<Name>: what the piece of road says of itself. */
 		double RoadNumber(const FName Name, const int32 Line, const int32 Column)
 		{
-			if (const double* Found = Section ? Section->Values.Find(Name) : nullptr)
+			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
+			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
+			if (const double* Found = Values ? Values->Find(Name) : nullptr)
 			{
 				return *Found;
 			}
-			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bCorner
+			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bYard
+				? FString::Printf(TEXT("yard.%s is not set on the yard %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
+				: Grammar.bCorner
 				? FString::Printf(TEXT("corner.%s is not set on the corner of %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: Grammar.bGore ? FString::Printf(TEXT("gore.%s is not set on the gore %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: FString::Printf(TEXT("road.%s is not set on road %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
@@ -1704,6 +1709,7 @@ namespace DreamCityGrammarVMPrivate
 				}
 				else if (Scope.Geo.Shape == EShape::Mass)
 				{
+					NoteFootprint(Scope);
 					CompMass(Rule, Scope);
 				}
 				else if (Scope.Geo.Shape == EShape::Roof)
@@ -2840,8 +2846,33 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/** How far off its lot's base a mass may stand and still stand on the ground, cm. */
+		static constexpr double OnGround = 1.0;
+
+		/** Keeps a mass something is built of as ground the building stands on, where it stands upright on the lot's ground: its
+		 *  bottom, in the world. A street profile's road is no lot's ground, nor is a face round a bend. */
+		void NoteFootprint(const FScope& Scope)
+		{
+			const FGeometry& Mass = Scope.Geo;
+			if (Section || Mass.Shape != EShape::Mass || Mass.Bend || Mass.Polygon.Num() < 3 || FVector::DotProduct(Mass.Frame.Z, FVector::UpVector) <= 1.0 - 1e-6
+				|| FMath::Abs(Mass.Frame.Origin.Z - Lot.BaseZ) > OnGround)
+			{
+				return;
+			}
+			FDreamCityGrammarFootprint& Footprint = Output.Footprints.AddDefaulted_GetRef();
+			Footprint.Points.Reserve(Mass.Polygon.Num());
+			for (const FVector2D& Point : Mass.Polygon)
+			{
+				Footprint.Points.Add(FVector2D(Mass.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0))));
+			}
+		}
+
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
+			if (Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh || Rule.Terminal.Kind == EDreamCityTerminalKind::Poly)
+			{
+				NoteFootprint(Scope);
+			}
 			const int32 Polygons = Output.Polygons.Num();
 			LayTerminal(Rule, Scope);
 			if (Scope.Geo.Bend && !bAborted)

@@ -161,6 +161,10 @@ struct FDreamCityDistrictRules
 	/** The grammars a lot draws from, by weight. */
 	TArray<TPair<FName, double>> Grammars;
 
+	/** The yard grammar the ground round its buildings is dressed with (Yard; DreamCityYards.h): every yard and way out of its
+	 *  lots, and the courtyards and spare land of its blocks. None leaves that ground as it is. */
+	FName Yard;
+
 	/** What its lots are for, by weight, each lot drawing its own (FDreamCityLot::Use); empty says nothing. */
 	TArray<TPair<FName, double>> Uses;
 
@@ -187,6 +191,7 @@ struct FDreamCityDistrictRules
 	FDreamCitySourcePosition FillPosition;
 	FDreamCitySourcePosition LotsPosition;
 	FDreamCitySourcePosition GrammarPosition;
+	FDreamCitySourcePosition YardPosition;
 };
 
 /** A way out of a building made by hand, marked on it (UDreamCityDoorComponent): where it stands, facing out along its X, and
@@ -242,6 +247,10 @@ struct FDreamCityLandmark
 	/** The grammar its lot draws, by weight; none leaves the lot a placeholder for a building made by hand. */
 	TArray<TPair<FName, double>> Grammars;
 
+	/** The yard grammar the ground of its footprint its building does not stand on is dressed with (Yard; DreamCityYards.h);
+	 *  none leaves that ground as it is. */
+	FName Yard;
+
 	/** lot.height, asked of its lot as a district's is; INDEX_NONE leaves it unset. */
 	int32 Height = INDEX_NONE;
 
@@ -252,9 +261,10 @@ struct FDreamCityLandmark
 	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
 	FString Title;
 
-	/** Where the .dct declares the landmark and gives its Grammar. */
+	/** Where the .dct declares the landmark and gives its Grammar and its Yard. */
 	FDreamCitySourcePosition Position;
 	FDreamCitySourcePosition GrammarPosition;
+	FDreamCitySourcePosition YardPosition;
 };
 
 /** A raised floor for people on foot: `deck Name { Area = ...; Height = ...; }`. The layout keeps it as an FDreamCityDeck, its

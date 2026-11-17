@@ -14,6 +14,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
+#include "DreamCityYards.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
@@ -654,6 +655,11 @@ public:
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
+
+	/** The ground round the buildings as the bake laid it (DreamCityYards.h): each lot's yards and ways out, and the courtyards
+	 *  and spare land of its blocks, where their districts dress them, by identity. */
+	UPROPERTY()
+	TArray<FDreamCityYard> Yards;
 
 	/** What the fills laid when it was baked, as keeping its small roads keeps them (FDreamCityLayout::Filled). */
 	UPROPERTY()

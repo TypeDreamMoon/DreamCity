@@ -88,6 +88,9 @@ struct FDreamCityExpandOptions
 	/** What the city made before its streets were dressed, for a profile's near.<what>; none, and each reads
 	 *  DreamCity::NearReach. Not owned. */
 	const IDreamCityNodes* Nodes = nullptr;
+
+	/** For a yard grammar: the yard's values, its yard.<name> by DreamCity::YardValues. Not owned. */
+	const TMap<FName, double>* Values = nullptr;
 };
 
 /** What a street profile reads of the road it dresses, as road.<name>: centimetres for lengths. */
@@ -189,6 +192,52 @@ namespace DreamCity::GoreValues
 
 	/** 0 on the ground, above it on a deck, below it for sunken roads. */
 	inline const FName Layer = TEXT("layer");
+}
+
+/**
+ * What a yard grammar reads of the yard, way out or piece of open land it dresses, as yard.<name>: centimetres for lengths,
+ * square centimetres for areas. A yard's scope starts at its outer edge -- along its street, else its lot's line -- X along it
+ * and Y in from it (DreamCityYards.h).
+ */
+namespace DreamCity::YardValues
+{
+	/** How much ground it is. */
+	inline const FName Area = TEXT("area");
+
+	/** How far it reaches in from its outer edge: a front yard's from the street to the building, a side yard's how wide the
+	 *  gap between the building and the lot's line is; a way's, how far it runs out from its door. */
+	inline const FName Depth = TEXT("depth");
+
+	/** How long it runs along its outer edge; a way's, how wide it is. */
+	inline const FName Length = TEXT("length");
+
+	/** How many ways out open onto it. */
+	inline const FName Doors = TEXT("doors");
+
+	/** 1 where it faces a street or open public ground, else 0. */
+	inline const FName Street = TEXT("street");
+
+	/** A way's: 1 where it meets a street, else 0. */
+	inline const FName Connected = TEXT("connected");
+}
+
+/** The symbols a yard grammar's yards start as, one for each kind of ground: a yard without its symbol is not dressed. */
+namespace DreamCity::YardStarts
+{
+	inline const FName FrontYard = TEXT("FrontYard");
+	inline const FName SideYard = TEXT("SideYard");
+	inline const FName BackYard = TEXT("BackYard");
+	inline const FName CornerYard = TEXT("CornerYard");
+	inline const FName Courtyard = TEXT("Courtyard");
+	inline const FName Spare = TEXT("Spare");
+	inline const FName Door = TEXT("Door");
+	inline const FName Drive = TEXT("Drive");
+
+	inline TConstArrayView<FName> All()
+	{
+		static const FName Names[] = { FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive };
+		return Names;
+	}
 }
 
 /**

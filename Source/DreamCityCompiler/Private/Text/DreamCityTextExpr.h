@@ -52,6 +52,8 @@ namespace DreamCity::Text
 		bool bCorner = false;
 		/** Gore profiles: gore.*. */
 		bool bGore = false;
+		/** Yard grammars: yard.*. */
+		bool bYard = false;
 		/** Grammars: scope.*. */
 		bool bScope = false;
 		/** Grammars: Kit.*. */

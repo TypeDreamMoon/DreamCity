@@ -1,5 +1,6 @@
 // NY_Tower: a tower of stacked levels -- a ground floor, a level of small and wide windows, eight window levels of
-// their own rhythm, a cornice and a parapet -- whose middle levels repeat to fill the lot's height.
+// their own rhythm, a cornice and a parapet -- whose middle levels repeat to fill the lot's height. Its way in is in the
+// middle of the ground floor of each front.
 grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
 {
     // Every wall below is its ground floor and parapet, 6 m, and storeys of 3.6 m: the tower is the nearest such height
@@ -23,7 +24,12 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // setback -- is that level's two corners, stretched or squeezed to meet; one too narrow for the small window of
     // the level above the ground floor, or for the wide window of the level that alternates it, leaves it out.
     L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
+    // On a front -- onto a street, or open ground -- the shop fronts have the tower's way in, the doors to its lobby, in
+    // their middle (City.md, Ways out).
+    L00 when edge.Front -> L00_Fronts L00_Lobby
     L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    L00_Fronts -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    L00_Lobby -> point("door")
     L01(Size = 420cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L01_FC][L01_LC]"
     L01 when scope.size.x < 5.7m -> split(X) "[L01_FC][L01_W1]+[L01_LC]"
     L01 -> split(X) "[L01_FC][L01_WS1][L01_W1]+[L01_LC]"

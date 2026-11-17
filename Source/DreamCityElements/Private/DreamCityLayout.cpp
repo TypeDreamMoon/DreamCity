@@ -274,6 +274,8 @@ namespace DreamCity
 		FDreamCityLotsResult Lots = SubdivideBlocks(Layout.Network, Layout.Blocks, Rules, Layout.SeedRoot, Input.bRecordRecipes,
 			Input.bShapeStreets ? &Layout.Streets : nullptr, Input.LotCache);
 		Layout.Lots = MoveTemp(Lots.Lots);
+		Layout.OpenLand = MoveTemp(Lots.OpenLand);
+		Layout.BlockLand = MoveTemp(Lots.BlockLand);
 		Layout.Diagnostics.Append(MoveTemp(Lots.Diagnostics));
 		Layout.Identities.Append(MoveTemp(Lots.Identities));
 		WriteClearances(Layout.Network, Layout.Lots);

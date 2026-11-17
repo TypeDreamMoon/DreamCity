@@ -93,9 +93,11 @@ the log and on the node, once an execution, and the next execution grows the lot
 with.
 
 **City Street Pieces** (`UDreamCityStreetPiecesSettings`) gives what the street profiles placed along the roads -- lamps,
-trees, bollards, kerbs, which the bake keeps apart from the lots' pieces in `UDreamCityData::StreetPieces` -- as the same
+trees, bollards, kerbs, which the bake keeps apart from the lots' pieces in `UDreamCityData::StreetPieces`, with what the
+open ground's and the yards' grammars placed (`City.md`, Yards) -- as the same
 points Expand Building gives, so one spawner draws both: a point per piece at the transform the bake gave it, with
-`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it stands on
+`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it stands on -- a yard's
+piece its lot --
 (`DreamCityPieceData.h` writes them for both nodes). They are not grown again, so there is nothing to feed it: it takes
 the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
 and half-open, so a cell holds the pieces the bake and the run-time component put in it (`DreamCity::StreetPiecesInBounds`)

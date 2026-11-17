@@ -664,6 +664,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	UPROPERTY()
 	FDreamCitySettleRules Settle;
 
+	/** A grammar that dresses the ground round buildings instead of building on lots (Yard = true): each yard, way out and
+	 *  piece of open land starts as the symbol of its kind (DreamCity::YardStarts) -- Start is none -- and reads yard.* as
+	 *  well as lot.*; no district's setbacks or coverage shape its scope. */
+	UPROPERTY()
+	bool bYard = false;
+
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()
 	FString Kit;

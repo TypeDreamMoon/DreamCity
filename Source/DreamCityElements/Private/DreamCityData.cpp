@@ -1629,8 +1629,10 @@ namespace DreamCityDataVersion
 		/** Its dressing settled among itself, as its table says: what stands where it was laid, where it was moved to, what was
 		 *  left out. */
 		Settled = 35,
+		/** The ground round its buildings: each lot's yards and ways out, and its blocks' courtyards and spare land. */
+		Yards = 36,
 
-		Latest = Settled,
+		Latest = Yards,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

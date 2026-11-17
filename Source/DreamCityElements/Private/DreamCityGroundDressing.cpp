@@ -5,6 +5,7 @@
 #include "Algo/Reverse.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
 #include "DreamCityParks.h"
 #include "DreamCityTerrain.h"
@@ -20,6 +21,119 @@ namespace DreamCityGroundDressingPrivate
 			Sum += Point;
 		}
 		return Ring.IsEmpty() ? Sum : Sum / Ring.Num();
+	}
+
+	/** How far a polygon's pole is found to, cm, and how many cells it looks at at the most. */
+	constexpr double PolePrecision = 1.0;
+	constexpr int32 PoleCells = 4096;
+
+	/** How far Point lies inside a ring, cm, seen from above: below nought outside it (even-odd). */
+	double InsideBy(const TArray<FVector2D>& Ring, const FVector2D& Point)
+	{
+		bool bInside = false;
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+			const FVector2D Ab = B - A;
+			const double Length = Ab.SizeSquared();
+			const double T = Length > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Ab) / Length, 0.0, 1.0) : 0.0;
+			Nearest = FMath::Min(Nearest, FVector2D::DistSquared(Point, A + Ab * T));
+		}
+		return (bInside ? 1.0 : -1.0) * FMath::Sqrt(Nearest);
+	}
+
+	/**
+	 * A point surely inside a polygon, seen from above: the point of it farthest from its edges, its pole of inaccessibility,
+	 * to a centimetre (polylabel): square cells over its box, the one that may hold a farther point split first, until none can
+	 * by more than the precision. It lies in an arm of a U, in the long leg of an L, never in the gap of a ring. A polygon with
+	 * no area seen from above -- a wall's face -- is the mean of its points.
+	 */
+	FVector2D InsidePoint(const TArray<FVector>& Points)
+	{
+		TArray<FVector2D> Ring;
+		FVector2D Sum = FVector2D::ZeroVector;
+		FBox2D Box(ForceInit);
+		for (const FVector& Point : Points)
+		{
+			Ring.Add(FVector2D(Point));
+			Sum += FVector2D(Point);
+			Box += FVector2D(Point);
+		}
+		const FVector2D Mean = Ring.IsEmpty() ? Sum : Sum / Ring.Num();
+		const FVector2D Size = Box.bIsValid ? Box.GetSize() : FVector2D::ZeroVector;
+		double Twice = 0.0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		const double CellSize = FMath::Min(Size.X, Size.Y);
+		if (Ring.Num() < 3 || CellSize <= PolePrecision || FMath::Abs(Twice) * 0.5 < PolePrecision * PolePrecision)
+		{
+			return Mean;
+		}
+		struct FCell
+		{
+			FVector2D Centre;
+			double Half = 0.0;
+			double Inside = 0.0;
+			/** The farthest inside any point of the cell can be. */
+			double Most = 0.0;
+			int32 Order = 0;
+		};
+		int32 Made = 0;
+		const auto MakeCell = [&Ring, &Made](const FVector2D& Centre, const double Half)
+		{
+			FCell Cell;
+			Cell.Centre = Centre;
+			Cell.Half = Half;
+			Cell.Inside = InsideBy(Ring, Centre);
+			Cell.Most = Cell.Inside + Half * UE_SQRT_2;
+			Cell.Order = Made++;
+			return Cell;
+		};
+		// The heap's top is the cell that may hold the farthest point; of two alike, the one made first.
+		const auto Before = [](const FCell& A, const FCell& B)
+		{
+			return A.Most != B.Most ? A.Most > B.Most : A.Order < B.Order;
+		};
+		TArray<FCell> Heap;
+		const double Half = CellSize * 0.5;
+		for (double X = Box.Min.X; X < Box.Max.X; X += CellSize)
+		{
+			for (double Y = Box.Min.Y; Y < Box.Max.Y; Y += CellSize)
+			{
+				Heap.HeapPush(MakeCell(FVector2D(X + Half, Y + Half), Half), Before);
+			}
+		}
+		// Start from the better of the box's middle and the mean of the points.
+		FCell Best = MakeCell(Box.GetCenter(), 0.0);
+		const FCell AtMean = MakeCell(Mean, 0.0);
+		Best = AtMean.Inside > Best.Inside ? AtMean : Best;
+		while (!Heap.IsEmpty() && Made < PoleCells)
+		{
+			FCell Cell;
+			Heap.HeapPop(Cell, Before, EAllowShrinking::No);
+			if (Cell.Inside > Best.Inside)
+			{
+				Best = Cell;
+			}
+			if (Cell.Most - Best.Inside <= PolePrecision)
+			{
+				continue;
+			}
+			const double Quarter = Cell.Half * 0.5;
+			for (const FVector2D& Step : { FVector2D(-1.0, -1.0), FVector2D(1.0, -1.0), FVector2D(-1.0, 1.0), FVector2D(1.0, 1.0) })
+			{
+				Heap.HeapPush(MakeCell(Cell.Centre + Step * Quarter, Quarter), Before);
+			}
+		}
+		return Best.Inside > 0.0 ? Best.Centre : Mean;
 	}
 
 	/** A ring's area, cm2: above nought where it winds counter-clockwise. */
@@ -59,14 +173,12 @@ namespace DreamCity
 			return Ground.Holds(FVector2D(At));
 		};
 
+		// A polygon by a point surely inside it, so that one that bends round what is not ground -- a yard round a way's
+		// landing -- is not taken for lying on it.
 		TArray<FDreamCityGrammarPolygon> Polygons;
 		for (FDreamCityGrammarPolygon& Polygon : Output.Polygons)
 		{
-			FVector Middle = FVector::ZeroVector;
-			for (const FVector& Point : Polygon.Points)
-			{
-				Middle += Point / FMath::Max(Polygon.Points.Num(), 1);
-			}
+			const FVector Middle(InsidePoint(Polygon.Points), 0.0);
 			if (!OnIt(Middle))
 			{
 				continue;
@@ -159,22 +271,97 @@ namespace DreamCity
 			EDreamCityDressingSource Source = EDreamCityDressingSource::Plaza;
 		};
 		TArray<FOpen> Opens;
-		const auto AddOpen = [&Layout, &Fitted, &Opens](const FDreamCityId& Id, const FDreamCityId& Block, const FDreamCityArea& Area, const FName Grammar, const FName Use,
-			const EDreamCityDressingSource Source)
+
+		// Open ground runs to the middles of the roads round its block, as the block does; what is dressed of it is what lies
+		// inside the block's street lines (FDreamCityLayout::BlockLand), so nothing its grammar lays stands on a sidewalk, a
+		// carriageway or a junction. Each piece of it so cut is a lot of its own, the largest first, keeping the ground's
+		// identity; a sliver of less than a square metre is none.
+		TMap<FDreamCityId, const FDreamCityBlockLand*> LandOf;
+		for (const FDreamCityBlockLand& Land : Layout.BlockLand)
 		{
-			FOpen& Open = Opens.AddDefaulted_GetRef();
-			Open.Id = Id;
-			Open.Block = Layout.FindBlock(Block);
-			Open.Ring = Area.Outer.Points;
-			for (const FDreamCityRing& Hole : Area.Holes)
+			LandOf.Add(Land.Block, &Land);
+		}
+		const auto Inside = [&LandOf](const FDreamCityId& Block, const DreamCityGeometry::FPolygon& Shape)
+		{
+			const FDreamCityBlockLand* const* Land = LandOf.Find(Block);
+			if (!Land)
 			{
-				Open.Holes.Add(Hole.Points);
+				return TArray<FDreamCityArea>{ DreamCityGeometry::ToArea(Shape) };
 			}
-			Open.Z = OpenGroundHeight(Layout, Fitted, Open.Block, RingMiddle(Open.Ring));
-			Open.bLevel = !Fitted.IsSet();
-			Open.Grammar = Grammar;
-			Open.Use = Use;
-			Open.Source = Source;
+			TArray<DreamCityGeometry::FPolygon> Street;
+			for (const FDreamCityArea& Area : (*Land)->Land)
+			{
+				Street.Add(DreamCityGeometry::ToPolygon(Area));
+			}
+			TArray<FDreamCityArea> Pieces;
+			TArray<double> Areas;
+			for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Intersection({ Shape }, Street))
+			{
+				const double Area = DreamCityGeometry::PolygonArea(Piece);
+				if (Area >= 10000.0)
+				{
+					Pieces.Add(DreamCityGeometry::ToArea(Piece));
+					Areas.Add(Area);
+				}
+			}
+			TArray<int32> Order;
+			for (int32 Index = 0; Index < Pieces.Num(); ++Index)
+			{
+				Order.Add(Index);
+			}
+			const auto Least = [&Pieces](const int32 Index)
+			{
+				FVector2D Most = Pieces[Index].Outer.Points.IsEmpty() ? FVector2D::ZeroVector : Pieces[Index].Outer.Points[0];
+				for (const FVector2D& Point : Pieces[Index].Outer.Points)
+				{
+					Most = Point.X < Most.X || (Point.X == Most.X && Point.Y < Most.Y) ? Point : Most;
+				}
+				return Most;
+			};
+			Order.Sort([&Areas, &Least](const int32 A, const int32 B)
+			{
+				if (Areas[A] != Areas[B])
+				{
+					return Areas[A] > Areas[B];
+				}
+				const FVector2D LeastA = Least(A);
+				const FVector2D LeastB = Least(B);
+				return LeastA.X != LeastB.X ? LeastA.X < LeastB.X : LeastA.Y < LeastB.Y;
+			});
+			TArray<FDreamCityArea> Sorted;
+			for (const int32 Index : Order)
+			{
+				Sorted.Add(MoveTemp(Pieces[Index]));
+			}
+			return Sorted;
+		};
+		const auto PieceId = [](const FDreamCityId& Id, const int32 Piece)
+		{
+			return Piece == 0 ? Id : FDreamCityIdBuilder(EDreamCityIdKind::Lot).Id(Id).Text(TEXT("piece")).Int(Piece).Build();
+		};
+		const auto AddOpen = [&Layout, &Fitted, &Opens, &Inside, &PieceId](const FDreamCityId& Id, const FDreamCityId& Block, const FDreamCityArea& Area, const FName Grammar,
+			const FName Use, const EDreamCityDressingSource Source)
+		{
+			// At the height of the ground at the middle of all of it, whichever piece.
+			const int32 BlockIndex = Layout.FindBlock(Block);
+			const double Z = OpenGroundHeight(Layout, Fitted, BlockIndex, RingMiddle(Area.Outer.Points));
+			const TArray<FDreamCityArea> Pieces = Inside(Block, DreamCityGeometry::ToPolygon(Area));
+			for (int32 Piece = 0; Piece < Pieces.Num(); ++Piece)
+			{
+				FOpen& Open = Opens.AddDefaulted_GetRef();
+				Open.Id = PieceId(Id, Piece);
+				Open.Block = BlockIndex;
+				Open.Ring = Pieces[Piece].Outer.Points;
+				for (const FDreamCityRing& Hole : Pieces[Piece].Holes)
+				{
+					Open.Holes.Add(Hole.Points);
+				}
+				Open.Z = Z;
+				Open.bLevel = !Fitted.IsSet();
+				Open.Grammar = Grammar;
+				Open.Use = Use;
+				Open.Source = Source;
+			}
 		};
 		for (int32 Index = 0; !City.PlazaGrammar.IsNone() && Index < Layout.Plazas.Num(); ++Index)
 		{
@@ -193,14 +380,28 @@ namespace DreamCity
 		}
 		for (const FDreamCityParkTerrace& Terrace : City.ParkGrammar.IsNone() ? TArray<FDreamCityParkTerrace>() : Terraced.Terraces)
 		{
-			FOpen& Open = Opens.AddDefaulted_GetRef();
-			Open.Id = Terrace.Id;
-			Open.Block = Layout.FindBlock(Layout.Parks[Terrace.Park].Block);
-			Open.Ring = Terrace.Outline.Num() >= 3 ? Terrace.Outline : Terrace.Ring;
-			Open.Z = Terrace.Z;
-			Open.Grammar = City.ParkGrammar;
-			Open.Use = TEXT("Park");
-			Open.Source = EDreamCityDressingSource::Park;
+			const FDreamCityId& Block = Layout.Parks[Terrace.Park].Block;
+			const TArray<FVector2D>& Outline = Terrace.Outline.Num() >= 3 ? Terrace.Outline : Terrace.Ring;
+			if (Outline.Num() < 3)
+			{
+				continue;
+			}
+			const TArray<FDreamCityArea> Pieces = Inside(Block, DreamCityGeometry::RingPolygon(Outline));
+			for (int32 Piece = 0; Piece < Pieces.Num(); ++Piece)
+			{
+				FOpen& Open = Opens.AddDefaulted_GetRef();
+				Open.Id = PieceId(Terrace.Id, Piece);
+				Open.Block = Layout.FindBlock(Block);
+				Open.Ring = Pieces[Piece].Outer.Points;
+				for (const FDreamCityRing& Hole : Pieces[Piece].Holes)
+				{
+					Open.Holes.Add(Hole.Points);
+				}
+				Open.Z = Terrace.Z;
+				Open.Grammar = City.ParkGrammar;
+				Open.Use = TEXT("Park");
+				Open.Source = EDreamCityDressingSource::Park;
+			}
 		}
 		if (OutCount)
 		{

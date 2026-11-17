@@ -77,6 +77,10 @@ struct DREAMCITYELEMENTS_API FDreamCityConnection
 	/** How wide the way is, cm. */
 	UPROPERTY()
 	double Width = 0;
+
+	/** The way its way out faces, level: out of the building, whether or not it meets a street. */
+	UPROPERTY()
+	FVector Facing = FVector::ForwardVector;
 };
 
 /** A way out a grammar marked, as connecting takes it. */

@@ -104,8 +104,9 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneUse
 
 /**
  * What a zone says over the district it lies in, each rule only where its box is ticked. The block rules -- District,
- * Reserve, Party -- are asked of a block by its centroid, the lot rules -- Height, Setback, Coverage, Grammar -- of a
- * lot by its centroid, and a lot rule replaces the district's own for the lots it covers (Docs/City.md, Zones).
+ * Reserve, Party -- are asked of a block by its centroid, the lot rules -- Height, Setback, Coverage, Grammar, Use, Yard --
+ * of a lot by its centroid, and a lot rule replaces the district's own for the lots it covers; Yard is asked of a block
+ * too, for its land no lot holds (Docs/City.md, Zones).
  */
 USTRUCT(BlueprintType)
 struct DREAMCITYELEMENTS_API FDreamCityZoneRules
@@ -155,6 +156,14 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneRules
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (EditCondition = "bUse"))
 	TArray<FDreamCityZoneUse> Uses;
 
+	/** The yard grammar the ground round the lots' buildings is dressed with -- and a block's land no lot holds, where the
+	 *  zone covers the block; ticked in and none, that ground is left as it is. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (InlineEditConditionToggle))
+	bool bYard = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (EditCondition = "bYard"))
+	FName Yard;
+
 	/** Blocks in the zone are reserved whole as open ground of this kind. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone", meta = (InlineEditConditionToggle))
 	bool bReserve = false;
@@ -170,7 +179,7 @@ struct DREAMCITYELEMENTS_API FDreamCityZoneRules
 
 	bool IsEmpty() const
 	{
-		return !bDistrict && !bHeight && !bSetback && !bCoverage && !bGrammar && !bUse && !bReserve && !bParty;
+		return !bDistrict && !bHeight && !bSetback && !bCoverage && !bGrammar && !bUse && !bYard && !bReserve && !bParty;
 	}
 };
 

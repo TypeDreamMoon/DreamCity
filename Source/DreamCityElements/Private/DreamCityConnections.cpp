@@ -370,6 +370,7 @@ namespace DreamCity::Connections
 			Connection.Lot = Anchor.Lot;
 			Connection.Kind = Anchor.Kind;
 			Connection.From = Anchor.Location;
+			Connection.Facing = FVector(Facing, 0.0);
 			Connection.Width = bVehicle ? VehicleWidth : FootWidth;
 			Connection.Reason = FString::Printf(TEXT("no road on the ground within %.0f m it faces and reaches without crossing another lot or another road"), Reach / 100.0);
 

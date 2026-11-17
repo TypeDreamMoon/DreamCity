@@ -285,6 +285,20 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarRoofLine
 	FDreamCityId Scope;
 };
 
+/**
+ * The ground a building stands on: the bottom of a mass something is built of -- comp(Faces) or a mesh or poly terminal on
+ * it -- that stands upright on the lot's ground, within a centimetre of its base. What stands out of a wall, or starts in the
+ * air, is no part of it. World X and Y, counter-clockwise.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarFootprint
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector2D> Points;
+};
+
 /** One expanded scope, recorded only on request: the identity sidecar and the tests read these. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarScopeRecord
@@ -336,6 +350,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	/** The ways walk() marked, to be kept clear. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarWalk> Walks;
+
+	/** The bottoms of the masses the building stands on, in the order they were built: what of its lot it covers, and so
+	 *  what is left for its yards. A lot's only: a street profile's is empty. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarFootprint> Footprints;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

@@ -383,6 +383,73 @@ the lot alone.
 Changing a rule moves only identities below it; changing the city's seed changes draws, and so paths below a
 weighted pick, but no identity above one.
 
+## The ground a building stands on
+
+What a lot's building covers of it is the bottom of every mass something is built of -- a `comp(Faces)` on it, or a `mesh`
+or `poly` terminal in it -- that stands upright on the lot's ground, its bottom within a centimetre of the lot's base: a
+mass extruded from the footprint, or from a cell a split of it made, set back or not. What stands out of a wall (a face's
+mass, its Z out of the building), a mass translated up off the ground -- a cornice, a floor over a passage -- or built
+only as a line or a roof covers nothing. The output keeps each bottom in the world, in the order they were built
+(`FDreamCityGrammarOutput::Footprints`); the yards are what the lot has left (`City.md`, Yards). A grammar that places
+pieces on its footprint without a mass covers nothing of it.
+
+## Yard grammars
+
+A grammar whose header says `Yard = true` dresses the ground round buildings instead of building on lots: each yard, way
+out and piece of a block's open land a district, a zone or a landmark lays out (`City.md`, Yards). It has no `Lot`: each piece of ground starts
+as the symbol of its kind, and a kind it has no symbol for is left bare.
+
+| Symbol | Starts |
+| --- | --- |
+| `FrontYard` | the yard between a building and a street it faces |
+| `SideYard` | a gap between a building and the line of the lot beside it |
+| `BackYard` | the yard behind a building |
+| `CornerYard` | the corner of a lot two streets meet at |
+| `Courtyard` | land the lots of a block shut in, or a court a building closes round |
+| `Spare` | a block's land along a street no lot took, or a lot nothing is built on |
+| `Door`, `Drive` | the ground a door's or a garage's way out takes, from the building to its street or a landing before it |
+
+```text
+// The yards of a street of houses: grass before them, a hedge along the street, a fence along each lot's line where
+// the lot builds on it, and the gaps narrower than 80 cm left as they are.
+grammar Gardens(Kit = "@dreamcity/kits/Yard", Yard = true)
+{
+    FrontYard -> Lawn Lines
+    BackYard  -> Lawn Lines
+    SideYard when yard.depth < 80cm -> nil
+    SideYard  -> Lines
+    Lawn      -> poly(Material = "/Game/M_Grass")
+    Lines     -> comp(Edges) { Front: Hedge  Side: Line }
+    Line when edge.lot && edge.own -> Fence
+    Line      -> nil
+    Hedge     -> mesh(Kit.Hedge, Fit = Tile, Offset = (0, 0, -30cm))
+    Fence     -> mesh(Kit.Fence, Fit = Tile, Offset = (0, 0, -5cm))
+}
+```
+
+Its scope is a footprint, the piece of ground's polygon, X along its outer edge -- along its street, else along its lot's
+line; a way's along its building, X across the way and Y out from the door -- and every operator and terminal works as on a
+lot. No district's setbacks or coverage shape it: they place a building on its lot, and a yard is what they leave. Its edges
+are the yard's (`City.md`, Yards): `Front` along a street or open public ground, `Back` along a building, `Side` the rest,
+with the tags that say what is across -- `edge.lot`, `edge.building`, `edge.yard`, `edge.seam`, `edge.path`, `edge.drive`,
+`edge.courtyard`, `edge.spare`, `edge.own`, and a lot's `edge.boundary`, `edge.wall`, `edge.open`. It reads `lot.*` of the
+lot the yard is of -- its height, its setbacks, what it is for -- and `yard.*` of the yard:
+
+| | |
+| --- | --- |
+| `yard.area` | its area, cm2 |
+| `yard.depth` | how far it reaches in from its outer edge: a front yard's from the street to the building, a side yard's how wide its gap is, a way's how far it runs out from its door |
+| `yard.length` | how long it runs along its outer edge; a way's, how wide it is |
+| `yard.doors` | how many ways out open onto it |
+| `yard.street` | 1 where it faces a street or open public ground, else 0 |
+| `yard.connected` | a way's: 1 where it meets a street, else 0 |
+
+A block's open land is no lot's: of `lot.*` it has its `area`, and every other reads 0 with DCG5051. `yard.*` is a yard
+grammar's alone (DCG2040), and so is reading the ground round a building: a yard grammar takes no `MinFrontage` (DCG2006),
+and one with none of the symbols above is an error (DCG2050). A district names one as its `Yard`, never as the grammar its
+lots are built with (`DCT2095`). Its scopes hang off the yard, scope id = H(Scope, yard, path), scope seed = H(seed, yard's
+seed, path).
+
 ## Street profiles
 
 A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled
@@ -759,7 +826,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG1003 | comment not closed | DCG2032 | a symbol's size given twice |
 | DCG1004 | malformed number or unknown unit | DCG2033 | Override for a symbol not in the string (warning) |
 | DCG1005 | unknown escape | DCG2040 | not constant where it must be, or not read where it stands |
-| DCG1010 | expected a token | DCG2050 | no `Lot` rule (`Section` in a profile) |
+| DCG1010 | expected a token | DCG2050 | no `Lot` rule (`Section` in a profile, no kind of ground's in a yard grammar) |
 | DCG1011 | unexpected token | DCG2060 | bad `comp` (unknown or repeated category, `Bend` or `Wrap` on `comp(Edges)`) |
 | DCG1012 | something after the end of a rule | DCG2070 | unknown kit slot or colour (with a kit given) |
 | DCG1020 | fit string does not parse | DCG2080 | reserved (`geoscript`) |

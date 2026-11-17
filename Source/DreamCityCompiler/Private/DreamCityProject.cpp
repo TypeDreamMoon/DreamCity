@@ -24,6 +24,7 @@
 #include "DreamCitySettle.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
+#include "DreamCityYards.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -329,6 +330,7 @@ namespace DreamCityProjectPrivate
 		}
 		Fingerprint.Put(Lot.BaseZ);
 		Fingerprint.Put(Lot.Grammar);
+		Fingerprint.Put(Lot.Yard);
 		Fingerprint.Put(Lot.Values);
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
@@ -1290,6 +1292,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a settle table, which a city names as its Settle; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bYard)
+			{
+				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a yard grammar, which dresses the ground round buildings and a district names as its Yard; its lots are built with a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 		}
 
 		// The settle table the city names, and the limits its grammars and profiles count against that it does not declare.
@@ -1324,6 +1332,37 @@ namespace DreamCity::Project
 						FString::Printf(TEXT("settle table %s declares no limit %s: nothing holds it"), *Name.ToString(), *Each), Out.Definition.SettlePosition);
 				}
 			}
+		}
+
+		// The yard grammars the districts and the landmarks name, said where each first names one.
+		TSet<FName> YardsSaid;
+		const auto SayYard = [&](const FName Yard, const FDreamCitySourcePosition& Position, const TCHAR* Whose)
+		{
+			if (Yard.IsNone() || YardsSaid.Contains(Yard))
+			{
+				return;
+			}
+			YardsSaid.Add(Yard);
+			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(Yard);
+			if (!Grammar)
+			{
+				Report(Out.Diagnostics, GrammarNotFound, EDreamCityDiagnosticSeverity::Warning, File,
+					FString::Printf(TEXT("no import holds yard grammar %s: the ground round its buildings is left as it is"), *Yard.ToString()), Position);
+			}
+			else if (!Grammar->bYard)
+			{
+				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is not a yard grammar: a %s's Yard names one written grammar %s(..., Yard = true)"), *Yard.ToString(), Whose, *Yard.ToString()),
+					Position);
+			}
+		};
+		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+		{
+			SayYard(District.Yard, District.YardPosition, TEXT("district"));
+		}
+		for (const FDreamCityLandmark& Landmark : Out.Definition.Landmarks)
+		{
+			SayYard(Landmark.Yard, Landmark.YardPosition, TEXT("landmark"));
 		}
 
 		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile
@@ -1768,6 +1807,58 @@ namespace DreamCity::Project
 			}
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
 		}
+		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
+		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot
+		// let go of is the hands' now, all of it.
+		{
+			const auto IsYard = [&City](const FName Name)
+			{
+				const FDreamCityGrammarIR* Grammar = Name.IsNone() ? nullptr : City.Grammars.Find(Name);
+				return Grammar && Grammar->bYard;
+			};
+			TMap<FDreamCityId, FName> YardBlocks;
+			for (const FDreamCityOpenLand& Land : Out.Layout.OpenLand)
+			{
+				if (IsYard(Land.Yard))
+				{
+					YardBlocks.Add(Land.Block, Land.Yard);
+				}
+			}
+			if (!YardBlocks.IsEmpty() || Lots.ContainsByPredicate([&IsYard](const FDreamCityLot& Lot) { return IsYard(Lot.Yard); }))
+			{
+				const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
+				TArray<FDreamCityYardLot> YardLots;
+				YardLots.SetNum(Lots.Num());
+				for (int32 Index = 0; Index < Lots.Num(); ++Index)
+				{
+					const FDreamCityLot& Lot = Lots[Index];
+					const FDreamCityGrammarOutput& Building = Out.Buildings[Index];
+					FDreamCityYardLot& Yard = YardLots[Index];
+					for (const FDreamCityGrammarFootprint& Footprint : Building.Footprints)
+					{
+						Yard.Footprints.Add(Footprint.Points);
+					}
+					const FDreamCityId* Was = FollowedBy.Find(Lot.Id);
+					const FDreamCityLotOverride* Override = LotOverrides.FindRef(Was ? *Was : Lot.Id);
+					if (!IsYard(Lot.Yard) || (Override && Override->bDetached))
+					{
+						continue;
+					}
+					Yard.Yard = Lot.Yard;
+					Yard.bEmpty = Building.Instances.IsEmpty() && Building.Polygons.IsEmpty() && Building.Footprints.IsEmpty();
+				}
+				TArray<FDreamCityIdentityRecord> Records;
+				Out.Layout.Yards = DreamCity::Yards::Lay(Out.Layout, YardLots, YardBlocks, &Records);
+				if (!Records.IsEmpty())
+				{
+					Out.Layout.Identities.Append(MoveTemp(Records));
+					Out.Layout.Identities.Sort([](const FDreamCityIdentityRecord& A, const FDreamCityIdentityRecord& B)
+					{
+						return A.Id != B.Id ? A.Id < B.Id : A.Recipe < B.Recipe;
+					});
+				}
+			}
+		}
 		// The city's fields, as its profiles read them where they lay a piece: what the ways out and the crossings between
 		// junctions open among them.
 		TArray<FDreamCityFieldStamp> Openings = DreamCity::Connections::OpeningStamps(Out.Layout.Connections);
@@ -1808,6 +1899,12 @@ namespace DreamCity::Project
 				UE_LOG(LogDreamCity, Display, TEXT("Dressed %d of %d pieces of open ground with the city's grammars: %d pieces placed"), Grounds.Num(), Open, Placed);
 			}
 			Out.Streets.Append(MoveTemp(Grounds));
+		}
+		// And the ground round the buildings, each yard, way out and piece of a block's open land with the yard grammar it was laid
+		// for.
+		if (!Out.Layout.Yards.IsEmpty())
+		{
+			Out.Streets.Append(DreamCity::Yards::Dress(Out.Layout, ProfileOf, KitOf, Dressing));
 		}
 		// All of it settled among itself as the city's table says (City.md, Settling): what stands where a zone keeps clear,
 		// under what is over a street, or too near what was placed before it, moved along its row or left out.
@@ -1900,7 +1997,11 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
 			{
-				if (Street.IsGround())
+				if (Street.Source == EDreamCityDressingSource::Yard)
+				{
+					Say(Diagnostic, Profile, Street.Lot, TEXT("yards"), Street.Ground.Rings.IsEmpty() ? FVector2D::ZeroVector : DreamCity::Polygon::Centroid(Street.Ground.Rings[0]));
+				}
+				else if (Street.IsGround())
 				{
 					FVector2D Middle = FVector2D::ZeroVector;
 					const TArray<FVector2D>* Ring = Street.Ground.Rings.IsEmpty() ? nullptr : &Street.Ground.Rings[0];
