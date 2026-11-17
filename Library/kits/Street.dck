@@ -88,13 +88,15 @@ kit "@dreamcity/kits/Street"
     Cover   { Mesh = "/DreamCity/Kits/Street/SM_Cover";   Size = (60cm, 80cm, 1.5cm); Pivot = (30cm, 40cm, 0);     Up = Y; }
 
     // What is dropped and blows about, for a grammar to scatter: a fallen leaf, a sheet of paper folded across, a cigarette's
-    // end -- matte card each, a leaf tinted with the colours of fallen leaves.
+    // end -- matte card each, a leaf tinted with the dull browns and ochres of fallen leaves, paper grey-white or beige.
     Leaf  { Mesh = "/DreamCity/Kits/Street/SM_Leaf";  Size = (12cm, 8cm, 1.5cm);   Pivot = (6cm, 4cm, 0);      Up = Y; }
     Paper { Mesh = "/DreamCity/Kits/Street/SM_Paper"; Size = (16cm, 21cm, 2cm);    Pivot = (8cm, 10.5cm, 0);   Up = Y; }
     Butt  { Mesh = "/DreamCity/Kits/Street/SM_Butt";  Size = (3.2cm, 0.8cm, 0.8cm); Pivot = (1.6cm, 0.4cm, 0); Up = Y; }
 
-    color Rust  = "#A4552C";
-    color Ochre = "#B48A3A";
-    color Umber = "#6E4E30";
-    color Sere  = "#8E8050";
+    color Rust  = "#6F5440";
+    color Ochre = "#8A7550";
+    color Umber = "#5E4E3C";
+    color Sere  = "#857B62";
+    color Chalk = "#D6D4CE";
+    color Bone  = "#CEC4AE";
 }

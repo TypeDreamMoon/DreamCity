@@ -243,9 +243,9 @@ DCG5002.
     // Leaves, paper and butts in the gutter by the kerb, thicker by it and where the street is let go.
     Gutter(Size = 40cm) -> scatter(Spacing = 20cm, Density = (1 - field.Upkeep) * lerp(1, 0.3, dist.kerb / 40cm)) Dropped
     Dropped -> { Leaf: 6, Paper: 1, Butt: 1 }
-    Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.7 .. 1.3, Tint = { Rust, Ochre, Umber, Sere })
-    Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center)
-    Butt  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Butt, Fit = Center)
+    Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.45 .. 1.0, Tint = { Umber: 3, Rust: 2, Ochre: 2, Sere })
+    Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center, Scale = 0.4 .. 1.2, Tint = { Chalk: 2, Bone: 1 })
+    Butt  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Butt, Fit = Center, Scale = 1 .. 2.5)
 ```
 
 **Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the

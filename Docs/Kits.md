@@ -514,8 +514,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --
   laid on the sidewalk's pavers' courses (40 by 20 cm, from where the road starts) it reads as part of them. And what is
   dropped, for a grammar to scatter: `Leaf`, 12 cm, two halves of card meeting along a raised midrib, which the kit's colours
-  `Rust`, `Ochre`, `Umber` and `Sere` tint as fallen leaves; `Paper`, a sheet folded once; `Butt`, a cigarette's end 3.2 cm
-  long with its amber filter -- each of `MI_Litter`, a matte off-white card.
+  `Rust`, `Ochre`, `Umber` and `Sere` tint the dull browns and ochres of fallen leaves; `Paper`, a sheet folded once, which
+  `Chalk` and `Bone` tint grey-white and beige; `Butt`, a cigarette's end 3.2 cm long with its amber filter -- each of
+  `MI_Litter`, a matte off-white card. A grammar scatters them at sizes of their own with `Scale` (`Wards.dcg`: a leaf 5 cm to
+  12 cm, paper 8 cm to 25 cm, a butt 3 cm to 8 cm).
 - Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
   start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats, blank -- the library's
   corner profiles mark its face with `point("word")` and the bake writes the city's `StopWord` on it in the name plates'
