@@ -166,6 +166,13 @@ settle Test
 			OutValue = Point.X < 500.0 ? 1.0 : 0.0;
 			return Field == TEXT("Opening");
 		}
+
+		/** Painted along the roads only: no lot has it. */
+		virtual bool SampleLot(FName, const FDreamCityLot&, double& OutValue) const override
+		{
+			OutValue = 0.0;
+			return false;
+		}
 	};
 
 	/** A square of avenues with crossings at its junctions, a bus round it with a stop on each side, its lots shops with a door
