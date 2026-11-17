@@ -165,9 +165,9 @@ millimetre, each its own way, and compares:
 - The network and the blocks keep every identity, and the lots kept draw the same grammars.
 - Moved by its last bits, a layout is the same lot for lot: no lot comes, goes, moves or gains a corner.
 - Moved by a tenth of a millimetre, a real move, few lots come or go: a frontage a hair longer or shorter leaves room for a
-  lot more or less, and a scrap can tip over a threshold. What the test town (`MixedInput`, 1 of some 170) and the
-  library's island (7 of some 320, its nodes within half a centimetre) do today is their ceiling -- 5% and 3% -- so that
-  worse shows.
+  lot more or less, and a scrap can tip over a threshold. One way of moving is one draw of which thresholds tip, so it is
+  tried eight ways and held on average: the test town (`MixedInput`) loses or gains some 2 of its 170 lots, the library's
+  island some 6 of its 320, its nodes within half a centimetre -- their ceilings 2% and 3%, so that worse shows.
 
 The last bits never reach a decision because nothing that decides reads them:
 
@@ -178,8 +178,12 @@ The last bits never reach a decision because nothing that decides reads them:
   left where two surfaces touch, or not, then parted a frontage in two and drew every lot after it again.)
 - A junction's rounded corners have their points at bearings fixed for every arc, a quarter turn in equal steps, not
   counted out from where the arc begins: an arc a hair longer gains or loses a point at its end and keeps the rest.
-- A scrap is cleaned of the hairline cracks it trails along the lots and streets beside it before the lot it joins is
-  chosen, and the scraps are taken largest first, then by where they lie -- not in the order a boolean listed them.
+- While a block is cut, a lot is judged -- the streets it faces, where along them, which of its edges hold a pole -- by its
+  outline, its ring less corners closer than a centimetre or that hardly turn: an edge a few millimetres long that a boolean
+  leaves or not as a point moves by a hair does not change what a lot faces, nor its name.
+- Once the lots are cut they are one mesh with the land among them (Lots, below): scraps are taken largest first, then by
+  where they lie, and where the mesh makes two corners one, or takes out one that hardly turns, which goes by where they
+  stand -- never by the order a boolean listed them.
 - A ring of land along one street all the way round -- round a road lying loose in its block -- is opened across from the
   street's start, where the line through it crosses the ring, not at whichever of the corners round that start a boolean
   listed first.
@@ -255,8 +259,14 @@ block once the shaped streets and the lots are taken -- a stretch too short for 
 corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
 stays open ground otherwise; the lot keeps its identity.
 
-Once the lots are cut, carved and conformed, a block's lots are tidied, so that none is a shape no one would build
-on. A lot no wider than `MinWidth` -- the diameter of the largest circle that fits in it, so a strip is thin however
+Once the lots are cut and carved, they and the land among them no lot holds are one mesh (`FDreamCityLotMesh`): every
+corner once, every boundary once, corners closer than a centimetre one corner, and a corner that near another's edge on it
+-- lots grown each its own way into the land behind them can meet a hair apart. From then on nothing is done to one lot
+alone: what joins a scrap or a sliver to a lot, straightens a boundary or trims a tip changes the mesh, so whatever lies on
+either side changes with it, and the lots meet edge to edge, to the last bit, with no slit between them. A lot's neighbour
+across an edge is the region of the mesh across it.
+
+A block's lots are then tidied, so that none is a shape no one would build on. A lot no wider than `MinWidth` -- the diameter of the largest circle that fits in it, so a strip is thin however
 long it is, and a lot with a thin tail is as wide as its body -- joins a lot beside it, the thinnest first: of the lots
 it is wide enough with, joined, one on its own street if there is one, then the one it shares the longest boundary
 with. With none to join it stays open ground, as a scrap does.
@@ -268,7 +278,7 @@ the same for both lots, so they still meet along it. One gains the land the othe
 does not give up land that would make it thin; a run that is straight to a centimetre is left alone. A boundary ends
 at every corner where a third lot, a street or open ground meets it, and those corners never move; nor does an edge
 along a street, a shore or a boundary, nor one along open public ground or land kept clear, nor a flag lot or any
-boundary it has, nor a corner where the lots round it were not cut to tile (a lot cut round another). An edge of a lot against open ground only gives land up, never takes it. Last, a
+boundary it has. An edge of a lot against open ground only gives land up, never takes it. Last, a
 corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground. The tidying
 never moves two lots apart or over each other, and a block of plain rectangular lots has nothing for it to do.
 
@@ -278,6 +288,11 @@ it keep theirs, so a street's ordinals have a gap. A sliver that becomes wide en
 comes back as the lot it was. The defaults are on: `MinWidth` is 4 m, or a quarter of the narrowest frontage where a
 district's `subdivide` gives one and that is more, `Notch` is 2 m and `MinCorner` is 30 degrees. A block reserved
 whole is not tidied.
+
+`DreamCity.Lots.Quality.*` holds the test town and the library's island and medieval town to what their cuts are like
+today -- how many lots are thinner than 4 m, have a notch or a step, or a corner under 30 degrees, and how much of their
+blocks lots cover -- as the worst they may be: a change to how blocks are cut that makes worse lots shows, and one that
+makes better lowers the bar.
 
 Every lot is wound counter-clockwise from the start of its front anchor edge; edges are `Front` (a street, its
 parent edge as neighbour; or open public ground, [below](#open-ground)), `Party` or `Side` / `Back` towards another lot
@@ -313,8 +328,10 @@ lot starts at its longest run along its street, and its `frontage` is the length
 frontage edge, so it has no front to be named after. A lot with a street keeps starting at its street and its `frontage`
 along it: the ground it also faces is a front, not frontage.
 
-Every boolean of one block snaps to one fixed grid (see `DreamCityGeometry::Difference`), so lots cut from one
-another share their edges exactly; rings are cleaned of the zero-width cracks a boolean can still leave.
+Every boolean snaps to one grid for the whole world (see `DreamCityGeometry::Difference`), so lots cut from one another
+share their corners and edges exactly. A lot's ring keeps every corner the booleans made, but a hair -- out from a corner and
+back less than a centimetre beside itself, which covers no land; what makes corners one or takes out those that hardly
+turn is done once the lots are cut, on the mesh of them all.
 
 ## Diagnostics
 
