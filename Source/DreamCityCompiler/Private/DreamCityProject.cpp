@@ -10,9 +10,11 @@
 #include "DreamCityFields.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityGroundDressing.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLevelZones.h"
 #include "DreamCityLines.h"
+#include "DreamCityLog.h"
 #include "DreamCityLotReshape.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
@@ -1765,6 +1767,32 @@ namespace DreamCity::Project
 			DreamCity::KeepClearOf(Out.Streets, Out.Layout, Taken, SlotOf);
 			DreamCity::KeepUnderCeilings(Stops, Out.Layout, Over, SlotOf);
 			Out.Streets.Append(MoveTemp(Stops));
+		}
+		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar), each piece of it as a lot of its
+		// own; what each grammar said of it, each thing once.
+		{
+			int32 Open = 0;
+			TArray<FDreamCityDressedStreet> Grounds = DreamCity::DressOpenGround(Out.Layout, City.Definition, ProfileOf, KitOf, Dressing, &Open);
+			int32 Placed = 0;
+			TSet<FString> Said;
+			for (FDreamCityDressedStreet& Ground : Grounds)
+			{
+				for (const FDreamCityDiagnostic& Diagnostic : Ground.Output.Diagnostics)
+				{
+					if (Said.Num() < 16 && !Said.Contains(Diagnostic.Message))
+					{
+						Said.Add(Diagnostic.Message);
+						UE_LOG(LogDreamCity, Warning, TEXT("Dressing open ground with %s: %s"), *Ground.Profile.ToString(), *Diagnostic.ToString());
+					}
+				}
+				Ground.Output.Diagnostics.Reset();
+				Placed += Ground.Output.Instances.Num();
+			}
+			if (Open > 0)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("Dressed %d of %d pieces of open ground with the city's grammars: %d pieces placed"), Grounds.Num(), Open, Placed);
+			}
+			Out.Streets.Append(MoveTemp(Grounds));
 		}
 		for (FDreamCityDressedStreet& Street : Out.Streets)
 		{

@@ -61,6 +61,28 @@ namespace DreamCityStreetProfilesPrivate
 	 *  turned. */
 	void BendOnto(const FDreamCityStreetPiece& Piece, FDreamCityGrammarOutput& Output)
 	{
+		// What the rules said for settling: its ways turned with the road where the piece or the point it is of stands.
+		if (!Output.Settles.IsEmpty())
+		{
+			TMap<FDreamCityId, FVector> Where;
+			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+			{
+				Where.Add(Instance.Instance, Instance.Transform.GetLocation());
+			}
+			for (const FDreamCityGrammarPoint& Point : Output.Points)
+			{
+				Where.Add(Point.Instance, Point.Transform.GetLocation());
+			}
+			for (FDreamCityGrammarSettle& Settle : Output.Settles)
+			{
+				if (const FVector* At = Where.Find(Settle.Of))
+				{
+					const FQuat Turn = Piece.Bend(FTransform(*At)).GetRotation();
+					Settle.Across = Turn.RotateVector(Settle.Across);
+					Settle.Along = Turn.RotateVector(Settle.Along);
+				}
+			}
+		}
 		for (FDreamCityGrammarInstance& Instance : Output.Instances)
 		{
 			Instance.Transform = Piece.Bend(Instance.Transform);
@@ -70,6 +92,23 @@ namespace DreamCityStreetProfilesPrivate
 			const FTransform Bent = Piece.Bend(Point.Transform);
 			FVector Level = Bent.GetUnitAxis(EAxis::X) * FVector(1.0, 1.0, 0.0);
 			Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector), FVector::UpVector).ToQuat(), Bent.GetLocation());
+		}
+	}
+
+	/** What a profile placed on a piece of street, as it stands before it is bent on: how far along the piece each point and
+	 *  each piece stands and how far across, and the piece itself, to move what it placed along it and bend that on again. */
+	void KeepStraight(FDreamCityDressedStreet& Street, const FDreamCityStreetPiece& Piece)
+	{
+		Street.Piece = Piece;
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+			Street.PointAcross.Add(Point.Transform.GetLocation().X);
+		}
+		for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+		{
+			Street.InstanceAlong.Add(Instance.Transform.GetLocation().Y);
+			Street.InstanceAcross.Add(Instance.Transform.GetLocation().X);
 		}
 	}
 
@@ -116,6 +155,26 @@ FTransform FDreamCityStreetPiece::Bend(const FTransform& Straight) const
 		Out = (Wide * 0.5 - Local.X) * Wider / Wide;
 	}
 	return FTransform(Turn * Straight.GetRotation(), Point + ToRight * Out + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
+}
+
+bool FDreamCityDressingGround::Holds(const FVector2D& Point) const
+{
+	// Even-odd, each ring alone.
+	const auto InRing = [&Point](const TArray<FVector2D>& Ring)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	};
+	return Rings.ContainsByPredicate(InRing) && !Holes.ContainsByPredicate(InRing);
 }
 
 namespace DreamCity
@@ -251,14 +310,11 @@ namespace DreamCity
 			if (StreetPiece(Layout, Each.SubEdge, *Each.Class, Each.Profile->bReverse, Piece))
 			{
 				FDreamCityDressedStreet& Street = Dressed[Index];
+				Street.Source = EDreamCityDressingSource::Street;
 				Street.SubEdge = Each.SubEdge;
 				Street.Profile = Each.Profile->Name;
 				Street.Output = Grammar::ExpandProfile(Piece.Section, *Each.Profile, *Each.Kit, Options);
-				for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-				{
-					Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-					Street.PointAcross.Add(Point.Transform.GetLocation().X);
-				}
+				KeepStraight(Street, Piece);
 				BendOnto(Piece, Street.Output);
 			}
 		});
@@ -305,14 +361,11 @@ namespace DreamCity
 			Section.Values.Add(RoadValues::Layer, 1.0);
 			Section.Values.Add(RoadValues::Titled, 0.0);
 			FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
+			Street.Source = EDreamCityDressingSource::Bridge;
 			Street.Bridge = Index;
 			Street.Profile = Profile->Name;
 			Street.Output = Grammar::ExpandProfile(Section, *Profile, Kit ? *Kit : NoKit, Options);
-			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-			{
-				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-				Street.PointAcross.Add(Point.Transform.GetLocation().X);
-			}
+			KeepStraight(Street, Piece);
 			BendOnto(Piece, Street.Output);
 		}
 		return Dressed;
@@ -458,16 +511,13 @@ namespace DreamCity
 					continue;
 				}
 				FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
+				Street.Source = EDreamCityDressingSource::Stop;
 				Street.SubEdge = Piece.SubEdge;
 				Street.Line = LineIndex;
 				Street.Stop = StopIndex;
 				Street.Profile = Profile->Name;
 				Street.Output = Grammar::ExpandProfile(Piece.Section, *Profile, Kit ? *Kit : NoKit, Options);
-				for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-				{
-					Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-					Street.PointAcross.Add(Point.Transform.GetLocation().X);
-				}
+				KeepStraight(Street, Piece);
 				BendOnto(Piece, Street.Output);
 			}
 		}
@@ -759,6 +809,7 @@ namespace DreamCity
 			const FWork& Each = Work[Index];
 			const FDreamCityCornerPiece& Corner = Corners[Each.Corner];
 			FDreamCityDressedStreet& Street = Dressed[Index];
+			Street.Source = EDreamCityDressingSource::Corner;
 			Street.SubEdge = Corner.First;
 			Street.Node = Corner.Node;
 			Street.LastSubEdge = Corner.Last;
@@ -769,9 +820,8 @@ namespace DreamCity
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
 				Street.PointRoads.Add(Point.Transform.GetLocation().Y < Half ? Corner.First : Corner.Last);
-				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-				Street.PointAcross.Add(Point.Transform.GetLocation().X);
 			}
+			KeepStraight(Street, Corner.Piece);
 			BendOnto(Corner.Piece, Street.Output);
 		});
 		return Dressed;
@@ -878,16 +928,13 @@ namespace DreamCity
 			const FWork& Each = Work[Index];
 			const FDreamCityGorePiece& Gore = Pieces[Each.Piece];
 			FDreamCityDressedStreet& Street = Dressed[Index];
+			Street.Source = EDreamCityDressingSource::Gore;
 			Street.SubEdge = Each.SubEdge;
 			Street.LastSubEdge = Each.SubEdge == Gore.First ? Gore.Last : Gore.First;
 			Street.GoreNode = Gore.Node;
 			Street.Profile = Each.Profile->Name;
 			Street.Output = Grammar::ExpandProfile(Gore.Piece.Section, *Each.Profile, *Each.Kit, Options);
-			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-			{
-				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-				Street.PointAcross.Add(Point.Transform.GetLocation().X);
-			}
+			KeepStraight(Street, Gore.Piece);
 			BendOnto(Gore.Piece, Street.Output);
 		});
 		return Dressed;
@@ -909,7 +956,12 @@ namespace DreamCity
 		TMap<TTuple<int32, FName, int32>, int32> LineOf;
 		for (int32 Piece = 0; Piece < Streets.Num(); ++Piece)
 		{
+			// Ground dressed by a grammar of its own hangs none: it lies along no street.
 			const FDreamCityDressedStreet& Street = Streets[Piece];
+			if (Street.IsGround())
+			{
+				continue;
+			}
 			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)
 			{
 				const FDreamCityGrammarPoint& Point = Street.Output.Points[Index];

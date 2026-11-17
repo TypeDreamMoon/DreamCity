@@ -204,31 +204,44 @@ namespace DreamCityCeilingsPrivate
 				const FString& Path = Output.Points[Index].Path;
 				PointGone[Index] = PointGone[Index] || (!Path.IsEmpty() && Groups.Contains(FString(GroupOf(Path))));
 			}
-			for (int32 Index = Output.Instances.Num() - 1; Index >= 0; --Index)
+			// What the rules said for settling them goes with them.
+			TSet<FDreamCityId> Left;
+			for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
 			{
 				if (InstanceGone[Index])
 				{
-					Output.Instances.RemoveAt(Index);
+					Left.Add(Output.Instances[Index].Instance);
 				}
 			}
-			const auto Keep = [&PointGone](auto& Items)
+			for (int32 Index = 0; Index < Output.Points.Num(); ++Index)
 			{
-				if (Items.Num() != PointGone.Num())
+				if (PointGone[Index])
+				{
+					Left.Add(Output.Points[Index].Instance);
+				}
+			}
+			Output.Settles.RemoveAll([&Left](const FDreamCityGrammarSettle& Settle) { return Left.Contains(Settle.Of); });
+			const auto KeepOf = [](const TBitArray<>& Gone, auto& Items)
+			{
+				if (Items.Num() != Gone.Num())
 				{
 					return;
 				}
-				for (int32 Index = PointGone.Num() - 1; Index >= 0; --Index)
+				for (int32 Index = Gone.Num() - 1; Index >= 0; --Index)
 				{
-					if (PointGone[Index])
+					if (Gone[Index])
 					{
 						Items.RemoveAt(Index);
 					}
 				}
 			};
-			Keep(Street.PointRoads);
-			Keep(Street.PointAlong);
-			Keep(Street.PointAcross);
-			Keep(Output.Points);
+			KeepOf(InstanceGone, Street.InstanceAlong);
+			KeepOf(InstanceGone, Street.InstanceAcross);
+			KeepOf(InstanceGone, Output.Instances);
+			KeepOf(PointGone, Street.PointRoads);
+			KeepOf(PointGone, Street.PointAlong);
+			KeepOf(PointGone, Street.PointAcross);
+			KeepOf(PointGone, Output.Points);
 		}
 	}
 }

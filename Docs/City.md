@@ -1005,6 +1005,18 @@ where it follows ground of its own, each piece it places, each polygon and each 
 lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
 (`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).
 
+The open ground is dressed as the city is built, after its streets (`DreamCity::DressOpenGround`, `DreamCityGroundDressing.h`):
+each piece of it is a piece of the city's dressing (`FDreamCityBuiltCity::Streets`, an `FDreamCityDressedStreet` whose `Source`
+is `Plaza` or `Park` and whose `Lot` is its own), its pieces, polygons and places already standing on its ground, which the
+bake lays as it is, each under its lot. `DreamCity::DressGround` dresses any piece of ground so -- a lot of its own, on ground of
+one ring or several taken together, with holes (`FDreamCityDressingGround`), what it places off all of them left out, a polygon
+judged by its middle and a piece by where its mesh stands -- for whatever else is dressed as a lot that is no building
+(`DreamCity.City.Parks.GroundOfSeveralRingsKeepsWhatStandsOnAnyAndInNoHole`). Every piece of the dressing says what it dresses
+(`EDreamCityDressingSource`: a street, a corner, a gore, a bridge, a stop, a plaza, a park, a yard or scattered ground); one a
+profile laid keeps the street it was laid along and where each piece and point stood on it before it was bent on
+(`FDreamCityDressedStreet::Piece`, `InstanceAlong`, `InstanceAcross`, `PointAlong`, `PointAcross`:
+`DreamCity.Streets.Profile.WhatAProfilePlacedKeepsWhereItStoodBeforeItWasBent`).
+
 `Ground = Project(Actor = "Island/Terrain")` stands the city on a level actor, named as splines are: once laid out,
 the ground layer's nodes and roads are set at the ground's height (traced straight down onto the actor's collision,
 the highest hit), and every lot stands at the lowest ground under its corners; lot bases and clearance are set before

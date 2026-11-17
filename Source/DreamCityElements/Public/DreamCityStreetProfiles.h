@@ -109,9 +109,56 @@ struct FDreamCityWire
 	}
 };
 
-/** One road dressed by its class's profile, or one corner of a junction by its corner profile. */
+/** What a piece of the city's dressing (FDreamCityDressedStreet) dresses: a road, a junction's corner, a gore, a bridge
+ *  between buildings or a stop by its profile; a plaza, a park, a yard or ground scattered over by a grammar of its own. */
+enum class EDreamCityDressingSource : uint8
+{
+	Street,
+	Corner,
+	Gore,
+	Bridge,
+	Stop,
+	Plaza,
+	Park,
+	Yard,
+	Scatter,
+};
+
+/** The ground what a piece of dressing places may stand on, in plan: inside any of Rings and in none of Holes. */
+struct DREAMCITYELEMENTS_API FDreamCityDressingGround
+{
+	/** Rings either way round, taken together. */
+	TArray<TArray<FVector2D>> Rings;
+	TArray<TArray<FVector2D>> Holes;
+
+	bool IsEmpty() const
+	{
+		return Rings.IsEmpty();
+	}
+
+	/** Whether a point lies on the ground: within a ring, in no hole (even-odd, each ring alone). */
+	bool Holds(const FVector2D& Point) const;
+};
+
+/**
+ * One piece of the city's dressing: a road dressed by its class's profile, a corner of a junction by its corner profile, a
+ * gore, a bridge's floor or a stop by theirs; or a piece of ground -- a plaza, a park, a yard -- by a grammar of its own. Every
+ * piece of it is gathered in one list before the city's asset is written, the city's dressing settled across all of it
+ * (DreamCity::Settle) -- what does not fit left out, what may move moved -- and baked from it.
+ */
 struct FDreamCityDressedStreet
 {
+	/** What it dresses. */
+	EDreamCityDressingSource Source = EDreamCityDressingSource::Street;
+
+	/** Ground's: the lot it is dressed as, its identity, and the ground what it places may stand on; none for a road's. */
+	FDreamCityId Lot;
+	FDreamCityDressingGround Ground;
+
+	/** A road's, a corner's, a gore's, a bridge's or a stop's: the piece of street it was laid along straightened, to move
+	 *  what it placed along it and bend it on again. Empty for ground's. */
+	FDreamCityStreetPiece Piece;
+
 	/** The sub-edge, by its index in the layout's network: the road, or a corner's first road. */
 	int32 SubEdge = INDEX_NONE;
 
@@ -139,6 +186,17 @@ struct FDreamCityDressedStreet
 	 *  before it was bent on. */
 	TArray<double> PointAlong;
 	TArray<double> PointAcross;
+
+	/** For each piece it placed the same: how far along the piece its origin stands and how far across, cm, before it was
+	 *  bent on. Empty for ground's. */
+	TArray<double> InstanceAlong;
+	TArray<double> InstanceAcross;
+
+	bool IsGround() const
+	{
+		return Source == EDreamCityDressingSource::Plaza || Source == EDreamCityDressingSource::Park || Source == EDreamCityDressingSource::Yard
+			|| Source == EDreamCityDressingSource::Scatter;
+	}
 
 	bool IsCorner() const
 	{
