@@ -1183,4 +1183,63 @@ bool FDreamCityYardsLibraryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsIslandTest, "DreamCity.Library.Island.TheHomesYardsAndGardensAreDressedWithTheLibrarysYards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsIslandTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Island")));
+	TestFalse(TEXT("the island compiles"), City.HasErrors());
+	const FDreamCityGrammarIR* Yards = City.Grammars.Find(TEXT("Yards"));
+	TestTrue(TEXT("with the library's yards"), Yards && Yards->bYard && City.Kits.Contains(TEXT("@dreamcity/kits/Yard")));
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	TMap<EDreamCityYardKind, int32> Kinds;
+	TSet<FDreamCityId> Homes;
+	int32 NotHomes = 0;
+	for (const FDreamCityYard& Yard : Built.Layout.Yards)
+	{
+		++Kinds.FindOrAdd(Yard.Kind);
+		const int32 Lot = Yard.Lot.IsValid() ? Built.Layout.FindLot(Yard.Lot) : INDEX_NONE;
+		if (Lot != INDEX_NONE)
+		{
+			const bool bHome = Built.Layout.Lots[Lot].Grammar == TEXT("Kyoto");
+			NotHomes += bHome ? 0 : 1;
+			if (bHome)
+			{
+				Homes.Add(Yard.Lot);
+			}
+		}
+	}
+	int32 HomeLots = 0;
+	for (const FDreamCityLot& Lot : Built.Layout.Lots)
+	{
+		HomeLots += Lot.Grammar == TEXT("Kyoto") && !Lot.Building.IsValid() ? 1 : 0;
+	}
+	int32 Dressed = 0;
+	int32 Pieces = 0;
+	int32 Polygons = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		if (Street.Source == EDreamCityDressingSource::Yard)
+		{
+			++Dressed;
+			Pieces += Street.Output.Instances.Num();
+			Polygons += Street.Output.Polygons.Num();
+		}
+	}
+	int32 Said = 0;
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		Said += Diagnostic.File.EndsWith(TEXT("Yards.dcg")) ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("%d yards of %d of the %d homes: %d behind them, %d beside them, %d ways out, %d spare; %d dressed with %d pieces and %d polygons"),
+		Built.Layout.Yards.Num(), Homes.Num(), HomeLots, Kinds.FindRef(EDreamCityYardKind::Back), Kinds.FindRef(EDreamCityYardKind::Side),
+		Kinds.FindRef(EDreamCityYardKind::Door) + Kinds.FindRef(EDreamCityYardKind::Drive), Kinds.FindRef(EDreamCityYardKind::Spare), Dressed, Pieces, Polygons));
+	TestTrue(TEXT("nearly every home has its yards"), Homes.Num() >= HomeLots * 0.9);
+	TestEqual(TEXT("and the towers have none"), NotHomes, 0);
+	TestTrue(TEXT("most with a garden behind"), Kinds.FindRef(EDreamCityYardKind::Back) >= Homes.Num() * 3 / 4);
+	TestTrue(TEXT("they are dressed"), Dressed >= Homes.Num() && Polygons >= Homes.Num());
+	TestEqual(TEXT("and the library's yards have nothing to say of them"), Said, 0);
+	return true;
+}
+
 #endif

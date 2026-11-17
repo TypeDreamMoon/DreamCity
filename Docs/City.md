@@ -909,7 +909,7 @@ street, stand a bed either side of a door's way and a letter box by the street, 
 air conditioner on the wall and a bin in a gap a metre and a fifth wide or more -- nothing in one under 80 cm -- a drying rack
 and a bicycle shed in a back yard with the room, a tree at a corner lot's corner, rows of trees and benches either side of a
 play frame in a block's courtyard, and grass on spare land; the library's medieval town dresses its old town's yards and
-courtyards with them.
+courtyards with them, and the island the yards and gardens of its homes.
 
 ### Seams
 

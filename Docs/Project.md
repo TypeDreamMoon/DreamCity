@@ -10,9 +10,11 @@ root of `Game`; the extension is added when the package has none. `FDreamCityPac
 
 The library holds cities to start from: `@dreamcity/cities/Island`, the modern island with its coast and arterials
 drawn point by point, its grammars (`@dreamcity/grammars/Kyoto.dcg`, `NY_Tower.dcg`) and their kits
-(`@dreamcity/kits/Kyoto_A`, `Tower`), and the street profiles its arterials and collectors are dressed with
-(`@dreamcity/grammars/Streets.dcg`, from `@dreamcity/kits/Street`); and `@dreamcity/cities/Medieval`, a walled market town with its fields, built by
-`@dreamcity/grammars/Medieval.dcg` from `@dreamcity/kits/Medieval`. The kits' slots name meshes and materials in the
+(`@dreamcity/kits/Kyoto_A`, `Tower`), the street profiles its arterials and collectors are dressed with
+(`@dreamcity/grammars/Streets.dcg`, from `@dreamcity/kits/Street`) and the yards its homes are dressed with
+(`@dreamcity/grammars/Yards.dcg`, from `@dreamcity/kits/Yard`); and `@dreamcity/cities/Medieval`, a walled market town with
+its fields, built by `@dreamcity/grammars/Medieval.dcg` from `@dreamcity/kits/Medieval`, its old town's yards dressed with the
+same yards. The kits' slots name meshes and materials in the
 plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
 
 ## Compiling

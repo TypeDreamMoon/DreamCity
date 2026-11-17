@@ -3,12 +3,13 @@
 // is a patchwork of quarters, and each quarter is the harbour along the coast, the business district round the centre,
 // a dense quarter where the noise field is high, or homes, each with a grid of its own. A tower stands in the business
 // district. The arterials are boulevards, their sidewalks lined with lamps and trees, and the collectors have lamps and
-// benches (Streets.dcg).
+// benches (Streets.dcg). The homes' yards and gardens are the library's (Yards.dcg).
 //
 // Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Island
 import "@dreamcity/grammars/Kyoto.dcg";
 import "@dreamcity/grammars/NY_Tower.dcg";
 import "@dreamcity/grammars/Streets.dcg";
+import "@dreamcity/grammars/Yards.dcg";
 
 city Island(Seed = 7)
 {
@@ -114,12 +115,13 @@ city Island(Seed = 7)
             Reserve = { Square: 5% };
         }
 
-        // Everywhere else: homes on narrower lots, and parks.
+        // Everywhere else: homes on narrower lots, the ground round them laid out as yards and gardens, and parks.
         patch Homes {
             Fill    = grid(Cell = (80m, 55m), Turn = -6deg, Jitter = 0.2, Merge = 15%, Class = Local);
             Lots    = subdivide(Frontage = 12m .. 18m ~ skew(1.4), Wide = 10%, MaxDepth = 26m, Angle = 2deg, MinArea = 60m2);
             Height  = 7m .. 12m;
             Grammar = Kyoto;
+            Yard    = Yards;
             Reserve = { Park: 10% };
         }
     }

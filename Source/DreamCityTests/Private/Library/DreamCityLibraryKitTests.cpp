@@ -139,14 +139,16 @@ bool FDreamCityLibraryIslandMeshesTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestFalse(TEXT("the island compiles"), City.HasErrors());
-	TestEqual(TEXT("with its three kits"), City.Kits.Num(), 3);
+	TestEqual(TEXT("with its four kits"), City.Kits.Num(), 4);
 
-	// Every slot has its mesh, and every material the grammars' polygons name is there.
+	// Every slot has its mesh -- but the yard kit's boxes, which stand in for meshes not yet made -- and every material the
+	// grammars' polygons name is there.
 	for (const TPair<FString, FDreamCityKit>& Kit : City.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Value.Slots)
 		{
-			TestTrue(*FString::Printf(TEXT("%s.%s has a mesh"), *Kit.Key, *Slot.Name.ToString()), !Slot.Mesh.IsEmpty() && LoadMesh(Slot.Mesh) != nullptr);
+			TestTrue(*FString::Printf(TEXT("%s.%s has a mesh"), *Kit.Key, *Slot.Name.ToString()),
+				Slot.Mesh.IsEmpty() ? Kit.Key == TEXT("@dreamcity/kits/Yard") : LoadMesh(Slot.Mesh) != nullptr);
 		}
 	}
 	for (const TPair<FName, FDreamCityGrammarIR>& Grammar : City.Grammars)
@@ -214,6 +216,11 @@ bool FDreamCityLibraryIslandStreetsTest::RunTest(const FString& Parameters)
 	int32 SignalPoints = 0;
 	for (const FDreamCityDressedStreet& Street : Built.Streets)
 	{
+		// The ground's dressing -- the homes' yards -- is not the streets'.
+		if (Street.IsGround())
+		{
+			continue;
+		}
 		// The corners of their junctions, by the library's corner profile: a traffic light, its middle lens marked, where
 		// the junction has lights.
 		if (Street.IsCorner())
