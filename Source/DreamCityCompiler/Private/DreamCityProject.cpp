@@ -6,6 +6,7 @@
 #include "Async/ParallelFor.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
+#include "DreamCityDoors.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityFields.h"
 #include "DreamCityFingerprint.h"
@@ -1824,14 +1825,25 @@ namespace DreamCity::Project
 						continue;
 					}
 					FDreamCityConnectionAnchor& Anchor = Anchors.AddDefaulted_GetRef();
+					const FDreamCityLot& Lot = Out.Layout.Lots[Index];
 					Anchor.Source = Point.Instance;
-					Anchor.Lot = Out.Layout.Lots[Index].Id;
+					Anchor.Lot = Lot.Id;
 					Anchor.Kind = bDrive ? EDreamCityConnectionKind::Vehicle : EDreamCityConnectionKind::Foot;
+					// What a door opens into: as its point says, else as its lot is for.
+					using namespace DreamCity::PointTags;
+					Anchor.Door = bDrive ? EDreamCityDoorKind::Other
+						: Point.Tags.Contains(Shop) ? EDreamCityDoorKind::Shop
+						: Point.Tags.Contains(Home) ? EDreamCityDoorKind::Home
+						: Lot.Use == DreamCity::Doors::ShopUse ? EDreamCityDoorKind::Shop
+						: Lot.Use == DreamCity::Doors::HomeUse ? EDreamCityDoorKind::Home
+						: EDreamCityDoorKind::Other;
 					Anchor.Location = Point.Transform.GetLocation();
 					Anchor.Facing = Point.Transform.GetUnitAxis(EAxis::X);
 				}
 			}
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
+			// And how many open onto each side of each street, for the profiles to read.
+			Out.Layout.StreetDoors = DreamCity::Doors::Count(Out.Layout);
 		}
 		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
 		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot

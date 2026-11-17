@@ -6,6 +6,7 @@
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityDeform.h"
+#include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
@@ -503,6 +504,10 @@ namespace DreamCity::PointTags
 	/** Where a car comes out of a building, a garage's door: the city lays a driveway from it across the sidewalk, the kerb
 	 *  dropped, to the nearest carriageway it faces (DreamCityConnections.h). */
 	inline const FName Drive(TEXT("drive"));
+	/** A door that opens into a shop, or into a home: what the doors along a street count it as (DreamCityDoors.h), whatever its
+	 *  lot is for. */
+	inline const FName Shop(TEXT("shop"));
+	inline const FName Home(TEXT("home"));
 	/** A way onto open ground: a park, a plaza, a square. */
 	inline const FName Entry(TEXT("entry"));
 	/** Somewhere to sit. */
@@ -664,6 +669,15 @@ public:
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
+
+	/** How many doors and driveways open onto each side of each road on the ground, by what the doors open into, as the bake
+	 *  met them (DreamCityDoors.h): sorted by road and side, for DoorsAlong. */
+	UPROPERTY()
+	TArray<FDreamCityStreetDoors> StreetDoors;
+
+	/** The doors and driveways along the side of Road -- its right as it runs from its start node, or its left -- null for a
+	 *  road the asset has none of. */
+	const FDreamCityStreetDoors* DoorsAlong(const FDreamCityId& Road, bool bRight) const;
 
 	/** The ground round the buildings as the bake laid it (DreamCityYards.h): each lot's yards and ways out, and the courtyards
 	 *  and spare land of its blocks, where their districts dress them, by identity. */

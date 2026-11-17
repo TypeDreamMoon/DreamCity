@@ -25,6 +25,16 @@ enum class EDreamCityConnectionKind : uint8
 	Foot,
 };
 
+/** What a door opens into, for counting the doors along a street (DreamCity::Doors): a shop -- its point tagged `shop`, else
+ *  its lot's Use is Shop -- a home -- tagged `home`, else its lot's Use is Home -- or anything else. A garage's is Other. */
+UENUM()
+enum class EDreamCityDoorKind : uint8
+{
+	Other,
+	Shop,
+	Home,
+};
+
 /** One way out of a building and where it meets the street. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityConnection
@@ -44,6 +54,10 @@ struct DREAMCITYELEMENTS_API FDreamCityConnection
 
 	UPROPERTY()
 	EDreamCityConnectionKind Kind = EDreamCityConnectionKind::Vehicle;
+
+	/** A door's: what it opens into. */
+	UPROPERTY()
+	EDreamCityDoorKind Door = EDreamCityDoorKind::Other;
 
 	/** Whether it meets a street; Reason says why not. */
 	UPROPERTY()
@@ -89,6 +103,7 @@ struct FDreamCityConnectionAnchor
 	FDreamCityId Source;
 	FDreamCityId Lot;
 	EDreamCityConnectionKind Kind = EDreamCityConnectionKind::Vehicle;
+	EDreamCityDoorKind Door = EDreamCityDoorKind::Other;
 	FVector Location = FVector::ZeroVector;
 
 	/** The way it faces, level. */

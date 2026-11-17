@@ -133,6 +133,17 @@ namespace DreamCity::RoadValues
 	/** How far along the road, the way the profile runs along it, the piece starts from where the road does: what paving laid
 	 *  along the whole road is measured from, and the scatters over the piece are laid from. */
 	inline const FName U = TEXT("u");
+
+	/** How many doors open onto the side of the road the scope is on, to 100 m of its street line -- of them those into shops
+	 *  and into homes -- and how many garages' driveways (DreamCityDoors.h). */
+	inline const FName Doors = TEXT("doors");
+	inline const FName ShopDoors = TEXT("shop_doors");
+	inline const FName HomeDoors = TEXT("home_doors");
+	inline const FName Drives = TEXT("drives");
+
+	/** A value a piece of road gives each of its sides apart, Name on the right -- the side X starts from -- or on the left:
+	 *  road.<Name> reads the one on the side the middle of the scope's box lies on. */
+	DREAMCITYGRAMMAR_API FName OnSide(FName Name, bool bRight);
 }
 
 /** What a street profile measures from the middle of a scope's box across its road, as dist.<name>, cm. A grammar measures

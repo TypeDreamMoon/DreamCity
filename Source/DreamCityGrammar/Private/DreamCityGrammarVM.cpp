@@ -767,13 +767,24 @@ namespace DreamCityGrammarVMPrivate
 		}
 
 		/** road.<Name>: what the piece of road says of itself. */
-		double RoadNumber(const FName Name, const int32 Line, const int32 Column)
+		double RoadNumber(const FName Name, const FScope* Scope, const int32 Line, const int32 Column)
 		{
 			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
 			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
 			if (const double* Found = Values ? Values->Find(Name) : nullptr)
 			{
 				return *Found;
+			}
+			// One the piece gives each of its sides apart: the side the middle of the scope's box is on, across the carriageway's
+			// middle -- the section's where it has none.
+			if (Section && Scope)
+			{
+				const double X = MiddleOf(*Scope).X;
+				const double Middle = Section->RoadTo > Section->RoadFrom ? (Section->RoadFrom + Section->RoadTo) * 0.5 : Section->Width * 0.5;
+				if (const double* Found = Values->Find(DreamCity::RoadValues::OnSide(Name, X < Middle)))
+				{
+					return *Found;
+				}
 			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bYard
 				? FString::Printf(TEXT("yard.%s is not set on the yard %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
@@ -1122,7 +1133,7 @@ namespace DreamCityGrammarVMPrivate
 					case EDreamCityExprOp::LotValue:
 						return Self.LotNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::RoadValue:
-						return Self.RoadNumber(Node.Name, Line, Column);
+						return Self.RoadNumber(Node.Name, Scope, Line, Column);
 					case EDreamCityExprOp::Field:
 						return Self.FieldNumber(Node, Scope, Line, Column);
 					case EDreamCityExprOp::Near:
@@ -3799,4 +3810,12 @@ bool FDreamCityGrammarOutput::HasErrors() const
 		}
 	}
 	return false;
+}
+
+namespace DreamCity::RoadValues
+{
+	FName OnSide(const FName Name, const bool bRight)
+	{
+		return FName(*FString::Printf(TEXT("%s.%s"), *Name.ToString(), bRight ? TEXT("right") : TEXT("left")));
+	}
 }

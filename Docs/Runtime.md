@@ -14,6 +14,12 @@ marked no door, a door the bake made in the middle of its front, at the line its
 on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Each lot keeps what it is
 for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
 
+`UDreamCityData::StreetDoors` holds how many doors and driveways open onto each side of each road on the ground, by what the
+doors open into -- shops, homes, anything else -- with how long its street line runs (`FDreamCityStreetDoors`,
+`DreamCityDoors.h`; `City.md`, Ways out), and `DoorsAlong(Road, bRight)` finds a side by its road's identity and side, as
+`FDreamCityConnection::Road` and `bRight` name it: what the crowd and a game read of how busy a street's frontage is. Each
+connection says what its door opens into (`FDreamCityConnection::Door`). Data version 39.
+
 `UDreamCityData::Expansion` holds, as the bake left them:
 
 - the city's compiled grammars and the kits they are built from (the compiler, `DreamCityCompiler`, is UncookedOnly and

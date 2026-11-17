@@ -482,6 +482,7 @@ namespace DreamCity::Connections
 			Connection.Source = Anchor.Source;
 			Connection.Lot = Anchor.Lot;
 			Connection.Kind = Anchor.Kind;
+			Connection.Door = Anchor.Door;
 			Connection.From = Anchor.Location;
 			Connection.Facing = FVector(Facing, 0.0);
 			Connection.Width = bVehicle ? VehicleWidth : FootWidth;

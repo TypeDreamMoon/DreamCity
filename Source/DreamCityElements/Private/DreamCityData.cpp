@@ -1634,8 +1634,10 @@ namespace DreamCityDataVersion
 		/** The fields its lots' grammars read, kept on each lot; the grime of an instance group's instances, and whether they
 		 *  are decals. */
 		Wear = 37,
+		/** How many doors open onto each side of each street, and what each way out's door opens into. */
+		Night = 39,
 
-		Latest = Wear,
+		Latest = Night,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1663,6 +1665,11 @@ namespace DreamCityDataVersion
 			Id.Kind = static_cast<EDreamCityIdKind>(Kind);
 		}
 	}
+}
+
+const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road, const bool bRight) const
+{
+	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
 }
 
 FDreamCityEnvironmentSample UDreamCityData::SampleEnvironment(const FVector Location) const

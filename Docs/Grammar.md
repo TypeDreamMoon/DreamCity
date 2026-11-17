@@ -253,7 +253,8 @@ DCG5002.
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
 scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
-it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` the
+it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
+with a door, `shop` or `home`, what it opens into whatever its lot is for (`City.md`, Ways out) -- the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
 (`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, and a building's `sign` and a corner's `directions`
 (Corner profiles, Overhead wires, Name plates, Signs, Direction signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
@@ -561,6 +562,7 @@ a grammar's read the lot:
 | `road.parking` | the strip of the carriageway by each kerb that cars park in, cm, as the road's class says (`City.md`, `Parking`); 0 where nobody parks, at a stop and on a bridge's floor |
 | `road.grade` | how steeply the piece of road climbs from its start to its end, the way the profile runs along it, per cent; below 0 where it falls |
 | `road.u` | how far along the road the piece starts, cm, from where the carriageway starts the way the profile runs: what a scatter over the piece is laid from, so pieces of one road strewn alike line up; 0 at a stop and on a bridge's floor |
+| `road.doors`, `road.shop_doors`, `road.home_doors`, `road.drives` | how many doors open onto the side of the road the scope is on -- the right where the middle of its box lies before the middle of the carriageway, else the left -- to 100 m of its street line; of them those into shops and into homes; and how many garages' driveways (`City.md`, Ways out). A piece of road gives each of its sides apart -- `doors.right` and `doors.left` among its values -- and a value given so is read on the scope's side; 0 at a stop and on a bridge's floor |
 | `dist.kerb`, `dist.line` | how far across the section the middle of the scope's box is from the nearer kerb -- an edge of the carriageway, or the kerb a corner or a stop runs along, at its X end -- and from the nearer street line, cm; `dist.kerb` reads 10 km on a piece with no kerb, a bridge's floor |
 
 A profile reads the city's fields (`City.md`, Fields) where it lays a piece: `field.Shoulder` at the middle of the scope's

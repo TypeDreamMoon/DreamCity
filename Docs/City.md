@@ -854,6 +854,17 @@ that meets none is not said, since most face a yard. The asset keeps every conne
 street line and ends -- where a game's car comes out of a garage and its people out of a door. Cars do not drive into the
 garages yet, and a door's path is not a way of the walk graph.
 
+Once they are met, the doors along each street are counted (`DreamCity::Doors::Count`, `DreamCityDoors.h`): each side of each
+road on the ground -- every sub-edge's two, whether or not a door meets it -- keeps how many doors meet it, by what each
+opens into, and how many garages' driveways, with how long its street line runs (`FDreamCityLayout::StreetDoors`,
+`FDreamCityStreetDoors`, sorted by road and side). What a door opens into (`FDreamCityConnection::Door`) is what its point
+says first -- tagged `shop`, a shop's, tagged `home`, a home's -- else what its lot is for: a lot whose `Use` is `Shop` opens
+into shops, `Home` into homes, any other into neither. A door that meets no street is counted nowhere, and one moved changes
+the side it meets and the side it met alone (`DreamCity.Streets.Doors.ADoorTakenAwayChangesOnlyTheSideItMet`). A street's
+profile reads them to 100 m of its street line, on the side its scope is on (`Grammar.md`, Street profiles:
+`road.doors`, `road.shop_doors`, `road.home_doors`, `road.drives`); the asset keeps them for the crowd and a game
+(`UDreamCityData::StreetDoors`, `Runtime.md`). A building's grammar reads none of them: its own doors are what they count.
+
 ### Yards
 
 A district that says `Yard = Gardens;` has the ground round its buildings laid out and dressed with the yard grammar

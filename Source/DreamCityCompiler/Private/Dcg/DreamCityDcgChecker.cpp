@@ -292,14 +292,14 @@ namespace DreamCity::Dcg
 					}
 					using namespace DreamCity::RoadValues;
 					const FName Lengths[] = { Width, Sidewalk, Median, Length, Parking, U };
-					const FName Counts[] = { Lanes, Forward, Backward, Layer, Titled, Grade };
+					const FName Counts[] = { Lanes, Forward, Backward, Layer, Titled, Grade, Doors, ShopDoors, HomeDoors, Drives };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
 					{
 						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length, layer, titled, parking, grade and u"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length, layer, titled, parking, grade, u, doors, shop_doors, home_doors and drives"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
