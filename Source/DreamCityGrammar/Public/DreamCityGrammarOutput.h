@@ -196,9 +196,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
 	UPROPERTY()
 	FVector Along = FVector::ZeroVector;
 
-	/** The limit of the city's settle table it counts against; none where its rule names none. */
+	/** The limits of the city's settle table it counts against; none where its rule names none. */
 	UPROPERTY()
-	FName Limit;
+	TArray<FName> Limits;
+
+	/** How early of its stage it is placed: of one stage the higher first; 0 where its rule gives none. */
+	UPROPERTY()
+	double Rank = 0.0;
 };
 
 /** A way a walk() marks along its scope (Grammar.md, Walks): across it every WalkStep along its Y, from where its X starts

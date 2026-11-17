@@ -54,6 +54,7 @@ settle Test
     zone Painted  { Field = Opening; Above = 0.5; Anchors = Clear; }
 
     limit Kiosk  { Count = 1; Per = City; }
+    limit Stall  { Count = 2; Per = City; }
     cap Uprights { Of = ("lamp"); Count = 2; Within = 20m; }
 }
 )DCG");
@@ -683,7 +684,7 @@ bool FDreamCitySettleLimitTest::RunTest(const FString& Parameters)
 	}
 	FGround Ground;
 	FDreamCityGrammarSettle Kiosk;
-	Kiosk.Limit = TEXT("Kiosk");
+	Kiosk.Limits = { TEXT("Kiosk") };
 	const FDreamCityId First = Ground.Add(TEXT("Kiosk"), FVector2D(0.0, 0.0), &Kiosk, FString(), 30);
 	const FDreamCityId Second = Ground.Add(TEXT("Kiosk"), FVector2D(10000.0, 0.0), &Kiosk, FString(), 20);
 	const FDreamCityId Third = Ground.Add(TEXT("Kiosk"), FVector2D(20000.0, 0.0), &Kiosk, FString(), 40);
@@ -1012,6 +1013,49 @@ bool FDreamCitySettleClearAnchorsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("one moved"), Report.Moved, 1);
 	TestTrue(FString::Printf(TEXT("the summary counts the anchors left out of a zone apart (%s)"), *Report.Summary()),
 		Report.Summary().Contains(TEXT("2 in a zone, 2 of them anchors")));
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleRankTest, "DreamCity.Settle.APieceCountsAgainstEveryLimitItNamesAndOfAStageTheHigherRankGoesFirst",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleRankTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	FDreamCityGrammarSettle Kiosk;
+	Kiosk.Limits = { TEXT("Kiosk") };
+	// Three kiosks as large, one in the city at most, the one of the greatest identity ranked higher: of one stage the higher
+	// is placed first, so it is the one kept, not the least identity's.
+	FGround Ranked;
+	FDreamCityGrammarSettle High = Kiosk;
+	High.Rank = 1.0;
+	const FDreamCityId Low = Ranked.Add(TEXT("Kiosk"), FVector2D(10000.0, 0.0), &Kiosk, FString(), 20);
+	Ranked.Add(TEXT("Kiosk"), FVector2D(0.0, 0.0), &Kiosk, FString(), 30);
+	const FDreamCityId Higher = Ranked.Add(TEXT("Kiosk"), FVector2D(20000.0, 0.0), &High, FString(), 40);
+	Ranked.Settle(&Rules);
+	TestTrue(TEXT("ranked higher, the greater identity is kept and the least left out"), Ranked.Find(Higher) && !Ranked.Find(Low));
+
+	// Pieces counting against two limits stand only where both have room, and count against both: two stalls in the city
+	// at most and one kiosk.
+	FGround Both;
+	FDreamCityGrammarSettle Stall;
+	Stall.Limits = { TEXT("Stall") };
+	FDreamCityGrammarSettle StallKiosk;
+	StallKiosk.Limits = { TEXT("Stall"), TEXT("Kiosk") };
+	const FDreamCityId OneStall = Both.Add(TEXT("Kiosk"), FVector2D(0.0, 0.0), &Stall, FString(), 10);
+	const FDreamCityId StallAndKiosk = Both.Add(TEXT("Kiosk"), FVector2D(10000.0, 0.0), &StallKiosk, FString(), 20);
+	const FDreamCityId ThirdStall = Both.Add(TEXT("Kiosk"), FVector2D(20000.0, 0.0), &Stall, FString(), 30);
+	const FDreamCityId SecondKiosk = Both.Add(TEXT("Kiosk"), FVector2D(30000.0, 0.0), &Kiosk, FString(), 40);
+	const FDreamCitySettleReport Counted = Both.Settle(&Rules);
+	const auto LeftFor = [&Counted](const FDreamCityId& Id) { return Counted.Left.FindByPredicate([&Id](const FDreamCitySettleLeft& Each) { return Each.Id == Id; }); };
+	TestTrue(TEXT("a stall, and a stall that is a kiosk too, stand"), Both.Find(OneStall) && Both.Find(StallAndKiosk));
+	TestTrue(TEXT("a third stall is left out, for the stalls"), !Both.Find(ThirdStall) && LeftFor(ThirdStall) && LeftFor(ThirdStall)->What == TEXT("Stall"));
+	TestTrue(TEXT("a kiosk after the stall that is one is left out, for the kiosks"), !Both.Find(SecondKiosk) && LeftFor(SecondKiosk) && LeftFor(SecondKiosk)->What == TEXT("Kiosk"));
 	return true;
 }
 

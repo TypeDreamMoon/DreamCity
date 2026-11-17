@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// What a mesh or a point says for the city to settle its dressing by -- a mesh's Tags, a Footprint, a Stage, a Slide, a
-// Limit -- kept in its output's table by the identity of what it laid, with the way its footprint lies and the way the row
+// What a mesh or a point says for the city to settle its dressing by -- a mesh's Tags, a Footprint, a Stage, a Slide, its
+// Limits, a Rank -- kept in its output's table by the identity of what it laid, with the way its footprint lies and the way the row
 // it stands in runs; a terminal that says none of it keeps nothing, and what it says moves nothing.
 
 #include "DreamCityDcgCompiler.h"
@@ -20,9 +20,9 @@ grammar Row
     Lot   -> Strip Alone Mark Plain Seat
     Strip -> split(Y) "[Gap, Tree]*[Gap]"
     Gap(Size = 3m, Scalable) -> nil
-    Tree(Size = 1m) -> mesh(Kit.Panel, Fit = Center, Tags = ("tree", "shade"), Footprint = 1.5m, Stage = Filler, Slide = 2m, Limit = Grove)
+    Tree(Size = 1m) -> mesh(Kit.Panel, Fit = Center, Tags = ("tree", "shade"), Footprint = 1.5m, Stage = Filler, Slide = 2m, Limit = (Grove, Row), Rank = 2)
     Alone -> mesh(Kit.Panel, Fit = Center, Footprint = (40cm, 60cm), Stage = Anchor)
-    Mark  -> point("cafe", Footprint = (3m, 2m), Stage = Fixture)
+    Mark  -> point("cafe", Footprint = (3m, 2m), Stage = Fixture, Rank = 1.5m)
     Plain -> mesh(Kit.Panel, Fit = Center)
     Seat  -> point("seat")
 }
@@ -104,21 +104,24 @@ bool FDreamCitySettleTermsTest::RunTest(const FString& Parameters)
 			++Trees;
 			TestTrue(TEXT("a tree is what its Tags say"), Settle.Tags == TArray<FName>{ TEXT("tree"), TEXT("shade") });
 			TestTrue(TEXT("a square footprint of one length"), Settle.Footprint == FVector2D(150.0, 150.0));
-			TestTrue(TEXT("its stage, slide and limit"), Settle.Stage == EDreamCitySettleStage::Filler && Settle.Slide == 200.0 && Settle.Limit == TEXT("Grove"));
+			TestTrue(TEXT("its stage, slide, limits and rank"), Settle.Stage == EDreamCitySettleStage::Filler && Settle.Slide == 200.0
+				&& Settle.Limits == TArray<FName>{ TEXT("Grove"), TEXT("Row") } && Settle.Rank == 2.0);
 			TestTrue(TEXT("it slides along the row it stands in: the split's Y"), Near(Settle.Along, LotY));
 			TestTrue(TEXT("its footprint lies along its scope's X"), Near(Settle.Across, LotX));
 		}
 		else if (Rule == TEXT("Alone"))
 		{
 			++Alone;
-			TestTrue(TEXT("a footprint of two lengths, an anchor, no slide, no limit"),
-				Settle.Footprint == FVector2D(40.0, 60.0) && Settle.Stage == EDreamCitySettleStage::Anchor && Settle.Slide == 0.0 && Settle.Limit.IsNone() && Settle.Tags.IsEmpty());
+			TestTrue(TEXT("a footprint of two lengths, an anchor, no slide, no limit, no rank"),
+				Settle.Footprint == FVector2D(40.0, 60.0) && Settle.Stage == EDreamCitySettleStage::Anchor && Settle.Slide == 0.0 && Settle.Limits.IsEmpty() && Settle.Rank == 0.0
+				&& Settle.Tags.IsEmpty());
 			TestTrue(TEXT("in no split, along its scope's X"), Near(Settle.Along, LotX));
 		}
 		else if (Rule == TEXT("Mark"))
 		{
 			++Marks;
-			TestTrue(TEXT("a point's, by the point's identity"), Settle.bPoint && Settle.Footprint == FVector2D(300.0, 200.0) && Settle.Stage == EDreamCitySettleStage::Fixture);
+			TestTrue(TEXT("a point's, by the point's identity, its rank of any measure"), Settle.bPoint && Settle.Footprint == FVector2D(300.0, 200.0)
+				&& Settle.Stage == EDreamCitySettleStage::Fixture && Settle.Rank == 150.0);
 		}
 		else
 		{
@@ -136,6 +139,7 @@ bool FDreamCitySettleTermsTest::RunTest(const FString& Parameters)
 		TEXT("grammar G\n{\n    Lot -> mesh(Kit.Panel, Stage = Sometime)\n}"),
 		TEXT("grammar G\n{\n    Lot -> mesh(Kit.Panel, Footprint = (1m, 2m, 3m))\n}"),
 		TEXT("grammar G\n{\n    Lot -> mesh(Kit.Panel, Limit = \"Grove\")\n}"),
+		TEXT("grammar G\n{\n    Lot -> mesh(Kit.Panel, Limit = (Grove, \"Row\"))\n}"),
 		TEXT("grammar G\n{\n    Lot -> mesh(Kit.Panel, Tags = 3)\n}"),
 		TEXT("grammar G\n{\n    Lot -> point(\"cafe\", Stage = 2)\n}"),
 	};

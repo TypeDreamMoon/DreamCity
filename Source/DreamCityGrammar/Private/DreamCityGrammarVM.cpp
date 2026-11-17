@@ -3148,8 +3148,8 @@ namespace DreamCityGrammarVMPrivate
 		}
 
 		/**
-		 * What a mesh or a point says for the city to settle its dressing by -- a mesh's Tags, a Footprint, a Stage, a Slide, a
-		 * Limit -- evaluated in its scope, for each piece or point it lays to take with its identity and its ways; false where
+		 * What a mesh or a point says for the city to settle its dressing by -- a mesh's Tags, a Footprint, a Stage, a Slide,
+		 * its Limits, a Rank -- evaluated in its scope, for each piece or point it lays to take with its identity and its ways; false where
 		 * it says none of it, which is nearly every terminal.
 		 */
 		bool SettleOf(const FDreamCityGrammarRule& Rule, FScope& Scope, FDreamCityGrammarSettle& Out)
@@ -3157,7 +3157,7 @@ namespace DreamCityGrammarVMPrivate
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
 			const bool bPoint = Terminal.Kind == EDreamCityTerminalKind::Point;
 			if ((bPoint || Terminal.Tags.IsEmpty()) && Terminal.Footprint.IsEmpty() && Terminal.Stage == EDreamCitySettleStage::Unset
-				&& Terminal.Slide == INDEX_NONE && Terminal.Limit.IsNone())
+				&& Terminal.Slide == INDEX_NONE && Terminal.Limits.IsEmpty() && Terminal.Rank == INDEX_NONE)
 			{
 				return false;
 			}
@@ -3177,7 +3177,12 @@ namespace DreamCityGrammarVMPrivate
 				const double Given = Eval(Terminal.Slide, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
 				Out.Slide = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
 			}
-			Out.Limit = Terminal.Limit;
+			Out.Limits = Terminal.Limits;
+			if (Terminal.Rank != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Rank, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Out.Rank = FMath::IsFinite(Given) ? Given : 0.0;
+			}
 			return true;
 		}
 

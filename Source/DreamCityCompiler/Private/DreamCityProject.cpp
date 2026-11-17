@@ -1321,9 +1321,12 @@ namespace DreamCity::Project
 				{
 					for (const FDreamCityGrammarRule& Rule : Grammar.Value.Rules)
 					{
-						if (!Rule.Terminal.Limit.IsNone() && !Table->Settle.FindLimit(Rule.Terminal.Limit))
+						for (const FName Limit : Rule.Terminal.Limits)
 						{
-							Undeclared.AddUnique(FString::Printf(TEXT("%s, which %s counts against"), *Rule.Terminal.Limit.ToString(), *Grammar.Key.ToString()));
+							if (!Table->Settle.FindLimit(Limit))
+							{
+								Undeclared.AddUnique(FString::Printf(TEXT("%s, which %s counts against"), *Limit.ToString(), *Grammar.Key.ToString()));
+							}
 						}
 					}
 				}

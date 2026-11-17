@@ -301,9 +301,14 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	int32 Slide = INDEX_NONE;
 
-	/** Mesh and point: the limit of the city's settle table it counts against; none where the source names none. */
+	/** Mesh and point: the limits of the city's settle table it counts against; none where the source names none. */
 	UPROPERTY()
-	FName Limit;
+	TArray<FName> Limits;
+
+	/** Mesh and point: an expression, how early of its stage it is placed, the higher the earlier; INDEX_NONE where the
+	 *  source gives none. */
+	UPROPERTY()
+	int32 Rank = INDEX_NONE;
 
 	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
 	 *  scope. */

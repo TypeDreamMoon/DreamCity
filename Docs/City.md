@@ -1151,10 +1151,10 @@ Once the streets, the corners, the gores, the bridges, the stops and the open gr
 among itself, as the city's table says (`DreamCity::Settle`, `DreamCitySettle.h`): `Settle = EastAsia;` names a table the
 imports hold (Grammar.md, Settle tables); a city that names none is settled by the built-in one. What stands together -- the
 pieces and the points of one split's cell, a lamp's post with its light -- is one piece of it, and every piece of the city is
-placed in one order: the earliest stage first, of one stage the one that takes the most ground, of as much the least
-identity. Each stands where it was laid if nothing keeps that ground clear of it -- a zone of the table, or what is over the
-street (Ceilings); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if its limit
-and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
+placed in one order: the earliest stage first, of one stage the highest `Rank` (Grammar.md, Settling), of as high the one
+that takes the most ground, of as much the least identity. Each stands where it was laid if nothing keeps that ground clear of it -- a zone of the table, or what is over the
+street (Ceilings); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if each of its
+limits and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
 as far as its `Slide` lets it -- along a street on the street, bent on again where it comes to, and on ground of its own no
 farther than its ground -- to the first place it may stand; else it is left out. The cells of one split, laid as the profile
 wrote them, keep the rhythm it gave them: they are not kept apart from one another unless one of them moved. A decal keeps

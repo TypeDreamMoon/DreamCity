@@ -1419,8 +1419,8 @@ namespace DreamCity::Dcg
 				};
 
 				// What a mesh or a point says for settling the city's dressing, from its arguments Footprint, Stage, Slide and
-				// Limit, in that order from First.
-				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal](const int32 First)
+				// Limit, in that order from First, and Rank.
+				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal](const int32 First, const int32 RankAt)
 				{
 					if (const FAstArg* Footprint = Bound[First])
 					{
@@ -1462,14 +1462,42 @@ namespace DreamCity::Dcg
 					}
 					if (const FAstArg* Limit = Bound[First + 3])
 					{
-						const FAstExpr* Name = !Limit->bBraced && File.Exprs.IsValidIndex(Limit->Expr) ? &ExprAt(Limit->Expr) : nullptr;
-						if (Name && Name->Kind == EAstExpr::Name)
+						// One name, or several in parentheses.
+						const FAstExpr* Value = !Limit->bBraced && File.Exprs.IsValidIndex(Limit->Expr) ? &ExprAt(Limit->Expr) : nullptr;
+						TArray<const FAstExpr*> Names;
+						if (Value && Value->Kind == EAstExpr::Tuple)
 						{
-							Terminal.Limit = FName(Name->Text);
+							for (const int32 Child : Value->Children)
+							{
+								Names.Add(&ExprAt(Child));
+							}
+						}
+						else if (Value)
+						{
+							Names.Add(Value);
+						}
+						const bool bNames = !Names.IsEmpty() && !Names.ContainsByPredicate([](const FAstExpr* Each) { return Each->Kind != EAstExpr::Name; });
+						if (bNames)
+						{
+							for (const FAstExpr* Each : Names)
+							{
+								Terminal.Limits.AddUnique(FName(Each->Text));
+							}
 						}
 						else
 						{
-							Error(Codes::WrongArgument, Limit->Pos, TEXT("Limit names a limit of the city's settle table, as in Limit = Kiosk"));
+							Error(Codes::WrongArgument, Limit->Pos, TEXT("Limit names a limit of the city's settle table, or several, as in Limit = Kiosk or Limit = (Story, Moving)"));
+						}
+					}
+					// A number of any measure: a plain one, a length, an area, an angle.
+					if (const FAstArg* Rank = Bound[RankAt])
+					{
+						EDim Dim = EDim::Error;
+						Terminal.Rank = Rank->bBraced ? INDEX_NONE : CompileExpr(Rank->Expr, Allowed, Dim);
+						if (Rank->bBraced || (Terminal.Rank != INDEX_NONE && Dim != EDim::Error && !IsNumeric(Dim)))
+						{
+							Error(Codes::WrongArgument, Rank->Pos, TEXT("Rank is a number of any measure, the higher placed the earlier, as in Rank = vista"));
+							Terminal.Rank = INDEX_NONE;
 						}
 					}
 				};
@@ -1478,7 +1506,7 @@ namespace DreamCity::Dcg
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
 					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
-						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit") }, Bound))
+						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank") }, Bound))
 					{
 						return;
 					}
@@ -1492,7 +1520,7 @@ namespace DreamCity::Dcg
 					{
 						return;
 					}
-					ReadSettle(7);
+					ReadSettle(7, 11);
 					if (Bound[1])
 					{
 						Terminal.Place = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Place"));
@@ -1543,7 +1571,7 @@ namespace DreamCity::Dcg
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
-					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime") }, Bound))
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank") }, Bound))
 				{
 					return;
 				}
@@ -1606,7 +1634,7 @@ namespace DreamCity::Dcg
 				{
 					ReadTags(*Bound[7], TEXT("a mesh's Tags are words, as in Tags = \"tree\" or Tags = (\"bin\", \"recycling\")"), Terminal.Tags);
 				}
-				ReadSettle(8);
+				ReadSettle(8, 14);
 				Terminal.Scale = ReadValue(Bound[12], Allowed, EDim::Scalar, TEXT("Scale"));
 				Terminal.Grime = ReadValue(Bound[13], Allowed, EDim::Scalar, TEXT("Grime"));
 			}

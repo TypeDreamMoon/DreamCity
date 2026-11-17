@@ -112,9 +112,9 @@ local Z:
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
-| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit)` | any | places a kit piece in the scope's box (each face of a roof) |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
@@ -207,7 +207,7 @@ colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an
 | `Tint` | the kit's colours the piece draws one of: `Rust`, `palette(Rust, Slate)` or `{ Rust: 3, Slate }` |
 | `Place` | from 0 to 1, where across the scope the piece stands at its own width; not with `Tile` |
 | `Offset` | `(x, y, z)`, how far the placed piece, or each tile, moves along the scope's axes |
-| `Tags`, `Footprint`, `Stage`, `Slide`, `Limit` | how what it lays is settled among the rest of the city's dressing (Settling, below) |
+| `Tags`, `Footprint`, `Stage`, `Slide`, `Limit`, `Rank` | how what it lays is settled among the rest of the city's dressing (Settling, below) |
 | `Scale` | a factor over 0 the placed piece is made bigger by along every axis, about its own origin, after `Place` and `Offset` -- a tree by its trunk's foot, a leaf by its middle; any other is 1, with DCG5060 |
 | `Grime` | from 0 to 1, how worn the piece is drawn (`Kits.md`, Grime), out of that range clamped with DCG5060; with none it is as grimy as its place is let go, `1 - field.Upkeep`, where the city declares the field `Upkeep` (`City.md`, The district's character) -- its lot's, or along a road where the middle of the scope's box lies -- and clean where it does not, so a city that says nothing of its upkeep is drawn as it was |
 
@@ -270,7 +270,11 @@ square, `0` for none; a piece that gives none takes its slot's box, a point none
 Clutter | Decal`, when it is placed -- posts, lamps, signals, stops and hydrants first, then fixtures, then trees, benches and
 bins, then clutter, and last what lies on the ground; `Slide = 2m`, how far along its row it may move to make room -- the
 row is the axis of the split whose cell it stands in, along the road in a street profile's `split(Y)`, or its scope's X in
-none; and `Limit = Kiosk`, a limit it counts against. None of it moves or draws anything: the output keeps what each terminal
+none; `Limit = Kiosk`, a limit it counts against, or `Limit = (Story, Moving)`, several, each of which must have room for it
+to stand and each of which it counts against once it does; and `Rank = vista`, of any measure, how early of its stage it is
+placed, the higher first -- the most conspicuous of a district's tales taking its limit before the rest -- 0 where it says
+none, so that what says none is placed as it always was
+(`DreamCity.Settle.APieceCountsAgainstEveryLimitItNamesAndOfAStageTheHigherRankGoesFirst`). None of it moves or draws anything: the output keeps what each terminal
 said in a table, `FDreamCityGrammarOutput::Settles` -- an `FDreamCityGrammarSettle` for each piece or point whose terminal
 said any of it, by the identity of what it laid, with the way its footprint lies and the way its row runs, turned with the
 road where a profile's is bent onto one -- and a terminal that says none of it keeps nothing

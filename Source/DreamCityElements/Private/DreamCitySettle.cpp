@@ -497,7 +497,9 @@ namespace DreamCitySettlePrivate
 		/** The row it slides along: in the world, and for a street's in its section, before it was bent. */
 		FVector Row = FVector::ZeroVector;
 		FVector2D StraightRow = FVector2D::ZeroVector;
-		FName Limit;
+		TArray<FName> Limits;
+		/** Of its stage, the higher placed the earlier: its members' highest. */
+		double Rank = 0.0;
 		FPlace Laid;
 		FVector At = FVector::ZeroVector;
 		FName Class;
@@ -568,6 +570,10 @@ namespace DreamCitySettlePrivate
 				if (PA.Stage != PB.Stage)
 				{
 					return PA.Stage < PB.Stage;
+				}
+				if (PA.Rank != PB.Rank)
+				{
+					return PA.Rank > PB.Rank;
 				}
 				if (PA.Area != PB.Area)
 				{
@@ -823,6 +829,7 @@ namespace DreamCitySettlePrivate
 			bool bAnyId = false;
 			EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
 			bool bDeformed = false;
+			bool bAnyRank = false;
 			for (FMember& Member : Piece.Members)
 			{
 				const FDreamCityId& Id = Member.bPoint ? Output.Points[Member.Index].Instance : Output.Instances[Member.Index].Instance;
@@ -843,9 +850,14 @@ namespace DreamCitySettlePrivate
 					Piece.Slide = Member.Said->Slide;
 					Piece.Row = Member.Said->Along;
 				}
-				if (Piece.Limit.IsNone() && Member.Said)
+				if (Member.Said)
 				{
-					Piece.Limit = Member.Said->Limit;
+					for (const FName Limit : Member.Said->Limits)
+					{
+						Piece.Limits.AddUnique(Limit);
+					}
+					Piece.Rank = bAnyRank ? FMath::Max(Piece.Rank, Member.Said->Rank) : Member.Said->Rank;
+					bAnyRank = true;
 				}
 			}
 			Piece.Stage = Stage == EDreamCitySettleStage::Unset ? EDreamCitySettleStage::Filler : Stage;
@@ -1385,12 +1397,16 @@ namespace DreamCitySettlePrivate
 			EDreamCitySettleReason Reason = EDreamCitySettleReason::Zone;
 			FName What;
 			FDreamCityId Other;
-			// Its limit, wherever along its row it stood.
-			const FDreamCitySettleLimit* Limit = Rules && !Piece.Limit.IsNone() ? Rules->FindLimit(Piece.Limit) : nullptr;
-			TPair<FName, FDreamCityId> LimitKey;
-			if (Limit)
+			// Its limits, wherever along its row it stood: every one of them with room, or it is left out for the first without.
+			TArray<TPair<FName, FDreamCityId>, TInlineAllocator<2>> LimitKeys;
+			for (const FName Name : Piece.Limits)
 			{
-				LimitKey = TPair<FName, FDreamCityId>(Limit->Name, Limit->Per == EDreamCitySettlePer::City ? FDreamCityId()
+				const FDreamCitySettleLimit* Limit = Rules ? Rules->FindLimit(Name) : nullptr;
+				if (!Limit)
+				{
+					continue;
+				}
+				const TPair<FName, FDreamCityId> LimitKey(Limit->Name, Limit->Per == EDreamCitySettlePer::City ? FDreamCityId()
 					: Limit->Per == EDreamCitySettlePer::District ? Piece.District : Limit->Per == EDreamCitySettlePer::Block ? Piece.Block
 					: Limit->Per == EDreamCitySettlePer::Road ? Piece.Road : Piece.Street);
 				if (Counts.FindRef(LimitKey) >= Limit->Count)
@@ -1398,6 +1414,7 @@ namespace DreamCitySettlePrivate
 					Leave(Index, EDreamCitySettleReason::Limit, Limit->Name, FDreamCityId(), Report);
 					return;
 				}
+				LimitKeys.Add(LimitKey);
 			}
 			FName KeptIn;
 			bool bPlaced = !Forbidden(Index, Piece.Laid, false, Reason, What, Other, KeptIn);
@@ -1447,19 +1464,15 @@ namespace DreamCitySettlePrivate
 			{
 				++Report.Kept;
 			}
-			if (Piece.Stage == EDreamCitySettleStage::Decal)
-			{
-				if (Limit)
-				{
-					++Counts.FindOrAdd(LimitKey);
-				}
-				return;
-			}
-			Placed.Add(Outcome.Place.Box, Index);
-			if (Limit)
+			for (const TPair<FName, FDreamCityId>& LimitKey : LimitKeys)
 			{
 				++Counts.FindOrAdd(LimitKey);
 			}
+			if (Piece.Stage == EDreamCitySettleStage::Decal)
+			{
+				return;
+			}
+			Placed.Add(Outcome.Place.Box, Index);
 			for (int32 Cap = 0; Rules && Cap < Rules->Caps.Num() && Piece.Stretch != TNumericLimits<int64>::Min(); ++Cap)
 			{
 				const FDreamCitySettleCap& Rule = Rules->Caps[Cap];
