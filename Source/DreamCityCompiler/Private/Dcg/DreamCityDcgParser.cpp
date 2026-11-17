@@ -5,7 +5,8 @@
 // Rules have no terminator: a rule's body runs until the next thing that can only start a rule -- a symbol
 // followed by "->", by "when", by its attribute list or by the "{" of a group -- or a const, or the closing brace of the
 // grammar or the group. Inside a body a lower-case keyword starts an operator, a tail or a terminal, and any other name
-// is a successor. A street profile is written as a grammar is, under the word profile.
+// is a successor. A street profile is written as a grammar is, under the word profile. A settle table, settle Name { ... },
+// is written as a .dct is: its block's tokens go to the shared statement parser.
 //
 // Two things are written here that the checker never sees as such. A group, Name { rules }, qualifies the symbols of the
 // rules in it -- L00 { Cell -> ... } is a rule of L00.Cell -- and a rule remembers the group it was written in, for the
@@ -54,13 +55,17 @@ namespace DreamCity::Dcg
 					{
 						ParseImport();
 					}
+					else if (IsWord(Peek(), TEXT("settle")))
+					{
+						ParseSettle();
+					}
 					else if (AtBlock())
 					{
 						ParseGrammar();
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle' or 'import', found %s"), *Describe(Peek())));
 						Advance();
 						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
@@ -73,10 +78,10 @@ namespace DreamCity::Dcg
 		private:
 			FAstFile& File;
 
-			/** At the word that starts a grammar or a profile. */
+			/** At the word that starts a grammar, a profile or a settle table. */
 			bool AtBlock() const
 			{
-				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile"));
+				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle"));
 			}
 
 			bool IsRuleStart(const int32 Index) const
@@ -116,6 +121,38 @@ namespace DreamCity::Dcg
 				}
 				Import.Path = Advance().Text;
 				Accept(TEXT(";"));
+			}
+
+			/** settle Name { ... }: the block's tokens, from settle to the brace that closes it, read as a .dct's statements are. */
+			void ParseSettle()
+			{
+				const int32 From = Cursor;
+				FAstSettle Settle;
+				Settle.Pos = Advance().Pos;
+				if (Peek().Kind == ETokenKind::Identifier)
+				{
+					Settle.Name = Peek().Text;
+				}
+				int32 Depth = 0;
+				while (!AtEnd())
+				{
+					const FToken& Token = Advance();
+					Depth += IsPunct(Token, TEXT("{")) ? 1 : IsPunct(Token, TEXT("}")) ? -1 : 0;
+					// The brace that closes it; or, for one never opened, the next block.
+					if (Depth == 0 && (IsPunct(Token, TEXT("}")) || AtBlock() || IsWord(Peek(), TEXT("import"))))
+					{
+						break;
+					}
+				}
+				TArray<FToken> Block(Tokens.GetData() + From, Cursor - From);
+				FToken End;
+				End.Kind = ETokenKind::End;
+				End.Pos = Block.Last().Pos;
+				End.Offset = Block.Last().EndOffset;
+				End.EndOffset = End.Offset;
+				Block.Add(MoveTemp(End));
+				Settle.Statements = Text::ParseStatements(MoveTemp(Block), TextCodes, Diagnostics);
+				File.Settles.Add(MoveTemp(Settle));
 			}
 
 			void ParseGrammar()

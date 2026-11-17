@@ -1282,6 +1282,46 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a street profile, which a road class names as its Profile; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bSettle)
+			{
+				Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a settle table, which a city names as its Settle; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
+		}
+
+		// The settle table the city names, and the limits its grammars and profiles count against that it does not declare.
+		if (!Out.Definition.Settle.IsNone())
+		{
+			const FName Name = Out.Definition.Settle;
+			const FDreamCityGrammarIR* Table = Out.Grammars.Find(Name);
+			if (!Table || !Table->bSettle)
+			{
+				Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Warning, File, !Table
+					? FString::Printf(TEXT("no import holds settle table %s: the dressing is settled by the built-in table"), *Name.ToString())
+					: FString::Printf(TEXT("%s is a %s, not a settle table: the dressing is settled by the built-in table"), *Name.ToString(), Table->bProfile ? TEXT("profile") : TEXT("grammar")),
+					Out.Definition.SettlePosition);
+			}
+			else
+			{
+				TArray<FString> Undeclared;
+				for (const TPair<FName, FDreamCityGrammarIR>& Grammar : Out.Grammars)
+				{
+					for (const FDreamCityGrammarRule& Rule : Grammar.Value.Rules)
+					{
+						if (!Rule.Terminal.Limit.IsNone() && !Table->Settle.FindLimit(Rule.Terminal.Limit))
+						{
+							Undeclared.AddUnique(FString::Printf(TEXT("%s, which %s counts against"), *Rule.Terminal.Limit.ToString(), *Grammar.Key.ToString()));
+						}
+					}
+				}
+				Undeclared.Sort();
+				for (const FString& Each : Undeclared)
+				{
+					Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Warning, File,
+						FString::Printf(TEXT("settle table %s declares no limit %s: nothing holds it"), *Name.ToString(), *Each), Out.Definition.SettlePosition);
+				}
+			}
 		}
 
 		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile

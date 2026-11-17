@@ -598,6 +598,11 @@ struct FDreamCityDefinition
 	FDreamCitySourcePosition PlazaGrammarPosition;
 	FDreamCitySourcePosition ParkGrammarPosition;
 
+	/** The settle table the city's dressing is settled by (Settle; City.md, Settling): a table its imports hold; none for the
+	 *  built-in one. */
+	FName Settle;
+	FDreamCitySourcePosition SettlePosition;
+
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 

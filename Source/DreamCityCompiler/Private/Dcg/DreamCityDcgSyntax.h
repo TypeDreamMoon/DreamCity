@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityGrammarCodes.h"
+#include "Text/DreamCityTextStatements.h"
 #include "Text/DreamCityTextSyntax.h"
 
 // The .dcg front end's syntax tree. The shared lexer turns text into tokens and the parser, built on the shared value
@@ -92,6 +93,15 @@ namespace DreamCity::Dcg
 		TArray<FAstRule> Rules;
 	};
 
+	/** A settle table: its block's statements, read by the shared statement parser as a .dct's are (Text/DreamCityTextStatements.h),
+	 *  the block itself the one statement at its top. */
+	struct FAstSettle
+	{
+		FString Name;
+		FSourcePos Pos;
+		Text::FStatementFile Statements;
+	};
+
 	struct FAstImport
 	{
 		FString Path;
@@ -101,6 +111,7 @@ namespace DreamCity::Dcg
 	struct FAstFile : Text::FAstExprs
 	{
 		TArray<FAstGrammar> Grammars;
+		TArray<FAstSettle> Settles;
 		TArray<FAstImport> Imports;
 	};
 

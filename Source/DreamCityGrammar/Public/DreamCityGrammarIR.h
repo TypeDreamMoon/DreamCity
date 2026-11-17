@@ -18,7 +18,7 @@
 namespace DreamCity::GrammarIR
 {
 	/** Bumped whenever the meaning of the data below changes, so a stale compiled grammar is rebuilt, not misread. */
-	inline constexpr int32 FormatVersion = 1;
+	inline constexpr int32 FormatVersion = 2;
 
 	/** Scopes nest at most this deep; recursion past it stops with a diagnostic. */
 	inline constexpr int32 DefaultMaxDepth = 64;
@@ -424,7 +424,178 @@ enum class EDreamCityProfileAlign : uint8
 	Right,
 };
 
-/** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road. */
+/** The ground a settle table keeps clear, each of a kind the city knows how to find (Docs/Grammar.md, Settling). */
+UENUM()
+enum class EDreamCitySettleZone : uint8
+{
+	/** Each way on foot out of a building: from where its path crosses the street line, across the sidewalk to the kerb. */
+	Door,
+	/** Each driveway: from the street line across the sidewalk to the carriageway. */
+	Drive,
+	/** Each crossing, at a junction or between two, carried on across both sidewalks it comes to. */
+	Crossing,
+	/** Each corner's sidewalk round its junction, and Reach of each road's sidewalk back from it. */
+	Corner,
+	/** At each corner, the triangle a driver coming in sees across: from where the street lines meet to the kerb Reach back
+	 *  along each road; only what stands higher than Height is kept out of it. */
+	Sight,
+	/** The stretch of sidewalk each bus or tram stop takes. */
+	Stop,
+	/** Wherever a field of the city reads more than Above. */
+	Painted,
+};
+
+/** Of what a limit counts its pieces. */
+UENUM()
+enum class EDreamCitySettlePer : uint8
+{
+	City,
+	District,
+	Block,
+	/** A road as drawn, every piece of it between its junctions. */
+	Road,
+	/** One piece of road from junction to junction. */
+	Street,
+};
+
+/** How far a class keeps from another. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleKeep
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Of;
+
+	/** cm, edge to edge. */
+	UPROPERTY()
+	double Clear = 0;
+};
+
+/** One class of a settle table: what is tagged so, and how it stands. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleClass
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Tag;
+
+	/** How far it keeps from any other class of the table, cm, edge to edge; negative, the table's Default. */
+	UPROPERTY()
+	double Clear = -1;
+
+	UPROPERTY()
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
+
+	/** How far it keeps from these, in place of Clear. */
+	UPROPERTY()
+	TArray<FDreamCitySettleKeep> Keep;
+};
+
+/** One kind of ground a table keeps clear, and what may stand on it all the same. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleZoneRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCitySettleZone Zone = EDreamCitySettleZone::Door;
+
+	/** Door, Drive, Crossing, Stop: how much wider than the way, the crossing or the stop's ground on either side, cm. */
+	UPROPERTY()
+	double Margin = 0;
+
+	/** Corner, Sight: how far back along each road from the corner, cm. */
+	UPROPERTY()
+	double Reach = 0;
+
+	/** Sight: what stands no higher than this may stand in it, cm. */
+	UPROPERTY()
+	double Height = 0;
+
+	/** Painted: the field, and how much of it keeps the ground clear. */
+	UPROPERTY()
+	FName Field;
+
+	UPROPERTY()
+	double Above = 0.5;
+
+	/** The classes that may stand in it. */
+	UPROPERTY()
+	TArray<FName> Allow;
+};
+
+/** At most Count pieces of one limit in each city, district, block, road or street. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleLimit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Count = 1;
+
+	UPROPERTY()
+	EDreamCitySettlePer Per = EDreamCitySettlePer::City;
+};
+
+/** At most Count pieces of these classes in any Within of one side of a street. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleCap
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	TArray<FName> Of;
+
+	UPROPERTY()
+	int32 Count = 1;
+
+	/** cm. */
+	UPROPERTY()
+	double Within = 0;
+};
+
+/** A settle table (Docs/Grammar.md, Settling): how the dressing of a city keeps apart and clear, as a city names it with
+ *  Settle = Name. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleRules
+{
+	GENERATED_BODY()
+
+	/** How far two classes of the table keep apart where neither says, cm. */
+	UPROPERTY()
+	double Default = 152.0;
+
+	/** What of a piece hangs this much higher than its lowest part takes no ground, cm. */
+	UPROPERTY()
+	double Headroom = 210.0;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleClass> Classes;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleZoneRule> Zones;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleLimit> Limits;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleCap> Caps;
+
+	const FDreamCitySettleClass* FindClass(FName Tag) const;
+	const FDreamCitySettleZoneRule* FindZone(EDreamCitySettleZone Zone) const;
+	const FDreamCitySettleLimit* FindLimit(FName Name) const;
+};
+
+/** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road; or a
+ *  settle table, which has no rules. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 {
@@ -461,6 +632,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	 *  gore.* where a street profile reads road.*. */
 	UPROPERTY()
 	bool bGore = false;
+
+	/** A settle table (Settle) rather than a grammar or a profile: it has no rules, and a city names it with Settle. */
+	UPROPERTY()
+	bool bSettle = false;
+
+	UPROPERTY()
+	FDreamCitySettleRules Settle;
 
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()

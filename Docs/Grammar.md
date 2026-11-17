@@ -219,6 +219,49 @@ said any of it, by the identity of what it laid, with the way its footprint lies
 road where a profile's is bent onto one -- and a terminal that says none of it keeps nothing
 (`DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays`).
 
+**Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
+(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
+imported alike. Its statements are written as a `.dct`'s are:
+
+```text
+settle NYC
+{
+    Default  = 1.52m;          // how far apart two of its classes keep where neither says, edge to edge
+    Headroom = 2.1m;           // what of a piece hangs this much higher than its lowest part takes no ground
+
+    class "hydrant" { Clear = 3.05m; Stage = Anchor; }
+    class "tree"    { Stage = Filler; Keep = { "lamp": 7.62m, "hydrant": 1.52m }; }
+    class "decal"   { Stage = Decal; }
+
+    zone Door     { Margin = 0.3m; }
+    zone Drive    { Margin = 1.52m; }
+    zone Crossing { Margin = 1.52m; Allow = ("signal"); }
+    zone Corner   { Reach = 3.05m; Allow = ("lamp", "signal", "sign"); }
+    zone Sight    { Reach = 9.1m; Height = 1m; Allow = ("lamp", "signal", "sign"); }
+    zone Stop     { Allow = ("shelter", "bench", "bin"); }
+    zone Painted  { Field = Opening; Above = 0.5; }
+
+    limit Kiosk  { Count = 1; Per = District; }
+    cap Uprights { Of = ("lamp", "signal", "sign"); Count = 4; Within = 30m; }
+}
+```
+
+A `class` is a tag: what is tagged so keeps `Clear` from any other class of the table -- `Default` where it gives none --
+or what its `Keep` gives for the classes it names, two classes keeping the farther either gives; a class of no table keeps
+from nothing, but stands on no other piece's ground. Its `Stage` is when a piece of it is placed, where the piece's terminal
+says not (Settling, above): of a piece of several classes, the earliest. A `zone` keeps ground of a kind the city knows clear
+of all but what it `Allow`s: `Door`, the sidewalk from each way out on foot across to the kerb, `Margin` wider either side;
+`Drive`, each driveway, the same; `Crossing`, each crossing carried on across both sidewalks, `Margin` more along the road
+either way; `Corner`, each corner's sidewalk and `Reach` of it back along each road -- not for what a corner profile lays
+there; `Sight`, the triangle from where each corner's street lines meet to its kerb `Reach` back along each road, of what
+stands higher than `Height`; `Stop`, the stretch of sidewalk each stop takes, `Margin` longer either way -- not for what the
+stop's profile lays there; and `Painted`, wherever the city's field `Field` reads more than `Above`. A `limit` lets at most
+`Count` pieces that name it with `Limit` stand in each `City`, `District`, `Block`, `Road` -- a road as drawn -- or `Street`,
+one piece of road from junction to junction (`Per`); a `cap` at most `Count` pieces of the classes it names `Of` in any
+`Within` of one side of a street, a corner a side of its own. A table's errors are said as a grammar's: an unknown property
+or block (`DCG2004`), a wrong value (`DCG2006`), one given twice (`DCG2007`), a value that is no fixed one (`DCG2040`)
+(`DreamCity.Grammar.Settle.ATableIsReadAsItIsWritten`).
+
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
 a bend of its footprint (`comp(Faces)` above) or the centreline of the road a street profile dresses (Street profiles
