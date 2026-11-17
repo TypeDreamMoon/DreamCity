@@ -800,6 +800,13 @@ junction's face -- a door by a roundabout's junction never meets the island's ke
 the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
 building made by hand marks its own with Dream City Doors ([Plots](#plots)).
 
+The library's buildings mark theirs. A medieval house has a doorway in its ground floor onto the street and one in the
+middle of its back onto the yard behind -- none against the town wall; a machiya a door under its noren onto the street, a
+sliding door in the middle of its back onto the garden behind, and, one wide street front in three that is neither a corner
+house's nor faces open ground, a garage behind a lattice door at its end; a tower the doors to its lobby in the middle of the
+ground floor of each front, and no garage, its kit having no garage door. A station's hall marks none: people reach
+its platforms by its stairs (`Transit.md`).
+
 The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling
 from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk
 lowered from its street line to a kerb 1 cm over the road the driveway's width, rising again over a 50 cm flare each side,
