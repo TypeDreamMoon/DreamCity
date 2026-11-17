@@ -251,6 +251,10 @@ namespace DreamCityActorPrivate
 			Key += TEXT('|');
 			Key += Material;
 		}
+		if (Group.bDecal)
+		{
+			Key += TEXT("|decal");
+		}
 		return Key;
 	}
 
@@ -630,10 +634,14 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			Piece->SetMaterial(0, PreviewMaterial(DreamCityDrawing::BoxKind, FString()));
 		}
 		DreamCity::ApplyMaterials(*Piece, Group.Materials);
-		// Its collision comes once the city stops changing.
+		// Its collision comes once the city stops changing; a decal's never.
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		DreamCity::ApplyDecal(*Piece, Group.bDecal);
 		Piece->RegisterComponent();
-		Unsettled.Add(Piece);
+		if (!Group.bDecal)
+		{
+			Unsettled.Add(Piece);
+		}
 		Out.Component = Piece;
 		Out.bTinted = bTinted;
 	}

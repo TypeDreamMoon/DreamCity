@@ -61,6 +61,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	UPROPERTY()
 	bool bMirrorable = false;
 
+	/** The piece is a decal: flat, drawn over the ground it lies on in a decal material, nothing collides with it and it
+	 *  casts no shadow. A grammar lays it on level ground only (DCG5061); whatever settles what the streets place takes it
+	 *  last. */
+	UPROPERTY()
+	bool bDecal = false;
+
 	UPROPERTY()
 	TArray<FString> Tags;
 
@@ -163,3 +169,9 @@ struct DREAMCITYGRAMMAR_API FDreamCityKit
 	/** Adds a slot and returns it, for kits built in code. */
 	FDreamCityKitSlot& AddSlot(FName SlotName, const FVector& Size, const FVector& Pivot = FVector::ZeroVector);
 };
+
+namespace DreamCity::Kit
+{
+	/** The tag a decal's slot carries (FDreamCityKitSlot::bDecal). */
+	inline const TCHAR* const DecalTag = TEXT("decal");
+}

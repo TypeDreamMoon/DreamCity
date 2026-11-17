@@ -266,7 +266,7 @@ namespace DreamCity::Dck
 					const FStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable and Tags"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -338,12 +338,13 @@ namespace DreamCity::Dck
 							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
 						}
 					}
-					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip"))
+					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Decal"))
 					{
 						bool bValue = false;
 						if (ReadFlag(Statement, bValue))
 						{
-							(Name == TEXT("Scalable") ? Slot.bScalable : Name == TEXT("Tileable") ? Slot.bTileable : Name == TEXT("Mirrorable") ? Slot.bMirrorable : bFlip) = bValue;
+							(Name == TEXT("Scalable") ? Slot.bScalable : Name == TEXT("Tileable") ? Slot.bTileable : Name == TEXT("Mirrorable") ? Slot.bMirrorable
+								: Name == TEXT("Decal") ? Slot.bDecal : bFlip) = bValue;
 						}
 					}
 					else if (Name == TEXT("Tags"))
@@ -352,7 +353,7 @@ namespace DreamCity::Dck
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable and Tags"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags"), *Name));
 					}
 				}
 				// Flip turns the mesh's Forward the other way, as writing the opposite axis does, whichever of the two comes first.
@@ -363,6 +364,11 @@ namespace DreamCity::Dck
 				if (MaterialsOf)
 				{
 					ReadMaterials(*MaterialsOf, Kit, Slot);
+				}
+				// A decal is tagged so too, for whatever reads what the pieces are by their tags.
+				if (Slot.bDecal)
+				{
+					Slot.Tags.AddUnique(DreamCity::Kit::DecalTag);
 				}
 
 				// The mesh's axes to the scope's: X runs along Forward, Y up Up, Z out of the face, Forward x Up.

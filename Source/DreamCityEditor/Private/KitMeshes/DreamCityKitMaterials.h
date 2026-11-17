@@ -45,8 +45,8 @@ namespace DreamCity::KitMeshes
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
 
-	/** The stains' master (CreateStainMaster). */
-	constexpr const TCHAR* StainMasterPath = TEXT("/DreamCity/Materials/M_Stain");
+	/** The ground's decals' master (CreateDecalMaster). */
+	constexpr const TCHAR* DecalMasterPath = TEXT("/DreamCity/Materials/M_Decal");
 
 	/** The screens' master (CreateScreenMaster), and the instance kits draw a screen in. */
 	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
@@ -117,8 +117,27 @@ namespace DreamCity::KitMeshes
 	 *  lit by night as neon is. */
 	TArray<TPair<FString, FSurfaceLook>> SignLooks();
 
-	/** The stains but the oil's (ESurface::Stain), by their paths under /DreamCity/Kits/Materials: instances of the stain master. */
-	TArray<TPair<FString, FSurfaceLook>> StainLooks();
+	/**
+	 * How a decal on the ground looks (CreateDecalMaster): its colour, sRGB, and roughness, a fine mottle in it, and how much
+	 * of it there is at its middle; its shape across the piece -- round, or square as Square says, or, as Streak says, a
+	 * strip that fades only across X, the way a gutter's grime runs along the kerb -- solid inside and fading over Softness
+	 * of the way out to its edge, the edge made ragged by Ragged of a noise over the world.
+	 */
+	struct FDecalLook
+	{
+		FColor Colour = FColor(20, 20, 21);
+		float Roughness = 0.4f;
+		float Grain = 0.15f;
+		float Opacity = 0.85f;
+		float Square = 0.0f;
+		float Streak = 0.0f;
+		float Softness = 0.4f;
+		float Ragged = 0.45f;
+	};
+
+	/** The ground's decals, by their paths under /DreamCity/Kits/Materials: oil (the Stain surface's), grime, an asphalt
+	 *  patch, a puddle and a gutter's grime. */
+	TArray<TPair<FString, FDecalLook>> DecalLooks();
 
 	/** The street surfaces laid in blocks rather than poured: a retaining wall's coursed stone, a sidewalk's pavers, a
 	 *  plaza's flags -- drawn by the roof tiles' master, its tiles their blocks, joints between them and no waves. */
@@ -136,12 +155,15 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/**
-	 * A masked master for a stain on the ground: the base colour, mottled finely over the world by Grain, its roughness and
-	 * specular; solid at the middle of a piece modelled a metre across from its corner -- its texture running a unit to the
-	 * metre, so its middle is at (0.5, -0.5) -- fading to nothing half a unit out, its edge made ragged by a coarser noise over
-	 * the world and dithered, so the frames between soften it.
+	 * A decal master for what lies on the ground -- oil, grime, a patch, a puddle -- drawn on a flat piece a metre across
+	 * modelled from its corner, its texture running a unit to the metre, so its middle is at (0.5, -0.5): it colours what lies
+	 * under it and changes its roughness, leaving its bumps, and casts no shadow, as the paint does. Its shape and look are
+	 * an FDecalLook's; each piece's edge is ragged where it lies in the world, so two stretched alike differ. Drawn by
+	 * instanced meshes, never Nanite, which draws no decal.
 	 */
-	UMaterial* CreateStainMaster(UObject* Outer, FName Name);
+	UMaterial* CreateDecalMaster(UObject* Outer, FName Name);
+
+	UMaterialInstanceConstant* CreateDecalInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FDecalLook& Look);
 
 	/**
 	 * The master a screen on a wall is drawn with: a dark glass panel showing a picture of its own that changes every Hold

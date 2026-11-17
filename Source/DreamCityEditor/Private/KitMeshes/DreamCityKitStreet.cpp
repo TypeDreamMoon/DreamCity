@@ -306,11 +306,11 @@ namespace DreamCity::KitMeshes
 			}
 		}
 
-		/** A stain on the ground: a slab a metre square and a centimetre thick, its top a centimetre up; the stain master
-		 *  draws the stain in it, and nothing at its edges. */
+		/** A decal on the ground: a flat square a metre across, a centimetre up, facing up and nothing else; its decal material
+		 *  draws the stain, the patch or the puddle on what lies under it, and nothing at its edges. */
 		void Stain(FPieceBuilder& B)
 		{
-			B.Box(FVector(0, 0, 0), FVector(100, 100, 1), ESurface::Stain);
+			B.Box(FVector(0, 0, 0), FVector(100, 100, 1), ESurface::Stain, Faces::Left | Faces::Right | Faces::Bottom | Faces::Top | Faces::Back);
 		}
 
 		/** A kerb stone along Y, its top edges chamfered. */
@@ -480,10 +480,19 @@ namespace DreamCity::KitMeshes
 			Out.Build = Build;
 			return Out;
 		}
+
+		/** A decal lying on the ground, as a piece standing on it is modelled. */
+		FKitPiece DecalPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
+		{
+			FKitPiece Out = StreetPiece(Slot, Size, Pivot, Build);
+			Out.bDecal = true;
+			return Out;
+		}
 	}
 
 	TArray<FKitPiece> StreetPieces()
 	{
+		using StreetMeshes::DecalPiece;
 		using StreetMeshes::StreetPiece;
 		return {
 			StreetPiece(TEXT("Lamp"), FVector(180, 40, 870), FVector(20, 20, 0), &StreetMeshes::Lamp),
@@ -496,7 +505,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("SignalLamp"), FVector(1, 24, 24), FVector(0.5, 12, 12), &StreetMeshes::SignalLamp),
 			StreetPiece(TEXT("Vending"), FVector(77, 100, 183), FVector(38.5, 50, 0), &StreetMeshes::Vending),
 			StreetPiece(TEXT("NamePlate"), FVector(8, 92, 277), FVector(4, 46, 0), &StreetMeshes::NamePlate),
-			StreetPiece(TEXT("Stain"), FVector(100, 100, 1), FVector(50, 50, 0), &StreetMeshes::Stain),
+			DecalPiece(TEXT("Stain"), FVector(100, 100, 1), FVector(50, 50, 0), &StreetMeshes::Stain),
 			StreetPiece(TEXT("StopStart"), FVector(60, 9, 255), FVector(30, 5, 0), &StreetMeshes::StopSignStart),
 			StreetPiece(TEXT("StopEnd"), FVector(60, 9, 255), FVector(30, 4, 0), &StreetMeshes::StopSignEnd),
 			StreetPiece(TEXT("YieldStart"), FVector(60, 9, 240), FVector(30, 5, 0), &StreetMeshes::GiveWayStart),

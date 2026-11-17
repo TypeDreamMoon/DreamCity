@@ -39,6 +39,9 @@ struct FDreamCityPlacedPiece
 	bool bTinted = false;
 	FLinearColor Tint = FLinearColor::White;
 
+	/** It is a decal (FDreamCityKitSlot::bDecal), its group drawn with nothing colliding with it and no shadow. */
+	bool bDecal = false;
+
 	/** World space: of a piece laid offline where its tiling's edge cuts it, what of it to draw (FDreamCityGrammarInstance::Clip). */
 	TArray<FVector> Clip;
 
@@ -132,7 +135,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 
 private:
 	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout());
-	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials);
+	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal);
 
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;

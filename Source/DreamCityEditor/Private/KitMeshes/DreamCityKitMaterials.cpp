@@ -15,7 +15,6 @@
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
-#include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -239,13 +238,6 @@ namespace DreamCity::KitMeshes
 		case ESurface::Hazard:
 			// Amber that reads from a distance without shouting: a little dulled, a little worn.
 			return Look(FColor(156, 122, 62), 0.6f, 0.0f, 0.03f, 0.0f, 0.04f);
-		case ESurface::Stain:
-		{
-			// Oil: nearly black, and a little glossier than the asphalt under it.
-			FSurfaceLook Oil = Look(FColor(20, 20, 21), 0.32f, 0.0f, 0.0f, 0.0f, 0.15f);
-			Oil.Specular = 0.55f;
-			return Oil;
-		}
 		default:
 			return FSurfaceLook();
 		}
@@ -328,11 +320,29 @@ namespace DreamCity::KitMeshes
 		};
 	}
 
-	TArray<TPair<FString, FSurfaceLook>> StainLooks()
+	TArray<TPair<FString, FDecalLook>> DecalLooks()
 	{
-		// Grime: a dull brown-grey, as rough as the ground it lies on.
+		const auto Decal = [](const FColor& Colour, const float Roughness, const float Opacity, const float Square, const float Streak, const float Softness, const float Ragged)
+		{
+			FDecalLook Out;
+			Out.Colour = Colour;
+			Out.Roughness = Roughness;
+			Out.Opacity = Opacity;
+			Out.Square = Square;
+			Out.Streak = Streak;
+			Out.Softness = Softness;
+			Out.Ragged = Ragged;
+			return Out;
+		};
+		// Oil, nearly black and a little glossier than the asphalt; grime, a dull brown-grey as rough as the ground; a patch of
+		// fresher asphalt, darker, square and nearly sharp-edged; a puddle, dark and mirror-smooth, its edge soft; and a gutter's
+		// grime, brown-grey, solid along the kerb and fading out across from it.
 		return {
-			{ TEXT("/DreamCity/Kits/Materials/MI_StainGrime"), Look(FColor(54, 50, 44), 0.9f, 0.0f, 0.0f, 0.0f, 0.2f) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_Stain"), Decal(FColor(18, 18, 19), 0.3f, 0.85f, 0.0f, 0.0f, 0.45f, 0.5f) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_StainGrime"), Decal(FColor(54, 50, 44), 0.9f, 0.7f, 0.0f, 0.0f, 0.55f, 0.6f) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_Patch"), Decal(FColor(34, 34, 36), 0.85f, 0.95f, 1.0f, 0.0f, 0.04f, 0.06f) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_Puddle"), Decal(FColor(26, 28, 30), 0.03f, 0.9f, 0.0f, 0.0f, 0.3f, 0.55f) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_Gutter"), Decal(FColor(58, 53, 45), 0.9f, 0.75f, 0.0f, 1.0f, 0.7f, 0.4f) },
 		};
 	}
 
@@ -613,11 +623,11 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateStainMaster(UObject* Outer, const FName Name)
+	UMaterial* CreateDecalMaster(UObject* Outer, const FName Name)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
-		Material->BlendMode = BLEND_Masked;
-		Material->OpacityMaskClipValue = 0.5f;
+		Material->MaterialDomain = MD_DeferredDecal;
+		Material->BlendMode = BLEND_Translucent;
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
 		const auto Scalar = [&Make](const FName Parameter, const float Default)
 		{
@@ -661,52 +671,70 @@ namespace DreamCity::KitMeshes
 			return Expression;
 		};
 
-		// Its colour, mottled finely over the world.
+		// Its colour, mottled finely over the world; its roughness. No normal is written: what it lies on keeps its bumps.
 		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
 		Colour->ParameterName = BaseColorName;
 		Colour->DefaultValue = FLinearColor(0.01f, 0.01f, 0.01f);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.0f)))), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.15f)))), FString(), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.4f), FString(), MP_Roughness);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
 
-		// How much of it is there: solid at the middle of the piece, gone half a unit out, ragged between by a coarser noise.
-		UMaterialExpressionConstant2Vector* Middle = CastChecked<UMaterialExpressionConstant2Vector>(Make(UMaterialExpressionConstant2Vector::StaticClass()));
-		Middle->R = 0.5f;
-		Middle->G = -0.5f;
-		UMaterialExpression* Out = Make(UMaterialExpressionDistance::StaticClass());
-		Connect(Make(UMaterialExpressionTextureCoordinate::StaticClass()), Out, TEXT("A"));
-		Connect(Middle, Out, TEXT("B"));
-		UMaterialExpression* Fade = Sum(Constant(1.0f), Product(Out, Constant(-2.0f)));
-		UMaterialExpression* Ragged = Product(Noise(0.012f, 2), Scalar(TEXT("Ragged"), 0.55f));
-		UMaterialExpression* Alpha = Make(UMaterialExpressionSaturate::StaticClass());
-		Connect(Sum(Product(Fade, Scalar(TEXT("Edge"), 2.4f)), Ragged), Alpha, TEXT(""));
-		// Dithered against the clip value, the pattern moving from frame to frame, so temporal anti-aliasing softens the edge.
-		UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
-		Dither->OutputType = CMOT_Float1;
-		Dither->Code = TEXT(
-			"float2 p = Parameters.SvPosition.xy + float(View.StateFrameIndexMod8) * float2(32.665, 11.815);\n"
-			"float n = frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));\n"
-			"return saturate(Alpha * Strength) + 0.5 - n;\n");
-		Dither->Description = TEXT("Dithered edge");
-		Dither->Inputs.Reset();
+		// How much of it there is: Opacity inside its shape -- round, square or a strip across X, from the piece's texture,
+		// solid to Softness of the way from its edge and gone at it -- the edge ragged by a noise over the world, and flecked
+		// finer within, so no two pieces are the same shape.
+		UMaterialExpressionCustom* Shape = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Shape->OutputType = CMOT_Float1;
+		Shape->Description = TEXT("Decal shape");
+		Shape->Code = TEXT(
+			"float2 p = float2(UV.x, -UV.y) * 2.0 - 1.0;\n"
+			"float r = lerp(length(p), max(abs(p.x), abs(p.y)), Square);\n"
+			"r = lerp(r, abs(p.x), Streak);\n"
+			"float edge = 1.0 - r + Ragged * Coarse * 0.5;\n"
+			"float a = saturate(edge / max(Softness, 0.01));\n"
+			"a *= 1.0 - 0.25 * Ragged * saturate(Fine);\n"
+			"return saturate(a * Opacity);\n");
+		Shape->Inputs.Reset();
 		const TPair<FName, UMaterialExpression*> Inputs[] = {
-			{ TEXT("Alpha"), Alpha },
-			{ TEXT("Strength"), Scalar(TEXT("Strength"), 1.0f) },
+			{ TEXT("UV"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) },
+			{ TEXT("Coarse"), Noise(0.012f, 2) },
+			{ TEXT("Fine"), Noise(0.08f, 2) },
+			{ TEXT("Opacity"), Scalar(TEXT("Opacity"), 0.85f) },
+			{ TEXT("Square"), Scalar(TEXT("Square"), 0.0f) },
+			{ TEXT("Streak"), Scalar(TEXT("Streak"), 0.0f) },
+			{ TEXT("Softness"), Scalar(TEXT("Softness"), 0.4f) },
+			{ TEXT("Ragged"), Scalar(TEXT("Ragged"), 0.45f) },
 		};
 		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 		{
-			FCustomInput& Each = Dither->Inputs.AddDefaulted_GetRef();
+			FCustomInput& Each = Shape->Inputs.AddDefaulted_GetRef();
 			Each.InputName = Input.Key;
 			Each.Input.Connect(0, Input.Value);
 		}
-		UMaterialEditingLibrary::ConnectMaterialProperty(Dither, FString(), MP_OpacityMask);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Shape, FString(), MP_Opacity);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
+		// Drawn by the kit's instanced pieces as well as by surfaces a bake makes.
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
-		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;
+	}
+
+	UMaterialInstanceConstant* CreateDecalInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FDecalLook& Look)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Master);
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(BaseColorName), FLinearColor::FromSRGBColor(Look.Colour));
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(RoughnessName), Look.Roughness);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrainName), Look.Grain);
+		const TPair<const TCHAR*, float> Values[] = {
+			{ TEXT("Opacity"), Look.Opacity }, { TEXT("Square"), Look.Square }, { TEXT("Streak"), Look.Streak }, { TEXT("Softness"), Look.Softness }, { TEXT("Ragged"), Look.Ragged },
+		};
+		for (const TPair<const TCHAR*, float>& Value : Values)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(Value.Key), Value.Value);
+		}
+		Instance->PostEditChange();
+		return Instance;
 	}
 
 	UMaterial* CreatePaintMaster(UObject* Outer, const FName Name)

@@ -139,6 +139,7 @@ namespace DreamCity
 					Into = &Taken.AddDefaulted_GetRef();
 					Into->Mesh = Group.Mesh;
 					Into->Materials = Group.Materials;
+					Into->bDecal = Group.bDecal;
 				}
 				Into->Transforms.Add(Group.Transforms[Index]);
 				if (Group.Instances.IsValidIndex(Index))

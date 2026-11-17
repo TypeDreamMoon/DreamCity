@@ -22,6 +22,10 @@ namespace DreamCity::KitMeshes
 		FVector Up = FVector::ZAxisVector;
 		TFunction<void(FPieceBuilder&)> Build;
 
+		/** A decal on the ground (a slot that says Decal = true): drawn in a decal material, so not Nanite, which draws none,
+		 *  and with nothing to collide with. */
+		bool bDecal = false;
+
 		/** /DreamCity/Kits/<Kit>/SM_<Slot> */
 		FString MeshPath() const;
 	};

@@ -1626,7 +1626,7 @@ namespace DreamCityDataVersion
 		WaysOut = 32,
 		/** What its fills laid, for keeping its small roads. */
 		Fills = 33,
-		/** The fields its lots' grammars read, kept on each lot. */
+		/** The fields its lots' grammars read, kept on each lot; whether an instance group's instances are decals. */
 		Wear = 36,
 
 		Latest = Wear,
@@ -1920,6 +1920,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::GroupTints)
 	{
 		Ar << Tints;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Wear)
+	{
+		Ar << bDecal;
 	}
 	return true;
 }
@@ -2276,6 +2280,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			FDreamCityInstanceGroup& Added = Into.AddDefaulted_GetRef();
 			Added.Mesh = Group.Mesh;
 			Added.Materials = Group.Materials;
+			Added.bDecal = Group.bDecal;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);
@@ -2409,6 +2414,16 @@ namespace DreamCity
 			Component.SetCustomData(Index, MakeArrayView(Floats), false);
 		}
 		Component.MarkRenderStateDirty();
+	}
+
+	void ApplyDecal(UInstancedStaticMeshComponent& Component, const bool bDecal)
+	{
+		if (!bDecal)
+		{
+			return;
+		}
+		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component.SetCastShadow(false);
 	}
 
 	void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire)

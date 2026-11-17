@@ -148,6 +148,7 @@ namespace DreamCityHandEditsPrivate
 		FSelectionGroup Part;
 		Part.Pieces.Mesh = Group.Pieces.Mesh;
 		Part.Pieces.Materials = Group.Pieces.Materials;
+		Part.Pieces.bDecal = Group.Pieces.bDecal;
 		Part.bResetMesh = Group.bResetMesh;
 		const auto AddNow = [&Group, &Part](const int32 Current)
 		{
@@ -286,6 +287,8 @@ namespace DreamCityHandEditsPrivate
 				FSelectionGroup Kept, Split;
 				Kept.Pieces.Mesh = Old.Mesh;
 				Kept.Pieces.Materials = Old.Materials;
+				Kept.Pieces.bDecal = Old.bDecal;
+				Split.Pieces.bDecal = Old.bDecal;
 				Split.Pieces.Mesh = bAdopt ? MeshOf(*Old.Component) : Old.Mesh;
 				Split.Pieces.Materials = bAdopt ? TArray<FString>() : Old.Materials;
 				Split.bResetMesh = true;

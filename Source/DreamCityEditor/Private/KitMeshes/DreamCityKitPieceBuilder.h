@@ -52,8 +52,8 @@ namespace DreamCity::KitMeshes
 		SignRed,
 		/** A traffic sign's white enamel: its letters, a give-way sign's middle. */
 		SignWhite,
-		/** A stain on the ground, oil dark and glossy, drawn by the stain master (CreateStainMaster): solid at the piece's middle,
-		 *  ragged towards its edge and gone at it. */
+		/** A stain on the ground, oil dark and glossy, a decal of the ground's decals' master (CreateDecalMaster): solid at the
+		 *  piece's middle, ragged towards its edge and gone at it. */
 		Stain,
 		/** What warns traffic off: a crash cushion's body, a post's bands -- a muted amber. */
 		Hazard,

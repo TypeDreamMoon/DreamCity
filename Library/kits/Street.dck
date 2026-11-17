@@ -33,9 +33,9 @@ kit "@dreamcity/kits/Street"
     DirectionArm   { Mesh = "/DreamCity/Kits/Street/SM_DirectionArm";   Size = (600cm, 18cm, 18cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; }
     DirectionPlate { Mesh = "/DreamCity/Kits/Street/SM_DirectionPlate"; Size = (440cm, 12cm, 240cm); Pivot = (0, 0, 0); Up = Y; Material = Paint; }
 
-    // A stain on the ground, a slab a metre square and a centimetre thick, solid at its middle and ragged to nothing at its edge: oil or
-    // grime, drawn once per road. Stretch it to the size of the stain.
-    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; }
+    // A stain on the ground, a decal a metre square laid a centimetre up, solid at its middle and ragged to nothing at its edge:
+    // oil or grime, drawn once per road. Stretch it to the size of the stain.
+    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; Decal = true; }
 
     // Traffic signs on their posts, as the traffic lights face: a stop sign, an octagon with STOP across it, and a give-way
     // sign, a triangle point down -- Start's facing back along -Y, for traffic coming along +Y by a corner's start, and
@@ -73,4 +73,11 @@ kit "@dreamcity/kits/Street"
     // A short post that keeps vehicles off a corner's sidewalk, 80 cm high: dark, amber and dark bands in turn over its upper
     // part. The library's corner profiles stand a row of them along the kerb where corner.posts says.
     HazardPost { Mesh = "/DreamCity/Kits/Street/SM_HazardPost"; Size = (16cm, 16cm, 80cm); Pivot = (8cm, 8cm, 0); Up = Y; }
+
+    // More decals on the ground, the stain's flat square in other materials: a patch of fresher asphalt, square and nearly
+    // sharp-edged; a puddle, dark and mirror-smooth; and a gutter's grime, solid along the kerb's side, X = 0, and fading out
+    // across X, to lay along a gutter with Fit = Deform.
+    Patch  { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Patch"; Decal = true; }
+    Puddle { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Puddle"; Decal = true; }
+    Gutter { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Gutter"; Decal = true; }
 }

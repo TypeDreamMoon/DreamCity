@@ -245,6 +245,10 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	TArray<FVector3f> Tints;
 
+	/** Its pieces are decals (FDreamCityKitSlot::bDecal): nothing collides with them, and they cast no shadow. */
+	UPROPERTY()
+	bool bDecal = false;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
@@ -863,6 +867,10 @@ namespace DreamCity
 	 *  white past the end of Tints. A mesh given tints for the first time carries three floats of custom data from then
 	 *  on, the instances it had white. Nothing when Tints is empty and the mesh carries none. */
 	DREAMCITYELEMENTS_API void ApplyTints(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints);
+
+	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
+	 *  casts no shadow. */
+	DREAMCITYELEMENTS_API void ApplyDecal(UInstancedStaticMeshComponent& Component, bool bDecal);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

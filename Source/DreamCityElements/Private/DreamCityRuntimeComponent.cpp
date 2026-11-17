@@ -507,6 +507,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 		Component->SetMaterial(0, MaterialFor(DreamCityDrawing::BoxKind, FString()));
 	}
 	DreamCity::ApplyMaterials(*Component, Group.Materials);
+	DreamCity::ApplyDecal(*Component, Group.bDecal);
 	Component->RegisterComponent();
 	return Component;
 }
@@ -672,6 +673,7 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		FDreamCityCellPieces& Pieces = Cell.StreetPieces.AddDefaulted_GetRef();
 		Pieces.Mesh = Group.Mesh;
 		Pieces.Materials = Group.Materials;
+		Pieces.bDecal = Group.bDecal;
 		Pieces.Component = NewPieces(Group);
 		if (Pieces.Component)
 		{
@@ -731,12 +733,16 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		FDreamCityRuntimeCell& Cell = Cells.FindChecked(Batch.Key);
 		for (FDreamCityInstanceGroup& Group : Batch.Value->Groups)
 		{
-			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each) { return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials; });
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each)
+			{
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal;
+			});
 			if (!Pieces)
 			{
 				Pieces = &Cell.Pieces.AddDefaulted_GetRef();
 				Pieces->Mesh = Group.Mesh;
 				Pieces->Materials = Group.Materials;
+				Pieces->bDecal = Group.bDecal;
 				Pieces->Component = NewPieces(Group);
 				++Phases.NewComponents;
 			}
