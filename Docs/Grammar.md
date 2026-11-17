@@ -589,7 +589,7 @@ city), on the layer of the road the profile dresses:
 
 | | measured to | read from |
 | --- | --- | --- |
-| `near.door` | each way out of a building on foot, from where its path crosses the street line across the sidewalk to the nearer edge of its road's carriageway | `FDreamCityLayout::Connections` of kind `Foot` that are connected, the kerb end by `DreamCity::Connections::Kerb` |
+| `near.door` | each way out of a building on foot, from where its path crosses the street line across the sidewalk to the nearest edge of its road's carriageway, or of the kerb round the corner of a junction at its end where it meets the street at a corner | `FDreamCityLayout::Connections` of kind `Foot` that are connected, the kerb end by `DreamCity::Connections::Kerb` |
 | `near.drive` | each driveway, from the street line to the carriageway's edge | `Connections` of kind `Vehicle`: `StreetLine` to `To` |
 | `near.crossing` | each crossing's paint, at a junction or between two; 0 on it | `FDreamCityLayout::Streets.Roads`: each road's `StartCrossing`, `EndCrossing` and `MidCrossings` |
 | `near.stop` | the stretch of sidewalk each bus or tram stop takes, street line to kerb; 0 on it | each stop of `Traffic.Lines`, by `DreamCity::StopPiece` and `DreamCity::StopGround` |

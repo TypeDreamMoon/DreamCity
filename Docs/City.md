@@ -827,7 +827,11 @@ the nearest, its carriageway's edge for a garage and its street line for a door,
 than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot, no other road and no
 junction's face -- a door by a roundabout's junction never meets the island's kerb past it -- and for a garage not within
 3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
-the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
+the higher `Priority`. A road's own street line ends where its junction is cut; round the corner, behind the sidewalk the
+corner carries on to the next road, runs the junction's (`FDreamCityJunction::StreetLines`), and a door meets that as it
+meets a road's: one a few metres from a block's corner, facing the corner's sidewalk, meets the street there, as the nearer
+of the corner's two roads -- its `Road` that road, `bRight` its side, `Along` its end there -- and comes to the kerb round the
+corner (`DreamCity.Streets.Connections.ADoorBesideACornerMeetsTheCornersStreetLine`). A garage meets no corner. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
 building made by hand marks its own with Dream City Doors ([Plots](#plots)).
 
 The library's buildings mark theirs. A medieval house has a doorway in its ground floor onto the street and one in the

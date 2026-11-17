@@ -122,8 +122,11 @@ namespace DreamCity::Connections
 	 * freeway -- the nearest edge, the carriageway's for a vehicle and the street line for people, within reach, no more than
 	 * MostTurn from the way it faces, reached in a straight line that crosses no other lot, no other road and no junction's
 	 * face -- not a ring's island kerb past the face of the junction beside it -- and for a
-	 * vehicle not by either end of the road; nearest first, then the road of the higher priority. One that meets none is
-	 * kept, unconnected, with why; a vehicle's is said (DCT5801). Ordered as the anchors are.
+	 * vehicle not by either end of the road; nearest first, then the road of the higher priority. For people the street line
+	 * round a junction's corner is one too (FDreamCityJunction::StreetLines), behind the sidewalk the corner carries from one
+	 * road to the next: a door by a corner meets it, as the nearer of its two roads' -- Road that road, bRight its side, Along
+	 * its end there. One that meets none is kept, unconnected, with why; a vehicle's is said (DCT5801). Ordered as the anchors
+	 * are.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityConnection> Connect(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityRoadClass> Classes,
 		TConstArrayView<FDreamCityConnectionAnchor> Anchors, TArray<FDreamCityDiagnostic>& OutDiagnostics);
@@ -144,6 +147,7 @@ namespace DreamCity::Connections
 	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> Driveways(TConstArrayView<FDreamCityConnection> Connections);
 
 	/** Where a way on foot out of a building comes to the kerb: from where it crosses the street line, across the sidewalk to
-	 *  the nearer edge of its road's carriageway; its end, at the street line, where its road has none. */
+	 *  the nearest edge of its road's carriageway, or of the kerb round a corner of the junction at either end of it -- a door
+	 *  by a corner comes to the corner's; its end, at the street line, where its road has none. */
 	DREAMCITYELEMENTS_API FVector Kerb(const FDreamCityLayout& Layout, const FDreamCityConnection& Connection);
 }
