@@ -613,6 +613,10 @@ struct FDreamCityDefinition
 	FName Settle;
 	FDreamCitySourcePosition SettlePosition;
 
+	/** The season the city is dressed for (Season; City.md, Seasons): Spring, Summer, Autumn or Winter (DreamCity::Seasons), which
+	 *  its grammars read as season.<Season> and its kits' slots are drawn for; none for none, the city dressed as ever. */
+	FName Season;
+
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 

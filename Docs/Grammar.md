@@ -41,6 +41,7 @@ any dimension. Readable values:
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
 | `dist.Front`, `dist.Side`, `dist.Back`, `dist.Party`, `dist.<tag>` | how far, cm, in plan, the middle of the scope's box is from the nearest edge of the lot's footprint of that category, or with that tag (`edge.<tag>` above): 10 km where the lot has none. A scatter's places read it where each lies, so what it strews can thin out away from the street (Scattering, below) |
 | `field.<Name>` | the city's field (`City.md`, Fields) as the lot has it: read once, at the centre of its footprint, before it grows -- what a hand painted there over what its district gives it, else the field's default -- and kept on the lot (`FDreamCityLot::Fields`), so a city grown at run time reads what the bake read; `field.<Name>.max` and `.min` are the same. A profile reads it where it lays a piece instead ([below](#street-profiles)) |
+| `season.<Season>` | the season the city is dressed for (`City.md`, Seasons): `season.Autumn` 1 in autumn and 0 in any other season -- `Spring`, `Summer`, `Autumn` and `Winter` -- read as a field of the city's the same everywhere, kept on the lot as its fields are; 0, unsaid, in a city dressed for none |
 
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
 evaluated in, left to right.

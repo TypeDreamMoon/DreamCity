@@ -12,6 +12,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
 #include "DreamCityInterchanges.h"
+#include "DreamCityKit.h"
 #include "DreamCityMegastructures.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoundabouts.h"
@@ -840,6 +841,19 @@ namespace DreamCity::Dct
 								City->SettlePosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("Season"))
+						{
+							// The season the city is dressed for: what its grammars read as season.<Season>, and its kits' slots are drawn for.
+							const FString Word = WordOf(Statement);
+							if (!DreamCity::Seasons::IsSeason(Word))
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Season is the season the city is dressed for: Spring, Summer, Autumn or Winter"));
+							}
+							else
+							{
+								City->Season = FName(Word);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -890,7 +904,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar and Settle"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle and Season"), *Statement.Name));
 						}
 						break;
 

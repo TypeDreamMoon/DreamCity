@@ -57,3 +57,52 @@ FDreamCityKitSlot& FDreamCityKit::AddSlot(const FName SlotName, const FVector& S
 	Slot.Pivot = Pivot;
 	return Slot;
 }
+
+namespace DreamCity::Kit
+{
+	void InSeason(FDreamCityKit& Kit, const FName Season)
+	{
+		for (FDreamCityKitSlot& Slot : Kit.Slots)
+		{
+			for (const FDreamCityKitSeason& Each : Slot.Seasons)
+			{
+				if (!Season.IsNone() && Each.Season == Season)
+				{
+					if (!Each.Mesh.IsEmpty())
+					{
+						Slot.Mesh = Each.Mesh;
+					}
+					if (Each.bMaterials)
+					{
+						Slot.Materials = Each.Materials;
+					}
+					if (!Each.Flat.IsEmpty())
+					{
+						Slot.Flat = Each.Flat;
+					}
+				}
+			}
+			Slot.Seasons.Reset();
+		}
+	}
+}
+
+namespace DreamCity::Seasons
+{
+	bool IsSeason(const FStringView Name)
+	{
+		for (const FName Each : { Spring, Summer, Autumn, Winter })
+		{
+			if (Name.Equals(Each.ToString(), ESearchCase::CaseSensitive))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FName FieldOf(const FName Season)
+	{
+		return FName(FString::Printf(TEXT("season.%s"), *Season.ToString()));
+	}
+}

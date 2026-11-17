@@ -84,6 +84,24 @@ split makes.
 A kit's arguments -- `kit "@a/k"(...) { }` -- mean nothing: a kit is named by its package alone, and no grammar or
 tool passes it a value. They are accepted and left out with a warning (`DCK2091`), as an import is (`DCK2090`).
 
+## Seasons
+
+A slot says how it is drawn in a season of the city's (`City.md`, Seasons) in a block named for the season -- `Spring`,
+`Summer`, `Autumn` or `Winter` -- with another `Mesh`, other `Materials` (or `Material`), another `Flat`:
+
+```text
+Tree { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Leaves";
+       Autumn { Material = "/DreamCity/Kits/Materials/MI_LeavesAutumn"; }
+       Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
+```
+
+A city dressed for that season draws the slot so, and in any other season, or none, as the slot itself says
+(`DreamCity::Kit::InSeason`): the kit the city keeps in its asset is the one it draws, so a city grown at run time draws what
+the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, axes,
+`Scalable`, `Decal` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
+lay. A season's mesh is drawn in the slot's box as the slot's own is, so it is modelled to the same size. A season said twice
+is `DCK2002`. `FDreamCityKitSlot::Seasons` keeps what each says (`FDreamCityKitSeason`), none once the kit is drawn for one.
+
 ## Materials and palettes
 
 A kit made of one set of meshes dressed many ways -- the same wall panel white, cream or black, the same window lit
@@ -609,4 +627,4 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
 | DCK2002 | slot, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
-| DCK2004 | unknown property or statement | | |
+| DCK2004 | unknown property or statement | DCK2008 | a slot's season saying what places the piece, not only how it is drawn |

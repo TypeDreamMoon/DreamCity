@@ -24,6 +24,8 @@ namespace DreamCity::DckCodes
 	inline const TCHAR* const MissingArgument = TEXT("DCK2005");
 	inline const TCHAR* const WrongArgument = TEXT("DCK2006");
 	inline const TCHAR* const DuplicateArgument = TEXT("DCK2007");
+	/** A slot's season saying what places the piece -- its size, pivot, axes or what it is -- not only how it is drawn. */
+	inline const TCHAR* const SeasonPlaces = TEXT("DCK2008");
 	inline const TCHAR* const Dimension = TEXT("DCK2010");
 	inline const TCHAR* const NotHere = TEXT("DCK2040");
 	inline const TCHAR* const ImportNotResolved = TEXT("DCK2090");

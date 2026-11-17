@@ -243,9 +243,9 @@ namespace DreamCity::Dcg
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front, season.Autumn or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -256,9 +256,9 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, field, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, near, dist, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, dist, scope, edge and Kit")
-					: TEXT("lot, field, dist, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, season, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, season, near, dist, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, season, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, season, dist, scope, edge and Kit")
+					: TEXT("lot, field, season, dist, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -327,6 +327,25 @@ namespace DreamCity::Dcg
 					const int32 Node = Emit(EDreamCityExprOp::Field);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					IR->Expressions[Node].Index = !bWhere ? 0 : Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) ? 1 : 2;
+					return Node;
+				}
+
+				// The season the city is dressed for: season.Autumn 1 in autumn and 0 in any other season, or none. The city's to
+				// say, the same everywhere in it.
+				if (Root.Equals(TEXT("season"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bLot || Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("season.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					if (Parts.Num() != 2 || !DreamCity::Seasons::IsSeason(Parts[1]))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a season is season.Spring, season.Summer, season.Autumn or season.Winter"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::Season);
+					IR->Expressions[Node].Name = DreamCity::Seasons::FieldOf(FName(Parts[1]));
 					return Node;
 				}
 

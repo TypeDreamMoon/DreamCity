@@ -793,6 +793,19 @@ namespace DreamCityGrammarVMPrivate
 		 * the least of it along the box's Y, every FieldStep and at both ends. 0, with a warning, where the city has no such
 		 * field or the piece of road no fields at all.
 		 */
+		/** season.<Season>: the city's field of that name, as a lot keeps it or a profile reads it where it is -- the same
+		 *  everywhere -- and 0, unsaid, in a city dressed for no season, which holds none. */
+		double SeasonNumber(const FDreamCityExprNode& Node, const FScope* Scope) const
+		{
+			if (!Section)
+			{
+				const double* Found = Lot.Fields.Find(Node.Name);
+				return Found ? *Found : 0.0;
+			}
+			double Value = 0;
+			return Scope && Options.Fields && Options.Fields->Sample(Node.Name, OnRoad(Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5)), Section->Class, Section->Layer, Value) ? Value : 0.0;
+		}
+
 		double FieldNumber(const FDreamCityExprNode& Node, const FScope* Scope, const int32 Line, const int32 Column)
 		{
 			if (!Section)
@@ -1125,6 +1138,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.RoadNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::Field:
 						return Self.FieldNumber(Node, Scope, Line, Column);
+					case EDreamCityExprOp::Season:
+						return Self.SeasonNumber(Node, Scope);
 					case EDreamCityExprOp::Near:
 						return Self.NearNumber(Node, Scope);
 					case EDreamCityExprOp::ScopeSize:
@@ -3725,7 +3740,7 @@ namespace DreamCity::Grammar
 		TArray<FName> Read;
 		for (const FDreamCityExprNode& Node : Grammar.Expressions)
 		{
-			if (Node.Op == EDreamCityExprOp::Field)
+			if (Node.Op == EDreamCityExprOp::Field || Node.Op == EDreamCityExprOp::Season)
 			{
 				Read.AddUnique(Node.Name);
 			}

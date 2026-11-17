@@ -1227,6 +1227,12 @@ namespace DreamCity::Project
 				Report(Out.Diagnostics, PackageNotFound, EDreamCityDiagnosticSeverity::Error, KitFile, FString::Printf(TEXT("there is no kit %s here"), *Grammar.Kit));
 			}
 		}
+		// Each kit as it is drawn in the season the city is dressed for (Kits.md, Seasons): the kit the city keeps, so a city
+		// grown at run time draws its pieces as the bake did.
+		for (TPair<FString, FDreamCityKit>& Kit : Out.Kits)
+		{
+			DreamCity::Kit::InSeason(Kit.Value, Out.Definition.Season);
+		}
 
 		// Grammars the city names that no import holds, said where it first names each.
 		TArray<FName> Named;

@@ -110,6 +110,9 @@ enum class EDreamCityExprOp : uint8
 	 *  face category (Index) or carrying a tag (Name, Index INDEX_NONE); in a profile, how far across to the nearer kerb
 	 *  (Name kerb) or street line (Name line). */
 	ScopeDistance,
+	/** Name: the field season.<Season> -- 1 where the city is dressed for that season, 0 where it is dressed for another (City.md,
+	 *  Seasons) -- read as field.<Name> is; 0, unsaid, in a city dressed for none. */
+	Season,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

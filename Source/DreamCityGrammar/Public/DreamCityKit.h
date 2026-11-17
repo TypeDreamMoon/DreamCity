@@ -6,6 +6,35 @@
 #include "DreamCityKit.generated.h"
 
 /**
+ * How a slot is drawn in one of the city's seasons (Kits.md, Seasons): another mesh, other materials, another Flat, each
+ * where it says one -- never what places the piece, so a city dressed for another season lays every piece where it lay.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitSeason
+{
+	GENERATED_BODY()
+
+	/** Spring, Summer, Autumn or Winter (DreamCity::Seasons). */
+	UPROPERTY()
+	FName Season;
+
+	/** The mesh drawn then; empty for the slot's own. */
+	UPROPERTY()
+	FString Mesh;
+
+	/** The materials drawn then, as FDreamCityKitSlot::Materials, where bMaterials. */
+	UPROPERTY()
+	TArray<FString> Materials;
+
+	UPROPERTY()
+	bool bMaterials = false;
+
+	/** What a surface tiled with it is drawn in then; empty for the slot's own. */
+	UPROPERTY()
+	FString Flat;
+};
+
+/**
  * One piece of a kit, as the grammar sees it: a name and a box.
  *
  * The box is given in the frame of the scope the piece is placed in -- X along the face, Y up the face, Z out of it
@@ -84,6 +113,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 
 	UPROPERTY()
 	FVector2D TopOrigin = FVector2D::ZeroVector;
+
+	/** How it is drawn in the seasons that say (FDreamCityKitSeason); a city dressed for one draws it so
+	 *  (DreamCity::Kit::InSeason), and keeps the kit as it draws it, with none of these left. */
+	UPROPERTY()
+	TArray<FDreamCityKitSeason> Seasons;
 };
 
 /** A weighted set of materials a building draws one of, once: every piece of it whose slot names the palette is made of
@@ -174,4 +208,23 @@ namespace DreamCity::Kit
 {
 	/** The tag a decal's slot carries (FDreamCityKitSlot::bDecal). */
 	inline const TCHAR* const DecalTag = TEXT("decal");
+
+	/** The kit as it is drawn in Season: each slot that says how it is drawn then drawn so -- its mesh, its materials, its
+	 *  Flat -- and no slot saying any more of seasons. A season a slot does not name, or none, leaves the slot as it is. */
+	DREAMCITYGRAMMAR_API void InSeason(FDreamCityKit& Kit, FName Season);
+}
+
+/** The seasons a city is dressed for (City.md, Seasons), by the names a city, a grammar and a kit write them with. */
+namespace DreamCity::Seasons
+{
+	inline const FName Spring(TEXT("Spring"));
+	inline const FName Summer(TEXT("Summer"));
+	inline const FName Autumn(TEXT("Autumn"));
+	inline const FName Winter(TEXT("Winter"));
+
+	/** Whether Name is one of them, written as they are. */
+	DREAMCITYGRAMMAR_API bool IsSeason(FStringView Name);
+
+	/** The field a grammar reads a season as, season.<Season>: 1 in a city dressed for it, 0 in any other. */
+	DREAMCITYGRAMMAR_API FName FieldOf(FName Season);
 }
