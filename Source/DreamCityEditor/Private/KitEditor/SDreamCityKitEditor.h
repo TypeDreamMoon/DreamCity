@@ -159,6 +159,17 @@ private:
 	/** A slot per static mesh selected in the Content Browser, named after it as an import names it. */
 	FReply AddSlotsFromSelectedMeshes();
 
+	/** The static mesh actors selected in the level written as a pack of the kit: the pack they were placed as when they all
+	 *  were, else one named as asked; its origin the last one selected's place, at their lowest foot. */
+	FReply SaveSelectionAsPack();
+
+	/** The kit's packs, each to place in the level at the editor's pivot, to arrange by hand and save again. */
+	TSharedRef<SWidget> MakePlacePackMenu();
+	void PlacePack(const FString& Pack);
+
+	/** A name for a new pack, asked in a small window; empty when none is given. */
+	FString AskPackName(const FString& Suggested);
+
 	/** Opens the chosen file in VS Code, at Line and Column. */
 	void OpenFile(int32 Line, int32 Column = 0) const;
 

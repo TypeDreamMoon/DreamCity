@@ -2,9 +2,11 @@
 
 // A kit's pack: several pieces placed together as one -- read as it is written, its box its pieces' taken together; laid
 // whole by mesh(Kit.Pack), each piece where it stands in it, the pack placed as a slot of its box would be, to the bit;
-// each piece tagged as the pack is, the pack one piece of the dressing; laid whole or not at all.
+// each piece tagged as the pack is, the pack one piece of the dressing; laid whole or not at all. And written into a kit's
+// text as a tool writes it, read back as it was written, to the bit, a pack written again written over.
 
 #include "DreamCityDckCompiler.h"
+#include "DreamCityDckPatch.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityGrammarVM.h"
@@ -141,6 +143,48 @@ bool FDreamCityPackTest::RunTest(const FString& Parameters)
 		const FDreamCityGrammarOutput Out = DreamCityTests::Grammar::ExpandForTest(Lot, Stretched, WithTwin);
 		TestTrue(TEXT("a stretched pack is said, and nothing laid"), Out.Instances.IsEmpty() && DreamCityTests::Grammar::HasDiagnostic(Out.Diagnostics, DreamCity::GrammarCodes::PackNotWhole));
 	}
+
+	// Written into the kit's text as a tool writes it, numbers no decimal says exactly among them, and read back to the bit.
+	TArray<FDreamCityKitPackMember> Written;
+	FDreamCityKitPackMember& Odd = Written.AddDefaulted_GetRef();
+	Odd.Slot = TEXT("Chair");
+	Odd.At = FVector(0.1, -60.000000001, 1.0 / 3.0);
+	Odd.Rotation = FRotator(-0.0, 90.125, 1e-7);
+	Odd.Scale = FVector(1.0 / 3.0);
+	FDreamCityKitPackMember& Menu = Written.AddDefaulted_GetRef();
+	Menu.Mesh = TEXT("/Game/Props/SM_Menu");
+	Menu.At = FVector(12345.678901234567, 0.0, -2.5e-5);
+	Menu.Scale = FVector(1.0, 2.0, 0.75);
+	const FDreamCityDckEdit Saved = DreamCity::Dck::SetPack(Kit, TEXT("@test/kits/Life"), TEXT("Odd"), { TEXT("odd"), TEXT("cafe") }, Written);
+	const FDreamCityDckResult Reread = DreamCity::Dck::Compile(Saved.Text);
+	const FDreamCityKit* Again = Reread.Find(TEXT("@test/kits/Life"));
+	const int32 OddIndex = Again ? Again->FindSlot(TEXT("Odd")) : INDEX_NONE;
+	if (TestTrue(FString::Printf(TEXT("the pack is written and compiles (%s)"), *Saved.Error), Saved.Succeeded() && !Reread.HasErrors() && OddIndex != INDEX_NONE))
+	{
+		const FDreamCityKitSlot& Back = Again->Slots[OddIndex];
+		bool bSame = Back.Members.Num() == Written.Num() && Back.Tags == TArray<FString>{ TEXT("odd"), TEXT("cafe") };
+		for (int32 Index = 0; bSame && Index < Written.Num(); ++Index)
+		{
+			const FDreamCityKitPackMember& A = Written[Index];
+			const FDreamCityKitPackMember& B = Back.Members[Index];
+			bSame = A.Slot == B.Slot && A.Mesh == B.Mesh && FMemory::Memcmp(&A.At, &B.At, sizeof(FVector)) == 0 && FMemory::Memcmp(&A.Scale, &B.Scale, sizeof(FVector)) == 0
+				&& FMemory::Memcmp(&A.Rotation, &B.Rotation, sizeof(FRotator)) == 0;
+		}
+		TestTrue(TEXT("read back as written, to the bit"), bSame);
+		TestTrue(TEXT("the rest of the kit as it was"), Again->FindSlot(TEXT("CafeSet")) != INDEX_NONE && Again->FindCategory(TEXT("Seats")) != INDEX_NONE);
+		// Written again, over the one there.
+		Written.SetNum(1);
+		const FDreamCityDckEdit Over = DreamCity::Dck::SetPack(Saved.Text, TEXT("@test/kits/Life"), TEXT("Odd"), {}, Written);
+		const FDreamCityDckOutline Outline = DreamCity::Dck::Outline(Over.Text);
+		const FDreamCityDckOutlineKit* Listed = Outline.Find(TEXT("@test/kits/Life"));
+		const FDreamCityDckResult Third = DreamCity::Dck::Compile(Over.Text);
+		const FDreamCityKit* Thrice = Third.Find(TEXT("@test/kits/Life"));
+		TestTrue(TEXT("written again, written over: one pack Odd, of the one piece"), Over.Succeeded() && Listed && Listed->Packs == TArray<FString>{ TEXT("CafeSet"), TEXT("Odd") }
+			&& Thrice && Thrice->FindSlot(TEXT("Odd")) != INDEX_NONE && Thrice->Slots[Thrice->FindSlot(TEXT("Odd"))].Members.Num() == 1);
+	}
+	TestTrue(TEXT("a pack is not written over a slot"), !DreamCity::Dck::SetPack(Kit, TEXT("@test/kits/Life"), TEXT("Chair"), {}, Written).Succeeded());
+	TestTrue(TEXT("numbers written as they read: no exponent, a minus kept on 0"), DreamCity::Dck::NumberText(0.1, TEXT("cm")) == TEXT("0.1cm")
+		&& DreamCity::Dck::NumberText(-0.0) == TEXT("-0") && !DreamCity::Dck::NumberText(2.5e-5).Contains(TEXT("e")) && DreamCity::Dck::NumberText(180.0, TEXT("deg")) == TEXT("180deg"));
 
 	// What a kit cannot say of a pack.
 	using namespace DreamCity::DckCodes;

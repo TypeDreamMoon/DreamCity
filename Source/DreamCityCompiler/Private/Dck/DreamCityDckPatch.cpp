@@ -904,6 +904,135 @@ namespace DreamCity::Dck
 		return Edit;
 	}
 
+	FString NumberText(const double Value, const FStringView Unit)
+	{
+		const double Size = FMath::Abs(Value);
+		const FString Sign = FMath::IsNegativeOrNegativeZero(Value) ? FString(TEXT("-")) : FString();
+		if (Size == 0.0)
+		{
+			return Sign + TEXT("0");
+		}
+		FString Text;
+		for (int32 Digits = 1; Digits <= 17; ++Digits)
+		{
+			Text = FString::Printf(TEXT("%.*g"), Digits, Size);
+			if (Text.Contains(TEXT("e")) || Text.Contains(TEXT("E")))
+			{
+				// As many places after the point as the digits reach, written out.
+				const int32 Places = FMath::Clamp(Digits - 1 - FMath::FloorToInt32(FMath::LogX(10.0, Size)), 0, 340);
+				Text = FString::Printf(TEXT("%.*f"), Places, Size);
+			}
+			if (FCString::Atod(*Text) == Size)
+			{
+				break;
+			}
+		}
+		// A unit sticks to its number, and the number must not end in a bare point.
+		return Sign + Text + FString(Unit);
+	}
+
+	FDreamCityDckEdit SetPack(const FStringView Source, const FStringView Kit, const FStringView Pack, const TConstArrayView<FString> Tags,
+		const TConstArrayView<FDreamCityKitPackMember> Members)
+	{
+		FDreamCityDckEdit Edit = Unchanged(Source);
+		const FString PackName(Pack);
+		if (!IsName(PackName))
+		{
+			Refuse(Edit, FString::Printf(TEXT("%s is no name a pack can have: a letter, then letters, digits and _"), *PackName));
+			return Edit;
+		}
+		if (Members.IsEmpty())
+		{
+			Refuse(Edit, FString::Printf(TEXT("pack %s would place nothing"), *PackName));
+			return Edit;
+		}
+		FParsed Parsed;
+		const FStatement* KitStatement = nullptr;
+		if (!OpenKit(Source, FString(Kit), Parsed, KitStatement, Edit))
+		{
+			return Edit;
+		}
+		const FStatementFile& File = Parsed.File;
+		const FStatement* Existing = nullptr;
+		const FStatement* Last = nullptr;
+		for (const int32 Index : KitStatement->Children)
+		{
+			const FStatement& Statement = File.Statements[Index];
+			if (Statement.Kind == EStatement::Block)
+			{
+				Last = &Statement;
+				if (!Existing && Statement.Keyword == TEXT("pack") && SameName(Statement.Name, PackName))
+				{
+					Existing = &Statement;
+				}
+			}
+		}
+		if (!Existing && (FindSlot(File, *KitStatement, PackName) || HasCategory(File, *KitStatement, PackName)))
+		{
+			Refuse(Edit, FString::Printf(TEXT("kit %s already has a slot or a category %s"), *KitStatement->Name, *PackName));
+			return Edit;
+		}
+		const auto Three = [](const FVector& Value, const TCHAR* Unit)
+		{
+			return FString::Printf(TEXT("(%s, %s, %s)"), *NumberText(Value.X, Unit), *NumberText(Value.Y, Unit), *NumberText(Value.Z, Unit));
+		};
+		const FString Break = LineBreakOf(Source);
+		const FString Step = IndentStepOf(Source);
+		const FString Indent = Existing ? IndentOf(Source, Existing->Begin)
+			: Last && StartsLine(Source, Last->Begin) ? IndentOf(Source, Last->Begin) : IndentOf(Source, KitStatement->Begin) + Step;
+		const FString Inner = Indent + Step;
+		FString Text = TEXT("pack ") + PackName + Break + Indent + TEXT("{") + Break;
+		if (!Tags.IsEmpty())
+		{
+			TArray<FString> Quoted;
+			for (const FString& Tag : Tags)
+			{
+				Quoted.Add(Quote(Tag));
+			}
+			Text += Inner + TEXT("Tags = ") + (Quoted.Num() == 1 ? Quoted[0] : TEXT("(") + FString::Join(Quoted, TEXT(", ")) + TEXT(")")) + TEXT(";") + Break;
+		}
+		for (const FDreamCityKitPackMember& Member : Members)
+		{
+			FString Piece = Inner + TEXT("place ") + (Member.Slot.IsNone() ? Quote(Member.Mesh) : Member.Slot.ToString()) + TEXT(" { At = ") + Three(Member.At, TEXT("cm")) + TEXT(";");
+			if (Member.Rotation.Pitch != 0.0 || Member.Rotation.Yaw != 0.0 || Member.Rotation.Roll != 0.0)
+			{
+				Piece += TEXT(" Rotation = ") + Three(FVector(Member.Rotation.Pitch, Member.Rotation.Yaw, Member.Rotation.Roll), TEXT("deg")) + TEXT(";");
+			}
+			if (Member.Scale != FVector::OneVector)
+			{
+				Piece += TEXT(" Scale = ") + (Member.Scale.X == Member.Scale.Y && Member.Scale.Y == Member.Scale.Z ? NumberText(Member.Scale.X) : Three(Member.Scale, TEXT(""))) + TEXT(";");
+			}
+			Text += Piece + TEXT(" }") + Break;
+		}
+		Text += Indent + TEXT("}");
+
+		FSplice Splice;
+		if (Existing)
+		{
+			Splice = FSplice{ Existing->Begin, Existing->End, Text };
+		}
+		else if (Last)
+		{
+			const int32 At = EndsLine(Source, Last->End) ? LineEnd(Source, Last->End) : Last->End;
+			Splice = FSplice{ At, At, Break + Indent + Text };
+		}
+		else
+		{
+			const int32 CloseLine = LineStart(Source, KitStatement->CloseBrace);
+			if (CloseLine > KitStatement->OpenBrace && IsBlank(Source, CloseLine, KitStatement->CloseBrace))
+			{
+				Splice = FSplice{ CloseLine, CloseLine, Indent + Text + Break };
+			}
+			else
+			{
+				const bool bEmpty = IsBlank(Source, KitStatement->OpenBrace + 1, KitStatement->CloseBrace);
+				Splice = FSplice{ bEmpty ? KitStatement->OpenBrace + 1 : KitStatement->CloseBrace, KitStatement->CloseBrace,
+					Break + Indent + Text + Break + IndentOf(Source, KitStatement->Begin) };
+			}
+		}
+		return Finish(Edit, Apply(Source, { Splice }));
+	}
+
 	FString Quote(const FStringView Text)
 	{
 		FString Out(TEXT("\""));

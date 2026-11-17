@@ -201,6 +201,15 @@ cell a property not written, with what the slot compiles to greyed in it and in 
 - A static mesh dropped on a row is its Mesh. **Add slot** adds `Slot { }` after the last slot, to be named in its
   row; **Add slots from selected meshes** adds a slot per static mesh selected in the Content Browser, named and
   written as an import writes it; the bin at the end of a row removes the slot.
+- **Save selection as pack** writes the static mesh actors selected in the level as a pack of the kit (Packs above,
+  `DreamCity::Dck::SetPack`): each by the kit's slot whose mesh it draws, turned back out of the slot's axes, else by its
+  mesh's path, about the last one selected -- the editor's pivot -- at the height of their lowest foot. Actors placed from
+  a pack save into that pack again, written over where it stands and keeping its tags; others are asked for a name.
+  **Place pack** places one of the kit's packs at the editor's pivot, its pieces as static mesh actors -- each where the
+  bake draws it, in a folder of the pack's, tagged with the kit and the pack -- to be arranged by hand and saved again. A
+  piece of a slot that turns nothing keeps its rotation as it was typed in, and every number is written so that it reads
+  back the same, so the actors a pack is placed as stand where the ones it was saved from stood
+  (`DreamCity.Editor.Pack.ActorsSavedAsAPackComeBackWhereTheyStood`).
 - An edit is written at once, in the encoding the file was read in (UTF-8 with or without a byte-order mark,
   UTF-16), and the file is then read back and compiled again; the tab keeps nothing the file does not say. A
   read-only file is not written. A file that changed on disk since it was read is read again and the edit refused,
