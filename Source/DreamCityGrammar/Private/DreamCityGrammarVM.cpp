@@ -1688,6 +1688,7 @@ namespace DreamCityGrammarVMPrivate
 				}
 				else if (Scope.Geo.Shape == EShape::Mass)
 				{
+					NoteFootprint(Scope);
 					CompMass(Rule, Scope);
 				}
 				else if (Scope.Geo.Shape == EShape::Roof)
@@ -2824,8 +2825,33 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/** How far off its lot's base a mass may stand and still stand on the ground, cm. */
+		static constexpr double OnGround = 1.0;
+
+		/** Keeps a mass something is built of as ground the building stands on, where it stands upright on the lot's ground: its
+		 *  bottom, in the world. A street profile's road is no lot's ground, nor is a face round a bend. */
+		void NoteFootprint(const FScope& Scope)
+		{
+			const FGeometry& Mass = Scope.Geo;
+			if (Section || Mass.Shape != EShape::Mass || Mass.Bend || Mass.Polygon.Num() < 3 || FVector::DotProduct(Mass.Frame.Z, FVector::UpVector) <= 1.0 - 1e-6
+				|| FMath::Abs(Mass.Frame.Origin.Z - Lot.BaseZ) > OnGround)
+			{
+				return;
+			}
+			FDreamCityGrammarFootprint& Footprint = Output.Footprints.AddDefaulted_GetRef();
+			Footprint.Points.Reserve(Mass.Polygon.Num());
+			for (const FVector2D& Point : Mass.Polygon)
+			{
+				Footprint.Points.Add(FVector2D(Mass.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0))));
+			}
+		}
+
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
+			if (Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh || Rule.Terminal.Kind == EDreamCityTerminalKind::Poly)
+			{
+				NoteFootprint(Scope);
+			}
 			const int32 Polygons = Output.Polygons.Num();
 			LayTerminal(Rule, Scope);
 			if (Scope.Geo.Bend && !bAborted)

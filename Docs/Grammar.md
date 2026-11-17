@@ -324,6 +324,16 @@ the lot alone.
 Changing a rule moves only identities below it; changing the city's seed changes draws, and so paths below a
 weighted pick, but no identity above one.
 
+## The ground a building stands on
+
+What a lot's building covers of it is the bottom of every mass something is built of -- a `comp(Faces)` on it, or a `mesh`
+or `poly` terminal in it -- that stands upright on the lot's ground, its bottom within a centimetre of the lot's base: a
+mass extruded from the footprint, or from a cell a split of it made, set back or not. What stands out of a wall (a face's
+mass, its Z out of the building), a mass translated up off the ground -- a cornice, a floor over a passage -- or built
+only as a line or a roof covers nothing. The output keeps each bottom in the world, in the order they were built
+(`FDreamCityGrammarOutput::Footprints`); the yards are what the lot has left (`City.md`, Yards). A grammar that places
+pieces on its footprint without a mass covers nothing of it.
+
 ## Street profiles
 
 A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled
