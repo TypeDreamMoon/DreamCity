@@ -232,12 +232,18 @@ namespace DreamCityPerturbationTests
 		return Nudge;
 	}
 
-	FNudge By(const double Distance)
+	/** Every point moved by Distance, each its own way, the ways drawn from a stream of the Way given. */
+	FNudge By(const double Distance, const int32 Way = 7)
 	{
 		FNudge Nudge;
 		Nudge.Distance = Distance;
+		Nudge.Stream = FRandomStream(Way);
 		return Nudge;
 	}
+
+	/** How many ways a tenth of a millimetre is tried: one way is one draw of which thresholds the move tips, too few to say
+	 *  how a layout fares. */
+	constexpr int32 Ways = 8;
 
 	FDreamCityCompiledCity Island(FAutomationTestBase& Test)
 	{
@@ -264,29 +270,36 @@ bool FDreamCityPerturbedLayoutTest::RunTest(const FString& Parameters)
 {
 	const FDreamCityLayoutInput Input = MixedInput();
 	const FDreamCityLayout Layout = RunLayout(*this, Input);
-	for (const TPair<FString, FNudge>& Nudge : TArray<TPair<FString, FNudge>>{ { TEXT("the last bit"), LastBit() }, { TEXT("a tenth of a millimetre"), By(0.01) } })
+	int32 Total = 0;
+	for (int32 Way = 0; Way <= Ways; ++Way)
 	{
-		const FReport Report = Compare(Layout, RunLayout(*this, Nudged(Input, Nudge.Value)));
-		AddInfo(FString::Printf(TEXT("%s: %s"), *Nudge.Key, *Report.Describe()));
-		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 12); ++Block)
+		// Way 0 the last bit; the rest a tenth of a millimetre, each their own way.
+		const bool bLastBit = Way == 0;
+		const FString Name = bLastBit ? FString(TEXT("the last bit")) : FString::Printf(TEXT("a tenth of a millimetre, way %d"), Way);
+		const FReport Report = Compare(Layout, RunLayout(*this, Nudged(Input, bLastBit ? LastBit() : By(0.01, Way))));
+		AddInfo(FString::Printf(TEXT("%s: %s"), *Name, *Report.Describe()));
+		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);
 		}
-		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
-		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 1.0);
-		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
+		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Name), Report.NetworkKept());
+		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Name, Report.NodeMost), Report.NodeMost <= 1.0);
+		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Name), Report.GrammarsChanged, 0);
 		const int32 Changed = Report.Survival.Lots.Removed.Num() + Report.Survival.Lots.Added.Num();
-		if (Nudge.Key == TEXT("the last bit"))
+		if (bLastBit)
 		{
 			// The last bits are no move: every boolean snaps to one grid, and they snap where they did (Layout.md, A nudged input).
 			TestTrue(FString::Printf(TEXT("the last bit: every lot kept, and where it was (%d come or go, %d moved, %d with another number of corners)"), Changed,
 				Report.LotsMoved, Report.LotsReshaped), Changed == 0 && Report.LotsMoved == 0 && Report.LotsReshaped == 0);
 			continue;
 		}
-		// A tenth of a millimetre is a move: a frontage a hair longer or shorter leaves room for a lot more or less, and a scrap
-		// or the land within a block can tip over a threshold -- what it does today a ceiling, so that worse shows.
-		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Layout.Lots.Num()), Changed * 100 <= Layout.Lots.Num() * 5);
+		Total += Changed;
 	}
+	// A tenth of a millimetre is a move: a frontage a hair longer or shorter leaves room for a lot more or less, and a scrap or
+	// the land within a block can tip over a threshold. On average over the ways, what it does today a ceiling, so that worse
+	// shows.
+	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: few lots come or go (%.1f of %d on average)"), double(Total) / Ways, Layout.Lots.Num()),
+		Total * 100 <= Layout.Lots.Num() * 2 * Ways);
 	return true;
 }
 
@@ -302,29 +315,35 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 	}
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
 	AddInfo(CountsOf(Built.Layout));
-	for (const TPair<FString, FNudge>& Nudge : TArray<TPair<FString, FNudge>>{ { TEXT("the last bit"), LastBit() }, { TEXT("a tenth of a millimetre"), By(0.01) } })
+	int32 Total = 0;
+	for (int32 Way = 0; Way <= Ways; ++Way)
 	{
-		const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(Nudged(City, Nudge.Value));
+		const bool bLastBit = Way == 0;
+		const FString Name = bLastBit ? FString(TEXT("the last bit")) : FString::Printf(TEXT("a tenth of a millimetre, way %d"), Way);
+		const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(Nudged(City, bLastBit ? LastBit() : By(0.01, Way)));
 		const FReport Report = Compare(Built.Layout, Again.Layout);
-		AddInfo(FString::Printf(TEXT("%s: %s"), *Nudge.Key, *Report.Describe()));
-		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 12); ++Block)
+		AddInfo(FString::Printf(TEXT("%s: %s"), *Name, *Report.Describe()));
+		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);
 		}
-		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Nudge.Key), Report.NetworkKept());
-		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Nudge.Key), Report.GrammarsChanged, 0);
-		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Nudge.Key, Report.NodeMost), Report.NodeMost <= 1.0);
+		TestTrue(FString::Printf(TEXT("%s: the network and the blocks keep every identity"), *Name), Report.NetworkKept());
+		TestEqual(FString::Printf(TEXT("%s: every lot kept draws its grammar"), *Name), Report.GrammarsChanged, 0);
+		TestTrue(FString::Printf(TEXT("%s: the nodes stay put (most %.4f cm)"), *Name, Report.NodeMost), Report.NodeMost <= 1.0);
 		const int32 Changed = Report.Survival.Lots.Removed.Num() + Report.Survival.Lots.Added.Num();
-		if (Nudge.Key == TEXT("the last bit"))
+		if (bLastBit)
 		{
 			// Finer than a micron is no move: the island is laid out the same, lot for lot (Layout.md, A nudged input).
 			TestTrue(FString::Printf(TEXT("the last bit: every lot kept, and where it was (%d come or go, %d moved)"), Changed, Report.LotsMoved),
 				Changed == 0 && Report.LotsMoved == 0);
 			continue;
 		}
-		// A tenth of a millimetre is a move: a few of its lots are cut again -- what it does today a ceiling, so that worse shows.
-		TestTrue(FString::Printf(TEXT("%s: few lots come or go (%d of %d)"), *Nudge.Key, Changed, Built.Layout.Lots.Num()), Changed * 100 <= Built.Layout.Lots.Num() * 3);
+		Total += Changed;
 	}
+	// A tenth of a millimetre is a move: a few of its lots are cut again. On average over the ways, what it does today a ceiling,
+	// so that worse shows.
+	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: few lots come or go (%.1f of %d on average)"), double(Total) / Ways, Built.Layout.Lots.Num()),
+		Total * 100 <= Built.Layout.Lots.Num() * 3 * Ways);
 	return true;
 }
 
