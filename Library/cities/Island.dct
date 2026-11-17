@@ -2,8 +2,9 @@
 // point so the city compiles without a level; C runs straight across the north-west. Every block the arterials close
 // is a patchwork of quarters, and each quarter is the harbour along the coast, the business district round the centre,
 // a dense quarter where the noise field is high, or homes, each with a grid of its own. A tower stands in the business
-// district. The arterials are boulevards, their sidewalks lined with lamps and trees, and the collectors have lamps and
-// benches (Streets.dcg).
+// district. The arterials are boulevards, their sidewalks lined with lamps and trees on one line, and the collectors have
+// lamps, and benches and bins by their crossings (Streets.dcg); all of it settled as Beijing and Shanghai set their
+// streets out (Settle = EastAsia).
 //
 // Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Island
 import "@dreamcity/grammars/Kyoto.dcg";
@@ -12,6 +13,7 @@ import "@dreamcity/grammars/Streets.dcg";
 
 city Island(Seed = 7)
 {
+    Settle = EastAsia;
     Boundary = polygon(
         (341.3m, 0m), (337m, 44.4m), (319.1m, 85.5m), (293.4m, 121.5m),
         (265.5m, 153.3m), (238m, 182.6m), (210.5m, 210.5m), (181m, 235.8m),

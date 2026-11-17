@@ -5,8 +5,9 @@
 // post, so the post stands 20 cm from the verge's edge and the arm leans over the carriageway. The kerb is the city's
 // (Kerb in its .dct): a strip by it is kept clear.
 
-// An arterial's: on each sidewalk a footpath, and a verge of lamps and trees in turn with three bollards by the crossing
-// at either end.
+// An arterial's: on each sidewalk a footpath, kept clear at least 1.5 m wide, and a verge of lamps and trees in turn on one
+// line with three bollards by the crossing at either end -- a lamp's footprint its post's, a tree's its pit, free to move 2 m
+// along the verge to make room.
 profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
@@ -21,7 +22,7 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
     RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
     Edge(Size = 30cm) -> nil
-    Path(Size = 1m, Scalable) -> nil
+    Path(Size = 1m, Scalable) -> walk(Min = 1.5m)
 
     RightVerge(Size = 1.2m) when road.length > 18m -> split(Y) "[RightGuard][RightRow][RightGuard]"
     RightVerge -> nil
@@ -39,15 +40,58 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
     Gap(Size = 5m, Scalable) -> nil
     RightLamp(Size = 40cm) -> RightPost RightGlow
     LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
-    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
-    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
     // Where its lamp sheds light at night: under its lens, at the arm's end.
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
-    Tree(Size = auto) -> mesh(Kit.Tree, Fit = None, Place = 0.5)
+    Tree(Size = auto) -> mesh(Kit.Tree, Fit = None, Place = 0.5, Footprint = 1.2m, Slide = 2m)
 }
 
-// A collector's: on each sidewalk a footpath with a bench every 30 m or so, and a verge of lamps.
+// An arterial's as New York plants one: a Boulevard whose trees stand midway between its lamps, the lamps far enough apart for
+// a tree to keep 25 ft from either -- for a city settled by NYC (below), which keeps them so.
+profile BoulevardMidpoint(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m)
+{
+    Section -> split(X) "[RightWalk][Road][LeftWalk]"
+    Road(Size = road.width, Scalable) when road.length > 16m -> split(Y) "[Clean, Grime]*[Clean]"
+    Road -> nil
+    Clean(Size = 9m, Scalable) -> nil
+    Grime(Size = 2.4m) -> { RightGrime: 1, LeftGrime: 1, Bare: 3 }
+    Bare -> nil
+    RightGrime -> translate(0.8m .. max(0.8m, (road.width - road.median) * 0.5 - 2.4m), 0, 0) size(1m .. 1.6m, 1.2m .. 2.4m, 1cm) Stain
+    LeftGrime  -> translate(min(road.width - 2.4m, (road.width + road.median) * 0.5 + 0.8m) .. road.width - 2.4m, 0, 0) size(1m .. 1.6m, 1.2m .. 2.4m, 1cm) Stain
+    Stain -> mesh(Kit.Stain, Fit = Deform)
+    RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
+    Edge(Size = 30cm) -> nil
+    Path(Size = 1m, Scalable) -> walk(Min = 1.5m)
+
+    RightVerge(Size = 1.2m) when road.length > 24m -> split(Y) "[RightGuard][RightRow][RightGuard]"
+    RightVerge -> nil
+    LeftVerge(Size = 1.2m) when road.length > 24m -> split(Y) "[LeftGuard][LeftRow][LeftGuard]"
+    LeftVerge -> nil
+
+    RightGuard(Size = 3m) -> split(Y) "[Space, RightBollard]3[Space]"
+    LeftGuard(Size = 3m)  -> split(Y) "[Space, LeftBollard]3[Space]"
+    Space(Size = 50cm, Scalable) -> nil
+    RightBollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
+    LeftBollard(Size = auto)  -> mesh(Kit.Bollard, Fit = None, Place = 0.15)
+
+    // A lamp, then a tree midway to the next: the post 8.4 m at the least from the tree's middle.
+    RightRow(Size = 1m, Scalable) -> split(Y) "[Gap, RightLamp, Gap, Tree]*[Gap, RightLamp, Gap]"
+    LeftRow(Size = 1m, Scalable)  -> split(Y) "[Gap, LeftLamp, Gap, Tree]*[Gap, LeftLamp, Gap]"
+    Gap(Size = 8.4m, Scalable) -> nil
+    RightLamp(Size = 40cm) -> RightPost RightGlow
+    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
+    RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
+    LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
+    Tree(Size = auto) -> mesh(Kit.Tree, Fit = None, Place = 0.5, Footprint = 1.2m, Slide = 2m)
+}
+
+// A collector's: on each sidewalk a footpath, a bench by each stop and each crossing -- none along the rest of it -- and a bin
+// by each crossing; and a verge of lamps.
 profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
@@ -62,13 +106,21 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][LeftPath]"
     Edge(Size = 30cm) -> nil
 
-    RightPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[Rest, RightBench]*[Rest]"
+    RightPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[RightBin][RightBench, Rest]*[RightBench][RightBin]"
     RightPath -> nil
-    LeftPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[Rest, LeftBench]*[Rest]"
+    LeftPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[LeftBin][LeftBench, Rest]*[LeftBench][LeftBin]"
     LeftPath -> nil
-    Rest(Size = 14m, Scalable) -> nil
-    RightBench(Size = Kit.Bench.Size.y) -> RightBenchMesh RightSeat
-    LeftBench(Size = Kit.Bench.Size.y)  -> LeftBenchMesh LeftSeat
+    Rest(Size = 7m, Scalable) -> nil
+    // A bench where people wait or cross: within 8 m of a stop, or 6 m of a crossing.
+    RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> RightBenchMesh RightSeat
+    RightBench -> nil
+    LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh LeftSeat
+    LeftBench -> nil
+    // A bin by each crossing, in the middle of the first 2 m back from it.
+    RightBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
+    RightBin -> nil
+    LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
+    LeftBin -> nil
     RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
     LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
     // Somewhere to sit: the middle of each bench, facing the road.
@@ -82,8 +134,8 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Gap(Size = 10m, Scalable) -> nil
     RightLamp(Size = 40cm) -> RightPost RightGlow
     LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
-    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
-    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
     // Where its lamp sheds light at night: under its lens, at the arm's end.
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
@@ -96,7 +148,8 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 // The rail is a span every metre or so with a post between; a span or a post any of whose length an opening reaches is left
 // out, so the rail ends at a post on either side of it, a metre from it at most. A bin stands every 12 m where Crowd is more
 // than its own draw, and litter lies every 4 m where Litter is: each place's draw is its own, so more of either adds to what
-// stands, and moves nothing. Lamps as a Street's; neither a lamp nor a bin stands in an opening.
+// stands, and moves nothing. Lamps as a Street's. What else stands in an opening is the city's table's to keep out of it
+// (Grammar.md, Settle tables: zone Painted).
 profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
@@ -111,11 +164,9 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Spot(Size = 4m, Scalable) when field.Litter > 0 .. 1 -> Rubbish
     Spot -> nil
     Rubbish -> translate(0, 0.5m .. 2.5m, 0) size(1m, 1m, 6cm) mesh(Kit.Litter, Fit = None, Place = 0.5)
-    RightStop(Size = 60cm) when field.Opening.max > 0.5 -> nil
-    RightStop when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 1)
+    RightStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 1)
     RightStop -> nil
-    LeftStop(Size = 60cm) when field.Opening.max > 0.5 -> nil
-    LeftStop when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
+    LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
     LeftStop -> nil
 
     RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
@@ -123,12 +174,10 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
     LeftVerge -> nil
     Gap(Size = 10m, Scalable) -> nil
-    RightLamp(Size = 40cm) when field.Opening.max > 0.5 -> nil
-    RightLamp -> RightPost RightGlow
-    LeftLamp(Size = 40cm) when field.Opening.max > 0.5 -> nil
-    LeftLamp -> LeftPost LeftGlow
-    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0))
-    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true)
+    RightLamp(Size = 40cm) -> RightPost RightGlow
+    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 
@@ -212,9 +261,9 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     End when corner.last_control == 2 && corner.last_in > 0 -> StopEnd StopEndWord EndWays
     End when corner.last_control == 1 && corner.last_in > 0 -> YieldEnd EndWays
     End -> EndWays
-    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
+    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0, Footprint = 40cm)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
-    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
+    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0, Footprint = 40cm)
     EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
     // A stop sign's face, where the bake writes the city's stop word: the sign stands at the start of its 40 cm, a start's
     // face at its front, an end's 9 cm on; the point is marked from the middle.
@@ -254,12 +303,12 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
     EndWays -> nil
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
-    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
-    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
+    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m), Footprint = 0)
+    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m), Footprint = 0)
     WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.33m, 5.9m), Facing = (0, -1, 0))
     WaysEndPost    -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, 12.4m, 0))
-    WaysEndArm     -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, 12.41m, 7.1m))
-    WaysEndPlate   -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, 12.6m, 4.7m))
+    WaysEndArm     -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, 12.41m, 7.1m), Footprint = 0)
+    WaysEndPlate   -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, 12.6m, 4.7m), Footprint = 0)
     WaysEndFace    -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, 12.53m, 5.9m), Facing = (0, 1, 0))
 }
 
@@ -300,9 +349,9 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     End when corner.last_control == 2 && corner.last_in > 0 -> StopEnd StopEndWord EndWays
     End when corner.last_control == 1 && corner.last_in > 0 -> YieldEnd EndWays
     End -> EndWays
-    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0)
+    StartSignal -> mesh(Kit.SignalStart, Fit = None, Place = 0, Footprint = 40cm)
     StartLight -> point("signal", Place = 0, Offset = (3.6m, -12cm, 5.4m), Facing = (0, -1, 0))
-    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0)
+    EndSignal -> mesh(Kit.SignalEnd, Fit = None, Place = 0, Footprint = 40cm)
     EndLight -> point("signal", Place = 0, Offset = (3.6m, 12cm, 5.4m), Facing = (0, 1, 0))
     // A stop sign's face, where the bake writes the city's stop word: the sign stands at the start of its 40 cm, a start's
     // face at its front, an end's 9 cm on; the point is marked from the middle.
@@ -322,12 +371,12 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
     EndWays -> nil
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
-    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
-    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
+    WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m), Footprint = 0)
+    WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m), Footprint = 0)
     WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.33m, 5.9m), Facing = (0, -1, 0))
     WaysEndPost    -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, 12.4m, 0))
-    WaysEndArm     -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, 12.41m, 7.1m))
-    WaysEndPlate   -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, 12.6m, 4.7m))
+    WaysEndArm     -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, 12.41m, 7.1m), Footprint = 0)
+    WaysEndPlate   -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, 12.6m, 4.7m), Footprint = 0)
     WaysEndFace    -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, 12.53m, 5.9m), Facing = (0, 1, 0))
 }
 
@@ -356,4 +405,70 @@ grammar RoundaboutIsland(Kit = "@dreamcity/kits/Street")
     Kerb  -> poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
     Lawn  -> poly(Material = "/DreamCity/Kits/Materials/MI_Hedge")
     Tree  -> translate(0, 0, 15cm) mesh(Kit.Tree, Fit = Center)
+}
+
+// The tables a city's dressing is settled by, as its Settle names one (Grammar.md, Settle tables): how far apart the kinds of
+// street furniture the kit's slots are tagged as keep, edge to edge, when each is placed, what ground stays clear and what may
+// stand there all the same. What is tagged as no class of a table -- a rail, a post, a bollard -- keeps only from standing on
+// another's ground, so the rows a profile lays of them stay as it laid them.
+
+// Beijing's and Shanghai's: lamps and trees on one line along the verge, 2 m apart at the least; half a metre between other
+// furniture; a driveway, a door's way and a crossing half a metre wider clear either side; what stands higher than a metre
+// kept out of the triangle a driver coming in sees across, 6 m back along each kerb.
+settle EastAsia
+{
+    Default  = 0.5m;
+    Headroom = 2.1m;
+
+    class "lamp"    { Stage = Anchor; Keep = { "tree": 2m }; }
+    class "signal"  { Clear = 0; Stage = Anchor; }
+    class "sign"    { Clear = 0; Stage = Anchor; }
+    class "stop"    { Clear = 0; Stage = Anchor; }
+    class "shelter" { Stage = Fixture; }
+    class "tree"    { Clear = 1m; Stage = Filler; }
+    class "bench"   { Stage = Filler; }
+    class "bin"     { Stage = Filler; }
+    class "vending" { Stage = Filler; }
+    class "litter"  { Clear = 0; Stage = Clutter; }
+    class "decal"   { Stage = Decal; }
+
+    zone Door     { Margin = 0.5m; }
+    zone Drive    { Margin = 0.5m; }
+    zone Crossing { Margin = 0.5m; Allow = ("signal", "sign", "bollard", "post"); }
+    zone Sight    { Reach = 6m; Height = 1m; Allow = ("lamp", "signal", "sign", "stop", "post", "bollard"); }
+    zone Stop     { Allow = ("shelter", "bench", "bin", "tree"); }
+    zone Painted  { Field = Opening; Above = 0.5; Allow = ("rail", "post"); }
+}
+
+// New York's (its street design manual): a hydrant 10 ft clear of anything, a lamp 4 ft, a tree 25 ft from a lamp and 5 ft
+// from a hydrant, a signal or a sign; 5 ft clear either side of a driveway and of a crosswalk; 10 ft of sidewalk back from each
+// corner clear of all but the lamps, the signals, the signs and the bollards; what stands higher than a metre kept out of the
+// triangle a driver coming in sees across, 30 ft back along each kerb. At most four uprights in any 30 m of a sidewalk.
+settle NYC
+{
+    Default  = 1.52m;
+    Headroom = 2.1m;
+
+    class "hydrant" { Clear = 3.05m; Stage = Anchor; }
+    class "lamp"    { Clear = 1.22m; Stage = Anchor; }
+    class "signal"  { Clear = 0; Stage = Anchor; }
+    class "sign"    { Clear = 0; Stage = Anchor; }
+    class "stop"    { Clear = 0; Stage = Anchor; }
+    class "shelter" { Clear = 0.91m; Stage = Fixture; }
+    class "tree"    { Stage = Filler; Keep = { "lamp": 7.62m, "hydrant": 1.52m, "signal": 1.52m, "sign": 1.52m }; }
+    class "bench"   { Clear = 0.91m; Stage = Filler; }
+    class "bin"     { Clear = 0.91m; Stage = Filler; }
+    class "vending" { Clear = 0.91m; Stage = Filler; }
+    class "litter"  { Clear = 0; Stage = Clutter; }
+    class "decal"   { Stage = Decal; }
+
+    zone Door     { Margin = 0.3m; }
+    zone Drive    { Margin = 1.52m; }
+    zone Crossing { Margin = 1.52m; Allow = ("signal", "sign", "post"); }
+    zone Corner   { Reach = 3.05m; Allow = ("lamp", "signal", "sign", "stop", "bollard", "post", "rail"); }
+    zone Sight    { Reach = 9.1m; Height = 1m; Allow = ("lamp", "signal", "sign", "stop", "post"); }
+    zone Stop     { Allow = ("shelter", "bench", "bin", "tree"); }
+    zone Painted  { Field = Opening; Above = 0.5; Allow = ("rail", "post"); }
+
+    cap Uprights { Of = ("lamp", "signal", "sign", "stop"); Count = 4; Within = 30m; }
 }
