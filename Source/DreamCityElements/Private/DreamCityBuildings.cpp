@@ -154,7 +154,8 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
-	// Tints run beside the transforms once a piece of the group has one, the pieces without white.
+	// Tints run beside the transforms once a piece of the group has one, the pieces without white; and grime once one has
+	// some, the pieces without none.
 	if (Piece.bTinted || !Group.Tints.IsEmpty())
 	{
 		while (Group.Tints.Num() < Group.Transforms.Num() - 1)
@@ -162,6 +163,14 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 			Group.Tints.Add(FVector3f::OneVector);
 		}
 		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
+	}
+	if (Piece.Grime > 0.0f || !Group.Grimes.IsEmpty())
+	{
+		while (Group.Grimes.Num() < Group.Transforms.Num() - 1)
+		{
+			Group.Grimes.Add(FVector2f::ZeroVector);
+		}
+		Group.Grimes.Add(Piece.Grime > 0.0f ? FVector2f(Piece.Grime, Piece.Rise) : FVector2f::ZeroVector);
 	}
 }
 
@@ -205,6 +214,18 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 			else
 			{
 				Group.Tints.Append(Part.Tints);
+			}
+		}
+		if (!Part.Grimes.IsEmpty() || !Group.Grimes.IsEmpty())
+		{
+			Group.Grimes.SetNumZeroed(Before);
+			if (Part.Grimes.IsEmpty())
+			{
+				Group.Grimes.AddZeroed(Part.Transforms.Num());
+			}
+			else
+			{
+				Group.Grimes.Append(Part.Grimes);
 			}
 		}
 	}

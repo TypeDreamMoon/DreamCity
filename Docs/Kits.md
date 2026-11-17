@@ -136,6 +136,19 @@ their colour by both, the custom data and the vertex colour's RGB, which the kit
 white; a pack's materials show a tint only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
 one declared twice too (`DCK2002`).
 
+### Grime
+
+How worn a piece is (`Grammar.md`, Terminals: `mesh(..., Grime = ...)`, by default as its place is kept) reaches the material
+as the instance's custom data 3, from 0, clean, to 1, and how high the piece's origin stands over the ground it stands on, cm,
+as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries five floats
+of custom data an instance once one of them has grime, its tint white where it has none; three once one is tinted; else none,
+as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) darken a grimy piece towards
+`DirtColour` and roughen it: most at its foot, fading out `GrimeHeight` (1.8 m) over its ground -- higher here and lower there
+over the world -- with dust on what faces up, sills and ledges, in blots over the world; an instance's `Grimy` says how much
+of it a surface takes (glass half, a lamp's lens, a light's shaft and a sign's lit letters none). A piece with no grime is
+drawn as it always was, to the pixel. A piece the bake makes of triangles -- bent, or cut where its tiling ends -- and a
+grammar's polygons carry none: a surface has no custom data, and its corners' colour is the tint's and the night's.
+
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
@@ -541,7 +554,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   by `Ragged` of a noise over the world, its colour mottled by `Grain`; `Opacity` is how much of it there is. It is marked
   for instanced meshes, which draw the decals the kits lay as pieces (`Decal = true` above), never Nanite ones.
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
-  and varies brightness per instance, over the world and as a fine grain. It is marked for instanced and Nanite meshes,
+  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is

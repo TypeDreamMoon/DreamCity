@@ -8,9 +8,9 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionConstant.h"
-#include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MaterialExpressionDistance.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
@@ -21,8 +21,10 @@
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
+#include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -56,6 +58,24 @@ namespace DreamCity::KitMeshes
 		const FName NightGlowName(TEXT("NightGlow"));
 		const FName NightShareName(TEXT("NightShare"));
 		const FName NightColourName(TEXT("NightColour"));
+		const FName GrimyName(TEXT("Grimy"));
+		const FName GrimeHeightName(TEXT("GrimeHeight"));
+		const FName LedgeDustName(TEXT("LedgeDust"));
+		const FName DirtColourName(TEXT("DirtColour"));
+
+		// How much of a piece's grime shows at a point (FDreamCityInstanceGroup::Grimes): none where it has none; else most at
+		// its foot, fading up to GrimeHeight over the ground it stands on -- higher here and lower there over the world --
+		// and dust on what faces up, ledges and sills, in blots over the world. Rel is the point from the instance's origin,
+		// Rise how high that stands over its ground.
+		const TCHAR* const GrimeMask = TEXT(
+			"if (Grime <= 0.0) { return 0.0; }\n"
+			"float h = Rel.z + Rise;\n"
+			"float reach = max(GrimeHeight * (1.0 + 0.4 * Patch), 1.0);\n"
+			"float foot = saturate(1.0 - h / reach);\n"
+			"foot *= foot;\n"
+			"float up = saturate(Normal.z);\n"
+			"float ledge = up * up * up * LedgeDust;\n"
+			"return saturate(Grime * Grimy) * saturate((foot + ledge) * (0.65 + 0.35 * Blot));\n");
 
 		// How lit a piece is at night, as Night darkens: lit or not at random by its instance -- a grammar's polygon by the
 		// random its corners carry in their colour's alpha, an instanced piece's colour white -- Share of them lit, and where
@@ -138,6 +158,8 @@ namespace DreamCity::KitMeshes
 			Glass.NightGlow = 2.5f;
 			Glass.NightShare = 0.4f;
 			Glass.NightColour = FColor(255, 204, 148);
+			// Glass takes less grime than the wall round it: it is wiped now and then.
+			Glass.Grimy = 0.5f;
 			return Glass;
 		}
 		case ESurface::Metal:
@@ -185,6 +207,7 @@ namespace DreamCity::KitMeshes
 			FSurfaceLook Lens = Look(FColor(226, 220, 204), 0.3f);
 			Lens.NightGlow = 25.0f;
 			Lens.NightColour = FColor(255, 226, 184);
+			Lens.Grimy = 0.0f;
 			return Lens;
 		}
 		case ESurface::Ceramic:
@@ -206,6 +229,7 @@ namespace DreamCity::KitMeshes
 		{
 			FSurfaceLook Lens = Look(FColor(22, 24, 26), 0.12f);
 			Lens.Specular = 0.6f;
+			Lens.Grimy = 0.0f;
 			return Lens;
 		}
 		case ESurface::SignPlate:
@@ -224,6 +248,7 @@ namespace DreamCity::KitMeshes
 			FSurfaceLook Strip = Look(FColor(228, 232, 236), 0.3f);
 			Strip.NightGlow = 12.0f;
 			Strip.NightColour = FColor(226, 236, 255);
+			Strip.Grimy = 0.0f;
 			return Strip;
 		}
 		case ESurface::Timetable:
@@ -360,6 +385,7 @@ namespace DreamCity::KitMeshes
 			Lit.Specular = 0.6f;
 			Lit.NightGlow = 12.0f;
 			Lit.NightColour = Colour;
+			Lit.Grimy = 0.0f;
 			return Lit;
 		};
 		return {
@@ -543,6 +569,62 @@ namespace DreamCity::KitMeshes
 		// And the vertex colour's: white on the kit's own meshes, a tinted piece's tint where the bake made the piece of
 		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data.
 		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Make(UMaterialExpressionVertexColor::StaticClass()));
+
+		// A piece's grime, as the instance's custom data 3 says, and how high its origin stands over its ground, 4: none for a
+		// piece without, which is drawn as it always was -- its colour times 1, its roughness its own.
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			Expression->ConstDefaultValue = 0.0f;
+			return Expression;
+		};
+		UMaterialExpressionTransformPosition* Origin = CastChecked<UMaterialExpressionTransformPosition>(Make(UMaterialExpressionTransformPosition::StaticClass()));
+		// The instance's origin: an instanced piece's own, not its mesh component's.
+		Origin->TransformSourceType = TRANSFORMPOSSOURCE_Instance;
+		Origin->TransformType = TRANSFORMPOSSOURCE_TranslatedWorld;
+		Origin->Input.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		UMaterialExpressionWorldPosition* Here = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Here->WorldPositionShaderOffset = WPT_CameraRelative;
+		UMaterialExpressionSubtract* Rel = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
+		Connect(Here, Rel, TEXT("A"));
+		Connect(Origin, Rel, TEXT("B"));
+		UMaterialExpressionCustom* Grimed = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Grimed->Code = GrimeMask;
+		Grimed->OutputType = CMOT_Float1;
+		Grimed->Description = TEXT("Grime");
+		Grimed->Inputs.Reset();
+		{
+			const TPair<FName, UMaterialExpression*> Inputs[] = {
+				{ TEXT("Grime"), Data(3) },
+				{ TEXT("Rise"), Data(4) },
+				{ TEXT("Rel"), Rel },
+				{ TEXT("Normal"), Make(UMaterialExpressionVertexNormalWS::StaticClass()) },
+				{ TEXT("Patch"), Noise(0.006f, 2) },
+				{ TEXT("Blot"), Noise(0.03f, 2) },
+				{ GrimyName, Scalar(GrimyName, 1.0f) },
+				{ GrimeHeightName, Scalar(GrimeHeightName, 180.0f) },
+				{ LedgeDustName, Scalar(LedgeDustName, 0.45f) },
+			};
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Added = Grimed->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+		}
+		UMaterialExpressionVectorParameter* Dirt = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Dirt->ParameterName = DirtColourName;
+		Dirt->DefaultValue = FLinearColor(0.42f, 0.37f, 0.3f);
+		UMaterialExpressionLinearInterpolate* Darken = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+		Darken->ConstA = 1.0f;
+		Connect(Dirt, Darken, TEXT("B"));
+		Connect(Grimed, Darken, TEXT("Alpha"));
+		BaseColour = Product(BaseColour, Darken);
+		UMaterialExpressionLinearInterpolate* Rougher = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+		Connect(Scalar(RoughnessName, 0.8f), Rougher, TEXT("A"));
+		Rougher->ConstB = 1.0f;
+		Connect(Product(Grimed, Scalar(TEXT("GrimeRoughness"), 0.6f)), Rougher, TEXT("Alpha"));
 		if (bRoofTiles)
 		{
 			// The tiles, from the texture coordinate: their shade over the colour, their normal.
@@ -613,7 +695,7 @@ namespace DreamCity::KitMeshes
 			Glow = Sum(Glow, Product(Product(NightColour, Scalar(NightGlowName, 0.0f)), Lit));
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.8f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Rougher, FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
@@ -1037,6 +1119,10 @@ namespace DreamCity::KitMeshes
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(InstanceVariationName), Look.InstanceVariation);
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WorldVariationName), Look.WorldVariation);
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrainName), Look.Grain);
+		if (Look.Grimy != 1.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GrimyName), Look.Grimy);
+		}
 		if (Look.Emissive > 0.0f)
 		{
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(EmissiveName), Look.Emissive);

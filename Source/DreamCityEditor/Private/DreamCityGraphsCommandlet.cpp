@@ -76,6 +76,8 @@ namespace DreamCityGraphsCommandletPrivate
 		Spawner->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
 		UPCGInstanceDataPackerByAttribute* Packer = CastChecked<UPCGInstanceDataPackerByAttribute>(Spawner->InstanceDataPackerParameters);
 		Packer->AttributeSelectors.AddDefaulted_GetRef().SetAttributeName(DreamCity::PieceAttributes::Tint);
+		Packer->AttributeSelectors.AddDefaulted_GetRef().SetAttributeName(DreamCity::PieceAttributes::Grime);
+		Packer->AttributeSelectors.AddDefaulted_GetRef().SetAttributeName(DreamCity::PieceAttributes::Rise);
 
 		Graph->AddEdge(CityNode, City->Name, LotsNode, TEXT("City"));
 		Graph->AddEdge(CityNode, City->Name, ExpandNode, TEXT("City"));

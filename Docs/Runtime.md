@@ -67,10 +67,11 @@ its Lots pin and the city's asset (`City`, overridable) and gives, per lot and i
 lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh as a soft object path -- a box names
 `/Engine/BasicShapes/Cube.Cube`, stretched to its slot as the bake draws it), `DC/InstanceId`, `DC/LotId`, and
 `DC/Material0`, `DC/Material1` and on -- each material slot's material as its kit slot and palettes make it, none for
-the mesh's own; always at least four of them, so a spawner set to four finds every one -- and `DC/Tint`, the piece's
-tint as a linear colour, white when its rule gives none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
-material overrides from those and its instance data from `DC/Tint` (the instance data packer by attribute) draws
-them. On its `Polygons` pin it gives what the lots' grammars made of polygons -- a `poly()`, a roof, a tiling's cut
+the mesh's own; always at least four of them, so a spawner set to four finds every one -- `DC/Tint`, the piece's
+tint as a linear colour, white when its rule gives none, and `DC/Grime` and `DC/Rise`, its grime and how high it stands
+over its ground (`Kits.md`, Grime), 0 when it has none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
+material overrides from those and its instance data from `DC/Tint`, `DC/Grime` and `DC/Rise` (the instance data packer
+by attribute) draws them; it knows nothing of decals, which it draws as its own settings say. On its `Polygons` pin it gives what the lots' grammars made of polygons -- a `poly()`, a roof, a tiling's cut
 edge -- every lot's of the execution in one dynamic mesh (`UPCGDynamicMeshData`), gathered as the bake gathers them, a
 section per material in the material it is drawn in: as many triangles as the bake drew of them. The materials, and the
 first material of every mesh a kit or a rule names, which a tiling's cut edge is drawn in, are found when the node
@@ -95,7 +96,7 @@ with.
 **City Street Pieces** (`UDreamCityStreetPiecesSettings`) gives what the street profiles placed along the roads -- lamps,
 trees, bollards, kerbs, which the bake keeps apart from the lots' pieces in `UDreamCityData::StreetPieces` -- as the same
 points Expand Building gives, so one spawner draws both: a point per piece at the transform the bake gave it, with
-`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it stands on
+`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/Grime`, `DC/Rise`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it stands on
 (`DreamCityPieceData.h` writes them for both nodes). They are not grown again, so there is nothing to feed it: it takes
 the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
 and half-open, so a cell holds the pieces the bake and the run-time component put in it (`DreamCity::StreetPiecesInBounds`)
@@ -113,7 +114,7 @@ Dynamic Mesh.
 
 The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to
-`DC/Material3`, and `DC/Tint` as the instances' custom data from the last two.
+`DC/Material3`, and `DC/Tint`, `DC/Grime` and `DC/Rise` as the instances' custom data from the last two.
 Put it on a PCG component, set its `City`, and make the component partitioned with Generate at Runtime: each cell of
 the partition grid grows its own lots as the world partition streams it in, and the spawner's instances go with the
 cell. Materials made for meshes placed one by one need Used with Instanced Static Meshes before a game can draw them

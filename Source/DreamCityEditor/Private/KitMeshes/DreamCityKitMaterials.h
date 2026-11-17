@@ -34,6 +34,9 @@ namespace DreamCity::KitMeshes
 		float NightGlow = 0.0f;
 		float NightShare = 1.0f;
 		FColor NightColour = FColor(255, 214, 160);
+		/** How much of a piece's grime it takes (the master's grime: FDreamCityInstanceGroup::Grimes), 1 for all of it; a lens,
+		 *  a lamp or a sign's lit letters none. */
+		float Grimy = 1.0f;
 	};
 
 	/** The master every library material instance is made from. */
@@ -146,7 +149,9 @@ namespace DreamCity::KitMeshes
 	/**
 	 * An opaque master: a base colour, roughness, metallic and specular, its brightness varied per instance, over the
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
-	 * Night says, none by default.
+	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
+	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
+	 * is drawn as it was, to the pixel.
 	 */
 	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 

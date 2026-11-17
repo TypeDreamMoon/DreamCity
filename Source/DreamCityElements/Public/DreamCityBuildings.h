@@ -39,6 +39,10 @@ struct FDreamCityPlacedPiece
 	bool bTinted = false;
 	FLinearColor Tint = FLinearColor::White;
 
+	/** How grimy it is, 0 to 1 (FDreamCityGrammarInstance::Grime), and how high its origin stands over its ground, cm. */
+	float Grime = 0.0f;
+	float Rise = 0.0f;
+
 	/** It is a decal (FDreamCityKitSlot::bDecal), its group drawn with nothing colliding with it and no shadow. */
 	bool bDecal = false;
 
