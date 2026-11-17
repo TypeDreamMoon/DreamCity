@@ -213,4 +213,52 @@ bool FDreamCityLotQualityReportTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotQualityCeilingTest, "DreamCity.Lots.Quality.TheTownAndTheLibraryCitiesAreCutNoWorseThanToday",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
+{
+	// What the cuts of the test town and the library's cities are like today -- how many of their lots are too thin, notched
+	// or sharp to build on, and how much of their blocks lots cover -- held as the worst they may be, so that a change to how
+	// blocks are cut that makes worse lots shows, and one that makes better can lower the bar.
+	struct FBar
+	{
+		const TCHAR* City;
+		int32 Thin;
+		int32 Notched;
+		int32 Sharp;
+		double Covered;
+	};
+	const FBar Bars[] = {
+		{ TEXT("the test town"), 0, 3, 1, 0.454 },
+		{ TEXT("@dreamcity/cities/Island"), 0, 7, 0, 0.600 },
+		{ TEXT("@dreamcity/cities/Medieval"), 1, 34, 0, 0.864 } };
+	for (const FBar& Bar : Bars)
+	{
+		const FDreamCityLayout Layout = FCString::Strcmp(Bar.City, TEXT("the test town")) == 0
+			? RunLayout(*this, MixedInput())
+			: DreamCity::BuildCity(DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(Bar.City)).Definition);
+		const FLotQuality Quality = MeasureLotQuality(Layout);
+		double Blocks = 0;
+		for (const FDreamCityBlock& Block : Layout.Blocks)
+		{
+			for (const FDreamCityArea& Area : Block.Shape)
+			{
+				Blocks += RingArea(Area.Outer.Points);
+				for (const FDreamCityRing& Hole : Area.Holes)
+				{
+					Blocks -= FMath::Abs(RingArea(Hole.Points));
+				}
+			}
+		}
+		const double Covered = Blocks > 0 ? TotalArea(Layout.Lots) / Blocks : 0.0;
+		AddInfo(FString::Printf(TEXT("%s: %s; lots cover %.4f of the blocks"), Bar.City, *Quality.Describe(), Covered));
+		TestTrue(FString::Printf(TEXT("%s: thin lots no more than %d (%d)"), Bar.City, Bar.Thin, Quality.Thin.Num()), Quality.Thin.Num() <= Bar.Thin);
+		TestTrue(FString::Printf(TEXT("%s: notched lots no more than %d (%d)"), Bar.City, Bar.Notched, Quality.Notched.Num()), Quality.Notched.Num() <= Bar.Notched);
+		TestTrue(FString::Printf(TEXT("%s: sharp lots no more than %d (%d)"), Bar.City, Bar.Sharp, Quality.Sharp.Num()), Quality.Sharp.Num() <= Bar.Sharp);
+		TestTrue(FString::Printf(TEXT("%s: lots cover at least %.4f of the blocks (%.4f)"), Bar.City, Bar.Covered, Covered), Covered >= Bar.Covered);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
