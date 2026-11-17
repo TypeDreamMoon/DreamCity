@@ -195,16 +195,25 @@ or one of the kit's palettes, and goes over the piece's first material slot; the
 colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an error when the kit is known
 (`DCG2070`) and leaves the piece untinted when it is not.
 
-`Scale = f` makes the placed piece `f` times bigger along every axis about its own origin, once it is placed -- a tree by
-its trunk's foot, a leaf by its middle -- after `Place` and `Offset`; it is a factor over 0, and any other is 1, with
-DCG5060. `Grime = g`, from 0 to 1 -- out of that range it is clamped, with DCG5060 -- is how worn the piece is drawn
-(`Kits.md`, Grime): a piece whose rule says none is as grimy as its place is let go, `1 - field.Upkeep`, where the city
-declares the field `Upkeep` (`City.md`, The district's character) -- its lot's, or along a road where the middle of the
-scope's box lies -- and clean where it does not, so a city that says nothing of its upkeep is drawn as it was. With the
-grime each piece keeps how high its origin stands over its ground, which the grime is laid from: its lot's base for a
-building's, the carriageway or the sidewalk under it for a profile's. A decal (`Kits.md`, `Decal = true`) takes no grime,
-and lies on level ground only: in a scope that is not level -- a wall's face, a roof's slope -- none is laid, with DCG5061,
-said once where the rule is.
+`mesh` takes its piece first, the rest by name:
+
+| | |
+| --- | --- |
+| `Ref` | `Kit.<Slot>`; `Kit.<Category>`, one of its slots drawn by weight; or an asset's path, placed unscaled |
+| `Fit` | `Stretch`, the default, `None`, `Center`, `Tile` or `Deform` (above; Deforming, below) |
+| `Mirror` | true flips the piece along X within its box |
+| `Material` | a material's path or one of the kit's palettes, over the piece's first material slot |
+| `Tint` | the kit's colours the piece draws one of: `Rust`, `palette(Rust, Slate)` or `{ Rust: 3, Slate }` |
+| `Place` | from 0 to 1, where across the scope the piece stands at its own width; not with `Tile` |
+| `Offset` | `(x, y, z)`, how far the placed piece, or each tile, moves along the scope's axes |
+| `Tags`, `Footprint`, `Stage`, `Slide`, `Limit` | how what it lays is settled among the rest of the city's dressing (Settling, below) |
+| `Scale` | a factor over 0 the placed piece is made bigger by along every axis, about its own origin, after `Place` and `Offset` -- a tree by its trunk's foot, a leaf by its middle; any other is 1, with DCG5060 |
+| `Grime` | from 0 to 1, how worn the piece is drawn (`Kits.md`, Grime), out of that range clamped with DCG5060; with none it is as grimy as its place is let go, `1 - field.Upkeep`, where the city declares the field `Upkeep` (`City.md`, The district's character) -- its lot's, or along a road where the middle of the scope's box lies -- and clean where it does not, so a city that says nothing of its upkeep is drawn as it was |
+
+With its grime each piece keeps how high its origin stands over its ground, which the grime is laid from: its lot's base
+for a building's, the carriageway or the sidewalk under it for a profile's. A decal (`Kits.md`, `Decal = true`) takes no
+grime, and lies on level ground only: in a scope that is not level -- a wall's face, a roof's slope -- none is laid, with
+DCG5061, said once where the rule is.
 
 **Scattering.** `scatter(Spacing, Density, Margin) Symbol` strews a level or an upright scope -- a footprint, a face, a strip
 a split cut -- with places, each a scope of its own that `Symbol` grows: leaves along a gutter, litter by a bin, stains on a
