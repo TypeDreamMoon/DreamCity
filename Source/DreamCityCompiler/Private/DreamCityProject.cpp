@@ -328,6 +328,7 @@ namespace DreamCityProjectPrivate
 		}
 		Fingerprint.Put(Lot.BaseZ);
 		Fingerprint.Put(Lot.Grammar);
+		Fingerprint.Put(Lot.Yard);
 		Fingerprint.Put(Lot.Values);
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
