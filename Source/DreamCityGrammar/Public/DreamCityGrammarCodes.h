@@ -60,4 +60,8 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const MissingLotValue = TEXT("DCG5051");
 	inline const TCHAR* const MissingField = TEXT("DCG5052");
 	inline const TCHAR* const BadValue = TEXT("DCG5060");
+	/** A piece of the dressing stands in a walk(), once it is settled. */
+	inline const TCHAR* const InTheWalk = TEXT("DCG5070");
+	/** What is left clear across a walk() is narrower than its Min. */
+	inline const TCHAR* const WalkTooNarrow = TEXT("DCG5071");
 }

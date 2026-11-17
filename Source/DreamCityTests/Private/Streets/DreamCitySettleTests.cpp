@@ -3,8 +3,9 @@
 // The city's dressing settled among itself (DreamCity::Settle): a table read as it is written; any two pieces it keeps as far
 // apart as their classes say; nothing a zone forbids standing in it; an anchor never pushed out by a filler, and of one stage
 // the larger kept; the same city settled the same, to the bit, whatever order its dressing comes in; a change somewhere
-// changing only what stands near it; a piece moved along its row before it is left out; a limit and a cap holding; a city
-// that names no table dressed as it always was; and how far near.* reads it is from what the city made.
+// changing only what stands near it; a piece moved along its row before it is left out; a limit and a cap holding; a walk
+// too narrow, or stood in, said; a city that names no table dressed as it always was; and how far near.* reads it is from
+// what the city made.
 
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
@@ -701,6 +702,58 @@ bool FDreamCitySettleLimitTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("some lamps stay on the right (%d)"), Along.Num()), Along.Num() >= 5);
 	TestEqual(TEXT("no 20 m of it holds more than two"), Over, 0);
 	TestEqual(TEXT("the left's lamp stays"), Left, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleWalkTest, "DreamCity.Settle.AWalkTooNarrowIsSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleWalkTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	FDreamCityKit Kit;
+	Kit.AddSlot(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0)).Tags.Add(TEXT("bin"));
+	// A strip 1 m wide walked along, and another 4 m wide a bin stands in the middle of.
+	FDreamCityGrammarIR Grammar;
+	if (!DreamCityTests::Grammar::CompileGrammar(*this, TEXT(R"DCG(grammar Walks
+{
+    Lot -> split(X) "[Narrow][Space][Wide]"
+    Narrow(Size = 1m) -> walk(Min = 1.5m)
+    Space(Size = 1m, Scalable) -> nil
+    Wide(Size = 4m) -> WideWalk Bin
+    WideWalk -> walk(Min = 1.5m)
+    Bin -> mesh(Kit.Bin, Fit = Center)
+}
+)DCG"), TEXT("Walks"), Grammar, &Kit))
+	{
+		return false;
+	}
+	const FDreamCityLot Lot = DreamCityTests::Grammar::MakeRectLot(TEXT("Walks"), FVector2D::ZeroVector, 0, 2000, 1000, 0);
+	const FDreamCityLayout Layout;
+	const FDreamCityFittedGround Fitted(Layout);
+	FDreamCityExpandOptions Options;
+	Options.bRecordPaths = true;
+	FDreamCityDressingGround Ground;
+	Ground.Rings.Add({ FVector2D(-100, -100), FVector2D(2100, -100), FVector2D(2100, 1100), FVector2D(-100, 1100) });
+	TArray<FDreamCityDressedStreet> Streets = { DreamCity::DressGround(Layout, Fitted, Lot, Ground, INDEX_NONE, false, EDreamCityDressingSource::Yard, Grammar, Kit, Options) };
+	TestEqual(TEXT("two walks are marked"), Streets[0].Output.Walks.Num(), 2);
+	FDreamCitySettleInputs Inputs;
+	Inputs.Rules = &Rules;
+	DreamCity::Settle(Streets, Layout, Inputs, [&Kit](FName, const FName Slot) -> const FDreamCityKitSlot* { const int32 Index = Kit.FindSlot(Slot); return Index == INDEX_NONE ? nullptr : &Kit.Slots[Index]; });
+	const TArray<FDreamCityDiagnostic>& Said = Streets[0].Output.Diagnostics;
+	const FDreamCityDiagnostic* Narrow = Said.FindByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::GrammarCodes::WalkTooNarrow && Each.Line == 4; });
+	const FDreamCityDiagnostic* Stood = Said.FindByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::GrammarCodes::InTheWalk && Each.Line == 7; });
+	TestTrue(TEXT("the strip a metre wide is too narrow, all along it"), Narrow && Narrow->Count >= 20 && Narrow->Severity == EDreamCityDiagnosticSeverity::Warning);
+	TestTrue(TEXT("the bin stands in the wide one"), Stood && Stood->Count >= 1);
+	TestFalse(TEXT("which is wide enough beside the bin"), Said.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::GrammarCodes::WalkTooNarrow && Each.Line == 7; }));
+	if (!Narrow || !Stood)
+	{
+		AddInfo(DreamCityTests::Grammar::DescribeDiagnostics(Said));
+	}
 	return true;
 }
 

@@ -1900,7 +1900,17 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
 			{
-				if (Street.IsBridge())
+				if (Street.IsGround())
+				{
+					FVector2D Middle = FVector2D::ZeroVector;
+					const TArray<FVector2D>* Ring = Street.Ground.Rings.IsEmpty() ? nullptr : &Street.Ground.Rings[0];
+					for (const FVector2D& Point : Ring ? *Ring : TArray<FVector2D>())
+					{
+						Middle += Point / Ring->Num();
+					}
+					Say(Diagnostic, Profile, Street.Lot, TEXT("pieces of ground"), Middle);
+				}
+				else if (Street.IsBridge())
 				{
 					const FDreamCitySkybridge& Bridge = Out.Layout.Skybridges[Street.Bridge];
 					Say(Diagnostic, Profile, Bridge.Id, TEXT("bridges"), FVector2D((Bridge.From + Bridge.To) * 0.5));

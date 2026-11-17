@@ -192,6 +192,31 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
 	FName Limit;
 };
 
+/** A way a walk() marks along its scope (Grammar.md, Walks): across it every WalkStep along its Y, from where its X starts
+ *  to where it ends, at its foot; looked across once the city's dressing is settled. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarWalk
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector> From;
+
+	UPROPERTY()
+	TArray<FVector> To;
+
+	/** How wide it is to stay clear at the least, cm. */
+	UPROPERTY()
+	double Min = 0.0;
+
+	/** Where the walk() that marked it is written, for what is said of it. */
+	UPROPERTY()
+	int32 Line = 0;
+
+	UPROPERTY()
+	int32 Column = 0;
+};
+
 /** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
@@ -307,6 +332,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	 *  laid; only those whose rule said any of it. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarSettle> Settles;
+
+	/** The ways walk() marked, to be kept clear. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarWalk> Walks;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

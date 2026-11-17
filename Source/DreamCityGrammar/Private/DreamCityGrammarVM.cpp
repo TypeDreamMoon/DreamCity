@@ -2990,6 +2990,33 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/** walk(Min): along each box of the scope a way people walk, looked across every WalkStep along its Y, from where its X
+		 *  starts to where it ends, at its foot. Nothing is drawn. */
+		void LayWalk(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
+			double Min = DreamCity::GrammarIR::WalkMin;
+			if (Terminal.Min != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Min, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Min = FMath::IsFinite(Given) && Given > 0.0 ? Given : Min;
+			}
+			for (const FTarget& Target : TargetsOf(Scope, false))
+			{
+				FDreamCityGrammarWalk& Walk = Output.Walks.AddDefaulted_GetRef();
+				Walk.Min = Min;
+				Walk.Line = Rule.TailLine;
+				Walk.Column = Rule.TailColumn;
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Target.Size.Y / DreamCity::GrammarIR::WalkStep - 1e-6));
+				for (int32 Step = 0; Step <= Steps; ++Step)
+				{
+					const double Y = Target.Size.Y * Step / Steps;
+					Walk.From.Add(Target.Frame.ToWorld(FVector(0.0, Y, 0.0)));
+					Walk.To.Add(Target.Frame.ToWorld(FVector(Target.Size.X, Y, 0.0)));
+				}
+			}
+		}
+
 		void LayTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
@@ -3029,6 +3056,12 @@ namespace DreamCityGrammarVMPrivate
 			if (Terminal.Kind == EDreamCityTerminalKind::Point)
 			{
 				LayPoints(Rule, Scope);
+				return;
+			}
+
+			if (Terminal.Kind == EDreamCityTerminalKind::Walk)
+			{
+				LayWalk(Rule, Scope);
 				return;
 			}
 

@@ -1239,6 +1239,16 @@ namespace DreamCity::Dcg
 					}
 					return;
 				}
+				// A way people walk along the scope, kept clear at least Min wide once the dressing is settled.
+				if (Call.Name == TEXT("walk"))
+				{
+					Terminal.Kind = EDreamCityTerminalKind::Walk;
+					if (Bind(Call, { TEXT("Min") }, Bound) && Bound[0])
+					{
+						Terminal.Min = ReadValue(Bound[0], Allowed, EDim::Length, TEXT("Min"));
+					}
+					return;
+				}
 
 				// Three expressions along the scope's axes, of Dim: Offset, Facing.
 				const auto ReadAxes = [this, &Allowed](const FAstArg& Arg, const EDim Dim, const TCHAR* Name, const TCHAR* Usage, TArray<int32>& Out)

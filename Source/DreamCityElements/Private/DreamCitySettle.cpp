@@ -9,6 +9,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityConnections.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityGrammarCodes.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityKit.h"
 #include "DreamCityLayout.h"
@@ -538,6 +539,7 @@ namespace DreamCitySettlePrivate
 			{
 				Place(Index, Report);
 			}
+			CheckWalks();
 			Apply();
 			Report.Seconds = FPlatformTime::Seconds() - Started;
 			return Report;
@@ -1399,6 +1401,148 @@ namespace DreamCitySettlePrivate
 			Left.What = What;
 			Left.Other = Other;
 			Left.Tags = Piece.Tags;
+		}
+
+		// ---------------------------------------------------------------- the walks
+
+		/**
+		 * Each way a walk() marked, across each of its cross-sections: what of it the ground the pieces placed take covers. A
+		 * piece standing in it is said (DCG5070), and where what is left clear is narrower than its Min (DCG5071), each once
+		 * for the walk, counting its cross-sections and saying where the first is. Under a table; the built-in one keeps
+		 * nothing apart, and checks no walk.
+		 */
+		void CheckWalks()
+		{
+			if (!Rules)
+			{
+				return;
+			}
+			for (int32 Entry = 0; Entry < Streets.Num(); ++Entry)
+			{
+				FDreamCityGrammarOutput& Output = Streets[Entry].Output;
+				for (const FDreamCityGrammarWalk& Walk : Output.Walks)
+				{
+					int32 Crossed = 0;
+					int32 Narrow = 0;
+					double Narrowest = TNumericLimits<double>::Max();
+					FVector2D FirstCrossed = FVector2D::ZeroVector;
+					FVector2D FirstNarrow = FVector2D::ZeroVector;
+					TArray<int32> Near;
+					for (int32 Section = 0; Section < Walk.From.Num() && Section < Walk.To.Num(); ++Section)
+					{
+						const FVector2D A(Walk.From[Section]);
+						const FVector2D B(Walk.To[Section]);
+						const double Length = FVector2D::Distance(A, B);
+						if (Length <= 0.0)
+						{
+							continue;
+						}
+						FBox2D Box(ForceInit);
+						Box += A;
+						Box += B;
+						Placed.Find(Box, Near);
+						// What of the cross-section the pieces placed take, as fractions of it.
+						TArray<FVector2D> Taken;
+						for (const int32 Index : Near)
+						{
+							for (const FShape& Shape : Outcomes[Index].Place.Ground)
+							{
+								double In = 0.0;
+								double Out = 0.0;
+								// What only touches it, to within a centimetre -- a tree's pit flush with the way -- takes none of it.
+								if (Shape.Box.Intersect(Box) && Clip(A, B, Shape, In, Out) && (Out - In) * Length > 1.0)
+								{
+									Taken.Add(FVector2D(In, Out));
+								}
+							}
+						}
+						if (!Taken.IsEmpty() && Crossed++ == 0)
+						{
+							FirstCrossed = (A + B) * 0.5;
+						}
+						Taken.Sort([](const FVector2D& L, const FVector2D& R) { return L.X < R.X; });
+						double Open = 0.0;
+						double Reached = 0.0;
+						for (const FVector2D& Each : Taken)
+						{
+							Open = FMath::Max(Open, Each.X - Reached);
+							Reached = FMath::Max(Reached, Each.Y);
+						}
+						Open = FMath::Max(Open, 1.0 - Reached) * Length;
+						if (Open + 0.5 < Walk.Min)
+						{
+							FirstNarrow = Narrow++ == 0 ? (A + B) * 0.5 : FirstNarrow;
+							Narrowest = FMath::Min(Narrowest, Open);
+						}
+					}
+					const auto Say = [&Output, &Walk](const TCHAR* Code, const int32 Count, const FString& Message)
+					{
+						FDreamCityDiagnostic& Diagnostic = Output.Diagnostics.AddDefaulted_GetRef();
+						Diagnostic.Code = Code;
+						Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+						Diagnostic.Line = Walk.Line;
+						Diagnostic.Column = Walk.Column;
+						Diagnostic.Count = Count;
+						Diagnostic.Message = Message;
+					};
+					if (Crossed > 0)
+					{
+						Say(GrammarCodes::InTheWalk, Crossed, FString::Printf(TEXT("the dressing stands in the walk across %d of its cross-sections, the first at %.0f m, %.0f m"),
+							Crossed, FirstCrossed.X / 100.0, FirstCrossed.Y / 100.0));
+					}
+					if (Narrow > 0)
+					{
+						Say(GrammarCodes::WalkTooNarrow, Narrow, FString::Printf(TEXT("the walk is %.2f m clear at the narrowest, less than its Min of %.2f m, across %d of its cross-sections, the first at %.0f m, %.0f m"),
+							Narrowest / 100.0, Walk.Min / 100.0, Narrow, FirstNarrow.X / 100.0, FirstNarrow.Y / 100.0));
+					}
+				}
+			}
+		}
+
+		/** Where segment AB runs through a convex ring, as fractions along it; false where it misses. */
+		static bool Clip(const FVector2D& A, const FVector2D& B, const FShape& Shape, double& OutIn, double& OutOut)
+		{
+			if (Shape.IsPoint())
+			{
+				return false;
+			}
+			const FVector2D Way = B - A;
+			const double Turn = DreamCityGeometry::SignedArea(Shape.View()) >= 0.0 ? 1.0 : -1.0;
+			double In = 0.0;
+			double Out = 1.0;
+			for (int32 Index = 0; Index < Shape.Points.Num(); ++Index)
+			{
+				const FVector2D& P = Shape.Points[Index];
+				const FVector2D& Q = Shape.Points[(Index + 1) % Shape.Points.Num()];
+				// Inside is on the left of each edge of a counter-clockwise ring.
+				const FVector2D Edge = Q - P;
+				const double Here = Turn * FVector2D::CrossProduct(Edge, A - P);
+				const double Along = Turn * FVector2D::CrossProduct(Edge, Way);
+				if (FMath::Abs(Along) < UE_SMALL_NUMBER)
+				{
+					if (Here < 0.0)
+					{
+						return false;
+					}
+					continue;
+				}
+				const double T = -Here / Along;
+				if (Along > 0.0)
+				{
+					In = FMath::Max(In, T);
+				}
+				else
+				{
+					Out = FMath::Min(Out, T);
+				}
+				if (In >= Out)
+				{
+					return false;
+				}
+			}
+			OutIn = In;
+			OutOut = Out;
+			return true;
 		}
 
 		// ---------------------------------------------------------------- the dressing settled

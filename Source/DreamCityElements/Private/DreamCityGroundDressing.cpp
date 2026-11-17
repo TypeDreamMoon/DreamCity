@@ -95,6 +95,16 @@ namespace DreamCity
 			Points.Add(MoveTemp(Point));
 		}
 		Output.Points = MoveTemp(Points);
+		for (FDreamCityGrammarWalk& Walk : Output.Walks)
+		{
+			for (TArray<FVector>* Side : { &Walk.From, &Walk.To })
+			{
+				for (FVector& Point : *Side)
+				{
+					Point.Z += Settle(Point);
+				}
+			}
+		}
 
 		// A piece by where its mesh stands: its origin, or the middle of the box a slot with no mesh is drawn as.
 		TArray<FDreamCityGrammarInstance> Instances;

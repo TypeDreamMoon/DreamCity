@@ -83,6 +83,16 @@ namespace DreamCityStreetProfilesPrivate
 				}
 			}
 		}
+		for (FDreamCityGrammarWalk& Walk : Output.Walks)
+		{
+			for (TArray<FVector>* Side : { &Walk.From, &Walk.To })
+			{
+				for (FVector& Point : *Side)
+				{
+					Point = Piece.Bend(FTransform(Point)).GetLocation();
+				}
+			}
+		}
 		for (FDreamCityGrammarInstance& Instance : Output.Instances)
 		{
 			Instance.Transform = Piece.Bend(Instance.Transform);

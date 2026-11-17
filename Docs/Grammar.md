@@ -113,6 +113,7 @@ local Z:
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
 | `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
+| `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -261,6 +262,13 @@ one piece of road from junction to junction (`Per`); a `cap` at most `Count` pie
 `Within` of one side of a street, a corner a side of its own. A table's errors are said as a grammar's: an unknown property
 or block (`DCG2004`), a wrong value (`DCG2006`), one given twice (`DCG2007`), a value that is no fixed one (`DCG2040`)
 (`DreamCity.Grammar.Settle.ATableIsReadAsItIsWritten`).
+
+**Walks.** `walk(Min = 1.5m)` marks its scope's box as a way along it people walk, to be kept clear `Min` wide at the
+least -- 1.2 m where it says not; nothing is drawn. Once the city's dressing is settled, each walk is looked at across every
+50 cm of it: where a piece of the dressing stands in it, that is said (`DCG5070`, a warning), and where what is left clear
+across it is narrower than `Min`, that too (`DCG5071`) -- each once for the walk() however many walks it marked, counting
+the places and saying where the first is (`DreamCity.Settle.AWalkTooNarrowIsSaid`). A city settled by no table checks no
+walks.
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
@@ -743,6 +751,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / every edge upright (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
+| | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

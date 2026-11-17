@@ -22,6 +22,10 @@ namespace DreamCity::GrammarIR
 
 	/** Scopes nest at most this deep; recursion past it stops with a diagnostic. */
 	inline constexpr int32 DefaultMaxDepth = 64;
+
+	/** How wide a walk() is to stay clear at the least where it says not, and how far apart along it it is looked across, cm. */
+	inline constexpr double WalkMin = 120.0;
+	inline constexpr double WalkStep = 50.0;
 }
 
 /** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom; and on a
@@ -161,6 +165,8 @@ enum class EDreamCityTerminalKind : uint8
 	Poly,
 	/** A place people go to, marked with tags: a door, a seat, a stop. */
 	Point,
+	/** A way along the scope people walk, to be kept clear as the city settles its dressing: nothing is drawn. */
+	Walk,
 };
 
 UENUM()
@@ -197,7 +203,7 @@ enum class EDreamCitySettleStage : uint8
 	Unset = 255 UMETA(Hidden),
 };
 
-/** mesh(...), poly(...) or point(...). */
+/** mesh(...), poly(...), point(...) or walk(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 {
@@ -280,6 +286,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	 *  say one word. INDEX_NONE is 0. */
 	UPROPERTY()
 	int32 Word = INDEX_NONE;
+
+	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
+	UPROPERTY()
+	int32 Min = INDEX_NONE;
 };
 
 UENUM()
