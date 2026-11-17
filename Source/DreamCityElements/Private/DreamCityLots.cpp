@@ -1332,6 +1332,7 @@ namespace DreamCityLotsPrivate
 		void AddFlags();
 		void AbsorbScraps(const TArray<FPolygon>& Scraps);
 		TArray<FPolygon> SpikeSurfaces() const;
+		TArray<FPolygon> StreetSurfaces() const;
 		void AssignIdentities(FDreamCityLotsResult& Result);
 		void Carve();
 		void PassThrough(FDreamCityLotsResult& Result);
@@ -1341,6 +1342,7 @@ namespace DreamCityLotsPrivate
 		void FinishMesh();
 		void Classify(FDreamCityLotsResult& Result);
 		void KeepOpenLand(FDreamCityLotsResult& Result) const;
+		void KeepBlockLand(FDreamCityLotsResult& Result) const;
 
 		const FDreamCityNetwork& Network;
 		const FDreamCityBlock& Block;
@@ -1956,6 +1958,23 @@ namespace DreamCityLotsPrivate
 		return Surfaces;
 	}
 
+	TArray<FPolygon> FBlockCutter::StreetSurfaces() const
+	{
+		// What the block's streets and its dead ends pave and walk on, as they are shaped: its junctions' surfaces too.
+		TArray<FPolygon> Surfaces;
+		for (const TArray<FStreet>* Group : { &Streets, &Spikes })
+		{
+			for (const FStreet& Street : *Group)
+			{
+				if (Street.bFrontage)
+				{
+					Surfaces.Append(SurfaceOf(Street, /*bAsShaped=*/true));
+				}
+			}
+		}
+		return Surfaces;
+	}
+
 	void FBlockCutter::BuildMesh()
 	{
 		// The lots, and what the streets, as they are shaped, and the lots leave of the block: scraps beside a frontage too
@@ -1963,16 +1982,7 @@ namespace DreamCityLotsPrivate
 		// junction itself. Each cut from the others by the booleans, on their one grid: they meet corner to corner.
 		TArray<FPolygon> Taken = KeptOut;
 		Taken.Append(Overpasses);
-		for (const TArray<FStreet>* Group : { &Streets, &Spikes })
-		{
-			for (const FStreet& Street : *Group)
-			{
-				if (Street.bFrontage)
-				{
-					Taken.Append(SurfaceOf(Street, /*bAsShaped=*/true));
-				}
-			}
-		}
+		Taken.Append(StreetSurfaces());
 		TArray<TArray<FVector2D>> Rings;
 		TArray<int32> Owners;
 		for (int32 Index = 0; Index < Lots.Num(); ++Index)
@@ -2622,6 +2632,17 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::KeepBlockLand(FDreamCityLotsResult& Result) const
+	{
+		// The block inside its street lines, as the mesh was built from it.
+		FDreamCityBlockLand& Kept = Result.BlockLand.AddDefaulted_GetRef();
+		Kept.Block = Block.Id;
+		for (const FPolygon& Piece : DreamCityGeometry::Difference(Land, StreetSurfaces()))
+		{
+			Kept.Land.Add(DreamCityGeometry::ToArea(Piece));
+		}
+	}
+
 	void FBlockCutter::KeepOpenLand(FDreamCityLotsResult& Result) const
 	{
 		// The land among the lots no lot holds, as the mesh has it once the lots are finished: each region of no lot, and across
@@ -2908,6 +2929,7 @@ namespace DreamCityLotsPrivate
 			FinishMesh();
 			Classify(Result);
 			KeepOpenLand(Result);
+			KeepBlockLand(Result);
 			return;
 		}
 
@@ -2968,6 +2990,7 @@ namespace DreamCityLotsPrivate
 		FinishMesh();
 		Classify(Result);
 		KeepOpenLand(Result);
+		KeepBlockLand(Result);
 	}
 }
 
@@ -3061,6 +3084,7 @@ namespace DreamCity
 			}
 			Result.Lots.Append(MoveTemp(Block.Lots));
 			Result.OpenLand.Append(MoveTemp(Block.OpenLand));
+			Result.BlockLand.Append(MoveTemp(Block.BlockLand));
 			Result.Diagnostics.Append(MoveTemp(Block.Diagnostics));
 			Result.Identities.Append(MoveTemp(Block.Identities));
 		}

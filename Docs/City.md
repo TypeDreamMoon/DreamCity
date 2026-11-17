@@ -1104,8 +1104,14 @@ block reserved whole as a park, a plaza or a square is open ground on ground of 
 
 `PlazaGrammar = Gardens;` and `ParkGrammar = Grove;` name grammars the open ground is dressed with: each plaza and square
 -- a block reserved as one, the ground a landmark's setback keeps clear -- with the first, each park with the second, and
-each terrace of a terraced park as a park of its own. Each is expanded as a lot of its own, in no block's lots (its `Use`
-`Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed its own), at the height it is drawn at;
+each terrace of a terraced park as a park of its own. Open ground runs to the middles of the roads round its block, as the
+block does, and is paved so, the roads drawn over it; what is dressed of it is what lies inside its block's street lines
+(`FDreamCityLayout::BlockLand`: the block less what its streets, its dead ends and their junctions pave and walk on, as its lots
+are cut), so nothing its grammar lays stands on a sidewalk, a carriageway or a junction
+(`DreamCity.City.Parks.WhatOpenGroundsGrammarLaysAtItsEdgesStandsInsideTheStreetLines`). Each piece of that is expanded as a
+lot of its own, in no block's lots (its `Use` `Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed
+its own -- a piece after the largest `H(Lot, the ground's identity, "piece", k)`; a sliver under a square metre is none), at
+the height it is drawn at;
 where it follows ground of its own, each piece it places, each polygon and each place it marks stands on the ground where it
 lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
 (`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).

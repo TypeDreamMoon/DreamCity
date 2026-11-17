@@ -31,10 +31,12 @@ namespace DreamCity
 	/**
 	 * The city's open ground dressed with its grammars (FDreamCityDefinition::PlazaGrammar, ParkGrammar): each plaza and square
 	 * with the first, each park -- each terrace of one cut into terraces (DreamCity::Parks) -- with the second, each as a lot of
-	 * its own, in no block's lots: its Use Plaza or Park, its edges all sides, lot.inner 1, its identity
-	 * H(Lot, "open ground", "plaza" or "park", block, index) -- a terrace's its own -- and its seed H(Seed, identity, city seed).
-	 * A plaza or a park stands at the open ground's height at its middle and follows the ground where the city stands on ground
-	 * of its own; a terrace stands level at its height. Plazas, then parks, then terraces; a grammar GrammarOf does not hold, or
+	 * its own, in no block's lots: what of it lies inside its block's street lines (FDreamCityLayout::BlockLand), never a
+	 * sidewalk, a carriageway or a junction, each piece of that a lot, the largest first; its Use Plaza or Park, its edges all
+	 * sides, lot.inner 1, its identity H(Lot, "open ground", "plaza" or "park", block, index) -- a terrace's its own -- a piece
+	 * after the first H(Lot, that, "piece", k), and its seed H(Seed, identity, city seed). A plaza or a park stands at the open
+	 * ground's height at the middle of all of it and follows the ground where the city stands on ground of its own; a terrace
+	 * stands level at its height. Plazas, then parks, then terraces; a grammar GrammarOf does not hold, or
 	 * that is a profile, dresses nothing. OutCount is how many pieces of open ground there are, dressed or not.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> DressOpenGround(const FDreamCityLayout& Layout, const FDreamCityDefinition& City,

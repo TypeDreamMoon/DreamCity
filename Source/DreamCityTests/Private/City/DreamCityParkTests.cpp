@@ -3,7 +3,8 @@
 // Parks and plazas: on ground of its own, a park on a slope cut into level terraces a step apart, together covering it, each
 // near the ground it stands on, a flight of steps down between each two and ramps where a run holds one, drawn level with
 // walls between; and the open ground dressed with the city's grammars, each terrace as a lot of its own at its height, a
-// plaza on flat ground at its land's, nothing kept that the grammar puts off the ground.
+// plaza on flat ground at its land's, nothing kept that the grammar puts off the ground, and nothing at its edges laid on the
+// streets round it.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
@@ -56,6 +57,19 @@ city Terraced(Seed = 7)
 }
 )DCG");
 
+	/** A grammar for open ground that lays a box just inside each side of the ground's box, and paves it. */
+	const TCHAR* const Rims = TEXT(R"DCG(
+grammar Rims(Kit = "@dreamcity/kits/Box")
+{
+    Lot    -> Paving Sides
+    Paving -> poly(Material = "/Game/M_Paving")
+    Sides  -> split(X) "[Rim][Across][Rim]"
+    Across(Size = 1m, Scalable) -> split(Y) "[Rim][Middle][Rim]"
+    Middle(Size = 1m, Scalable) -> nil
+    Rim(Size = 1m) -> mesh(Kit.Panel, Fit = Center)
+}
+)DCG");
+
 	FDreamCityCompiledCity Compile(FAutomationTestBase& Test, const FString& Terraces, const FString& Dress, const FString& Kind = TEXT("Park"), const bool bFlat = false)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
@@ -65,7 +79,7 @@ city Terraced(Seed = 7)
 			Text = Text.Replace(TEXT("Ground = Height(dist(Foot) * 0.08);"), TEXT(""));
 		}
 		Files.Texts.Add(TEXT("Cities/Terraced.dct"), Text);
-		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), Grove);
+		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), FString(Grove) + Rims);
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Terraced.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -308,6 +322,89 @@ bool FDreamCityOpenDressTest::RunTest(const FString& Parameters)
 	{
 		return Diagnostic.Code == TEXT("DCT2092") && Diagnostic.Message.Contains(TEXT("Nowhere"));
 	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenInsideTest, "DreamCity.City.Parks.WhatOpenGroundsGrammarLaysAtItsEdgesStandsInsideTheStreetLines",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenInsideTest::RunTest(const FString& Parameters)
+{
+	// The plazas run to the middles of the streets round them, as their blocks do; what their grammar lays a metre in from the
+	// sides of their box stands on the plazas, inside the street lines, not on a sidewalk, a carriageway or a junction.
+	for (const TCHAR* Kind : { TEXT("Plaza"), TEXT("Park") })
+	{
+		const FString Dress = FString::Printf(TEXT("%sGrammar = Rims;"), Kind);
+		const FDreamCityCompiledCity City = Compile(*this, TEXT(""), Dress, Kind, /*bFlat=*/true);
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const FDreamCityLayout& Layout = Built.Layout;
+		TArray<TArray<FVector2D>> Streets;
+		for (const FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+		{
+			for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk })
+			{
+				if (Strip->Left.Num() >= 2 && Strip->Left.Num() == Strip->Right.Num())
+				{
+					TArray<FVector2D>& Ring = Streets.AddDefaulted_GetRef();
+					for (const FVector& Point : Strip->Left)
+					{
+						Ring.Add(FVector2D(Point));
+					}
+					for (int32 Index = Strip->Right.Num() - 1; Index >= 0; --Index)
+					{
+						Ring.Add(FVector2D(Strip->Right[Index]));
+					}
+				}
+			}
+		}
+		for (int32 Node = 0; Node < Layout.Network.Nodes.Num(); ++Node)
+		{
+			Streets.Append(Layout.Streets.NodeSurface(Node));
+		}
+		const FDreamCityKit* Kit = City.Kits.Find(TEXT("@dreamcity/kits/Box"));
+		const int32 Slot = Kit ? Kit->FindSlot(TEXT("Panel")) : INDEX_NONE;
+		const FVector Size = Kit && Kit->Slots.IsValidIndex(Slot) ? Kit->Slots[Slot].Size : FVector(100.0);
+		int32 Pieces = 0;
+		int32 OnStreets = 0;
+		int32 Polygons = 0;
+		int32 PolygonsOnStreets = 0;
+		for (const FDreamCityDressedStreet& Dressed : Built.Streets)
+		{
+			if (!Dressed.IsGround())
+			{
+				continue;
+			}
+			for (const FDreamCityGrammarInstance& Piece : Dressed.Output.Instances)
+			{
+				const FVector2D At(Piece.Transform.TransformPosition(Size * 0.5));
+				++Pieces;
+				OnStreets += Streets.ContainsByPredicate([&At](const TArray<FVector2D>& Ring) { return InRing(At, Ring); }) ? 1 : 0;
+			}
+			for (const FDreamCityGrammarPolygon& Polygon : Dressed.Output.Polygons)
+			{
+				++Polygons;
+				// The middle of each of its edges: on a street, and more than a centimetre in from the street's edge, it is
+				// paving laid on the street.
+				for (int32 Index = 0; Index < Polygon.Points.Num(); ++Index)
+				{
+					const FVector2D At = (FVector2D(Polygon.Points[Index]) + FVector2D(Polygon.Points[(Index + 1) % Polygon.Points.Num()])) * 0.5;
+					if (Streets.ContainsByPredicate([&At](const TArray<FVector2D>& Ring) { return InRing(At, Ring) && FromEdge(At, Ring) > 1.0; }))
+					{
+						++PolygonsOnStreets;
+						break;
+					}
+				}
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: a box laid inside each side of each piece of open ground (%d)"), Kind, Pieces), Pieces >= 4 * Layout.Blocks.Num());
+		TestEqual(FString::Printf(TEXT("%s: none on a street"), Kind), OnStreets, 0);
+		TestTrue(FString::Printf(TEXT("%s: paved"), Kind), Polygons >= 1);
+		TestEqual(FString::Printf(TEXT("%s: and its paving on no street"), Kind), PolygonsOnStreets, 0);
+	}
 	return true;
 }
 

@@ -188,6 +188,19 @@ struct DREAMCITYELEMENTS_API FDreamCityOpenLand
 	FName Yard;
 };
 
+/**
+ * A block inside its street lines: its land less what its streets and its dead ends, and their junctions, pave and walk on, as
+ * they are shaped -- the land its lots are cut from, before anything is kept out of it. Open public ground in the block is
+ * dressed on what of it lies here (DreamCity::DressOpenGround). Not kept in the asset.
+ */
+struct DREAMCITYELEMENTS_API FDreamCityBlockLand
+{
+	FDreamCityId Block;
+
+	/** Counter-clockwise outers with their holes, cm. */
+	TArray<FDreamCityArea> Land;
+};
+
 struct DREAMCITYELEMENTS_API FDreamCityLotsResult
 {
 	/** Sorted by identity. */
@@ -195,6 +208,9 @@ struct DREAMCITYELEMENTS_API FDreamCityLotsResult
 
 	/** Each block's land no lot holds, in the blocks' order, each block's from the westmost, then the southmost corner. */
 	TArray<FDreamCityOpenLand> OpenLand;
+
+	/** Each block inside its street lines, in the blocks' order. */
+	TArray<FDreamCityBlockLand> BlockLand;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 	TArray<FDreamCityIdentityRecord> Identities;
 };
