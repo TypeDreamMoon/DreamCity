@@ -24,6 +24,7 @@
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -580,15 +581,18 @@ namespace DreamCity::KitMeshes
 			return Expression;
 		};
 		UMaterialExpressionTransformPosition* Origin = CastChecked<UMaterialExpressionTransformPosition>(Make(UMaterialExpressionTransformPosition::StaticClass()));
-		// The instance's origin: an instanced piece's own, not its mesh component's.
+		// The instance's origin: an instanced piece's own, not its mesh component's. Worked out at the vertex, where the
+		// instance's own transform is to be had, and carried to the pixel: there instance space is the component's.
 		Origin->TransformSourceType = TRANSFORMPOSSOURCE_Instance;
 		Origin->TransformType = TRANSFORMPOSSOURCE_TranslatedWorld;
 		Origin->Input.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		UMaterialExpressionVertexInterpolator* AtVertex = CastChecked<UMaterialExpressionVertexInterpolator>(Make(UMaterialExpressionVertexInterpolator::StaticClass()));
+		AtVertex->Input.Connect(0, Origin);
 		UMaterialExpressionWorldPosition* Here = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
 		Here->WorldPositionShaderOffset = WPT_CameraRelative;
 		UMaterialExpressionSubtract* Rel = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
 		Connect(Here, Rel, TEXT("A"));
-		Connect(Origin, Rel, TEXT("B"));
+		Connect(AtVertex, Rel, TEXT("B"));
 		UMaterialExpressionCustom* Grimed = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
 		Grimed->Code = GrimeMask;
 		Grimed->OutputType = CMOT_Float1;
